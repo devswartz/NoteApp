@@ -96,7 +96,6 @@ internal static class Dialogs
         ok.Loaded += (_, _) => cancel.Focus(FocusState.Programmatic);
     }
 
-
     /// <summary>A question with two answers (the web's chooseDialog): <paramref name="pick"/> gets true for the confirm button and false for the other; Escape answers neither.</summary>
     public static void Choose(OverlayHost host, string title, string body, string confirmText, string otherText, Action<bool> pick)
     {
@@ -114,6 +113,7 @@ internal static class Dialogs
         other.Click += (_, _) => { layer.Close(); pick(false); };
         ok.Loaded += (_, _) => ok.Focus(FocusState.Programmatic);
     }
+
     /// <summary>One destination of the "Move to…" picker: a label only (not pickable: a notebook when moving a page) or a row to pick, indented by depth.</summary>
     internal sealed record Dest(string Label, int Depth, bool Pickable, string NotebookId, string? SectionId, bool Current = false);
 

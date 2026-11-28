@@ -97,7 +97,7 @@ internal static class PrintRender
     {
         var sz = size ?? cx.Size; var pt = pitch ?? cx.Pitch;
         var text = string.Concat(spans.Select(s => s.Text));
-        var tl = new CanvasTextLayout(CanvasDevice.GetSharedDevice(), text, Format(sz, pt, bold ? Math.Max(cx.Weight, 700) : cx.Weight), Math.Max(10, w), float.MaxValue);
+        var tl = Track(Layout(text, Format(sz, pt, bold ? Math.Max(cx.Weight, 700) : cx.Weight), Math.Max(10, w)));
         var run = new Run { Layout = tl };
         var at = 0;
         foreach (var s in spans)
@@ -122,7 +122,19 @@ internal static class PrintRender
     }
 
     private static Run Plain(string text, double size, double pitch, int weight = 400, float w = 10000, bool mono = false, bool wrap = false) =>
-        new() { Layout = new CanvasTextLayout(CanvasDevice.GetSharedDevice(), text, Format(size, pitch, weight, mono, wrap), w, float.MaxValue) };
+        new() { Layout = Track(Layout(text, Format(size, pitch, weight, mono, wrap), w)) };
+
+    /// <summary>The text layouts made while a job's pages are laid out; they live until its sheets are drawn, then <see cref="RenderAsync"/> disposes them (a large section
+    /// would otherwise hold thousands of native layouts until the garbage collector got round to them).</summary>
+    [ThreadStatic] private static List<IDisposable>? _made;
+
+    private static CanvasTextLayout Track(CanvasTextLayout l) { _made?.Add(l); return l; }
+
+    /// <summary>A layout of <paramref name="text"/>; the format is only needed while it is made, so it goes at once.</summary>
+    private static CanvasTextLayout Layout(string text, CanvasTextFormat format, double w)
+    {
+        using (format) return new CanvasTextLayout(CanvasDevice.GetSharedDevice(), text, format, (float)w, float.MaxValue);
+    }
 
     // ---- the layout of blocks ----
 
@@ -325,7 +337,7 @@ internal static class PrintRender
         const float padX = 11.3f, padY = 9.4f, emoji = 28;
         var inner = Stack(Items(lay, co.Blocks, avail - 2 * padX - emoji, cx));
         var h = Math.Max(inner.H, (float)cx.Pitch) + 2 * padY;
-        var em = new CanvasTextLayout(CanvasDevice.GetSharedDevice(), co.Emoji, Format(cx.Size, cx.Pitch, 400, wrap: false), 60, float.MaxValue);
+        var em = Track(Layout(co.Emoji, Format(cx.Size, cx.Pitch, 400, wrap: false), 60));
         var m = (float)(cx.Size * 0.6);
         return new Item
         {
@@ -591,14 +603,27 @@ internal static class PrintRender
     public static async Task<List<SheetImage>> RenderAsync(PrintJob job, INotesSource source, double sheetW, double sheetH, double scale = 2)
     {
         var lay = await LoadImagesAsync(job, source);
+        var made = new List<IDisposable>();
+        try { return await RenderSheetsAsync(job, lay, made, sheetW, sheetH, scale); }
+        finally { foreach (var d in made) { try { d.Dispose(); } catch (Exception) { } } }
+    }
+
+    private static async Task<List<SheetImage>> RenderSheetsAsync(PrintJob job, Lay lay, List<IDisposable> made, double sheetW, double sheetH, double scale)
+    {
         var w = (float)(sheetW - 2 * SideMargin);
         var contentH = (float)(sheetH - TopMargin - BottomMargin);
-        var docs = job.Docs.Select(d => d switch
+        List<List<Item>> docs;
+        _made = made;
+        try
         {
-            PrintPageDoc p => PageItems(lay, p, w),
-            PrintContentsDoc c => ContentsItems(c, w),
-            _ => new List<Item>(),
-        }).ToList();
+            docs = job.Docs.Select(d => d switch
+            {
+                PrintPageDoc p => PageItems(lay, p, w),
+                PrintContentsDoc c => ContentsItems(c, w),
+                _ => new List<Item>(),
+            }).ToList();
+        }
+        finally { _made = null; }
         var sheets = Paginate(docs, contentH);
         var dev = CanvasDevice.GetSharedDevice();
         var pxW = (int)Math.Round(sheetW * scale); var pxH = (int)Math.Round(sheetH * scale);
@@ -620,8 +645,8 @@ internal static class PrintRender
                     }
                     else p.Item.Draw(ds, (float)SideMargin, (float)TopMargin + p.Y);
                 }
-                var foot = Plain($"{n + 1} / {sheets.Count}", 11.33, 17);
-                ds.DrawTextLayout(foot.Layout, (float)(sheetW - SideMargin - foot.W), (float)(sheetH - BottomMargin + 24), Footer);
+                using var foot = Plain($"{n + 1} / {sheets.Count}", 11.33, 17).Layout;
+                ds.DrawTextLayout(foot, (float)(sheetW - SideMargin - foot.LayoutBounds.Width), (float)(sheetH - BottomMargin + 24), Footer);
             }
             using var stream = new InMemoryRandomAccessStream();
             await rt.SaveAsync(stream, CanvasBitmapFileFormat.Jpeg, 0.9f);

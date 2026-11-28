@@ -34,13 +34,18 @@ internal static class PagePrint
     private static async Task<List<PrintRender.SheetImage>?> RenderAsync(ShellHost host, PrintJob job)
     {
         var (_, _, w, h) = Paper();
-        try
+        for (var attempt = 0; ; attempt++)
         {
-            var sheets = await PrintRender.RenderAsync(job, host.Source, w, h);
-            if (sheets.Count == 0) { host.Toast("There is nothing to print yet", true); return null; }
-            return sheets;
+            try
+            {
+                var sheets = await PrintRender.RenderAsync(job, host.Source, w, h);
+                if (sheets.Count == 0) { host.Toast("There is nothing to print yet", true); return null; }
+                return sheets;
+            }
+            // the graphics device was lost (a driver reset, a remote session): the shared device is made again, so draw it once more
+            catch (Exception e) when (attempt == 0 && Microsoft.Graphics.Canvas.CanvasDevice.GetSharedDevice().IsDeviceLost(e.HResult)) { }
+            catch (Exception e) { host.Toast("Couldn't prepare the pages. " + e.Message, true); return null; }
         }
-        catch (Exception e) { host.Toast("Couldn't prepare the pages. " + e.Message, true); return null; }
     }
 
     private static byte[] Pdf(PrintJob job, List<PrintRender.SheetImage> sheets)

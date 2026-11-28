@@ -38,6 +38,7 @@ internal sealed partial class SettingsView
                     {
                         lockNow.IsEnabled = false;
                         var err = await _source.LockNow();
+                        if (err is not null) lockNow.IsEnabled = true;
                         Host?.Toast(err ?? "Locked pages are locked", err is not null);
                     };
                 }

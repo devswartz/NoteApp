@@ -32,6 +32,7 @@ internal sealed partial class CoreNotesSource
 
     public async Task<PrintPageDoc?> BuildPrintDoc(string pageId)
     {
+        if (PageLockedNow(pageId)) return null; // a locked page never prints while the locked notes are locked (they may have locked since the print was asked for)
         try
         {
             byte[] bytes;
