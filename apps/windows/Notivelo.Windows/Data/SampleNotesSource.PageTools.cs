@@ -35,7 +35,7 @@ public sealed partial class SampleNotesSource
     public string? WorkspaceRole => "owner";
     public IReadOnlyList<MemberInfo> Members() => _people;
     public IReadOnlyList<SharedPageInfo> SharedWithMe => _sharedWithMe;
-    public LockInfo LockState => new(_lockPassword is not null, _unlocked);
+    public LockInfo LockState => new(_lockPassword is not null, _unlocked, _lockedPages.Count);
     public bool CanComment(string pageId) => true;
 
     private void SeedShared()

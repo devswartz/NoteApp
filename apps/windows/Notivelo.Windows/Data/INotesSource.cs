@@ -211,6 +211,8 @@ public interface INotesSource
     LockInfo LockState => new(true, true);
     /// <summary>Set the locked-pages password (or change it: <paramref name="current"/> is then required).</summary>
     Task<string?> SetLockPassword(string password, string? current) => Task.FromResult<string?>("Not available.");
+    /// <summary>Stop a registered device (biometrics on the web, iPhone or Mac) unlocking the locked pages.</summary>
+    Task<string?> RemoveLockDevice(string deviceId) => Task.FromResult<string?>("Not available.");
     Task<string?> UnlockLocked(string password) => Task.FromResult<string?>("Not available.");
     Task<string?> LockPage(string pageId) => Task.FromResult<string?>("Not available.");
     Task<string?> RemovePageLock(string pageId, string password) => Task.FromResult<string?>("Not available.");

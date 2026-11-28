@@ -126,6 +126,9 @@ internal sealed partial class SettingsView
         var pw = PasswordCard();
         pw.Margin = new Thickness(0, 17, 0, 0);
         p.Children.Add(pw);
+        var locked = LockedNotesCard();
+        locked.Margin = new Thickness(0, 17, 0, 0);
+        p.Children.Add(locked);
         if (toPassword) pw.Loaded += (_, _) => pw.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false, VerticalAlignmentRatio = 0 });
 
         // Delete account: the server's preview of what happens, your password, then the sign-in screen (App Review wants this in the app)
