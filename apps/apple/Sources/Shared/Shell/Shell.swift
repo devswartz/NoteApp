@@ -12,6 +12,8 @@ final class Shell {
         case page(String)
         /// A section with no page open (the empty-section screen).
         case section(String)
+        /// A page in the Trash, read-only: its id and title (`TrashedPage.swift`).
+        case trashedPage(String, String)
         case tasks(TaskList)
         /// The Calendar: month or week, tasks by due date.
         case calendar
@@ -93,6 +95,8 @@ final class Shell {
     var dialog: TreeDialog?
     /// The open sharing, version history, Trash or lock dialog (`Sheets.swift`).
     var sheet: ShellSheet?
+    /// What is typed in "Send feedback": kept when it is closed or the send fails.
+    var feedbackDraft = ""
     /// The live page on screen (version history restores into it).
     @ObservationIgnored weak var openLive: LivePageModel?
     /// The tree row being renamed in place: `page:<id>`, `section:<id>` or `notebook:<id>`.
@@ -170,6 +174,7 @@ final class Shell {
             case "outline": route = .page(LookData.pageId("blocks"))
             case "backlinks": route = .page(LookData.pageId("canvas-boxes"))
             case "empty-notebook": route = .notes
+            case "trashed-page": route = .trashedPage(LookData.pageId("canvas-boxes"), "Quarterly plan")
             case "page-not-found": route = .page(LookData.pageId("not-found"))
             case "edit-caret", "edit-selection", "edit-new-box", "edit-link", "ribbon-page-active", "slash-menu", "table-tools", "cursors": route = .page(LookData.pageId("sandbox"))
             default:
@@ -404,6 +409,7 @@ struct AppShell: View {
             }
             #endif
             .overlay(alignment: .bottom) { ToastView() }
+            .modifier(ShellKeys(shell: shell))
             .coordinateSpace(name: "shell")
         }
         .environment(shell)
@@ -472,9 +478,14 @@ struct AppShell: View {
         .onChange(of: scenePhase) { _, phase in
             if phase == .background { session.lockNow() }
         }
+        #else
+        .modifier(MacAutoLock(session: session))
         #endif
         .onChange(of: session.workspaceId) {
-            if case .page = shell.route, !session.preview { shell.route = .notes }
+            switch shell.route {
+            case .page, .trashedPage: if !session.preview { shell.route = .notes }
+            default: break
+            }
             shell.calStatus = .open
             shell.calTags = []
             shell.calWho = .mine
@@ -548,6 +559,10 @@ struct AppShell: View {
         // The sharing dialog with the public link on, and the delete-account sheet with a preview (corpus mode has no server).
         if state == "share-link" { DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { shell.sheet = .sharePage(corpus) } }
         if state == "delete-account" { DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { shell.sheet = .deleteAccount } }
+        if state == "feedback" {
+            shell.feedbackDraft = "The new page colours are lovely. Could the grid be a little fainter?"
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { shell.sheet = .feedback }
+        }
         if let open = dialogs[state] { DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { open() } }
     }
 }
@@ -574,6 +589,8 @@ struct MainArea: View {
                 NotesHome()
             case let .section(id):
                 SectionScreen(sectionId: id)
+            case let .trashedPage(id, title):
+                TrashedPageScreen(pageId: id, title: title).id(id)
             }
         }
         .background(theme.chrome.bg.color)
