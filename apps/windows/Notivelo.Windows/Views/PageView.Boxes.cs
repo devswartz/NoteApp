@@ -140,6 +140,7 @@ internal sealed partial class PageView
             new("Copy", "copy", () => RunBoxAction("copy"), Hint: "Ctrl+C", Id: "menu-box-copy"),
             new("Paste", "clipboard-paste", () => { _pasteAt = null; _ = PasteAsync(null); }, Hint: "Ctrl+V", Id: "menu-box-paste"),
             new("Duplicate", "copy-plus", () => RunBoxAction("duplicate"), Hint: "Ctrl+D", Id: "menu-box-duplicate"),
+            new("Print selection", "printer", () => PrintSelectionOnly(), Id: "menu-box-print"),
             MenuEntry.Sep(),
             new("Delete", "trash", () => RunBoxAction("delete"), Danger: true, Hint: "Del", Id: "menu-box-delete"),
         };
@@ -161,14 +162,3 @@ internal sealed partial class PageView
     }
 }
 
-// ---- print ----
-internal sealed partial class PageView
-{
-    /// <summary>Print the page as laid out (Windows' print dialog; it also saves a PDF).</summary>
-    public async void Print()
-    {
-        if (PageId is null || Host is null || _scroll?.Content is not FrameworkElement content) return;
-        BoxTextView.Focused?.Unfocus();
-        await PagePrint.ShowAsync(Host, content, _source.GetPage(PageId)?.Title ?? "", B("Bg"));
-    }
-}

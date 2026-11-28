@@ -86,7 +86,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Delete to Trash (60 days) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
 | Trash: list, restore, delete forever, empty | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `TrashView.tsx`, `/trash` routes |
 | Tasks of a page in Trash stay usable; page opens read-only with Restore | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | v1.5.12 |
-| Print section / notebook (All pages, Contents only) | ● | ● | ● | ● | ● | ● | native print dialog |
+| Print section / notebook (All pages, Contents only) | ● | ● | ● | ● ✓ | ● | ● | native print dialog |
 
 ## 4. Page canvas and editor
 
@@ -167,7 +167,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Bulk select and bulk bar (complete, reschedule, assign, priority, delete; one Undo) | ● | ◐ | ● | ● ✓ | ◐ | ● | `BulkBar.tsx`, `selection.ts` |
 | Inline rename, complete with Undo | ● | ● | ● | ● ✓ | ● | ● | |
 | Recurrence (every N days/weeks on days, monthly by date or nth weekday, last, until, count, after completion) | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | `RecurrencePicker.tsx`; same task moves to next date |
-| Print task view (⌘P) | ● | ● | ● | ● | ● | ● | |
+| Print task view (⌘P) | ● | ● | ● | ● ✓ | ● | ● | |
 | Tags: create, rename, colour, delete | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `Labels.tsx`, `/tags` |
 | Teams and subteams, members | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `TeamsSettings.tsx`, `/teams` |
 | Tasks offline: read-only | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | native target M7: editable offline |

@@ -67,7 +67,9 @@ For a fresh session taking over the Windows stream. The newest dated section bel
   - A few unchecked look items are listed in the dated sections.
   - Nothing has run against a real server or on Devon's PC.
 
-## Parity left (Windows, 2026-11-24; updated after left6)
+## Parity left (Windows, 2026-11-24; updated after left7)
+
+**Left7 (2026-11-28, `rewrite/windows-left7`) moved 2 more PARITY rows to ✓**: print section / notebook, and print task view. It also built most of 4 more: print page and selection, Save as PDF and Export PDF (images, not selectable text), the ribbon Table group, and Settings > Security > Locked notes (no reset: no core call). See the left7 section below. **Next:** apple-left6's calls once they are in `rewrite/native`: page colour and rule lines (53, 118-120), resend verification (28), feedback (67), export my data (35), and the trashed page read-only view with Restore (84). Then command palette commands (56), calendar drag to re-date (157), deep links (63), and a text PDF (126, 127).
 
 **Left6 (2026-11-28, `rewrite/windows-left6`) moved 4 more PARITY rows to ✓**: opens offline from a cold start (finished, with no last-user record needed), the tray icon with the due-today count, close to tray, and Ctrl+Alt+N quick capture. See the left6 section below. **Next most-used no-server rows:** Print and PDF (122, 123, 85, 166), the ribbon Table group and Print button (53), Settings > Security > Locked notes (215), command palette commands (56), calendar drag to re-date (157), deep links (63), and the double-click to rename a task (164, polish).
 
@@ -140,6 +142,41 @@ After those: tray, close-to-tray and Ctrl+Alt+N quick capture (250-252), Print a
 | Notification settings extras (180) | quiet hours, calendar feed link, test notification |
 | Export workspace, import from export (230, 231) | `GET /workspaces/:id/export`, import route |
 | Opened pages editable offline, sync on reconnect (223) | store-backed screens and the offline queue (M7) |
+
+## 2026-11-28: left7: print and PDF, print section/notebook/task view, ribbon Table group, Settings > Security > Locked notes (branch `rewrite/windows-left7`, from `rewrite/native` eae6294)
+
+Not merged, but pushed. Nothing was driven with input on this PC and nothing ran against a server; the UI tests use the in-memory sample. `crates/` is unchanged. apple-left6 was not yet in `rewrite/native` when this branch was cut, so its calls (page settings write, resend verification, feedback, export my data, trashed page read) are left for the next batch.
+
+- **CI:** 46179951599 on 58ecdfe had 1 failure. `Ctrl_P_with_nothing_selected_prints_the_page_without_asking` sent Ctrl+P straight after launch, when nothing had focus, so the shell's key handler never ran.
+  - This was a real app bug: no shell shortcut worked until the first click.
+  - 91944bf fixes it. After `Loaded`, if nothing has focus, the first focusable control gets it. The test also clicks the rail first, as the other shortcut tests do.
+  - 46182171220 on 91944bf passed: x64 + arm64 builds, 449 unit tests, 131 UI tests (11 new in `Left7Tests.cs`), look shots.
+- **Print page, print selection, Save as PDF (126), and Export PDF (127): partly.** `Controls/PrintRender.cs` draws a page with Win2D in the web's print layout: title block, boxes in rows, tasks, tables, callouts, toggles, images and ink. It renders one JPEG per sheet, which goes to the Windows print dialog (`PrintManagerInterop`; Microsoft Print to PDF is offered there) or into a PDF file (`Text/PdfWriter.cs`).
+  - Export PDF is in the page menu and uses the save picker.
+  - Ctrl+P with a selection asks "Print selection / Whole page", as the web does. Print selection is also in the text and box menus.
+  - **Not ticked:** the PDF holds page pictures, not selectable text as the web's browser print gives.
+  - A numbered list in a printed selection counts from 1.
+  - Test hook: `NOTIVELO_TEST_PRINT=path` writes the PDF plus `path.txt` with a readout instead of showing the dialog.
+- **Print section / notebook, All pages or Contents only (89): built.** It is in the section and notebook menus.
+  - Locked pages are skipped. A page that locks after the click is skipped too (`BuildPrintDoc` returns null).
+  - Contents only still lists locked titles, as the web's `contents.ts` does.
+- **Print task view, Ctrl+P (166): built.** It uses the existing picture of the view. For this one, the test hook writes only the readout.
+- **Ribbon (53): partly.** The Table group is now contextual (it shows while the caret is in a table), with the web's buttons and the Table tools menu. The Insert group's Table button hides while the caret is in a table. Print was already there.
+  - Still left: Page colour and Rule lines need the page-settings write. That is apple-left6's call, not yet merged.
+- **Settings > Security > Locked notes (215): partly.** `Views/SettingsView.Locked.cs`: create or change the password, the status with Lock now, and Remove from this device.
+  - Biometrics are hidden: Windows Hello needs Devon.
+  - Reset with a sign-in code is left out. The core has no call for `/locked-notes/reset/start` and `/reset`.
+- **Review fixes (58ecdfe):**
+  - Win2D text layouts and formats are now disposed.
+  - A print retries once on a lost device.
+  - A page locked after the click doesn't print.
+  - Lock now re-enables after an error.
+- **PARITY ticks:** Print section / notebook, Print task view. Not ticked: print page/PDF and Export PDF (no selectable text in the PDF), the ribbon, Locked notes.
+- **Unverified:**
+  - Everything on a real PC and against a server.
+  - The real print dialog and printers.
+  - The PDF in a real viewer: fonts, pagination and images in print.
+  - Memory for a very large section: every sheet is decoded as a `BitmapImage` for the dialog. Making this lighter costs print quality, so it is left for Devon to decide.
 
 ## 2026-11-28: left6: offline cold start finished, tray icon, close to tray, Ctrl+Alt+N quick capture (branch `rewrite/windows-left6`, from `rewrite/native` d13098a)
 

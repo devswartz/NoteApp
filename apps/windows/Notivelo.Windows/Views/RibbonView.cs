@@ -37,8 +37,15 @@ internal sealed class RibbonView : ThemedControl
         ["Increase indent"] = new("indent"),
         ["Task"] = new("convertToTask"),
         ["Table"] = new("insertTable", "{\"rows\":3,\"cols\":3,\"header\":true}"),
-        ["Add row"] = new("addRowAfter"),
-        ["Add column"] = new("addColumnAfter"),
+        ["Insert row above"] = new("addRowBefore"),
+        ["Insert row below"] = new("addRowAfter"),
+        ["Insert column left"] = new("addColumnBefore"),
+        ["Insert column right"] = new("addColumnAfter"),
+        ["Header row"] = new("toggleHeaderRow"),
+        ["Split cell"] = new("splitCell"),
+        ["Delete row"] = new("deleteRow"),
+        ["Delete column"] = new("deleteColumn"),
+        ["Delete table"] = new("deleteTable"),
     };
 
     private readonly List<(ButtonBase Button, string Tip, Spec? Spec)> _bound = new();
@@ -51,12 +58,18 @@ internal sealed class RibbonView : ThemedControl
         if (Route != AppRoute.Notes) return;
         var box = BoxTextView.Focused;
         var act = box?.Active;
+        // the Table group is contextual: it shows while the caret is in a table (the last box edited counts while a ribbon menu has the focus)
+        var ts = (box ?? BoxTextView.Target)?.TableStateNow();
+        var inTable = ts is not null; var header = ts?.HeaderRow ?? false; var split = ts?.CanSplit ?? false;
+        var tableChanged = inTable != _inTable || header != _tableHeader || split != _tableSplit;
+        _inTable = inTable; _tableHeader = header; _tableSplit = split;
+        if (tableChanged) DispatcherQueue.TryEnqueue(Rebuild);
         foreach (var (b, tip, spec) in _bound)
         {
             // a live page undoes through the core's page undo (boxes, ink, text); an offline page through the focused box
             if (tip == "Undo") { b.IsEnabled = PageView.Current?.CanUndo(true) ?? box?.CanUndo ?? false; continue; }
             if (tip == "Redo") { b.IsEnabled = PageView.Current?.CanUndo(false) ?? box?.CanRedo ?? false; continue; }
-            b.IsEnabled = box is not null;
+            b.IsEnabled = box is not null && (tip != "Split cell" || _tableSplit);
             if (b is ToggleButton t && spec?.Active is { } f) t.IsChecked = act is not null && f(act);
         }
         if (_blockButton is not null) _blockButton.IsEnabled = box is not null;
@@ -185,7 +198,7 @@ internal sealed class RibbonView : ThemedControl
         Route = route; Mode = mode; TaskView = view; Rebuild();
     }
 
-    private sealed record Item(string Icon, string Tip, bool Disabled = false, string? Word = null, bool Menu = false, bool Pressed = false, string? Bar = null, bool BlockType = false);
+    private sealed record Item(string Icon, string Tip, bool Disabled = false, string? Word = null, bool Menu = false, bool Pressed = false, string? Bar = null, bool BlockType = false, string? Id = null);
     private sealed record Group(string Name, IReadOnlyList<Item> Items);
 
     private IReadOnlyList<Group> Left() => Route switch
@@ -199,29 +212,47 @@ internal sealed class RibbonView : ThemedControl
             new("Filter", new Item[] { new("user", "Mine", Pressed: !CalendarMonthView.Everyone), new("users", "Everyone", Pressed: CalendarMonthView.Everyone), new("tag", "Tags", Menu: true), new("users-round", "Team", Menu: true) }),
         },
         AppRoute.Settings => new Group[] { new("Settings", new Item[] { new("arrow-left", "Back", Word: "Back") }) },
-        _ => new Group[]
-        {
-            new("Text", new Item[]
-            {
-                new("pilcrow", "Normal", true, Menu: true, BlockType: true), new("letter-b", "Bold", true), new("italic", "Italic", true), new("underline", "Underline", true),
-                new("strikethrough", "Strikethrough", true), new("baseline", "Text colour", true, Bar: "text"), new("highlighter", "Highlight", true, Bar: "hl"),
-                new("remove-formatting", "Clear formatting", true),
-            }),
-            new("Lists", new Item[]
-            {
-                new("list", "Bulleted list", true), new("list-ordered", "Numbered list", true), new("list-indent-decrease", "Decrease indent", true),
-                new("list-indent-increase", "Increase indent", true), new("circle-check", "Task", true, Word: "Task", Menu: true),
-            }),
-            new("Insert", new Item[]
-            {
-                new("table", "Table", true, Word: "Table"), new("image-plus", "Picture", true, Word: "Picture"), new("paperclip", "File", true, Word: "File"), new("link-2", "Link", true),
-                new("file-symlink", "Link to page", true), new("minus", "Divider", true),
-            }),
-            new("Table", new Item[] { new("between-horizontal-end", "Add row", true), new("between-vertical-end", "Add column", true), new("table", "Table tools", true, Menu: true) }),
-            new("Page", new Item[] { new("paint-bucket", "Page colour", Menu: false), new("rows-3", "Rule lines"), new("layout-template", "Templates"), new("printer", "Print") }),
-            new("View", new Item[] { new("list-tree", "Outline", Word: "Outline") }),
-        },
+        _ => NotesGroups(),
     };
+
+    /// <summary>The caret is in a table: the contextual Table group shows and the Insert group's Table button goes (the web's Toolbar.tsx). The header row's pressed state
+    /// and whether the cell can split come from the engine's table state; <see cref="RefreshStates"/> builds the ribbon again when any of the three changes.</summary>
+    private bool _inTable, _tableHeader, _tableSplit;
+
+    private IReadOnlyList<Group> NotesGroups() => new Group[]
+    {
+        new("Text", new Item[]
+        {
+            new("pilcrow", "Normal", true, Menu: true, BlockType: true), new("letter-b", "Bold", true), new("italic", "Italic", true), new("underline", "Underline", true),
+            new("strikethrough", "Strikethrough", true), new("baseline", "Text colour", true, Bar: "text"), new("highlighter", "Highlight", true, Bar: "hl"),
+            new("remove-formatting", "Clear formatting", true),
+        }),
+        new("Lists", new Item[]
+        {
+            new("list", "Bulleted list", true), new("list-ordered", "Numbered list", true), new("list-indent-decrease", "Decrease indent", true),
+            new("list-indent-increase", "Increase indent", true), new("circle-check", "Task", true, Word: "Task", Menu: true),
+        }),
+        new("Insert", (_inTable ? Array.Empty<Item>() : new Item[] { new("table", "Table", true, Word: "Table") }).Concat(new Item[]
+        {
+            new("image-plus", "Picture", true, Word: "Picture"), new("paperclip", "File", true, Word: "File"), new("link-2", "Link", true),
+            new("file-symlink", "Link to page", true), new("minus", "Divider", true),
+        }).ToList()),
+    }.Concat(_inTable ? new[] { TableGroup() } : Array.Empty<Group>()).Concat(new Group[]
+    {
+        new("Page", new Item[] { new("paint-bucket", "Page colour", Menu: false), new("rows-3", "Rule lines"), new("layout-template", "Templates"), new("printer", "Print") }),
+        new("View", new Item[] { new("list-tree", "Outline", Word: "Outline") }),
+    }).ToList();
+
+    /// <summary>The web's contextual Table group: rows and columns before and after, the header row, merge and split, deletes. The Table tools menu keeps the commands a cell
+    /// selection would give (merge with the cell below).</summary>
+    private Group TableGroup() => new("Table", new Item[]
+    {
+        new("between-horizontal-start", "Insert row above", true), new("between-horizontal-end", "Insert row below", true, Id: "ribbon-add-row"),
+        new("between-vertical-start", "Insert column left", true), new("between-vertical-end", "Insert column right", true, Id: "ribbon-add-column"),
+        new("panel-top", "Header row", true, Pressed: _tableHeader), new("table-cells-merge", "Merge cells", true), new("table-cells-split", "Split cell", !_tableSplit),
+        new("rows-3", "Delete row", true), new("columns-3", "Delete column", true), new("trash", "Delete table", true),
+        new("table", "Table tools", true, Menu: true),
+    });
 
     /// <summary>The Tasks view's filters and groups as pressed buttons (the choices live in the Tasks view, per view on the device).</summary>
     public Func<TaskViewState?>? TaskState { get; set; }
@@ -391,7 +422,7 @@ internal sealed class RibbonView : ThemedControl
 
         ButtonBase b;
         Specs.TryGetValue(it.Tip, out var spec);
-        var custom = it.Tip is "Clear formatting" or "Link to page" or "Divider" or "Text colour" or "Highlight" or "Table tools";
+        var custom = it.Tip is "Clear formatting" or "Link to page" or "Divider" or "Text colour" or "Highlight" or "Table tools" or "Merge cells";
         var editing = Route == AppRoute.Notes && (spec is not null || custom || it.Tip is "Undo" or "Redo" or "Picture" or "File");
         if (it.Pressed || spec?.Active is not null)
             b = new ToggleButton { Style = Ui.Style("RibbonToggleStyle"), IsChecked = it.Pressed };
@@ -411,18 +442,18 @@ internal sealed class RibbonView : ThemedControl
             else if (it.Tip is "Picture" or "File")
             {
                 // the dialog opens at the focused box's caret; the box is held now because the dialog takes the window's focus
-                Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(b, "ribbon-" + PopupMenu.Slug(it.Tip));
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(b, it.Id ?? "ribbon-" + PopupMenu.Slug(it.Tip));
                 var picture = it.Tip == "Picture";
                 b.Click += (_, _) => { if (BoxTextView.Focused is { } box) _ = box.PickMediaAsync(picture); };
             }
             else if (spec is not null)
             {
-                Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(b, "ribbon-" + PopupMenu.Slug(it.Tip));
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(b, it.Id ?? "ribbon-" + PopupMenu.Slug(it.Tip));
                 b.Click += (_, _) => { BoxTextView.Focused?.RunCommand(spec.Command, spec.Args); BoxTextView.Focused?.Focus(FocusState.Programmatic); };
             }
             else if (custom)
             {
-                Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(b, "ribbon-" + PopupMenu.Slug(it.Tip));
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(b, it.Id ?? "ribbon-" + PopupMenu.Slug(it.Tip));
                 var tip = it.Tip;
                 if (tip == "Text colour") ((Button)b).Flyout = TextColourMenu();
                 else if (tip == "Highlight") ((Button)b).Flyout = TextColourMenu(highlight: true);
@@ -430,7 +461,7 @@ internal sealed class RibbonView : ThemedControl
                 else b.Click += (_, _) =>
                 {
                     var box = BoxTextView.Focused;
-                    if (tip == "Clear formatting") box?.ClearFormatting(); else box?.RibbonInsert(tip == "Divider" ? "divider" : "page-link");
+                    if (tip == "Clear formatting") box?.ClearFormatting(); else if (tip == "Merge cells") box?.MergeCells(); else box?.RibbonInsert(tip == "Divider" ? "divider" : "page-link");
                     box?.Focus(FocusState.Programmatic);
                 };
             }

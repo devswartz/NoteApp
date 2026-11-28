@@ -896,6 +896,18 @@ internal sealed partial class BoxTextView
         catch (Exception e) { Log("copy", e); }
     }
 
+    /// <summary>The selected text as the editor's clipboard HTML (what Copy would put on the clipboard), or null when nothing is selected. Print selection reads it.</summary>
+    public string? SelectionHtml()
+    {
+        try
+        {
+            if (!Interactive || _r!.View.Selection.Anchor == _r.View.Selection.Head) return null;
+            var d = _session.Copy();
+            return d.Html.Length > 0 ? d.Html : null;
+        }
+        catch (Exception) { return null; }
+    }
+
     public async Task PasteAsync(bool plain)
     {
         if (!Interactive) return;
@@ -934,6 +946,10 @@ internal sealed partial class BoxTextView
         f.Items.Add(Item("Cut", () => CopyCut(true), has, "Ctrl+X"));
         f.Items.Add(Item("Copy", () => CopyCut(false), has, "Ctrl+C"));
         f.Items.Add(Item("Paste", () => _ = PasteAsync(false), true, "Ctrl+V"));
+        f.Items.Add(new MenuFlyoutSeparator());
+        var printSel = Item("Print selection", () => Notivelo.Windows.Views.PageView.Current?.PrintSelectionOnly(), has, "");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(printSel, "ctx-print-selection");
+        f.Items.Add(printSel);
         f.Items.Add(new MenuFlyoutSeparator());
         f.Items.Add(Item("Select all", () => { _session.Key("Mod+a"); Render(); }, true, "Ctrl+A"));
         f.Items.Add(new MenuFlyoutSeparator());

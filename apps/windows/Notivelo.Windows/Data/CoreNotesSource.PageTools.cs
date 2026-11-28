@@ -171,7 +171,7 @@ internal sealed partial class CoreNotesSource
 
     // ---- locked pages ----
 
-    public LockInfo LockState => new(_lock?.HasPassword ?? false, _lock?.Unlocked ?? false);
+    public LockInfo LockState => new(_lock?.HasPassword ?? false, _lock?.Unlocked ?? false, (int)(_lock?.LockedPages ?? 0), _lock?.Devices.Select(d => new LockDevice(d.Id, d.Label is { Length: > 0 } l ? l : "A device")).ToList());
 
     private bool IsLockedPage(string pageId) => _tree?.Pages.FirstOrDefault(p => p.Id == pageId)?.Locked == true;
     private bool PageLockedNow(string pageId) => IsLockedPage(pageId) && _lock?.Unlocked != true;
@@ -205,6 +205,8 @@ internal sealed partial class CoreNotesSource
     }
 
     public Task<string?> SetLockPassword(string password, string? current) => Lock(c => c.SetLockedNotesPassword(password, current));
+
+    public Task<string?> RemoveLockDevice(string deviceId) => Lock(c => { c.RemoveUnlockDevice(deviceId); return null; });
 
     public async Task<string?> UnlockLocked(string password)
     {

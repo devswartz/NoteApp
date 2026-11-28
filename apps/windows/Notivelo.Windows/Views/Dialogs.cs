@@ -96,6 +96,24 @@ internal static class Dialogs
         ok.Loaded += (_, _) => cancel.Focus(FocusState.Programmatic);
     }
 
+    /// <summary>A question with two answers (the web's chooseDialog): <paramref name="pick"/> gets true for the confirm button and false for the other; Escape answers neither.</summary>
+    public static void Choose(OverlayHost host, string title, string body, string confirmText, string otherText, Action<bool> pick)
+    {
+        Brush B(string k) => ThemeBrushes.Get(k, host);
+        var panel = new StackPanel { Spacing = 8 };
+        panel.Children.Add(Ui.Text(title, 16, B("Text"), 650).With(t => { t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.None; }));
+        panel.Children.Add(Ui.Text(body, 13.5, B("Text2")).With(t => { t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.None; }));
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, HorizontalAlignment = HorizontalAlignment.Right, Margin = new Thickness(0, 8, 0, 0) };
+        var other = Btn(host, otherText, false, id: "choose-secondary");
+        var ok = Btn(host, confirmText, true, id: "choose-primary");
+        row.Children.Add(other); row.Children.Add(ok);
+        panel.Children.Add(row);
+        var layer = host.Show(Card(host, 400, panel), HorizontalAlignment.Center, VerticalAlignment.Top, new Thickness(0, 140, 0, 0));
+        ok.Click += (_, _) => { layer.Close(); pick(true); };
+        other.Click += (_, _) => { layer.Close(); pick(false); };
+        ok.Loaded += (_, _) => ok.Focus(FocusState.Programmatic);
+    }
+
     /// <summary>One destination of the "Move to…" picker: a label only (not pickable: a notebook when moving a page) or a row to pick, indented by depth.</summary>
     internal sealed record Dest(string Label, int Depth, bool Pickable, string NotebookId, string? SectionId, bool Current = false);
 

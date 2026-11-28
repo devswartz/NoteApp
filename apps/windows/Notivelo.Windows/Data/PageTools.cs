@@ -35,7 +35,10 @@ public sealed record MemberInfo(string Id, string Name, string Email, string Col
 public sealed record SharedPageInfo(string Id, string Title, string? Icon, string WorkspaceId, string WorkspaceName, bool CanEdit, string? SharedBy);
 
 /// <summary>The locked-pages state of this sign-in: a password is set, and the locked pages are open now.</summary>
-public sealed record LockInfo(bool HasPassword, bool Unlocked);
+public sealed record LockInfo(bool HasPassword, bool Unlocked, int LockedPages = 0, IReadOnlyList<LockDevice>? Devices = null);
+
+/// <summary>A device that unlocks the locked pages with biometrics (the web, iPhone or Mac apps register them; this app has no Windows Hello yet).</summary>
+public sealed record LockDevice(string Id, string Label);
 
 /// <summary>The pure rules of the page tools.</summary>
 public static class PageToolRules
@@ -58,6 +61,16 @@ public static class PageToolRules
         var host = parts[1];
         return host.Contains('.') && !host.StartsWith('.') && !host.EndsWith('.');
     }
+
+    /// <summary>The locked-notes password row of Settings > Security (the web's LockedNotesSettings): "Set · 3 locked pages", or what to expect when none is set.</summary>
+    public static string PasswordLine(bool hasPassword, int lockedPages) =>
+        hasPassword ? $"Set · {lockedPages} locked page{(lockedPages == 1 ? "" : "s")}" : "Not set yet. You’ll be asked to create one when you first lock a page.";
+
+    public static string PasswordButton(bool hasPassword) => hasPassword ? "Change…" : "Create…";
+
+    /// <summary>"Status on this device": unlocked or not, and when locked pages lock again (this app: after 5 idle minutes and on sign-out; there is no background state to lock on).</summary>
+    public static string StatusLine(bool unlocked) =>
+        (unlocked ? "Unlocked. " : "Locked: open a locked page to unlock. ") + "Locked pages lock again after 5 minutes without activity, and when you sign out.";
 
     /// <summary>The locked-pages password: 6 to 72 bytes (the core's rule). Null when fine.</summary>
     public static string? PasswordProblem(string first, string again)

@@ -1,3 +1,4 @@
+using Notivelo.Windows.Text;
 namespace Notivelo.Windows.Data;
 
 /// <summary>
@@ -210,6 +211,8 @@ public interface INotesSource
     LockInfo LockState => new(true, true);
     /// <summary>Set the locked-pages password (or change it: <paramref name="current"/> is then required).</summary>
     Task<string?> SetLockPassword(string password, string? current) => Task.FromResult<string?>("Not available.");
+    /// <summary>Stop a registered device (biometrics on the web, iPhone or Mac) unlocking the locked pages.</summary>
+    Task<string?> RemoveLockDevice(string deviceId) => Task.FromResult<string?>("Not available.");
     Task<string?> UnlockLocked(string password) => Task.FromResult<string?>("Not available.");
     Task<string?> LockPage(string pageId) => Task.FromResult<string?>("Not available.");
     Task<string?> RemovePageLock(string pageId, string password) => Task.FromResult<string?>("Not available.");
@@ -218,6 +221,8 @@ public interface INotesSource
 
     /// <summary>The page as Markdown (the core's page_markdown over the open page; the sample writes it from its blocks).</summary>
     Task<PageToolResult<string>> ExportMarkdown(string pageId) => Task.FromResult(PageToolResult<string>.Fail("Not available."));
+    /// <summary>The page as a print document (title block, boxes, task lines, ink) for Print and Save as PDF: the open page's live document or the stored copy; null when it can't be read.</summary>
+    Task<PrintPageDoc?> BuildPrintDoc(string pageId) => Task.FromResult<PrintPageDoc?>(null);
     /// <summary>Set (or with null remove) the page's icon emoji.</summary>
     Task<string?> SetPageIcon(string pageId, string? icon) => Task.FromResult<string?>("Not available.");
 
