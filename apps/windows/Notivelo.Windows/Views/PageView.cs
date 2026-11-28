@@ -170,7 +170,7 @@ internal sealed partial class PageView : ThemedControl
     private RuleLines _rules;
 
     private string Signature(NotePage p) =>
-        string.Join("|", _source.IsOffline, p.Title, p.EditedLine, p.State, p.StateMessage, p.Colour, p.Rules, p.OpenTasks, p.Comments, p.Locked, p.Emoji,
+        string.Join("|", _source.IsOffline, p.Title, p.EditedLine, p.State, p.StateMessage, p.Colour, p.Rules, p.OpenTasks, p.Comments, p.Locked, p.Emoji, p.Trashed, p.CanEdit,
             string.Join(";", p.Boxes.Where(b => b.Field is null).Select(b => $"@{b.X},{b.Y},{b.Width},{b.Wide}")));
 
     protected override UIElement Build()
@@ -500,6 +500,7 @@ internal sealed partial class PageView : ThemedControl
             var t = Ui.Text(shown, 36, B("Text"), 700, lineHeight: 43.2, tracking: -0.025);
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(t, "page-title");
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(t, shown);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(t, Notivelo.Windows.Text.PageSettingsRules.Readout(page.Colour, page.Rules, page.Trashed, page.CanEdit));
             if (canRename) t.Tapped += (_, _) => Edit();
             host.Child = t;
         }
@@ -561,6 +562,7 @@ internal sealed partial class PageView : ThemedControl
         {
             // a way back to the Trash list (Apple's top bar of a trashed page)
             crumbs.Tapped += (_, _) => Host?.OpenTrash();
+            crumbs.Background = new SolidColorBrush(Colors.Transparent); crumbs.HorizontalAlignment = HorizontalAlignment.Left;
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(crumbs, "trash-crumb");
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(crumbs, "Back to the Trash");
         }

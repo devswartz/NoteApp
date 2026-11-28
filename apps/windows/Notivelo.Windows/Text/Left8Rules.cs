@@ -32,6 +32,9 @@ internal static class PageSettingsRules
 
     public static bool Ruled(RuleLines r) => r != RuleLines.None;
 
+    /// <summary>What the page title reports to the UI tests: the settings it shows and whether it can be changed.</summary>
+    public static string Readout(PageColour c, RuleLines r, bool trashed, bool canEdit) => $"colour={ColourName(c)};rules={RulesName(r)};trashed={(trashed ? 1 : 0)};edit={(canEdit && !trashed ? 1 : 0)}";
+
     /// <summary>A y position on the grid: the nearest whole unit, never negative (the web's snapY).</summary>
     public static double SnapY(double y, double unit = RuleUnit) => Math.Max(0, Math.Round(y / unit, MidpointRounding.AwayFromZero) * unit);
 
