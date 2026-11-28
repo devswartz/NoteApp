@@ -83,7 +83,7 @@ struct ContentsNode {
 
         let out = NSMutableData()
         var media = CGRect(x: 0, y: 0, width: 612, height: 792)
-        guard let consumer = CGDataConsumer(data: out), let ctx = CGContext(consumer: consumer, mediaBox: &media, nil) else { return nil }
+        guard let consumer = CGDataConsumer(data: out as CFMutableData), let ctx = CGContext(consumer: consumer, mediaBox: &media, nil) else { return nil }
         let setter = CTFramesetterCreateWithAttributedString(text)
         let area = CGPath(rect: media.insetBy(dx: 54, dy: 54), transform: nil)
         var start = 0
@@ -130,6 +130,7 @@ extension Shell {
 
     func printContainer(_ kind: TreeKind, _ id: String, contentsOnly: Bool, _ session: SessionModel) {
         sheet = nil
+        if session.preview { notYet("Printing"); return }
         guard let tree = session.shownTree, let node = ContentsNode.of(kind, id, tree) else { return }
         if contentsOnly {
             guard !node.children.isEmpty else { say("This \(kind.rawValue) has nothing to list yet"); return }

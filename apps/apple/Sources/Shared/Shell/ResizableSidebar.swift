@@ -34,6 +34,9 @@ struct ResizableSidebar: View {
                 if inside { NSCursor.resizeLeftRight.push() } else { NSCursor.pop() }
                 #endif
             }
+            #if os(macOS)
+            .onDisappear { if hovering { NSCursor.pop(); hovering = false } }
+            #endif
             .onTapGesture(count: 2) { stored = Self.standard }
             .gesture(
                 DragGesture(minimumDistance: 1, coordinateSpace: .global)
