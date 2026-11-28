@@ -12,6 +12,9 @@ public sealed record NotificationPrefs(string TimeZone, bool EmailEnabled, strin
 /// <summary>What to change: a field left null stays as it is.</summary>
 public sealed record NotificationChange(string? TimeZone = null, bool? EmailEnabled = null, string? DefaultReminderTime = null, bool? DigestEnabled = null, string? DigestTime = null);
 
+/// <summary>The zip "Export my data" makes and the name to save it under.</summary>
+public sealed record ExportedData(byte[] Bytes, string FileName);
+
 public sealed record ConnectedAppInfo(string ClientId, string Name, string Access, string ConnectedAt, string? LastUsed);
 
 /// <summary>The outcome of an account call: the value, or one quiet reason. <see cref="Offline"/> (no server) is not an error to shout about;

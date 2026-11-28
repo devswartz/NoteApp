@@ -67,7 +67,7 @@ public sealed partial class ShellView : UserControl
         Grid.SetRowSpan(_overlay, 2);
         _host = new ShellHost(source, _overlay)
         {
-            OpenPage = id => { _overlay.CloseAll(); _pageId = id; _route = AppRoute.Notes; Refresh(); },
+            OpenPage = id => { _overlay.CloseAll(); _pageId = id; _shownTrashed = _source.IsTrashedPage(id) ? id : null; _route = AppRoute.Notes; Refresh(); },
             OpenTask = id => TaskSheet.Show(_host!, id),
             OpenSearch = () => { if (!_overlay.IsOpen) SearchPalette.Show(_host!); },
             OpenTrash = () => TrashDialog.Show(_host!),
@@ -125,7 +125,7 @@ public sealed partial class ShellView : UserControl
         _rail.ThemeSelected += m => SetTheme(m);
         _sidebar.PageSelected += id => { _pageId = id; _route = AppRoute.Notes; Refresh(); };
         _page.TaskOpened += id => _host.OpenTask(id);
-        _page.PageOpened += id => { _pageId = id; _route = AppRoute.Notes; Refresh(); };
+        _page.PageOpened += id => { _pageId = id; _shownTrashed = _source.IsTrashedPage(id) ? id : null; _route = AppRoute.Notes; Refresh(); };
         _rail.WorkspaceSelected += id => { if (id == _source.CurrentWorkspaceId) return; _pageId = null; _source.SelectWorkspace(id); Refresh(); };
         // The source loads and syncs in the background and says so here (always on the UI thread).
         _source.Changed += (_, _) => Refresh();
@@ -298,6 +298,9 @@ public sealed partial class ShellView : UserControl
     }
 
     // Dev hook (NOTIVELO_PAGE=<part of a title>): open that page as soon as the tree has loaded.
+    /// <summary>The page the person opened from the Trash (or from a task): it stays shown, read-only, though it is no longer in the tree.</summary>
+    private string? _shownTrashed;
+
     private string? _devPage = Environment.GetEnvironmentVariable("NOTIVELO_PAGE");
 
     private void Refresh()
@@ -308,7 +311,8 @@ public sealed partial class ShellView : UserControl
             if (hit.Page is not null) { _pageId = hit.Page.Id; _route = AppRoute.Notes; _devPage = null; }
         }
         // a page that was deleted (or moved to the Trash) is no longer the one shown
-        if (_pageId is not null && _source.CanEditTree && !_source.Loading && _source.PageTitleOf(_pageId) is null) _pageId = null;
+        if (_pageId is not null && _source.CanEditTree && !_source.Loading && _source.PageTitleOf(_pageId) is null
+            && !(_shownTrashed == _pageId && _source.IsTrashedPage(_pageId))) _pageId = null;
         // The page is open (a live page) only while it is shown; leaving the Notes view closes it.
         _source.OpenPage(_route == AppRoute.Notes ? _pageId : null);
         _rail.SetRoute(_route);

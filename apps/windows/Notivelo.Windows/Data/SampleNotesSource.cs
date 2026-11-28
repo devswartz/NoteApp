@@ -227,7 +227,7 @@ public sealed partial class SampleNotesSource : INotesSource
     public IReadOnlyList<(string Id, string Label, string Detail, string? ColorHex)> People(string query) =>
         new (string, string, string, string?)[] { ("u1", "Demo User", "demo@example.com", "#6366f1"), ("u2", "Sam Rivera", "sam@example.com", "#14b8a6"), ("u3", "Priya Nair", "priya@example.com", "#ec4899") }
             .Where(p => query.Length == 0 || p.Item2.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
-    public NotePage? GetPage(string pageId) => Overlay(_pages.GetValueOrDefault(pageId));
+    public NotePage? GetPage(string pageId) => Overlay(_pages.GetValueOrDefault(pageId) ?? _trashedPages.GetValueOrDefault(pageId));
 
     public TaskCounts GetTaskCounts() => new(3, true, 15, 7);
 

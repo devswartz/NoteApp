@@ -174,6 +174,28 @@ internal sealed class AppSession
 
     /// <summary>"I've verified, continue": ask the server again (the kept sign-in carries the user as it is now). Calls <paramref name="done"/> on the UI thread with a
     /// sentence to show, or null when the address is confirmed (the app follows).</summary>
+    /// <summary>"Resend email": a new confirmation link (the older one stops working). Calls <paramref name="done"/> on the UI thread; the server allows one a minute and five an hour,
+    /// and a 429 starts the same wait as a send. When the address was confirmed meanwhile it asks again, so the app takes over.</summary>
+    public async void ResendVerification(Action<Notivelo.Windows.Text.ResendOutcome> done)
+    {
+        var email = User?.Email ?? "";
+        if (Preview) { await Task.Delay(150); done(new(Info: Notivelo.Windows.Text.ResendRules.Sent(email), Cooldown: Notivelo.Windows.Text.ResendRules.CooldownSeconds)); return; }
+        var core = _core;
+        try
+        {
+            var already = await RunAsync(core, c => c.ResendVerification());
+            if (core != _core) return;
+            if (already) { RecheckEmail(message => done(new(Info: message, Verified: message is null))); return; }
+            done(new(Info: Notivelo.Windows.Text.ResendRules.Sent(email), Cooldown: Notivelo.Windows.Text.ResendRules.CooldownSeconds));
+        }
+        catch (Exception e)
+        {
+            if (core != _core) return;
+            var status = e is N.CoreException.Server s ? (int?)s.status : null;
+            done(new(Error: e is N.CoreException.Server { message: { Length: > 0 } m } ? m : ErrorText.Message(e), Cooldown: Notivelo.Windows.Text.ResendRules.CooldownAfterError(status)));
+        }
+    }
+
     public async void RecheckEmail(Action<string?> done)
     {
         const string NotYet = "Not confirmed yet. Open the link in the email we sent, then try again.";

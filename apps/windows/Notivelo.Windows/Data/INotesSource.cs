@@ -361,6 +361,16 @@ public interface INotesSource
     }
     void BulkDeleteTasks(IReadOnlyList<string> ids) { foreach (var id in ids) DeleteTask(id); }
 
+    // ---- left8: feedback, export my data and a page in the Trash (apple-left6's core calls; online only) ----
+    /// <summary>"Send feedback" (1 to 4000 characters, five an hour): <paramref name="page"/> is the in-app path the person is on. Null: sent; else a sentence.</summary>
+    Task<string?> SendFeedback(string message, string? page) => Task.FromResult<string?>("Sending feedback isn't available here.");
+    /// <summary>"Export my data": the zip of everything the person owns, with the name the server suggests.</summary>
+    Task<AccountResult<ExportedData>> ExportMyData() => Task.FromResult(AccountResult<ExportedData>.Off());
+    /// <summary>The page is one of the workspace's pages in the Trash (it opens read-only; its tasks stay usable).</summary>
+    bool IsTrashedPage(string pageId) => false;
+    /// <summary>Put a trashed page back (its notebook may be in the Trash too: the server says so). On success the page opens editable; <c>Note</c> says where it went when its old place was gone.</summary>
+    Task<TreeResult> RestoreTrashedPage(string pageId) => Task.FromResult(new TreeResult(Error: "Not available."));
+
     TaskCounts GetTaskCounts();
     TodayStats GetTodayStats();
     string TasksSubtitle(TaskViewKind view);

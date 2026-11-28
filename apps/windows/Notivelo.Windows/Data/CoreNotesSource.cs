@@ -146,6 +146,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
 
     private void Rebuild()
     {
+        RefreshTrashedPages();
         if (_tree is null) { _notebooks = Array.Empty<Notebook>(); return; }
         var open = _tasks.Where(t => !t.Done && t.PageId is not null).GroupBy(t => t.PageId!).ToDictionary(g => g.Key, g => g.Count());
         Section Build(N.Section s)
@@ -167,6 +168,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
     private string PageTitle(string id)
     {
         var t = _tree?.Pages.FirstOrDefault(p => p.Id == id)?.Title;
+        if (t is null && _trashed.TryGetValue(id, out var tt)) t = tt;
         return string.IsNullOrEmpty(t) ? "Untitled" : t;
     }
 
@@ -215,7 +217,9 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         _info = null; _attempts = 0; _stateMessage = null;
         _state = PageState.Connecting;
         _gen++;
-        if (pageId is not null) { StartOpen(); _ = LoadComments(pageId); }
+        _openTrashed = pageId is not null && IsTrashedPage(pageId); _trashedDoc = null;
+        if (_openTrashed) StartTrashed();
+        else if (pageId is not null) { StartOpen(); _ = LoadComments(pageId); }
     }
 
     /// <summary>Close the page's connection off the UI thread (close may wait for the socket thread).</summary>
@@ -687,6 +691,13 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         var settings = live ? _info?.Settings : null;
         if (meta is null)
         {
+            if (IsTrashedPage(pageId))
+            {
+                var tt = _trashed[pageId];
+                return new NotePage(pageId, tt.Length == 0 ? "Untitled" : tt, "In the Trash", "Trash", "#71717a", Array.Empty<string>(),
+                    ParseColour(settings?.Color), ParseRules(settings?.Rules), boxes, _tasks.Count(x => !x.Done && x.PageId == pageId), 0,
+                    live ? _state : PageState.Connecting, live ? _stateMessage : null, false, null, false, true);
+            }
             // a page someone shared with you, from another workspace (or one not in this tree): its words come from the shared list
             if (_shared.FirstOrDefault(s => s.Id == pageId) is not { } sh) return null;
             return new NotePage(pageId, sh.Title.Length == 0 ? "Untitled" : sh.Title, sh.SharedBy is null ? "Shared with you" : "Shared by " + sh.SharedBy, sh.WorkspaceName, "#6366f1", Array.Empty<string>(),
@@ -738,6 +749,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         var due = Due(t);
         var (label, tone) = DueText(due, today);
         var page = t.PageId is null ? null : _tree?.Pages.FirstOrDefault(p => p.Id == t.PageId)?.Title;
+        if (page is null && t.PageId is not null && IsTrashedPage(t.PageId)) page = (_trashed[t.PageId].Length == 0 ? "Untitled" : _trashed[t.PageId]) + " (in Trash)";
         var teamId = _details.GetValueOrDefault(t.Id)?.TeamId;
         var team = teamId is null ? null : _teams.FirstOrDefault(x => x.Id == teamId)?.Name;
         var who = t.AssigneeId is null ? null : t.AssigneeId == _user.Id ? Workspace.UserInitials : _members.FirstOrDefault(m => m.Id == t.AssigneeId) is { } mm ? Initials(mm.Name, mm.Email) : null;
@@ -1007,6 +1019,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         try
         {
             var list = await _session.CallAsync(c => c.Trash(ws));
+            if (ws == _wsId) foreach (var e in list) if (e.Kind == N.TrashKind.Page) _trashed[e.Id] = e.Name;
             return new TrashList(list.Select(e => new TrashItem(
                 e.Kind == N.TrashKind.Notebook ? TreeKind.Notebook : e.Kind == N.TrashKind.Section ? TreeKind.Section : TreeKind.Page,
                 e.Id, e.Name.Length == 0 ? "Untitled" : e.Name, e.Path, e.DeletedByName ?? "", (int)e.DaysLeft, e.Icon)).ToList());

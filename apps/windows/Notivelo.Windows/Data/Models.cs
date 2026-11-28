@@ -38,7 +38,7 @@ public sealed record WorkspaceInfo(string Id, string Name, string Role);
 public sealed record NotePage(
     string Id, string Title, string EditedLine, string NotebookName, string NotebookColorHex, IReadOnlyList<string> SectionPath,
     PageColour Colour, RuleLines Rules, IReadOnlyList<CanvasBox> Boxes, int OpenTasks, int Comments,
-    PageState State = PageState.Live, string? StateMessage = null, bool Locked = false, string? Emoji = null, bool CanEdit = true);
+    PageState State = PageState.Live, string? StateMessage = null, bool Locked = false, string? Emoji = null, bool CanEdit = true, bool Trashed = false);
 
 public enum DueTone { None, Overdue, Today, Soon, Later }
 
