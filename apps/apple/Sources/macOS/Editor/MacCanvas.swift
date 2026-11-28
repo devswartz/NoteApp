@@ -135,6 +135,8 @@ final class MacCanvasView: NSView {
     var decor: [String: TaskDecor] = [:]
     var notify: ((String) -> Void)?
     var onZoom: ((Double) -> Void)?
+    /// Ticks or unticks the task whose circle was clicked (nil: circles are not clickable).
+    var onTaskToggle: ((String) -> Void)?
     private var shownID: String?
     private var shownTasks: [String: TaskLine] = [:]
     private var shownTitles: [String: String] = [:]
