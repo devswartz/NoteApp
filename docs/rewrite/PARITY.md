@@ -29,14 +29,14 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 |---|---|---|---|---|---|---|---|
 | Sign in (email + password) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `POST /auth/login`, refresh tokens (`/auth/refresh`) |
 | Create account (open sign-up) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `/auth/register`; `/login?mode=register&email=…` prefill (web) |
-| Email confirmation screen (Check your email, Resend, I've verified, Sign out) | ● | ● | ● | ● | ● | ● | `CheckEmail.tsx`, `VerifyEmail.tsx`; unconfirmed accounts deleted after 7 days |
+| Email confirmation screen (Check your email, Resend, I've verified, Sign out) | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | `CheckEmail.tsx`, `VerifyEmail.tsx`; unconfirmed accounts deleted after 7 days; native Resend has a 60 s countdown (round 34) |
 | Forgot / reset password | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | email link opens web `ResetPassword` |
 | Sign-in kept securely | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ◐ | mobile: secure storage plugin (Keychain/Keystore); desktop: system keychain (`secure.rs`); web: browser storage |
 | Release builds locked to app.notiveloapp.com; internal builds have hidden "Change server…" | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | — | `src/platform/serverUrl.ts`, desktop `config.rs` |
 | Profile: name, avatar colour | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | Settings → Profile |
 | Change password | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `POST /me/password` |
 | Delete account (preview of consequences, password) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `GET /auth/account/deletion-preview`, `DELETE /auth/account`; required by App Review |
-| Export my data | ● | ● | ● | ● | ● | ● | `GET /me/export` |
+| Export my data | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | `GET /me/export` |
 | Privacy, Terms, Support links | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | sign-in screen and Settings → About |
 | Sign out | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
 | Invite link: open, accept, join workspace | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `/invites/:token`; universal links on iOS |
@@ -58,7 +58,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Floating formatting toolbar (phones) | — | ● ✓ | — | — | ● | ◐ | |
 | Undo/Redo buttons in note top bar (phones) | — | ● ✓ | — | — | ● ✓ | ◐ | v1.5.13, screens ≤760 px |
 | Command palette ⌘K (search + commands) | ● | ● | ● ✓ | ● | ● | ● | `CommandPalette.tsx`, `shell/commands.tsx` |
-| Keyboard shortcut overlay (?) | ● | ◐ | ● ✓ | ● ✓ | ◐ | ● | phones only with a keyboard |
+| Keyboard shortcut overlay (?) | ● ✓ | ◐ | ● ✓ | ● ✓ | ◐ | ● | phones only with a keyboard; native "?" key on iPad and Mac (round 34); iPhone unticked |
 | F6 region cycling | ● | — | ● | ● | — | ● | `useF6Regions.ts` |
 | Swipe actions on rows | ● ✓ | ● ✓ | — | — | ● | ◐ | `SwipeRow.tsx` *(verify which rows)* |
 | Toasts with Undo | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
@@ -68,7 +68,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Themes: Light, Dark, Hybrid (default), System | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | native window theme on desktop (`theme.rs`) |
 | Accent colour (8, per device) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | Settings → Appearance |
 | Get the apps page | — | — | — | — | — | ● | Settings → Get the apps (browser only) |
-| Send feedback (≤4000 chars, 5/hour) | ● | ● | ● | ● | ● | ● | `POST /feedback` |
+| Send feedback (≤4000 chars, 5/hour) | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | `POST /feedback` |
 | Error reporting | ● | ● | ● | ● | ● | ● | `POST /client-errors` |
 
 ## 3. Notebooks, sections, pages (tree)
@@ -85,7 +85,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Notebook shared vs private, share with people | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `PUT /notebooks/:id/shares` |
 | Delete to Trash (60 days) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
 | Trash: list, restore, delete forever, empty | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `TrashView.tsx`, `/trash` routes |
-| Tasks of a page in Trash stay usable; page opens read-only with Restore | ● | ● | ● | ● | ● | ● | v1.5.12 |
+| Tasks of a page in Trash stay usable; page opens read-only with Restore | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | v1.5.12 |
 | Print section / notebook (All pages, Contents only) | ● | ● | ● | ● | ● | ● | native print dialog |
 
 ## 4. Page canvas and editor
@@ -120,8 +120,8 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Copy keeps formatting; paste rich text and Markdown | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `clipboardOut.ts`, `markdownUtils.ts` |
 | Outline / table of contents beside long pages | ● ✓ | ○ | ● ✓ | ● ✓ | ○ | ● | `Outline.tsx` *(verify phone)* |
 | Full width option | ● | — | ● | ● | — | ● | |
-| Page colour | ● | ● | ● | ● | ● | ● | syncs, in templates and versions |
-| Rule lines / grid with snapping | ● | ● | ● | ● | ● | ● | `ruleGrid.ts` |
+| Page colour | ● ✓ | ● | ● ✓ | ● | ● | ● | syncs, in templates and versions; native: ribbon Page group menus (iPad, Mac); iPhone has no ribbon, so not ticked (round 34) |
+| Rule lines / grid with snapping | ● ✓ | ● | ● ✓ | ● | ● | ● | `ruleGrid.ts`; native: ribbon Page group menus (iPad, Mac); iPhone not ticked |
 | Spellcheck | ● | ● | ● ✓ | ◐ | ● | ● | Mac app: native spelling (`spelling.rs`); else system/browser |
 | Print page, print selection; Save as PDF | ● | ● | ● | ● | ● | ● | `print/`, `PrintSelectionMenu.tsx`; iOS via native `print` plugin method |
 | Export page (Markdown / PDF) | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | `exportPage.ts`, `collabExport.ts` |
@@ -163,7 +163,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Filters (tag, team, assignee, section, status…), sort, group; filter bar with Clear | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `FilterChips.tsx`, `ViewFilterBar.tsx` |
 | Assignee menus grouped by team (subteams nested) | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | `assigneeGroups.ts` |
 | Saved views (server, optionally shared) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `/workspaces/:id/task-views` |
-| Keyboard: J/K, X/Space, D, A, 1–4, R/F2, ↵, S, ⌘A, Esc | ● | ◐ | ● | ● ✓ | ◐ | ● | with a hardware keyboard |
+| Keyboard: J/K, X/Space, D, A, 1–4, R/F2, ↵, S, ⌘A, Esc | ● | ◐ | ● | ● ✓ | ◐ | ● | with a hardware keyboard; native R / F2 on task rows done (round 34, F2 on iPad unverified), rest of the row not ticked |
 | Bulk select and bulk bar (complete, reschedule, assign, priority, delete; one Undo) | ● | ◐ | ● | ● ✓ | ◐ | ● | `BulkBar.tsx`, `selection.ts` |
 | Inline rename, complete with Undo | ● | ● | ● | ● ✓ | ● | ● | |
 | Recurrence (every N days/weeks on days, monthly by date or nth weekday, last, until, count, after completion) | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | `RecurrencePicker.tsx`; same task moves to next date |
@@ -214,7 +214,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Feature | iPad | iPhone | Mac | Windows | Android | Web | Notes |
 |---|---|---|---|---|---|---|---|
 | Lock / unlock a private page (locked, not encrypted) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `LockedNotes.tsx`, `/pages/:id/lock` |
-| One password unlocks all locked pages on the device; keepalive / auto-lock | ● ✓ | ● ✓ | ● | ● ✓ | ● | ● | `/locked-notes/unlock`, `/keepalive` |
+| One password unlocks all locked pages on the device; keepalive / auto-lock | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `/locked-notes/unlock`, `/keepalive` |
 | Face ID / Touch ID / fingerprint unlock (device registration) | ● ✓ | ● ✓ | ○ | ○ | ● | ○ | `/locked-notes/devices`; Face ID untested on device |
 | Settings → Security → Locked notes: create / change password, biometrics on/off, reset with sign-in password + code | ● | ● | ● | ● | ● | ● | |
 | App lock with Face ID / fingerprint | ● | ● | ○ | ○ | ● | ○ | `AppLockSettings.tsx`, ⌘K → Lock app |
@@ -249,7 +249,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 |---|---|---|---|---|---|---|---|
 | Share sheet / share target: Add as task, Save as note (Inbox section) | ● ✓ | ● ✓ | ○ | ○ | ● | ○ | iOS ShareExtension + App Group `group.com.devswartz.notivelo`; Android SEND intent |
 | Home-screen Today widget | ● ✓ | ● ✓ | ○ | ○ | ● | — | iOS TodayWidget (WidgetKit), Android `TodayWidgetProvider` |
-| Haptics | ● | ● | — | — | ● | — | |
+| Haptics | ● | ● | — | — | ● | — | native: haptic on task toggles in the task sheet only (round 34), not page task toggles, so not ticked |
 | Keyboard-aware layout | ● ✓ | ● ✓ | — | — | ● | ◐ | `keyboardInset.ts` |
 | Menu bar / tray icon with due-today count and quick actions | — | — | ● ✓ | ● | — | — | `tray.rs` |
 | Close window keeps app running in tray | — | — | ● | ● | — | — | |
