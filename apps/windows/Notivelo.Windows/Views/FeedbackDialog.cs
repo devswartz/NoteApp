@@ -16,10 +16,13 @@ internal static class FeedbackDialog
 {
     /// <summary>What is typed so far, kept when the dialog is closed or the send fails.</summary>
     public static string Draft { get; set; } = "";
+    private static WeakReference<INotesSource>? _draftOwner;
 
     public static void Show(ShellHost h, Func<string?> pagePath)
     {
         var o = h.Overlay;
+        // a draft belongs to the person who wrote it: another sign-in starts empty
+        if (_draftOwner is null || !_draftOwner.TryGetTarget(out var owner) || !ReferenceEquals(owner, h.Source)) { Draft = ""; _draftOwner = new WeakReference<INotesSource>(h.Source); }
         if (o.IsOpen) o.CloseAll();
         Brush B(string k) => ThemeBrushes.Get(k, o);
         var panel = PageDialogs.Named("feedback-dialog", "Send feedback", 10);

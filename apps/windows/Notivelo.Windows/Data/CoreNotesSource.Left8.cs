@@ -35,7 +35,8 @@ internal sealed partial class CoreNotesSource
 
     // ---- feedback ----
 
-    private static readonly List<DateTimeOffset> FeedbackSent = new();
+    // per signed-in person (this source), not per process
+    private readonly List<DateTimeOffset> FeedbackSent = new();
 
     public async Task<string?> SendFeedback(string message, string? page)
     {

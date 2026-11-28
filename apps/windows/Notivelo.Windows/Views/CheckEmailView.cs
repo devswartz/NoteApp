@@ -113,7 +113,7 @@ internal sealed class CheckEmailView : UserControl
         _session.ResendVerification(r =>
         {
             _sending = false; _info = r.Info; _error = r.Error;
-            if (r.Cooldown > 0) { _cooldown = r.Cooldown; _tick.Start(); }
+            if (r.Cooldown > 0) { _cooldown = r.Cooldown; if (IsLoaded) _tick.Start(); }
             if (IsLoaded) Render();
         });
     }
