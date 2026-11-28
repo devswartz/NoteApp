@@ -136,6 +136,16 @@ public sealed partial class ShellView : UserControl
         _ui.ColorValuesChanged += (_, _) => DispatcherQueue.TryEnqueue(() => { if (_theme == ThemeMode.System) ApplyTheme(); });
         _offlineTimer.Tick += (_, _) => UpdateOffline();
         Loaded += (_, _) => { _offlineTimer.Start(); UpdateOffline(); };
+        // a fresh launch has no focused element, so the shell's shortcuts (Ctrl+P, Ctrl+K ...) would go nowhere: give the first control the keyboard
+        Loaded += (_, _) => DispatcherQueue.TryEnqueue(() =>
+        {
+            try
+            {
+                if (XamlRoot is not null && FocusManager.GetFocusedElement(XamlRoot) is null
+                    && FocusManager.FindFirstFocusableElement(this) is Control first) first.Focus(FocusState.Programmatic);
+            }
+            catch { /* focus is a convenience */ }
+        });
         Loaded += (_, _) => { if (!_toldHotkey && MainWindow.HotkeyProblem is { } problem) { _toldHotkey = true; _host.Toast(problem, true); } };
         Unloaded += (_, _) => _offlineTimer.Stop();
         SizeChanged += (_, e) => ApplyBreakpoints(e.NewSize.Width);

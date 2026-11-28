@@ -122,6 +122,7 @@ public class Left7Tests
     public void Ctrl_P_with_nothing_selected_prints_the_page_without_asking()
     {
         using var h = LaunchPrinting(out var path);
+        Retry(() => Find(h, "rail-notes").Click());      // the shell has the keyboard (a fresh launch has no focus)
         h.Chord(LCONTROL, KEY_P);
         var job = Job(path);
         Assert.Contains("page=UI test", job);
