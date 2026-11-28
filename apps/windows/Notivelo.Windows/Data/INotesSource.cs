@@ -1,3 +1,4 @@
+using Notivelo.Windows.Text;
 namespace Notivelo.Windows.Data;
 
 /// <summary>
@@ -218,6 +219,8 @@ public interface INotesSource
 
     /// <summary>The page as Markdown (the core's page_markdown over the open page; the sample writes it from its blocks).</summary>
     Task<PageToolResult<string>> ExportMarkdown(string pageId) => Task.FromResult(PageToolResult<string>.Fail("Not available."));
+    /// <summary>The page as a print document (title block, boxes, task lines, ink) for Print and Save as PDF: the open page's live document or the stored copy; null when it can't be read.</summary>
+    Task<PrintPageDoc?> BuildPrintDoc(string pageId) => Task.FromResult<PrintPageDoc?>(null);
     /// <summary>Set (or with null remove) the page's icon emoji.</summary>
     Task<string?> SetPageIcon(string pageId, string? icon) => Task.FromResult<string?>("Not available.");
 

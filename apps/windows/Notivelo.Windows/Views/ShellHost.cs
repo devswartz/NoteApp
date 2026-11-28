@@ -49,7 +49,7 @@ internal sealed class ShellHost
 
 /// <summary>Create, rename, duplicate, move and delete on notebooks, sections and pages, through the source's tree calls (the core's, as Apple's TreeActions).
 /// The menus are LOOK 4.9's: notebook options, section options, page options.</summary>
-internal sealed class TreeActions
+internal sealed partial class TreeActions
 {
     private readonly ShellHost _h;
     public TreeActions(ShellHost host) => _h = host;
@@ -76,6 +76,7 @@ internal sealed class TreeActions
             new("Share with people…", "user-plus", () => NotebookShareDialog.Show(_h, nb.Id, nb.Name), Id: "menu-notebook-share"),
             new(nb.IsPrivate ? "Share with workspace" : "Make private", "lock", () => SetPrivate(nb.Id, !nb.IsPrivate), Id: "menu-notebook-visibility"),
         };
+        items.Add(new("Print…", "printer", () => PrintNotebook(nb), Id: "menu-notebook-print"));
         AddMoveSteps(items, TreeKind.Notebook, nb.Id);
         items.Add(MenuEntry.Colours(nb.ColorHex, c => Recolour(TreeKind.Notebook, nb.Id, c)));
         items.Add(MenuEntry.Sep());
@@ -96,6 +97,7 @@ internal sealed class TreeActions
             new("Duplicate", "copy", () => Duplicate(TreeKind.Section, s.Id)),
             new("Move to…", "folder-input", () => MoveDialog(TreeKind.Section, s.Id, s.Name)),
         };
+        items.Add(new("Print…", "printer", () => PrintSection(s), Id: "menu-section-print"));
         AddMoveSteps(items, TreeKind.Section, s.Id);
         items.Add(MenuEntry.Colours(s.ColorHex, c => Recolour(TreeKind.Section, s.Id, c)));
         items.Add(MenuEntry.Sep());
@@ -119,6 +121,7 @@ internal sealed class TreeActions
         if (current && !p.Locked) items.Add(new("Use a template…", "layout-template", () => PageView.Current?.OpenTemplates(), Id: "menu-use-template"));
         if (current && !p.Locked) items.Add(new("Save as template…", "layout-template", () => TemplatePicker.Save(_h, p.Id, p.Title == "Untitled" ? "" : p.Title), Id: "menu-save-template"));
         if (current && !p.Locked) items.Add(new("Print…", "printer", () => PageView.Current?.Print(), Hint: "Ctrl+P", Id: "menu-print"));
+        if (current && !p.Locked) items.Add(new("Export as PDF", "file-down", () => PageView.Current?.ExportPdf(), Id: "menu-export-pdf"));
         if (current) items.Add(new("Export as Markdown", "download", () => PageDialogs.ExportMarkdown(_h, p.Id, p.Title == "Untitled" ? "" : p.Title), Id: "menu-export-markdown"));
         if (p.Locked)
         {

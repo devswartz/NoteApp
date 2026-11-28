@@ -202,6 +202,7 @@ public sealed partial class ShellView : UserControl
         {
             case "New task": QuickAddDialog.Show(_host, null); break;
             case "Print" when _route == AppRoute.Notes: _page.Print(); break;
+            case "Print" when _route == AppRoute.Tasks: PrintTasks(); break;
             case "Templates" when _route == AppRoute.Notes: _page.OpenTemplates(); break;
             case "Today" or "Upcoming" or "My Tasks" or "All tasks" when _route == AppRoute.Tasks:
                 _taskView = tip switch { "Today" => TaskViewKind.Today, "Upcoming" => TaskViewKind.Upcoming, "My Tasks" => TaskViewKind.MyTasks, _ => TaskViewKind.All };
@@ -215,6 +216,14 @@ public sealed partial class ShellView : UserControl
             case "Save view" when _route == AppRoute.Tasks: _tasks.SaveView(); break;
             case "Back" when _route == AppRoute.Settings: GoTo(_before == AppRoute.Settings ? AppRoute.Notes : _before); break;
         }
+    }
+
+    /// <summary>Print task view (the ribbon's Print, Ctrl+P): the list as it is laid out, through Windows' print dialog.</summary>
+    private void PrintTasks()
+    {
+        var (content, title) = _tasks.PrintTarget();
+        if (content is null) { _host.Toast("There is nothing to print yet", true); return; }
+        _ = PagePrint.ShowViewAsync(_host, content, title, ThemeBrushes.Get("Bg", this));
     }
 
     /// <summary>Page colour or Rule lines from the ribbon: written by the source, an error as a toast.</summary>
@@ -348,6 +357,12 @@ public sealed partial class ShellView : UserControl
         {
             var undo = e.Key == global::Windows.System.VirtualKey.Z && !shift;
             if (_page.Undo(undo) is not null) e.Handled = true;
+            return;
+        }
+        if (e.Key == global::Windows.System.VirtualKey.P && !shift && _route == AppRoute.Tasks && !_overlay.IsOpen)
+        {
+            e.Handled = true;
+            PrintTasks();
             return;
         }
         if (e.Key == global::Windows.System.VirtualKey.P && !shift && _route == AppRoute.Notes && !_overlay.IsOpen)
