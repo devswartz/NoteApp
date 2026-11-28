@@ -525,9 +525,7 @@ struct AppShell: View {
             HStack(spacing: 0) {
                 Rail()
                 if shell.sidebarOpen ?? (width >= 900) {
-                    Sidebar()
-                        .frame(width: 216)
-                        .overlay(alignment: .trailing) { Rectangle().fill(chrome.border.color).frame(width: 1) }
+                    ResizableSidebar(chrome: chrome)
                 }
                 MainArea(width: width)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
