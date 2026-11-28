@@ -1,6 +1,7 @@
 import AppKit
 import UniformTypeIdentifiers
 import NotiveloCore
+import PDFKit
 import SwiftUI
 
 /// The page on the Mac below its top bar, laid out as the web app's `.page-article` (LOOK.md 4.5) like the iPad's
@@ -1441,6 +1442,31 @@ enum PagePrinter {
         guard let canvas = MacCanvasView.current else { return false }
         canvas.printPage(title: title, colour: colour, saveTo: nil)
         return true
+    }
+
+    /// The print panel for a PDF made here.
+    @discardableResult
+    static func printPDF(_ data: Data, title: String) -> Bool {
+        guard let document = PDFDocument(data: data),
+              let operation = document.printOperation(for: .shared, scalingMode: .pageScaleToFit, autoRotate: true) else { return false }
+        operation.jobTitle = title.isEmpty ? "Untitled" : title
+        operation.run()
+        return true
+    }
+
+    /// A page that isn't on screen as a PDF, for printing a section or notebook: an unseen canvas, read-only, on white paper,
+    /// saved by the print system with no panel.
+    static func pdf(of page: PageSnapshot) -> Data? {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).pdf")
+        defer { try? FileManager.default.removeItem(at: url) }
+        let shown = MacCanvasView.current
+        defer { MacCanvasView.current = shown }
+        let view = MacCanvasView(frame: CGRect(x: 0, y: 0, width: 820, height: 1000))
+        view.setHeader(title: page.title.isEmpty ? "Untitled" : page.title, subline: "", palette: .light, icon: nil, canEditIcon: false, showAddIcon: false)
+        view.show(page, host: nil)
+        view.layoutSubtreeIfNeeded()
+        view.printPage(title: page.title, colour: false, saveTo: url)
+        return try? Data(contentsOf: url)
     }
 
     /// The save panel, then the page as a PDF there.

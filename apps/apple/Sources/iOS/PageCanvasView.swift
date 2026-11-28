@@ -1463,6 +1463,12 @@ enum PagePrinter {
     @discardableResult
     static func print(title: String, colour: Bool) -> Bool {
         guard let data = PageScrollView.current?.pdfData(colour: colour) else { return false }
+        return printPDF(data, title: title)
+    }
+
+    /// The print sheet for a PDF made here.
+    @discardableResult
+    static func printPDF(_ data: Data, title: String) -> Bool {
         let info = UIPrintInfo(dictionary: nil)
         info.outputType = .general
         info.jobName = title.isEmpty ? "Untitled" : title
@@ -1483,5 +1489,17 @@ enum PagePrinter {
         do { try data.write(to: url, options: .atomic) } catch { return false }
         FileExport.share(file: url)
         return true
+    }
+
+    /// A page that isn't on screen as a PDF, for printing a section or notebook: an unseen canvas, read-only, on white paper.
+    static func pdf(of page: PageSnapshot) -> Data? {
+        let shown = PageScrollView.current
+        defer { PageScrollView.current = shown }
+        let view = PageScrollView()
+        view.frame = CGRect(x: 0, y: 0, width: 820, height: 1000)
+        view.setHeader(title: page.title.isEmpty ? "Untitled" : page.title, subline: "", palette: .light, showAddIcon: false, icon: nil)
+        view.show(page, host: nil)
+        view.layoutIfNeeded()
+        return view.pdfData(colour: false)
     }
 }

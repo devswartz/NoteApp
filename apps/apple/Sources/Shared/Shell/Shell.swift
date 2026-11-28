@@ -559,6 +559,7 @@ struct AppShell: View {
             "dialog-new-section": { shell.newSection(in: "look", parent: nil, session) },
             "dialog-new-subsection": { shell.newSection(in: "look", parent: session.shownTree?.sections.first(where: { $0.id == "corpus" }), session) },
             "dialog-new-notebook": { shell.newNotebook(session) },
+            "dialog-print-section": { shell.sheet = .printChoice(.section, "corpus") },
             "dialog-move-page": { shell.move(.page, corpus, session) },
             "dialog-move-section": { shell.move(.section, "empty-section", session) },
             "dialog-delete-notebook": { shell.delete(.notebook, "look", session) },
