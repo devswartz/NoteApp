@@ -39,6 +39,12 @@ internal static class ShortcutSheet
                 list.Children.Add(row);
             }
         }
+        // the web's Help group at the foot of its list
+        list.Children.Add(Ui.Text("HELP", 11.5, B("TextMuted"), 600, tracking: 0.04).With(t => t.Margin = new Thickness(2, 16, 0, 4)));
+        var feedback = AuthParts.Link(B, "Send feedback", 14, "shortcuts-feedback");
+        feedback.Margin = new Thickness(2, 2, 0, 6);
+        feedback.Click += (_, _) => { layer?.Close(); h.OpenFeedback(); };
+        list.Children.Add(feedback);
         panel.Children.Add(new ScrollViewer { MaxHeight = 520, Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Padding = new Thickness(0, 0, 8, 0) });
         layer = PageDialogs.Open(o, 480, panel, 70);
         // the Esc key is read on the layer: give the keyboard to the close button

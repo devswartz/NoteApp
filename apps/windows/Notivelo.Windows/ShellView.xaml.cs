@@ -75,6 +75,7 @@ public sealed partial class ShellView : UserControl
             OpenSettings = () => { _overlay.CloseAll(); GoTo(AppRoute.Settings); },
             OpenSettingsAt = section => { _overlay.CloseAll(); _settings.Show(section); GoTo(AppRoute.Settings); },
             OpenShortcuts = () => ShortcutSheet.Show(_host!),
+            OpenFeedback = () => FeedbackDialog.Show(_host!, FeedbackPagePath),
             OpenSavedView = v => { _overlay.CloseAll(); _tasks.OpenSavedView(v); _taskView = TaskViewKind.All; _route = AppRoute.Tasks; Refresh(); },
             NewTasksView = () => { _overlay.CloseAll(); _tasks.NewView(); _taskView = TaskViewKind.All; _route = AppRoute.Tasks; Refresh(); },
             SaveTasksView = () => _tasks.SaveView(),
@@ -243,6 +244,10 @@ public sealed partial class ShellView : UserControl
         var err = await _source.SetPageSetting(id, kind, value);
         if (err is not null) _host.Toast(err, true);
     }
+
+    /// <summary>The in-app path the person is on, as the web sends it with feedback (no query, no hash).</summary>
+    private string? FeedbackPagePath() => Notivelo.Windows.Text.FeedbackRules.PagePath(_source.CurrentWorkspaceId,
+        _route switch { AppRoute.Tasks => "tasks", AppRoute.Calendar => "calendar", AppRoute.Settings => "settings", _ => _pageId is null ? "notes" : "page" }, _pageId);
 
     public void SetTheme(ThemeMode m, bool persist = true)
     {

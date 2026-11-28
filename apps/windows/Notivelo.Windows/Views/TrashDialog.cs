@@ -86,7 +86,16 @@ internal sealed class TrashDialog
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         g.Children.Add(new Icon(e.Kind == TreeKind.Page ? "file-text" : e.Kind == TreeKind.Section ? "folder" : "book-open", 16, B("TextMuted")) { VerticalAlignment = VerticalAlignment.Center });
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        text.Children.Add(Ui.Text(e.Name, 14, B("Text")));
+        if (e.Kind == TreeKind.Page)
+        {
+            // a page opens read-only (with its Restore) to read what it held before it is brought back
+            var open = new Button { Style = Ui.Style("GhostButtonStyle"), Padding = new Thickness(0), MinHeight = 0, HorizontalAlignment = HorizontalAlignment.Left, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), Content = Ui.Text(e.Name, 14, B("Text")) };
+            AutomationProperties.SetAutomationId(open, "trash-open-" + e.Id);
+            AutomationProperties.SetName(open, "Open " + e.Name);
+            open.Click += (_, _) => { _layer?.Close(); _h.OpenPage(e.Id); };
+            text.Children.Add(open);
+        }
+        else text.Children.Add(Ui.Text(e.Name, 14, B("Text")));
         var detail = string.Join(" · ", new[] { e.Path, e.DeletedBy.Length > 0 ? "deleted by " + e.DeletedBy : "", e.DaysLeft + (e.DaysLeft == 1 ? " day left" : " days left") }.Where(x => x.Length > 0));
         text.Children.Add(Ui.Text(detail, 12, B("TextMuted")));
         Grid.SetColumn(text, 1);

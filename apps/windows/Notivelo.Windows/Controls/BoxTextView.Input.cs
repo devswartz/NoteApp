@@ -73,7 +73,10 @@ internal sealed partial class BoxTextView
     public bool CanRedo => _r?.CanRedo ?? false;
     public N.ViewActive? Active => _r?.Active;
 
-    private bool Interactive => !_disposed && _r is not null;
+    /// <summary>A page in the Trash: the box draws its text but takes no keyboard, pointer or paste (the page's task rows over it still work).</summary>
+    public bool ReadOnly { get; init; }
+
+    private bool Interactive => !_disposed && _r is not null && !ReadOnly;
 
     private void InitInput()
     {
