@@ -29,6 +29,8 @@ struct PageCanvasView: UIViewRepresentable {
     var stacked = false
     /// A short message for the user (the shell's toast).
     var notify: ((String) -> Void)?
+    /// A tap on a task's circle on a page line (task id); nil: the page's tasks can't be ticked here.
+    var onTaskToggle: ((String) -> Void)?
 
     func makeUIView(context: Context) -> PageScrollView {
         PageScrollView()
@@ -37,6 +39,7 @@ struct PageCanvasView: UIViewRepresentable {
     func updateUIView(_ view: PageScrollView, context: Context) {
         view.stacked = stacked
         view.notify = notify
+        view.onTaskToggle = onTaskToggle
         BoxTextRenderer.phoneChips = stacked
         view.onIcon = onIcon
         view.onRename = onRename
@@ -109,6 +112,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     private var blockFrom: Int?
     private let linkEditor = LinkEditorView()
     var notify: ((String) -> Void)?
+    var onTaskToggle: ((String) -> Void)?
     private var geometry: BoxGeometryStore = LocalBoxGeometry()
     private var needsGeometry = true
     private var lastPage: PageSnapshot?
@@ -520,6 +524,15 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
                 BoxTextRenderer.toggleCollapsed(id)
                 view.rerender()
                 return
+            }
+        }
+        // A task's circle: ticks or unticks it.
+        if let onTaskToggle {
+            for view in boxViews.values {
+                if let id = view.taskCircle(at: view.convert(p, from: surface)) {
+                    onTaskToggle(id)
+                    return
+                }
             }
         }
         if linkEditor.isShown { hideLinkEditor(refocus: false) }

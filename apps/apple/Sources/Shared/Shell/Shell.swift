@@ -281,6 +281,17 @@ final class Shell {
         }
     }
 
+    /// Tick or untick a task; ticking says so with Undo (the web's "Task completed" toast, not for repeating tasks).
+    func toggleDone(_ task: CoreTask, _ session: SessionModel) {
+        let done = session.isDone(task)
+        Haptics.tap()
+        session.setDone(task, !done)
+        // Undo only when the full copy shows the task doesn't repeat: undoing a repeating task would reopen the next one.
+        if !done, let detail = session.details[task.id], detail.recurrence == nil {
+            say("Task completed") { session.setDone(task, false) }
+        }
+    }
+
     /// Open one of the sheets (sharing, history, Trash, lock). The corpus preview has no server: it says so.
     func openSheet(_ sheet: ShellSheet, _ session: SessionModel, _ what: String) {
         menu = nil

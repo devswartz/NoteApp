@@ -29,6 +29,8 @@ struct MacCanvas: NSViewRepresentable {
     var onRename: ((String, String) -> Void)?
     /// A short message for the user (the shell's toast).
     var notify: ((String) -> Void)?
+    /// A click on a task's circle on a page line (task id); nil: the page's tasks can't be ticked here.
+    var onTaskToggle: ((String) -> Void)?
 
     func makeNSView(context: Context) -> MacCanvasView {
         MacCanvasView()
@@ -36,6 +38,7 @@ struct MacCanvas: NSViewRepresentable {
 
     func updateNSView(_ view: MacCanvasView, context: Context) {
         view.notify = notify
+        view.onTaskToggle = onTaskToggle
         view.onZoom = onZoom
         view.onIcon = onIcon
         view.onRename = onRename
@@ -698,6 +701,11 @@ final class MacCanvasView: NSView {
         if let id = box.foldTask(at: local) {
             BoxTextRenderer.toggleCollapsed(id)
             box.rerender()
+            return true
+        }
+        // A task's circle: ticks or unticks it.
+        if let onTaskToggle, let id = box.taskCircle(at: local) {
+            onTaskToggle(id)
             return true
         }
         if linkEditorShown { hideLinkEditor(refocus: false) }

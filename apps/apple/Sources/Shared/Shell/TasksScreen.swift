@@ -549,16 +549,8 @@ struct TaskRowView: View {
         shell.bulk.ids.insert(task.id)
     }
 
-    /// Tick or untick; ticking says so with Undo (the web's "Task completed" toast, not for repeating tasks).
-    private func toggleDone() {
-        let done = session.isDone(task)
-        Haptics.tap()
-        session.setDone(task, !done)
-        // Undo only when the full copy shows the task doesn't repeat: undoing a repeating task would reopen the next one.
-        if !done, let detail = session.details[task.id], detail.recurrence == nil {
-            shell.say("Task completed") { session.setDone(task, false) }
-        }
-    }
+    /// Tick or untick (with the "Task completed" Undo toast).
+    private func toggleDone() { shell.toggleDone(task, session) }
 
     /// The task's team (the lists carry none: the stored full copy has it).
     private var rowTeam: TaskTeam? {

@@ -18,16 +18,18 @@ struct PageCanvas: View {
     var onRename: ((String, String) -> Void)?
     var stacked = false
     var notify: ((String) -> Void)?
+    /// A tap on a task's circle (task id); nil: the tasks on this page can't be ticked.
+    var onTaskToggle: ((String) -> Void)?
 
     var body: some View {
         #if os(iOS)
         PageCanvasView(page: page, host: host, title: title, subline: subline, palette: palette,
-                       decor: decor, showAddIcon: showAddIcon, icon: icon, onIcon: onIcon, onRename: onRename, stacked: stacked, notify: notify)
+                       decor: decor, showAddIcon: showAddIcon, icon: icon, onIcon: onIcon, onRename: onRename, stacked: stacked, notify: notify, onTaskToggle: onTaskToggle)
             .ignoresSafeArea(.container, edges: .bottom)
             .ignoresSafeArea(.keyboard)
         #else
         MacPageCanvas(page: page, host: host, title: title, subline: subline, palette: palette, decor: decor, canEditIcon: onIcon != nil,
-                      showAddIcon: showAddIcon && onIcon == nil, icon: icon, onIcon: onIcon, onRename: onRename, notify: notify)
+                      showAddIcon: showAddIcon && onIcon == nil, icon: icon, onIcon: onIcon, onRename: onRename, notify: notify, onTaskToggle: onTaskToggle)
         #endif
     }
 }

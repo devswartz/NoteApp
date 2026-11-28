@@ -543,6 +543,15 @@ final class MacBoxView: NSTextView, EditorTarget {
         return nil
     }
 
+    /// The task whose circle is under `p` (view coordinates): the circle left of the title.
+    func taskCircle(at p: CGPoint) -> String? {
+        for t in rendering.taskTitles {
+            guard let line = lineBox(t.offset) else { continue }
+            if CGRect(x: textContainerInset.width + t.x - 26, y: line.top + 11, width: 24, height: 34).contains(p) { return t.id }
+        }
+        return nil
+    }
+
     /// A click on a task line's title edits the title (its own field, as on the web).
     @discardableResult
     func beginTitleEdit(at p: CGPoint) -> Bool {

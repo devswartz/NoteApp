@@ -225,9 +225,10 @@ struct PageScreen: View {
             let canEditIcon = meta != nil && sample == nil && LookData.state == nil && !session.preview && session.canEditTree && (editHost?.savesBoxes ?? false)
             let onIcon: ((CGRect) -> Void)? = canEditIcon ? { iconTapped($0) } : nil
             let onRename: ((String, String) -> Void)? = canEditIcon ? { id, text in shell.commitRename(.page, id, to: text, session) } : nil
+            let onTaskToggle: ((String) -> Void)? = editHost?.savesBoxes == true && !session.preview && session.workspace?.role != "viewer" ? { toggleTask($0) } : nil
             PageCanvas(page: snapshot, host: editHost, title: title, subline: edited, palette: palette,
                        decor: decor, showAddIcon: phone || canEditIcon || ((LookData.state?.hasPrefix("edit") ?? false)), icon: meta?.icon,
-                       onIcon: onIcon, onRename: onRename, stacked: phone, notify: { shell.say($0) })
+                       onIcon: onIcon, onRename: onRename, stacked: phone, notify: { shell.say($0) }, onTaskToggle: onTaskToggle)
                 .anchor("page-canvas", shell)
                 .overlay(alignment: .topLeading) {
                     if showsTemplatePicker(snapshot) { TemplatePickerView(pageId: pageId, host: editHost) }
@@ -242,6 +243,12 @@ struct PageScreen: View {
             // `.page-loading`: an empty page until the document is there.
             Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
         }
+    }
+
+    /// A tap on a task's circle on the page: ticks or unticks it, unless the task is locked.
+    private func toggleTask(_ id: String) {
+        guard let task = session.tasks.first(where: { $0.id == id }), !task.locked else { return }
+        shell.toggleDone(task, session)
     }
 
     /// The icon row was tapped (its frame in the canvas): the emoji picker opens under it.
