@@ -28,7 +28,6 @@ internal sealed class TrashDialog
     private async void Open()
     {
         var card = Dialogs.Card(_o, 540, _body);
-        AutomationProperties.SetAutomationId(card, "trash-dialog");
         _layer = _o.Show(card, HorizontalAlignment.Center, VerticalAlignment.Top, new Thickness(0, 90, 0, 0));
         Draw();
         var list = await _h.Source.LoadTrash();
@@ -38,7 +37,7 @@ internal sealed class TrashDialog
 
     private void Draw()
     {
-        var panel = new StackPanel { Spacing = 6 };
+        var panel = PageDialogs.Named("trash-dialog", "Trash", 6);   // the id sits on a named panel: UIA cannot see one on the plain card Border
         var head = new Grid();
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
