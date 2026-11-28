@@ -281,6 +281,17 @@ final class Shell {
         }
     }
 
+    /// Tick or untick a task; ticking says so with Undo (the web's "Task completed" toast, not for repeating tasks).
+    func toggleDone(_ task: CoreTask, _ session: SessionModel) {
+        let done = session.isDone(task)
+        Haptics.tap()
+        session.setDone(task, !done)
+        // Undo only when the full copy shows the task doesn't repeat: undoing a repeating task would reopen the next one.
+        if !done, let detail = session.details[task.id], detail.recurrence == nil {
+            say("Task completed") { session.setDone(task, false) }
+        }
+    }
+
     /// Open one of the sheets (sharing, history, Trash, lock). The corpus preview has no server: it says so.
     func openSheet(_ sheet: ShellSheet, _ session: SessionModel, _ what: String) {
         menu = nil
@@ -514,9 +525,7 @@ struct AppShell: View {
             HStack(spacing: 0) {
                 Rail()
                 if shell.sidebarOpen ?? (width >= 900) {
-                    Sidebar()
-                        .frame(width: 216)
-                        .overlay(alignment: .trailing) { Rectangle().fill(chrome.border.color).frame(width: 1) }
+                    ResizableSidebar(chrome: chrome)
                 }
                 MainArea(width: width)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -550,6 +559,7 @@ struct AppShell: View {
             "dialog-new-section": { shell.newSection(in: "look", parent: nil, session) },
             "dialog-new-subsection": { shell.newSection(in: "look", parent: session.shownTree?.sections.first(where: { $0.id == "corpus" }), session) },
             "dialog-new-notebook": { shell.newNotebook(session) },
+            "dialog-print-section": { shell.sheet = .printChoice(.section, "corpus") },
             "dialog-move-page": { shell.move(.page, corpus, session) },
             "dialog-move-section": { shell.move(.section, "empty-section", session) },
             "dialog-delete-notebook": { shell.delete(.notebook, "look", session) },

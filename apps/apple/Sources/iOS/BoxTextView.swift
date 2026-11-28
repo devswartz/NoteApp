@@ -493,6 +493,15 @@ final class BoxTextView: UIView, UITextInput {
         return nil
     }
 
+    /// The task whose circle is under `p` (view coordinates): the circle left of the title.
+    func taskCircle(at p: CGPoint) -> String? {
+        for t in rendering.taskTitles {
+            guard let line = lineBox(t.offset) else { continue }
+            if CGRect(x: inset.left + t.x - 26, y: line.top + 11, width: 24, height: 34).contains(p) { return t.id }
+        }
+        return nil
+    }
+
     @objc private func titleTapped(_ tap: UITapGestureRecognizer) {
         _ = beginTitleEdit(at: tap.location(in: self))
     }

@@ -43,6 +43,8 @@ enum ShellSheet: Equatable {
     case workspaceDialog(WorkspaceDialog)
     /// Saved views: save the current filters, rename, delete.
     case savedView(SavedViewDialog)
+    /// Print on a section or notebook: all its pages, or a contents list (`PrintContainer.swift`).
+    case printChoice(TreeKind, String)
 }
 
 func copyToClipboard(_ text: String) {

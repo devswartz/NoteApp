@@ -423,7 +423,7 @@ struct MenuLayer: View {
             MenuItem(palette: p, title: nb?.visibility == "private" ? "Share with workspace" : "Make private", icon: "lock") {
                 if let nb { if session.preview { shell.notYet("Changing who sees a notebook") } else { shell.setVisibility(nb.id, private: nb.visibility != "private", session) } }
             }
-            MenuItem(palette: p, title: "Print…", icon: "printer") { shell.notYet("Printing") }
+            MenuItem(palette: p, title: "Print…", icon: "printer") { if let nb { shell.askPrint(.notebook, nb.id, session) } }
             ColorRow(palette: p, selected: nb?.color) { c in if let nb { if session.preview { shell.notYet("Notebook colours") } else { shell.recolour(.notebook, nb.id, c, session) } } }
             MenuSeparator(palette: p)
             MenuItem(palette: p, title: "Delete notebook", icon: "trash", danger: true) { if let nb { shell.delete(.notebook, nb.id, session) } }
@@ -442,7 +442,7 @@ struct MenuLayer: View {
             MenuItem(palette: p, title: "Duplicate", icon: "copy") { shell.duplicate(.section, id, session) }
             MenuItem(palette: p, title: "Move to…", icon: "folder-input") { shell.move(.section, id, session) }
             }
-            MenuItem(palette: p, title: "Print…", icon: "printer") { shell.notYet("Printing") }
+            MenuItem(palette: p, title: "Print…", icon: "printer") { shell.askPrint(.section, id, session) }
             ColorRow(palette: p, selected: section?.color) { c in if session.preview { shell.notYet("Section colours") } else { shell.recolour(.section, id, c, session) } }
             MenuSeparator(palette: p)
             MenuItem(palette: p, title: "Delete section", icon: "trash", danger: true) { shell.delete(.section, id, session) }
