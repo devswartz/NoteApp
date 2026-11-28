@@ -52,7 +52,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Notes panel: notebook picker, section tree, pages list | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `NotesPanel.tsx`; separate sections/pages panels from 1200 pt wide |
 | Section ribbons / colour tabs | ● ✓ | ◐ | ● ✓ | ● ✓ | ◐ | ● | `SectionRibbons.tsx` *(verify phone form)* |
 | Favourites and Recent | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | |
-| Resize sidebar, hide sidebar (⌘\) | ● | — | ● | ● ✓ | — | ● | |
+| Resize sidebar, hide sidebar (⌘\) | ● | — | ● | ● ✓ | — | ● | native: drag-to-resize done (round 35, double-tap resets, remembered), no arrow-key resize; hide not ticked |
 | Notes home overview | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `NotesHome.tsx` |
 | OneNote-style ribbon (Text, Lists, Insert, Page, View; Table group; changes per section: Tasks, Calendar) | ● | ○ | ● | ● | ○ | ● | collapse with chevron / Ctrl+F1; phones keep floating toolbar |
 | Floating formatting toolbar (phones) | — | ● ✓ | — | — | ● | ◐ | |
@@ -86,7 +86,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Delete to Trash (60 days) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
 | Trash: list, restore, delete forever, empty | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `TrashView.tsx`, `/trash` routes |
 | Tasks of a page in Trash stay usable; page opens read-only with Restore | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | v1.5.12 |
-| Print section / notebook (All pages, Contents only) | ● | ● | ● | ● ✓ | ● | ● | native print dialog |
+| Print section / notebook (All pages, Contents only) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | native print dialog; native: section menu and notebook options, merged PDF for All pages (round 35; big notebooks print in memory, Mac unverified) |
 
 ## 4. Page canvas and editor
 
@@ -249,7 +249,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 |---|---|---|---|---|---|---|---|
 | Share sheet / share target: Add as task, Save as note (Inbox section) | ● ✓ | ● ✓ | ○ | ○ | ● | ○ | iOS ShareExtension + App Group `group.com.devswartz.notivelo`; Android SEND intent |
 | Home-screen Today widget | ● ✓ | ● ✓ | ○ | ○ | ● | — | iOS TodayWidget (WidgetKit), Android `TodayWidgetProvider` |
-| Haptics | ● | ● | — | — | ● | — | native: haptic on task toggles in the task sheet only (round 34), not page task toggles, so not ticked |
+| Haptics | ● ✓ | ● ✓ | — | — | ● | — | native: haptic on task toggles in the task sheet and on a page's task circle (round 35); circle hit area unverified on device |
 | Keyboard-aware layout | ● ✓ | ● ✓ | — | — | ● | ◐ | `keyboardInset.ts` |
 | Menu bar / tray icon with due-today count and quick actions | — | — | ● ✓ | ● ✓ | — | — | `tray.rs` |
 | Close window keeps app running in tray | — | — | ● | ● ✓ | — | — | |
