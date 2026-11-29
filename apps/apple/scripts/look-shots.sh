@@ -34,7 +34,7 @@ boot() {
   xcrun simctl ui "$udid" appearance light
   xcrun simctl install "$udid" "$APP"
   # Warm-up launch (the first launch after install is slow).
-  xcrun simctl launch "$udid" "$BUNDLE" -previewSignedIn YES -lookState page-canvas-boxes > /dev/null 2>&1 && sleep 6
+  xcrun simctl launch "$udid" "$BUNDLE" -previewSignedIn YES -lookState page-canvas-boxes > /dev/null 2>&1 && sleep 10
   xcrun simctl terminate "$udid" "$BUNDLE" > /dev/null 2>&1 || true
 }
 
