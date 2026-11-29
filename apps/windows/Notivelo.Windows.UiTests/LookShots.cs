@@ -133,7 +133,7 @@ public class LookShots
                 var r = w.BoundingRectangle;       // a click on the scrim at the window's bottom right closes what Escape didn't
                 if (Exists("menu-account") || Exists("menu-workspace") || Exists("menu-section") || Exists("menu-notebook-picker") || Exists("prompt-input")
                     || Exists("search-input") || Exists("quickadd-card") || Exists("task-sheet") || Exists("trash-dialog") || Exists("confirm-ok")
-                    || Exists("version-dialog") || Exists("members-dialog") || Exists("join-dialog") || Exists("share-dialog") || Exists("icon-picker") || Exists("lock-dialog") || Exists("menu-page") || Exists("shortcuts-sheet") || Exists("notebook-share-dialog") || Exists("menu-notebook") || Exists("inbox-popover") || Exists("delete-account-dialog") || Exists("menu-priority") || Exists("menu-saved-views") || Exists("menu-view") || Exists("menu-block") || Exists("menu-outline") || Exists("bulk-date-menu"))
+                    || Exists("version-dialog") || Exists("members-dialog") || Exists("join-dialog") || Exists("share-dialog") || Exists("icon-picker") || Exists("lock-dialog") || Exists("menu-page") || Exists("shortcuts-sheet") || Exists("notebook-share-dialog") || Exists("menu-notebook") || Exists("inbox-popover") || Exists("feedback-dialog") || Exists("delete-account-dialog") || Exists("menu-priority") || Exists("menu-saved-views") || Exists("menu-view") || Exists("menu-block") || Exists("menu-outline") || Exists("bulk-date-menu"))
                     FlaUI.Core.Input.Mouse.Click(new System.Drawing.Point((int)r.Right - 12, (int)r.Bottom - 12));
             }
             catch { }
@@ -304,6 +304,19 @@ public class LookShots
             Invoke("ribbon-saved-views"); Find("menu-saved-views"); Settle(400); Snap("saved-views-menu");
             Invoke("menu-view-view-urgent"); Find("tasks-view-name"); Settle(800); Snap("saved-views");
             Invoke("ribbon-clear-filters"); Settle(300);
+        });
+        // left8: Send feedback (from the shortcut sheet's Help group, with a draft) and a page in the Trash opened read-only (restored again after the shot)
+        Step("feedback-dialog", () =>
+        {
+            Invoke("rail-account"); Find("menu-account"); Invoke("menu-shortcuts"); Find("shortcuts-sheet"); Invoke("shortcuts-feedback"); Find("feedback-dialog");
+            Find("feedback-input")!.AsTextBox().Text = "The new page colours are lovely. Could the grid be a little fainter?"; Settle(700); Snap("feedback-dialog");
+        });
+        Step("trashed-page", () =>
+        {
+            Invoke("page-more-lists"); Invoke("menu-delete-page"); Invoke("confirm-ok"); Settle(700);
+            Invoke("rail-workspace"); Invoke("menu-trash"); Find("trash-dialog"); Settle(500); Snap("trash-dialog-page");
+            Invoke("trash-open-lists"); Find("trash-banner"); Settle(900); Snap("trashed-page");
+            Invoke("trash-banner-restore"); Settle(700);
         });
         Step("bulk-bar", () =>
         {

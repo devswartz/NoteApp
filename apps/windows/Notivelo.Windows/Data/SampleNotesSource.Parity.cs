@@ -176,6 +176,7 @@ public sealed partial class SampleNotesSource
                 var page = host.S?.Pages.FirstOrDefault(p => p.Id == id);
                 if (page is null) break;
                 MapTree(s => s.Id == host.S!.Id ? s with { Pages = s.Pages.Where(p => p.Id != id).ToList() } : s);
+                StashTrashed(id, page.Title);
                 _pages.Remove(id);
                 _trash.Add(new TrashRec(new TrashItem(TreeKind.Page, id, page.Title, PathOfSectionSafe(host.S!.Id), "You", 60), page, null, host.S!.Id));
                 break;
@@ -215,6 +216,7 @@ public sealed partial class SampleNotesSource
         {
             case PageSummary p:
             {
+                if (_trashedPages.Remove(p.Id, out var kept)) _pages[p.Id] = kept with { EditedLine = "Edited just now by you", NotebookName = "Look reference", NotebookColorHex = "#ec4899", SectionPath = new[] { "Corpus" }, CanEdit = true, Trashed = false };
                 var target = AllSections().Any(x => x.S.Id == rec.ParentId) ? rec.ParentId : AllSections().FirstOrDefault().S?.Id;
                 if (target is null) return Tsk.FromResult(new TreeResult(Error: "There is no section to restore it to."));
                 AddPage(target, p); EnsurePage(p); where = AllSections().First(x => x.S.Id == target).S.Name;
@@ -237,8 +239,8 @@ public sealed partial class SampleNotesSource
         return Done(null, "Restored to " + where);
     }
 
-    public Task<TreeResult> DeleteForever(TrashItem item) { _trash.RemoveAll(t => t.Item.Id == item.Id && t.Item.Kind == item.Kind); return Done(); }
-    public Task<TreeResult> EmptyTrash() { _trash.Clear(); return Done(); }
+    public Task<TreeResult> DeleteForever(TrashItem item) { if (item.Kind == TreeKind.Page) _trashedPages.Remove(item.Id); _trash.RemoveAll(t => t.Item.Id == item.Id && t.Item.Kind == item.Kind); return Done(); }
+    public Task<TreeResult> EmptyTrash() { _trashedPages.Clear(); _trash.Clear(); return Done(); }
 
     // ---- search ----
 

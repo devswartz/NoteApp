@@ -131,6 +131,8 @@ internal sealed partial class SettingsView
         p.Children.Add(locked);
         if (toPassword) pw.Loaded += (_, _) => pw.StartBringIntoView(new BringIntoViewOptions { AnimationDesired = false, VerticalAlignmentRatio = 0 });
 
+        p.Children.Add(ExportCard());
+
         // Delete account: the server's preview of what happens, your password, then the sign-in screen (App Review wants this in the app)
         var del = new StackPanel { Spacing = 10, Padding = new Thickness(20) };
         del.Children.Add(Ui.Text("Delete account", 15, B("Danger"), 700, lineHeight: 22));

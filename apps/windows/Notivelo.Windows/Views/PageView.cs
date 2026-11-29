@@ -166,14 +166,18 @@ internal sealed partial class PageView : ThemedControl
     }
 
     /// <summary>What a full rebuild shows besides the text inside session-backed boxes.</summary>
+    /// <summary>The shown page's rule lines: with them on, boxes are drawn and saved on the 28 pt grid (the web's onGrid).</summary>
+    private RuleLines _rules;
+
     private string Signature(NotePage p) =>
-        string.Join("|", _source.IsOffline, p.Title, p.EditedLine, p.State, p.StateMessage, p.Colour, p.Rules, p.OpenTasks, p.Comments, p.Locked, p.Emoji,
+        string.Join("|", _source.IsOffline, p.Title, p.EditedLine, p.State, p.StateMessage, p.Colour, p.Rules, p.OpenTasks, p.Comments, p.Locked, p.Emoji, p.Trashed, p.CanEdit,
             string.Join(";", p.Boxes.Where(b => b.Field is null).Select(b => $"@{b.X},{b.Y},{b.Width},{b.Wide}")));
 
     protected override UIElement Build()
     {
         _scroll = null;
         var page = PageId is null ? null : _source.GetPage(PageId);
+        _rules = page?.Rules ?? RuleLines.None;
         var root = new Grid { Background = new SolidColorBrush(Colors.Transparent) };
         // page colour (LOOK 1.3) replaces the page background, top bar included
         if (page is not null && PageTint(page.Colour, ActualTheme) is { } tint) root.Background = new SolidColorBrush(tint);
@@ -192,7 +196,14 @@ internal sealed partial class PageView : ThemedControl
             return root;
         }
 
-        root.Children.Add(TopBar(page));
+        if (page.Trashed)
+        {
+            var head = new StackPanel();
+            head.Children.Add(TopBar(page));
+            head.Children.Add(TrashBanner());
+            root.Children.Add(head);
+        }
+        else root.Children.Add(TopBar(page));
 
         if (page.State == PageState.Locked)
         {
@@ -272,7 +283,7 @@ internal sealed partial class PageView : ThemedControl
         if (page.Rules != RuleLines.None) article.Children.Add(RuleLayer(page.Rules, surfaceH));
         var strip = TemplateStrip(page);
         Grid.SetRow(strip, 3);
-        article.Children.Add(strip);
+        if (!page.Trashed) article.Children.Add(strip);
         article.Children.Add(canvas);
 
         var sv = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = article };
@@ -489,6 +500,7 @@ internal sealed partial class PageView : ThemedControl
             var t = Ui.Text(shown, 36, B("Text"), 700, lineHeight: 43.2, tracking: -0.025);
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(t, "page-title");
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(t, shown);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(t, Notivelo.Windows.Text.PageSettingsRules.Readout(page.Colour, page.Rules, page.Trashed, page.CanEdit));
             if (canRename) t.Tapped += (_, _) => Edit();
             host.Child = t;
         }
@@ -546,16 +558,24 @@ internal sealed partial class PageView : ThemedControl
             crumbs.Children.Add(new Icon("chevron-right", 14, B("TextMuted")) { VerticalAlignment = VerticalAlignment.Center });
             crumbs.Children.Add(Ui.Text(s, 13, B("Text2"), lineHeight: 19.5));
         }
+        if (page.Trashed)
+        {
+            // a way back to the Trash list (Apple's top bar of a trashed page)
+            crumbs.Tapped += (_, _) => Host?.OpenTrash();
+            crumbs.Background = new SolidColorBrush(Colors.Transparent); crumbs.HorizontalAlignment = HorizontalAlignment.Left;
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(crumbs, "trash-crumb");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(crumbs, "Back to the Trash");
+        }
         bar.Children.Add(crumbs);
 
         var right = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, VerticalAlignment = VerticalAlignment.Center };
-        right.Children.Add(PresenceHost());
+        if (!page.Trashed) right.Children.Add(PresenceHost());
         var saved = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, Margin = new Thickness(0, 0, 6, 0), VerticalAlignment = VerticalAlignment.Center };
         // the save state: Saved, Saving… (edits the server has not confirmed), Offline (a page that cannot connect, a lost network) or Offline — changes kept; drawn again as it is polled
         _saved = saved;
         DrawSave();
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(saved, "page-status");
-        right.Children.Add(saved);
+        if (!page.Trashed) right.Children.Add(saved); else _saved = null;
         var tasksBtn = Ui.IconButton("list-todo", 18, 32, 32, "Tasks on this page", 8);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(tasksBtn, "page-tasks-button");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(tasksBtn, _tasksOpen && !_commentsTab && !_linksTab ? "panel=open" : "panel=closed");
@@ -568,8 +588,7 @@ internal sealed partial class PageView : ThemedControl
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(commentsBtn, (_tasksOpen && _commentsTab && !_linksTab ? "panel=open" : "panel=closed") + ";open=" + page.Comments);
         if (_tasksOpen && _commentsTab) commentsBtn.Background = B("AccentSoft");
         commentsBtn.Click += (_, _) => ToggleComments();
-        right.Children.Add(WithBadge(commentsBtn, page.Comments));
-        right.Children.Add(LinksButton());
+        if (!page.Trashed) { right.Children.Add(WithBadge(commentsBtn, page.Comments)); right.Children.Add(LinksButton()); }
 
         var share = new Button
         {
@@ -583,11 +602,11 @@ internal sealed partial class PageView : ThemedControl
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(share, "page-share");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(share, "Share");
         share.Click += (_, _) => { if (PageId is not null && Host is not null) PageDialogs.Share(Host, PageId, page.Title == "Untitled" ? "" : page.Title); };
-        right.Children.Add(share);
+        if (!page.Trashed) right.Children.Add(share);
         var options = Ui.IconButton("ellipsis", 18, 32, 32, "Page options", 8);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(options, "page-options");
         options.Click += (_, _) => { if (PageId is not null) Host?.Tree.PageMenuFor(options, PageId); };
-        right.Children.Add(options);
+        if (!page.Trashed) right.Children.Add(options);
         Grid.SetColumn(right, 1);
         bar.Children.Add(right);
         return bar;
@@ -631,7 +650,7 @@ internal sealed partial class PageView : ThemedControl
                 var tasks = new BoxTasks(_source, DispatcherQueue, () => PageId);
                 var session = live is not null ? Notivelo.Native.EditorSession.OpenLive(live, box.Field, tasks) : _source.OpenOfflineBox(PageId, box.Field, tasks);
                 if (session is null) continue;
-                _views[box.Field] = new BoxTextView(session, _source) { PageId = PageId, BoxId = box.Field.StartsWith("box:") ? box.Field["box:".Length..] : box.Field };
+                _views[box.Field] = new BoxTextView(session, _source) { ReadOnly = page.Trashed, PageId = PageId, BoxId = box.Field.StartsWith("box:") ? box.Field["box:".Length..] : box.Field };
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(_views[box.Field], "box-" + box.Field.Replace(':', '-'));
                 Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_views[box.Field], "Text box");
             }
@@ -692,7 +711,7 @@ internal sealed partial class PageView : ThemedControl
             frame.Box = box;
             view.OnPageChanged();
             if (SelectHook is { } sh && ReferenceEquals(box, _firstBox)) { view.ShowSelection = true; view.SetSelection(sh.A, sh.H); }
-            frame.SetGeometry(box.X, box.Y, width);
+            frame.SetGeometry(box.X, Notivelo.Windows.Text.PageSettingsRules.BoxY(box.Y, _rules), width);
             frame.SetEditing(ReferenceEquals(BoxTextView.Focused, view));
             return frame;
         }
@@ -709,7 +728,7 @@ internal sealed partial class PageView : ThemedControl
             BorderBrush = new SolidColorBrush(Colors.Transparent), Child = sp,
         };
         Canvas.SetLeft(b, box.X);
-        Canvas.SetTop(b, box.Y);
+        Canvas.SetTop(b, Notivelo.Windows.Text.PageSettingsRules.BoxY(box.Y, _rules));
         return b;
     }
 
@@ -718,12 +737,13 @@ internal sealed partial class PageView : ThemedControl
     /// <summary>Boxes moved, resized or reordered by someone (or by us) show in place; the views keep their sessions and focus.</summary>
     private void ApplyGeometry(NotePage page)
     {
+        _rules = page.Rules;
         var rank = page.Boxes.OrderBy(b => b.Z).Select((b, i) => (b, i)).ToDictionary(x => x.b, x => x.i);
         foreach (var box in page.Boxes)
             if (box.Field is not null && _frames.TryGetValue(box.Field, out var f))
             {
                 f.Box = box;
-                f.SetGeometry(box.X, box.Y, box.Wide ? 819 : box.Width);
+                f.SetGeometry(box.X, Notivelo.Windows.Text.PageSettingsRules.BoxY(box.Y, _rules), box.Wide ? 819 : box.Width);
                 Canvas.SetZIndex(f, rank[box]);
             }
         if (_surface is not null)
@@ -801,7 +821,7 @@ internal sealed partial class PageView : ThemedControl
         BoxTextView.LeaveEditing();
         if (wasEditing || !_source.CanEditBoxes(PageId)) return;
         var front = (_source.GetPage(PageId)?.Boxes.Select(b => b.Z).DefaultIfEmpty(0).Max() ?? 0) + 1;
-        var id = _source.CreateBox(PageId, Math.Max(pt.Position.X, 0), Math.Max(pt.Position.Y - 12, 0), 360, front);
+        var id = _source.CreateBox(PageId, Math.Max(pt.Position.X, 0), Notivelo.Windows.Text.PageSettingsRules.BoxY(Math.Max(pt.Position.Y - 12, 0), _rules), 360, front);
         if (id is not null) FocusBox("box:" + id);
     }
 
@@ -850,7 +870,7 @@ internal sealed partial class PageView : ThemedControl
                 var dx = p.X - start.X; var dy = p.Y - start.Y;
                 if (Math.Abs(dx) + Math.Abs(dy) >= 1) moved = true;
                 if (resize) f.SetGeometry(f.X, f.Y, Math.Min(Math.Max(orig.W + dx, 120), 2400));
-                else f.SetGeometry(Math.Max(orig.X + dx, 0), Math.Max(orig.Y + dy, 0), f.BoxWidth);
+                else f.SetGeometry(Math.Max(orig.X + dx, 0), Notivelo.Windows.Text.PageSettingsRules.BoxY(Math.Max(orig.Y + dy, 0), _rules), f.BoxWidth);
                 e.Handled = true;
             };
             void End(PointerRoutedEventArgs e)
@@ -861,7 +881,7 @@ internal sealed partial class PageView : ThemedControl
                 if (PageId is null || f.Box?.Id is not { } id) return;
                 if (moved)
                 {
-                    if (resize) _source.ResizeBox(PageId, id, Math.Round(f.BoxWidth)); else _source.MoveBox(PageId, id, Math.Round(f.X), Math.Round(f.Y));
+                    if (resize) _source.ResizeBox(PageId, id, Math.Round(f.BoxWidth)); else _source.MoveBox(PageId, id, Math.Round(f.X), Notivelo.Windows.Text.PageSettingsRules.BoxY(Math.Round(f.Y), _rules));
                     _source.BringBoxToFront(PageId, id);
                 }
             }

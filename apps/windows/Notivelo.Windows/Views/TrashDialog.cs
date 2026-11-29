@@ -28,7 +28,6 @@ internal sealed class TrashDialog
     private async void Open()
     {
         var card = Dialogs.Card(_o, 540, _body);
-        AutomationProperties.SetAutomationId(card, "trash-dialog");
         _layer = _o.Show(card, HorizontalAlignment.Center, VerticalAlignment.Top, new Thickness(0, 90, 0, 0));
         Draw();
         var list = await _h.Source.LoadTrash();
@@ -38,7 +37,7 @@ internal sealed class TrashDialog
 
     private void Draw()
     {
-        var panel = new StackPanel { Spacing = 6 };
+        var panel = PageDialogs.Named("trash-dialog", "Trash", 6);   // the id sits on a named panel: UIA cannot see one on the plain card Border
         var head = new Grid();
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -86,7 +85,16 @@ internal sealed class TrashDialog
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         g.Children.Add(new Icon(e.Kind == TreeKind.Page ? "file-text" : e.Kind == TreeKind.Section ? "folder" : "book-open", 16, B("TextMuted")) { VerticalAlignment = VerticalAlignment.Center });
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        text.Children.Add(Ui.Text(e.Name, 14, B("Text")));
+        if (e.Kind == TreeKind.Page)
+        {
+            // a page opens read-only (with its Restore) to read what it held before it is brought back
+            var open = new Button { Style = Ui.Style("GhostButtonStyle"), Padding = new Thickness(0), MinHeight = 0, HorizontalAlignment = HorizontalAlignment.Left, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), Content = Ui.Text(e.Name, 14, B("Text")) };
+            AutomationProperties.SetAutomationId(open, "trash-open-" + e.Id);
+            AutomationProperties.SetName(open, "Open " + e.Name);
+            open.Click += (_, _) => { _layer?.Close(); _h.OpenPage(e.Id); };
+            text.Children.Add(open);
+        }
+        else text.Children.Add(Ui.Text(e.Name, 14, B("Text")));
         var detail = string.Join(" · ", new[] { e.Path, e.DeletedBy.Length > 0 ? "deleted by " + e.DeletedBy : "", e.DaysLeft + (e.DaysLeft == 1 ? " day left" : " days left") }.Where(x => x.Length > 0));
         text.Children.Add(Ui.Text(detail, 12, B("TextMuted")));
         Grid.SetColumn(text, 1);

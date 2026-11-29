@@ -18,6 +18,8 @@ internal sealed class ShellHost
     /// <summary>Open Settings on a section ("ws-general", "ws-teams", "ws-tags", "ws-activity", ...).</summary>
     public Action<string> OpenSettingsAt { get; set; } = _ => { };
     public Action OpenShortcuts { get; set; } = () => { };
+    /// <summary>"Send feedback": the dialog (the shortcut sheet's Help group, Settings > About, the account menu).</summary>
+    public Action OpenFeedback { get; set; } = () => { };
     public TreeActions Tree { get; }
     public InboxState Inbox { get; }
 

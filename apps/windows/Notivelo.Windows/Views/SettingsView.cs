@@ -169,6 +169,15 @@ internal sealed partial class SettingsView : ThemedControl
         sp.Children.Add(Line("App version", "Native preview " + app, "settings-version"));
         sp.Children.Add(Line("Core version", core, "settings-core"));
         p.Children.Add(Card(sp));
+        // Help: the feedback dialog (the web has it in the shortcut list's Help group, Apple in Settings)
+        var help = new StackPanel { Spacing = 10 };
+        help.Children.Add(Ui.Text("Help", 15, B("Text"), 700, lineHeight: 22));
+        help.Children.Add(Ui.Text("A bug, an idea or something confusing? It goes to the Notivelo team.", 13, B("TextMuted"), lineHeight: 18).With(t => { t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.None; }));
+        var fb = Dialogs.Btn(_h(), "Send feedback", false, id: "settings-feedback");
+        fb.HorizontalAlignment = HorizontalAlignment.Left;
+        fb.Click += (_, _) => Host?.OpenFeedback();
+        help.Children.Add(fb);
+        p.Children.Add(Card(help).With(c => c.Margin = new Thickness(0, 17, 0, 0)));
         return p;
     }
 

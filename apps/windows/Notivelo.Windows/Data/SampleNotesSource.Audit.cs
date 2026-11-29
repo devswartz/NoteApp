@@ -39,6 +39,7 @@ public sealed partial class SampleNotesSource
 
     public Task<string?> SetPageSetting(string pageId, string kind, string value)
     {
+        if (_trashedPages.ContainsKey(pageId)) return Tsk.FromResult<string?>(Notivelo.Windows.Text.TrashRules.ReadOnlyWords);
         if (!_pages.TryGetValue(pageId, out var p)) return Tsk.FromResult<string?>("That page is not open.");
         if (kind == "colour" && Enum.TryParse<PageColour>(value, true, out var c)) _pages[pageId] = p with { Colour = c };
         else if (kind == "rules" && Enum.TryParse<RuleLines>(value, true, out var r)) _pages[pageId] = p with { Rules = r };

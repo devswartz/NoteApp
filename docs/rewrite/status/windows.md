@@ -33,6 +33,7 @@ For a fresh session taking over the Windows stream. The newest dated section bel
   - **Editor boxes:** `Controls/BoxTextView*.cs`.
   - **Overlays and menus:** `Controls/Overlay.cs`, `PopupMenu.cs`, `Views/Dialogs.cs`.
   - **Pages:** `Views/PageView*.cs`. The ribbon is `Views/RibbonView.cs`.
+  - **Core calls from apple-left6** (page settings write, resend verification, feedback, export my data, trashed pages) are used since left8.
   - **Optional core calls:** when they aren't on `rewrite/native` yet, the csproj defines a symbol only if the generated bindings contain them (today `NV_LEFT4`, for saved views and backlinks).
 - **CI** (`.github/workflows/windows.yml`, "Windows native"; runs on every push to `rewrite/**`):
   - Job 1 builds x64 + arm64, runs the unit tests and uploads the unsigned MSIX (`apps/windows/SIDELOAD.md`).
@@ -67,7 +68,9 @@ For a fresh session taking over the Windows stream. The newest dated section bel
   - A few unchecked look items are listed in the dated sections.
   - Nothing has run against a real server or on Devon's PC.
 
-## Parity left (Windows, 2026-11-24; updated after left7)
+## Parity left (Windows, 2026-11-24; updated after left8)
+
+**Left8 (2026-11-28, `rewrite/windows-left8`) moved 5 more PARITY rows to ✓**: email confirmation with Resend, Send feedback, Export my data, a trashed page read-only with Restore, and Page colour. Rule lines are partly built: there is no line grid inside boxes and no grid nudge. Full width is not built: the web has no per-page setting. See the left8 section below. Known flaky: `Left5Tests.R_renames_the_row_in_place_Enter_saves_and_Esc_cancels`. **Next:** command palette commands (56), calendar drag to re-date and double-click to add (157), deep links (63), F6 regions (58), Favourites (50), create page from a link (112), a text PDF (126, 127), and the rest of rule lines (120).
 
 **Left7 (2026-11-28, `rewrite/windows-left7`) moved 2 more PARITY rows to ✓**: print section / notebook, and print task view. It also built most of 4 more: print page and selection, Save as PDF and Export PDF (images, not selectable text), the ribbon Table group, and Settings > Security > Locked notes (no reset: no core call). See the left7 section below. **Next:** apple-left6's calls once they are in `rewrite/native`: page colour and rule lines (53, 118-120), resend verification (28), feedback (67), export my data (35), and the trashed page read-only view with Restore (84). Then command palette commands (56), calendar drag to re-date (157), deep links (63), and a text PDF (126, 127).
 
@@ -142,6 +145,38 @@ After those: tray, close-to-tray and Ctrl+Alt+N quick capture (250-252), Print a
 | Notification settings extras (180) | quiet hours, calendar feed link, test notification |
 | Export workspace, import from export (230, 231) | `GET /workspaces/:id/export`, import route |
 | Opened pages editable offline, sync on reconnect (223) | store-backed screens and the offline queue (M7) |
+
+## 2026-11-28: left8: page colour and rule lines on live pages, Resend on the check-email screen, feedback, export my data, trashed pages read-only (branch `rewrite/windows-left8`, from `rewrite/native` a3419974)
+
+Not merged; pushed. Nothing was driven with input on this PC and nothing ran against a server; the UI tests use the in-memory sample. `crates/` is unchanged. The batch uses apple-left6's calls (`set_page_settings`, `resend_verification`, `send_feedback`, `export_my_data`, `cached_trashed_pages`, `restore_from_trash`). The generated bindings match `apple-left6-core.md`.
+
+- **CI:**
+  - 46201860114 on 7f490ef: 2 failures. Both new Trash tests timed out on `trash-dialog`: the id sat on the dialog's card `Border`, which UIA can't see (the quirk in the handover). ec8215c moves it to a named panel.
+  - 46204025955 on ec8215c: on the first attempt, 137 of 138 UI tests passed. The one failure was `Left5Tests.R_renames_the_row_in_place_Enter_saves_and_Esc_cancels` (timed out on the renamed row), which this batch did not touch, so it is **flaky**. A re-run of that job was green: x64 + arm64 builds, 502 unit tests, 138 UI tests (7 new in `Left8Tests.cs`), look shots.
+- **Page colour (119): built.** The ribbon's Page colour menu now writes live pages through `LivePage.SetPageSettings`. Viewers, trashed pages and pages without a connection get a sentence instead.
+- **Rule lines / grid with snapping (120): partly.** The Rule lines menu writes the same way. While rules are on, boxes are drawn and saved on the 28 pt grid when they are created, dragged or dropped. Snapping happens at draw time, so opening a page never moves its boxes.
+  - Not built: text lines inside a box are not set on the 28 pt unit (`ruleGrid.ts` block padding), and arrow-key nudging on the grid is only a rule helper.
+- **Full width (118): not built.** apple-left6's contract says the web has no per-page full-width setting, so nothing was added. The row may need a ✗ or a fix in PARITY; that is the overseer's call.
+- **Email confirmation screen (28/32): built.**
+  - Check your email gains "Resend email", with a 60 s countdown; a 429 starts the same wait.
+  - Errors show the server's own words, and `already_verified` re-checks the account.
+  - The timer runs only while the screen is shown (a review fix).
+- **Send feedback (67/71): built.** `Views/FeedbackDialog.cs`.
+  - The text has a 4000-character count, and Ctrl+Enter sends it.
+  - The draft is kept until it is sent, for the same person only.
+  - The client also checks the five-an-hour limit, counted per signed-in session (a review fix: it was shared across sign-ins).
+  - It opens from the shortcut sheet's Help group and from Settings > About, as on the web (which has it in neither the account menu nor the palette).
+- **Export my data (35/39): built.** A "Your data" card in Settings > Profile. The whole download arrives before the save picker writes the file.
+- **A page in the Trash opens read-only with Restore (84/88): built.** `Views/PageView.Left8.cs`. It opens from the Trash list (page rows are now clickable), from a task's page link and from a link in a page.
+  - Boxes are drawn from `page_document` into editor sessions that never reach the server (`BoxTextView.ReadOnly`). Typing, paste, drag, undo, the ribbon, the block menu, image drops, ink and box moves are off.
+  - Share, options and comments are hidden. The page's tasks stay usable.
+  - Restore reopens the page live.
+- **PARITY ticks:** Email confirmation screen, Send feedback, Export my data, Trashed page read-only with Restore, Page colour. Not ticked: Rule lines (partly), Full width (not built).
+- **Unverified:**
+  - Everything on a real PC and against a server: every live call above.
+  - `EditorSession.Open` on a real trashed page's document.
+  - The "Trash" crumb in a trashed page's top bar.
+  - The look of the banner and the feedback dialog next to the references.
 
 ## 2026-11-28: left7: print and PDF, print section/notebook/task view, ribbon Table group, Settings > Security > Locked notes (branch `rewrite/windows-left7`, from `rewrite/native` eae6294)
 

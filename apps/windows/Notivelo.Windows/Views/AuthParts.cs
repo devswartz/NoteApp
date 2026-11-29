@@ -46,6 +46,27 @@ internal static class AuthParts
         return go;
     }
 
+    /// <summary>The secondary full-width button (Apple's resendButton, the web's plain Button): raised surface, 1 pt border, 40 high; dimmed while it waits.</summary>
+    public static Button Secondary(Func<string, Brush> b, string text, bool enabled, string id)
+    {
+        var go = new Button
+        {
+            Content = text, Height = 40, HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Center, CornerRadius = new CornerRadius(8), FontSize = 15, FontWeight = new global::Windows.UI.Text.FontWeight(500),
+            FontFamily = Ui.Font, Foreground = b("Text"), Background = b("BgElevated"), BorderBrush = b("Border"), BorderThickness = new Thickness(1), IsEnabled = enabled,
+        };
+        foreach (var k in new[] { "ButtonBackgroundPointerOver", "ButtonBackgroundPressed" }) go.Resources[k] = b("BgHover");
+        foreach (var k in new[] { "ButtonBackgroundDisabled" }) go.Resources[k] = b("BgElevated");
+        go.Resources["ButtonForegroundDisabled"] = b("Text");
+        go.Resources["ButtonBorderBrushDisabled"] = b("Border");
+        foreach (var k in new[] { "ButtonForegroundPointerOver", "ButtonForegroundPressed" }) go.Resources[k] = b("Text");
+        foreach (var k in new[] { "ButtonBorderBrushPointerOver", "ButtonBorderBrushPressed" }) go.Resources[k] = b("Border");
+        go.Opacity = enabled ? 1 : 0.5;
+        AutomationProperties.SetAutomationId(go, id);
+        AutomationProperties.SetName(go, text);
+        return go;
+    }
+
     /// <summary>A text-only link button (accent or muted).</summary>
     public static HyperlinkButton Link(Func<string, Brush> b, string text, double size, string id, bool muted = false)
     {
