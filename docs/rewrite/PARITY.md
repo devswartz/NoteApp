@@ -29,14 +29,14 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 |---|---|---|---|---|---|---|---|
 | Sign in (email + password) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `POST /auth/login`, refresh tokens (`/auth/refresh`) |
 | Create account (open sign-up) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `/auth/register`; `/login?mode=register&email=…` prefill (web) |
-| Email confirmation screen (Check your email, Resend, I've verified, Sign out) | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | `CheckEmail.tsx`, `VerifyEmail.tsx`; unconfirmed accounts deleted after 7 days; native Resend has a 60 s countdown (round 34) |
+| Email confirmation screen (Check your email, Resend, I've verified, Sign out) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `CheckEmail.tsx`, `VerifyEmail.tsx`; unconfirmed accounts deleted after 7 days; native Resend has a 60 s countdown (round 34) |
 | Forgot / reset password | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | email link opens web `ResetPassword` |
 | Sign-in kept securely | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ◐ | mobile: secure storage plugin (Keychain/Keystore); desktop: system keychain (`secure.rs`); web: browser storage |
 | Release builds locked to app.notiveloapp.com; internal builds have hidden "Change server…" | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | — | `src/platform/serverUrl.ts`, desktop `config.rs` |
 | Profile: name, avatar colour | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | Settings → Profile |
 | Change password | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `POST /me/password` |
 | Delete account (preview of consequences, password) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `GET /auth/account/deletion-preview`, `DELETE /auth/account`; required by App Review |
-| Export my data | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | `GET /me/export` |
+| Export my data | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `GET /me/export` |
 | Privacy, Terms, Support links | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | sign-in screen and Settings → About |
 | Sign out | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
 | Invite link: open, accept, join workspace | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `/invites/:token`; universal links on iOS |
@@ -68,7 +68,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Themes: Light, Dark, Hybrid (default), System | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | native window theme on desktop (`theme.rs`) |
 | Accent colour (8, per device) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | Settings → Appearance |
 | Get the apps page | — | — | — | — | — | ● | Settings → Get the apps (browser only) |
-| Send feedback (≤4000 chars, 5/hour) | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | `POST /feedback` |
+| Send feedback (≤4000 chars, 5/hour) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `POST /feedback` |
 | Error reporting | ● | ● | ● | ● | ● | ● | `POST /client-errors` |
 
 ## 3. Notebooks, sections, pages (tree)
@@ -85,7 +85,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Notebook shared vs private, share with people | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `PUT /notebooks/:id/shares` |
 | Delete to Trash (60 days) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
 | Trash: list, restore, delete forever, empty | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `TrashView.tsx`, `/trash` routes |
-| Tasks of a page in Trash stay usable; page opens read-only with Restore | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | v1.5.12 |
+| Tasks of a page in Trash stay usable; page opens read-only with Restore | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | v1.5.12 |
 | Print section / notebook (All pages, Contents only) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | native print dialog; native: section menu and notebook options, merged PDF for All pages (round 35; big notebooks print in memory, Mac unverified) |
 
 ## 4. Page canvas and editor
@@ -120,7 +120,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Copy keeps formatting; paste rich text and Markdown | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `clipboardOut.ts`, `markdownUtils.ts` |
 | Outline / table of contents beside long pages | ● ✓ | ○ | ● ✓ | ● ✓ | ○ | ● | `Outline.tsx` *(verify phone)* |
 | Full width option | ● | — | ● | ● | — | ● | |
-| Page colour | ● ✓ | ● | ● ✓ | ● | ● | ● | syncs, in templates and versions; native: ribbon Page group menus (iPad, Mac); iPhone has no ribbon, so not ticked (round 34) |
+| Page colour | ● ✓ | ● | ● ✓ | ● ✓ | ● | ● | syncs, in templates and versions; native: ribbon Page group menus (iPad, Mac); iPhone has no ribbon, so not ticked (round 34) |
 | Rule lines / grid with snapping | ● ✓ | ● | ● ✓ | ● | ● | ● | `ruleGrid.ts`; native: ribbon Page group menus (iPad, Mac); iPhone not ticked |
 | Spellcheck | ● | ● | ● ✓ | ◐ | ● | ● | Mac app: native spelling (`spelling.rs`); else system/browser |
 | Print page, print selection; Save as PDF | ● | ● | ● | ● | ● | ● | `print/`, `PrintSelectionMenu.tsx`; iOS via native `print` plugin method |
