@@ -266,6 +266,7 @@ final class MacBoxView: NSTextView, EditorTarget {
             guard d.to > d.from, let first = lineBox(d.from), let bottom = lineBottom(d.to) else { continue }
             painter.decoration(d, left: inset.width + d.left, right: inset.width + layoutWidth - d.right, first: first, bottom: bottom)
         }
+        drawPicks()
         drawRemoteTint()
         super.draw(dirtyRect)
         foldHits = []
@@ -442,7 +443,15 @@ final class MacBoxView: NSTextView, EditorTarget {
     override var mouseDownCanMoveWindow: Bool { false }
 
     override func mouseDown(with event: NSEvent) {
+        let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        let picking = flags == [.command] && editor != nil && isEditable
+        // A plain press drops the picked lines (Picks.swift).
+        if flags.isEmpty { PagePicks.clearAll(self) }
         if let onMouseDown, onMouseDown(self, event) { return }
+        if picking, mediaItem(at: convert(event.locationInWindow, from: nil)) == nil, linkHref(at: convert(event.locationInWindow, from: nil)) == nil {
+            pickPress(event)
+            return
+        }
         // A click on a picture or file card selects it (a double click opens it); the text view would put a caret beside it.
         if editor != nil, isEditable, let m = mediaItem(at: convert(event.locationInWindow, from: nil)) {
             selectMedia(m)
@@ -450,6 +459,15 @@ final class MacBoxView: NSTextView, EditorTarget {
             return
         }
         super.mouseDown(with: event)
+    }
+
+    /// A Cmd press: what was selected is kept as a pick, then the press makes the next selection as usual (a drag, a double
+    /// click on a word, a triple click on a line); a plain Cmd-click picks (or unpicks) the line.
+    private func pickPress(_ event: NSEvent) {
+        let o = closestOffset(to: convert(event.locationInWindow, from: nil))
+        PagePicks.commit(self, at: o)
+        super.mouseDown(with: event)
+        if event.clickCount == 1, !hasSelection { PagePicks.toggleLine(self, at: o) }
     }
 
     override func resetCursorRects() {
@@ -719,6 +737,52 @@ final class MacBoxView: NSTextView, EditorTarget {
         engine { $0.moveBlock(from: UInt32(from), to: UInt32(to), after: after) } ?? false
     }
 
+    /// The block at `offset` taken out of this box with its nested lines (`EditorSession.takeBlock`); one undo step. Nil: nothing taken.
+    func takeBlock(at offset: Int) -> BlockSlice? {
+        engine { $0.takeBlock(offset: UInt32(offset)) } ?? nil
+    }
+
+    /// The blocks of the picked lines taken out of this box (`EditorSession.takePicks`); one undo step. Nil: nothing picked.
+    func takePicks() -> BlockSlice? {
+        engine { $0.takePicks() } ?? nil
+    }
+
+    /// Put a slice before or after the block at `offset` (`EditorSession.insertBlockAt`); one undo step. False: refused.
+    func insertBlock(_ slice: BlockSlice, at offset: Int, after: Bool) -> Bool {
+        engine { (try? $0.insertBlockAt(offset: UInt32(offset), slice: slice, after: after)) ?? false } ?? false
+    }
+
+    /// Undo this box's newest change: a block taken for a drop that was then refused.
+    func undoEdit() {
+        _ = engine(edits: false) { $0.undo() }
+    }
+
+    // MARK: Line picks (Picks.swift)
+
+    var pickSession: EditorSession? { editor?.session }
+
+    var pickPeers: [PickBox] {
+        let boxes = (superview?.subviews ?? []).compactMap { $0 as? MacBoxView }.filter { $0.editor != nil }
+        return boxes.sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
+    }
+
+    @discardableResult
+    func pickRun(edits: Bool, _ work: (EditorSession) -> Bool) -> Bool {
+        let done = engine(fromProtocol: false, edits: edits, work) ?? false
+        needsDisplay = true
+        return done
+    }
+
+    /// The picked lines tinted like a selection (the web's `.is-range-picked`: the accent at 28 %).
+    private func drawPicks() {
+        let ranges = PagePicks.ranges(self)
+        if ranges.isEmpty { return }
+        palette.accent.withAlphaComponent(0.28).setFill()
+        for r in ranges {
+            for rect in segments(r.lo, r.hi, type: .selection) { NSBezierPath(rect: rect).fill() }
+        }
+    }
+
     /// Put the caret at a view offset of the text (the outline's "go to this heading").
     func placeCaret(offset: Int) {
         guard editor != nil else { return }
@@ -957,6 +1021,7 @@ final class MacBoxView: NSTextView, EditorTarget {
         // Undo and redo are the page's, not the engine's own: one history for text, ink and boxes.
         if chord == "Mod+z" { EditorFocus.shared.undo(); return true }
         if chord == "Mod+Shift+z" || chord == "Mod+y" { EditorFocus.shared.redo(); return true }
+        if PagePicks.handle(chord, in: self) { return true }
         guard editor != nil else { return false }
         let handled = engine(edits: false) { $0.key(chord: chord) } ?? false
         if handled { PageHistory.shared.refresh() }
@@ -1027,6 +1092,7 @@ final class MacBoxView: NSTextView, EditorTarget {
             if !hasSelection { super.doCommand(by: #selector(NSResponder.moveToEndOfLineAndModifySelection(_:))) }
             sendKey("Backspace")
         case #selector(NSResponder.cancelOperation(_:)):
+            if PagePicks.handle("Escape", in: self) { return }
             if suggestion != nil {
                 if menuKind == .slash { sendKey("Escape") } else { runCommand("dismissSuggestion", [:]) }
             } else {
@@ -1137,12 +1203,12 @@ final class MacBoxView: NSTextView, EditorTarget {
     // MARK: Clipboard
 
     override func copy(_ sender: Any?) {
-        guard let c = editor?.session.copy() else { return }
+        guard let c = PagePicks.copy(self) ?? editor?.session.copy() else { return }
         Self.put(c)
     }
 
     override func cut(_ sender: Any?) {
-        guard let c = engine(fromProtocol: false, { $0.cut() }) else { return }
+        guard let c = PagePicks.cut(self) ?? engine(fromProtocol: false, { $0.cut() }) else { return }
         Self.put(c)
     }
 
@@ -1165,6 +1231,8 @@ final class MacBoxView: NSTextView, EditorTarget {
     /// Paste is on for pictures and files too (the text view only knows its own types).
     override func validateMenuItem(_ item: NSMenuItem) -> Bool {
         if item.action == #selector(NSText.paste(_:)), editor != nil, isEditable, PlatformMedia.hasMedia(.general) { return true }
+        // Copy and Cut take the picked lines too (Picks.swift).
+        if item.action == #selector(NSText.copy(_:)) || item.action == #selector(NSText.cut(_:)), editor != nil, PagePicks.active(self) { return true }
         return super.validateMenuItem(item)
     }
 
@@ -1206,3 +1274,4 @@ private final class TitleDelegate: NSObject, NSTextFieldDelegate {
         return false
     }
 }
+extension MacBoxView: PickBox {}
