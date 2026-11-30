@@ -242,6 +242,7 @@ public class Left4Tests
         Find(h, "menu-block");
         Press(h, "block-menu-up");
         Lines(h, "one\nthree\ntwo");
+        h.A.WaitFor(s => s.Focus && s.Menu == "none", "the box has the keyboard back after the menu pick");
         h.Chord(ALT, SHIFT, DOWN);                                      // the engine's own key for the same move
         Lines(h, "one\ntwo\nthree");
     });
