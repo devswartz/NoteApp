@@ -56,6 +56,11 @@ impl Editor {
                 return self.dismiss_suggestion();
             }
         }
+        // Escape drops the picks and turns the selection into a caret (linePicks.clear(pageId, true)).
+        if chord == "Escape" && !self.picks().is_empty() {
+            self.pick_clear(true);
+            return true;
+        }
         let handled = match chord.as_str() {
             "Enter" => self.enter(),
             "Shift+Enter" => self.hard_break(),
