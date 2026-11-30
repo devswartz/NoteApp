@@ -91,7 +91,7 @@ public class BoxTests
         h.A.WaitFor(x => x.Menu.StartsWith("pagelink"), "the page link menu");
         Thread.Sleep(400);                                    // the menu has drawn its rows: no page matches, so 'Create "Brand new idea"' is the only (highlighted) row
         h.Press(ENTER);
-        var s = h.A.WaitFor(x => x.Menu == "none" && x.Text.Contains("Brand new idea"), "the menu closed and the link inserted");
+        var s = h.A.WaitFor(x => x.Menu == "none" && x.Text.Contains('\uFFFC'), "the menu closed and the page link (an object character) inserted");
         Assert.DoesNotContain("[[", s.Text);
         var log = AppHost.Wait(() => File.Exists(h.TaskLog) && File.ReadAllText(h.TaskLog).Contains("page create ") ? File.ReadAllText(h.TaskLog) : null, "the page created");
         Assert.Contains("Brand new idea in corpus", log);
