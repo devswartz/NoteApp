@@ -472,8 +472,9 @@ struct TaskRowView: View {
         .contentShape(Rectangle())
         .background(shell.bulk.ids.contains(task.id) ? p.accentSoft.color : Color.clear)
         .onTapGesture(count: 2) { startRename() }
-        // R or F2 on the focused row renames it (the web's `tasks.list.rename`).
-        .focusable(canEditTitle)
+        // R or F2 on the focused row renames it; X or Space completes, 1 to 4 set the priority, S selects, Return opens it
+        // (the web's `tasks.list.*` keys; D and A, which open its pickers, and J/K between rows are not here).
+        .focusable(canEditTask)
         .focusEffectDisabled()
         .onKeyPress(keys: [KeyEquivalent("r"), TaskRowView.f2]) { press in
             // Not isEmpty: a Mac function key carries the .function flag.
@@ -481,6 +482,7 @@ struct TaskRowView: View {
             startRename()
             return .handled
         }
+        .modifier(TaskRowKeys(handle: rowKey))
         .onTapGesture {
             if task.locked || renaming { return }
             if shell.bulk.active || TaskRowView.modifierSelects() {
@@ -498,7 +500,28 @@ struct TaskRowView: View {
     /// F2 as SwiftUI names keys: the function-key code point.
     private static let f2 = KeyEquivalent(Character(UnicodeScalar(0xF705)!))
 
-    private var canEditTitle: Bool { !task.locked && !session.preview && session.workspace?.role != "viewer" && !shell.bulk.active }
+    private var canEditTask: Bool { !task.locked && !session.preview && session.workspace?.role != "viewer" }
+
+    private var canEditTitle: Bool { canEditTask && !shell.bulk.active }
+
+    /// X or Space (complete), 1 to 4 (priority), S (select), Return (open) on the focused row.
+    private func rowKey(_ press: KeyPress) -> KeyPress.Result {
+        guard press.modifiers.isDisjoint(with: [.command, .control, .option]), !renaming, canEditTask else { return .ignored }
+        let key = press.key
+        if key == .return {
+            shell.openTask(task.id)
+        } else if key == .space || key == KeyEquivalent("x") {
+            toggleDone()
+        } else if key == KeyEquivalent("s") {
+            shell.bulk.active = true
+            shell.bulk.toggle(task.id)
+        } else if let n = UInt8(String(key.character)), (1...4).contains(n) {
+            session.update(task.id, TaskChanges(priority: n)) { shell.say($0) }
+        } else {
+            return .ignored
+        }
+        return .handled
+    }
 
     /// The title, or its field while renaming (double-click or double-tap; Enter or leaving saves, Escape cancels).
     @ViewBuilder
@@ -663,5 +686,18 @@ struct FlowLayout: Layout {
             x += s.width + (s.width > 0 ? spacing : 0)
             rowH = max(rowH, s.height)
         }
+    }
+}
+
+/// The keys a focused task row takes besides rename (kept apart from `rowBody` so that body stays quick to type-check).
+private struct TaskRowKeys: ViewModifier {
+    let handle: (KeyPress) -> KeyPress.Result
+    private static let keys: Set<KeyEquivalent> = [
+        .return, .space, KeyEquivalent("x"), KeyEquivalent("s"),
+        KeyEquivalent("1"), KeyEquivalent("2"), KeyEquivalent("3"), KeyEquivalent("4"),
+    ]
+
+    func body(content: Content) -> some View {
+        content.onKeyPress(keys: Self.keys) { press in handle(press) }
     }
 }

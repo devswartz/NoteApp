@@ -286,8 +286,8 @@ struct NoteRibbon: View {
         RibbonButton(icon: "image-plus", m: m, enabled: on) { MediaHub.shared.pick(.image, into: focus.box) }
         RibbonButton(icon: "paperclip", m: m, enabled: on) { MediaHub.shared.pick(.file, into: focus.box) }
         RibbonButton(icon: "link-2", m: m, enabled: on) { focus.openLinkEditor() }
-        RibbonButton(icon: "file-symlink", m: m, enabled: on) { shell.notYet("Links to pages") }
-        RibbonButton(icon: "minus", m: m, enabled: on) { shell.notYet("Dividers from the ribbon") }
+        RibbonButton(icon: "file-symlink", m: m, enabled: on) { focus.box?.startPageLink() }
+        RibbonButton(icon: "minus", m: m, enabled: on) { focus.box?.insertDivider() }
         }
         if on, let table = focus.table { TableRibbonGroup(m: m, state: table) }
         RibbonSeparator(m: m)

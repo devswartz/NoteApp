@@ -39,6 +39,8 @@ enum ShellSheet: Equatable {
     case defaultTemplate(String)
     case renameTemplate(String)
     case deleteTemplate(String)
+    /// "Available in…" on a saved template: the sections it is offered in.
+    case templateScope(String)
     /// Workspace management: new, delete, leave; teams and tags (`WorkspaceDialogs.swift`).
     case workspaceDialog(WorkspaceDialog)
     /// Saved views: save the current filters, rename, delete.

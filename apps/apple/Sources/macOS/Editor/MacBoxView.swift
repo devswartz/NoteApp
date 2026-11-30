@@ -166,6 +166,18 @@ final class MacBoxView: NSTextView, EditorTarget {
         return done
     }
 
+    func typeText(_ s: String) {
+        guard editor != nil else { return }
+        _ = engine { session in session.insertText(text: s) }
+        refocus()
+    }
+
+    func backspaceKey() {
+        guard editor != nil else { return }
+        _ = engine { session in session.key(chord: "Backspace") }
+        refocus()
+    }
+
     // MARK: Content
 
     /// The box's width in page units; lays the text out again when it changes.

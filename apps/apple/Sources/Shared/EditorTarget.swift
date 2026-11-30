@@ -14,6 +14,24 @@ protocol EditorTarget: AnyObject {
     @discardableResult func command(_ name: String, _ argsJSON: String) -> Bool
     /// The table the caret is in (header row, can merge, can split), nil outside a table.
     func tableState() -> TableState?
+    /// Typed text at the caret, as if from the keyboard (input rules and menus apply).
+    func typeText(_ s: String)
+    /// One Backspace key press.
+    func backspaceKey()
+}
+
+extension EditorTarget {
+    /// The ribbon's "Link to page": types `[[`, which opens the page menu at the caret (the web inserts the same text).
+    func startPageLink() { typeText("[[") }
+
+    /// The ribbon's "Divider": opens the slash menu with a typed "/" and picks Divider, so the rule goes in as it does from
+    /// the slash menu. When the slash menu would not open here (the caret is inside a word), the typed "/" is taken back.
+    @discardableResult func insertDivider() -> Bool {
+        typeText("/")
+        if command("pickSlash", "{\"title\":\"Divider\"}") { return true }
+        backspaceKey()
+        return false
+    }
 }
 
 /// What the renderers read about the signed-in person and the open comment threads (set by the shell).

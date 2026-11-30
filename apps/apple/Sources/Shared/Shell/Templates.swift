@@ -313,13 +313,29 @@ final class TemplatesModel {
         }
     }
 
-    func save(name: String, pageId: String, host: PageEditHost, _ session: SessionModel, _ shell: Shell) {
+    /// Change where a saved template is offered (an empty list: every section).
+    func setScope(_ t: TemplateInfo, _ picks: TemplateScopePicks, _ session: SessionModel, _ shell: Shell) {
+        let list = TemplateScope.list(picks)
+        session.call({ try $0.updateTemplate(id: t.id, name: nil, icon: nil, sections: list) }) { r in
+            switch r {
+            case let .success(info):
+                if let i = self.items.firstIndex(where: { $0.id == info.id }) { self.items[i] = info }
+                shell.sheet = nil
+                shell.say("Template updated")
+            case let .failure(e):
+                if !(e is CancellationError) { shell.say(SessionModel.plainMessage(e)) }
+            }
+        }
+    }
+
+    func save(name: String, pageId: String, host: PageEditHost, picks: TemplateScopePicks, _ session: SessionModel, _ shell: Shell) {
         var json = ""
         host.boxCall({ live in json = live.canvasTemplateJson() }) { err in
             if let err { shell.say(SessionModel.plainMessage(err)); return }
             let icon = session.tree?.pages.first { $0.id == pageId }?.icon
             let body = json
-            session.call({ try $0.savePageAsTemplate(pageId: pageId, name: name, icon: icon, contentJson: body, kind: "canvas", sections: nil) }) { r in
+            let scope: [TemplateSectionScope]? = picks.isEmpty ? nil : TemplateScope.list(picks)
+            session.call({ try $0.savePageAsTemplate(pageId: pageId, name: name, icon: icon, contentJson: body, kind: "canvas", sections: scope) }) { r in
                 switch r {
                 case let .success(info):
                     self.items.append(info)
@@ -375,9 +391,15 @@ struct TemplatePickerView: View {
         let p = theme.page
         let tree = session.shownTree
         let section = tree?.pages.first { $0.id == pageId }?.sectionId
-        let mine = model.items.filter { TemplatesModel.offer($0, section: section, tree: tree) != nil }
+        let forSection = model.items.filter { TemplatesModel.offer($0, section: section, tree: tree) == .section }
+        let others = model.items.filter { TemplatesModel.offer($0, section: section, tree: tree) == .everywhere }
         VStack(alignment: .leading, spacing: 10) {
             Text("Start with a template, or just type").font(.web(12.5, 500)).foregroundStyle(p.textMuted.color)
+            if !forSection.isEmpty {
+                Text("Templates for this section").font(.web(12.5, 500)).foregroundStyle(p.textMuted.color).padding(.top, 4)
+                userRow(forSection)
+                Text("Other templates").font(.web(12.5, 500)).foregroundStyle(p.textMuted.color).padding(.top, 4)
+            }
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 10) {
                     ForEach(BuiltinTemplate.all) { t in
@@ -387,30 +409,38 @@ struct TemplatePickerView: View {
                     }
                 }
             }
-            if !mine.isEmpty {
-                Text("Your templates").font(.web(12.5, 500)).foregroundStyle(p.textMuted.color).padding(.top, 4)
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 10) {
-                        ForEach(mine, id: \.id) { t in
-                            card(icon: t.icon ?? "📋", name: t.name,
-                                 hint: t.visibility == "private" ? "Only you can see this template" : "Shared with the workspace") {
-                                if let host { model.applyUser(t, pageId: pageId, host: host, session, shell) }
-                            }
-                            .contextMenu {
-                                if t.canManage {
-                                    Button("Rename") { shell.sheet = .renameTemplate(t.id) }
-                                    Button("Delete", role: .destructive) { shell.sheet = .deleteTemplate(t.id) }
-                                }
-                            }
-                        }
-                    }
+            if !others.isEmpty {
+                if forSection.isEmpty {
+                    Text("Your templates").font(.web(12.5, 500)).foregroundStyle(p.textMuted.color).padding(.top, 4)
                 }
+                userRow(others)
             }
         }
         .padding(.horizontal, phone ? 16 : 56)
         // Below the empty box's "Type '/' for commands..." line, not over it.
         .padding(.top, phone ? 196 : 216)
         .onAppear { model.load(session) }
+    }
+
+    /// A row of the workspace's saved templates; the ones you may manage have Rename, Available in… and Delete.
+    private func userRow(_ list: [TemplateInfo]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 10) {
+                ForEach(list, id: \.id) { t in
+                    card(icon: t.icon ?? "📋", name: t.name,
+                         hint: t.visibility == "private" ? "Only you can see this template" : "Shared with the workspace") {
+                        if let host { model.applyUser(t, pageId: pageId, host: host, session, shell) }
+                    }
+                    .contextMenu {
+                        if t.canManage {
+                            Button("Rename") { shell.sheet = .renameTemplate(t.id) }
+                            Button("Available in…") { shell.sheet = .templateScope(t.id) }
+                            Button("Delete", role: .destructive) { shell.sheet = .deleteTemplate(t.id) }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     private func card(icon: String, name: String, hint: String, _ action: @escaping () -> Void) -> some View {
@@ -439,7 +469,9 @@ struct SaveTemplateCard: View {
     @Environment(SessionModel.self) private var session
     @State private var name = ""
     @State private var busy = false
+    @State private var picks: TemplateScopePicks = [:]
     @FocusState private var focused: Bool
+    let theme = Theme.shared
 
     var body: some View {
         let trimmed = name.trimmingCharacters(in: .whitespaces)
@@ -447,7 +479,12 @@ struct SaveTemplateCard: View {
         DialogCard(title: "Save page as template",
                    description: "Its boxes and page settings become a template anyone in the workspace can start a page from. Tasks on the page are copied as new tasks when it is used.",
                    width: width, close: { shell.sheet = nil }) {
-            DialogField(label: "Name", placeholder: "Weekly review", text: $name, focused: $focused) { if ok { save() } }
+            VStack(alignment: .leading, spacing: 12) {
+                DialogField(label: "Name", placeholder: "Weekly review", text: $name, focused: $focused) { if ok { save() } }
+                Text("Write {date} or {time} in the name or the page’s text to fill in the date or time when the template is used.")
+                    .font(.web(12.5)).foregroundStyle(theme.chrome.textMuted.color).fixedSize(horizontal: false, vertical: true)
+                TemplateScopeList(picks: $picks, maxHeight: 180)
+            }
         } foot: {
             DialogButton(title: "Cancel") { shell.sheet = nil }
             DialogButton(title: "Save template", style: .primary, enabled: ok) { save() }
@@ -461,7 +498,7 @@ struct SaveTemplateCard: View {
     private func save() {
         guard let host = shell.openLive else { return }
         busy = true
-        TemplatesModel.shared.save(name: name.trimmingCharacters(in: .whitespaces), pageId: pageId, host: host, session, shell)
+        TemplatesModel.shared.save(name: name.trimmingCharacters(in: .whitespaces), pageId: pageId, host: host, picks: picks, session, shell)
     }
 }
 

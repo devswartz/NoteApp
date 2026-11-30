@@ -165,6 +165,16 @@ final class BoxTextView: UIView, UITextInput {
         return engine(fromProtocol: false) { s in (try? s.command(name: name, argsJson: argsJSON)) ?? false } ?? false
     }
 
+    func typeText(_ s: String) {
+        guard editor != nil else { return }
+        _ = engine(fromProtocol: false) { session in session.insertText(text: s) }
+    }
+
+    func backspaceKey() {
+        guard editor != nil else { return }
+        _ = engine(fromProtocol: false) { session in session.key(chord: "Backspace") }
+    }
+
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
