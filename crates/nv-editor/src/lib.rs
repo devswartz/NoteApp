@@ -2,6 +2,7 @@
 //! commands, checked against the editor suite in `tests/editor/` (`tests/suite.rs`).
 
 pub mod bind;
+pub mod blocks;
 pub mod clipboard;
 pub mod command;
 pub mod compose;
@@ -13,6 +14,7 @@ pub mod link;
 pub mod media;
 pub mod node;
 pub mod notation;
+pub mod picks;
 pub mod pos;
 pub mod remote;
 pub mod rules;

@@ -1253,3 +1253,212 @@ fn a_block_moves_to_any_place_in_one_undo_step() {
         "undo took back only the last move"
     );
 }
+
+/// A box filled with `html` (replacing what the page had), as a session.
+fn filled(html: &str) -> Arc<EditorSession> {
+    let (s, _) = open(page("canvas-boxes"), "box:a");
+    s.set_view_selection(0, s.text_for_view().encode_utf16().count() as u32);
+    s.paste(html.into(), String::new());
+    s
+}
+
+/// The view offset where `word` starts in the session's text.
+fn at_word(s: &EditorSession, word: &str) -> u32 {
+    let t = s.text_for_view();
+    t.encode_utf16().count() as u32 - t[t.find(word).unwrap()..].encode_utf16().count() as u32
+}
+
+fn pick_word(s: &EditorSession, word: &str) {
+    let a = at_word(s, word);
+    assert!(s.pick_add(a, a + word.encode_utf16().count() as u32));
+}
+
+#[test]
+fn picks_are_view_ranges_that_follow_the_text_and_clear_on_escape() {
+    let s = filled("<p>alpha</p><p>beta</p><p>gamma</p>");
+    let rev = s.revision();
+    let (alpha, gamma) = (at_word(&s, "alpha"), at_word(&s, "gamma"));
+    // Ctrl-click on gamma: the live selection (alpha) becomes a pick first.
+    s.set_view_selection(alpha, alpha + 5);
+    assert_eq!(s.pick_count(), 0);
+    assert_eq!(s.pick_ranges().len(), 1, "the live selection counts");
+    s.pick_click(gamma + 1);
+    assert_eq!(s.pick_count(), 1);
+    s.set_view_selection(gamma, gamma + 5);
+    let ranges = s.pick_ranges();
+    assert_eq!(
+        ranges,
+        vec![
+            ViewRange {
+                anchor: alpha,
+                head: alpha + 5
+            },
+            ViewRange {
+                anchor: gamma,
+                head: gamma + 5
+            }
+        ]
+    );
+    assert!(s.revision() > rev);
+    assert_eq!(s.pick_text(), "alpha\ngamma");
+    assert_eq!(s.pick_hit(alpha + 2), PickHit::Pick);
+    assert_eq!(s.pick_hit(gamma + 2), PickHit::Selection);
+    assert_eq!(s.pick_hit(at_word(&s, "beta") + 1), PickHit::Outside);
+    // A right-click keeps the live selection too; typing before the picks shifts them.
+    assert!(s.pick_commit_selection());
+    assert_eq!(s.pick_count(), 2);
+    s.set_view_selection(0, 0);
+    s.insert_text("zz".into());
+    assert_eq!(
+        s.picks(),
+        vec![
+            ViewRange {
+                anchor: alpha + 2,
+                head: alpha + 7
+            },
+            ViewRange {
+                anchor: gamma + 2,
+                head: gamma + 7
+            }
+        ]
+    );
+    assert_eq!(s.pick_text(), "alpha\ngamma");
+    // The copy is the same cut blocks the web prints.
+    let c = s.pick_copy();
+    assert_eq!(c.text, "alpha\ngamma");
+    assert!(c.html.contains("<p>alpha</p>") && c.html.contains("<p>gamma</p>"));
+    // Escape clears the picks and collapses the selection.
+    assert!(s.key("Escape".into()));
+    assert_eq!(s.pick_count(), 0);
+    assert!(s.pick_ranges().is_empty());
+    assert!(!s.key("Escape".into()), "nothing to do now");
+}
+
+#[test]
+fn picked_lines_are_deleted_cut_indented_and_moved_in_one_undo_step_each() {
+    let s = filled(
+        "<ul><li><p>one</p></li><li><p>two</p></li><li><p>three</p></li><li><p>four</p></li></ul>",
+    );
+    let before = lines(&s);
+    pick_word(&s, "two");
+    pick_word(&s, "four");
+    assert!(s.pick_indent());
+    assert_eq!(s.pick_text(), "two\nfour", "the picks stay on their text");
+    assert!(s.undo());
+    assert_eq!(lines(&s), before);
+    assert!(s.pick_move(true));
+    let l = lines(&s);
+    assert!(l.iter().position(|t| t.contains("two")) < l.iter().position(|t| t.contains("one")));
+    assert!(l.iter().position(|t| t.contains("four")) < l.iter().position(|t| t.contains("three")));
+    assert_eq!(s.pick_text(), "two\nfour");
+    assert!(s.undo());
+    assert_eq!(lines(&s), before);
+    // Undoing a reorder drops the picks (lines changed places); pick again.
+    assert_eq!(s.pick_count(), 0);
+    pick_word(&s, "two");
+    pick_word(&s, "four");
+    let cut = s.pick_cut();
+    assert_eq!(cut.text, "two\nfour");
+    assert!(!s.text_for_view().contains("two") && !s.text_for_view().contains("four"));
+    assert_eq!(s.pick_count(), 0);
+    assert!(s.undo());
+    assert_eq!(lines(&s), before);
+    pick_word(&s, "one");
+    assert!(s.pick_delete());
+    assert!(!s.text_for_view().contains("one"));
+}
+
+#[test]
+fn a_block_with_its_nested_lines_goes_to_another_box_each_side_one_undo_step() {
+    let a = filled("<p>intro</p><ul><li><p>parent</p><ul><li><p>child</p></li></ul></li><li><p>other</p></li></ul>");
+    let b = filled("<p>target</p>");
+    let (before_a, before_b) = (lines(&a), lines(&b));
+    // The drag handle's block: the item holding "parent", the child with it.
+    let off = at_word(&a, "parent");
+    let ext = a.block_extent(off).unwrap();
+    assert_eq!(ext.anchor, off);
+    assert_eq!(
+        &a.text_for_view()[ext.anchor as usize..ext.head as usize],
+        "parent\nchild"
+    );
+    let copy = a.copy_block(off).unwrap();
+    assert_eq!(copy.text, "parent\nchild");
+    assert_eq!(lines(&a), before_a, "a copy changes nothing");
+    let slice = a.take_block(off).unwrap();
+    assert_eq!(slice.text, "parent\nchild");
+    assert!(slice.html.starts_with("<ul>"));
+    assert!(!a.text_for_view().contains("parent") && !a.text_for_view().contains("child"));
+    assert!(b
+        .insert_block_at(at_word(&b, "target"), slice.clone(), true)
+        .unwrap());
+    assert_eq!(&lines(&b)[..3], ["target", "parent", "child"]);
+    let st = b.view_state();
+    assert!(st.lines[1].marker.is_some() && st.lines[2].marker.is_some());
+    assert!(
+        st.lines[2]
+            .containers
+            .iter()
+            .filter(|c| *c == "listItem")
+            .count()
+            == 2,
+        "child is still nested"
+    );
+    assert!(a.undo());
+    assert_eq!(lines(&a), before_a);
+    assert!(b.undo());
+    assert_eq!(lines(&b), before_b);
+    // A bad slice is refused, not applied.
+    let bad = BlockSlice {
+        json: "{}".into(),
+        html: String::new(),
+        text: String::new(),
+    };
+    assert!(matches!(
+        b.insert_block_at(0, bad, true),
+        Err(EditorError::InvalidArgs { .. })
+    ));
+}
+
+#[test]
+fn picks_travel_between_boxes_and_numbering_follows_the_lists_drop_rules() {
+    let a = filled("<ol><li><p>first</p></li><li><p>second</p></li><li><p>third</p></li></ol>");
+    pick_word(&a, "second");
+    pick_word(&a, "third");
+    let slice = a.take_picks().unwrap();
+    assert_eq!(slice.text, "second\nthird");
+    assert_eq!(a.pick_count(), 0);
+    // Into a paragraph box: a new ordered list that starts at 1.
+    let b = filled("<p>x</p>");
+    assert!(b.insert_block_at(at_word(&b, "x"), slice, true).unwrap());
+    let st = b.view_state();
+    let markers: Vec<_> = st.lines.iter().filter_map(|l| l.marker.clone()).collect();
+    assert_eq!(markers.len(), 2);
+    assert!(markers[0].contains('1'), "starts at 1: {markers:?}");
+    // Dropped among the items of an ordered list, they join it and the numbers carry on.
+    let c = filled("<ol><li><p>one</p></li><li><p>two</p></li></ol>");
+    let again = c.take_block(at_word(&c, "two")).unwrap();
+    assert!(c.insert_block_at(at_word(&c, "one"), again, false).unwrap());
+    assert_eq!(&lines(&c)[..2], ["two", "one"]);
+}
+
+#[test]
+fn dragging_the_picks_within_a_box_moves_whole_blocks() {
+    let s = filled(
+        "<p>a</p><ul><li><p>x</p><ul><li><p>x1</p></li></ul></li><li><p>y</p></li></ul><p>z</p>",
+    );
+    let before = lines(&s);
+    pick_word(&s, "x");
+    // Onto its own child: refused, the pick stays.
+    assert!(!s.pick_move_to(at_word(&s, "x1"), true));
+    assert_eq!(s.pick_count(), 1);
+    assert!(s.pick_move_to(at_word(&s, "z"), true));
+    let l = lines(&s);
+    assert_eq!(
+        l.iter().position(|t| t.contains("x1")),
+        l.iter().position(|t| t == "x").map(|i| i + 1)
+    );
+    assert!(l.iter().position(|t| t == "z") < l.iter().position(|t| t == "x"));
+    assert_eq!(s.pick_count(), 0);
+    assert!(s.undo());
+    assert_eq!(lines(&s), before);
+}

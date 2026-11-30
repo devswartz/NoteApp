@@ -187,7 +187,7 @@ fn any_of(v: &serde_json::Value) -> Option<nv_model::yrs::Any> {
 }
 
 /// The first number of each ordered list among `blocks` (following `continued` lists on).
-fn list_starts(blocks: &[Node]) -> Vec<Option<f64>> {
+pub(crate) fn list_starts(blocks: &[Node]) -> Vec<Option<f64>> {
     let infos: Vec<nv_model::lists::ListInfo> = blocks
         .iter()
         .map(|b| nv_model::lists::ListInfo {

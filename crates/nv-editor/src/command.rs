@@ -149,6 +149,19 @@ impl Editor {
                 ),
                 _ => false,
             },
+            "pickClear" => {
+                self.pick_clear(a["collapse"].as_bool().unwrap_or(false));
+                true
+            }
+            "pickDelete" => self.pick_delete(),
+            "pickIndent" => self.pick_indent(),
+            "pickOutdent" => self.pick_outdent(),
+            "pickMoveUp" => self.move_picks(true),
+            "pickMoveDown" => self.move_picks(false),
+            "pickMoveTo" => match a["to"].as_u64() {
+                Some(t) => self.move_picks_to(t as usize, a["after"].as_bool().unwrap_or(false)),
+                None => false,
+            },
             "hardBreak" => self.hard_break(),
             "focusTitle" => {
                 self.focus_title(s(a, "id"));

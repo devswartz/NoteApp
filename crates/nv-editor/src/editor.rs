@@ -45,6 +45,8 @@ pub struct Editor {
     /// The marks of the text just deleted, and where: the browser keeps typing in the deleted
     /// run's format (Backspace over bold, then typing, is bold), so typing at that caret takes them.
     pub(crate) deleted_marks: Option<(usize, Vec<Mark>)>,
+    /// Word-style picked ranges (`picks.rs`).
+    pub picks: crate::picks::Picks,
 }
 
 /// What an input rule changed: (doc, selection, stored marks) before it, and (doc, selection) after.
@@ -69,6 +71,7 @@ impl Editor {
             last_sel: Selection::All,
             rule_undo: None,
             deleted_marks: None,
+            picks: Default::default(),
         };
         ed.last_sel = ed.sel.clone();
         ed.known_tasks = crate::tasks::task_ids(&ed.doc);
@@ -1251,22 +1254,7 @@ impl Editor {
         if from > size || to > size {
             return false;
         }
-        let block_path = |ed: &Editor, p: usize| -> Option<Vec<usize>> {
-            let r = ed.resolve(p);
-            if r.depth() == 0 {
-                // Between top-level blocks (an object line's position): the block after it.
-                let i = r.index_at(0);
-                return (i < ed.doc.content.len()).then(|| vec![i]);
-            }
-            let d = (1..=r.depth())
-                .rev()
-                .find(|&d| r.node(&ed.doc, d).is_list_item())
-                .unwrap_or(1);
-            let mut path = r.path_to(d - 1);
-            path.push(r.index_at(d - 1));
-            Some(path)
-        };
-        let (Some(src), Some(tgt)) = (block_path(self, from), block_path(self, to)) else {
+        let (Some(src), Some(tgt)) = (self.block_path_at(from), self.block_path_at(to)) else {
             return false;
         };
         if tgt.starts_with(&src) {
@@ -1346,6 +1334,11 @@ impl Editor {
             }
         }
         let node = match (wrap, list_copy) {
+            // A new list of its own type: an ordered one starts at 1 (listDrop.ts).
+            (true, Some(l)) if l.is("orderedList") => l
+                .copy(vec![node])
+                .with_attr("start", json!(1))
+                .with_attr("continued", json!(false)),
             (true, Some(l)) => l.copy(vec![node]),
             _ => node,
         };
@@ -1377,6 +1370,7 @@ impl Editor {
             return;
         }
         fill_toggles(&mut self.doc);
+        self.sync_picks();
         let last_is_para = self.doc.content.last().is_some_and(|n| n.is("paragraph"));
         if !last_is_para {
             self.doc.content.push(Node::el("paragraph", vec![]));
