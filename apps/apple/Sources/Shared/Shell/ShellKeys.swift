@@ -18,7 +18,7 @@ struct ShellKeys: ViewModifier {
             // After the first layout, so the focus system has the view (and a field that took the keyboard first keeps it).
             .onAppear { DispatchQueue.main.async { if !typing { focused = true } } }
             // F6 / Shift-F6: the next / previous region (`F6Regions.swift`).
-            .onKeyPress(F6Regions.key) { press in
+            .onKeyPress(keys: [F6Regions.key]) { press in
                 guard !shell.hasOverlay else { return .ignored }
                 shell.cycleRegion(back: press.modifiers.contains(.shift))
                 return .handled
