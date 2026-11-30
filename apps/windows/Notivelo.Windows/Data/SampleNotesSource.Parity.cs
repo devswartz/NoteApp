@@ -92,6 +92,7 @@ public sealed partial class SampleNotesSource
     {
         var p = new PageSummary(NewId("page"), title.Length == 0 ? "Untitled" : title, 0);
         AddPage(sectionId, p); EnsurePage(p);
+        Log("page create " + p.Id + " " + p.Title + " in " + sectionId);
         // the section's default template (its own, else the nearest parent's) starts the page
         if (title.Length == 0 && TemplateRules.EffectiveDefault(ChainOf(sectionId), _sectionDefaults) is { } def && _savedTemplates.FirstOrDefault(t => t.Id == def) is { } dt)
         {

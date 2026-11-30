@@ -144,6 +144,7 @@ internal sealed partial class TasksView
     private void OnTasksKey(object sender, KeyRoutedEventArgs e)
     {
         if (e.Handled) return;
+        if (_renameId is not null) return;   // a title is being typed: its letters are not keys (a late-focused box must not turn them into A/D/X...)
         if (FocusManager.GetFocusedElement(XamlRoot) is TextBox or PasswordBox or RichEditBox) return;
         var ctrl = KeyDownNow(VirtualKey.Control); var shift = KeyDownNow(VirtualKey.Shift);
         var key = e.Key switch { VirtualKey.J => VirtualKey.Down, VirtualKey.K => VirtualKey.Up, VirtualKey.X or VirtualKey.S => VirtualKey.Space, VirtualKey.F2 => VirtualKey.R, _ => e.Key };
@@ -340,7 +341,18 @@ internal sealed partial class TasksView
             else if (e.Key == VirtualKey.Escape) { e.Handled = true; FinishRename(id, save: false); }
         };
         tb.LostFocus += (_, _) => { if (_renameBox == tb && _renameId == id) FinishRename(id, save: true, refocus: false); };
-        tb.Loaded += (_, _) => { tb.Focus(FocusState.Programmatic); tb.SelectAll(); };
+        tb.Loaded += (_, _) =>
+        {
+            // the box takes the keyboard once it is in the tree; a focus call this early can miss, so try again on the next passes until it has it
+            var tries = 0;
+            void Take()
+            {
+                if (_renameBox != tb || _renameId != id) return;
+                if (tb.Focus(FocusState.Programmatic) && FocusManager.GetFocusedElement(tb.XamlRoot) == tb) { tb.SelectAll(); return; }
+                if (++tries < 20) tb.DispatcherQueue.TryEnqueue(Take);
+            }
+            Take();
+        };
         return tb;
     }
 

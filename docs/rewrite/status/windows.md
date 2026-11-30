@@ -2,6 +2,12 @@
 
 Newest first. The overseeing session folds this into `docs/rewrite/STATUS.md`.
 
+## Fix round: rename test and the [[ Create test (2026-11-30, `rewrite/windows-fixrename`)
+
+- `Left5Tests.R_renames_the_row...` failed on CI with no code change between a passing and a failing run: a timing race. The typed title never reached the rename box (the row kept its old name, the box closed on blur), most likely because letters arrived before the box had the keyboard and the task list's own keys (A, D, X...) took them. Fixed in the app (`TasksView.Left4.cs`: list keys are off while a title is being renamed; the box retries taking the focus until it has it) and in the test (waits for `HasKeyboardFocus` and for the typed text before Enter).
+- New `BoxTests.Double_bracket_with_a_new_title_creates_a_sibling_page_and_links_it`. The offline test page is not in the sample tree, so `BoxTextView.CreatableSection` falls back to the first section when the source `OffersOfflineBoxes`; the sample's `CreatePage` logs `page create <id> <title> in <section>`. The inserted link reads as U+FFFC in the box text.
+- `InputTests.Select_all_and_ctrl_arrows` flake (box "a" missing at launch): no obvious race found, left alone.
+
 ## How to work on the Windows app (handover, 2026-11-25)
 
 For a fresh session taking over the Windows stream. The newest dated section below says where the last round stopped, and "Parity left" says what comes next.

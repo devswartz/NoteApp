@@ -1110,7 +1110,9 @@ internal sealed partial class BoxTextView
     private string? CreatableSection()
     {
         if (PageId is null || !_source.CanEditTree) return null;
-        return Left9Rules.SectionOfPage(_source.Notebooks, PageId);
+        // the offline test page is not in the sample tree: its siblings go in the first section, so "Create" can be tried there
+        return Left9Rules.SectionOfPage(_source.Notebooks, PageId)
+            ?? (_source.OffersOfflineBoxes ? _source.Notebooks.SelectMany(n => n.Sections).Select(s => s.Id).FirstOrDefault() : null);
     }
 
     /// <summary>Make a sibling page with the typed title, then pick it in the open [[ menu so the link replaces the typed text.</summary>
