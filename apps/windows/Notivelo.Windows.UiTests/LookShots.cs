@@ -169,6 +169,16 @@ public class LookShots
             Invoke("ribbon-outline"); Find("menu-outline"); Settle(400); Snap("outline");
         });
         Step("block-menu", () => { h.A.Focus(); Settle(400); Invoke("block-handle"); Find("menu-block"); Settle(400); Snap("block-menu"); });
+        Step("picks", () =>   // two lines picked with the keyboard way to Ctrl-click (Ctrl+Shift+Space on the caret line, then Up and again): the accent 28 % band
+        {
+            h.A.Focus(); h.Chord(CONTROL, END); Settle(200); h.Chord(CONTROL, SHIFT, SPACE); h.Press(UP); h.Chord(CONTROL, SHIFT, SPACE); Settle(500); Snap("picks");
+            h.Press(ESCAPE); Settle(200);
+        });
+        Step("block-drop", () =>   // the drop line is reachable by pointer only, so this shoots the result of the block menu: the last block moved to the box below; undone after the shot
+        {
+            h.A.Focus(); h.Chord(CONTROL, END); Settle(300); Invoke("block-handle"); Find("menu-block"); Invoke("block-menu-next-box"); Settle(700); Snap("block-drop");
+            h.A.Focus(); for (var i = 0; i < 2; i++) { h.Chord(CONTROL, KEY_Z); Settle(150); }
+        });
         Step("backlinks", () => { Invoke("page-links-button"); Find("backlink-canvas"); Settle(700); Snap("backlinks"); try { Invoke("page-tasks-close"); } catch (Exception) { } });
         Step("page-canvas", () => { Invoke("page-row-canvas"); Settle(900); Snap("page-canvas"); });
         Step("page-ink", () => { Invoke("page-row-settings-ink"); Settle(900); Snap("page-ink"); });

@@ -810,6 +810,15 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         }
     }
 
+    /// The accent line (2 pt) where the dragged block would land (the look state `block-drop` shows it without a finger).
+    private func lookDropLine(_ target: BoxTextView, _ t: (offset: Int, rect: CGRect, after: Bool)) {
+        dropLine.backgroundColor = UIColor(cgColor: palette.accent.cgColor)
+        let y = surface.convert(CGPoint(x: 0, y: t.after ? t.rect.maxY : t.rect.minY), from: target).y
+        dropLine.frame = CGRect(x: target.frame.minX, y: y - 1, width: target.frame.width, height: 2)
+        dropLine.isHidden = false
+        surface.bringSubviewToFront(dropLine)
+    }
+
     private func endBlockDrag() {
         blockFrom = nil
         isScrollEnabled = true
@@ -1281,7 +1290,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     private func runLookIfAsked() {
         if LookData.state == "cursors" { runLookCursors(); return }
         guard !lookDone, UserDefaults.standard.bool(forKey: "previewSignedIn"),
-              let state = LookData.state, ["edit-caret", "ribbon-page-active", "edit-selection", "slash-menu", "edit-new-box", "edit-link", "box-selected", "table-tools"].contains(state) else { return }
+              let state = LookData.state, ["edit-caret", "ribbon-page-active", "edit-selection", "slash-menu", "edit-new-box", "edit-link", "box-selected", "table-tools", "picks", "block-drop"].contains(state) else { return }
         if state == "box-selected" {
             // A box selected as a whole (no caret): the accent outline, as after a click on its top bar.
             guard let view = boxViews.values.first(where: { $0.shownText.contains("Box c") }) else { return }
@@ -1332,6 +1341,26 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                         EditorFocus.shared.run("insertTable", ["rows": 3, "cols": 3, "header": true])
                         if self.stacked { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { EditorFocus.shared.onTableMenu?() } }
+                    }
+                }
+                if state == "picks" {
+                    // The first and the last line picked (as Cmd-click on each): the accent 28 % band of the web line picks.
+                    let shown = box.shownText as NSString
+                    let nl = shown.range(of: "
+", options: .backwards).location
+                    let last = nl == NSNotFound ? 0 : nl + 1
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                        for o in [0, last] {
+                            PagePicks.commit(box, at: o)
+                            PagePicks.toggleLine(box, at: o)
+                        }
+                    }
+                }
+                if state == "block-drop" {
+                    // A block drag in progress: the drop line just under the first line.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                        let first = box.lineRect(at: 0)
+                        self.lookDropLine(box, self.blockTarget(box, CGPoint(x: 20, y: first.maxY + 1)))
                     }
                 }
                 if state == "edit-selection" {

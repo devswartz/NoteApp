@@ -36,7 +36,7 @@ jobs:
   apple:
     name: apple (iPad/iPhone + Mac build; TestFlight on request)
     runs-on: xcode-27
-    timeout-minutes: 110
+    timeout-minutes: 150 # [checks] on the slow image takes ~115 min, plus TestFlight when both are asked
     env:
       HAS_ASC: ${{ secrets.ASC_KEY_P8 != '' && secrets.ASC_KEY_ID != '' && secrets.ASC_ISSUER_ID != '' && secrets.APPLE_TEAM_ID != '' }}
       UPLOAD: ${{ (github.event_name == 'workflow_dispatch' && inputs.testflight) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[testflight]')) }}
@@ -282,7 +282,7 @@ jobs:
           shoot canvas-boxes -previewSignedIn YES -page canvas-boxes
           shoot tasks -previewSignedIn YES -lookState tasks-my
           # The iPad look states (Shell.swift, MacCanvas.runLookIfAsked): same names as docs/rewrite/look/reference/.
-          for state in page-canvas-boxes edit-caret edit-selection slash-menu edit-link search task-detail page-settings-and-ink dialog-new-section dialog-print-section menu-page-row menu-account quick-add tasks-calendar settings settings-profile settings-notifications settings-connected settings-shortcuts page-tasks-panel page-media inbox share-link delete-account feedback trashed-page presence templates box-selected table-tools cursors workspace-settings teams-settings saved-views bulk-select outline backlinks; do
+          for state in page-canvas-boxes edit-caret edit-selection slash-menu edit-link search task-detail page-settings-and-ink dialog-new-section dialog-print-section menu-page-row menu-account quick-add tasks-calendar settings settings-profile settings-notifications settings-connected settings-shortcuts page-tasks-panel page-media inbox share-link delete-account feedback trashed-page presence templates box-selected picks block-drop table-tools cursors workspace-settings teams-settings saved-views bulk-select outline backlinks; do
             shoot "$state" -previewSignedIn YES -theme light -lookState "$state"
           done
           shoot ink-demo -previewSignedIn YES -theme light -page settings-and-ink -lookState ink-demo
@@ -326,7 +326,7 @@ jobs:
       # view or gesture recognizer fails). This step fails the job (after any TestFlight upload, which comes first).
       - name: Scroll test (iPhone, iPad)
         if: env.CHECKS == 'true'
-        timeout-minutes: 25
+        timeout-minutes: 20
         run: bash apps/apple/scripts/scroll-test.sh "$RUNNER_TEMP/dd-uitest"
 
       # Typing evidence: -demoEdit focuses the first box and types through the same UITextInput calls as the keyboard
