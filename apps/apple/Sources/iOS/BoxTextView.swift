@@ -165,6 +165,16 @@ final class BoxTextView: UIView, UITextInput {
         return engine(fromProtocol: false) { s in (try? s.command(name: name, argsJson: argsJSON)) ?? false } ?? false
     }
 
+    func typeText(_ s: String) {
+        guard editor != nil else { return }
+        _ = engine(fromProtocol: false) { session in session.insertText(text: s) }
+    }
+
+    func backspaceKey() {
+        guard editor != nil else { return }
+        _ = engine(fromProtocol: false) { session in session.key(chord: "Backspace") }
+    }
+
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
@@ -264,6 +274,7 @@ final class BoxTextView: UIView, UITextInput {
             p.accent.withAlphaComponent(0.16).setFill()
             for r in selectionRects(for: BoxTextRange(sel.lo, sel.hi)).map(\.rect) { UIRectFill(r) }
         }
+        drawPicks()
         drawRemoteTint()
         layoutManager.enumerateTextLayoutFragments(from: layoutManager.documentRange.location, options: [.ensuresLayout]) { fragment in
             let frame = fragment.layoutFragmentFrame.offsetBy(dx: inset.left, dy: inset.top)
@@ -692,6 +703,55 @@ final class BoxTextView: UIView, UITextInput {
         engine(fromProtocol: false) { $0.moveBlock(from: UInt32(from), to: UInt32(to), after: after) } ?? false
     }
 
+    /// The block at `offset` taken out of this box with its nested lines (`EditorSession.takeBlock`); one undo step. Nil: nothing taken.
+    func takeBlock(at offset: Int) -> BlockSlice? {
+        engine(fromProtocol: false) { $0.takeBlock(offset: UInt32(offset)) } ?? nil
+    }
+
+    /// Put a slice before or after the block at `offset` (`EditorSession.insertBlockAt`); one undo step. False: refused.
+    func insertBlock(_ slice: BlockSlice, at offset: Int, after: Bool) -> Bool {
+        engine(fromProtocol: false) { (try? $0.insertBlockAt(offset: UInt32(offset), slice: slice, after: after)) ?? false } ?? false
+    }
+
+    /// The blocks of the picked lines taken out of this box (`EditorSession.takePicks`); one undo step. Nil: nothing picked.
+    func takePicks() -> BlockSlice? {
+        engine(fromProtocol: false) { $0.takePicks() } ?? nil
+    }
+
+    /// Undo this box's newest change: a block taken for a drop that was then refused.
+    func undoEdit() {
+        _ = engine(fromProtocol: false, edits: false) { $0.undo() }
+    }
+
+    // MARK: Line picks (Picks.swift)
+
+    var pickSession: EditorSession? { editor?.session }
+
+    /// The view text, for finding the word around an offset.
+    var pickText: NSString { text }
+
+    var pickPeers: [PickBox] {
+        let boxes = (superview?.subviews ?? []).compactMap { $0 as? BoxTextView }.filter { $0.editor != nil }
+        return boxes.sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
+    }
+
+    @discardableResult
+    func pickRun(edits: Bool, _ work: (EditorSession) -> Bool) -> Bool {
+        let done = engine(fromProtocol: false, edits: edits, work) ?? false
+        setNeedsDisplay()
+        return done
+    }
+
+    /// The picked lines tinted like a selection (the web's `.is-range-picked`: the accent at 28 %).
+    private func drawPicks() {
+        let ranges = PagePicks.ranges(self)
+        if ranges.isEmpty { return }
+        palette.accent.withAlphaComponent(0.28).setFill()
+        for r in ranges {
+            for rect in selectionRects(for: BoxTextRange(r.lo, r.hi)).map(\.rect) { UIRectFill(rect) }
+        }
+    }
+
     /// Put the caret at a view offset of the text (the outline's "go to this heading").
     func placeCaret(offset: Int) {
         guard editor != nil else { return }
@@ -938,6 +998,7 @@ final class BoxTextView: UIView, UITextInput {
         // Undo and redo are the page's, not the engine's own: one history for text, ink and boxes.
         if chord == "Mod+z" { EditorFocus.shared.undo(); return true }
         if chord == "Mod+Shift+z" || chord == "Mod+y" { EditorFocus.shared.redo(); return true }
+        if PagePicks.handle(chord, in: self) { return true }
         guard editor != nil else { return false }
         let handled = engine(fromProtocol: false, edits: false) { $0.key(chord: chord) } ?? false
         if handled { PageHistory.shared.refresh() }
@@ -954,6 +1015,7 @@ final class BoxTextView: UIView, UITextInput {
             pickMenuRow(menuHighlight)
             return
         }
+        if s == "\t", marked == nil, PagePicks.handle("Tab", in: self) { return }
         engine(fromProtocol: true) { session in
             if s == "\n" {
                 // The Return key is a key in disguise: lists, tasks and tables apply.
@@ -973,6 +1035,7 @@ final class BoxTextView: UIView, UITextInput {
     }
 
     func deleteBackward() {
+        if PagePicks.handle("Backspace", in: self) { return }
         engine(fromProtocol: true) { _ = $0.key(chord: "Backspace") }
     }
 
@@ -1386,7 +1449,7 @@ final class BoxTextView: UIView, UITextInput {
         guard editor != nil else { return super.canPerformAction(action, withSender: sender) }
         switch action {
         case #selector(UIResponderStandardEditActions.copy(_:)), #selector(UIResponderStandardEditActions.cut(_:)):
-            return sel.hi > sel.lo
+            return sel.hi > sel.lo || PagePicks.active(self)
         case #selector(UIResponderStandardEditActions.paste(_:)):
             let board = UIPasteboard.general
             return board.hasStrings || board.hasImages || board.contains(pasteboardTypes: ["public.html", "public.file-url"])
@@ -1398,12 +1461,12 @@ final class BoxTextView: UIView, UITextInput {
     }
 
     override func copy(_ sender: Any?) {
-        guard let c = editor?.session.copy() else { return }
+        guard let c = PagePicks.copy(self) ?? editor?.session.copy() else { return }
         Self.put(c)
     }
 
     override func cut(_ sender: Any?) {
-        guard let c = engine(fromProtocol: false, { $0.cut() }) else { return }
+        guard let c = PagePicks.cut(self) ?? engine(fromProtocol: false, { $0.cut() }) else { return }
         Self.put(c)
     }
 

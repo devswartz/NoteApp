@@ -542,6 +542,9 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             return
         }
         if selected != nil { select(nil) }
+        // A plain tap drops the picked lines; with Cmd held (a hardware keyboard) a tap picks the line (Picks.swift).
+        let picking = tap.modifierFlags.contains(.command) && !stacked && host != nil
+        if !picking, let any = boxViews.values.first { PagePicks.clearAll(any) }
         guard let box = box(at: p) else {
             if editing != nil || stacked || host == nil || p.y < originYNow || toolbar.covers(tap.location(in: self)) {
                 stopEditing()
@@ -553,6 +556,16 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         // A link in a box that is not being edited opens (http, https, mailto), as the web's read-only text does.
         if box !== editing, let url = box.linkHref(at: tap.location(in: box)).flatMap(LinkURL.openable) {
             UIApplication.shared.open(url)
+            return
+        }
+        if picking {
+            let local = tap.location(in: box)
+            beginEditing(box, at: local) { [weak box] in
+                guard let box else { return }
+                let o = box.offset(at: local)
+                PagePicks.commit(box, at: o)
+                PagePicks.toggleLine(box, at: o)
+            }
             return
         }
         // Text with a comment: its thread opens in the comments panel (the editing carries on).
@@ -770,7 +783,6 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     @objc private func blockPanned(_ pan: UIPanGestureRecognizer) {
         guard let box = editing else { return }
         let p = pan.location(in: surface)
-        let local = surface.convert(p, to: box)
         switch pan.state {
         case .began:
             blockFrom = box.caretOffset
@@ -778,16 +790,19 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             blockHandle.alpha = 0.6
         case .changed:
             guard blockFrom != nil else { return }
-            let t = blockTarget(box, local)
+            // The box under the finger: a block can be dropped in another box too.
+            let target = self.box(at: p) ?? box
+            let t = blockTarget(target, surface.convert(p, to: target))
             dropLine.backgroundColor = UIColor(cgColor: palette.accent.cgColor)
-            let y = surface.convert(CGPoint(x: 0, y: t.after ? t.rect.maxY : t.rect.minY), from: box).y
-            dropLine.frame = CGRect(x: box.frame.minX, y: y - 1, width: box.frame.width, height: 2)
+            let y = surface.convert(CGPoint(x: 0, y: t.after ? t.rect.maxY : t.rect.minY), from: target).y
+            dropLine.frame = CGRect(x: target.frame.minX, y: y - 1, width: target.frame.width, height: 2)
             dropLine.isHidden = false
             surface.bringSubviewToFront(dropLine)
         case .ended:
             if let from = blockFrom {
-                let t = blockTarget(box, local)
-                if box.moveBlock(from: from, to: t.offset, after: t.after) { notify?("Block moved") }
+                let target = self.box(at: p) ?? box
+                let t = blockTarget(target, surface.convert(p, to: target))
+                dropBlock(from: box, at: from, onto: target, t.offset, t.after)
             }
             endBlockDrag()
         default:
@@ -801,6 +816,58 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         blockHandle.alpha = 1
         dropLine.isHidden = true
         updateBlockHandle()
+    }
+
+    /// Drop the block the handle holds (or the picked lines, while any are picked) before or after the block at `to` of `target`.
+    /// In the same box that is one move; into another box it is a take here and an insert there (two page-undo steps), and a
+    /// refused insert undoes the take.
+    private func dropBlock(from source: BoxTextView, at from: Int, onto target: BoxTextView, _ to: Int, _ after: Bool) {
+        let picked = PagePicks.active(source)
+        if target === source {
+            var moved = false
+            if picked {
+                moved = source.pickRun(edits: true) { s in s.pickMoveTo(to: UInt32(to), after: after) }
+            } else {
+                moved = source.moveBlock(from: from, to: to, after: after)
+            }
+            if moved {
+                PageHistory.shared.refresh()
+                notify?("Block moved")
+            }
+            return
+        }
+        guard let slice = picked ? source.takePicks() : source.takeBlock(at: from) else { return }
+        openForEdit(target) { [weak self, weak source] opened in
+            if let opened, opened.insertBlock(slice, at: to, after: after) {
+                self?.notify?("Block moved")
+            } else {
+                source?.undoEdit()
+                self?.notify?("Couldn’t move the block")
+            }
+            PageHistory.shared.refresh()
+        }
+    }
+
+    /// A box with its engine session (opened now when it hasn't been edited yet); nil when it can't be opened.
+    private func openForEdit(_ box: BoxTextView, _ done: @escaping (BoxTextView?) -> Void) {
+        if box.editor != nil {
+            done(box)
+            return
+        }
+        guard let host else {
+            done(nil)
+            return
+        }
+        let id = box.boxId
+        BoxEditor.open(boxId: id, host: host) { [weak self, weak box] result in
+            guard let self, let box, self.boxViews[id] === box, case let .success(editor) = result else {
+                done(nil)
+                return
+            }
+            self.editors[id] = editor
+            box.attach(editor)
+            done(box)
+        }
     }
 
     /// Where a block dropped at `p` (box coordinates) lands: the line there, before or after it.
@@ -1163,6 +1230,13 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     }
 
     @objc private func toggleZoom(_ tap: UITapGestureRecognizer) {
+        // Cmd and a double tap picks the word (a hardware keyboard), as Cmd-double-click on the web.
+        if tap.modifierFlags.contains(.command), !stacked, let box = box(at: tap.location(in: surface)), box.editor != nil {
+            let o = box.offset(at: tap.location(in: box))
+            PagePicks.commit(box, at: o)
+            PagePicks.addWord(box, at: o, in: box.pickText)
+            return
+        }
         if zoomScale > 1.01 {
             setZoomScale(1, animated: true)
         } else {

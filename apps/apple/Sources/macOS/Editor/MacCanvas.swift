@@ -1205,12 +1205,18 @@ final class MacCanvasView: NSView {
         blockHandle.alphaValue = 0.6
     }
 
+    /// The box under `p` (surface coordinates): a block can be dropped in another box too.
+    private func boxUnder(_ p: CGPoint) -> MacBoxView? {
+        surface.subviews.reversed().compactMap { $0 as? MacBoxView }.first { $0.frame.contains(p) }
+    }
+
     private func blockMoved(to p: CGPoint) {
         guard let box = editing, blockFrom != nil else { return }
-        let t = blockTarget(box, surface.convert(p, to: box))
+        let target = boxUnder(p) ?? box
+        let t = blockTarget(target, surface.convert(p, to: target))
         dropLine.layer?.backgroundColor = palette.accent.cgColor
-        let y = surface.convert(CGPoint(x: 0, y: t.after ? t.rect.maxY : t.rect.minY), from: box).y
-        let r = surface.convert(box.boxRect, from: box)
+        let y = surface.convert(CGPoint(x: 0, y: t.after ? t.rect.maxY : t.rect.minY), from: target).y
+        let r = surface.convert(target.boxRect, from: target)
         dropLine.frame = CGRect(x: r.minX, y: y - 1, width: r.width, height: 2)
         dropLine.isHidden = false
         surface.addSubview(dropLine, positioned: .above, relativeTo: nil)
@@ -1218,13 +1224,66 @@ final class MacCanvasView: NSView {
 
     private func blockEnded(at p: CGPoint) {
         if let box = editing, let from = blockFrom {
-            let t = blockTarget(box, surface.convert(p, to: box))
-            if box.moveBlock(from: from, to: t.offset, after: t.after) { notify?("Block moved") }
+            let target = boxUnder(p) ?? box
+            let t = blockTarget(target, surface.convert(p, to: target))
+            dropBlock(from: box, at: from, onto: target, t.offset, t.after)
         }
         blockFrom = nil
         blockHandle.alphaValue = 1
         dropLine.isHidden = true
         updateBlockHandle()
+    }
+
+    /// Drop the block the handle holds (or the picked lines, while any are picked) before or after the block at `to` of `target`.
+    /// In the same box that is one move; into another box it is a take here and an insert there (two page-undo steps), and a
+    /// refused insert undoes the take.
+    private func dropBlock(from source: MacBoxView, at from: Int, onto target: MacBoxView, _ to: Int, _ after: Bool) {
+        let picked = PagePicks.active(source)
+        if target === source {
+            var moved = false
+            if picked {
+                moved = source.pickRun(edits: true) { s in s.pickMoveTo(to: UInt32(to), after: after) }
+            } else {
+                moved = source.moveBlock(from: from, to: to, after: after)
+            }
+            if moved {
+                PageHistory.shared.refresh()
+                notify?("Block moved")
+            }
+            return
+        }
+        guard let slice = picked ? source.takePicks() : source.takeBlock(at: from) else { return }
+        openForEdit(target) { [weak self, weak source] opened in
+            if let opened, opened.insertBlock(slice, at: to, after: after) {
+                self?.notify?("Block moved")
+            } else {
+                source?.undoEdit()
+                self?.notify?("Couldn’t move the block")
+            }
+            PageHistory.shared.refresh()
+        }
+    }
+
+    /// A box with its engine session (opened now when it hasn't been edited yet); nil when it can't be opened.
+    private func openForEdit(_ box: MacBoxView, _ done: @escaping (MacBoxView?) -> Void) {
+        if box.editor != nil {
+            done(box)
+            return
+        }
+        guard let host else {
+            done(nil)
+            return
+        }
+        let id = box.boxId
+        BoxEditor.open(boxId: id, host: host) { [weak self, weak box] result in
+            guard let self, let box, self.boxViews[id] === box, case let .success(editor) = result else {
+                done(nil)
+                return
+            }
+            self.editors[id] = editor
+            box.attach(editor)
+            done(box)
+        }
     }
 
     /// Where a block dropped at `p` (box coordinates) lands: the line there, before or after it.
