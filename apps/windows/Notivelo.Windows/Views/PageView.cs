@@ -279,6 +279,7 @@ internal sealed partial class PageView : ThemedControl
         var rank = page.Boxes.OrderBy(b => b.Z).Select((b, i) => (b, i)).ToDictionary(x => x.b, x => x.i);
         foreach (var box in page.Boxes) { var el = Box(box); Canvas.SetZIndex(el, rank[box]); canvas.Children.Add(el); }
         canvas.Children.Add(NewHandle());
+        canvas.Children.Add(NewDropLine());
         Grid.SetRow(canvas, 4);
         if (page.Rules != RuleLines.None) article.Children.Add(RuleLayer(page.Rules, surfaceH));
         var strip = TemplateStrip(page);
@@ -814,6 +815,7 @@ internal sealed partial class PageView : ThemedControl
         var pt = e.GetCurrentPoint((UIElement)sender);
         if (!pt.Properties.IsLeftButtonPressed) return;
         Select(null);
+        ClearAllPicks(false);
         e.Handled = true;
         var wasEditing = BoxTextView.Focused is not null || BoxTextView.AnyLinkEditorOpen;
         BoxTextView.CloseLinkEditor();

@@ -150,6 +150,7 @@ internal sealed partial class BoxTextView : UserControl
         catch { return; }
         var prev = _r;
         _r = r;
+        if (prev is null || prev.Revision != r.Revision) RefreshPicks();
         _dark = ActualTheme == ElementTheme.Dark;
         if (r.TextRevision != _textRev)
         {
@@ -781,6 +782,7 @@ internal sealed partial class BoxTextView : UserControl
             if (b.Hidden || b.Text is null) continue;
             foreach (var back in b.Backs) DrawBack(ds, b, back);
         }
+        DrawPicks(ds);
         if (ShowSelection || _focused) DrawSelection(ds, r);
 
         foreach (var b in _boxes)

@@ -553,7 +553,9 @@ internal sealed partial class BoxTextView
             if (right)
             {
                 var s0 = SelFrom(_r.View); var s1 = SelTo(_r.View);
+                var picked = Notivelo.Windows.Views.PageView.Current?.PicksOnPage() == true;
                 if (media is { Line: >= 0 } mm) _session.SetViewSelection(_r.View.Lines[mm.Line].Offset, _r.View.Lines[mm.Line].Offset + 1);
+                else if (picked && _session.PickHit((uint)off) != N.PickHit.Outside) _session.PickCommitSelection();   // a right-click on picked text keeps the picks
                 else if (off < s0 || off > s1) _session.SetViewSelection((uint)off, (uint)off);
                 Render();
                 ShowContextMenu(pt.Position, media is { Line: >= 0 } m2 ? m2.Line : -1);
@@ -562,6 +564,9 @@ internal sealed partial class BoxTextView
             }
             // a page link opens its page; a link opens with Ctrl, or when the box was not being edited
             if (TryOpenAt(pt.Position, off, Down(VirtualKey.Control), wasFocused)) { e.Handled = true; return; }
+            // Ctrl keeps the earlier selection as a pick; a plain click drops every pick of the page (Alt and Shift leave them alone)
+            var pickGesture = Down(VirtualKey.Control) && !Down(VirtualKey.Menu) && !shift;
+            if (!pickGesture && !shift && !Down(VirtualKey.Menu)) { _ctrlToggle = false; Notivelo.Windows.Views.PageView.Current?.ClearAllPicks(false); }
             var line = media is { Line: >= 0 } hit ? _r.View.Lines[hit.Line] : _r.View.Lines.Length > 0 ? _r.View.Lines[Math.Max(0, RunMap.LineAt(_r.View.Lines, off))] : null;
             if (line is not null && !line.IsText)
             {
@@ -573,14 +578,17 @@ internal sealed partial class BoxTextView
                 if (openIt) { _clicks = 0; _ = OpenMediaAsync(media!.Line); }
                 else if (saveIt) _ = SaveMediaAsync(media!.Line);
             }
+            else if (pickGesture && _clicks == 1) { CtrlPress(1, off); _anchor = off; }
             else if (_clicks == 2 && !shift)
             {
+                if (pickGesture) CtrlPress(2, off);
                 var w = InputMap.WordAt(text, off);
                 _session.SetViewSelection((uint)w.Start, (uint)w.End);
                 _unit = 1; _unitSpan = w; _anchor = w.Start;
             }
             else if (_clicks >= 3 && !shift && line is not null)
             {
+                if (pickGesture) CtrlPress(3, off);
                 var span = new Span((int)line.Offset, (int)(line.Offset + line.Len));
                 _session.SetViewSelection((uint)span.Start, (uint)span.End);
                 _unit = 2; _unitSpan = span; _anchor = span.Start;
@@ -625,6 +633,7 @@ internal sealed partial class BoxTextView
             var cur = _r.View.Selection;
             if (cur.Anchor != (uint)a || cur.Head != (uint)h)
             {
+                if (a != h) UndoCtrlToggle();   // a Ctrl-drag adds the dragged range, not the line it started on
                 _session.SetViewSelection((uint)a, (uint)h);
                 Render();
             }
@@ -690,12 +699,14 @@ internal sealed partial class BoxTextView
         var name = KeyName(e.Key);
         Trace("KeyDown " + e.Key + " name=" + name);
         if (_pendingChars.Length == 0) _textUpdatesAtKey = _textUpdates;
+        if (e.Key == VirtualKey.Space && Down(VirtualKey.Control) && Down(VirtualKey.Shift) && !Down(VirtualKey.Menu)) { PickCaretLine(); return true; }   // pick or unpick the caret's line
         if (name is null) return false;
         var ctrl = Down(VirtualKey.Control);
         var alt = Down(VirtualKey.Menu);
         var shift = Down(VirtualKey.Shift);
         var altGr = ctrl && alt && Down((VirtualKey)165);   // right Alt (AltGr) with Ctrl
         if (altGr) { ctrl = false; alt = false; }
+        if (_r!.Suggestion is null && !altGr && HandlePickKey(name, ctrl, alt, shift)) return true;
 
         if (ctrl && !alt)
         {
@@ -816,6 +827,7 @@ internal sealed partial class BoxTextView
         if (!Interactive || !_focused) return;
         var c = e.Character;
         if (char.IsControl(c)) return;
+        if (c == ' ' && Down(VirtualKey.Control) && Down(VirtualKey.Shift)) return;   // Ctrl+Shift+Space picks a line, it types nothing
         if (_ctx is not null)
         {
             // The text services normally deliver the typed text (TextUpdating) before or with the key's character. Where they don't
@@ -887,16 +899,22 @@ internal sealed partial class BoxTextView
         try
         {
             if (_r!.View.Marked is not null) { _session.FinishComposition(); Render(); }
+            if (Notivelo.Windows.Views.PageView.Current is { } pv && pv.PicksOnPage()) { PickClipboard(pv.PickViews(this), cut); return; }
             var d = cut ? _session.Cut() : _session.Copy();
-            if (d.Text.Length == 0 && d.Html.Length == 0) return;
-            var p = new DataPackage { RequestedOperation = cut ? DataPackageOperation.Move : DataPackageOperation.Copy };
-            p.SetText(d.Text);
-            if (d.Html.Length > 0) p.SetHtmlFormat(CfHtml.Create(d.Html));
-            Clipboard.SetContent(p);
-            try { Clipboard.Flush(); } catch { }
+            WriteClipboard(d.Text, d.Html, cut);
             Render();
         }
         catch (Exception e) { Log("copy", e); }
+    }
+
+    private static void WriteClipboard(string text, string html, bool cut)
+    {
+        if (text.Length == 0 && html.Length == 0) return;
+        var p = new DataPackage { RequestedOperation = cut ? DataPackageOperation.Move : DataPackageOperation.Copy };
+        p.SetText(text);
+        if (html.Length > 0) p.SetHtmlFormat(CfHtml.Create(html));
+        Clipboard.SetContent(p);
+        try { Clipboard.Flush(); } catch { }
     }
 
     /// <summary>The selected text as the editor's clipboard HTML (what Copy would put on the clipboard), or null when nothing is selected. Print selection reads it.</summary>
@@ -946,6 +964,7 @@ internal sealed partial class BoxTextView
             f.Items.Add(Item("Save as…", () => _ = SaveMediaAsync(mediaLine), true, ""));
             f.Items.Add(new MenuFlyoutSeparator());
         }
+        has |= Notivelo.Windows.Views.PageView.Current?.PicksOnPage() == true;
         f.Items.Add(Item("Cut", () => CopyCut(true), has, "Ctrl+X"));
         f.Items.Add(Item("Copy", () => CopyCut(false), has, "Ctrl+C"));
         f.Items.Add(Item("Paste", () => _ = PasteAsync(false), true, "Ctrl+V"));
@@ -954,6 +973,9 @@ internal sealed partial class BoxTextView
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(printSel, "ctx-print-selection");
         f.Items.Add(printSel);
         f.Items.Add(new MenuFlyoutSeparator());
+        var pickLine = Item("Pick this line", () => PickCaretLine(), true, "Ctrl+Shift+Space");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(pickLine, "ctx-pick-line");
+        f.Items.Add(pickLine);
         f.Items.Add(Item("Select all", () => { _session.Key("Mod+a"); Render(); }, true, "Ctrl+A"));
         f.Items.Add(new MenuFlyoutSeparator());
         f.Items.Add(Item("Block options…", () => OpenBlockMenu(_r is { } rr ? BlockOps.CaretLine(rr.View) : -1), true, "Ctrl+Shift+M"));

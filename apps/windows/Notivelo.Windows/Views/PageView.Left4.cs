@@ -214,9 +214,13 @@ internal sealed partial class PageView
         ToolTipService.SetToolTip(b, "Block options (Ctrl+Shift+M)");
         Canvas.SetZIndex(b, 10000);
         b.PointerPressed += (_, e) => e.Handled = true;   // the page behind it would otherwise make a box
+        b.AddHandler(UIElement.PointerPressedEvent, new PointerEventHandler((_, e) => BeginHandleDrag(e)), true);
+        b.AddHandler(UIElement.PointerMovedEvent, new PointerEventHandler((_, e) => MoveHandleDrag(e)), true);
+        b.AddHandler(UIElement.PointerReleasedEvent, new PointerEventHandler((_, e) => EndHandleDrag(e, false)), true);
+        b.AddHandler(UIElement.PointerCaptureLostEvent, new PointerEventHandler((_, e) => EndHandleDrag(e, true)), true);
         b.PointerEntered += (_, _) => { _overHandle = true; _hoverTimer.Stop(); };
         b.PointerExited += (_, _) => { _overHandle = false; _hoverTimer.Start(); };
-        b.Click += (_, _) => { if (HandleTarget() is { } t) ShowBlockMenu(t.Frame.View, t.Line, b); };
+        b.Click += (_, _) => { if (_suppressClick) { _suppressClick = false; return; } if (HandleTarget() is { } t) ShowBlockMenu(t.Frame.View, t.Line, b); };
         _handle = b;
         if (!_hoverTimerWired)
         {
@@ -284,6 +288,10 @@ internal sealed partial class PageView
         void After(bool ok, string? said = null) { view.Focus(FocusState.Programmatic); if (!ok && said is not null) Host?.Toast(said, true); PlaceHandle(); }
         if (can.Up) items.Add(new("Move up", "arrow-up", () => After(view.BlockMove(line, true), "That block can't move up"), Hint: "Alt+Shift+↑", Id: "block-menu-up"));
         if (can.Down) items.Add(new("Move down", "arrow-down", () => After(view.BlockMove(line, false), "That block can't move down"), Hint: "Alt+Shift+↓", Id: "block-menu-down"));
+        // between boxes without a drag: the next or previous box in reading order takes the block (the same take and insert a drag does)
+        var ordered = OrderedViews();
+        if (PickRules.Neighbour(ordered, view, true) is { } nextBox) items.Add(new("Move to next box", "arrow-down", () => After(MoveToBox(view, line, nextBox, true), "That block couldn't move to the next box"), Id: "block-menu-next-box"));
+        if (PickRules.Neighbour(ordered, view, false) is { } prevBox) items.Add(new("Move to previous box", "arrow-up", () => After(MoveToBox(view, line, prevBox, false), "That block couldn't move to the previous box"), Id: "block-menu-prev-box"));
         if (can.Duplicate) items.Add(new("Duplicate", "copy", () => After(view.BlockDuplicate(line), "That block can't be duplicated"), Id: "block-menu-duplicate"));
         items.Add(new("Delete", "trash", () => After(view.BlockDelete(line), "That block can't be deleted"), Danger: true, Id: "block-menu-delete"));
         items.Add(MenuEntry.Sep());
