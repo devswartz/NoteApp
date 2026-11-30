@@ -51,3 +51,6 @@ Share extension, Today widget, table tools, collaborator carets, workspace/teams
 iPad tree drag, saved views, bulk select, outline, backlinks, follow, block handle, Members section, Mac menu bar count are in this build.
 
 Team chips, bulk delete Undo, inline rename, complete Undo, real streak, From the note, code colours, app lock, palette commands are in this build.
+
+Line picks (Cmd-click multi-select), block drag across boxes, Link to page and Divider, template section scoping, sidebar arrow keys and F6 are in this build.
+Picks and block drag need a hardware keyboard on iPad.

@@ -551,6 +551,17 @@ wide card (`--bg-elevated`, border, radius 8, `--shadow`, padding 6) listing hea
 `--text-2`, 4 8 padding). Hidden when the scroller is ≤ 700 wide and on phones. Visible in
 `page-*.png` at the top right.
 
+#### 4.5.5 Picked lines and the block drop line (`src/styles/canvas.css`, `src/styles/editor.css`)
+
+- **Picked text** (Word-style multi-select, `.is-range-picked`): background `--accent` at 28 % over the page
+  (`color-mix(in srgb, var(--accent) 28%, transparent)`), radius 2. It covers exactly the picked characters of a line, not the
+  whole line box; adjacent picks merge into one run. Drawn behind the text, in every theme.
+- **Drop line while dragging a block** (`.ProseMirror-dropcursor`, `.prosemirror-dropcursor-block`): solid `--accent`,
+  no other styling. The web's CSS sets only the colour; the thickness is the drop-cursor library's default. Both native apps
+  draw it 2 px thick (easier to see and hit on a touch or high-DPI screen), at the gap between the lines the block would land
+  between; it follows the box under the pointer. The block being dragged is highlighted with the same 28 % accent tint.
+- Block grip (`.block-handle-grip`): 20 x 24, radius 5, `--text-muted` at 60 % opacity; hover `--bg-hover` and `--text-2` at 100 %.
+
 ### 4.6 Floating formatting toolbar (`FormattingMenu` in `src/editor/NoteEditor.tsx`)
 
 Shown over a non-empty text selection (not in code blocks). `.bubble-menu`: padding 3, gap 1,
