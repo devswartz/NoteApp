@@ -468,22 +468,6 @@ struct AppShell: View {
             if !session.preview { AppBadge.set(n) }
         }
         .onDisappear { if !session.preview { AppBadge.set(0) } }
-        // A link into the app (notivelo://…, or the web address of a page): to its workspace, then the page or list.
-        .onChange(of: session.pendingLink, initial: true) { _, link in
-            guard let link, session.phase == .signedIn else { return }
-            if shell.follow(link, session) { session.pendingLink = nil }
-        }
-        .onChange(of: session.tree?.pages.count) {
-            guard let link = session.pendingLink, session.phase == .signedIn else { return }
-            if shell.follow(link, session) { session.pendingLink = nil }
-        }
-        // An invite link opened in the app (NotiveloApp.onOpenURL): the join dialog, with the link looked up.
-        .onChange(of: session.pendingInvite, initial: true) { _, token in
-            guard let token, session.phase == .signedIn else { return }
-            session.pendingInvite = nil
-            shell.menu = nil
-            shell.sheet = .joinInvite(token)
-        }
         #if os(iOS)
         // Locked pages lock when the app goes to the background (as the web locks on background).
         .onChange(of: scenePhase) { _, phase in
@@ -492,26 +476,7 @@ struct AppShell: View {
         #else
         .modifier(MacAutoLock(session: session))
         #endif
-        .onChange(of: session.workspaceId) {
-            switch shell.route {
-            case .page, .trashedPage: if !session.preview { shell.route = .notes }
-            default: break
-            }
-            shell.calStatus = .open
-            shell.calTags = []
-            shell.calWho = .mine
-            shell.tv.reset()
-            shell.views.reset()
-            if case .tasks = shell.route { shell.views.load(session) }
-        }
-        // Status is Open each time a task view is opened.
-        .onChange(of: shell.route) { old, new in
-            shell.bulk.clear()
-            if case .tasks = new, old != new {
-                if shell.views.keepStatus { shell.views.keepStatus = false } else { shell.tv.status = .open }
-                shell.views.load(session)
-            }
-        }
+        .modifier(ShellRouting(shell: shell, session: session))
     }
 
     /// The iPad's and the Mac's layout: ribbon across the top, then rail, sidebar and the main area.
