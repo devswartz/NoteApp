@@ -154,6 +154,7 @@ internal sealed class AppHost : IDisposable
         try { w.SetForeground(); w.Focus(); } catch { }
         // the page and its boxes appear once the shell has laid out (not in the sign-in preview: NOTIVELO_SOURCE=signup shows no shell)
         if (env is not null && env.TryGetValue("NOTIVELO_SOURCE", out var mode) && mode != "offline") return host;
+        if (args is not null) return host;   // a launch link goes somewhere else than the test page: the test waits for what it expects
         try { _ = host.A.State; _ = host.B.State; }
         catch { host.Shot("launch"); host.Dispose(); throw; }
         return host;
