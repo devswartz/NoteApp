@@ -52,6 +52,9 @@ struct MenuItem: View {
     var disabled = false
     var checked = false
     var trailingChevron = false
+    /// Extra leading space for a nested row (a person under a team) and a half-ticked mark (some of a team's people).
+    var indent: CGFloat = 0
+    var partial = false
     let action: () -> Void
     @Environment(\.phoneLayout) private var phone
 
@@ -81,10 +84,10 @@ struct MenuItem: View {
                 }
                 Spacer(minLength: 0)
                 if let hint { Text(hint).font(.web(12)).foregroundStyle(p.textMuted.color).padding(.leading, 16) }
-                if checked { Icon("check", 14, p.accent.color) }
+                if checked { Icon("check", 14, p.accent.color) } else if partial { Icon("minus", 14, p.accent.color) }
                 if trailingChevron { Icon("chevron-right", 14, p.textMuted.color) }
             }
-            .padding(.horizontal, 10)
+            .padding(.leading, 10 + indent).padding(.trailing, 10)
             .padding(.vertical, note == nil ? 0 : (phone ? 11 : 7))
             .frame(minHeight: phone ? 44 : 32)
         }

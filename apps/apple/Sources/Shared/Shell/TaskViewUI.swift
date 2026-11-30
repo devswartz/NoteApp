@@ -69,9 +69,7 @@ struct TaskFilterMenu: View {
                     MenuItem(palette: p, title: "Me", checked: tv.assignee.contains("me")) { toggle(&tv.assignee, "me") }
                     MenuItem(palette: p, title: "Someone else", checked: tv.assignee.contains("others")) { toggle(&tv.assignee, "others") }
                     MenuItem(palette: p, title: "Unassigned", icon: "user-minus", checked: tv.assignee.contains("unassigned")) { toggle(&tv.assignee, "unassigned") }
-                    ForEach(session.members.filter { $0.id != session.shownUser?.id }, id: \.id) { m in
-                        MenuItem(palette: p, title: m.name, dot: m.color, checked: tv.assignee.contains(m.id)) { toggle(&tv.assignee, m.id) }
-                    }
+                    assigneeGroups(p, tv)
                     remove(.assignee, p)
                 }
             }
@@ -131,6 +129,27 @@ struct TaskFilterMenu: View {
             }
         default:
             EmptyView()
+        }
+    }
+
+    /// Everyone under their team (a heading ticks or clears the team's people), those in no team last, as the web's filter.
+    @ViewBuilder
+    private func assigneeGroups(_ p: Palette, _ tv: TaskViewState) -> some View {
+        let byId = Dictionary(session.members.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        ForEach(AssigneeGroups.group(teams: session.teams, people: session.members)) { g in
+            let headed = !g.name.isEmpty
+            if headed {
+                let tick = AssigneeGroups.tick(g.all, tv.assignee)
+                MenuItem(palette: p, title: g.name, dot: g.color, checked: tick == .all, indent: CGFloat(g.depth) * 12, partial: tick == .some) {
+                    tv.assignee = AssigneeGroups.toggled(g.all, tv.assignee)
+                }
+            }
+            ForEach(g.direct, id: \.self) { id in
+                if let m = byId[id] {
+                    MenuItem(palette: p, title: m.name, dot: m.color, checked: tv.assignee.contains(m.id),
+                             indent: headed ? CGFloat(g.depth + 1) * 12 : 0) { toggle(&tv.assignee, m.id) }
+                }
+            }
         }
     }
 
