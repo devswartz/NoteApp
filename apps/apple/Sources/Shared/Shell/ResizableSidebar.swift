@@ -43,7 +43,7 @@ struct ResizableSidebar: View {
             .onKeyPress(.rightArrow) { nudge(Self.step); return .handled }
             .accessibilityElement()
             .accessibilityLabel("Resize sidebar")
-            .accessibilityValue("(Int(width)) points")
+            .accessibilityValue("\(Int(width)) points")
             .accessibilityAdjustableAction { direction in
                 switch direction {
                 case .increment: nudge(Self.step)
