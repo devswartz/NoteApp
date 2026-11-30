@@ -1126,7 +1126,7 @@ mod tests {
         ed.pick_add(a, b);
         assert!(ed.command("pickMoveUp", &json!({})).unwrap());
         assert!(ed.doc.at(&[0]).content[0].text_content() == "two");
-        assert!(ed.command("pickIndent", &json!({})).unwrap() == false);
+        assert!(!ed.command("pickIndent", &json!({})).unwrap());
         assert!(ed.command("pickClear", &json!({"collapse": true})).unwrap());
         assert_eq!(ed.pick_count(), 0);
         let (a, b) = at(&ed.doc, "one");
