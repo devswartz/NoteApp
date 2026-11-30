@@ -91,4 +91,15 @@ public class Left9RulesTests
         Assert.Equal(0x141416u, Left9Rules.TitleBar(false).Back);
         Assert.NotEqual(Left9Rules.TitleBar(true).Fore, Left9Rules.TitleBar(false).Fore);
     }
+
+    [Fact]
+    public void A_page_is_found_in_its_section_at_any_depth_and_a_page_outside_the_tree_has_none()
+    {
+        var deep = new Section("s2", "Deep", "#fff", new[] { new PageSummary("p2", "Two", 0) }, Array.Empty<Section>());
+        var top = new Section("s1", "Top", "#fff", new[] { new PageSummary("p1", "One", 0) }, new[] { deep });
+        var nbs = new[] { new Notebook("n1", "N", "N", "#fff", false, new[] { top }) };
+        Assert.Equal("s1", Left9Rules.SectionOfPage(nbs, "p1"));
+        Assert.Equal("s2", Left9Rules.SectionOfPage(nbs, "p2"));
+        Assert.Null(Left9Rules.SectionOfPage(nbs, "elsewhere"));
+    }
 }

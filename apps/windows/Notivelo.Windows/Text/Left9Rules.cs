@@ -78,6 +78,15 @@ public static class Left9Rules
     /// <summary>The pinned pages that still exist, in the pinned order (a deleted or moved-away page just stops showing).</summary>
     public static List<string> LiveFavourites(IEnumerable<string> list, IReadOnlySet<string> existing) => list.Where(existing.Contains).Distinct().ToList();
 
+    // ---- create page from a link ----
+
+    /// <summary>The section a page is in (any depth, any notebook), or null when the page isn't in the tree: then "Create" is not offered, as on the web.</summary>
+    public static string? SectionOfPage(IEnumerable<Notebook> notebooks, string pageId)
+    {
+        static string? Find(Section s, string id) => s.Pages.Any(p => p.Id == id) ? s.Id : s.Children.Select(c => Find(c, id)).FirstOrDefault(x => x is not null);
+        return notebooks.SelectMany(n => n.Sections).Select(s => Find(s, pageId)).FirstOrDefault(x => x is not null);
+    }
+
     // ---- F6 region cycling (the web's useF6Regions) ----
 
     /// <summary>The next region index from <paramref name="current"/> (-1: none has the focus). Forward from none gives the first, back gives the last.</summary>

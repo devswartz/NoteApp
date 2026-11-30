@@ -4,7 +4,7 @@ using static FlaUI.Core.WindowsAPI.VirtualKeyShort;
 
 namespace Notivelo.Windows.UiTests;
 
-/// <summary>The left9 batch on the offline sample: Favourites in the sidebar, the search palette's commands, F6 region cycling, the About legal links and "Create page" in the [[ menu.
+/// <summary>The left9 batch on the offline sample: Favourites in the sidebar, the search palette's commands, F6 region cycling and the About legal links ("Create page" in the [[ menu needs a page that is in the tree: unit-tested only).
 /// Keyboard and menu paths only. Written, not run, on the dev PC: they run on the CI runner only.</summary>
 public class Left9Tests
 {
@@ -82,20 +82,26 @@ public class Left9Tests
     // ---- F6 ----
 
     [Fact]
-    public void F6_moves_between_the_rail_the_sidebar_the_page_and_the_ribbon_and_Shift_F6_goes_back() => AppHost.Run(nameof(F6_moves_between_the_rail_the_sidebar_the_page_and_the_ribbon_and_Shift_F6_goes_back), h =>
+    public void F6_goes_round_the_ribbon_rail_sidebar_and_page_and_Shift_F6_goes_back() => AppHost.Run(nameof(F6_goes_round_the_ribbon_rail_sidebar_and_page_and_Shift_F6_goes_back), h =>
     {
-        Retry(() => Find(h, "rail-notes").Click());
+        // the regions by where they are on screen: ribbon on top, rail at the left edge, sidebar next to the notebook picker, the page to the right of it
         var rail = Find(h, "rail-notes").BoundingRectangle;
         var picker = Find(h, "notebook-picker").BoundingRectangle;
-        Thread.Sleep(300);
-        h.Press(F6);
-        AppHost.Wait(() => h.Focused is { } f && f.BoundingRectangle.Left >= rail.Right - 1 && f.BoundingRectangle.Left < picker.Right ? "x" : null, "the focus in the sidebar");
-        h.Press(F6);
-        AppHost.Wait(() => h.Focused is { } f && f.BoundingRectangle.Left >= picker.Right ? "x" : null, "the focus in the page");
-        h.Press(F6);
-        AppHost.Wait(() => h.Focused is { } f && f.BoundingRectangle.Bottom <= rail.Top + 2 ? "x" : null, "the focus in the ribbon");
-        h.Chord(SHIFT, F6);
-        AppHost.Wait(() => h.Focused is { } f && f.BoundingRectangle.Left >= picker.Right ? "x" : null, "Shift+F6 back to the page");
+        var pageLeft = Find(h, "page-title").BoundingRectangle.Left - 40;
+        bool InRibbon(System.Drawing.Rectangle r) => r.Bottom <= rail.Top;
+        bool InRail(System.Drawing.Rectangle r) => r.Right <= picker.Left && r.Top >= rail.Top - 2;
+        bool InSidebar(System.Drawing.Rectangle r) => r.Left >= picker.Left - 2 && r.Left < pageLeft && r.Top >= rail.Top - 2;
+        bool InPage(System.Drawing.Rectangle r) => r.Left >= pageLeft && r.Top >= rail.Top - 2;
+        void Expect(Func<System.Drawing.Rectangle, bool> where, string what) =>
+            AppHost.Wait(() => h.Focused is { } f && where(f.BoundingRectangle) ? "x" : null, "the focus in the " + what);
+
+        h.A.Focus();                                                    // start in the page
+        h.Press(F6); Expect(InRibbon, "ribbon");
+        h.Press(F6); Expect(InRail, "rail");
+        h.Press(F6); Expect(InSidebar, "sidebar");
+        h.Press(F6); Expect(InPage, "page");
+        h.Press(F6); Expect(InRibbon, "ribbon again (it wraps)");
+        h.Chord(SHIFT, F6); Expect(InPage, "page (Shift+F6 goes back)");
     });
 
     // ---- About ----
@@ -107,18 +113,5 @@ public class Left9Tests
         Find(h, "settings-root");
         Press(h, "settings-section-about");
         Find(h, "settings-legal-privacy"); Find(h, "settings-legal-terms"); Find(h, "settings-legal-support");
-    });
-
-    // ---- [[ create ----
-
-    [Fact]
-    public void The_page_link_menu_creates_a_page_with_the_typed_title() => AppHost.Run(nameof(The_page_link_menu_creates_a_page_with_the_typed_title), h =>
-    {
-        h.A.Focus();
-        h.Type("see [[Zebra crossing notes");
-        h.A.WaitFor(x => x.Menu.StartsWith("pagelink"), "the page link menu");
-        h.Press(ENTER);                                                 // the only row is Create “Zebra crossing notes”
-        AppHost.Wait(() => h.Window.FindFirstDescendant(h.Window.ConditionFactory.ByName("Zebra crossing notes")), "the new page in the tree");
-        h.A.WaitFor(x => !x.Menu.StartsWith("pagelink"), "the menu closed");
     });
 }

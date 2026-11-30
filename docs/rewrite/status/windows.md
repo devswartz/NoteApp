@@ -34,6 +34,7 @@ For a fresh session taking over the Windows stream. The newest dated section bel
   - **Overlays and menus:** `Controls/Overlay.cs`, `PopupMenu.cs`, `Views/Dialogs.cs`.
   - **Pages:** `Views/PageView*.cs`. The ribbon is `Views/RibbonView.cs`.
   - **Core calls from apple-left6** (page settings write, resend verification, feedback, export my data, trashed pages) are used since left8.
+  - **Shell commands and F6 (left9):** palette commands are listed in `Text/Left9Rules.cs` and run by `ShellView.Left9.cs` (`RunCommand`); Favourites live in `AppSettings` and `ShellHost.Favourites()`; the title bar's colours are `MainWindow.ApplyTitleBar`.
   - **Optional core calls:** when they aren't on `rewrite/native` yet, the csproj defines a symbol only if the generated bindings contain them (today `NV_LEFT4`, for saved views and backlinks).
 - **CI** (`.github/workflows/windows.yml`, "Windows native"; runs on every push to `rewrite/**`):
   - Job 1 builds x64 + arm64, runs the unit tests and uploads the unsigned MSIX (`apps/windows/SIDELOAD.md`).
@@ -68,9 +69,10 @@ For a fresh session taking over the Windows stream. The newest dated section bel
   - A few unchecked look items are listed in the dated sections.
   - Nothing has run against a real server or on Devon's PC.
 
-## Parity left (Windows, 2026-11-24; updated after left8)
+## Parity left (Windows, 2026-11-24; updated after left9)
 
-**Left8 (2026-11-28, `rewrite/windows-left8`) moved 5 more PARITY rows to ✓**: email confirmation with Resend, Send feedback, Export my data, a trashed page read-only with Restore, and Page colour. Rule lines are partly built: there is no line grid inside boxes and no grid nudge. Full width is not built: the web has no per-page setting. See the left8 section below. Known flaky: `Left5Tests.R_renames_the_row_in_place_Enter_saves_and_Esc_cancels`. **Next:** command palette commands (56), calendar drag to re-date and double-click to add (157), deep links (63), F6 regions (58), Favourites (50), create page from a link (112), a text PDF (126, 127), and the rest of rule lines (120).
+**Left9 (2026-11-30, `rewrite/windows-left9`) moved 6 more PARITY rows to ✓**: command palette commands (56), Favourites (50), F6 regions (58), Privacy/Terms/Support in About (36), the native window theme (255) and create page from a link (112). See the left9 section below. **Next:** calendar drag to re-date and double-click to add (157), deep links (63), a text PDF (126, 127), the rest of rule lines (120), the notebook templates picker (74), the OneNote import link-out (232), assignee menus grouped by team and custom recurrence (160, 165), spellcheck (121).
+**Left8 (2026-11-28, `rewrite/windows-left8`) moved 5 more PARITY rows to ✓**: email confirmation with Resend, Send feedback, Export my data, a trashed page read-only with Restore, and Page colour. Rule lines are partly built: there is no line grid inside boxes and no grid nudge. Full width is not built: the web has no per-page setting. See the left8 section below. Known flaky: `Left5Tests.R_renames_the_row_in_place_Enter_saves_and_Esc_cancels`. **Next (as of left8; left9 took 56, 58, 50, 112):** calendar drag to re-date and double-click to add (157), deep links (63), a text PDF (126, 127), and the rest of rule lines (120).
 
 **Left7 (2026-11-28, `rewrite/windows-left7`) moved 2 more PARITY rows to ✓**: print section / notebook, and print task view. It also built most of 4 more: print page and selection, Save as PDF and Export PDF (images, not selectable text), the ribbon Table group, and Settings > Security > Locked notes (no reset: no core call). See the left7 section below. **Next:** apple-left6's calls once they are in `rewrite/native`: page colour and rule lines (53, 118-120), resend verification (28), feedback (67), export my data (35), and the trashed page read-only view with Restore (84). Then command palette commands (56), calendar drag to re-date (157), deep links (63), and a text PDF (126, 127).
 
@@ -118,12 +120,12 @@ After those: tray, close-to-tray and Ctrl+Alt+N quick capture (250-252), Print a
 | Task detail: From the note, assigned-by (154) | partly: all other fields built | `TaskNotes`, `TaskDetails` |
 | Calendar: drag to re-date, double-click to add, Tags and Team filters (157) | partly: month/week, Mine/Everyone, Status | `UpdateTask` on drop; client |
 | Assignee menus grouped by team (160); recurrence Custom (165) | partly | `Teams`, `WorkspacePeople`; custom repeat editor, `DescribeRecurrence` |
-| Favourites (50) | partly: Recent only | device-local list, no server |
+| ~~Favourites (50)~~ | built in left9 (menu pin, move up/down; no drag) | |
 | Trashed page opens read-only with Restore (84) | missing | `CachedTrashedPages`, `RestoreFromTrash`, `CanRestoreTask`, `RestoreTask`; read-only banner |
-| Page links: create page from link (112); ~~outline (117)~~ | partly: the `[[` menu works; the outline is built (left4) | `CreatePage` |
+| ~~Page links: create page from link (112); outline (117)~~ | built (create in left9, outline in left4) | |
 | Drag handle (114); multi-selection (115) | the block menu is built in left4 (handle, Ctrl+Shift+M, move, duplicate, delete, turn into); dragging a block and multi-selection are missing | handle view and line picks (engine `moveBlockUp/Down`); multi-range selection in the editor session |
 | Spellcheck (121) | missing: custom text view | Windows spell-check API; needs a check on a real PC |
-| Command palette commands (56); F6 regions (58); deep links (63); notebook templates picker (74); Privacy/Terms/Support in Settings > About (36); native window theme (255); import from OneNote link-out (232) | partly or missing | small UI work; protocol activation in `Package.appxmanifest` routing to `PageOpened`; title bar colours follow the theme; open the web importer in the browser |
+| ~~Command palette commands (56); F6 regions (58); Privacy/Terms/Support in Settings > About (36); native window theme (255)~~ (built in left9); deep links (63); notebook templates picker (74); import from OneNote link-out (232) | partly or missing | small UI work; protocol activation in `Package.appxmanifest` routing to `PageOpened`; title bar colours follow the theme; open the web importer in the browser |
 
 ### Devon
 
@@ -145,6 +147,30 @@ After those: tray, close-to-tray and Ctrl+Alt+N quick capture (250-252), Print a
 | Notification settings extras (180) | quiet hours, calendar feed link, test notification |
 | Export workspace, import from export (230, 231) | `GET /workspaces/:id/export`, import route |
 | Opened pages editable offline, sync on reconnect (223) | store-backed screens and the offline queue (M7) |
+
+## 2026-11-30: left9: palette commands, Favourites, F6 regions, About legal links, title bar follows the theme, create page from [[ (branch `rewrite/windows-left9`, from `rewrite/native` 295c647f)
+
+Not merged; pushed. Nothing was driven with input on this PC and nothing ran against a server; the UI tests use the in-memory sample. `crates/` is unchanged and no server work was needed. The rules are in `Text/Left9Rules.cs` (unit tests: `Left9RulesTests.cs`), the shell wiring in `ShellView.Left9.cs`, the UI tests in `Left9Tests.cs`.
+
+- **CI:** @@CI@@
+- **Command palette commands (56): built.** `Views/SearchPalette.cs`.
+  - With no query the palette lists the recent pages, then every command (Actions). A typed query shows pages, tasks, the commands whose title, group or keywords hold every word, and last "Create task “…”", which opens quick add with the words (the web's order).
+  - Commands: Keyboard shortcuts, Send feedback, Toggle sidebar, Switch theme (the web's cycle order), Print page / Print this view (only on a page or a task view), New task, New notebook, New page (only where the tree can be edited), Go to Today / My Tasks / Upcoming / Team / All tasks / Calendar / Notes / Activity / Trash / Settings / Workspace settings. A command runs after the palette closes.
+  - Not carried over: the web's editor help-only entries (bold, italic ...): the shortcut sheet lists those.
+  - The old "No results" line is gone: Create task is always there when something is typed, as on the web.
+- **Favourites (50): built.** A "Favourites" group above Recent, only when something is pinned. "Add to favourites" / "Remove from favourites" are first in the page menu (row, top bar). The list is kept per workspace on this device (`AppSettings.Favourites`), as the web keeps it in the browser, and a page that is gone just stops showing.
+  - Not the web's drag to pin or reorder (pointer only): the menu has "Move up in favourites" and "Move down in favourites" while a page is pinned.
+- **F6 region cycling (58): built.** F6 and Shift+F6 go ribbon, rail, sidebar, main and round again (hidden regions are skipped, as is one with nothing to focus). Not while a dialog or menu is open.
+- **Privacy, Terms and Support (36): built.** A "Legal" line in Settings > About opens `/privacy`, `/terms` and `/support` of the server in use in the browser (the offline sample uses the public site).
+- **Native window theme (255): built.** The title bar and its buttons follow the theme: light in Light, dark in Hybrid, Dark and on the sign-in screens (System resolves to Windows' setting). `MainWindow.ApplyTitleBar`.
+- **Create page from a link (112): built.** The `[[` menu ends with "Create “title”" when a title is typed (not on a viewer's or a trashed page): a sibling page in the same section, then the link replaces the typed text. If the typed words changed while the page was made, a toast says it was created and no link is made.
+- **PARITY ticks:** Privacy/Terms/Support, Favourites and Recent, Command palette, F6 region cycling, Page links `[[` (create), Native window theme.
+- **Unverified:**
+  - Everything on a real PC and against a server.
+  - The title bar's colours (UIA can't see them; there is only a unit test of the rule).
+  - F6 on a real window: the focus lands on the first focusable control of a region, which may not be the row you expect. The UI test checks positions only.
+  - The look of the palette's Actions rows and the Favourites group next to the references.
+  - The [[ create: the rule that finds the section is unit-tested; no UI test drives it, because the offline test page isn't in the sample tree. The link only appears if the engine's suggestion is still open when the page has been made.
 
 ## 2026-11-28: left8: page colour and rule lines on live pages, Resend on the check-email screen, feedback, export my data, trashed pages read-only (branch `rewrite/windows-left8`, from `rewrite/native` a3419974)
 

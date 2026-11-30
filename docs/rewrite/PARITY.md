@@ -37,7 +37,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Change password | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `POST /me/password` |
 | Delete account (preview of consequences, password) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `GET /auth/account/deletion-preview`, `DELETE /auth/account`; required by App Review |
 | Export my data | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `GET /me/export` |
-| Privacy, Terms, Support links | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | sign-in screen and Settings → About |
+| Privacy, Terms, Support links | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | sign-in screen and Settings → About |
 | Sign out | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
 | Invite link: open, accept, join workspace | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `/invites/:token`; universal links on iOS |
 
@@ -51,15 +51,15 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Create workspace | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `POST /workspaces` |
 | Notes panel: notebook picker, section tree, pages list | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `NotesPanel.tsx`; separate sections/pages panels from 1200 pt wide |
 | Section ribbons / colour tabs | ● ✓ | ◐ | ● ✓ | ● ✓ | ◐ | ● | `SectionRibbons.tsx` *(verify phone form)* |
-| Favourites and Recent | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | |
+| Favourites and Recent | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
 | Resize sidebar, hide sidebar (⌘\) | ● | — | ● | ● ✓ | — | ● | native: drag-to-resize done (round 35, double-tap resets, remembered), no arrow-key resize; hide not ticked |
 | Notes home overview | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `NotesHome.tsx` |
 | OneNote-style ribbon (Text, Lists, Insert, Page, View; Table group; changes per section: Tasks, Calendar) | ● | ○ | ● | ● | ○ | ● | collapse with chevron / Ctrl+F1; phones keep floating toolbar |
 | Floating formatting toolbar (phones) | — | ● ✓ | — | — | ● | ◐ | |
 | Undo/Redo buttons in note top bar (phones) | — | ● ✓ | — | — | ● ✓ | ◐ | v1.5.13, screens ≤760 px |
-| Command palette ⌘K (search + commands) | ● | ● | ● ✓ | ● | ● | ● | `CommandPalette.tsx`, `shell/commands.tsx` |
+| Command palette ⌘K (search + commands) | ● | ● | ● ✓ | ● ✓ | ● | ● | `CommandPalette.tsx`, `shell/commands.tsx` |
 | Keyboard shortcut overlay (?) | ● ✓ | ◐ | ● ✓ | ● ✓ | ◐ | ● | phones only with a keyboard; native "?" key on iPad and Mac (round 34); iPhone unticked |
-| F6 region cycling | ● | — | ● | ● | — | ● | `useF6Regions.ts` |
+| F6 region cycling | ● | — | ● | ● ✓ | — | ● | `useF6Regions.ts` |
 | Swipe actions on rows | ● ✓ | ● ✓ | — | — | ● | ◐ | `SwipeRow.tsx` *(verify which rows)* |
 | Toasts with Undo | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
 | Offline banner / pill (after 30 s) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
@@ -113,7 +113,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | File attachments (≤25 MB, type rules, signed short-lived links) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `/files/:id`, `/files/key` |
 | Slash menu (/) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `SlashMenu.tsx` |
 | Markdown input rules (#, -, *, 1., >, ```) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
-| Page links `[[`, create page from link | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | `PageLink.tsx` |
+| Page links `[[`, create page from link | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `PageLink.tsx` |
 | Linked from (backlinks) panel | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `GET /pages/:id/backlinks` |
 | Drag handle: move a block with its nested lines, drop anywhere; keeps numbering | ● | ◐ | ● | ● | ◐ | ● | `blockMove.ts`, `listDrop.ts`, `handleReach.ts` |
 | Word-style multi-selection (Ctrl/⌘ + click/drag/double-click lines) | ● | — | ● | ● | — | ● | `linePicks*.ts` |
@@ -256,7 +256,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Global quick capture ⌥⌘N / Ctrl+Alt+N (task or note, Tab switches) | — | — | ● ✓ | ● ✓ | — | — | `quick.rs` |
 | App menu shortcuts (⌘N, ⇧⌘T, ⌘1–8, ⌘,) | — | — | ● ✓ | ● ✓ | — | — | `menu.rs` |
 | Self-updater (asks before restart) | — | — | ◐ | ● | — | — | direct-download Mac only; Mac App Store build updates via the store |
-| Native window theme | — | — | ● ✓ | ● | — | — | `theme.rs` |
+| Native window theme | — | — | ● ✓ | ● ✓ | — | — | `theme.rs` |
 | Install as PWA | — | — | — | — | — | ● | |
 | Universal links / app links for `/w/…` | ● ✓ | ● ✓ | ○ | ○ | ● | — | associated domains app.notiveloapp.com, staging |
 

@@ -1110,8 +1110,7 @@ internal sealed partial class BoxTextView
     private string? CreatableSection()
     {
         if (PageId is null || !_source.CanEditTree) return null;
-        string? Find(Notivelo.Windows.Data.Section sec) => sec.Pages.Any(p => p.Id == PageId) ? sec.Id : sec.Children.Select(Find).FirstOrDefault(x => x is not null);
-        return _source.Notebooks.SelectMany(n => n.Sections).Select(Find).FirstOrDefault(x => x is not null);
+        return Left9Rules.SectionOfPage(_source.Notebooks, PageId);
     }
 
     /// <summary>Make a sibling page with the typed title, then pick it in the open [[ menu so the link replaces the typed text.</summary>
