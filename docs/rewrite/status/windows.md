@@ -2,6 +2,16 @@
 
 Newest first. The overseeing session folds this into `docs/rewrite/STATUS.md`.
 
+## 2026-11-30: left12: assignee filter by team, repeat preview, deep links, calendar Tags and Team filters (branch `rewrite/windows-left12`, from `rewrite/native` 94a74414)
+
+Not merged; pushed. No core, server or `src/` change. Rules: `Text/Left12Rules.cs` (unit tests: `Left12RulesTests.cs`); UI tests: `Left12Tests.cs` (4, written not run here). `LookShots` untouched. Built with the core from another worktree (`-p:NvCoreDir=...`); nothing was driven with input on this PC.
+
+- **Tasks ribbon Assignee filter grouped by team (PARITY 164, filter part): built.** `TasksView.AssigneeMenu` (async: reads the teams first): Me, Someone else, Unassigned, then each team as a tickable heading with its people under it (subteams indented, a person in two teams under both, people in no team last). Ticking a heading ticks its people (the filter stores ids, never the team; the heading counts the subteams' people); a half-ticked heading shows a minus. Reuses `Left11Rules.GroupAssignees`. `MenuEntry` got `Indent` and `Partial`. Ids: `menu-assignee-team-<slug>`, `menu-assignee-<id>` (`-2` for a second row). The web's open-task counts and search box are not built; the menu stays a plain menu and closes on each click (the web's stays open).
+- **Custom repeat preview (PARITY 169): built.** "Next: " and the next four dates as ISO dates (as the web writes them), under the summary (`custom-preview`). The core has only `first_occurrence`, so the stepping is a C# port of the web's `stepAfter` / `previewOccurrences` (`Left12Rules.Preview`); the first date still comes from the core.
+- **Deep links (PARITY 63): built for `notivelo://`.** `Left12Rules.ParseLink` reads the forms of the web and the Mac (`notivelo://page/<id>`, `notivelo://w/<ws>/p/<page>`, `/tasks/<view>[?task=<id>]`, `/settings`, `/trash`, `/notes`, and the same paths on an http(s) address). `Package.appxmanifest` registers the `notivelo` protocol; `App.OnLaunched` takes the link from the protocol activation (or the command line); a second launch passes it to the running window by `WM_COPYDATA` (the existing single-instance mutex) and exits; `ShellView.FollowLink` switches workspace (toast when it is not one of yours), then opens the page, task, list, settings or trash. A link given before sign-in or before the workspaces load waits. Not built: Windows app links for `https://app.notiveloapp.com/w/...` (needs the server's association file and the package's app-uri-handler; left to Devon / server). A `notivelo://page/<id>` link opens in the current workspace (the core has no page-to-workspace lookup; the web asks the server).
+- **Calendar Tags and Team filters (PARITY 161 filters): built.** The ribbon's Tags (any of the ticked) and Team (one, or No team; a team includes its subteams) menus now filter the calendar and its No date tray, with "Remove ... filter"; the buttons show pressed while on. Kept on this device (`AppSettings.CalendarTags` / `CalendarTeam`). Before, these menus opened the Tasks filters.
+- **Unverified:** everything on a real PC: the protocol registration and activation from a browser or Run box, the second-launch hand-over, the look of the indented filter menu next to the web (checked by reading `FilterChips.tsx`; no reference screenshot).
+
 ## 2026-11-30: left11: assignee menu by team, notebook templates, custom repeat, From the note, calendar drag and double-click (branch `rewrite/windows-left11`, from `rewrite/native` 5879ce53)
 
 Not merged; pushed. No core, server or `src/` change (every call already existed: `Teams`, `Members`, `CreateNotebook`, `RenameSection`, `SetNotebookColor`, `SetPageIcon`, `TaskNotes`, `UpdateTask`). Nothing was driven with input on this PC; the UI tests use the in-memory sample. Rules: `Text/Left11Rules.cs` (unit tests: `Left11RulesTests.cs`, 14 new); UI tests: `Left11Tests.cs` (4); `LookShots` has four new steps (assignee menu, repeat menu and custom repeat, From the note, New notebook).
@@ -12,7 +22,7 @@ Not merged; pushed. No core, server or `src/` change (every call already existed
 - **From the note (PARITY 158): built.** The task sheet shows what is written under the task on its page (`TaskNotes`: bullets, checklists, indents), read-only, between the description and the subtasks, hidden when empty or for a subtask or a standalone task. Read when the sheet opens and when the title or done state changes (the web also re-reads when the page is saved). Bold, italic, code and links show as their words.
 - **Calendar drag to re-date, double-click to add (PARITY 161): built, pointer paths untested.** Drag a task chip onto a day (re-date) or onto the No date tray (clears the date and time); double-click the empty part of a day starts quick add on it (not its number or a task). Not for viewers. The hint line from the web sits under the grid. The rule (`Left11Rules.DropPatch`) is unit-tested; the drag and the double-click are not driven by any UI test (synthetic pointer input is unreliable on the runner).
 - **Sample changes:** a sample task keeps the assignee picked in the sheet (was always Demo User); `t-welcome` has a three-line note.
-- **Not built / limits:** the custom repeat's four-date preview (first date only); the Tasks ribbon's Assignee filter grouped by team; OneNote link-out (232) and deep links (63) are left (see "Parity left").
+- **Not built / limits:** (the repeat preview and the ribbon filter by team came in left12) OneNote link-out (232) and deep links (63) are left (see "Parity left").
 - **Unverified:** everything on a real PC and against a server; the look of the new dialog and menu next to the web (no reference screenshots for them: checked against `src/styles.css` `.nb-template*`, `.rp-*` by reading); `LoadTeams` and `TaskNotes` live paths; the drop on the tray with the real `UpdateTask`.
 
 ## Fix round: rename test and the [[ Create test (2026-11-30, `rewrite/windows-fixrename`)
@@ -88,7 +98,10 @@ For a fresh session taking over the Windows stream. The newest dated section bel
   - A few unchecked look items are listed in the dated sections.
   - Nothing has run against a real server or on Devon's PC.
 
-## Parity left (Windows, 2026-11-24; updated after left11)
+## Parity left (Windows, 2026-11-24; updated after left12)
+
+**Left12 (2026-11-30, `rewrite/windows-left12`) built**: the Tasks ribbon's Assignee filter grouped by team, the custom repeat's four-date preview, `notivelo://` deep links (63; Windows tick, app links for web addresses wait for the server's association file) and the Calendar's Tags and Team filters. See the left12 section above. **Next:** a text PDF (126, 127), the rest of rule lines (120), spellcheck (121), the OneNote import link-out (232), Windows app links for `/w/...` (Devon / server).
+
 
 **Left11 (2026-11-30, `rewrite/windows-left11`) moved 5 more PARITY rows to ✓**: assignee menus grouped by team (164), notebook templates (78), custom repeat (169), From the note (158) and calendar drag / double-click (161, pointer paths untested). See the left11 section above. **Next:** deep links (63), a text PDF (126, 127), the rest of rule lines (120), the OneNote import link-out (232: the card is hidden by the web when the server lacks the feature, which needs a server call to know), spellcheck (121), the assignee filter grouped by team, and the Calendar Tags / Team filters.
 
@@ -139,14 +152,14 @@ After those: tray, close-to-tray and Ctrl+Alt+N quick capture (250-252), Print a
 | Print page/selection/PDF, Export PDF, print section/notebook, print task view (122, 123 PDF part, 85, 166) | missing (Markdown export is built) | Windows print APIs / PDF save |
 | Settings > Security > Locked notes (215) | missing (lock, unlock, keepalive are built from the page menu) | `SetLockedNotesPassword` (create/change); Windows Hello needs Devon, reset by code needs a core call |
 | ~~Task detail: From the note, assigned-by (154)~~ | built (left11) | |
-| Calendar: ~~drag to re-date, double-click to add~~ (157) | built in left11 (pointer paths untested); Tags and Team filters on the ribbon are menus only | the filters |
-| ~~Assignee menus grouped by team (160); recurrence Custom (165)~~ | built in left11 (the Tasks ribbon's Assignee filter is not grouped) | |
+| Calendar: ~~drag to re-date, double-click to add~~ (157) | built in left11 (pointer paths untested); the Tags and Team filters built in left12 | |
+| ~~Assignee menus grouped by team (160); recurrence Custom (165)~~ | built in left11; the ribbon Assignee filter by team and the repeat preview in left12 | |
 | ~~Favourites (50)~~ | built in left9 (menu pin, move up/down; no drag) | |
 | Trashed page opens read-only with Restore (84) | missing | `CachedTrashedPages`, `RestoreFromTrash`, `CanRestoreTask`, `RestoreTask`; read-only banner |
 | ~~Page links: create page from link (112); outline (117)~~ | built (create in left9, outline in left4) | |
 | Drag handle (114); multi-selection (115) | the block menu is built in left4 (handle, Ctrl+Shift+M, move, duplicate, delete, turn into); dragging a block and multi-selection are missing | handle view and line picks (engine `moveBlockUp/Down`); multi-range selection in the editor session |
 | Spellcheck (121) | missing: custom text view | Windows spell-check API; needs a check on a real PC |
-| ~~Command palette commands (56); F6 regions (58); Privacy/Terms/Support in Settings > About (36); native window theme (255)~~ (built in left9); deep links (63); import from OneNote link-out (232) | partly or missing | small UI work; protocol activation in `Package.appxmanifest` routing to `PageOpened`; title bar colours follow the theme; open the web importer in the browser |
+| ~~Command palette commands (56); F6 regions (58); Privacy/Terms/Support in Settings > About (36); native window theme (255)~~ (built in left9); deep links (63, built in left12 for notivelo://); import from OneNote link-out (232) | partly or missing | small UI work; protocol activation in `Package.appxmanifest` routing to `PageOpened`; title bar colours follow the theme; open the web importer in the browser |
 
 ### Devon
 
