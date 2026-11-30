@@ -102,6 +102,8 @@ internal sealed class AppHost : IDisposable
     public Window Window { get; }
     public string TaskLog { get; }
     public Box A { get; }
+    /// <summary>The element that has the keyboard focus now.</summary>
+    public AutomationElement? Focused => _auto.FocusedElement();
     public Box B { get; }
 
     private AppHost(Application app, UIA3Automation auto, Window w, string log)

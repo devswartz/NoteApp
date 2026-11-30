@@ -8,6 +8,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Notivelo.Windows.Controls;
 using Notivelo.Windows.Data;
+using Notivelo.Windows.Text;
 using Windows.System;
 
 namespace Notivelo.Windows.Views;
@@ -16,7 +17,8 @@ namespace Notivelo.Windows.Views;
 /// (page text, task titles and descriptions) 150 ms after the last key. Enter opens the page or the task.</summary>
 internal sealed class SearchPalette
 {
-    private sealed record Hit(bool IsTask, string Id, string Title, string Sub, IReadOnlyList<(string Text, bool Matched)>? Snippet, bool Done = false);
+    /// <summary><paramref name="Cmd"/>: a command of the Actions group (<see cref="Left9Rules"/>) or "create-task" (the last row, which starts a task from the typed words); <paramref name="Icon"/> is its row icon.</summary>
+    private sealed record Hit(bool IsTask, string Id, string Title, string Sub, IReadOnlyList<(string Text, bool Matched)>? Snippet, bool Done = false, string? Cmd = null, string? Icon = null, string? Group = null);
 
     private readonly ShellHost _h;
     private readonly OverlayHost _o;
@@ -28,7 +30,6 @@ internal sealed class SearchPalette
     private string _query = "";
     private int _active;
     private OverlayHost.Layer? _layer;
-    private bool _empty;
 
     public static void Show(ShellHost host, string initial = "") => new SearchPalette(host) { _initial = initial }.Open();
     private string _initial = "";
@@ -104,6 +105,9 @@ internal sealed class SearchPalette
     private void Choose(Hit h)
     {
         _layer?.Close();
+        if (h.Cmd == "create-task") { var text = h.Title; _o.DispatcherQueue.TryEnqueue(() => _h.OpenQuickAdd(new QuickAddDialog.Seed(Text: text))); return; }
+        // a command runs once the palette has closed and the focus is back (the web does the same)
+        if (h.Cmd is { } cmd) { _o.DispatcherQueue.TryEnqueue(() => _h.RunCommand(cmd)); return; }
         if (h.IsTask) _h.OpenTask(h.Id); else _h.OpenPage(h.Id);
     }
 
@@ -117,7 +121,7 @@ internal sealed class SearchPalette
         foreach (var (id, title, crumb) in s.SearchPages(_query, 8)) hits.Add(new Hit(false, id, title, crumb, null));
         foreach (var t in s.GetTaskGroups(TaskViewKind.All).SelectMany(g => g.Tasks).DistinctBy(t => t.Id).Where(t => t.Title.Contains(_query, StringComparison.OrdinalIgnoreCase)).Take(6))
             hits.Add(new Hit(true, t.Id, t.Title, t.DueLabel ?? "", null, t.Done));
-        SetHits(hits);
+        SetHits(WithActions(hits));
         _timer.Restart();
     }
 
@@ -129,41 +133,49 @@ internal sealed class SearchPalette
         var hits = new List<Hit>();
         foreach (var p in r.Pages) hits.Add(new Hit(false, p.PageId, p.Title, p.Path, p.Snippet));
         foreach (var t in r.Tasks) hits.Add(new Hit(true, t.TaskId, t.Title, t.DueLabel ?? "", null, t.Done));
-        SetHits(hits);
+        SetHits(WithActions(hits));
+    }
+
+    private IReadOnlyList<PaletteCommand> Commands() => Left9Rules.Commands(_h.Source.CanEditTree, _h.Place());
+
+    private static Hit CommandHit(PaletteCommand c) => new(false, c.Id, c.Title, c.Keys ?? c.Group, null, Cmd: c.Id, Icon: c.Icon, Group: "Actions");
+
+    /// <summary>The page and task hits, then the commands that match the words, then "Create task" (the web's palette order).</summary>
+    private List<Hit> WithActions(List<Hit> hits)
+    {
+        var all = new List<Hit>(hits);
+        all.AddRange(Left9Rules.Match(Commands(), _query).Select(CommandHit));
+        all.Add(new Hit(false, "create-task", _query, "", null, Cmd: "create-task", Icon: "plus", Group: ""));
+        return all;
     }
 
     private void Show(string q)
     {
-        // no query: the recent pages
-        var hits = _h.Source.RecentPages(5).Select(r => new Hit(false, r.Page.Id, r.Page.Title, r.Where, null)).ToList();
-        _empty = false;
-        SetHits(hits, "Recent");
+        // no query: the recent pages, then every command
+        var hits = _h.Source.RecentPages(5).Select(r => new Hit(false, r.Page.Id, r.Page.Title, r.Where, null, Group: "Recent")).ToList();
+        hits.AddRange(Commands().Select(CommandHit));
+        SetHits(hits);
     }
 
-    private void SetHits(List<Hit> hits, string? heading = null)
+    private void SetHits(List<Hit> hits)
     {
         _hits.Clear(); _hits.AddRange(hits);
         _active = 0;
-        _empty = hits.Count == 0 && _query.Length > 0;
-        _heading = heading;
         Paint();
     }
-
-    private string? _heading;
 
     private void Paint()
     {
         _list.Children.Clear(); _rows.Clear();
-        if (_empty) { _list.Children.Add(Ui.Text("No results", 14, B("TextMuted")).With(t => t.Margin = new Thickness(12, 14, 12, 14))); return; }
         string? group = null;
         for (var i = 0; i < _hits.Count; i++)
         {
             var h = _hits[i];
-            var g = _heading ?? (h.IsTask ? "Tasks" : "Pages");
+            var g = h.Group ?? (h.IsTask ? "Tasks" : "Pages");
             if (g != group)
             {
                 group = g;
-                _list.Children.Add(Ui.Text(g.ToUpperInvariant(), 11.5, B("TextMuted"), 600, tracking: 0.04).With(t => t.Margin = new Thickness(12, _list.Children.Count == 0 ? 6 : 12, 0, 4)));
+                if (g.Length > 0) _list.Children.Add(Ui.Text(g.ToUpperInvariant(), 11.5, B("TextMuted"), 600, tracking: 0.04).With(t => t.Margin = new Thickness(12, _list.Children.Count == 0 ? 6 : 12, 0, 4)));
             }
             _list.Children.Add(Row(h, i));
         }
@@ -175,8 +187,8 @@ internal sealed class SearchPalette
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        g.Children.Add(new Icon(h.IsTask ? "circle-check" : "file-text", 16, B("TextMuted")) { VerticalAlignment = VerticalAlignment.Center });
-        var title = Ui.Text(h.Title, 14, h.Done ? B("TextMuted") : B("Text"));
+        g.Children.Add(new Icon(h.Icon ?? (h.IsTask ? "circle-check" : "file-text"), 16, B("TextMuted")) { VerticalAlignment = VerticalAlignment.Center });
+        var title = Ui.Text(h.Cmd == "create-task" ? "Create task “" + h.Title + "”" : h.Title, 14, h.Done ? B("TextMuted") : B("Text"));
         title.MaxWidth = 300;
         if (h.Done) title.TextDecorations = TextDecorations.Strikethrough;
         Grid.SetColumn(title, 1);
@@ -197,7 +209,7 @@ internal sealed class SearchPalette
             HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Content = g, IsTabStop = false,
             Background = i == _active ? B("BgHover") : new SolidColorBrush(Colors.Transparent),
         };
-        AutomationProperties.SetAutomationId(b, (h.IsTask ? "search-result-task-" : "search-result-page-") + h.Id);
+        AutomationProperties.SetAutomationId(b, h.Cmd is not null ? "search-command-" + h.Cmd : (h.IsTask ? "search-result-task-" : "search-result-page-") + h.Id);
         AutomationProperties.SetName(b, h.Title);
         b.PointerEntered += (_, _) => { if (_active != i) { _active = i; foreach (var (r, k) in _rows.Select((r, k) => (r, k))) r.Background = k == i ? B("BgHover") : new SolidColorBrush(Colors.Transparent); } };
         b.Click += (_, _) => Choose(h);

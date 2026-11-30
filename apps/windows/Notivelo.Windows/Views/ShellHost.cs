@@ -1,6 +1,7 @@
 using Microsoft.UI.Xaml;
 using Notivelo.Windows.Controls;
 using Notivelo.Windows.Data;
+using Notivelo.Windows.Text;
 
 namespace Notivelo.Windows.Views;
 
@@ -20,8 +21,23 @@ internal sealed class ShellHost
     public Action OpenShortcuts { get; set; } = () => { };
     /// <summary>"Send feedback": the dialog (the shortcut sheet's Help group, Settings > About, the account menu).</summary>
     public Action OpenFeedback { get; set; } = () => { };
+    /// <summary>Run a palette command by id (<see cref="Notivelo.Windows.Text.Left9Rules.Commands"/>): the shell does what the id says.</summary>
+    public Action<string> RunCommand { get; set; } = _ => { };
+    /// <summary>Where the person is: "page", "tasks" or "other" (Calendar, Settings), which decides the palette's Print command.</summary>
+    public Func<string> Place { get; set; } = () => "other";
+    /// <summary>Raised when the favourites change, so the sidebar draws them again.</summary>
+    public event Action? FavouritesChanged;
     public TreeActions Tree { get; }
     public InboxState Inbox { get; }
+
+    /// <summary>The pages pinned in the workspace on screen, in order (kept on this device).</summary>
+    public List<string> Favourites() => AppSettings.Favourites(Source.CurrentWorkspaceId ?? "");
+
+    public void SetFavourites(List<string> pages)
+    {
+        AppSettings.SetFavourites(Source.CurrentWorkspaceId ?? "", pages);
+        FavouritesChanged?.Invoke();
+    }
 
     public ShellHost(INotesSource source, OverlayHost overlay)
     {
@@ -109,11 +125,23 @@ internal sealed partial class TreeActions
 
     public void PageMenu(FrameworkElement? anchor, PageSummary p, global::Windows.Foundation.Point? at = null, bool current = false)
     {
+        var favs = _h.Favourites();
+        var isFav = favs.Contains(p.Id);
         var items = new List<MenuEntry>
+        {
+            new(isFav ? "Remove from favourites" : "Add to favourites", isFav ? "star-off" : "star", () => _h.SetFavourites(Left9Rules.ToggleFavourite(favs, p.Id)), Id: "menu-favourite"),
+        };
+        if (isFav && favs.Count > 1)
+        {
+            var pos = favs.IndexOf(p.Id);
+            if (pos > 0) items.Add(new("Move up in favourites", "arrow-up", () => _h.SetFavourites(Left9Rules.MoveFavourite(favs, p.Id, -1)), Id: "menu-favourite-up"));
+            if (pos < favs.Count - 1) items.Add(new("Move down in favourites", "arrow-down", () => _h.SetFavourites(Left9Rules.MoveFavourite(favs, p.Id, 1)), Id: "menu-favourite-down"));
+        }
+        items.AddRange(new MenuEntry[]
         {
             new("Rename", "pencil", () => RenameDialog(TreeKind.Page, p.Id, p.Title == "Untitled" ? "" : p.Title)),
             new("Change icon", "star", () => PageDialogs.IconPicker(_h, p.Id, !string.IsNullOrEmpty(p.Emoji)), Id: "menu-page-icon"),
-        };
+        });
         if (!p.Locked) items.Add(new("Duplicate", "copy", () => Duplicate(TreeKind.Page, p.Id)));
         items.Add(new("Move to…", "folder-input", () => MoveDialog(TreeKind.Page, p.Id, p.Title)));
         AddMoveSteps(items, TreeKind.Page, p.Id);
