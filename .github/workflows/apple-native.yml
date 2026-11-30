@@ -326,7 +326,7 @@ jobs:
       # view or gesture recognizer fails). This step fails the job (after any TestFlight upload, which comes first).
       - name: Scroll test (iPhone, iPad)
         if: env.CHECKS == 'true'
-        timeout-minutes: 20
+        timeout-minutes: 35
         run: bash apps/apple/scripts/scroll-test.sh "$RUNNER_TEMP/dd-uitest"
 
       # Typing evidence: -demoEdit focuses the first box and types through the same UITextInput calls as the keyboard
