@@ -119,7 +119,9 @@ public sealed partial class MainWindow : Window
     {
         ShowMain();
         if (Notivelo.Windows.Text.Left12Rules.ParseLink(link) is not { } parsed) return;
-        if (_shell is { } shell) shell.FollowLink(parsed); else _pendingLink = link;
+        if (_shell is { IsLoaded: true } shell) shell.FollowLink(parsed);
+        else if (_shell is { } early) early.Loaded += (_, _) => early.FollowLink(parsed);   // the shell is built but not on screen yet
+        else _pendingLink = link;
     }
 
     private void ShowShell(INotesSource source, Action? signOut, string? server)

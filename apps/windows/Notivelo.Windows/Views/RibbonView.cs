@@ -473,7 +473,7 @@ internal sealed class RibbonView : ThemedControl
             if (tip == "Draw") { b.AllowFocusOnInteraction = false; b.IsTabStop = false; b.Click += (_, _) => InkTool.Shared.ToggleBar(); }
             else if (tip == "Outline" && Route == AppRoute.Notes) { b.AllowFocusOnInteraction = false; b.IsTabStop = false; b.Click += (_, _) => OutlineRequested?.Invoke(b); }
             else if (Route == AppRoute.Notes && tip is "Page colour" or "Rule lines") ((Button)b).Flyout = PageMenu(tip);
-            else if (it.Menu && Route == AppRoute.Tasks) b.Click += (_, _) => MenuRequested?.Invoke(tip, b);
+            else if (it.Menu && Route is AppRoute.Tasks or AppRoute.Calendar) b.Click += (_, _) => MenuRequested?.Invoke(tip, b);
             else b.Click += (_, _) => Invoked?.Invoke(tip);
         }
         return b;
