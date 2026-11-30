@@ -11,9 +11,8 @@ struct TaskRowNav {
     let ids: [String]
     let focus: FocusState<String?>.Binding
 
-    /// Focus the row `step` places from `id` (the first or last row when `id` isn't in the list), staying inside the list.
+    /// Focus the row `step` places from `id`, staying inside the list (nothing when `id` isn't in it).
     func move(from id: String, by step: Int) {
-        guard !ids.isEmpty else { return }
         guard let i = ids.firstIndex(of: id) else { return }
         focus.wrappedValue = ids[min(ids.count - 1, max(0, i + step))]
     }
