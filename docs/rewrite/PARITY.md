@@ -115,8 +115,8 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Markdown input rules (#, -, *, 1., >, ```) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
 | Page links `[[`, create page from link | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `PageLink.tsx` |
 | Linked from (backlinks) panel | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `GET /pages/:id/backlinks` |
-| Drag handle: move a block with its nested lines, drop anywhere; keeps numbering | ● | ◐ | ● | ● | ◐ | ● | `blockMove.ts`, `listDrop.ts`, `handleReach.ts` |
-| Word-style multi-selection (Ctrl/⌘ + click/drag/double-click lines) | ● | — | ● | ● | — | ● | `linePicks*.ts` |
+| Drag handle: move a block with its nested lines, drop anywhere; keeps numbering | ● | ◐ | ● | ● ✓ | ◐ | ● | `blockMove.ts`, `listDrop.ts`, `handleReach.ts` |
+| Word-style multi-selection (Ctrl/⌘ + click/drag/double-click lines) | ● | — | ● | ● ✓ | — | ● | `linePicks*.ts` |
 | Copy keeps formatting; paste rich text and Markdown | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `clipboardOut.ts`, `markdownUtils.ts` |
 | Outline / table of contents beside long pages | ● ✓ | ○ | ● ✓ | ● ✓ | ○ | ● | `Outline.tsx` *(verify phone)* |
 | Full width option | ● | — | ● | ● | — | ● | |

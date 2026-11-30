@@ -148,6 +148,24 @@ After those: tray, close-to-tray and Ctrl+Alt+N quick capture (250-252), Print a
 | Export workspace, import from export (230, 231) | `GET /workspaces/:id/export`, import route |
 | Opened pages editable offline, sync on reconnect (223) | store-backed screens and the offline queue (M7) |
 
+## 2026-11-30: left10: picked lines (Word-style multi-selection) and block drags between boxes (branch `rewrite/windows-left10`, from `rewrite/native` f3d53ecb plus `rewrite/core-blockmove`)
+
+Not merged; pushed. Needs `rewrite/core-blockmove` in `rewrite/native` (merged into this branch to build; the C# bindings are generated from it). Nothing was driven with input on this PC; the UI tests use the in-memory sample and have a keyboard or menu path for each feature. Contract: `docs/rewrite/status/notes/blockmove-core.md`. Rules: `Text/PickRules.cs` (unit tests: `Left10RulesTests.cs`); UI tests: `Left10Tests.cs`.
+
+- **Picks (PARITY 119): built.** `Controls/BoxTextView.Picks.cs`, hooks in `BoxTextView.Input.cs`.
+  - Ctrl-click picks or unpicks the line (`pickClick` then `pickToggleLine`); the second click of a Ctrl-double-click or the first move of a Ctrl-drag takes that line pick back, and the word or dragged range is the live selection (committed by the next Ctrl-press). Ctrl-triple-click is the line. A plain click (no Ctrl, Alt, Shift) or a click on the empty page drops every pick of the page. A Ctrl-click on a link still opens it.
+  - Drawn as the web's `.is-range-picked`: accent at 28 % (LOOK.md has no entry for it yet; the live selection stays accent-soft).
+  - Keys act on every box's picks in reading order, plus the focused box's live selection: Delete and Backspace, Ctrl+C and Ctrl+X (the clips of the boxes joined, text one box per line), Tab and Shift+Tab, Alt+Shift+Up and Down, Esc (clears; it no longer selects the box while something is picked). The right-click menu keeps picks when the click is on picked text; Cut and Copy are enabled by picks.
+  - Keyboard way in (the tests use it): Ctrl+Shift+Space or the context menu's "Pick this line". The status readout has `picks=N`.
+- **Block drag (PARITY 118): built.** `Views/PageView.Left10.cs`. Press and drag the block handle (the grip at the left of the block): the block with its nested lines is highlighted, a 2 px accent cursor shows where it will go (above or below a block, nested lines included), and the drop does `moveBlock` inside a box or `takeBlock` on the source and `insertBlockAt` on the target across boxes; if the insert is refused the source's own `undo()` puts the block back and a toast says so. When the dragged block holds picks, the picks of that box go together (`pickMoveTo`, or `takePicks` across).
+  - Menu way: the block menu has "Move to next box" and "Move to previous box" (reading order; before the first block of the next box, after the last block of the previous one), the same take and insert.
+- **Known limits.**
+  - A cross-box move is two undo steps in the page's history (the insert, then the take); not fixed, as asked.
+  - Picks are per box: dragging picks takes only the box the handle is in. Copy, Delete and the rest do act on all boxes.
+  - Picked text itself is not a drag source (use the handle); no auto-scroll while dragging a block.
+  - Undoing a reorder drops the picks (the engine does).
+  - The pointer paths (Ctrl-click, Ctrl-drag, the handle drag and its drop cursor) are untested: no input on this PC and synthetic mouse moves are unreliable on the runner.
+
 ## 2026-11-30: left9: palette commands, Favourites, F6 regions, About legal links, title bar follows the theme, create page from [[ (branch `rewrite/windows-left9`, from `rewrite/native` 295c647f)
 
 Not merged; pushed. Nothing was driven with input on this PC and nothing ran against a server; the UI tests use the in-memory sample. `crates/` is unchanged and no server work was needed. The rules are in `Text/Left9Rules.cs` (unit tests: `Left9RulesTests.cs`), the shell wiring in `ShellView.Left9.cs`, the UI tests in `Left9Tests.cs`.
