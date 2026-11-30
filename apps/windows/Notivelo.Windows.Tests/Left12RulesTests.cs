@@ -95,4 +95,19 @@ public class Left12RulesTests
         Assert.Equal("notivelo://page/p1", Left12Rules.LinkFromArgs(new[] { "--x", "notivelo://page/p1" }));
         Assert.Null(Left12Rules.LinkFromArgs(new[] { "--x" }));
     }
+
+    [Fact]
+    public void The_calendar_filters_by_any_tag_and_by_team_including_subteams()
+    {
+        var teams = new[] { new TeamInfo("eng", "Engineering", "Engineering", "#000", null), new TeamInfo("web", "Web", "Engineering › Web", "#000", "eng") };
+        var none = Array.Empty<string>();
+        Assert.True(Left12Rules.CalendarPasses(new[] { "a" }, null, none, null, teams));
+        Assert.True(Left12Rules.CalendarPasses(new[] { "a", "b" }, null, new[] { "b", "c" }, null, teams));
+        Assert.False(Left12Rules.CalendarPasses(new[] { "a" }, null, new[] { "b" }, null, teams));
+        Assert.True(Left12Rules.CalendarPasses(none, "web", none, "eng", teams));          // a subteam's task shows under its team
+        Assert.False(Left12Rules.CalendarPasses(none, "eng", none, "web", teams));
+        Assert.True(Left12Rules.CalendarPasses(none, null, none, "none", teams));
+        Assert.False(Left12Rules.CalendarPasses(none, "eng", none, "none", teams));
+        Assert.False(Left12Rules.CalendarPasses(none, null, none, "eng", teams));
+    }
 }

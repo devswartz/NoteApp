@@ -129,6 +129,17 @@ public static class Left12Rules
     public static string PreviewText(IReadOnlyList<DateOnly> dates) =>
         "Next: " + (dates.Count == 0 ? "—" : string.Join(", ", dates.Select(TaskLogic.Day)));
 
+    // ---- calendar Tags and Team filters (the web's CalendarView inScope) ----
+
+    /// <summary>Whether a task shows with the calendar's filters: any of the ticked tags, and the team (or "none": no team; a team includes its subteams).</summary>
+    public static bool CalendarPasses(IReadOnlyList<string> taskTags, string? taskTeam, IReadOnlyCollection<string> tags, string? team, IReadOnlyList<TeamInfo> teams)
+    {
+        if (tags.Count > 0 && !taskTags.Any(tags.Contains)) return false;
+        if (team is null) return true;
+        if (team == "none") return taskTeam is null;
+        return taskTeam is not null && (taskTeam == team || teams.Any(t => t.Id == taskTeam && t.ParentId == team));
+    }
+
     // ---- deep links (the web's platform/deepLinks.ts, Apple's DeepLink.parse) ----
 
     /// <summary>Read <c>notivelo://page/&lt;id&gt;</c>, <c>notivelo://w/&lt;ws&gt;/p/&lt;page&gt;</c>, <c>/tasks/&lt;view&gt;[?task=&lt;id&gt;]</c>, <c>/settings</c>, <c>/trash</c>, and the same paths on a web address.

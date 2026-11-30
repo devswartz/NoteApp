@@ -57,4 +57,17 @@ public class Left12Tests
 
     [Fact]
     public void A_task_link_given_at_launch_opens_the_task() => AppHost.Run(nameof(A_task_link_given_at_launch_opens_the_task), h => Find(h, "task-sheet-title"), args: "notivelo://w/sample/tasks/today?task=t-launch");
+
+    [Fact]
+    public void The_calendar_tags_filter_hides_tasks_without_the_tag() => AppHost.Run(nameof(The_calendar_tags_filter_hides_tasks_without_the_tag), h =>
+    {
+        Retry(() => Find(h, "rail-calendar").Click());
+        Find(h, "cal-task-t-welcome");                                  // due today, no tags
+        Press(h, "ribbon-tags");
+        Press(h, "menu-tag-tag-launch");
+        AppHost.Wait(() => h.Window.FindFirstDescendant(h.Window.ConditionFactory.ByAutomationId("cal-task-t-welcome")) is null ? "x" : null, "the task without the tag to go");
+        Press(h, "ribbon-tags");
+        Press(h, "menu-tags-remove");
+        Find(h, "cal-task-t-welcome");
+    });
 }
