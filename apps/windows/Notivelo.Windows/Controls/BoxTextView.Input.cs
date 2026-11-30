@@ -990,9 +990,12 @@ internal sealed partial class BoxTextView
                 ? _source.SearchPages(s.Query, 8).Select(p => (p.Id, p.Title, p.Crumb)).ToList()
                 : _source.People(s.Query).Select(p => (p.Id, p.Label, p.Detail)).ToList();
             if (s.Trigger != N.SuggestionTrigger.PageLink) foreach (var p in _source.People(s.Query)) dots[p.Id] = p.ColorHex;
+            // "Create “title”" last, as the web's [[ menu has it: a sibling page with that title, linked at once (not for a viewer or a trashed page)
+            if (s.Trigger == N.SuggestionTrigger.PageLink && !ReadOnly && PageId is not null && s.Query.Trim().Length > 0 && CreatableSection() is not null)
+                list.Add((CreatePageId, "Create “" + s.Query.Trim() + "”", ""));
             _appItems = list;
             _appHi = Math.Clamp(_appHi, 0, Math.Max(0, list.Count - 1));
-            items.AddRange(list.Select(i => (i.Item1, i.Item2, i.Item3, s.Trigger == N.SuggestionTrigger.PageLink ? "file-text" : "")));
+            items.AddRange(list.Select(i => (i.Item1, i.Item2, i.Item3, s.Trigger == N.SuggestionTrigger.PageLink ? (i.Item1 == CreatePageId ? "plus" : "file-text") : "")));
             hi = _appHi;
         }
         var sig = $"{s.Trigger}|{s.ViewFrom}|{hi}|{string.Join(",", items.Select(i => i.Id))}";
@@ -1100,10 +1103,32 @@ internal sealed partial class BoxTextView
         _ = PickMediaAsync(title == "Image");
     }
 
+    /// <summary>The id of the [[ menu's "Create “title”" row (never a page id).</summary>
+    private const string CreatePageId = " create-page";
+
+    /// <summary>The section of the page this box is on: where "Create" puts the new page.</summary>
+    private string? CreatableSection()
+    {
+        if (PageId is null || !_source.CanEditTree) return null;
+        return Left9Rules.SectionOfPage(_source.Notebooks, PageId);
+    }
+
+    /// <summary>Make a sibling page with the typed title, then pick it in the open [[ menu so the link replaces the typed text.</summary>
+    private async Task CreateLinkedPageAsync(string title)
+    {
+        if (CreatableSection() is not { } section || title.Length == 0) return;
+        var r = await _source.CreatePage(section, title);
+        if (!r.Ok || r.Id is null) { Tell(r.Error ?? "Couldn't create the page", true); return; }
+        // the typed words may have changed while the page was made: only pick when the menu is still on this query
+        if (_r?.Suggestion is { Trigger: N.SuggestionTrigger.PageLink } s && s.Query.Trim() == title) RunCommand("pickPage", JsonSerializer.Serialize(new { pageId = r.Id }));
+        else Tell("Created “" + title + "”, link it with [[", false);
+    }
+
     private void PickApp(int index)
     {
         if (index < 0 || index >= _appItems.Count || _r?.Suggestion is not { } s) return;
         var it = _appItems[index];
+        if (it.Id == CreatePageId) { _ = CreateLinkedPageAsync(s.Query.Trim()); return; }
         if (s.Trigger == N.SuggestionTrigger.PageLink) RunCommand("pickPage", JsonSerializer.Serialize(new { pageId = it.Id }));
         else RunCommand("pickMention", JsonSerializer.Serialize(new { id = it.Id, label = it.Label }));
     }

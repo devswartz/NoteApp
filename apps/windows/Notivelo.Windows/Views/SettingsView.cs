@@ -168,6 +168,7 @@ internal sealed partial class SettingsView : ThemedControl
         sp.Children.Add(Line("Server", _server ?? "offline sample data", "settings-server"));
         sp.Children.Add(Line("App version", "Native preview " + app, "settings-version"));
         sp.Children.Add(Line("Core version", core, "settings-core"));
+        sp.Children.Add(LegalLine());
         p.Children.Add(Card(sp));
         // Help: the feedback dialog (the web has it in the shortcut list's Help group, Apple in Settings)
         var help = new StackPanel { Spacing = 10 };
@@ -179,6 +180,31 @@ internal sealed partial class SettingsView : ThemedControl
         help.Children.Add(fb);
         p.Children.Add(Card(help).With(c => c.Margin = new Thickness(0, 17, 0, 0)));
         return p;
+    }
+
+    /// <summary>Legal: Privacy · Terms · Support, opened in the browser from the server in use (the web's About list).</summary>
+    private UIElement LegalLine()
+    {
+        var g = new Grid { ColumnSpacing = 12 };
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(130) });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        g.Children.Add(Ui.Text("Legal", 13.5, B("TextMuted")));
+        var links = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
+        var first = true;
+        foreach (var (doc, label) in new[] { ("privacy", "Privacy"), ("terms", "Terms"), ("support", "Support") })
+        {
+            if (!first) links.Children.Add(Ui.Text("·", 13.5, B("TextMuted")));
+            first = false;
+            var link = AuthParts.Link(B, label, 13.5, "settings-legal-" + doc);
+            var url = Notivelo.Windows.Text.Left9Rules.LegalUrl(_server, doc);
+            link.Click += async (_, _) => { try { await global::Windows.System.Launcher.LaunchUriAsync(new Uri(url)); } catch (Exception) { } };
+            links.Children.Add(link);
+        }
+        Grid.SetColumn(links, 1);
+        g.Children.Add(links);
+        AutomationProperties.SetAutomationId(g, "settings-legal");
+        AutomationProperties.SetName(g, "Legal: Privacy, Terms, Support");
+        return g;
     }
 
     private UIElement Line(string label, string value, string id)

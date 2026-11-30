@@ -51,16 +51,7 @@ public sealed partial class MainWindow : Window
         Controls.DevShot.Arm(hwnd);
         var scale = GetDpiForWindow(hwnd) / 96.0;
         AppWindow.ResizeClient(new global::Windows.Graphics.SizeInt32((int)(1180 * scale), (int)(820 * scale)));
-        if (AppWindowTitleBar.IsCustomizationSupported())
-        {
-            var tb = AppWindow.TitleBar;
-            var bg = global::Windows.UI.Color.FromArgb(255, 0x14, 0x14, 0x16);
-            var fg = global::Windows.UI.Color.FromArgb(255, 0xEC, 0xEC, 0xEF);
-            tb.BackgroundColor = bg; tb.InactiveBackgroundColor = bg; tb.ForegroundColor = fg; tb.InactiveForegroundColor = global::Windows.UI.Color.FromArgb(255, 0x9D, 0x9D, 0xA6);
-            tb.ButtonBackgroundColor = bg; tb.ButtonInactiveBackgroundColor = bg; tb.ButtonForegroundColor = fg;
-            tb.ButtonHoverBackgroundColor = global::Windows.UI.Color.FromArgb(255, 0x2C, 0x2C, 0x32); tb.ButtonHoverForegroundColor = fg;
-            tb.ButtonPressedBackgroundColor = global::Windows.UI.Color.FromArgb(255, 0x3A, 0x3A, 0x42);
-        }
+        ApplyTitleBar(false);
         _subclass = (h, msg, w, l, id, data) =>
         {
             if (msg == App.ShowMessage) { ShowMain(); return IntPtr.Zero; }
@@ -130,9 +121,24 @@ public sealed partial class MainWindow : Window
         Host.Children.Add(shell);
     }
 
+    /// <summary>The title bar's colours follow the theme of the chrome (Light is light; Hybrid, Dark and the sign-in screens are dark), as the Mac app's window does.</summary>
+    public void ApplyTitleBar(bool lightChrome)
+    {
+        if (!AppWindowTitleBar.IsCustomizationSupported()) return;
+        global::Windows.UI.Color C(uint v) => global::Windows.UI.Color.FromArgb(255, (byte)(v >> 16), (byte)(v >> 8), (byte)v);
+        var t = Notivelo.Windows.Text.Left9Rules.TitleBar(lightChrome);
+        var tb = AppWindow.TitleBar;
+        tb.BackgroundColor = C(t.Back); tb.InactiveBackgroundColor = C(t.Back); tb.ForegroundColor = C(t.Fore); tb.InactiveForegroundColor = C(t.ForeInactive);
+        tb.ButtonBackgroundColor = C(t.Back); tb.ButtonInactiveBackgroundColor = C(t.Back); tb.ButtonForegroundColor = C(t.Fore); tb.ButtonInactiveForegroundColor = C(t.ForeInactive);
+        tb.ButtonHoverBackgroundColor = C(t.Hover); tb.ButtonHoverForegroundColor = C(t.Fore); tb.ButtonPressedBackgroundColor = C(t.Pressed); tb.ButtonPressedForegroundColor = C(t.Fore);
+    }
+
     /// <summary>The sign-in screen follows the theme: Hybrid and Dark use the dark palette (as the reference does), Light the light one.</summary>
-    private void ApplyTheme(ThemeMode mode) =>
+    private void ApplyTheme(ThemeMode mode)
+    {
         Host.RequestedTheme = mode == ThemeMode.Light ? ElementTheme.Light : ElementTheme.Dark;
+        ApplyTitleBar(mode == ThemeMode.Light);
+    }
 
     // ---- tray icon, close to tray and global quick capture (Tauri's tray.rs, quick.rs, lib.rs) ----
 

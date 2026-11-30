@@ -205,6 +205,7 @@ internal sealed class SidebarView : ThemedControl
 
         // scroll area: SECTIONS
         var list = new StackPanel { Padding = new Thickness(8, 3, 8, 16) };
+        if (FavouritesGroup() is { } favs) list.Children.Add(favs);
         list.Children.Add(RecentGroup());
         list.Children.Add(GroupHeading("Sections", true, () => Host?.Tree.NewSection(nb.Id, null)));
         foreach (var s in nb.Sections) AddSection(list, s, 0);
@@ -217,6 +218,24 @@ internal sealed class SidebarView : ThemedControl
     }
 
     private bool _recentOpen;
+
+    /// <summary>FAVOURITES (LOOK 4.3): the pinned pages of the workspace, first, only when there are any. Pinning is in the page menu ("Add to favourites").</summary>
+    private UIElement? FavouritesGroup()
+    {
+        if (Host is null) return null;
+        var all = new Dictionary<string, PageSummary>();
+        void Walk(Section s) { foreach (var p in s.Pages) all[p.Id] = p; foreach (var c in s.Children) Walk(c); }
+        foreach (var n in _source.Notebooks) foreach (var s in n.Sections) Walk(s);
+        var ids = Notivelo.Windows.Text.Left9Rules.LiveFavourites(Host.Favourites(), new HashSet<string>(all.Keys));
+        if (ids.Count == 0) return null;
+        var box = new StackPanel { Margin = new Thickness(0, 0, 0, 12) };
+        var head = GroupHeading("Favourites", false);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(head, "sidebar-favourites");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(head, "Favourites");
+        box.Children.Add(head);
+        foreach (var id in ids) box.Children.Add(PageRow(all[id], -1, "fav-row-"));
+        return box;
+    }
 
     /// <summary>RECENT (LOOK 4.3): a folded group with a clock, up to 5 recently edited pages when opened.</summary>
     private UIElement RecentGroup()
@@ -407,7 +426,7 @@ internal sealed class SidebarView : ThemedControl
         return box;
     }
 
-    private UIElement PageRow(PageSummary p, int depth)
+    private UIElement PageRow(PageSummary p, int depth, string idPrefix = "page-row-")
     {
         var selected = p.Id == SelectedPageId;
         var g = Cols(Px(14), Star, Auto, Auto);
@@ -431,14 +450,14 @@ internal sealed class SidebarView : ThemedControl
             g.Children.Add(c);
         }
         var row = Row(28, 6, selected, () => PageSelected?.Invoke(p.Id), g, new Thickness(6 + 14 * (depth + 1) + 20 - 6 * 0, 0, 4, 0));
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(row, "page-row-" + p.Id);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(row, idPrefix + p.Id);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(row, p.Title);
         if (_source.CanEditTree && Host is not null)
         {
             Draggable(row, TreeKind.Page, p.Id);
             DropTarget(row, TreeKind.Page, p.Id);
             var more = Ui.IconButton("ellipsis", 15, 24, 24, "Page options");
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(more, "page-more-" + p.Id);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(more, (idPrefix == "page-row-" ? "page-more-" : "fav-more-") + p.Id);
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(more, "Page options: " + p.Title);
             more.Opacity = selected ? 1 : 0;
             more.Tapped += (_, e) => e.Handled = true;

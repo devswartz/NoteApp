@@ -25,6 +25,8 @@ internal static class AppSettings
         public Dictionary<string, string> TaskViews { get; set; } = new();
         /// <summary>The user last signed in per server (JSON of <c>OfflineStart.Kept</c>), so a cold start without network can open the shell from the stored data.</summary>
         public Dictionary<string, string> LastUsers { get; set; } = new();
+        /// <summary>Favourites (pinned pages) per workspace id, in order: kept on this device, as the web keeps them in the browser.</summary>
+        public Dictionary<string, List<string>> Favourites { get; set; } = new();
     }
 
     private static readonly object Gate = new();
@@ -81,6 +83,9 @@ internal static class AppSettings
     public static string? LastUser(string server) => Load().LastUsers.GetValueOrDefault(server);
     public static void SetLastUser(string server, string json) { Load().LastUsers[server] = json; Save(); }
     public static void ClearLastUser(string server) { if (Load().LastUsers.Remove(server)) Save(); }
+
+    public static List<string> Favourites(string workspaceId) => Load().Favourites.TryGetValue(workspaceId, out var l) ? new List<string>(l) : new List<string>();
+    public static void SetFavourites(string workspaceId, List<string> pages) { if (pages.Count == 0) Load().Favourites.Remove(workspaceId); else Load().Favourites[workspaceId] = pages; Save(); }
 
     public static string? Workspace(string server) => Load().Workspaces.GetValueOrDefault(server);
 

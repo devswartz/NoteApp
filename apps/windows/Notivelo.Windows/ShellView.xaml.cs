@@ -81,6 +81,7 @@ public sealed partial class ShellView : UserControl
             SaveTasksView = () => _tasks.SaveView(),
             TasksState = () => _tasks.StateOf(TaskViewKind.All),
         };
+        WireLeft9();
         _rail.Host = _host; _sidebar.Host = _host; _tasks.Host = _host; _page.Host = _host; _calendar.Host = _host; _settings.Host = _host;
         KeyDown += OnShellKey;
         // pictures and files added in a box (upload errors, saved files) report through the shell's toasts
@@ -342,6 +343,11 @@ public sealed partial class ShellView : UserControl
     private void OnShellKey(object sender, KeyRoutedEventArgs e)
     {
         if (e.Handled) return;
+        if (e.Key == global::Windows.System.VirtualKey.F6 && !_overlay.IsOpen && CycleRegion(InputKeyboardSource.GetKeyStateForCurrentThread(global::Windows.System.VirtualKey.Shift).HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down)))
+        {
+            e.Handled = true;
+            return;
+        }
         var ctrl = InputKeyboardSource.GetKeyStateForCurrentThread(global::Windows.System.VirtualKey.Control).HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down);
         var shift = InputKeyboardSource.GetKeyStateForCurrentThread(global::Windows.System.VirtualKey.Shift).HasFlag(global::Windows.UI.Core.CoreVirtualKeyStates.Down);
         // Q opens quick add when no text box has the keyboard (Apple's shortcut shown on the sidebar's Add task)
@@ -450,6 +456,7 @@ public sealed partial class ShellView : UserControl
         CalendarHost.RequestedTheme = chrome;
         SettingsHost.RequestedTheme = chrome;
         PageCard.RequestedTheme = page;
+        MainWindow.Instance?.ApplyTitleBar(mode == ThemeMode.Light);
         MainHost.Background = (Brush)ThemeBrushes.Get(mode == ThemeMode.Light ? "Bg" : "BgSidebar", chrome);
         PageCard.Background = mode == ThemeMode.Hybrid ? Ui.Hex("#fcfcfa") : ThemeBrushes.Get("Bg", page);
         // Hybrid: the page is inset 6 pt with 12 pt top corners and a 1 pt dark ring; other themes run it edge to edge.
