@@ -202,6 +202,7 @@ internal sealed class CalendarMonthView : ThemedControl
         AutomationProperties.SetAutomationId(add, "cal-add-" + Key(day));
         AutomationProperties.SetName(add, "Add a task on " + day.ToString("d MMMM", CultureInfo.CurrentCulture));
         add.Click += (_, _) => Host?.OpenQuickAdd(new QuickAddDialog.Seed(DueDate: Key(day)));
+        add.DoubleTapped += (_, e) => e.Handled = true;
         top.Children.Add(add);
         panel.Children.Add(top);
 
@@ -217,7 +218,8 @@ internal sealed class CalendarMonthView : ThemedControl
         };
         AutomationProperties.SetAutomationId(cell, "cal-day-" + Key(day));
         DropTarget(cell, Key(day), inMonth ? new SolidColorBrush(Colors.Transparent) : B("BgSubtle"));
-        if (CanEdit) cell.DoubleTapped += (_, e) => { if (!e.Handled) Host?.OpenQuickAdd(new QuickAddDialog.Seed(DueDate: Key(day))); };
+        // the web adds only for a double-click on the day itself, not on its number or a task's words
+        if (CanEdit) cell.DoubleTapped += (_, e) => { if (!e.Handled && e.OriginalSource is not TextBlock) Host?.OpenQuickAdd(new QuickAddDialog.Seed(DueDate: Key(day))); };
         cell.PointerEntered += (_, _) => add.Opacity = 1;
         cell.PointerExited += (_, _) => add.Opacity = 0;
         return cell;

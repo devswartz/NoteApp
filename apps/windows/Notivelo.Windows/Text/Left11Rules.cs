@@ -111,8 +111,6 @@ public static class Left11Rules
 
     // ---- custom repeat (the web's CustomRecurrence) ----
 
-    public static readonly string[] RepeatUnits = { "day", "weekday", "week", "month", "year" };
-
     /// <summary>The editor's starting values: the rule being edited, or "every week on the due date's weekday".</summary>
     public static CustomRepeat StartRepeat(N.TaskRecurrence? rule, string anchor)
     {
