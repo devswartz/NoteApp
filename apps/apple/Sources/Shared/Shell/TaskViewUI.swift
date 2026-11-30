@@ -277,6 +277,7 @@ struct TaskBlocksView: View {
     let palette: Palette
     @Environment(SessionModel.self) private var session
     @Environment(Shell.self) private var shell
+    @FocusState private var focusedRow: String?
 
     var body: some View {
         let p = palette
@@ -307,6 +308,7 @@ struct TaskBlocksView: View {
                 }
             }
         }
+        .environment(\.taskRowNav, TaskRowNav(ids: blocks.flatMap { $0.tasks.map(\.id) }, focus: $focusedRow))
     }
 }
 
