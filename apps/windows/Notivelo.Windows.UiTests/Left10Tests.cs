@@ -48,6 +48,7 @@ public class Left10Tests
         h.A.WaitFor(s => s.Text.TrimEnd((char)10) == "one\ntwo\nthree", "nothing was deleted by Esc");
 
         h.A.Focus();
+        h.Chord(CONTROL, END);                                           // the click may have put the caret on the first line
         PickCaretLine(h);
         h.Press(UP);
         PickCaretLine(h);
