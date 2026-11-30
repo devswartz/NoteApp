@@ -123,9 +123,10 @@ extension ShellBridge {
         shell.openFeedback(session)
     }
 
-    /// File > Print and Export as PDF: the open page.
+    /// File > Print and Export as PDF: the open page, or the task list on screen.
     func printPage() {
         guard let shell, let session else { return }
+        if case .tasks = shell.route { shell.printTasks(session); return }
         guard case .page = shell.route else { shell.say("Open a page first."); return }
         shell.printPage(session)
     }

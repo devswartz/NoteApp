@@ -309,6 +309,8 @@ struct TaskBlocksView: View {
             }
         }
         .environment(\.taskRowNav, TaskRowNav(ids: blocks.flatMap { $0.tasks.map(\.id) }, focus: $focusedRow))
+        .onAppear { shell.registerPrintable(blocks) }
+        .onChange(of: blocks.map { $0.key + $0.tasks.map(\.id).joined() }) { shell.registerPrintable(blocks) }
     }
 }
 

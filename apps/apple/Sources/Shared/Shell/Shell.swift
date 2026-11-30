@@ -147,6 +147,9 @@ final class Shell {
     var f6Target: F6Region?
     var f6Token = 0
     @ObservationIgnored var f6Current: F6Region?
+    /// What the grouped task list on screen shows and the route it was registered under (the Tasks ribbon's Print).
+    @ObservationIgnored var printBlocks: [TaskBlock] = []
+    @ObservationIgnored var printRoute: Route?
     /// Phone: the notes drawer is open.
     var drawerOpen = false
     /// Phone: the notebook whose sections are listed (Notes → notebook → section → page); nil: all notebooks.

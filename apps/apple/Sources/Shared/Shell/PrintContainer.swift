@@ -80,24 +80,7 @@ struct ContentsNode {
         add(title.isEmpty ? "Untitled" : title, size: 24, weight: 700, indent: 0, after: 4)
         if !summary.isEmpty { add(summary, size: 12, weight: 400, indent: 0, after: 14, gray: true) }
         list(children, depth: 0)
-
-        let out = NSMutableData()
-        var media = CGRect(x: 0, y: 0, width: 612, height: 792)
-        guard let consumer = CGDataConsumer(data: out as CFMutableData), let ctx = CGContext(consumer: consumer, mediaBox: &media, nil) else { return nil }
-        let setter = CTFramesetterCreateWithAttributedString(text)
-        let area = CGPath(rect: media.insetBy(dx: 54, dy: 54), transform: nil)
-        var start = 0
-        while start < text.length {
-            ctx.beginPDFPage(nil)
-            let frame = CTFramesetterCreateFrame(setter, CFRange(location: start, length: 0), area, nil)
-            CTFrameDraw(frame, ctx)
-            ctx.endPDFPage()
-            let shown = CTFrameGetVisibleStringRange(frame).length
-            if shown == 0 { break }
-            start += shown
-        }
-        ctx.closePDF()
-        return out as Data
+        return TextPDF.make(text)
     }
 }
 
