@@ -2,6 +2,7 @@ import SwiftUI
 
 /// F6 / Shift-F6 move keyboard focus between the app's regions (src/components/shell/useF6Regions.ts): ribbon (when a page is
 /// open), rail, sidebar, main, wrapping round. The web's panel and pages panel are one sidebar here.
+/// Main takes focus on its container, not on the editor caret.
 enum F6Region: Hashable, CaseIterable {
     case ribbon, rail, sidebar, main
 }
