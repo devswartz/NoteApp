@@ -1346,8 +1346,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
                 if state == "picks" {
                     // The first and the last line picked (as Cmd-click on each): the accent 28 % band of the web line picks.
                     let shown = box.shownText as NSString
-                    let nl = shown.range(of: "
-", options: .backwards).location
+                    let nl = shown.range(of: "\n", options: .backwards).location
                     let last = nl == NSNotFound ? 0 : nl + 1
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
                         for o in [0, last] {
