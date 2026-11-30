@@ -87,6 +87,7 @@ final class ShellBridge {
     func showCalendar() { shell?.route = .calendar }
     func search() { shell?.openSearch() }
     func toggleSidebar() { shell?.toggleSidebar() }
+    func cycleRegion(back: Bool) { shell?.cycleRegion(back: back) }
     func toggleRibbon() { shell?.ribbonCollapsed.toggle() }
     func signOut() { session?.signOut() }
 

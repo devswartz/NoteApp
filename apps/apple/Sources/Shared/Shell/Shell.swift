@@ -142,6 +142,11 @@ final class Shell {
     }
     /// The page canvas's zoom (View ▸ Zoom In / Out / Actual Size on the Mac).
     var zoom = 1.0
+    /// F6 region cycling (`F6Regions.swift`): the region asked to take keyboard focus (the token changes on every ask) and the
+    /// one that has it.
+    var f6Target: F6Region?
+    var f6Token = 0
+    @ObservationIgnored var f6Current: F6Region?
     /// Phone: the notes drawer is open.
     var drawerOpen = false
     /// Phone: the notebook whose sections are listed (Notes → notebook → section → page); nil: all notebooks.
@@ -380,6 +385,7 @@ struct AppShell: View {
     @Environment(\.colorScheme) private var scheme
     @Environment(\.scenePhase) private var scenePhase
     @State var shell = Shell()
+    @FocusState private var region: F6Region?
     let theme = Theme.shared
 
     /// My open tasks due today or overdue (the Today list): the app icon's badge.
@@ -408,11 +414,14 @@ struct AppShell: View {
             .overlay { DialogLayer(width: width, height: geo.size.height).environment(\.phoneLayout, width <= 760) }
             .overlay(alignment: .bottom) { OfflineBanner().environment(\.phoneLayout, width <= 760) }
             #if os(iOS)
-            .background { Button("") { shell.openSearch() }.keyboardShortcut("k", modifiers: .command).opacity(0).accessibilityHidden(true) }
-            #else
-            // The Mac's main menu has the shortcuts (MacCommands); these two are the web's own.
             .background {
+                Button("") { shell.openSearch() }.keyboardShortcut("k", modifiers: .command).opacity(0).accessibilityHidden(true)
+                // Hide sidebar on a hardware keyboard (the web's Cmd+backslash).
                 Button("") { shell.toggleSidebar() }.keyboardShortcut("\\", modifiers: .command).opacity(0).accessibilityHidden(true)
+            }
+            #else
+            // The Mac's main menu has the shortcuts (MacCommands, View > Hide Sidebar is Cmd+backslash).
+            .background {
                 // Esc closes what is open on top (a dialog, a menu, the task sheet, the search), as the web does.
                 if shell.hasOverlay {
                     Button("") { shell.dismissTop() }.keyboardShortcut(.cancelAction).opacity(0).accessibilityHidden(true)
@@ -482,21 +491,27 @@ struct AppShell: View {
     /// The iPad's and the Mac's layout: ribbon across the top, then rail, sidebar and the main area.
     private func desktop(width: CGFloat, chrome: Palette) -> some View {
         VStack(spacing: 0) {
-            if shell.ribbonCollapsed {
-                CollapsedRibbon()
-            } else {
-                Ribbon(width: width)
+            Group {
+                if shell.ribbonCollapsed {
+                    CollapsedRibbon()
+                } else {
+                    Ribbon(width: width)
+                }
             }
+            .f6Region(.ribbon, $region)
             HStack(spacing: 0) {
-                Rail()
+                Rail().f6Region(.rail, $region)
                 if shell.sidebarOpen ?? (width >= 900) {
-                    ResizableSidebar(chrome: chrome)
+                    ResizableSidebar(chrome: chrome).f6Region(.sidebar, $region)
                 }
                 MainArea(width: width)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .f6Region(.main, $region)
             }
         }
         .overlay { TreeDragPreview() }
+        .onChange(of: shell.f6Token) { _, _ in region = shell.f6Target }
+        .onChange(of: region) { _, r in shell.f6Current = r }
     }
 
     /// Look states that show a menu open (CI screenshots).
