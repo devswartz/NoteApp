@@ -7,6 +7,7 @@ using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Notivelo.Windows.Controls;
 using Notivelo.Windows.Data;
+using Notivelo.Windows.Text;
 using Windows.System;
 
 namespace Notivelo.Windows.Views;
@@ -33,6 +34,8 @@ internal sealed class TaskSheet
     private readonly Button _repeat = new();
     private readonly StackPanel _reminders = new() { Spacing = 2 };
     private readonly TextBlock _assignedBy = new();
+    private readonly StackPanel _note = new() { Visibility = Visibility.Collapsed, Margin = new Thickness(0, 16, 0, 0) };
+    private string? _noteSig;
     private readonly StackPanel _subs = new();
     private readonly TextBox _subInput = new();
     private readonly StackPanel _subsList = new();
@@ -129,6 +132,11 @@ internal sealed class TaskSheet
         AutomationProperties.SetName(_desc, "Description");
         _desc.LostFocus += (_, _) => CommitDescription();
         body.Children.Add(_desc);
+
+        // "From the note": what is written under the task on its page, read-only (hidden when there is none)
+        AutomationProperties.SetAutomationId(_note, "task-sheet-from-note");
+        AutomationProperties.SetName(_note, "From the note");
+        body.Children.Add(_note);
 
         // subtasks (a subtask has none of its own)
         _subs.Margin = new Thickness(0, 18, 0, 0);
@@ -233,6 +241,8 @@ internal sealed class TaskSheet
             foreach (var b in new Control[] { _assignee, _team, _tags, _dueBtn, _priority, _repeat, _time, _clearTime }) b.IsEnabled = d.Editable;
 
             _assignee.Content = Chip(d.AssigneeName is { } n ? Ui.Avatar(Initials(n), 18) : new Icon("user-round", 15, B("TextMuted")), d.AssigneeName ?? "Unassigned", d.AssigneeName is null);
+            AutomationProperties.SetItemStatus(_assignee, "assignee=" + (d.AssigneeId ?? ""));
+            AutomationProperties.SetName(_assignee, "Assignee: " + (d.AssigneeName ?? "Unassigned"));
             _assignedBy.Text = d.AssignedByName is { } by ? "Assigned by " + by : "";
             _assignedBy.Visibility = d.AssignedByName is null ? Visibility.Collapsed : Visibility.Visible;
 
@@ -273,8 +283,40 @@ internal sealed class TaskSheet
 
             SyncReminders(d);
             SyncSubtasks(d);
+            LoadNote(d);
         }
         finally { _syncing = false; }
+    }
+
+    /// <summary>"From the note" (the web's NoteNotes): read when the sheet opens and again when the task's title changes (the web also re-reads when the page is saved; not here).</summary>
+    private async void LoadNote(TaskDetailItem d)
+    {
+        if (d.PageTitle is null || d.ParentId is not null) { _note.Visibility = Visibility.Collapsed; return; }
+        var sig = d.Title + "|" + d.Done;
+        if (sig == _noteSig) return;
+        _noteSig = sig;
+        var lines = Left11Rules.NoteLines(await _h.Source.LoadTaskNotes(_id));
+        _note.Children.Clear();
+        if (lines.Count == 0) { _note.Visibility = Visibility.Collapsed; return; }
+        var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Margin = new Thickness(0, 0, 0, 4) };
+        head.Children.Add(new Icon("file-text", 15, B("TextMuted")) { VerticalAlignment = VerticalAlignment.Center });
+        head.Children.Add(Ui.Text("From the note", 13, B("Text2"), 600));
+        _note.Children.Add(head);
+        var body = new StackPanel { Padding = new Thickness(10, 2, 0, 2), BorderBrush = B("Border"), BorderThickness = new Thickness(2, 0, 0, 0) };
+        foreach (var l in lines)
+        {
+            if (l.Gap) { body.Children.Add(new Border { Height = 6 }); continue; }
+            var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(18 * l.Depth, 0, 0, 0) };
+            if (l.Marker.Length > 0) row.Children.Add(Ui.Text(l.Marker, 14, B("TextMuted")).With(t => t.Width = 14));
+            var text = Ui.Text(l.Text, 14, l.Done ? B("TextMuted") : B("Text2"));
+            text.TextWrapping = TextWrapping.Wrap; text.TextTrimming = TextTrimming.None; text.MaxWidth = 380 - 18 * l.Depth;
+            if (l.Done) text.TextDecorations = global::Windows.UI.Text.TextDecorations.Strikethrough;
+            row.Children.Add(text);
+            body.Children.Add(row);
+        }
+        _note.Children.Add(body);
+        AutomationProperties.SetItemStatus(_note, "lines=" + lines.Count(l => !l.Gap));
+        _note.Visibility = Visibility.Visible;
     }
 
     private UIElement TagChip(TagInfo t) => new Border

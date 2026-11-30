@@ -11,7 +11,8 @@ namespace Notivelo.Windows.Views;
 
 /// <summary>The Calendar (Apple's CalendarScreen.swift, tasks-calendar.png): a month or a week of tasks by due date, Monday first, today marked, and a "No date" tray.
 /// Week / Month, Mine / Everyone (ribbon) and the Status select (Open, Completed, All; top right) are kept on this device (<see cref="AppSettings"/>: the server stores no
-/// calendar filters). Today / previous / next are the ribbon's. A task opens the task sheet; the + on a day starts quick add on that day.</summary>
+/// calendar filters). Today / previous / next are the ribbon's. A task opens the task sheet; the + on a day, or a double-click on the empty part of a day, starts quick add on that day.
+/// Drag a task onto another day to re-date it, or onto the No date tray to clear its date (the web's drag; not for viewers).</summary>
 internal sealed class CalendarMonthView : ThemedControl
 {
     private readonly INotesSource _source;
@@ -22,6 +23,9 @@ internal sealed class CalendarMonthView : ThemedControl
     public static bool Week => AppSettings.CalendarWeek;
     public static bool Everyone => AppSettings.CalendarEveryone;
     public static CalendarStatus Status => (CalendarStatus)Math.Clamp(AppSettings.CalendarStatus, 0, 2);
+
+    private const string DragPrefix = "notivelo-task:";
+    private bool CanEdit => _source.WorkspaceRole != "viewer";
 
     public CalendarMonthView(INotesSource source) { _source = source; _month = FirstOf(Today); }
 
@@ -173,6 +177,7 @@ internal sealed class CalendarMonthView : ThemedControl
             body.Children.Add(cell);
         }
         outer.Children.Add(body);
+        if (CanEdit) outer.Children.Add(Ui.Text("Drag tasks between days to reschedule. Double-click a day to add a task.", 12.5, B("TextMuted")).With(t => t.Margin = new Thickness(0, 10, 0, 0)));
         return outer;
     }
 
@@ -197,6 +202,7 @@ internal sealed class CalendarMonthView : ThemedControl
         AutomationProperties.SetAutomationId(add, "cal-add-" + Key(day));
         AutomationProperties.SetName(add, "Add a task on " + day.ToString("d MMMM", CultureInfo.CurrentCulture));
         add.Click += (_, _) => Host?.OpenQuickAdd(new QuickAddDialog.Seed(DueDate: Key(day)));
+        add.DoubleTapped += (_, e) => e.Handled = true;
         top.Children.Add(add);
         panel.Children.Add(top);
 
@@ -211,6 +217,9 @@ internal sealed class CalendarMonthView : ThemedControl
             BorderBrush = B("Border"), BorderThickness = new Thickness(0, 0, 1, 1), Background = inMonth ? new SolidColorBrush(Colors.Transparent) : B("BgSubtle"), Child = panel,
         };
         AutomationProperties.SetAutomationId(cell, "cal-day-" + Key(day));
+        DropTarget(cell, Key(day), inMonth ? new SolidColorBrush(Colors.Transparent) : B("BgSubtle"));
+        // the web adds only for a double-click on the day itself, not on its number or a task's words
+        if (CanEdit) cell.DoubleTapped += (_, e) => { if (!e.Handled && e.OriginalSource is not TextBlock) Host?.OpenQuickAdd(new QuickAddDialog.Seed(DueDate: Key(day))); };
         cell.PointerEntered += (_, _) => add.Opacity = 1;
         cell.PointerExited += (_, _) => add.Opacity = 0;
         return cell;
@@ -235,6 +244,12 @@ internal sealed class CalendarMonthView : ThemedControl
         AutomationProperties.SetName(g, item.Title);
         AutomationProperties.SetItemStatus(g, item.Done ? "done=1" : "done=0");
         g.Tapped += (_, _) => Host?.OpenTask(item.Id);
+        g.DoubleTapped += (_, e) => e.Handled = true;           // a double-click on a task is not "add a task on this day"
+        if (CanEdit)
+        {
+            g.CanDrag = true;
+            g.DragStarting += (_, e) => { e.Data.SetText(DragPrefix + item.Id); e.Data.RequestedOperation = global::Windows.ApplicationModel.DataTransfer.DataPackageOperation.Move; };
+        }
         return g;
     }
 
@@ -247,9 +262,50 @@ internal sealed class CalendarMonthView : ThemedControl
         panel.Children.Add(head);
         panel.Children.Add(Ui.HLine(B("Border")));
         foreach (var t in undated) panel.Children.Add(TaskChip(t, false).With(c => { c.Margin = new Thickness(0, 2, 0, 0); c.Height = 26; }));
-        return new Border
+        if (undated.Count == 0 && CanEdit) panel.Children.Add(Ui.Text("Drop a task here to clear its date.", 12.5, B("TextMuted")).With(t => { t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.None; t.Margin = new Thickness(2, 6, 2, 0); }));
+        var tray = new Border
         {
             BorderBrush = B("Border"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), VerticalAlignment = VerticalAlignment.Top, Child = panel,
         };
+        AutomationProperties.SetAutomationId(tray, "cal-tray");
+        DropTarget(tray, null, null);
+        return tray;
+    }
+
+    /// <summary>Make <paramref name="target"/> take a dragged task: the day it stands for (null: the No date tray). It shows the accent wash while one hovers over it.</summary>
+    private void DropTarget(Border target, string? day, Brush? rest)
+    {
+        if (!CanEdit) return;
+        target.AllowDrop = true;
+        target.DragOver += (_, e) =>
+        {
+            if (!e.DataView.Contains(global::Windows.ApplicationModel.DataTransfer.StandardDataFormats.Text)) return;
+            e.AcceptedOperation = global::Windows.ApplicationModel.DataTransfer.DataPackageOperation.Move;
+            e.DragUIOverride.IsGlyphVisible = false;
+            target.Background = B("AccentSoft");
+        };
+        target.DragLeave += (_, _) => target.Background = rest;
+        target.Drop += async (_, e) =>
+        {
+            target.Background = rest;
+            if (!e.DataView.Contains(global::Windows.ApplicationModel.DataTransfer.StandardDataFormats.Text)) return;
+            var def = e.GetDeferral();
+            try
+            {
+                var text = await e.DataView.GetTextAsync();
+                if (!text.StartsWith(DragPrefix, StringComparison.Ordinal)) return;
+                MoveTask(text[DragPrefix.Length..], day);
+            }
+            finally { def.Complete(); }
+        };
+    }
+
+    /// <summary>Re-date a task from the calendar (a drop): nothing when it is already on that day.</summary>
+    internal void MoveTask(string id, string? day)
+    {
+        var current = _source.CalendarTasks(true).FirstOrDefault(t => t.Task.Id == id);
+        if (current is null || Notivelo.Windows.Text.Left11Rules.DropPatch(current.Due, day) is not { } patch) return;
+        _source.UpdateTask(id, patch);
+        Rebuild();
     }
 }

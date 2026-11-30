@@ -72,6 +72,13 @@ internal sealed partial class CoreNotesSource
 
     // ---- public share link ----
 
+    /// <summary>"From the note": the markdown under the task on its page; "" when there is none, the task is standalone, or the core can't reach the server.</summary>
+    public async Task<string> LoadTaskNotes(string taskId)
+    {
+        try { return await _session.CallAsync(c => c.TaskNotes(taskId)); }
+        catch (Exception) { return ""; }
+    }
+
     public Task<PageToolResult<string?>> LoadShareLink(string pageId) => Tool<string?>(async () => (await _session.CallAsync(c => c.PageShareLink(pageId)))?.Url);
     public Task<PageToolResult<string>> CreateShareLink(string pageId) => Tool(async () => (await _session.CallAsync(c => c.CreatePageShareLink(pageId))).Url);
     public Task<PageToolResult<bool>> DeleteShareLink(string pageId) => Tool(async () => { await _session.CallAsync(c => { c.DeletePageShareLink(pageId); return 0; }); return true; });

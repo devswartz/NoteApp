@@ -5,6 +5,10 @@ namespace Notivelo.Windows.Data;
 // The audit batch in memory (the offline sample): task facts for the filters, a few notifications, the share link and an account that is never deleted for real.
 public sealed partial class SampleNotesSource
 {
+    /// <summary>"From the note" for the sample's "Try checking off this task" task: a bullet, a checklist and an indented line (the rest have none).</summary>
+    public System.Threading.Tasks.Task<string> LoadTaskNotes(string taskId) =>
+        Tsk.FromResult(taskId == "t-welcome" ? string.Join(Environment.NewLine, "- Start at the top of the page", "  - Then read down", "", "- [x] Open the page", "- [ ] Check this task off") : "");
+
     private DateOnly? SeedDue(string id)
     {
         var today = DateOnly.FromDateTime(DateTime.Now);
