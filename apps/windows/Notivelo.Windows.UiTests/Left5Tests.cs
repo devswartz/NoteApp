@@ -78,6 +78,18 @@ public class Left5Tests
 
     // ---- task keys and inline rename ----
 
+    /// <summary>The rename box with the keyboard in it (found again each time: a rebuild replaces the box), then its text: typing starts only once the box really has the focus.</summary>
+    private static AutomationElement RenameBoxWithFocus(AppHost h)
+    {
+        return AppHost.Wait(() =>
+        {
+            var box = h.Window.FindFirstDescendant(h.Window.ConditionFactory.ByAutomationId("task-rename-input"));
+            if (box is null) return null;
+            if (!box.Properties.HasKeyboardFocus.ValueOrDefault) { box.Focus(); Thread.Sleep(150); }
+            return box.Properties.HasKeyboardFocus.ValueOrDefault ? box : null;
+        }, "the rename box to have the keyboard", 15000);
+    }
+
     [Fact]
     public void R_renames_the_row_in_place_Enter_saves_and_Esc_cancels() => AppHost.Run(nameof(R_renames_the_row_in_place_Enter_saves_and_Esc_cancels), h =>
     {
@@ -85,9 +97,10 @@ public class Left5Tests
         Press(h, "tasks-select");                                       // the list has the keyboard
         h.Press(DOWN);                                                  // the keyboard's row: the first
         h.Press(KEY_R);
-        var box = Find(h, "task-rename-input").AsTextBox();
-        Retry(() => { box.Focus(); });
+        RenameBoxWithFocus(h);
         h.Type("Launch checklist, renamed");                           // the title is selected: typing replaces it
+        var typed = AppHost.Wait(() => { var v = Find(h, "task-rename-input").AsTextBox().Text; return v == "Launch checklist, renamed" ? v : null; }, "the typed title in the rename box");
+        Assert.Equal("Launch checklist, renamed", typed);
         h.Press(ENTER);
         AppHost.Wait(() => Gone(h, "task-rename-input") ? "x" : null, "the rename box gone after Enter");
         FindName(h, "Launch checklist, renamed");
@@ -95,8 +108,9 @@ public class Left5Tests
 
         h.Press(DOWN);                                                  // the second row, then F2
         h.Press(F2);
-        Retry(() => { Find(h, "task-rename-input").Focus(); });
+        RenameBoxWithFocus(h);
         h.Type("Should not stay");
+        AppHost.Wait(() => Find(h, "task-rename-input").AsTextBox().Text == "Should not stay" ? "x" : null, "the typed text in the rename box");
         h.Press(ESCAPE);
         AppHost.Wait(() => Gone(h, "task-rename-input") ? "x" : null, "the rename box gone after Esc");
         Assert.True(GoneName(h, "Should not stay"), "Esc kept the old title");

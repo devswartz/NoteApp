@@ -82,4 +82,19 @@ public class BoxTests
         h.A.WaitFor(x => x.Menu.StartsWith("pagelink"), "the page link menu");
         h.Press(ESCAPE);
     });
+
+    [Fact]
+    public void Double_bracket_with_a_new_title_creates_a_sibling_page_and_links_it() => AppHost.Run(nameof(Double_bracket_with_a_new_title_creates_a_sibling_page_and_links_it), h =>
+    {
+        h.A.Focus();
+        h.Type("see [[Brand new idea");
+        h.A.WaitFor(x => x.Menu.StartsWith("pagelink"), "the page link menu");
+        Thread.Sleep(400);                                    // the menu has drawn its rows: no page matches, so 'Create "Brand new idea"' is the only (highlighted) row
+        h.Press(ENTER);
+        var s = h.A.WaitFor(x => x.Menu == "none" && x.Text.Contains("Brand new idea"), "the menu closed and the link inserted");
+        Assert.DoesNotContain("[[", s.Text);
+        var log = AppHost.Wait(() => File.Exists(h.TaskLog) && File.ReadAllText(h.TaskLog).Contains("page create ") ? File.ReadAllText(h.TaskLog) : null, "the page created");
+        Assert.Contains("Brand new idea in corpus", log);
+        Assert.NotNull(AppHost.Wait(() => h.Window.FindAllDescendants().FirstOrDefault(e => (e.Properties.AutomationId.ValueOrDefault ?? "").StartsWith("page-row-page-n")), "the new page in the tree"));
+    });
 }
