@@ -864,6 +864,8 @@ final class MacCanvasView: NSView {
                 if state == "block-drop" {
                     // A block drag in progress: the drop line just under the first line.
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                        PagePicks.commit(box, at: 0)   // the dragged block (the first line), tinted as a pick: accent 28 %
+                        PagePicks.toggleLine(box, at: 0)
                         let first = box.lineRect(at: 0)
                         let t = self.blockTarget(box, CGPoint(x: MacBoxView.gutterLeft + 20, y: first.maxY + 1))
                         self.dropLine.wantsLayer = true

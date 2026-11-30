@@ -812,6 +812,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
 
     /// The accent line (2 pt) where the dragged block would land (the look state `block-drop` shows it without a finger).
     private func lookDropLine(_ target: BoxTextView, _ t: (offset: Int, rect: CGRect, after: Bool)) {
+        if dropLine.superview == nil { dropLine.isUserInteractionEnabled = false; surface.addSubview(dropLine) }
         dropLine.backgroundColor = UIColor(cgColor: palette.accent.cgColor)
         let y = surface.convert(CGPoint(x: 0, y: t.after ? t.rect.maxY : t.rect.minY), from: target).y
         dropLine.frame = CGRect(x: target.frame.minX, y: y - 1, width: target.frame.width, height: 2)
@@ -1359,6 +1360,8 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
                     // A block drag in progress: the drop line just under the first line.
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
                         let first = box.lineRect(at: 0)
+                        PagePicks.commit(box, at: 0)   // the dragged block (the first line), tinted as a pick: accent 28 %
+                        PagePicks.toggleLine(box, at: 0)
                         self.lookDropLine(box, self.blockTarget(box, CGPoint(x: 20, y: first.maxY + 1)))
                     }
                 }
