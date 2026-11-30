@@ -235,6 +235,23 @@ public class LookShots
             var sub = Find("task-sheet-subtask-input")!; sub.AsTextBox().Text = "Draft the announcement"; sub.Focus(); h.Press(ENTER); Settle(500);
             Snap("task-sheet-full");
         });
+        Step("assignee-menu", () =>   // grouped by team (left11)
+        {
+            Invoke("rail-search"); Find("search-input")!.AsTextBox().Text = "launch"; Settle(900);
+            Invoke("search-result-task-t-launch"); Find("task-sheet"); Invoke("task-sheet-assignee"); Find("pick-assignee-group-staff"); Settle(300); Snap("assignee-menu");
+        });
+        Step("custom-repeat", () =>
+        {
+            Invoke("rail-search"); Find("search-input")!.AsTextBox().Text = "launch"; Settle(900);
+            Invoke("search-result-task-t-launch"); Find("task-sheet"); Invoke("task-sheet-repeat"); Settle(300); Snap("repeat-menu");
+            Invoke("pick-repeat-custom"); Find("custom-summary"); Invoke("custom-unit-month"); Settle(300); Snap("custom-repeat");
+        });
+        Step("from-the-note", () =>
+        {
+            Invoke("rail-search"); Find("search-input")!.AsTextBox().Text = "welcome"; Settle(900);
+            Invoke("search-result-task-t-welcome"); Find("task-sheet-from-note"); Settle(300); Snap("from-the-note");
+        });
+        Step("new-notebook-dialog", () => { Invoke("notebook-picker"); Invoke("new-notebook"); Find("nb-template-personal"); Invoke("nb-template-personal"); Settle(300); Snap("new-notebook"); });
         Step("page-tasks-panel", () =>
         {
             Invoke("page-row-tasks"); Settle(900); Invoke("page-tasks-button"); Find("page-tasks-panel"); Settle(500); Snap("page-tasks-panel");

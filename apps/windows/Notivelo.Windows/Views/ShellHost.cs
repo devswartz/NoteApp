@@ -291,7 +291,7 @@ internal sealed partial class TreeActions
 
     // ---- actions ----
 
-    public void NewNotebook() => Dialogs.Prompt(O, "New notebook", "Name", "", "Create", name => Run(S.CreateNotebook(name)));
+    public void NewNotebook() => NewNotebookDialog.Show(_h);
 
     public void NewSection(string notebookId, string? parentId) =>
         Dialogs.Prompt(O, parentId is null ? "New section" : "New subsection", "Name", "", "Create", name => Run(S.CreateSection(notebookId, parentId, name)));

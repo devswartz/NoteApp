@@ -91,6 +91,42 @@ public interface INotesSource
     bool CanEditTree => false;
     Task<TreeResult> CreateNotebook(string name) => Task.FromResult(new TreeResult(Error: "Not available."));
     Task<TreeResult> CreateSection(string notebookId, string? parentId, string name) => Task.FromResult(new TreeResult(Error: "Not available."));
+    /// <summary>A notebook from a starting structure (the web's createNotebookFromTemplate), made with the calls above: the notebook and its colour, the first section (the "General" one every
+    /// notebook starts with, or one made here when there is none) renamed and coloured, the other sections, and the pages with their icons. Answers the first page's id (the Blank template has one
+    /// empty page), or the first error, stopping there.</summary>
+    async Task<TreeResult> CreateNotebookFromTemplate(string name, Notivelo.Windows.Text.NotebookTemplate t)
+    {
+        var nb = await CreateNotebook(name);
+        if (!nb.Ok || nb.Id is not { } nbId) return nb;
+        if (!t.Id.Equals("blank")) { var c = await SetColor(TreeKind.Notebook, nbId, t.Color); if (!c.Ok) return c; }
+        var first = Notebooks.FirstOrDefault(n => n.Id == nbId)?.Sections.FirstOrDefault();
+        string? firstPage = null;
+        for (var i = 0; i < t.Sections.Count; i++)
+        {
+            var sec = t.Sections[i];
+            string sectionId;
+            if (i == 0 && first is not null)
+            {
+                sectionId = first.Id;
+                if (sec.Name != first.Name) { var r = await Rename(TreeKind.Section, sectionId, sec.Name); if (!r.Ok) return r; }
+            }
+            else
+            {
+                var made = await CreateSection(nbId, null, sec.Name);
+                if (!made.Ok || made.Id is null) return made.Ok ? new TreeResult(Error: "Couldn't make the section.") : made;
+                sectionId = made.Id;
+            }
+            if (sec.Color is not null) { var r = await SetColor(TreeKind.Section, sectionId, sec.Color); if (!r.Ok) return r; }
+            foreach (var pg in sec.Pages)
+            {
+                var page = await CreatePage(sectionId, pg.Title);
+                if (!page.Ok || page.Id is null) return page.Ok ? new TreeResult(Error: "Couldn't make the page.") : page;
+                if (pg.Icon is not null && await SetPageIcon(page.Id, pg.Icon) is { } iconError) return new TreeResult(Error: iconError);
+                firstPage ??= page.Id;
+            }
+        }
+        return new TreeResult(firstPage ?? nbId);
+    }
     Task<TreeResult> CreatePage(string sectionId, string title) => Task.FromResult(new TreeResult(Error: "Not available."));
     Task<TreeResult> Rename(TreeKind kind, string id, string name) => Task.FromResult(new TreeResult(Error: "Not available."));
     /// <summary>Copy a page or section next to the original (Apple's Duplicate).</summary>
@@ -127,6 +163,8 @@ public interface INotesSource
     TaskDetailItem? GetTaskDetail(string taskId) => null;
     /// <summary>Change a task (shown at once, then sent to the core). A tick is <c>new TaskPatch(Done: true)</c>.</summary>
     void UpdateTask(string taskId, TaskPatch patch) { }
+    /// <summary>"From the note": what is written under the task in its page, as markdown (bullets, checklists; subtasks left out; "" when none or offline). Core <c>TaskNotes</c>.</summary>
+    Task<string> LoadTaskNotes(string taskId) => Task.FromResult("");
 
     /// <summary>Quick add: make a task (shown at once on success). Returns an error sentence, or null.</summary>
     Task<string?> AddTask(NewTask task) => Task.FromResult<string?>("Not available.");

@@ -340,6 +340,11 @@ public sealed partial class SampleNotesSource
     public IReadOnlyList<TaskItem> PageTasks(string pageId) =>
         _onPage.TryGetValue(pageId, out var ids) ? ids.Select(i => AllTasks().FirstOrDefault(t => t.Id == i)).Where(t => t is not null).Select(t => t!).ToList() : Array.Empty<TaskItem>();
 
+    /// <summary>Who a sample task is assigned to: whoever the sheet's picker chose, else Demo User when the row has an assignee.</summary>
+    private readonly Dictionary<string, string?> _assignedTo = new();
+    private static string InitialsOf(string userId) => string.Concat(NameOfMember(userId).Split(' ', StringSplitOptions.RemoveEmptyEntries).Select(w => char.ToUpperInvariant(w[0])));
+    private string? AssigneeOf(TaskItem t) => _assignedTo.TryGetValue(t.Id, out var who) ? who : t.Assignee is null ? null : "u1";
+
     public TaskDetailItem? GetTaskDetail(string id)
     {
         var t = AllTasks().FirstOrDefault(x => x.Id == id);
@@ -347,7 +352,7 @@ public sealed partial class SampleNotesSource
         var ex = _extra.GetValueOrDefault(id);
         var xx = X(id);
         return new TaskDetailItem(t.Id, t.Title, _desc.GetValueOrDefault(id, ""), t.Done, t.Priority == 0 ? 4 : t.Priority, ex.Due, t.DueLabel, t.Tone,
-            t.Assignee is null ? null : "u1", t.Assignee is null ? null : "Demo User", null, t.PageTitle, "Created by Demo User · 13m ago",
+            AssigneeOf(t), AssigneeOf(t) is { } aid ? NameOfMember(aid) : null, null, t.PageTitle, "Created by Demo User · 13m ago",
             xx.Time, xx.TeamId, xx.Tags ?? Array.Empty<string>(), xx.Rule, xx.Rule is { } rule ? TaskLogic.Describe(rule, ex.Due) : null, null, null, xx.Subs ?? new List<SubtaskInfo>());
     }
 
@@ -358,6 +363,7 @@ public sealed partial class SampleNotesSource
             if (kv.Value.Subs is { } subs && subs.Any(s => s.Id == id))
                 _x[kv.Key] = kv.Value with { Subs = subs.Select(s => s.Id == id ? s with { Title = p.Title ?? s.Title, Done = p.Done ?? s.Done } : s).ToList() };
         if (p.Description is not null) _desc[id] = p.Description;
+        if (p.ClearAssignee) _assignedTo[id] = null; else if (p.AssigneeId is not null) _assignedTo[id] = p.AssigneeId;
         if (p.DueDate is not null || p.ClearDue) _extra[id] = (p.ClearDue ? null : p.DueDate, null);
         var x = X(id);
         _x[id] = x with
@@ -375,7 +381,7 @@ public sealed partial class SampleNotesSource
             return t with
             {
                 Title = p.Title ?? t.Title, Done = p.Done ?? t.Done, Priority = p.Priority is { } pr ? (pr >= 4 ? 0 : pr) : t.Priority,
-                DueLabel = label, Tone = tone, Assignee = p.ClearAssignee ? null : p.AssigneeId is not null ? "DU" : t.Assignee,
+                DueLabel = label, Tone = tone, Assignee = p.ClearAssignee ? null : p.AssigneeId is { } who ? InitialsOf(who) : t.Assignee,
                 Team = (p.TeamId is not null || p.ClearTeam) ? teamLabel : t.Team, Tags = p.TagIds is not null ? tagNames : t.Tags,
                 Recurring = (p.Recurrence is not null || p.ClearRecurrence) ? p.Recurrence is not null : t.Recurring,
             };
