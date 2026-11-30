@@ -58,7 +58,7 @@ public class Left11Tests
     [Fact]
     public void The_task_sheet_shows_what_is_written_under_the_task_on_its_page() => AppHost.Run(nameof(The_task_sheet_shows_what_is_written_under_the_task_on_its_page), h =>
     {
-        OpenSheet(h, "welcome", "t-welcome");
+        OpenSheet(h, "checking off", "t-welcome");
         AppHost.Wait(() => Status(h, "task-sheet-from-note") == "lines=4" ? "x" : null, "the four lines of the sample note");
     });
 

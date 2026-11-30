@@ -248,7 +248,7 @@ public class LookShots
         });
         Step("from-the-note", () =>
         {
-            Invoke("rail-search"); Find("search-input")!.AsTextBox().Text = "welcome"; Settle(900);
+            Invoke("rail-search"); Find("search-input")!.AsTextBox().Text = "checking off"; Settle(900);
             Invoke("search-result-task-t-welcome"); Find("task-sheet-from-note"); Settle(300); Snap("from-the-note");
         });
         Step("new-notebook-dialog", () => { Invoke("notebook-picker"); Invoke("new-notebook"); Find("nb-template-personal"); Invoke("nb-template-personal"); Settle(300); Snap("new-notebook"); });

@@ -2,6 +2,19 @@
 
 Newest first. The overseeing session folds this into `docs/rewrite/STATUS.md`.
 
+## 2026-11-30: left11: assignee menu by team, notebook templates, custom repeat, From the note, calendar drag and double-click (branch `rewrite/windows-left11`, from `rewrite/native` 5879ce53)
+
+Not merged; pushed. No core, server or `src/` change (every call already existed: `Teams`, `Members`, `CreateNotebook`, `RenameSection`, `SetNotebookColor`, `SetPageIcon`, `TaskNotes`, `UpdateTask`). Nothing was driven with input on this PC; the UI tests use the in-memory sample. Rules: `Text/Left11Rules.cs` (unit tests: `Left11RulesTests.cs`, 14 new); UI tests: `Left11Tests.cs` (4); `LookShots` has four new steps (assignee menu, repeat menu and custom repeat, From the note, New notebook).
+
+- **Assignee menus grouped by team (PARITY 164): built.** `TaskPickers.AssigneeMenu` (task sheet; quick add shares it). You first, then everyone under their team (subteams nested, a person in two teams under both, people in no team under "No team" last), Unassigned at the bottom; typing flattens the list and shows each person's teams; a search box when there are more than 6 people; viewers are left out unless they are the current assignee; the task's own team (and its subteams) comes first. The teams are read first (`LoadTeams`), so the menu opens a moment after the click. A person who appears twice gets `pick-assignee-<id>`, `pick-assignee-<id>-2`, ... Headings: `pick-assignee-group-<slug>`. The Tasks ribbon's Assignee filter is not grouped (the web's filter ticks a team heading: not built).
+- **Notebook templates (PARITY 78): built.** `Views/NewNotebookDialog.cs`: name, five template cards (Blank, Personal, Team project, Meetings, Studies; the web's list), the hint, Create. The name follows the template until typed over. `INotesSource.CreateNotebookFromTemplate` (an interface default over the existing calls) makes the notebook, its colour, the sections with their colours, the pages with icons, then opens the first page. Blank makes one empty page, as the web does (before, Windows made a notebook with no page). The `prompt-input` / `prompt-ok` ids are kept.
+- **Custom repeat (PARITY 169): built.** `Views/CustomRepeatDialog.cs`, from "Custom…" in the repeat menu (it shows a rule the presets don't hold, ticked, with its words): every N days / weekdays / weeks / months / years, week days, month by day / nth weekday / last day, ends never / on date / after N times, from due date or completion, the core's words for the rule and its first date. The web also lists the next four dates (the core has no preview call); here only the first.
+- **From the note (PARITY 158): built.** The task sheet shows what is written under the task on its page (`TaskNotes`: bullets, checklists, indents), read-only, between the description and the subtasks, hidden when empty or for a subtask or a standalone task. Read when the sheet opens and when the title or done state changes (the web also re-reads when the page is saved). Bold, italic, code and links show as their words.
+- **Calendar drag to re-date, double-click to add (PARITY 161): built, pointer paths untested.** Drag a task chip onto a day (re-date) or onto the No date tray (clears the date and time); double-click the empty part of a day starts quick add on it (not its number or a task). Not for viewers. The hint line from the web sits under the grid. The rule (`Left11Rules.DropPatch`) is unit-tested; the drag and the double-click are not driven by any UI test (synthetic pointer input is unreliable on the runner).
+- **Sample changes:** a sample task keeps the assignee picked in the sheet (was always Demo User); `t-welcome` has a three-line note.
+- **Not built / limits:** the custom repeat's four-date preview (first date only); the Tasks ribbon's Assignee filter grouped by team; OneNote link-out (232) and deep links (63) are left (see "Parity left").
+- **Unverified:** everything on a real PC and against a server; the look of the new dialog and menu next to the web (no reference screenshots for them: checked against `src/styles.css` `.nb-template*`, `.rp-*` by reading); `LoadTeams` and `TaskNotes` live paths; the drop on the tray with the real `UpdateTask`.
+
 ## Fix round: rename test and the [[ Create test (2026-11-30, `rewrite/windows-fixrename`)
 
 - `Left5Tests.R_renames_the_row...` failed on CI with no code change between a passing and a failing run: a timing race. The typed title never reached the rename box (the row kept its old name, the box closed on blur), most likely because letters arrived before the box had the keyboard and the task list's own keys (A, D, X...) took them. Fixed in the app (`TasksView.Left4.cs`: list keys are off while a title is being renamed; the box retries taking the focus until it has it) and in the test (waits for `HasKeyboardFocus` and for the typed text before Enter).
@@ -75,7 +88,9 @@ For a fresh session taking over the Windows stream. The newest dated section bel
   - A few unchecked look items are listed in the dated sections.
   - Nothing has run against a real server or on Devon's PC.
 
-## Parity left (Windows, 2026-11-24; updated after left9)
+## Parity left (Windows, 2026-11-24; updated after left11)
+
+**Left11 (2026-11-30, `rewrite/windows-left11`) moved 5 more PARITY rows to ✓**: assignee menus grouped by team (164), notebook templates (78), custom repeat (169), From the note (158) and calendar drag / double-click (161, pointer paths untested). See the left11 section above. **Next:** deep links (63), a text PDF (126, 127), the rest of rule lines (120), the OneNote import link-out (232: the card is hidden by the web when the server lacks the feature, which needs a server call to know), spellcheck (121), the assignee filter grouped by team, and the Calendar Tags / Team filters.
 
 **Left9 (2026-11-30, `rewrite/windows-left9`) moved 6 more PARITY rows to ✓**: command palette commands (56), Favourites (50), F6 regions (58), Privacy/Terms/Support in About (36), the native window theme (255) and create page from a link (112). See the left9 section below. **Next:** calendar drag to re-date and double-click to add (157), deep links (63), a text PDF (126, 127), the rest of rule lines (120), the notebook templates picker (74), the OneNote import link-out (232), assignee menus grouped by team and custom recurrence (160, 165), spellcheck (121).
 **Left8 (2026-11-28, `rewrite/windows-left8`) moved 5 more PARITY rows to ✓**: email confirmation with Resend, Send feedback, Export my data, a trashed page read-only with Restore, and Page colour. Rule lines are partly built: there is no line grid inside boxes and no grid nudge. Full width is not built: the web has no per-page setting. See the left8 section below. Known flaky: `Left5Tests.R_renames_the_row_in_place_Enter_saves_and_Esc_cancels`. **Next (as of left8; left9 took 56, 58, 50, 112):** calendar drag to re-date and double-click to add (157), deep links (63), a text PDF (126, 127), and the rest of rule lines (120).
@@ -123,15 +138,15 @@ After those: tray, close-to-tray and Ctrl+Alt+N quick capture (250-252), Print a
 | Tray icon, close to tray, global quick capture, app shortcuts (250, 251, 252, 253) | missing; only Q, Ctrl+K, Ctrl+Shift+F, Ctrl+Z/Y, Ctrl+/ | NotifyIcon + `GetTaskCounts`; RegisterHotKey + `QuickAddDialog`; Ctrl+N, Ctrl+Shift+T, Ctrl+1-8, Ctrl+, |
 | Print page/selection/PDF, Export PDF, print section/notebook, print task view (122, 123 PDF part, 85, 166) | missing (Markdown export is built) | Windows print APIs / PDF save |
 | Settings > Security > Locked notes (215) | missing (lock, unlock, keepalive are built from the page menu) | `SetLockedNotesPassword` (create/change); Windows Hello needs Devon, reset by code needs a core call |
-| Task detail: From the note, assigned-by (154) | partly: all other fields built | `TaskNotes`, `TaskDetails` |
-| Calendar: drag to re-date, double-click to add, Tags and Team filters (157) | partly: month/week, Mine/Everyone, Status | `UpdateTask` on drop; client |
-| Assignee menus grouped by team (160); recurrence Custom (165) | partly | `Teams`, `WorkspacePeople`; custom repeat editor, `DescribeRecurrence` |
+| ~~Task detail: From the note, assigned-by (154)~~ | built (left11) | |
+| Calendar: ~~drag to re-date, double-click to add~~ (157) | built in left11 (pointer paths untested); Tags and Team filters on the ribbon are menus only | the filters |
+| ~~Assignee menus grouped by team (160); recurrence Custom (165)~~ | built in left11 (the Tasks ribbon's Assignee filter is not grouped) | |
 | ~~Favourites (50)~~ | built in left9 (menu pin, move up/down; no drag) | |
 | Trashed page opens read-only with Restore (84) | missing | `CachedTrashedPages`, `RestoreFromTrash`, `CanRestoreTask`, `RestoreTask`; read-only banner |
 | ~~Page links: create page from link (112); outline (117)~~ | built (create in left9, outline in left4) | |
 | Drag handle (114); multi-selection (115) | the block menu is built in left4 (handle, Ctrl+Shift+M, move, duplicate, delete, turn into); dragging a block and multi-selection are missing | handle view and line picks (engine `moveBlockUp/Down`); multi-range selection in the editor session |
 | Spellcheck (121) | missing: custom text view | Windows spell-check API; needs a check on a real PC |
-| ~~Command palette commands (56); F6 regions (58); Privacy/Terms/Support in Settings > About (36); native window theme (255)~~ (built in left9); deep links (63); notebook templates picker (74); import from OneNote link-out (232) | partly or missing | small UI work; protocol activation in `Package.appxmanifest` routing to `PageOpened`; title bar colours follow the theme; open the web importer in the browser |
+| ~~Command palette commands (56); F6 regions (58); Privacy/Terms/Support in Settings > About (36); native window theme (255)~~ (built in left9); deep links (63); import from OneNote link-out (232) | partly or missing | small UI work; protocol activation in `Package.appxmanifest` routing to `PageOpened`; title bar colours follow the theme; open the web importer in the browser |
 
 ### Devon
 
