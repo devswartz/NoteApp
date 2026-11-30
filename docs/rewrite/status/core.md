@@ -5,6 +5,8 @@ and the Rust parts of CI. The overseeing session folds this file into `docs/rewr
 
 ## Now
 
+- **Line picks and block moves are done on `rewrite/core-blockmove`** (cut from `rewrite/native` f3d53ecb, not merged; touches `crates/nv-editor` at the manager's request): Word-style multi-selection of lines, and taking a block with its nested lines out of one box and putting it into another, on `EditorSession`; contract in `docs/rewrite/status/notes/blockmove-core.md` (for apple-left9 / windows-left10).
+
 - **Account calls are done on `rewrite/core-account`** (cut from `rewrite/native` af067b5, not
   merged; **core pauses**): profile, password change, notification settings and connected apps for
   the native Settings screens, on the server's existing routes only ("For apple, windows and

@@ -507,6 +507,45 @@ impl Inner {
     }
 }
 
+/// Blocks taken out of a box (`take_block`, `take_picks`, `copy_block`), to put in a box
+/// (`insert_block_at`). `json` is what `insert_block_at` reads (keep it as it is); `html` and
+/// `text` are the same blocks as clipboard forms, for a drag preview or a plain-text fallback.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct BlockSlice {
+    pub json: String,
+    pub html: String,
+    pub text: String,
+}
+
+/// What a point is on (`pick_hit`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+pub enum PickHit {
+    /// Neither a pick nor the live selection.
+    Outside,
+    /// A picked range.
+    Pick,
+    /// The live selection.
+    Selection,
+}
+
+fn slice_record(s: nv_editor::blocks::BlockSlice) -> BlockSlice {
+    BlockSlice {
+        json: s.to_json().to_string(),
+        html: s.html(),
+        text: s.text(),
+    }
+}
+
+fn view_ranges(v: &ViewText, ranges: &[nv_editor::picks::RangePick]) -> Vec<ViewRange> {
+    ranges
+        .iter()
+        .map(|r| ViewRange {
+            anchor: pos(v.to_offset(r.from)),
+            head: pos(v.to_offset(r.to)),
+        })
+        .collect()
+}
+
 /// One text box of a page, open for editing.
 #[derive(uniffi::Object)]
 pub struct EditorSession {
@@ -546,6 +585,11 @@ impl EditorSession {
         let mut inner = locked(&self.inner);
         inner.pull();
         inner
+    }
+
+    /// The engine position of a view offset.
+    fn pos_of(&self, offset: u32) -> usize {
+        self.read(|i| i.view().to_pos(offset as usize))
     }
 
     /// A call that only reads.
@@ -760,6 +804,219 @@ impl EditorSession {
             (v.to_pos(from as usize), v.to_pos(to as usize))
         });
         self.edit(|ed| ed.move_block_to(f, t, after))
+    }
+
+    // ───────────── Picked lines (Word-style multi-selection) ─────────────
+    //
+    // Picks are exact ranges of this box's text kept beside the selection (the web's
+    // `linePicks.ts`): Ctrl/Cmd-click, -drag, -double-click and -triple-click keep the earlier
+    // selection as a pick while the new selection is made as usual. All offsets are view offsets
+    // (`text_for_view()`). Picks move with their text through edits (others' too), are merged when
+    // they touch, and are dropped when their text is gone. They are per box: the app combines the
+    // boxes of a page. The operations below act on the picks plus the live selection.
+
+    /// The picked ranges and the live selection, merged and in order (`anchor` < `head`): what
+    /// to draw as picked, and what the pick operations act on. Redraw when `revision()` moves.
+    pub fn pick_ranges(&self) -> Vec<ViewRange> {
+        self.read(|i| {
+            let ranges = i.ed.pick_ranges();
+            let v = i.view();
+            view_ranges(&v, &ranges)
+        })
+    }
+
+    /// The picks only, without the live selection: what Ctrl/Cmd gestures have kept so far.
+    pub fn picks(&self) -> Vec<ViewRange> {
+        self.read(|i| {
+            let ranges = i.ed.picks();
+            let v = i.view();
+            view_ranges(&v, &ranges)
+        })
+    }
+
+    /// How many ranges are picked (not counting the live selection).
+    pub fn pick_count(&self) -> u32 {
+        self.read(|i| i.ed.pick_count() as u32)
+    }
+
+    /// First press of a Ctrl/Cmd gesture (click, drag, double- or triple-click): the selection
+    /// made so far becomes a pick and the caret goes to `offset`; the app then makes the new
+    /// selection from there with `set_view_selection` as usual (the live one). A click without
+    /// a drag adds nothing but keeps what was picked. A Ctrl/Cmd-click on a link should not call it.
+    pub fn pick_click(&self, offset: u32) {
+        let p = self.pos_of(offset);
+        self.with(|ed| {
+            ed.end_composition();
+            ed.pick_click(p)
+        })
+    }
+
+    /// Turn the live selection into a pick and leave a caret at its end (before a right-click
+    /// menu on picked text, so the last selection is not forgotten). False when there was none.
+    pub fn pick_commit_selection(&self) -> bool {
+        self.with(|ed| ed.pick_commit_live())
+    }
+
+    /// Add `from..to` (view offsets) as a pick: Ctrl-drag, Ctrl-double-click on a word. A range
+    /// that touches or overlaps another is merged with it; a caret, whitespace alone, or a range
+    /// ending at the start of the next line (a triple-click) is cut to the text it holds. False
+    /// when nothing visible is in it.
+    pub fn pick_add(&self, from: u32, to: u32) -> bool {
+        let (f, t) = (self.pos_of(from), self.pos_of(to));
+        self.with(|ed| ed.pick_add(f, t))
+    }
+
+    /// Pick the line (text block) holding `offset`: Ctrl-triple-click.
+    pub fn pick_line(&self, offset: u32) -> bool {
+        let p = self.pos_of(offset);
+        self.with(|ed| ed.pick_line(p))
+    }
+
+    /// Toggle the line holding `offset`: picked text on it is unpicked, else the whole line is
+    /// picked. True when the line is picked afterwards (a Word-style click on a line's margin).
+    pub fn pick_toggle_line(&self, offset: u32) -> bool {
+        let p = self.pos_of(offset);
+        self.with(|ed| ed.pick_toggle_line(p))
+    }
+
+    /// Drop every pick: call it on a plain click (no Ctrl/Cmd, Alt or Shift). `collapse` also
+    /// turns the live selection into a caret at its end (Escape; `key("Escape")` does this
+    /// itself when anything is picked and no menu is open).
+    pub fn pick_clear(&self, collapse: bool) {
+        self.with(|ed| ed.pick_clear(collapse))
+    }
+
+    /// What `offset` is on: a picked range, the live selection, or neither (a right-click uses it).
+    pub fn pick_hit(&self, offset: u32) -> PickHit {
+        let p = self.pos_of(offset);
+        self.read(|i| match i.ed.pick_hit(p) {
+            nv_editor::picks::PickHit::Pick => PickHit::Pick,
+            nv_editor::picks::PickHit::Selection => PickHit::Selection,
+            nv_editor::picks::PickHit::None => PickHit::Outside,
+        })
+    }
+
+    /// The picks as plain text, one range per line, in document order.
+    pub fn pick_text(&self) -> String {
+        self.read(|i| i.ed.pick_text())
+    }
+
+    /// Copy the picks: the text and the HTML (each range cut at both ends, formatting kept,
+    /// numbered lists continuing their numbers). Nothing changes in the box.
+    pub fn pick_copy(&self) -> ClipboardData {
+        self.read(|i| {
+            let c = i.ed.pick_copy();
+            ClipboardData {
+                html: c.html,
+                text: c.text,
+            }
+        })
+    }
+
+    /// Copy, then delete the picked text (task lines keep their tasks). One undo step.
+    pub fn pick_cut(&self) -> ClipboardData {
+        let c = self.edit(|ed| ed.pick_cut());
+        ClipboardData {
+            html: c.html,
+            text: c.text,
+        }
+    }
+
+    /// Delete every picked range (and the live selection). One undo step; the picks clear and
+    /// the caret goes where the first range was. False when nothing is picked.
+    pub fn pick_delete(&self) -> bool {
+        self.edit(|ed| ed.pick_delete())
+    }
+
+    /// Tab on every picked line (list items go one level in; a task line nests under the task
+    /// above). One undo step; the picks stay on their text. False when nothing changed.
+    pub fn pick_indent(&self) -> bool {
+        self.edit(|ed| ed.pick_indent())
+    }
+
+    /// Shift+Tab on every picked line. One undo step; the picks stay on their text.
+    pub fn pick_outdent(&self) -> bool {
+        self.edit(|ed| ed.pick_outdent())
+    }
+
+    /// Alt+Shift+Up/Down for the picks: each picked block (list item with its nested lines, or
+    /// top-level block) moves past the unpicked neighbour above (`up`) or below; a run of picked
+    /// blocks moves together. The blocks must be in one list (or all top level). One undo step;
+    /// the picks and the selection stay on their text. False when they can't move.
+    pub fn pick_move(&self, up: bool) -> bool {
+        self.edit(|ed| ed.move_picks(up))
+    }
+
+    /// Drag the picks within this box: their blocks (a picked line's list item with its nested
+    /// lines, or the top-level block) go before (`after` false) or after the block holding
+    /// view offset `to`, as `move_block` does for one block (same list rules). One undo step;
+    /// the picks clear and the caret lands in the first block moved. False when nothing is
+    /// picked, `to` is in no block or inside a picked block, or nothing would change (the picks
+    /// stay). To drop in another box use `take_picks` here and `insert_block_at` there.
+    pub fn pick_move_to(&self, to: u32, after: bool) -> bool {
+        let t = self.pos_of(to);
+        self.edit(|ed| ed.move_picks_to(t, after))
+    }
+
+    // ───────────── Blocks between boxes ─────────────
+
+    /// The view-offset range of the text of the block holding `offset` (its list item with its
+    /// nested lines, or the top-level block): from its first line's start to its last line's
+    /// end. For highlighting what a drag handle would take.
+    pub fn block_extent(&self, offset: u32) -> Option<ViewRange> {
+        let p = self.pos_of(offset);
+        self.read(|i| {
+            let (a, b) = i.ed.block_text_range_at(p)?;
+            let v = i.view();
+            Some(ViewRange {
+                anchor: pos(v.to_offset(a)),
+                head: pos(v.to_offset(b)),
+            })
+        })
+    }
+
+    /// A copy of the block holding `offset`, leaving the box as it is.
+    pub fn copy_block(&self, offset: u32) -> Option<BlockSlice> {
+        let p = self.pos_of(offset);
+        self.read(|i| i.ed.copy_block(p).map(slice_record))
+    }
+
+    /// Take the block holding `offset` out of this box: a list item with its nested lines, or
+    /// the top-level block (a task with its notes). One undo step in this box; the caret stays
+    /// near. Task lines taken keep their tasks. Pair it with `insert_block_at` in the target
+    /// box (or in this one); if the drop is cancelled after taking, `undo()` puts it back.
+    pub fn take_block(&self, offset: u32) -> Option<BlockSlice> {
+        let p = self.pos_of(offset);
+        self.edit(|ed| ed.take_block(p).map(slice_record))
+    }
+
+    /// Take the blocks of the picked lines (and the live selection) out of this box as one
+    /// slice, in document order. One undo step; the picks clear. None when nothing is picked.
+    pub fn take_picks(&self) -> Option<BlockSlice> {
+        self.edit(|ed| ed.take_picks().map(slice_record))
+    }
+
+    /// Put blocks taken from this box or another before (`after` false) or after the block
+    /// holding view offset `offset`, with the web's list-drop rules: an item dropped among
+    /// list items joins that list; next to a list of its own type it joins that list (numbering
+    /// carries on); anywhere else it gets a new list of its own type (an ordered list starts at
+    /// 1). Nested lines travel inside their item and keep their own types. One undo step in this
+    /// box; the caret lands in the first block put in. False when the slice has no blocks or
+    /// `offset` is in no block; `InvalidArgs` when `slice.json` isn't a slice's JSON.
+    pub fn insert_block_at(
+        &self,
+        offset: u32,
+        slice: BlockSlice,
+        after: bool,
+    ) -> Result<bool, EditorError> {
+        let value: serde_json::Value =
+            serde_json::from_str(&slice.json).map_err(|e| EditorError::InvalidArgs {
+                message: e.to_string(),
+            })?;
+        let slice = nv_editor::blocks::BlockSlice::from_json(&value)
+            .map_err(|message| EditorError::InvalidArgs { message })?;
+        let p = self.pos_of(offset);
+        Ok(self.edit(|ed| ed.insert_blocks(p, slice, after)))
     }
 
     /// The table the caret is in, or none outside tables. Table commands (`command`): `insertTable
