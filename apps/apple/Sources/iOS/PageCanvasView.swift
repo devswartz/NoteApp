@@ -1131,7 +1131,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     @objc fileprivate func deleteSelected() {
         guard let host, !selectedIds.isEmpty else { return }
         BoxActions.delete(selectedIds, host: host) { [weak self] problem in
-            if let problem { self?.notify?(problem) } else { self?.select(nil); self?.notify?("Box deleted. Undo with Cmd-Z.") }
+            if let problem { self?.notify?(problem) } else { self?.select(nil); self?.notify?(self?.stacked == true ? "Box deleted. Tap Undo to bring it back." : "Box deleted. Undo with Cmd-Z.") }
         }
     }
 

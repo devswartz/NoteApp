@@ -85,6 +85,7 @@ struct MacCommands: Commands {
         // View
         CommandGroup(replacing: .sidebar) {
             Button("Toggle Sidebar") { bridge.toggleSidebar() }.keyboardShortcut("s", modifiers: [.command, .control])
+            Button("Hide Sidebar") { bridge.toggleSidebar() }.keyboardShortcut("\\", modifiers: .command)
             Button("Toggle Ribbon") { bridge.toggleRibbon() }.keyboardShortcut("r", modifiers: [.command, .option])
             Divider()
             Button("Zoom In") { bridge.zoom(by: 1.1) }.keyboardShortcut("+", modifiers: .command)
@@ -106,6 +107,9 @@ struct MacCommands: Commands {
             Button("My Tasks") { bridge.showTasks(.my) }.keyboardShortcut("3", modifiers: .command)
             Button("All Tasks") { bridge.showTasks(.all) }.keyboardShortcut("5", modifiers: .command)
             Button("Calendar") { bridge.showCalendar() }.keyboardShortcut("6", modifiers: .command)
+            Divider()
+            Button("Next Region") { bridge.cycleRegion(back: false) }.keyboardShortcut(F6Regions.key, modifiers: [])
+            Button("Previous Region") { bridge.cycleRegion(back: true) }.keyboardShortcut(F6Regions.key, modifiers: .shift)
             Divider()
             Button("Search…") { bridge.search() }.keyboardShortcut("f", modifiers: [.command, .shift])
         }
