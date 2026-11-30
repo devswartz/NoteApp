@@ -419,6 +419,9 @@ struct TaskRowView: View {
     let theme = Theme.shared
     @State private var renaming = false
     @State private var draft = ""
+    @State private var pickDate = false
+    @State private var pickAssignee = false
+    @Environment(\.taskRowNav) private var nav
     @FocusState private var titleFocus: Bool
 
     var body: some View {
@@ -473,7 +476,8 @@ struct TaskRowView: View {
         .background(shell.bulk.ids.contains(task.id) ? p.accentSoft.color : Color.clear)
         .onTapGesture(count: 2) { startRename() }
         // R or F2 on the focused row renames it; X or Space completes, 1 to 4 set the priority, S selects, Return opens it
-        // (the web's `tasks.list.*` keys; D and A, which open its pickers, and J/K between rows are not here).
+        // (the web's `tasks.list.*` keys); J/K and the arrows move between rows, D and A open the date and assignee choices,
+        // Cmd-A selects every row and Escape clears the selection (`TaskRowNav.swift`).
         .focusable(canEditTask)
         .focusEffectDisabled()
         .onKeyPress(keys: [KeyEquivalent("r"), TaskRowView.f2]) { press in
@@ -483,6 +487,8 @@ struct TaskRowView: View {
             return .handled
         }
         .modifier(TaskRowKeys(handle: rowKey))
+        .modifier(TaskRowFocus(id: task.id, nav: nav))
+        .modifier(TaskRowPickers(task: task, date: $pickDate, assign: $pickAssignee))
         .onTapGesture {
             if task.locked || renaming { return }
             if shell.bulk.active || TaskRowView.modifierSelects() {
@@ -506,9 +512,31 @@ struct TaskRowView: View {
 
     /// X or Space (complete), 1 to 4 (priority), S (select), Return (open) on the focused row.
     private func rowKey(_ press: KeyPress) -> KeyPress.Result {
-        guard press.modifiers.isDisjoint(with: [.command, .control, .option]), !renaming, canEditTask else { return .ignored }
         let key = press.key
-        if key == .return {
+        if key == .escape {
+            // Clears a selection; with none, Escape is left to whatever else takes it.
+            guard !renaming, !shell.bulk.ids.isEmpty else { return .ignored }
+            shell.bulk.clear()
+            return .handled
+        }
+        if key == KeyEquivalent("a"), press.modifiers == .command {
+            guard canEditTask, !renaming, let nav else { return .ignored }
+            shell.bulk.active = true
+            shell.bulk.ids = Set(nav.ids)
+            return .handled
+        }
+        guard press.modifiers.isDisjoint(with: [.command, .control, .option]), !renaming, canEditTask else { return .ignored }
+        if key == KeyEquivalent("j") || key == .downArrow {
+            guard let nav else { return .ignored }
+            nav.move(from: task.id, by: 1)
+        } else if key == KeyEquivalent("k") || key == .upArrow {
+            guard let nav else { return .ignored }
+            nav.move(from: task.id, by: -1)
+        } else if key == KeyEquivalent("d") {
+            pickDate = true
+        } else if key == KeyEquivalent("a") {
+            pickAssignee = true
+        } else if key == .return {
             shell.openTask(task.id)
         } else if key == .space || key == KeyEquivalent("x") {
             toggleDone()
@@ -693,7 +721,8 @@ struct FlowLayout: Layout {
 private struct TaskRowKeys: ViewModifier {
     let handle: (KeyPress) -> KeyPress.Result
     private static let keys: Set<KeyEquivalent> = [
-        .return, .space, KeyEquivalent("x"), KeyEquivalent("s"),
+        .return, .space, KeyEquivalent("x"), KeyEquivalent("s"), .escape, .upArrow, .downArrow,
+        KeyEquivalent("j"), KeyEquivalent("k"), KeyEquivalent("d"), KeyEquivalent("a"),
         KeyEquivalent("1"), KeyEquivalent("2"), KeyEquivalent("3"), KeyEquivalent("4"),
     ]
 

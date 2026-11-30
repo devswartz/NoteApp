@@ -349,7 +349,7 @@ struct TasksRibbon: View {
         RibbonButton(icon: "bookmark", m: m, pressed: shell.views.current(tv) != nil, caret: true, anchor: "rb-savedViews") { shell.menu = .savedViews }
         RibbonButton(icon: "bookmark-plus", m: m, enabled: list == .all && shell.views.current(tv) == nil && !ViewQuery(tv).isPlain) { shell.sheet = .savedView(.save) }
         RibbonSeparator(m: m)
-        RibbonButton(icon: "printer", m: m) { shell.notYet("Printing") }
+        RibbonButton(icon: "printer", m: m) { shell.printTasks(session) }
         }
     }
 }

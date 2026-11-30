@@ -603,13 +603,19 @@ struct ShortcutsSection: View {
             Item(title: "Indent", keys: ["⌘", "]"]),
             Item(title: "Outdent", keys: ["⌘", "["]),
         ]),
-        // The task-row keys the app has: it has no J / K, D or A yet.
+        // The task-row keys (the web's list, in its order).
         ("Task lists", [
+            Item(title: "Next task", keys: ["J"]),
+            Item(title: "Previous task", keys: ["K"]),
             Item(title: "Complete focused task", keys: ["X"]),
+            Item(title: "Set due date", keys: ["D"]),
+            Item(title: "Assign", keys: ["A"]),
             Item(title: "Set priority", keys: ["1", "2", "3", "4"]),
             Item(title: "Rename task", keys: ["R"]),
             Item(title: "Select task (bulk actions)", keys: ["S"]),
             Item(title: "Open task details", keys: ["↵"]),
+            Item(title: "Select all tasks", keys: ["⌘", "A"]),
+            Item(title: "Clear selection", keys: ["Esc"]),
         ]),
         ("In a page", [
             Item(title: "Insert block menu", keys: ["/"]),
