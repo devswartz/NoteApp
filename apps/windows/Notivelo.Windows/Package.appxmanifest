@@ -34,6 +34,14 @@
         <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" />
         <uap:SplashScreen Image="Assets\SplashScreen.png" />
       </uap:VisualElements>
+      <Extensions>
+        <!-- notivelo:// links (a page, a task, a task list, settings, the trash): the app routes them (Left12Rules.ParseLink). -->
+        <uap:Extension Category="windows.protocol">
+          <uap:Protocol Name="notivelo">
+            <uap:DisplayName>Notivelo</uap:DisplayName>
+          </uap:Protocol>
+        </uap:Extension>
+      </Extensions>
     </Application>
   </Applications>
 

@@ -126,11 +126,11 @@ internal sealed class AppHost : IDisposable
     }
 
     /// <summary>Start the app. <paramref name="env"/> adds environment variables (NOTIVELO_THEME...); a size gives a normal (not maximised) window of that size.</summary>
-    public static AppHost Launch(IReadOnlyDictionary<string, string>? env = null, int? width = null, int? height = null)
+    public static AppHost Launch(IReadOnlyDictionary<string, string>? env = null, int? width = null, int? height = null, string? args = null)
     {
         var exe = ExePath();
         var log = Path.Combine(Path.GetTempPath(), "notivelo-tasks-" + Guid.NewGuid().ToString("N") + ".log");
-        var psi = new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe)! };
+        var psi = new ProcessStartInfo(exe) { UseShellExecute = false, WorkingDirectory = Path.GetDirectoryName(exe)!, Arguments = args ?? "" };
         psi.Environment["NOTIVELO_SOURCE"] = "offline";
         psi.Environment["NOTIVELO_OFFLINE_LOG"] = log;
         psi.Environment["NOTIVELO_TRACE"] = "1";
@@ -189,9 +189,9 @@ internal sealed class AppHost : IDisposable
     }
 
     /// <summary>Run a test body against a fresh app; a failure leaves a screenshot of the desktop.</summary>
-    public static void Run(string name, Action<AppHost> body)
+    public static void Run(string name, Action<AppHost> body, string? args = null)
     {
-        using var host = Launch();
+        using var host = Launch(args: args);
         try { body(host); }
         catch { host.Shot(name); throw; }
     }

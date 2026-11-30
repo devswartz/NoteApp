@@ -55,6 +55,7 @@ public sealed partial class MainWindow : Window
         _subclass = (h, msg, w, l, id, data) =>
         {
             if (msg == App.ShowMessage) { ShowMain(); return IntPtr.Zero; }
+            if (msg == 0x004A && App.LinkFromCopyData(l) is { } link) { OpenLink(link); return (IntPtr)1; }   // WM_COPYDATA: a second launch passes the link it was given
             if (msg == 0x0016 && w != IntPtr.Zero) { _quitting = true; Cleanup(); }   // WM_ENDSESSION: the OS is shutting down or the user signs out; never hold that up in the tray
             if (msg == 0x0312 && _hotkeys?.Owns((int)w) == true) { ToggleQuickCapture(); return IntPtr.Zero; }   // WM_HOTKEY
             if (_tray?.HandleMessage(msg, w, l) == true) return IntPtr.Zero;
@@ -111,10 +112,25 @@ public sealed partial class MainWindow : Window
         }
     }
 
+    private string? _pendingLink;
+
+    /// <summary>A link into the app (notivelo://..., from a protocol launch or a second launch): the window comes forward and the shell goes there; before sign-in it waits for the shell.</summary>
+    public void OpenLink(string link)
+    {
+        ShowMain();
+        if (Notivelo.Windows.Text.Left12Rules.ParseLink(link) is not { } parsed) return;
+        if (_shell is { } shell) shell.FollowLink(parsed); else _pendingLink = link;
+    }
+
     private void ShowShell(INotesSource source, Action? signOut, string? server)
     {
         var shell = new ShellView(source, signOut, server);
         _shell = shell; _shellSource = source;
+        if (_pendingLink is { } pending)
+        {
+            _pendingLink = null;
+            if (Notivelo.Windows.Text.Left12Rules.ParseLink(pending) is { } parsed) shell.Loaded += (_, _) => shell.FollowLink(parsed);
+        }
         if (Enum.TryParse<ThemeMode>(Environment.GetEnvironmentVariable("NOTIVELO_THEME"), true, out var mode)) shell.SetTheme(mode, false);
         if (Enum.TryParse<AppRoute>(Environment.GetEnvironmentVariable("NOTIVELO_ROUTE"), true, out var route)) shell.Navigate(route);
         Host.Children.Clear();
