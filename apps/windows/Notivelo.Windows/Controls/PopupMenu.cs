@@ -10,7 +10,7 @@ namespace Notivelo.Windows.Controls;
 /// <summary>One row of a popup menu (LOOK 4.9): icon, label, optional hint, danger styling, or a separator.</summary>
 internal sealed record MenuEntry(string Text, string? Icon = null, Action? Click = null, bool Danger = false, string? Hint = null, bool Separator = false,
     string? TileColor = null, bool Check = false, bool Lock = false, bool Heading = false, Func<Func<string, Brush>, Action, UIElement>? Custom = null, double CustomHeight = 0, string? Id = null,
-    string? DragId = null, Action<string, bool>? DropOn = null)
+    string? DragId = null, Action<string, bool>? DropOn = null, int Indent = 0, bool Partial = false)
 {
     public static MenuEntry Sep() => new("", Separator: true);
     /// <summary>A small muted section label ("MY NOTEBOOKS").</summary>
@@ -108,7 +108,7 @@ internal static class PopupMenu
                 continue;
             }
             var fg = it.Danger ? B("Danger") : B("Text");
-            var g = new Grid { ColumnSpacing = 10 };
+            var g = new Grid { ColumnSpacing = 10, Margin = new Thickness(14 * it.Indent, 0, 0, 0) };
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -121,11 +121,12 @@ internal static class PopupMenu
                 });
             var label = Ui.Text(it.Text, 14, fg);
             UIElement mid = label;
-            if (it.Check || it.Lock)
+            if (it.Check || it.Lock || it.Partial)
             {
                 var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
                 row.Children.Add(label);
                 if (it.Check) row.Children.Add(new Icon("check", 14, B("Accent")) { VerticalAlignment = VerticalAlignment.Center });
+                if (it.Partial) row.Children.Add(new Icon("minus", 14, B("Accent")) { VerticalAlignment = VerticalAlignment.Center });
                 if (it.Lock) row.Children.Add(new Icon("lock", 13, B("TextMuted")) { VerticalAlignment = VerticalAlignment.Center });
                 mid = row;
             }

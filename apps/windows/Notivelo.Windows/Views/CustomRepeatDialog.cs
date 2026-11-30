@@ -26,6 +26,8 @@ internal static class CustomRepeatDialog
         summary.TextWrapping = TextWrapping.Wrap; summary.TextTrimming = TextTrimming.None;
         AutomationProperties.SetAutomationId(summary, "custom-summary");
         var first = Ui.Text("", 12.5, B("TextMuted"));
+        first.TextWrapping = TextWrapping.Wrap;
+        AutomationProperties.SetAutomationId(first, "custom-preview");
         var save_ = Dialogs.Btn(host, "Save", true, id: "custom-save");
         var back = Dialogs.Btn(host, "Back", false, id: "custom-back");
 
@@ -35,7 +37,7 @@ internal static class CustomRepeatDialog
             save_.IsEnabled = rule is not null;
             summary.Text = rule is null ? "Pick an end date" : TaskLogic.Describe(rule, anchor);
             AutomationProperties.SetName(summary, summary.Text);
-            first.Text = rule is null ? "" : "First: " + (TaskLogic.ParseDay(TaskLogic.FirstOccurrence(rule, anchor)) is { } d ? d.ToString("ddd d MMM yyyy", CultureInfo.CurrentCulture) : "—");
+            first.Text = rule is null ? "" : Left12Rules.PreviewText(TaskLogic.ParseDay(TaskLogic.FirstOccurrence(rule, anchor)) is { } d ? Left12Rules.Preview(rule, d) : Array.Empty<DateOnly>());
         }
 
         StackPanel Seg(IEnumerable<(string Label, string Key)> items, string selected, Action<string> pick, string idPrefix)

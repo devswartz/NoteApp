@@ -108,7 +108,12 @@ public sealed partial class ShellView : UserControl
         _rail.RouteChanged += r => GoTo(r);
         _ribbon.Invoked += OnRibbon;
         _ribbon.TaskState = () => _tasks.State;
-        _ribbon.MenuRequested += (tip, anchor) => { if (tip == "Saved views") _tasks.ShowSavedViews(anchor); else _tasks.ShowMenu(tip, anchor); };
+        _ribbon.MenuRequested += (tip, anchor) =>
+        {
+            if (_route == AppRoute.Calendar) _calendar.ShowMenu(tip, anchor, _ribbon.Refresh);
+            else if (tip == "Saved views") _tasks.ShowSavedViews(anchor);
+            else _tasks.ShowMenu(tip, anchor);
+        };
         _tasks.StateChanged += () => { _ribbon.Refresh(); if (_route == AppRoute.Tasks) _sidebar.Refresh(); };
         _ribbon.PageSettingChosen += OnPageSetting;
         _ribbon.OutlineRequested += anchor => _page.ShowOutline(anchor);

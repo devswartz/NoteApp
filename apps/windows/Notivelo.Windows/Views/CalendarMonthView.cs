@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Notivelo.Windows.Controls;
 using Notivelo.Windows.Data;
+using Notivelo.Windows.Text;
 
 namespace Notivelo.Windows.Views;
 
@@ -22,6 +23,8 @@ internal sealed class CalendarMonthView : ThemedControl
 
     public static bool Week => AppSettings.CalendarWeek;
     public static bool Everyone => AppSettings.CalendarEveryone;
+    public static IReadOnlyList<string> Tags => AppSettings.CalendarTags;
+    public static string? Team => AppSettings.CalendarTeam;
     public static CalendarStatus Status => (CalendarStatus)Math.Clamp(AppSettings.CalendarStatus, 0, 2);
 
     private const string DragPrefix = "notivelo-task:";
@@ -53,6 +56,48 @@ internal sealed class CalendarMonthView : ThemedControl
         Rebuild();
     }
 
+    private string? _factsAskedFor;
+
+    /// <summary>The ribbon's Tags and Team menus (the web's CalendarRibbon): tags tick on and off, one team (or No team) at a time, and "Remove ... filter" clears.</summary>
+    public void ShowMenu(string tip, FrameworkElement anchor, Action changed)
+    {
+        if (Host is null) return;
+        var items = new List<MenuEntry>();
+        if (tip == "Tags")
+        {
+            var tags = _source.Tags();
+            if (tags.Count == 0) items.Add(new MenuEntry("No tags yet", Id: "menu-tags-none"));
+            foreach (var t in tags)
+            {
+                var id = t.Id;
+                items.Add(new MenuEntry(t.Name, "tag", () => { var l = Tags.ToList(); if (!l.Remove(id)) l.Add(id); AppSettings.CalendarTags = l; changed(); Rebuild(); }, Check: Tags.Contains(id), Id: "menu-tag-" + id));
+            }
+            if (Tags.Count > 0)
+            {
+                items.Add(MenuEntry.Sep());
+                items.Add(new MenuEntry("Remove Tags filter", "funnel-x", () => { AppSettings.CalendarTags = Array.Empty<string>(); changed(); Rebuild(); }, Id: "menu-tags-remove"));
+            }
+        }
+        else if (tip == "Team")
+        {
+            _source.LoadTaskTeams();
+            var teams = _source.Teams();
+            if (teams.Count == 0) items.Add(new MenuEntry("No teams yet", Id: "menu-team-none-yet"));
+            else
+            {
+                void Pick(string label, string? icon, string id) => items.Add(new MenuEntry(label, icon, () => { AppSettings.CalendarTeam = id; changed(); Rebuild(); }, Check: Team == id, Id: "menu-team-" + id));
+                foreach (var t in teams) Pick(t.Label, null, t.Id);
+                Pick("No team", null, "none");
+            }
+            if (Team is not null)
+            {
+                items.Add(MenuEntry.Sep());
+                items.Add(new MenuEntry("Remove Team filter", "funnel-x", () => { AppSettings.CalendarTeam = null; changed(); Rebuild(); }, Id: "menu-team-remove"));
+            }
+        }
+        if (items.Count > 0) PopupMenu.Show(Host.Overlay, items, anchor, id: "menu-" + PopupMenu.Slug(tip), width: 240);
+    }
+
     public void SetEveryone(bool everyone) { if (everyone == Everyone) return; AppSettings.CalendarEveryone = everyone; Rebuild(); }
 
     private void SetStatus(CalendarStatus s) { AppSettings.CalendarStatus = (int)s; Rebuild(); }
@@ -63,6 +108,14 @@ internal sealed class CalendarMonthView : ThemedControl
         var status = Status;
         // whose (Mine / Everyone), then the status on the days; the "No date" tray is always the open tasks
         var tasks = _source.CalendarTasks(Everyone).Where(t => TaskLogic.CalendarShows(status, t.Task.Done, t.Due is not null)).ToList();
+        if (Tags.Count > 0 || Team is not null)
+        {
+            // the tags and team of each task come from the full task list (asked once per workspace)
+            if (_factsAskedFor != _source.CurrentWorkspaceId) { _factsAskedFor = _source.CurrentWorkspaceId; _source.LoadTaskTeams(); }
+            var facts = _source.TaskFacts().ToDictionary(f => f.Item.Id);
+            var teams = _source.Teams();
+            tasks = tasks.Where(t => !facts.TryGetValue(t.Task.Id, out var f) || Left12Rules.CalendarPasses(f.TagIds, f.TeamId, Tags, Team, teams)).ToList();
+        }
         var byDay = tasks.Where(t => t.Due is not null).GroupBy(t => t.Due!).ToDictionary(g => g.Key, g => g.ToList());
         var undated = tasks.Where(t => t.Due is null).ToList();
 

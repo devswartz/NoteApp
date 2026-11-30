@@ -18,6 +18,9 @@ internal static class AppSettings
         public bool CalendarWeek { get; set; }
         public bool CalendarEveryone { get; set; }
         public int CalendarStatus { get; set; }
+        /// <summary>The Calendar ribbon's Tags filter (tasks with any of these tags) and Team filter (a team id, or "none"; a team includes its subteams).</summary>
+        public List<string> CalendarTags { get; set; } = new();
+        public string? CalendarTeam { get; set; }
         /// <summary>Appearance, per device: the theme (hybrid, light, dark, system) and the accent colour key (blue ...).</summary>
         public string? Theme { get; set; }
         public string? Accent { get; set; }
@@ -72,6 +75,8 @@ internal static class AppSettings
 
     public static bool CalendarWeek { get => Load().CalendarWeek; set { Load().CalendarWeek = value; Save(); } }
     public static bool CalendarEveryone { get => Load().CalendarEveryone; set { Load().CalendarEveryone = value; Save(); } }
+    public static IReadOnlyList<string> CalendarTags { get => Load().CalendarTags; set { Load().CalendarTags = value.ToList(); Save(); } }
+    public static string? CalendarTeam { get => Load().CalendarTeam; set { Load().CalendarTeam = value; Save(); } }
     public static int CalendarStatus { get => Load().CalendarStatus; set { Load().CalendarStatus = value; Save(); } }
 
     public static string? Theme { get => Load().Theme; set { Load().Theme = value; Save(); } }

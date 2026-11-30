@@ -209,7 +209,7 @@ internal sealed class RibbonView : ThemedControl
             new("New", new Item[] { new("plus", "New task", Word: "New task") }),
             new("Navigate", new Item[] { new("calendar-days", "Today"), new("chevron-left", "Previous"), new("chevron-right", "Next") }),
             new("View", new Item[] { new("calendar-range", "Week", Pressed: CalendarMonthView.Week), new("calendar-days", "Month", Pressed: !CalendarMonthView.Week) }),
-            new("Filter", new Item[] { new("user", "Mine", Pressed: !CalendarMonthView.Everyone), new("users", "Everyone", Pressed: CalendarMonthView.Everyone), new("tag", "Tags", Menu: true), new("users-round", "Team", Menu: true) }),
+            new("Filter", new Item[] { new("user", "Mine", Pressed: !CalendarMonthView.Everyone), new("users", "Everyone", Pressed: CalendarMonthView.Everyone), new("tag", "Tags", Menu: true, Pressed: CalendarMonthView.Tags.Count > 0), new("users-round", "Team", Menu: true, Pressed: CalendarMonthView.Team is not null) }),
         },
         AppRoute.Settings => new Group[] { new("Settings", new Item[] { new("arrow-left", "Back", Word: "Back") }) },
         _ => NotesGroups(),
@@ -473,7 +473,7 @@ internal sealed class RibbonView : ThemedControl
             if (tip == "Draw") { b.AllowFocusOnInteraction = false; b.IsTabStop = false; b.Click += (_, _) => InkTool.Shared.ToggleBar(); }
             else if (tip == "Outline" && Route == AppRoute.Notes) { b.AllowFocusOnInteraction = false; b.IsTabStop = false; b.Click += (_, _) => OutlineRequested?.Invoke(b); }
             else if (Route == AppRoute.Notes && tip is "Page colour" or "Rule lines") ((Button)b).Flyout = PageMenu(tip);
-            else if (it.Menu && Route == AppRoute.Tasks) b.Click += (_, _) => MenuRequested?.Invoke(tip, b);
+            else if (it.Menu && Route is AppRoute.Tasks or AppRoute.Calendar) b.Click += (_, _) => MenuRequested?.Invoke(tip, b);
             else b.Click += (_, _) => Invoked?.Invoke(tip);
         }
         return b;
