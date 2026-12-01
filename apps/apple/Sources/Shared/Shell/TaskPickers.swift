@@ -524,6 +524,13 @@ private struct CustomRule: View {
         }
     }
 
+    /// The next four dates of the rule from its first one (the web's `previewOccurrences`, now in the core), or a dash.
+    private var nextDates: String {
+        let r = rule
+        let dates = previewOccurrences(rule: r, start: firstOccurrence(rule: r, from: anchor), limit: 4)
+        return dates.isEmpty ? "\u{2014}" : dates.joined(separator: ", ")
+    }
+
     private func chip(_ text: String, on: Bool, _ action: @escaping () -> Void) -> some View {
         let p = palette
         return Button(action: action) {
@@ -627,8 +634,11 @@ private struct CustomRule: View {
                     chip("Completion", on: basis == "completion") { basis = "completion" }
                 }
             }
-            Text(describeRecurrence(rule: rule, dueDate: anchor)).font(.web(13, 600)).foregroundStyle(p.text.color)
-                .padding(8).frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(describeRecurrence(rule: rule, dueDate: anchor)).font(.web(13, 600)).foregroundStyle(p.text.color)
+                Text("Next: " + nextDates).font(.web(12.5)).foregroundStyle(p.textMuted.color)
+            }
+            .padding(8).frame(maxWidth: .infinity, alignment: .leading)
                 .background(p.bgSubtle.color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             HStack(spacing: 8) {
                 Spacer(minLength: 0)
