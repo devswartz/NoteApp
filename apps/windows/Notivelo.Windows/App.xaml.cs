@@ -41,6 +41,7 @@ public partial class App : Application
             _ = HandleShareAsync(share, null);   // hands the item to the running app, then exits
             return;
         }
+        _ = Task.Run(Views.TextPdf.SweepStale);   // a crash may have left a print job's temp HTML behind
         var window = new MainWindow();
         _window = window;
         window.Activate();
