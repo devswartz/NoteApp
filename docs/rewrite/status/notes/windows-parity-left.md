@@ -1,0 +1,26 @@
+# Windows parity left (2026-12-01, after left20)
+
+Source: the Windows column of `docs/rewrite/PARITY.md` (163 rows). Every tick is "built, compiled, covered by CI offline UI tests"; none was run against a real server or on a real PC.
+
+**Totals**: 163 rows. 154 carry a tick; 5 of those ticks are partial (66, 180, 182, 236, 259) and count as not done here. So **149 fully done, 14 not fully done** (after ticking 181 in left20: 9 unticked before = 8 now). Of the 14: server 2, Store identity 4, device 2, Devon 5, buildable 1 (done in left20, row 181).
+
+| Row (PARITY line) | State | Class | Blocker |
+|---|---|---|---|
+| New-version prompt (66) | partly ticked | server | the update dialog is built; the feed `latest.json` needs native entries |
+| Self-updater (259) | partly ticked | server | same feed entries (and the Tauri minisign key stays); direct-download build only, not the Store package |
+| Push reminders with snooze (180) | partly ticked | Store identity | WNS channel built; needs the Entra object id and Microsoft mapping the package family name; server branch `server/windows-push-links` for the registration route |
+| App icon badge (182) | partly ticked | Store identity | tray count works; the taskbar badge needs package identity |
+| Share target (251) | not built | Store identity | an MSIX share-target declaration; the handler itself is buildable once packaged |
+| Home-screen Today widget (252) | not built | Store identity | a Windows widget provider needs a packaged app; also beyond today's Windows app (Devon: wanted?) |
+| Spellcheck (125) | partly (system text box only) | device | Windows spell-check API on the custom text view; needs a real PC to judge |
+| Opened pages editable offline, sync on reconnect (227) | not ticked | device | save state shows "Offline, changes kept" and cold-start offline works; editing offline and syncing on reconnect needs the core's offline queue checked against a real server and PC |
+| OneNote import (236) | partly ticked | Devon | web also says "start from the web app" (sign-in finishes in the browser); decision: keep the link-out as the design? |
+| Handwriting / ink (132) | not built | Devon | ink is on hold; returns on native pages (beyond parity) |
+| Admin stats (204) | not built | Devon | web-only today; does Windows need it? |
+| Windows Hello unlock (218) | not built | Devon | beyond today's Windows app; decide, then a real PC to test |
+| App lock with Windows Hello (220) | not built | Devon | same |
+| Local notifications (181) | ticked in left20 | buildable (done) | scheduled toasts already exist (`ReminderToasts`) |
+
+**Also true but inside ticked rows**: https `/w/` app links (row 63) wait for the server association file and Store identity; the text PDF and Print dialog were never exercised on a real PC; every UI-covered row ran only on the offline sample.
+
+**How close**: 149 of 163 rows are fully done in code (91 %); the 14 left need server feed entries (2), a Store package (4), a real PC (2) or Devon's decisions (5); nothing left is plain buildable work.
