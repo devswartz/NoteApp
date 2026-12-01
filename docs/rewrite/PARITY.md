@@ -248,7 +248,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 
 | Feature | iPad | iPhone | Mac | Windows | Android | Web | Notes |
 |---|---|---|---|---|---|---|---|
-| Share sheet / share target: Add as task, Save as note (Inbox section) | ● ✓ | ● ✓ | ○ | ● ✓ | ● | ○ | iOS ShareExtension + App Group `group.com.devswartz.notivelo`; Android SEND intent; Windows: uap:ShareTarget for text and links, packaged app only (left21) |
+| Share sheet / share target: Add as task, Save as note (Inbox section) | ● ✓ | ● ✓ | ○ | ○ | ● | ○ | iOS ShareExtension + App Group `group.com.devswartz.notivelo`; Android SEND intent; Windows: built in left21, pulled (its UI tests failed twice in CI), see windows.md |
 | Home-screen Today widget | ● ✓ | ● ✓ | ○ | ○ | ● | — | iOS TodayWidget (WidgetKit), Android `TodayWidgetProvider` |
 | Haptics | ● ✓ | ● ✓ | — | — | ● | — | native: haptic on task toggles in the task sheet and on a page's task circle (round 35); circle hit area unverified on device |
 | Keyboard-aware layout | ● ✓ | ● ✓ | — | — | ● | ◐ | `keyboardInset.ts` |
