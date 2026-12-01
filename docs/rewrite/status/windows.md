@@ -2,6 +2,46 @@
 
 Newest first. The overseeing session folds this into `docs/rewrite/STATUS.md`.
 
+## 2026-12-01: left22: Share target retry, spellcheck, ribbon fit with the Table group (branch `rewrite/windows-left22`, from `rewrite/native` b919db1)
+
+Not merged; pushed. No UI driven on this PC; CI built it and ran the unit and FlaUI tests. The XAML-free rules (ribbon: 6 tests, spell: 18 tests) were also run locally in scratch projects.
+
+**Built** (one commit per row, plus one review-fix commit)
+1. PARITY 251, Share target (retry, 47cfbc5): left21's code (eb039f6, 971aca8, fe0f840) re-applied. The cause of the two failed runs: the `share-dialog` StackPanel had an AutomationId but no Name, and a WinUI panel shows up in UI Automation only with a name (quick add's card and the delete-account dialog set one). It now has the Name "Share to Notivelo". Review findings from left21 fixed: the "Save as note" toast names the section used (`ShareRules.SavedTo`: Inbox, or the first section), and the second process calls `ReportCompleted` only after it has handed the item to the running app. Both `Left21Tests` pass.
+2. Ribbon overflow at 1182 px with the Table group (1de69cf): Windows now follows the web's `.ribbon.has-context` steps (`Text/Left22RibbonRules.cs`). Buttons are min 32 / padding 5 below 1440, 28 / 3 below 1280, and 21 / 1 with a 64 block button at 1023 and below. Other groups drop their words below 1600. Windows has buttons the web lacks (Table tools, Templates, Full width, Draw), so it steps tighter whenever its width estimate says the row won't fit. History and the chevron sit in their own grid column, so they are never drawn over the left groups; anything still too wide is clipped at the end of the left groups, as the web's `overflow-x: clip` does. The Table group gets the web's `.rb-context` frame (accent-soft tint, 2 pt accent top border, the name in accent 600). UI test `Left22RibbonTests` checks this at 1180 wide (Table tools ends before Draw; Draw is inside the window), and a CI shot `ribbon-table-1180` was taken.
+3. PARITY 125, spellcheck in page boxes (8ca61a0): `Controls/SpellChecker.cs` wraps Windows' COM `ISpellChecker` (spellcheck.h IIDs and vtables checked against the 10.0.26100 SDK header). It uses the UI language, then en-US; if anything fails, spellcheck turns off. `Controls/BoxTextView.Spell.cs`:
+   - Draws a red zig-zag (#E81123) under misspelled words in editable text lines.
+   - Skips code, links, inline code, atoms, URLs, emails, words with digits and ALL-CAPS words. It also skips the word the caret is in, and everything while text is being composed.
+   - The right-click menu gets up to 5 suggestions at the top, then Ignore and Add to dictionary.
+   - Marks are cached per render.
+
+   The rules are in `Text/Left22SpellRules.cs`. The box readout gains `spell=N|off`, and the UI test `Left22Tests` types misspelled words and passes on N >= 1 or on "off".
+
+**Not done**: nothing else on the list was buildable. Offline editing (227) needs a real PC and server. Push (180), the Today widget (252), OneNote import (236), ink (132), admin stats (204) and Windows Hello (218, 220) are out of scope for this batch.
+
+**Risks**
+- Share target: the real Share sheet path (an installed MSIX, a second process hand-off) has never run; only the `NOTIVELO_SHARE_TEXT` test hook has.
+- Spellcheck: never seen on screen. The UI test passes either on a count or on "off", so CI may not have exercised the COM checker. Look at the CI log or shot before trusting it. Marks also show in unfocused boxes, while browsers often mark only after the field has had focus.
+- Ribbon: the fit is an arithmetic estimate, not a measurement. At 1180 without a table it may step to "Snug" (min 32 / padding 5), because Windows' extra buttons make the row wider than the web's. This is a small difference from the 1180 reference shots. The contextual frame's negative margins may be clipped by its parent, so the tint might not reach the ribbon's edges (seen in no shot yet).
+
+**Pulled**: nothing.
+
+**CI (left22)**: final run 46738886793 (fc3dc44, `[checks]`): success on both jobs: build x64 + arm64 with 708 unit tests and MSIX, and 181 of 181 FlaUI UI tests, with look screenshots. Earlier runs 46735778989 and 46736861580 were cancelled by the next push.
+
+**Requested PARITY ticks (Windows column)**: 125 Spellcheck `◐` → `◐ ✓` (note: native spellcheck in page boxes, Windows' spell checker); 251 Share sheet / share target `○` → `○ ✓` (note: packaged MSIX only; tested through the offline test hook).
+
+**Core requests**: none.
+
+**Windows parity left (after left22; replaces the table in `notes/windows-parity-left.md`)**: 163 rows; if the two ticks above go in, 153 are fully done and 10 are not:
+- **Server feed** (2): 66 new-version prompt and 259 self-updater need native entries in `latest.json`.
+- **Store identity** (2): 180 push needs the Entra id and the package family mapping; 252 Today widget needs a packaged widget provider, and Devon has to decide whether it is wanted.
+- **Device** (1): 227 offline editing with sync on reconnect, which needs a real PC and server.
+- **Devon** (5): 236 OneNote import (keep the link-out?), 132 ink, 204 admin stats, 218 and 220 Windows Hello.
+- **Still open inside ticked rows**:
+  - The Notes ribbon Import has no "From OneNote…" (waiting on Devon).
+  - 182 badge and 251 share are untested on an installed package.
+  - Spellcheck has not been seen on a real PC.
+
 ## 2026-12-01: left21: taskbar badge, Share target, print temp cleanup (branch `rewrite/windows-left21`, from `rewrite/native` d859497)
 
 Not merged; pushed. No UI driven on this PC; CI builds and runs the FlaUI tests. The XAML-free rules (badge, share, print temp: 25 tests; the share rules were later reverted with the row) were run locally in a scratch project.
