@@ -16,9 +16,9 @@ internal sealed class FilterPopoverSpec
     public required Func<IReadOnlyCollection<string>> Get { get; init; }
     /// <summary>Replace the ticked values; the caller saves and redraws the list.</summary>
     public required Action<IReadOnlyList<string>> Set { get; init; }
-    /// <summary>"Include subteams": shown when this says true.</summary>
     /// <summary>Whether a ticked parent covers the rows under it (Team: only with Include subteams on); null: it does.</summary>
     public Func<bool>? CoverParents { get; init; }
+    /// <summary>"Include subteams": shown when this says true.</summary>
     public Func<bool>? SubteamsOffered { get; init; }
     public Func<bool>? Subteams { get; init; }
     public Action<bool>? SetSubteams { get; init; }
@@ -107,6 +107,7 @@ internal static class FilterPopover
             if (name.Length == 0 || e.OriginalSource is TextBox && name is "Home" or "End") return;
             var rows = list.Children.OfType<Button>().ToList();
             var cur = Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(host.XamlRoot) is Button fb ? rows.IndexOf(fb) : -1;
+            if (cur < 0 && name == "Up") return;   // Up from the search box or the buttons above does nothing
             var to = FilterPopoverRules.Step(rows.Count, cur, name);
             if (to < 0)
             {
