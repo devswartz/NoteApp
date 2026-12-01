@@ -148,14 +148,14 @@ public partial class App : Application
     public static string? LinkFromCopyData(IntPtr lParam) => TextFromCopyData(lParam, LinkData);
 
     /// <summary>The shared item in a WM_COPYDATA message from a second process that was started by the Share target.</summary>
-    public static Notivelo.Windows.Text.SharedItem? ShareFromCopyData(IntPtr lParam) => Notivelo.Windows.Text.ShareRules.FromWire(TextFromCopyData(lParam, ShareData, 400_000));
+    public static Notivelo.Windows.Text.SharedItem? ShareFromCopyData(IntPtr lParam) => Notivelo.Windows.Text.ShareRules.FromWire(TextFromCopyData(lParam, ShareData));
 
-    private static string? TextFromCopyData(IntPtr lParam, int id, int maxBytes = 4096)
+    private static string? TextFromCopyData(IntPtr lParam, int id)
     {
         try
         {
             var cd = Marshal.PtrToStructure<CopyData>(lParam);
-            if (cd.Id != (IntPtr)id || cd.Size <= 0 || cd.Size > maxBytes || cd.Data == IntPtr.Zero) return null;
+            if (cd.Id != (IntPtr)id || cd.Size <= 0 || cd.Size > 4096 || cd.Data == IntPtr.Zero) return null;
             return Marshal.PtrToStringUni(cd.Data, cd.Size / 2);
         }
         catch (Exception) { return null; }
