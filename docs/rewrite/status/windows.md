@@ -2,12 +2,40 @@
 
 Newest first. The overseeing session folds this into `docs/rewrite/STATUS.md`.
 
+## 2026-11-30: left13: box keys, code Copy, team colour, assignee counts, OneNote link-out, repeat stepping from the core (branch `rewrite/windows-left13`, from `rewrite/native` bac521a plus `rewrite/core-repeat` a31b61f)
+
+Not merged; pushed. No core change of ours (the merge brings `step_after` / `preview_occurrences` from `rewrite/core-repeat`). Rules: `Text/Left13Rules.cs` (unit tests: `Left13RulesTests.cs`); UI tests: `Left13Tests.cs` (written, not run here). `LookShots` untouched. Built and unit-tested locally (core built with `crates/nv-core/build-windows.sh`); nothing was driven with input on this PC. One commit per row.
+
+**Built**
+- **Arrow keys nudge a selected box** (PARITY 97 detail): 10 pt, Shift 1 pt, on a ruled page up/down a whole 28 pt line (the web's `nudge` / `nudgeOnGrid`); saved with `MoveBox`.
+- **Tab / Shift+Tab** move the box selection in reading order (`BoxKeyRules.Adjacent`); at either end the key does nothing.
+- **Enter** on a selected box edits it again (the box takes the keyboard; the selection goes).
+- **Code block Copy** (106 detail): the header's "Copy" copies the block's text and reads "Copied" for 1.2 s (`BoxTextView.Code.cs`). Box status gains `copies=N`.
+- **Team colour** (172 detail): the colour dot in Settings > Workspace > Teams is a button with the colour menu (`team-color-<slug>`, `team-color-<slug>-<hex>`; `RecolorTeam` over `recolor_team`).
+- **Assignee filter counts:** open-task counts on each person and each team heading in the Tasks ribbon's Assignee menu (the web's hints).
+- **OneNote import link-out (232):** Settings > Workspace has "Import from OneNote" with "Open in your browser" to the web Settings of this workspace (the sign-in and picker stay on the web). Row 236 ticked as the partial form it has today.
+- **Delete selects the neighbour** (next box, else the previous), as the web does.
+- **Repeat stepping from the core:** `Left12Rules.StepAfter` / `Preview` now call `NvCore.StepAfter` / `PreviewOccurrences`; the C# copy (NthWeekday, MonthDay, the loops) is deleted. The Left12 preview tests pass unchanged against the core.
+
+**Not done**
+- Web filter popover's search box, Is / Is not and bulk row; the menu still closes on each click.
+- Team move under another team and reorder: the web has no such control, so not built.
+- Toggle open/close, code language select, table column width and header column: the engine has no command.
+- Spellcheck, text PDF, `https://app.notiveloapp.com/w/...` app links (dev package identity; needs the Store identity and the server's association file), full width (no web setting), follow a collaborator.
+
+**Risks**
+- Pointer / key paths are untested on a real PC. The Copy test clicks at a scaled position in the sample box and checks the click counter, not the clipboard. The Tab and Delete tests assume box `a` sits above box `b` on the sample page.
+- Held arrow keys write one `MoveBox` per repeat (maybe one undo step each; not checked).
+- Enter puts the caret where the box last had it, not at the end as the web does.
+- The core-repeat branch's own native builds were still running when merged; re-merge if it changes.
+- Review (separate agent) found Input.cs converted to LF and an unguarded copy timer: both fixed.
+
 ## 2026-11-30: left12: assignee filter by team, repeat preview, deep links, calendar Tags and Team filters (branch `rewrite/windows-left12`, from `rewrite/native` 94a74414)
 
 Not merged; pushed. No core, server or `src/` change. Rules: `Text/Left12Rules.cs` (unit tests: `Left12RulesTests.cs`); UI tests: `Left12Tests.cs` (4, written not run here). `LookShots` untouched. Built with the core from another worktree (`-p:NvCoreDir=...`); nothing was driven with input on this PC.
 
 - **Tasks ribbon Assignee filter grouped by team (PARITY 164, filter part): built.** `TasksView.AssigneeMenu` (async: reads the teams first): Me, Someone else, Unassigned, then each team as a tickable heading with its people under it (subteams indented, a person in two teams under both, people in no team last). Ticking a heading ticks its people (the filter stores ids, never the team; the heading counts the subteams' people); a half-ticked heading shows a minus. Reuses `Left11Rules.GroupAssignees`. `MenuEntry` got `Indent` and `Partial`. Ids: `menu-assignee-team-<slug>`, `menu-assignee-<id>` (`-2` for a second row). The web's open-task counts and search box are not built; the menu stays a plain menu and closes on each click (the web's stays open).
-- **Custom repeat preview (PARITY 169): built.** "Next: " and the next four dates as ISO dates (as the web writes them), under the summary (`custom-preview`). The core has only `first_occurrence`, so the stepping is a C# port of the web's `stepAfter` / `previewOccurrences` (`Left12Rules.Preview`); the first date still comes from the core.
+- **Custom repeat preview (PARITY 169): built.** "Next: " and the next four dates as ISO dates (as the web writes them), under the summary (`custom-preview`). The dates come from the core's `PreviewOccurrences` (since left13; `Left12Rules.Preview`); the first date comes from `FirstOccurrence`.
 - **Deep links (PARITY 63): built for `notivelo://`.** `Left12Rules.ParseLink` reads the forms of the web and the Mac (`notivelo://page/<id>`, `notivelo://w/<ws>/p/<page>`, `/tasks/<view>[?task=<id>]`, `/settings`, `/trash`, `/notes`, and the same paths on an http(s) address). `Package.appxmanifest` registers the `notivelo` protocol; `App.OnLaunched` takes the link from the protocol activation (or the command line); a second launch passes it to the running window by `WM_COPYDATA` (the existing single-instance mutex) and exits; `ShellView.FollowLink` switches workspace (toast when it is not one of yours), then opens the page, task, list, settings or trash. A link given before sign-in or before the workspaces load waits. Not built: Windows app links for `https://app.notiveloapp.com/w/...` (needs the server's association file and the package's app-uri-handler; left to Devon / server). A `notivelo://page/<id>` link opens in the current workspace (the core has no page-to-workspace lookup; the web asks the server).
 - **Calendar Tags and Team filters (PARITY 161 filters): built.** The ribbon's Tags (any of the ticked) and Team (one, or No team; a team includes its subteams) menus now filter the calendar and its No date tray, with "Remove ... filter"; the buttons show pressed while on. Kept on this device (`AppSettings.CalendarTags` / `CalendarTeam`). Before, these menus opened the Tasks filters.
 - **CI history:** run 46518720220 failed 2 of the 4 new UI tests: the Calendar's Tags/Team menus never opened (the ribbon wired menu buttons only for the Tasks route) and the launch link was followed before the shell was on screen. aa062c1 fixed both (run 46523911987); that run still failed the launch-link test, because the harness's `Launch` waited for the offline test page's boxes, which a link that opens a task sheet on the Tasks route never shows. 62483e2 makes `Launch` skip that wait when given arguments. The app code was not at fault in the last failure.
@@ -99,7 +127,9 @@ For a fresh session taking over the Windows stream. The newest dated section bel
   - A few unchecked look items are listed in the dated sections.
   - Nothing has run against a real server or on Devon's PC.
 
-## Parity left (Windows, 2026-11-24; updated after left12)
+## Parity left (Windows, 2026-11-24; updated after left13)
+
+**Left13 (2026-11-30, `rewrite/windows-left13`)**: box keys (arrows, Tab, Enter, Delete neighbour), code Copy, team colour, assignee counts, OneNote link-out (232, tick as partial) and repeat stepping from the core. See the left13 section above. **Next:** a text PDF (126, 127), the rest of rule lines (120), spellcheck (121), Windows app links for `/w/...` (Store identity + server file).
 
 **Left12 (2026-11-30, `rewrite/windows-left12`) built**: the Tasks ribbon's Assignee filter grouped by team, the custom repeat's four-date preview, `notivelo://` deep links (63; Windows tick, app links for web addresses wait for the server's association file) and the Calendar's Tags and Team filters. See the left12 section above. **Next:** a text PDF (126, 127), the rest of rule lines (120), spellcheck (121), the OneNote import link-out (232), Windows app links for `/w/...` (Devon / server).
 
