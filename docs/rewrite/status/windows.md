@@ -49,6 +49,29 @@ Not merged; pushed. Unit-tested locally for the XAML-free rules (updater, push, 
 **Pulled**: nothing.
 
 **CI (left18)**: final run 46667489767 (bac1216, with the review fixes): success on both jobs (build x64 + arm64 with unit tests and MSIX; FlaUI UI tests). No new look state was added, so no new look shot.
+## 2026-12-01: left17: look harness repair, rule grid, Store identity, full width, text PDF (branch `rewrite/windows-left17`, from `rewrite/native` bec1ba9)
+
+Not merged; pushed. Nothing built or run on this PC (no core); CI only.
+
+**Built** (one commit each)
+1. Look harness: the real cause was that box a and box b exist only on the sample's "UI test" page (the page the app starts on, not in the page tree): after any page row is opened there is no way back, and the table steps' Undo took a box out of the page. Now the box steps (box-selected, remote-caret, table, table-merged, rule-grid, full-width, code-language) run first on the pristine page, tables are deleted from the Table tools menu and the code block by Backspace (no Undo), `OpenSettings(section)` waits for the section row (delete account was looking at Profile; it is on Security), a failed step logs the boxes on screen (`Diag`). Teams already existed in Windows (`settings-section-ws-teams`); `workspace-teams-colour` is the second team shot. All shots now exist (run 46688212887, no look-log.txt). Seen: code-language shows the block header "Auto-detect" but the click that should open the language menu missed, so there is no open-menu shot; full-width shows no change on the sample page (its boxes are not wide boxes).
+2. Rule grid against `ipad-landscape/page-settings-and-ink.png`: line colour (15 % of 70,110,180) and 28 pitch already matched; vertical lines were 15 pt off (now 12 in, like the web's 293, 321 from an edge at 281) and stopped 40 pt short of the page edge (layer runs into the article padding).
+3. Last-column drag: the web (prosemirror-tables) sets the table width to the sum when every column has a width, else 100 % with 25 pt minimum per free column. Windows already summed; the free-column minimum was 60, now 25. Unit tests.
+4. Store identity: `apps/windows/Notivelo.Identity.props` holds Name `DevonSwartzentruber.Notivelo`, Publisher `CN=47C1457D-FBF6-4F10-92B4-7A37AB47374C`, PublisherDisplayName `Devon Swartzentruber`; `Package.appxmanifest.template` + target `NvGenerateManifest` write `obj/generated/Package.appxmanifest` (packaged builds only). CI has NO certificate (unsigned sideload MSIX), so nothing to regenerate; the sed that added the unsigned OID is replaced by `-p:NvUnsignedSideload=true`. A Store package must be built without that property and signed by the Store. Server note: `docs/rewrite/status/notes/windows-store-identity.md` (server agent).
+5. Full width (PARITY 122, native-only, Devon 2026-12-01): per-device `AppSettings.FullWidth`; ribbon View > Full width and Settings > Appearance; wide boxes use canvas width minus x instead of 819.
+6. Text PDF (126, 127): `PrintHtmlDoc` (job to HTML, pure) + `TextPdf` (short-lived WebView2, `PrintToPdfAsync`). Export as PDF uses it; handwriting pages and no WebView2 runtime fall back to the picture PDF. Offline test mode keeps the picture PDF unless `NOTIVELO_TEST_TEXTPDF=1` (`Left17Tests`).
+Also ticked 57 and 110 (done in earlier batches).
+
+**Not done**
+- The Print dialog (and Microsoft Print to PDF through it) still prints pictures; no page-number footer in the text PDF.
+- Full width does not resize read-only boxes until the page rebuilds; the Settings toggle does not refresh the ribbon's pressed state.
+- Spellcheck (121, real PC).
+
+**Parity left**: new-version prompt and self-updater (66, 258); AppUriHandler hosts (https `/w/` links) and WNS channel registration: next batch left18, waiting on the server branch `server/windows-push-links`.
+
+**Risks**: manifest generation and WebView2 printing are checked by reading and CI only; WebView2 runtime needed for text PDF. Review agent found: the generated manifest broke `WindowsPackageType=None` builds (fixed, 1a2fa2b).
+
+**Pulled**: nothing. Final run: see the report (build-only runs 46667739489 and 46688212887 green).
 
 ## 2026-12-01: left16: code language, column width, rule-line grid, Assigned by, follow, workspace export/import, error reports (branch `rewrite/core-windows-left16`, from `rewrite/native` 1df04e2 plus `rewrite/apple-left14` merged)
 
