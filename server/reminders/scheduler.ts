@@ -20,6 +20,7 @@ import { getSettings } from './settings.ts';
 import { emailChannel } from './email.ts';
 import { apnsChannel } from './apns.ts';
 import { fcmChannel } from './fcm.ts';
+import { wnsChannel } from './wns.ts';
 import { mailConfigured } from '../mail.ts';
 import { vapidPublicKey, webPushChannel } from './push.ts';
 import type { DeliveryChannel, Notice } from './channels.ts';
@@ -28,7 +29,7 @@ export const CATCH_UP_MS = 12 * 3600_000;
 
 /** Every channel; each skips itself when its env vars aren't set. */
 export function defaultChannels(): DeliveryChannel[] {
-  return [webPushChannel(), emailChannel(), apnsChannel(), fcmChannel()];
+  return [webPushChannel(), emailChannel(), apnsChannel(), fcmChannel(), wnsChannel()];
 }
 
 export interface SchedulerOptions {

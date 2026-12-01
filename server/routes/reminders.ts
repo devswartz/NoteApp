@@ -110,7 +110,7 @@ reminderRoutes.delete(
   }),
 );
 
-// Native app push tokens (Phase 3): { platform: 'ios' | 'android', token }.
+// Native app push tokens (Phase 3): { platform: 'ios' | 'android' | 'windows', token } (windows: token = the WNS channel URI; re-posting is an upsert).
 reminderRoutes.post(
   '/notifications/devices',
   h((req) => {

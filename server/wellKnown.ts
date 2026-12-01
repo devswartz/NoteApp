@@ -3,7 +3,9 @@
 //   /.well-known/apple-app-site-association   iOS universal links  (needs APNS_TEAM_ID or APPLE_TEAM_ID)
 //   /.well-known/assetlinks.json              Android app links    (needs ANDROID_CERT_SHA256)
 //
-// Both are public (no auth), served as application/json without redirects, and
+//   /.well-known/windows-app-web-link         Windows apps-for-websites (always served: the PFN is a constant below)
+//
+// All are public (no auth), served as application/json without redirects, and
 // 404 until configured. Only in-app paths under /w/ are claimed, so login and
 // API URLs always stay in the browser. See docs/MOBILE.md.
 //
@@ -17,10 +19,30 @@
 //
 // Any other /.well-known path is a plain 404, never the web app's HTML. Served on every host,
 // REDIRECT_HOSTS included (server/redirectHosts.ts never redirects /.well-known).
+import crypto from 'node:crypto';
 import { Router } from 'express';
 import { oauthWellKnownRoutes } from './oauth/routes.ts';
 
 export const DEFAULT_APP_ID = 'com.devswartz.notivelo';
+
+// Windows app identity: the ONE place the package family name lives. Name and Publisher are the values in the
+// Windows app's Package.appxmanifest <Identity>; the PFN is derived from them (docs/rewrite/status/notes/windows-store-identity.md).
+export const WINDOWS_PACKAGE_NAME = 'DevonSwartzentruber.Notivelo';
+export const WINDOWS_PUBLISHER = 'CN=47C1457D-FBF6-4F10-92B4-7A37AB47374C';
+
+const CROCKFORD = '0123456789abcdefghjkmnpqrstvwxyz';
+/** Publisher id: SHA-256 of the UTF-16LE publisher string, first 8 bytes, base32 (Crockford, lowercase), 13 chars. */
+export function windowsPublisherId(publisher: string): string {
+  const h = crypto.createHash('sha256').update(Buffer.from(publisher, 'utf16le')).digest().subarray(0, 8);
+  let bits = '';
+  for (const b of h) bits += b.toString(2).padStart(8, '0');
+  bits = bits.padEnd(65, '0'); // 64 bits -> 13 groups of 5
+  let out = '';
+  for (let i = 0; i < 65; i += 5) out += CROCKFORD[parseInt(bits.slice(i, i + 5), 2)];
+  return out;
+}
+export const windowsPfn = (name: string, publisher: string) => `${name}_${windowsPublisherId(publisher)}`;
+export const WINDOWS_PFN = windowsPfn(WINDOWS_PACKAGE_NAME, WINDOWS_PUBLISHER);
 
 export interface WellKnownConfig {
   teamId: string | null;
@@ -59,6 +81,11 @@ export function appleAppSiteAssociation(c: WellKnownConfig) {
   };
 }
 
+/** Windows apps-for-websites file: https://learn.microsoft.com/en-us/windows/apps/develop/launch/web-to-app-linking */
+export function windowsAppWebLink(pfn = WINDOWS_PFN) {
+  return [{ packageFamilyName: pfn, paths: ['/w/*'], excludePaths: [] as string[] }];
+}
+
 export function assetLinks(c: WellKnownConfig) {
   if (!c.androidCerts.length) return null;
   return [
@@ -84,6 +111,7 @@ export function wellKnownRoutes(config: () => WellKnownConfig = wellKnownConfig)
     res.type('application/json').send(JSON.stringify(body));
   };
   r.get('/apple-app-site-association', (_req, res) => void send(appleAppSiteAssociation(config()), res));
+  r.get('/windows-app-web-link', (_req, res) => void send(windowsAppWebLink(), res)); // no .json suffix, per Microsoft
   r.get('/assetlinks.json', (_req, res) => void send(assetLinks(config()), res));
   r.get('/openai-apps-challenge', (_req, res) => {
     const token = openaiAppsChallenge();
