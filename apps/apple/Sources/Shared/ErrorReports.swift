@@ -31,6 +31,7 @@ final class ErrorReports: NSObject, MXMetricManagerSubscriber {
         DispatchQueue.main.async {
             let kept = Self.pending() + found
             UserDefaults.standard.set(Array(kept.suffix(Self.limit)), forKey: Self.key)
+            NotificationCenter.default.post(name: .errorReportsPending, object: nil)
         }
     }
 
@@ -41,7 +42,7 @@ final class ErrorReports: NSObject, MXMetricManagerSubscriber {
     /// Send what is kept (once signed in); a report is dropped after the server answers, kept when the network was down.
     @MainActor func flush(_ session: SessionModel) {
         let list = Self.pending()
-        guard !list.isEmpty, !session.preview, session.phase == .signedIn else { return }
+        guard !list.isEmpty, !session.preview, session.phase == .signedIn, !session.offlineRestore else { return }
         UserDefaults.standard.removeObject(forKey: Self.key)
         let version = Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String
         #if os(iOS)
@@ -52,10 +53,15 @@ final class ErrorReports: NSObject, MXMetricManagerSubscriber {
         for report in list {
             session.call({ try $0.reportClientError(kind: "error", message: report["message"] ?? "Crash", stack: report["stack"],
                                                     source: "metrickit", version: version, userAgent: agent) }) { result in
-                if case let .failure(e) = result, SettingsMessage.isOffline(e) {
+                if case let .failure(e) = result, e is CancellationError || SettingsMessage.isOffline(e) {
                     UserDefaults.standard.set(Array((Self.pending() + [report]).suffix(Self.limit)), forKey: Self.key)
                 }
             }
         }
     }
+}
+
+extension Notification.Name {
+    /// MetricKit delivered a diagnostic after the shell appeared: send it now.
+    static let errorReportsPending = Notification.Name("errorReportsPending")
 }

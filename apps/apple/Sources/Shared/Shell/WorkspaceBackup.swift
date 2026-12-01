@@ -69,8 +69,12 @@ struct WorkspaceBackupCard: View {
         guard busy == nil else { return }
         let scoped = url.startAccessingSecurityScopedResource()
         defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-        guard let data = try? Data(contentsOf: url), !data.isEmpty else {
+        guard let data = try? Data(contentsOf: url, options: .mappedIfSafe), !data.isEmpty else {
             shell.say("That file couldn’t be read.")
+            return
+        }
+        guard data.count <= 100 * 1024 * 1024 else {
+            shell.say("That file is larger than 100 MB.")
             return
         }
         busy = .importing
