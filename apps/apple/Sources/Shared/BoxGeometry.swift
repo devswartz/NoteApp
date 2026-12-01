@@ -230,3 +230,14 @@ final class LiveBoxGeometry: BoxGeometryStore {
         }
     }
 }
+
+/// A page with rule lines or a grid on keeps its boxes on the lines: a moved box's top lands on a whole line (the web's
+/// `snapY`, `canvasGeom.ts`: nearest 28 pt, never negative). With the rules off nothing changes.
+enum RuleSnap {
+    static let unit = 28.0
+
+    static func y(_ y: Double, rules: String?) -> Double {
+        guard rules == "lines" || rules == "grid" else { return y }
+        return max(0, (y / unit).rounded() * unit)
+    }
+}
