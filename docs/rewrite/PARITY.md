@@ -119,7 +119,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Word-style multi-selection (Ctrl/⌘ + click/drag/double-click lines) | ● ✓ | — | ● ✓ | ● ✓ | — | ● | native (round 37, compiled only): Cmd-click (iPad hardware keyboard, Mac), Cmd-drag, double and triple click on the Mac, Delete, Cut, Copy, Tab, Option-Shift-Up/Down, handle drag, Escape; `linePicks*.ts` |
 | Copy keeps formatting; paste rich text and Markdown | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `clipboardOut.ts`, `markdownUtils.ts` |
 | Outline / table of contents beside long pages | ● ✓ | ○ | ● ✓ | ● ✓ | ○ | ● | `Outline.tsx` *(verify phone)* |
-| Full width option | ● | — | ● | ● | — | ● | |
+| Full width option | ● | — | ● | ● ✓ | — | ● | native-only, Devon 2026-12-01 (a per-device View setting kept in local settings: off is today's look, on lets the canvas use the window width; Windows: left17, ribbon View group and Settings > Appearance; Apple/Mac/iPad in the Apple batch) |
 | Page colour | ● ✓ | ● | ● ✓ | ● ✓ | ● | ● | syncs, in templates and versions; native: ribbon Page group menus (iPad, Mac); iPhone has no ribbon, so not ticked (round 34) |
 | Rule lines / grid with snapping | ● ✓ | ● | ● ✓ | ● ✓ | ● | ● | `ruleGrid.ts`; native: ribbon Page group menus (iPad, Mac); iPhone not ticked; boxes snap to the lines when dragged (round 39); Windows (left16): text and blocks sit on the 28 pt lines inside boxes (pitch, headings two units, blocks padded to whole units) |
 | Spellcheck | ● | ● | ● ✓ | ◐ | ● | ● | Mac app: native spelling (`spelling.rs`); else system/browser |

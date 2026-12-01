@@ -272,6 +272,7 @@ internal sealed partial class PageView : ThemedControl
         // the canvas surface: clicks on it make a box (the web's click-to-create); highlighters sit under the boxes, pens over them
         var canvas = new Canvas { Height = surfaceH, Margin = new Thickness(40, 15, 0, 0), Background = new SolidColorBrush(Colors.Transparent) };
         _surface = canvas;
+        canvas.SizeChanged += (_, e) => { if (AppSettings.FullWidth && Math.Abs(e.NewSize.Width - e.PreviousSize.Width) > 0.5) ApplyFullWidth(); };
         canvas.PointerPressed += OnSurfacePressed;
         canvas.RightTapped += OnSurfaceRightTapped;
         // the ink layers are made when the page has ink (a canvas control per layer)
@@ -701,9 +702,25 @@ internal sealed partial class PageView : ThemedControl
         public void SetTitle(string id, string title) => _titles[id] = title;
     }
 
+    /// <summary>A wide box is 819 pt, or with View > Full width (kept on this device) everything right of where it starts, to the canvas's right edge (the web's wideWidth).</summary>
+    private double BoxWidthOf(CanvasBox box)
+    {
+        if (!box.Wide) return box.Width;
+        var w = _surface?.ActualWidth ?? 0;
+        return AppSettings.FullWidth && w > 0 ? Notivelo.Windows.Text.FullWidthRules.WideWidth(box.X, w, 819) : 819;
+    }
+
+    /// <summary>The View > Full width setting changed, or the canvas was resized: wide boxes are laid out again at their width.</summary>
+    internal void ApplyFullWidth()
+    {
+        foreach (var (_, f) in _frames)
+            if (f.Box is { Wide: true } box && f.Parent is not null)
+                f.SetGeometry(box.X, Notivelo.Windows.Text.PageSettingsRules.BoxY(box.Y, _rules), BoxWidthOf(box));
+    }
+
     private UIElement Box(CanvasBox box)
     {
-        var width = box.Wide ? 819 : box.Width;
+        var width = BoxWidthOf(box);
         if (box.Field is not null && _views.TryGetValue(box.Field, out var view))
         {
             // the view lives in its own host border inside a frame (chrome: hover border, move bar, width handle), which moves into each rebuilt canvas
@@ -749,7 +766,7 @@ internal sealed partial class PageView : ThemedControl
             if (box.Field is not null && _frames.TryGetValue(box.Field, out var f))
             {
                 f.Box = box;
-                f.SetGeometry(box.X, Notivelo.Windows.Text.PageSettingsRules.BoxY(box.Y, _rules), box.Wide ? 819 : box.Width);
+                f.SetGeometry(box.X, Notivelo.Windows.Text.PageSettingsRules.BoxY(box.Y, _rules), BoxWidthOf(box));
                 Canvas.SetZIndex(f, rank[box]);
             }
         if (_surface is not null)

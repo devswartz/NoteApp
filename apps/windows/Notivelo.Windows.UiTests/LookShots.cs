@@ -347,6 +347,11 @@ public class LookShots
             Invoke("ribbon-rule-lines"); Invoke("rule-lines-lines"); Settle(900); Snap("rule-lines");
             Invoke("ribbon-rule-lines"); Invoke("rule-lines-none"); Settle(300);
         }, canvas: true);
+        Step("full-width", () =>   // left17: View > Full width on (the ribbon's View group): the wide box runs to the window's right edge; off again after the shot
+        {
+            Invoke("ribbon-full-width"); Settle(900); Snap("full-width");
+            Invoke("ribbon-full-width"); Settle(300);
+        }, canvas: true);
         Step("assigned-by", () =>   // left16: the Assigned by filter popover (More filters)
         {
             Find("rail-tasks")!.Click(); Settle(500); Invoke("ribbon-all-tasks"); Settle(500);
