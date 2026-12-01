@@ -142,6 +142,8 @@ public sealed partial class ShellView : UserControl
         // System follows Windows' light / dark setting live
         _ui.ColorValuesChanged += (_, _) => DispatcherQueue.TryEnqueue(() => { if (_theme == ThemeMode.System) ApplyTheme(); });
         _offlineTimer.Tick += (_, _) => UpdateOffline();
+        Loaded += (_, _) => AppSettings.FullWidthChanged += OnFullWidthChanged;
+        Unloaded += (_, _) => AppSettings.FullWidthChanged -= OnFullWidthChanged;
         Loaded += (_, _) => { _offlineTimer.Start(); UpdateOffline(); };
         // a fresh launch has no focused element, so the shell's shortcuts (Ctrl+P, Ctrl+K ...) would go nowhere: give the first control the keyboard
         Loaded += (_, _) => DispatcherQueue.TryEnqueue(() =>
@@ -255,10 +257,10 @@ public sealed partial class ShellView : UserControl
     /// <summary>View > Full width (native only, per device; the ribbon's View group and Settings > Appearance).</summary>
     internal void SetFullWidth(bool on)
     {
-        AppSettings.FullWidth = on;
-        _page.ApplyFullWidth();
-        _ribbon.Refresh();
+        AppSettings.FullWidth = on;   // the change notification below re-lays the page and refreshes the ribbon
     }
+
+    private void OnFullWidthChanged() { _page.ApplyFullWidth(); _ribbon.Refresh(); }
 
     /// <summary>Print task view (the ribbon's Print, Ctrl+P): the list as it is laid out, through Windows' print dialog.</summary>
     private void PrintTasks()

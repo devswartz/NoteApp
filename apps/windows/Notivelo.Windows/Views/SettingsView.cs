@@ -160,7 +160,10 @@ internal sealed partial class SettingsView : ThemedControl
         var full = new ToggleSwitch { OnContent = "Full width", OffContent = "Full width", IsOn = AppSettings.FullWidth };
         AutomationProperties.SetAutomationId(full, "settings-full-width");
         AutomationProperties.SetName(full, "Full width");
-        full.Toggled += (_, _) => { AppSettings.FullWidth = full.IsOn; PageView.Current?.ApplyFullWidth(); };
+        full.Toggled += (_, _) => AppSettings.FullWidth = full.IsOn;
+        Action sync = () => { if (full.IsOn != AppSettings.FullWidth) full.IsOn = AppSettings.FullWidth; };   // the ribbon's View > Full width moves this switch too
+        full.Loaded += (_, _) => { AppSettings.FullWidthChanged += sync; sync(); };
+        full.Unloaded += (_, _) => AppSettings.FullWidthChanged -= sync;
         p.Children.Add(full);
         return p;
     }

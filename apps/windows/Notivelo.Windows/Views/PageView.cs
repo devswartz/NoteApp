@@ -281,6 +281,7 @@ internal sealed partial class PageView : ThemedControl
         UpdateInk(page);
         _firstBox = page.Boxes.FirstOrDefault();
         var rank = page.Boxes.OrderBy(b => b.Z).Select((b, i) => (b, i)).ToDictionary(x => x.b, x => x.i);
+        _readOnlyBoxes.Clear();
         foreach (var box in page.Boxes) { var el = Box(box); Canvas.SetZIndex(el, rank[box]); canvas.Children.Add(el); }
         canvas.Children.Add(NewHandle());
         canvas.Children.Add(NewDropLine());
@@ -716,7 +717,12 @@ internal sealed partial class PageView : ThemedControl
         foreach (var (_, f) in _frames)
             if (f.Box is { Wide: true } box && f.Parent is not null)
                 f.SetGeometry(box.X, Notivelo.Windows.Text.PageSettingsRules.BoxY(box.Y, _rules), BoxWidthOf(box));
+        // read-only boxes (no editing view) are plain borders: widened at once too, no wait for a page rebuild
+        foreach (var (b, box) in _readOnlyBoxes)
+            if (box.Wide && b.Parent is not null) b.Width = BoxWidthOf(box);
     }
+
+    private readonly List<(Border Border, CanvasBox Box)> _readOnlyBoxes = new();
 
     private UIElement Box(CanvasBox box)
     {
@@ -752,6 +758,7 @@ internal sealed partial class PageView : ThemedControl
         };
         Canvas.SetLeft(b, box.X);
         Canvas.SetTop(b, Notivelo.Windows.Text.PageSettingsRules.BoxY(box.Y, _rules));
+        _readOnlyBoxes.Add((b, box));
         return b;
     }
 
