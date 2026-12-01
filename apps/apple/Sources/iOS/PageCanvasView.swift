@@ -68,6 +68,8 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     private var titleAttrs: [NSAttributedString.Key: Any] = [:]
     private let subLabel = UILabel()
     private let addIcon = UILabel()
+    /// Phones: "Add a text box" under the stacked boxes (the web's `.canvas-add-box`, CanvasEditor.tsx), for those who can edit.
+    private let addBoxLabel = UILabel()
     private var palette = Palette.light
     private var paletteKey = ""
     var decor: [String: TaskDecor] = [:]
@@ -172,6 +174,8 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         surface.addSubview(titleHint)
         surface.addSubview(subLabel)
         surface.addSubview(addIcon)
+        addBoxLabel.isHidden = true
+        surface.addSubview(addBoxLabel)
         doubleTap.addTarget(self, action: #selector(toggleZoom(_:)))
         doubleTap.numberOfTapsRequired = 2
         addGestureRecognizer(doubleTap)
@@ -491,6 +495,16 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             maxY = max(maxY, frame.maxY)
         }
         PageBottom.y = stacked || boxes.isEmpty ? nil : Double(maxY - oy)
+        // Phones: "Add a text box" (margin-top 4, a hairline, padding-top 14; the button's own padding 4 8 4 2).
+        let showAddBox = stacked && host != nil && onRename != nil
+        addBoxLabel.isHidden = !showAddBox
+        if showAddBox {
+            addBoxLabel.attributedText = addBoxText()
+            let fit = addBoxLabel.sizeThatFits(CGSize(width: 400, height: 60))
+            let top = separators.last.map { $0 + 1 + 14 - 4 } ?? phoneOriginNow
+            addBoxLabel.frame = CGRect(x: 20 - 2, y: top, width: fit.width + 10, height: fit.height + 8)
+            maxY = max(maxY, addBoxLabel.frame.maxY)
+        }
         surface.separators = separators
         surface.separatorColor = palette.border
         surface.separatorInset = 20
@@ -531,6 +545,10 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         if !addIcon.isHidden, host != nil, let onIcon, addIcon.frame.insetBy(dx: -6, dy: -4).contains(p) {
             let r = convert(addIcon.frame, from: surface)
             onIcon(CGRect(x: r.minX - contentOffset.x, y: r.minY - contentOffset.y, width: r.width, height: r.height))
+            return
+        }
+        if !addBoxLabel.isHidden, addBoxLabel.frame.insetBy(dx: -6, dy: -8).contains(p) {
+            addBoxBelow()
             return
         }
         // A task's fold arrow (in the gutter, outside the box's own frame).
@@ -692,6 +710,25 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             surface.bringSubviewToFront(view)
             EditorFocus.shared.set(nil)
         }
+    }
+
+    /// Phones' "Add a text box": a new box 24 px under the lowest one (the web's `boxBelow`; heights as drawn here), opened
+    /// in the editor. Stacked, it shows last.
+    private func addBoxBelow() {
+        let bottom = boxes.reduce(0.0) { m, b in max(m, b.y + Double(boxViews[b.id]?.contentHeight ?? 40)) }
+        let y = boxes.isEmpty ? 0 : bottom + 24
+        createBox(at: CGPoint(x: Self.originX, y: originYNow + 12 + CGFloat(y)))
+    }
+
+    private func addBoxText() -> NSAttributedString {
+        let s = NSMutableAttributedString()
+        if let plus = UIImage.lucide("plus", size: 15, color: palette.textMuted) {
+            let a = NSTextAttachment(image: plus)
+            a.bounds = CGRect(x: 0, y: -2.5, width: 15, height: 15)
+            s.append(NSAttributedString(attachment: a))
+        }
+        s.append(NSAttributedString(string: "  Add a text box", attributes: [.font: WebType.ui(13), .foregroundColor: palette.textMuted]))
+        return s
     }
 
     /// The server refused a box change (the store has taken it back): say so and draw the page as it is.
