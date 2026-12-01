@@ -104,6 +104,20 @@ public class Left15RulesTests
     }
 
     [Fact]
+    public void Arrow_keys_step_through_the_popover_rows_without_wrapping()
+    {
+        var step = (int count, int cur, string key) => Notivelo.Windows.Text.FilterPopoverRules.Step(count, cur, key);
+        Assert.Equal(0, step(3, -1, "Down"));
+        Assert.Equal(2, step(3, -1, "Up"));
+        Assert.Equal(1, step(3, 0, "Down"));
+        Assert.Equal(2, step(3, 2, "Down"));       // the last row stays
+        Assert.Equal(-1, step(3, 0, "Up"));        // off the top: the search box (or nothing)
+        Assert.Equal(0, step(3, 2, "Home"));
+        Assert.Equal(2, step(3, 0, "End"));
+        Assert.Equal(-1, step(0, -1, "Down"));
+    }
+
+    [Fact]
     public void Source_is_not_is_written_and_read_by_saved_views()
     {
         var s = new TaskViewState { SourceNot = true };

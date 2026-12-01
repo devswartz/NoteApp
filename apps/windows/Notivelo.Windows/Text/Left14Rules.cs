@@ -75,6 +75,21 @@ internal static class FilterPopoverRules
         return false;
     }
 
+    /// <summary>Where Up / Down / Home / End take the keyboard among the popover's rows: the new index, or -1 when the key does nothing (the list is empty, or Up on the first row).
+    /// From outside the list (<paramref name="current"/> -1) Down goes to the first row and Up to the last.</summary>
+    public static int Step(int count, int current, string key)
+    {
+        if (count <= 0) return -1;
+        switch (key)
+        {
+            case "Home": return 0;
+            case "End": return count - 1;
+            case "Down": return current < 0 ? 0 : Math.Min(count - 1, current + 1);
+            case "Up": return current < 0 ? count - 1 : current == 0 ? -1 : current - 1;
+            default: return -1;
+        }
+    }
+
     /// <summary>Include subteams is offered once a ticked team has subteams (the web's hasSubteams).</summary>
     public static bool OffersSubteams(IReadOnlyCollection<string> ticked, IEnumerable<(string Id, string? ParentId)> teams) => teams.Any(t => t.ParentId is not null && ticked.Contains(t.ParentId));
 }

@@ -100,6 +100,22 @@ internal static class FilterPopover
         }
         root.Children.Add(bulk);
         var list = new StackPanel();
+        // arrow keys walk the rows (Tab still reaches the buttons above): Down from the search box goes to the first row, Up from the first row to the search box
+        root.AddHandler(UIElement.KeyDownEvent, new Microsoft.UI.Xaml.Input.KeyEventHandler((_, e) =>
+        {
+            var name = e.Key switch { global::Windows.System.VirtualKey.Down => "Down", global::Windows.System.VirtualKey.Up => "Up", global::Windows.System.VirtualKey.Home => "Home", global::Windows.System.VirtualKey.End => "End", _ => "" };
+            if (name.Length == 0 || e.OriginalSource is TextBox && name is "Home" or "End") return;
+            var rows = list.Children.OfType<Button>().ToList();
+            var cur = Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(host.XamlRoot) is Button fb ? rows.IndexOf(fb) : -1;
+            var to = FilterPopoverRules.Step(rows.Count, cur, name);
+            if (to < 0)
+            {
+                if (name == "Up" && cur == 0 && root.Children.OfType<TextBox>().FirstOrDefault() is { } sb) { sb.Focus(FocusState.Keyboard); e.Handled = true; }
+                return;
+            }
+            rows[to].Focus(FocusState.Keyboard);
+            e.Handled = true;
+        }), true);
         var scroll = new ScrollViewer { MaxHeight = 240, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = list };
         root.Children.Add(scroll);
         var subHost = new StackPanel();
