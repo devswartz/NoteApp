@@ -40,6 +40,43 @@ impl std::error::Error for PageUndoError {}
 pub(crate) struct PageUndo {
     pub seq: Arc<PageSeq>,
     sessions: Mutex<Vec<Weak<EditorSession>>>,
+    links: Mutex<Vec<Link>>,
+}
+
+/// Edits in several boxes that undo and redo together (`LivePage::link_undo_steps`): one
+/// block moved between boxes is a take in one box and an insert in another.
+struct Link {
+    /// In edit order, with the stamp of each member's step in the stack it is in now.
+    members: Vec<(Weak<EditorSession>, u64)>,
+    /// The steps are on the redo stacks.
+    undone: bool,
+}
+
+/// How many links are kept (the oldest go first).
+const MAX_LINKS: usize = 64;
+
+/// Stamps of `sessions`' steps as they must be on top of each one's stack: per session its own
+/// members in edit order (undo) or reverse (redo).
+fn tails_match(members: &[(Arc<EditorSession>, u64)], undo: bool) -> bool {
+    members.iter().enumerate().all(|(i, (s, _))| {
+        // The members of this session, in edit order, up to and including this one.
+        let mine: Vec<u64> = members
+            .iter()
+            .filter(|(o, _)| Arc::ptr_eq(o, s))
+            .map(|(_, st)| *st)
+            .collect();
+        let first_of_session = members.iter().position(|(o, _)| Arc::ptr_eq(o, s)) == Some(i);
+        if !first_of_session {
+            return true;
+        }
+        let stamps = s.page_stamps(undo);
+        let want: Vec<u64> = if undo {
+            mine
+        } else {
+            mine.into_iter().rev().collect()
+        };
+        stamps.len() >= want.len() && stamps[stamps.len() - want.len()..] == want[..]
+    })
 }
 
 impl PageUndo {
@@ -83,13 +120,67 @@ impl LivePage {
         best
     }
 
+    /// If the step on top (`seq` in `s`) belongs to a link, undo (or redo) every step of the
+    /// link, newest first (oldest first for redo), and say so. `None`: not linked, or the link
+    /// no longer matches the stacks (typing or undo in between), which drops it.
+    fn linked_step(&self, s: &Arc<EditorSession>, seq: u64, undo: bool) -> Option<bool> {
+        let mut links = self.page_undo.links.lock().unwrap();
+        links.retain(|l| l.members.iter().all(|(w, _)| w.strong_count() > 0));
+        let i = links.iter().position(|l| {
+            l.undone != undo && {
+                let key = if undo {
+                    l.members.last()
+                } else {
+                    l.members.first()
+                };
+                key.is_some_and(|(w, st)| {
+                    *st == seq && w.upgrade().is_some_and(|m| Arc::ptr_eq(&m, s))
+                })
+            }
+        })?;
+        let members: Vec<(Arc<EditorSession>, u64)> = links[i]
+            .members
+            .iter()
+            .filter_map(|(w, st)| w.upgrade().map(|m| (m, *st)))
+            .collect();
+        if !tails_match(&members, undo) {
+            links.remove(i);
+            return None;
+        }
+        let order: Vec<usize> = if undo {
+            (0..members.len()).rev().collect()
+        } else {
+            (0..members.len()).collect()
+        };
+        let mut changed = false;
+        for k in order {
+            let (m, _) = &members[k];
+            let did = if undo { m.undo() } else { m.redo() };
+            changed |= did;
+            if !did {
+                // Part of the link went through: it cannot be replayed as one step.
+                links.remove(i);
+                return Some(changed);
+            }
+            // The step now sits on the other stack, with a new stamp.
+            if let Some(st) = m.page_top(!undo) {
+                links[i].members[k].1 = st;
+            }
+        }
+        links[i].undone = undo;
+        Some(changed)
+    }
+
     fn page_step(&self, undo: bool) -> Result<bool, PageUndoError> {
         if self.is_closed() {
             return Err(PageUndoError::Closed);
         }
         Ok(match self.page_pick(undo) {
             None => false,
-            Some((_, Pick::Text(s))) => {
+            Some((seq, Pick::Text(s))) => {
+                if let Some(done) = self.linked_step(&s, seq, undo) {
+                    return Ok(done);
+                }
                 if undo {
                     s.undo()
                 } else {
@@ -124,6 +215,47 @@ impl LivePage {
     /// Redo what `undo` undid. A new change anywhere (text, ink, boxes) drops the redo steps.
     pub fn redo(&self) -> Result<bool, PageUndoError> {
         self.page_step(false)
+    }
+
+    /// Make the newest edits of `sessions` (given in the order they were made, each session once
+    /// per edit; all opened live on this page) one step for `undo` and `redo` of the page: a
+    /// block moved from one box to another is `take_block` in the first box then
+    /// `insert_block_at` in the second, and `link_undo_steps([first, second])` right after makes
+    /// them undo together (and redo together). Call it straight after the last edit, before
+    /// anything else changes these boxes; typing in one of them or undoing a session's own
+    /// history (`EditorSession::undo`) afterwards drops the link and the steps undo one by one.
+    /// False (nothing linked) when a session is not open on this page, there are fewer than two
+    /// edits or a session has fewer undo steps than edits listed.
+    pub fn link_undo_steps(&self, sessions: Vec<Arc<EditorSession>>) -> bool {
+        if sessions.len() < 2 || self.is_closed() {
+            return false;
+        }
+        let live = self.page_undo.live();
+        if !sessions
+            .iter()
+            .all(|s| live.iter().any(|l| Arc::ptr_eq(l, s)))
+        {
+            return false;
+        }
+        let mut members = Vec::new();
+        for (i, s) in sessions.iter().enumerate() {
+            let count = sessions.iter().filter(|o| Arc::ptr_eq(o, s)).count();
+            let occ = sessions[..i].iter().filter(|o| Arc::ptr_eq(o, s)).count();
+            let stamps = s.page_stamps(true);
+            if stamps.len() < count {
+                return false;
+            }
+            members.push((Arc::downgrade(s), stamps[stamps.len() - count + occ]));
+        }
+        let mut links = self.page_undo.links.lock().unwrap();
+        links.push(Link {
+            members,
+            undone: false,
+        });
+        if links.len() > MAX_LINKS {
+            links.remove(0);
+        }
+        true
     }
 
     /// Whether `undo` would change something (for the ribbon button).

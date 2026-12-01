@@ -25,6 +25,7 @@ mod files;
 mod inbox;
 pub mod ink;
 mod locked;
+mod markdown_import;
 mod page_undo;
 mod quickadd;
 mod recurrence;
@@ -50,6 +51,7 @@ pub use ink::{
     InkError, InkMovedStroke, InkStrokeBuilder, InkStrokeInfo,
 };
 pub use locked::*;
+pub use markdown_import::*;
 pub use quickadd::{QuickAddKind, QuickAddResult, QuickAddToken};
 pub use repeat_api::{preview_occurrences, step_after};
 pub use saved_views::*;
