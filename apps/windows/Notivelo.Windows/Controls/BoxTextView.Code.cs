@@ -44,6 +44,7 @@ internal sealed partial class BoxTextView
     private void OnCopiedDone(DispatcherQueueTimer t, object o)
     {
         _copiedLine = -1;
+        if (_r is null || !IsLoaded) return;
         Render();
     }
 }
