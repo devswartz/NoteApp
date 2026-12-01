@@ -1539,3 +1539,24 @@ fn dragging_the_picks_within_a_box_moves_whole_blocks() {
     assert!(s.undo());
     assert_eq!(lines(&s), before);
 }
+
+#[test]
+fn insert_markdown_puts_formatted_blocks_at_the_caret_in_one_undo_step() {
+    let (s, _) = open(page("canvas-boxes"), "box:a");
+    let before = box_text(&s, "a");
+    assert!(s.insert_markdown("## Head\n\n- [ ] a\n- b\n\n```js\nx\n```".into()));
+    let xml = {
+        let doc = nv_model::doc_from_update(&s.encode_update_since(Vec::new()).unwrap()).unwrap();
+        let txn = doc.transact();
+        use nv_model::yrs::GetString;
+        nv_model::yrs::ReadTxn::get_xml_fragment(&txn, "box:a")
+            .unwrap()
+            .get_string(&txn)
+    };
+    // The first block joins the line at the caret (as a paste does), the rest are new blocks.
+    assert!(xml.contains("Head"), "{xml}");
+    assert!(xml.contains("<taskList>"), "{xml}");
+    assert!(xml.contains("<codeBlock language=\"js\">x"), "{xml}");
+    assert!(s.undo());
+    assert_eq!(box_text(&s, "a"), before);
+}

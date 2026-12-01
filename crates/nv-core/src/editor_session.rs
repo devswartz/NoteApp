@@ -1075,6 +1075,16 @@ impl EditorSession {
         self.edit(|ed| ed.paste(&nv_editor::clipboard::Clipboard { html, text }))
     }
 
+    /// Insert Markdown at the caret (over the selection) as formatted blocks: headings, lists,
+    /// tasks (checkboxes), code, tables, quotes, rules, images, links and marks (the web's Import
+    /// Markdown reader, `nv_editor::markdown`). One undo step. Use it to import into a box that
+    /// is already open (an empty first box of a new page); `LivePage::import_markdown_file`
+    /// adds a new box instead. In a code block the text goes in as it is. False when nothing was
+    /// put in.
+    pub fn insert_markdown(&self, markdown: String) -> bool {
+        self.edit(|ed| ed.paste_markdown(&markdown))
+    }
+
     pub fn copy(&self) -> ClipboardData {
         self.with(|ed| {
             ed.end_composition();
