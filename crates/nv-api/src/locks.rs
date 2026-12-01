@@ -126,3 +126,28 @@ fn expires(v: &Value) -> Result<String, ApiError> {
         .map(String::from)
         .ok_or_else(|| ApiError::Decode("no expiresAt".into()))
 }
+
+impl Client {
+    /// Email a 6-digit code that resets the locked-notes password (POST
+    /// /locked-notes/reset/start). `account_password` is the sign-in password; wrong: 400
+    /// "Incorrect account password". Rate limited.
+    pub fn start_locked_reset(&self, account_password: &str) -> Result<(), ApiError> {
+        let _: Value = self.call(
+            "POST",
+            "/locked-notes/reset/start",
+            Some(&json!({ "password": account_password })),
+        )?;
+        Ok(())
+    }
+
+    /// Set a new locked-notes password with the emailed code (POST /locked-notes/reset). A wrong
+    /// or expired code is a 400 with code `bad_code`. Nothing is unlocked by it.
+    pub fn finish_locked_reset(&self, code: &str, new_password: &str) -> Result<(), ApiError> {
+        let _: Value = self.call(
+            "POST",
+            "/locked-notes/reset",
+            Some(&json!({ "code": code, "newPassword": new_password })),
+        )?;
+        Ok(())
+    }
+}

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Runs the scroll UI test (UITests/ScrollTests.swift) on an iPhone and an iPad simulator; fails if either fails.
+# With no device of the named list, the first available one of the same family (iPhone / iPad) is used.
 #   bash apps/apple/scripts/scroll-test.sh <derived data dir>
 set -uo pipefail
 DD="$1"
@@ -15,6 +16,13 @@ pick() {
   for n in "$@"; do
     if u="$(xcrun simctl create "scroll $n" "$n" "$rt" 2>/dev/null)"; then echo "$u|$n"; return 0; fi
   done
+  # None of the named devices exists or can be created: take the first available one of the same family.
+  u="$(echo "$json" | jq -r --arg p "$PREFIX" '[.devices | to_entries[] | select(.key | contains("iOS")) | .value[] | select(.isAvailable != false and (.name | startswith($p)))][0].udid // empty')"
+  n="$(echo "$json" | jq -r --arg u "$u" '[.devices[][] | select(.udid == $u)][0].name // empty')"
+  if [ -n "$u" ]; then echo "$u|$n"; return 0; fi
+  # Nothing of the family is installed: make one from the first device type that starts with it.
+  n="$(xcrun simctl list devicetypes -j | jq -r --arg p "$PREFIX" '[.devicetypes[] | select(.name | startswith($p))][0].name // empty')"
+  if [ -n "$n" ] && u="$(xcrun simctl create "scroll $n" "$n" "$rt" 2>/dev/null)"; then echo "$u|$n"; return 0; fi
   return 1
 }
 fail=0
@@ -39,6 +47,8 @@ run() {
   fi
   xcrun simctl shutdown "$udid" || true
 }
+PREFIX=iPhone
 run iphone "iPhone 16e" "iPhone 14" "iPhone 13" "iPhone 12"
+PREFIX=iPad
 run ipad "iPad Air 11-inch (M3)" "iPad Air 11-inch (M2)" "iPad (A16)" "iPad (10th generation)" "iPad Air (5th generation)"
 exit $fail

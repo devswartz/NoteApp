@@ -204,3 +204,82 @@ impl Core {
         })
     }
 }
+
+/// A workspace's quiet hours: reminders for it wait until the window ends.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct QuietHours {
+    pub workspace_id: String,
+    /// HH:mm, local time. A start after the end wraps midnight.
+    pub start: String,
+    pub end: String,
+}
+
+/// What the test notification reached.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct TestNotificationResult {
+    pub sent: u32,
+    pub failed: u32,
+    pub skipped: u32,
+}
+
+fn quiet(q: api::QuietHours) -> QuietHours {
+    QuietHours {
+        workspace_id: q.workspace_id,
+        start: q.start,
+        end: q.end,
+    }
+}
+
+#[uniffi::export]
+impl Core {
+    /// The user's quiet hours: one entry for each workspace that has them.
+    pub fn quiet_hours(&self) -> Result<Vec<QuietHours>, CoreError> {
+        Ok(self.api.quiet_hours()?.into_iter().map(quiet).collect())
+    }
+
+    /// Set (or change) a workspace's quiet hours; `start` and `end` are HH:mm (400 otherwise).
+    pub fn set_quiet_hours(
+        &self,
+        workspace_id: String,
+        start: String,
+        end: String,
+    ) -> Result<QuietHours, CoreError> {
+        Ok(quiet(self.api.set_quiet_hours(
+            &workspace_id,
+            &start,
+            &end,
+        )?))
+    }
+
+    /// Turn a workspace's quiet hours off.
+    pub fn clear_quiet_hours(&self, workspace_id: String) -> Result<(), CoreError> {
+        Ok(self.api.clear_quiet_hours(&workspace_id)?)
+    }
+
+    /// Whether the private calendar feed (an .ics link of the user's dated tasks) is on.
+    pub fn calendar_feed_enabled(&self) -> Result<bool, CoreError> {
+        Ok(self.api.calendar_feed_enabled()?)
+    }
+
+    /// Make a new feed link (turns the feed on); the old link stops working. The full URL is
+    /// only available now: the server keeps a hash.
+    pub fn reset_calendar_feed(&self) -> Result<String, CoreError> {
+        Ok(self.api.reset_calendar_feed()?)
+    }
+
+    /// Turn the calendar feed off.
+    pub fn disable_calendar_feed(&self) -> Result<(), CoreError> {
+        Ok(self.api.disable_calendar_feed()?)
+    }
+
+    /// Send a test notification to the user's devices and email. `sent` 0 means there was
+    /// nowhere to send it (no push device, email off).
+    pub fn send_test_notification(&self) -> Result<TestNotificationResult, CoreError> {
+        let r = self.api.send_test_notification()?;
+        Ok(TestNotificationResult {
+            sent: r.sent,
+            failed: r.failed,
+            skipped: r.skipped,
+        })
+    }
+}

@@ -66,6 +66,7 @@ struct TaskFilterMenu: View {
                     MenuItem(palette: p, title: "Me", checked: !tv.upcomingEveryone) { tv.upcomingEveryone = false; shell.menu = nil }
                     MenuItem(palette: p, title: "Everyone", checked: tv.upcomingEveryone) { tv.upcomingEveryone = true; shell.menu = nil }
                 } else {
+                    bulk(p, count: tv.assignee.count, all: { tv.assignee = Set(["me", "others", "unassigned"] + session.members.map { $0.id }) }, clear: { tv.assignee = [] })
                     MenuItem(palette: p, title: "Me", checked: tv.assignee.contains("me")) { toggle(&tv.assignee, "me") }
                     MenuItem(palette: p, title: "Someone else", checked: tv.assignee.contains("others")) { toggle(&tv.assignee, "others") }
                     MenuItem(palette: p, title: "Unassigned", icon: "user-minus", checked: tv.assignee.contains("unassigned")) { toggle(&tv.assignee, "unassigned") }
@@ -78,6 +79,9 @@ struct TaskFilterMenu: View {
                 if session.tags.isEmpty {
                     Text("Nothing to pick yet.").font(.web(12.5)).foregroundStyle(p.textMuted.color).padding(.horizontal, 10).padding(.vertical, 8)
                 }
+                if session.tags.count > 1 {
+                    bulk(p, count: tv.tags.count, all: { tv.tags = Set(session.tags.map { $0.id }) }, clear: { tv.tags = [] })
+                }
                 ForEach(session.tags, id: \.id) { t in
                     MenuItem(palette: p, title: t.name, dot: t.color, checked: tv.tags.contains(t.id)) { toggle(&tv.tags, t.id) }
                 }
@@ -89,6 +93,7 @@ struct TaskFilterMenu: View {
                     Text("No teams yet. Owners and admins add them in Settings → Teams.").font(.web(12.5)).foregroundStyle(p.textMuted.color)
                         .padding(.horizontal, 10).padding(.vertical, 8).frame(width: 216, alignment: .leading)
                 } else {
+                    bulk(p, count: tv.teams.count, all: { tv.teams = Set(session.teams.map { $0.id } + ["none"]); session.loadAllDetails() }, clear: { tv.teams = [] })
                     ForEach(orderedTeams(session.teams)) { entry in
                         MenuItem(palette: p, title: teamLabel(entry.team, session.teams), dot: entry.team.color, checked: tv.teams.contains(entry.team.id)) {
                             toggle(&tv.teams, entry.team.id)
@@ -99,6 +104,11 @@ struct TaskFilterMenu: View {
                         toggle(&tv.teams, "none")
                         session.loadAllDetails()
                     }
+                }
+                // The web shows this once a ticked team has subteams.
+                if session.teams.contains(where: { t in t.parentId.map { tv.teams.contains($0) } ?? false }) {
+                    MenuSeparator(palette: p)
+                    MenuItem(palette: p, title: "Include subteams", checked: tv.includeSubteams) { tv.includeSubteams.toggle() }
                 }
                 remove(.team, p)
             }
@@ -151,6 +161,17 @@ struct TaskFilterMenu: View {
                 }
             }
         }
+    }
+
+    /// "N selected" with Select all and Clear on top of a many-valued filter list (the web's `fp-bulk`).
+    private func bulk(_ p: Palette, count: Int, all: @escaping () -> Void, clear: @escaping () -> Void) -> some View {
+        HStack(spacing: 10) {
+            Text(count > 0 ? "\(count) selected" : "None selected").font(.web(12)).foregroundStyle(p.textMuted.color)
+            Spacer(minLength: 0)
+            Button("Select all", action: all).buttonStyle(.plain).font(.web(12, 500)).foregroundStyle(p.accent.color)
+            Button("Clear", action: clear).buttonStyle(.plain).font(.web(12, 500)).foregroundStyle(p.accent.color).disabled(count == 0).opacity(count == 0 ? 0.4 : 1)
+        }
+        .padding(.horizontal, 10).padding(.vertical, 6)
     }
 
     @ViewBuilder

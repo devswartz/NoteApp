@@ -1035,7 +1035,7 @@ final class MacCanvasView: NSView {
             switch hit {
             case .image: break
             case let .move(id, start, x, y):
-                geometry.moveBox(id, x: max(x + Double(p.x - start.x), 0), y: max(y + Double(p.y - start.y), 0))
+                geometry.moveBox(id, x: max(x + Double(p.x - start.x), 0), y: RuleSnap.y(max(y + Double(p.y - start.y), 0), rules: settings?.rules))
             case let .resize(id, start, w):
                 geometry.resizeBox(id, width: min(max(w + Double(p.x - start.x), 120), 2400))
             }

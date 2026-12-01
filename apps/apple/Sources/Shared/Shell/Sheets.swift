@@ -24,6 +24,7 @@ enum ShellSheet: Equatable {
     case shareNotebook(String)
     case history(String)
     case trash
+    case lockReset
     case lock(LockMode)
     case quickAdd(QuickAddSeed)
     case members
