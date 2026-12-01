@@ -856,7 +856,7 @@ impl Editor {
 
     /// The web's "Clear formatting" (`unsetAllMarks().clearNodes()`): every mark off the selection
     /// (a caret: nothing typed next is marked), and headings and code blocks in it become
-    /// paragraphs.
+    /// paragraphs, and the blocks come out of lists and quotes (callouts too).
     pub fn clear_formatting(&mut self) -> bool {
         let (from, to) = self.range();
         if from == to {
@@ -876,6 +876,26 @@ impl Editor {
             });
         if plain_needed {
             self.set_block_type("paragraph", Attrs::new());
+        }
+        // clearNodes also lifts the blocks out of lists and quotes (callouts too).
+        let mut guard = 0;
+        while guard < 20 {
+            guard += 1;
+            if let Some(d) = self.list_item_depth() {
+                if self.lift_items(d) || self.outdent() {
+                    continue;
+                }
+                break;
+            }
+            let (f, _) = self.range();
+            let r = self.resolve(f);
+            let Some(d) = r.find(&self.doc, |n| n.is("blockquote") || n.is("callout")) else {
+                break;
+            };
+            let kind = r.node(&self.doc, d).kind.clone();
+            if !self.toggle_wrap(&kind) {
+                break;
+            }
         }
         true
     }
@@ -1901,6 +1921,35 @@ mod clear_formatting_tests {
         let (out, _) = run("<codeBlock>co|de</codeBlock>");
         assert!(
             out.contains("<paragraph>") && !out.contains("codeBlock"),
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn lists_and_quotes_are_lifted() {
+        let (out, _) =
+            run("<bulletList><listItem><paragraph>it|em</paragraph></listItem></bulletList>");
+        assert!(
+            !out.contains("bulletList") && !out.contains("listItem"),
+            "{out}"
+        );
+        assert!(out.contains("<paragraph>"), "{out}");
+        let (out, _) = run("<orderedList><listItem><paragraph>one</paragraph></listItem><listItem><paragraph>tw|o</paragraph></listItem></orderedList>");
+        assert!(
+            out.contains("<orderedList>")
+                && out.contains("one")
+                && !out.contains("<listItem><paragraph>two"),
+            "{out}"
+        );
+        let (out, _) = run("<blockquote><paragraph>quo|ted</paragraph></blockquote>");
+        assert!(
+            !out.contains("blockquote") && out.contains("quo|ted"),
+            "{out}"
+        );
+        // A heading in a quote in a list: everything comes off.
+        let (out, _) = run("<bulletList><listItem><paragraph>x</paragraph></listItem></bulletList><blockquote><heading level=1>h|i</heading></blockquote>");
+        assert!(
+            !out.contains("blockquote") && !out.contains("heading") && out.contains("h|i"),
             "{out}"
         );
     }
