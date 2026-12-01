@@ -66,7 +66,8 @@ struct TaskFilterMenu: View {
                     MenuItem(palette: p, title: "Me", checked: !tv.upcomingEveryone) { tv.upcomingEveryone = false; shell.menu = nil }
                     MenuItem(palette: p, title: "Everyone", checked: tv.upcomingEveryone) { tv.upcomingEveryone = true; shell.menu = nil }
                 } else {
-                    bulk(p, count: tv.assignee.count, all: { tv.assignee = Set(["me", "others", "unassigned"] + session.members.map { $0.id }) }, clear: { tv.assignee = [] })
+                    let everyone = Set(["me", "others", "unassigned"] + session.members.map { $0.id })
+                    bulk(p, count: tv.assignee.count, allOn: everyone.isSubset(of: tv.assignee), all: { tv.assignee = tv.assignee.union(everyone) }, clear: { tv.assignee = [] })
                     MenuItem(palette: p, title: "Me", checked: tv.assignee.contains("me")) { toggle(&tv.assignee, "me") }
                     MenuItem(palette: p, title: "Someone else", checked: tv.assignee.contains("others")) { toggle(&tv.assignee, "others") }
                     MenuItem(palette: p, title: "Unassigned", icon: "user-minus", checked: tv.assignee.contains("unassigned")) { toggle(&tv.assignee, "unassigned") }
@@ -80,7 +81,8 @@ struct TaskFilterMenu: View {
                     Text("Nothing to pick yet.").font(.web(12.5)).foregroundStyle(p.textMuted.color).padding(.horizontal, 10).padding(.vertical, 8)
                 }
                 if session.tags.count > 1 {
-                    bulk(p, count: tv.tags.count, all: { tv.tags = Set(session.tags.map { $0.id }) }, clear: { tv.tags = [] })
+                    let every = Set(session.tags.map { $0.id })
+                    bulk(p, count: tv.tags.count, allOn: every.isSubset(of: tv.tags), all: { tv.tags = tv.tags.union(every) }, clear: { tv.tags = [] })
                 }
                 ForEach(session.tags, id: \.id) { t in
                     MenuItem(palette: p, title: t.name, dot: t.color, checked: tv.tags.contains(t.id)) { toggle(&tv.tags, t.id) }
@@ -93,7 +95,9 @@ struct TaskFilterMenu: View {
                     Text("No teams yet. Owners and admins add them in Settings → Teams.").font(.web(12.5)).foregroundStyle(p.textMuted.color)
                         .padding(.horizontal, 10).padding(.vertical, 8).frame(width: 216, alignment: .leading)
                 } else {
-                    bulk(p, count: tv.teams.count, all: { tv.teams = Set(session.teams.map { $0.id } + ["none"]); session.loadAllDetails() }, clear: { tv.teams = [] })
+                    // "No team" is an option like the others, so the web's Select all ticks it too (FilterChips `pickable`).
+                    let every = Set(session.teams.map { $0.id } + ["none"])
+                    bulk(p, count: tv.teams.count, allOn: every.isSubset(of: tv.teams), all: { tv.teams = tv.teams.union(every); session.loadAllDetails() }, clear: { tv.teams = [] })
                     ForEach(orderedTeams(session.teams)) { entry in
                         MenuItem(palette: p, title: teamLabel(entry.team, session.teams), dot: entry.team.color, checked: tv.teams.contains(entry.team.id)) {
                             toggle(&tv.teams, entry.team.id)
@@ -164,11 +168,12 @@ struct TaskFilterMenu: View {
     }
 
     /// "N selected" with Select all and Clear on top of a many-valued filter list (the web's `fp-bulk`).
-    private func bulk(_ p: Palette, count: Int, all: @escaping () -> Void, clear: @escaping () -> Void) -> some View {
+    /// Select all is off once every option is ticked, as on the web.
+    private func bulk(_ p: Palette, count: Int, allOn: Bool, all: @escaping () -> Void, clear: @escaping () -> Void) -> some View {
         HStack(spacing: 10) {
             Text(count > 0 ? "\(count) selected" : "None selected").font(.web(12)).foregroundStyle(p.textMuted.color)
             Spacer(minLength: 0)
-            Button("Select all", action: all).buttonStyle(.plain).font(.web(12, 500)).foregroundStyle(p.accent.color)
+            Button("Select all", action: all).buttonStyle(.plain).font(.web(12, 500)).foregroundStyle(p.accent.color).disabled(allOn).opacity(allOn ? 0.4 : 1)
             Button("Clear", action: clear).buttonStyle(.plain).font(.web(12, 500)).foregroundStyle(p.accent.color).disabled(count == 0).opacity(count == 0 ? 0.4 : 1)
         }
         .padding(.horizontal, 10).padding(.vertical, 6)
