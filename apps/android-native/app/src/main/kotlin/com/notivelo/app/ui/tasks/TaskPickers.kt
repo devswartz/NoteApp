@@ -256,9 +256,9 @@ fun DuePicker(current: String?, today: LocalDate, onPick: (LocalDate?) -> Unit, 
 
 /** The quick-add dialog (the web's QuickAdd: one line of natural language; `@`, `#`, `+`, `p1`, dates and repeats are read by the core). */
 @Composable
-fun QuickAddDialog(dueDate: String?, today: LocalDate, onAdd: (String) -> Unit, onDismiss: () -> Unit) {
+fun QuickAddDialog(dueDate: String?, today: LocalDate, onAdd: (String) -> Unit, onDismiss: () -> Unit, initialText: String = "") {
     val p = pal()
-    var text by remember { mutableStateOf("") }
+    var text by remember { mutableStateOf(initialText) }
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { try { focus.requestFocus() } catch (e: Exception) { } }
     PickerDialog("Quick add task", onDismiss) {

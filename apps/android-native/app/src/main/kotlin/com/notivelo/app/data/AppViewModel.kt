@@ -16,6 +16,8 @@ import com.notivelo.core.SignedIn
 import com.notivelo.core.Tree
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -24,6 +26,10 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** Typing in the search palette waits this long before asking the core. */
+const val SEARCH_DEBOUNCE_MS = 200L
+private const val SEARCH_LIMIT = 20
 
 /**
  * The session and the notes tree. Core calls block, so they run on [io]; results land in [state].
@@ -151,7 +157,7 @@ class AppViewModel(
     private suspend fun switchTo(id: String) {
         _state.update {
             it.copy(
-                workspaceId = id, tree = null, taskCounts = emptyMap(), tasks = emptyList(), members = emptyList(), details = emptyMap(), teams = emptyList(), tags = emptyList(), quickAdd = null, taskDetailId = null, treeLoading = true,
+                workspaceId = id, tree = null, taskCounts = emptyMap(), tasks = emptyList(), members = emptyList(), details = emptyMap(), teams = emptyList(), tags = emptyList(), quickAdd = null, search = null, taskDetailId = null, treeLoading = true,
                 notebookId = null, phoneNotebookId = null, sectionId = null, pageId = null,
             )
         }
@@ -393,6 +399,47 @@ class AppViewModel(
 
     override fun closeQuickAdd() {
         _state.update { it.copy(quickAdd = null) }
+    }
+
+    override fun newTaskFrom(text: String) {
+        _state.update { it.copy(search = null, quickAdd = QuickAddState(text = text)) }
+    }
+
+    // Search
+
+    private var searchJob: Job? = null
+
+    override fun openSearch() {
+        _state.update { it.copy(search = SearchState(), taskDetailId = null) }
+    }
+
+    override fun closeSearch() {
+        searchJob?.cancel()
+        _state.update { it.copy(search = null) }
+    }
+
+    /** Types into the palette: the core is asked once typing pauses for [SEARCH_DEBOUNCE_MS]; an answer for an older query is dropped. */
+    override fun setSearchQuery(query: String) {
+        val ws = _state.value.workspaceId ?: return
+        if (_state.value.search == null) return
+        searchJob?.cancel()
+        val q = query.trim()
+        _state.update { s -> s.search?.let { s.copy(search = SearchState(query, if (q.isEmpty()) null else it.results, busy = q.isNotEmpty())) } ?: s }
+        if (q.isEmpty()) return
+        searchJob = viewModelScope.launch {
+            delay(SEARCH_DEBOUNCE_MS)
+            try {
+                val found = blocking { backend.search(ws, q, SEARCH_LIMIT) }
+                _state.update { s ->
+                    val now = s.search
+                    if (now != null && now.query.trim() == q && s.workspaceId == ws) s.copy(search = now.copy(results = found, busy = false)) else s
+                }
+            } catch (e: BackendError.SignedOut) {
+                expire()
+            } catch (e: BackendError) {
+                _state.update { s -> s.copy(search = s.search?.takeIf { it.query.trim() == q }?.copy(busy = false) ?: s.search, notice = "Could not search.") }
+            }
+        }
     }
 
     override fun addQuickTask(text: String) {

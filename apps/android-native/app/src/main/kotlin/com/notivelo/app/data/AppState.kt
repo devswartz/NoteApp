@@ -7,6 +7,7 @@ import com.notivelo.app.ink.InkStrokeSpec
 import com.notivelo.app.media.MediaKind
 import com.notivelo.app.media.PickedFile
 import com.notivelo.core.PageInfo
+import com.notivelo.core.SearchResults
 import com.notivelo.core.Task
 import com.notivelo.core.TaskChanges
 import com.notivelo.core.TaskDetail
@@ -43,7 +44,11 @@ data class PageView(
 
 /** The quick-add dialog: the date the group it was opened from stands for. */
 @Immutable
-data class QuickAddState(val dueDate: String? = null)
+data class QuickAddState(val dueDate: String? = null, /** What the dialog starts with (the search's "Create task"). */ val text: String = "")
+
+/** The search palette: what is typed and what the core found for it (the last answer stays up while the next one loads). */
+@Immutable
+data class SearchState(val query: String = "", val results: SearchResults? = null, val busy: Boolean = false)
 
 /** Everything the screens show, in one value; [AppViewModel] is the only writer. */
 @Immutable
@@ -87,6 +92,8 @@ data class AppState(
     val teams: List<TaskTeam> = emptyList(),
     val tags: List<TaskTag> = emptyList(),
     val quickAdd: QuickAddState? = null,
+    /** The search palette, open when set. */
+    val search: SearchState? = null,
     /** The pen bar (draw mode): open, tool, colours, widths, finger drawing. */
     val ink: InkSettings = InkSettings(),
     /** A picker the activity should open (the slash menu's Image or File, the ribbon's Insert); it clears this when it has. */
@@ -150,6 +157,12 @@ interface ShellActions {
     /** The quick-add dialog (the lists' Add task, the FAB), with the date of the group it was opened from. */
     fun newTask(dueDate: String? = null) {}
     fun closeQuickAdd() {}
+
+    /** The search palette: open, close, type; "Create task" opens the quick add with the typed text. */
+    fun openSearch() {}
+    fun closeSearch() {}
+    fun setSearchQuery(query: String) {}
+    fun newTaskFrom(text: String) {}
     fun addQuickTask(text: String) {}
 
     /** Images and files: ask for the picker (the edited box takes the result), upload a picked or pasted file (null: it could not be read), open a stored file. */

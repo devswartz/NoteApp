@@ -11,6 +11,7 @@ import com.notivelo.core.LivePageListener
 import com.notivelo.core.LiveStatus
 import com.notivelo.core.PageInfo
 import com.notivelo.core.readPage
+import com.notivelo.core.SearchResults
 import com.notivelo.core.SignedIn
 import com.notivelo.core.NewTaskInput
 import com.notivelo.core.Task
@@ -64,6 +65,9 @@ interface Backend {
 
     fun createSubtask(workspaceId: String, parentId: String, pageId: String?, title: String): Task =
         throw BackendError.Other("Adding tasks is not available.")
+
+    /** Search page titles and text and task titles, best match first in each list. Online only. */
+    fun search(workspaceId: String, query: String, limit: Int): SearchResults = SearchResults(emptyList(), emptyList())
 
     /** The first date of a repeat rule on or after [from] (YYYY-MM-DD), for a rule set on a task with no date. */
     fun firstOccurrence(rule: TaskRecurrence, from: String): String = from
@@ -183,6 +187,7 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun taskDetails(workspaceId: String): List<TaskDetail> = call { current().taskDetails(workspaceId) }
     override fun teams(workspaceId: String): List<TaskTeam> = call { current().teams(workspaceId) }
     override fun tags(workspaceId: String): List<TaskTag> = call { current().tags(workspaceId) }
+    override fun search(workspaceId: String, query: String, limit: Int): SearchResults = call { current().search(workspaceId, query, limit.toUInt()) }
     override fun updateTask(taskId: String, changes: TaskChanges): TaskDetail = call { current().updateTask(taskId, changes) }
     override fun deleteTask(taskId: String) = call { current().deleteTask(taskId) }
     override fun firstOccurrence(rule: TaskRecurrence, from: String): String = try { com.notivelo.core.firstOccurrence(rule, from) } catch (e: Exception) { from }
