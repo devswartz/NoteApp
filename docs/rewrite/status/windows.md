@@ -29,6 +29,7 @@ Not merged; pushed. No core change of ours (the merge brings `step_after` / `pre
 - Enter puts the caret where the box last had it, not at the end as the web does.
 - The core-repeat branch's own native builds were still running when merged; re-merge if it changes.
 - Review (separate agent) found Input.cs converted to LF and an unguarded copy timer: both fixed.
+- CI: run 46553849692 failed only `Left13Tests.Tab_and_Shift_Tab...` (a wrong assumption in the test: Tab past the last box leaves the canvas); fixed in a42c414.
 
 ## 2026-11-30: left12: assignee filter by team, repeat preview, deep links, calendar Tags and Team filters (branch `rewrite/windows-left12`, from `rewrite/native` 94a74414)
 
