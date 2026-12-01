@@ -1,0 +1,62 @@
+using FlaUI.Core.AutomationElements;
+using Xunit;
+using static FlaUI.Core.WindowsAPI.VirtualKeyShort;
+
+namespace Notivelo.Windows.UiTests;
+
+/// <summary>The left16 batch on the offline sample: the code block's language select and a table column dragged to a new width. Written, not run, on the dev PC: they run on the CI runner only.</summary>
+public class Left16Tests
+{
+    private static AutomationElement Find(AppHost h, string id, int ms = 20000) =>
+        AppHost.Wait(() => h.Window.FindFirstDescendant(h.Window.ConditionFactory.ByAutomationId(id)), "element " + id, ms);
+
+    private static void Retry(Action a)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (true)
+        {
+            try { a(); return; }
+            catch (Exception) when (sw.ElapsedMilliseconds < 15000) { Thread.Sleep(200); }
+        }
+    }
+
+    private static void Press(AppHost h, string id) => Retry(() => { var e = Find(h, id); if (e.Patterns.Invoke.IsSupported) e.Patterns.Invoke.Pattern.Invoke(); else { e.Click(); Thread.Sleep(250); } });
+
+    [Fact]
+    public void The_code_language_select_sets_the_language_of_the_block() => AppHost.Run(nameof(The_code_language_select_sets_the_language_of_the_block), h =>
+    {
+        h.A.Focus();
+        h.Type("``` ");
+        h.Type("let x = 1;");
+        AppHost.Wait(() => h.A.State.Block == "codeBlock" ? "x" : null, "box a to hold a code block; status: " + h.A.Status);
+        h.A.WaitMedia("codelang", v => v == "auto", "a code block with no language");
+        var r = h.A.Bounds;
+        var scale = r.Width / 420.0;                                 // the sample box is 420 wide
+        FlaUI.Core.Input.Mouse.Click(new System.Drawing.Point((int)(r.Left + 30 * scale), (int)(r.Top + 14 * scale)));
+        Press(h, "code-lang-rust");
+        h.A.WaitMedia("codelang", v => v == "rust", "the language to be Rust");
+        FlaUI.Core.Input.Mouse.Click(new System.Drawing.Point((int)(r.Left + 30 * scale), (int)(r.Top + 14 * scale)));
+        Press(h, "code-lang-auto");
+        h.A.WaitMedia("codelang", v => v == "auto", "the language to be auto-detect again");
+    });
+
+    [Fact]
+    public void Dragging_a_column_edge_sets_the_column_width() => AppHost.Run(nameof(Dragging_a_column_edge_sets_the_column_width), h =>
+    {
+        h.B.Focus();
+        Press(h, "ribbon-table");
+        h.B.WaitMedia("tables", v => v == "3x3", "a 3x3 table");
+        h.B.WaitMedia("colw", v => v == "0/0/0", "no column widths yet");
+        var r = h.B.Bounds;
+        var scale = r.Width / 420.0;
+        var x = (int)(r.Left + 139.5 * scale);                       // the edge after the first of three equal columns
+        // the table sits somewhere in the box: try a few heights until a drag takes
+        for (var dy = 20; dy <= 140 && h.B.Media("colw") == "0/0/0"; dy += 20)
+        {
+            var y = (int)(r.Top + dy * scale);
+            FlaUI.Core.Input.Mouse.Drag(new System.Drawing.Point(x, y), new System.Drawing.Point(x + (int)(60 * scale), y));
+            Thread.Sleep(400);
+        }
+        h.B.WaitMedia("colw", v => v.Split('/') is { Length: 3 } p && int.Parse(p[0]) is > 150 and < 250, "the first column to be about 200 wide");
+    });
+}

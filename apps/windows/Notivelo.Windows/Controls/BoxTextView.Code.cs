@@ -48,3 +48,66 @@ internal sealed partial class BoxTextView
         Render();
     }
 }
+
+// The code block's language select (the web's `.code-lang`, left16): the label at the left of the block's header opens a menu of the core's languages; a pick runs `setCodeLanguage`
+// for the block (the caret goes into it first, since the command acts on the selection).
+internal sealed partial class BoxTextView
+{
+    private static IReadOnlyList<(string Id, string Label)>? _codeLanguages;
+
+    /// <summary>The core's language choices (cached; the list is fixed).</summary>
+    private IReadOnlyList<(string Id, string Label)> CodeLanguages()
+    {
+        if (_codeLanguages is { } c) return c;
+        try { _codeLanguages = _session.CodeLanguages().Select(l => (l.Id, l.Label)).ToList(); }
+        catch (Exception e) { Log("code languages", e); return Array.Empty<(string, string)>(); }
+        return _codeLanguages;
+    }
+
+    private string CodeLanguageLabel(string? id) => CodeLanguageRules.Label(id, CodeLanguages());
+
+    private static Rect CodeLanguageRect(Deco d) => new(d.Rect.X, d.Rect.Y, 170, Math.Min(26, d.Rect.Height));
+
+    /// <summary>The code block whose language select is under the point (a block you can edit), or null.</summary>
+    private Deco? CodeLanguageAt(Point p)
+    {
+        if (!Interactive) return null;
+        foreach (var d in _decos)
+            if (d.Kind == DecoKind.CodeBlock && d.Line >= 0 && CodeLanguageRect(d).Contains(p)) return d;
+        return null;
+    }
+
+    private void ShowCodeLanguageMenu(Deco d)
+    {
+        if (_r is not { } r || d.Line >= r.View.Lines.Length) return;
+        var offset = r.View.Lines[d.Line].Offset;
+        var f = new Microsoft.UI.Xaml.Controls.MenuFlyout();
+        foreach (var (id, label) in CodeLanguageRules.Menu(CodeLanguages(), d.Text))
+        {
+            var it = new Microsoft.UI.Xaml.Controls.ToggleMenuFlyoutItem { Text = label, IsChecked = id == (d.Text ?? "") };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(it, "code-lang-" + (id.Length == 0 ? "auto" : id));
+            var pick = id;
+            it.Click += (_, _) =>
+            {
+                try { _session.SetViewSelection(offset, offset); } catch (Exception e) { Log("code language caret", e); }
+                RunCommand("setCodeLanguage", CodeLanguageRules.Args(pick));
+                Focus(Microsoft.UI.Xaml.FocusState.Programmatic);
+            };
+            f.Items.Add(it);
+        }
+        var rect = CodeLanguageRect(d);
+        f.ShowAt(_root, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions { Position = new Point(rect.X + 8, rect.Bottom) });
+    }
+
+    /// <summary>The language of the code block at the caret for the UI tests ("-" outside a code block, "auto" for none).</summary>
+    private string CodeLanguageReadout()
+    {
+        try
+        {
+            if (!(_focused || ReferenceEquals(Target, this))) return "-";
+            var l = _session.CodeLanguage();
+            return l is null ? "-" : l.Length == 0 ? "auto" : l;
+        }
+        catch (Exception) { return "-"; }
+    }
+}

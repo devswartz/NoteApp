@@ -265,6 +265,7 @@ internal sealed partial class BoxTextView : UserControl
         foreach (var b in _boxes) b.Text?.Dispose();
         _boxes = lines.Select((l, k) => new LineBox { Line = l, Index = k }).ToList();
         _decos.Clear();
+        _colEdges.Clear();
         _chrome.Children.Clear();
 
         double y = 0;
@@ -654,7 +655,9 @@ internal sealed partial class BoxTextView : UserControl
         var dev = CanvasDevice.GetSharedDevice();
         var lines = _r!.View.Lines;
         var cols = tbl.Cols;
-        var colW = Math.Max(60, (_width - 1) / cols);
+        var stored = tbl.ColWidths?.ToArray();
+        if (_colDrag is { } cd && cd.Table == tbl.FirstLine && cd.Col < cols) { stored ??= new double[cols]; stored[cd.Col] = cd.Width; }
+        var edge = TableColumnRules.Edges(stored, cols, _width - 1);
         var rowH = new double[tbl.Rows];
         var cellH = new Dictionary<(int, int), double>();
         var perCell = new Dictionary<(int, int), List<LineBox>>();
@@ -665,8 +668,8 @@ internal sealed partial class BoxTextView : UserControl
             var lb = _boxes[c.Line];
             var m = Metrics.Of(line);
             lb.M = m;
-            var cw = colW * c.ColSpan - 2 * Metrics.CellPadX;
-            lb.X = c.Col * colW + Metrics.CellPadX; lb.W = cw;
+            var cw = Math.Max(10, edge[Math.Min(cols, c.Col + c.ColSpan)] - edge[c.Col] - 2 * Metrics.CellPadX);
+            lb.X = edge[c.Col] + Metrics.CellPadX; lb.W = cw;
             if (line.IsText) BuildText(lb, text, dev, cw, new DocInfo()); else { lb.H = LineMetrics.BasePitch; }
             var key = (c.Row, c.Col);
             spanOf.TryAdd(key, c);
@@ -696,8 +699,13 @@ internal sealed partial class BoxTextView : UserControl
             var rs = Math.Max(1, Math.Min(c.RowSpan, tbl.Rows - c.Row));
             var bottom = c.Row + rs < tbl.Rows ? rowY[c.Row + rs] : acc;
             var header = tbl.Cells.Any(k => k.Row == c.Row && k.Col == c.Col && k.Header);
-            _decos.Add(new Deco(DecoKind.TableCell, new Rect(c.Col * colW, rowY[c.Row], colW * c.ColSpan, bottom - rowY[c.Row]), c.Background, header ? 1 : 0));
+            _decos.Add(new Deco(DecoKind.TableCell, new Rect(edge[c.Col], rowY[c.Row], edge[Math.Min(cols, c.Col + c.ColSpan)] - edge[c.Col], bottom - rowY[c.Row]), c.Background, header ? 1 : 0));
         }
+        // the column edges a drag can take (the web's column resize handle), 6 points wide, over the whole table
+        var anyCell = tbl.Cells.Count > 0 ? tbl.Cells[0].Line : -1;
+        if (anyCell >= 0)
+            for (var c = 1; c <= cols; c++)
+                _colEdges.Add(new ColEdge(new Rect(edge[c] - 3, y, 6, acc - y), tbl.FirstLine, c - 1, edge[c - 1], edge[c] - edge[c - 1], anyCell));
         foreach (var ((row, col), lst) in perCell)
         {
             var cy = rowY[row] + Metrics.CellPadY;
@@ -750,7 +758,7 @@ internal sealed partial class BoxTextView : UserControl
                 {
                     ds.FillRoundedRectangle(d.Rect, 8, 8, C("BgSubtle"));
                     ds.DrawRoundedRectangle(Inset(d.Rect, 0.5), 8, 8, border, 1);
-                    DrawSmall(ds, string.IsNullOrEmpty(d.Text) ? "Plain text" : d.Text!, d.Rect.X + 14, d.Rect.Y + 6, 12, C("Text2"), CanvasHorizontalAlignment.Left);
+                    DrawSmall(ds, CodeLanguageLabel(d.Text) + (Interactive ? "  ▾" : ""), d.Rect.X + 14, d.Rect.Y + 6, 12, C("Text2"), CanvasHorizontalAlignment.Left);
                     DrawSmall(ds, d.Line == _copiedLine ? "Copied" : "Copy", d.Rect.Right - 14 - 60, d.Rect.Y + 6, 12, d.Line == _copiedLine ? C("Text") : C("TextMuted"), CanvasHorizontalAlignment.Right, 60);
                     break;
                 }

@@ -330,7 +330,7 @@ internal sealed partial class BoxTextView
 
     private void UpdateCursor(Point p)
     {
-        var want = HandleAt(p) is { } h ? (h.Corner is 0 or 3 ? InputSystemCursorShape.SizeNorthwestSoutheast : InputSystemCursorShape.SizeNortheastSouthwest) : InputSystemCursorShape.IBeam;
+        var want = HandleAt(p) is { } h ? (h.Corner is 0 or 3 ? InputSystemCursorShape.SizeNorthwestSoutheast : InputSystemCursorShape.SizeNortheastSouthwest) : ColEdgeAt(p) is not null ? InputSystemCursorShape.SizeWestEast : InputSystemCursorShape.IBeam;
         if (want == _cursorShape) return;
         _cursorShape = want;
         try { ProtectedCursor = InputSystemCursor.Create(want); } catch { }
