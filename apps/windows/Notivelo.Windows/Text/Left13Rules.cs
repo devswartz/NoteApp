@@ -25,4 +25,16 @@ internal static class BoxKeyRules
             _ => null,
         };
     }
+
+    /// <summary>The box after (dir 1) or before (dir -1) <paramref name="id"/> in reading order (top to bottom, then left to right, the id breaking ties);
+    /// null at either end. With no current box, the first or the last (the web's adjacentBox).</summary>
+    public static string? Adjacent(IEnumerable<(string Id, double X, double Y)> boxes, string? id, int dir)
+    {
+        var order = boxes.OrderBy(b => b.Y).ThenBy(b => b.X).ThenBy(b => b.Id, StringComparer.Ordinal).Select(b => b.Id).ToList();
+        if (order.Count == 0) return null;
+        var i = id is null ? -1 : order.IndexOf(id);
+        if (i < 0) return dir == 1 ? order[0] : order[^1];
+        var j = i + dir;
+        return j >= 0 && j < order.Count ? order[j] : null;
+    }
 }

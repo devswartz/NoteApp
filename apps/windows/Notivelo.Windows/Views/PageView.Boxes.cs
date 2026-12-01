@@ -67,6 +67,14 @@ internal sealed partial class PageView
             _source.MoveBox(npid, nid, to.X, to.Y);
             return;
         }
+        // Tab and Shift+Tab move the selection to the next or previous box in reading order (the end of the page leaves the canvas as usual)
+        if (_selectedBox is { } tb && !ctrl && e.Key == global::Windows.System.VirtualKey.Tab
+            && BoxKeyRules.Adjacent(_frames.Values.Where(x => x.Box?.Field is not null).Select(x => (x.Box!.Field!, x.X, x.Y)), tb, shift ? -1 : 1) is { } adj)
+        {
+            e.Handled = true;
+            Select(adj);
+            return;
+        }
         var action = BoxClipboardRules.KeyAction(e.Key.ToString(), ctrl, shift);
         if (action is null) return;
         if (action == "paste") { e.Handled = true; _pasteAt = null; _ = PasteAsync(null); return; }
