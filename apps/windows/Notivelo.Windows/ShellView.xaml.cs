@@ -154,6 +154,7 @@ public sealed partial class ShellView : UserControl
             catch { /* focus is a convenience */ }
         });
         Loaded += (_, _) => { if (!_toldHotkey && MainWindow.HotkeyProblem is { } problem) { _toldHotkey = true; _host.Toast(problem, true); } };
+        Loaded += (_, _) => StartUpdateCheck();
         Unloaded += (_, _) => _offlineTimer.Stop();
         SizeChanged += (_, e) => ApplyBreakpoints(e.NewSize.Width);
         ApplyTheme();
