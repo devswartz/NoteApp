@@ -36,6 +36,8 @@ impl Editor {
             "toggleChecklist" => self.toggle_list("taskList"),
             "toggleQuote" => self.toggle_wrap("blockquote"),
             "toggleCodeBlock" => self.toggle_code_block(),
+            // The code block language select: `{language}` ("" is auto-detect).
+            "setCodeLanguage" => self.set_code_language(s(a, "language")),
             "setParagraph" => self.set_block_type("paragraph", Attrs::new()),
             "setHeading" => self.set_block_type("heading", one("level", &a["level"])),
             "toggleHeading" => self.toggle_heading(a["level"].as_u64().unwrap_or(1)),
@@ -98,6 +100,12 @@ impl Editor {
             "addColumnAfter" => self.add_column_after(),
             "addColumnBefore" => self.add_column(false),
             "toggleHeaderRow" => self.toggle_header_row(),
+            // Drag a column edge: `{col, width}` (grid column of the caret's table, points;
+            // no width or 0 clears it).
+            "setColumnWidth" => match a["col"].as_u64() {
+                Some(c) => self.set_column_width(c as usize, a["width"].as_f64()),
+                None => false,
+            },
             "deleteRow" => self.delete_row(),
             "deleteColumn" => self.delete_column(),
             "deleteTable" => self.delete_table(),

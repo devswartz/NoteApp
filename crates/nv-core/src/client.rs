@@ -170,6 +170,10 @@ pub struct Task {
     pub updated_at: String,
     /// On a locked page this sign-in hasn't unlocked: title and text are withheld.
     pub locked: bool,
+    /// Who last set the assignee (the server sets it); none while unassigned. The Assigned by filter.
+    /// Last, with a default, so code that builds a `Task` by hand keeps compiling.
+    #[uniffi(default = None)]
+    pub assigned_by: Option<String>,
 }
 
 pub(crate) fn user(u: nv_api::User) -> User {
@@ -195,6 +199,7 @@ pub(crate) fn task(t: nv_api::Task) -> Task {
         due_date: t.due_date,
         due_time: t.due_time,
         assignee_id: t.assignee_id,
+        assigned_by: t.assigned_by,
         page_id: t.page_id,
         parent_id: t.parent_id,
         tag_ids: t.tag_ids,

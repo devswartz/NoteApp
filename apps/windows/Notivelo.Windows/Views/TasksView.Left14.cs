@@ -87,6 +87,17 @@ internal sealed partial class TasksView
                     Get = () => s.Source, Set = v => { s.Source = v.ToHashSet(); Apply(); }, Not = () => s.SourceNot, SetNot = v => { s.SourceNot = v; if (s.Source.Count > 0) Apply(); },
                 });
                 return true;
+            case "Assigned by":
+            {
+                var opts = new List<PopOption> { new("me", "Me", Id: "menu-assignedby-me") };
+                foreach (var m in _source.Members()) opts.Add(new PopOption(m.Id, m.Name.Length > 0 ? m.Name : m.Email, Id: "menu-assignedby-" + m.Id));
+                FilterPopover.Show(Host.Overlay, anchor, new FilterPopoverSpec
+                {
+                    Id = "menu-assignedby", Options = opts,
+                    Get = () => s.AssignedBy, Set = v => { s.AssignedBy = v.ToHashSet(); Apply(); }, Not = () => s.AssignedByNot, SetNot = v => { s.AssignedByNot = v; if (s.AssignedBy.Count > 0) Apply(); },
+                });
+                return true;
+            }
             case "Assignee":
                 _ = ShowAssigneePopover(anchor);   // a failure is shown as a toast inside
                 return true;

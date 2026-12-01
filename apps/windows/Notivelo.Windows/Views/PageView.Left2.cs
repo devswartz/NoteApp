@@ -33,6 +33,7 @@ internal sealed partial class PageView
     {
         var all = PageId is null ? Array.Empty<RemoteCaret>() : _source.RemoteCarets(PageId);
         foreach (var v in _views.Values) v.SetRemoteCarets(v.BoxId is null ? Array.Empty<RemoteCaret>() : all.Where(c => c.BoxId == v.BoxId).ToList());
+        FollowStep();
     }
 
     private IReadOnlyList<PagePerson> People => PageId is null ? Array.Empty<PagePerson>() : _source.PagePeople(PageId);
@@ -41,11 +42,12 @@ internal sealed partial class PageView
     {
         if (_presence is not { } host) return;
         var people = People;
-        var key = string.Join("|", people.Select(p => p.Id + p.Name + p.Color + p.CanEdit + p.Sessions));
+        var key = string.Join("|", people.Select(p => p.Id + p.Name + p.Color + p.CanEdit + p.Sessions)) + "|follow:" + _followId;
         if (key == _presenceKey) return;
         _presenceKey = key;
         host.Children.Clear();
         if (people.Count == 0) return;
+        if (FollowChip() is { } chip) host.Children.Add(chip);
         const int max = 4;
         var shown = PresenceRules.Shown(people.Count, max);
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = -6, Padding = new Thickness(2, 0, 2, 0) };
@@ -77,7 +79,12 @@ internal sealed partial class PageView
         if (Host is null) return;
         var items = new List<MenuEntry> { MenuEntry.Label("On this page now") };
         foreach (var p in People)
-            items.Add(new MenuEntry(p.Name, TileColor: p.Color, Hint: PresenceRules.Role(p), Id: "presence-" + PopupMenu.Slug(p.Name)));
+        {
+            var who = p;
+            items.Add(new MenuEntry(p.Name, Click: () => ToggleFollow(who), TileColor: p.Color, Hint: _followId == p.Id ? "following" : PresenceRules.Role(p), Check: _followId == p.Id, Id: "presence-" + PopupMenu.Slug(p.Name)));
+        }
+        items.Add(MenuEntry.Sep());
+        items.Add(MenuEntry.Label(_followId is null ? "Pick a person to follow them" : "Pick them again to stop"));
         PopupMenu.Show(Host.Overlay, items, anchor, endAlign: true, id: "menu-presence", width: 290);
     }
 

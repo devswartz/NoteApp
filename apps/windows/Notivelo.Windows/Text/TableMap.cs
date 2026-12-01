@@ -6,7 +6,8 @@ namespace Notivelo.Windows.Text;
 /// comes from <see cref="DocInfo.Tables"/> and the lines are dealt out cell by cell in document order.</summary>
 public sealed record TableCell(int Line, int Row, int Col, bool Header, int ColSpan = 1, int RowSpan = 1, string? Background = null);
 
-public sealed record TableLayoutInfo(int FirstLine, int LineCount, int Rows, int Cols, IReadOnlyList<TableCell> Cells);
+/// <summary><paramref name="ColWidths"/>: per grid column the width the document stores (a drag of the column edge; 0 for none), or null when no column has one.</summary>
+public sealed record TableLayoutInfo(int FirstLine, int LineCount, int Rows, int Cols, IReadOnlyList<TableCell> Cells, IReadOnlyList<double>? ColWidths = null);
 
 public static class TableMap
 {
@@ -28,6 +29,7 @@ public static class TableMap
                 var span = spans is not null && next < spans.Count ? spans[next] : null;
                 next++;
                 var cells = new List<TableCell>();
+                var widths = new Dictionary<int, double>();
                 var line = at;
                 int rows = 0, cols = 0;
                 if (shape is null)
@@ -46,6 +48,7 @@ public static class TableMap
                         {
                             while (taken.Contains((r, col))) col++;
                             var sp = span is not null && r < span.Count && c < span[r].Count ? span[r][c] : new CellSpan(1, 1);
+                            if (sp.ColWidth is not null) for (var k = 0; k < sp.ColSpan && k < sp.ColWidth.Count; k++) if (sp.ColWidth[k] > 0) widths.TryAdd(col + k, sp.ColWidth[k]);
                             for (var dr = 0; dr < sp.RowSpan; dr++) for (var dc = 0; dc < sp.ColSpan; dc++) taken.Add((r + dr, col + dc));
                             for (var k = 0; k < shape[r][c] && line < end; k++, line++)
                                 cells.Add(new TableCell(line, r, col, Metrics.InTableHeader(lines[line]), sp.ColSpan, sp.RowSpan, sp.Background));
@@ -55,7 +58,8 @@ public static class TableMap
                         rows = Math.Max(rows, r + 1);
                     }
                 }
-                res.Add(new TableLayoutInfo(at, line - at, Math.Max(rows, 1), Math.Max(cols, 1), cells));
+                var nCols = Math.Max(cols, 1);
+                res.Add(new TableLayoutInfo(at, line - at, Math.Max(rows, 1), nCols, cells, widths.Count == 0 ? null : Enumerable.Range(0, nCols).Select(c => widths.TryGetValue(c, out var w) ? w : 0).ToList()));
                 at = Math.Max(line, at + 1);
             }
             i = end;
