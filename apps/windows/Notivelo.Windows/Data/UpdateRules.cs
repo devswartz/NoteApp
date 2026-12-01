@@ -119,7 +119,7 @@ internal static class UpdateRules
     public static (string File, string Args, bool Shell) InstallCommand(string path, InstallerKind kind) => kind switch
     {
         InstallerKind.Exe => (path, "/P /R", false),
-        InstallerKind.Msi => ("msiexec.exe", $"/i \"{path}\" /passive /norestart", false),
+        InstallerKind.Msi => (Path.Combine(Environment.SystemDirectory, "msiexec.exe"), $"/i \"{path}\" /passive /norestart", false),
         _ => (path, "", true),
     };
 
@@ -128,8 +128,12 @@ internal static class UpdateRules
     /// <summary>Whether <paramref name="data"/> is signed by <paramref name="publicKey"/>. <paramref name="signature"/> is the text of the .sig file base64-encoded (latest.json's "signature") or the .sig text itself;
     /// <paramref name="publicKey"/> is the base64 of the .pub file (Tauri's config form) or the .pub text. Both minisign forms verify: legacy "Ed" (the message) and "ED" (its BLAKE2b-512 hash).
     /// The key id must match, and so must the trusted comment's global signature.</summary>
-    public static bool Verify(byte[] data, string signature, string publicKey)
+    public static bool Verify(byte[] data, string signature, string publicKey) => Verify(data, signature, publicKey, out _);
+
+    /// <summary>As <see cref="Verify(byte[], string, string)"/>, also giving the signed trusted comment (Tauri writes "timestamp:... file:&lt;installer name&gt;").</summary>
+    public static bool Verify(byte[] data, string signature, string publicKey, out string comment)
     {
+        comment = "";
         try
         {
             var pk = Lines(publicKey);
@@ -156,11 +160,18 @@ internal static class UpdateRules
             if (!sg[2].StartsWith(prefix, StringComparison.Ordinal)) return false;
             var global = Convert.FromBase64String(sg[3]);
             if (global.Length != 64) return false;
-            var comment = Encoding.UTF8.GetBytes(sg[2][prefix.Length..]);
-            return Check(pub, raw.Concat(comment).ToArray(), global);
+            var text = sg[2][prefix.Length..];
+            if (!Check(pub, raw.Concat(Encoding.UTF8.GetBytes(text)).ToArray(), global)) return false;
+            comment = text;
+            return true;
         }
         catch (Exception) { return false; }
     }
+
+    /// <summary>Rollback guard: the feed's version is unsigned, so the signed comment (which names the installer file) must carry the offered version, or an old signed installer could be passed off as a new one.</summary>
+    public static bool VerifyOffer(byte[] data, UpdateOffer offer, string publicKey, string current) =>
+        Compare(offer.Version, current) > 0 && Verify(data, offer.Signature, publicKey, out var comment)
+        && comment.Contains(offer.Version, StringComparison.Ordinal);
 
     private static bool Check(Ed25519PublicKeyParameters pub, byte[] message, byte[] sig)
     {

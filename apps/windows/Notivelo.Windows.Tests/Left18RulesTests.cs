@@ -101,6 +101,18 @@ public class Left18RulesTests
         Assert.Equal("Ed", Encoding.ASCII.GetString(blob, 0, 2));
     }
 
+    [Fact]
+    public void An_old_signed_installer_cannot_pass_as_a_new_version()
+    {
+        var k = NewKey();
+        var sig = SigFile(k, Payload, true, "timestamp:1 file:Notivelo_1.2.0_x64-setup.exe");
+        var lie = new UpdateOffer("9.0.0", "https://x.test/a.exe", sig, InstallerKind.Exe, null);
+        Assert.False(UpdateRules.VerifyOffer(Payload, lie, k.PublicBase64, "1.5.0"));
+        var honest = new UpdateOffer("1.6.0", "https://x.test/a.exe", SigFile(k, Payload, true, "timestamp:1 file:Notivelo_1.6.0_x64-setup.exe"), InstallerKind.Exe, null);
+        Assert.True(UpdateRules.VerifyOffer(Payload, honest, k.PublicBase64, "1.5.0"));
+        Assert.False(UpdateRules.VerifyOffer(Payload, honest, k.PublicBase64, "1.6.0"));   // not newer than what runs
+    }
+
     // ---- versions ----
 
     [Theory]
@@ -181,7 +193,7 @@ public class Left18RulesTests
         Assert.Equal("Notivelo-1.6.0.exe", UpdateRules.FileName("1.6.0", InstallerKind.Exe));
         Assert.Equal("Notivelo-1.6.0..-evil.msi", UpdateRules.FileName("1.6.0/..\\-evil", InstallerKind.Msi));
         Assert.Equal(("C:\\t\\a.exe", "/P /R", false), UpdateRules.InstallCommand("C:\\t\\a.exe", InstallerKind.Exe));
-        Assert.Equal("msiexec.exe", UpdateRules.InstallCommand("C:\\t\\a.msi", InstallerKind.Msi).File);
+        Assert.EndsWith("msiexec.exe", UpdateRules.InstallCommand("C:\\t\\a.msi", InstallerKind.Msi).File);
         Assert.True(UpdateRules.InstallCommand("C:\\t\\a.msix", InstallerKind.Msix).Shell);
         Assert.Equal("aarch64", UpdateRules.Arch(System.Runtime.InteropServices.Architecture.Arm64));
         Assert.Equal("x86_64", UpdateRules.Arch(System.Runtime.InteropServices.Architecture.X64));

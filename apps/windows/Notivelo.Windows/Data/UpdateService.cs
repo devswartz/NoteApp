@@ -39,6 +39,7 @@ internal static class UpdateService
         {
             using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(20));
             var json = await Http.GetStringAsync(UpdateRules.FeedUrl, cts.Token);
+            if (json.Length > 1_000_000) return null;
             return UpdateRules.Pick(json, UpdateRules.Arch(RuntimeInformation.ProcessArchitecture), CurrentVersion);
         }
         catch (Exception) { return null; }
@@ -50,15 +51,16 @@ internal static class UpdateService
         byte[] data;
         try
         {
-            using var resp = await Http.GetAsync(offer.Url, HttpCompletionOption.ResponseHeadersRead);
+            using var cts = new CancellationTokenSource(TimeSpan.FromMinutes(10));   // bounds a stalled body too
+            using var resp = await Http.GetAsync(offer.Url, HttpCompletionOption.ResponseHeadersRead, cts.Token);
             if (!resp.IsSuccessStatusCode) return "The update could not be downloaded. Try again later.";
             if (resp.Content.Headers.ContentLength is > UpdateRules.MaxDownloadBytes) return "The update could not be downloaded. Try again later.";
             if (resp.RequestMessage?.RequestUri is { Scheme: not "https" }) return "The update could not be downloaded. Try again later.";   // a redirect to plain http
-            await using var body = await resp.Content.ReadAsStreamAsync();
+            await using var body = await resp.Content.ReadAsStreamAsync(cts.Token);
             using var mem = new MemoryStream();
             var buf = new byte[81920];
             int n;
-            while ((n = await body.ReadAsync(buf)) > 0)
+            while ((n = await body.ReadAsync(buf, cts.Token)) > 0)
             {
                 if (mem.Length + n > UpdateRules.MaxDownloadBytes) return "The update could not be downloaded. Try again later.";
                 mem.Write(buf, 0, n);
@@ -68,7 +70,7 @@ internal static class UpdateService
         catch (Exception) { return "The update could not be downloaded. Check your connection and try again."; }
 
         // nothing is written to disk, let alone run, before the signature matches
-        if (!UpdateRules.Verify(data, offer.Signature, UpdateRules.PublicKey)) return "The update could not be verified, so it was not installed.";
+        if (!UpdateRules.VerifyOffer(data, offer, UpdateRules.PublicKey, CurrentVersion)) return "The update could not be verified, so it was not installed.";
 
         try
         {
