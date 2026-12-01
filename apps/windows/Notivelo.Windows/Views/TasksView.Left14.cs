@@ -72,6 +72,7 @@ internal sealed partial class TasksView
             new("me", "Me", Id: "menu-assignee-me"), new("others", "Someone else", Id: "menu-assignee-others"), new("unassigned", "Unassigned", Id: "menu-assignee-unassigned"),
         };
         var groups = Left12Rules.FilterGroups(teams, people);
+        var teamsOf = groups.Where(fg => fg.Group.Name.Length > 0).SelectMany(fg => fg.Group.Direct.Select(id => (id, fg.Group.Name))).GroupBy(x => x.id).ToDictionary(g => g.Key, g => string.Join(", ", g.Select(x => x.Name).Distinct()));
         var seen = new Dictionary<string, int>();
         foreach (var fg in groups)
         {
@@ -80,7 +81,7 @@ internal sealed partial class TasksView
             foreach (var id in g.Direct)
             {
                 var n = seen[id] = seen.GetValueOrDefault(id) + 1;
-                opts.Add(new PopOption(id, names[id], Depth: headed ? g.Depth + 1 : 0, Hint: AssigneeCountRules.Hint(new[] { id }, openBy), Id: "menu-assignee-" + id + (n > 1 ? "-" + n : "")));
+                opts.Add(new PopOption(id, names[id], Sub: teamsOf.GetValueOrDefault(id), Depth: headed ? g.Depth + 1 : 0, Hint: AssigneeCountRules.Hint(new[] { id }, openBy), Id: "menu-assignee-" + id + (n > 1 ? "-" + n : "")));
             }
         }
         FilterPopover.Show(Host.Overlay, anchor, new FilterPopoverSpec

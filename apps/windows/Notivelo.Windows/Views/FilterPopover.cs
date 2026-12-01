@@ -57,6 +57,15 @@ internal static class FilterPopover
         links.Children.Add(all); links.Children.Add(clear);
         Grid.SetColumn(links, 1);
         bulk.Children.Add(links);
+        var query = ""; Action? refreshNow = null;
+        if (FilterPopoverRules.OffersSearch(spec.Options))
+        {
+            var box = new TextBox { PlaceholderText = "Search…", Height = 30, FontSize = 13, Padding = new Thickness(10, 4, 10, 4), CornerRadius = new CornerRadius(8) };
+            AutomationProperties.SetAutomationId(box, spec.Id + "-search"); AutomationProperties.SetName(box, "Search options");
+            box.TextChanged += (_, _) => { query = box.Text; refreshNow?.Invoke(); };
+            root.Children.Add(box);
+            box.Loaded += (_, _) => box.Focus(FocusState.Programmatic);
+        }
         root.Children.Add(bulk);
         var list = new StackPanel();
         var scroll = new ScrollViewer { MaxHeight = 240, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = list };
@@ -83,7 +92,7 @@ internal static class FilterPopover
             g2.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             g2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             g2.Children.Add(box);
-            var label = Ui.Text(o.Label, 14, B("Text"), o.Group is not null ? 600 : 400);
+            var label = Ui.Text(o.Label + (query.Length > 0 && o.Sub is { Length: > 0 } sub ? " · " + sub : ""), 14, B("Text"), o.Group is not null ? 600 : 400);
             Grid.SetColumn(label, 1);
             g2.Children.Add(label);
             if (o.Hint is not null) { var h = Ui.Text(o.Hint, 12, B("TextMuted")); Grid.SetColumn(h, 2); g2.Children.Add(h); }
@@ -109,15 +118,16 @@ internal static class FilterPopover
             var ticked = spec.Get();
             var text = FilterPopoverRules.Count(ticked.Count, false);
             count.Text = text; AutomationProperties.SetName(count, text);
-            all.IsEnabled = FilterPopoverRules.CanSelectAll(ticked, spec.Options);
+            var shown = FilterPopoverRules.Visible(spec.Options, query);
+            all.IsEnabled = FilterPopoverRules.CanSelectAll(ticked, shown);
             clear.IsEnabled = ticked.Count > 0;
             list.Children.Clear();
-            foreach (var o in spec.Options)
+            foreach (var o in shown)
             {
                 if (o.Heading) { list.Children.Add(Ui.Text(o.Label.ToUpperInvariant(), 11, B("TextMuted"), 600, tracking: 0.04).With(t => t.Margin = new Thickness(10, 8, 10, 4))); continue; }
                 list.Children.Add(Row(o));
             }
-            if (spec.Options.Count == 0) list.Children.Add(Ui.Text("Nothing to pick yet.", 12.5, B("TextMuted")).With(t => t.Margin = new Thickness(10, 6, 10, 6)));
+            if (shown.Count == 0) list.Children.Add(Ui.Text(spec.Options.Count == 0 ? "Nothing to pick yet." : "No matches.", 12.5, B("TextMuted")).With(t => t.Margin = new Thickness(10, 6, 10, 6)));
             subHost.Children.Clear();
             if (spec.SubteamsOffered?.Invoke() == true && spec.Subteams is not null && spec.SetSubteams is not null)
             {
@@ -133,9 +143,9 @@ internal static class FilterPopover
                 subHost.Children.Add(b);
             }
         }
-        all.Click += (_, _) => Write(FilterPopoverRules.SelectAll(spec.Get(), spec.Options));
+        all.Click += (_, _) => Write(FilterPopoverRules.SelectAll(spec.Get(), FilterPopoverRules.Visible(spec.Options, query)));
         clear.Click += (_, _) => Write(Array.Empty<string>());
-        Refresh();
+        refreshNow = Refresh; Refresh();
 
         var card = new Border { Background = B("BgElevated"), BorderBrush = B("Border"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(8), Width = 264, Child = root };
         var tl = anchor.TransformToVisual(null).TransformPoint(new global::Windows.Foundation.Point(0, 0));

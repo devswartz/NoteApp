@@ -49,6 +49,18 @@ internal static class FilterPopoverRules
         return pick.Count > 0 && !pick.All(o => current.Contains(o.Value));
     }
 
+    /// <summary>The search box shows once more than seven values can be ticked (the web's rule).</summary>
+    public static bool OffersSearch(IEnumerable<PopOption> options) => Pickable(options).Count > 7;
+
+    /// <summary>What the list shows for a search: everything (with its structure) when empty, else a flat list of matches on name and sub text, each value once, no headings.</summary>
+    public static IReadOnlyList<PopOption> Visible(IReadOnlyList<PopOption> options, string query)
+    {
+        var q = (query ?? "").Trim().ToLowerInvariant();
+        if (q.Length == 0) return options;
+        var seen = new HashSet<string>();
+        return options.Where(o => !o.Heading && o.Group is null && $"{o.Label} {o.Sub}".ToLowerInvariant().Contains(q) && seen.Add(o.Value)).Select(o => o with { Depth = 0 }).ToList();
+    }
+
     /// <summary>Include subteams is offered once a ticked team has subteams (the web's hasSubteams).</summary>
     public static bool OffersSubteams(IReadOnlyCollection<string> ticked, IEnumerable<(string Id, string? ParentId)> teams) => teams.Any(t => t.ParentId is not null && ticked.Contains(t.ParentId));
 }

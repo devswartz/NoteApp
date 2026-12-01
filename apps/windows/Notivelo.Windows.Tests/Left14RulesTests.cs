@@ -102,4 +102,19 @@ public class Left14RulesTests
         Assert.False(FilterPopoverRules.OffersSubteams(new[] { "t2" }, teams));
         Assert.False(FilterPopoverRules.OffersSubteams(new string[0], teams));
     }
+
+    [Fact]
+    public void The_popover_search_shows_past_seven_values_and_flattens_to_matches()
+    {
+        var many = Enumerable.Range(1, 8).Select(i => new PopOption("v" + i, "Item " + i)).ToList();
+        Assert.True(FilterPopoverRules.OffersSearch(many));
+        Assert.False(FilterPopoverRules.OffersSearch(many.Take(7)));
+        var opts = new List<PopOption> { new("team:s", "Staff", Group: new[] { "u1" }), new("u1", "Ann Lee", Sub: "Staff, Engineering", Depth: 1), new("u1", "Ann Lee", Sub: "Staff, Engineering", Depth: 2), new("u2", "Bob", Depth: 1) };
+        Assert.Same(opts, FilterPopoverRules.Visible(opts, "  "));
+        var hits = FilterPopoverRules.Visible(opts, "eng");              // matches the teams written under a person
+        Assert.Single(hits);
+        Assert.Equal(0, hits[0].Depth);
+        Assert.Empty(FilterPopoverRules.Visible(opts, "zzz"));
+        Assert.Single(FilterPopoverRules.Visible(opts, "BOB"));
+    }
 }
