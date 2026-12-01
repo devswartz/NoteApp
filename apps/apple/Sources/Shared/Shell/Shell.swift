@@ -91,6 +91,8 @@ final class Shell {
     var toast: String?
     /// The toast's action ("Undo") and what it does.
     var toastAction: (label: String, run: () -> Void)?
+    /// A sticky toast (the new-version banner) has a close button; this runs when it is pressed.
+    var toastDismiss: (() -> Void)?
     /// The open tree dialog (new section, move, delete notebook …), see `TreeActions.swift`.
     var dialog: TreeDialog?
     /// The open sharing, version history, Trash or lock dialog (`Sheets.swift`).
@@ -288,9 +290,18 @@ final class Shell {
         let token = toastToken
         toast = text
         toastAction = undo.map { (label: "Undo", run: $0) }
+        toastDismiss = nil
         DispatchQueue.main.asyncAfter(deadline: .now() + (undo == nil ? 2.6 : 6)) { [weak self] in
             if self?.toastToken == token { self?.toast = nil; self?.toastAction = nil }
         }
+    }
+
+    /// A toast that stays until it is used or closed: the new-version banner (the web's sticky "A new version is available").
+    func sticky(_ text: String, action: (label: String, run: () -> Void), dismiss: @escaping () -> Void) {
+        toastToken += 1
+        toast = text
+        toastAction = action
+        toastDismiss = dismiss
     }
 
     /// Tick or untick a task; ticking says so with Undo (the web's "Task completed" toast, not for repeating tasks).
@@ -447,6 +458,7 @@ struct AppShell: View {
             #endif
             .overlay(alignment: .bottom) { ToastView() }
             .modifier(ShellKeys(shell: shell))
+            .task { shell.checkStoreVersion() }
             .coordinateSpace(name: "shell")
         }
         .environment(shell)
@@ -624,6 +636,18 @@ struct ToastView: View {
                         shell.toastAction = nil
                     } label: {
                         Text(action.label).font(.web(13.5, 600)).foregroundStyle(p.accentInverse.color).padding(.horizontal, 6).padding(.vertical, 2)
+                    }
+                    .buttonStyle(.plain)
+                    if let dismiss = shell.toastDismiss {
+                        Button {
+                            dismiss()
+                            shell.toast = nil
+                            shell.toastAction = nil
+                            shell.toastDismiss = nil
+                        } label: {
+                            Icon("x", 14, p.textInverse.color).padding(6)
+                        }
+                        .accessibilityLabel("Dismiss")
                     }
                     .buttonStyle(.plain)
                 }
