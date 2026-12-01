@@ -46,4 +46,18 @@ public class Left14Tests
         h.Press(LEFT);                                               // a later key is a new step
         h.B.WaitMedia("nudges", v => v == "2", "the second burst to be written");
     });
+
+    [Fact]
+    public void Enter_on_a_selected_box_puts_the_caret_at_its_end() => AppHost.Run(nameof(Enter_on_a_selected_box_puts_the_caret_at_its_end), h =>
+    {
+        h.B.Focus();
+        h.Press(HOME);
+        AppHost.Wait(() => h.B.State.Head == 0 ? "x" : null, "the caret at the start; status: " + h.B.Status);
+        h.Press(ESCAPE);
+        WaitSelected(h.B);
+        h.Press(RETURN);
+        AppHost.Wait(() => h.B.State.Focus ? "x" : null, "box b to take the keyboard; status: " + h.B.Status);
+        var s = h.B.State;
+        Assert.True(s.Head == s.Text.Length && s.Anchor == s.Head && s.Head > 0, "the caret is at the end: " + s);
+    });
 }

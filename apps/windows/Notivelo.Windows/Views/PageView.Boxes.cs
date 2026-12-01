@@ -77,11 +77,11 @@ internal sealed partial class PageView
             Select(adj);
             return;
         }
-        // Enter edits the selected box again (the focus leaves the selection)
+        // Enter edits the selected box again, the caret at the end (the focus leaves the selection)
         if (_selectedBox is { } eb && !ctrl && !shift && e.Key == global::Windows.System.VirtualKey.Enter && _views.TryGetValue(eb, out var ev) && _frames.TryGetValue(eb, out var ef) && ef.CanDrag)
         {
             e.Handled = true;
-            ev.Focus(FocusState.Programmatic);
+            ev.FocusAtEnd();
             return;
         }
         var action = BoxClipboardRules.KeyAction(e.Key.ToString(), ctrl, shift);
