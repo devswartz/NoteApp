@@ -40,20 +40,33 @@ internal static class PushRegistration
         catch (Exception) { }
     }
 
-    /// <summary>Ask Windows for a channel and tell the server about it. Called after every sign-in and restore; failures are silent (reminders still work locally).</summary>
+    /// <summary>Ask Windows for a channel and tell the server about it. Called after every sign-in and restore; failures are silent (reminders still work locally). A failed attempt is tried again
+    /// a few times with longer waits (<see cref="PushRetryRules"/>, left19) while the account is still signed in, then left for the next launch.</summary>
     public static async Task RegisterAsync(AppSession session)
     {
         if (!Enabled || !_registered || PushRules.ObjectId(ConfiguredObjectId) is not { } id) return;
+        for (var failures = 0; ;)
+        {
+            if (await TryRegisterAsync(session, id)) return;
+            if (PushRetryRules.NextDelay(++failures, true) is not { } wait) return;
+            await Task.Delay(wait);
+            if (session.Phase != SessionPhase.SignedIn || Uri is not null) return;
+        }
+    }
+
+    private static async Task<bool> TryRegisterAsync(AppSession session, string id)
+    {
         try
         {
             var result = await PushNotificationManager.Default.CreateChannelAsync(id);
-            if (result.Status != PushNotificationChannelStatus.CompletedSuccess) return;
+            if (result.Status != PushNotificationChannelStatus.CompletedSuccess) return false;
             var uri = result.Channel.Uri.ToString();
-            if (!PushRules.IsChannelUri(uri)) return;
+            if (!PushRules.IsChannelUri(uri)) return false;
             await session.CallAsync(c => { c.RegisterPushDevice(uri, "windows"); return 0; });
             Uri = uri;
+            return true;
         }
-        catch (Exception) { }
+        catch (Exception) { return false; }
     }
 
     /// <summary>Remove this device's channel from the signed-in account (call before the core signs out: it needs the session). Best effort.</summary>
