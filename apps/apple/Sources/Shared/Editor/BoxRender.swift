@@ -43,7 +43,8 @@ struct BoxDecoration {
         /// The guide line left of a task's notes (dashed when the task is done).
         case guide(done: Bool)
         /// A table, drawn in the space above its (hidden) cell lines: rows of (text, header).
-        case table(rows: [[(String, Bool)]], heights: [CGFloat])
+        /// `fixed`: each column's stored width in points (the cells' `colwidth`; 0 = none, the column shares what is left).
+        case table(rows: [[(String, Bool)]], heights: [CGFloat], fixed: [CGFloat])
     }
 
     let kind: Kind
@@ -337,10 +338,18 @@ struct BoxTextRenderer {
             let rows = c.content.map { row in row.content.map { cell in (plainText(cell), cell.type == "tableHeader") } }
             // Cells wrap inside their column: a row is 40.2 for one line, 27.2 more for each further line.
             let cols = max(rows.map(\.count).max() ?? 1, 1)
-            let colW = max(width - ctx.left - ctx.right, 20) / CGFloat(cols)
+            // The stored column widths (prosemirror-tables' `colwidth` on a cell: one entry per column it spans).
+            var fixed = [CGFloat](repeating: 0, count: cols)
+            for row in c.content {
+                for (j, cell) in row.content.enumerated() where j < cols && fixed[j] == 0 {
+                    if let w = (cell.attrs["colwidth"] as? [Any])?.first.flatMap({ $0 as? NSNumber })?.doubleValue, w > 0 { fixed[j] = CGFloat(w) }
+                }
+            }
+            let colWs = TableColumns.widths(total: max(width - ctx.left - ctx.right, 20), cols: cols, fixed: fixed)
             let heights: [CGFloat] = rows.map { row in
                 var lines = 1
-                for cell in row {
+                for (j, cell) in row.enumerated() {
+                    let colW = colWs[min(j, cols - 1)]
                     let a = Self.cellText(cell.0, header: cell.1, color: palette.text)
                     let h = a.boundingRect(with: CGSize(width: max(colW - 20, 10), height: .greatestFiniteMagnitude), options: .usesLineFragmentOrigin, context: nil).height
                     lines = max(lines, Int(((h + Self.cellLeading) / 27.2).rounded()))
@@ -353,7 +362,7 @@ struct BoxTextRenderer {
             cx.hidden = true
             let from = out.string.length + (out.lines > 0 ? 1 : 0)
             blocks(c, cx, out)
-            var d = BoxDecoration(kind: .table(rows: rows, heights: heights), from: from, to: out.string.length, left: ctx.left, right: ctx.right)
+            var d = BoxDecoration(kind: .table(rows: rows, heights: heights, fixed: fixed), from: from, to: out.string.length, left: ctx.left, right: ctx.right)
             d.topPad = height
             out.decorations.append(d)
         default:

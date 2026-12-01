@@ -92,6 +92,8 @@ final class BoxTextView: UIView, UITextInput {
     /// The view's text (what UITextInput reads), the session's `textForView()`.
     private var text: NSString = ""
     private var sel = (lo: 0, hi: 0)
+    /// A table column being dragged: the column and the width the finger is at.
+    private var columnPreview: (col: Int, width: CGFloat)?
     private var marked: (lo: Int, hi: Int)?
     private var suggestion: EditorSuggestion?
     private var interaction: UITextInteraction?
@@ -370,6 +372,27 @@ final class BoxTextView: UIView, UITextInput {
         return (h, r, m.size.height / m.size.width, max(layoutWidth - m.x, 80))
     }
 
+    /// The column edge of the caret's table under `p` (view coordinates): the column left of it and its width. A drag of it sets the
+    /// column's width (the web's resizable table).
+    func tableEdge(at p: CGPoint) -> (col: Int, width: CGFloat)? {
+        guard chrome, editor != nil, tableState() != nil else { return nil }
+        return TableColumns.hit(rendering.decorations, caret: sel.lo, point: p, insetLeft: inset.left, layoutWidth: layoutWidth,
+                                lineTop: { [self] in lineBox($0)?.top }, slop: 14)
+    }
+
+    /// While a column edge is dragged: the table is drawn with the column at `width`; nil ends the preview.
+    func previewColumn(_ col: Int, width: CGFloat?) {
+        columnPreview = width.map { (col, $0) }
+        setNeedsDisplay()
+    }
+
+    /// The drag ended: the width goes to the engine (one undo step).
+    func commitColumn(_ col: Int, width: CGFloat) {
+        columnPreview = nil
+        runCommand("setColumnWidth", ["col": col, "width": max(width, TableColumns.minWidth).rounded()])
+        setNeedsDisplay()
+    }
+
     /// Resize the selected image (the web's resize handles): the width, and the height that keeps its shape.
     func resizeImage(width: CGFloat, aspect: CGFloat) {
         let w = max(width, 80).rounded()
@@ -457,17 +480,19 @@ final class BoxTextView: UIView, UITextInput {
             if done { path.setLineDash([4, 3], count: 2, phase: 0) }
             p.border.setStroke()
             path.stroke()
-        case let .table(rows, heights):
+        case let .table(rows, heights, fixed):
             let top = first.top - d.topPad
             let width = right - left
             let cols = max(rows.map(\.count).max() ?? 1, 1)
-            let colW = width / CGFloat(cols)
+            let colWs = TableColumns.widths(total: width, cols: cols, fixed: TableColumns.previewed(fixed, columnPreview))
+            let xs = TableColumns.edges(colWs, left: left)
             var y = top
             var ys: [CGFloat] = [top]
             for (i, row) in rows.enumerated() {
                 let h = heights.indices.contains(i) ? heights[i] : 40.2
                 for (j, cell) in row.enumerated() {
-                    let r = CGRect(x: left + CGFloat(j) * colW, y: y, width: colW, height: h)
+                    let colW = colWs[min(j, cols - 1)]
+                    let r = CGRect(x: xs[min(j, cols - 1)], y: y, width: colW, height: h)
                     if cell.1 {
                         p.bgSubtle.setFill()
                         UIRectFill(r)
@@ -481,7 +506,7 @@ final class BoxTextView: UIView, UITextInput {
             }
             p.border.setFill()
             for yy in ys { UIRectFill(CGRect(x: left, y: yy, width: width, height: 1)) }
-            for j in 0...cols { UIRectFill(CGRect(x: min(left + CGFloat(j) * colW, right - 1), y: top, width: 1, height: y - top + 1)) }
+            for j in 0...cols { UIRectFill(CGRect(x: min(xs[j], right - 1), y: top, width: 1, height: y - top + 1)) }
         }
     }
 

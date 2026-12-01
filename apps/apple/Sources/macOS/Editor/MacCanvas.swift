@@ -160,6 +160,8 @@ final class MacCanvasView: NSView {
         case move(id: String, start: CGPoint, x: Double, y: Double), resize(id: String, start: CGPoint, w: Double)
         /// A resize handle of the selected image (the shape stays: `aspect` is height over width).
         case image(id: String, handle: ImageHandle, start: CGPoint, w: CGFloat, aspect: CGFloat, maxW: CGFloat)
+        /// A column edge of the edited box's table (`w` is the column's width when the drag began).
+        case column(id: String, col: Int, start: CGPoint, w: CGFloat)
     }
 
     // Popups over the page (outside the scroll view, so they keep their size when zoomed).
@@ -1013,6 +1015,8 @@ final class MacCanvasView: NSView {
         if let h = box.imageHandle(at: box.convert(p, from: surface)) {
             return .image(id: b.id, handle: h.handle, start: p, w: h.rect.width, aspect: h.aspect, maxW: h.maxWidth)
         }
+        // A table's column edge (inside the box).
+        if let e = box.tableEdge(at: box.convert(p, from: surface)) { return .column(id: b.id, col: e.col, start: p, w: e.width) }
         if CGRect(x: f.minX, y: f.minY - 16, width: f.width, height: 20).contains(p) {
             return .move(id: b.id, start: p, x: b.x, y: b.y)
         }
@@ -1032,7 +1036,9 @@ final class MacCanvasView: NSView {
         switch hit {
         case let .move(id, _, _, _), let .resize(id, _, _): bringToFront(id)
         case let .image(_, _, _, w, _, _): imageSent = (.distantPast, w); imageWanted = w
+        case .column: break
         }
+        var columnWidth: CGFloat = 0
         while let event = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
             let p = surface.convert(event.locationInWindow, from: nil)
             if event.type == .leftMouseUp { break }
@@ -1045,8 +1051,13 @@ final class MacCanvasView: NSView {
                 }
                 continue
             }
+            if case let .column(id, col, start, w) = hit {
+                columnWidth = max(w + (p.x - start.x), TableColumns.minWidth)
+                boxViews[id]?.previewColumn(col, width: columnWidth)
+                continue
+            }
             switch hit {
-            case .image: break
+            case .image, .column: break
             case let .move(id, start, x, y):
                 geometry.moveBox(id, x: max(x + Double(p.x - start.x), 0), y: RuleSnap.y(max(y + Double(p.y - start.y), 0), rules: settings?.rules))
             case let .resize(id, start, w):
@@ -1058,7 +1069,7 @@ final class MacCanvasView: NSView {
                 lastCommit = Date()
                 switch hit {
                 case let .move(id, _, _, _), let .resize(id, _, _): geometry.commit(id)
-                case .image: break
+                case .image, .column: break
                 }
             }
         }
@@ -1066,6 +1077,8 @@ final class MacCanvasView: NSView {
         case let .move(id, _, _, _), let .resize(id, _, _): geometry.commit(id)
         case let .image(id, _, _, _, aspect, _):
             if imageWanted != imageSent.width { boxViews[id]?.resizeImage(width: imageWanted, aspect: aspect) }
+        case let .column(id, col, _, w):
+            boxViews[id]?.commitColumn(col, width: columnWidth > 0 ? columnWidth : w)
         }
         dragging = false
         updateToolbar()

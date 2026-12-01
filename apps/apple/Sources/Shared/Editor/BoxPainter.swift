@@ -5,6 +5,58 @@ import UIKit
 import AppKit
 #endif
 
+/// A table's columns: the widths stored on the cells (the web's resizable `Table`, `colwidth`) and what is left shared by the others.
+enum TableColumns {
+    /// Points a column keeps at least (the core's minimum).
+    static let minWidth: CGFloat = 25
+
+    /// Each column's width inside `total`: a stored width is kept, the columns without one share the rest; when they do not fit,
+    /// all are scaled down to the box (the web scrolls the table sideways, a box here does not).
+    static func widths(total: CGFloat, cols: Int, fixed: [CGFloat]) -> [CGFloat] {
+        var w = (0..<max(cols, 1)).map { $0 < fixed.count ? max(fixed[$0], 0) : 0 }
+        let free = w.filter { $0 == 0 }.count
+        if free > 0 {
+            let share = max((total - w.reduce(0, +)) / CGFloat(free), minWidth)
+            for i in w.indices where w[i] == 0 { w[i] = share }
+        }
+        let sum = w.reduce(0, +)
+        if sum > total, sum > 0 { w = w.map { $0 * total / sum } }
+        return w
+    }
+
+    /// The x of each column's left edge and of the last column's right edge.
+    static func edges(_ widths: [CGFloat], left: CGFloat) -> [CGFloat] {
+        var xs = [left]
+        for w in widths { xs.append(xs[xs.count - 1] + w) }
+        return xs
+    }
+
+    /// `fixed` with the column being dragged at its dragged width.
+    static func previewed(_ fixed: [CGFloat], _ preview: (col: Int, width: CGFloat)?) -> [CGFloat] {
+        guard let preview, fixed.indices.contains(preview.col) else { return fixed }
+        var f = fixed
+        f[preview.col] = max(preview.width, minWidth)
+        return f
+    }
+
+    /// The column edge of the table holding the caret that `point` (view coordinates) is on: the column to the left of it and its
+    /// width now. `insetLeft` is the text's left in the view; `lineTop` the top of the line at an offset.
+    static func hit(_ decorations: [BoxDecoration], caret: Int, point: CGPoint, insetLeft: CGFloat, layoutWidth: CGFloat,
+                    lineTop: (Int) -> CGFloat?, slop: CGFloat) -> (col: Int, width: CGFloat)? {
+        for d in decorations {
+            guard case let .table(rows, heights, fixed) = d.kind, caret >= d.from, caret <= d.to, let first = lineTop(d.from) else { continue }
+            let left = insetLeft + d.left, right = insetLeft + layoutWidth - d.right
+            let top = first - d.topPad
+            guard point.y >= top, point.y <= top + heights.reduce(0, +) + 1 else { continue }
+            let cols = max(rows.map(\.count).max() ?? 1, 1)
+            let ws = widths(total: right - left, cols: cols, fixed: fixed)
+            let xs = edges(ws, left: left)
+            for j in 0..<cols where abs(point.x - xs[j + 1]) <= slop { return (j, ws[j]) }
+        }
+        return nil
+    }
+}
+
 /// A line of a box as drawn: its top, height and baseline in the view's coordinates.
 struct BoxLineBox {
     let top: CGFloat
@@ -29,7 +81,7 @@ struct BoxPainter {
 
     /// A decoration over the lines from `first` to `bottom` (the bottom of its last line); `left` and `right` are the
     /// block's edges.
-    func decoration(_ d: BoxDecoration, left: CGFloat, right: CGFloat, first: BoxLineBox, bottom: CGFloat) {
+    func decoration(_ d: BoxDecoration, left: CGFloat, right: CGFloat, first: BoxLineBox, bottom: CGFloat, preview: (col: Int, width: CGFloat)? = nil) {
         let p = palette
         switch d.kind {
         case let .callout(emoji):
@@ -67,17 +119,19 @@ struct BoxPainter {
             if done { path.dash(4, 3) }
             p.border.setStroke()
             path.stroke()
-        case let .table(rows, heights):
+        case let .table(rows, heights, fixed):
             let top = first.top - d.topPad
             let width = right - left
             let cols = max(rows.map(\.count).max() ?? 1, 1)
-            let colW = width / CGFloat(cols)
+            let colWs = TableColumns.widths(total: width, cols: cols, fixed: TableColumns.previewed(fixed, preview))
+            let xs = TableColumns.edges(colWs, left: left)
             var y = top
             var ys: [CGFloat] = [top]
             for (i, row) in rows.enumerated() {
                 let h = heights.indices.contains(i) ? heights[i] : 40.2
                 for (j, cell) in row.enumerated() {
-                    let r = CGRect(x: left + CGFloat(j) * colW, y: y, width: colW, height: h)
+                    let colW = colWs[min(j, cols - 1)]
+                    let r = CGRect(x: xs[min(j, cols - 1)], y: y, width: colW, height: h)
                     if cell.1 {
                         p.bgSubtle.setFill()
                         platformFill(r)
@@ -91,7 +145,7 @@ struct BoxPainter {
             }
             p.border.setFill()
             for yy in ys { platformFill(CGRect(x: left, y: yy, width: width, height: 1)) }
-            for j in 0...cols { platformFill(CGRect(x: min(left + CGFloat(j) * colW, right - 1), y: top, width: 1, height: y - top + 1)) }
+            for j in 0...cols { platformFill(CGRect(x: min(xs[j], right - 1), y: top, width: 1, height: y - top + 1)) }
         }
     }
 
