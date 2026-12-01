@@ -89,6 +89,21 @@ public class Left15RulesTests
     }
 
     [Fact]
+    public void A_ticked_parent_covers_the_rows_under_it()
+    {
+        var opts = new List<Notivelo.Windows.Text.PopOption>
+        {
+            new("t1", "Staff"), new("t2", "Worship", Depth: 1, Parent: "t1"), new("t3", "Choir", Depth: 2, Parent: "t2"), new("t4", "Other"),
+        };
+        var ticked = new[] { "t1" };
+        Assert.False(Notivelo.Windows.Text.FilterPopoverRules.CoveredByParent(opts[0], opts, ticked));      // ticked itself
+        Assert.True(Notivelo.Windows.Text.FilterPopoverRules.CoveredByParent(opts[1], opts, ticked));
+        Assert.True(Notivelo.Windows.Text.FilterPopoverRules.CoveredByParent(opts[2], opts, ticked));       // two levels down
+        Assert.False(Notivelo.Windows.Text.FilterPopoverRules.CoveredByParent(opts[3], opts, ticked));
+        Assert.False(Notivelo.Windows.Text.FilterPopoverRules.CoveredByParent(opts[1], opts, new[] { "t1", "t2" }));   // ticked on its own
+    }
+
+    [Fact]
     public void Source_is_not_is_written_and_read_by_saved_views()
     {
         var s = new TaskViewState { SourceNot = true };

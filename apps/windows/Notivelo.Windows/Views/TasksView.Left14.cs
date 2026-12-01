@@ -58,11 +58,14 @@ internal sealed partial class TasksView
                 EnsureTeams();
                 var teams = _source.Teams();
                 var opts = new List<PopOption> { new("none", "No team", Id: "menu-team-none") };
-                opts.AddRange(teams.Select(t => new PopOption(t.Id, t.Label, Depth: 0, Id: "menu-team-" + t.Id)));
+                var members = (_teamDetails ?? Array.Empty<TeamDetail>()).ToDictionary(d => d.Id, d => d.MemberIds.Count);
+                opts.InsertRange(0, teams.Select(t => new PopOption(t.Id, t.Name, Sub: t.Depth > 0 ? t.Label : null, Depth: t.Depth, Parent: t.Depth > 0 ? t.ParentId : null,
+                    Hint: members.GetValueOrDefault(t.Id) is > 0 and var n ? n.ToString() : null, Id: "menu-team-" + t.Id)));
                 FilterPopover.Show(Host.Overlay, anchor, new FilterPopoverSpec
                 {
                     Id = "menu-team", Options = opts,
                     Get = () => s.Teams, Set = v => { s.Teams = v.ToHashSet(); Apply(); }, Not = () => s.TeamNot, SetNot = v => { s.TeamNot = v; if (s.Teams.Count > 0) Apply(); },
+                    CoverParents = () => s.IncludeSubteams,
                     SubteamsOffered = () => FilterPopoverRules.OffersSubteams(s.Teams, teams.Select(t => (t.Id, t.ParentId))),
                     Subteams = () => s.IncludeSubteams, SetSubteams = on => { s.IncludeSubteams = on; Apply(); },
                 });

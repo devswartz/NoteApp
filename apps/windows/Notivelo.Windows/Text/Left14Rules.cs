@@ -61,6 +61,20 @@ internal static class FilterPopoverRules
         return options.Where(o => !o.Heading && o.Group is null && $"{o.Label} {o.Sub}".ToLowerInvariant().Contains(q) && seen.Add(o.Value)).Select(o => o with { Depth = 0 }).ToList();
     }
 
+    /// <summary>A row covered by a ticked parent without being ticked itself (a subteam with Include subteams on, a subsection): it shows a soft tick (the web's coveredByParent).</summary>
+    public static bool CoveredByParent(PopOption row, IEnumerable<PopOption> options, IReadOnlyCollection<string> ticked)
+    {
+        if (row.Group is not null || row.Heading || ticked.Contains(row.Value)) return false;
+        var parents = options.Where(o => o.Parent is not null).GroupBy(o => o.Value).ToDictionary(g => g.Key, g => g.First().Parent!);
+        var p = row.Parent;
+        for (var guard = 0; p is not null && guard < 5; guard++)
+        {
+            if (ticked.Contains(p)) return true;
+            p = parents.GetValueOrDefault(p);
+        }
+        return false;
+    }
+
     /// <summary>Include subteams is offered once a ticked team has subteams (the web's hasSubteams).</summary>
     public static bool OffersSubteams(IReadOnlyCollection<string> ticked, IEnumerable<(string Id, string? ParentId)> teams) => teams.Any(t => t.ParentId is not null && ticked.Contains(t.ParentId));
 }
