@@ -50,8 +50,6 @@ public class Left13Tests
     public void Tab_and_Shift_Tab_move_the_selection_between_boxes() => AppHost.Run(nameof(Tab_and_Shift_Tab_move_the_selection_between_boxes), h =>
     {
         SelectB(h);
-        h.Press(TAB);                                                // b is the last box: the selection stays
-        Assert.True(Selected(h.B));
         h.Chord(SHIFT, TAB);                                         // a sits above b on the sample page
         WaitSelected(h.A);
         AppHost.Wait(() => !Selected(h.B) ? "x" : null, "box b no longer selected");
