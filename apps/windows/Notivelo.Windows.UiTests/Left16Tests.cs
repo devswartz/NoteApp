@@ -59,4 +59,22 @@ public class Left16Tests
         }
         h.B.WaitMedia("colw", v => v.Split('/') is { Length: 3 } p && int.Parse(p[0]) is > 150 and < 250, "the first column to be about 200 wide");
     });
+
+    [Fact]
+    public void On_a_ruled_page_every_line_of_a_box_sits_on_the_grid() => AppHost.Run(nameof(On_a_ruled_page_every_line_of_a_box_sits_on_the_grid), h =>
+    {
+        h.A.WaitMedia("grid", v => v == "off", "no grid on a page without rule lines");
+        Press(h, "ribbon-rule-lines");
+        Press(h, "rule-lines-grid");
+        h.A.WaitMedia("grid", v => v == "ok", "the sample text on the grid; status: " + h.A.Status);
+        h.A.Focus();
+        h.Type("# Title");
+        h.Press(ENTER);
+        h.Type("a line of text");
+        h.Press(ENTER);
+        h.Type("``` ");
+        h.Type("let x = 1;");
+        AppHost.Wait(() => h.A.State.Block == "codeBlock" ? "x" : null, "box a to hold a code block; status: " + h.A.Status);
+        h.A.WaitMedia("grid", v => v == "ok", "the heading, text and code block on the grid; status: " + h.A.Status);
+    });
 }

@@ -111,3 +111,20 @@ internal sealed partial class BoxTextView
         catch (Exception) { return "-"; }
     }
 }
+
+// The rule-line grid readout (left16): for the UI tests, whether every line of text sits on a whole 28 pt unit on a ruled page.
+internal sealed partial class BoxTextView
+{
+    /// <summary>"grid=off" on a page without rule lines; else "grid=ok" when every visible line outside tables starts on a whole unit, or "grid=bad:n" with the first line that does not.</summary>
+    private string GridReadout()
+    {
+        if (!Ruled) return "grid=off";
+        for (var i = 0; i < _boxes.Count; i++)
+        {
+            var b = _boxes[i];
+            if (b.Hidden || b.Text is null || Metrics.InTable(b.Line)) continue;
+            if (!PageSettingsRules.OnGrid(b.Y)) return "grid=bad:" + i;
+        }
+        return "grid=ok";
+    }
+}

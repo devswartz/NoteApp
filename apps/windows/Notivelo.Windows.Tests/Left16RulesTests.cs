@@ -1,3 +1,4 @@
+using Notivelo.Windows.Data;
 using Notivelo.Windows.Text;
 using Xunit;
 
@@ -59,5 +60,14 @@ public class Left16RulesTests
             "{\"type\":\"tableCell\",\"content\":[{\"type\":\"paragraph\"}]},{\"type\":\"tableCell\",\"attrs\":{\"colwidth\":[60]},\"content\":[{\"type\":\"paragraph\"}]},{\"type\":\"tableCell\",\"content\":[{\"type\":\"paragraph\"}]}]}]}]}");
         Assert.Equal(100, doc.TableSpans[0][0][0].ColWidth![0]);
         Assert.Null(doc.TableSpans[0][0][1].ColWidth);
+    }
+
+    [Fact]
+    public void A_y_is_on_the_grid_within_half_a_point()
+    {
+        Assert.True(PageSettingsRules.OnGrid(0));
+        Assert.True(PageSettingsRules.OnGrid(56.3));
+        Assert.True(PageSettingsRules.OnGrid(83.8));
+        Assert.False(PageSettingsRules.OnGrid(40));
     }
 }

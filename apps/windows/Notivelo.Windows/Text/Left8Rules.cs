@@ -36,6 +36,9 @@ internal static class PageSettingsRules
     public static string Readout(PageColour c, RuleLines r, bool trashed, bool canEdit) => $"colour={ColourName(c)};rules={RulesName(r)};trashed={(trashed ? 1 : 0)};edit={(canEdit && !trashed ? 1 : 0)}";
 
     /// <summary>A y position on the grid: the nearest whole unit, never negative (the web's snapY).</summary>
+    /// <summary>Whether a y is on a whole unit (within half a point, the web's GRID_EPSILON).</summary>
+    public static bool OnGrid(double y, double unit = RuleUnit) => PadToUnit(y, unit) == 0;
+
     public static double SnapY(double y, double unit = RuleUnit) => Math.Max(0, Math.Round(y / unit, MidpointRounding.AwayFromZero) * unit);
 
     /// <summary>The y a box is drawn and saved at: on the grid with rule lines on, as it is otherwise.</summary>
