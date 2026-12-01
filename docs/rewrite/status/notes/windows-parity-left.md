@@ -2,7 +2,7 @@
 
 Source: the Windows column of `docs/rewrite/PARITY.md` (163 rows). Every tick is "built, compiled, covered by CI offline UI tests"; none was run against a real server or on a real PC.
 
-**Totals**: 163 rows. 154 carry a tick; 5 of those ticks are partial (66, 180, 182, 236, 259) and count as not done here. So **149 fully done, 14 not fully done** (after ticking 181 in left20: 9 unticked before = 8 now). Of the 14: server 2, Store identity 4, device 2, Devon 5, buildable 1 (done in left20, row 181).
+**Totals** (after ticking 181 in left20): 163 rows; 155 carry a tick, 5 of those partial (66, 180, 182, 236, 259) and counted as not done. So **150 fully done, 13 not fully done**: server 2, Store identity 4, device 2, Devon 5 (the 14th table row, 181, is the tick made in left20).
 
 | Row (PARITY line) | State | Class | Blocker |
 |---|---|---|---|
@@ -23,4 +23,4 @@ Source: the Windows column of `docs/rewrite/PARITY.md` (163 rows). Every tick is
 
 **Also true but inside ticked rows**: https `/w/` app links (row 63) wait for the server association file and Store identity; the text PDF and Print dialog were never exercised on a real PC; every UI-covered row ran only on the offline sample.
 
-**How close**: 149 of 163 rows are fully done in code (91 %); the 14 left need server feed entries (2), a Store package (4), a real PC (2) or Devon's decisions (5); nothing left is plain buildable work.
+**How close**: 150 of 163 rows are fully done in code (92 %); the 13 left need server feed entries (2), a Store package (4), a real PC (2) or Devon's decisions (5); nothing left is plain buildable work.
