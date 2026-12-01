@@ -571,6 +571,7 @@ final class MacCanvasView: NSView {
             let ka = key(a), kb = key(b)
             return ka < kb ? .orderedAscending : (ka > kb ? .orderedDescending : .orderedSame)
         }, context: nil)
+        PageBottom.y = boxes.isEmpty ? nil : Double(maxY - oy)
         let vis = visible
         let size = CGSize(width: max(maxX + 240, vis.width), height: max(maxY + 320, oy + 320, vis.height))
         if surface.frame.size != size { surface.setFrameSize(size) }
@@ -1299,14 +1300,16 @@ final class MacCanvasView: NSView {
     }
 
     /// Drop the block the handle holds (or the picked lines, while any are picked) before or after the block at `to` of `target`.
-    /// In the same box that is one move; into another box it is a take here and an insert there (two page-undo steps), and a
-    /// refused insert undoes the take.
+    /// In the same box that is one move; into another box it is a take here (from every box that has picks) and an insert there,
+    /// linked into one page-undo step, and a refused insert undoes the takes.
     private func dropBlock(from source: MacBoxView, at from: Int, onto target: MacBoxView, _ to: Int, _ after: Bool) {
         let picked = PagePicks.active(source)
-        if target === source {
+        let fromOthers = picked && PagePicks.picked(source, besides: target)
+        if !fromOthers && (target === source || picked && target.pickSession.map({ $0.pickCount() > 0 }) == true) {
+            // Everything picked is in the target box (or the block is the handle's, in the same box): one move there.
             var moved = false
             if picked {
-                moved = source.pickRun(edits: true) { s in s.pickMoveTo(to: UInt32(to), after: after) }
+                moved = target.pickRun(edits: true) { s in s.pickMoveTo(to: UInt32(to), after: after) }
             } else {
                 moved = source.moveBlock(from: from, to: to, after: after)
             }
@@ -1316,12 +1319,23 @@ final class MacCanvasView: NSView {
             }
             return
         }
-        guard let slice = picked ? source.takePicks() : source.takeBlock(at: from) else { return }
-        openForEdit(target) { [weak self, weak source] opened in
+        var taken: [PickBox] = []
+        let slice: BlockSlice
+        if picked {
+            guard let t = PagePicks.takeAll(source, except: target) else { return }
+            taken = t.boxes
+            slice = t.slice
+        } else {
+            guard let one = source.takeBlock(at: from) else { return }
+            taken = [source]
+            slice = one
+        }
+        openForEdit(target) { [weak self, taken] opened in
             if let opened, opened.insertBlock(slice, at: to, after: after) {
+                PagePicks.linkMove(self?.host, from: taken, into: opened)
                 self?.notify?("Block moved")
             } else {
-                source?.undoEdit()
+                for b in taken.reversed() { b.undoEdit() }
                 self?.notify?("Couldn’t move the block")
             }
             PageHistory.shared.refresh()
