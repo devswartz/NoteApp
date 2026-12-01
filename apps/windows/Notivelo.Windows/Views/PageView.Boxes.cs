@@ -60,7 +60,7 @@ internal sealed partial class PageView
         }
         // arrows nudge the selected box (Shift: 1 pt; on a ruled page up and down go a whole line), as the web does
         if (_selectedBox is { } nb && !ctrl && !Down(global::Windows.System.VirtualKey.Menu) && PageId is { } npid && _frames.TryGetValue(nb, out var nf) && nf.CanDrag && nf.Box?.Id is { } nid
-            && BoxKeyRules.Nudge(nf.X, nf.Y, e.Key.ToString(), shift, _rules != RuleLines.None) is { } to)
+            && BoxKeyRules.Nudge(nf.X, nf.Y, e.Key.ToString(), shift, _rules != Notivelo.Windows.Data.RuleLines.None) is { } to)
         {
             e.Handled = true;
             nf.SetGeometry(to.X, to.Y, nf.BoxWidth);

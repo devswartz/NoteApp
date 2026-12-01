@@ -18,7 +18,7 @@ public class Left13RulesTests
     [Fact]
     public void A_box_never_goes_below_zero()
     {
-        Assert.Equal((0.0, 0.0), BoxKeyRules.Nudge(4, 3, "Left", false, false));
+        Assert.Equal((0.0, 3.0), BoxKeyRules.Nudge(4, 3, "Left", false, false));
         Assert.Equal((4.0, 0.0), BoxKeyRules.Nudge(4, 3, "Up", false, false));
     }
 
