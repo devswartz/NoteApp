@@ -36,10 +36,13 @@ final class FloatingToolbarView: UIView {
 
     private var hasTable = false
     var onTable: (() -> Void)?
+    var onCodeLanguage: (() -> Void)?
+    private var hasCode = false
 
-    func build(palette p: Palette, maxWidth: CGFloat = .greatestFiniteMagnitude, table: Bool = false) {
-        guard p.bg != palette.bg || buttons.isEmpty || p.isDark != palette.isDark || maxWidth != limit || table != hasTable else { return }
+    func build(palette p: Palette, maxWidth: CGFloat = .greatestFiniteMagnitude, table: Bool = false, code: Bool = false) {
+        guard code != hasCode || p.bg != palette.bg || buttons.isEmpty || p.isDark != palette.isDark || maxWidth != limit || table != hasTable else { return }
         hasTable = table
+        hasCode = code
         palette = p
         limit = maxWidth
         bar.subviews.forEach { $0.removeFromSuperview() }
@@ -111,6 +114,7 @@ final class FloatingToolbarView: UIView {
         word("circle-check", "Task") { [weak self] in self?.run("convertToTask") }
         word("message-square", "Comment") { [weak self] in self?.onComment?() }
         if table { word("table", "Table") { [weak self] in self?.onTable?() } }
+        if code { word("code-xml", "Language") { [weak self] in self?.onCodeLanguage?() } }
         x += 2
         right = max(right, x)
         barSize = CGSize(width: y > 3 ? min(maxWidth, right + 1) : right, height: y + h + 3)

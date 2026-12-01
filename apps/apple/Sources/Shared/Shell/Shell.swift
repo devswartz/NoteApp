@@ -73,7 +73,7 @@ final class Shell {
         case pageRow(String)
         /// The emoji picker of a page's icon (the row above its title).
         case pageIcon(String)
-        case blockType, textColor, highlight, taskSplit, pageColor, ruleLines, tableMenu
+        case blockType, textColor, highlight, taskSplit, pageColor, ruleLines, tableMenu, codeLanguage
         /// The Calendar ribbon's Tags and person filters.
         case calTags, calPeople
         /// The Tasks ribbon's menus (and the phone's filter sheets): group, sort, and the filter kinds.
@@ -455,6 +455,7 @@ struct AppShell: View {
         })
         .onAppear {
             EditorFocus.shared.onTableMenu = { [weak shell] in shell?.menu = .tableMenu }
+            EditorFocus.shared.onCodeMenu = { [weak shell] in shell?.menu = .codeLanguage }
             theme.systemDark = scheme == .dark
             ShellBridge.shared.attach(shell, session)
             if mainScreenSize.width <= 760 { shell.configurePhoneLook() }

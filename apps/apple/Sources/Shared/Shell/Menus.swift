@@ -171,7 +171,7 @@ struct MenuLayer: View {
     private func isSheet(_ menu: Shell.Menu) -> Bool {
         guard phone else { return false }
         switch menu {
-        case .inbox, .notebookOptions, .section, .pageRow, .pageIcon, .tableMenu, .savedViews: return true
+        case .inbox, .notebookOptions, .section, .pageRow, .pageIcon, .tableMenu, .codeLanguage, .savedViews: return true
         case .taskGroup, .taskSort, .taskKinds, .taskStatus, .taskAssignee, .taskAssignedBy, .taskTags, .taskNoTags, .taskNotebook, .taskSection, .taskTeam, .taskPriority, .taskMore: return true
         default: return false
         }
@@ -298,6 +298,13 @@ struct MenuLayer: View {
             } else {
                 let f = anchorFrame("rb-table")
                 at(CGPoint(x: f.minX, y: f.maxY + 6), .topLeading, TableMenuCard(palette: p, state: focus.table, width: width))
+            }
+        case .codeLanguage:
+            if phone {
+                sheet(CodeLanguageMenu(palette: p, width: width))
+            } else {
+                let f = anchorFrame("rb-codeLang")
+                at(CGPoint(x: f.minX, y: f.maxY + 6), .topLeading, CodeLanguageMenu(palette: p, width: width))
             }
         case .calTags:
             let f = anchorFrame("rb-cal-tags")

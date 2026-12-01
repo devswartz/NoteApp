@@ -19,6 +19,12 @@ final class EditorFocus {
     private(set) var table: TableState?
     /// The phone's and the floating toolbar's Table button: the shell opens the table menu.
     @ObservationIgnored var onTableMenu: (() -> Void)?
+    /// The language of the code block the caret is in ("" = auto-detect); nil outside code blocks (the ribbon's and the toolbar's language button).
+    private(set) var codeLanguage: String?
+    /// The phone's and the floating toolbar's language button: the shell opens the language menu.
+    @ObservationIgnored var onCodeMenu: (() -> Void)?
+    /// The choices of the language menu (read from the focused box when the menu opens).
+    var codeLanguages: [CodeLanguage] { box?.codeLanguages() ?? [] }
 
     func set(_ box: EditorTarget?) {
         self.box = box
@@ -30,6 +36,8 @@ final class EditorFocus {
     func refreshTable() {
         let now = box?.tableState()
         if now != table { table = now }
+        let lang = box?.codeLanguage()
+        if lang != codeLanguage { codeLanguage = lang }
     }
 
     /// An engine command for the focused box (`EditorSession.command`, EDITOR.md 4).
@@ -142,7 +150,7 @@ struct Ribbon: View {
     /// A table is under the caret on a page: the ribbon shows the Table group and tightens.
     private var hasTableContext: Bool {
         guard case .page = shell.route else { return false }
-        return EditorFocus.shared.active && EditorFocus.shared.table != nil
+        return EditorFocus.shared.active && (EditorFocus.shared.table != nil || EditorFocus.shared.codeLanguage != nil)
     }
 
     var body: some View {
@@ -290,6 +298,7 @@ struct NoteRibbon: View {
         RibbonButton(icon: "minus", m: m, enabled: on) { focus.box?.insertDivider() }
         }
         if on, let table = focus.table { TableRibbonGroup(m: m, state: table) }
+        if on, let lang = focus.codeLanguage { CodeLanguageButton(m: m, language: lang) }
         RibbonSeparator(m: m)
         Group {
         RibbonButton(icon: "paint-bucket", m: m, bar: Color.clear, anchor: "rb-page-colour") { shell.menu = .pageColor }
