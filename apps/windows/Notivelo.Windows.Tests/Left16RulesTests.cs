@@ -104,4 +104,24 @@ public class Left16RulesTests
         Assert.Equal(new[] { "ann" }, back.AssignedBy);
         Assert.True(back.AssignedByNot);
     }
+
+    [Fact]
+    public void Following_scrolls_only_when_the_caret_is_out_of_comfortable_view()
+    {
+        Assert.Null(FollowRules.ScrollTarget(500, 28, 300, 600));          // 200 from the top, in view
+        Assert.Equal(900 + 14 - 300.0, FollowRules.ScrollTarget(900, 28, 300, 600));   // below the view: centred
+        Assert.NotNull(FollowRules.ScrollTarget(330, 28, 300, 600));       // 30 from the top: inside the margin
+        Assert.Equal(0, FollowRules.ScrollTarget(10, 28, 400, 600));      // near the top of the page: no negative offset
+    }
+
+    [Fact]
+    public void Esc_and_plain_keys_stop_following_but_shortcuts_do_not()
+    {
+        Assert.True(FollowRules.KeyStops("A", false));
+        Assert.True(FollowRules.KeyStops("Escape", true));
+        Assert.False(FollowRules.KeyStops("C", true));
+        Assert.Equal("Following Sam", FollowRules.Label("Sam"));
+        Assert.True(FollowRules.Here("u2", new[] { "u1", "u2" }));
+        Assert.False(FollowRules.Here("u3", new[] { "u1", "u2" }));
+    }
 }

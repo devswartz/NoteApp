@@ -97,4 +97,14 @@ public class Left16Tests
         AppHost.Wait(() => TaskCount(h) is > 0 and var n && n < all ? "x" : null, "the tasks not assigned by me");
         Assert.Contains("Assigned by is not", NameOf(h, "tasks-filter-summary"));
     });
+
+    [Fact]
+    public void Picking_a_person_on_the_page_follows_them_until_the_chip_is_clicked() => AppHost.Run(nameof(Picking_a_person_on_the_page_follows_them_until_the_chip_is_clicked), h =>
+    {
+        Press(h, "page-presence");
+        Press(h, "presence-sample-viewer");
+        Assert.Equal("Following Sample Viewer", NameOf(h, "page-following"));
+        Press(h, "page-following");
+        AppHost.Wait(() => h.Window.FindFirstDescendant(h.Window.ConditionFactory.ByAutomationId("page-following")) is null ? "x" : null, "the follow chip to go");
+    });
 }

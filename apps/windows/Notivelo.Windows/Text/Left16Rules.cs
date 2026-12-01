@@ -58,3 +58,26 @@ internal static class TableColumnRules
 
     public static string Args(int col, double width) => JsonSerializer.Serialize(new { col, width });
 }
+
+/// <summary>Follow a collaborator (the web's <c>useFollow</c>, collabFollow.ts): the page keeps their caret in view while they move, until you scroll, click or type, or they leave.</summary>
+internal static class FollowRules
+{
+    /// <summary>A caret nearer than this to the top or bottom of the view counts as not in view (the web's 80 px margin).</summary>
+    public const double Margin = 80;
+
+    /// <summary>The scroll offset that puts the caret in the middle of the view, or null when it is comfortably in view already.</summary>
+    public static double? ScrollTarget(double caretY, double caretH, double offset, double viewport)
+    {
+        var top = caretY - offset;
+        if (top >= Margin && top + caretH <= viewport - Margin) return null;
+        return Math.Max(0, caretY + caretH / 2 - viewport / 2);
+    }
+
+    /// <summary>Whether a key you press stops following: Esc and anything but a Ctrl shortcut (the web lets shortcuts through).</summary>
+    public static bool KeyStops(string key, bool ctrl) => key == "Escape" || !ctrl;
+
+    public static string Label(string name) => "Following " + name;
+
+    /// <summary>Whether the person is still on the page (carets or presence name them): following ends when they leave.</summary>
+    public static bool Here(string id, IEnumerable<string> peopleIds) => peopleIds.Contains(id);
+}
