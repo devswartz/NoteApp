@@ -156,7 +156,7 @@ public class LookShots
         // back to it. So every step that needs the boxes runs before the first page is opened (see the order below); this only says what is on screen when they are missing.
         void OpenCanvas()
         {
-            if (Exists("box-box-a") && Exists("box-box-b")) return;
+            if (Exists("box-box-a")) return;
             throw new InvalidOperationException("box a and b are not on screen (a page was opened before this step); on screen: " + Diag());
         }
         void Step(string name, Action body, bool canvas = false)
@@ -184,18 +184,20 @@ public class LookShots
             var r = h.B.Bounds; FlaUI.Core.Input.Mouse.RightClick(new System.Drawing.Point(r.Left + 120, r.Top - 4));
             Find("menu-box"); Settle(400); Snap("box-menu");
         }, canvas: true);
+        Step("remote-caret", () => { h.B.WaitMedia("remote", v => v.StartsWith("Sample Viewer@"), "the sample viewer's caret"); Settle(500); Snap("remote-caret"); }, canvas: true);   // a coloured caret with a name flag in box b
         Step("table", () =>   // a table inserted by the ribbon's Table button into box b, a row added; undone after the shot so the shots after it see the same page
         {
             h.B.Focus(); Invoke("ribbon-table"); h.B.WaitMedia("tables", v => v == "3x3", "a 3x3 table"); Invoke("ribbon-add-row"); h.B.WaitMedia("tables", v => v == "4x3", "a fourth row"); Settle(700); Snap("table");
             Invoke("ribbon-table-tools"); Find("table-delete-table"); Settle(400); Snap("table-menu");
-            h.Press(ESCAPE); Settle(200); h.B.Focus(); for (var i = 0; i < 2; i++) { h.Chord(CONTROL, KEY_Z); Settle(150); }   // undone here, in the same step, so the page keeps its undo stack
+            h.Press(ESCAPE); Settle(200);
+            // removed again through the table tools, not by Undo: Ctrl+Z here took box b out of the page for every later step
+            h.B.Focus(); Invoke("ribbon-table-tools"); Invoke("table-delete-table"); Settle(500);
         }, canvas: true);
-        Step("remote-caret", () => { h.B.WaitMedia("remote", v => v.StartsWith("Sample Viewer@"), "the sample viewer's caret"); Settle(500); Snap("remote-caret"); }, canvas: true);   // a coloured caret with a name flag in box b
         Step("table-merged", () =>   // a table with two header cells merged (the caret's cell with its right neighbour), undone after the shot
         {
             h.B.Focus(); Invoke("ribbon-table"); h.B.WaitMedia("tables", v => v == "3x3", "a 3x3 table"); Invoke("ribbon-table-tools"); Invoke("table-merge-cells");
             h.B.WaitMedia("merged", v => v == "1", "a merged cell"); Settle(700); Snap("table-merged");
-            h.B.Focus(); for (var i = 0; i < 2; i++) { h.Chord(CONTROL, KEY_Z); Settle(150); }
+            h.B.Focus(); Invoke("ribbon-table-tools"); Invoke("table-delete-table"); Settle(500);
         }, canvas: true);
         Step("rule-grid", () =>   // left16: the rule-line grid on the canvas page, text on the 28 pt lines (opens the canvas page first)
         {
