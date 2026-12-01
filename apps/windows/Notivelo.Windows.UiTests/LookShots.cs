@@ -309,7 +309,7 @@ public class LookShots
             try { Find("code-lang-rust", 2000); Snap("code-language-menu"); Invoke("code-lang-rust"); } catch (Exception) { }
             Settle(500); Snap("code-language");
         });
-        Step("rule-grid", () =>   // left16: the rule-line grid on the canvas page, text on the 28 pt lines
+        Step("rule-grid", () =>   // left16: the rule-line grid on the canvas page, text on the 28 pt lines (opens the canvas page first)
         {
             Invoke("page-row-canvas"); Settle(900);
             Invoke("ribbon-rule-lines"); Invoke("rule-lines-grid"); Settle(900); Snap("rule-grid");
