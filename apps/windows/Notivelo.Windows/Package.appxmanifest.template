@@ -44,14 +44,6 @@
             <uap:DisplayName>Notivelo</uap:DisplayName>
           </uap:Protocol>
         </uap:Extension>
-        <!-- Share target (PARITY 251): "Notivelo" in Windows' Share sheet for text and web links, what the iOS Share Extension accepts (no images or files). The app asks
-             "Add as task" / "Save as note" (App.HandleShareAsync, ShareDialog). Works for the packaged app only. -->
-        <uap:Extension Category="windows.shareTarget">
-          <uap:ShareTarget Description="Add as task or save as note">
-            <uap:DataFormat>Text</uap:DataFormat>
-            <uap:DataFormat>URI</uap:DataFormat>
-          </uap:ShareTarget>
-        </uap:Extension>
         <!-- https://app.notiveloapp.com/w/... links open the app (PARITY app links): the server answers /.well-known/windows-app-web-link on each host listed here.
              The app routes /w/<workspace>/p/<page> and the other paths the way it routes notivelo:// (Left12Rules.ParseLink); the activation arrives as a protocol activation. -->
         <uap3:Extension Category="windows.appUriHandler">
