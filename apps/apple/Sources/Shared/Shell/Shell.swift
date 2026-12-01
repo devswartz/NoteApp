@@ -398,6 +398,14 @@ struct AppShell: View {
     /// My open tasks due today or overdue (the Today list): the app icon's badge.
     private var dueToday: Int { TaskBuckets(tasks: session.tasks, session: session).list(.today).count }
 
+    #if os(iOS)
+    /// Cmd-P on an iPad or iPhone keyboard: the Tasks list on screen, or the open page (the ribbon's Print).
+    private func printHere() {
+        guard !shell.hasOverlay else { return }
+        if case .tasks = shell.route { shell.printTasks(session) } else if case .page = shell.route { shell.printPage(session) }
+    }
+    #endif
+
     var body: some View {
         GeometryReader { geo in
             let width = geo.size.width
@@ -425,6 +433,8 @@ struct AppShell: View {
                 Button("") { shell.openSearch() }.keyboardShortcut("k", modifiers: .command).opacity(0).accessibilityHidden(true)
                 // Hide sidebar on a hardware keyboard (the web's Cmd+backslash).
                 Button("") { shell.toggleSidebar() }.keyboardShortcut("\\", modifiers: .command).opacity(0).accessibilityHidden(true)
+                // Print (Cmd-P, hardware keyboard): the task list on screen, or the open page.
+                Button("") { printHere() }.keyboardShortcut("p", modifiers: .command).opacity(0).accessibilityHidden(true)
             }
             #else
             // The Mac's main menu has the shortcuts (MacCommands, View > Hide Sidebar is Cmd+backslash).
