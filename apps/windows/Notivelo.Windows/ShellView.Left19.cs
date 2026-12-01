@@ -26,4 +26,33 @@ public sealed partial class ShellView
         }
         catch (Exception e) { _host.Toast("Couldn’t import: " + ErrorText.Message(e), true); }
     }
+
+    // The section ribbon (shown while no page is open; the web's NotesRibbon): New page / from template / section / notebook and Import > OneNote.
+    private string? CurrentSectionId() => ShellKeys.SectionForNewPage(_source.Notebooks, _source.CurrentNotebookId, null);
+
+    private void SectionRibbonNewPage(bool template)
+    {
+        if (!_source.CanEditTree) { _host.Toast("Viewers can’t add to this workspace"); return; }
+        if (CurrentSectionId() is not { } sec) { _host.Toast("Create a notebook first"); return; }
+        if (!template) { _host.Tree.NewPage(sec); return; }
+        var name = _source.Notebooks.SelectMany(n => Flatten(n.Sections)).FirstOrDefault(s => s.Id == sec)?.Name ?? "";
+        TemplatePicker.Show(_host, sec, name);
+    }
+
+    private static IEnumerable<Section> Flatten(IReadOnlyList<Section> list) => list.SelectMany(s => new[] { s }.Concat(Flatten(s.Children)));
+
+    private void SectionRibbonNewSection()
+    {
+        if (!_source.CanEditTree) { _host.Toast("Viewers can’t add to this workspace"); return; }
+        var nb = _source.Notebooks.FirstOrDefault(n => n.Id == _source.CurrentNotebookId) ?? _source.Notebooks.FirstOrDefault();
+        if (nb is null) { _host.Toast("Create a notebook first"); return; }
+        _host.Tree.NewSection(nb.Id, null);
+    }
+
+    private void ImportFromOneNote()
+    {
+        // the web: a toast when the server has no OneNote import, else the workspace settings where it lives
+        if (!OneNoteLinkRules.Offered(_source.WorkspaceRole)) { _host.Toast("Only owners, admins and members can import from OneNote"); return; }
+        _host.OpenSettingsAt("ws-general");
+    }
 }

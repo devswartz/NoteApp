@@ -113,10 +113,15 @@ internal sealed class RibbonView : ThemedControl
         return f;
     }
 
-    /// <summary>The Import menu (left19): Markdown files, into a new page in the open page's section (the web's section ribbon does the same).</summary>
+    /// <summary>The section ribbon's Import menu (the web's): From OneNote (the workspace settings hold the import) and Markdown files, into a new page in the current section.</summary>
     private MenuFlyout ImportMenu()
     {
         var f = new MenuFlyout();
+        var one = new MenuFlyoutItem { Text = "From OneNote…" };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(one, "import-onenote");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(one, "From OneNote…");
+        one.Click += (_, _) => Invoked?.Invoke("Import OneNote");
+        f.Items.Add(one);
         var it = new MenuFlyoutItem { Text = "Markdown files…" };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(it, "import-markdown-files");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(it, "Markdown files…");
@@ -204,10 +209,13 @@ internal sealed class RibbonView : ThemedControl
     /// <summary>Draw the buttons again (the Calendar's Week / Month and Mine / Everyone changed).</summary>
     public void Refresh() => Rebuild();
 
-    public void Update(AppRoute route, RibbonMode mode, TaskViewKind view)
+    /// <summary>False on the Notes route while no page is open: the section ribbon (New, Import) shows instead of the page ribbon.</summary>
+    public bool HasPage { get; private set; } = true;
+
+    public void Update(AppRoute route, RibbonMode mode, TaskViewKind view, bool hasPage = true)
     {
-        if (route == Route && mode == Mode && view == TaskView) return;
-        Route = route; Mode = mode; TaskView = view; Rebuild();
+        if (route == Route && mode == Mode && view == TaskView && hasPage == HasPage) return;
+        Route = route; Mode = mode; TaskView = view; HasPage = hasPage; Rebuild();
     }
 
     private sealed record Item(string Icon, string Tip, bool Disabled = false, string? Word = null, bool Menu = false, bool Pressed = false, string? Bar = null, bool BlockType = false, string? Id = null);
@@ -224,7 +232,16 @@ internal sealed class RibbonView : ThemedControl
             new("Filter", new Item[] { new("user", "Mine", Pressed: !CalendarMonthView.Everyone), new("users", "Everyone", Pressed: CalendarMonthView.Everyone), new("tag", "Tags", Menu: true, Pressed: CalendarMonthView.Tags.Count > 0), new("users-round", "Team", Menu: true, Pressed: CalendarMonthView.Team is not null) }),
         },
         AppRoute.Settings => new Group[] { new("Settings", new Item[] { new("arrow-left", "Back", Word: "Back") }) },
+        _ when !HasPage => SectionGroups(),
         _ => NotesGroups(),
+    };
+
+    /// <summary>The web's section ribbon (SectionRibbons.tsx NotesRibbon, shown on the Notes route while no page is open): New (page, page from template, section, notebook) and Import (OneNote, Markdown files).
+    /// The web's page ribbon has no Import; there it is in the page menu.</summary>
+    private IReadOnlyList<Group> SectionGroups() => new Group[]
+    {
+        new("New", new Item[] { new("file-plus", "New page", Word: "New page"), new("layout-template", "New page from template", Word: "From template"), new("folder-plus", "New section", Word: "New section"), new("book-plus", "New notebook", Word: "New notebook") }),
+        new("Import", new Item[] { new("upload", "Import", Word: "Import", Menu: true) }),
     };
 
     /// <summary>The caret is in a table: the contextual Table group shows and the Insert group's Table button goes (the web's Toolbar.tsx). The header row's pressed state
@@ -251,7 +268,7 @@ internal sealed class RibbonView : ThemedControl
         }).ToList()),
     }.Concat(_inTable ? new[] { TableGroup() } : Array.Empty<Group>()).Concat(new Group[]
     {
-        new("Page", new Item[] { new("paint-bucket", "Page colour", Menu: false), new("rows-3", "Rule lines"), new("layout-template", "Templates"), new("printer", "Print"), new("upload", "Import", Menu: true) }),
+        new("Page", new Item[] { new("paint-bucket", "Page colour", Menu: false), new("rows-3", "Rule lines"), new("layout-template", "Templates"), new("printer", "Print") }),
         new("View", new Item[] { new("list-tree", "Outline", Word: "Outline"), new("move-horizontal", "Full width", Pressed: AppSettings.FullWidth) }),
     }).ToList();
 
@@ -307,7 +324,7 @@ internal sealed class RibbonView : ThemedControl
         };
     }
 
-    private IReadOnlyList<Item> Right() => Route == AppRoute.Notes
+    private IReadOnlyList<Item> Right() => Route == AppRoute.Notes && HasPage
         ? new Item[] { new("pen", "Draw", Pressed: InkTool.Shared.BarOpen), new("undo-2", "Undo", true), new("redo-2", "Redo", true) }
         : Array.Empty<Item>();
 

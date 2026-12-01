@@ -142,6 +142,8 @@ public sealed partial class ShellView : UserControl
         // System follows Windows' light / dark setting live
         _ui.ColorValuesChanged += (_, _) => DispatcherQueue.TryEnqueue(() => { if (_theme == ThemeMode.System) ApplyTheme(); });
         _offlineTimer.Tick += (_, _) => UpdateOffline();
+        Loaded += (_, _) => AppSettings.FullWidthChanged += OnFullWidthChanged;
+        Unloaded += (_, _) => AppSettings.FullWidthChanged -= OnFullWidthChanged;
         Loaded += (_, _) => { _offlineTimer.Start(); UpdateOffline(); };
         // a fresh launch has no focused element, so the shell's shortcuts (Ctrl+P, Ctrl+K ...) would go nowhere: give the first control the keyboard
         Loaded += (_, _) => DispatcherQueue.TryEnqueue(() =>
@@ -237,6 +239,11 @@ public sealed partial class ShellView : UserControl
             case "Print" when _route == AppRoute.Tasks: PrintTasks(); break;
             case "Templates" when _route == AppRoute.Notes: _page.OpenTemplates(); break;
             case "Import Markdown" when _route == AppRoute.Notes: ImportMarkdownIntoNewPage(); break;
+            case "Import OneNote" when _route == AppRoute.Notes: ImportFromOneNote(); break;
+            case "New page" when _route == AppRoute.Notes && _pageId is null: SectionRibbonNewPage(false); break;
+            case "New page from template" when _route == AppRoute.Notes && _pageId is null: SectionRibbonNewPage(true); break;
+            case "New section" when _route == AppRoute.Notes && _pageId is null: SectionRibbonNewSection(); break;
+            case "New notebook" when _route == AppRoute.Notes && _pageId is null: _host.Tree.NewNotebook(); break;
             case "Full width" when _route == AppRoute.Notes: SetFullWidth(!AppSettings.FullWidth); break;
             case "Today" or "Upcoming" or "My Tasks" or "All tasks" when _route == AppRoute.Tasks:
                 _taskView = tip switch { "Today" => TaskViewKind.Today, "Upcoming" => TaskViewKind.Upcoming, "My Tasks" => TaskViewKind.MyTasks, _ => TaskViewKind.All };
@@ -255,10 +262,10 @@ public sealed partial class ShellView : UserControl
     /// <summary>View > Full width (native only, per device; the ribbon's View group and Settings > Appearance).</summary>
     internal void SetFullWidth(bool on)
     {
-        AppSettings.FullWidth = on;
-        _page.ApplyFullWidth();
-        _ribbon.Refresh();
+        AppSettings.FullWidth = on;   // the change notification below re-lays the page and refreshes the ribbon
     }
+
+    private void OnFullWidthChanged() { _page.ApplyFullWidth(); _ribbon.Refresh(); }
 
     /// <summary>Print task view (the ribbon's Print, Ctrl+P): the list as it is laid out, through Windows' print dialog.</summary>
     private void PrintTasks()
@@ -467,7 +474,7 @@ public sealed partial class ShellView : UserControl
     private void ApplyBreakpoints(double width)
     {
         var mode = width >= 1280 ? RibbonMode.Full : width > 1023 ? RibbonMode.Compact : RibbonMode.Smallest;
-        _ribbon.Update(_route, mode, _taskView);
+        _ribbon.Update(_route, mode, _taskView, _route != AppRoute.Notes || _pageId is not null);
         UpdateInkBar();
     }
 

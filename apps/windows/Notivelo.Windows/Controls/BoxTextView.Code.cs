@@ -99,6 +99,18 @@ internal sealed partial class BoxTextView
         f.ShowAt(_root, new Microsoft.UI.Xaml.Controls.Primitives.FlyoutShowOptions { Position = new Point(rect.X + 8, rect.Bottom) });
     }
 
+    /// <summary>For the UI tests: where the first code block's language label sits in this view's own coordinates ("x,y"), or "-".</summary>
+    private string CodeLanguagePoint()
+    {
+        foreach (var d in _decos)
+            if (d.Kind == DecoKind.CodeBlock && d.Line >= 0)
+            {
+                var r = CodeLanguageRect(d);
+                return $"{(int)(r.X + 30)},{(int)(r.Y + r.Height / 2)}";
+            }
+        return "-";
+    }
+
     /// <summary>The language of the code block at the caret for the UI tests ("-" outside a code block, "auto" for none).</summary>
     private string CodeLanguageReadout()
     {

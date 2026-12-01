@@ -62,4 +62,52 @@ internal static class TextPdf
             foreach (var f in new[] { htmlPath, pdfPath }) try { if (f is not null) File.Delete(f); } catch (Exception) { }
         }
     }
+
+    // The Print dialog's text path: the job's HTML in a WebView2 that stays alive while Windows' own print dialog (Microsoft Print to PDF and the printers) is open. WebView2 gives
+    // no "dialog closed" event, so the view and its temp file are cleaned up when the next job starts (or the app ends); a 2x2 transparent view costs nothing meanwhile.
+    private static WebView2? _dialogView; private static Panel? _dialogPanel; private static string? _dialogHtml;
+
+    private static void CleanDialog()
+    {
+        try { if (_dialogView is not null) { _dialogPanel?.Children.Remove(_dialogView); _dialogView.Close(); } } catch (Exception) { }
+        try { if (_dialogHtml is not null) File.Delete(_dialogHtml); } catch (Exception) { }
+        _dialogView = null; _dialogPanel = null; _dialogHtml = null;
+    }
+
+    /// <summary>Open Windows' print dialog on the job as real text (so "Microsoft Print to PDF" and printers get selectable text). False when it can't be done (handwriting, no
+    /// WebView2 runtime, an error): the caller then prints the pictures of the sheets.</summary>
+    public static async Task<bool> ShowPrintDialogAsync(ShellHost host, PrintJob job)
+    {
+        if (PrintHtmlDoc.NeedsPictures(job)) return false;
+        CleanDialog();
+        try
+        {
+            var uris = await PrintRender.ImageDataUrisAsync(job, host.Source);
+            // the web's @page margins (the HTML for the PDF file has none because PrintToPdf sets them itself)
+            var built = PrintHtmlDoc.Build(job, src => uris.TryGetValue(src, out var u) ? u : null);
+            var html = built.Replace("@page { margin: 0 }", "@page { margin: 16mm 16mm 18mm }");
+            if (html == built) return false;   // the HTML's page rule changed shape: print the pictures rather than a page with no margins
+            _dialogHtml = Path.Combine(Path.GetTempPath(), "notivelo-print-" + Guid.NewGuid().ToString("N") + ".html");
+            await File.WriteAllTextAsync(_dialogHtml, html, new System.Text.UTF8Encoding(false));
+            if (host.Overlay.Parent is not Panel root) { CleanDialog(); return false; }
+            if (Environment.GetEnvironmentVariable("WEBVIEW2_USER_DATA_FOLDER") is null) Environment.SetEnvironmentVariable("WEBVIEW2_USER_DATA_FOLDER", Path.Combine(Notivelo.Windows.Data.AppSettings.Folder, "WebView2"));
+            _dialogPanel = root;
+            _dialogView = new WebView2 { Width = 2, Height = 2, HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Top, IsHitTestVisible = false, Opacity = 0.01 };
+            root.Children.Add(_dialogView);
+            await _dialogView.EnsureCoreWebView2Async().AsTask().WaitAsync(TimeSpan.FromSeconds(30));
+            var core = _dialogView.CoreWebView2;
+            var loaded = new TaskCompletionSource<bool>();
+            core.NavigationCompleted += (_, e) => loaded.TrySetResult(e.IsSuccess);
+            core.Navigate(new Uri(_dialogHtml).AbsoluteUri);
+            if (!await loaded.Task.WaitAsync(TimeSpan.FromSeconds(30))) { CleanDialog(); return false; }
+            core.ShowPrintUI(Microsoft.Web.WebView2.Core.CoreWebView2PrintDialogKind.System);
+            return true;
+        }
+        catch (Exception e)
+        {
+            BoxTextView.Log("text print dialog", e);
+            CleanDialog();
+            return false;
+        }
+    }
 }

@@ -60,9 +60,11 @@ public class Left19Tests
     }
 
     [Fact]
-    public void The_Notes_ribbon_has_an_Import_menu_with_Markdown_files() => AppHost.Run(nameof(The_Notes_ribbon_has_an_Import_menu_with_Markdown_files), h =>
+    public void The_page_ribbon_has_no_Import_like_the_web_and_the_page_menu_does() => AppHost.Run(nameof(The_page_ribbon_has_no_Import_like_the_web_and_the_page_menu_does), h =>
     {
-        Press(h, "ribbon-import");
-        Find(h, "import-markdown-files");
+        // the web's page ribbon has no Import (its section ribbon, shown while no page is open, has); on a page it is in the page menu
+        Press(h, "page-options");
+        Find(h, "menu-import-markdown");
+        Assert.Null(h.Window.FindFirstDescendant(h.Window.ConditionFactory.ByAutomationId("ribbon-import")));
     });
 }

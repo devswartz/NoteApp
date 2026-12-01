@@ -215,7 +215,8 @@ public class LookShots
             h.A.Focus(); h.Chord(CONTROL, END); h.Press(ENTER); h.Type("``` "); h.Type("let x = 1;");
             AppHost.Wait(() => h.A.State.Block == "codeBlock" ? "x" : null, "a code block");
             var r = h.A.Bounds; var scale = r.Width / 420.0;
-            FlaUI.Core.Input.Mouse.Click(new System.Drawing.Point((int)(r.Left + 30 * scale), (int)(r.Top + r.Height - 40 * scale))); Settle(300);
+            h.A.WaitMedia("codelangpt", v => v.Contains(','), "the language label's place"); var pt = h.A.Media("codelangpt").Split(',');   // the label sits in the code block's header, not at the box's bottom
+            FlaUI.Core.Input.Mouse.Click(new System.Drawing.Point((int)(r.Left + int.Parse(pt[0]) * scale), (int)(r.Top + int.Parse(pt[1]) * scale))); Settle(400);
             try { Find("code-lang-rust", 2000); Snap("code-language-menu"); Invoke("code-lang-rust"); } catch (Exception) { }
             Settle(500); Snap("code-language");
             h.A.Focus(); h.Chord(CONTROL, END); for (var i = 0; i < 16; i++) { h.Press(BACK); Settle(40); }   // the code block removed again (by keys, not Undo)

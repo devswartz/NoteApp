@@ -68,7 +68,10 @@ internal static class AppSettings
         lock (Gate) { try { File.WriteAllText(FilePath, JsonSerializer.Serialize(_data)); } catch { } }
     }
 
-    public static bool FullWidth { get => Load().FullWidth; set { Load().FullWidth = value; Save(); } }
+    /// <summary>View > Full width, one source of truth: the ribbon's pressed state and Settings > Appearance both follow <see cref="FullWidthChanged"/>.</summary>
+    public static bool FullWidth { get => Load().FullWidth; set { var was = Load().FullWidth; Load().FullWidth = value; Save(); if (was != value) FullWidthChanged?.Invoke(); } }
+
+    public static event Action? FullWidthChanged;
 
     public static bool Staging { get => Load().Staging; set { Load().Staging = value; Save(); } }
 

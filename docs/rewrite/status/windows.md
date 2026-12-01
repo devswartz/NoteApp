@@ -2,6 +2,26 @@
 
 Newest first. The overseeing session folds this into `docs/rewrite/STATUS.md`.
 
+## 2026-12-01: left20: polish batch (branch `rewrite/windows-left20`, from `rewrite/native` 9eb43d1)
+
+Not merged; pushed. No UI driven on this PC; CI builds and runs the FlaUI tests.
+
+**Built** (one commit per row)
+1. Look shot `code-language-menu`: the click now goes where the view says the language label is (new `codelangpt` readout on the box, read after a wait), not 40 pt above the box's bottom.
+2. Print dialog prints real text: `TextPdf.ShowPrintDialogAsync` loads the job's HTML into a WebView2 and calls `ShowPrintUI(System)`, so "Microsoft Print to PDF" and printers get selectable text; falls back to the sheet pictures for handwriting, no WebView2 runtime or an error. The test hook path is unchanged. The web's print CSS (`@page` margins only) has no page-number footer, so none was added.
+3. Full width: `AppSettings.FullWidthChanged` is the one change notification; the shell re-lays frames and read-only boxes at once and refreshes the ribbon's pressed state, Settings > Appearance follows.
+4. Import: on the web it is on the section ribbon (New, Import: From OneNote, Markdown files), shown while no page is open; the page ribbon has none (Import Markdown is in the page menu). Windows now has that section ribbon (New page, From template, New section, New notebook, Import) and the page ribbon's Import is gone.
+5. Compared the table, table-merged and remote-caret shots (run 46693083288): there is no web reference for them (the `sbs` table-tools sheet says "no reference"). Structure matches the web's Table group; at 1182 px the ribbon runs past the window edge (Table tools, Draw, Undo, Redo cut off), and Table tools is Windows-only. Nothing changed.
+6. Lock-reset test: each field is waited on until it has the keyboard focus before typing; waits 30 s.
+
+**Not done**: a page-number footer (the web has none); the ribbon overflow at 1182 px with the Table group; the section ribbon is untested by UI (the sample always opens a page).
+
+**Risks**: ShowPrintUI has no close event, so the hidden WebView2 and its temp HTML are cleaned up at the next print; a second Print while the dialog is open would close it. `_readOnlyBoxes` grows when boxes are added later. Print dialog untested on a real PC.
+
+**Pulled**: nothing.
+
+**CI (left20)**: see the final run id below.
+
 ## 2026-12-01: left19: one-step cross-box drops, picks of every box, Import Markdown, WNS retry (branch `rewrite/windows-left19`, from `rewrite/native` with core-engine merged)
 
 Not merged; pushed. No UI driven on this PC; the app is built and the FlaUI tests run only by CI.
