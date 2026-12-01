@@ -387,9 +387,10 @@ final class BoxTextView: UIView, UITextInput {
     }
 
     /// The drag ended: the width goes to the engine (one undo step).
-    func commitColumn(_ col: Int, width: CGFloat) {
+    func commitColumn(_ col: Int, width: CGFloat, from start: CGFloat) {
         columnPreview = nil
-        runCommand("setColumnWidth", ["col": col, "width": max(width, TableColumns.minWidth).rounded()])
+        guard abs(width - start) >= 1 else { setNeedsDisplay(); return }
+        runCommand("setColumnWidth", ["col": col, "width": Double(max(width, TableColumns.minWidth).rounded())])
         setNeedsDisplay()
     }
 
@@ -505,7 +506,7 @@ final class BoxTextView: UIView, UITextInput {
                 ys.append(y)
             }
             p.border.setFill()
-            for yy in ys { UIRectFill(CGRect(x: left, y: yy, width: width, height: 1)) }
+            for yy in ys { UIRectFill(CGRect(x: left, y: yy, width: xs[cols] - left, height: 1)) }
             for j in 0...cols { UIRectFill(CGRect(x: min(xs[j], right - 1), y: top, width: 1, height: y - top + 1)) }
         }
     }

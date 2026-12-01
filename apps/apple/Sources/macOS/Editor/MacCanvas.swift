@@ -1078,7 +1078,7 @@ final class MacCanvasView: NSView {
         case let .image(id, _, _, _, aspect, _):
             if imageWanted != imageSent.width { boxViews[id]?.resizeImage(width: imageWanted, aspect: aspect) }
         case let .column(id, col, _, w):
-            boxViews[id]?.commitColumn(col, width: columnWidth > 0 ? columnWidth : w)
+            boxViews[id]?.commitColumn(col, width: columnWidth > 0 ? columnWidth : w, from: w)
         }
         dragging = false
         updateToolbar()

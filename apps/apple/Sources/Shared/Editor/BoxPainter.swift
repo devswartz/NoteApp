@@ -144,7 +144,7 @@ struct BoxPainter {
                 ys.append(y)
             }
             p.border.setFill()
-            for yy in ys { platformFill(CGRect(x: left, y: yy, width: width, height: 1)) }
+            for yy in ys { platformFill(CGRect(x: left, y: yy, width: xs[cols] - left, height: 1)) }
             for j in 0...cols { platformFill(CGRect(x: min(xs[j], right - 1), y: top, width: 1, height: y - top + 1)) }
         }
     }

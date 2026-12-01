@@ -835,7 +835,7 @@ extension SessionModel {
             if let v = c.priority { tasks[i].priority = v }
             if let v = c.dueDate { tasks[i].dueDate = v } else if c.clearDueDate { tasks[i].dueDate = nil }
             if let v = c.dueTime { tasks[i].dueTime = v } else if c.clearDueTime { tasks[i].dueTime = nil }
-            if let v = c.assigneeId { tasks[i].assigneeId = v; tasks[i].assignedBy = shownUser?.id } else if c.clearAssignee { tasks[i].assigneeId = nil; tasks[i].assignedBy = nil }
+            if let v = c.assigneeId { tasks[i].assigneeId = v; tasks[i].assignedBy = user?.id } else if c.clearAssignee { tasks[i].assigneeId = nil; tasks[i].assignedBy = nil }
             if let v = c.tagIds { tasks[i].tagIds = v }
         }
         guard var d = details[id] else { return }
@@ -847,7 +847,7 @@ extension SessionModel {
         if let v = c.reminderAt { d.reminderAt = v } else if c.clearReminderAt { d.reminderAt = nil }
         if let v = c.assigneeId {
             d.assigneeId = v
-            d.assignedBy = shownUser?.id
+            d.assignedBy = user?.id
         } else if c.clearAssignee {
             d.assigneeId = nil
             d.assignedBy = nil

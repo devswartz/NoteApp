@@ -327,7 +327,7 @@ final class MacBoxView: NSTextView, EditorTarget {
     /// column's width (the web's resizable table).
     func tableEdge(at p: CGPoint) -> (col: Int, width: CGFloat)? {
         guard chrome, editor != nil, tableState() != nil else { return nil }
-        return TableColumns.hit(rendering.decorations, caret: sel.lo, point: p, insetLeft: inset.width, layoutWidth: layoutWidth,
+        return TableColumns.hit(rendering.decorations, caret: sel.lo, point: p, insetLeft: textContainerInset.width, layoutWidth: layoutWidth,
                                 lineTop: { [self] in lineBox($0)?.top }, slop: 8)
     }
 
@@ -338,9 +338,10 @@ final class MacBoxView: NSTextView, EditorTarget {
     }
 
     /// The drag ended: the width goes to the engine (one undo step).
-    func commitColumn(_ col: Int, width: CGFloat) {
+    func commitColumn(_ col: Int, width: CGFloat, from start: CGFloat) {
         columnPreview = nil
-        runCommand("setColumnWidth", ["col": col, "width": max(width, TableColumns.minWidth).rounded()])
+        guard abs(width - start) >= 1 else { needsDisplay = true; return }
+        runCommand("setColumnWidth", ["col": col, "width": Double(max(width, TableColumns.minWidth).rounded())])
         needsDisplay = true
     }
 

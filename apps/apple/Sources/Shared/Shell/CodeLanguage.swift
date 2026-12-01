@@ -50,11 +50,11 @@ struct CodeLanguageMenu: View {
         let focus = EditorFocus.shared
         let current = focus.codeLanguage ?? ""
         let list = focus.codeLanguages
-        MenuCard(palette: p, width: phone ? width - 16 : 200, radius: phone ? 16 : 12, padding: phone ? 8 : 6, maxHeight: phone ? 360 : 380) {
+        MenuCard(palette: p, width: phone ? width - 16 : 200, radius: phone ? 16 : 12, padding: phone ? 8 : 6) {
             MenuLabel(palette: p, text: "Code language")
             ScrollView {
                 VStack(alignment: .leading, spacing: 0) {
-                    if !list.contains(where: { $0.id == current }) {
+                    if !current.isEmpty, !list.contains(where: { $0.id == current }) {
                         MenuItem(palette: p, title: current, checked: true) { shell.menu = nil }
                     }
                     ForEach(list, id: \.id) { l in
@@ -65,6 +65,7 @@ struct CodeLanguageMenu: View {
                     }
                 }
             }
+            .frame(maxHeight: phone ? 340 : 360)
         }
     }
 }

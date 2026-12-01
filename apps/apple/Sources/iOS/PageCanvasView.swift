@@ -751,7 +751,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             case let .image(id, _, _, _, aspect, _):
                 if imageWanted != imageSent.width { boxViews[id]?.resizeImage(width: imageWanted, aspect: aspect) }
             case let .column(id, col, start, w):
-                boxViews[id]?.commitColumn(col, width: max(w + (p.x - start.x), TableColumns.minWidth))
+                if pan.state == .ended { boxViews[id]?.commitColumn(col, width: max(w + (p.x - start.x), TableColumns.minWidth), from: w) } else { boxViews[id]?.previewColumn(col, width: nil) }
             }
             updateToolbar()
         default: break
