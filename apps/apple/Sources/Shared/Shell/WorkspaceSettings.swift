@@ -72,6 +72,7 @@ struct WorkspaceGeneralSettings: View {
         }
         .onAppear { name = ws?.name ?? "" }
         .onChange(of: ws?.name) { _, new in name = new ?? "" }
+        WorkspaceBackupCard(admin: admin)
         if role == "owner" {
             SettingsCard(title: "Danger zone", detail: "Deleting a workspace removes every notebook, page and task in it for everyone. This can’t be undone.") {
                 SettingsButton(title: "Delete workspace", icon: "trash", danger: true) { shell.openSheet(.workspaceDialog(.deleteWorkspace), session, "Deleting a workspace") }

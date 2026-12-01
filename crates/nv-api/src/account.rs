@@ -121,7 +121,57 @@ impl Client {
     /// The caller's own data as a zip (GET /me/export): 403 `locked` while locked notes are
     /// locked, 429 when asked too often.
     pub fn export_my_data(&self) -> Result<DataExport, ApiError> {
-        let url = format!("{}/api/me/export", self.base);
+        self.download_zip("/me/export")
+    }
+
+    /// A workspace as a zip (GET /workspaces/:id/export): owners and admins only (403 otherwise),
+    /// 429 when asked too often (six an hour).
+    pub fn export_workspace(&self, workspace_id: &str) -> Result<DataExport, ApiError> {
+        self.download_zip(&format!(
+            "/workspaces/{}/export",
+            encode_component(workspace_id)
+        ))
+    }
+
+    /// Make a new workspace from an export zip (POST /workspaces/import, the zip as the raw
+    /// body): the server allows 100 MB and three an hour. Answers the new workspace.
+    pub fn import_workspace(&self, zip: &[u8]) -> Result<ImportedWorkspace, ApiError> {
+        if zip.is_empty() {
+            return Err(ApiError::Http {
+                status: 400,
+                message: "That file is empty".into(),
+                code: None,
+                request_id: None,
+            });
+        }
+        let send = |token: String| {
+            self.transport
+                .upload(&UploadRequest {
+                    url: format!("{}/api/workspaces/import", self.base),
+                    bearer: Some(token),
+                    filename: "workspace.zip".into(),
+                    data: zip,
+                })
+                .map_err(ApiError::Network)
+        };
+        let res = send(self.access_token()?)?;
+        if res.status == 401 {
+            let token = self.refresh()?.access_token;
+            return Self::decode(send(token)?);
+        }
+        Self::decode(res)
+    }
+
+    /// Report an error the app caught (POST /client-errors, what the web's errorReporting
+    /// sends): `kind` is `error`, `unhandledrejection` or `react`. The server only logs it.
+    pub fn report_client_error(&self, report: &ClientErrorReport) -> Result<(), ApiError> {
+        let body = serde_json::to_value(report).map_err(|e| ApiError::Decode(e.to_string()))?;
+        let _: Value = self.call("POST", "/client-errors", Some(&body))?;
+        Ok(())
+    }
+
+    fn download_zip(&self, path: &str) -> Result<DataExport, ApiError> {
+        let url = format!("{}/api{path}", self.base);
         let send = |bearer: String| {
             self.transport
                 .download_authed(&AuthedDownloadRequest {

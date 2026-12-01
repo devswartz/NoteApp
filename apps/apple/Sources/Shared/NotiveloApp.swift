@@ -11,6 +11,8 @@ struct NotiveloApp: App {
     @NSApplicationDelegateAdaptor(MacAppDelegate.self) private var appDelegate
     #endif
 
+    init() { ErrorReports.shared.start() }
+
     var body: some Scene {
         WindowGroup {
             RootView()

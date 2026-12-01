@@ -69,7 +69,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Accent colour (8, per device) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | Settings → Appearance |
 | Get the apps page | — | — | — | — | — | ● | Settings → Get the apps (browser only) |
 | Send feedback (≤4000 chars, 5/hour) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `POST /feedback` |
-| Error reporting | ● | ● | ● | ● | ● | ● | `POST /client-errors` |
+| Error reporting | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | `POST /client-errors`; native (left14): MetricKit crash diagnostics of the last run are kept on the device and sent by core `reportClientError` after sign-in (`ErrorReports.swift`); no JavaScript-style uncaught-error hook exists in Swift, so only crashes are reported |
 
 ## 3. Notebooks, sections, pages (tree)
 
@@ -139,7 +139,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Save as template (workspace or private; per section) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `TemplateDialog.tsx`, `POST /pages/:id/templates`; native: "Available in" section list in Save as template and "Available in…" on a saved template (round 37, compiled only) |
 | Tasks in a template become new tasks; attachments copied | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `POST /templates/:id/use` |
 | Rename / delete template (creator or admin) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
-| `{date}`, `{time}` placeholders | ● | ● | ● | ● ✓ | ● | ● | |
+| `{date}`, `{time}` placeholders | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | native: filled in the name and text of built-in templates (`insertTemplateContent` with date and time) and by the server for saved ones; the Save as template dialog says so (left9, ticked left14) |
 | Default template per section (inherited by subsections) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `PUT /sections/:id/default-template` |
 | New page from template (ribbon, section menu) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
 
@@ -151,7 +151,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Insert task: /task, ⌘↵, Ctrl+1, ribbon Task button | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
 | Task chips in notes (date, priority flag, assignee) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | phone shows icon-only checklist button |
 | Deleting a task line deletes the task (undoable); cut keeps it; deleted page → standalone tasks | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `taskGate.ts`, v1.5.9 |
-| Notes under a task (bullets, numbers, paragraphs, checklists, subtasks) | ● | ● | ● | ● ✓ | ● ✓ | ● | `taskChildren.ts`, v0.5.0 |
+| Notes under a task (bullets, numbers, paragraphs, checklists, subtasks) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `taskChildren.ts`, v0.5.0; native: the engine keeps the notes inside the task item, the renderer draws them under the title with the guide line and the fold arrow (compiled and screenshotted, not tried by hand on a device) |
 | Subtasks (one level, progress 2/5) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
 | Checklist under a task (not tasks) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
 | Tasks on this page panel | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `GET /pages/:id/tasks` |
@@ -167,7 +167,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Bulk select and bulk bar (complete, reschedule, assign, priority, delete; one Undo) | ● ✓ | ◐ | ● ✓ | ● ✓ | ◐ | ● | `BulkBar.tsx`, `selection.ts` |
 | Inline rename, complete with Undo | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
 | Recurrence (every N days/weeks on days, monthly by date or nth weekday, last, until, count, after completion) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `RecurrencePicker.tsx`; same task moves to next date |
-| Print task view (⌘P) | ● ✓ | ● | ● ✓ | ● ✓ | ● | ● | native: Tasks ribbon Print and Mac Cmd-P give a text PDF of the open tasks in Today, My Tasks, Upcoming, All tasks (not Team, not Completed); no iPhone ribbon |
+| Print task view (⌘P) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | native: Tasks ribbon Print and Mac Cmd-P give a text PDF of the open tasks in Today, My Tasks, Upcoming, All tasks (not Team, not Completed); no iPhone ribbon |
 | Tags: create, rename, colour, delete | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `Labels.tsx`, `/tags` |
 | Teams and subteams, members | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `TeamsSettings.tsx`, `/teams` |
 | Tasks offline: read-only | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | native target M7: editable offline |
@@ -231,8 +231,8 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 
 | Feature | iPad | iPhone | Mac | Windows | Android | Web | Notes |
 |---|---|---|---|---|---|---|---|
-| Export workspace (.zip: Markdown, tasks, attachments, templates, backup) | ● | ● | ● | ● | ● | ● | owners/admins, 6/hour |
-| Import from export → new workspace | ● | ● | ● | ● | ● | ● | 100 MB, 3/hour |
+| Export workspace (.zip: Markdown, tasks, attachments, templates, backup) | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | owners/admins, 6/hour; native (left14): Settings > Workspace > Backup and import, core `exportWorkspace`, share sheet or save panel |
+| Import from export → new workspace | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | 100 MB, 3/hour; native (left14): same card, `fileImporter` for a .zip, core `importWorkspace`, then the new workspace opens |
 | Import from OneNote (Microsoft sign-in, pick notebooks, progress, cancel) | ◐ | ◐ | ◐ | ◐ ✓ | ◐ | ● | "start it from the web app": sign-in finishes in the browser |
 
 ## 14. Connected apps (AI connector)
