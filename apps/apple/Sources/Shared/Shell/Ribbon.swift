@@ -70,18 +70,30 @@ final class WindowInsets {
 /// compact (no group names, no words). Wider windows get the compact ribbon too for now.
 struct RibbonMetrics {
     let small: Bool
-    /// A contextual group (Table) shows on a small window: every button tightens (toolbar.css `.has-context`), so the ribbon stays one row.
+    /// A contextual group (Table, code language) shows: the web tightens every button by window width (toolbar.css
+    /// `.has-context`: <= 1439 buttons 32 wide, <= 1279 28, <= 1023 21) and drops the words, so the ribbon stays one row.
     let tight: Bool
+    /// Button width and padding while a contextual group shows (the web's tiers), nil when none applies.
+    private let tier: (min: CGFloat, pad: CGFloat)?
+    /// Words next to icons survive a contextual group only on wide windows (toolbar.css: > 1599).
+    let words: Bool
     /// The Mac window's traffic lights take `WindowInsets.leading` of the ribbon's width (0 on iPad/iPhone).
     init(width: CGFloat, context: Bool = false) {
-        small = width - WindowInsets.shared.leading <= 1023
-        tight = small && context
+        let eff = width - WindowInsets.shared.leading
+        small = eff <= 1023
+        if context {
+            tier = eff <= 1023 ? (21, 1) : eff <= 1279 ? (28, 3) : eff <= 1439 ? (32, 5) : nil
+        } else {
+            tier = nil
+        }
+        tight = tier != nil
+        words = !context || eff > 1599
     }
     var height: CGFloat { small ? 30 : 36 }
-    var minWidth: CGFloat { tight ? 21 : small ? 25 : 36 }
-    var pad: CGFloat { tight ? 1 : small ? 3 : 8 }
+    var minWidth: CGFloat { tier?.min ?? (small ? 25 : 36) }
+    var pad: CGFloat { tier?.pad ?? (small ? 3 : 8) }
     var icon: CGFloat { small ? 16 : 18 }
-    var block: CGFloat { tight ? 64 : small ? 84 : 124 }
+    var block: CGFloat { small && tight ? 64 : small ? 84 : 124 }
     var gap: CGFloat { small ? 0 : 2 }
     var sepMargin: CGFloat { small ? 2 : 4 }
     var padLeft: CGFloat { small ? 6 : 12 }
