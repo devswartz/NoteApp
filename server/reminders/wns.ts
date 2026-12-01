@@ -36,10 +36,23 @@ export function wnsConfig(env: NodeJS.ProcessEnv = process.env): WnsConfig | nul
 
 type Fetch = (
   url: string,
-  init: { method: string; headers: Record<string, string>; body: string },
+  init: { method: string; headers: Record<string, string>; body: string; signal?: AbortSignal; redirect?: 'manual' },
 ) => Promise<{ status: number; text(): Promise<string> }>;
 
-const xml = (s: string) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
+/** A hung WNS or login connection must not stall the reminder loop. */
+export const WNS_TIMEOUT_MS = 15_000;
+
+/** Characters XML 1.0 forbids (control codes, U+FFFE/U+FFFF, lone surrogates): WNS answers 400 to them, which would lose the reminder. */
+const XML_ILLEGAL = /[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]|[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g;
+/** At most `max` code points (never half a surrogate pair). WNS caps a payload at about 5 KB. */
+const clip = (s: string, max: number) => {
+  const cps = Array.from(s.replace(XML_ILLEGAL, ''));
+  return cps.length > max ? cps.slice(0, max - 1).join('') + '…' : cps.join('');
+};
+export const WNS_TITLE_MAX = 200;
+export const WNS_BODY_MAX = 500;
+
+const xml = (s: string) => s.replace(XML_ILLEGAL, '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&apos;');
 const args = (o: Record<string, string>) => xml(new URLSearchParams(o).toString());
 
 export const SNOOZE_ACTIONS: { option: string; label: string }[] = [
@@ -60,7 +73,7 @@ export function wnsToast(n: Notice): string {
     : '';
   return (
     `<toast launch="${args(launch)}" activationType="foreground">` +
-    `<visual><binding template="ToastGeneric"><text>${xml(n.title)}</text><text>${xml(n.body)}</text></binding></visual>` +
+    `<visual><binding template="ToastGeneric"><text>${xml(clip(n.title, WNS_TITLE_MAX))}</text><text>${xml(clip(n.body, WNS_BODY_MAX))}</text></binding></visual>` +
     actions +
     `</toast>`
   );
@@ -74,6 +87,7 @@ export function wnsChannel(doFetch: Fetch = fetch as unknown as Fetch, config: (
   const fetchToken = async (c: WnsConfig, key: string) => {
     const res = await doFetch(`https://login.microsoftonline.com/${encodeURIComponent(c.tenantId)}/oauth2/v2.0/token`, {
       method: 'POST',
+      signal: AbortSignal.timeout(WNS_TIMEOUT_MS),
       headers: { 'content-type': 'application/x-www-form-urlencoded' },
       body: new URLSearchParams({
         grant_type: 'client_credentials',
@@ -117,6 +131,8 @@ export function wnsChannel(doFetch: Fetch = fetch as unknown as Fetch, config: (
       const post = async (rejected?: string) =>
         doFetch(channelUri, {
           method: 'POST',
+          signal: AbortSignal.timeout(WNS_TIMEOUT_MS),
+          redirect: 'manual', // a redirect is an error, never followed (the bearer token must not leave WNS)
           headers: {
             authorization: `Bearer ${await accessToken(c, rejected)}`,
             'content-type': 'text/xml',

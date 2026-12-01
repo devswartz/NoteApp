@@ -159,3 +159,38 @@ test('WNS channel is off without credentials and does not touch the network', ()
   assert.equal(m.wns.wnsConfig({ WNS_TENANT_ID: 't', WNS_CLIENT_ID: 'c' }), null);
   assert.deepEqual(m.wns.wnsConfig({ WNS_TENANT_ID: 't', WNS_CLIENT_ID: 'c', WNS_CLIENT_SECRET: 's' }), { tenantId: 't', clientId: 'c', clientSecret: 's' });
 });
+
+test('WNS toast: XML-illegal characters are stripped, long text is cut on code points', () => {
+  const base = { key: 'k', userId: 'u', path: '/' };
+  const x = m.wns.wnsToast({ ...base, title: 'a\u0007b\u0000c\u000Bd￾e\uD800f\uDC00g', body: 'ok\u001Fok' });
+  assert.match(x, /<text>abcdefg<\/text><text>okok<\/text>/);
+  assert.doesNotMatch(x, /[\u0000-\u0008\u000B\u000C\u000E-\u001F￾￿]/);
+  assert.match(m.wns.wnsToast({ ...base, title: 'tab\there\nnewline', body: 'b' }), /<text>tab\there\nnewline<\/text>/, 'tab and newline are legal');
+  assert.match(m.wns.wnsToast({ ...base, title: 'pair 😀 kept', body: 'b' }), /pair 😀 kept/, 'a valid surrogate pair stays');
+
+  // 300 emoji (600 UTF-16 units) is cut to 200 code points, never in the middle of a pair.
+  const t = m.wns.wnsToast({ ...base, title: '😀'.repeat(300), body: '😀'.repeat(600) });
+  const [, title, body] = /<text>(.*?)<\/text><text>(.*?)<\/text>/.exec(t)!;
+  assert.equal(Array.from(title).length, m.wns.WNS_TITLE_MAX);
+  assert.equal(Array.from(body).length, m.wns.WNS_BODY_MAX);
+  assert.ok(title.endsWith('…') && body.endsWith('…'));
+  assert.doesNotMatch(title + body, /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/, 'no lone surrogates');
+  assert.ok(Buffer.byteLength(t) < 5000, 'under the WNS payload cap');
+});
+
+test('WNS channel: every request has a timeout, the toast POST never follows redirects', async () => {
+  const seen: { url: string; signal?: AbortSignal; redirect?: string }[] = [];
+  const ch = m.wns.wnsChannel(async (url, init) => {
+    seen.push({ url, signal: init.signal, redirect: init.redirect });
+    if (url.startsWith('https://login.')) return { status: 200, text: async () => '{"access_token":"x","expires_in":3600}' };
+    return { status: 302, text: async () => '' };
+  }, () => cfg);
+  const u = await app.signUp('WinRedirect');
+  const uri = 'https://dm3p.notify.windows.com/?token=redir0000000000000000';
+  assert.equal((await app.call('POST', '/notifications/devices', u.token, { platform: 'windows', token: uri })).status, 200);
+  await assert.rejects(() => ch.send(uri, { key: 'k', userId: u.user.id, title: 't', body: 'b', path: '/' }), /WNS 302/);
+  assert.equal(seen.length, 2);
+  for (const s of seen) assert.ok(s.signal instanceof AbortSignal && !s.signal.aborted, s.url);
+  assert.equal(seen[1].redirect, 'manual');
+  assert.deepEqual(m.dev.deviceTokens(u.user.id, 'windows'), [uri], 'a redirect is not "gone"');
+});
