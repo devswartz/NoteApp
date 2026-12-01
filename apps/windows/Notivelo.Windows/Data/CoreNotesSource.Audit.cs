@@ -10,7 +10,7 @@ internal sealed partial class CoreNotesSource
     {
         var today = Today();
         return Visible().Select(t => new TaskFact(ToItem(t, today), t.Priority, t.DueDate, t.DueTime, t.AssigneeId, _details.GetValueOrDefault(t.Id)?.TeamId,
-            t.TagIds, t.PageId, t.CreatedAt, t.CompletedAt, t.Description)).ToList();
+            t.TagIds, t.PageId, t.CreatedAt, t.CompletedAt, t.Description, t.AssignedBy)).ToList();
     }
 
     public async void LoadTaskTeams()

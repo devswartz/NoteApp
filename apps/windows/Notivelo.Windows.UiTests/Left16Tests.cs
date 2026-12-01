@@ -77,4 +77,24 @@ public class Left16Tests
         AppHost.Wait(() => h.A.State.Block == "codeBlock" ? "x" : null, "box a to hold a code block; status: " + h.A.Status);
         h.A.WaitMedia("grid", v => v == "ok", "the heading, text and code block on the grid; status: " + h.A.Status);
     });
+
+    private static string NameOf(AppHost h, string id) => Find(h, id).Properties.Name.ValueOrDefault ?? "";
+    private static int TaskCount(AppHost h) => int.TryParse(NameOf(h, "tasks-count").Split(' ')[0], out var n) ? n : -1;
+
+    [Fact]
+    public void The_Assigned_by_filter_narrows_the_list_and_is_not_inverts_it() => AppHost.Run(nameof(The_Assigned_by_filter_narrows_the_list_and_is_not_inverts_it), h =>
+    {
+        Retry(() => Find(h, "rail-tasks").Click());
+        Press(h, "ribbon-all-tasks");
+        AppHost.Wait(() => TaskCount(h) > 0 ? "x" : null, "the task count");
+        var all = TaskCount(h);
+        Press(h, "ribbon-more-filters");
+        Press(h, "menu-more-assignedby");
+        Press(h, "menu-assignedby-me");
+        AppHost.Wait(() => TaskCount(h) is > 0 and var n && n < all ? "x" : null, "fewer tasks assigned by me");
+        Assert.Contains("Assigned by: Me", NameOf(h, "tasks-filter-summary"));
+        Press(h, "menu-assignedby-isnot");
+        AppHost.Wait(() => TaskCount(h) is > 0 and var n && n < all ? "x" : null, "the tasks not assigned by me");
+        Assert.Contains("Assigned by is not", NameOf(h, "tasks-filter-summary"));
+    });
 }

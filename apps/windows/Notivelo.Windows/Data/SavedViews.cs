@@ -50,7 +50,7 @@ public static class SavedViewRules
                 w.WriteEndObject();
             }
             w.WriteBoolean("includeSubteams", s.IncludeSubteams);
-            Values("assignedBy", Array.Empty<string>());
+            Values("assignedBy", s.AssignedBy, s.AssignedByNot);
             Values("assignee", s.Assignee, s.AssigneeNot);
             Values("notebookId", s.Notebooks, s.NotebookNot);
             Values("priority", s.Priority.Select(p => p.ToString()), s.PriorityNot);
@@ -96,6 +96,7 @@ public static class SavedViewRules
                 }
                 bool NotOf(string key) => f.TryGetProperty(key, out var e) && e.ValueKind == JsonValueKind.Object && e.TryGetProperty("not", out var n) && n.ValueKind == JsonValueKind.True;
                 s.Assignee = Pick("assignee").ToHashSet();
+                s.AssignedBy = Pick("assignedBy").ToHashSet(); s.AssignedByNot = NotOf("assignedBy");
                 s.AssigneeNot = NotOf("assignee"); s.PriorityNot = NotOf("priority"); s.TeamNot = NotOf("teamId"); s.SourceNot = NotOf("source"); s.NotebookNot = NotOf("notebookId"); s.Notebooks = Pick("notebookId").ToHashSet(); s.SectionNot = NotOf("sectionId"); s.Sections = Pick("sectionId").ToHashSet();
                 s.Priority = Pick("priority").Select(p => int.TryParse(p, out var n) ? n : 0).Where(n => n is >= 1 and <= 4).ToHashSet();
                 s.Source = Pick("source").Where(x => x is "notes" or "standalone").ToHashSet();
@@ -124,6 +125,7 @@ public static class SavedViewRules
     /// <summary>Copy the conditions of <paramref name="from"/> onto <paramref name="to"/> (opening a saved view on All tasks).</summary>
     public static void Apply(TaskViewState from, TaskViewState to)
     {
+        to.AssignedBy = new(from.AssignedBy); to.AssignedByNot = from.AssignedByNot;
         to.AssigneeNot = from.AssigneeNot; to.PriorityNot = from.PriorityNot; to.TeamNot = from.TeamNot; to.SourceNot = from.SourceNot; to.Notebooks = new(from.Notebooks); to.NotebookNot = from.NotebookNot; to.Sections = new(from.Sections); to.SectionNot = from.SectionNot; to.Status = from.Status; to.Assignee = new(from.Assignee); to.Tags = new(from.Tags); to.TagsNone = new(from.TagsNone); to.Teams = new(from.Teams); to.Priority = new(from.Priority);
         to.Due = from.Due; to.Source = new(from.Source); to.IncludeSubteams = from.IncludeSubteams; to.Q = from.Q; to.Sort = from.Sort; to.Group = from.Group;
         to.UpcomingEveryone = false; to.TeamFocus = null;

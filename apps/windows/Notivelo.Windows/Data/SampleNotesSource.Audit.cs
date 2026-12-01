@@ -20,6 +20,9 @@ public sealed partial class SampleNotesSource
         };
     }
 
+    /// <summary>The sample's Assigned by: what is assigned to the signed-in user was set by Sam, the rest by the user.</summary>
+    private static string? SampleAssignedBy(string? assignee) => assignee is null ? null : assignee == "u1" ? "u2" : "u1";
+
     private static string? SampleUser(string? initials) => initials switch { "DU" => "u1", "SR" => "u2", null => null, _ => "u3" };
 
     public IReadOnlyList<TaskFact> TaskFacts()
@@ -33,7 +36,7 @@ public sealed partial class SampleNotesSource
             var team = x.TeamId ?? (t.Id == "t-other" ? "team-design" : null);
             var item = t with { Team = team is null ? t.Team : TeamList.FirstOrDefault(tm => tm.Id == team)?.Name ?? t.Team };
             return new TaskFact(item, t.Priority == 0 ? 4 : t.Priority, SeedDue(t.Id)?.ToString("yyyy-MM-dd"), x.Time, SampleUser(t.Assignee), team, tags, t.PageTitle is null ? null : PageIdOf(t.PageTitle),
-                "2026-11-" + (10 + n++ % 15).ToString("D2") + "T09:00:00Z", t.Done ? DateTime.UtcNow.AddDays(-1).ToString("o") : null, _desc.GetValueOrDefault(t.Id) ?? "");
+                "2026-11-" + (10 + n++ % 15).ToString("D2") + "T09:00:00Z", t.Done ? DateTime.UtcNow.AddDays(-1).ToString("o") : null, _desc.GetValueOrDefault(t.Id) ?? "", SampleAssignedBy(SampleUser(t.Assignee)));
         }).ToList();
     }
 

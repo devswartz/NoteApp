@@ -70,4 +70,38 @@ public class Left16RulesTests
         Assert.True(PageSettingsRules.OnGrid(83.8));
         Assert.False(PageSettingsRules.OnGrid(40));
     }
+
+    private static readonly TaskContext Ctx = new("me", new DateOnly(2026, 11, 30), new[] { new MemberInfo("ann", "Ann", "ann@x.io", "#000", "member") }, Array.Empty<TeamInfo>(), _ => null);
+
+    private static TaskFact Fact(string id, string? by) =>
+        new(new TaskItem(id, id, false, 0, null, DueTone.None, false, null, null, null, Array.Empty<string>(), 0, 0), 4, null, null, null, null,
+            Array.Empty<string>(), null, "2026-01-01T00:00:00Z", null, "", by);
+
+    [Fact]
+    public void Assigned_by_keeps_the_tasks_someone_assigned_and_is_not_inverts_it()
+    {
+        var tasks = new[] { Fact("a", "me"), Fact("b", "ann"), Fact("c", null) };
+        var s = new TaskViewState();
+        s.AssignedBy.Add("me");
+        Assert.Equal("a", TaskViewLogic.Filter(tasks, s, Ctx).Single().Item.Id);
+        s.AssignedBy.Add("ann");
+        Assert.Equal(new[] { "a", "b" }, TaskViewLogic.Filter(tasks, s, Ctx).Select(t => t.Item.Id));
+        s.AssignedByNot = true;
+        Assert.Equal("c", TaskViewLogic.Filter(tasks, s, Ctx).Single().Item.Id);
+        Assert.True(s.IsOn("assignedby"));
+        Assert.Equal("Assigned by is not Ann, Me", s.Summary("assignedby", Ctx, Array.Empty<TagInfo>()));
+        s.Clear("assignedby");
+        Assert.False(s.IsOn("assignedby"));
+        Assert.False(s.AssignedByNot);
+    }
+
+    [Fact]
+    public void Assigned_by_round_trips_through_a_saved_view()
+    {
+        var s = new TaskViewState();
+        s.AssignedBy.Add("ann"); s.AssignedByNot = true;
+        var back = SavedViewRules.FromQueryJson(SavedViewRules.ToQueryJson(s));
+        Assert.Equal(new[] { "ann" }, back.AssignedBy);
+        Assert.True(back.AssignedByNot);
+    }
 }
