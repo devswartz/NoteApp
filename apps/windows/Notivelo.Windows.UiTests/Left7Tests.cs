@@ -54,9 +54,9 @@ public class Left7Tests
     private static void AssertPdf(string path)
     {
         var head = File.ReadAllBytes(path);
-        Assert.StartsWith("%PDF-1.4", System.Text.Encoding.Latin1.GetString(head, 0, 8));
+        Assert.StartsWith("%PDF-1.", System.Text.Encoding.Latin1.GetString(head, 0, 7));
         Assert.EndsWith("%%EOF\n", System.Text.Encoding.Latin1.GetString(head, Math.Max(0, head.Length - 8), Math.Min(8, head.Length)));
-        Assert.Contains("/Type /Page /", System.Text.Encoding.Latin1.GetString(head));
+        Assert.Contains("/Type /Page", System.Text.Encoding.Latin1.GetString(head));
     }
 
     private static void Cleanup(string path) { foreach (var p in new[] { path, path + ".txt" }) try { File.Delete(p); } catch { } }
