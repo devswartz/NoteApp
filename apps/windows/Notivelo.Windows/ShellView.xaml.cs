@@ -236,6 +236,7 @@ public sealed partial class ShellView : UserControl
             case "Print" when _route == AppRoute.Notes: _page.Print(); break;
             case "Print" when _route == AppRoute.Tasks: PrintTasks(); break;
             case "Templates" when _route == AppRoute.Notes: _page.OpenTemplates(); break;
+            case "Import Markdown" when _route == AppRoute.Notes: ImportMarkdownIntoNewPage(); break;
             case "Full width" when _route == AppRoute.Notes: SetFullWidth(!AppSettings.FullWidth); break;
             case "Today" or "Upcoming" or "My Tasks" or "All tasks" when _route == AppRoute.Tasks:
                 _taskView = tip switch { "Today" => TaskViewKind.Today, "Upcoming" => TaskViewKind.Upcoming, "My Tasks" => TaskViewKind.MyTasks, _ => TaskViewKind.All };

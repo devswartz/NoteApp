@@ -273,6 +273,9 @@ public interface INotesSource
 
     /// <summary>The page as Markdown (the core's page_markdown over the open page; the sample writes it from its blocks).</summary>
     Task<PageToolResult<string>> ExportMarkdown(string pageId) => Task.FromResult(PageToolResult<string>.Fail("Not available."));
+
+    /// <summary>left19: import one Markdown file into the open canvas page as a new box (core <c>importMarkdownFile</c>; one undo step). <paramref name="namePage"/> lets the file's "# Title" name an untitled page (the page is then renamed). <paramref name="y"/> is the box top in page px.</summary>
+    Task<PageToolResult<Notivelo.Windows.Text.MarkdownImportResult>> ImportMarkdown(string pageId, string markdown, bool namePage, double y) => Task.FromResult(PageToolResult<Notivelo.Windows.Text.MarkdownImportResult>.Fail("Not available."));
     /// <summary>The page as a print document (title block, boxes, task lines, ink) for Print and Save as PDF: the open page's live document or the stored copy; null when it can't be read.</summary>
     Task<PrintPageDoc?> BuildPrintDoc(string pageId) => Task.FromResult<PrintPageDoc?>(null);
     /// <summary>Set (or with null remove) the page's icon emoji.</summary>
