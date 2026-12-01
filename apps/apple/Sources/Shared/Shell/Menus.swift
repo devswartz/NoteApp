@@ -669,7 +669,6 @@ struct MenuLayer: View {
         }
     }
 
-    /// The Calendar's person filter: tasks nobody has, or one person's (the web's assignee select, in the ribbon here).
     /// The Notes ribbon's Import menu (the web's NotesRibbon: From OneNote… opens the workspace settings, where the
     /// OneNote importer lives; native: in the browser, as the Microsoft sign-in ends there).
     private func notesImportMenu(_ p: Palette) -> some View {
@@ -681,6 +680,7 @@ struct MenuLayer: View {
         }
     }
 
+    /// The Calendar's person filter: tasks nobody has, or one person's (the web's assignee select, in the ribbon here).
     private func calPeopleMenu(_ p: Palette) -> some View {
         let me = session.shownUser?.id
         return MenuCard(palette: p, width: 220, maxHeight: 380) {

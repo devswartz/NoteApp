@@ -94,7 +94,11 @@ final class AppLock {
         guard enabled else { return }
         locked = true
         leftAt = nil
+        askWhenShown = true
     }
+
+    /// Locked by `lockNow` while away: ask once when the app is in front again (not on every activation after a cancel).
+    private var askWhenShown = false
 
     #if os(macOS)
     /// The app was hidden (Command-H).
@@ -107,9 +111,10 @@ final class AppLock {
     func shown() {
         guard enabled else { return }
         if let at = leftAt, Date().timeIntervalSince(at) > Self.relockAfter { locked = true }
-        let wasAway = leftAt != nil
+        let ask = leftAt != nil || askWhenShown
         leftAt = nil
-        if locked && wasAway { unlock() }
+        askWhenShown = false
+        if locked && ask { unlock() }
     }
     #endif
 
@@ -207,11 +212,8 @@ private struct MacLockEvents: ViewModifier {
             .onReceive(ws.publisher(for: NSWorkspace.sessionDidResignActiveNotification)) { _ in lock.lockNow() }
             .onReceive(DistributedNotificationCenter.default().publisher(for: Notification.Name("com.apple.screenIsLocked"))) { _ in lock.lockNow() }
             .onReceive(NotificationCenter.default.publisher(for: NSApplication.didHideNotification)) { _ in lock.hidden() }
-            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
-                lock.shown()
-                // After a sleep or screen lock: ask once the app is in front again.
-                if lock.locked { lock.unlock() }
-            }
+            // Back in front: ask once after a sleep, screen lock or a long hide (a cancelled prompt waits for Unlock).
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in lock.shown() }
     }
 }
 #endif
