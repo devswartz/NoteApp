@@ -509,6 +509,7 @@ struct MenuLayer: View {
             MenuItem(palette: p, title: "Print", icon: "printer", hint: "Ctrl+P") { shell.printPage(session) }
             MenuItem(palette: p, title: "Print page colour") { shell.printPage(session, colour: true) }
             MenuItem(palette: p, title: "Import Markdown…", icon: "file-up") { shell.notYet("Import") }
+            if !phone { MenuItem(palette: p, title: FullWidth.shared.on ? "Full width: on" : "Full width: off", icon: "maximize-2") { shell.menu = nil; FullWidth.shared.on.toggle() } }
             MenuSeparator(palette: p)
             }
             HStack(spacing: 2) {

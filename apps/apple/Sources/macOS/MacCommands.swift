@@ -19,6 +19,12 @@ struct MacCommands: Commands {
 
     var body: some Commands {
         // App > Settings
+        // The direct-download build only (a build from the store updates through the store).
+        CommandGroup(after: .appInfo) {
+            if SelfUpdater.active {
+                Button("Check for Updates…") { Task { await SelfUpdater.shared.check(interactive: true) } }
+            }
+        }
         CommandGroup(replacing: .appSettings) {
             Button("Settings…") { bridge.openSettings() }.keyboardShortcut(",", modifiers: .command)
         }
@@ -87,6 +93,7 @@ struct MacCommands: Commands {
             Button("Toggle Sidebar") { bridge.toggleSidebar() }.keyboardShortcut("s", modifiers: [.command, .control])
             Button("Hide Sidebar") { bridge.toggleSidebar() }.keyboardShortcut("\\", modifiers: .command)
             Button("Toggle Ribbon") { bridge.toggleRibbon() }.keyboardShortcut("r", modifiers: [.command, .option])
+            Toggle("Full Width", isOn: Binding(get: { FullWidth.shared.on }, set: { FullWidth.shared.on = $0 }))
             Divider()
             Button("Zoom In") { bridge.zoom(by: 1.1) }.keyboardShortcut("+", modifiers: .command)
             Button("Zoom Out") { bridge.zoom(by: 1 / 1.1) }.keyboardShortcut("-", modifiers: .command)

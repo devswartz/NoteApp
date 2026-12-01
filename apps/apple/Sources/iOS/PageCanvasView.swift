@@ -203,6 +203,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         toolbar.onTable = { EditorFocus.shared.onTableMenu?() }
         toolbar.onCodeLanguage = { EditorFocus.shared.onCodeMenu?() }
         NotificationCenter.default.addObserver(self, selector: #selector(commentsChanged), name: CommentsModel.changed, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(fullWidthChanged), name: FullWidth.changed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(commentUnset(_:)), name: CommentsModel.unset, object: nil)
         EditorFocus.shared.onLink = { [weak self] in self?.showLinkEditor() }
         linkEditor.onApply = { [weak self] text, address in self?.applyLink(text: text, address: address) }
@@ -422,8 +423,9 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     /// A box's drawn width: wide boxes span the visible note area minus 40 pt on each side.
     private func width(of box: PageBox) -> CGFloat {
         if stacked { return max((bounds.width > 0 ? bounds.width : 390) - 18, 120) }
-        guard box.wide else { return CGFloat(box.w) }
+        guard box.wide || FullWidth.shared.on else { return CGFloat(box.w) }
         let visible = (bounds.width > 0 ? bounds.width : 900) / max(zoomScale, 0.01)
+        if !box.wide { return FullWidth.width(of: box, among: boxes, origin: Self.originX, visible: visible) { boxViews[$0.id]?.contentHeight ?? 60 } }
         return max(visible - Self.originX - 40, 120)
     }
 
@@ -586,6 +588,9 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         CommentsModel.shared.begin(box: box, quote: quote)
         hideToolbar()
     }
+
+    /// Full width was turned on or off: lay the boxes out again.
+    @objc private func fullWidthChanged() { relayout() }
 
     /// Threads were loaded, resolved or focused: draw the marks again (resolved ones plain, the open one stronger).
     @objc private func commentsChanged() {
@@ -1561,6 +1566,17 @@ extension PageScrollView {
     /// The page as a PDF: the canvas (title, boxes, ink) laid on pages 612 × 792 pt with 36 pt margins, scaled down to the page's
     /// width and cut into pages. White paper; with the page colour (or in the dark theme, so the text can be read) on its colour.
     func pdfData(colour: Bool) -> Data? {
+        let data = renderPDF(colour: colour, vector: false)
+        let text = ([titleField.text ?? ""] + boxViews.values.map { $0.shownText }).joined(separator: " ")
+        if let data, PDFText.carries(data, text: text) { return data }
+        // The layer render gave a picture of the text: draw the views one by one, so the text is drawn as text.
+        // Only when it is clearly better: the view-by-view draw leaves out layer content (ink, shapes), so the layer render stays
+        // the page unless the redraw has the page's words as text.
+        guard let redrawn = renderPDF(colour: colour, vector: true), PDFText.carries(redrawn, text: text) else { return data }
+        return redrawn
+    }
+
+    private func renderPDF(colour: Bool, vector: Bool) -> Data? {
         stopEditing()
         _ = titleField.resignFirstResponder()
         let content = surface.bounds
@@ -1588,7 +1604,7 @@ extension PageScrollView {
                 cg.translateBy(x: inner.minX, y: inner.minY)
                 cg.scaleBy(x: scale, y: scale)
                 cg.translateBy(x: 0, y: -CGFloat(i) * span)
-                surface.layer.render(in: cg)
+                if vector { PDFPaint.tree(surface, cg) } else { surface.layer.render(in: cg) }
                 cg.restoreGState()
             }
         }

@@ -83,7 +83,7 @@ if IPAD="$(pick "iPad Air 11-inch (M3)" "iPad Air 11-inch (M2)" "iPad (A16)" "iP
   for state in dialog-new-section dialog-new-subsection dialog-new-notebook dialog-print-section dialog-move-page dialog-move-section dialog-delete-notebook inline-rename                empty-notebook loading-sidebar offline-banner page-empty page-not-found app-lock; do
     shoot "$UDID" $L 1 light "$state"
   done
-  for state in table-tools code-language cursors workspace-settings teams-settings saved-views bulk-select outline backlinks; do
+  for state in table-tools code-language cursors workspace-settings teams-settings saved-views bulk-select outline backlinks full-width; do
     shoot "$UDID" $L 1 light "$state"
   done
   P=ipad-portrait
