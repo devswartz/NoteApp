@@ -80,7 +80,7 @@ final class Shell {
         case taskGroup, taskSort, taskKinds, taskStatus, taskAssignee, taskAssignedBy, taskTags, taskNoTags, taskNotebook, taskSection, taskTeam, taskPriority, taskMore
         /// The Tasks ribbon's saved views list (and the phone's view options).
         case savedViews
-        /// The Notes ribbon's Import menu (From OneNoteâ€¦, Markdown filesâ€¦).
+        /// The Notes ribbon's Import menu (From OneNote…, Markdown files…).
         case notesImport
     }
 

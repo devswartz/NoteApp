@@ -90,7 +90,7 @@ extension Shell {
         }
     }
 
-    /// The Notes ribbon's Import > "Markdown filesâ€¦" (the web's NotesRibbon `importMarkdown`): pick the files, make an untitled
+    /// The Notes ribbon's Import > "Markdown files…" (the web's NotesRibbon `importMarkdown`): pick the files, make an untitled
     /// page in the section, open it and import them once it is live.
     func importMarkdownToNewPage(in sectionId: String?, _ session: SessionModel) {
         menu = nil
@@ -124,7 +124,7 @@ extension Shell {
         }
     }
 
-    /// The Notes ribbon's Import > "From OneNoteâ€¦". The web opens its workspace settings, where the OneNote importer is
+    /// The Notes ribbon's Import > "From OneNote…". The web opens its workspace settings, where the OneNote importer is
     /// (Microsoft sign-in, notebook picker, progress, cancel); that sign-in ends on the web page, so the native app opens
     /// the same settings page in the browser.
     func importFromOneNote(_ session: SessionModel) {
@@ -154,7 +154,7 @@ extension Shell {
             return
         }
         guard tries < 60 else {
-            say("Couldnâ€™t import: the page didnâ€™t open.")
+            say("Couldn’t import: the page didn’t open.")
             return
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
