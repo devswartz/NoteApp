@@ -4,7 +4,7 @@ import SwiftUI
 
 // Saved task views (src/pages/tasks/savedViews.ts, AllView.tsx): the filters, sort and group of All tasks, kept on the server
 // (own ones, and ones an owner or admin shares with the workspace). The query is the web's JSON:
-// {"filters": {...}, "sort": "due", "group": "none"}. Filters the app has no control for (assignedBy)
+// {"filters": {...}, "sort": "due", "group": "none"}. Filters the app has no control for (assignedBy only)
 // are not read from a view made on the web and are written empty.
 
 /// The conditions of a view, in the app's own terms (`TaskViewState`), and the web's JSON for them.
