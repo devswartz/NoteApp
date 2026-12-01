@@ -18,6 +18,9 @@ protocol EditorTarget: AnyObject {
     func typeText(_ s: String)
     /// One Backspace key press.
     func backspaceKey()
+    /// The picked or selected text as a copy would put it on the pasteboard (HTML and plain); nil with nothing selected.
+    /// "Print selection" prints it.
+    func selectionClipboard() -> ClipboardData?
 }
 
 extension EditorTarget {

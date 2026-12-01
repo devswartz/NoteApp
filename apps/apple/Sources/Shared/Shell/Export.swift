@@ -28,6 +28,12 @@ extension Shell {
             notYet("Printing")
             return
         }
+        // With text (or lines) selected the web asks: the selection or the whole page.
+        if !colour, let picked = EditorFocus.shared.box?.selectionClipboard() {
+            selectionToPrint = picked
+            sheet = .printSelection
+            return
+        }
         if !PagePrinter.print(title: snapshot.title, colour: colour) { say("There is nothing to print yet.") }
     }
 

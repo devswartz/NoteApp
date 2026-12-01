@@ -18,10 +18,10 @@ struct PageOutline: View {
     let live: LivePageModel?
     @Environment(Shell.self) private var shell
     @State private var open = LookData.state == "outline"
-    @State private var current = 0
 
     var body: some View {
         let p = palette
+        let current = CanvasNav.shared.currentHeading
         let minLevel = headings.map(\.level).min() ?? 1
         Group {
             if open {
@@ -63,10 +63,31 @@ struct PageOutline: View {
         .onHover { open = $0 }
         #endif
         .accessibilityLabel("On this page")
+        .task(id: headings.map(\.text).joined(separator: "\u{1}")) { loadSpots() }
+    }
+
+    /// Tell the canvas where each heading is, so the accented one follows the scroll.
+    private func loadSpots() {
+        let nav = CanvasNav.shared
+        let all = headings
+        guard let live else {
+            var spots: [(boxId: String, offset: UInt32?)] = []
+            for h in all { spots.append((boxId: h.boxId, offset: nil)) }
+            nav.setHeadingSpots(spots)
+            return
+        }
+        live.loadOutline { items in
+            var spots: [(boxId: String, offset: UInt32?)] = []
+            for h in all {
+                let inBox = items.filter { $0.boxId == h.boxId }
+                let at = Int(h.index)
+                spots.append((boxId: h.boxId, offset: at < inBox.count ? inBox[at].offset : nil))
+            }
+            nav.setHeadingSpots(spots)
+        }
     }
 
     private func go(_ i: Int, _ h: PageHeading) {
-        current = i
         open = false
         let nav = CanvasNav.shared
         guard let live else {

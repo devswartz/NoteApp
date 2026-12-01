@@ -1,7 +1,8 @@
 name: Apple native
 # The native iPad/iPhone and Mac apps of the rewrite (apps/apple, XcodeGen). Builds both on every push to a rewrite branch
-# that touches them: the core, the iPad/iPhone simulator build and the Mac build (the gate, about 6 min). The look side-by-sides,
-# the scroll test and the typing shots run only for commits with [checks] (or by hand), when chasing a visual bug. Uploads the iPad/iPhone build to TestFlight as 1.99.x (prototype builds, docs/rewrite/PLAN.md) when:
+# that touches them: the core, the iPad/iPhone simulator build and the Mac build (the gate, about 6 min; job `apple`, with the
+# TestFlight upload). The look side-by-sides, the scroll test and the typing shots run only for commits with [checks] (or by hand),
+# in a second job `checks` that runs in parallel and never blocks TestFlight. Uploads the iPad/iPhone build to TestFlight as 1.99.x (prototype builds, docs/rewrite/PLAN.md) when:
 #   - a pushed commit message contains [testflight], or
 #   - it is run by hand with "testflight" ticked (manual runs need this file on the default branch).
 # Never submits anything to App Review. Signing works like mobile.yml: cloud-managed signing with the App Store Connect key.
@@ -36,11 +37,10 @@ jobs:
   apple:
     name: apple (iPad/iPhone + Mac build; TestFlight on request)
     runs-on: xcode-27
-    timeout-minutes: 150 # [checks] on the slow image takes ~115 min, plus TestFlight when both are asked
+    timeout-minutes: 60 # build gate plus the optional TestFlight upload; the slow checks run in the parallel `checks` job
     env:
       HAS_ASC: ${{ secrets.ASC_KEY_P8 != '' && secrets.ASC_KEY_ID != '' && secrets.ASC_ISSUER_ID != '' && secrets.APPLE_TEAM_ID != '' }}
       UPLOAD: ${{ (github.event_name == 'workflow_dispatch' && inputs.testflight) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[testflight]')) }}
-      CHECKS: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[checks]') }}
     steps:
       - uses: actions/checkout@v4
 
@@ -249,6 +249,59 @@ jobs:
         if: env.HAS_ASC != 'true' && env.UPLOAD == 'true'
         run: echo "::notice::App Store Connect secrets are not set; skipped the TestFlight upload."
 
+  # The checks (look side-by-sides, Mac screenshots, scroll test, iPad typing shots): a SEPARATE job that runs in parallel with the
+  # build + TestFlight job above and is NOT a dependency of it, so a TestFlight upload never waits on slow screenshots. It builds
+  # the iPad/iPhone simulator app and the Mac app itself (same Xcode and runner setup as above), because the jobs do not share a
+  # machine. Only for commits with [checks], or by hand.
+  checks:
+    name: checks (look, scroll test, typing and Mac screenshots)
+    if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[checks]') }}
+    runs-on: xcode-27
+    timeout-minutes: 150 # the slow image takes ~115 min for these steps
+    env:
+      CHECKS: 'true'
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_[0-9]*.app | grep -iv beta | sort -V | tail -1)"
+          xcodebuild -version
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: aarch64-apple-ios, aarch64-apple-ios-sim, aarch64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: apple-native
+
+      # The NotiveloCore Swift package (target/apple/NotiveloCore), linked by apps/apple/project.yml.
+      - name: Build the core
+        run: bash crates/nv-core/build-xcframework.sh
+
+      - name: XcodeGen
+        run: |
+          brew install xcodegen
+          cd apps/apple && xcodegen generate
+
+      - name: iPad/iPhone simulator build
+        working-directory: apps/apple
+        run: |
+          xcodebuild -project Notivelo.xcodeproj -scheme Notivelo -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/dd-ios" CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/ios-build.log" 2>&1             || { grep -E "error:" "$RUNNER_TEMP/ios-build.log" | sort -u | head -n 120; tail -n 30 "$RUNNER_TEMP/ios-build.log"; exit 1; }
+          grep -E "warning:.*Sources/iOS" "$RUNNER_TEMP/ios-build.log" | sort -u | head -n 40 || true
+          tail -n 5 "$RUNNER_TEMP/ios-build.log"
+
+      - name: Mac build
+        working-directory: apps/apple
+        run: |
+          xcodebuild -project Notivelo.xcodeproj -scheme NotiveloMac -configuration Debug \
+            -destination 'generic/platform=macOS' \
+            -derivedDataPath "$RUNNER_TEMP/dd-mac" CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/mac-build.log" 2>&1             || { grep -E "error:" "$RUNNER_TEMP/mac-build.log" | sort -u | head -n 80; tail -n 30 "$RUNNER_TEMP/mac-build.log"; exit 1; }
+          tail -n 5 "$RUNNER_TEMP/mac-build.log"
+
       # The Mac app, launched for real in corpus mode (-previewSignedIn YES, as iOS), and screenshots of the screen with
       # screencapture. Artifact "mac-shots": the PNGs and the app's stderr.
       - name: Mac screenshots
@@ -323,7 +376,7 @@ jobs:
           retention-days: 14
 
       # A finger scrolls a long page, on an iPhone and an iPad simulator (XCUITest swipes for real, so a pan swallowed by a
-      # view or gesture recognizer fails). This step fails the job (after any TestFlight upload, which comes first).
+      # view or gesture recognizer fails). This step fails the checks job only (TestFlight is in the other job).
       - name: Scroll test (iPhone, iPad)
         if: env.CHECKS == 'true'
         timeout-minutes: 35
@@ -334,10 +387,22 @@ jobs:
       - name: iPad typing screenshots
         if: env.CHECKS == 'true'
         continue-on-error: true
+        timeout-minutes: 12
         run: |
+          # The scroll test just ran: stop every simulator first, and boot without `bootstatus -b`, which hung here for 11+ minutes
+          # (no screenshot was ever taken). Wait for the Booted state with a limit instead.
+          xcrun simctl shutdown all || true
           UDID="$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPad Pro"))][0].udid')"
           [ -n "$UDID" ] && [ "$UDID" != null ] || { echo "::warning::no iPad simulator"; exit 0; }
-          xcrun simctl boot "$UDID" && xcrun simctl bootstatus "$UDID" -b > /dev/null
+          xcrun simctl boot "$UDID" || true
+          state=""
+          for _ in $(seq 1 60); do
+            state="$(xcrun simctl list devices -j | jq -r --arg u "$UDID" '[.devices[][] | select(.udid == $u)][0].state')"
+            [ "$state" = Booted ] && break
+            sleep 3
+          done
+          [ "$state" = Booted ] || { echo "::warning::the iPad simulator did not boot ($state)"; exit 0; }
+          sleep 10
           xcrun simctl ui "$UDID" appearance light
           xcrun simctl install "$UDID" "$RUNNER_TEMP/dd-ios/Build/Products/Debug-iphonesimulator/Notivelo.app"
           mkdir -p "$RUNNER_TEMP/shots"

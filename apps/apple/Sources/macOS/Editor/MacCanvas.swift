@@ -265,7 +265,20 @@ final class MacCanvasView: NSView {
         return CGSize(width: max(s.width, 1), height: max(s.height, 1))
     }
 
-    @objc private func clipBoundsChanged() { relayoutIfWidthChanged() }
+    @objc private func clipBoundsChanged() {
+        relayoutIfWidthChanged()
+        outlineScrolled()
+    }
+
+    /// The outline's accented heading follows the scroll (`CanvasNav.scrolled`; 96 pt is the page area's top under the chrome).
+    private func outlineScrolled() {
+        guard window != nil else { return }
+        CanvasNav.shared.scrolled(top: scroll.contentView.bounds.minY + 96) { [weak self] id, offset in
+            guard let self, let view = self.boxViews[id] else { return nil }
+            let local = offset.map { view.caretRect(at: Int($0)) } ?? view.bounds
+            return self.surface.convert(local, from: view).minY
+        }
+    }
 
     private func relayoutIfWidthChanged() {
         let w = scroll.contentView.bounds.width
@@ -1527,6 +1540,32 @@ enum PagePrinter {
     static func print(title: String, colour: Bool) -> Bool {
         guard let canvas = MacCanvasView.current else { return false }
         canvas.printPage(title: title, colour: colour, saveTo: nil)
+        return true
+    }
+
+    /// The print panel for the selection only ("Print selection"): the page's title, then the selected content, as text on white.
+    @discardableResult
+    static func printSelection(title: String, html: String, text: String) -> Bool {
+        guard let data = SelectionMarkup.page(title: title, html: html, text: text).data(using: .utf8),
+              let attributed = NSAttributedString(html: data, documentAttributes: nil) else { return false }
+        let info = (NSPrintInfo.shared.copy() as? NSPrintInfo) ?? NSPrintInfo()
+        info.leftMargin = 54
+        info.rightMargin = 54
+        info.topMargin = 54
+        info.bottomMargin = 54
+        info.isHorizontallyCentered = false
+        info.isVerticallyCentered = false
+        let width = info.paperSize.width - info.leftMargin - info.rightMargin
+        let view = NSTextView(frame: NSRect(x: 0, y: 0, width: width, height: 100))
+        view.textContainerInset = .zero
+        view.isVerticallyResizable = true
+        view.textContainer?.containerSize = NSSize(width: width, height: .greatestFiniteMagnitude)
+        view.textContainer?.widthTracksTextView = true
+        view.textStorage?.setAttributedString(attributed)
+        view.sizeToFit()
+        let operation = NSPrintOperation(view: view, printInfo: info)
+        operation.jobTitle = title.isEmpty ? "Untitled" : title
+        operation.run()
         return true
     }
 

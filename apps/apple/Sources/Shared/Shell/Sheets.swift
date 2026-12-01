@@ -48,6 +48,8 @@ enum ShellSheet: Equatable {
     case savedView(SavedViewDialog)
     /// Print on a section or notebook: all its pages, or a contents list (`PrintContainer.swift`).
     case printChoice(TreeKind, String)
+    /// Print with text selected: the selection or the whole page (`PrintSelection.swift`).
+    case printSelection
 }
 
 func copyToClipboard(_ text: String) {

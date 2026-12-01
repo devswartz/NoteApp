@@ -1086,6 +1086,20 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
 
     // MARK: Going to a heading, following someone
 
+    /// The outline's accented heading follows the scroll (`CanvasNav.scrolled`; 96 pt is the page area's top under the chrome).
+    override var contentOffset: CGPoint {
+        didSet { if contentOffset.y != oldValue.y { outlineScrolled() } }
+    }
+
+    private func outlineScrolled() {
+        guard window != nil else { return }
+        CanvasNav.shared.scrolled(top: contentOffset.y + 96) { [weak self] id, offset in
+            guard let self, let view = self.boxViews[id] else { return nil }
+            let local = offset.map { view.caretRect(for: BoxTextPosition(Int($0))) } ?? view.bounds
+            return self.convert(local, from: view).minY
+        }
+    }
+
     @objc private func revealRequested(_ note: Notification) {
         guard let id = note.userInfo?["box"] as? String else { return }
         reveal(boxId: id, offset: (note.userInfo?["offset"] as? UInt32).map { Int($0) }, caret: note.userInfo?["caret"] as? Bool ?? false,
@@ -1582,6 +1596,22 @@ enum PagePrinter {
         controller.printingItem = data
         guard let top = FileExport.topViewController() else { return false }
         // On the iPad the print sheet is a popover: anchor it in the middle of the screen.
+        controller.present(from: CGRect(x: top.view.bounds.midX, y: top.view.bounds.midY, width: 1, height: 1), in: top.view, animated: true, completionHandler: nil)
+        return true
+    }
+
+    /// The print sheet for the selection only ("Print selection"): the page's title, then the selected content as HTML.
+    @discardableResult
+    static func printSelection(title: String, html: String, text: String) -> Bool {
+        let info = UIPrintInfo(dictionary: nil)
+        info.outputType = .general
+        info.jobName = title.isEmpty ? "Untitled" : title
+        let formatter = UIMarkupTextPrintFormatter(markupText: SelectionMarkup.page(title: title, html: html, text: text))
+        formatter.perPageContentInsets = UIEdgeInsets(top: 54, left: 54, bottom: 54, right: 54)
+        let controller = UIPrintInteractionController.shared
+        controller.printInfo = info
+        controller.printFormatter = formatter
+        guard let top = FileExport.topViewController() else { return false }
         controller.present(from: CGRect(x: top.view.bounds.midX, y: top.view.bounds.midY, width: 1, height: 1), in: top.view, animated: true, completionHandler: nil)
         return true
     }

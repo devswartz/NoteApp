@@ -95,6 +95,8 @@ final class Shell {
     var dialog: TreeDialog?
     /// The open sharing, version history, Trash or lock dialog (`Sheets.swift`).
     var sheet: ShellSheet?
+    /// What "Print selection" prints (set when the question opens, `PrintSelection.swift`).
+    var selectionToPrint: ClipboardData?
     /// What is typed in "Send feedback": kept when it is closed or the send fails.
     var feedbackDraft = ""
     /// The live page on screen (version history restores into it).
