@@ -154,6 +154,7 @@ public sealed partial class ShellView : UserControl
             catch { /* focus is a convenience */ }
         });
         Loaded += (_, _) => { if (!_toldHotkey && MainWindow.HotkeyProblem is { } problem) { _toldHotkey = true; _host.Toast(problem, true); } };
+        Loaded += (_, _) => StartUpdateCheck();
         Unloaded += (_, _) => _offlineTimer.Stop();
         SizeChanged += (_, e) => ApplyBreakpoints(e.NewSize.Width);
         ApplyTheme();
@@ -202,6 +203,20 @@ public sealed partial class ShellView : UserControl
     /// <summary>A reminder toast was tapped: Open task shows the task; Snooze moves the reminder (the core's snooze with a push's token, else this PC's toast).</summary>
     private async void OnReminderToast(Dictionary<string, string> args, IDictionary<string, string> input)
     {
+        // a server (WNS) toast: snooze needs no session, open goes to the path or the task
+        if (PushRules.Parse(args) is { } push)
+        {
+            if (push.Kind == PushToastKind.Snooze)
+            {
+                var err = await Task.Run(() => PushRegistration.Snooze(PushRegistration.ServerUrl, push.SnoozeToken!, push.Option!));
+                _host.Toast(err ?? "Snoozed", err is not null);
+                return;
+            }
+            MainWindow.Instance?.Activate();
+            if (PushRules.LinkOf(push.Url) is { } l && Notivelo.Windows.Text.Left12Rules.ParseLink(l) is { } parsed) FollowLink(parsed);
+            else if (push.TaskId is { Length: > 0 } id) _host.OpenTask(id);
+            return;
+        }
         var action = args.GetValueOrDefault("action", "open");
         if (action == "snooze")
         {
@@ -221,6 +236,7 @@ public sealed partial class ShellView : UserControl
             case "Print" when _route == AppRoute.Notes: _page.Print(); break;
             case "Print" when _route == AppRoute.Tasks: PrintTasks(); break;
             case "Templates" when _route == AppRoute.Notes: _page.OpenTemplates(); break;
+            case "Full width" when _route == AppRoute.Notes: SetFullWidth(!AppSettings.FullWidth); break;
             case "Today" or "Upcoming" or "My Tasks" or "All tasks" when _route == AppRoute.Tasks:
                 _taskView = tip switch { "Today" => TaskViewKind.Today, "Upcoming" => TaskViewKind.Upcoming, "My Tasks" => TaskViewKind.MyTasks, _ => TaskViewKind.All };
                 Refresh(); break;
@@ -233,6 +249,14 @@ public sealed partial class ShellView : UserControl
             case "Save view" when _route == AppRoute.Tasks: _tasks.SaveView(); break;
             case "Back" when _route == AppRoute.Settings: GoTo(_before == AppRoute.Settings ? AppRoute.Notes : _before); break;
         }
+    }
+
+    /// <summary>View > Full width (native only, per device; the ribbon's View group and Settings > Appearance).</summary>
+    internal void SetFullWidth(bool on)
+    {
+        AppSettings.FullWidth = on;
+        _page.ApplyFullWidth();
+        _ribbon.Refresh();
     }
 
     /// <summary>Print task view (the ribbon's Print, Ctrl+P): the list as it is laid out, through Windows' print dialog.</summary>

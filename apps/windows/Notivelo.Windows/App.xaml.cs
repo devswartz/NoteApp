@@ -25,6 +25,14 @@ public partial class App : Application
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)
     {
+        Data.PushRegistration.Initialise();
+        // a Snooze button on a server toast: the token is the credential, so no window and no sign-in are needed
+        if (Data.PushRegistration.LaunchToast() is { Kind: Data.PushToastKind.Snooze } snooze)
+        {
+            Task.Run(() => Data.PushRegistration.Snooze(Data.PushRegistration.ServerUrl, snooze.SnoozeToken!, snooze.Option!)).Wait(TimeSpan.FromSeconds(8));
+            Environment.Exit(0);
+            return;
+        }
         var link = ActivationLink();
         if (!IsFirstInstance(link)) { Environment.Exit(0); return; }
         var window = new MainWindow();
@@ -59,10 +67,14 @@ public partial class App : Application
         {
             if (Microsoft.Windows.AppLifecycle.AppInstance.GetCurrent().GetActivatedEventArgs() is { Kind: Microsoft.Windows.AppLifecycle.ExtendedActivationKind.Protocol } a
                 && a.Data is global::Windows.ApplicationModel.Activation.IProtocolActivatedEventArgs p
+                && Notivelo.Windows.Text.AppLinkRules.IsOurs(p.Uri.AbsoluteUri)   // notivelo://, or https://app.notiveloapp.com/w/... (uap3:AppUriHandler)
                 && Notivelo.Windows.Text.Left12Rules.ParseLink(p.Uri.AbsoluteUri) is not null)
                 return p.Uri.AbsoluteUri;
         }
         catch (Exception) { }
+        // a tap on a server toast: its in-app path
+        if (Data.PushRegistration.LaunchToast() is { Kind: Data.PushToastKind.Open } open && Data.PushRules.LinkOf(open.Url) is { } fromToast
+            && Notivelo.Windows.Text.Left12Rules.ParseLink(fromToast) is not null) return fromToast;
         return Notivelo.Windows.Text.Left12Rules.LinkFromArgs(Environment.GetCommandLineArgs().Skip(1));
     }
 

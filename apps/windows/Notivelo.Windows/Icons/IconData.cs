@@ -99,6 +99,7 @@ internal static class IconData
         ["list-ordered"] = "M11 5h10 M11 12h10 M11 19h10 M4 4h1v5 M4 9h2 M6.5 20H3.4c0-1 2.6-1.925 2.6-3.5a1.5 1.5 0 0 0-2.6-1.02",
         ["list-plus"] = "M16 5H3 M11 12H3 M16 19H3 M18 9v6 M21 12h-6",
         ["list-todo"] = "M13 5h8 M13 12h8 M13 19h8 M3 17l 2 2 4-4 M4 4H8A1 1 0 0 1 9 5V9A1 1 0 0 1 8 10H4A1 1 0 0 1 3 9V5A1 1 0 0 1 4 4Z",
+        ["move-horizontal"] = "M18 8l4 4-4 4 M2 12h20 M6 8l-4 4 4 4",
         ["list-tree"] = "M8 5h13 M13 12h8 M13 19h8 M3 10a2 2 0 0 0 2 2h3 M3 5v12a2 2 0 0 0 2 2h3",
         ["list"] = "M3 5h.01 M3 12h.01 M3 19h.01 M8 5h13 M8 12h13 M8 19h13",
         ["loader-circle"] = "M21 12a9 9 0 1 1-6.219-8.56",

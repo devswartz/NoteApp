@@ -54,7 +54,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Favourites and Recent | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
 | Resize sidebar, hide sidebar (⌘\) | ● ✓ | — | ● ✓ | ● ✓ | — | ● | native: drag, double-tap reset, Left/Right arrows by 16 on the focused edge (as the web), Cmd+\ hides (iPad keyboard, Mac View menu); compiled only |
 | Notes home overview | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `NotesHome.tsx` |
-| OneNote-style ribbon (Text, Lists, Insert, Page, View; Table group; changes per section: Tasks, Calendar) | ● ✓ | ○ | ● ✓ | ● | ○ | ● | collapse with chevron / Ctrl+F1; native Insert group: Link to page and Divider work (round 37), Clear formatting still says not yet (no engine command); Clear formatting works (round 39); phones keep floating toolbar |
+| OneNote-style ribbon (Text, Lists, Insert, Page, View; Table group; changes per section: Tasks, Calendar) | ● ✓ | ○ | ● ✓ | ● ✓ | ○ | ● | collapse with chevron / Ctrl+F1; native Insert group: Link to page and Divider work (round 37), Clear formatting still says not yet (no engine command); Clear formatting works (round 39); phones keep floating toolbar |
 | Floating formatting toolbar (phones) | — | ● ✓ | — | — | ● | ◐ | |
 | Undo/Redo buttons in note top bar (phones) | — | ● ✓ | — | — | ● ✓ | ◐ | v1.5.13, screens ≤760 px |
 | Command palette ⌘K (search + commands) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `CommandPalette.tsx`, `shell/commands.tsx` |
@@ -63,7 +63,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Swipe actions on rows | ● ✓ | ● ✓ | — | — | ● | ◐ | `SwipeRow.tsx` *(verify which rows)* |
 | Toasts with Undo | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
 | Offline banner / pill (after 30 s) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
-| "New version available, reload" prompt | ◐ | ◐ | ◐ | ◐ | ◐ | ● | service worker; bundled apps update via store/updater |
+| "New version available, reload" prompt | ◐ | ◐ | ◐ | ◐ ✓ | ◐ | ● | service worker; bundled apps update via store/updater; Windows left18: dialog "Notivelo X is available" outside the Store (compiled only; offered once the feed has a native entry) |
 | Deep links (`notivelo://`, universal links `/w/…`) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | — | `DeepLinks.tsx`, `platform/deepLinks.ts`; Windows (left12): `notivelo://` only (protocol in the package, single-instance hand-over); `/w/…` web addresses are read but the app does not claim them yet (no app-link association) |
 | Themes: Light, Dark, Hybrid (default), System | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | native window theme on desktop (`theme.rs`) |
 | Accent colour (8, per device) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | Settings → Appearance |
@@ -107,7 +107,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Word-style numbered outlines (1 → a → i; `1.`, `a.`, `i.`, `1)`) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | Tab / Shift+Tab |
 | Plain checklist | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
 | Tables: insert/delete rows and columns, header row, merge/split | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ | ● | Table ribbon group on wide layout; column width drag: core `setColumnWidth` (Windows left16; Apple left15: stored widths drawn, drag a column edge on iPad, iPhone, Mac, compiled only); no header column (the web has none) |
-| Callout, toggle, quote, code block (highlighting), divider | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | `blocks.tsx`, `codeHighlight.ts`; code language select: core `setCodeLanguage`, Windows menu on the block header (left16); Apple left15: ribbon button (iPad, Mac) and toolbar "Language" button (iPad, iPhone) open the web's list, the block bar names the language (compiled only) |
+| Callout, toggle, quote, code block (highlighting), divider | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `blocks.tsx`, `codeHighlight.ts`; code language select: core `setCodeLanguage`, Windows menu on the block header (left16); Apple left15: ribbon button (iPad, Mac) and toolbar "Language" button (iPad, iPhone) open the web's list, the block bar names the language (compiled only) |
 | Backspace/Enter leave a block (Word-outline style) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `blockExit.ts` |
 | Images (insert, resize by corner) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `upload.ts`, `POST /uploads` |
 | File attachments (≤25 MB, type rules, signed short-lived links) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `/files/:id`, `/files/key` |
@@ -119,12 +119,12 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Word-style multi-selection (Ctrl/⌘ + click/drag/double-click lines) | ● ✓ | — | ● ✓ | ● ✓ | — | ● | native (round 37, compiled only): Cmd-click (iPad hardware keyboard, Mac), Cmd-drag, double and triple click on the Mac, Delete, Cut, Copy, Tab, Option-Shift-Up/Down, handle drag, Escape; `linePicks*.ts` |
 | Copy keeps formatting; paste rich text and Markdown | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `clipboardOut.ts`, `markdownUtils.ts` |
 | Outline / table of contents beside long pages | ● ✓ | ○ | ● ✓ | ● ✓ | ○ | ● | `Outline.tsx` *(verify phone)* |
-| Full width option | ● | — | ● | ● | — | ● | |
+| Full width option | ● | — | ● | ● ✓ | — | ● | native-only, Devon 2026-12-01 (a per-device View setting kept in local settings: off is today's look, on lets the canvas use the window width; Windows: left17, ribbon View group and Settings > Appearance; Apple/Mac/iPad in the Apple batch) |
 | Page colour | ● ✓ | ● | ● ✓ | ● ✓ | ● | ● | syncs, in templates and versions; native: ribbon Page group menus (iPad, Mac); iPhone has no ribbon, so not ticked (round 34) |
 | Rule lines / grid with snapping | ● ✓ | ● | ● ✓ | ● ✓ | ● | ● | `ruleGrid.ts`; native: ribbon Page group menus (iPad, Mac); iPhone not ticked; boxes snap to the lines when dragged (round 39); Windows (left16): text and blocks sit on the 28 pt lines inside boxes (pitch, headings two units, blocks padded to whole units) |
 | Spellcheck | ● | ● | ● ✓ | ◐ | ● | ● | Mac app: native spelling (`spelling.rs`); else system/browser |
-| Print page, print selection; Save as PDF | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | `print/`, `PrintSelectionMenu.tsx`; iOS via native `print` plugin method; native (round 40, compiled only): Print with text or lines selected asks "selection or whole page", the selection prints as HTML under the page title |
-| Export page (Markdown / PDF) | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | `exportPage.ts`, `collabExport.ts` |
+| Print page, print selection; Save as PDF | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `print/`, `PrintSelectionMenu.tsx`; iOS via native `print` plugin method; native (round 40, compiled only): Print with text or lines selected asks "selection or whole page", the selection prints as HTML under the page title; Windows (left17): Export as PDF makes a real text PDF (the job as HTML printed by WebView2 `PrintToPdf`; handwriting pages and a machine without the WebView2 runtime stay picture PDFs); the print dialog still prints pictures |
+| Export page (Markdown / PDF) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `exportPage.ts`, `collabExport.ts` |
 | Version history: list, preview, restore (undoable) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `VersionHistory.tsx`, `/pages/:id/versions` |
 | Share a page with people (view / edit, outside the workspace) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `PageShareDialog.tsx`, `/pages/:id/shares` |
 | Share link "Anyone with the link can view" (public read-only page) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `/pages/:id/link`, `server/publicPage.ts` |
@@ -177,7 +177,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Feature | iPad | iPhone | Mac | Windows | Android | Web | Notes |
 |---|---|---|---|---|---|---|---|
 | Reminders: fixed time or N minutes before; default time for date-only tasks | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `ReminderPicker.tsx`, `/tasks/:id/reminders` |
-| Push reminders with snooze actions (10 min, 1 h, tomorrow) | ● ✓ | ● ✓ | ◐ | ◐ | ● | ● | iOS APNs, Android FCM (`SnoozeReceiver`), web push; desktop *(verify: webview notifications)* |
+| Push reminders with snooze actions (10 min, 1 h, tomorrow) | ● ✓ | ● ✓ | ◐ | ◐ ✓ | ● | ● | iOS APNs, Android FCM (`SnoozeReceiver`), web push; desktop *(verify: webview notifications)*; Windows left18: WNS channel through the Windows App SDK, registered every launch, unregistered on sign-out and deletion, snooze and open from the toast (compiled only; off until the Entra object id is set and Microsoft maps the PFN) |
 | Local notifications | ● | ● | ○ | ○ | ● | — | `@capacitor/local-notifications` |
 | App icon badge: due today | ● ✓ | ● ✓ | ● ✓ | ◐ ✓ | ● | ○ | Mac Dock badge; Windows tray count |
 | Notification inbox (bell): mentions, replies, assignments; read / read all | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `NotificationBell.tsx`, `/notifications` |
@@ -255,10 +255,10 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Close window keeps app running in tray | — | — | ● ✓ | ● ✓ | — | — | `MacAppDelegate` keeps running; compiled only, round 37 |
 | Global quick capture ⌥⌘N / Ctrl+Alt+N (task or note, Tab switches) | — | — | ● ✓ | ● ✓ | — | — | `quick.rs` |
 | App menu shortcuts (⌘N, ⇧⌘T, ⌘1–8, ⌘,) | — | — | ● ✓ | ● ✓ | — | — | `menu.rs` |
-| Self-updater (asks before restart) | — | — | ◐ | ● | — | — | direct-download Mac only; Mac App Store build updates via the store |
+| Self-updater (asks before restart) | — | — | ◐ | ◐ ✓ | — | — | direct-download Mac only; Mac App Store build updates via the store; Windows left18: direct-download build only (not the Store package): feed latest.json, minisign check with the Tauri key, runs the installer (compiled only; needs native feed entries) |
 | Native window theme | — | — | ● ✓ | ● ✓ | — | — | `theme.rs` |
 | Install as PWA | — | — | — | — | — | ● | |
-| Universal links / app links for `/w/…` | ● ✓ | ● ✓ | ○ | ○ | ● | — | associated domains app.notiveloapp.com, staging |
+| Universal links / app links for `/w/…` | ● ✓ | ● ✓ | ○ | ● ✓ | ● | — | associated domains app.notiveloapp.com, staging; Windows left18: uap3:AppUriHandler for app and staging hosts, /w/... routed like notivelo:// (compiled only; server file needs the package family name) |
 
 ## 16. Store and compliance (Apple)
 

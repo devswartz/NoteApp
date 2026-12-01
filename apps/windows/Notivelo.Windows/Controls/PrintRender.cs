@@ -657,4 +657,26 @@ internal static class PrintRender
         }
         return o;
     }
+
+    /// <summary>The job's pictures as PNG data URIs (by their src), for the HTML that becomes a text PDF; a picture that doesn't load is left out (the HTML draws a placeholder).</summary>
+    public static async Task<Dictionary<string, string>> ImageDataUrisAsync(PrintJob job, INotesSource source)
+    {
+        var lay = await LoadImagesAsync(job, source);
+        var o = new Dictionary<string, string>();
+        foreach (var (src, bmp) in lay.Images)
+        {
+            if (bmp is null) continue;
+            try
+            {
+                using var stream = new InMemoryRandomAccessStream();
+                await bmp.SaveAsync(stream, CanvasBitmapFileFormat.Png);
+                stream.Seek(0);
+                var buf = new byte[stream.Size];
+                await stream.ReadAsync(buf.AsBuffer(), (uint)stream.Size, InputStreamOptions.None);
+                o[src] = "data:image/png;base64," + Convert.ToBase64String(buf);
+            }
+            catch (Exception) { }
+        }
+        return o;
+    }
 }

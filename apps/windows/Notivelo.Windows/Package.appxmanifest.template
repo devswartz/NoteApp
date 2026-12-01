@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
+  IgnorableNamespaces="uap uap3 rescap">
+
+  <!-- Template: the build (Notivelo.Windows.csproj, target NvGenerateManifest) writes obj/generated/Package.appxmanifest from this file, filling the @@...@@ tokens from
+       apps/windows/Notivelo.Identity.props. Edit the identity there, nowhere else. -->
+  <Identity Name="@@IDENTITY_NAME@@" Publisher="@@PUBLISHER@@" Version="0.0.1.0" />
+
+  <Properties>
+    <DisplayName>Notivelo</DisplayName>
+    <PublisherDisplayName>@@PUBLISHER_DISPLAY_NAME@@</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.17763.0" MaxVersionTested="10.0.19041.0" />
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.19041.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="x-generate"/>
+  </Resources>
+
+  <Applications>
+    <Application Id="App" Executable="$targetnametoken$.exe" EntryPoint="$targetentrypoint$">
+      <uap:VisualElements
+        DisplayName="Notivelo"
+        Description="Notivelo"
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" />
+        <uap:SplashScreen Image="Assets\SplashScreen.png" />
+      </uap:VisualElements>
+      <Extensions>
+        <!-- notivelo:// links (a page, a task, a task list, settings, the trash): the app routes them (Left12Rules.ParseLink). -->
+        <uap:Extension Category="windows.protocol">
+          <uap:Protocol Name="notivelo">
+            <uap:DisplayName>Notivelo</uap:DisplayName>
+          </uap:Protocol>
+        </uap:Extension>
+        <!-- https://app.notiveloapp.com/w/... links open the app (PARITY app links): the server answers /.well-known/windows-app-web-link on each host listed here.
+             The app routes /w/<workspace>/p/<page> and the other paths the way it routes notivelo:// (Left12Rules.ParseLink); the activation arrives as a protocol activation. -->
+        <uap3:Extension Category="windows.appUriHandler">
+          <uap3:AppUriHandler>
+            <uap3:Host Name="app.notiveloapp.com" />
+            <uap3:Host Name="staging.notiveloapp.com" />
+          </uap3:AppUriHandler>
+        </uap3:Extension>
+        <!-- WNS push (Windows App SDK): the COM class Windows activates for a push. Id is the Entra APPLICATION (client) id of the app registration
+             (docs/rewrite/status/notes/windows-store-identity.md, section 5); the id here is a random placeholder until it exists: replace it with the real id before a build that uses push. -->
+        <com:Extension Category="windows.comServer">
+          <com:ComServer>
+            <com:ExeServer Executable="Notivelo.exe" Arguments="----WindowsAppRuntimeAutoInitialize" DisplayName="Notivelo push">
+              <com:Class Id="5b1d0c1e-7a47-4c43-9f55-3d0e6c9a2b18" DisplayName="Notivelo push" />
+            </com:ExeServer>
+          </com:ComServer>
+        </com:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

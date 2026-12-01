@@ -5,7 +5,7 @@ CI (`.github/workflows/windows.yml`, job `windows`) uploads two artifacts on eve
 with no signature and no certificate. Pick the one for your PC (`$env:PROCESSOR_ARCHITECTURE`: `AMD64` is x64, `ARM64` is arm64).
 
 CI patches the manifest Publisher to `CN=Notivelo Dev, OID.2.25.311729368913984317654407730594956997722=1` before packaging.
-That OID marks the package as one Windows may install unsigned. The committed `Package.appxmanifest` keeps `CN=Notivelo Dev`.
+That OID marks the package as one Windows may install unsigned. The committed `Package.appxmanifest.template` keeps `CN=Notivelo Dev`.
 
 ## Install
 
@@ -24,7 +24,7 @@ Run the same command with a newer package. A package with the same version numbe
 ## Remove
 
 ```powershell
-Get-AppxPackage Notivelo.Windows.Dev | Remove-AppxPackage
+Get-AppxPackage DevonSwartzentruber.Notivelo | Remove-AppxPackage
 ```
 
 The app's data (`%LOCALAPPDATA%\Notivelo`) and the sign-in kept in the Credential Locker stay until you delete them.
@@ -34,6 +34,6 @@ The app's data (`%LOCALAPPDATA%\Notivelo`) and the sign-in kept in the Credentia
 - `-AllowUnsigned` is a Windows 11 feature (recent builds; not Windows 10). If PowerShell says the parameter does not exist, the PC is too old.
 - Microsoft's docs (learn.microsoft.com/windows/msix/package/unsigned-package) do not ask for Developer Mode; if the install is refused anyway, turning it on (Settings > System > For developers) is the first thing to try.
 - The package is not trusted by anyone: there is no publisher identity, no Store update and no SmartScreen reputation. Install it only from a build you made or trust.
-- The identity name is `Notivelo.Windows.Dev` and the package is for testing. It cannot be installed next to a signed or Store build of a different identity, and it cannot be signed afterwards without changing the Publisher back.
+- The identity name is the Store identity `DevonSwartzentruber.Notivelo`, but this package is unsigned and carries the extra OID in its Publisher, so it is not the Store package: it cannot be installed next to a signed or Store build (same name, different Publisher), and it cannot be signed afterwards without changing the Publisher (remove the OID, sign with a certificate whose subject is exactly the Publisher). Builds from before 2026-12-01 used `Notivelo.Windows.Dev`: remove that one first.
 - The version is `0.0.1.0` for every build, so remove the old copy before installing a new one.
 - This was set up from the documented behaviour of `-AllowUnsigned` and the Publisher OID; it has not been tried on a PC yet.

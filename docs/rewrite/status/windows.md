@@ -2,6 +2,32 @@
 
 Newest first. The overseeing session folds this into `docs/rewrite/STATUS.md`.
 
+## 2026-12-01: left18: self-updater, app links, WNS push (branch `rewrite/windows-left18`, from `rewrite/native` 3f96f42, `rewrite/windows-left17` merged)
+
+Not merged; pushed. Unit-tested locally for the XAML-free rules (updater, push, links: 37 tests in a scratch project); the app itself is built only by CI; no UI driven on this PC.
+
+**Built**
+- Self-updater and new-version prompt (PARITY 66, 258), not shown in the Store package (`Package.SignatureKind == Store`), in test modes or for dev versions (0.0.x, 1.0.0). `Data/UpdateRules.cs` (pure), `UpdateService.cs`, `ShellView.Left18.cs`. 25 s after the shell shows it reads `https://github.com/devswartz/NoteApp/releases/latest/download/latest.json` once per launch, picks a NATIVE entry (`windows-native-x86_64` / `windows-native-aarch64`, or `windows-<arch>` carrying `"app": "native"`; the Tauri `windows-x86_64` entry is that app's installer and is ignored), asks ("Update and restart"), downloads into memory (https, 400 MB cap, 10 min), verifies the minisign signature, then writes the installer to a fresh temp folder and runs it (NSIS `.exe` with `/P /R` as Tauri's updater does; `.msi` through `%SystemRoot%\System32\msiexec.exe /passive`; `.msix` opened in App Installer) and quits.
+  - Signature: Tauri's `signature` is base64 of the minisign `.sig` file; the public key (the repo variable `TAURI_UPDATER_PUBKEY`, a public key) is embedded. Both minisign forms verify (legacy `Ed` and prehashed `ED` = BLAKE2b-512), key id is checked, and the signed trusted comment (which carries the installer file name) must contain the offered version, so an old signed installer cannot pass as a new version. NuGet package added: `BouncyCastle.Cryptography` 2.4.0 (app and tests).
+- App links: `uap3:AppUriHandler` for `app.notiveloapp.com` and `staging.notiveloapp.com` in `Package.appxmanifest.template`; an https activation counts only on those hosts with a `/w/` path (`Text/Left18LinkRules.cs`, `App.ActivationLink`) and goes through the existing `Left12Rules.ParseLink` / `FollowLink`.
+- WNS push: `Data/PushRegistration.cs`, `Data/PushRules.cs`. `PushNotificationManager.Register()` at launch, then after every sign-in or restore `CreateChannelAsync(<Entra object id>)` and `RegisterPushDevice(uri, "windows")` (the core passes the platform string through; the server accepts `windows` on `server/windows-push-links`). Removed with `UnregisterPushDevice` before sign-out and before account deletion (put back if the deletion is refused). Toast buttons: `action=snooze&option=10m|1h|tomorrow&snoozeToken=...` calls the core `SnoozeReminder` with no session (a cold start from the button does it and exits without a window); `action=open&url=...&taskId=...` follows the path or opens the task. The `com:Extension windows.comServer` class is in the manifest.
+- Entra object id config: MSBuild property `WnsEntraObjectId` in `Notivelo.Windows.csproj` (empty by default; becomes assembly metadata), or the environment variable `NOTIVELO_WNS_OBJECT_ID` for a trial. Empty or not a GUID: nothing happens.
+
+**Not done**
+- Manifest `com:Class Id` is a random placeholder GUID: it must be the Entra APPLICATION (client) id (a second place the id lives, because the manifest cannot read the MSBuild property). Push stays off until Devon creates the app registration and Microsoft maps the package family name.
+- Update progress UI (the installer shows its own), "Later" is the dialog's Cancel, no re-check while the app stays open, no release notes shown.
+
+**Risks**
+- The updater does nothing until main's feed carries a native entry (see "What main must publish"). Nothing was run against a real feed or installer; the NSIS arguments `/P /R` assume the native installer is built like Tauri's.
+- Push, the COM activator and the cold-start snooze path are written from Microsoft's quickstart and not run on a device; a placeholder COM class (random GUID) could be rejected by a package build that is installed (the CI MSIX is only built).
+- `CurrentVersion` is the package version (0.0.1 in the manifest template), so the updater stays off in dev builds by design; a release build needs the real version in the manifest.
+
+**What main must publish for the updater**: `latest.json` entries `windows-native-x86_64` (and `windows-native-aarch64`) with `url` (https, ending `.exe`, `.msi` or `.msix`) and `signature` (the `.sig` file contents, base64 as Tauri writes it) from the same Tauri signing key, whose trusted comment carries the version (Tauri's `file:<installer name>` does if the installer name contains the version); or the same entries under `windows-<arch>` with `"app": "native"` added. `desktop.yml` and `latest-json.mjs` were not touched.
+
+**Pulled**: nothing.
+
+**CI (left18)**: final run 46667489767 (bac1216, with the review fixes): success on both jobs (build x64 + arm64 with unit tests and MSIX; FlaUI UI tests). No new look state was added, so no new look shot.
+
 ## 2026-12-01: left16: code language, column width, rule-line grid, Assigned by, follow, workspace export/import, error reports (branch `rewrite/core-windows-left16`, from `rewrite/native` 1df04e2 plus `rewrite/apple-left14` merged)
 
 Not merged; pushed. Core contract: `docs/rewrite/status/notes/left16-core.md`. Built and unit-tested locally (core built with `build-windows.sh`); no UI driven on this PC.

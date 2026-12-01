@@ -1,4 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <!-- The Store identity (name, publisher, display name) lives in Notivelo.Identity.props only. -->
+  <Import Project="..\Notivelo.Identity.props" />
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
@@ -26,6 +28,8 @@
     <CodePage>65001</CodePage>
     <!-- The core's generated bindings (crates/nv-core/build-windows.sh) are compiled in; their warnings are not ours. -->
     <NoWarn>$(NoWarn);CS1591;CS8981;CS0108;CS0109;CS8618;CS0169;CS0649;CS8600;CS8601;CS8602;CS8603;CS8604;CS8625;CS8765;CS8767</NoWarn>
+    <!-- The Entra object id (service principal) for WNS push; empty: no push channel is requested. See docs/rewrite/status/notes/windows-store-identity.md. -->
+    <WnsEntraObjectId></WnsEntraObjectId>
     <NvCoreDir>$(MSBuildThisFileDirectory)..\..\..\target\windows\NotiveloCore\</NvCoreDir>
   </PropertyGroup>
 
@@ -44,6 +48,32 @@
   <PropertyGroup Condition="'$(Platform)' != 'ARM64'">
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
   </PropertyGroup>
+
+  <!-- The package manifest is generated from Package.appxmanifest.template + Notivelo.Identity.props into obj/generated (the file the packaging reads), so the identity
+       is not repeated in the manifest. -->
+  <PropertyGroup>
+    <NvManifestDir>$(MSBuildProjectDirectory)\obj\generated\</NvManifestDir>
+    <NvManifestPath>$(NvManifestDir)Package.appxmanifest</NvManifestPath>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(WindowsPackageType)' != 'None'">
+    <AppxManifest Include="$(NvManifestPath)">
+      <SubType>Designer</SubType>
+    </AppxManifest>
+  </ItemGroup>
+  <Target Name="NvGenerateManifest" Condition="'$(WindowsPackageType)' != 'None'" BeforeTargets="PrepareForBuild;_ValidatePresenceOfAppxManifestItems">
+    <PropertyGroup>
+      <_NvPublisher>$(NvPublisher)</_NvPublisher>
+      <_NvPublisher Condition="'$(NvUnsignedSideload)' == 'true'">$(NvPublisher), $(NvUnsignedPublisherOid)</_NvPublisher>
+      <_NvManifestText>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)Package.appxmanifest.template').Replace('@@IDENTITY_NAME@@', '$(NvIdentityName)').Replace('@@PUBLISHER@@', '$(_NvPublisher)').Replace('@@PUBLISHER_DISPLAY_NAME@@', '$(NvPublisherDisplayName)'))</_NvManifestText>
+    </PropertyGroup>
+    <MakeDir Directories="$(NvManifestDir)" />
+    <WriteLinesToFile File="$(NvManifestPath)" Lines="$([MSBuild]::Escape('$(_NvManifestText)'))" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <Message Importance="high" Text="Package identity: $(NvIdentityName) / $(_NvPublisher)" />
+  </Target>
+
+  <ItemGroup>
+    <AssemblyMetadata Include="WnsEntraObjectId" Value="$(WnsEntraObjectId)" />
+  </ItemGroup>
 
   <ItemGroup>
     <Manifest Include="$(ApplicationManifest)" />
@@ -64,6 +94,7 @@
   <ItemGroup>
     <PackageReference Include="Microsoft.WindowsAppSDK" Version="1.6.250228001" />
     <PackageReference Include="Microsoft.Graphics.Win2D" Version="1.3.2" />
+    <PackageReference Include="BouncyCastle.Cryptography" Version="2.4.0" />
     <PackageReference Include="Microsoft.Windows.SDK.BuildTools" Version="10.0.26100.1742" />
   </ItemGroup>
 </Project>

@@ -54,6 +54,18 @@ internal static class PagePrint
         return PdfWriter.Build(job.Name, sheets.Select(s => new PdfSheet(s.Jpeg, s.PixelWidth, s.PixelHeight)).ToList(), wpt, hpt);
     }
 
+    /// <summary>The job as a PDF file: a real text PDF (selectable, searchable; the job as HTML printed by WebView2) when it can be made, else the picture PDF of the sheets
+    /// (jobs with handwriting, no WebView2 runtime). Engine says which: "text" or "image".</summary>
+    private static async Task<(byte[] Bytes, string Engine)?> PdfBytesAsync(ShellHost host, PrintJob job)
+    {
+        // the offline test mode keeps the quick picture PDF unless a test asks for the text one (a cold WebView2 takes seconds): NOTIVELO_TEST_TEXTPDF=1
+        var textAllowed = Environment.GetEnvironmentVariable("NOTIVELO_SOURCE") is not { } src || !src.Equals("offline", StringComparison.OrdinalIgnoreCase)
+            || Environment.GetEnvironmentVariable("NOTIVELO_TEST_TEXTPDF") == "1";
+        if (textAllowed && await TextPdf.BuildAsync(host, job, RegionInfo.CurrentRegion.IsMetric) is { } text) return (text, "text");
+        if (await RenderAsync(host, job) is not { } sheets) return null;
+        return (Pdf(job, sheets), "image");
+    }
+
     /// <summary>Print a job through Windows' print dialog (or, under the test hook, write it to the test file).</summary>
     public static async Task PrintAsync(ShellHost host, PrintJob job)
     {
@@ -66,8 +78,9 @@ internal static class PagePrint
             if (await RenderAsync(host, job) is not { } sheets) return;
             if (TestPath is { } path)
             {
-                await File.WriteAllBytesAsync(path, Pdf(job, sheets));
-                await File.WriteAllTextAsync(path + ".txt", PrintReadout.Of(job) + "sheets=" + sheets.Count + "\n");
+                var made = Environment.GetEnvironmentVariable("NOTIVELO_TEST_TEXTPDF") == "1" ? await PdfBytesAsync(host, job) : null;   // the PDF that Export makes (text when WebView2 can), only when a test asks
+                await File.WriteAllBytesAsync(path, made?.Bytes ?? Pdf(job, sheets));
+                await File.WriteAllTextAsync(path + ".txt", PrintReadout.Of(job) + "sheets=" + sheets.Count + "\nengine=" + (made?.Engine ?? "image") + "\n");
                 host.Toast("Printed " + sheets.Count + (sheets.Count == 1 ? " sheet" : " sheets") + " to a test file");
                 return;
             }
@@ -122,9 +135,9 @@ internal static class PagePrint
         _busy = true;
         try
         {
-            if (await RenderAsync(host, job) is not { } sheets) return;
+            if (await PdfBytesAsync(host, job) is not { } made) return;
             var name = PrintRules.JobName(job.Name) + ".pdf";
-            if (await MediaPicker.SaveAsync(name, Pdf(job, sheets))) host.Toast("Exported " + name);
+            if (await MediaPicker.SaveAsync(name, made.Bytes)) host.Toast("Exported " + name);
         }
         catch (Exception e) { host.Toast("Couldn't export the PDF. " + e.Message, true); }
         finally { _busy = false; }
