@@ -2,6 +2,7 @@ import NotiveloCore
 import SwiftUI
 import UniformTypeIdentifiers
 
+/// (Shown in the `workspace-settings` look state.)
 /// Settings > Workspace > "Backup and import" (src/components/WorkspaceData.tsx `WorkspaceData`): Export workspace (owners and
 /// admins) saves a .zip with every page as Markdown, the tasks, attachments and a full backup (core `exportWorkspace`; the
 /// share sheet on iPad and iPhone, the save panel on the Mac); "Import from export…" makes a new workspace from such a .zip
