@@ -4,7 +4,8 @@ Notivelo (repo name NoteApp): OneNote-style notes and tasks (workspaces, noteboo
 
 ## Two tracks
 - `main`: today's shipping app (React/Vite web + Node server; Tauri desktop; Capacitor mobile). Architecture: `ARCHITECTURE.md` (root). Rewrite work must not change its behaviour.
-- `rewrite/native`: the native rewrite on a Rust core (`docs/ARCHITECTURE.md`, `docs/rewrite/PLAN.md`). Also an AI connector (MCP, `server/mcp`) with a Claude plugin in `plugins/notivelo/` and directory-submission material in `docs/store/`.
+- `rewrite/native`: the native rewrite on a Rust core (`docs/ARCHITECTURE.md`, `docs/rewrite/PLAN.md`).
+- The AI connector (MCP, `server/mcp`), Claude plugin (`plugins/notivelo/`) and directory material (`docs/store/`) ship on `main`.
 
 ## Where things live
 - `src/`, `server/`, `shared/`: today's web client, API server, shared code. `apps/desktop`, `apps/mobile`: today's shells.
@@ -29,6 +30,9 @@ Notivelo (repo name NoteApp): OneNote-style notes and tasks (workspaces, noteboo
 
 ## Conventions
 - Status goes in `docs/rewrite/status/<stream>.md`, not the shared STATUS.md (parallel edits conflict). Parity ticks in `docs/rewrite/PARITY.md` only for what is built and reachable.
+- Building is done by the "Notivelo CMD Line" agent on its own cap, up to 9 parallel sessions. Batches: 8 to 12 rows, one commit each; build-only CI until one final `[checks] [testflight]` run; a review per half batch; a row is pulled after 2 failed runs; the build is the only gate; Devon's bug reports come first.
+- Android work only when iPhone, iPad, Mac and Windows have no buildable rows left.
+- CI capacity: run one Apple run at a time (macOS concurrency limits drop jobs).
 - Keep sessions short, one step per turn; subagents do the bulk work, the owner verifies CI and merges.
 - Never bare `git stash`; never force-push shared branches.
 
