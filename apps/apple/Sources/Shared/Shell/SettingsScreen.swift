@@ -274,6 +274,20 @@ struct SecuritySettings: View {
                         shell.openSheet(.lock(has ? .changePassword : .setPassword), session, "Locked pages")
                     }
                 }
+                if let devices = session.lockStatus?.devices, !devices.isEmpty {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text("Devices that unlock with biometrics").font(.web(14, 500)).foregroundStyle(p.text.color)
+                        ForEach(devices, id: \.id) { d in
+                            HStack(spacing: 6) {
+                                Text((d.label ?? "A device") + " \u{00B7}").font(.web(13)).foregroundStyle(p.textMuted.color)
+                                Button("Remove") {
+                                    session.call({ try $0.removeUnlockDevice(deviceId: d.id) }) { _ in session.loadLockStatus() }
+                                }
+                                .buttonStyle(.plain).font(.web(13, 500)).foregroundStyle(p.accent.color)
+                            }
+                        }
+                    }
+                }
                 if has {
                     SettingsRow(title: "Forgot it?", detail: "Reset with your sign-in password and a code sent to your email. Your locked pages stay locked.") {
                         button("Reset…", p) { shell.openSheet(.lockReset, session, "Locked pages") }
