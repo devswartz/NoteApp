@@ -1,4 +1,5 @@
 using System.Reflection;
+using Notivelo.Windows.Text;
 using Microsoft.Windows.PushNotifications;
 using N = Notivelo.Native;
 
@@ -60,7 +61,7 @@ internal static class PushRegistration
         finally { System.Threading.Volatile.Write(ref _retrying, 0); }
     }
 
-    private static async Task<bool> TryRegisterAsync(AppSession session, string id)
+    private static async Task<bool> TryRegisterAsync(AppSession session, Guid id)
     {
         try
         {
