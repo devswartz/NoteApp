@@ -115,8 +115,8 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Markdown input rules (#, -, *, 1., >, ```) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
 | Page links `[[`, create page from link | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `PageLink.tsx` |
 | Linked from (backlinks) panel | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `GET /pages/:id/backlinks` |
-| Drag handle: move a block with its nested lines, drop anywhere; keeps numbering | ● ✓ | ◐ | ● ✓ | ● ✓ | ◐ | ● | native (round 37, compiled only): the handle drops into another box (take then insert, two undo steps); `blockMove.ts`, `listDrop.ts`, `handleReach.ts` |
-| Word-style multi-selection (Ctrl/⌘ + click/drag/double-click lines) | ● ✓ | — | ● ✓ | ● ✓ | — | ● | native (round 37, compiled only): Cmd-click (iPad hardware keyboard, Mac), Cmd-drag, double and triple click on the Mac, Delete, Cut, Copy, Tab, Option-Shift-Up/Down, handle drag, Escape; `linePicks*.ts` |
+| Drag handle: move a block with its nested lines, drop anywhere; keeps numbering | ● ✓ | ◐ | ● ✓ | ● ✓ | ◐ | ● | native (round 37, compiled only): the handle drops into another box (take then insert); Windows (left19): the drop is one undo step (`linkUndoSteps`); `blockMove.ts`, `listDrop.ts`, `handleReach.ts` |
+| Word-style multi-selection (Ctrl/⌘ + click/drag/double-click lines) | ● ✓ | — | ● ✓ | ● ✓ | — | ● | native (round 37, compiled only): Cmd-click (iPad hardware keyboard, Mac), Cmd-drag, double and triple click on the Mac, Delete, Cut, Copy, Tab, Option-Shift-Up/Down, handle drag, Escape; `linePicks*.ts`; Windows (left19): the handle drag takes the picks of every box (`mergeBlockSlices`) |
 | Copy keeps formatting; paste rich text and Markdown | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `clipboardOut.ts`, `markdownUtils.ts` |
 | Outline / table of contents beside long pages | ● ✓ | ○ | ● ✓ | ● ✓ | ○ | ● | `Outline.tsx` *(verify phone)* |
 | Full width option | ● | — | ● | ● ✓ | — | ● | native-only, Devon 2026-12-01 (a per-device View setting kept in local settings: off is today's look, on lets the canvas use the window width; Windows: left17, ribbon View group and Settings > Appearance; Apple/Mac/iPad in the Apple batch) |
@@ -234,6 +234,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Export workspace (.zip: Markdown, tasks, attachments, templates, backup) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | owners/admins, 6/hour; native (left14): Settings > Workspace > Backup and import, core `exportWorkspace`, share sheet or save panel; Windows (left16): Settings > Workspace > General > Workspace data, core `exportWorkspace` |
 | Import from export → new workspace | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | 100 MB, 3/hour; native (left14): same card, `fileImporter` for a .zip, core `importWorkspace`, then the new workspace opens; Windows (left16): same card, file picker for a .zip, core `importWorkspace`, then the new workspace opens |
 | Import from OneNote (Microsoft sign-in, pick notebooks, progress, cancel) | ◐ | ◐ | ◐ | ◐ ✓ | ◐ | ● | "start it from the web app": sign-in finishes in the browser |
+| Import Markdown files (page menu; Notes ribbon Import) | ○ | ○ | ○ | ● ✓ | ○ | ● | core `importMarkdownFile` per file, one new box under the others, the first file's `# Title` names an untitled page, toast "Imported <file>"; Windows (left19): file picker for .md, .markdown, .txt (several) |
 
 ## 14. Connected apps (AI connector)
 

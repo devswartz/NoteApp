@@ -2,6 +2,28 @@
 
 Newest first. The overseeing session folds this into `docs/rewrite/STATUS.md`.
 
+## 2026-12-01: left19: one-step cross-box drops, picks of every box, Import Markdown, WNS retry (branch `rewrite/windows-left19`, from `rewrite/native` with core-engine merged)
+
+Not merged; pushed. No UI driven on this PC; the app is built and the FlaUI tests run only by CI.
+
+**Built**
+- Block drag to another box is one undo step: `BoxTextView.MoveAcross` calls `LivePage.LinkUndoSteps([from, to])` after a good insert (not on the failure path, which still undoes the source). Keyboard move to the next box links too.
+- Picks in several boxes drag together: `BoxTextView.MovePicksAcross` takes the picks of each box in reading order, `N.NvCore.MergeBlockSlices`, one `InsertBlockAt`, then links `[A, C, ..., target]`. A drop into a box that holds picks of its own is refused ("That block can't go there").
+- Import Markdown (PARITY 13 row added): page menu "Import Markdown…" (`menu-import-markdown`) and Notes ribbon Page group "Import" menu > "Markdown files…" (`import-markdown-files`; makes a new page in the open page's section, opens it, imports). File picker .md/.markdown/.txt, several; per file `ImportMarkdownFile(text, namePage, y)` with y = bottom of the lowest box + 24; the first file's `# Title` names an untitled page (renamed through the tree); toast "Imported <file>". Rules in `Text/Left19Rules.cs`; sample source imports into the offline test page. UI tests `Left19Tests.cs`, unit tests `Left19RulesTests.cs`.
+- WNS: `PushRegistration.RegisterAsync` retries a failed launch-time channel registration after 30 s, 2, 10 and 30 min (`PushRetryRules`), while signed in, one loop at a time; silent and no retry with no Entra id. Unit tests `Left19PushRulesTests.cs`.
+- Docs: PARITY 118, 119 and stale "needs engine work" lines in windows.md corrected.
+
+**Not done**
+- The Notes ribbon Import menu has no "From OneNote…" (Settings has the link-out). Nothing from the core's "left for the apps" list besides these two calls was Windows-sized and core-free.
+
+**Risks**
+- Ribbon: the new Import button changes the Page group width against the web look (the web puts Import on its section ribbon); no new look state. Drops of picks across boxes, Ctrl-drag and the handle paths are untested (no input in CI); the ribbon test only checks the menu item exists (a new page on the offline sample is not a canvas).
+- A box laid out late can sit under the previous one when several files import at once (waits up to 2 s for each box's height). An IME composition committed at drag start is not part of the link.
+
+**Pulled**: nothing.
+
+**CI (left19)**: final run 46685542511 (713d202): success on both jobs (build x64 + arm64 with unit tests and MSIX; FlaUI UI tests). Earlier runs: 46676323935 failed (push retry build error: Guid id), 46679654991 failed the new import UI test (UIA event error while listing boxes; also one Left14 lock-reset timeout, not touched here). No new look state.
+
 ## 2026-12-01: left18: self-updater, app links, WNS push (branch `rewrite/windows-left18`, from `rewrite/native` 3f96f42, `rewrite/windows-left17` merged)
 
 Not merged; pushed. Unit-tested locally for the XAML-free rules (updater, push, links: 37 tests in a scratch project); the app itself is built only by CI; no UI driven on this PC.
@@ -65,7 +87,7 @@ Not merged; pushed. No core, server or `src/` change. Rules: `Left15Rules.cs`, a
 
 **Not done and why**
 - Core: code language select, table column width and header column, follow a collaborator, export / import workspace (230, 231) and error reporting (72) (no core calls), Assigned by filter (core's task has no assignedBy).
-- Rule lines grid inside boxes (120): the layout is the engine's, needs a core layout parameter.
+- Rule lines grid inside boxes (120): built in left16 (the core takes the layout parameter).
 - Text PDF (126, 127): printing renders images; a text PDF needs a different pipeline (Devon call).
 - Full width (122): the web has no per-page setting (Devon call: tick as dropped?).
 - Real PC: spellcheck (121). Store identity: app links for `/w/...`, push reminders (176). Devon: new-version prompt, self-updater. M7: offline page editing (227).
@@ -266,7 +288,7 @@ Audit of `docs/rewrite/PARITY.md` (Windows column) against `apps/windows` at 824
 **Most used no-server rows, in order** (core everyday flows first):
 
 1. ~~Task filters, sort, group, Team view, status filter (159, 156)~~ built (see above).
-2. Ribbon buttons that do nothing (53): ~~Clear formatting, Link to page, Divider, text colour~~ built; Page colour and Rule lines wait for a core call; Print, Table group, highlight colour left (~~Outline~~ built in left4).
+2. Ribbon buttons that do nothing (53): ~~Clear formatting, Link to page, Divider, text colour~~ built; Page colour and Rule lines are built (the core has `setPageSettings`); Print, Table group, highlight colour left (~~Outline~~ built in left4).
 3. ~~Notification inbox and taskbar badge (179, 178)~~ built.
 4. ~~Table tools (105)~~ built in left3 (merge and split too); callout/toggle/code block (106) partly: toggle open/close and code copy/highlighting have no core call, they are view state (left3 did not build them).
 5. ~~Boxes: select, cut/copy/paste/duplicate/delete, context menu (93)~~ built (see the left batch below).
@@ -284,9 +306,9 @@ After those: tray, close-to-tray and Ctrl+Alt+N quick capture (250-252), Print a
 
 | Row (PARITY line) | Windows today | What it needs |
 |---|---|---|
-| OneNote-style ribbon (53) | partly: as before, plus Clear formatting, Link to page, Divider and the Tasks ribbon's Group, Sort, Status, Assignee, Tags, Team, Priority, More filters and Clear filters | Page colour and Rule lines need a core call to write the page's settings (menus are built, live pages refuse); Print, Outline, Table group |
+| OneNote-style ribbon (53) | partly: as before, plus Clear formatting, Link to page, Divider and the Tasks ribbon's Group, Sort, Status, Assignee, Tags, Team, Priority, More filters and Clear filters | Page colour and Rule lines write through the core's `setPageSettings` (built later); Print, Outline, Table group |
 | Marks (99) | partly: text colour menu works (`setColor`, `unsetColor`); highlight stays a yellow toggle | a highlight colour menu (`setHighlight` with a name) |
-| ~~Tables (105)~~; callout, toggle, code (106) | tables built (left3: merge/split too). Left: column width, header column and cell colours (the engine has no command; the document's `colwidth`/`background` are kept and the cell colour is drawn); toggle open/close and code copy/highlighting (no core call) | the core / engine to grow them |
+| ~~Tables (105)~~; callout, toggle, code (106) | tables built (left3: merge/split too). Left: header column and cell colours (column width is built in left16; the document's `colwidth`/`background` are kept and the cell colour is drawn); toggle open/close and code copy/highlighting | small UI work |
 | ~~Boxes: select, cut/copy/paste/duplicate/delete, context menu (93)~~ | built in the left batch (one box at a time; copies keep the same tasks) | multi-box selection waits for the multi-range selection (115) |
 | ~~Cursors and presence (94)~~; follow (95) | built in left3 (carets, selections, name flags); follow has no core call | follow: a core call |
 | Task keyboard, bulk, inline rename (162, 163, 164); Toasts with Undo (60) | missing | client code; `UpdateTask`, `SendTaskChanges`; Undo action on `OverlayHost` toasts |
@@ -300,7 +322,7 @@ After those: tray, close-to-tray and Ctrl+Alt+N quick capture (250-252), Print a
 | ~~Favourites (50)~~ | built in left9 (menu pin, move up/down; no drag) | |
 | Trashed page opens read-only with Restore (84) | missing | `CachedTrashedPages`, `RestoreFromTrash`, `CanRestoreTask`, `RestoreTask`; read-only banner |
 | ~~Page links: create page from link (112); outline (117)~~ | built (create in left9, outline in left4) | |
-| Drag handle (114); multi-selection (115) | the block menu is built in left4 (handle, Ctrl+Shift+M, move, duplicate, delete, turn into); dragging a block and multi-selection are missing | handle view and line picks (engine `moveBlockUp/Down`); multi-range selection in the editor session |
+| Drag handle (114); multi-selection (115) | the block menu is built in left4 (handle, Ctrl+Shift+M, move, duplicate, delete, turn into); dragging a block and multi-selection were built in left10 (the engine has `moveBlock`, picks and `takePicks`; left19 makes a cross-box drop one undo step) | nothing left in the engine |
 | Spellcheck (121) | missing: custom text view | Windows spell-check API; needs a check on a real PC |
 | ~~Command palette commands (56); F6 regions (58); Privacy/Terms/Support in Settings > About (36); native window theme (255)~~ (built in left9); deep links (63, built in left12 for notivelo://); import from OneNote link-out (232) | partly or missing | small UI work; protocol activation in `Package.appxmanifest` routing to `PageOpened`; title bar colours follow the theme; open the web importer in the browser |
 
@@ -941,4 +963,4 @@ Branched from `origin/rewrite/native` (contains cf8cee0, not merged).
   - Pin the SDK with a `global.json`? CI uses 8.0.x; a local newer SDK works but differs.
   - Self-contained Windows App SDK (as now) versus framework-dependent, which makes a smaller MSIX but needs the runtime installed.
 
-- **Core available (branch `rewrite/core-engine`, note `notes/core-engine-left.md`):** Markdown import (`LivePage.importMarkdownFile`, `EditorSession.insertMarkdown`, `splitMarkdownTitle`) and one-undo-step cross-box block moves (`LivePage.linkUndoSteps`, `mergeBlockSlices`). Line picks and block drag need no further engine work; apps wire the two new calls.
+- **Core available (branch `rewrite/core-engine`, note `notes/core-engine-left.md`):** Markdown import (`LivePage.importMarkdownFile`, `EditorSession.insertMarkdown`, `splitMarkdownTitle`) and one-undo-step cross-box block moves (`LivePage.linkUndoSteps`, `mergeBlockSlices`). Merged into `rewrite/native`; Windows wired the calls in left19.

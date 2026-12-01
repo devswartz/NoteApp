@@ -153,6 +153,7 @@ internal sealed partial class TreeActions
         if (current && !p.Locked) items.Add(new("Print…", "printer", () => PageView.Current?.Print(), Hint: "Ctrl+P", Id: "menu-print"));
         if (current && !p.Locked) items.Add(new("Export as PDF", "file-down", () => PageView.Current?.ExportPdf(), Id: "menu-export-pdf"));
         if (current) items.Add(new("Export as Markdown", "download", () => PageDialogs.ExportMarkdown(_h, p.Id, p.Title == "Untitled" ? "" : p.Title), Id: "menu-export-markdown"));
+        if (current && !p.Locked && S.CanEditBoxes(p.Id)) items.Add(new("Import Markdown…", "file-up", () => _ = PageView.PickAndImport(), Id: "menu-import-markdown"));
         if (p.Locked)
         {
             items.Add(new("Remove lock", "lock-open", () => PageDialogs.Lock(_h, LockMode.RemoveLock, p.Id, p.Title), Id: "menu-remove-lock"));

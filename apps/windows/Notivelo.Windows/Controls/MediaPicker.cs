@@ -51,6 +51,23 @@ internal static class MediaPicker
         return res;
     }
 
+    /// <summary>The open dialog for Markdown files (.md, .markdown, .txt); several can be chosen (left19). Empty when cancelled; the same test hook as <see cref="PickAsync"/>.</summary>
+    public static async Task<List<PickedFile>> PickMarkdownAsync()
+    {
+        var res = new List<PickedFile>();
+        if (TestMode && Environment.GetEnvironmentVariable("NOTIVELO_TEST_PICK") is { Length: > 0 } hook)
+        {
+            foreach (var p in hook.Split('|', StringSplitOptions.RemoveEmptyEntries)) if (File.Exists(p)) res.Add(FromPath(p));
+            return res;
+        }
+        var picker = new FileOpenPicker { SuggestedStartLocation = PickerLocationId.DocumentsLibrary };
+        foreach (var e in MarkdownImportRules.Extensions) picker.FileTypeFilter.Add(e);
+        InitializeWithWindow.Initialize(picker, BoxTextView.WindowHandle);
+        var files = await picker.PickMultipleFilesAsync();
+        foreach (var f in files) res.Add(await FromStorageFile(f));
+        return res;
+    }
+
     /// <summary>The files (or a bitmap, as image.png) in a clipboard or drag payload. A bitmap counts only when <paramref name="bitmapOnly"/> says the payload has no
     /// text or HTML of its own (a picture copied from a web page also carries its HTML, which the editor pastes itself).</summary>
     public static async Task<List<PickedFile>> FromDataView(DataPackageView v, bool bitmapOnly)
