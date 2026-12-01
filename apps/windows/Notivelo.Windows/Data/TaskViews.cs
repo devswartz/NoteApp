@@ -83,6 +83,9 @@ public sealed class TaskViewState
     /// <summary>Notebook ids: the tasks on a page in one of them ("Is not": in none of them).</summary>
     public HashSet<string> Notebooks { get; set; } = new();
     public bool NotebookNot { get; set; }
+    /// <summary>Section ids: the tasks on a page in one of them or in a subsection of one.</summary>
+    public HashSet<string> Sections { get; set; } = new();
+    public bool SectionNot { get; set; }
     public TaskDueFilter Due { get; set; } = TaskDueFilter.Any;
     /// <summary>notes, standalone.</summary>
     public HashSet<string> Source { get; set; } = new();
@@ -96,12 +99,12 @@ public sealed class TaskViewState
     /// <summary>Team by person: the one person shown ("none": unassigned); null: everyone.</summary>
     public string? TeamFocus { get; set; }
 
-    public static readonly string[] Kinds = { "status", "assignee", "tags", "team", "priority", "due", "source", "notags", "notebook" };
+    public static readonly string[] Kinds = { "status", "assignee", "tags", "team", "priority", "due", "source", "notags", "notebook", "section" };
 
     public bool IsOn(string kind) => kind switch
     {
         "status" => Status != TaskStatusFilter.Open, "assignee" => Assignee.Count > 0, "tags" => Tags.Count > 0, "team" => Teams.Count > 0,
-        "priority" => Priority.Count > 0, "due" => Due != TaskDueFilter.Any, "source" => Source.Count > 0, "notags" => TagsNone.Count > 0, "notebook" => Notebooks.Count > 0, _ => false,
+        "priority" => Priority.Count > 0, "due" => Due != TaskDueFilter.Any, "source" => Source.Count > 0, "notags" => TagsNone.Count > 0, "notebook" => Notebooks.Count > 0, "section" => Sections.Count > 0, _ => false,
     };
 
     public IReadOnlyList<string> ActiveKinds => Kinds.Where(IsOn).ToList();
@@ -118,6 +121,7 @@ public sealed class TaskViewState
             case "tags": Tags = new(); break;
             case "notags": TagsNone = new(); break;
             case "notebook": Notebooks = new(); NotebookNot = false; break;
+            case "section": Sections = new(); SectionNot = false; break;
             case "team": Teams = new(); TeamNot = false; break;
             case "priority": Priority = new(); PriorityNot = false; break;
             case "due": Due = TaskDueFilter.Any; break;
@@ -154,7 +158,7 @@ public sealed class TaskViewState
     public static string PriorityLabel(int p) => p >= 4 ? "No priority" : p switch { 1 => "Urgent", 2 => "High", _ => "Medium" };
     public static string KindLabel(string k) => k switch
     {
-        "status" => "Status", "assignee" => "Assignee", "tags" => "Tags", "team" => "Team", "priority" => "Priority", "due" => "Due", "notags" => "Without tags", "notebook" => "Notebook", _ => "Source",
+        "status" => "Status", "assignee" => "Assignee", "tags" => "Tags", "team" => "Team", "priority" => "Priority", "due" => "Due", "notags" => "Without tags", "notebook" => "Notebook", "section" => "Section", _ => "Source",
     };
 
     /// <summary>"Assignee: Me, Ann" for the summary line.</summary>
@@ -170,12 +174,13 @@ public sealed class TaskViewState
             "tags" => Tags.Select(id => tags.FirstOrDefault(t => t.Id == id)?.Name).Where(n => n is not null).Select(n => n!).OrderBy(n => n),
             "notags" => TagsNone.Select(id => tags.FirstOrDefault(t => t.Id == id)?.Name).Where(n => n is not null).Select(n => n!).OrderBy(n => n),
             "notebook" => Notebooks.Select(id => ctx.Tree?.NotebookName(id) ?? "Notebook").OrderBy(n => n),
+            "section" => Sections.Select(id => ctx.Tree?.SectionName(id) ?? "Section").OrderBy(n => n),
             "team" => Teams.Select(id => id == "none" ? "No team" : ctx.Teams.FirstOrDefault(t => t.Id == id)?.Label ?? "Team").OrderBy(n => n),
             "priority" => Priority.OrderBy(p => p).Select(PriorityLabel),
             "due" => new[] { DueLabel(Due) },
             _ => Source.OrderBy(s => s).Select(s => s == "notes" ? "On pages" : "Standalone"),
         };
-        var not = kind switch { "assignee" => AssigneeNot, "team" => TeamNot, "priority" => PriorityNot, "source" => SourceNot, "notebook" => NotebookNot, _ => false };
+        var not = kind switch { "assignee" => AssigneeNot, "team" => TeamNot, "priority" => PriorityNot, "source" => SourceNot, "notebook" => NotebookNot, "section" => SectionNot, _ => false };
         return KindLabel(kind) + (not ? " is not " : ": ") + string.Join(", ", values);
     }
 }
@@ -239,6 +244,7 @@ public static class TaskViewLogic
             }
             if (s.Source.Count > 0 && s.Source.Any(v => v == "notes" ? t.PageId is not null : t.PageId is null) == s.SourceNot) return false;
             if (s.Notebooks.Count > 0 && (ctx.Tree?.NotebookOfPage(t.PageId) is { } nb && s.Notebooks.Contains(nb)) == s.NotebookNot) return false;
+            if (s.Sections.Count > 0 && (ctx.Tree?.SectionOfPage(t.PageId) is { } sec && s.Sections.Any(v => ctx.Tree.SectionScope(v).Contains(sec))) == s.SectionNot) return false;
             if (s.Tags.Count > 0 && !t.TagIds.Any(s.Tags.Contains)) return false;
             if (s.TagsNone.Count > 0 && t.TagIds.Any(s.TagsNone.Contains)) return false;
             if (s.Teams.Count > 0)

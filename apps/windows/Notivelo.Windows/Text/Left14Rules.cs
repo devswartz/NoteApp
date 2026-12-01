@@ -26,7 +26,7 @@ internal static class ToggleRules
 }
 
 /// <summary>One row of a filter popover (the web's FilterChips <c>Option</c>): a value to tick, or a caption (<see cref="Heading"/>), or a team heading that ticks its people (<see cref="Group"/>).</summary>
-public sealed record PopOption(string Value, string Label, string? Sub = null, int Depth = 0, bool Heading = false, IReadOnlyList<string>? Group = null, string? Hint = null, string? Id = null);
+public sealed record PopOption(string Value, string Label, string? Sub = null, int Depth = 0, bool Heading = false, IReadOnlyList<string>? Group = null, string? Hint = null, string? Id = null, string? Parent = null);
 
 /// <summary>The filter popover's rules: what it says about the ticked values and what "Select all" does (the web's KindMenu).</summary>
 internal static class FilterPopoverRules

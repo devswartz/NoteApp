@@ -34,6 +34,13 @@ internal sealed partial class TasksView
                     Get = () => s.Notebooks, Set = v => { s.Notebooks = v.ToHashSet(); Apply(); }, Not = () => s.NotebookNot, SetNot = v => { s.NotebookNot = v; if (s.Notebooks.Count > 0) Apply(); },
                 });
                 return true;
+            case "Section":
+                FilterPopover.Show(Host.Overlay, anchor, new FilterPopoverSpec
+                {
+                    Id = "menu-section", Options = SectionFilterRules.Options(_source.Notebooks),
+                    Get = () => s.Sections, Set = v => { s.Sections = v.ToHashSet(); Apply(); }, Not = () => s.SectionNot, SetNot = v => { s.SectionNot = v; if (s.Sections.Count > 0) Apply(); },
+                });
+                return true;
             case "Without tags":
             {
                 var tags = _source.Tags();

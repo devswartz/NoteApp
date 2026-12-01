@@ -307,6 +307,7 @@ internal sealed partial class TasksView
                 items.Add(MenuEntry.Sep());
                 items.Add(new MenuEntry("Source", "chevron-right", () => ShowPopover("Source", anchor), Id: "menu-more-source"));
                 items.Add(new MenuEntry("Notebook", "chevron-right", () => ShowPopover("Notebook", anchor), Id: "menu-more-notebook"));
+                items.Add(new MenuEntry("Section", "chevron-right", () => ShowPopover("Section", anchor), Id: "menu-more-section"));
                 items.Add(new MenuEntry("Without tags", "chevron-right", () => { if (!ShowPopover("Without tags", anchor)) Host?.Toast("There are no tags yet.", false); }, Id: "menu-more-notags"));
                 break;
             case "Clear filters":

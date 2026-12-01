@@ -66,6 +66,29 @@ public class Left15RulesTests
     }
 
     [Fact]
+    public void Section_filter_covers_subsections_and_lists_notebooks_as_captions()
+    {
+        var tasks = new[] { Fact("a", "p1"), Fact("b", "p2"), Fact("c", "p3"), Fact("d") };
+        var s = new TaskViewState();
+        s.Sections.Add("s1");
+        Assert.Equal(new[] { "a", "b" }, TaskViewLogic.Filter(tasks, s, Tree).Select(t => t.Item.Id).ToArray());
+        s.Sections = new() { "s1a" };
+        Assert.Equal(new[] { "b" }, TaskViewLogic.Filter(tasks, s, Tree).Select(t => t.Item.Id).ToArray());
+        s.SectionNot = true;
+        Assert.Equal(new[] { "a", "c", "d" }, TaskViewLogic.Filter(tasks, s, Tree).Select(t => t.Item.Id).ToArray());
+        var back = SavedViewRules.FromQueryJson(SavedViewRules.ToQueryJson(s));
+        Assert.True(back.SectionNot);
+        Assert.Contains("s1a", back.Sections);
+        Assert.Equal("Section is not Q1", s.Summary("section", Tree, Array.Empty<TagInfo>()));
+        var rows = Notivelo.Windows.Text.SectionFilterRules.Options(Books);
+        Assert.Equal(new[] { "notebook:nb1", "s1", "s1a", "notebook:nb2", "s2" }, rows.Select(r => r.Value).ToArray());
+        Assert.True(rows[0].Heading);
+        Assert.Equal(1, rows[2].Depth);
+        Assert.Equal("s1", rows[2].Parent);
+        Assert.Equal("Work › Plans › Q1", rows[2].Sub);
+    }
+
+    [Fact]
     public void Source_is_not_is_written_and_read_by_saved_views()
     {
         var s = new TaskViewState { SourceNot = true };
