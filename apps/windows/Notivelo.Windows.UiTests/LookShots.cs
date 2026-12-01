@@ -176,6 +176,7 @@ public class LookShots
             Invoke("settings-section-" + key); Settle(900);
         }
 
+        // Order matters: box a and b are on the start page only (see Diag / OpenCanvas); the first page row opened ends their shots.
         Step("canvas-unfocused", () => { _ = h.A.State; Snap("canvas-unfocused"); });
         Step("canvas-focused", () => { h.A.Focus(); h.Type("Meeting notes"); Snap("canvas-focused"); });
         Step("box-selected", () =>   // box b selected as a whole (Esc inside it): accent frame, move bar and width handle
