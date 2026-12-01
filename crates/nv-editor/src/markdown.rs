@@ -1168,3 +1168,53 @@ mod tests {
         assert!(html("1. a").contains("<ol"));
     }
 }
+
+#[cfg(test)]
+mod odd_input {
+    use super::*;
+    #[test]
+    fn odd_input_does_not_panic() {
+        for s in [
+            "é**ü*",
+            "[é](",
+            "![",
+            "[a](<",
+            "`é",
+            "> > > é",
+            "- - - é",
+            "1) 1) 1)",
+            "|é|\n|-|",
+            "| |\n|--|\n|é|é|é",
+            "<é",
+            "http://é",
+            "**",
+            "*",
+            "_a_b_",
+            "[[[[",
+            "))))",
+            "~~é",
+            "\\",
+            "- [",
+            "- [x",
+            "1.",
+            "#",
+            "# ",
+            "---\n---",
+            "\t\té",
+            "😀 **😀** [😀](https://x.y/😀)",
+            "- a\n\n\n    b",
+            "```",
+            "~~~~\n```\n~~~~",
+        ] {
+            let _ = parse(s);
+            let _ = split_title(s);
+        }
+        let deep = "> ".repeat(300) + "x";
+        let _ = parse(&deep);
+        let deep = (0..200)
+            .map(|i| format!("{}- x", "  ".repeat(i)))
+            .collect::<Vec<_>>()
+            .join("\n");
+        let _ = parse(&deep);
+    }
+}
