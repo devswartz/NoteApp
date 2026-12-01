@@ -32,7 +32,7 @@ internal sealed partial class PageView
     private bool MoveToBox(BoxTextView from, int line, BoxTextView to, bool next)
     {
         var toLine = next ? 0 : Math.Max(0, to.LineCount - 1);
-        return BoxTextView.MoveAcross(from, line, false, to, toLine, !next);
+        return BoxTextView.MoveAcross(from, line, false, to, toLine, !next, PageId is null ? null : _source.LivePageOf(PageId));
     }
 
     // ---- the drag ----
@@ -101,7 +101,7 @@ internal sealed partial class PageView
         if (span is null) return false;
         var plan = PickRules.Plan(ReferenceEquals(from, to), toLine, span.FirstLine, span.LastLine);
         if (plan == PickRules.Drop.None && !picks) return null;
-        if (plan == PickRules.Drop.Across) return BoxTextView.MoveAcross(from, line, picks, to, toLine, after);
+        if (plan == PickRules.Drop.Across) return BoxTextView.MoveAcross(from, line, picks, to, toLine, after, PageId is null ? null : _source.LivePageOf(PageId));
         return picks ? from.PickMoveTo(toLine, after) : from.BlockMoveTo(line, toLine, after);
     }
 

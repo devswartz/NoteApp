@@ -151,9 +151,9 @@ internal sealed partial class BoxTextView
     /// <summary>Drag the picks of this box to a line of this box (the engine's <c>pickMoveTo</c>, one undo step).</summary>
     public bool PickMoveTo(int toLine, bool after) => BlockEdit(s => s.PickMoveTo(LineOffset(toLine), after));
 
-    /// <summary>Take a block (or the picks) out of one box and put it before or after a line's block in another. The source's own undo puts it back when the insert is refused; the page's
-    /// undo sees the two edits as two steps (the insert, then the take).</summary>
-    public static bool MoveAcross(BoxTextView from, int line, bool picks, BoxTextView to, int toLine, bool after)
+    /// <summary>Take a block (or the picks) out of one box and put it before or after a line's block in another. The source's own undo puts it back when the insert is refused; the page's undo
+    /// undoes both together (<c>linkUndoSteps</c>, left19; not linked on the failure path).</summary>
+    public static bool MoveAcross(BoxTextView from, int line, bool picks, BoxTextView to, int toLine, bool after, N.LivePage? live = null)
     {
         if (!from.Interactive || !to.Interactive) return false;
         try
@@ -165,9 +165,18 @@ internal sealed partial class BoxTextView
             try { ok = to._session.InsertBlockAt(to.LineOffset(toLine), slice, after); }
             catch (Exception e) { Log("insert block", e); }
             if (!ok) from._session.Undo();
+            else LinkSteps(live, from._session, to._session);
             from.Render(); to.Render();
             return ok;
         }
         catch (Exception e) { Log("move across", e); return false; }
+    }
+
+    /// <summary>Make the edits of a move one undo step of the page: sessions in the order their edits were made (each once per edit). Nothing to do without a live page.</summary>
+    internal static void LinkSteps(N.LivePage? live, params N.EditorSession[] sessions)
+    {
+        if (live is null) return;
+        try { live.LinkUndoSteps(sessions); }
+        catch (Exception e) { Log("link undo", e); }
     }
 }
