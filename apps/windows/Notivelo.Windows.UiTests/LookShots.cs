@@ -189,15 +189,14 @@ public class LookShots
         {
             h.B.Focus(); Invoke("ribbon-table"); h.B.WaitMedia("tables", v => v == "3x3", "a 3x3 table"); Invoke("ribbon-add-row"); h.B.WaitMedia("tables", v => v == "4x3", "a fourth row"); Settle(700); Snap("table");
             Invoke("ribbon-table-tools"); Find("table-delete-table"); Settle(400); Snap("table-menu");
-            h.Press(ESCAPE); Settle(200);
-            // removed again through the table tools, not by Undo: Ctrl+Z here took box b out of the page for every later step
-            h.B.Focus(); Invoke("ribbon-table-tools"); Invoke("table-delete-table"); Settle(500);
+            // removed again from the open Table tools menu, not by Undo (Ctrl+Z here took a box out of the page for every later step)
+            Invoke("table-delete-table"); Settle(500);
         }, canvas: true);
         Step("table-merged", () =>   // a table with two header cells merged (the caret's cell with its right neighbour), undone after the shot
         {
             h.B.Focus(); Invoke("ribbon-table"); h.B.WaitMedia("tables", v => v == "3x3", "a 3x3 table"); Invoke("ribbon-table-tools"); Invoke("table-merge-cells");
             h.B.WaitMedia("merged", v => v == "1", "a merged cell"); Settle(700); Snap("table-merged");
-            h.B.Focus(); Invoke("ribbon-table-tools"); Invoke("table-delete-table"); Settle(500);
+            Invoke("ribbon-table-tools"); Invoke("table-delete-table"); Settle(500);
         }, canvas: true);
         Step("rule-grid", () =>   // left16: the rule-line grid on the canvas page, text on the 28 pt lines (opens the canvas page first)
         {
@@ -209,6 +208,16 @@ public class LookShots
         {
             Invoke("ribbon-full-width"); Settle(900); Snap("full-width");
             Invoke("ribbon-full-width"); Settle(300);
+        }, canvas: true);
+        Step("code-language", () =>   // left16: a code block in box a with the language menu open (the web's .code-lang select)
+        {
+            h.A.Focus(); h.Chord(CONTROL, END); h.Press(ENTER); h.Type("``` "); h.Type("let x = 1;");
+            AppHost.Wait(() => h.A.State.Block == "codeBlock" ? "x" : null, "a code block");
+            var r = h.A.Bounds; var scale = r.Width / 420.0;
+            FlaUI.Core.Input.Mouse.Click(new System.Drawing.Point((int)(r.Left + 30 * scale), (int)(r.Top + r.Height - 40 * scale))); Settle(300);
+            try { Find("code-lang-rust", 2000); Snap("code-language-menu"); Invoke("code-lang-rust"); } catch (Exception) { }
+            Settle(500); Snap("code-language");
+            h.A.Focus(); h.Chord(CONTROL, END); for (var i = 0; i < 16; i++) { h.Press(BACK); Settle(40); }   // the code block removed again (by keys, not Undo)
         }, canvas: true);
         Step("page-media", () =>   // a picture and a file card in the second box (the picker hook returns both), the picture selected with its handles
         {
@@ -234,15 +243,6 @@ public class LookShots
             h.A.Focus(); h.Chord(CONTROL, END); Settle(300); Invoke("block-handle"); Find("menu-block"); Invoke("block-menu-next-box"); Settle(700); Snap("block-drop");
             h.A.Focus(); for (var i = 0; i < 2; i++) { h.Chord(CONTROL, KEY_Z); Settle(150); }
         });
-        Step("code-language", () =>   // left16: a code block in box a with the language menu open (the web's .code-lang select)
-        {
-            h.A.Focus(); h.Chord(CONTROL, END); h.Press(ENTER); h.Type("``` "); h.Type("let x = 1;");
-            AppHost.Wait(() => h.A.State.Block == "codeBlock" ? "x" : null, "a code block");
-            var r = h.A.Bounds; var scale = r.Width / 420.0;
-            FlaUI.Core.Input.Mouse.Click(new System.Drawing.Point((int)(r.Left + 30 * scale), (int)(r.Top + r.Height - 40 * scale))); Settle(300);
-            try { Find("code-lang-rust", 2000); Snap("code-language-menu"); Invoke("code-lang-rust"); } catch (Exception) { }
-            Settle(500); Snap("code-language");
-        }, canvas: true);
         Step("backlinks", () => { Invoke("page-links-button"); Find("backlink-canvas"); Settle(700); Snap("backlinks"); try { Invoke("page-tasks-close"); } catch (Exception) { } });
         Step("page-canvas", () => { Invoke("page-row-canvas"); Settle(900); Snap("page-canvas"); });
         Step("page-ink", () => { Invoke("page-row-settings-ink"); Settle(900); Snap("page-ink"); });
