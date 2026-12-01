@@ -54,11 +54,11 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Favourites and Recent | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
 | Resize sidebar, hide sidebar (⌘\) | ● ✓ | — | ● ✓ | ● ✓ | — | ● | native: drag, double-tap reset, Left/Right arrows by 16 on the focused edge (as the web), Cmd+\ hides (iPad keyboard, Mac View menu); compiled only |
 | Notes home overview | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `NotesHome.tsx` |
-| OneNote-style ribbon (Text, Lists, Insert, Page, View; Table group; changes per section: Tasks, Calendar) | ● | ○ | ● | ● | ○ | ● | collapse with chevron / Ctrl+F1; native Insert group: Link to page and Divider work (round 37), Clear formatting still says not yet (no engine command); phones keep floating toolbar |
+| OneNote-style ribbon (Text, Lists, Insert, Page, View; Table group; changes per section: Tasks, Calendar) | ● ✓ | ○ | ● ✓ | ● | ○ | ● | collapse with chevron / Ctrl+F1; native Insert group: Link to page and Divider work (round 37), Clear formatting still says not yet (no engine command); Clear formatting works (round 39); phones keep floating toolbar |
 | Floating formatting toolbar (phones) | — | ● ✓ | — | — | ● | ◐ | |
 | Undo/Redo buttons in note top bar (phones) | — | ● ✓ | — | — | ● ✓ | ◐ | v1.5.13, screens ≤760 px |
-| Command palette ⌘K (search + commands) | ● | ● | ● ✓ | ● ✓ | ● | ● | `CommandPalette.tsx`, `shell/commands.tsx` |
-| Keyboard shortcut overlay (?) | ● ✓ | ◐ | ● ✓ | ● ✓ | ◐ | ● | phones only with a keyboard; native "?" key on iPad and Mac (round 34); iPhone unticked |
+| Command palette ⌘K (search + commands) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `CommandPalette.tsx`, `shell/commands.tsx` |
+| Keyboard shortcut overlay (?) | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ | ● | phones only with a keyboard; native "?" key on iPad and Mac (round 34); iPhone unticked |
 | F6 region cycling | ● ✓ | — | ● ✓ | ● ✓ | — | ● | `useF6Regions.ts`; native: ribbon, rail, sidebar, main; main focuses its container, not the caret; iPadOS delivery of F6 unverified |
 | Swipe actions on rows | ● ✓ | ● ✓ | — | — | ● | ◐ | `SwipeRow.tsx` *(verify which rows)* |
 | Toasts with Undo | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
@@ -107,7 +107,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Word-style numbered outlines (1 → a → i; `1.`, `a.`, `i.`, `1)`) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | Tab / Shift+Tab |
 | Plain checklist | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
 | Tables: insert/delete rows and columns, header row, merge/split | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ | ● | Table ribbon group on wide layout |
-| Callout, toggle, quote, code block (highlighting), divider | ● | ● | ● | ● | ● | ● | `blocks.tsx`, `codeHighlight.ts` |
+| Callout, toggle, quote, code block (highlighting), divider | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | `blocks.tsx`, `codeHighlight.ts` |
 | Backspace/Enter leave a block (Word-outline style) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `blockExit.ts` |
 | Images (insert, resize by corner) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `upload.ts`, `POST /uploads` |
 | File attachments (≤25 MB, type rules, signed short-lived links) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `/files/:id`, `/files/key` |
@@ -121,7 +121,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Outline / table of contents beside long pages | ● ✓ | ○ | ● ✓ | ● ✓ | ○ | ● | `Outline.tsx` *(verify phone)* |
 | Full width option | ● | — | ● | ● | — | ● | |
 | Page colour | ● ✓ | ● | ● ✓ | ● ✓ | ● | ● | syncs, in templates and versions; native: ribbon Page group menus (iPad, Mac); iPhone has no ribbon, so not ticked (round 34) |
-| Rule lines / grid with snapping | ● ✓ | ● | ● ✓ | ● | ● | ● | `ruleGrid.ts`; native: ribbon Page group menus (iPad, Mac); iPhone not ticked |
+| Rule lines / grid with snapping | ● ✓ | ● | ● ✓ | ● | ● | ● | `ruleGrid.ts`; native: ribbon Page group menus (iPad, Mac); iPhone not ticked; boxes snap to the lines when dragged (round 39) |
 | Spellcheck | ● | ● | ● ✓ | ◐ | ● | ● | Mac app: native spelling (`spelling.rs`); else system/browser |
 | Print page, print selection; Save as PDF | ● | ● | ● | ● | ● | ● | `print/`, `PrintSelectionMenu.tsx`; iOS via native `print` plugin method |
 | Export page (Markdown / PDF) | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | `exportPage.ts`, `collabExport.ts` |
@@ -155,17 +155,17 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Subtasks (one level, progress 2/5) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
 | Checklist under a task (not tasks) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
 | Tasks on this page panel | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `GET /pages/:id/tasks` |
-| Task detail: title, description, due date/time, priority, assignee, tags, team, assigned-by, reminders, recurrence, From the note | ● | ● | ● | ● ✓ | ● | ● | `TaskDetail.tsx`, `GET /tasks/:id/notes`. Native: every field editable (apple-wire); "From the note" not yet |
+| Task detail: title, description, due date/time, priority, assignee, tags, team, assigned-by, reminders, recurrence, From the note | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `TaskDetail.tsx`, `GET /tasks/:id/notes`. Native: every field editable (apple-wire); "From the note" not yet |
 | Quick add (Q) with natural language (dates, times, p1–p4, repeats, @assignee) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `QuickAdd.tsx`; phone via + tab |
-| Views: Today (progress strip, streak, 7 days), My Tasks, Upcoming, Team, All tasks (status Open/Completed/All) | ● | ◐ | ● | ● ✓ | ◐ | ● | phones: Today and My Tasks tabs, rest via Notes/Tasks menu *(verify)* |
+| Views: Today (progress strip, streak, 7 days), My Tasks, Upcoming, Team, All tasks (status Open/Completed/All) | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ | ● | phones: Today and My Tasks tabs, rest via Notes/Tasks menu *(verify)* |
 | Calendar: month / week, drag to reschedule or onto No date, double-click to add, Mine / Everyone | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ | ● | `CalendarView.tsx`, `CalendarPanel.tsx`, `MiniCalendar.tsx` |
 | Sidebar counts (Today, My Tasks, Upcoming) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
 | Filters (tag, team, assignee, section, status…), sort, group; filter bar with Clear | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `FilterChips.tsx`, `ViewFilterBar.tsx` |
 | Assignee menus grouped by team (subteams nested) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `assigneeGroups.ts`; native: the picker, and since round 38 the Tasks ribbon's Assignee filter (a team heading ticks its people, a dash when some) |
 | Saved views (server, optionally shared) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `/workspaces/:id/task-views` |
 | Keyboard: J/K, X/Space, D, A, 1–4, R/F2, ↵, S, ⌘A, Esc | ● ✓ | ◐ | ● ✓ | ● ✓ | ◐ | ● | with a hardware keyboard; native R / F2 on task rows done (round 34, F2 on iPad unverified); X, Space, 1-4, S, Return on a focused row (round 37); J/K and the arrows (grouped lists only), D and A (a date / assignee choice list), ⌘A and Esc on a focused row (round 38, `TaskRowNav.swift`); iPhone unticked (no keyboard rows) |
-| Bulk select and bulk bar (complete, reschedule, assign, priority, delete; one Undo) | ● | ◐ | ● | ● ✓ | ◐ | ● | `BulkBar.tsx`, `selection.ts` |
-| Inline rename, complete with Undo | ● | ● | ● | ● ✓ | ● | ● | |
+| Bulk select and bulk bar (complete, reschedule, assign, priority, delete; one Undo) | ● ✓ | ◐ | ● ✓ | ● ✓ | ◐ | ● | `BulkBar.tsx`, `selection.ts` |
+| Inline rename, complete with Undo | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
 | Recurrence (every N days/weeks on days, monthly by date or nth weekday, last, until, count, after completion) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `RecurrencePicker.tsx`; same task moves to next date |
 | Print task view (⌘P) | ● ✓ | ● | ● ✓ | ● ✓ | ● | ● | native: Tasks ribbon Print and Mac Cmd-P give a text PDF of the open tasks in Today, My Tasks, Upcoming, All tasks (not Team, not Completed); no iPhone ribbon |
 | Tags: create, rename, colour, delete | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `Labels.tsx`, `/tags` |
@@ -181,7 +181,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Local notifications | ● | ● | ○ | ○ | ● | — | `@capacitor/local-notifications` |
 | App icon badge: due today | ● ✓ | ● ✓ | ● ✓ | ◐ ✓ | ● | ○ | Mac Dock badge; Windows tray count |
 | Notification inbox (bell): mentions, replies, assignments; read / read all | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `NotificationBell.tsx`, `/notifications` |
-| Settings → Notifications: time zone, default reminder time, email reminders, daily digest, quiet hours per workspace, calendar feed link, test notification | ● | ● | ● | ● | ● | ● | `NotificationSettingsPanel.tsx` |
+| Settings → Notifications: time zone, default reminder time, email reminders, daily digest, quiet hours per workspace, calendar feed link, test notification | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | `NotificationSettingsPanel.tsx` |
 | Activity feed (workspace) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `ActivityFeed.tsx`, `/workspaces/:id/activity` |
 
 ## 8. Comments and mentions
@@ -190,13 +190,13 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 |---|---|---|---|---|---|---|---|
 | Comment on selected text (thread anchored in the doc) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `collabComments.ts` |
 | Comments panel: reply, edit, delete, resolve, reopen | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `collabCommentsPanel.tsx`, `/comment-threads` |
-| @mentions in comments (and pages) with notifications | ● | ● | ● | ● ✓ | ● | ● | `collabMentions.ts` |
+| @mentions in comments (and pages) with notifications | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `collabMentions.ts` |
 
 ## 9. Workspace, members and roles
 
 | Feature | iPad | iPhone | Mac | Windows | Android | Web | Notes |
 |---|---|---|---|---|---|---|---|
-| Workspace settings: General, Members, Teams, Tags, Activity, Trash | ● | ● | ● | ● ✓ | ● | ● | separate from personal settings (v0.4.10) |
+| Workspace settings: General, Members, Teams, Tags, Activity, Trash | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | separate from personal settings (v0.4.10) |
 | Rename / delete workspace (owner) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
 | Invite by email; copy, resend, revoke pending invites; invite link shown | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `MembersPanel.tsx`, `InvitePage.tsx` |
 | Roles: owner, admin, member, viewer; change role, remove member | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
@@ -216,8 +216,8 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Lock / unlock a private page (locked, not encrypted) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `LockedNotes.tsx`, `/pages/:id/lock` |
 | One password unlocks all locked pages on the device; keepalive / auto-lock | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `/locked-notes/unlock`, `/keepalive` |
 | Face ID / Touch ID / fingerprint unlock (device registration) | ● ✓ | ● ✓ | ○ | ○ | ● | ○ | `/locked-notes/devices`; Face ID untested on device |
-| Settings → Security → Locked notes: create / change password, biometrics on/off, reset with sign-in password + code | ● | ● | ● | ● | ● | ● | |
-| App lock with Face ID / fingerprint | ● | ● | ○ | ○ | ● | ○ | `AppLockSettings.tsx`, ⌘K → Lock app |
+| Settings → Security → Locked notes: create / change password, biometrics on/off, reset with sign-in password + code | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | reset by emailed code and the biometric devices list built (round 39) |
+| App lock with Face ID / fingerprint | ● ✓ | ● ✓ | ○ | ○ | ● | ○ | `AppLockSettings.tsx`, ⌘K → Lock app |
 
 ## 12. Offline and caching
 
