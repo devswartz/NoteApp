@@ -78,4 +78,37 @@ public class Left14Tests
         Press(h, "block-menu-toggle");
         AppHost.Wait(() => h.A.Media("toggles") == "c" ? "x" : null, "the toggle to close again; status: " + h.A.Status);
     });
+
+    private static void OpenSettings(AppHost h, string section)
+    {
+        Press(h, "rail-account");
+        Press(h, "menu-settings");
+        Find(h, "settings-root");
+        Press(h, "settings-section-" + section);
+    }
+
+    private static string NameOf(AppHost h, string id) => Find(h, id).Properties.Name.ValueOrDefault ?? "";
+
+    [Fact]
+    public void Notifications_has_quiet_hours_a_calendar_feed_and_a_test_button() => AppHost.Run(nameof(Notifications_has_quiet_hours_a_calendar_feed_and_a_test_button), h =>
+    {
+        OpenSettings(h, "notifications");
+        Find(h, "settings-quiet-sample");
+        Press(h, "settings-quiet-sample");                           // on: 22:00 to 07:00
+        AppHost.Wait(() => Find(h, "settings-quiet-start-sample").Patterns.Value.Pattern.Value.ValueOrDefault == "22:00" ? "x" : null, "the start time 22:00");
+        Assert.Equal("07:00", Find(h, "settings-quiet-end-sample").Patterns.Value.Pattern.Value.ValueOrDefault);
+        AppHost.Wait(() => NameOf(h, "settings-notifications-status") == "Saved." ? "x" : null, "Saved.");
+        Press(h, "settings-quiet-sample");                           // off again
+        AppHost.Wait(() => h.Window.FindFirstDescendant(h.Window.ConditionFactory.ByAutomationId("settings-quiet-start-sample")) is null ? "x" : null, "the times to hide");
+
+        Assert.StartsWith("Subscribe to your tasks", NameOf(h, "settings-feed-hint"));
+        Press(h, "settings-feed-create");
+        AppHost.Wait(() => NameOf(h, "settings-feed-hint").StartsWith("Copy this private link") ? "x" : null, "the new link to be shown");
+        Assert.Contains("sample-1.ics", Find(h, "settings-feed-url").Patterns.Value.Pattern.Value.ValueOrDefault);
+        Press(h, "settings-feed-off");
+        AppHost.Wait(() => NameOf(h, "settings-feed-hint").StartsWith("Subscribe to your tasks") ? "x" : null, "the feed to turn off");
+
+        Press(h, "settings-test-notification");
+        AppHost.Wait(() => NameOf(h, "settings-notifications-status") == "Test sent to 1 destination" ? "x" : null, "the test result");
+    });
 }

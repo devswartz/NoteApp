@@ -258,6 +258,7 @@ internal sealed partial class SettingsView
             body.Children.Add(Labeled("Reminder time (tasks due on a day, with no time)", remind, "settings-reminder-time"));
             body.Children.Add(Labeled("Daily digest email", digest, "settings-digest"));
             body.Children.Add(Labeled("Digest time", digestAt, "settings-digest-time"));
+            AddNotificationExtras(body, status);
             body.Children.Add(status);
             Show(now);
         }
