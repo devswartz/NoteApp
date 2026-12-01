@@ -23,6 +23,12 @@ struct ShellKeys: ViewModifier {
                 shell.cycleRegion(back: press.modifiers.contains(.shift))
                 return .handled
             }
+            // Esc stops following a collaborator (the "Following X" chip's Stop does the same).
+            .onKeyPress(.escape) {
+                guard !shell.hasOverlay, !typing, CanvasNav.shared.following != nil else { return .ignored }
+                CanvasNav.shared.stopFollowing()
+                return .handled
+            }
             .onKeyPress(characters: CharacterSet(charactersIn: "?")) { _ in
                 guard !shell.hasOverlay, !typing else { return .ignored }
                 shell.openSettings("shortcuts")
