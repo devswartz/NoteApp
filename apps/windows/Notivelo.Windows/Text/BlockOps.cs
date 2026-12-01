@@ -36,6 +36,16 @@ public static class OutlineRules
         return at;
     }
 
+    /// <summary>The heading in view while scrolling (the web's Outline: the last heading whose top is at or above the reading line, 96 pt under the top of the page; the first one before any is):
+    /// <paramref name="tops"/> are the headings' tops in list order, <paramref name="line"/> the reading line, both in the scrolled content's own coordinates. -1 when there are none.</summary>
+    public static int ActiveAt(IReadOnlyList<double> tops, double line)
+    {
+        if (tops.Count == 0) return -1;
+        var at = 0;
+        for (var i = 0; i < tops.Count; i++) if (tops[i] <= line) at = i;
+        return at;
+    }
+
     /// <summary>How far a level is indented in the list (level 1 flush, one step per level below the shallowest).</summary>
     public static int Indent(IReadOnlyList<OutlineEntry> entries, OutlineEntry e) => Math.Max(0, e.Level - entries.Min(x => x.Level));
 

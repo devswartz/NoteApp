@@ -118,6 +118,17 @@ public class Left15RulesTests
     }
 
     [Fact]
+    public void The_outline_follows_the_heading_at_the_reading_line()
+    {
+        var tops = new[] { 40.0, 300.0, 900.0 };
+        Assert.Equal(0, Notivelo.Windows.Text.OutlineRules.ActiveAt(tops, 96));
+        Assert.Equal(0, Notivelo.Windows.Text.OutlineRules.ActiveAt(tops, 10));      // before any: the first
+        Assert.Equal(1, Notivelo.Windows.Text.OutlineRules.ActiveAt(tops, 300));
+        Assert.Equal(2, Notivelo.Windows.Text.OutlineRules.ActiveAt(tops, 5000));
+        Assert.Equal(-1, Notivelo.Windows.Text.OutlineRules.ActiveAt(Array.Empty<double>(), 96));
+    }
+
+    [Fact]
     public void Source_is_not_is_written_and_read_by_saved_views()
     {
         var s = new TaskViewState { SourceNot = true };

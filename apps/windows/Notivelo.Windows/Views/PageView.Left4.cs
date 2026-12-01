@@ -116,12 +116,40 @@ internal sealed partial class PageView
         return _railHost;
     }
 
+    /// <summary>The heading in view (the scroll decides, as the web's Outline); without a scroller or a place for a heading, the one the caret is under.</summary>
+    private int ActiveHeading(IReadOnlyList<OutlineEntry> entries)
+    {
+        if (_scroll?.Content is UIElement content && entries.Count > 0)
+        {
+            try
+            {
+                var tops = new List<double>();
+                foreach (var e in entries)
+                {
+                    double? y = null;
+                    if (e.Offset >= 0 && _views.TryGetValue(e.Field, out var v) && v.Current is { } r)
+                    {
+                        var line = r.View.Lines.ToList().FindIndex(l => l.IsText && (int)l.Offset == e.Offset);
+                        if (v.LineBand(line) is { } band) y = v.TransformToVisual(content).TransformPoint(new Point(0, band.Top)).Y;
+                    }
+                    else if (e.Field.StartsWith("static:") && int.TryParse(e.Field[7..], out var idx) && PageId is { } id && _source.GetPage(id) is { } page && idx < page.Boxes.Count && _surface is not null)
+                        y = _surface.TransformToVisual(content).TransformPoint(new Point(0, page.Boxes[idx].Y)).Y;
+                    if (y is null) throw new InvalidOperationException();
+                    tops.Add(y.Value);
+                }
+                return OutlineRules.ActiveAt(tops, _scroll.VerticalOffset + 96);
+            }
+            catch (Exception) { }
+        }
+        var (field, caret) = CaretNow();
+        return OutlineRules.Active(entries, field, caret);
+    }
+
     private void RefreshRail()
     {
         if (_railHost is null) return;
         var entries = OutlineNow();
-        var (field, caret) = CaretNow();
-        var active = OutlineRules.Active(entries, field, caret);
+        var active = ActiveHeading(entries);
         var sig = string.Join("|", entries.Select(e => e.Level + e.Text)) + "#" + active;
         if (sig == _railSig) return;
         _railSig = sig;
@@ -156,8 +184,7 @@ internal sealed partial class PageView
         else
         {
             items.Add(MenuEntry.Label("On this page"));
-            var (field, caret) = CaretNow();
-            var active = OutlineRules.Active(entries, field, caret);
+            var active = ActiveHeading(entries);
             for (var i = 0; i < Math.Min(entries.Count, 16); i++)
             {
                 var e = entries[i];
