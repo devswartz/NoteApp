@@ -123,7 +123,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Page colour | ● ✓ | ● | ● ✓ | ● ✓ | ● | ● | syncs, in templates and versions; native: ribbon Page group menus (iPad, Mac); iPhone has no ribbon, so not ticked (round 34) |
 | Rule lines / grid with snapping | ● ✓ | ● | ● ✓ | ● | ● | ● | `ruleGrid.ts`; native: ribbon Page group menus (iPad, Mac); iPhone not ticked; boxes snap to the lines when dragged (round 39) |
 | Spellcheck | ● | ● | ● ✓ | ◐ | ● | ● | Mac app: native spelling (`spelling.rs`); else system/browser |
-| Print page, print selection; Save as PDF | ● | ● | ● | ● | ● | ● | `print/`, `PrintSelectionMenu.tsx`; iOS via native `print` plugin method |
+| Print page, print selection; Save as PDF | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | `print/`, `PrintSelectionMenu.tsx`; iOS via native `print` plugin method; native (round 40, compiled only): Print with text or lines selected asks "selection or whole page", the selection prints as HTML under the page title |
 | Export page (Markdown / PDF) | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | `exportPage.ts`, `collabExport.ts` |
 | Version history: list, preview, restore (undoable) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `VersionHistory.tsx`, `/pages/:id/versions` |
 | Share a page with people (view / edit, outside the workspace) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `PageShareDialog.tsx`, `/pages/:id/shares` |
