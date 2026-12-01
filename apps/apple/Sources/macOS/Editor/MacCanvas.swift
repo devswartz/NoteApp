@@ -798,7 +798,7 @@ final class MacCanvasView: NSView {
         if LookData.state == "cursors" { runLookCursors(); return }
         guard !lookDone, UserDefaults.standard.bool(forKey: "previewSignedIn"),
               let state = LookData.state,
-              ["edit-caret", "ribbon-page-active", "edit-selection", "slash-menu", "edit-new-box", "edit-link", "box-selected", "table-tools"].contains(state) else { return }
+              ["edit-caret", "ribbon-page-active", "edit-selection", "slash-menu", "edit-new-box", "edit-link", "box-selected", "table-tools", "picks", "block-drop"].contains(state) else { return }
         if state == "box-selected" {
             // A box selected as a whole (no caret): the accent outline, as after a click on its top bar.
             guard let view = boxViews.values.first(where: { $0.shownText.contains("Box c") }) else { return }
@@ -850,6 +850,31 @@ final class MacCanvasView: NSView {
                     // A 3 x 3 table after "Box c", the caret in its first cell: the ribbon's Table group.
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                         EditorFocus.shared.run("insertTable", ["rows": 3, "cols": 3, "header": true])
+                    }
+                }
+                if state == "picks" {
+                    // The first and the last line picked (as Cmd-click on each): the accent 28 % band of the web line picks.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                        for o in [0, start] {
+                            PagePicks.commit(box, at: o)
+                            PagePicks.toggleLine(box, at: o)
+                        }
+                    }
+                }
+                if state == "block-drop" {
+                    // A block drag in progress: the drop line just under the first line.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                        PagePicks.commit(box, at: 0)   // the dragged block (the first line), tinted as a pick: accent 28 %
+                        PagePicks.toggleLine(box, at: 0)
+                        let first = box.lineRect(at: 0)
+                        let t = self.blockTarget(box, CGPoint(x: MacBoxView.gutterLeft + 20, y: first.maxY + 1))
+                        self.dropLine.wantsLayer = true
+                        self.dropLine.layer?.backgroundColor = self.palette.accent.cgColor
+                        let y = self.surface.convert(CGPoint(x: 0, y: t.after ? t.rect.maxY : t.rect.minY), from: box).y
+                        let r = self.surface.convert(box.boxRect, from: box)
+                        self.dropLine.frame = CGRect(x: r.minX, y: y - 1, width: r.width, height: 2)
+                        self.dropLine.isHidden = false
+                        self.surface.addSubview(self.dropLine, positioned: .above, relativeTo: nil)
                     }
                 }
                 if state == "edit-selection" {
