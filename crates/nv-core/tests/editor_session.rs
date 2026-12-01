@@ -1560,3 +1560,29 @@ fn insert_markdown_puts_formatted_blocks_at_the_caret_in_one_undo_step() {
     assert!(s.undo());
     assert_eq!(box_text(&s, "a"), before);
 }
+
+#[test]
+fn picks_of_two_boxes_merge_into_one_slice_for_one_drop() {
+    let a = filled("<p>one</p><p>two</p>");
+    let c = filled("<p>three</p><p>four</p>");
+    let t = filled("<p>target</p>");
+    pick_word(&a, "two");
+    pick_word(&c, "three");
+    let merged =
+        merge_block_slices(vec![a.take_picks().unwrap(), c.take_picks().unwrap()]).unwrap();
+    assert_eq!(
+        merged.text,
+        "two
+three"
+    );
+    assert!(t
+        .insert_block_at(at_word(&t, "target"), merged, true)
+        .unwrap());
+    assert_eq!(&lines(&t)[..3], ["target", "two", "three"]);
+    let bad = BlockSlice {
+        json: "{}".into(),
+        html: String::new(),
+        text: String::new(),
+    };
+    assert!(merge_block_slices(vec![bad]).is_err());
+}

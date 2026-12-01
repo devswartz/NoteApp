@@ -307,3 +307,80 @@ fn ink_undo_still_works_and_a_closed_session_leaves_the_page_stack() {
         "text step left the stack"
     );
 }
+
+#[test]
+fn a_block_moved_between_boxes_undoes_and_redoes_as_one_step() {
+    let f = fixture();
+    let live = &f.live;
+    f.sa.insert_text("alpha".into());
+    f.clock.advance(1000);
+    f.sc.insert_text("gamma".into());
+    f.clock.advance(1000);
+    let (a0, c0) = (text(live, "a"), text(live, "c"));
+
+    let slice = f.sa.take_block(0).unwrap();
+    assert!(f.sc.insert_block_at(0, slice, true).unwrap());
+    let (a1, c1) = (text(live, "a"), text(live, "c"));
+    assert!(!a1.contains("alpha") && c1.contains("alpha") && c1.contains("gamma"));
+
+    // Not linked yet: one undo takes back only the insert.
+    assert!(!live.link_undo_steps(vec![f.sa.clone()]), "needs two edits");
+    assert!(live.link_undo_steps(vec![f.sa.clone(), f.sc.clone()]));
+    assert!(live.undo().unwrap());
+    assert_eq!((text(live, "a"), text(live, "c")), (a0.clone(), c0.clone()));
+    // Redo puts the whole move back, in one step.
+    assert!(live.redo().unwrap());
+    assert_eq!((text(live, "a"), text(live, "c")), (a1.clone(), c1.clone()));
+    // And again: undo, redo, undo.
+    assert!(live.undo().unwrap());
+    assert!(live.redo().unwrap());
+    assert!(live.undo().unwrap());
+    assert_eq!((text(live, "a"), text(live, "c")), (a0.clone(), c0.clone()));
+    // The next undo is whatever came before the move (the typing in c), not half a move.
+    assert!(live.undo().unwrap());
+    assert!(!text(live, "c").contains("gamma"));
+    assert!(text(live, "a").contains("alpha"));
+}
+
+#[test]
+fn later_typing_undoes_first_then_the_linked_move_is_still_one_step() {
+    let f = fixture();
+    let live = &f.live;
+    f.sa.insert_text("alpha".into());
+    f.clock.advance(1000);
+    let slice = f.sa.take_block(0).unwrap();
+    assert!(f.sc.insert_block_at(0, slice, true).unwrap());
+    assert!(live.link_undo_steps(vec![f.sa.clone(), f.sc.clone()]));
+    f.clock.advance(1000);
+    f.sc.insert_text("more".into());
+    // The newest step is the typing: undo takes only that, then the move is still one step.
+    assert!(live.undo().unwrap());
+    assert!(text(live, "c").contains("alpha") && !text(live, "c").contains("more"));
+    assert!(live.undo().unwrap());
+    assert!(!text(live, "c").contains("alpha") && text(live, "a").contains("alpha"));
+}
+
+#[test]
+fn a_link_over_three_edits_with_one_box_twice() {
+    let f = fixture();
+    let live = &f.live;
+    f.sa.insert_text("alpha".into());
+    f.clock.advance(1000);
+    f.sc.insert_text("gamma".into());
+    f.clock.advance(1000);
+    let (a0, c0) = (text(live, "a"), text(live, "c"));
+    // Picks from two boxes dropped into the first: take, take, insert.
+    let s1 = f.sa.take_block(0).unwrap();
+    let s2 = f.sc.take_block(0).unwrap();
+    assert!(f.sa.insert_block_at(0, s2, true).unwrap());
+    let (a1, c1) = (text(live, "a"), text(live, "c"));
+    assert!(c1 != c0 && a1 != a0);
+    drop(s1);
+    assert!(live.link_undo_steps(vec![f.sa.clone(), f.sc.clone(), f.sa.clone()]));
+    assert!(live.undo().unwrap());
+    assert_eq!((text(live, "a"), text(live, "c")), (a0.clone(), c0.clone()));
+    assert!(live.redo().unwrap());
+    assert_eq!((text(live, "a"), text(live, "c")), (a1, c1));
+    assert!(live.undo().unwrap());
+    assert_eq!((text(live, "a"), text(live, "c")), (a0, c0));
+}

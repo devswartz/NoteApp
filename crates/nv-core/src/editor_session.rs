@@ -536,6 +536,26 @@ pub enum PickHit {
     Selection,
 }
 
+/// Join slices taken from several boxes (`take_picks` in each, in reading order) into one, to
+/// put in the target with a single `insert_block_at`. The blocks keep their order; lists of
+/// different boxes stay separate lists. `InvalidArgs` when a slice's JSON isn't a slice.
+#[uniffi::export]
+pub fn merge_block_slices(slices: Vec<BlockSlice>) -> Result<BlockSlice, EditorError> {
+    let mut nodes = Vec::new();
+    for s in &slices {
+        let value: serde_json::Value =
+            serde_json::from_str(&s.json).map_err(|e| EditorError::InvalidArgs {
+                message: e.to_string(),
+            })?;
+        nodes.extend(
+            nv_editor::blocks::BlockSlice::from_json(&value)
+                .map_err(|message| EditorError::InvalidArgs { message })?
+                .nodes,
+        );
+    }
+    Ok(slice_record(nv_editor::blocks::BlockSlice { nodes }))
+}
+
 fn slice_record(s: nv_editor::blocks::BlockSlice) -> BlockSlice {
     BlockSlice {
         json: s.to_json().to_string(),
@@ -575,6 +595,11 @@ impl EditorSession {
         Arc::new(EditorSession {
             inner: Mutex::new(inner),
         })
+    }
+
+    /// Every undo (or redo) step's stamp, oldest first, for linking steps across boxes.
+    pub(crate) fn page_stamps(&self, undo: bool) -> Vec<u64> {
+        self.read(|i| i.ed.page_stamps(undo))
     }
 
     /// The stamp of the newest undo (or redo) step, for the page's undo.
