@@ -20,6 +20,9 @@ internal sealed class FilterPopoverSpec
     public Func<bool>? SubteamsOffered { get; init; }
     public Func<bool>? Subteams { get; init; }
     public Action<bool>? SetSubteams { get; init; }
+    /// <summary>"Is not" (the web's Is / Is not switch); leave both null for a filter that has none.</summary>
+    public Func<bool>? Not { get; init; }
+    public Action<bool>? SetNot { get; init; }
 }
 
 /// <summary>The popover of the Tasks ribbon's multi-pick filters (Assignee, Tags, Team, Priority), as the web's <c>.fp</c>: it stays open while you tick, says how many are ticked
@@ -58,6 +61,26 @@ internal static class FilterPopover
         Grid.SetColumn(links, 1);
         bulk.Children.Add(links);
         var query = ""; Action? refreshNow = null;
+        Button? isBtn = null, notBtn = null;
+        if (spec.Not is not null && spec.SetNot is not null)
+        {
+            Button Seg(string text, string id)
+            {
+                var b = new Button { Style = Ui.Style("GhostButtonStyle"), Height = 26, Padding = new Thickness(0), CornerRadius = new CornerRadius(13), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center, Content = Ui.Text(text, 13, B("TextMuted"), 500) };
+                AutomationProperties.SetAutomationId(b, id); AutomationProperties.SetName(b, text);
+                return b;
+            }
+            isBtn = Seg("Is", spec.Id + "-is"); notBtn = Seg("Is not", spec.Id + "-isnot");
+            Grid.SetColumn(notBtn, 1);
+            var mode = new Grid { Padding = new Thickness(2), ColumnSpacing = 2, Background = B("BgHover"), CornerRadius = new CornerRadius(15) };
+            mode.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            mode.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            mode.Children.Add(isBtn); mode.Children.Add(notBtn);
+            AutomationProperties.SetAutomationId(mode, spec.Id + "-mode"); AutomationProperties.SetName(mode, "Match");
+            root.Children.Add(mode);
+            isBtn.Click += (_, _) => { spec.SetNot(false); refreshNow?.Invoke(); };
+            notBtn.Click += (_, _) => { spec.SetNot(true); refreshNow?.Invoke(); };
+        }
         if (FilterPopoverRules.OffersSearch(spec.Options))
         {
             var box = new TextBox { PlaceholderText = "Search…", Height = 30, FontSize = 13, Padding = new Thickness(10, 4, 10, 4), CornerRadius = new CornerRadius(8) };
@@ -83,9 +106,11 @@ internal static class FilterPopover
             if (state == "none") box.BorderBrush = B("BorderStrong");
             else
             {
-                box.Background = state == "all" ? B("Accent") : B("AccentSoft");
-                box.BorderBrush = B("Accent");
-                box.Child = new Icon(state == "all" ? "check" : "minus", 11, state == "all" ? new SolidColorBrush(Microsoft.UI.Colors.White) : B("Accent")) { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+                var not = spec.Not?.Invoke() == true;
+                var tone = not ? B("Danger") : B("Accent");
+                box.Background = state == "all" ? tone : B("AccentSoft");
+                box.BorderBrush = tone;
+                box.Child = new Icon(state == "all" ? (not ? "x" : "check") : "minus", 11, state == "all" ? new SolidColorBrush(Microsoft.UI.Colors.White) : tone) { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
             }
             var g2 = new Grid { ColumnSpacing = 10, Margin = new Thickness(20 * o.Depth, 0, 0, 0) };
             g2.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -116,7 +141,13 @@ internal static class FilterPopover
         void Refresh()
         {
             var ticked = spec.Get();
-            var text = FilterPopoverRules.Count(ticked.Count, false);
+            var not = spec.Not?.Invoke() == true;
+            var text = FilterPopoverRules.Count(ticked.Count, not);
+            if (isBtn is not null && notBtn is not null)
+            {
+                isBtn.Background = not ? null : B("BgElevated"); isBtn.Content = Ui.Text("Is", 13, not ? B("TextMuted") : B("Text"), 500);
+                notBtn.Background = not ? B("BgElevated") : null; notBtn.Content = Ui.Text("Is not", 13, not ? B("Danger") : B("TextMuted"), 500);
+            }
             count.Text = text; AutomationProperties.SetName(count, text);
             var shown = FilterPopoverRules.Visible(spec.Options, query);
             all.IsEnabled = FilterPopoverRules.CanSelectAll(ticked, shown);
@@ -153,7 +184,7 @@ internal static class FilterPopover
         var x = Math.Max(8, Math.Min(tl.X, hw - 264 - 8));
         var y = tl.Y + anchor.ActualHeight + 6;
         if (y + 340 > hh - 8) y = Math.Max(8, hh - 340 - 8);
-        _open = host.Show(card, HorizontalAlignment.Left, VerticalAlignment.Top, new Thickness(x, y, 0, 0), dim: false, closed: () => _open = null);
+        _open = host.Show(card, HorizontalAlignment.Left, VerticalAlignment.Top, new Thickness(x, y, 0, 0), dim: false, closed: () => { _open = null; if (spec.SetNot is not null && spec.Get().Count == 0) spec.SetNot(false); });
         card.Loaded += (_, _) => { if (list.Children.OfType<Button>().FirstOrDefault() is { } first) first.Focus(FocusState.Programmatic); };
     }
 }

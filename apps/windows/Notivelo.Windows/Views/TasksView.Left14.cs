@@ -35,7 +35,7 @@ internal sealed partial class TasksView
                 FilterPopover.Show(Host.Overlay, anchor, new FilterPopoverSpec
                 {
                     Id = "menu-team", Options = opts,
-                    Get = () => s.Teams, Set = v => { s.Teams = v.ToHashSet(); Apply(); },
+                    Get = () => s.Teams, Set = v => { s.Teams = v.ToHashSet(); Apply(); }, Not = () => s.TeamNot, SetNot = v => { s.TeamNot = v; if (s.Teams.Count > 0) Apply(); },
                     SubteamsOffered = () => FilterPopoverRules.OffersSubteams(s.Teams, teams.Select(t => (t.Id, t.ParentId))),
                     Subteams = () => s.IncludeSubteams, SetSubteams = on => { s.IncludeSubteams = on; Apply(); },
                 });
@@ -46,7 +46,7 @@ internal sealed partial class TasksView
                 {
                     Id = "menu-priority",
                     Options = Enumerable.Range(1, 4).Select(n => new PopOption(n.ToString(), TaskViewState.PriorityLabel(n), Id: "menu-priority-" + n)).ToList(),
-                    Get = () => s.Priority.Select(p => p.ToString()).ToList(), Set = v => { s.Priority = v.Select(int.Parse).ToHashSet(); Apply(); },
+                    Get = () => s.Priority.Select(p => p.ToString()).ToList(), Set = v => { s.Priority = v.Select(int.Parse).ToHashSet(); Apply(); }, Not = () => s.PriorityNot, SetNot = v => { s.PriorityNot = v; if (s.Priority.Count > 0) Apply(); },
                 });
                 return true;
             case "Assignee":
@@ -87,7 +87,7 @@ internal sealed partial class TasksView
         FilterPopover.Show(Host.Overlay, anchor, new FilterPopoverSpec
         {
             Id = "menu-assignee", Options = opts,
-            Get = () => s.Assignee, Set = v => { s.Assignee = v.ToHashSet(); Apply(); },
+            Get = () => s.Assignee, Set = v => { s.Assignee = v.ToHashSet(); Apply(); }, Not = () => s.AssigneeNot, SetNot = v => { s.AssigneeNot = v; if (s.Assignee.Count > 0) Apply(); },
         });
     }
 }

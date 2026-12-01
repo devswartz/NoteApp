@@ -117,4 +117,37 @@ public class Left14RulesTests
         Assert.Empty(FilterPopoverRules.Visible(opts, "zzz"));
         Assert.Single(FilterPopoverRules.Visible(opts, "BOB"));
     }
+
+    private static Notivelo.Windows.Data.TaskFact Fact(string id, string? assignee, int priority = 4) =>
+        new(new Notivelo.Windows.Data.TaskItem(id, id, false, 0, null, Notivelo.Windows.Data.DueTone.None, false, null, null, null, Array.Empty<string>(), 0, 0), priority, null, null, assignee, null,
+            Array.Empty<string>(), null, "2026-01-01T00:00:00Z", null, "");
+
+    [Fact]
+    public void Is_not_keeps_the_tasks_that_match_none_of_the_ticked_values()
+    {
+        var ctx = new Notivelo.Windows.Data.TaskContext("me", new DateOnly(2026, 11, 30), Array.Empty<Notivelo.Windows.Data.MemberInfo>(), Array.Empty<Notivelo.Windows.Data.TeamInfo>(), _ => null);
+        var tasks = new[] { Fact("a", "me"), Fact("b", "sam"), Fact("c", null) };
+        var s = new Notivelo.Windows.Data.TaskViewState();
+        s.Assignee.Add("sam");
+        Assert.Single(Notivelo.Windows.Data.TaskViewLogic.Filter(tasks, s, ctx));
+        s.AssigneeNot = true;
+        Assert.Equal(2, Notivelo.Windows.Data.TaskViewLogic.Filter(tasks, s, ctx).Count);
+        Assert.Contains("Assignee is not ", s.Summary("assignee", ctx, Array.Empty<Notivelo.Windows.Data.TagInfo>()));
+        var p = new Notivelo.Windows.Data.TaskViewState { PriorityNot = true };
+        p.Priority.Add(1);
+        Assert.Equal(3, Notivelo.Windows.Data.TaskViewLogic.Filter(tasks, p, ctx).Count);
+        s.Clear("assignee");
+        Assert.False(s.AssigneeNot);
+    }
+
+    [Fact]
+    public void Is_not_goes_into_and_out_of_a_saved_view()
+    {
+        var s = new Notivelo.Windows.Data.TaskViewState { AssigneeNot = true, TeamNot = true };
+        s.Assignee.Add("u1"); s.Teams.Add("t1");
+        var back = Notivelo.Windows.Data.SavedViewRules.FromQueryJson(Notivelo.Windows.Data.SavedViewRules.ToQueryJson(s));
+        Assert.True(back.AssigneeNot); Assert.True(back.TeamNot); Assert.False(back.PriorityNot);
+        var empty = new Notivelo.Windows.Data.TaskViewState { PriorityNot = true };
+        Assert.False(Notivelo.Windows.Data.SavedViewRules.FromQueryJson(Notivelo.Windows.Data.SavedViewRules.ToQueryJson(empty)).PriorityNot);
+    }
 }

@@ -127,4 +127,18 @@ public class Left14Tests
         Press(h, "menu-priority-clear");
         AppHost.Wait(() => NameOf(h, "menu-priority-count") == "None selected" ? "x" : null, "cleared");
     });
+
+    [Fact]
+    public void Is_not_flips_a_filter_to_leave_the_ticked_tasks_out() => AppHost.Run(nameof(Is_not_flips_a_filter_to_leave_the_ticked_tasks_out), h =>
+    {
+        Retry(() => Find(h, "rail-tasks").Click());
+        Press(h, "ribbon-all-tasks");
+        Press(h, "ribbon-priority");
+        Press(h, "menu-priority-1");
+        AppHost.Wait(() => int.TryParse(Find(h, "tasks-count").Properties.Name.ValueOrDefault?.Split(' ')[0], out var n) && n == 1 ? "x" : null, "one task with priority 1");
+        Press(h, "menu-priority-isnot");
+        AppHost.Wait(() => NameOf(h, "menu-priority-count") == "1 left out" ? "x" : null, "the count to say left out");
+        AppHost.Wait(() => int.TryParse(Find(h, "tasks-count").Properties.Name.ValueOrDefault?.Split(' ')[0], out var n) && n > 1 ? "x" : null, "the other tasks to show");
+        Assert.Contains("Priority is not", NameOf(h, "tasks-filter-summary"));
+    });
 }
