@@ -178,6 +178,12 @@ final class MacBoxView: NSTextView, EditorTarget {
         refocus()
     }
 
+    func selectionClipboard() -> ClipboardData? {
+        guard let c = PagePicks.copy(self) ?? editor?.session.copy(),
+              !c.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return c
+    }
+
     // MARK: Content
 
     /// The box's width in page units; lays the text out again when it changes.

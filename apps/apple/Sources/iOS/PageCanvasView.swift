@@ -1586,6 +1586,22 @@ enum PagePrinter {
         return true
     }
 
+    /// The print sheet for the selection only ("Print selection"): the page's title, then the selected content as HTML.
+    @discardableResult
+    static func printSelection(title: String, html: String, text: String) -> Bool {
+        let info = UIPrintInfo(dictionary: nil)
+        info.outputType = .general
+        info.jobName = title.isEmpty ? "Untitled" : title
+        let formatter = UIMarkupTextPrintFormatter(markupText: SelectionMarkup.page(title: title, html: html, text: text))
+        formatter.perPageContentInsets = UIEdgeInsets(top: 54, left: 54, bottom: 54, right: 54)
+        let controller = UIPrintInteractionController.shared
+        controller.printInfo = info
+        controller.printFormatter = formatter
+        guard let top = FileExport.topViewController() else { return false }
+        controller.present(from: CGRect(x: top.view.bounds.midX, y: top.view.bounds.midY, width: 1, height: 1), in: top.view, animated: true, completionHandler: nil)
+        return true
+    }
+
     /// A PDF of the page to the share sheet (Save to Files, AirDrop, Mail …).
     @discardableResult
     static func savePDF(title: String, colour: Bool) -> Bool {

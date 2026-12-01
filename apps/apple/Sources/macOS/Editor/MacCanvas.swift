@@ -1530,6 +1530,32 @@ enum PagePrinter {
         return true
     }
 
+    /// The print panel for the selection only ("Print selection"): the page's title, then the selected content, as text on white.
+    @discardableResult
+    static func printSelection(title: String, html: String, text: String) -> Bool {
+        guard let data = SelectionMarkup.page(title: title, html: html, text: text).data(using: .utf8),
+              let attributed = NSAttributedString(html: data, documentAttributes: nil) else { return false }
+        let info = (NSPrintInfo.shared.copy() as? NSPrintInfo) ?? NSPrintInfo()
+        info.leftMargin = 54
+        info.rightMargin = 54
+        info.topMargin = 54
+        info.bottomMargin = 54
+        info.isHorizontallyCentered = false
+        info.isVerticallyCentered = false
+        let width = info.paperSize.width - info.leftMargin - info.rightMargin
+        let view = NSTextView(frame: NSRect(x: 0, y: 0, width: width, height: 100))
+        view.textContainerInset = .zero
+        view.isVerticallyResizable = true
+        view.textContainer?.containerSize = NSSize(width: width, height: .greatestFiniteMagnitude)
+        view.textContainer?.widthTracksTextView = true
+        view.textStorage?.setAttributedString(attributed)
+        view.sizeToFit()
+        let operation = NSPrintOperation(view: view, printInfo: info)
+        operation.jobTitle = title.isEmpty ? "Untitled" : title
+        operation.run()
+        return true
+    }
+
     /// The print panel for a PDF made here.
     @discardableResult
     static func printPDF(_ data: Data, title: String) -> Bool {
