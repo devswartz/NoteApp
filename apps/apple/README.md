@@ -58,3 +58,4 @@ Picks and block drag need a hardware keyboard on iPad, or the page menu's Select
 Batch 16: full width pages (per-device View setting), text PDFs, store new-version banner, Mac self-updater (inert until an unsandboxed Developer ID build exists).
 
 Batch 17: one-undo-step cross-box block drops, picks of several boxes drop together, Import Markdown (page menu), iPad Select lines mode.
+Batch 17 final run: build-only check green on a87311b; this commit starts the checks and TestFlight run.
