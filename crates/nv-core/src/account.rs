@@ -244,7 +244,11 @@ impl Core {
         start: String,
         end: String,
     ) -> Result<QuietHours, CoreError> {
-        Ok(quiet(self.api.set_quiet_hours(&workspace_id, &start, &end)?))
+        Ok(quiet(self.api.set_quiet_hours(
+            &workspace_id,
+            &start,
+            &end,
+        )?))
     }
 
     /// Turn a workspace's quiet hours off.

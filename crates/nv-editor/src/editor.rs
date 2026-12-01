@@ -868,10 +868,12 @@ impl Editor {
                 n
             });
         }
-        let plain_needed = textblocks_between(&self.doc, from, to).iter().any(|(_, path)| {
-            let b = self.doc.at(path);
-            b.is("heading") || b.is("codeBlock")
-        });
+        let plain_needed = textblocks_between(&self.doc, from, to)
+            .iter()
+            .any(|(_, path)| {
+                let b = self.doc.at(path);
+                b.is("heading") || b.is("codeBlock")
+            });
         if plain_needed {
             self.set_block_type("paragraph", Attrs::new());
         }
