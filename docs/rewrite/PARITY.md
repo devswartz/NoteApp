@@ -179,7 +179,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Reminders: fixed time or N minutes before; default time for date-only tasks | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `ReminderPicker.tsx`, `/tasks/:id/reminders` |
 | Push reminders with snooze actions (10 min, 1 h, tomorrow) | ● ✓ | ● ✓ | ◐ | ◐ ✓ | ● | ● | iOS APNs, Android FCM (`SnoozeReceiver`), web push; desktop *(verify: webview notifications)*; Windows left18: WNS channel through the Windows App SDK, registered every launch, unregistered on sign-out and deletion, snooze and open from the toast (compiled only; off until the Entra object id is set and Microsoft maps the PFN) |
 | Local notifications | ● | ● | ○ | ○ ✓ | ● | — | `@capacitor/local-notifications`; Windows left20: scheduled toasts for task reminders (ReminderToasts, built in left14/left18), beyond today's Tauri app |
-| App icon badge: due today | ● ✓ | ● ✓ | ● ✓ | ◐ ✓ | ● | ○ | Mac Dock badge; Windows tray count |
+| App icon badge: due today | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ○ | Mac Dock badge; Windows tray count and, in the packaged app, the taskbar badge (left21) |
 | Notification inbox (bell): mentions, replies, assignments; read / read all | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `NotificationBell.tsx`, `/notifications` |
 | Settings → Notifications: time zone, default reminder time, email reminders, daily digest, quiet hours per workspace, calendar feed link, test notification | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `NotificationSettingsPanel.tsx` |
 | Activity feed (workspace) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `ActivityFeed.tsx`, `/workspaces/:id/activity` |
@@ -248,7 +248,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 
 | Feature | iPad | iPhone | Mac | Windows | Android | Web | Notes |
 |---|---|---|---|---|---|---|---|
-| Share sheet / share target: Add as task, Save as note (Inbox section) | ● ✓ | ● ✓ | ○ | ○ | ● | ○ | iOS ShareExtension + App Group `group.com.devswartz.notivelo`; Android SEND intent |
+| Share sheet / share target: Add as task, Save as note (Inbox section) | ● ✓ | ● ✓ | ○ | ● ✓ | ● | ○ | iOS ShareExtension + App Group `group.com.devswartz.notivelo`; Android SEND intent; Windows: uap:ShareTarget for text and links, packaged app only (left21) |
 | Home-screen Today widget | ● ✓ | ● ✓ | ○ | ○ | ● | — | iOS TodayWidget (WidgetKit), Android `TodayWidgetProvider` |
 | Haptics | ● ✓ | ● ✓ | — | — | ● | — | native: haptic on task toggles in the task sheet and on a page's task circle (round 35); circle hit area unverified on device |
 | Keyboard-aware layout | ● ✓ | ● ✓ | — | — | ● | ◐ | `keyboardInset.ts` |

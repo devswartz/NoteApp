@@ -2,6 +2,27 @@
 
 Newest first. The overseeing session folds this into `docs/rewrite/STATUS.md`.
 
+## 2026-12-01: left21: taskbar badge, Share target, print temp cleanup (branch `rewrite/windows-left21`, from `rewrite/native` d859497)
+
+Not merged; pushed. No UI driven on this PC; CI builds and runs the FlaUI tests. The XAML-free rules (badge, share, print temp: 25 tests) were run locally in a scratch project.
+
+**Built** (one commit per row)
+1. PARITY 182, taskbar badge: `Controls/TaskbarBadge.cs` already set a `BadgeUpdateManager` badge (it threw and was swallowed unpackaged); now it asks for package identity once (`Package.Current.Id` in try/catch) and does nothing without it, and the number is `BadgeRules.Value` (`Text/Left21BadgeRules.cs`): 0 (or less) clears, else the count up to 999 (Windows itself shows "99+" above 99; the other platforms show the plain count). The count is the tray's (my open tasks due today or overdue), set from the same `Refresh` in `ShellView`; the shell's `Unloaded` (sign-out) clears it. Tests `Left21BadgeRulesTests.cs`.
+2. PARITY 251, Share target: `uap:Extension Category="windows.shareTarget"` with `DataFormat` Text and URI in `Package.appxmanifest.template` (the identity block, protocol, AppUriHandler and COM hunks are untouched). The iOS Share Extension accepts text and web links only, so no images or files. `App.OnLaunched` reads `ExtendedActivationKind.ShareTarget` (`IShareTargetActivatedEventArgs`), `HandleShareAsync` reads the text, the web link and the title, calls `ReportCompleted`, and shows the dialog; a second process hands the item to the running one by WM_COPYDATA (id 0x4E53) and exits. `Views/ShareDialog.cs` is iOS' card: the shared text in a grey box, "Add as task", "Save as note", Cancel. "Add as task" goes to Today and opens quick add filled in (as iOS opens quick add); "Save as note" makes a page in the "Inbox" section (first section otherwise; quick add when there is no section) titled and filled as iOS does (`Text/Left21ShareRules.cs`, a port of `ShareContent`: first line or the sender's title or the host or "Shared note", 120-character title, 200-character quick-add head, the rest as paragraphs, the link last) through `CreatePage` and `ImportMarkdown`. Not signed in: the item waits in the window until the shell exists, and the shell waits for the workspace to load; items queue one dialog at a time. Test hook: `NOTIVELO_SHARE_TEXT` (+ `_URL`, `_TITLE`) in the test modes. UI tests `Left21Tests.cs` (the dialog, Add as task fills quick add, Cancel); the test takes a `share-dialog` shot. Unit tests `Left21ShareRulesTests.cs`.
+3. Print temp HTML: `TextPdf.DeleteTemp` (closes the hidden WebView2 and deletes the job's HTML) runs in `MainWindow.Cleanup` (real exit: Quit, a closed window with no tray, WM_ENDSESSION), and `TextPdf.SweepStale` at launch (first instance only, off the UI thread) deletes `notivelo-print-*.html` in %TEMP% not newer than 5 minutes (`Text/Left21PrintRules.cs`; the age keeps a side-by-side test instance's job safe). Tests `Left21PrintRulesTests.cs`.
+
+**Not done**: no images or files in the share (iOS has none); no "Add as task" without the quick-add confirmation (several shared items queue as several dialogs, not iOS' batch add); the badge number is not cut at 99.
+
+**Risks**
+- A share target exists only in the installed MSIX; nothing was run on a real Share sheet, and the manifest `DataFormat` value `URI` (web links) is from the docs, not tried. If Edge's "share this page" does not offer Notivelo, `WebLink` is the value to add.
+- The activation path (`AppInstance.GetActivatedEventArgs` for ShareTarget, then the second-process hand-off and `Environment.Exit`) is written from the docs.
+- The share dialog look state has no web or iOS reference screenshot to compare with (iOS' card was the model); its CI shot is `share-dialog.png`.
+- The taskbar badge only shows with package identity (a sideloaded or Store MSIX); the print temp file of a print dialog still open when the app exits is deleted with it.
+
+**Pulled**: nothing.
+
+**CI (left21)**: see the final run id below.
+
 ## 2026-12-01: left20: polish batch (branch `rewrite/windows-left20`, from `rewrite/native` 9eb43d1)
 
 Not merged; pushed. No UI driven on this PC; CI builds and runs the FlaUI tests.

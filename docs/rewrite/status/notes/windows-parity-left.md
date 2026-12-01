@@ -1,16 +1,16 @@
-# Windows parity left (2026-12-01, after left20)
+# Windows parity left (2026-12-01, after left21)
 
 Source: the Windows column of `docs/rewrite/PARITY.md` (163 rows). Every tick is "built, compiled, covered by CI offline UI tests"; none was run against a real server or on a real PC.
 
-**Totals** (after ticking 181 in left20): 163 rows; 155 carry a tick, 5 of those partial (66, 180, 182, 236, 259) and counted as not done. So **150 fully done, 13 not fully done**: server 2, Store identity 4, device 2, Devon 5 (the 14th table row, 181, is the tick made in left20).
+**Totals** (after left21 ticked 182 and 251): 163 rows; 157 carry a tick, 4 of those partial (66, 180, 236, 259) and counted as not done. So **152 fully done, 11 not fully done**: server 2, Store identity 2, device 2, Devon 5 (the table also lists 181, 182 and 251, ticked in left20 and left21).
 
 | Row (PARITY line) | State | Class | Blocker |
 |---|---|---|---|
 | New-version prompt (66) | partly ticked | server | the update dialog is built; the feed `latest.json` needs native entries |
 | Self-updater (259) | partly ticked | server | same feed entries (and the Tauri minisign key stays); direct-download build only, not the Store package |
 | Push reminders with snooze (180) | partly ticked | Store identity | WNS channel built; needs the Entra object id and Microsoft mapping the package family name; server branch `server/windows-push-links` for the registration route |
-| App icon badge (182) | partly ticked | Store identity | tray count works; the taskbar badge needs package identity |
-| Share target (251) | not built | Store identity | an MSIX share-target declaration; the handler itself is buildable once packaged |
+| App icon badge (182) | ticked in left21 | buildable (done) | the taskbar badge uses `BadgeUpdateManager` in the packaged app (no-op unpackaged); untested on an installed package |
+| Share target (251) | ticked in left21 | buildable (done) | `uap:ShareTarget` (text, web links) in the manifest; works only for the installed package, never exercised on a real Share sheet |
 | Home-screen Today widget (252) | not built | Store identity | a Windows widget provider needs a packaged app; also beyond today's Windows app (Devon: wanted?) |
 | Spellcheck (125) | partly (system text box only) | device | Windows spell-check API on the custom text view; needs a real PC to judge |
 | Opened pages editable offline, sync on reconnect (227) | not ticked | device | save state shows "Offline, changes kept" and cold-start offline works; editing offline and syncing on reconnect needs the core's offline queue checked against a real server and PC |
@@ -23,4 +23,4 @@ Source: the Windows column of `docs/rewrite/PARITY.md` (163 rows). Every tick is
 
 **Also true but inside ticked rows**: https `/w/` app links (row 63) wait for the server association file and Store identity; the text PDF and Print dialog were never exercised on a real PC; every UI-covered row ran only on the offline sample.
 
-**How close**: 150 of 163 rows are fully done in code (92 %); the 13 left need server feed entries (2), a Store package (4), a real PC (2) or Devon's decisions (5); nothing left is plain buildable work.
+**How close**: 152 of 163 rows are fully done in code (93 %); the 11 left need server feed entries (2), a Store package (2: push, the Today widget), a real PC (2) or Devon's decisions (5); nothing left is plain buildable work.
