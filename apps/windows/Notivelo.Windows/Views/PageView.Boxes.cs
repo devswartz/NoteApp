@@ -130,9 +130,13 @@ internal sealed partial class PageView
     private void DeleteSelected()
     {
         if (PageId is null || SelectedIds() is not { Count: > 0 } ids) return;
+        // the web selects the next box (else the previous one) after a delete
+        var all = _frames.Values.Where(x => x.Box?.Field is not null).Select(x => (x.Box!.Field!, x.X, x.Y)).ToList();
+        var next = _selectedBox is { } cur ? BoxKeyRules.Adjacent(all, cur, 1) ?? BoxKeyRules.Adjacent(all, cur, -1) : null;
         var r = _source.DeleteBoxesWithContent(PageId, ids);
         if (!r.Ok) { Fail(r.Error); return; }
         Select(null);
+        if (next is not null) DispatcherQueue.TryEnqueue(() => Select(next));
         UndoStateChanged?.Invoke();
     }
 

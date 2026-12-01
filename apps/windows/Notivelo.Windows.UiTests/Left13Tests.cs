@@ -100,4 +100,12 @@ public class Left13Tests
         Press(h, "menu-workspace-settings");
         Find(h, "ws-onenote-open");
     });
+
+    [Fact]
+    public void Delete_selects_the_neighbouring_box() => AppHost.Run(nameof(Delete_selects_the_neighbouring_box), h =>
+    {
+        SelectB(h);
+        h.Press(DELETE);                                             // b is the last box: the one before it takes the selection
+        WaitSelected(h.A);
+    });
 }
