@@ -26,7 +26,7 @@ internal static class ToggleRules
 }
 
 /// <summary>One row of a filter popover (the web's FilterChips <c>Option</c>): a value to tick, or a caption (<see cref="Heading"/>), or a team heading that ticks its people (<see cref="Group"/>).</summary>
-public sealed record PopOption(string Value, string Label, string? Sub = null, int Depth = 0, bool Heading = false, IReadOnlyList<string>? Group = null, string? Hint = null, string? Id = null);
+public sealed record PopOption(string Value, string Label, string? Sub = null, int Depth = 0, bool Heading = false, IReadOnlyList<string>? Group = null, string? Hint = null, string? Id = null, string? Parent = null);
 
 /// <summary>The filter popover's rules: what it says about the ticked values and what "Select all" does (the web's KindMenu).</summary>
 internal static class FilterPopoverRules
@@ -59,6 +59,35 @@ internal static class FilterPopoverRules
         if (q.Length == 0) return options;
         var seen = new HashSet<string>();
         return options.Where(o => !o.Heading && o.Group is null && $"{o.Label} {o.Sub}".ToLowerInvariant().Contains(q) && seen.Add(o.Value)).Select(o => o with { Depth = 0 }).ToList();
+    }
+
+    /// <summary>A row covered by a ticked parent without being ticked itself (a subteam with Include subteams on, a subsection): it shows a soft tick (the web's coveredByParent).</summary>
+    public static bool CoveredByParent(PopOption row, IEnumerable<PopOption> options, IReadOnlyCollection<string> ticked)
+    {
+        if (row.Group is not null || row.Heading || ticked.Contains(row.Value)) return false;
+        var parents = options.Where(o => o.Parent is not null).GroupBy(o => o.Value).ToDictionary(g => g.Key, g => g.First().Parent!);
+        var p = row.Parent;
+        for (var guard = 0; p is not null && guard < 5; guard++)
+        {
+            if (ticked.Contains(p)) return true;
+            p = parents.GetValueOrDefault(p);
+        }
+        return false;
+    }
+
+    /// <summary>Where Up / Down / Home / End take the keyboard among the popover's rows: the new index, or -1 when the key does nothing (the list is empty, or Up on the first row).
+    /// From outside the list (<paramref name="current"/> -1) Down goes to the first row and Up to the last.</summary>
+    public static int Step(int count, int current, string key)
+    {
+        if (count <= 0) return -1;
+        switch (key)
+        {
+            case "Home": return 0;
+            case "End": return count - 1;
+            case "Down": return current < 0 ? 0 : Math.Min(count - 1, current + 1);
+            case "Up": return current < 0 ? count - 1 : current == 0 ? -1 : current - 1;
+            default: return -1;
+        }
     }
 
     /// <summary>Include subteams is offered once a ticked team has subteams (the web's hasSubteams).</summary>

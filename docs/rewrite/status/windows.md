@@ -2,6 +2,34 @@
 
 Newest first. The overseeing session folds this into `docs/rewrite/STATUS.md`.
 
+## 2026-12-01: left15: more filter kinds, nested Team popover, popover keys, outline follows the scroll (branch `rewrite/windows-left15`, from `rewrite/native` aada7da)
+
+Not merged; pushed. No core, server or `src/` change. Rules: `Left15Rules.cs`, additions in `Left14Rules.cs`, `BlockOps.cs`, `TaskViews.cs`; unit tests `Left15RulesTests.cs`. Built and unit-tested locally; nothing driven with input on this PC. One commit per row. First commits: left14 CI history (above) and a sturdier lock test (waits for each password field to hold the keyboard); the assignee-filter test already waits on conditions, left as is.
+
+**Built (7 rows; fewer than 8 genuinely open no-server rows were left)**
+- Source filter as a popover with Is / Is not; saved views keep it.
+- Without tags filter (More filters; saved views `tagsNone`).
+- Notebook filter with Is / Is not (`TreeIndex` in `TaskViews.cs`).
+- Section filter, notebooks as captions, a ticked section covers its subsections.
+- Team popover nests subteams, member-count hints (from cached team details), soft tick on rows covered by a ticked parent (teams, sections).
+- Up / Down / Home / End walk the popover rows.
+- The outline bars and list follow the heading in view while scrolling (the web's reading line, 96 pt), was caret-based.
+
+**Not done and why**
+- Core: code language select, table column width and header column, follow a collaborator, export / import workspace (230, 231) and error reporting (72) (no core calls), Assigned by filter (core's task has no assignedBy).
+- Rule lines grid inside boxes (120): the layout is the engine's, needs a core layout parameter.
+- Text PDF (126, 127): printing renders images; a text PDF needs a different pipeline (Devon call).
+- Full width (122): the web has no per-page setting (Devon call: tick as dropped?).
+- Real PC: spellcheck (121). Store identity: app links for `/w/...`, push reminders (176). Devon: new-version prompt, self-updater. M7: offline page editing (227).
+
+**Risks**
+- Popover icons (dots, avatars) not built; pointer and key paths untested on a PC; no web reference shot for the popovers, new filter kinds are reached from More filters (as Apple's chevron entries).
+- Team member counts appear from the second open of the Team popover (first open has no details yet).
+- Section filter builds the scope set per task (fine at current sizes).
+- Review (separate agent) found nothing blocking; doc comment and Up-from-search fixes applied.
+
+**Pulled**: nothing.
+
 ## 2026-11-30: left14: filter popover, quiet hours and feed, locked-notes reset, toggles, box keys (branch `rewrite/windows-left14`, from `rewrite/native` 57bc202)
 
 Not merged; pushed. No core or server change (the quiet hours, feed, test notification and locked-reset calls came with apple-left11). Rules: `Text/Left14Rules.cs`, `Text/Left14RulesB.cs` (unit tests: `Left14RulesTests.cs`); UI tests: `Left14Tests.cs`, `Left14LockTests.cs` (written, not run here). Built and unit-tested locally with the core built from this tree; nothing was driven with input on this PC. One commit per row.
@@ -31,6 +59,8 @@ Not merged; pushed. No core or server change (the quiet hours, feed, test notifi
 **Pulled**: nothing.
 
 **CI history**: run 46580327649 (8e50174) and 46583848226 (ba9ff7a) each failed two UI tests. (1) `Left12Tests.The_assignee_filter_lists_people_under_their_teams`: first the new popover list (240 pt, like the web) scrolled the "No team" row out of view, so the position check was dropped (ba9ff7a); then reopening the Assignee popover after a tick opened nothing, because the anchor button had been drawn again during the wait for the teams and `TransformToVisual` threw inside a fire-and-forget task; the position is now taken before the wait. (2) `PageToolsTests.Lock_a_page_then_unlock_it_with_the_password` (passed in 2-3 s on every other run) timed out on `unlock-error` twice in a row: no code path of this batch touches the lock prompt, so the typed password most likely arrived before the box had the keyboard; the test now waits for the box to hold the keyboard before typing. If it fails again it is ours to find.
+
+**CI history, final (left14, added in left15)**: the two runs above each failed the same two UI tests. `Left12Tests.The_assignee_filter_lists_people_under_their_teams`: the new filter popover list is capped at 240 pt like the web, so the 'No team' row scrolls out of view; the anchor was lost during the teams wait; reopening the Assignee popover while it was open through UI Automation was never resolved. `PageToolsTests.Lock_a_page_then_unlock_it_with_the_password` timed out at 25 s twice, then passed on later runs, as on 5 earlier runs at 2-3 s: judged a timing flake, since no code of that batch touches the lock prompt. Runs 46587712501 and 46594957661 (9fdacaf) were green. The final look-shot push for left14 was blocked by a permission classifier and was never made, so left14's look shots (assignee filter popover, Settings > Notifications) have not been seen for the final code, and the new popover has no web reference.
 
 ## 2026-11-30: left13: box keys, code Copy, team colour, assignee counts, OneNote link-out, repeat stepping from the core (branch `rewrite/windows-left13`, from `rewrite/native` bac521a plus `rewrite/core-repeat` a31b61f)
 

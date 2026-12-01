@@ -26,16 +26,46 @@ internal sealed partial class TasksView
                 });
                 return true;
             }
+            case "Notebook":
+                FilterPopover.Show(Host.Overlay, anchor, new FilterPopoverSpec
+                {
+                    Id = "menu-notebook",
+                    Options = _source.Notebooks.Select(n => new PopOption(n.Id, n.Name, Id: "menu-notebook-" + n.Id)).ToList(),
+                    Get = () => s.Notebooks, Set = v => { s.Notebooks = v.ToHashSet(); Apply(); }, Not = () => s.NotebookNot, SetNot = v => { s.NotebookNot = v; if (s.Notebooks.Count > 0) Apply(); },
+                });
+                return true;
+            case "Section":
+                FilterPopover.Show(Host.Overlay, anchor, new FilterPopoverSpec
+                {
+                    Id = "menu-section", Options = SectionFilterRules.Options(_source.Notebooks),
+                    Get = () => s.Sections, Set = v => { s.Sections = v.ToHashSet(); Apply(); }, Not = () => s.SectionNot, SetNot = v => { s.SectionNot = v; if (s.Sections.Count > 0) Apply(); },
+                });
+                return true;
+            case "Without tags":
+            {
+                var tags = _source.Tags();
+                if (tags.Count == 0) return false;
+                FilterPopover.Show(Host.Overlay, anchor, new FilterPopoverSpec
+                {
+                    Id = "menu-notags",
+                    Options = tags.Select(t => new PopOption(t.Id, t.Name, Id: "menu-notag-" + t.Id)).ToList(),
+                    Get = () => s.TagsNone, Set = v => { s.TagsNone = v.ToHashSet(); Apply(); },
+                });
+                return true;
+            }
             case "Team":
             {
                 EnsureTeams();
                 var teams = _source.Teams();
                 var opts = new List<PopOption> { new("none", "No team", Id: "menu-team-none") };
-                opts.AddRange(teams.Select(t => new PopOption(t.Id, t.Label, Depth: 0, Id: "menu-team-" + t.Id)));
+                var members = (_teamDetails ?? Array.Empty<TeamDetail>()).ToDictionary(d => d.Id, d => d.MemberIds.Count);
+                opts.InsertRange(0, teams.Select(t => new PopOption(t.Id, t.Name, Sub: t.Depth > 0 ? t.Label : null, Depth: t.Depth, Parent: t.Depth > 0 ? t.ParentId : null,
+                    Hint: members.GetValueOrDefault(t.Id) is > 0 and var n ? n.ToString() : null, Id: "menu-team-" + t.Id)));
                 FilterPopover.Show(Host.Overlay, anchor, new FilterPopoverSpec
                 {
                     Id = "menu-team", Options = opts,
                     Get = () => s.Teams, Set = v => { s.Teams = v.ToHashSet(); Apply(); }, Not = () => s.TeamNot, SetNot = v => { s.TeamNot = v; if (s.Teams.Count > 0) Apply(); },
+                    CoverParents = () => s.IncludeSubteams,
                     SubteamsOffered = () => FilterPopoverRules.OffersSubteams(s.Teams, teams.Select(t => (t.Id, t.ParentId))),
                     Subteams = () => s.IncludeSubteams, SetSubteams = on => { s.IncludeSubteams = on; Apply(); },
                 });
@@ -47,6 +77,14 @@ internal sealed partial class TasksView
                     Id = "menu-priority",
                     Options = Enumerable.Range(1, 4).Select(n => new PopOption(n.ToString(), TaskViewState.PriorityLabel(n), Id: "menu-priority-" + n)).ToList(),
                     Get = () => s.Priority.Select(p => p.ToString()).ToList(), Set = v => { s.Priority = v.Select(int.Parse).ToHashSet(); Apply(); }, Not = () => s.PriorityNot, SetNot = v => { s.PriorityNot = v; if (s.Priority.Count > 0) Apply(); },
+                });
+                return true;
+            case "Source":
+                FilterPopover.Show(Host.Overlay, anchor, new FilterPopoverSpec
+                {
+                    Id = "menu-source",
+                    Options = new List<PopOption> { new("notes", "On pages", Id: "menu-source-notes"), new("standalone", "Standalone", Id: "menu-source-standalone") },
+                    Get = () => s.Source, Set = v => { s.Source = v.ToHashSet(); Apply(); }, Not = () => s.SourceNot, SetNot = v => { s.SourceNot = v; if (s.Source.Count > 0) Apply(); },
                 });
                 return true;
             case "Assignee":

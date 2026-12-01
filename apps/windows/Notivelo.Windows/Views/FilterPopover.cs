@@ -16,6 +16,8 @@ internal sealed class FilterPopoverSpec
     public required Func<IReadOnlyCollection<string>> Get { get; init; }
     /// <summary>Replace the ticked values; the caller saves and redraws the list.</summary>
     public required Action<IReadOnlyList<string>> Set { get; init; }
+    /// <summary>Whether a ticked parent covers the rows under it (Team: only with Include subteams on); null: it does.</summary>
+    public Func<bool>? CoverParents { get; init; }
     /// <summary>"Include subteams": shown when this says true.</summary>
     public Func<bool>? SubteamsOffered { get; init; }
     public Func<bool>? Subteams { get; init; }
@@ -98,6 +100,23 @@ internal static class FilterPopover
         }
         root.Children.Add(bulk);
         var list = new StackPanel();
+        // arrow keys walk the rows (Tab still reaches the buttons above): Down from the search box goes to the first row, Up from the first row to the search box
+        root.AddHandler(UIElement.KeyDownEvent, new Microsoft.UI.Xaml.Input.KeyEventHandler((_, e) =>
+        {
+            var name = e.Key switch { global::Windows.System.VirtualKey.Down => "Down", global::Windows.System.VirtualKey.Up => "Up", global::Windows.System.VirtualKey.Home => "Home", global::Windows.System.VirtualKey.End => "End", _ => "" };
+            if (name.Length == 0 || e.OriginalSource is TextBox && name is "Home" or "End") return;
+            var rows = list.Children.OfType<Button>().ToList();
+            var cur = Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(host.XamlRoot) is Button fb ? rows.IndexOf(fb) : -1;
+            if (cur < 0 && name == "Up") return;   // Up from the search box or the buttons above does nothing
+            var to = FilterPopoverRules.Step(rows.Count, cur, name);
+            if (to < 0)
+            {
+                if (name == "Up" && cur == 0 && root.Children.OfType<TextBox>().FirstOrDefault() is { } sb) { sb.Focus(FocusState.Keyboard); e.Handled = true; }
+                return;
+            }
+            rows[to].Focus(FocusState.Keyboard);
+            e.Handled = true;
+        }), true);
         var scroll = new ScrollViewer { MaxHeight = 240, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, Content = list };
         root.Children.Add(scroll);
         var subHost = new StackPanel();
@@ -109,8 +128,15 @@ internal static class FilterPopover
         {
             var ticked = spec.Get();
             var state = o.Group is { } g ? Left12Rules.TickState(g, ticked.ToHashSet()) : ticked.Contains(o.Value) ? "all" : "none";
+            var covered = state == "none" && query.Length == 0 && (spec.CoverParents?.Invoke() ?? true) && FilterPopoverRules.CoveredByParent(o, spec.Options, ticked);
             var box = new Border { Width = 16, Height = 16, CornerRadius = new CornerRadius(5), BorderThickness = new Thickness(1.5), VerticalAlignment = VerticalAlignment.Center };
-            if (state == "none") box.BorderBrush = B("BorderStrong");
+            if (state == "none" && !covered) box.BorderBrush = B("BorderStrong");
+            else if (covered)
+            {
+                var tone = spec.Not?.Invoke() == true ? B("Danger") : B("Accent");
+                box.Background = B("AccentSoft"); box.BorderBrush = tone;
+                box.Child = new Icon(spec.Not?.Invoke() == true ? "x" : "check", 11, tone) { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+            }
             else
             {
                 var not = spec.Not?.Invoke() == true;
@@ -135,6 +161,7 @@ internal static class FilterPopover
             };
             AutomationProperties.SetAutomationId(b, o.Id ?? spec.Id + "-" + o.Value);
             AutomationProperties.SetName(b, o.Label);
+            if (covered) { ToolTipService.SetToolTip(b, "Included with the one above"); AutomationProperties.SetItemStatus(b, "covered"); }
             b.Click += (_, _) =>
             {
                 var cur = spec.Get().ToHashSet();

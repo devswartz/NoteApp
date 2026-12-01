@@ -44,7 +44,7 @@ internal sealed partial class TasksView
         _source.LoadTaskTeams();
     }
 
-    private TaskContext Context() => new(_source.UserId, DateOnly.FromDateTime(DateTime.Now), _source.Members(), _source.Teams(), id => _source.PageTitleOf(id));
+    private TaskContext Context() => new(_source.UserId, DateOnly.FromDateTime(DateTime.Now), _source.Members(), _source.Teams(), id => _source.PageTitleOf(id), new TreeIndex(_source.Notebooks));
 
     // ---- the controls row: search, Mine/Everyone on Upcoming, the count and the conditions in words ----
 
@@ -305,9 +305,10 @@ internal sealed partial class TasksView
                 items.Add(MenuEntry.Label("Due"));
                 foreach (var d in Enum.GetValues<TaskDueFilter>()) items.Add(Pick(TaskViewState.DueLabel(d), s.Due == d, () => s.Due = d, "menu-due-" + d.ToString().ToLowerInvariant()));
                 items.Add(MenuEntry.Sep());
-                items.Add(MenuEntry.Label("Source"));
-                items.Add(Pick("On pages", s.Source.Contains("notes"), () => TaskViewState.Toggle(s.Source, "notes"), "menu-source-notes"));
-                items.Add(Pick("Standalone", s.Source.Contains("standalone"), () => TaskViewState.Toggle(s.Source, "standalone"), "menu-source-standalone"));
+                items.Add(new MenuEntry("Source", "chevron-right", () => ShowPopover("Source", anchor), Id: "menu-more-source"));
+                items.Add(new MenuEntry("Notebook", "chevron-right", () => ShowPopover("Notebook", anchor), Id: "menu-more-notebook"));
+                items.Add(new MenuEntry("Section", "chevron-right", () => ShowPopover("Section", anchor), Id: "menu-more-section"));
+                items.Add(new MenuEntry("Without tags", "chevron-right", () => { if (!ShowPopover("Without tags", anchor)) Host?.Toast("There are no tags yet.", false); }, Id: "menu-more-notags"));
                 break;
             case "Clear filters":
                 FilterPopover.Close(); s.ClearAll(); Apply();

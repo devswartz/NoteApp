@@ -292,6 +292,7 @@ internal sealed partial class PageView : ThemedControl
 
         var sv = new ScrollViewer { VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled, Content = article };
         _scroll = sv;
+        sv.ViewChanged += (_, _) => RefreshRail();   // the bars follow the heading in view
         if (_offset > 0)
         {
             var target = _offset;
