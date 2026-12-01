@@ -92,6 +92,13 @@ extension Shell {
     func checkStoreVersion() {
         guard !StoreVersion.checked else { return }
         StoreVersion.checked = true
+        #if os(macOS)
+        // A direct download updates itself (the Mac App Store and TestFlight builds get the banner below).
+        if !StoreVersion.fromStore {
+            Task { @MainActor in await SelfUpdater.shared.check(interactive: false) }
+            return
+        }
+        #endif
         Task { @MainActor [weak self] in
             guard let found = await StoreVersion.newer() else { return }
             self?.sticky("A new version is available", action: (label: "Update", run: { StoreVersion.openStore(found) }),

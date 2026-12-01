@@ -19,6 +19,12 @@ struct MacCommands: Commands {
 
     var body: some Commands {
         // App > Settings
+        // The direct-download build only (a build from the store updates through the store).
+        CommandGroup(after: .appInfo) {
+            if SelfUpdater.active {
+                Button("Check for Updates…") { Task { await SelfUpdater.shared.check(interactive: true) } }
+            }
+        }
         CommandGroup(replacing: .appSettings) {
             Button("Settings…") { bridge.openSettings() }.keyboardShortcut(",", modifiers: .command)
         }
