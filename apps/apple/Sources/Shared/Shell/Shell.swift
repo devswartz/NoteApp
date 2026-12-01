@@ -647,9 +647,9 @@ struct ToastView: View {
                         } label: {
                             Icon("x", 14, p.textInverse.color).padding(6)
                         }
+                        .buttonStyle(.plain)
                         .accessibilityLabel("Dismiss")
                     }
-                    .buttonStyle(.plain)
                 }
             }
             .padding(.vertical, 10)
