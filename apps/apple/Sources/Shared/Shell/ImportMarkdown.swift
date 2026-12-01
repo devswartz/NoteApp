@@ -27,7 +27,7 @@ enum MarkdownPicker {
     /// The text of a picked file: UTF-8 (a BOM is dropped), else whatever Foundation can read.
     static func read(_ url: URL) -> MarkdownFile? {
         guard let data = try? Data(contentsOf: url) else { return nil }
-        let text = String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self)
+        let text = String(data: data, encoding: .utf8) ?? String(data: data, encoding: .utf16) ?? String(decoding: data, as: UTF8.self)
         return MarkdownFile(name: url.lastPathComponent, text: text.hasPrefix("\u{FEFF}") ? String(text.dropFirst()) : text)
     }
 

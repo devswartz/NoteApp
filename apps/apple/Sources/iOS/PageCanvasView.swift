@@ -224,12 +224,12 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window == nil { PickMode.set(false) }   // the page closed: leave "Select lines"
+        if window == nil { PickMode.set(false); PageBottom.y = nil }   // the page closed: leave "Select lines"
     }
 
     override func layoutSubviews() {
         super.layoutSubviews()
-        if pickBar.superview != nil { pickBar.place(in: CGRect(origin: contentOffset, size: bounds.size)) }
+        placePickBar()
         if abs(bounds.width - laidOutWidth) > 0.5 {
             laidOutWidth = bounds.width
             relayout()
@@ -488,7 +488,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             maxX = max(maxX, frame.maxX)
             maxY = max(maxY, frame.maxY)
         }
-        PageBottom.y = stacked ? nil : Double(maxY - oy)
+        PageBottom.y = stacked || boxes.isEmpty ? nil : Double(maxY - oy)
         surface.separators = separators
         surface.separatorColor = palette.border
         surface.separatorInset = 20
@@ -520,6 +520,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     // MARK: Editing
 
     @objc private func tapped(_ tap: UITapGestureRecognizer) {
+        if pickBar.superview != nil, pickBar.frame.contains(tap.location(in: self)) { return }
         // With a pen tool chosen a finger only scrolls and zooms: it neither creates nor opens boxes.
         if InkTool.shared.inking { return }
         let p = tap.location(in: surface)
@@ -595,13 +596,19 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             pickBar.build(palette: palette)
             pickBar.onAction = { [weak self] in self?.pickAction($0) }
             if pickBar.superview == nil { addSubview(pickBar) }
-            pickBar.place(in: CGRect(origin: contentOffset, size: bounds.size))
+            placePickBar()
             bringSubviewToFront(pickBar)
             notify?("Tap lines to select them")
         } else {
             pickBar.removeFromSuperview()
             if let any = boxViews.values.first(where: { $0.editor != nil }) { PagePicks.clearAll(any) }
         }
+    }
+
+    /// The bar at the foot of the part of the page the keyboard leaves visible.
+    private func placePickBar() {
+        guard pickBar.superview != nil else { return }
+        pickBar.place(in: CGRect(x: contentOffset.x, y: contentOffset.y, width: bounds.width, height: max(bounds.height - contentInset.bottom, 100)))
     }
 
     /// A pick bar button: what the keys do while lines are picked.
@@ -1209,6 +1216,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         let overlap = hiding ? 0 : max(0, mine.maxY - end.minY)
         contentInset.bottom = overlap
         verticalScrollIndicatorInsets.bottom = overlap
+        placePickBar()
         if let box = editing { keepCaretVisible(box) }
     }
 
