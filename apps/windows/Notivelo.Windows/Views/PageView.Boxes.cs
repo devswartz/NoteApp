@@ -23,6 +23,7 @@ internal sealed partial class PageView
     private void Select(string? field)
     {
         if (field == _selectedBox) return;
+        FlushNudge();
         if (_selectedBox is { } old && _frames.TryGetValue(old, out var of)) of.SetSelected(false);
         _selectedBox = field is not null && _frames.ContainsKey(field) ? field : null;
         if (_selectedBox is { } now && _frames.TryGetValue(now, out var nf))
@@ -48,6 +49,7 @@ internal sealed partial class PageView
         if (e.Handled || PageId is null || BoxTextView.Focused is not null || e.OriginalSource is Microsoft.UI.Xaml.Controls.TextBox) return;
         var ctrl = Down(global::Windows.System.VirtualKey.Control);
         var shift = Down(global::Windows.System.VirtualKey.Shift);
+        if (_nudgePending is not null && e.Key is not (global::Windows.System.VirtualKey.Left or global::Windows.System.VirtualKey.Right or global::Windows.System.VirtualKey.Up or global::Windows.System.VirtualKey.Down)) FlushNudge();
         // the context-menu key or Shift+F10 opens the selected box's menu at its frame's top left
         if (_selectedBox is { } sb && (e.Key == global::Windows.System.VirtualKey.Application || (shift && e.Key == global::Windows.System.VirtualKey.F10))
             && _frames.TryGetValue(sb, out var fr))
@@ -64,7 +66,7 @@ internal sealed partial class PageView
         {
             e.Handled = true;
             nf.SetGeometry(to.X, to.Y, nf.BoxWidth);
-            _source.MoveBox(npid, nid, to.X, to.Y);
+            QueueNudge(npid, nid, to.X, to.Y);
             return;
         }
         // Tab and Shift+Tab move the selection to the next or previous box in reading order (the end of the page leaves the canvas as usual)

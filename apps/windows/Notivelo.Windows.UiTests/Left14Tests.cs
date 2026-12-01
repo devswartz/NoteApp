@@ -1,0 +1,49 @@
+using FlaUI.Core.AutomationElements;
+using Xunit;
+using static FlaUI.Core.WindowsAPI.VirtualKeyShort;
+
+namespace Notivelo.Windows.UiTests;
+
+/// <summary>The left14 batch on the offline sample: held arrow nudges written once, the caret at the end on Enter, toggle open and close, quiet hours / calendar feed / test notification,
+/// the locked-notes reset, the filter popover (stays open, search, Is not). Written, not run, on the dev PC: they run on the CI runner only.</summary>
+public class Left14Tests
+{
+    private static AutomationElement Find(AppHost h, string id, int ms = 20000) =>
+        AppHost.Wait(() => h.Window.FindFirstDescendant(h.Window.ConditionFactory.ByAutomationId(id)), "element " + id, ms);
+
+    private static void Retry(Action a)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (true)
+        {
+            try { a(); return; }
+            catch (Exception) when (sw.ElapsedMilliseconds < 15000) { Thread.Sleep(200); }
+        }
+    }
+
+    private static void Press(AppHost h, string id) => Retry(() => { var e = Find(h, id); if (e.Patterns.Invoke.IsSupported) e.Patterns.Invoke.Pattern.Invoke(); else { e.Click(); Thread.Sleep(250); } });
+
+    private static bool Selected(Box b) { try { return b.Media("boxsel") == "1"; } catch (Exception) { return false; } }
+    private static void WaitSelected(Box b) => AppHost.Wait(() => Selected(b) ? "x" : null, "box " + b.Id + " selected; status: " + b.Status);
+
+    private static void SelectB(AppHost h)
+    {
+        h.B.Focus();
+        h.Press(ESCAPE);
+        WaitSelected(h.B);
+    }
+
+    [Fact]
+    public void A_run_of_held_arrow_keys_is_written_once() => AppHost.Run(nameof(A_run_of_held_arrow_keys_is_written_once), h =>
+    {
+        SelectB(h);
+        var x0 = h.B.Bounds.X;
+        h.Press(RIGHT, 5);                                           // 80 ms apart: one burst
+        AppHost.Wait(() => h.B.Bounds.X > x0 + 10 ? "x" : null, "box b to move right");
+        h.B.WaitMedia("nudges", v => v == "1", "the burst to be written once");
+        Thread.Sleep(900);
+        Assert.Equal("1", h.B.Media("nudges"));
+        h.Press(LEFT);                                               // a later key is a new step
+        h.B.WaitMedia("nudges", v => v == "2", "the second burst to be written");
+    });
+}

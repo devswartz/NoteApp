@@ -28,7 +28,7 @@ internal sealed partial class PageView : ThemedControl
         KeyDown += OnPageKey;
         source.SetBoxTextProbe(field => _views.TryGetValue(field, out var v) ? v.AutomationText : "");
         Loaded += (_, _) => { _saveTimer.Start(); BoxTextView.Escaped += OnBoxEscaped; BoxTextView.FocusedStateChanged += FocusChanged; InkTool.Shared.Changed += OnInkTool; _source.CaretsChanged += OnCaretsChanged; BoxTextView.BlockMenuRequested += OnBlockMenu; Current = this; ShowCarets(); };
-        Unloaded += (_, _) => { _saveTimer.Stop(); BoxTextView.Escaped -= OnBoxEscaped; BoxTextView.FocusedStateChanged -= FocusChanged; InkTool.Shared.Changed -= OnInkTool; _source.CaretsChanged -= OnCaretsChanged; BoxTextView.BlockMenuRequested -= OnBlockMenu; _hoverTimer.Stop(); if (ReferenceEquals(Current, this)) Current = null; };
+        Unloaded += (_, _) => { FlushNudge(); _saveTimer.Stop(); BoxTextView.Escaped -= OnBoxEscaped; BoxTextView.FocusedStateChanged -= FocusChanged; InkTool.Shared.Changed -= OnInkTool; _source.CaretsChanged -= OnCaretsChanged; BoxTextView.BlockMenuRequested -= OnBlockMenu; _hoverTimer.Stop(); if (ReferenceEquals(Current, this)) Current = null; };
     }
 
     /// <summary>The page on screen, for the ribbon and the page-level undo keys.</summary>
@@ -41,6 +41,7 @@ internal sealed partial class PageView : ThemedControl
     /// isn't live, so the caller uses the box's own undo. The core notifies nothing, so every open view and the ink are read again.</summary>
     public bool? Undo(bool undo)
     {
+        FlushNudge();
         if (PageId is null || _source.PageUndo(PageId, undo) is not { } changed) return null;
         // the source raised Changed (boxes made, removed or moved are already shown); the text of every view and the ink are read again
         if (changed && PageId is not null && _source.GetPage(PageId) is { } page)
