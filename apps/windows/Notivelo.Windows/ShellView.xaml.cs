@@ -203,6 +203,20 @@ public sealed partial class ShellView : UserControl
     /// <summary>A reminder toast was tapped: Open task shows the task; Snooze moves the reminder (the core's snooze with a push's token, else this PC's toast).</summary>
     private async void OnReminderToast(Dictionary<string, string> args, IDictionary<string, string> input)
     {
+        // a server (WNS) toast: snooze needs no session, open goes to the path or the task
+        if (PushRules.Parse(args) is { } push)
+        {
+            if (push.Kind == PushToastKind.Snooze)
+            {
+                var err = await Task.Run(() => PushRegistration.Snooze(PushRegistration.ServerUrl, push.SnoozeToken!, push.Option!));
+                _host.Toast(err ?? "Snoozed", err is not null);
+                return;
+            }
+            MainWindow.Instance?.Activate();
+            if (PushRules.LinkOf(push.Url) is { } l && Notivelo.Windows.Text.Left12Rules.ParseLink(l) is { } parsed) FollowLink(parsed);
+            else if (push.TaskId is { Length: > 0 } id) _host.OpenTask(id);
+            return;
+        }
         var action = args.GetValueOrDefault("action", "open");
         if (action == "snooze")
         {

@@ -222,3 +222,58 @@ public class Left18LinkTests
         Assert.Equal("p3", l.Id);
     }
 }
+
+public class Left18PushTests
+{
+    [Fact]
+    public void A_snooze_button_reads_its_token_and_option()
+    {
+        var t = PushRules.Parse("action=snooze&option=1h&snoozeToken=abc%2Fdef");
+        Assert.Equal(PushToastKind.Snooze, t!.Kind);
+        Assert.Equal("abc/def", t.SnoozeToken);
+        Assert.Equal("1h", t.Option);
+        foreach (var o in new[] { "10m", "1h", "tomorrow" }) Assert.NotNull(PushRules.Parse("action=snooze&option=" + o + "&snoozeToken=t"));
+    }
+
+    [Theory]
+    [InlineData("action=snooze&option=2h&snoozeToken=t")]
+    [InlineData("action=snooze&option=10m")]
+    [InlineData("action=open")]
+    [InlineData("action=open&task=t1&token=x")]   // the app's own local toasts
+    [InlineData("")]
+    [InlineData(null)]
+    public void Anything_else_is_not_a_push_toast(string? args) => Assert.Null(PushRules.Parse(args));
+
+    [Fact]
+    public void An_open_toast_carries_a_path_and_or_a_task()
+    {
+        var t = PushRules.Parse("action=open&url=%2Fw%2Fws1%2Ftasks%2Ftoday%3Ftask%3Dt9&taskId=t9");
+        Assert.Equal(PushToastKind.Open, t!.Kind);
+        Assert.Equal("/w/ws1/tasks/today?task=t9", t.Url);
+        Assert.Equal("t9", t.TaskId);
+        Assert.Equal("https://app.notiveloapp.com/w/ws1/p/p3", PushRules.LinkOf("/w/ws1/p/p3"));
+        Assert.Null(PushRules.LinkOf("//evil.example/x"));
+        Assert.Null(PushRules.LinkOf("https://evil.example/x"));
+        Assert.Null(PushRules.LinkOf(null));
+    }
+
+    [Theory]
+    [InlineData("https://db5p.notify.windows.com/?token=abc", true)]
+    [InlineData("https://notify.windows.com/x", false)]
+    [InlineData("http://db5p.notify.windows.com/x", false)]
+    [InlineData("https://db5p.notify.windows.com:8443/x", false)]
+    [InlineData("https://u:p@db5p.notify.windows.com/x", false)]
+    [InlineData("https://evil.example/db5p.notify.windows.com", false)]
+    [InlineData(null, false)]
+    public void Only_a_wns_channel_uri_is_sent(string? uri, bool ok) => Assert.Equal(ok, PushRules.IsChannelUri(uri));
+
+    [Fact]
+    public void An_empty_or_bad_object_id_means_push_is_off()
+    {
+        Assert.Null(PushRules.ObjectId(""));
+        Assert.Null(PushRules.ObjectId(null));
+        Assert.Null(PushRules.ObjectId("not a guid"));
+        Assert.Null(PushRules.ObjectId("00000000-0000-0000-0000-000000000000"));
+        Assert.NotNull(PushRules.ObjectId(" 3f2504e0-4f89-11d3-9a0c-0305e82c3301 "));
+    }
+}

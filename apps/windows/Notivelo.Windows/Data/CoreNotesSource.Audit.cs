@@ -92,5 +92,12 @@ internal sealed partial class CoreNotesSource
             p.SharedOwnership.Select(w => w.Name).ToList(), p.LeftWorkspaces.Select(w => w.Name).ToList(), (int)p.PrivateNotebooks);
     });
 
-    public async Task<AccountResult<bool>> DeleteAccount(string password) => await Account(c => { c.DeleteAccount(password); return true; });
+    public async Task<AccountResult<bool>> DeleteAccount(string password) => await Account(c =>
+    {
+        var channel = PushRegistration.Uri;
+        PushRegistration.Unregister(c);   // the account's channel goes with it; put back when the deletion is refused (wrong password)
+        try { c.DeleteAccount(password); }
+        catch (Exception) { PushRegistration.Reregister(c, channel); throw; }
+        return true;
+    });
 }

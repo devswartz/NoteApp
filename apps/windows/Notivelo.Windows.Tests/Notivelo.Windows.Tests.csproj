@@ -30,6 +30,7 @@
     <Compile Include="..\Notivelo.Windows\Data\OfflineStart.cs" Link="Data\OfflineStart.cs" />
     <Compile Include="..\Notivelo.Windows\Data\TrayRules.cs" Link="Data\TrayRules.cs" />
     <Compile Include="..\Notivelo.Windows\Data\UpdateRules.cs" Link="Data\UpdateRules.cs" />
+    <Compile Include="..\Notivelo.Windows\Data\PushRules.cs" Link="Data\PushRules.cs" />
     <Compile Include="..\Notivelo.Windows\Data\HotkeyRules.cs" Link="Data\HotkeyRules.cs" />
     <Compile Include="..\Notivelo.Windows\Data\PrintContent.cs" Link="Data\PrintContent.cs" />
     <Compile Include="..\Notivelo.Windows\Data\PrintPlan.cs" Link="Data\PrintPlan.cs" />

@@ -241,7 +241,7 @@ internal sealed class AppSession
     public void SignOut()
     {
         var core = _core;
-        if (!Preview) { _ = Task.Run(() => { try { core.SignOut(); } catch { } }); CredentialStore.Delete(ServerUrl); AppSettings.ClearLastUser(ServerUrl); }
+        if (!Preview) { _ = Task.Run(() => { PushRegistration.Unregister(core); try { core.SignOut(); } catch { } }); CredentialStore.Delete(ServerUrl); AppSettings.ClearLastUser(ServerUrl); }
         EndSession(null);
     }
 
@@ -270,6 +270,7 @@ internal sealed class AppSession
         Source = new CoreNotesSource(this, user);
         Raise();
         Source.Start();
+        _ = PushRegistration.RegisterAsync(this);   // WNS channel, every launch (no-op without the Entra object id)
     }
 
     private void EndSession(string? message)

@@ -26,6 +26,8 @@
     <CodePage>65001</CodePage>
     <!-- The core's generated bindings (crates/nv-core/build-windows.sh) are compiled in; their warnings are not ours. -->
     <NoWarn>$(NoWarn);CS1591;CS8981;CS0108;CS0109;CS8618;CS0169;CS0649;CS8600;CS8601;CS8602;CS8603;CS8604;CS8625;CS8765;CS8767</NoWarn>
+    <!-- The Entra object id (service principal) for WNS push; empty: no push channel is requested. See docs/rewrite/status/notes/windows-store-identity.md. -->
+    <WnsEntraObjectId></WnsEntraObjectId>
     <NvCoreDir>$(MSBuildThisFileDirectory)..\..\..\target\windows\NotiveloCore\</NvCoreDir>
   </PropertyGroup>
 
@@ -44,6 +46,10 @@
   <PropertyGroup Condition="'$(Platform)' != 'ARM64'">
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
   </PropertyGroup>
+
+  <ItemGroup>
+    <AssemblyMetadata Include="WnsEntraObjectId" Value="$(WnsEntraObjectId)" />
+  </ItemGroup>
 
   <ItemGroup>
     <Manifest Include="$(ApplicationManifest)" />
