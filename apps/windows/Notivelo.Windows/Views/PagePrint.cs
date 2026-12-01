@@ -75,6 +75,7 @@ internal static class PagePrint
         global::Windows.Foundation.TypedEventHandler<GP.PrintManager, GP.PrintTaskRequestedEventArgs>? requested = null;
         try
         {
+            if (TestPath is null && await TextPdf.ShowPrintDialogAsync(host, job)) return;   // left20: real text through the system dialog (Save as PDF keeps selectable text); pictures only when that fails or the page has handwriting
             if (await RenderAsync(host, job) is not { } sheets) return;
             if (TestPath is { } path)
             {
