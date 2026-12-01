@@ -41,6 +41,7 @@ public sealed partial class MainWindow : Window
         else
         {
             _session = new AppSession();
+            Data.ErrorReporter.Install(_session);
             _session.Changed += ShowPhase;
             ShowPhase();
             _session.Restore();

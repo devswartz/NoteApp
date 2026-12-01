@@ -650,7 +650,7 @@ internal sealed partial class PageView : ThemedControl
         {
             if (box.Field is null) continue;
             wanted.Add(box.Field);
-            if (_views.ContainsKey(box.Field)) continue;
+            if (_views.TryGetValue(box.Field, out var kept)) { kept.Ruled = page.Rules != RuleLines.None; continue; }
             try
             {
                 var tasks = new BoxTasks(_source, DispatcherQueue, () => PageId);

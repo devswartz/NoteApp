@@ -51,6 +51,11 @@ internal sealed partial class PageView
     /// <summary>Scroll to the followed person's caret when it is not comfortably in view; stop when they are gone.</summary>
     private void FollowStep()
     {
+        try { FollowStepCore(); } catch (Exception) { /* the view is not in the tree yet: the next caret change tries again */ }
+    }
+
+    private void FollowStepCore()
+    {
         if (_followId is not { } id || PageId is null || _scroll is not { Content: UIElement content } sv) return;
         if (!FollowRules.Here(id, People.Select(p => p.Id))) { var name = _followName; StopFollow(); Host?.Toast(name + " left the page.", false); return; }
         var caret = _source.RemoteCarets(PageId).FirstOrDefault(c => c.UserId == id);

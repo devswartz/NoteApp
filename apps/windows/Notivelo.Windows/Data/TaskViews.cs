@@ -239,7 +239,7 @@ public static class TaskViewLogic
                 });
                 if (hit == s.AssigneeNot) return false;
             }
-            if (s.AssignedBy.Count > 0 && s.AssignedBy.Any(v => (v == "me" ? ctx.Me : v) == t.AssignedBy && t.AssignedBy is not null) == s.AssignedByNot) return false;
+            if (s.AssignedBy.Count > 0 && s.AssignedBy.Any(v => (v == "me" ? ctx.Me : v) is { } who && who == t.AssignedBy) == s.AssignedByNot) return false;
             if (s.Priority.Count > 0 && s.Priority.Contains(t.Priority) == s.PriorityNot) return false;
             switch (s.Due)
             {

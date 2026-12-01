@@ -252,7 +252,8 @@ internal sealed partial class BoxTextView : UserControl
     // ---- rule lines (left16): on a ruled page every line of text sits on the 28 pt grid, as the web's `.has-rules` sets it (canvas.css, ruleGrid.ts) ----
 
     /// <summary>The page has rule lines (set by the page): the layout puts every line on a whole 28 pt unit.</summary>
-    public bool Ruled { get; init; }
+    public bool Ruled { get => _ruled; set { if (_ruled == value) return; _ruled = value; if (_r is not null) { _textRev = ulong.MaxValue; Render(); } } }
+    private bool _ruled;
 
     private const double RuleUnit = PageSettingsRules.RuleUnit;
     /// <summary>A callout's padding above and below its text: none on a ruled page (its border takes no room).</summary>

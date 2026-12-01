@@ -70,6 +70,36 @@ internal sealed partial class CoreNotesSource
         catch (Exception e) { return new AccountResult<ExportedData>(Error: Said(e)); }
     }
 
+    // ---- export and import a workspace (left16) ----
+
+    public async Task<AccountResult<ExportedData>> ExportWorkspace()
+    {
+        if (_wsId is not { } ws) return new AccountResult<ExportedData>(Error: "Open a workspace first.");
+        try
+        {
+            var f = await _session.CallAsync(c => c.ExportWorkspace(ws));
+            return new AccountResult<ExportedData>(new ExportedData(f.Bytes, ExportRules.FileName(f.Filename)));
+        }
+        catch (OperationCanceledException) { return new AccountResult<ExportedData>(Error: "Cancelled."); }
+        catch (N.CoreException.Network) { return AccountResult<ExportedData>.Off(); }
+        catch (N.CoreException.Server s) { return new AccountResult<ExportedData>(Error: Said(s), Code: s.code); }
+        catch (Exception e) { return new AccountResult<ExportedData>(Error: Said(e)); }
+    }
+
+    public async Task<AccountResult<string>> ImportWorkspace(byte[] zip)
+    {
+        try
+        {
+            var made = await _session.CallAsync(c => c.ImportWorkspace(zip));
+            await ReloadWorkspacesAsync(made.WorkspaceId);
+            return new AccountResult<string>(made.Name);
+        }
+        catch (OperationCanceledException) { return new AccountResult<string>(Error: "Cancelled."); }
+        catch (N.CoreException.Network) { return AccountResult<string>.Off(); }
+        catch (N.CoreException.Server s) { return new AccountResult<string>(Error: Said(s), Code: s.code); }
+        catch (Exception e) { return new AccountResult<string>(Error: Said(e)); }
+    }
+
     // ---- a page in the Trash: read-only ----
 
     /// <summary>The workspace's trashed pages (id to title) as the last stored tree listed them.</summary>

@@ -101,6 +101,8 @@ internal sealed partial class SettingsView
         more.Children.Add(create);
         p.Children.Add(Card(more).With(c => c.Margin = new Thickness(0, 16, 0, 0)));
 
+        p.Children.Add(WorkspaceDataCard());
+
         if (Notivelo.Windows.Text.OneNoteLinkRules.Offered(role) && _source.CurrentWorkspaceId is not null)
         {
             var imp = new StackPanel { Spacing = 10 };

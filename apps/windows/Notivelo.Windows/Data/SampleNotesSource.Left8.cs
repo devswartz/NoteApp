@@ -34,6 +34,19 @@ public sealed partial class SampleNotesSource
         return Tsk.FromResult(new AccountResult<ExportedData>(new ExportedData(zip, ExportRules.FileName("Notivelo data - Demo User.zip"))));
     }
 
+    // ---- export and import a workspace (left16) ----
+
+    public Task<AccountResult<ExportedData>> ExportWorkspace() =>
+        Tsk.FromResult(new AccountResult<ExportedData>(new ExportedData(new byte[] { 0x50, 0x4B, 0x05, 0x06, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0 }, ExportRules.FileName("Notivelo workspace - Demo.zip"))));
+
+    public async Task<AccountResult<string>> ImportWorkspace(byte[] zip)
+    {
+        // the sample takes any zip (it starts with PK) and makes a workspace of it
+        if (zip.Length < 4 || zip[0] != 0x50 || zip[1] != 0x4B) return new AccountResult<string>(Error: "That file is not a Notivelo export.");
+        var err = await CreateWorkspace("Imported workspace");
+        return err is null ? new AccountResult<string>("Imported workspace") : new AccountResult<string>(Error: err);
+    }
+
     // ---- a page in the Trash ----
 
     private readonly Dictionary<string, NotePage> _trashedPages = new();

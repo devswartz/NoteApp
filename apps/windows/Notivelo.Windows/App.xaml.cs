@@ -18,7 +18,9 @@ public partial class App : Application
         UnhandledException += (_, e) =>
         {
             try { File.WriteAllText(Path.Combine(Path.GetTempPath(), "notivelo-crash.log"), e.Exception.ToString()); } catch { }
+            Data.ErrorReporter.Report("error", e.Exception);   // PARITY 72: the server logs it (once someone is signed in)
         };
+        Data.ErrorReporter.Install(null);
     }
 
     protected override void OnLaunched(LaunchActivatedEventArgs args)

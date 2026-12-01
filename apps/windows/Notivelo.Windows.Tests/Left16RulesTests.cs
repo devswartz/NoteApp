@@ -124,4 +124,40 @@ public class Left16RulesTests
         Assert.True(FollowRules.Here("u2", new[] { "u1", "u2" }));
         Assert.False(FollowRules.Here("u3", new[] { "u1", "u2" }));
     }
+
+    [Fact]
+    public void Assigned_by_is_not_keeps_unassigned_tasks()
+    {
+        var tasks = new[] { Fact("a", "me"), Fact("c", null) };
+        var s = new TaskViewState { AssignedByNot = true };
+        s.AssignedBy.Add("me");
+        Assert.Equal("c", TaskViewLogic.Filter(tasks, s, Ctx).Single().Item.Id);
+    }
+
+    [Fact]
+    public void Error_reports_are_throttled_scrubbed_and_skip_noise()
+    {
+        var now = new DateTime(2026, 12, 1, 10, 0, 0, DateTimeKind.Utc);
+        var gate = new ErrorReportRules.Throttle(() => now);
+        Assert.True(gate.Allow("boom", "at A"));
+        Assert.False(gate.Allow("boom", "at A"));
+        for (var i = 0; i < 4; i++) Assert.True(gate.Allow("m" + i, null));
+        Assert.False(gate.Allow("another", null));
+        now = now.AddSeconds(61);
+        Assert.True(gate.Allow("another", null));
+        Assert.True(ErrorReportRules.Ignore("  "));
+        Assert.True(ErrorReportRules.Ignore("The operation was canceled.", new OperationCanceledException()));
+        Assert.False(ErrorReportRules.Ignore("NullReferenceException: x"));
+        Assert.Equal(@"at ~\app", ErrorReportRules.Scrub(@"at C:\Users\Ann\app", @"C:\Users\Ann"));
+        Assert.Equal(500, ErrorReportRules.Cut(new string('x', 900), 500)!.Length);
+    }
+
+    [Fact]
+    public void A_workspace_import_is_checked_before_it_is_sent()
+    {
+        Assert.Null(WorkspaceDataRules.ImportProblem("a.zip", 10));
+        Assert.NotNull(WorkspaceDataRules.ImportProblem("a.txt", 10));
+        Assert.NotNull(WorkspaceDataRules.ImportProblem("a.zip", 0));
+        Assert.NotNull(WorkspaceDataRules.ImportProblem("a.zip", 101L * 1024 * 1024));
+    }
 }

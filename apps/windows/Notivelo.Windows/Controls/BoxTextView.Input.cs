@@ -91,7 +91,7 @@ internal sealed partial class BoxTextView
         _root.PointerPressed += OnPointerPressed;
         _root.PointerMoved += OnPointerMoved;
         _root.PointerReleased += OnPointerReleased;
-        _root.PointerCaptureLost += (_, _) => { _dragging = false; _rz = null; _colDrag = null; };
+        _root.PointerCaptureLost += (_, _) => { _dragging = false; _rz = null; if (_colDrag is not null) { _colDrag = null; _textRev = ulong.MaxValue; Render(); } };
         CharacterReceived += OnCharacter;
         Unloaded += (_, _) => { StopBlink(); HideMenu(); HideFloatingBar(); if (LastFocused == this) LastFocused = null; if (Focused == this) { Focused = null; FocusedStateChanged?.Invoke(); } };
         SizeChanged += (_, _) => NotifyLayout();
