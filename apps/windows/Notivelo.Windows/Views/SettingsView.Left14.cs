@@ -64,7 +64,7 @@ internal sealed partial class SettingsView
             AutomationProperties.SetAutomationId(end, "settings-quiet-end-" + id); AutomationProperties.SetName(end, "Quiet hours end for " + w.Name);
             var dash = Ui.Text("–", 14, B("TextMuted")); dash.VerticalAlignment = VerticalAlignment.Center;
             line.Children.Add(on); line.Children.Add(start); line.Children.Add(dash); line.Children.Add(end);
-            var shown = true;
+            var shown = true; string? sent = null;
             void Show(QuietWindow? q)
             {
                 shown = false;
@@ -85,7 +85,7 @@ internal sealed partial class SettingsView
                 if (!shown || NotificationExtrasRules.Find(list, id) is not { } cur) return;
                 var s = AccountRules.NormalizeTime(start.Text); var e = AccountRules.NormalizeTime(end.Text);
                 if (s is null || e is null) { Say(status, "Quiet hours need times like 22:00.", B("Danger")); Show(cur); return; }
-                if (s != cur.Start || e != cur.End) await Save(s, e);
+                if ((s != cur.Start || e != cur.End) && sent != s + e) { sent = s + e; await Save(s, e); sent = null; }
             }
             on.Toggled += async (_, _) =>
             {

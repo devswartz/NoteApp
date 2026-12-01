@@ -103,6 +103,7 @@ internal sealed partial class PageView : ThemedControl
 
     public void SetPage(string? id)
     {
+        FlushNudge();
         if (id != PageId) { _offset = 0; DisposeViews(); }
         PageId = id;
         Rebuild();
@@ -111,6 +112,7 @@ internal sealed partial class PageView : ThemedControl
     /// <summary>Rebuild for new data, keeping the scroll position (live pages change under the reader).</summary>
     public void Refresh()
     {
+        FlushNudge();
         var tasksChanged = _source.TasksVersion != _tasksSeen;
         _tasksSeen = _source.TasksVersion;
         if (_scroll is not null && PageId is not null)
@@ -863,7 +865,7 @@ internal sealed partial class PageView : ThemedControl
                 if (_surface is null || !e.GetCurrentPoint(el).Properties.IsLeftButtonPressed) return;
                 BoxTextView.CloseLinkEditor();
                 if (f.Box?.Field is { } sel) Select(sel);
-                start = e.GetCurrentPoint(_surface).Position; orig = (f.X, f.Y, f.BoxWidth); moved = false;
+                FlushNudge(); start = e.GetCurrentPoint(_surface).Position; orig = (f.X, f.Y, f.BoxWidth); moved = false;
                 el.CapturePointer(e.Pointer); _dragging = f; e.Handled = true;
             };
             el.PointerMoved += (_, e) =>

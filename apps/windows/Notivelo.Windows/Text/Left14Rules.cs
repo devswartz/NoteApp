@@ -24,3 +24,31 @@ internal static class ToggleRules
 
     public static string MenuText(bool open) => open ? "Collapse toggle" : "Expand toggle";
 }
+
+/// <summary>One row of a filter popover (the web's FilterChips <c>Option</c>): a value to tick, or a caption (<see cref="Heading"/>), or a team heading that ticks its people (<see cref="Group"/>).</summary>
+public sealed record PopOption(string Value, string Label, string? Sub = null, int Depth = 0, bool Heading = false, IReadOnlyList<string>? Group = null, string? Hint = null, string? Id = null);
+
+/// <summary>The filter popover's rules: what it says about the ticked values and what "Select all" does (the web's KindMenu).</summary>
+internal static class FilterPopoverRules
+{
+    /// <summary>The distinct values a person can tick (not captions, not team headings), first row of each value.</summary>
+    public static IReadOnlyList<PopOption> Pickable(IEnumerable<PopOption> options) =>
+        options.Where(o => !o.Heading && o.Group is null).GroupBy(o => o.Value).Select(g => g.First()).ToList();
+
+    /// <summary>"None selected", "3 selected" or, for an "is not" filter, "3 left out".</summary>
+    public static string Count(int n, bool not) => n == 0 ? "None selected" : $"{n} {(not ? "left out" : "selected")}";
+
+    /// <summary>The ticked values with everything listed ticked too.</summary>
+    public static IReadOnlyList<string> SelectAll(IEnumerable<string> current, IEnumerable<PopOption> shown) =>
+        current.Concat(Pickable(shown).Select(o => o.Value)).Distinct().ToList();
+
+    /// <summary>"Select all" does nothing once every listed value is ticked (or none is listed).</summary>
+    public static bool CanSelectAll(IReadOnlyCollection<string> current, IEnumerable<PopOption> shown)
+    {
+        var pick = Pickable(shown);
+        return pick.Count > 0 && !pick.All(o => current.Contains(o.Value));
+    }
+
+    /// <summary>Include subteams is offered once a ticked team has subteams (the web's hasSubteams).</summary>
+    public static bool OffersSubteams(IReadOnlyCollection<string> ticked, IEnumerable<(string Id, string? ParentId)> teams) => teams.Any(t => t.ParentId is not null && ticked.Contains(t.ParentId));
+}
