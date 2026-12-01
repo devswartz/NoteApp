@@ -309,26 +309,32 @@ struct SecuritySettings: View {
                 #endif
             }
         }
-        #if os(iOS)
         SettingsCard(title: "This device") {
-            SettingsRow(title: "Lock with \(lockMethod)",
-                        detail: AppLock.method == nil ? "Set up Face ID, a fingerprint or a passcode on this device to use this."
-                            : "Asks to unlock when the app opens or has been in the background for more than a minute.") {
+            SettingsRow(title: "Lock with \(lockMethod)", detail: lockDetail) {
                 Toggle("Lock with \(lockMethod)", isOn: Binding(get: { appLock.enabled }, set: { setAppLock($0) }))
                     .labelsHidden().tint(p.accentSolid.color)
                     .disabled(AppLock.method == nil || lockBusy)
             }
             if let lockError { Text(lockError).font(.web(12.5)).foregroundStyle(p.danger.color).padding(.top, 8) }
         }
-        #endif
     }
 
-    #if os(iOS)
     @State private var appLock = AppLock.shared
     @State private var lockBusy = false
     @State private var lockError: String?
-    @State private var faceOn = false
+    #if os(macOS)
+    private var lockMethod: String { AppLock.method ?? "Touch ID" }
+    private var lockDetail: String {
+        AppLock.method == nil ? "Set up Touch ID or a password on this Mac to use this."
+            : "Asks to unlock when the app opens, when the Mac sleeps or locks, and when the app has been hidden for more than a minute."
+    }
+    #else
     private var lockMethod: String { AppLock.method ?? "Face ID" }
+    private var lockDetail: String {
+        AppLock.method == nil ? "Set up Face ID, a fingerprint or a passcode on this device to use this."
+            : "Asks to unlock when the app opens or has been in the background for more than a minute."
+    }
+    #endif
 
     private func setAppLock(_ on: Bool) {
         lockBusy = true
@@ -338,6 +344,9 @@ struct SecuritySettings: View {
             lockError = problem
         }
     }
+
+    #if os(iOS)
+    @State private var faceOn = false
 
     /// "Use Face ID for locked notes": on after the password unlock has made a device secret, off removes it here and on the server.
     private func faceRow(_ p: Palette) -> some View {

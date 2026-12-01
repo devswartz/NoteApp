@@ -217,7 +217,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | One password unlocks all locked pages on the device; keepalive / auto-lock | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `/locked-notes/unlock`, `/keepalive` |
 | Face ID / Touch ID / fingerprint unlock (device registration) | ● ✓ | ● ✓ | ○ | ○ | ● | ○ | `/locked-notes/devices`; Face ID untested on device |
 | Settings → Security → Locked notes: create / change password, biometrics on/off, reset with sign-in password + code | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | reset by emailed code and the biometric devices list built (round 39) |
-| App lock with Face ID / fingerprint | ● ✓ | ● ✓ | ○ | ○ | ● | ○ | `AppLockSettings.tsx`, ⌘K → Lock app |
+| App lock with Face ID / fingerprint | ● ✓ | ● ✓ | ○ ✓ | ○ | ● | ○ | `AppLockSettings.tsx`, ⌘K → Lock app; Mac (left18, native only, beyond today's Tauri app): Settings > Security > This device "Lock with Touch ID" (LocalAuthentication, Touch ID or the Mac password); asks at launch, locks at once on sleep / screen lock / user switch, and after the app was hidden over a minute |
 
 ## 12. Offline and caching
 

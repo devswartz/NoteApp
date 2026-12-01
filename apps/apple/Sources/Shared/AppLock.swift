@@ -1,12 +1,19 @@
 import LocalAuthentication
 import Observation
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 // The optional app lock (src/components/shell/AppLockSettings.tsx, platform.appLock in src/platform/capacitor.ts):
 // Settings > Security > This device > "Lock with Face ID". When on, the app asks to unlock when it opens and when it has
 // been in the background for more than a minute (RELOCK_AFTER_MS), and a cover hides the page in the app switcher.
 // Unlocking is the device's own check: Face ID or Touch ID, then the passcode.
+// The Mac (native only: today's Tauri app has no app lock): "Lock with Touch ID" asks when the app opens, at once when the
+// Mac sleeps, its screen sleeps or locks or another user takes over, and when the app was hidden (Command-H) for more than a
+// minute. Switching to another app does not lock, and no cover shows then (a desktop keeps its windows visible).
 
 @Observable
 final class AppLock {
@@ -39,7 +46,11 @@ final class AppLock {
             default: return "Biometrics"
             }
         }
+        #if os(macOS)
+        return LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) ? "Password" : nil
+        #else
         return LAContext().canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) ? "Passcode" : nil
+        #endif
     }
 
     /// Ask the device to unlock; `done` gets whether it worked (on the main thread).
@@ -78,6 +89,30 @@ final class AppLock {
         }
     }
 
+    /// Lock at once (the Mac sleeping or its screen locking; the palette's "Lock app").
+    func lockNow() {
+        guard enabled else { return }
+        locked = true
+        leftAt = nil
+    }
+
+    #if os(macOS)
+    /// The app was hidden (Command-H).
+    func hidden() {
+        guard enabled, leftAt == nil else { return }
+        leftAt = Date()
+    }
+
+    /// The app is in front again: lock when it was hidden for more than a minute, and ask.
+    func shown() {
+        guard enabled else { return }
+        if let at = leftAt, Date().timeIntervalSince(at) > Self.relockAfter { locked = true }
+        let wasAway = leftAt != nil
+        leftAt = nil
+        if locked && wasAway { unlock() }
+    }
+    #endif
+
     func scene(_ phase: ScenePhase) {
         guard enabled else { return }
         switch phase {
@@ -103,7 +138,11 @@ struct AppLockOverlay: ViewModifier {
 
     private var showing: Bool {
         if LookData.state == "app-lock" { return true }
+        #if os(macOS)
+        return lock.enabled && lock.locked
+        #else
         return lock.enabled && (lock.locked || scenePhase != .active)
+        #endif
     }
 
     func body(content: Content) -> some View {
@@ -111,10 +150,19 @@ struct AppLockOverlay: ViewModifier {
             .overlay {
                 if showing { cover }
             }
+            #if os(macOS)
+            .modifier(MacLockEvents(lock: lock))
+            #else
             .onChange(of: scenePhase) { _, phase in lock.scene(phase) }
+            #endif
             .onChange(of: showing) { _, on in
-                // Put the keyboard away so it does not stay over the cover.
-                if on { UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil) }
+                // Put the keyboard away (the text field's focus) so typing does not go on under the cover.
+                guard on else { return }
+                #if canImport(UIKit)
+                UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+                #else
+                NSApp.keyWindow?.makeFirstResponder(nil)
+                #endif
             }
             .onAppear { if lock.locked && lock.enabled && LookData.state != "app-lock" && scenePhase == .active { lock.unlock() } }
     }
@@ -133,7 +181,7 @@ struct AppLockOverlay: ViewModifier {
                 }
                 Button { lock.unlock() } label: {
                     HStack(spacing: 6) {
-                        Icon(method == "Face ID" ? "scan-face" : "fingerprint-pattern", 16, .white)
+                        Icon(method == "Face ID" || method == "Optic ID" ? "scan-face" : "fingerprint-pattern", 16, .white)
                         Text("Unlock").font(.web(14, 500)).foregroundStyle(.white)
                     }
                     .padding(.horizontal, 18).frame(height: 38)
@@ -145,3 +193,25 @@ struct AppLockOverlay: ViewModifier {
         }
     }
 }
+
+#if os(macOS)
+/// The Mac's lock moments (see the top of this file).
+private struct MacLockEvents: ViewModifier {
+    let lock: AppLock
+
+    func body(content: Content) -> some View {
+        let ws = NSWorkspace.shared.notificationCenter
+        content
+            .onReceive(ws.publisher(for: NSWorkspace.willSleepNotification)) { _ in lock.lockNow() }
+            .onReceive(ws.publisher(for: NSWorkspace.screensDidSleepNotification)) { _ in lock.lockNow() }
+            .onReceive(ws.publisher(for: NSWorkspace.sessionDidResignActiveNotification)) { _ in lock.lockNow() }
+            .onReceive(DistributedNotificationCenter.default().publisher(for: Notification.Name("com.apple.screenIsLocked"))) { _ in lock.lockNow() }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didHideNotification)) { _ in lock.hidden() }
+            .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                lock.shown()
+                // After a sleep or screen lock: ask once the app is in front again.
+                if lock.locked { lock.unlock() }
+            }
+    }
+}
+#endif
