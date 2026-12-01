@@ -109,7 +109,9 @@ enum Minisign {
     }
 
     /// Returns when `data` carries a valid signature from `key` (default: the embedded one); throws why not.
-    static func verify(_ data: Data, signature: String, key: String = publicKey) throws {
+    /// Returns the signed trusted comment (timestamp, file name, version).
+    @discardableResult
+    static func verify(_ data: Data, signature: String, key: String = publicKey) throws -> String {
         guard Blake2b.selfTestPasses else { throw Failure.malformed }
         guard let keyLines = lines(ofBase64: key), keyLines.count >= 2, let keyBytes = Data(base64Encoded: keyLines[1]),
               keyBytes.count == 42, String(decoding: keyBytes.prefix(2), as: UTF8.self) == "Ed",
@@ -129,6 +131,7 @@ enum Minisign {
         // The trusted comment (timestamp, file, version) is signed too: signature then comment.
         let comment = Data(sigLines[2].dropFirst("trusted comment: ".count).utf8)
         guard publicKey.isValidSignature(global, for: signed + comment) else { throw Failure.badSignature }
+        return String(decoding: comment, as: UTF8.self)
     }
 }
 
@@ -201,10 +204,13 @@ final class SelfUpdater {
         let signature: String
     }
 
-    /// The updater runs in this build: a direct download (no store receipt), signed by a team, not a preview or look run.
+    /// The updater runs in this build: a direct download (no store receipt) that is not sandboxed (a sandboxed app cannot replace
+    /// itself, so the App Sandbox build stays inert until main publishes an unsandboxed Developer ID build), not a preview or look run.
+    /// Cheap: the signing team is read later, off the main thread (`check`).
     nonisolated static var active: Bool {
-        !StoreVersion.fromStore && LookData.state == nil && !UserDefaults.standard.bool(forKey: "previewSignedIn")
-            && Bundle.main.bundleURL.pathExtension == "app" && UpdateProcess.teamID != nil
+        ProcessInfo.processInfo.environment["APP_SANDBOX_CONTAINER_ID"] == nil
+            && !StoreVersion.fromStore && LookData.state == nil && !UserDefaults.standard.bool(forKey: "previewSignedIn")
+            && Bundle.main.bundleURL.pathExtension == "app"
     }
 
     private static var currentVersion: String {
@@ -214,7 +220,8 @@ final class SelfUpdater {
     /// Look for an update; with `interactive` (the menu item) say when there is none or when it can't be checked.
     func check(interactive: Bool) async {
         guard !busy else { return }
-        guard Self.active else {
+        let team = Self.active ? await Task.detached { UpdateProcess.teamID }.value : nil
+        guard team != nil else {
             if interactive { notify("Automatic updates aren’t set up for this build.") }
             return
         }
@@ -272,10 +279,13 @@ final class SelfUpdater {
         // Read into memory (not mapped, so the file can't change under the check); the hash and the copy run off the main thread.
         let archive = work.appendingPathComponent("update.tar.gz")
         let signature = offer.signature
+        let offered = offer.version
         do {
             try await Task.detached {
                 let bytes = try Data(contentsOf: file)
-                try Minisign.verify(bytes, signature: signature)
+                let comment = try Minisign.verify(bytes, signature: signature)
+                // Rollback guard: the signed comment must name the offered version (an old signed archive can not be replayed).
+                guard comment.components(separatedBy: .whitespaces).contains("version:\(offered)") else { throw Minisign.Failure.badSignature }
                 // 2. Unpack the verified bytes (written again into the private folder, so what is unpacked is what was checked).
                 try bytes.write(to: archive)
             }.value
