@@ -37,3 +37,5 @@ The app's data (`%LOCALAPPDATA%\Notivelo`) and the sign-in kept in the Credentia
 - The identity name is the Store identity `DevonSwartzentruber.Notivelo`, but this package is unsigned and carries the extra OID in its Publisher, so it is not the Store package: it cannot be installed next to a signed or Store build (same name, different Publisher), and it cannot be signed afterwards without changing the Publisher (remove the OID, sign with a certificate whose subject is exactly the Publisher). Builds from before 2026-12-01 used `Notivelo.Windows.Dev`: remove that one first.
 - The version is `0.0.1.0` for every build, so remove the old copy before installing a new one.
 - This was set up from the documented behaviour of `-AllowUnsigned` and the Publisher OID; it has not been tried on a PC yet.
+
+The Store identity (name, publisher) is edited in `apps/windows/Notivelo.Identity.props` only.
