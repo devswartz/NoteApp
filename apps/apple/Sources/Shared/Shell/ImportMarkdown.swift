@@ -124,6 +124,29 @@ extension Shell {
         }
     }
 
+    /// The Notes ribbon's Import > "From OneNoteâ€¦". The web opens its workspace settings, where the OneNote importer is
+    /// (Microsoft sign-in, notebook picker, progress, cancel); that sign-in ends on the web page, so the native app opens
+    /// the same settings page in the browser.
+    func importFromOneNote(_ session: SessionModel) {
+        menu = nil
+        if session.preview {
+            notYet("Import from OneNote")
+            return
+        }
+        guard let ws = session.workspaceId, session.canEditTree else {
+            say("You can only view this workspace.")
+            return
+        }
+        let id = ws.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ws
+        guard let url = URL(string: session.serverURL + "/w/" + id + "/settings?s=workspace") else { return }
+        #if canImport(UIKit)
+        UIApplication.shared.open(url)
+        #else
+        NSWorkspace.shared.open(url)
+        #endif
+        say("Opening OneNote import in your browser")
+    }
+
     /// Wait (up to 15 s) for the new page to be on screen and live, then import into it.
     private func importWhenOpen(_ id: String, _ files: [MarkdownFile], _ session: SessionModel, tries: Int) {
         if let live = openLive, live.pageId == id, live.state == .live {

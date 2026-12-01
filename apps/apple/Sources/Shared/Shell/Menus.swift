@@ -674,6 +674,7 @@ struct MenuLayer: View {
     /// OneNote importer lives; native: in the browser, as the Microsoft sign-in ends there).
     private func notesImportMenu(_ p: Palette) -> some View {
         MenuCard(palette: p, width: 200) {
+            MenuItem(palette: p, title: "From OneNoteâ€¦") { shell.importFromOneNote(session) }
             MenuItem(palette: p, title: "Markdown filesâ€¦") {
                 shell.importMarkdownToNewPage(in: notesRibbonSection(session.shownTree, shell), session)
             }
