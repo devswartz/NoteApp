@@ -139,7 +139,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Save as template (workspace or private; per section) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `TemplateDialog.tsx`, `POST /pages/:id/templates`; native: "Available in" section list in Save as template and "Available in…" on a saved template (round 37, compiled only) |
 | Tasks in a template become new tasks; attachments copied | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `POST /templates/:id/use` |
 | Rename / delete template (creator or admin) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
-| `{date}`, `{time}` placeholders | ● | ● | ● | ● ✓ | ● | ● | |
+| `{date}`, `{time}` placeholders | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | native: filled in the name and text of built-in templates (`insertTemplateContent` with date and time) and by the server for saved ones; the Save as template dialog says so (left9, ticked left14) |
 | Default template per section (inherited by subsections) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `PUT /sections/:id/default-template` |
 | New page from template (ribbon, section menu) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
 
