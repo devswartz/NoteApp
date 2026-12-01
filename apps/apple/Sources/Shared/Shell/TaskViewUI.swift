@@ -170,21 +170,34 @@ struct TaskFilterMenu: View {
         }
     }
 
+    private func openCounts() -> [String: Int] {
+        var open: [String: Int] = [:]
+        for t in session.tasks where !t.done {
+            if let who = t.assigneeId { open[who, default: 0] += 1 }
+        }
+        return open
+    }
+
+    private func countHint(_ n: Int) -> String? { n > 0 ? String(n) : nil }
+
     /// Everyone under their team (a heading ticks or clears the team's people), those in no team last, as the web's filter.
     @ViewBuilder
     private func assigneeGroups(_ p: Palette, _ tv: TaskViewState) -> some View {
         let byId = Dictionary(session.members.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        // Open tasks per person (the web's hint on the right; a team heading counts its people's).
+        let open = openCounts()
         ForEach(AssigneeGroups.group(teams: session.teams, people: session.members)) { g in
             let headed = !g.name.isEmpty
             if headed {
                 let tick = AssigneeGroups.tick(g.all, tv.assignee)
-                MenuItem(palette: p, title: g.name, dot: g.color, checked: tick == .all, indent: CGFloat(g.depth) * 12, partial: tick == .some) {
+                MenuItem(palette: p, title: g.name, hint: countHint(g.all.reduce(0) { $0 + (open[$1] ?? 0) }), dot: g.color, checked: tick == .all,
+                         indent: CGFloat(g.depth) * 12, partial: tick == .some) {
                     tv.assignee = AssigneeGroups.toggled(g.all, tv.assignee)
                 }
             }
             ForEach(g.direct, id: \.self) { id in
                 if let m = byId[id] {
-                    MenuItem(palette: p, title: m.name, dot: m.color, checked: tv.assignee.contains(m.id),
+                    MenuItem(palette: p, title: m.name, hint: countHint(open[m.id] ?? 0), dot: m.color, checked: tv.assignee.contains(m.id),
                              indent: headed ? CGFloat(g.depth + 1) * 12 : 0) { toggle(&tv.assignee, m.id) }
                 }
             }
