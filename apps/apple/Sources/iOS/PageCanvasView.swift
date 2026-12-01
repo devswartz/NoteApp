@@ -1317,7 +1317,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     private func runLookIfAsked() {
         if LookData.state == "cursors" { runLookCursors(); return }
         guard !lookDone, UserDefaults.standard.bool(forKey: "previewSignedIn"),
-              let state = LookData.state, ["edit-caret", "ribbon-page-active", "edit-selection", "slash-menu", "edit-new-box", "edit-link", "box-selected", "table-tools", "picks", "block-drop"].contains(state) else { return }
+              let state = LookData.state, ["edit-caret", "ribbon-page-active", "edit-selection", "slash-menu", "edit-new-box", "edit-link", "box-selected", "table-tools", "code-language", "picks", "block-drop"].contains(state) else { return }
         if state == "box-selected" {
             // A box selected as a whole (no caret): the accent outline, as after a click on its top bar.
             guard let view = boxViews.values.first(where: { $0.shownText.contains("Box c") }) else { return }
@@ -1368,6 +1368,13 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                         EditorFocus.shared.run("insertTable", ["rows": 3, "cols": 3, "header": true])
                         if self.stacked { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { EditorFocus.shared.onTableMenu?() } }
+                    }
+                }
+                if state == "code-language" {
+                    // "Box c" turned into a code block, the caret in it, the language menu open (the web's select).
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                        EditorFocus.shared.run("toggleCodeBlock")
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { EditorFocus.shared.onCodeMenu?() }
                     }
                 }
                 if state == "picks" {
