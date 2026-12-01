@@ -41,6 +41,30 @@ public class Left15RulesTests
         Assert.False(s.IsOn("notags"));
     }
 
+    internal static readonly Notebook[] Books =
+    {
+        new("nb1", "Work", "W", "#000", false, new Section[] { new("s1", "Plans", "#000", new[] { new PageSummary("p1", "A", 0) }, new Section[] { new("s1a", "Q1", "#000", new[] { new PageSummary("p2", "B", 0) }, Array.Empty<Section>()) }) }),
+        new("nb2", "Home", "H", "#000", false, new Section[] { new("s2", "Chores", "#000", new[] { new PageSummary("p3", "C", 0) }, Array.Empty<Section>()) }),
+    };
+    private static readonly TaskContext Tree = new("me", new DateOnly(2026, 11, 30), Array.Empty<MemberInfo>(), Array.Empty<TeamInfo>(), _ => null, new TreeIndex(Books));
+
+    [Fact]
+    public void Notebook_filter_keeps_tasks_on_pages_in_the_notebook_and_is_not_inverts()
+    {
+        var tasks = new[] { Fact("a", "p1"), Fact("b", "p2"), Fact("c", "p3"), Fact("d") };
+        var s = new TaskViewState();
+        s.Notebooks.Add("nb1");
+        Assert.Equal(new[] { "a", "b" }, TaskViewLogic.Filter(tasks, s, Tree).Select(t => t.Item.Id).ToArray());
+        s.NotebookNot = true;
+        Assert.Equal(new[] { "c", "d" }, TaskViewLogic.Filter(tasks, s, Tree).Select(t => t.Item.Id).ToArray());
+        Assert.Equal("Notebook is not Work", s.Summary("notebook", Tree, Array.Empty<TagInfo>()));
+        var back = SavedViewRules.FromQueryJson(SavedViewRules.ToQueryJson(s));
+        Assert.True(back.NotebookNot);
+        Assert.Contains("nb1", back.Notebooks);
+        s.Clear("notebook");
+        Assert.False(s.NotebookNot);
+    }
+
     [Fact]
     public void Source_is_not_is_written_and_read_by_saved_views()
     {

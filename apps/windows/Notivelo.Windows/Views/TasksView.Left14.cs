@@ -26,6 +26,14 @@ internal sealed partial class TasksView
                 });
                 return true;
             }
+            case "Notebook":
+                FilterPopover.Show(Host.Overlay, anchor, new FilterPopoverSpec
+                {
+                    Id = "menu-notebook",
+                    Options = _source.Notebooks.Select(n => new PopOption(n.Id, n.Name, Id: "menu-notebook-" + n.Id)).ToList(),
+                    Get = () => s.Notebooks, Set = v => { s.Notebooks = v.ToHashSet(); Apply(); }, Not = () => s.NotebookNot, SetNot = v => { s.NotebookNot = v; if (s.Notebooks.Count > 0) Apply(); },
+                });
+                return true;
             case "Without tags":
             {
                 var tags = _source.Tags();

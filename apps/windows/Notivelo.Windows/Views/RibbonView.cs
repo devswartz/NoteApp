@@ -287,7 +287,7 @@ internal sealed class RibbonView : ThemedControl
             {
                 new("eye", "Status", TaskView != TaskViewKind.All, Menu: true, Pressed: On("status")), new("user", "Assignee", Menu: true, Pressed: On("assignee")),
                 new("tag", "Tags", Menu: true, Pressed: On("tags")), new("users-round", "Team", Menu: true, Pressed: On("team")),
-                new("flag", "Priority", Menu: true, Pressed: On("priority")), new("sliders-horizontal", "More filters", Menu: true, Pressed: On("due") || On("source") || On("notags")),
+                new("flag", "Priority", Menu: true, Pressed: On("priority")), new("sliders-horizontal", "More filters", Menu: true, Pressed: On("due") || On("source") || On("notags") || On("notebook")),
                 new("funnel-x", "Clear filters", st is null || !st.AnyFilter),
             }),
             new("Views", new Item[] { new("bookmark", "Saved views", Menu: true), new("bookmark-plus", "Save view", !(TaskView == TaskViewKind.All && st is { IsDefault: false }), Word: "Save view") }),
