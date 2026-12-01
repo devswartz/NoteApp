@@ -80,6 +80,15 @@ public sealed partial class SampleNotesSource
         return Fin();
     }
 
+    public System.Threading.Tasks.Task<string?> RecolorTeam(string teamId, string color)
+    {
+        var i = TeamList.FindIndex(t => t.Id == teamId);
+        if (i < 0) return Fin("That team is gone.");
+        TeamList[i] = MakeTeam(teamId, TeamList[i].Name, color.ToLowerInvariant(), TeamList[i].ParentId);
+        Raise();
+        return Fin();
+    }
+
     public System.Threading.Tasks.Task<string?> DeleteTeam(string teamId)
     {
         TeamList.RemoveAll(t => t.Id == teamId || t.ParentId == teamId);

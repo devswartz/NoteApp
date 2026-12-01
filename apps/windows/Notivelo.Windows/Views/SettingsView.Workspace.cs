@@ -101,6 +101,19 @@ internal sealed partial class SettingsView
         more.Children.Add(create);
         p.Children.Add(Card(more).With(c => c.Margin = new Thickness(0, 16, 0, 0)));
 
+        if (Notivelo.Windows.Text.OneNoteLinkRules.Offered(role) && _source.CurrentWorkspaceId is not null)
+        {
+            var imp = new StackPanel { Spacing = 10 };
+            imp.Children.Add(Ui.Text("Import from OneNote", 14, B("Text"), 600));
+            imp.Children.Add(Sentence("Sign in with Microsoft, pick notebooks, and they are imported into this workspace as private notebooks with their sections, pages, images, attachments and to-dos (as tasks). The import runs in the web app: sign in there if asked."));
+            var open = Act("Open in your browser", "ws-onenote-open");
+            open.HorizontalAlignment = HorizontalAlignment.Left;
+            var url = Notivelo.Windows.Text.OneNoteLinkRules.Url(_server, _source.CurrentWorkspaceId ?? "");
+            open.Click += async (_, _) => { try { await global::Windows.System.Launcher.LaunchUriAsync(new Uri(url)); } catch (Exception) { } };
+            imp.Children.Add(open);
+            p.Children.Add(Card(imp).With(c => c.Margin = new Thickness(0, 16, 0, 0)));
+        }
+
         var danger = new StackPanel { Spacing = 10 };
         if (role == "owner")
         {
@@ -190,7 +203,27 @@ internal sealed partial class SettingsView
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        g.Children.Add(Dot(Ui.Hex(t.Color), 12));
+        if (admin)
+        {
+            // the colour dot is a button for owners and admins: it opens the colour menu (the web's team menu > Colour)
+            var swatch = new Button { Style = Ui.Style("GhostButtonStyle"), Width = 30, Height = 30, Padding = new Thickness(0), CornerRadius = new CornerRadius(15), Content = Dot(Ui.Hex(t.Color), 12) };
+            AutomationProperties.SetAutomationId(swatch, "team-color-" + slug);
+            AutomationProperties.SetName(swatch, "Colour of " + t.Name + ", " + t.Color);
+            var cm = new MenuFlyout();
+            foreach (var hex in AdminRules.Colors)
+            {
+                var c = hex;
+                var it = new MenuFlyoutItem { Text = c };
+                it.Icon = new FontIcon { Glyph = "", Foreground = Ui.Hex(c) };
+                AutomationProperties.SetAutomationId(it, "team-color-" + slug + "-" + c.TrimStart('#'));
+                AutomationProperties.SetName(it, c);
+                it.Click += async (_, _) => { var e = await _source.RecolorTeam(t.Id, c); if (e is not null) Say(status, e, B("Danger")); await reload(); };
+                cm.Items.Add(it);
+            }
+            swatch.Flyout = cm;
+            g.Children.Add(swatch);
+        }
+        else g.Children.Add(Dot(Ui.Hex(t.Color), 12));
         var members = _source.Members();
         var who = t.MemberIds.Select(id => members.FirstOrDefault(m => m.Id == id)?.Name).Where(n => n is not null).ToList();
         var names = new StackPanel { Spacing = 1, VerticalAlignment = VerticalAlignment.Center };
@@ -198,7 +231,7 @@ internal sealed partial class SettingsView
         names.Children.Add(Ui.Text(who.Count == 0 ? "No members" : who.Count + (who.Count == 1 ? " member: " : " members: ") + string.Join(", ", who), 12.5, B("TextMuted")));
         Grid.SetColumn(names, 1); g.Children.Add(names);
         AutomationProperties.SetAutomationId(g, "team-row-" + slug);
-        AutomationProperties.SetName(g, "Team " + t.Name + ", " + (who.Count == 0 ? "no members" : string.Join(", ", who)));
+        AutomationProperties.SetName(g, "Team " + t.Name + ", " + (who.Count == 0 ? "no members" : string.Join(", ", who)) + ", colour " + t.Color);
         if (admin)
         {
             var acts = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2 };

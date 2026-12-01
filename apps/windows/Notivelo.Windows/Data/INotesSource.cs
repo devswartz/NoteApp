@@ -357,6 +357,7 @@ public interface INotesSource
     Task<string?> CreateTeam(string name, string? parentId) => Task.FromResult<string?>("Not available.");
     Task<string?> RenameTeam(string teamId, string name) => Task.FromResult<string?>("Not available.");
     Task<string?> DeleteTeam(string teamId) => Task.FromResult<string?>("Not available.");
+    Task<string?> RecolorTeam(string teamId, string color) => Task.FromResult<string?>("Not available.");
     Task<string?> SetTeamMembers(string teamId, IReadOnlyList<string> userIds) => Task.FromResult<string?>("Not available.");
     Task<PageToolResult<IReadOnlyList<TagInfo>>> LoadTags() => Task.FromResult(PageToolResult<IReadOnlyList<TagInfo>>.Fail("Not available."));
     Task<string?> RenameTag(string tagId, string name) => Task.FromResult<string?>("Not available.");

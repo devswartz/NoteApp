@@ -363,7 +363,7 @@ internal sealed partial class BoxTextView : UserControl
                 box.Y = y;
                 y += box.H + ind.BottomPad;
                 var lang = codes < doc.CodeLanguage.Count ? doc.CodeLanguage[codes] : null;
-                _decos.Add(new Deco(DecoKind.CodeBlock, new Rect(0, top, _width, y - top), lang));
+                _decos.Add(new Deco(DecoKind.CodeBlock, new Rect(0, top, _width, y - top), lang, 0, i));
                 prev = line;
                 continue;
             }
@@ -750,7 +750,7 @@ internal sealed partial class BoxTextView : UserControl
                     ds.FillRoundedRectangle(d.Rect, 8, 8, C("BgSubtle"));
                     ds.DrawRoundedRectangle(Inset(d.Rect, 0.5), 8, 8, border, 1);
                     DrawSmall(ds, string.IsNullOrEmpty(d.Text) ? "Plain text" : d.Text!, d.Rect.X + 14, d.Rect.Y + 6, 12, C("Text2"), CanvasHorizontalAlignment.Left);
-                    DrawSmall(ds, "Copy", d.Rect.Right - 14 - 40, d.Rect.Y + 6, 12, C("TextMuted"), CanvasHorizontalAlignment.Right, 40);
+                    DrawSmall(ds, d.Line == _copiedLine ? "Copied" : "Copy", d.Rect.Right - 14 - 60, d.Rect.Y + 6, 12, d.Line == _copiedLine ? C("Text") : C("TextMuted"), CanvasHorizontalAlignment.Right, 60);
                     break;
                 }
                 case DecoKind.Rule: ds.FillRectangle(d.Rect, border); break;

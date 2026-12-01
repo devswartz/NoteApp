@@ -233,7 +233,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 |---|---|---|---|---|---|---|---|
 | Export workspace (.zip: Markdown, tasks, attachments, templates, backup) | ● | ● | ● | ● | ● | ● | owners/admins, 6/hour |
 | Import from export → new workspace | ● | ● | ● | ● | ● | ● | 100 MB, 3/hour |
-| Import from OneNote (Microsoft sign-in, pick notebooks, progress, cancel) | ◐ | ◐ | ◐ | ◐ | ◐ | ● | "start it from the web app": sign-in finishes in the browser |
+| Import from OneNote (Microsoft sign-in, pick notebooks, progress, cancel) | ◐ | ◐ | ◐ | ◐ ✓ | ◐ | ● | "start it from the web app": sign-in finishes in the browser |
 
 ## 14. Connected apps (AI connector)
 

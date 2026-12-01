@@ -58,6 +58,30 @@ internal sealed partial class PageView
             ShowBoxMenu(at);
             return;
         }
+        // arrows nudge the selected box (Shift: 1 pt; on a ruled page up and down go a whole line), as the web does
+        if (_selectedBox is { } nb && !ctrl && !Down(global::Windows.System.VirtualKey.Menu) && PageId is { } npid && _frames.TryGetValue(nb, out var nf) && nf.CanDrag && nf.Box?.Id is { } nid
+            && BoxKeyRules.Nudge(nf.X, nf.Y, e.Key.ToString(), shift, _rules != Notivelo.Windows.Data.RuleLines.None) is { } to)
+        {
+            e.Handled = true;
+            nf.SetGeometry(to.X, to.Y, nf.BoxWidth);
+            _source.MoveBox(npid, nid, to.X, to.Y);
+            return;
+        }
+        // Tab and Shift+Tab move the selection to the next or previous box in reading order (the end of the page leaves the canvas as usual)
+        if (_selectedBox is { } tb && !ctrl && e.Key == global::Windows.System.VirtualKey.Tab
+            && BoxKeyRules.Adjacent(_frames.Values.Where(x => x.Box?.Field is not null).Select(x => (x.Box!.Field!, x.X, x.Y)), tb, shift ? -1 : 1) is { } adj)
+        {
+            e.Handled = true;
+            Select(adj);
+            return;
+        }
+        // Enter edits the selected box again (the focus leaves the selection)
+        if (_selectedBox is { } eb && !ctrl && !shift && e.Key == global::Windows.System.VirtualKey.Enter && _views.TryGetValue(eb, out var ev) && _frames.TryGetValue(eb, out var ef) && ef.CanDrag)
+        {
+            e.Handled = true;
+            ev.Focus(FocusState.Programmatic);
+            return;
+        }
         var action = BoxClipboardRules.KeyAction(e.Key.ToString(), ctrl, shift);
         if (action is null) return;
         if (action == "paste") { e.Handled = true; _pasteAt = null; _ = PasteAsync(null); return; }
@@ -106,9 +130,13 @@ internal sealed partial class PageView
     private void DeleteSelected()
     {
         if (PageId is null || SelectedIds() is not { Count: > 0 } ids) return;
+        // the web selects the next box (else the previous one) after a delete
+        var all = _frames.Values.Where(x => x.Box?.Field is not null).Select(x => (x.Box!.Field!, x.X, x.Y)).ToList();
+        var next = _selectedBox is { } cur ? BoxKeyRules.Adjacent(all, cur, 1) ?? BoxKeyRules.Adjacent(all, cur, -1) : null;
         var r = _source.DeleteBoxesWithContent(PageId, ids);
         if (!r.Ok) { Fail(r.Error); return; }
         Select(null);
+        if (next is not null) DispatcherQueue.TryEnqueue(() => Select(next));
         UndoStateChanged?.Invoke();
     }
 

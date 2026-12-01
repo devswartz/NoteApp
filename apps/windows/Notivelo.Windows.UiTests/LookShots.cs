@@ -307,6 +307,14 @@ public class LookShots
             Invoke("ribbon-assignee"); Invoke("menu-assignee-me"); Settle(800); Snap("tasks-filters");
             Invoke("ribbon-clear-filters"); Settle(300);
         });
+        Step("assignee-filter", () =>   // the Tasks ribbon's Assignee filter with open-task counts (left13)
+        {
+            Find("rail-tasks")!.Click(); Settle(500); Invoke("ribbon-all-tasks"); Settle(500);
+            Invoke("ribbon-assignee"); Find("menu-assignee-team-staff"); Settle(300); Snap("assignee-filter");
+            Invoke("menu-assignee-team-staff"); Settle(300); Invoke("ribbon-clear-filters"); Settle(300);
+        });
+        Step("workspace-general", () => { Invoke("rail-workspace"); Invoke("menu-workspace-settings"); Find("ws-onenote-open"); Settle(700); Snap("workspace-general"); });
+        Step("workspace-teams", () => { Invoke("settings-section-ws-teams"); Find("team-color-staff"); Settle(500); Snap("workspace-teams"); });
         Step("notifications", () => { Invoke("rail-bell"); Find("inbox-popover"); Find("inbox-item-n1"); Settle(700); Snap("notifications"); });
         Step("share-link", () => { Invoke("page-row-canvas"); Settle(700); Invoke("page-share"); Find("share-dialog"); Invoke("share-link-create"); Find("share-link-url"); Settle(700); Snap("share-link"); });
         Step("delete-account", () => { OpenSettings(null); Invoke("settings-delete-account"); Find("delete-account-dialog"); Find("delete-account-preview"); Settle(900); Snap("delete-account"); });
