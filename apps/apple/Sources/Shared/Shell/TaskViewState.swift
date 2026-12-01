@@ -101,6 +101,11 @@ final class TaskViewState {
     /// notes, standalone.
     var source: Set<String> = []
     var includeSubteams = true
+    /// The kinds flipped to "is not" (they match tasks that have none of the values): Assignee, Team, Priority, Source
+    /// (the web's `Pick.not`).
+    var negated: Set<TaskFilterKind> = []
+    /// The search box of an open filter menu (cleared when the menu closes).
+    var filterQuery = ""
     var q = ""
     var sort: TaskSort = .due
     var group: TaskGrouping = .none
@@ -128,7 +133,12 @@ final class TaskViewState {
     /// The conditions other than Status (the views other than All tasks are always Open).
     var activeFilters: [TaskFilterKind] { activeKinds.filter { $0 != .status } }
 
+    func setNegated(_ kind: TaskFilterKind, _ on: Bool) {
+        if on { negated.insert(kind) } else { negated.remove(kind) }
+    }
+
     func clear(_ kind: TaskFilterKind) {
+        negated.remove(kind)
         switch kind {
         case .status: status = .open
         case .assignee: assignee = []
@@ -170,6 +180,8 @@ final class TaskViewState {
             if includeSubteams { for t in session.teams where t.parentId == id { ids.insert(t.id) } }
             scope[id] = ids
         }
+        let notAssignee = negated.contains(.assignee), notTeam = negated.contains(.team)
+        let notPriority = negated.contains(.priority), notSource = negated.contains(.source)
         return list.filter { t in
             if !query.isEmpty, !t.title.lowercased().contains(query), !t.description.lowercased().contains(query) { return false }
             if !assignee.isEmpty {
@@ -181,9 +193,9 @@ final class TaskViewState {
                     default: return t.assigneeId == v
                     }
                 }
-                if !hit { return false }
+                if hit == notAssignee { return false }
             }
-            if !priority.isEmpty, !priority.contains(Int(t.priority)) { return false }
+            if !priority.isEmpty, priority.contains(Int(t.priority)) == notPriority { return false }
             switch due {
             case .any: break
             case .overdue: guard let d = t.dueDate, d < today else { return false }
@@ -193,7 +205,7 @@ final class TaskViewState {
             }
             if !source.isEmpty {
                 let hit = source.contains { $0 == "notes" ? t.pageId != nil : t.pageId == nil }
-                if !hit { return false }
+                if hit == notSource { return false }
             }
             if !tags.isEmpty, !t.tagIds.contains(where: { tags.contains($0) }) { return false }
             if !teams.isEmpty {
@@ -203,7 +215,7 @@ final class TaskViewState {
                     guard let team else { return false }
                     return scope[v]?.contains(team) ?? false
                 }
-                if !hit { return false }
+                if hit == notTeam { return false }
             }
             return true
         }
@@ -309,7 +321,8 @@ final class TaskViewState {
         }
         // A team filter without its subteams says "only", as the web does.
         let only = kind == .team && !includeSubteams && !teams.isEmpty && !teams.allSatisfy { $0 == "none" }
-        return "\(kind.label): " + values.joined(separator: ", ") + (only ? " only" : "")
+        let joiner = negated.contains(kind) ? " is not " : ": "
+        return "\(kind.label)" + joiner + values.joined(separator: ", ") + (only ? " only" : "")
     }
 }
 
