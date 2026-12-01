@@ -328,8 +328,9 @@ internal sealed partial class TasksView
         var members = _source.Members();
         var people = members.Select(m => (m.Id, m.Name.Length > 0 ? m.Name : m.Email)).ToList();
         var names = people.ToDictionary(p => p.Id, p => p.Item2);
+        var openBy = AssigneeCountRules.OpenByAssignee(_source.TaskFacts().Select(t => (t.AssigneeId, t.Done)));   // the open-task counts the rows show
         var items = new List<MenuEntry>();
-        MenuEntry Pick(string text, bool on, Action act, string id, int indent = 0) => new(text, null, () => { act(); Apply(); }, Check: on, Id: id, Indent: indent);
+        MenuEntry Pick(string text, bool on, Action act, string id, int indent = 0, string? hint = null) => new(text, null, () => { act(); Apply(); }, Check: on, Id: id, Indent: indent, Hint: hint);
         items.Add(Pick("Me", s.Assignee.Contains("me"), () => TaskViewState.Toggle(s.Assignee, "me"), "menu-assignee-me"));
         items.Add(Pick("Someone else", s.Assignee.Contains("others"), () => TaskViewState.Toggle(s.Assignee, "others"), "menu-assignee-others"));
         items.Add(Pick("Unassigned", s.Assignee.Contains("unassigned"), () => TaskViewState.Toggle(s.Assignee, "unassigned"), "menu-assignee-unassigned"));
@@ -344,12 +345,12 @@ internal sealed partial class TasksView
             {
                 var all = fg.All;
                 var state = Left12Rules.TickState(all, s.Assignee);
-                items.Add(new MenuEntry(g.Name, null, () => { Left12Rules.ToggleGroup(all, s.Assignee); Apply(); }, Check: state == "all", Partial: state == "some", Id: "menu-assignee-team-" + PopupMenu.Slug(g.Name), Indent: g.Depth));
+                items.Add(new MenuEntry(g.Name, null, () => { Left12Rules.ToggleGroup(all, s.Assignee); Apply(); }, Check: state == "all", Partial: state == "some", Id: "menu-assignee-team-" + PopupMenu.Slug(g.Name), Indent: g.Depth, Hint: AssigneeCountRules.Hint(all, openBy)));
             }
             foreach (var id in g.Direct)
             {
                 var n = seen[id] = seen.GetValueOrDefault(id) + 1;      // a person under two teams: the first row keeps the plain id
-                items.Add(Pick(names[id], s.Assignee.Contains(id), () => TaskViewState.Toggle(s.Assignee, id), "menu-assignee-" + id + (n > 1 ? "-" + n : ""), headed ? g.Depth + 1 : 0));
+                items.Add(Pick(names[id], s.Assignee.Contains(id), () => TaskViewState.Toggle(s.Assignee, id), "menu-assignee-" + id + (n > 1 ? "-" + n : ""), headed ? g.Depth + 1 : 0, AssigneeCountRules.Hint(new[] { id }, openBy)));
             }
         }
         PopupMenu.Show(Host.Overlay, items, anchor, id: "menu-assignee", width: 240);

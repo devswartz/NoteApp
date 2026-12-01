@@ -55,4 +55,16 @@ public class Left13RulesTests
         Assert.Equal("", CodeCopyRules.CodeBlockText(lines, text, 0));
         Assert.Equal("", CodeCopyRules.CodeBlockText(lines, text, 9));
     }
+
+    [Fact]
+    public void Open_tasks_are_counted_per_person_and_per_team()
+    {
+        var open = AssigneeCountRules.OpenByAssignee(new (string?, bool)[] { ("u1", false), ("u1", false), ("u1", true), ("u2", false), (null, false) });
+        Assert.Equal(2, open["u1"]);
+        Assert.Equal(1, open["u2"]);
+        Assert.False(open.ContainsKey("u3"));
+        Assert.Equal("2", AssigneeCountRules.Hint(new[] { "u1" }, open));
+        Assert.Equal("3", AssigneeCountRules.Hint(new[] { "u1", "u2", "u1" }, open));   // a person in two subteams counts once
+        Assert.Null(AssigneeCountRules.Hint(new[] { "u3" }, open));
+    }
 }

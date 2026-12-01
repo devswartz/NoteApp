@@ -60,3 +60,23 @@ internal static class CodeCopyRules
         return string.Join("\n", parts);
     }
 }
+
+/// <summary>The Assignee filter menu's open-task counts (the web's FilterChips: a person's open tasks, a team heading's open tasks over all its people).</summary>
+internal static class AssigneeCountRules
+{
+    /// <summary>Open (not done) tasks per assignee id; tasks without an assignee are not counted.</summary>
+    public static Dictionary<string, int> OpenByAssignee(IEnumerable<(string? AssigneeId, bool Done)> tasks)
+    {
+        var d = new Dictionary<string, int>();
+        foreach (var (id, done) in tasks)
+            if (!done && id is not null) d[id] = d.GetValueOrDefault(id) + 1;
+        return d;
+    }
+
+    /// <summary>The count a row shows: the open tasks of these people together (each person once), or null when there are none.</summary>
+    public static string? Hint(IEnumerable<string> ids, IReadOnlyDictionary<string, int> open)
+    {
+        var n = ids.Distinct().Sum(i => open.GetValueOrDefault(i));
+        return n > 0 ? n.ToString() : null;
+    }
+}
