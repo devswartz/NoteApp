@@ -26,6 +26,8 @@ Not merged; pushed. Unit-tested locally for the XAML-free rules (updater, push, 
 
 **Pulled**: nothing.
 
+**CI (left18)**: final run 46667489767 (bac1216, with the review fixes): success on both jobs (build x64 + arm64 with unit tests and MSIX; FlaUI UI tests). No new look state was added, so no new look shot.
+
 ## 2026-12-01: left16: code language, column width, rule-line grid, Assigned by, follow, workspace export/import, error reports (branch `rewrite/core-windows-left16`, from `rewrite/native` 1df04e2 plus `rewrite/apple-left14` merged)
 
 Not merged; pushed. Core contract: `docs/rewrite/status/notes/left16-core.md`. Built and unit-tested locally (core built with `build-windows.sh`); no UI driven on this PC.
