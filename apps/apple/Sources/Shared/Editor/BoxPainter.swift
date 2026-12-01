@@ -18,6 +18,15 @@ struct BoxLineBox {
 struct BoxPainter {
     let palette: Palette
 
+    /// The code block bar's name for a language: the web's list (`CODE_LANGUAGES`), Auto-detect for none, the id itself otherwise.
+    static func codeLabel(_ language: String) -> String {
+        let names = ["plaintext": "Plain text", "bash": "Bash", "c": "C", "cpp": "C++", "csharp": "C#", "css": "CSS", "diff": "Diff", "go": "Go",
+                     "graphql": "GraphQL", "xml": "HTML / XML", "java": "Java", "javascript": "JavaScript", "json": "JSON", "kotlin": "Kotlin",
+                     "markdown": "Markdown", "php": "PHP", "python": "Python", "ruby": "Ruby", "rust": "Rust", "sql": "SQL", "swift": "Swift",
+                     "typescript": "TypeScript", "yaml": "YAML"]
+        return language.isEmpty ? "Auto-detect" : (names[language] ?? language)
+    }
+
     /// A decoration over the lines from `first` to `bottom` (the bottom of its last line); `left` and `right` are the
     /// block's edges.
     func decoration(_ d: BoxDecoration, left: CGFloat, right: CGFloat, first: BoxLineBox, bottom: CGFloat) {
@@ -42,9 +51,7 @@ struct BoxPainter {
             p.border.setStroke()
             path.lineWidth = 1
             path.stroke()
-            let names = ["ts": "TypeScript", "js": "JavaScript", "py": "Python", "swift": "Swift", "rust": "Rust", "json": "JSON",
-                         "html": "HTML", "css": "CSS", "sh": "Shell", "bash": "Bash", "sql": "SQL", "go": "Go", "java": "Java"]
-            let label = language.isEmpty ? "Plain text" : (names[language.lowercased()] ?? language)
+            let label = Self.codeLabel(language)
             let attrs: [NSAttributedString.Key: Any] = [.font: WebType.ui(12), .foregroundColor: p.text2]
             NSAttributedString(string: label, attributes: attrs).draw(at: CGPoint(x: left + 14, y: r.minY + 9))
             let copy = NSAttributedString(string: "Copy", attributes: attrs)

@@ -441,9 +441,7 @@ final class BoxTextView: UIView, UITextInput {
             p.border.setStroke()
             path.lineWidth = 1
             path.stroke()
-            let names = ["ts": "TypeScript", "js": "JavaScript", "py": "Python", "swift": "Swift", "rust": "Rust", "json": "JSON",
-                         "html": "HTML", "css": "CSS", "sh": "Shell", "bash": "Bash", "sql": "SQL", "go": "Go", "java": "Java"]
-            let label = language.isEmpty ? "Plain text" : (names[language.lowercased()] ?? language)
+            let label = BoxPainter.codeLabel(language)
             let attrs: [NSAttributedString.Key: Any] = [.font: WebType.ui(12), .foregroundColor: p.text2]
             NSAttributedString(string: label, attributes: attrs).draw(at: CGPoint(x: left + 14, y: r.minY + 9))
             let copy = NSAttributedString(string: "Copy", attributes: attrs)
