@@ -1136,6 +1136,36 @@ pub struct FeedbackSent {
     pub delivered: bool,
 }
 
+/// POST /workspaces/import: the workspace made from the export.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportedWorkspace {
+    pub workspace_id: String,
+    pub name: String,
+}
+
+/// POST /client-errors: what the web's errorReporting sends (every field but the first two is
+/// optional and cut to length by the server).
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ClientErrorReport {
+    /// `error`, `unhandledrejection` or `react`.
+    pub kind: String,
+    pub message: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub stack: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub component_stack: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub source: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub url: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub user_agent: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub version: Option<String>,
+}
+
 /// GET /me/export: the zip and the file name the server suggests.
 #[derive(Debug, Clone, PartialEq)]
 pub struct DataExport {

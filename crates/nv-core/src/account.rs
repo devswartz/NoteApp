@@ -160,6 +160,13 @@ pub struct DataExportFile {
     pub filename: String,
 }
 
+/// The workspace made by `import_workspace`.
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct ImportedWorkspaceInfo {
+    pub workspace_id: String,
+    pub name: String,
+}
+
 #[uniffi::export]
 impl Core {
     /// Send a new confirmation email (the older link stops working): `POST
@@ -188,6 +195,57 @@ impl Core {
         Ok(FeedbackResult {
             delivered: r.delivered,
         })
+    }
+
+    /// A workspace as an export zip (`GET /workspaces/:id/export`), to save to a file. Owners and
+    /// admins only (403 otherwise); six an hour (429). Held in memory, 512 MB at most, and slow
+    /// on a big workspace: call it off the main thread.
+    pub fn export_workspace(&self, workspace_id: String) -> Result<DataExportFile, CoreError> {
+        let d = self.api.export_workspace(&workspace_id)?;
+        Ok(DataExportFile {
+            bytes: d.bytes,
+            filename: d
+                .filename
+                .filter(|f| !f.trim().is_empty())
+                .unwrap_or_else(|| "notivelo-workspace.zip".into()),
+        })
+    }
+
+    /// Make a new workspace from an export zip (`POST /workspaces/import`). The server takes
+    /// 100 MB and three a hour (429); a file that isn't an export is a 400 with its message.
+    /// Blocking, up to three minutes: call it off the main thread. Refresh the workspace list
+    /// afterwards (`workspaces()`).
+    pub fn import_workspace(&self, zip: Vec<u8>) -> Result<ImportedWorkspaceInfo, CoreError> {
+        let w = self.api.import_workspace(&zip)?;
+        Ok(ImportedWorkspaceInfo {
+            workspace_id: w.workspace_id,
+            name: w.name,
+        })
+    }
+
+    /// Tell the server about an error the app caught (`POST /client-errors`; it is only logged
+    /// there). `kind` is `error`, `unhandledrejection` or `react`; `stack` and `source` are
+    /// optional. Works signed out. Never throws for the caller to handle: report failures are
+    /// returned as an error to ignore.
+    pub fn report_client_error(
+        &self,
+        kind: String,
+        message: String,
+        stack: Option<String>,
+        source: Option<String>,
+        version: Option<String>,
+        user_agent: Option<String>,
+    ) -> Result<(), CoreError> {
+        self.api.report_client_error(&nv_api::ClientErrorReport {
+            kind,
+            message,
+            stack,
+            source,
+            version,
+            user_agent,
+            ..Default::default()
+        })?;
+        Ok(())
     }
 
     /// "Export my data" (`GET /me/export`): a zip of everything the user owns. Held in memory.

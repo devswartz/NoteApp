@@ -6,7 +6,7 @@ use std::sync::{Arc, Mutex};
 
 use nv_api::{
     ApiError, AuthedDownloadRequest, AuthedDownloadResponse, Client, NotificationSettingsPatch,
-    Request, Response, Transport,
+    Request, Response, Transport, UploadRequest,
 };
 use serde_json::{json, Value};
 
@@ -16,6 +16,9 @@ struct Script {
     seen: Arc<Mutex<Vec<Request>>>,
     downloads: Arc<Mutex<VecDeque<AuthedDownloadResponse>>>,
     download_seen: Arc<Mutex<Vec<AuthedDownloadRequest>>>,
+    /// (url, bytes) of each upload.
+    #[allow(clippy::type_complexity)]
+    uploads: Arc<Mutex<Vec<(String, Vec<u8>)>>>,
 }
 
 impl Script {
@@ -47,6 +50,18 @@ impl Transport for Script {
             .unwrap()
             .pop_front()
             .unwrap_or_else(|| panic!("an unscripted request: {} {}", req.method, req.url))
+    }
+
+    fn upload(&self, req: &UploadRequest<'_>) -> Result<Response, String> {
+        self.uploads
+            .lock()
+            .unwrap()
+            .push((req.url.clone(), req.data.to_vec()));
+        self.replies
+            .lock()
+            .unwrap()
+            .pop_front()
+            .unwrap_or_else(|| panic!("an unscripted upload: {}", req.url))
     }
 
     fn download_authed(
@@ -344,4 +359,66 @@ fn resend_verification_feedback_and_export() {
         }) => assert_eq!(c, "locked"),
         e => panic!("{e:?}"),
     }
+}
+
+#[test]
+fn workspace_export_import_and_error_reports() {
+    let (c, s) = client();
+    s.downloads
+        .lock()
+        .unwrap()
+        .push_back(AuthedDownloadResponse {
+            status: 200,
+            body: b"PK".to_vec(),
+            content_disposition: Some("attachment; filename=\"Home.zip\"".into()),
+            request_id: None,
+        });
+    let d = c.export_workspace("w 1").unwrap();
+    assert_eq!(d.filename.as_deref(), Some("Home.zip"));
+    let seen = s.download_seen.lock().unwrap().last().unwrap().clone();
+    assert_eq!(
+        seen.url,
+        "http://localhost:4417/api/workspaces/w%201/export"
+    );
+
+    s.reply(200, json!({ "workspaceId": "w2", "name": "Home (import)" }));
+    let w = c.import_workspace(b"PK").unwrap();
+    assert_eq!(
+        (w.workspace_id.as_str(), w.name.as_str()),
+        ("w2", "Home (import)")
+    );
+    let up = s.uploads.lock().unwrap().last().unwrap().clone();
+    assert_eq!(
+        up,
+        (
+            "http://localhost:4417/api/workspaces/import".into(),
+            b"PK".to_vec()
+        )
+    );
+    s.reply(400, json!({ "error": "That is not a Notivelo export" }));
+    assert!(matches!(
+        c.import_workspace(b"x"),
+        Err(ApiError::Http { status: 400, .. })
+    ));
+    assert!(matches!(
+        c.import_workspace(b""),
+        Err(ApiError::Http { status: 400, .. })
+    ));
+
+    s.reply(204, Value::Null);
+    c.report_client_error(&nv_api::ClientErrorReport {
+        kind: "error".into(),
+        message: "boom".into(),
+        version: Some("1.99".into()),
+        ..Default::default()
+    })
+    .unwrap();
+    assert_eq!(
+        s.last(),
+        (
+            "POST".into(),
+            "/client-errors".into(),
+            json!({ "kind": "error", "message": "boom", "version": "1.99" })
+        )
+    );
 }
