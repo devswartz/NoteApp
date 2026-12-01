@@ -1143,3 +1143,24 @@ pub struct DataExport {
     /// From `Content-Disposition`, if the server sent one.
     pub filename: Option<String>,
 }
+
+/// Quiet hours for one workspace (`GET /notifications/quiet-hours`): reminders inside the window
+/// wait until it ends. HH:mm local time; a start after the end wraps midnight.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuietHours {
+    pub workspace_id: String,
+    pub start: String,
+    pub end: String,
+}
+
+/// What `POST /notifications/test` answers.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct TestSent {
+    #[serde(default)]
+    pub sent: u32,
+    #[serde(default)]
+    pub failed: u32,
+    #[serde(default)]
+    pub skipped: u32,
+}

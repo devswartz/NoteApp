@@ -229,3 +229,62 @@ mod tests {
         assert_eq!(n("attachment"), None);
     }
 }
+
+impl Client {
+    /// The user's quiet hours, one entry per workspace that has them.
+    pub fn quiet_hours(&self) -> Result<Vec<QuietHours>, ApiError> {
+        self.call("GET", "/notifications/quiet-hours", None)
+    }
+
+    /// Set a workspace's quiet hours (PUT /workspaces/:id/quiet-hours).
+    pub fn set_quiet_hours(
+        &self,
+        workspace_id: &str,
+        start: &str,
+        end: &str,
+    ) -> Result<QuietHours, ApiError> {
+        self.call(
+            "PUT",
+            &format!("/workspaces/{}/quiet-hours", encode_component(workspace_id)),
+            Some(&json!({ "start": start, "end": end })),
+        )
+    }
+
+    /// Turn a workspace's quiet hours off.
+    pub fn clear_quiet_hours(&self, workspace_id: &str) -> Result<(), ApiError> {
+        let _: Value = self.call(
+            "DELETE",
+            &format!("/workspaces/{}/quiet-hours", encode_component(workspace_id)),
+            None,
+        )?;
+        Ok(())
+    }
+
+    /// Whether the calendar feed is on (GET /calendar-feed).
+    pub fn calendar_feed_enabled(&self) -> Result<bool, ApiError> {
+        let v: Value = self.call("GET", "/calendar-feed", None)?;
+        Ok(v.get("enabled").and_then(|e| e.as_bool()).unwrap_or(false))
+    }
+
+    /// Make a new private feed link, the old one stops working (POST /calendar-feed); answers the
+    /// full URL (the server answers a path under `/api`).
+    pub fn reset_calendar_feed(&self) -> Result<String, ApiError> {
+        let v: Value = self.call("POST", "/calendar-feed", Some(&json!({})))?;
+        let path = v
+            .get("path")
+            .and_then(|p| p.as_str())
+            .ok_or_else(|| ApiError::Decode("no path in the answer".into()))?;
+        Ok(format!("{}/api{}", self.base_url(), path))
+    }
+
+    /// Turn the feed off (DELETE /calendar-feed).
+    pub fn disable_calendar_feed(&self) -> Result<(), ApiError> {
+        let _: Value = self.call("DELETE", "/calendar-feed", None)?;
+        Ok(())
+    }
+
+    /// Send a test notification to the user's push devices and email (POST /notifications/test).
+    pub fn send_test_notification(&self) -> Result<TestSent, ApiError> {
+        self.call("POST", "/notifications/test", Some(&json!({})))
+    }
+}

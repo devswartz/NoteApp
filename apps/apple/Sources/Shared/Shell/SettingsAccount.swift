@@ -317,6 +317,9 @@ struct NotificationSettingsSection: View {
                                     .disabled(!s.emailEnabled)
                             }
                         }
+                        QuietHoursRows(message: $message)
+                        CalendarFeedRow(message: $message)
+                        TestNotificationRow()
                     }
                 }
                 .sheet(isPresented: $picking) {
