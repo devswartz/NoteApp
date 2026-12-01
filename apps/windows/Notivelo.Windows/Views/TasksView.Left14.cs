@@ -1,0 +1,92 @@
+using Microsoft.UI.Xaml;
+using Notivelo.Windows.Data;
+using Notivelo.Windows.Text;
+
+namespace Notivelo.Windows.Views;
+
+// left14: the Tasks ribbon's Assignee, Tags, Team and Priority filters open as the web's popover (FilterPopover): it stays open while you tick.
+internal sealed partial class TasksView
+{
+    /// <summary>Open the popover for a multi-pick filter button; false for the buttons that stay plain menus (and for Tags before there are any).</summary>
+    private bool ShowPopover(string tip, FrameworkElement anchor)
+    {
+        if (Host is null) return false;
+        var s = State;
+        switch (tip)
+        {
+            case "Tags":
+            {
+                var tags = _source.Tags();
+                if (tags.Count == 0) return false;
+                FilterPopover.Show(Host.Overlay, anchor, new FilterPopoverSpec
+                {
+                    Id = "menu-tags",
+                    Options = tags.Select(t => new PopOption(t.Id, t.Name, Id: "menu-tag-" + t.Id)).ToList(),
+                    Get = () => s.Tags, Set = v => { s.Tags = v.ToHashSet(); Apply(); },
+                });
+                return true;
+            }
+            case "Team":
+            {
+                EnsureTeams();
+                var teams = _source.Teams();
+                var opts = new List<PopOption> { new("none", "No team", Id: "menu-team-none") };
+                opts.AddRange(teams.Select(t => new PopOption(t.Id, t.Label, Depth: 0, Id: "menu-team-" + t.Id)));
+                FilterPopover.Show(Host.Overlay, anchor, new FilterPopoverSpec
+                {
+                    Id = "menu-team", Options = opts,
+                    Get = () => s.Teams, Set = v => { s.Teams = v.ToHashSet(); Apply(); },
+                    SubteamsOffered = () => FilterPopoverRules.OffersSubteams(s.Teams, teams.Select(t => (t.Id, t.ParentId))),
+                    Subteams = () => s.IncludeSubteams, SetSubteams = on => { s.IncludeSubteams = on; Apply(); },
+                });
+                return true;
+            }
+            case "Priority":
+                FilterPopover.Show(Host.Overlay, anchor, new FilterPopoverSpec
+                {
+                    Id = "menu-priority",
+                    Options = Enumerable.Range(1, 4).Select(n => new PopOption(n.ToString(), TaskViewState.PriorityLabel(n), Id: "menu-priority-" + n)).ToList(),
+                    Get = () => s.Priority.Select(p => p.ToString()).ToList(), Set = v => { s.Priority = v.Select(int.Parse).ToHashSet(); Apply(); },
+                });
+                return true;
+            case "Assignee":
+                _ = ShowAssigneePopover(anchor);
+                return true;
+        }
+        return false;
+    }
+
+    /// <summary>The Assignee filter: Me / Someone else / Unassigned, then everyone under their teams (see <see cref="Left12Rules.FilterGroups"/>), the open-task counts as hints.
+    /// The teams are read first, so it opens a moment after the click.</summary>
+    private async Task ShowAssigneePopover(FrameworkElement anchor)
+    {
+        if (Host is null) return;
+        var s = State;
+        var teams = (await _source.LoadTeams()).Value ?? Array.Empty<TeamDetail>();
+        var members = _source.Members();
+        var people = members.Select(m => (m.Id, m.Name.Length > 0 ? m.Name : m.Email)).ToList();
+        var names = people.ToDictionary(p => p.Id, p => p.Item2);
+        var openBy = AssigneeCountRules.OpenByAssignee(_source.TaskFacts().Select(t => (t.AssigneeId, t.Done)));
+        var opts = new List<PopOption>
+        {
+            new("me", "Me", Id: "menu-assignee-me"), new("others", "Someone else", Id: "menu-assignee-others"), new("unassigned", "Unassigned", Id: "menu-assignee-unassigned"),
+        };
+        var groups = Left12Rules.FilterGroups(teams, people);
+        var seen = new Dictionary<string, int>();
+        foreach (var fg in groups)
+        {
+            var g = fg.Group; var headed = g.Name.Length > 0;
+            if (headed) opts.Add(new PopOption("team:" + g.Name, g.Name, Depth: g.Depth, Group: fg.All, Hint: AssigneeCountRules.Hint(fg.All, openBy), Id: "menu-assignee-team-" + Controls.PopupMenu.Slug(g.Name)));
+            foreach (var id in g.Direct)
+            {
+                var n = seen[id] = seen.GetValueOrDefault(id) + 1;
+                opts.Add(new PopOption(id, names[id], Depth: headed ? g.Depth + 1 : 0, Hint: AssigneeCountRules.Hint(new[] { id }, openBy), Id: "menu-assignee-" + id + (n > 1 ? "-" + n : "")));
+            }
+        }
+        FilterPopover.Show(Host.Overlay, anchor, new FilterPopoverSpec
+        {
+            Id = "menu-assignee", Options = opts,
+            Get = () => s.Assignee, Set = v => { s.Assignee = v.ToHashSet(); Apply(); },
+        });
+    }
+}

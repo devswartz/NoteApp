@@ -75,4 +75,31 @@ public class Left14RulesTests
         Assert.Equal("123456", LockResetRules.Clean(" 123 456\n"));
         Assert.Contains("a@b.c", LockResetRules.AskLine("a@b.c"));
     }
+
+    private static readonly PopOption[] Opts =
+    {
+        new("a", "Alice"), new("team:x", "Staff", Group: new[] { "a", "b" }), new("a", "Alice", Depth: 1), new("b", "Bob", Depth: 1), new("c", "Cy", Heading: true),
+    };
+
+    [Fact]
+    public void The_popover_counts_selects_all_and_clears()
+    {
+        Assert.Equal(new[] { "a", "b" }, FilterPopoverRules.Pickable(Opts).Select(o => o.Value));
+        Assert.Equal("None selected", FilterPopoverRules.Count(0, false));
+        Assert.Equal("2 selected", FilterPopoverRules.Count(2, false));
+        Assert.Equal("2 left out", FilterPopoverRules.Count(2, true));
+        Assert.Equal(new[] { "z", "a", "b" }, FilterPopoverRules.SelectAll(new[] { "z" }, Opts));
+        Assert.True(FilterPopoverRules.CanSelectAll(new[] { "a" }, Opts));
+        Assert.False(FilterPopoverRules.CanSelectAll(new[] { "a", "b" }, Opts));
+        Assert.False(FilterPopoverRules.CanSelectAll(new string[0], Array.Empty<PopOption>()));
+    }
+
+    [Fact]
+    public void Include_subteams_is_offered_once_a_ticked_team_has_subteams()
+    {
+        var teams = new[] { ("t1", (string?)null), ("t2", "t1") };
+        Assert.True(FilterPopoverRules.OffersSubteams(new[] { "t1" }, teams));
+        Assert.False(FilterPopoverRules.OffersSubteams(new[] { "t2" }, teams));
+        Assert.False(FilterPopoverRules.OffersSubteams(new string[0], teams));
+    }
 }

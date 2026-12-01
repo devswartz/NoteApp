@@ -111,4 +111,20 @@ public class Left14Tests
         Press(h, "settings-test-notification");
         AppHost.Wait(() => NameOf(h, "settings-notifications-status") == "Test sent to 1 destination" ? "x" : null, "the test result");
     });
+
+    [Fact]
+    public void A_filter_popover_stays_open_while_ticking_and_counts() => AppHost.Run(nameof(A_filter_popover_stays_open_while_ticking_and_counts), h =>
+    {
+        Retry(() => Find(h, "rail-tasks").Click());
+        Press(h, "ribbon-all-tasks");
+        Press(h, "ribbon-priority");
+        Assert.Equal("None selected", NameOf(h, "menu-priority-count"));
+        Press(h, "menu-priority-1");
+        Press(h, "menu-priority-2");                                  // still open: the second tick finds it
+        AppHost.Wait(() => NameOf(h, "menu-priority-count") == "2 selected" ? "x" : null, "two selected");
+        Press(h, "menu-priority-all");
+        AppHost.Wait(() => NameOf(h, "menu-priority-count") == "4 selected" ? "x" : null, "all four selected");
+        Press(h, "menu-priority-clear");
+        AppHost.Wait(() => NameOf(h, "menu-priority-count") == "None selected" ? "x" : null, "cleared");
+    });
 }
