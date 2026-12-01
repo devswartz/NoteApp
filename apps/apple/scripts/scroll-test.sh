@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # Runs the scroll UI test (UITests/ScrollTests.swift) on an iPhone and an iPad simulator; fails if either fails.
+# With no device of the named list, the first available one of the same family (iPhone / iPad) is used.
 #   bash apps/apple/scripts/scroll-test.sh <derived data dir>
 set -uo pipefail
 DD="$1"
