@@ -23,7 +23,9 @@ public class Left19Tests
     private static void Press(AppHost h, string id) => Retry(() => { var e = Find(h, id); if (e.Patterns.Invoke.IsSupported) e.Patterns.Invoke.Pattern.Invoke(); else { e.Click(); Thread.Sleep(250); } });
 
     private static List<string> BoxIds(AppHost h) =>
-        h.Window.FindAllDescendants().Select(e => e.Properties.AutomationId.ValueOrDefault ?? "").Where(i => i.StartsWith("box-box-")).Select(i => i["box-box-".Length..]).OrderBy(i => i).ToList();
+        h.Window.FindAllDescendants().Select(e => { try { return e.Properties.AutomationId.ValueOrDefault ?? ""; } catch (Exception) { return ""; } }).Where(i => i.StartsWith("box-box-")).Select(i => i["box-box-".Length..]).OrderBy(i => i).ToList();
+
+    private static List<string> SafeIds(AppHost h) { try { return BoxIds(h); } catch (Exception) { return new List<string>(); } }
 
     private static string Write(string name, string text)
     {
@@ -44,12 +46,11 @@ public class Left19Tests
         using var h2 = AppHost.Launch(TestMedia.Pick(one, two));   // the picker returns both files in this order
         try
         {
-            AppHost.Wait(() => BoxIds(h2).Count >= 2 ? "x" : null, "the two starting boxes");
-            var before = BoxIds(h2);
+            var before = AppHost.Wait(() => { var l = SafeIds(h2); return l.Count >= 2 ? l : null; }, "the starting boxes");
             Press(h2, "page-options");
             Press(h2, "menu-import-markdown");
-            AppHost.Wait(() => BoxIds(h2).Except(before).Count() == 2 ? "x" : null, "two new boxes; there are " + string.Join(",", BoxIds(h2)), 30000);
-            var added = BoxIds(h2).Except(before).ToList();
+            AppHost.Wait(() => SafeIds(h2).Except(before).Count() == 2 ? "x" : null, "two new boxes; there are " + string.Join(",", SafeIds(h2)), 30000);
+            var added = SafeIds(h2).Except(before).ToList();
             AppHost.Wait(() => added.All(i => TextOf(h2, i).Length > 0) ? "x" : null, "text in both new boxes");
             var texts = added.Select(i => TextOf(h2, i)).ToList();
             Assert.Contains(texts, t => t.Contains("Trip plan") && t.Contains("tent"));
