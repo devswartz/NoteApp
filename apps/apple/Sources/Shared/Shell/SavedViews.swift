@@ -4,13 +4,13 @@ import SwiftUI
 
 // Saved task views (src/pages/tasks/savedViews.ts, AllView.tsx): the filters, sort and group of All tasks, kept on the server
 // (own ones, and ones an owner or admin shares with the workspace). The query is the web's JSON:
-// {"filters": {...}, "sort": "due", "group": "none"}. Filters the app has no control for (assignedBy only)
-// are not read from a view made on the web and are written empty.
+// {"filters": {...}, "sort": "due", "group": "none"}. Every filter the web has is read and written.
 
 /// The conditions of a view, in the app's own terms (`TaskViewState`), and the web's JSON for them.
 struct ViewQuery: Equatable {
     var status: TaskStatusFilter = .open
     var assignee: Set<String> = []
+    var assignedBy: Set<String> = []
     var tags: Set<String> = []
     var noTags: Set<String> = []
     var notebooks: Set<String> = []
@@ -31,6 +31,7 @@ struct ViewQuery: Equatable {
     private func hasValues(_ kind: TaskFilterKind) -> Bool {
         switch kind {
         case .assignee: return !assignee.isEmpty
+        case .assignedBy: return !assignedBy.isEmpty
         case .priority: return !priority.isEmpty
         case .source: return !source.isEmpty
         case .team: return !teams.isEmpty
@@ -43,6 +44,7 @@ struct ViewQuery: Equatable {
     init(_ tv: TaskViewState) {
         status = tv.status
         assignee = tv.assignee
+        assignedBy = tv.assignedBy
         tags = tv.tags
         noTags = tv.noTags
         notebooks = tv.notebooks
@@ -66,12 +68,13 @@ struct ViewQuery: Equatable {
             return ((f[key] as? [String: Any])?["values"] as? [String]) ?? []
         }
         assignee = Set(pick("assignee"))
+        assignedBy = Set(pick("assignedBy"))
         priority = Set(pick("priority").compactMap { Int($0) }.filter { (1...4).contains($0) })
         source = Set(pick("source").filter { $0 == "notes" || $0 == "standalone" })
         teams = Set(pick("teamId"))
         notebooks = Set(pick("notebookId"))
         sections = Set(pick("sectionId"))
-        let picks: [(String, TaskFilterKind)] = [("assignee", .assignee), ("priority", .priority), ("source", .source), ("teamId", .team),
+        let picks: [(String, TaskFilterKind)] = [("assignee", .assignee), ("assignedBy", .assignedBy), ("priority", .priority), ("source", .source), ("teamId", .team),
                                                   ("notebookId", .notebook), ("sectionId", .section)]
         for (key, kind) in picks
         where ((f[key] as? [String: Any])?["not"] as? Bool) == true && hasValues(kind) { negated.insert(kind) }
@@ -90,7 +93,7 @@ struct ViewQuery: Equatable {
             ["values": values.sorted(), "not": kind.map { negated.contains($0) && !values.isEmpty } ?? false]
         }
         let filters: [String: Any] = [
-            "q": q, "assignee": pick(Array(assignee), .assignee), "assignedBy": pick([]), "priority": pick(priority.map { String($0) }, .priority),
+            "q": q, "assignee": pick(Array(assignee), .assignee), "assignedBy": pick(Array(assignedBy), .assignedBy), "priority": pick(priority.map { String($0) }, .priority),
             "due": due.rawValue, "source": pick(Array(source), .source), "notebookId": pick(Array(notebooks), .notebook), "sectionId": pick(Array(sections), .section),
             "teamId": pick(Array(teams), .team), "includeSubteams": includeSubteams, "tagsAny": tags.sorted(), "tagsNone": noTags.sorted(),
             "status": status.rawValue,
@@ -104,6 +107,7 @@ struct ViewQuery: Equatable {
         tv.reset()
         tv.status = status
         tv.assignee = assignee
+        tv.assignedBy = assignedBy
         tv.tags = tags
         tv.noTags = noTags
         tv.notebooks = notebooks

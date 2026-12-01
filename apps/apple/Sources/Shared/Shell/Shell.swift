@@ -77,7 +77,7 @@ final class Shell {
         /// The Calendar ribbon's Tags and person filters.
         case calTags, calPeople
         /// The Tasks ribbon's menus (and the phone's filter sheets): group, sort, and the filter kinds.
-        case taskGroup, taskSort, taskKinds, taskStatus, taskAssignee, taskTags, taskNoTags, taskNotebook, taskSection, taskTeam, taskPriority, taskMore
+        case taskGroup, taskSort, taskKinds, taskStatus, taskAssignee, taskAssignedBy, taskTags, taskNoTags, taskNotebook, taskSection, taskTeam, taskPriority, taskMore
         /// The Tasks ribbon's saved views list (and the phone's view options).
         case savedViews
     }

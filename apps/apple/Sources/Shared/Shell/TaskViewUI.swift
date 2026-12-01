@@ -24,6 +24,7 @@ struct TaskFilterMenu: View {
     private var negatedKind: TaskFilterKind? {
         switch menu {
         case .taskAssignee: return list == .upcoming ? nil : .assignee
+        case .taskAssignedBy: return .assignedBy
         case .taskTeam: return .team
         case .taskPriority: return .priority
         case .taskNotebook: return .notebook
@@ -99,6 +100,15 @@ struct TaskFilterMenu: View {
                 }
             }
             .onDisappear { tv.filterQuery = "" }
+        case .taskAssignedBy:
+            MenuCard(palette: p, width: 220, maxHeight: 380) {
+                modeSwitch(p, .assignedBy)
+                MenuItem(palette: p, title: "Me", checked: tv.assignedBy.contains("me")) { toggle(&tv.assignedBy, "me") }
+                ForEach(session.members, id: \.id) { m in
+                    MenuItem(palette: p, title: m.name, dot: m.color, checked: tv.assignedBy.contains(m.id)) { toggle(&tv.assignedBy, m.id) }
+                }
+                remove(.assignedBy, p)
+            }
         case .taskTags:
             MenuCard(palette: p, width: 220, maxHeight: 380) {
                 if session.tags.isEmpty {
@@ -214,6 +224,7 @@ struct TaskFilterMenu: View {
                 }
                 .environment(\.tickNegated, tv.negated.contains(.source))
                 MenuSeparator(palette: p)
+                MenuItem(palette: p, title: "Assigned by", icon: "user", checked: tv.isOn(.assignedBy), trailingChevron: true) { shell.menu = .taskAssignedBy }
                 MenuItem(palette: p, title: "Without tags", icon: "tag", checked: tv.isOn(.noTags), trailingChevron: true) { shell.menu = .taskNoTags }
                 MenuItem(palette: p, title: "Notebook", icon: "book-open", checked: tv.isOn(.notebook), trailingChevron: true) { shell.menu = .taskNotebook }
                 MenuItem(palette: p, title: "Section", icon: "folder", checked: tv.isOn(.section), trailingChevron: true) { shell.menu = .taskSection }
@@ -370,7 +381,7 @@ struct TaskFilterMenu: View {
     /// The ribbon button a menu opens under (the extra filter kinds hang off the "more" button).
     static func anchor(_ menu: Shell.Menu) -> String {
         switch menu {
-        case .taskNoTags, .taskNotebook, .taskSection: return "rb-taskMore"
+        case .taskAssignedBy, .taskNoTags, .taskNotebook, .taskSection: return "rb-taskMore"
         default: return "rb-" + String(describing: menu)
         }
     }
@@ -379,6 +390,7 @@ struct TaskFilterMenu: View {
         switch kind {
         case .status: return .taskStatus
         case .assignee: return .taskAssignee
+        case .assignedBy: return .taskAssignedBy
         case .tags: return .taskTags
         case .noTags: return .taskNoTags
         case .notebook: return .taskNotebook
