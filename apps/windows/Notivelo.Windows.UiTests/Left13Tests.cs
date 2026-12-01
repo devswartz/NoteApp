@@ -92,4 +92,12 @@ public class Left13Tests
         Press(h, "team-color-staff-22c55e");
         AppHost.Wait(() => (Find(h, "team-row-staff").Properties.Name.ValueOrDefault ?? "").Contains("#22c55e") ? "x" : null, "the new team colour");
     });
+
+    [Fact]
+    public void Workspace_settings_offers_the_OneNote_import_link() => AppHost.Run(nameof(Workspace_settings_offers_the_OneNote_import_link), h =>
+    {
+        Press(h, "rail-workspace");
+        Press(h, "menu-workspace-settings");
+        Find(h, "ws-onenote-open");
+    });
 }

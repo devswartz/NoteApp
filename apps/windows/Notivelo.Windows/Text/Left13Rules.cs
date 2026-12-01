@@ -80,3 +80,14 @@ internal static class AssigneeCountRules
         return n > 0 ? n.ToString() : null;
     }
 }
+
+/// <summary>Import from OneNote (PARITY 232): the Microsoft sign-in and the notebook picker live on the web app's workspace Settings, so the native app links out to them.</summary>
+internal static class OneNoteLinkRules
+{
+    /// <summary>The web page that holds the importer: the workspace's Settings (the importer is under General).</summary>
+    public static string Url(string? server, string workspaceId) =>
+        Left9Rules.LegalUrl(server, "w/" + Uri.EscapeDataString(workspaceId) + "/settings?scope=workspace");
+
+    /// <summary>The importer is for people who can add notebooks (the web hides it from viewers).</summary>
+    public static bool Offered(string? role) => role is "owner" or "admin" or "member";
+}

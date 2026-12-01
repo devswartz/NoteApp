@@ -101,6 +101,19 @@ internal sealed partial class SettingsView
         more.Children.Add(create);
         p.Children.Add(Card(more).With(c => c.Margin = new Thickness(0, 16, 0, 0)));
 
+        if (Notivelo.Windows.Text.OneNoteLinkRules.Offered(role) && _source.CurrentWorkspaceId is not null)
+        {
+            var imp = new StackPanel { Spacing = 10 };
+            imp.Children.Add(Ui.Text("Import from OneNote", 14, B("Text"), 600));
+            imp.Children.Add(Sentence("Sign in with Microsoft, pick notebooks, and they are imported into this workspace as private notebooks with their sections, pages, images, attachments and to-dos (as tasks). The import runs in the web app: sign in there if asked."));
+            var open = Act("Open in your browser", "ws-onenote-open");
+            open.HorizontalAlignment = HorizontalAlignment.Left;
+            var url = Notivelo.Windows.Text.OneNoteLinkRules.Url(_server, _source.CurrentWorkspaceId ?? "");
+            open.Click += async (_, _) => { try { await global::Windows.System.Launcher.LaunchUriAsync(new Uri(url)); } catch (Exception) { } };
+            imp.Children.Add(open);
+            p.Children.Add(Card(imp).With(c => c.Margin = new Thickness(0, 16, 0, 0)));
+        }
+
         var danger = new StackPanel { Spacing = 10 };
         if (role == "owner")
         {

@@ -67,4 +67,14 @@ public class Left13RulesTests
         Assert.Equal("3", AssigneeCountRules.Hint(new[] { "u1", "u2", "u1" }, open));   // a person in two subteams counts once
         Assert.Null(AssigneeCountRules.Hint(new[] { "u3" }, open));
     }
+
+    [Fact]
+    public void The_OneNote_import_links_to_the_workspace_settings_on_the_web()
+    {
+        Assert.Equal("https://app.notiveloapp.com/w/ws1/settings?scope=workspace", OneNoteLinkRules.Url(null, "ws1"));
+        Assert.Equal("http://127.0.0.1:4417/w/a%20b/settings?scope=workspace", OneNoteLinkRules.Url("127.0.0.1:4417", "a b"));
+        Assert.True(OneNoteLinkRules.Offered("member"));
+        Assert.False(OneNoteLinkRules.Offered("viewer"));
+        Assert.False(OneNoteLinkRules.Offered(null));
+    }
 }
