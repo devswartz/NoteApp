@@ -168,8 +168,12 @@ struct TaskFilterMenu: View {
                     MenuItem(palette: p, title: d.label, checked: tv.due == d) { tv.due = tv.due == d ? .any : d }
                 }
                 MenuLabel(palette: p, text: "Source")
-                MenuItem(palette: p, title: "On pages", checked: tv.source.contains("notes")) { toggle(&tv.source, "notes") }
-                MenuItem(palette: p, title: "Standalone", checked: tv.source.contains("standalone")) { toggle(&tv.source, "standalone") }
+                modeSwitch(p, .source)
+                Group {
+                    MenuItem(palette: p, title: "On pages", checked: tv.source.contains("notes")) { toggle(&tv.source, "notes") }
+                    MenuItem(palette: p, title: "Standalone", checked: tv.source.contains("standalone")) { toggle(&tv.source, "standalone") }
+                }
+                .environment(\.tickNegated, tv.negated.contains(.source))
                 if tv.isOn(.due) || tv.isOn(.source) {
                     MenuSeparator(palette: p)
                     MenuItem(palette: p, title: "Remove these filters", icon: "filter-x") {
