@@ -53,6 +53,8 @@ iPad tree drag, saved views, bulk select, outline, backlinks, follow, block hand
 Team chips, bulk delete Undo, inline rename, complete Undo, real streak, From the note, code colours, app lock, palette commands are in this build.
 
 Line picks (Cmd-click multi-select), block drag across boxes, Link to page and Divider, template section scoping, sidebar arrow keys and F6 are in this build.
-Picks and block drag need a hardware keyboard on iPad.
+Picks and block drag need a hardware keyboard on iPad, or the page menu's Select lines mode.
 
 Batch 16: full width pages (per-device View setting), text PDFs, store new-version banner, Mac self-updater (inert until an unsandboxed Developer ID build exists).
+
+Batch 17: one-undo-step cross-box block drops, picks of several boxes drop together, Import Markdown (page menu), iPad Select lines mode.
