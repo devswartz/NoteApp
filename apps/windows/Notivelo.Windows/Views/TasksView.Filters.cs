@@ -260,12 +260,14 @@ internal sealed partial class TasksView
 
     // ---- the ribbon's menus ----
 
-    public void ClearFilters() { State.ClearAll(); Apply(); }
+    public void ClearFilters() { FilterPopover.Close(); State.ClearAll(); Apply(); }
 
     /// <summary>Open the menu of a Tasks ribbon button under it.</summary>
     public void ShowMenu(string tip, FrameworkElement anchor)
     {
         if (Host is null) return;
+        FilterPopover.Close();
+        if (ShowPopover(tip, anchor)) return;
         var s = State;
         var items = new List<MenuEntry>();
         MenuEntry Pick(string text, bool on, Action act, string id, string? icon = null) => new(text, icon, () => { act(); Apply(); }, Check: on, Id: id);
@@ -280,9 +282,6 @@ internal sealed partial class TasksView
             case "Status":
                 foreach (var o in Enum.GetValues<TaskStatusFilter>()) items.Add(Pick(TaskViewState.StatusLabel(o), s.Status == o, () => s.Status = o, "menu-status-" + o.ToString().ToLowerInvariant()));
                 break;
-            case "Assignee":
-                AssigneeMenu(anchor);
-                return;
             case "Tags":
                 var tags = _source.Tags();
                 if (tags.Count == 0) items.Add(new MenuEntry("No tags yet", Id: "menu-tags-none"));
@@ -311,48 +310,11 @@ internal sealed partial class TasksView
                 items.Add(Pick("Standalone", s.Source.Contains("standalone"), () => TaskViewState.Toggle(s.Source, "standalone"), "menu-source-standalone"));
                 break;
             case "Clear filters":
-                s.ClearAll(); Apply();
+                FilterPopover.Close(); s.ClearAll(); Apply();
                 return;
             default: return;
         }
         PopupMenu.Show(Host.Overlay, items, anchor, id: "menu-" + PopupMenu.Slug(tip), width: 240);
     }
 
-    /// <summary>The Assignee filter, as the web's: Me / Someone else / Unassigned, then everyone under their teams (subteams nested; a person in two teams is under both; people in no team last).
-    /// Ticking a team heading ticks its people (the filter stores their ids, never the team); a half-ticked heading shows a minus. The teams are read first, so it opens a moment after the click.</summary>
-    private async void AssigneeMenu(FrameworkElement anchor)
-    {
-        if (Host is null) return;
-        var s = State;
-        var teams = (await _source.LoadTeams()).Value ?? Array.Empty<TeamDetail>();
-        var members = _source.Members();
-        var people = members.Select(m => (m.Id, m.Name.Length > 0 ? m.Name : m.Email)).ToList();
-        var names = people.ToDictionary(p => p.Id, p => p.Item2);
-        var openBy = AssigneeCountRules.OpenByAssignee(_source.TaskFacts().Select(t => (t.AssigneeId, t.Done)));   // the open-task counts the rows show
-        var items = new List<MenuEntry>();
-        MenuEntry Pick(string text, bool on, Action act, string id, int indent = 0, string? hint = null) => new(text, null, () => { act(); Apply(); }, Check: on, Id: id, Indent: indent, Hint: hint);
-        items.Add(Pick("Me", s.Assignee.Contains("me"), () => TaskViewState.Toggle(s.Assignee, "me"), "menu-assignee-me"));
-        items.Add(Pick("Someone else", s.Assignee.Contains("others"), () => TaskViewState.Toggle(s.Assignee, "others"), "menu-assignee-others"));
-        items.Add(Pick("Unassigned", s.Assignee.Contains("unassigned"), () => TaskViewState.Toggle(s.Assignee, "unassigned"), "menu-assignee-unassigned"));
-        var groups = Left12Rules.FilterGroups(teams, people);
-        if (groups.Count > 0) items.Add(MenuEntry.Sep());
-        var seen = new Dictionary<string, int>();
-        foreach (var fg in groups)
-        {
-            var g = fg.Group;
-            var headed = g.Name.Length > 0;
-            if (headed)
-            {
-                var all = fg.All;
-                var state = Left12Rules.TickState(all, s.Assignee);
-                items.Add(new MenuEntry(g.Name, null, () => { Left12Rules.ToggleGroup(all, s.Assignee); Apply(); }, Check: state == "all", Partial: state == "some", Id: "menu-assignee-team-" + PopupMenu.Slug(g.Name), Indent: g.Depth, Hint: AssigneeCountRules.Hint(all, openBy)));
-            }
-            foreach (var id in g.Direct)
-            {
-                var n = seen[id] = seen.GetValueOrDefault(id) + 1;      // a person under two teams: the first row keeps the plain id
-                items.Add(Pick(names[id], s.Assignee.Contains(id), () => TaskViewState.Toggle(s.Assignee, id), "menu-assignee-" + id + (n > 1 ? "-" + n : ""), headed ? g.Depth + 1 : 0, AssigneeCountRules.Hint(new[] { id }, openBy)));
-            }
-        }
-        PopupMenu.Show(Host.Overlay, items, anchor, id: "menu-assignee", width: 240);
-    }
 }

@@ -198,6 +198,20 @@ public interface INotesSource
     Task<AccountResult<NotificationPrefs>> UpdateNotifications(NotificationChange change) => Task.FromResult(AccountResult<NotificationPrefs>.Off());
     Task<AccountResult<IReadOnlyList<ConnectedAppInfo>>> LoadConnectedApps() => Task.FromResult(AccountResult<IReadOnlyList<ConnectedAppInfo>>.Off());
     Task<AccountResult<bool>> DisconnectApp(string clientId) => Task.FromResult(AccountResult<bool>.Off());
+    // left14: quiet hours, the calendar feed and a test notification (Settings > Notifications); the locked-notes password reset (Settings > Security)
+    Task<AccountResult<IReadOnlyList<QuietWindow>>> LoadQuietHours() => Task.FromResult(AccountResult<IReadOnlyList<QuietWindow>>.Off());
+    Task<AccountResult<QuietWindow>> SetQuietHours(string workspaceId, string start, string end) => Task.FromResult(AccountResult<QuietWindow>.Off());
+    Task<AccountResult<bool>> ClearQuietHours(string workspaceId) => Task.FromResult(AccountResult<bool>.Off());
+    Task<AccountResult<bool>> LoadCalendarFeed() => Task.FromResult(AccountResult<bool>.Off());
+    /// <summary>A new feed link (turns the feed on; the old link stops working). The full address, shown once.</summary>
+    Task<AccountResult<string>> ResetCalendarFeed() => Task.FromResult(AccountResult<string>.Off());
+    Task<AccountResult<bool>> DisableCalendarFeed() => Task.FromResult(AccountResult<bool>.Off());
+    /// <summary>Send a test notification; the value is how many destinations it reached.</summary>
+    Task<AccountResult<uint>> SendTestNotification() => Task.FromResult(AccountResult<uint>.Off());
+    /// <summary>Forgot the locked-notes password: email a code (needs the sign-in password). An error sentence, or null.</summary>
+    Task<string?> StartLockedReset(string accountPassword) => Task.FromResult<string?>("Not available.");
+    /// <summary>Set a new locked-notes password with the emailed code. An error sentence, or null.</summary>
+    Task<string?> FinishLockedReset(string code, string newPassword) => Task.FromResult<string?>("Not available.");
 
     // ---- images and attachments (core upload_file / file_url / download_file; online only. The offline sample keeps uploads in memory) ----
     /// <summary>Files can be added to this page (a live page, or the offline test page).</summary>

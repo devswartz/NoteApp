@@ -181,7 +181,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Local notifications | ● | ● | ○ | ○ | ● | — | `@capacitor/local-notifications` |
 | App icon badge: due today | ● ✓ | ● ✓ | ● ✓ | ◐ ✓ | ● | ○ | Mac Dock badge; Windows tray count |
 | Notification inbox (bell): mentions, replies, assignments; read / read all | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `NotificationBell.tsx`, `/notifications` |
-| Settings → Notifications: time zone, default reminder time, email reminders, daily digest, quiet hours per workspace, calendar feed link, test notification | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | `NotificationSettingsPanel.tsx` |
+| Settings → Notifications: time zone, default reminder time, email reminders, daily digest, quiet hours per workspace, calendar feed link, test notification | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `NotificationSettingsPanel.tsx` |
 | Activity feed (workspace) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `ActivityFeed.tsx`, `/workspaces/:id/activity` |
 
 ## 8. Comments and mentions
@@ -216,7 +216,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Lock / unlock a private page (locked, not encrypted) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `LockedNotes.tsx`, `/pages/:id/lock` |
 | One password unlocks all locked pages on the device; keepalive / auto-lock | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `/locked-notes/unlock`, `/keepalive` |
 | Face ID / Touch ID / fingerprint unlock (device registration) | ● ✓ | ● ✓ | ○ | ○ | ● | ○ | `/locked-notes/devices`; Face ID untested on device |
-| Settings → Security → Locked notes: create / change password, biometrics on/off, reset with sign-in password + code | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | reset by emailed code and the biometric devices list built (round 39) |
+| Settings → Security → Locked notes: create / change password, biometrics on/off, reset with sign-in password + code | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | reset by emailed code and the biometric devices list built (round 39) |
 | App lock with Face ID / fingerprint | ● ✓ | ● ✓ | ○ | ○ | ● | ○ | `AppLockSettings.tsx`, ⌘K → Lock app |
 
 ## 12. Offline and caching

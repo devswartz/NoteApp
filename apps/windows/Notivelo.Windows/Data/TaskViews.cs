@@ -31,6 +31,10 @@ public sealed class TaskViewState
     /// <summary>Team ids, or "none".</summary>
     public HashSet<string> Teams { get; set; } = new();
     public HashSet<int> Priority { get; set; } = new();
+    /// <summary>"Is not": the tasks that match none of the ticked values (the web's pick filters). Kept even with nothing ticked, so the popover remembers the choice.</summary>
+    public bool AssigneeNot { get; set; }
+    public bool TeamNot { get; set; }
+    public bool PriorityNot { get; set; }
     public TaskDueFilter Due { get; set; } = TaskDueFilter.Any;
     /// <summary>notes, standalone.</summary>
     public HashSet<string> Source { get; set; } = new();
@@ -62,10 +66,10 @@ public sealed class TaskViewState
         switch (kind)
         {
             case "status": Status = TaskStatusFilter.Open; break;
-            case "assignee": Assignee = new(); break;
+            case "assignee": Assignee = new(); AssigneeNot = false; break;
             case "tags": Tags = new(); break;
-            case "team": Teams = new(); break;
-            case "priority": Priority = new(); break;
+            case "team": Teams = new(); TeamNot = false; break;
+            case "priority": Priority = new(); PriorityNot = false; break;
             case "due": Due = TaskDueFilter.Any; break;
             case "source": Source = new(); break;
         }
@@ -119,7 +123,8 @@ public sealed class TaskViewState
             "due" => new[] { DueLabel(Due) },
             _ => Source.OrderBy(s => s).Select(s => s == "notes" ? "On pages" : "Standalone"),
         };
-        return KindLabel(kind) + ": " + string.Join(", ", values);
+        var not = kind switch { "assignee" => AssigneeNot, "team" => TeamNot, "priority" => PriorityNot, _ => false };
+        return KindLabel(kind) + (not ? " is not " : ": ") + string.Join(", ", values);
     }
 }
 
@@ -170,9 +175,9 @@ public static class TaskViewLogic
                     "others" => t.AssigneeId is not null && t.AssigneeId != ctx.Me,
                     _ => t.AssigneeId == v,
                 });
-                if (!hit) return false;
+                if (hit == s.AssigneeNot) return false;
             }
-            if (s.Priority.Count > 0 && !s.Priority.Contains(t.Priority)) return false;
+            if (s.Priority.Count > 0 && s.Priority.Contains(t.Priority) == s.PriorityNot) return false;
             switch (s.Due)
             {
                 case TaskDueFilter.Overdue: if (t.Due is not { } o || string.CompareOrdinal(o, today) >= 0) return false; break;
@@ -186,7 +191,7 @@ public static class TaskViewLogic
             {
                 var team = t.TeamId;
                 var hit = s.Teams.Any(v => v == "none" ? team is null : team is not null && scope.TryGetValue(v, out var ids) && ids.Contains(team));
-                if (!hit) return false;
+                if (hit == s.TeamNot) return false;
             }
             return true;
         }

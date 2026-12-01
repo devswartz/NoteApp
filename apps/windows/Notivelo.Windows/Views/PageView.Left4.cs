@@ -286,6 +286,7 @@ internal sealed partial class PageView
         if (!can.Any) return;
         var items = new List<MenuEntry>();
         void After(bool ok, string? said = null) { view.Focus(FocusState.Programmatic); if (!ok && said is not null) Host?.Toast(said, true); PlaceHandle(); }
+        if (view.ToggleOfLine(line) is >= 0 and var tgl) { var tOpen = view.ToggleIsOpen(tgl); items.Add(new(ToggleRules.MenuText(tOpen), tOpen ? "chevron-up" : "chevron-down", () => { view.FlipToggle(tgl); After(true); }, Id: "block-menu-toggle")); }
         if (can.Up) items.Add(new("Move up", "arrow-up", () => After(view.BlockMove(line, true), "That block can't move up"), Hint: "Alt+Shift+↑", Id: "block-menu-up"));
         if (can.Down) items.Add(new("Move down", "arrow-down", () => After(view.BlockMove(line, false), "That block can't move down"), Hint: "Alt+Shift+↓", Id: "block-menu-down"));
         // between boxes without a drag: the next or previous box in reading order takes the block (the same take and insert a drag does)

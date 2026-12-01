@@ -548,7 +548,7 @@ internal sealed partial class BoxTextView
             var text = _r!.View.Text;
             var sel = _r.View.Selection;
             _unit = 0;
-            if (!right && CodeCopyAt(pt.Position) is { } cc) { CopyCode(cc); e.Handled = true; return; }
+            if (!right && CodeCopyAt(pt.Position) is { } cc) { CopyCode(cc); e.Handled = true; return; }  if (!right && ToggleArrowAt(pt.Position) is >= 0 and var tg) { FlipToggle(tg); e.Handled = true; return; }
             if (!right && BeginResize(pt.Position, e)) { e.Handled = true; return; }
             var media = MediaAt(pt.Position);
             if (right)

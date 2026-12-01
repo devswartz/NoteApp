@@ -1,5 +1,6 @@
 using FlaUI.Core.AutomationElements;
 using Xunit;
+using static FlaUI.Core.WindowsAPI.VirtualKeyShort;
 
 namespace Notivelo.Windows.UiTests;
 
@@ -32,10 +33,13 @@ public class Left12Tests
         Find(h, "menu-assignee-me");
         var staff = Find(h, "menu-assignee-team-staff");
         var eng = Find(h, "menu-assignee-team-engineering");
-        var none = Find(h, "menu-assignee-team-no-team");
-        Assert.True(staff.BoundingRectangle.Top < eng.BoundingRectangle.Top && eng.BoundingRectangle.Top < none.BoundingRectangle.Top, "teams in order, No team last");
+        Find(h, "menu-assignee-team-no-team");
+        Assert.True(staff.BoundingRectangle.Top < eng.BoundingRectangle.Top, "teams in order");   // No team sits below the popover's 240 pt list and may be scrolled out of view
         Find(h, "menu-assignee-u1-2");                                  // Demo User is under both teams
-        Press(h, "menu-assignee-team-staff");                           // ticks both of its people; the menu closes
+        Press(h, "menu-assignee-team-staff");                           // ticks both of its people; the popover stays open, and reopening it replaces it
+        AppHost.Wait(() => Find(h, "menu-assignee-count").Properties.Name.ValueOrDefault == "2 selected" ? "x" : null, "the count to say 2 selected");
+        h.Press(ESCAPE);                                                // a person closes it with Esc, then opens it again
+        AppHost.Wait(() => h.Window.FindFirstDescendant(h.Window.ConditionFactory.ByAutomationId("menu-assignee-count")) is null ? "x" : null, "the popover to close");
         Press(h, "ribbon-assignee");
         Find(h, "menu-assignee-team-staff");
         Press(h, "ribbon-clear-filters");

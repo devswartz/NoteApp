@@ -304,14 +304,14 @@ public class LookShots
         {
             Find("rail-tasks")!.Click(); Settle(500); Invoke("ribbon-all-tasks"); Settle(500);
             Invoke("ribbon-priority"); Find("menu-priority"); Snap("tasks-filter-menu"); Invoke("menu-priority-2"); Settle(500);
-            Invoke("ribbon-assignee"); Invoke("menu-assignee-me"); Settle(800); Snap("tasks-filters");
+            Invoke("ribbon-assignee"); Invoke("menu-assignee-me"); h.Press(ESCAPE); Settle(800); Snap("tasks-filters");
             Invoke("ribbon-clear-filters"); Settle(300);
         });
         Step("assignee-filter", () =>   // the Tasks ribbon's Assignee filter with open-task counts (left13)
         {
             Find("rail-tasks")!.Click(); Settle(500); Invoke("ribbon-all-tasks"); Settle(500);
             Invoke("ribbon-assignee"); Find("menu-assignee-team-staff"); Settle(300); Snap("assignee-filter");
-            Invoke("menu-assignee-team-staff"); Settle(300); Invoke("ribbon-clear-filters"); Settle(300);
+            Invoke("menu-assignee-team-staff"); h.Press(ESCAPE); Settle(300); Invoke("ribbon-clear-filters"); Settle(300);
         });
         Step("workspace-general", () => { Invoke("rail-workspace"); Invoke("menu-workspace-settings"); Find("ws-onenote-open"); Settle(700); Snap("workspace-general"); });
         Step("workspace-teams", () => { Invoke("settings-section-ws-teams"); Find("team-color-staff"); Settle(500); Snap("workspace-teams"); });

@@ -77,8 +77,10 @@ public class PageToolsTests
         Assert.Contains("lock uitest", Log(h));
         PageMenu(h, "menu-lock-now");                                // the page shuts: the password prompt stands in for it
         Find(h, "locked-page");
+        AppHost.Wait(() => Find(h, "unlock-password").Properties.HasKeyboardFocus.ValueOrDefault ? "x" : null, "the password box to have the keyboard");
         h.Type("wrongpass"); h.Press(ENTER);
         Find(h, "unlock-error");
+        AppHost.Wait(() => Find(h, "unlock-password").Properties.HasKeyboardFocus.ValueOrDefault ? "x" : null, "the password box to have the keyboard again");
         h.Type("secret1"); h.Press(ENTER);
         AppHost.Wait(() => Gone(h, "locked-page") ? "x" : null, "the page opened again");
         Assert.Contains("unlock", Log(h));
