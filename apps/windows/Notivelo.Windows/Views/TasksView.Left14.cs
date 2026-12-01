@@ -50,7 +50,7 @@ internal sealed partial class TasksView
                 });
                 return true;
             case "Assignee":
-                _ = ShowAssigneePopover(anchor);
+                _ = ShowAssigneePopover(anchor);   // a failure is shown as a toast inside
                 return true;
         }
         return false;
@@ -63,6 +63,8 @@ internal sealed partial class TasksView
         if (Host is null) return;
         var s = State;
         var teams = (await _source.LoadTeams()).Value ?? Array.Empty<TeamDetail>();
+        if (Host is null) return;
+        Host.Overlay.CloseAll();
         var members = _source.Members();
         var people = members.Select(m => (m.Id, m.Name.Length > 0 ? m.Name : m.Email)).ToList();
         var names = people.ToDictionary(p => p.Id, p => p.Item2);

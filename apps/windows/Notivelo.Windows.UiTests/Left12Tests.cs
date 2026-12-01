@@ -35,7 +35,7 @@ public class Left12Tests
         var none = Find(h, "menu-assignee-team-no-team");
         Assert.True(staff.BoundingRectangle.Top < eng.BoundingRectangle.Top && eng.BoundingRectangle.Top < none.BoundingRectangle.Top, "teams in order, No team last");
         Find(h, "menu-assignee-u1-2");                                  // Demo User is under both teams
-        Press(h, "menu-assignee-team-staff");                           // ticks both of its people; the menu closes
+        Press(h, "menu-assignee-team-staff");                           // ticks both of its people; the popover stays open, and reopening it replaces it
         Press(h, "ribbon-assignee");
         Find(h, "menu-assignee-team-staff");
         Press(h, "ribbon-clear-filters");

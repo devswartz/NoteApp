@@ -152,6 +152,7 @@ internal static class FilterPopover
             var shown = FilterPopoverRules.Visible(spec.Options, query);
             all.IsEnabled = FilterPopoverRules.CanSelectAll(ticked, shown);
             clear.IsEnabled = ticked.Count > 0;
+            var focusId = Microsoft.UI.Xaml.Input.FocusManager.GetFocusedElement(host.XamlRoot) is FrameworkElement fe ? AutomationProperties.GetAutomationId(fe) : "";
             list.Children.Clear();
             foreach (var o in shown)
             {
@@ -173,10 +174,12 @@ internal static class FilterPopover
                 subHost.Children.Add(Ui.HLine(B("Border")).With(h => h.Margin = new Thickness(-8, 0, -8, 4)));
                 subHost.Children.Add(b);
             }
+            Refocus(focusId);
         }
         all.Click += (_, _) => Write(FilterPopoverRules.SelectAll(spec.Get(), FilterPopoverRules.Visible(spec.Options, query)));
         clear.Click += (_, _) => Write(Array.Empty<string>());
         refreshNow = Refresh; Refresh();
+        void Refocus(string id) { if (id.Length == 0) return; var t = list.Children.OfType<Button>().Concat(new[] { all, clear }.Concat(new[] { isBtn, notBtn }.OfType<Button>())).FirstOrDefault(b => AutomationProperties.GetAutomationId(b) == id && b.IsEnabled); t?.Focus(FocusState.Programmatic); }
 
         var card = new Border { Background = B("BgElevated"), BorderBrush = B("Border"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(8), Width = 264, Child = root };
         var tl = anchor.TransformToVisual(null).TransformPoint(new global::Windows.Foundation.Point(0, 0));
@@ -185,6 +188,6 @@ internal static class FilterPopover
         var y = tl.Y + anchor.ActualHeight + 6;
         if (y + 340 > hh - 8) y = Math.Max(8, hh - 340 - 8);
         _open = host.Show(card, HorizontalAlignment.Left, VerticalAlignment.Top, new Thickness(x, y, 0, 0), dim: false, closed: () => { _open = null; if (spec.SetNot is not null && spec.Get().Count == 0) spec.SetNot(false); });
-        card.Loaded += (_, _) => { if (list.Children.OfType<Button>().FirstOrDefault() is { } first) first.Focus(FocusState.Programmatic); };
+        card.Loaded += (_, _) => { if (!FilterPopoverRules.OffersSearch(spec.Options) && list.Children.OfType<Button>().FirstOrDefault() is { } first) first.Focus(FocusState.Programmatic); };
     }
 }

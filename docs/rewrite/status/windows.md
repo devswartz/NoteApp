@@ -2,6 +2,34 @@
 
 Newest first. The overseeing session folds this into `docs/rewrite/STATUS.md`.
 
+## 2026-11-30: left14: filter popover, quiet hours and feed, locked-notes reset, toggles, box keys (branch `rewrite/windows-left14`, from `rewrite/native` 57bc202)
+
+Not merged; pushed. No core or server change (the quiet hours, feed, test notification and locked-reset calls came with apple-left11). Rules: `Text/Left14Rules.cs`, `Text/Left14RulesB.cs` (unit tests: `Left14RulesTests.cs`); UI tests: `Left14Tests.cs`, `Left14LockTests.cs` (written, not run here). Built and unit-tested locally with the core built from this tree; nothing was driven with input on this PC. One commit per row.
+
+**Built**
+- **Held arrow nudges are one undo step.** The box moves on screen at once; `MoveBox` is written once the keys have been quiet for 400 ms (the web's undo manager merges edits less than 500 ms apart; the core's geometry history makes every write a step). Flushed before undo, on selection change, rebuild, page switch, drag and unload. Box status gains `nudges=N`.
+- **Enter on a selected box puts the caret at the end** (`FocusAtEnd`).
+- **Toggle open / close** (PARITY 106 detail): click the arrow, or "Collapse / Expand toggle" in the block menu (Ctrl+Shift+M). Reader-only view state, as the web's Toggle (`persist: false`); status `toggles=oc...`.
+- **Settings > Notifications (180 ticked):** quiet hours per workspace (switch, start and end; 22:00-07:00 on), the calendar feed (Create / Reset link, shown once with Copy and Subscribe via `webcal:`, Turn off) and "Send a test notification" with the web's two answers.
+- **Settings > Security > Locked notes (215 ticked):** "Forgot it? Reset..." one dialog, two steps: sign-in password (emails a code), then the code and the new password. Nothing is unlocked.
+- **Filter popover** (Assignee, Tags, Team, Priority ribbon buttons), as the web's `.fp`: stays open while you tick (Esc or a click outside closes it), "N selected" with Select all and Clear, Include subteams only once a ticked team has subteams.
+- **Popover search box** past seven values: flat list of matches on name and the teams under a person.
+- **Is / Is not** on Assignee, Team and Priority (checks turn red with an x; the summary reads "Assignee is not ..."; saved views read and write `not`).
+
+**Not done**
+- Code language select: the engine has no command for a node attribute (needs a core change).
+- Text PDF (126, 127), rule-line grid inside boxes (120), spellcheck (121, needs a real PC), Windows app links for `/w/...` (Store identity and the server's file), follow a collaborator (no core call).
+- Source and More-filters stay plain menus (Source has Is not on the web); the popover's covered-by-parent tick for subteams is not drawn; arrow keys do not move between popover rows (Tab does).
+
+**Risks**
+- Pointer and key paths untested on a real PC; the toggle arrow click and popover focus are only checked by reading.
+- The popover stays open over the list: look shots close it with Esc before the "tasks-filters" shot. No web reference screenshot exists for the filter popover.
+- A pending nudge is written up to 400 ms late; closing the app in that window flushes on unload.
+- Toggle flips are kept by index and dropped when the number of toggles changes.
+- Reviews (separate agents) found a nudge that could jump back on rebuild, a double quiet-hours save (fixed in b17e36f), and the popover losing keyboard focus after each tick and the search box losing initial focus (fixed in the final commit).
+
+**Pulled**: nothing so far.
+
 ## 2026-11-30: left13: box keys, code Copy, team colour, assignee counts, OneNote link-out, repeat stepping from the core (branch `rewrite/windows-left13`, from `rewrite/native` bac521a plus `rewrite/core-repeat` a31b61f)
 
 Not merged; pushed. No core change of ours (the merge brings `step_after` / `preview_occurrences` from `rewrite/core-repeat`). Rules: `Text/Left13Rules.cs` (unit tests: `Left13RulesTests.cs`); UI tests: `Left13Tests.cs` (written, not run here). `LookShots` untouched. Built and unit-tested locally (core built with `crates/nv-core/build-windows.sh`); nothing was driven with input on this PC. One commit per row.
@@ -128,7 +156,10 @@ For a fresh session taking over the Windows stream. The newest dated section bel
   - A few unchecked look items are listed in the dated sections.
   - Nothing has run against a real server or on Devon's PC.
 
-## Parity left (Windows, 2026-11-24; updated after left13)
+## Parity left (Windows, 2026-11-24; updated after left14)
+
+**Left14 (2026-11-30, `rewrite/windows-left14`)**: held-arrow undo step, caret at the end on Enter, toggle open/close, notification extras (180), locked-notes reset (215), the filter popover with search and Is / Is not. See the left14 section above. **Next:** code language select (needs an engine command), a text PDF (126, 127), the rest of rule lines (120), spellcheck (121, real PC), Windows app links for `/w/...` (Store identity + server file), Is not on Source.
+
 
 **Left13 (2026-11-30, `rewrite/windows-left13`)**: box keys (arrows, Tab, Enter, Delete neighbour), code Copy, team colour, assignee counts, OneNote link-out (232, tick as partial) and repeat stepping from the core. See the left13 section above. **Next:** a text PDF (126, 127), the rest of rule lines (120), spellcheck (121), Windows app links for `/w/...` (Store identity + server file).
 
