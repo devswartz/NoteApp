@@ -172,6 +172,41 @@ internal sealed partial class BoxTextView
         catch (Exception e) { Log("move across", e); return false; }
     }
 
+    /// <summary>Drag the picks of several boxes (in reading order, none of them the target) to a line of another box: <c>takePicks</c> in each, <c>mergeBlockSlices</c>, one <c>insertBlockAt</c>, then
+    /// the page's undo takes it all back in one step. A refused insert puts each source back with its own undo, last first (not linked).</summary>
+    public static bool MovePicksAcross(IReadOnlyList<BoxTextView> sources, BoxTextView to, int toLine, bool after, N.LivePage? live)
+    {
+        if (!to.Interactive || sources.Count == 0 || sources.Any(s => !s.Interactive || ReferenceEquals(s, to))) return false;
+        var taken = new List<(BoxTextView View, N.BlockSlice Slice)>();
+        try
+        {
+            foreach (var s in sources)
+            {
+                if (s._composing || s._r?.View.Marked is not null) { s._session.FinishComposition(); s._composing = false; s._ime.Clear(); }
+                if (s._session.TakePicks() is { } slice) taken.Add((s, slice));
+            }
+            if (taken.Count == 0) return false;
+            var ok = false;
+            try
+            {
+                var merged = taken.Count == 1 ? taken[0].Slice : N.NvCore.MergeBlockSlices(taken.Select(t => t.Slice).ToArray());
+                ok = to._session.InsertBlockAt(to.LineOffset(toLine), merged, after);
+            }
+            catch (Exception e) { Log("insert picks", e); }
+            if (ok) LinkSteps(live, taken.Select(t => t.View._session).Append(to._session).ToArray());
+            else for (var i = taken.Count - 1; i >= 0; i--) { try { taken[i].View._session.Undo(); } catch (Exception e) { Log("undo take", e); } }
+            foreach (var t in taken) t.View.Render();
+            to.Render();
+            return ok;
+        }
+        catch (Exception e)
+        {
+            Log("move picks across", e);
+            for (var i = taken.Count - 1; i >= 0; i--) { try { taken[i].View._session.Undo(); } catch (Exception) { } }
+            return false;
+        }
+    }
+
     /// <summary>Make the edits of a move one undo step of the page: sessions in the order their edits were made (each once per edit). Nothing to do without a live page.</summary>
     internal static void LinkSteps(N.LivePage? live, params N.EditorSession[] sessions)
     {

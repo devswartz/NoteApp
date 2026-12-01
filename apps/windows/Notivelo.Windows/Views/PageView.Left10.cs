@@ -97,6 +97,11 @@ internal sealed partial class PageView
     /// <summary>Do a drop: null when nothing was to happen (the block dropped on itself).</summary>
     internal bool? DropBlock(BoxTextView from, int line, bool picks, BoxTextView to, int toLine, bool after)
     {
+        if (picks && OrderedViews().Where(v => v.HasPicks).ToList() is { Count: > 1 } holders)
+        {
+            // picks in several boxes: all of them go (the engine can not place a drop inside a box whose own picks leave, so that drop is refused)
+            return to.HasPicks ? false : BoxTextView.MovePicksAcross(holders, to, toLine, after, PageId is null ? null : _source.LivePageOf(PageId));
+        }
         var span = from.BlockSpanAt(line);
         if (span is null) return false;
         var plan = PickRules.Plan(ReferenceEquals(from, to), toLine, span.FirstLine, span.LastLine);
