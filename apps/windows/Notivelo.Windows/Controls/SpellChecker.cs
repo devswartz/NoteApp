@@ -129,5 +129,9 @@ internal static class SpellChecker
         if (!Available) return;
         try { act(_sc!); } catch (Exception e) { BoxTextView.Log("spell change", e); }
         Cache.Clear();
+        Version++;
     }
+
+    /// <summary>Goes up when Ignore or Add to dictionary changes what is marked (the boxes keep their marks until it does).</summary>
+    public static int Version { get; private set; }
 }

@@ -76,14 +76,19 @@ public partial class App : Application
             if (Notivelo.Windows.Text.ShareRules.CanSave(n)) item = n;
         }
         catch (Exception) { }
-        finally { try { share.ShareOperation.ReportCompleted(); } catch (Exception) { } }
-        if (window is not null) { if (item is not null) window.OfferShare(item); return; }
+        if (window is not null)
+        {
+            try { share.ShareOperation.ReportCompleted(); } catch (Exception) { }
+            if (item is not null) window.OfferShare(item);
+            return;
+        }
         try
         {
             var hwnd = FindWindow(null, "Notivelo");
             if (item is not null && hwnd != IntPtr.Zero) SendData(hwnd, ShareData, Notivelo.Windows.Text.ShareRules.ToWire(item));
         }
         catch (Exception) { }
+        try { share.ShareOperation.ReportCompleted(); } catch (Exception) { }   // only once the running app has the item
         Environment.Exit(0);
     }
 

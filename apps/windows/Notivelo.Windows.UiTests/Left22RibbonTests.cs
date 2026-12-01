@@ -19,7 +19,7 @@ public class Left22RibbonTests
     [Fact]
     public void The_Table_group_and_the_right_side_fit_an_1180_wide_window()
     {
-        using var h = AppHost.Launch();
+        using var h = AppHost.Launch(width: 1180, height: 820);
         try
         {
             h.B.Focus();

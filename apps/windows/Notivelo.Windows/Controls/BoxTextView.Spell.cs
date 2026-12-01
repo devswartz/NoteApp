@@ -17,6 +17,18 @@ internal sealed partial class BoxTextView
     /// <summary>The words to mark. Not in read-only boxes, code blocks, links, inline code, atoms, nor while composing; with <paramref name="applyCaret"/> the word holding the caret is left out.</summary>
     private List<SpellMark> SpellMarks(bool applyCaret)
     {
+        // every draw (the caret blinks) and every readout asks: the answer only changes with a new render, focus, a composition or a dictionary change
+        var key = (applyCaret, _focused, _composing, SpellChecker.Version);
+        if (_spellCache is { } c && ReferenceEquals(c.R, _r) && c.Key == key) return c.Marks;
+        var marks = SpellMarksNow(applyCaret);
+        _spellCache = (_r, key, marks);
+        return marks;
+    }
+
+    private (N.ViewRender? R, (bool, bool, bool, int) Key, List<SpellMark> Marks)? _spellCache;
+
+    private List<SpellMark> SpellMarksNow(bool applyCaret)
+    {
         var res = new List<SpellMark>();
         var r = _r;
         if (r is null || !Interactive || _composing || r.View.Marked is not null || !SpellChecker.Available) return res;
