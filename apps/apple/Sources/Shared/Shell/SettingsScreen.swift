@@ -274,6 +274,11 @@ struct SecuritySettings: View {
                         shell.openSheet(.lock(has ? .changePassword : .setPassword), session, "Locked pages")
                     }
                 }
+                if has {
+                    SettingsRow(title: "Forgot it?", detail: "Reset with your sign-in password and a code sent to your email. Your locked pages stay locked.") {
+                        button("Reset…", p) { shell.openSheet(.lockReset, session, "Locked pages") }
+                    }
+                }
                 if session.locksOpen {
                     SettingsRow(title: "Locked pages are open", detail: "Lock them again now.") {
                         button("Lock pages now", p) { session.lockNow() }

@@ -274,3 +274,25 @@ impl Core {
         Ok(())
     }
 }
+
+#[uniffi::export]
+impl Core {
+    /// Forgot the locked-notes password: email a 6-digit code to the account's address. Needs the
+    /// sign-in password (400 "Incorrect account password" otherwise); rate limited (429).
+    pub fn start_locked_notes_reset(&self, account_password: String) -> Result<(), CoreError> {
+        Ok(self.api.start_locked_reset(&account_password)?)
+    }
+
+    /// Set a new locked-notes password (6 to 72 bytes) with the emailed code, which works once for
+    /// 15 minutes (a wrong or expired one: `Server` 400, code `bad_code`). Every sign-in locks
+    /// again and every device secret ends; nothing is unlocked.
+    pub fn finish_locked_notes_reset(
+        &self,
+        code: String,
+        new_password: String,
+    ) -> Result<(), CoreError> {
+        self.api.finish_locked_reset(&code, &new_password)?;
+        self.set_maybe_unlocked(false);
+        Ok(())
+    }
+}
