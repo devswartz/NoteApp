@@ -2,6 +2,34 @@
 
 Newest first. The overseeing session folds this into `docs/rewrite/STATUS.md`.
 
+## 2026-12-01: left15: more filter kinds, nested Team popover, popover keys, outline follows the scroll (branch `rewrite/windows-left15`, from `rewrite/native` aada7da)
+
+Not merged; pushed. No core, server or `src/` change. Rules: `Left15Rules.cs`, additions in `Left14Rules.cs`, `BlockOps.cs`, `TaskViews.cs`; unit tests `Left15RulesTests.cs`. Built and unit-tested locally; nothing driven with input on this PC. One commit per row. First commits: left14 CI history (above) and a sturdier lock test (waits for each password field to hold the keyboard); the assignee-filter test already waits on conditions, left as is.
+
+**Built (7 rows; fewer than 8 genuinely open no-server rows were left)**
+- Source filter as a popover with Is / Is not; saved views keep it.
+- Without tags filter (More filters; saved views `tagsNone`).
+- Notebook filter with Is / Is not (`TreeIndex` in `TaskViews.cs`).
+- Section filter, notebooks as captions, a ticked section covers its subsections.
+- Team popover nests subteams, member-count hints (from cached team details), soft tick on rows covered by a ticked parent (teams, sections).
+- Up / Down / Home / End walk the popover rows.
+- The outline bars and list follow the heading in view while scrolling (the web's reading line, 96 pt), was caret-based.
+
+**Not done and why**
+- Core: code language select, table column width and header column, follow a collaborator, export / import workspace (230, 231) and error reporting (72) (no core calls), Assigned by filter (core's task has no assignedBy).
+- Rule lines grid inside boxes (120): the layout is the engine's, needs a core layout parameter.
+- Text PDF (126, 127): printing renders images; a text PDF needs a different pipeline (Devon call).
+- Full width (122): the web has no per-page setting (Devon call: tick as dropped?).
+- Real PC: spellcheck (121). Store identity: app links for `/w/...`, push reminders (176). Devon: new-version prompt, self-updater. M7: offline page editing (227).
+
+**Risks**
+- Popover icons (dots, avatars) not built; pointer and key paths untested on a PC; no web reference shot for the popovers, new filter kinds are reached from More filters (as Apple's chevron entries).
+- Team member counts appear from the second open of the Team popover (first open has no details yet).
+- Section filter builds the scope set per task (fine at current sizes).
+- Review (separate agent) found nothing blocking; doc comment and Up-from-search fixes applied.
+
+**Pulled**: nothing.
+
 ## 2026-11-30: left14: filter popover, quiet hours and feed, locked-notes reset, toggles, box keys (branch `rewrite/windows-left14`, from `rewrite/native` 57bc202)
 
 Not merged; pushed. No core or server change (the quiet hours, feed, test notification and locked-reset calls came with apple-left11). Rules: `Text/Left14Rules.cs`, `Text/Left14RulesB.cs` (unit tests: `Left14RulesTests.cs`); UI tests: `Left14Tests.cs`, `Left14LockTests.cs` (written, not run here). Built and unit-tested locally with the core built from this tree; nothing was driven with input on this PC. One commit per row.
