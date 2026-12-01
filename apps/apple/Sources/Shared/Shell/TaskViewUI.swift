@@ -100,6 +100,11 @@ struct TaskFilterMenu: View {
                         session.loadAllDetails()
                     }
                 }
+                // The web shows this once a ticked team has subteams.
+                if session.teams.contains(where: { t in t.parentId.map { tv.teams.contains($0) } ?? false }) {
+                    MenuSeparator(palette: p)
+                    MenuItem(palette: p, title: "Include subteams", checked: tv.includeSubteams) { tv.includeSubteams.toggle() }
+                }
                 remove(.team, p)
             }
         case .taskPriority:

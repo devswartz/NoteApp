@@ -307,7 +307,9 @@ final class TaskViewState {
         case .due: values = [due.label]
         case .source: values = source.sorted().map { $0 == "notes" ? "On pages" : "Standalone" }
         }
-        return "\(kind.label): " + values.joined(separator: ", ")
+        // A team filter without its subteams says "only", as the web does.
+        let only = kind == .team && !includeSubteams && !teams.isEmpty && !teams.allSatisfy { $0 == "none" }
+        return "\(kind.label): " + values.joined(separator: ", ") + (only ? " only" : "")
     }
 }
 
