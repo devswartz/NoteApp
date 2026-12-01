@@ -1546,6 +1546,13 @@ impl Editor {
         }
     }
 
+    /// The page stamps of every undo (or redo) step, oldest first (see `Binding::page_stamps`).
+    pub fn page_stamps(&self, undo: bool) -> Vec<u64> {
+        self.binding
+            .as_ref()
+            .map_or_else(Vec::new, |b| b.page_stamps(undo))
+    }
+
     /// The page stamp of the newest undo step (see `Binding::top_undo_seq`). An open composition
     /// counts as newest.
     pub fn top_undo_seq(&self) -> Option<u64> {
