@@ -54,6 +54,8 @@ struct MenuItem: View {
     let title: String
     var icon: String?
     var hint: String?
+    /// Muted small text after the title ("Ann · Design, Ops": a person's teams in a search).
+    var sub: String?
     var tile: String?
     /// A colour (#rrggbb) drawn as a dot in the icon column (the web's `LabelDot`: a tag or a team).
     var dot: String?
@@ -87,7 +89,12 @@ struct MenuItem: View {
                     .frame(width: 18, height: 18)
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.web(phone ? 15 : 14)).foregroundStyle(fg.color).lineLimit(1)
+                    if let sub, !sub.isEmpty {
+                        (Text(title).font(.web(phone ? 15 : 14)).foregroundColor(fg.color)
+                            + Text(" \u{00B7} " + sub).font(.web(phone ? 12 : 11.5)).foregroundColor(p.textMuted.color)).lineLimit(1)
+                    } else {
+                        Text(title).font(.web(phone ? 15 : 14)).foregroundStyle(fg.color).lineLimit(1)
+                    }
                     if let note {
                         Text(note).font(.web(phone ? 12 : 11.5)).foregroundStyle(p.textMuted.color).fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: phone ? 262 : 240, alignment: .leading)

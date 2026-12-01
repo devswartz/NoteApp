@@ -331,12 +331,15 @@ struct TaskFilterMenu: View {
     private func assigneeSearch(_ p: Palette, _ tv: TaskViewState) -> some View {
         let q = query
         let fixed = [("me", "Me"), ("others", "Someone else"), ("unassigned", "Unassigned")].filter { $0.1.lowercased().contains(q) }
-        let people = session.members.filter { $0.name.lowercased().contains(q) }
+        // A person's teams are matched too (searching a team lists its people, with the teams in muted text).
+        let teamsOf: (String) -> String = { id in session.teams.filter { $0.memberIds.contains(id) }.map { $0.name }.joined(separator: ", ") }
+        let people = session.members.filter { "\($0.name) \(teamsOf($0.id))".lowercased().contains(q) }
         ForEach(fixed, id: \.0) { f in
             MenuItem(palette: p, title: f.1, checked: tv.assignee.contains(f.0)) { toggle(&tv.assignee, f.0) }
         }
         ForEach(people, id: \.id) { m in
-            MenuItem(palette: p, title: m.name, dot: m.color, checked: tv.assignee.contains(m.id)) { toggle(&tv.assignee, m.id) }
+            // Their teams in muted text, as the web's search shows them.
+            MenuItem(palette: p, title: m.name, sub: teamsOf(m.id), dot: m.color, checked: tv.assignee.contains(m.id)) { toggle(&tv.assignee, m.id) }
         }
         if fixed.isEmpty, people.isEmpty { noMatch(p) }
     }
