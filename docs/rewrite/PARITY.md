@@ -63,7 +63,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Swipe actions on rows | ● ✓ | ● ✓ | — | — | ● | ◐ | `SwipeRow.tsx` *(verify which rows)* |
 | Toasts with Undo | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
 | Offline banner / pill (after 30 s) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
-| "New version available, reload" prompt | ◐ | ◐ | ◐ | ◐ | ◐ | ● | service worker; bundled apps update via store/updater |
+| "New version available, reload" prompt | ◐ | ◐ | ◐ | ◐ ✓ | ◐ | ● | service worker; bundled apps update via store/updater; Windows left18: dialog "Notivelo X is available" outside the Store (compiled only; offered once the feed has a native entry) |
 | Deep links (`notivelo://`, universal links `/w/…`) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | — | `DeepLinks.tsx`, `platform/deepLinks.ts`; Windows (left12): `notivelo://` only (protocol in the package, single-instance hand-over); `/w/…` web addresses are read but the app does not claim them yet (no app-link association) |
 | Themes: Light, Dark, Hybrid (default), System | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | native window theme on desktop (`theme.rs`) |
 | Accent colour (8, per device) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | Settings → Appearance |
@@ -177,7 +177,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Feature | iPad | iPhone | Mac | Windows | Android | Web | Notes |
 |---|---|---|---|---|---|---|---|
 | Reminders: fixed time or N minutes before; default time for date-only tasks | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `ReminderPicker.tsx`, `/tasks/:id/reminders` |
-| Push reminders with snooze actions (10 min, 1 h, tomorrow) | ● ✓ | ● ✓ | ◐ | ◐ | ● | ● | iOS APNs, Android FCM (`SnoozeReceiver`), web push; desktop *(verify: webview notifications)* |
+| Push reminders with snooze actions (10 min, 1 h, tomorrow) | ● ✓ | ● ✓ | ◐ | ◐ ✓ | ● | ● | iOS APNs, Android FCM (`SnoozeReceiver`), web push; desktop *(verify: webview notifications)*; Windows left18: WNS channel through the Windows App SDK, registered every launch, unregistered on sign-out and deletion, snooze and open from the toast (compiled only; off until the Entra object id is set and Microsoft maps the PFN) |
 | Local notifications | ● | ● | ○ | ○ | ● | — | `@capacitor/local-notifications` |
 | App icon badge: due today | ● ✓ | ● ✓ | ● ✓ | ◐ ✓ | ● | ○ | Mac Dock badge; Windows tray count |
 | Notification inbox (bell): mentions, replies, assignments; read / read all | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `NotificationBell.tsx`, `/notifications` |
@@ -255,10 +255,10 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Close window keeps app running in tray | — | — | ● ✓ | ● ✓ | — | — | `MacAppDelegate` keeps running; compiled only, round 37 |
 | Global quick capture ⌥⌘N / Ctrl+Alt+N (task or note, Tab switches) | — | — | ● ✓ | ● ✓ | — | — | `quick.rs` |
 | App menu shortcuts (⌘N, ⇧⌘T, ⌘1–8, ⌘,) | — | — | ● ✓ | ● ✓ | — | — | `menu.rs` |
-| Self-updater (asks before restart) | — | — | ◐ | ● | — | — | direct-download Mac only; Mac App Store build updates via the store |
+| Self-updater (asks before restart) | — | — | ◐ | ◐ ✓ | — | — | direct-download Mac only; Mac App Store build updates via the store; Windows left18: direct-download build only (not the Store package): feed latest.json, minisign check with the Tauri key, runs the installer (compiled only; needs native feed entries) |
 | Native window theme | — | — | ● ✓ | ● ✓ | — | — | `theme.rs` |
 | Install as PWA | — | — | — | — | — | ● | |
-| Universal links / app links for `/w/…` | ● ✓ | ● ✓ | ○ | ○ | ● | — | associated domains app.notiveloapp.com, staging |
+| Universal links / app links for `/w/…` | ● ✓ | ● ✓ | ○ | ● ✓ | ● | — | associated domains app.notiveloapp.com, staging; Windows left18: uap3:AppUriHandler for app and staging hosts, /w/... routed like notivelo:// (compiled only; server file needs the package family name) |
 
 ## 16. Store and compliance (Apple)
 
