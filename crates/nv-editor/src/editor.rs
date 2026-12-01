@@ -9,6 +9,36 @@ use crate::schema::{schema, Attrs};
 use crate::selection::Selection;
 use serde_json::{json, Value};
 
+/// The code block language choices, in the web's order (`CODE_LANGUAGES` in
+/// `src/editor/blocks.tsx`): (id stored in the `language` attribute, label). The first, with an
+/// empty id, is "Auto-detect" (stored as null).
+pub const CODE_LANGUAGES: &[(&str, &str)] = &[
+    ("", "Auto-detect"),
+    ("plaintext", "Plain text"),
+    ("bash", "Bash"),
+    ("c", "C"),
+    ("cpp", "C++"),
+    ("csharp", "C#"),
+    ("css", "CSS"),
+    ("diff", "Diff"),
+    ("go", "Go"),
+    ("graphql", "GraphQL"),
+    ("xml", "HTML / XML"),
+    ("java", "Java"),
+    ("javascript", "JavaScript"),
+    ("json", "JSON"),
+    ("kotlin", "Kotlin"),
+    ("markdown", "Markdown"),
+    ("php", "PHP"),
+    ("python", "Python"),
+    ("ruby", "Ruby"),
+    ("rust", "Rust"),
+    ("sql", "SQL"),
+    ("swift", "Swift"),
+    ("typescript", "TypeScript"),
+    ("yaml", "YAML"),
+];
+
 /// Where the keyboard is: in the box's text, or in a task line's title (EDITOR.md 5).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Focus {
@@ -954,6 +984,36 @@ impl Editor {
             a.insert("level".into(), json!(level));
             self.set_block_type("heading", a)
         }
+    }
+
+    /// The `language` of the code block around the caret: none outside code blocks, `Some("")`
+    /// in one with no language (the web's "Auto-detect").
+    pub fn code_language(&self) -> Option<String> {
+        let (from, _) = self.range();
+        let r = self.resolve(from);
+        let b = r.parent(&self.doc);
+        b.is("codeBlock")
+            .then(|| b.attr("language").as_str().unwrap_or("").to_string())
+    }
+
+    /// Set the `language` of every code block in the selection (the web's language select:
+    /// an empty name is auto-detect, stored as null). False when no code block is selected or
+    /// nothing changes.
+    pub fn set_code_language(&mut self, language: &str) -> bool {
+        let (from, to) = self.range();
+        let want = match language.trim() {
+            "" => Value::Null,
+            l => json!(l),
+        };
+        let mut changed = false;
+        for (_, path) in textblocks_between(&self.doc, from, to) {
+            let b = self.doc.at_mut(&path);
+            if b.is("codeBlock") && b.attr("language") != &want {
+                b.attrs.insert("language".into(), want.clone());
+                changed = true;
+            }
+        }
+        changed
     }
 
     pub fn toggle_code_block(&mut self) -> bool {

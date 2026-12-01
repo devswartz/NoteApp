@@ -91,7 +91,7 @@ internal sealed partial class BoxTextView
         _root.PointerPressed += OnPointerPressed;
         _root.PointerMoved += OnPointerMoved;
         _root.PointerReleased += OnPointerReleased;
-        _root.PointerCaptureLost += (_, _) => { _dragging = false; _rz = null; };
+        _root.PointerCaptureLost += (_, _) => { _dragging = false; _rz = null; if (_colDrag is not null) { _colDrag = null; _textRev = ulong.MaxValue; Render(); } };
         CharacterReceived += OnCharacter;
         Unloaded += (_, _) => { StopBlink(); HideMenu(); HideFloatingBar(); if (LastFocused == this) LastFocused = null; if (Focused == this) { Focused = null; FocusedStateChanged?.Invoke(); } };
         SizeChanged += (_, _) => NotifyLayout();
@@ -548,7 +548,9 @@ internal sealed partial class BoxTextView
             var text = _r!.View.Text;
             var sel = _r.View.Selection;
             _unit = 0;
+            if (!right && CodeLanguageAt(pt.Position) is { } cl) { ShowCodeLanguageMenu(cl); e.Handled = true; return; }
             if (!right && CodeCopyAt(pt.Position) is { } cc) { CopyCode(cc); e.Handled = true; return; }  if (!right && ToggleArrowAt(pt.Position) is >= 0 and var tg) { FlipToggle(tg); e.Handled = true; return; }
+            if (!right && BeginColResize(pt.Position, e)) { e.Handled = true; return; }
             if (!right && BeginResize(pt.Position, e)) { e.Handled = true; return; }
             var media = MediaAt(pt.Position);
             if (right)
@@ -611,6 +613,7 @@ internal sealed partial class BoxTextView
     private void OnPointerMoved(object sender, PointerRoutedEventArgs e)
     {
         if (_rz is not null) { MoveResize(e.GetCurrentPoint(_root).Position); return; }
+        if (_colDrag is not null) { MoveColResize(e.GetCurrentPoint(_root).Position); return; }
         if (!_dragging && Interactive && _r is not null) UpdateCursor(e.GetCurrentPoint(_root).Position);
         if (!_dragging || !Interactive) return;
         try
@@ -646,6 +649,7 @@ internal sealed partial class BoxTextView
     private void OnPointerReleased(object sender, PointerRoutedEventArgs e)
     {
         if (_rz is not null) { EndResize(e); return; }
+        if (_colDrag is not null) { EndColResize(e); return; }
         if (!_dragging) return;
         _dragging = false;
         _root.ReleasePointerCapture(e.Pointer);

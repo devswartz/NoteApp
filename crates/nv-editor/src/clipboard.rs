@@ -534,6 +534,20 @@ pub fn parse_html(html: &str) -> Vec<Node> {
                 let j = body[i..].find('"')? + i;
                 Some(decode(&body[i..j]))
             };
+            // `<pre><code class="language-rust">`: the code block's language (TipTap's parseHTML).
+            if name == "code" && !closing {
+                if let (Some((kind, a)), Some(lang)) = (
+                    b.block_kind.as_mut(),
+                    attr("class").and_then(|c| {
+                        c.split_whitespace()
+                            .find_map(|w| w.strip_prefix("language-").map(str::to_string))
+                    }),
+                ) {
+                    if kind == "codeBlock" && !lang.is_empty() {
+                        a.insert("language".into(), json!(lang));
+                    }
+                }
+            }
             let mark = match name.as_str() {
                 "strong" | "b" => Some("bold"),
                 "em" | "i" => Some("italic"),
@@ -817,7 +831,14 @@ pub fn html_of(blocks: &[Node]) -> String {
                 let l = n.attr("level").as_u64().unwrap_or(1);
                 format!("<h{l}>{}</h{l}>", text())
             }
-            "codeBlock" => format!("<pre><code>{}</code></pre>", text()),
+            "codeBlock" => match n.attr("language").as_str().filter(|l| !l.is_empty()) {
+                Some(l) => format!(
+                    "<pre><code class=\"language-{}\">{}</code></pre>",
+                    l.replace(['"', '<', '>', '&'], ""),
+                    text()
+                ),
+                None => format!("<pre><code>{}</code></pre>", text()),
+            },
             "bulletList" => format!("<ul>{}</ul>", kids()),
             "orderedList" => format!("<ol>{}</ol>", kids()),
             "taskList" => format!("<ul data-type=\"taskList\">{}</ul>", kids()),

@@ -419,6 +419,11 @@ public interface INotesSource
     Task<string?> SendFeedback(string message, string? page) => Task.FromResult<string?>("Sending feedback isn't available here.");
     /// <summary>"Export my data": the zip of everything the person owns, with the name the server suggests.</summary>
     Task<AccountResult<ExportedData>> ExportMyData() => Task.FromResult(AccountResult<ExportedData>.Off());
+    // ---- left16: export and import a workspace (apple-left14's core calls: the web's WorkspaceData) ----
+    /// <summary>"Export workspace": the zip of the open workspace (owners and admins), with the name the server suggests.</summary>
+    Task<AccountResult<ExportedData>> ExportWorkspace() => Task.FromResult(AccountResult<ExportedData>.Off());
+    /// <summary>"Import from export": a new workspace from an export zip, opened afterwards. The value is its name.</summary>
+    Task<AccountResult<string>> ImportWorkspace(byte[] zip) => Task.FromResult(AccountResult<string>.Off());
     /// <summary>The page is one of the workspace's pages in the Trash (it opens read-only; its tasks stay usable).</summary>
     bool IsTrashedPage(string pageId) => false;
     /// <summary>Put a trashed page back (its notebook may be in the Trash too: the server says so). On success the page opens editable; <c>Note</c> says where it went when its old place was gone.</summary>

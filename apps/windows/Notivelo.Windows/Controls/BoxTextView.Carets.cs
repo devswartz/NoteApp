@@ -67,3 +67,13 @@ internal sealed partial class BoxTextView
         }
     }
 }
+
+internal sealed partial class BoxTextView
+{
+    /// <summary>The y (in this view) and height of the caret line at a view offset of this box's text, or null when the box has no layout yet. The page scrolls to it to follow someone.</summary>
+    public (double Y, double H)? CaretBand(int offset)
+    {
+        if (_r is not { } r) return null;
+        return CaretAt(r, Math.Clamp(offset, 0, r.View.Text.Length)) is { } c ? (c.Y, c.H) : null;
+    }
+}

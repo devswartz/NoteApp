@@ -6,6 +6,9 @@ use crate::pos::ResolvedPos;
 use crate::selection::Selection;
 use serde_json::{json, Value};
 
+/// The narrowest column a drag makes (prosemirror-tables `cellMinWidth`).
+pub const MIN_COLUMN_WIDTH: f64 = 25.0;
+
 impl Editor {
     pub fn insert_table(&mut self, rows: usize, cols: usize, header: bool) -> bool {
         let row = |kind: &str| {
@@ -309,6 +312,66 @@ impl Editor {
             .into();
         }
         true
+    }
+
+    /// The widths of the caret's table's columns in points, 0 where a column has none (the web's
+    /// `colwidth` cell attribute, set by dragging a column edge); none outside tables.
+    pub fn column_widths(&self) -> Option<Vec<f64>> {
+        let c = self.table_ctx()?;
+        let table = self.doc.at(&c.path);
+        let mut out = vec![0.0; c.grid.width];
+        for (ri, row) in table.content.iter().enumerate() {
+            for (ci, cell) in row.content.iter().enumerate() {
+                let rect = c.grid.rects[ri][ci];
+                for (i, slot) in out[rect.left..rect.right].iter_mut().enumerate() {
+                    if let Some(w) = cell.colwidth_at(i).filter(|_| *slot == 0.0) {
+                        *slot = w;
+                    }
+                }
+            }
+        }
+        Some(out)
+    }
+
+    /// Set grid column `col` of the caret's table to `width` points (at least the web's 25 pt
+    /// minimum), in every cell that covers it, as prosemirror-tables' `updateColumnWidth` does;
+    /// `None` (or 0) clears the column's width. False outside tables or for a column that is not there.
+    pub fn set_column_width(&mut self, col: usize, width: Option<f64>) -> bool {
+        let Some(c) = self.table_ctx() else {
+            return false;
+        };
+        if col >= c.grid.width {
+            return false;
+        }
+        let w = width
+            .filter(|w| w.is_finite() && *w > 0.0)
+            .map(|w| w.max(MIN_COLUMN_WIDTH).round());
+        let table = self.doc.at_mut(&c.path);
+        let mut changed = false;
+        for ri in 0..table.content.len() {
+            for ci in 0..table.content[ri].content.len() {
+                let rect = c.grid.rects[ri][ci];
+                if col < rect.left || col >= rect.right {
+                    continue;
+                }
+                let cell = &mut table.content[ri].content[ci];
+                let mut all = cell
+                    .colwidth_all()
+                    .filter(|a| a.len() == rect.right - rect.left)
+                    .unwrap_or_else(|| vec![0.0; rect.right - rect.left]);
+                all[col - rect.left] = w.unwrap_or(0.0);
+                let v = if all.iter().any(|x| *x > 0.0) {
+                    json!(all)
+                } else {
+                    Value::Null
+                };
+                if cell.attr("colwidth") != &v {
+                    cell.attrs.insert("colwidth".into(), v);
+                    changed = true;
+                }
+            }
+        }
+        changed
     }
 
     /// Delete the selected cells' rows (a cell that spans rows takes them all); cells that
@@ -1090,5 +1153,74 @@ mod tests {
         assert!(out.contains("<paragraph>d|</paragraph>"), "{out}");
         let out = run(&src, "addColumnAfter");
         assert!(out.contains("<paragraph>d|</paragraph>"), "{out}");
+    }
+
+    #[test]
+    fn a_column_width_goes_into_every_cell_over_the_column_and_back_out() {
+        // Row one: a cell over both columns; row two: two cells.
+        let src = format!(
+            "<table><tableRow><tableCell colspan=2><paragraph>a</paragraph></tableCell></tableRow><tableRow>{}{}</tableRow></table><paragraph/>",
+            c("b|"),
+            c("c")
+        );
+        let mut e = ed(&src);
+        assert_eq!(e.column_widths(), Some(vec![0.0, 0.0]));
+        assert!(e
+            .command("setColumnWidth", &json!({"col": 1, "width": 180.4}))
+            .unwrap());
+        assert_eq!(e.column_widths(), Some(vec![0.0, 180.0]));
+        let out = show(&e);
+        assert!(out.contains("colwidth"), "{out}");
+        // The same width again changes nothing: no step.
+        assert!(!e
+            .command("setColumnWidth", &json!({"col": 1, "width": 180.4}))
+            .unwrap());
+        // The spanning cell holds one entry per column it spans.
+        assert!(e
+            .command("setColumnWidth", &json!({"col": 0, "width": 5}))
+            .unwrap());
+        assert_eq!(
+            e.column_widths(),
+            Some(vec![super::MIN_COLUMN_WIDTH, 180.0])
+        );
+        let t = &e.doc.content[0];
+        assert_eq!(
+            t.content[0].content[0].attr("colwidth"),
+            &json!([25.0, 180.0])
+        );
+        assert_eq!(t.content[1].content[1].attr("colwidth"), &json!([180.0]));
+        // Clearing both leaves no attribute value behind.
+        assert!(e.command("setColumnWidth", &json!({"col": 0})).unwrap());
+        assert!(e
+            .command("setColumnWidth", &json!({"col": 1, "width": 0}))
+            .unwrap());
+        assert_eq!(e.column_widths(), Some(vec![0.0, 0.0]));
+        assert!(e.doc.content[0].content[0].content[0]
+            .attr("colwidth")
+            .is_null());
+        // A column that is not there, or no table.
+        assert!(!e
+            .command("setColumnWidth", &json!({"col": 2, "width": 90}))
+            .unwrap());
+    }
+
+    #[test]
+    fn widths_survive_a_merge_then_a_split() {
+        let src = format!(
+            "<table><tableRow>{}{}</tableRow></table><paragraph/>",
+            c("[a"),
+            c("b]")
+        );
+        let mut e = ed(&src);
+        assert!(e
+            .command("setColumnWidth", &json!({"col": 0, "width": 100}))
+            .unwrap());
+        assert!(e
+            .command("setColumnWidth", &json!({"col": 1, "width": 60}))
+            .unwrap());
+        assert!(e.command("mergeCells", &json!({})).unwrap());
+        assert_eq!(e.column_widths(), Some(vec![100.0, 60.0]));
+        assert!(e.command("splitCell", &json!({})).unwrap());
+        assert_eq!(e.column_widths(), Some(vec![100.0, 60.0]));
     }
 }

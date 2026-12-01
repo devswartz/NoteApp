@@ -44,6 +44,9 @@ internal static class PageSettingsRules
     /// <summary>Arrow-key nudge of a box on a ruled page: up or down by a whole unit (on the grid).</summary>
     public static double NudgeY(double y, bool up, double unit = RuleUnit) => SnapY(SnapY(y, unit) + (up ? -unit : unit), unit);
 
+    /// <summary>Whether a y is on a whole unit (within half a point, the web's GRID_EPSILON).</summary>
+    public static bool OnGrid(double y, double unit = RuleUnit) => PadToUnit(y, unit) == 0;
+
     /// <summary>Extra space that takes a block's bottom (measured from the text origin) down to the next whole unit (the web's padToUnit).</summary>
     public static double PadToUnit(double bottom, double unit = RuleUnit)
     {

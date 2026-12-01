@@ -299,6 +299,27 @@ public class LookShots
             Invoke("rail-workspace"); Invoke("menu-join-invite"); Find("join-dialog");
             Find("join-input")!.AsTextBox().Text = "https://app.example.com/invite/sample-invite"; Settle(300); Invoke("join-continue"); Find("join-info"); Settle(700); Snap("join-invite");
         });
+        Step("code-language", () =>   // left16: a code block in box a with the language menu open (the web's .code-lang select)
+        {
+            h.A.Focus(); h.Chord(CONTROL, END); h.Press(ENTER); h.Type("``` "); h.Type("let x = 1;");
+            AppHost.Wait(() => h.A.State.Block == "codeBlock" ? "x" : null, "a code block");
+            var r = h.A.Bounds; var scale = r.Width / 420.0;
+            FlaUI.Core.Input.Mouse.Click(new System.Drawing.Point((int)(r.Left + 30 * scale), (int)(r.Top + r.Height - 40 * scale))); Settle(300);
+            try { Find("code-lang-rust", 2000); Snap("code-language-menu"); Invoke("code-lang-rust"); } catch (Exception) { }
+            Settle(500); Snap("code-language");
+        });
+        Step("rule-grid", () =>   // left16: the rule-line grid on the canvas page, text on the 28 pt lines
+        {
+            Invoke("ribbon-rule-lines"); Invoke("rule-lines-grid"); Settle(900); Snap("rule-grid");
+            Invoke("ribbon-rule-lines"); Invoke("rule-lines-lines"); Settle(900); Snap("rule-lines");
+            Invoke("ribbon-rule-lines"); Invoke("rule-lines-none"); Settle(300);
+        });
+        Step("assigned-by", () =>   // left16: the Assigned by filter popover (More filters)
+        {
+            Find("rail-tasks")!.Click(); Settle(500); Invoke("ribbon-all-tasks"); Settle(500);
+            Invoke("ribbon-more-filters"); Invoke("menu-more-assignedby"); Find("menu-assignedby"); Invoke("menu-assignedby-me"); Settle(600); Snap("assigned-by");
+            h.Press(ESCAPE); Settle(300); Invoke("ribbon-clear-filters"); Settle(300);
+        });
         Step("tasks", () => { Find("rail-tasks")!.Click(); Settle(900); Snap("tasks"); });
         Step("tasks-filters", () =>   // All tasks with a priority and an assignee filter on: the count, the conditions in words and the pressed ribbon buttons
         {

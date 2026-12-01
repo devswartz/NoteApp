@@ -249,6 +249,24 @@ internal sealed partial class BoxTextView : UserControl
         return l.LayoutBounds.Width;
     }
 
+    // ---- rule lines (left16): on a ruled page every line of text sits on the 28 pt grid, as the web's `.has-rules` sets it (canvas.css, ruleGrid.ts) ----
+
+    /// <summary>The page has rule lines (set by the page): the layout puts every line on a whole 28 pt unit.</summary>
+    public bool Ruled { get => _ruled; set { if (_ruled == value) return; _ruled = value; if (_r is not null) { _textRev = ulong.MaxValue; Render(); } } }
+    private bool _ruled;
+
+    private const double RuleUnit = PageSettingsRules.RuleUnit;
+    /// <summary>A callout's padding above and below its text: none on a ruled page (its border takes no room).</summary>
+    private double CalloutPad => Ruled ? 0 : 12;
+    private double CellPadY => Ruled ? 0 : Metrics.CellPadY;
+    private double EmptyRow => Ruled ? RuleUnit : LineMetrics.BasePitch + 12;
+
+    /// <summary>The metrics of a line: on a ruled page every line has the grid's pitch, so each wrapped line sits on its own unit.</summary>
+    private LineMetrics MetricsOf(N.ViewLine l) => Ruled ? Metrics.Of(l) with { Pitch = RuleUnit } : Metrics.Of(l);
+
+    /// <summary>A block's bottom taken down to the next whole unit (the web's `gridPads`); unchanged off a ruled page.</summary>
+    private double PadRuled(double y) => Ruled ? y + PageSettingsRules.PadToUnit(y) : y;
+
     private void Relayout()
     {
         Trace("relayout");
@@ -265,6 +283,7 @@ internal sealed partial class BoxTextView : UserControl
         foreach (var b in _boxes) b.Text?.Dispose();
         _boxes = lines.Select((l, k) => new LineBox { Line = l, Index = k }).ToList();
         _decos.Clear();
+        _colEdges.Clear();
         _chrome.Children.Clear();
 
         double y = 0;
@@ -312,16 +331,16 @@ internal sealed partial class BoxTextView : UserControl
             if (tableAt.TryGetValue(i, out var tbl))
             {
                 CloseCallout(y); CloseQuote(y);
-                y += Metrics.GapAbove(prev, line) == 0 && prev is null ? 0 : Math.Max(Metrics.BlockGap, 12.8);
-                y = LayoutTable(tbl, y, text);
+                if (!Ruled) y += Metrics.GapAbove(prev, line) == 0 && prev is null ? 0 : Math.Max(Metrics.BlockGap, 12.8);
+                y = PadRuled(LayoutTable(tbl, y, text));
                 prev = lines[Math.Min(lines.Length - 1, tbl.FirstLine + tbl.LineCount - 1)];
                 i = tbl.FirstLine + tbl.LineCount - 1;
                 continue;
             }
 
-            var gap = Metrics.GapAbove(prev, line);
+            var gap = Ruled ? 0 : Metrics.GapAbove(prev, line);
             var endsCallout = inCallout && (!Metrics.InCallout(line) || calloutLeft <= 0);
-            if (endsCallout) { y += 12; CloseCallout(y); gap = Math.Max(Metrics.BlockGap, 9.6); }
+            if (endsCallout) { y += CalloutPad; CloseCallout(y); gap = Ruled ? 0 : Math.Max(Metrics.BlockGap, 9.6); }
             var startsCallout = Metrics.InCallout(line) && !inCallout;
             var inQuote = Metrics.InQuote(line);
             if (quoteTop >= 0 && !inQuote) CloseQuote(y);
@@ -330,7 +349,7 @@ internal sealed partial class BoxTextView : UserControl
             {
                 callouts++;
                 calloutTop = y; calloutEmoji = callouts < doc.CalloutEmoji.Count ? doc.CalloutEmoji[callouts] : "\U0001F4A1";
-                inCallout = true; y += 12;
+                inCallout = true; y += CalloutPad;
                 calloutLeft = callouts < doc.CalloutLines.Count ? doc.CalloutLines[callouts] : int.MaxValue;
             }
             if (inCallout) calloutLeft--;
@@ -341,7 +360,7 @@ internal sealed partial class BoxTextView : UserControl
             }
 
             var ind = Metrics.Indent(line);
-            var m = Metrics.Of(line);
+            var m = MetricsOf(line);
             var x = ind.TextX;
             var w = Math.Max(40, _width - x - ind.RightInset);
             box.X = x; box.W = w; box.M = m;
@@ -349,7 +368,7 @@ internal sealed partial class BoxTextView : UserControl
 
             if (!line.IsText)
             {
-                y = LayoutObject(box, y, text);
+                y = PadRuled(LayoutObject(box, y, text));
                 prev = line;
                 if (isNote) { if (guideTop < 0) { guideTop = box.Y; guideX = Metrics.IndentBefore(line, "taskRef") + 26; } guideBottom = box.Y + box.H; }
                 continue;
@@ -359,16 +378,18 @@ internal sealed partial class BoxTextView : UserControl
             {
                 codes++;
                 var top = y;
-                y += ind.TopPad;
+                y += Ruled ? RuleUnit : ind.TopPad;                       // the bar with the language is one unit on a ruled page
                 BuildText(box, text, dev, w, doc);
                 box.Y = y;
-                y += box.H + ind.BottomPad;
+                y += box.H + (Ruled ? 0 : ind.BottomPad);
+                if (Ruled) y = PadRuled(y);
                 var lang = codes < doc.CodeLanguage.Count ? doc.CodeLanguage[codes] : null;
                 _decos.Add(new Deco(DecoKind.CodeBlock, new Rect(0, top, _width, y - top), lang, 0, i));
                 prev = line;
                 continue;
             }
 
+            if (Ruled && line.Kind == "heading") y += RuleUnit;     // a heading takes two units on a ruled page, its text on the second
             BuildText(box, text, dev, w, doc);
             box.Y = y;
             y += box.H;
@@ -382,7 +403,7 @@ internal sealed partial class BoxTextView : UserControl
             }
             else if (line.Checked is { } chk)
             {
-                _decos.Add(new Deco(DecoKind.Checkbox, new Rect(x - Metrics.CheckIndent + 3.2, box.Y + 6.1, 15, 15), null, chk ? 1 : 0, i));
+                _decos.Add(new Deco(DecoKind.Checkbox, new Rect(x - Metrics.CheckIndent + 3.2, box.Y + (m.Pitch - 15) / 2, 15, 15), null, chk ? 1 : 0, i));
                 box.Muted = chk;
             }
             if (Metrics.InSummary(line))
@@ -393,7 +414,7 @@ internal sealed partial class BoxTextView : UserControl
             if (isNote) { if (guideTop < 0) { guideTop = box.Y; guideX = Metrics.IndentBefore(line, "taskRef") + 26; } guideBottom = box.Y + box.H; }
         }
         CloseGuide();
-        if (inCallout) { y += 12; CloseCallout(y); }
+        if (inCallout) { y += CalloutPad; CloseCallout(y); }
         CloseQuote(y);
 
         _height = Math.Ceiling(Math.Max(y, LineMetrics.BasePitch));
@@ -535,6 +556,7 @@ internal sealed partial class BoxTextView : UserControl
         switch (line.Kind)
         {
             case "horizontalRule":
+                if (Ruled) y += 13;                                          // the web's `hr` margin on the grid: 13 above, 14 below
                 box.Y = y; box.H = 1;
                 _decos.Add(new Deco(DecoKind.Rule, new Rect(box.X, y, avail, 1)));
                 return y + 1;
@@ -654,7 +676,9 @@ internal sealed partial class BoxTextView : UserControl
         var dev = CanvasDevice.GetSharedDevice();
         var lines = _r!.View.Lines;
         var cols = tbl.Cols;
-        var colW = Math.Max(60, (_width - 1) / cols);
+        var stored = tbl.ColWidths?.ToArray();
+        if (_colDrag is { } cd && cd.Table == tbl.FirstLine && cd.Col < cols) { stored ??= new double[cols]; stored[cd.Col] = cd.Width; }
+        var edge = TableColumnRules.Edges(stored, cols, _width - 1);
         var rowH = new double[tbl.Rows];
         var cellH = new Dictionary<(int, int), double>();
         var perCell = new Dictionary<(int, int), List<LineBox>>();
@@ -663,10 +687,10 @@ internal sealed partial class BoxTextView : UserControl
         {
             var line = lines[c.Line];
             var lb = _boxes[c.Line];
-            var m = Metrics.Of(line);
+            var m = MetricsOf(line);
             lb.M = m;
-            var cw = colW * c.ColSpan - 2 * Metrics.CellPadX;
-            lb.X = c.Col * colW + Metrics.CellPadX; lb.W = cw;
+            var cw = Math.Max(10, edge[Math.Min(cols, c.Col + c.ColSpan)] - edge[c.Col] - 2 * Metrics.CellPadX);
+            lb.X = edge[c.Col] + Metrics.CellPadX; lb.W = cw;
             if (line.IsText) BuildText(lb, text, dev, cw, new DocInfo()); else { lb.H = LineMetrics.BasePitch; }
             var key = (c.Row, c.Col);
             spanOf.TryAdd(key, c);
@@ -675,7 +699,7 @@ internal sealed partial class BoxTextView : UserControl
         }
         foreach (var (key, lst) in perCell)
         {
-            var h = lst.Sum(b => b.H) + 2 * Metrics.CellPadY;
+            var h = lst.Sum(b => b.H) + 2 * CellPadY;
             cellH[key] = h;
             if (spanOf[key].RowSpan <= 1) rowH[key.Item1] = Math.Max(rowH[key.Item1], h);
         }
@@ -685,22 +709,27 @@ internal sealed partial class BoxTextView : UserControl
             var rs = Math.Min(spanOf[key].RowSpan, tbl.Rows - key.Item1);
             if (rs <= 1) continue;
             var have = 0.0;
-            for (var r = key.Item1; r < key.Item1 + rs; r++) have += rowH[r] == 0 ? LineMetrics.BasePitch + 12 : rowH[r];
+            for (var r = key.Item1; r < key.Item1 + rs; r++) have += rowH[r] == 0 ? EmptyRow : rowH[r];
             if (have < h) rowH[key.Item1 + rs - 1] += h - have;
         }
         var rowY = new double[tbl.Rows];
         var acc = y;
-        for (var r = 0; r < tbl.Rows; r++) { rowY[r] = acc; acc += rowH[r] == 0 ? LineMetrics.BasePitch + 12 : rowH[r]; }
+        for (var r = 0; r < tbl.Rows; r++) { rowY[r] = acc; acc += rowH[r] == 0 ? EmptyRow : rowH[r]; }
         foreach (var (key, c) in spanOf)
         {
             var rs = Math.Max(1, Math.Min(c.RowSpan, tbl.Rows - c.Row));
             var bottom = c.Row + rs < tbl.Rows ? rowY[c.Row + rs] : acc;
             var header = tbl.Cells.Any(k => k.Row == c.Row && k.Col == c.Col && k.Header);
-            _decos.Add(new Deco(DecoKind.TableCell, new Rect(c.Col * colW, rowY[c.Row], colW * c.ColSpan, bottom - rowY[c.Row]), c.Background, header ? 1 : 0));
+            _decos.Add(new Deco(DecoKind.TableCell, new Rect(edge[c.Col], rowY[c.Row], edge[Math.Min(cols, c.Col + c.ColSpan)] - edge[c.Col], bottom - rowY[c.Row]), c.Background, header ? 1 : 0));
         }
+        // the column edges a drag can take (the web's column resize handle), 6 points wide, over the whole table
+        var anyCell = tbl.Cells.Count > 0 ? tbl.Cells[0].Line : -1;
+        if (anyCell >= 0)
+            for (var c = 1; c <= cols; c++)
+                _colEdges.Add(new ColEdge(new Rect(edge[c] - 3, y, 6, acc - y), tbl.FirstLine, c - 1, edge[c - 1], edge[c] - edge[c - 1], anyCell));
         foreach (var ((row, col), lst) in perCell)
         {
-            var cy = rowY[row] + Metrics.CellPadY;
+            var cy = rowY[row] + CellPadY;
             foreach (var b in lst) { b.Y = cy; cy += b.H; }
         }
         return acc;
@@ -750,7 +779,7 @@ internal sealed partial class BoxTextView : UserControl
                 {
                     ds.FillRoundedRectangle(d.Rect, 8, 8, C("BgSubtle"));
                     ds.DrawRoundedRectangle(Inset(d.Rect, 0.5), 8, 8, border, 1);
-                    DrawSmall(ds, string.IsNullOrEmpty(d.Text) ? "Plain text" : d.Text!, d.Rect.X + 14, d.Rect.Y + 6, 12, C("Text2"), CanvasHorizontalAlignment.Left);
+                    DrawSmall(ds, CodeLanguageLabel(d.Text) + (Interactive ? "  ▾" : ""), d.Rect.X + 14, d.Rect.Y + 6, 12, C("Text2"), CanvasHorizontalAlignment.Left);
                     DrawSmall(ds, d.Line == _copiedLine ? "Copied" : "Copy", d.Rect.Right - 14 - 60, d.Rect.Y + 6, 12, d.Line == _copiedLine ? C("Text") : C("TextMuted"), CanvasHorizontalAlignment.Right, 60);
                     break;
                 }
