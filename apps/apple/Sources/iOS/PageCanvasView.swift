@@ -1570,7 +1570,10 @@ extension PageScrollView {
         let text = ([titleField.text ?? ""] + boxViews.values.map { $0.shownText }).joined(separator: " ")
         if let data, PDFText.carries(data, text: text) { return data }
         // The layer render gave a picture of the text: draw the views one by one, so the text is drawn as text.
-        return renderPDF(colour: colour, vector: true) ?? data
+        // Only when it is clearly better: the view-by-view draw leaves out layer content (ink, shapes), so the layer render stays
+        // the page unless the redraw has the page's words as text.
+        guard let redrawn = renderPDF(colour: colour, vector: true), PDFText.carries(redrawn, text: text) else { return data }
+        return redrawn
     }
 
     private func renderPDF(colour: Bool, vector: Bool) -> Data? {

@@ -8,7 +8,10 @@ enum PDFPaint {
         guard !view.isHidden, view.alpha > 0.01, view.bounds.width > 0, view.bounds.height > 0 else { return }
         cg.saveGState()
         defer { cg.restoreGState() }
+        // A view with a transform is left out (the canvas's own views have none); the fallback is only used when it keeps the words.
+        guard view.transform.isIdentity else { return }
         cg.translateBy(x: view.frame.minX, y: view.frame.minY)
+        if view.clipsToBounds { cg.clip(to: view.bounds) }
         if let background = view.backgroundColor, background.cgColor.alpha > 0 {
             background.setFill()
             cg.fill(view.bounds)
@@ -28,6 +31,8 @@ enum PDFPaint {
             view.draw(view.bounds)
         }
         UIGraphicsPopContext()
+        // Subviews sit in the view's bounds coordinates.
+        cg.translateBy(x: -view.bounds.minX, y: -view.bounds.minY)
         for sub in view.subviews { tree(sub, cg) }
     }
 }
