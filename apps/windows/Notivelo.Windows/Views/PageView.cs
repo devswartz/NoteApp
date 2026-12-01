@@ -417,14 +417,14 @@ internal sealed partial class PageView : ThemedControl
     /// vertical lines every 28 pt. Spans the page width from the note area's left edge. Drawn under the boxes; boxes' text is not snapped to the lines yet.</summary>
     private UIElement RuleLayer(RuleLines rules, double height)
     {
-        var layer = new Canvas { Height = height, Margin = new Thickness(0, 15, 0, 0), IsHitTestVisible = false };
+        var layer = new Canvas { Height = height, Margin = new Thickness(0, 15, -40, 0), IsHitTestVisible = false };   // -40: out into the article's right padding, the web's lines run to the page edge
         Grid.SetRow(layer, 4);
         var brush = B("PageRule");
         void Fill(double w)
         {
             layer.Children.Clear();
             for (var y = 7.0 + 27; y < height; y += 28) layer.Children.Add(Line(0, y, w, 1));
-            if (rules == RuleLines.Grid) for (var x = 27.0; x < w; x += 28) layer.Children.Add(Line(x, 7, 1, height - 7));
+            if (rules == RuleLines.Grid) for (var x = 12.0; x < w; x += 28) layer.Children.Add(Line(x, 7, 1, height - 7));   // vertical lines every 28 from 12 in: the web grid starts 12 in from the note area edge (page-settings-and-ink.png: lines at 293, 321, ... from an edge at 281)
         }
         Microsoft.UI.Xaml.Shapes.Rectangle Line(double x, double y, double w, double h)
         {
