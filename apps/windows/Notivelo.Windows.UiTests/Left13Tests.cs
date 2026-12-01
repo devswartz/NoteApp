@@ -67,4 +67,17 @@ public class Left13Tests
         AppHost.Wait(() => h.B.State.Focus ? "x" : null, "box b to take the keyboard; status: " + h.B.Status);
         AppHost.Wait(() => !Selected(h.B) ? "x" : null, "box b no longer selected");
     });
+
+    [Fact]
+    public void A_code_blocks_Copy_button_copies_it() => AppHost.Run(nameof(A_code_blocks_Copy_button_copies_it), h =>
+    {
+        h.A.Focus();
+        h.Type("``` ");
+        h.Type("let x = 1;");
+        AppHost.Wait(() => h.A.State.Block == "codeBlock" ? "x" : null, "box a to hold a code block; status: " + h.A.Status);
+        var r = h.A.Bounds;
+        var scale = r.Width / 420.0;                                 // the sample box is 420 wide
+        FlaUI.Core.Input.Mouse.Click(new System.Drawing.Point((int)(r.Right - 30 * scale), (int)(r.Top + 14 * scale)));
+        AppHost.Wait(() => h.A.Media("copies") == "1" ? "x" : null, "the Copy click to count; status: " + h.A.Status);
+    });
 }

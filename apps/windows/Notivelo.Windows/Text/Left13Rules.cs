@@ -38,3 +38,25 @@ internal static class BoxKeyRules
         return j >= 0 && j < order.Count ? order[j] : null;
     }
 }
+
+/// <summary>The code block's Copy button.</summary>
+internal static class CodeCopyRules
+{
+    /// <summary>The text of the code block that holds line <paramref name="line"/>: its lines (they share the block's content start, <c>Pos</c>) joined with line feeds.
+    /// Empty when the line isn't in a code block.</summary>
+    public static string CodeBlockText(IReadOnlyList<(uint Pos, string Kind, uint Offset, uint Len)> lines, string text, int line)
+    {
+        if (line < 0 || line >= lines.Count || lines[line].Kind != "codeBlock") return "";
+        var pos = lines[line].Pos;
+        var a = line; while (a > 0 && lines[a - 1].Kind == "codeBlock" && lines[a - 1].Pos == pos) a--;
+        var b = line; while (b + 1 < lines.Count && lines[b + 1].Kind == "codeBlock" && lines[b + 1].Pos == pos) b++;
+        var parts = new List<string>();
+        for (var i = a; i <= b; i++)
+        {
+            var (_, _, off, len) = lines[i];
+            if (off > text.Length) continue;
+            parts.Add(text.Substring((int)off, (int)Math.Min(len, text.Length - off)));
+        }
+        return string.Join("\n", parts);
+    }
+}

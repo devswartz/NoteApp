@@ -44,4 +44,15 @@ public class Left13RulesTests
         Assert.Equal("c", BoxKeyRules.Adjacent(Boxes, null, -1));
         Assert.Null(BoxKeyRules.Adjacent(Array.Empty<(string, double, double)>(), "a", 1));
     }
+
+    [Fact]
+    public void Copy_takes_the_whole_code_block_and_nothing_else()
+    {
+        const string text = "intro\nlet a = 1;\nlet b = 2;\nafter";
+        var lines = new (uint, string, uint, uint)[] { (1, "paragraph", 0, 5), (7, "codeBlock", 6, 10), (7, "codeBlock", 17, 10), (30, "paragraph", 28, 5) };
+        Assert.Equal("let a = 1;\nlet b = 2;", CodeCopyRules.CodeBlockText(lines, text, 1));
+        Assert.Equal("let a = 1;\nlet b = 2;", CodeCopyRules.CodeBlockText(lines, text, 2));
+        Assert.Equal("", CodeCopyRules.CodeBlockText(lines, text, 0));
+        Assert.Equal("", CodeCopyRules.CodeBlockText(lines, text, 9));
+    }
 }
