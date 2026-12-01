@@ -145,9 +145,10 @@ public class LookShots
         {
             try
             {
-                var ids = w.FindAllDescendants().Select(e => { try { return e.AutomationId; } catch { return ""; } })
-                    .Where(i => i.StartsWith("page-row-") || i.StartsWith("box-box-") || i == "locked-page" || i == "settings-root" || i == "lock-dialog" || i.StartsWith("menu-") || i.EndsWith("-dialog") || i == "rail-notes").Distinct().Take(40);
-                return string.Join(",", ids);
+                var all = w.FindAllDescendants().Select(e => { try { return e.AutomationId; } catch { return ""; } }).Where(i => i.Length > 0).Distinct().ToList();
+                var boxes = all.Where(i => i.Contains("box")).Take(30);
+                var other = all.Where(i => i == "locked-page" || i == "settings-root" || i == "lock-dialog" || i.StartsWith("menu-") || i.EndsWith("-dialog")).Take(15);
+                return $"{all.Count} elements; boxes: {string.Join(",", boxes)}; other: {string.Join(",", other)}";
             }
             catch (Exception e) { return "diag failed: " + e.Message; }
         }
@@ -177,6 +178,36 @@ public class LookShots
 
         Step("canvas-unfocused", () => { _ = h.A.State; Snap("canvas-unfocused"); });
         Step("canvas-focused", () => { h.A.Focus(); h.Type("Meeting notes"); Snap("canvas-focused"); });
+        Step("box-selected", () =>   // box b selected as a whole (Esc inside it): accent frame, move bar and width handle
+        {
+            h.B.Focus(); h.Press(ESCAPE); Settle(500); Snap("box-selected");
+            var r = h.B.Bounds; FlaUI.Core.Input.Mouse.RightClick(new System.Drawing.Point(r.Left + 120, r.Top - 4));
+            Find("menu-box"); Settle(400); Snap("box-menu");
+        }, canvas: true);
+        Step("table", () =>   // a table inserted by the ribbon's Table button into box b, a row added; undone after the shot so the shots after it see the same page
+        {
+            h.B.Focus(); Invoke("ribbon-table"); h.B.WaitMedia("tables", v => v == "3x3", "a 3x3 table"); Invoke("ribbon-add-row"); h.B.WaitMedia("tables", v => v == "4x3", "a fourth row"); Settle(700); Snap("table");
+            Invoke("ribbon-table-tools"); Find("table-delete-table"); Settle(400); Snap("table-menu");
+            h.Press(ESCAPE); Settle(200); h.B.Focus(); for (var i = 0; i < 2; i++) { h.Chord(CONTROL, KEY_Z); Settle(150); }   // undone here, in the same step, so the page keeps its undo stack
+        }, canvas: true);
+        Step("remote-caret", () => { h.B.WaitMedia("remote", v => v.StartsWith("Sample Viewer@"), "the sample viewer's caret"); Settle(500); Snap("remote-caret"); }, canvas: true);   // a coloured caret with a name flag in box b
+        Step("table-merged", () =>   // a table with two header cells merged (the caret's cell with its right neighbour), undone after the shot
+        {
+            h.B.Focus(); Invoke("ribbon-table"); h.B.WaitMedia("tables", v => v == "3x3", "a 3x3 table"); Invoke("ribbon-table-tools"); Invoke("table-merge-cells");
+            h.B.WaitMedia("merged", v => v == "1", "a merged cell"); Settle(700); Snap("table-merged");
+            h.B.Focus(); for (var i = 0; i < 2; i++) { h.Chord(CONTROL, KEY_Z); Settle(150); }
+        }, canvas: true);
+        Step("rule-grid", () =>   // left16: the rule-line grid on the canvas page, text on the 28 pt lines (opens the canvas page first)
+        {
+            Invoke("ribbon-rule-lines"); Invoke("rule-lines-grid"); Settle(900); Snap("rule-grid");
+            Invoke("ribbon-rule-lines"); Invoke("rule-lines-lines"); Settle(900); Snap("rule-lines");
+            Invoke("ribbon-rule-lines"); Invoke("rule-lines-none"); Settle(300);
+        }, canvas: true);
+        Step("full-width", () =>   // left17: View > Full width on (the ribbon's View group): the wide box runs to the window's right edge; off again after the shot
+        {
+            Invoke("ribbon-full-width"); Settle(900); Snap("full-width");
+            Invoke("ribbon-full-width"); Settle(300);
+        }, canvas: true);
         Step("page-media", () =>   // a picture and a file card in the second box (the picker hook returns both), the picture selected with its handles
         {
             h.B.Focus(); Invoke("ribbon-picture"); h.B.WaitMedia("images", v => v == "loaded", "the picture drawn"); h.B.WaitMedia("files", v => v.Length > 0, "the file card"); Settle(600);
@@ -201,25 +232,6 @@ public class LookShots
             h.A.Focus(); h.Chord(CONTROL, END); Settle(300); Invoke("block-handle"); Find("menu-block"); Invoke("block-menu-next-box"); Settle(700); Snap("block-drop");
             h.A.Focus(); for (var i = 0; i < 2; i++) { h.Chord(CONTROL, KEY_Z); Settle(150); }
         });
-        Step("box-selected", () =>   // box b selected as a whole (Esc inside it): accent frame, move bar and width handle
-        {
-            h.B.Focus(); h.Press(ESCAPE); Settle(500); Snap("box-selected");
-            var r = h.B.Bounds; FlaUI.Core.Input.Mouse.RightClick(new System.Drawing.Point(r.Left + 120, r.Top - 4));
-            Find("menu-box"); Settle(400); Snap("box-menu");
-        }, canvas: true);
-        Step("table", () =>   // a table inserted by the ribbon's Table button into box b, a row added; undone after the shot so the shots after it see the same page
-        {
-            h.B.Focus(); Invoke("ribbon-table"); h.B.WaitMedia("tables", v => v == "3x3", "a 3x3 table"); Invoke("ribbon-add-row"); h.B.WaitMedia("tables", v => v == "4x3", "a fourth row"); Settle(700); Snap("table");
-            Invoke("ribbon-table-tools"); Find("table-delete-table"); Settle(400); Snap("table-menu");
-            h.Press(ESCAPE); Settle(200); h.B.Focus(); for (var i = 0; i < 2; i++) { h.Chord(CONTROL, KEY_Z); Settle(150); }   // undone here, in the same step, so the page keeps its undo stack
-        }, canvas: true);
-        Step("remote-caret", () => { h.B.WaitMedia("remote", v => v.StartsWith("Sample Viewer@"), "the sample viewer's caret"); Settle(500); Snap("remote-caret"); }, canvas: true);   // a coloured caret with a name flag in box b
-        Step("table-merged", () =>   // a table with two header cells merged (the caret's cell with its right neighbour), undone after the shot
-        {
-            h.B.Focus(); Invoke("ribbon-table"); h.B.WaitMedia("tables", v => v == "3x3", "a 3x3 table"); Invoke("ribbon-table-tools"); Invoke("table-merge-cells");
-            h.B.WaitMedia("merged", v => v == "1", "a merged cell"); Settle(700); Snap("table-merged");
-            h.B.Focus(); for (var i = 0; i < 2; i++) { h.Chord(CONTROL, KEY_Z); Settle(150); }
-        }, canvas: true);
         Step("code-language", () =>   // left16: a code block in box a with the language menu open (the web's .code-lang select)
         {
             h.A.Focus(); h.Chord(CONTROL, END); h.Press(ENTER); h.Type("``` "); h.Type("let x = 1;");
@@ -228,17 +240,6 @@ public class LookShots
             FlaUI.Core.Input.Mouse.Click(new System.Drawing.Point((int)(r.Left + 30 * scale), (int)(r.Top + r.Height - 40 * scale))); Settle(300);
             try { Find("code-lang-rust", 2000); Snap("code-language-menu"); Invoke("code-lang-rust"); } catch (Exception) { }
             Settle(500); Snap("code-language");
-        }, canvas: true);
-        Step("rule-grid", () =>   // left16: the rule-line grid on the canvas page, text on the 28 pt lines (opens the canvas page first)
-        {
-            Invoke("ribbon-rule-lines"); Invoke("rule-lines-grid"); Settle(900); Snap("rule-grid");
-            Invoke("ribbon-rule-lines"); Invoke("rule-lines-lines"); Settle(900); Snap("rule-lines");
-            Invoke("ribbon-rule-lines"); Invoke("rule-lines-none"); Settle(300);
-        }, canvas: true);
-        Step("full-width", () =>   // left17: View > Full width on (the ribbon's View group): the wide box runs to the window's right edge; off again after the shot
-        {
-            Invoke("ribbon-full-width"); Settle(900); Snap("full-width");
-            Invoke("ribbon-full-width"); Settle(300);
         }, canvas: true);
         Step("backlinks", () => { Invoke("page-links-button"); Find("backlink-canvas"); Settle(700); Snap("backlinks"); try { Invoke("page-tasks-close"); } catch (Exception) { } });
         Step("page-canvas", () => { Invoke("page-row-canvas"); Settle(900); Snap("page-canvas"); });
