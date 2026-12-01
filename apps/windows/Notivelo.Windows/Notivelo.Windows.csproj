@@ -53,12 +53,12 @@
     <NvManifestDir>$(MSBuildProjectDirectory)\obj\generated\</NvManifestDir>
     <NvManifestPath>$(NvManifestDir)Package.appxmanifest</NvManifestPath>
   </PropertyGroup>
-  <ItemGroup>
+  <ItemGroup Condition="'$(WindowsPackageType)' != 'None'">
     <AppxManifest Include="$(NvManifestPath)">
       <SubType>Designer</SubType>
     </AppxManifest>
   </ItemGroup>
-  <Target Name="NvGenerateManifest" BeforeTargets="PrepareForBuild;_ValidatePresenceOfAppxManifestItems">
+  <Target Name="NvGenerateManifest" Condition="'$(WindowsPackageType)' != 'None'" BeforeTargets="PrepareForBuild;_ValidatePresenceOfAppxManifestItems">
     <PropertyGroup>
       <_NvPublisher>$(NvPublisher)</_NvPublisher>
       <_NvPublisher Condition="'$(NvUnsignedSideload)' == 'true'">$(NvPublisher), $(NvUnsignedPublisherOid)</_NvPublisher>
