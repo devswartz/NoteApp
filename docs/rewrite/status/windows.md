@@ -22,6 +22,8 @@ Not merged; pushed. No UI driven on this PC; the app is built and the FlaUI test
 
 **Pulled**: nothing.
 
+**CI (left19)**: final run 46685542511 (713d202): success on both jobs (build x64 + arm64 with unit tests and MSIX; FlaUI UI tests). Earlier runs: 46676323935 failed (push retry build error: Guid id), 46679654991 failed the new import UI test (UIA event error while listing boxes; also one Left14 lock-reset timeout, not touched here). No new look state.
+
 ## 2026-12-01: left18: self-updater, app links, WNS push (branch `rewrite/windows-left18`, from `rewrite/native` 3f96f42, `rewrite/windows-left17` merged)
 
 Not merged; pushed. Unit-tested locally for the XAML-free rules (updater, push, links: 37 tests in a scratch project); the app itself is built only by CI; no UI driven on this PC.
