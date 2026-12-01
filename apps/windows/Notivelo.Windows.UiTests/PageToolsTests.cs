@@ -70,7 +70,10 @@ public class PageToolsTests
     {
         PageMenu(h, "menu-lock-page");
         Find(h, "lock-dialog");
-        h.Type("secret1"); h.Press(TAB); h.Type("secret1");          // the first field has the focus; no password was set yet
+        AppHost.Wait(() => Find(h, "lock-new").Properties.HasKeyboardFocus.ValueOrDefault ? "x" : null, "the first password field to have the keyboard");
+        h.Type("secret1"); h.Press(TAB);                              // no password was set yet, so the first field is the new password
+        AppHost.Wait(() => Find(h, "lock-repeat").Properties.HasKeyboardFocus.ValueOrDefault ? "x" : null, "the repeat field to have the keyboard");
+        h.Type("secret1");
         AppHost.Wait(() => Find(h, "lock-ok").IsEnabled ? "x" : null, "Lock page enabled");
         Invoke(h, "lock-ok");
         AppHost.Wait(() => Gone(h, "lock-dialog") ? "x" : null, "the dialog closed");
