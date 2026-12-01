@@ -21,6 +21,7 @@ internal static class ShareDialog
         ShareChoice? picked = null;
         var canSave = ShareRules.CanSave(item);
         var panel = new StackPanel { Spacing = 12 };
+        AutomationProperties.SetAutomationId(panel, "share-dialog");
         panel.Children.Add(Ui.Text(TrayRules.AppName, 16, B("Text"), 650));
         var preview = Ui.Text(ShareRules.Preview(item), 14, B("Text")).With(t => { t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.CharacterEllipsis; t.MaxLines = 8; });
         AutomationProperties.SetAutomationId(preview, "share-preview");
@@ -33,7 +34,7 @@ internal static class ShareDialog
         panel.Children.Add(task);
         panel.Children.Add(note);
         panel.Children.Add(cancel);
-        var layer = o.Show(Dialogs.Card(o, 400, panel).With(c => AutomationProperties.SetAutomationId(c, "share-dialog")), HorizontalAlignment.Center, VerticalAlignment.Top,
+        var layer = o.Show(Dialogs.Card(o, 400, panel), HorizontalAlignment.Center, VerticalAlignment.Top,
             new Thickness(0, 140, 0, 0), closed: () => done(picked));
         task.Click += (_, _) => { picked = ShareChoice.Task; layer.Close(); };
         note.Click += (_, _) => { picked = ShareChoice.Note; layer.Close(); };
