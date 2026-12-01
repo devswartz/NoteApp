@@ -58,4 +58,13 @@ public class Left13Tests
         h.Press(TAB);
         WaitSelected(h.B);
     });
+
+    [Fact]
+    public void Enter_edits_the_selected_box_again() => AppHost.Run(nameof(Enter_edits_the_selected_box_again), h =>
+    {
+        SelectB(h);
+        h.Press(RETURN);
+        AppHost.Wait(() => h.B.State.Focus ? "x" : null, "box b to take the keyboard; status: " + h.B.Status);
+        AppHost.Wait(() => !Selected(h.B) ? "x" : null, "box b no longer selected");
+    });
 }

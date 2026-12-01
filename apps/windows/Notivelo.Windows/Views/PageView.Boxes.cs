@@ -75,6 +75,13 @@ internal sealed partial class PageView
             Select(adj);
             return;
         }
+        // Enter edits the selected box again (the focus leaves the selection)
+        if (_selectedBox is { } eb && !ctrl && !shift && e.Key == global::Windows.System.VirtualKey.Enter && _views.TryGetValue(eb, out var ev) && _frames.TryGetValue(eb, out var ef) && ef.CanDrag)
+        {
+            e.Handled = true;
+            ev.Focus(FocusState.Programmatic);
+            return;
+        }
         var action = BoxClipboardRules.KeyAction(e.Key.ToString(), ctrl, shift);
         if (action is null) return;
         if (action == "paste") { e.Handled = true; _pasteAt = null; _ = PasteAsync(null); return; }
