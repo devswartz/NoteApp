@@ -4,7 +4,7 @@ using static FlaUI.Core.WindowsAPI.VirtualKeyShort;
 
 namespace Notivelo.Windows.UiTests;
 
-/// <summary>The left16 batch on the offline sample: the code block's language select and a table column dragged to a new width. Written, not run, on the dev PC: they run on the CI runner only.</summary>
+/// <summary>The left16 batch on the offline sample (final run with the review fixes): the code block's language select and a table column dragged to a new width. Written, not run, on the dev PC: they run on the CI runner only.</summary>
 public class Left16Tests
 {
     private static AutomationElement Find(AppHost h, string id, int ms = 20000) =>

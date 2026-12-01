@@ -22,6 +22,8 @@ Not merged; pushed. Core contract: `docs/rewrite/status/notes/left16-core.md`. B
 
 **Pulled**: nothing.
 
+**CI history (left16)**: run 46623867679 (af9fa26) failed two of my new UI tests: the column-drag test stopped trying after its first missed drag, and the Assigned by test waited on a count after Is not. Both tests were fixed in 2f4de7f (run 46628806052: build and UI tests green; Rust, Android core and native, Windows core green). Review fixes in 2f4de7f: column-width no-op returns false, import survives a failed workspace reload, error reporter thread safety and a doc fix, absolute Windows paths scrubbed from error reports. The final look-shot push follows.
+
 ## 2026-12-01: left15: more filter kinds, nested Team popover, popover keys, outline follows the scroll (branch `rewrite/windows-left15`, from `rewrite/native` aada7da)
 
 Not merged; pushed. No core, server or `src/` change. Rules: `Left15Rules.cs`, additions in `Left14Rules.cs`, `BlockOps.cs`, `TaskViews.cs`; unit tests `Left15RulesTests.cs`. Built and unit-tested locally; nothing driven with input on this PC. One commit per row. First commits: left14 CI history (above) and a sturdier lock test (waits for each password field to hold the keyboard); the assignee-filter test already waits on conditions, left as is.
