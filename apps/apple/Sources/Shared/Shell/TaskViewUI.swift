@@ -20,8 +20,22 @@ struct TaskFilterMenu: View {
         if set.contains(v) { set.remove(v) } else { set.insert(v) }
     }
 
-    @ViewBuilder
+    /// The kind a menu filters, when it has an Is / Is not switch (its ticks turn into red crosses).
+    private var negatedKind: TaskFilterKind? {
+        switch menu {
+        case .taskAssignee: return list == .upcoming ? nil : .assignee
+        case .taskTeam: return .team
+        case .taskPriority: return .priority
+        default: return nil
+        }
+    }
+
     var body: some View {
+        content.environment(\.tickNegated, negatedKind.map { shell.tv.negated.contains($0) } ?? false)
+    }
+
+    @ViewBuilder
+    private var content: some View {
         let p = palette
         let tv = shell.tv
         switch menu {
