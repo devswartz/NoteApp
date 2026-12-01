@@ -589,9 +589,10 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         hideToolbar()
     }
 
-    /// Threads were loaded, resolved or focused: draw the marks again (resolved ones plain, the open one stronger).
+    /// Full width was turned on or off: lay the boxes out again.
     @objc private func fullWidthChanged() { relayout() }
 
+    /// Threads were loaded, resolved or focused: draw the marks again (resolved ones plain, the open one stronger).
     @objc private func commentsChanged() {
         for view in boxViews.values { view.rerender() }
     }

@@ -269,16 +269,19 @@ final class SelfUpdater {
         guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw Failure(message: "the download failed") }
         let size = (try? fm.attributesOfItem(atPath: file.path)[.size] as? Int) ?? 0
         guard size > 0, size <= Self.maxBytes else { throw Failure(message: "the download has an unexpected size") }
-        let bytes = try Data(contentsOf: file, options: .mappedIfSafe)
+        // Read into memory (not mapped, so the file can't change under the check); the hash and the copy run off the main thread.
+        let archive = work.appendingPathComponent("update.tar.gz")
+        let signature = offer.signature
         do {
-            try Minisign.verify(bytes, signature: offer.signature)
+            try await Task.detached {
+                let bytes = try Data(contentsOf: file)
+                try Minisign.verify(bytes, signature: signature)
+                // 2. Unpack the verified bytes (written again into the private folder, so what is unpacked is what was checked).
+                try bytes.write(to: archive)
+            }.value
         } catch {
             throw Failure(message: "its signature doesn’t match, so it was not installed")
         }
-
-        // 2. Unpack the verified bytes (written again into the private folder, so what is unpacked is what was checked).
-        let archive = work.appendingPathComponent("update.tar.gz")
-        try bytes.write(to: archive)
         let out = work.appendingPathComponent("unpacked", isDirectory: true)
         try fm.createDirectory(at: out, withIntermediateDirectories: false)
         let tar = try await UpdateProcess.run("/usr/bin/tar", ["-xzf", archive.path, "-C", out.path])
@@ -293,27 +296,34 @@ final class SelfUpdater {
             throw Failure(message: "Notivelo can’t change the folder it is in. Move it to Applications and try again.")
         }
         let staged = parent.appendingPathComponent(".Notivelo-update-\(UUID().uuidString).app", isDirectory: true)
-        try fm.copyItem(at: out.appendingPathComponent(apps[0]), to: staged)
+        let unpacked = out.appendingPathComponent(apps[0])
+        try await Task.detached { try FileManager.default.copyItem(at: unpacked, to: staged) }.value
         var swapped = false
         defer { if !swapped { try? fm.removeItem(at: staged) } }
-        guard let team = UpdateProcess.teamID else { throw Failure(message: "this build isn’t signed") }
-        let requirement = "anchor apple generic and certificate leaf[subject.OU] = \"\(team)\""
+        guard let team = UpdateProcess.teamID, let identifier = Bundle.main.bundleIdentifier,
+              identifier.allSatisfy({ $0.isASCII && ($0.isLetter || $0.isNumber || $0 == "." || $0 == "-") }) else {
+            throw Failure(message: "this build isn’t signed")
+        }
+        // Developer ID (the CA's marker OID 1.2.840.113635.100.6.2.6), our team, our identifier.
+        let requirement = "anchor apple generic and identifier \"\(identifier)\" and certificate leaf[subject.OU] = \"\(team)\" and certificate 1[field.1.2.840.113635.100.6.2.6]"
         let verdict = try await UpdateProcess.run("/usr/bin/codesign", ["--verify", "--deep", "--strict", "-R=\(requirement)", staged.path])
         guard verdict.status == 0 else { throw Failure(message: "the update isn’t signed by us, so it was not installed") }
         let info = NSDictionary(contentsOf: staged.appendingPathComponent("Contents/Info.plist"))
         let newVersion = info?["CFBundleShortVersionString"] as? String ?? "0"
         guard (info?["CFBundleIdentifier"] as? String) == Bundle.main.bundleIdentifier,
-              StoreVersion.isNewer(newVersion, than: Self.currentVersion) else {
-            throw Failure(message: "the update isn’t a newer Notivelo")
+              newVersion == offer.version, StoreVersion.isNewer(newVersion, than: Self.currentVersion) else {
+            throw Failure(message: "the update isn’t the newer Notivelo that was offered")
         }
 
-        // 4. Swap, then open the new app and quit this one.
+        // 4. Swap, then open the new app once this one has quit.
         _ = try fm.replaceItemAt(target, withItemAt: staged)
         swapped = true
         let opener = Process()
         opener.executableURL = URL(fileURLWithPath: "/bin/sh")
-        opener.arguments = ["-c", "sleep 1; /usr/bin/open \"$1\"", "sh", target.path]
-        try opener.run()
+        opener.arguments = ["-c", "while kill -0 \"$2\" 2>/dev/null; do sleep 0.2; done; /usr/bin/open \"$1\"", "sh", target.path,
+                            String(ProcessInfo.processInfo.processIdentifier)]
+        // The app is already replaced: if the helper can't start, the new version simply opens the next time.
+        try? opener.run()
         NSApp.terminate(nil)
     }
 

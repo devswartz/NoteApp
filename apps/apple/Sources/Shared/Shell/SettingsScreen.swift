@@ -204,7 +204,7 @@ struct SettingsRow<Control: View>: View {
 }
 
 struct AppearanceSettings: View {
-    @Environment(.phoneLayout) private var phone
+    @Environment(\.phoneLayout) private var phone
     let theme = Theme.shared
 
     var body: some View {
