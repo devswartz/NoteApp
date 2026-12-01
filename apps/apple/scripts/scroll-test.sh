@@ -33,13 +33,37 @@ run() {
   local udid="${dev%%|*}"
   log="$DD-scroll-$label.log"
   echo "== $label: ${dev#*|} ($udid)"
-  xcrun simctl boot "$udid" 2>/dev/null || true
-  xcrun simctl bootstatus "$udid" -b > /dev/null
-  if ! xcodebuild test -project Notivelo.xcodeproj -scheme Notivelo -destination "platform=iOS Simulator,id=$udid" \
-        -only-testing:NotiveloUITests/ScrollTests -derivedDataPath "$DD" CODE_SIGNING_ALLOWED=NO > "$log" 2>&1; then
+  # Stop every other simulator first and wait for Booted with a limit: `simctl bootstatus -b` hung here for 35 minutes.
+  xcrun simctl shutdown all || true
+  xcrun simctl boot "$udid" 2>&1 || true
+  local state="" i
+  for i in $(seq 1 60); do
+    state="$(xcrun simctl list devices -j | jq -r --arg u "$udid" '[.devices[][] | select(.udid == $u)][0].state')"
+    [ "$state" = Booted ] && break
+    sleep 3
+  done
+  echo "boot state of the $label simulator: $state"
+  if [ "$state" != Booted ]; then echo "::error::the $label simulator did not boot ($state)"; fail=1; return; fi
+  sleep 10
+  xcodebuild test -project Notivelo.xcodeproj -scheme Notivelo -destination "platform=iOS Simulator,id=$udid"       -only-testing:NotiveloUITests/ScrollTests -derivedDataPath "$DD" CODE_SIGNING_ALLOWED=NO > "$log" 2>&1 &
+  local pid=$! waited=0
+  # Heartbeat every minute with the last line of the log, so a hang shows which sub-step stuck; give up after 20 minutes.
+  while kill -0 "$pid" 2>/dev/null; do
+    sleep 20; waited=$((waited + 20))
+    if [ $((waited % 60)) -eq 0 ]; then echo "[$label ${waited}s] $(tail -n 1 "$log" | cut -c1-160)"; fi
+    if [ "$waited" -ge 1200 ]; then
+      echo "::error::xcodebuild test on the $label timed out after 20 minutes"
+      kill "$pid" 2>/dev/null; sleep 2; kill -9 "$pid" 2>/dev/null
+      break
+    fi
+  done
+  if [ "$waited" -ge 1200 ]; then
+    tail -n 80 "$log"
+    fail=1
+  elif ! wait "$pid"; then
     echo "::error::the page does not scroll on the $label (or the test could not run)"
     grep -E "error:|XCTAssert|failed|Test Case" "$log" | sort -u | head -n 30
-    tail -n 25 "$log"
+    tail -n 80 "$log"
     fail=1
   else
     grep -E "Test Case.*(passed|failed)" "$log" | head
