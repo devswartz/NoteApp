@@ -151,23 +151,12 @@ public class LookShots
             }
             catch (Exception e) { return "diag failed: " + e.Message; }
         }
-        // The canvas page open with box a and box b in the tree. Steps that leave another page selected (the ink page, the locked Sandbox) or Settings
-        // on top make a later canvas step fail with "box a not in the UIA tree", so every canvas step starts here. Already open: nothing is touched.
+        // Box a and box b are on the sample's "UI test" page, which is the page the app starts on and is NOT in the page tree: once another page is opened there is no way
+        // back to it. So every step that needs the boxes runs before the first page is opened (see the order below); this only says what is on screen when they are missing.
         void OpenCanvas()
         {
             if (Exists("box-box-a") && Exists("box-box-b")) return;
-            for (var attempt = 0; attempt < 3; attempt++)
-            {
-                try { h.Press(ESCAPE); } catch { }
-                Settle(200);
-                try { Find("rail-notes", 3000)?.Click(); } catch { }
-                Settle(400);
-                if (attempt == 1) { try { Invoke("page-row-lists"); Settle(600); } catch { } }   // leave the page first so the canvas row really reloads
-                try { Invoke("page-row-canvas"); } catch { }
-                var until = DateTime.UtcNow.AddSeconds(5);
-                while (DateTime.UtcNow < until) { if (Exists("box-box-a") && Exists("box-box-b")) { Settle(600); return; } Thread.Sleep(250); }
-            }
-            throw new InvalidOperationException("the canvas page did not open; on screen: " + Diag());
+            throw new InvalidOperationException("box a and b are not on screen (a page was opened before this step); on screen: " + Diag());
         }
         void Step(string name, Action body, bool canvas = false)
         {
@@ -212,19 +201,6 @@ public class LookShots
             h.A.Focus(); h.Chord(CONTROL, END); Settle(300); Invoke("block-handle"); Find("menu-block"); Invoke("block-menu-next-box"); Settle(700); Snap("block-drop");
             h.A.Focus(); for (var i = 0; i < 2; i++) { h.Chord(CONTROL, KEY_Z); Settle(150); }
         });
-        Step("backlinks", () => { Invoke("page-links-button"); Find("backlink-canvas"); Settle(700); Snap("backlinks"); try { Invoke("page-tasks-close"); } catch (Exception) { } });
-        Step("page-canvas", () => { Invoke("page-row-canvas"); Settle(900); Snap("page-canvas"); });
-        Step("page-ink", () => { Invoke("page-row-settings-ink"); Settle(900); Snap("page-ink"); });
-        Step("ink-toolbar", () =>   // the pen row open over the ink page (pen chosen: colours and widths show)
-        {
-            Invoke("page-row-settings-ink"); Settle(900); Invoke("ribbon-draw"); Find("ink-tool-pen"); Settle(700); Snap("ink-toolbar");
-            try { Invoke("ink-close"); } catch (Exception) { }
-        });
-        Step("workspace-menu", () => { Invoke("rail-workspace"); Find("menu-workspace"); Snap("workspace-menu"); });
-        Step("notebook-picker", () => { Invoke("notebook-picker"); Find("menu-notebook-picker"); Snap("notebook-picker"); });
-        Step("account-menu", () => { Invoke("rail-account"); Find("menu-account"); Snap("account-menu"); });
-        Step("section-menu", () => { Invoke("section-more-corpus"); Find("menu-section"); Snap("section-menu"); });   // with the colour row
-        Step("template-picker", () => { Invoke("section-more-empty"); Find("menu-section"); Invoke("menu-new-from-template"); Find("template-meeting-notes"); Settle(700); Snap("template-picker"); });
         Step("box-selected", () =>   // box b selected as a whole (Esc inside it): accent frame, move bar and width handle
         {
             h.B.Focus(); h.Press(ESCAPE); Settle(500); Snap("box-selected");
@@ -244,6 +220,39 @@ public class LookShots
             h.B.WaitMedia("merged", v => v == "1", "a merged cell"); Settle(700); Snap("table-merged");
             h.B.Focus(); for (var i = 0; i < 2; i++) { h.Chord(CONTROL, KEY_Z); Settle(150); }
         }, canvas: true);
+        Step("code-language", () =>   // left16: a code block in box a with the language menu open (the web's .code-lang select)
+        {
+            h.A.Focus(); h.Chord(CONTROL, END); h.Press(ENTER); h.Type("``` "); h.Type("let x = 1;");
+            AppHost.Wait(() => h.A.State.Block == "codeBlock" ? "x" : null, "a code block");
+            var r = h.A.Bounds; var scale = r.Width / 420.0;
+            FlaUI.Core.Input.Mouse.Click(new System.Drawing.Point((int)(r.Left + 30 * scale), (int)(r.Top + r.Height - 40 * scale))); Settle(300);
+            try { Find("code-lang-rust", 2000); Snap("code-language-menu"); Invoke("code-lang-rust"); } catch (Exception) { }
+            Settle(500); Snap("code-language");
+        }, canvas: true);
+        Step("rule-grid", () =>   // left16: the rule-line grid on the canvas page, text on the 28 pt lines (opens the canvas page first)
+        {
+            Invoke("ribbon-rule-lines"); Invoke("rule-lines-grid"); Settle(900); Snap("rule-grid");
+            Invoke("ribbon-rule-lines"); Invoke("rule-lines-lines"); Settle(900); Snap("rule-lines");
+            Invoke("ribbon-rule-lines"); Invoke("rule-lines-none"); Settle(300);
+        }, canvas: true);
+        Step("full-width", () =>   // left17: View > Full width on (the ribbon's View group): the wide box runs to the window's right edge; off again after the shot
+        {
+            Invoke("ribbon-full-width"); Settle(900); Snap("full-width");
+            Invoke("ribbon-full-width"); Settle(300);
+        }, canvas: true);
+        Step("backlinks", () => { Invoke("page-links-button"); Find("backlink-canvas"); Settle(700); Snap("backlinks"); try { Invoke("page-tasks-close"); } catch (Exception) { } });
+        Step("page-canvas", () => { Invoke("page-row-canvas"); Settle(900); Snap("page-canvas"); });
+        Step("page-ink", () => { Invoke("page-row-settings-ink"); Settle(900); Snap("page-ink"); });
+        Step("ink-toolbar", () =>   // the pen row open over the ink page (pen chosen: colours and widths show)
+        {
+            Invoke("page-row-settings-ink"); Settle(900); Invoke("ribbon-draw"); Find("ink-tool-pen"); Settle(700); Snap("ink-toolbar");
+            try { Invoke("ink-close"); } catch (Exception) { }
+        });
+        Step("workspace-menu", () => { Invoke("rail-workspace"); Find("menu-workspace"); Snap("workspace-menu"); });
+        Step("notebook-picker", () => { Invoke("notebook-picker"); Find("menu-notebook-picker"); Snap("notebook-picker"); });
+        Step("account-menu", () => { Invoke("rail-account"); Find("menu-account"); Snap("account-menu"); });
+        Step("section-menu", () => { Invoke("section-more-corpus"); Find("menu-section"); Snap("section-menu"); });   // with the colour row
+        Step("template-picker", () => { Invoke("section-more-empty"); Find("menu-section"); Invoke("menu-new-from-template"); Find("template-meeting-notes"); Settle(700); Snap("template-picker"); });
         Step("workspace-settings", () => { OpenSettings("ws-general", true); Snap("workspace-settings"); });
         Step("workspace-teams", () => { OpenSettings("ws-teams", true); Find("team-row-staff"); Settle(700); Snap("workspace-teams"); });
         Step("workspace-tags", () => { OpenSettings("ws-tags", true); Find("tag-row-launch"); Settle(700); Snap("workspace-tags"); });
@@ -332,26 +341,6 @@ public class LookShots
             Invoke("rail-workspace"); Invoke("menu-join-invite"); Find("join-dialog");
             Find("join-input")!.AsTextBox().Text = "https://app.example.com/invite/sample-invite"; Settle(300); Invoke("join-continue"); Find("join-info"); Settle(700); Snap("join-invite");
         });
-        Step("code-language", () =>   // left16: a code block in box a with the language menu open (the web's .code-lang select)
-        {
-            h.A.Focus(); h.Chord(CONTROL, END); h.Press(ENTER); h.Type("``` "); h.Type("let x = 1;");
-            AppHost.Wait(() => h.A.State.Block == "codeBlock" ? "x" : null, "a code block");
-            var r = h.A.Bounds; var scale = r.Width / 420.0;
-            FlaUI.Core.Input.Mouse.Click(new System.Drawing.Point((int)(r.Left + 30 * scale), (int)(r.Top + r.Height - 40 * scale))); Settle(300);
-            try { Find("code-lang-rust", 2000); Snap("code-language-menu"); Invoke("code-lang-rust"); } catch (Exception) { }
-            Settle(500); Snap("code-language");
-        }, canvas: true);
-        Step("rule-grid", () =>   // left16: the rule-line grid on the canvas page, text on the 28 pt lines (opens the canvas page first)
-        {
-            Invoke("ribbon-rule-lines"); Invoke("rule-lines-grid"); Settle(900); Snap("rule-grid");
-            Invoke("ribbon-rule-lines"); Invoke("rule-lines-lines"); Settle(900); Snap("rule-lines");
-            Invoke("ribbon-rule-lines"); Invoke("rule-lines-none"); Settle(300);
-        }, canvas: true);
-        Step("full-width", () =>   // left17: View > Full width on (the ribbon's View group): the wide box runs to the window's right edge; off again after the shot
-        {
-            Invoke("ribbon-full-width"); Settle(900); Snap("full-width");
-            Invoke("ribbon-full-width"); Settle(300);
-        }, canvas: true);
         Step("assigned-by", () =>   // left16: the Assigned by filter popover (More filters)
         {
             Find("rail-tasks")!.Click(); Settle(500); Invoke("ribbon-all-tasks"); Settle(500);
