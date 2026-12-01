@@ -32,11 +32,11 @@ internal static class TableColumnRules
 {
     /// <summary>The narrowest a drag makes a column (prosemirror-tables' cellMinWidth, also the core's limit).</summary>
     public const double MinWidth = 25;
-    /// <summary>The narrowest a column with no stored width is laid out.</summary>
-    public const double AutoMin = 60;
+    /// <summary>The narrowest a column with no stored width is laid out (the web counts 25 per column without one).</summary>
+    public const double AutoMin = 25;
 
     /// <summary>The x of every column edge (cols + 1 values, the first 0): stored widths as they are, the others share what is left of <paramref name="total"/> (none less than <see cref="AutoMin"/>).
-    /// With no stored width the columns are equal, as before.</summary>
+    /// With no stored width the columns are equal; when every column has one the table is exactly their sum, so dragging the last column's edge widens (or narrows) the table, as the web does (prosemirror-tables sets the table's width when all columns have a colwidth, else a min-width with the table at 100 %).</summary>
     public static double[] Edges(IReadOnlyList<double>? widths, int cols, double total)
     {
         cols = Math.Max(1, cols);

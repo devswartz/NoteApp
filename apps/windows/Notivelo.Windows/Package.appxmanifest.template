@@ -7,12 +7,13 @@
   xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
   IgnorableNamespaces="uap uap3 rescap">
 
-  <!-- Dev identity only: no Partner Center / Store identity yet. -->
-  <Identity Name="Notivelo.Windows.Dev" Publisher="CN=Notivelo Dev" Version="0.0.1.0" />
+  <!-- Template: the build (Notivelo.Windows.csproj, target NvGenerateManifest) writes obj/generated/Package.appxmanifest from this file, filling the @@...@@ tokens from
+       apps/windows/Notivelo.Identity.props. Edit the identity there, nowhere else. -->
+  <Identity Name="@@IDENTITY_NAME@@" Publisher="@@PUBLISHER@@" Version="0.0.1.0" />
 
   <Properties>
     <DisplayName>Notivelo</DisplayName>
-    <PublisherDisplayName>Notivelo</PublisherDisplayName>
+    <PublisherDisplayName>@@PUBLISHER_DISPLAY_NAME@@</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
 

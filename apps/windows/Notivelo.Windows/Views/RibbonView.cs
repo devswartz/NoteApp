@@ -240,7 +240,7 @@ internal sealed class RibbonView : ThemedControl
     }.Concat(_inTable ? new[] { TableGroup() } : Array.Empty<Group>()).Concat(new Group[]
     {
         new("Page", new Item[] { new("paint-bucket", "Page colour", Menu: false), new("rows-3", "Rule lines"), new("layout-template", "Templates"), new("printer", "Print") }),
-        new("View", new Item[] { new("list-tree", "Outline", Word: "Outline") }),
+        new("View", new Item[] { new("list-tree", "Outline", Word: "Outline"), new("move-horizontal", "Full width", Pressed: AppSettings.FullWidth) }),
     }).ToList();
 
     /// <summary>The web's contextual Table group: rows and columns before and after, the header row, merge and split, deletes. The Table tools menu keeps the commands a cell

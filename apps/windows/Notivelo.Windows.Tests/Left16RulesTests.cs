@@ -39,7 +39,10 @@ public class Left16RulesTests
         Assert.Equal(new[] { 0.0, 75, 225, 300 }, e);
         // narrow free columns keep their minimum, so the table can run wider than the box
         e = TableColumnRules.Edges(new double[] { 280, 0, 0 }, 3, 300);
-        Assert.Equal(new[] { 0.0, 280, 340, 400 }, e);
+        Assert.Equal(new[] { 0.0, 280, 305, 330 }, e);
+        // every column stored: the table is their sum, wider or narrower than the box (last-column drag widens the table)
+        e = TableColumnRules.Edges(new double[] { 100, 100, 220 }, 3, 300);
+        Assert.Equal(new[] { 0.0, 100, 200, 420 }, e);
     }
 
     [Fact]

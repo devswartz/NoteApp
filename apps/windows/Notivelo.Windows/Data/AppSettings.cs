@@ -30,6 +30,8 @@ internal static class AppSettings
         public Dictionary<string, string> LastUsers { get; set; } = new();
         /// <summary>Favourites (pinned pages) per workspace id, in order: kept on this device, as the web keeps them in the browser.</summary>
         public Dictionary<string, List<string>> Favourites { get; set; } = new();
+        /// <summary>View > Full width (native only, per device): the page's wide boxes use the window's width instead of the fixed 819 pt.</summary>
+        public bool FullWidth { get; set; }
     }
 
     private static readonly object Gate = new();
@@ -65,6 +67,8 @@ internal static class AppSettings
         if (Memory) return;
         lock (Gate) { try { File.WriteAllText(FilePath, JsonSerializer.Serialize(_data)); } catch { } }
     }
+
+    public static bool FullWidth { get => Load().FullWidth; set { Load().FullWidth = value; Save(); } }
 
     public static bool Staging { get => Load().Staging; set { Load().Staging = value; Save(); } }
 

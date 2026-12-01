@@ -155,6 +155,13 @@ internal sealed partial class SettingsView : ThemedControl
             swatches.Children.Add(b);
         }
         p.Children.Add(swatches);
+        p.Children.Add(Ui.Text("Page width", 14, B("Text"), 600).With(t => t.Margin = new Thickness(0, 28, 0, 4)));
+        p.Children.Add(Ui.Text("Full width lets a page use the whole width of the window; off keeps the page at a readable width. Kept on this device.", 13, B("TextMuted")).With(t => { t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.None; t.Margin = new Thickness(0, 0, 0, 12); }));
+        var full = new ToggleSwitch { OnContent = "Full width", OffContent = "Full width", IsOn = AppSettings.FullWidth };
+        AutomationProperties.SetAutomationId(full, "settings-full-width");
+        AutomationProperties.SetName(full, "Full width");
+        full.Toggled += (_, _) => { AppSettings.FullWidth = full.IsOn; PageView.Current?.ApplyFullWidth(); };
+        p.Children.Add(full);
         return p;
     }
 
