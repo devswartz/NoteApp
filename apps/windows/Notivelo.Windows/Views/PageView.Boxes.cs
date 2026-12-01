@@ -58,6 +58,15 @@ internal sealed partial class PageView
             ShowBoxMenu(at);
             return;
         }
+        // arrows nudge the selected box (Shift: 1 pt; on a ruled page up and down go a whole line), as the web does
+        if (_selectedBox is { } nb && !ctrl && !Down(global::Windows.System.VirtualKey.Menu) && PageId is { } npid && _frames.TryGetValue(nb, out var nf) && nf.CanDrag && nf.Box?.Id is { } nid
+            && BoxKeyRules.Nudge(nf.X, nf.Y, e.Key.ToString(), shift, _rules != RuleLines.None) is { } to)
+        {
+            e.Handled = true;
+            nf.SetGeometry(to.X, to.Y, nf.BoxWidth);
+            _source.MoveBox(npid, nid, to.X, to.Y);
+            return;
+        }
         var action = BoxClipboardRules.KeyAction(e.Key.ToString(), ctrl, shift);
         if (action is null) return;
         if (action == "paste") { e.Handled = true; _pasteAt = null; _ = PasteAsync(null); return; }

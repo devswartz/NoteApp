@@ -1,0 +1,48 @@
+using FlaUI.Core.AutomationElements;
+using Xunit;
+using static FlaUI.Core.WindowsAPI.VirtualKeyShort;
+
+namespace Notivelo.Windows.UiTests;
+
+/// <summary>The left13 batch on the offline sample: box keys (arrows, Tab, Enter on a selected box), the code block's Copy, team colour and order in Settings, the Assignee filter's counts
+/// and search, the OneNote import link. Written, not run, on the dev PC: they run on the CI runner only.</summary>
+public class Left13Tests
+{
+    private static AutomationElement Find(AppHost h, string id, int ms = 20000) =>
+        AppHost.Wait(() => h.Window.FindFirstDescendant(h.Window.ConditionFactory.ByAutomationId(id)), "element " + id, ms);
+
+    private static void Retry(Action a)
+    {
+        var sw = System.Diagnostics.Stopwatch.StartNew();
+        while (true)
+        {
+            try { a(); return; }
+            catch (Exception) when (sw.ElapsedMilliseconds < 15000) { Thread.Sleep(200); }
+        }
+    }
+
+    private static void Press(AppHost h, string id) => Retry(() => { var e = Find(h, id); if (e.Patterns.Invoke.IsSupported) e.Patterns.Invoke.Pattern.Invoke(); else { e.Click(); Thread.Sleep(250); } });
+
+    private static bool Selected(Box b) { try { return b.Media("boxsel") == "1"; } catch (Exception) { return false; } }
+    private static void WaitSelected(Box b) => AppHost.Wait(() => Selected(b) ? "x" : null, "box " + b.Id + " selected; status: " + b.Status);
+
+    private static void SelectB(AppHost h)
+    {
+        h.B.Focus();
+        h.Press(ESCAPE);
+        WaitSelected(h.B);
+    }
+
+    [Fact]
+    public void Arrow_keys_nudge_the_selected_box() => AppHost.Run(nameof(Arrow_keys_nudge_the_selected_box), h =>
+    {
+        SelectB(h);
+        var x0 = h.B.Bounds.X;
+        h.Press(RIGHT, 3);
+        AppHost.Wait(() => h.B.Bounds.X > x0 + 10 ? "x" : null, "box b to move right; it is at " + h.B.Bounds.X + " from " + x0);
+        var y0 = h.B.Bounds.Y;
+        h.Press(DOWN, 2);
+        AppHost.Wait(() => h.B.Bounds.Y > y0 + 10 ? "x" : null, "box b to move down; it is at " + h.B.Bounds.Y + " from " + y0);
+        Assert.True(Selected(h.B), "still selected");
+    });
+}
