@@ -474,7 +474,7 @@ public sealed partial class ShellView : UserControl
     private void ApplyBreakpoints(double width)
     {
         var mode = width >= 1280 ? RibbonMode.Full : width > 1023 ? RibbonMode.Compact : RibbonMode.Smallest;
-        _ribbon.Update(_route, mode, _taskView, _route != AppRoute.Notes || _pageId is not null);
+        _ribbon.Update(_route, mode, _taskView, _route != AppRoute.Notes || _pageId is not null, width);
         UpdateInkBar();
     }
 

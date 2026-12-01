@@ -956,6 +956,7 @@ internal sealed partial class BoxTextView
     private void ShowContextMenu(Point at, int mediaLine = -1)
     {
         var f = new MenuFlyout();
+        AddSpellItems(f, at);
         var has = _r is { } r && r.View.Selection.Anchor != r.View.Selection.Head;
         MenuFlyoutItem Item(string label, Action act, bool enabled, string keys)
         {
