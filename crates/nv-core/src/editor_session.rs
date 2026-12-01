@@ -536,6 +536,26 @@ pub enum PickHit {
     Selection,
 }
 
+/// Join slices taken from several boxes (`take_picks` in each, in reading order) into one, to
+/// put in the target with a single `insert_block_at`. The blocks keep their order; lists of
+/// different boxes stay separate lists. `InvalidArgs` when a slice's JSON isn't a slice.
+#[uniffi::export]
+pub fn merge_block_slices(slices: Vec<BlockSlice>) -> Result<BlockSlice, EditorError> {
+    let mut nodes = Vec::new();
+    for s in &slices {
+        let value: serde_json::Value =
+            serde_json::from_str(&s.json).map_err(|e| EditorError::InvalidArgs {
+                message: e.to_string(),
+            })?;
+        nodes.extend(
+            nv_editor::blocks::BlockSlice::from_json(&value)
+                .map_err(|message| EditorError::InvalidArgs { message })?
+                .nodes,
+        );
+    }
+    Ok(slice_record(nv_editor::blocks::BlockSlice { nodes }))
+}
+
 fn slice_record(s: nv_editor::blocks::BlockSlice) -> BlockSlice {
     BlockSlice {
         json: s.to_json().to_string(),
@@ -575,6 +595,11 @@ impl EditorSession {
         Arc::new(EditorSession {
             inner: Mutex::new(inner),
         })
+    }
+
+    /// Every undo (or redo) step's stamp, oldest first, for linking steps across boxes.
+    pub(crate) fn page_stamps(&self, undo: bool) -> Vec<u64> {
+        self.read(|i| i.ed.page_stamps(undo))
     }
 
     /// The stamp of the newest undo (or redo) step, for the page's undo.
@@ -1073,6 +1098,16 @@ impl EditorSession {
     /// Paste what the clipboard holds (HTML preferred, then plain text).
     pub fn paste(&self, html: String, text: String) -> bool {
         self.edit(|ed| ed.paste(&nv_editor::clipboard::Clipboard { html, text }))
+    }
+
+    /// Insert Markdown at the caret (over the selection) as formatted blocks: headings, lists,
+    /// tasks (checkboxes), code, tables, quotes, rules, images, links and marks (the web's Import
+    /// Markdown reader, `nv_editor::markdown`). One undo step. Use it to import into a box that
+    /// is already open (an empty first box of a new page); `LivePage::import_markdown_file`
+    /// adds a new box instead. In a code block the text goes in as it is. False when nothing was
+    /// put in.
+    pub fn insert_markdown(&self, markdown: String) -> bool {
+        self.edit(|ed| ed.paste_markdown(&markdown))
     }
 
     pub fn copy(&self) -> ClipboardData {

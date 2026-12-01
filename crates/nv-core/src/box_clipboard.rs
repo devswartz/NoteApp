@@ -17,7 +17,7 @@ use nv_model::BoxGeom;
 use serde_json::{json, Value};
 
 use crate::boxes::{geom_origin, new_box_id};
-use crate::{BoxError, LivePage};
+use crate::{BoxError, LivePage, MarkdownImported};
 
 /// How far each further paste or duplicate of boxes is nudged down and right (the web's
 /// `PASTE_STEP`).
@@ -416,5 +416,78 @@ impl LivePage {
         // The settings are an attribute of the template's doc, not of a box: with no boxes
         // they are still applied.
         self.write_new_boxes(boxes, Place::Exact, settings)
+    }
+}
+
+/// The web's `boxBelow` width for a box added under the others.
+const BELOW_BOX_W: f64 = 360.0;
+/// A box's height when the page has not measured it (`UNMEASURED_H`).
+const UNMEASURED_H: f64 = 48.0;
+
+#[uniffi::export]
+impl LivePage {
+    /// Import one Markdown file the way the web's Import Markdown does: a leading `# Title` names
+    /// the page when `name_page` is true (first file, page untitled; the title is returned for
+    /// the app to rename the page with and is left out of the box), otherwise it stays as a
+    /// `## Title` heading. The text becomes ONE new box (see `nv_editor::markdown` for what is
+    /// read) as one undo step: on a page with no boxes the page's wide first box (0, 0, 686
+    /// wide), else a 360 wide box at x 0, `y` px from the top, or when `y` is absent below the
+    /// lowest box's top (the core cannot measure heights: pass the bottom of the lowest box
+    /// plus 24, which is what the web does). No text, no box. `Closed` once the page is closed.
+    pub fn import_markdown_file(
+        &self,
+        markdown: String,
+        name_page: bool,
+        y: Option<f64>,
+    ) -> Result<MarkdownImported, BoxError> {
+        let (title, body) = nv_editor::markdown::split_title(&markdown);
+        let (named, md) = match title {
+            Some(t) if name_page => (Some(t), body),
+            Some(t) => (
+                None,
+                format!(
+                    "## {t}
+
+{body}"
+                ),
+            ),
+            None => (None, body),
+        };
+        if md.trim().is_empty() {
+            return Ok(MarkdownImported {
+                title: named,
+                box_id: None,
+            });
+        }
+        let content = nv_editor::markdown::parse_to_json(&md);
+        let existing = box_geoms(&self.doc().transact());
+        let nb = if existing.is_empty() {
+            NewBox {
+                x: 0.0,
+                y: 0.0,
+                w: READABLE_BOX_W,
+                z: Some(0.0),
+                wide: true,
+                content,
+            }
+        } else {
+            let lowest = existing.iter().fold(0.0_f64, |m, g| m.max(g.y));
+            let y = y
+                .filter(|v| v.is_finite())
+                .unwrap_or(lowest + UNMEASURED_H + 24.0);
+            NewBox {
+                x: 0.0,
+                y: y.clamp(0.0, 20000.0),
+                w: BELOW_BOX_W,
+                z: None,
+                wide: false,
+                content,
+            }
+        };
+        let ids = self.write_new_boxes(vec![nb], Place::Exact, None)?;
+        Ok(MarkdownImported {
+            title: named,
+            box_id: ids.into_iter().next(),
+        })
     }
 }

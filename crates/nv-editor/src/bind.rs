@@ -245,6 +245,19 @@ impl Binding {
         (self.undo.can_redo() && p.redo_live(s)).then_some(s)
     }
 
+    /// The page stamps of every undo (or redo) step, oldest first (empty off a page).
+    pub fn page_stamps(&self, undo: bool) -> Vec<u64> {
+        let (stamps, steps) = if undo {
+            (&self.undo_seq, self.undo.undo_stack().len())
+        } else {
+            (&self.redo_seq, self.undo.redo_stack().len())
+        };
+        if self.page_seq.is_none() || stamps.len() != steps {
+            return Vec::new();
+        }
+        stamps.clone()
+    }
+
     pub fn can_redo(&self) -> bool {
         self.undo.can_redo()
     }

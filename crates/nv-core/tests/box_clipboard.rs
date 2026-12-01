@@ -208,3 +208,104 @@ fn template_content_in_and_out() {
     assert_eq!(text(&live, &d[0]), "<paragraph>plain</paragraph>");
     assert!(live.info().boxes.iter().any(|b| b.id == d[0] && b.wide));
 }
+
+fn tree(live: &LivePage, id: &str) -> serde_json::Value {
+    let doc = nv_model::doc_from_update(&live.document()).unwrap();
+    nv_editor::bind::read_tree(&doc, &format!("box:{id}")).to_json()
+}
+
+const MD: &str = "# Trip plan\n\nPack **bags** and [maps](https://a.b).\n\n- [ ] tickets\n- [x] passport\n\n- one\n  - nested\n\n1. first\n2. second\n\n> quote\n\n```rust\nfn main() {}\n```\n\n---\n\n| A | B |\n| --- | --- |\n| 1 | 2 |\n";
+
+#[test]
+fn import_markdown_file_makes_one_box_and_names_the_page() {
+    let server = TestServer::start(&["acc"]);
+    let (_core, live) = open_page(&server);
+    let before: Vec<String> = live.info().boxes.iter().map(|b| b.id.clone()).collect();
+
+    // First file of an untitled page: the title names the page and is not in the box.
+    let r = live.import_markdown_file(MD.into(), true, None).unwrap();
+    assert_eq!(r.title.as_deref(), Some("Trip plan"));
+    let id = r.box_id.unwrap();
+    let xml = text(&live, &id);
+    assert!(
+        xml.starts_with("<paragraph>Pack <bold>bags</bold> and "),
+        "{xml}"
+    );
+    assert!(
+        xml.contains("<taskList><taskItem checked=\"false\">"),
+        "{xml}"
+    );
+    assert!(
+        xml.contains("<taskItem checked=\"true\"><paragraph>passport"),
+        "{xml}"
+    );
+    assert!(
+        xml.contains("<codeBlock language=\"rust\">fn main() {}</codeBlock>"),
+        "{xml}"
+    );
+    assert!(xml.contains("<horizontalRule></horizontalRule>"), "{xml}");
+    assert!(xml.contains("<tableHeader"), "{xml}");
+    if before.is_empty() {
+        assert!(live.info().boxes.iter().any(|b| b.id == id && b.wide));
+    }
+
+    // A second file: its title stays as a heading; the box goes below the others.
+    let r2 = live
+        .import_markdown_file("# Second\n\nText".into(), false, Some(900.0))
+        .unwrap();
+    assert_eq!(r2.title, None);
+    let id2 = r2.box_id.unwrap();
+    assert_eq!(
+        text(&live, &id2),
+        "<heading level=\"2\">Second</heading><paragraph>Text</paragraph>"
+    );
+    let g = geom(&live, &id2);
+    assert_eq!((g.0, g.1, g.2), (0.0, 900.0, 360.0));
+
+    // Nothing to import, no box.
+    let r3 = live
+        .import_markdown_file("# Only a title\n".into(), true, None)
+        .unwrap();
+    assert_eq!(
+        (r3.title.as_deref(), r3.box_id),
+        (Some("Only a title"), None)
+    );
+
+    // One undo takes the box back out.
+    assert!(live.undo().unwrap());
+    assert!(!live.info().boxes.iter().any(|b| b.id == id2));
+    assert!(live.info().boxes.iter().any(|b| b.id == id));
+}
+
+#[test]
+fn imported_markdown_round_trips_through_the_export() {
+    let server = TestServer::start(&["acc"]);
+    let (_core, live) = open_page(&server);
+    let id = live
+        .import_markdown_file(MD.into(), true, None)
+        .unwrap()
+        .box_id
+        .unwrap();
+    let exported = page_markdown(live.document(), "Trip plan".into(), Default::default()).unwrap();
+    let again = live
+        .import_markdown_file(exported, true, Some(5000.0))
+        .unwrap();
+    assert_eq!(again.title.as_deref(), Some("Trip plan"));
+    assert_eq!(tree(&live, &id), tree(&live, &again.box_id.unwrap()));
+}
+
+#[test]
+fn markdown_helpers() {
+    let p = split_markdown_title("\u{feff}# Notes ##\r\n- a\r\n".into());
+    assert_eq!(
+        (p.title.as_deref(), p.body.as_str()),
+        (Some("Notes"), "- a\n")
+    );
+    let v: serde_json::Value =
+        serde_json::from_str(&markdown_to_content_json("a **b**".into())).unwrap();
+    assert_eq!(v[0]["type"], "paragraph");
+    assert_eq!(v[0]["content"][1]["marks"][0]["type"], "bold");
+    let empty: serde_json::Value =
+        serde_json::from_str(&markdown_to_content_json(String::new())).unwrap();
+    assert_eq!(empty[0]["type"], "paragraph");
+}
