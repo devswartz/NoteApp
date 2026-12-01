@@ -29,7 +29,7 @@ public partial class App : Application
         // a Snooze button on a server toast: the token is the credential, so no window and no sign-in are needed
         if (Data.PushRegistration.LaunchToast() is { Kind: Data.PushToastKind.Snooze } snooze)
         {
-            Data.PushRegistration.Snooze(Data.PushRegistration.ServerUrl, snooze.SnoozeToken!, snooze.Option!);
+            Task.Run(() => Data.PushRegistration.Snooze(Data.PushRegistration.ServerUrl, snooze.SnoozeToken!, snooze.Option!)).Wait(TimeSpan.FromSeconds(8));
             Environment.Exit(0);
             return;
         }

@@ -14,12 +14,12 @@ Not merged; pushed. Unit-tested locally for the XAML-free rules (updater, push, 
 - Entra object id config: MSBuild property `WnsEntraObjectId` in `Notivelo.Windows.csproj` (empty by default; becomes assembly metadata), or the environment variable `NOTIVELO_WNS_OBJECT_ID` for a trial. Empty or not a GUID: nothing happens.
 
 **Not done**
-- Manifest `com:Class Id` is an all-zero placeholder: it must be the Entra APPLICATION (client) id (a second place the id lives, because the manifest cannot read the MSBuild property). Push stays off until Devon creates the app registration and Microsoft maps the package family name.
+- Manifest `com:Class Id` is a random placeholder GUID: it must be the Entra APPLICATION (client) id (a second place the id lives, because the manifest cannot read the MSBuild property). Push stays off until Devon creates the app registration and Microsoft maps the package family name.
 - Update progress UI (the installer shows its own), "Later" is the dialog's Cancel, no re-check while the app stays open, no release notes shown.
 
 **Risks**
 - The updater does nothing until main's feed carries a native entry (see "What main must publish"). Nothing was run against a real feed or installer; the NSIS arguments `/P /R` assume the native installer is built like Tauri's.
-- Push, the COM activator and the cold-start snooze path are written from Microsoft's quickstart and not run on a device; the all-zero COM class could be rejected by a package build that is installed (the CI MSIX is only built).
+- Push, the COM activator and the cold-start snooze path are written from Microsoft's quickstart and not run on a device; a placeholder COM class (random GUID) could be rejected by a package build that is installed (the CI MSIX is only built).
 - `CurrentVersion` is the package version (0.0.1 in the manifest template), so the updater stays off in dev builds by design; a release build needs the real version in the manifest.
 
 **What main must publish for the updater**: `latest.json` entries `windows-native-x86_64` (and `windows-native-aarch64`) with `url` (https, ending `.exe`, `.msi` or `.msix`) and `signature` (the `.sig` file contents, base64 as Tauri writes it) from the same Tauri signing key, whose trusted comment carries the version (Tauri's `file:<installer name>` does if the installer name contains the version); or the same entries under `windows-<arch>` with `"app": "native"` added. `desktop.yml` and `latest-json.mjs` were not touched.

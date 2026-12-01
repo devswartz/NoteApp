@@ -53,11 +53,11 @@
           </uap3:AppUriHandler>
         </uap3:Extension>
         <!-- WNS push (Windows App SDK): the COM class Windows activates for a push. Id is the Entra APPLICATION (client) id of the app registration
-             (docs/rewrite/status/notes/windows-store-identity.md, section 5); the all-zero id is a placeholder until it exists: replace it with the real id before a build that uses push. -->
+             (docs/rewrite/status/notes/windows-store-identity.md, section 5); the id here is a random placeholder until it exists: replace it with the real id before a build that uses push. -->
         <com:Extension Category="windows.comServer">
           <com:ComServer>
             <com:ExeServer Executable="Notivelo.exe" Arguments="----WindowsAppRuntimeAutoInitialize" DisplayName="Notivelo push">
-              <com:Class Id="00000000-0000-0000-0000-000000000000" DisplayName="Notivelo push" />
+              <com:Class Id="5b1d0c1e-7a47-4c43-9f55-3d0e6c9a2b18" DisplayName="Notivelo push" />
             </com:ExeServer>
           </com:ComServer>
         </com:Extension>

@@ -5,7 +5,7 @@ CI (`.github/workflows/windows.yml`, job `windows`) uploads two artifacts on eve
 with no signature and no certificate. Pick the one for your PC (`$env:PROCESSOR_ARCHITECTURE`: `AMD64` is x64, `ARM64` is arm64).
 
 CI patches the manifest Publisher to `CN=Notivelo Dev, OID.2.25.311729368913984317654407730594956997722=1` before packaging.
-That OID marks the package as one Windows may install unsigned. The committed `Package.appxmanifest` keeps `CN=Notivelo Dev`.
+That OID marks the package as one Windows may install unsigned. The committed `Package.appxmanifest.template` keeps `CN=Notivelo Dev`.
 
 ## Install
 
