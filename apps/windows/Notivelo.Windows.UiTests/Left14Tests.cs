@@ -60,4 +60,22 @@ public class Left14Tests
         var s = h.B.State;
         Assert.True(s.Head == s.Text.Length && s.Anchor == s.Head && s.Head > 0, "the caret is at the end: " + s);
     });
+
+    [Fact]
+    public void A_toggle_opens_and_closes_from_the_block_menu() => AppHost.Run(nameof(A_toggle_opens_and_closes_from_the_block_menu), h =>
+    {
+        h.A.Focus();
+        h.Type("/toggle");
+        h.A.WaitFor(x => x.Menu.StartsWith("slash:"), "the slash menu with a query");
+        h.Press(ENTER);
+        h.A.WaitFor(x => x.Menu == "none", "the menu closed");
+        AppHost.Wait(() => h.A.Media("toggles") == "c" ? "x" : null, "the new toggle to be closed; status: " + h.A.Status);
+        h.Chord(CONTROL, SHIFT, KEY_M);
+        Press(h, "block-menu-toggle");
+        AppHost.Wait(() => h.A.Media("toggles") == "o" ? "x" : null, "the toggle to open; status: " + h.A.Status);
+        h.A.Focus();
+        h.Chord(CONTROL, SHIFT, KEY_M);
+        Press(h, "block-menu-toggle");
+        AppHost.Wait(() => h.A.Media("toggles") == "c" ? "x" : null, "the toggle to close again; status: " + h.A.Status);
+    });
 }

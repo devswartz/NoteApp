@@ -272,6 +272,7 @@ internal sealed partial class BoxTextView : UserControl
         var callouts = -1; var codes = -1; var detailsIdx = -1;
         var guideTop = -1.0; var guideBottom = 0.0; var guideX = 0.0;
         var detailsOpen = true;
+        SyncToggles(doc.DetailsOpen.Count); _toggleStates = "";
         var inCallout = false; var calloutTop = 0.0; var calloutEmoji = ""; var calloutLeft = 0;
         var quoteTop = -1.0; double quoteX = 0;
         var bulletOrdinal = 0;
@@ -304,7 +305,7 @@ internal sealed partial class BoxTextView : UserControl
             var box = _boxes[i];
 
             // toggles: the summary opens or closes everything after it (until the next non-content line)
-            if (Metrics.InSummary(line)) { detailsIdx++; detailsOpen = detailsIdx < doc.DetailsOpen.Count && doc.DetailsOpen[detailsIdx]; }
+            if (Metrics.InSummary(line)) { detailsIdx++; detailsOpen = ToggleRules.IsOpen(detailsIdx < doc.DetailsOpen.Count && doc.DetailsOpen[detailsIdx], _toggleFlips.Contains(detailsIdx)); NoteToggle(detailsOpen); }
             if (Metrics.InDetailsContent(line) && !detailsOpen) { box.Hidden = true; continue; }
 
             // tables lay out as a unit from their first line
