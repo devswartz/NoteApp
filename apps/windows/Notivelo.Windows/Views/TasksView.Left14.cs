@@ -61,6 +61,7 @@ internal sealed partial class TasksView
     private async Task ShowAssigneePopover(FrameworkElement anchor)
     {
         if (Host is null) return;
+        var where = FilterPopover.Where(anchor);
         var s = State;
         var teams = (await _source.LoadTeams()).Value ?? Array.Empty<TeamDetail>();
         if (Host is null) return;
@@ -90,6 +91,6 @@ internal sealed partial class TasksView
         {
             Id = "menu-assignee", Options = opts,
             Get = () => s.Assignee, Set = v => { s.Assignee = v.ToHashSet(); Apply(); }, Not = () => s.AssigneeNot, SetNot = v => { s.AssigneeNot = v; if (s.Assignee.Count > 0) Apply(); },
-        });
+        }, where);
     }
 }

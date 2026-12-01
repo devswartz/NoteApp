@@ -34,7 +34,14 @@ internal static class FilterPopover
     /// <summary>Close the one that is open (a filter was cleared elsewhere, or another menu opens).</summary>
     public static void Close() { var l = _open; _open = null; l?.Close(); }
 
-    public static void Show(OverlayHost host, FrameworkElement anchor, FilterPopoverSpec spec)
+    /// <summary>Where the popover goes: under the anchor. Taken before any wait, because the ribbon is drawn again when a filter changes and the anchor may be gone by then.</summary>
+    public static (double X, double Bottom) Where(FrameworkElement anchor)
+    {
+        try { var p = anchor.TransformToVisual(null).TransformPoint(new global::Windows.Foundation.Point(0, 0)); return (p.X, p.Y + anchor.ActualHeight); }
+        catch (Exception) { return (8, 90); }
+    }
+
+    public static void Show(OverlayHost host, FrameworkElement anchor, FilterPopoverSpec spec, (double X, double Bottom)? where = null)
     {
         Close();
         Brush B(string k) => ThemeBrushes.Get(k, host);
@@ -182,10 +189,10 @@ internal static class FilterPopover
         void Refocus(string id) { if (id.Length == 0) return; var t = list.Children.OfType<Button>().Concat(new[] { all, clear }.Concat(new[] { isBtn, notBtn }.OfType<Button>())).FirstOrDefault(b => AutomationProperties.GetAutomationId(b) == id && b.IsEnabled); t?.Focus(FocusState.Programmatic); }
 
         var card = new Border { Background = B("BgElevated"), BorderBrush = B("Border"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Padding = new Thickness(8), Width = 264, Child = root };
-        var tl = anchor.TransformToVisual(null).TransformPoint(new global::Windows.Foundation.Point(0, 0));
+        var w = where ?? Where(anchor); var tl = new global::Windows.Foundation.Point(w.X, 0);
         var hw = host.XamlRoot.Size.Width; var hh = host.XamlRoot.Size.Height;
         var x = Math.Max(8, Math.Min(tl.X, hw - 264 - 8));
-        var y = tl.Y + anchor.ActualHeight + 6;
+        var y = w.Bottom + 6;
         if (y + 340 > hh - 8) y = Math.Max(8, hh - 340 - 8);
         _open = host.Show(card, HorizontalAlignment.Left, VerticalAlignment.Top, new Thickness(x, y, 0, 0), dim: false, closed: () => { _open = null; if (spec.SetNot is not null && spec.Get().Count == 0) spec.SetNot(false); });
         card.Loaded += (_, _) => { if (!FilterPopoverRules.OffersSearch(spec.Options) && list.Children.OfType<Button>().FirstOrDefault() is { } first) first.Focus(FocusState.Programmatic); };

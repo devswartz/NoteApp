@@ -28,7 +28,9 @@ Not merged; pushed. No core or server change (the quiet hours, feed, test notifi
 - Toggle flips are kept by index and dropped when the number of toggles changes.
 - Reviews (separate agents) found a nudge that could jump back on rebuild, a double quiet-hours save (fixed in b17e36f), and the popover losing keyboard focus after each tick and the search box losing initial focus (fixed in the final commit).
 
-**Pulled**: nothing so far.
+**Pulled**: nothing.
+
+**CI history**: run 46580327649 (8e50174) and 46583848226 (ba9ff7a) each failed two UI tests. (1) `Left12Tests.The_assignee_filter_lists_people_under_their_teams`: first the new popover list (240 pt, like the web) scrolled the "No team" row out of view, so the position check was dropped (ba9ff7a); then reopening the Assignee popover after a tick opened nothing, because the anchor button had been drawn again during the wait for the teams and `TransformToVisual` threw inside a fire-and-forget task; the position is now taken before the wait. (2) `PageToolsTests.Lock_a_page_then_unlock_it_with_the_password` (passed in 2-3 s on every other run) timed out on `unlock-error` twice in a row: no code path of this batch touches the lock prompt, so the typed password most likely arrived before the box had the keyboard; the test now waits for the box to hold the keyboard before typing. If it fails again it is ours to find.
 
 ## 2026-11-30: left13: box keys, code Copy, team colour, assignee counts, OneNote link-out, repeat stepping from the core (branch `rewrite/windows-left13`, from `rewrite/native` bac521a plus `rewrite/core-repeat` a31b61f)
 
