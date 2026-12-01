@@ -30,6 +30,7 @@ impl Editor {
     pub fn command(&mut self, name: &str, a: &Value) -> Result<bool, String> {
         let done = match name {
             "toggleMark" => self.toggle_mark(s(a, "mark")),
+            "clearFormatting" => self.clear_formatting(),
             "toggleBulletList" => self.toggle_list("bulletList"),
             "toggleOrderedList" => self.toggle_list("orderedList"),
             "toggleChecklist" => self.toggle_list("taskList"),

@@ -854,6 +854,30 @@ impl Editor {
         });
     }
 
+    /// The web's "Clear formatting" (`unsetAllMarks().clearNodes()`): every mark off the selection
+    /// (a caret: nothing typed next is marked), and headings and code blocks in it become
+    /// paragraphs.
+    pub fn clear_formatting(&mut self) -> bool {
+        let (from, to) = self.range();
+        if from == to {
+            self.stored_marks = Some(Vec::new());
+        } else {
+            self.map_inline(from, to, &|n| {
+                let mut n = n;
+                n.marks.clear();
+                n
+            });
+        }
+        let plain_needed = textblocks_between(&self.doc, from, to).iter().any(|(_, path)| {
+            let b = self.doc.at(path);
+            b.is("heading") || b.is("codeBlock")
+        });
+        if plain_needed {
+            self.set_block_type("paragraph", Attrs::new());
+        }
+        true
+    }
+
     /// Apply `f` to the inline content in `from..to`, splitting text at the ends.
     fn map_inline(&mut self, from: usize, to: usize, f: &dyn Fn(Node) -> Node) {
         for (p, path) in textblocks_between(&self.doc, from, to) {

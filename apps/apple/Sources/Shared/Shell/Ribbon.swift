@@ -257,7 +257,7 @@ struct NoteRibbon: View {
         RibbonButton(icon: "strikethrough", m: m, enabled: on) { focus.run("toggleMark", ["mark": "strike"]) }
         RibbonButton(icon: "baseline", m: m, enabled: on, anchor: "rb-text-colour") { shell.menu = .textColor }
         RibbonButton(icon: "highlighter", m: m, enabled: on, anchor: "rb-highlight") { shell.menu = .highlight }
-        RibbonButton(icon: "remove-formatting", m: m, enabled: on) { shell.notYet("Clear formatting") }
+        RibbonButton(icon: "remove-formatting", m: m, enabled: on) { focus.run("clearFormatting") }
         RibbonSeparator(m: m)
         }
         Group {
