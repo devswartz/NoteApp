@@ -84,7 +84,9 @@ internal static class TextPdf
         {
             var uris = await PrintRender.ImageDataUrisAsync(job, host.Source);
             // the web's @page margins (the HTML for the PDF file has none because PrintToPdf sets them itself)
-            var html = PrintHtmlDoc.Build(job, src => uris.TryGetValue(src, out var u) ? u : null).Replace("@page { margin: 0 }", "@page { margin: 16mm 16mm 18mm }");
+            var built = PrintHtmlDoc.Build(job, src => uris.TryGetValue(src, out var u) ? u : null);
+            var html = built.Replace("@page { margin: 0 }", "@page { margin: 16mm 16mm 18mm }");
+            if (html == built) return false;   // the HTML's page rule changed shape: print the pictures rather than a page with no margins
             _dialogHtml = Path.Combine(Path.GetTempPath(), "notivelo-print-" + Guid.NewGuid().ToString("N") + ".html");
             await File.WriteAllTextAsync(_dialogHtml, html, new System.Text.UTF8Encoding(false));
             if (host.Overlay.Parent is not Panel root) { CleanDialog(); return false; }

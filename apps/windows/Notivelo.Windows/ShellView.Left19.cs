@@ -52,7 +52,7 @@ public sealed partial class ShellView
     private void ImportFromOneNote()
     {
         // the web: a toast when the server has no OneNote import, else the workspace settings where it lives
-        if (!OneNoteLinkRules.Offered(_source.WorkspaceRole)) { _host.Toast("OneNote import isn’t set up on this server"); return; }
+        if (!OneNoteLinkRules.Offered(_source.WorkspaceRole)) { _host.Toast("Only owners, admins and members can import from OneNote"); return; }
         _host.OpenSettingsAt("ws-general");
     }
 }
