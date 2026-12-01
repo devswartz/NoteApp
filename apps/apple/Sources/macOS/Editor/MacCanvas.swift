@@ -265,7 +265,20 @@ final class MacCanvasView: NSView {
         return CGSize(width: max(s.width, 1), height: max(s.height, 1))
     }
 
-    @objc private func clipBoundsChanged() { relayoutIfWidthChanged() }
+    @objc private func clipBoundsChanged() {
+        relayoutIfWidthChanged()
+        outlineScrolled()
+    }
+
+    /// The outline's accented heading follows the scroll (`CanvasNav.scrolled`; 96 pt is the page area's top under the chrome).
+    private func outlineScrolled() {
+        guard window != nil else { return }
+        CanvasNav.shared.scrolled(top: scroll.contentView.bounds.minY + 96) { [weak self] id, offset in
+            guard let self, let view = self.boxViews[id] else { return nil }
+            let local = offset.map { view.caretRect(at: Int($0)) } ?? view.bounds
+            return self.surface.convert(local, from: view).minY
+        }
+    }
 
     private func relayoutIfWidthChanged() {
         let w = scroll.contentView.bounds.width

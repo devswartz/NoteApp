@@ -57,5 +57,32 @@ final class CanvasNav {
     func reset() {
         carets = []
         stopFollowing()
+        headingSpots = []
+        currentHeading = 0
+    }
+
+    // MARK: Outline
+
+    /// The page's headings as (box, view offset of the heading's line in it), in outline order; set by the outline once it
+    /// has read them. `offset` is nil when only the box is known.
+    @ObservationIgnored private(set) var headingSpots: [(boxId: String, offset: UInt32?)] = []
+    /// The heading in view: the last one at or above the top of the page area (the web's outline does the same). The outline
+    /// accents its bar and its row.
+    private(set) var currentHeading = 0
+
+    func setHeadingSpots(_ spots: [(boxId: String, offset: UInt32?)]) {
+        headingSpots = spots
+        if currentHeading >= spots.count { currentHeading = 0 }
+    }
+
+    /// The canvas scrolled. `top` is the y just under the chrome in the canvas's own coordinates; `y` says where a heading
+    /// starts there (nil: not on this canvas). Does nothing on a page without an outline (under three headings).
+    func scrolled(top: CGFloat, y: (String, UInt32?) -> CGFloat?) {
+        guard headingSpots.count >= 3 else { return }
+        var now = 0
+        for (i, spot) in headingSpots.enumerated() {
+            if let v = y(spot.boxId, spot.offset), v <= top { now = i }
+        }
+        if now != currentHeading { currentHeading = now }
     }
 }

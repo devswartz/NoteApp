@@ -1086,6 +1086,20 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
 
     // MARK: Going to a heading, following someone
 
+    /// The outline's accented heading follows the scroll (`CanvasNav.scrolled`; 96 pt is the page area's top under the chrome).
+    override var contentOffset: CGPoint {
+        didSet { if contentOffset.y != oldValue.y { outlineScrolled() } }
+    }
+
+    private func outlineScrolled() {
+        guard window != nil else { return }
+        CanvasNav.shared.scrolled(top: contentOffset.y + 96) { [weak self] id, offset in
+            guard let self, let view = self.boxViews[id] else { return nil }
+            let local = offset.map { view.caretRect(for: BoxTextPosition(Int($0))) } ?? view.bounds
+            return self.convert(local, from: view).minY
+        }
+    }
+
     @objc private func revealRequested(_ note: Notification) {
         guard let id = note.userInfo?["box"] as? String else { return }
         reveal(boxId: id, offset: (note.userInfo?["offset"] as? UInt32).map { Int($0) }, caret: note.userInfo?["caret"] as? Bool ?? false,
