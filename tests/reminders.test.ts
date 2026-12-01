@@ -291,10 +291,10 @@ test('email channel and daily digest', async () => {
 
 test('default channels skip gracefully when nothing is configured', async () => {
   const chans = sched.defaultChannels();
-  assert.deepEqual(chans.map((c) => [c.name, c.available()]), [['push', false], ['email', false], ['apns', false], ['fcm', false]]);
+  assert.deepEqual(chans.map((c) => [c.name, c.available()]), [['push', false], ['email', false], ['apns', false], ['fcm', false], ['wns', false]]);
   const u = await setup('NoConfig', 'UTC');
   const r = await app.call('POST', '/notifications/test', u.token);
-  assert.deepEqual(r.data, { sent: 0, failed: 0, skipped: 4 });
+  assert.deepEqual(r.data, { sent: 0, failed: 0, skipped: 5 });
   void store;
 });
 
