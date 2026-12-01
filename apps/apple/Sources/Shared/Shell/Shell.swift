@@ -80,6 +80,8 @@ final class Shell {
         case taskGroup, taskSort, taskKinds, taskStatus, taskAssignee, taskAssignedBy, taskTags, taskNoTags, taskNotebook, taskSection, taskTeam, taskPriority, taskMore
         /// The Tasks ribbon's saved views list (and the phone's view options).
         case savedViews
+        /// The Notes ribbon's Import menu (From OneNote…, Markdown files…).
+        case notesImport
     }
 
     var route: Route
@@ -498,8 +500,9 @@ struct AppShell: View {
         // The Today widget's snapshot follows the task list; shares from the Share Extension are taken once the app is in front
         // and the workspace is loaded (Sources/iOS/Extras.swift).
         .modifier(IOSExtras(shell: shell, session: session))
-        .modifier(AppLockOverlay())
         #endif
+        // The optional app lock (Settings > Security > This device), iPad, iPhone and Mac.
+        .modifier(AppLockOverlay())
         .onChange(of: session.user?.id) { _, _ in
             shell.inbox.reset()
             shell.inbox.refresh(session, list: false)

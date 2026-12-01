@@ -50,7 +50,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Workspace switcher (top of sidebar) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
 | Create workspace | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `POST /workspaces` |
 | Notes panel: notebook picker, section tree, pages list | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `NotesPanel.tsx`; separate sections/pages panels from 1200 pt wide |
-| Section ribbons / colour tabs | ● ✓ | ◐ | ● ✓ | ● ✓ | ◐ | ● | `SectionRibbons.tsx` *(verify phone form)* |
+| Section ribbons / colour tabs | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ | ● | `SectionRibbons.tsx` *(verify phone form)*; iPhone (left18, checked): the web phone has no section ribbon (AppShell renders AppRibbon only when not mobile), only the colour tab on section rows and the section header, which the iPhone draws (PhoneShell, 4 x 22 pt bar) |
 | Favourites and Recent | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
 | Resize sidebar, hide sidebar (⌘\) | ● ✓ | — | ● ✓ | ● ✓ | — | ● | native: drag, double-tap reset, Left/Right arrows by 16 on the focused edge (as the web), Cmd+\ hides (iPad keyboard, Mac View menu); compiled only |
 | Notes home overview | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `NotesHome.tsx` |
@@ -92,7 +92,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 
 | Feature | iPad | iPhone | Mac | Windows | Android | Web | Notes |
 |---|---|---|---|---|---|---|---|
-| Canvas page: click anywhere for a text box; move box by top edge, resize by right edge | ● ✓ | ◐ | ● ✓ | ● ✓ | ◐ ✓ | ● | phones stack boxes one under another with "Add a text box" |
+| Canvas page: click anywhere for a text box; move box by top edge, resize by right edge | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ ✓ | ● | phones stack boxes one under another with "Add a text box"; iPhone (left18): stacked boxes with "Add a text box" under them (a new box 24 px under the lowest, opened for typing) |
 | See-through boxes (only active box opaque) | ● ✓ | — | ● ✓ | ● ✓ | — | ● | |
 | Select boxes; cut/copy/paste/duplicate/delete boxes; context menu | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ | ● | `boxSelection.ts`, `boxClipboard.ts` |
 | Live collaboration: edits, cursors, presence | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | Yjs over y-websocket, `collab*.ts` |
@@ -115,14 +115,14 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Markdown input rules (#, -, *, 1., >, ```) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
 | Page links `[[`, create page from link | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `PageLink.tsx` |
 | Linked from (backlinks) panel | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `GET /pages/:id/backlinks` |
-| Drag handle: move a block with its nested lines, drop anywhere; keeps numbering | ● ✓ | ◐ | ● ✓ | ● ✓ | ◐ | ● | native (round 37, compiled only): the handle drops into another box (take then insert; Apple left17: one undo step, picks of several boxes drop together); Windows (left19): the drop is one undo step (`linkUndoSteps`); `blockMove.ts`, `listDrop.ts`, `handleReach.ts` |
+| Drag handle: move a block with its nested lines, drop anywhere; keeps numbering | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ | ● | native (round 37, compiled only): the handle drops into another box (take then insert; Apple left17: one undo step, picks of several boxes drop together); Windows (left19): the drop is one undo step (`linkUndoSteps`); `blockMove.ts`, `listDrop.ts`, `handleReach.ts`; iPhone (left18, checked): the web phone has no block handle (`@media (hover: none)` hides it) and no move-block menu; the iPhone hides the handle on stacked pages, as the web |
 | Word-style multi-selection (Ctrl/⌘ + click/drag/double-click lines) | ● ✓ | — | ● ✓ | ● ✓ | — | ● | native (round 37, compiled only): Cmd-click (iPad hardware keyboard, Mac), Cmd-drag, double and triple click on the Mac, Delete, Cut, Copy, Tab, Option-Shift-Up/Down, handle drag, Escape; left17 (Apple): iPad "Select lines" (page menu toggle and a bar of pick actions, native-only: the web has no touch form); `linePicks*.ts`; Windows (left19): the handle drag takes the picks of every box (`mergeBlockSlices`) |
 | Copy keeps formatting; paste rich text and Markdown | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `clipboardOut.ts`, `markdownUtils.ts` |
-| Outline / table of contents beside long pages | ● ✓ | ○ | ● ✓ | ● ✓ | ○ | ● | `Outline.tsx` *(verify phone)* |
+| Outline / table of contents beside long pages | ● ✓ | ○ | ● ✓ | ● ✓ | ○ | ● | `Outline.tsx` *(verify phone)*; phone (left18, checked): the web hides the outline on phones (`PageView.tsx`, `!isMobile`), as the iPhone does; nothing to build |
 | Full width option | ● ✓ | — | ● ✓ | ● ✓ | — | ● | native-only, Devon 2026-12-01 (a per-device View setting kept in local settings: off is today's look, on lets the canvas use the window width; Windows: left17, ribbon View group and Settings > Appearance; Apple/Mac/iPad in the Apple batch) / native-only, Devon 2026-12-01: a per-device View setting (UserDefaults, no server): off keeps boxes at their own width, on runs every box to the window edge (Mac View menu; iPad ribbon, page menu and Settings > Appearance) |
-| Page colour | ● ✓ | ● | ● ✓ | ● ✓ | ● | ● | syncs, in templates and versions; native: ribbon Page group menus (iPad, Mac); iPhone has no ribbon, so not ticked (round 34) |
-| Rule lines / grid with snapping | ● ✓ | ● | ● ✓ | ● ✓ | ● | ● | `ruleGrid.ts`; native: ribbon Page group menus (iPad, Mac); iPhone not ticked; boxes snap to the lines when dragged (round 39); Windows (left16): text and blocks sit on the 28 pt lines inside boxes (pitch, headings two units, blocks padded to whole units) |
-| Spellcheck | ● | ● | ● ✓ | ◐ | ● | ● | Mac app: native spelling (`spelling.rs`); else system/browser |
+| Page colour | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | syncs, in templates and versions; native: ribbon Page group menus (iPad, Mac); iPhone has no ribbon, so not ticked (round 34); iPhone (left18, checked): the web phone has no page colour control either (ribbon only) but shows the colour; the iPhone shows it (PageScreen tints the page) |
+| Rule lines / grid with snapping | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `ruleGrid.ts`; native: ribbon Page group menus (iPad, Mac); iPhone not ticked; boxes snap to the lines when dragged (round 39); Windows (left16): text and blocks sit on the 28 pt lines inside boxes (pitch, headings two units, blocks padded to whole units); iPhone (left18, checked): the web phone has no rule-line control either (ribbon only) but draws them; the iPhone draws them (stacked pages too) |
+| Spellcheck | ● | ● | ● ✓ | ◐ ✓ | ● | ● | Mac app: native spelling (`spelling.rs`); else system/browser; Windows (left22): spelling marks and suggestions in page boxes (Windows spell checker) |
 | Print page, print selection; Save as PDF | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `print/`, `PrintSelectionMenu.tsx`; iOS via native `print` plugin method; native (round 40, compiled only): Print with text or lines selected asks "selection or whole page", the selection prints as HTML under the page title; Windows (left17): Export as PDF makes a real text PDF (the job as HTML printed by WebView2 `PrintToPdf`; handwriting pages and a machine without the WebView2 runtime stay picture PDFs); the print dialog still prints pictures; iOS via native `print` plugin method; native (round 40, compiled only): Print with text or lines selected asks "selection or whole page", the selection prints as HTML under the page title; left16 (compiled only): the PDF keeps the page text as text (iPad, iPhone: checked after rendering and redrawn view by view when a bitmap came out; Mac: the print operation draws the views) |
 | Export page (Markdown / PDF) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `exportPage.ts`, `collabExport.ts`; left16: same text PDF as Save as PDF; native (left17, compiled only): page menu "Import Markdown…" (iPad, iPhone, Mac), core `importMarkdownFile`; the Notes ribbon Import is not wired |
 | Version history: list, preview, restore (undoable) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `VersionHistory.tsx`, `/pages/:id/versions` |
@@ -164,7 +164,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Assignee menus grouped by team (subteams nested) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `assigneeGroups.ts`; native: the picker, and since round 38 the Tasks ribbon's Assignee filter (a team heading ticks its people, a dash when some) |
 | Saved views (server, optionally shared) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `/workspaces/:id/task-views` |
 | Keyboard: J/K, X/Space, D, A, 1–4, R/F2, ↵, S, ⌘A, Esc | ● ✓ | ◐ | ● ✓ | ● ✓ | ◐ | ● | with a hardware keyboard; native R / F2 on task rows done (round 34, F2 on iPad unverified); X, Space, 1-4, S, Return on a focused row (round 37); J/K and the arrows (grouped lists only), D and A (a date / assignee choice list), ⌘A and Esc on a focused row (round 38, `TaskRowNav.swift`); iPhone unticked (no keyboard rows) |
-| Bulk select and bulk bar (complete, reschedule, assign, priority, delete; one Undo) | ● ✓ | ◐ | ● ✓ | ● ✓ | ◐ | ● | `BulkBar.tsx`, `selection.ts` |
+| Bulk select and bulk bar (complete, reschedule, assign, priority, delete; one Undo) | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ | ● | `BulkBar.tsx`, `selection.ts`; iPhone (left18, checked): the web phone starts a selection only with a modifier click or the S key, then shows the bulk bar above the tab bar; the iPhone has long-press to select and the phone-width BulkBar |
 | Inline rename, complete with Undo | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
 | Recurrence (every N days/weeks on days, monthly by date or nth weekday, last, until, count, after completion) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `RecurrencePicker.tsx`; same task moves to next date |
 | Print task view (⌘P) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | native: Tasks ribbon Print and Mac Cmd-P give a text PDF of the open tasks in Today, My Tasks, Upcoming, All tasks (not Team, not Completed); no iPhone ribbon |
@@ -215,9 +215,9 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 |---|---|---|---|---|---|---|---|
 | Lock / unlock a private page (locked, not encrypted) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `LockedNotes.tsx`, `/pages/:id/lock` |
 | One password unlocks all locked pages on the device; keepalive / auto-lock | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `/locked-notes/unlock`, `/keepalive` |
-| Face ID / Touch ID / fingerprint unlock (device registration) | ● ✓ | ● ✓ | ○ | ○ | ● | ○ | `/locked-notes/devices`; Face ID untested on device |
+| Face ID / Touch ID / fingerprint unlock (device registration) | ● ✓ | ● ✓ | ○ ✓ | ○ | ● | ○ | `/locked-notes/devices`; Face ID untested on device; Mac (left18, native only): "Use Touch ID for locked notes" in Settings > Security and a Touch ID button on the locked-page prompt; the device secret sits in the data protection keychain behind .biometryCurrentSet |
 | Settings → Security → Locked notes: create / change password, biometrics on/off, reset with sign-in password + code | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | reset by emailed code and the biometric devices list built (round 39) |
-| App lock with Face ID / fingerprint | ● ✓ | ● ✓ | ○ | ○ | ● | ○ | `AppLockSettings.tsx`, ⌘K → Lock app |
+| App lock with Face ID / fingerprint | ● ✓ | ● ✓ | ○ ✓ | ○ | ● | ○ | `AppLockSettings.tsx`, ⌘K → Lock app; Mac (left18, native only, beyond today's Tauri app): Settings > Security > This device "Lock with Touch ID" (LocalAuthentication, Touch ID or the Mac password); asks at launch, locks at once on sleep / screen lock / user switch, and after the app was hidden over a minute |
 
 ## 12. Offline and caching
 
@@ -233,8 +233,8 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 |---|---|---|---|---|---|---|---|
 | Export workspace (.zip: Markdown, tasks, attachments, templates, backup) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | owners/admins, 6/hour; native (left14): Settings > Workspace > Backup and import, core `exportWorkspace`, share sheet or save panel; Windows (left16): Settings > Workspace > General > Workspace data, core `exportWorkspace` |
 | Import from export → new workspace | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | 100 MB, 3/hour; native (left14): same card, `fileImporter` for a .zip, core `importWorkspace`, then the new workspace opens; Windows (left16): same card, file picker for a .zip, core `importWorkspace`, then the new workspace opens |
-| Import from OneNote (Microsoft sign-in, pick notebooks, progress, cancel) | ◐ | ◐ | ◐ | ◐ ✓ | ◐ | ● | "start it from the web app": sign-in finishes in the browser |
-| Import Markdown files (page menu; Notes ribbon Import) | ○ | ○ | ○ | ● ✓ | ○ | ● | core `importMarkdownFile` per file, one new box under the others, the first file's `# Title` names an untitled page, toast "Imported <file>"; Windows (left19): file picker for .md, .markdown, .txt (several) |
+| Import from OneNote (Microsoft sign-in, pick notebooks, progress, cancel) | ◐ ✓ | ◐ | ◐ ✓ | ◐ ✓ | ◐ | ● | "start it from the web app": sign-in finishes in the browser; Apple (left18): Notes ribbon Import > "From OneNote…" opens the web workspace settings (the importer) in the browser, iPad and Mac; the iPhone has no ribbon, so no entry point there |
+| Import Markdown files (page menu; Notes ribbon Import) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ○ | ● | core `importMarkdownFile` per file, one new box under the others, the first file's `# Title` names an untitled page, toast "Imported <file>"; Windows (left19): file picker for .md, .markdown, .txt (several); Apple (left17/left18): page menu "Import Markdown…" (iPad, iPhone, Mac) and the Notes ribbon Import > "Markdown files…" (iPad, Mac: pick, new untitled page, open, import) |
 
 ## 14. Connected apps (AI connector)
 
@@ -248,7 +248,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 
 | Feature | iPad | iPhone | Mac | Windows | Android | Web | Notes |
 |---|---|---|---|---|---|---|---|
-| Share sheet / share target: Add as task, Save as note (Inbox section) | ● ✓ | ● ✓ | ○ | ○ | ● | ○ | iOS ShareExtension + App Group `group.com.devswartz.notivelo`; Android SEND intent; Windows: built in left21, pulled (its UI tests failed twice in CI), see windows.md |
+| Share sheet / share target: Add as task, Save as note (Inbox section) | ● ✓ | ● ✓ | ○ | ○ ✓ | ● | ○ | iOS ShareExtension + App Group `group.com.devswartz.notivelo`; Android SEND intent; Windows: built in left21, pulled (its UI tests failed twice in CI), see windows.md; Windows (left22): retry built and green in CI (run 46738886793) |
 | Home-screen Today widget | ● ✓ | ● ✓ | ○ | ○ | ● | — | iOS TodayWidget (WidgetKit), Android `TodayWidgetProvider` |
 | Haptics | ● ✓ | ● ✓ | — | — | ● | — | native: haptic on task toggles in the task sheet and on a page's task circle (round 35); circle hit area unverified on device |
 | Keyboard-aware layout | ● ✓ | ● ✓ | — | — | ● | ◐ | `keyboardInset.ts` |

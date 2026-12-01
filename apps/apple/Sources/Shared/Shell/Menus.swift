@@ -312,6 +312,9 @@ struct MenuLayer: View {
         case .calPeople:
             let f = anchorFrame("rb-cal-people")
             at(CGPoint(x: f.minX, y: f.maxY + 6), .topLeading, calPeopleMenu(p))
+        case .notesImport:
+            let f = anchorFrame("rb-notes-import")
+            at(CGPoint(x: f.minX, y: f.maxY + 6), .topLeading, notesImportMenu(p))
         case .savedViews:
             if phone {
                 sheet(SavedViewsMenu(palette: p))
@@ -662,6 +665,17 @@ struct MenuLayer: View {
                     shell.calTags = []
                     shell.menu = nil
                 }
+            }
+        }
+    }
+
+    /// The Notes ribbon's Import menu (the web's NotesRibbon: From OneNote… opens the workspace settings, where the
+    /// OneNote importer lives; native: in the browser, as the Microsoft sign-in ends there).
+    private func notesImportMenu(_ p: Palette) -> some View {
+        MenuCard(palette: p, width: 200) {
+            MenuItem(palette: p, title: "From OneNote…") { shell.importFromOneNote(session) }
+            MenuItem(palette: p, title: "Markdown files…") {
+                shell.importMarkdownToNewPage(in: notesRibbonSection(session.shownTree, shell), session)
             }
         }
     }

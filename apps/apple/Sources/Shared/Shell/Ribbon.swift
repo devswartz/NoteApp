@@ -386,17 +386,20 @@ struct NotesRibbon: View {
         // Without a notebook there is nowhere for a page or section: those buttons are dimmed, as on the web.
         let tree = session.shownTree
         let notebook = currentNotebook(tree, shell)
-        let sectionId: String? = {
-            if case let .section(id) = shell.route { return id }
-            if case let .page(id) = shell.route { return tree?.pages.first { $0.id == id }?.sectionId }
-            return notebook.flatMap { nb in TreeIndex(tree ?? Tree(notebooks: [], sections: [], pages: [])).sections(in: nb).first?.id }
-        }()
+        let sectionId = notesRibbonSection(tree, shell)
         let canAdd = notebook != nil
         RibbonButton(icon: "file-plus", m: m, enabled: canAdd) { shell.newPage(in: sectionId ?? "", session) }
         RibbonButton(icon: "layout-template", m: m, enabled: canAdd, caret: true) { if let sectionId { shell.openSheet(.newFromTemplate(sectionId), session, "Templates") } }
         RibbonButton(icon: "folder-plus", m: m, enabled: canAdd) { if let notebook { shell.newSection(in: notebook.id, parent: nil, session) } }
         RibbonButton(icon: "book-plus", m: m) { shell.newNotebook(session) }
         RibbonSeparator(m: m)
-        RibbonButton(icon: "upload", m: m, caret: true) { shell.notYet("Import") }
+        RibbonButton(icon: "upload", m: m, enabled: session.canEditTree || session.preview, caret: true, anchor: "rb-notes-import") { shell.menu = .notesImport }
     }
+}
+
+/// The section a Notes ribbon action adds to: the open section, the open page's, else the current notebook's first.
+func notesRibbonSection(_ tree: Tree?, _ shell: Shell) -> String? {
+    if case let .section(id) = shell.route { return id }
+    if case let .page(id) = shell.route { return tree?.pages.first { $0.id == id }?.sectionId }
+    return currentNotebook(tree, shell).flatMap { nb in TreeIndex(tree ?? Tree(notebooks: [], sections: [], pages: [])).sections(in: nb).first?.id }
 }
