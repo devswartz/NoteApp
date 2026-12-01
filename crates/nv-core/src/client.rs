@@ -157,6 +157,8 @@ pub struct Task {
     /// Local time, HH:mm.
     pub due_time: Option<String>,
     pub assignee_id: Option<String>,
+    /// Who last set the assignee (the server sets it); none while unassigned. The Assigned by filter.
+    pub assigned_by: Option<String>,
     /// The page the task is written on, if any.
     pub page_id: Option<String>,
     /// The task this is a subtask of.
@@ -195,6 +197,7 @@ pub(crate) fn task(t: nv_api::Task) -> Task {
         due_date: t.due_date,
         due_time: t.due_time,
         assignee_id: t.assignee_id,
+        assigned_by: t.assigned_by,
         page_id: t.page_id,
         parent_id: t.parent_id,
         tag_ids: t.tag_ids,
