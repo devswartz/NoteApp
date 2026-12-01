@@ -202,7 +202,7 @@ final class SelfUpdater {
     }
 
     /// The updater runs in this build: a direct download (no store receipt), signed by a team, not a preview or look run.
-    static var active: Bool {
+    nonisolated static var active: Bool {
         !StoreVersion.fromStore && LookData.state == nil && !UserDefaults.standard.bool(forKey: "previewSignedIn")
             && Bundle.main.bundleURL.pathExtension == "app" && UpdateProcess.teamID != nil
     }
