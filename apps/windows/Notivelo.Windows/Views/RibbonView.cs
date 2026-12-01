@@ -113,6 +113,18 @@ internal sealed class RibbonView : ThemedControl
         return f;
     }
 
+    /// <summary>The Import menu (left19): Markdown files, into a new page in the open page's section (the web's section ribbon does the same).</summary>
+    private MenuFlyout ImportMenu()
+    {
+        var f = new MenuFlyout();
+        var it = new MenuFlyoutItem { Text = "Markdown files…" };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(it, "import-markdown-files");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(it, "Markdown files…");
+        it.Click += (_, _) => Invoked?.Invoke("Import Markdown");
+        f.Items.Add(it);
+        return f;
+    }
+
     /// <summary>The table commands of the engine (nv-editor command.rs) that act on the table around the caret.</summary>
     private MenuFlyout TableToolsMenu()
     {
@@ -239,7 +251,7 @@ internal sealed class RibbonView : ThemedControl
         }).ToList()),
     }.Concat(_inTable ? new[] { TableGroup() } : Array.Empty<Group>()).Concat(new Group[]
     {
-        new("Page", new Item[] { new("paint-bucket", "Page colour", Menu: false), new("rows-3", "Rule lines"), new("layout-template", "Templates"), new("printer", "Print") }),
+        new("Page", new Item[] { new("paint-bucket", "Page colour", Menu: false), new("rows-3", "Rule lines"), new("layout-template", "Templates"), new("printer", "Print"), new("upload", "Import", Menu: true) }),
         new("View", new Item[] { new("list-tree", "Outline", Word: "Outline"), new("move-horizontal", "Full width", Pressed: AppSettings.FullWidth) }),
     }).ToList();
 
@@ -473,6 +485,7 @@ internal sealed class RibbonView : ThemedControl
             if (tip == "Draw") { b.AllowFocusOnInteraction = false; b.IsTabStop = false; b.Click += (_, _) => InkTool.Shared.ToggleBar(); }
             else if (tip == "Outline" && Route == AppRoute.Notes) { b.AllowFocusOnInteraction = false; b.IsTabStop = false; b.Click += (_, _) => OutlineRequested?.Invoke(b); }
             else if (Route == AppRoute.Notes && tip is "Page colour" or "Rule lines") ((Button)b).Flyout = PageMenu(tip);
+            else if (Route == AppRoute.Notes && tip == "Import") ((Button)b).Flyout = ImportMenu();
             else if (it.Menu && Route is AppRoute.Tasks or AppRoute.Calendar) b.Click += (_, _) => MenuRequested?.Invoke(tip, b);
             else b.Click += (_, _) => Invoked?.Invoke(tip);
         }

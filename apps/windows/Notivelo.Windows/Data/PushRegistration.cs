@@ -1,4 +1,5 @@
 using System.Reflection;
+using Notivelo.Windows.Text;
 using Microsoft.Windows.PushNotifications;
 using N = Notivelo.Native;
 
@@ -23,6 +24,7 @@ internal static class PushRegistration
     private static bool Enabled => PushRules.ObjectId(ConfiguredObjectId) is not null && !string.Equals(Environment.GetEnvironmentVariable("NOTIVELO_SOURCE"), "offline", StringComparison.OrdinalIgnoreCase);
 
     private static bool _registered;
+    private static int _retrying;
 
     /// <summary>The URI the server currently has for this launch, or null.</summary>
     public static string? Uri { get; private set; }
@@ -40,20 +42,38 @@ internal static class PushRegistration
         catch (Exception) { }
     }
 
-    /// <summary>Ask Windows for a channel and tell the server about it. Called after every sign-in and restore; failures are silent (reminders still work locally).</summary>
+    /// <summary>Ask Windows for a channel and tell the server about it. Called after every sign-in and restore; failures are silent (reminders still work locally). A failed attempt is tried again
+    /// a few times with longer waits (<see cref="PushRetryRules"/>, left19) while the account is still signed in, then left for the next launch.</summary>
     public static async Task RegisterAsync(AppSession session)
     {
         if (!Enabled || !_registered || PushRules.ObjectId(ConfiguredObjectId) is not { } id) return;
+        if (System.Threading.Interlocked.Exchange(ref _retrying, 1) == 1) return;   // one retry loop at a time (a quick sign-out and sign-in must not start a second)
+        try
+        {
+        for (var failures = 0; ;)
+        {
+            if (await TryRegisterAsync(session, id)) return;
+            if (PushRetryRules.NextDelay(++failures, true) is not { } wait) return;
+            await Task.Delay(wait);
+            if (session.Phase != SessionPhase.SignedIn || Uri is not null) return;
+        }
+        }
+        finally { System.Threading.Volatile.Write(ref _retrying, 0); }
+    }
+
+    private static async Task<bool> TryRegisterAsync(AppSession session, Guid id)
+    {
         try
         {
             var result = await PushNotificationManager.Default.CreateChannelAsync(id);
-            if (result.Status != PushNotificationChannelStatus.CompletedSuccess) return;
+            if (result.Status != PushNotificationChannelStatus.CompletedSuccess) return false;
             var uri = result.Channel.Uri.ToString();
-            if (!PushRules.IsChannelUri(uri)) return;
+            if (!PushRules.IsChannelUri(uri)) return false;
             await session.CallAsync(c => { c.RegisterPushDevice(uri, "windows"); return 0; });
             Uri = uri;
+            return true;
         }
-        catch (Exception) { }
+        catch (Exception) { return false; }
     }
 
     /// <summary>Remove this device's channel from the signed-in account (call before the core signs out: it needs the session). Best effort.</summary>
