@@ -69,7 +69,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Accent colour (8, per device) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | Settings → Appearance |
 | Get the apps page | — | — | — | — | — | ● | Settings → Get the apps (browser only) |
 | Send feedback (≤4000 chars, 5/hour) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `POST /feedback` |
-| Error reporting | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | `POST /client-errors`; native (left14): MetricKit crash diagnostics of the last run are kept on the device and sent by core `reportClientError` after sign-in (`ErrorReports.swift`); no JavaScript-style uncaught-error hook exists in Swift, so only crashes are reported |
+| Error reporting | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `POST /client-errors`; native (left14): MetricKit crash diagnostics of the last run are kept on the device and sent by core `reportClientError` after sign-in (`ErrorReports.swift`); no JavaScript-style uncaught-error hook exists in Swift, so only crashes are reported; Windows (left16): unhandled .NET exceptions go through core `reportClientError` after sign-in (throttled like the web, five kept, nothing from the sample) |
 
 ## 3. Notebooks, sections, pages (tree)
 
@@ -96,7 +96,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | See-through boxes (only active box opaque) | ● ✓ | — | ● ✓ | ● ✓ | — | ● | |
 | Select boxes; cut/copy/paste/duplicate/delete boxes; context menu | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ | ● | `boxSelection.ts`, `boxClipboard.ts` |
 | Live collaboration: edits, cursors, presence | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | Yjs over y-websocket, `collab*.ts` |
-| Follow a collaborator | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | `collabFollow.ts` *(verify phone)* |
+| Follow a collaborator | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `collabFollow.ts` *(verify phone)*; Windows (left16): pick a person in "On this page now"; the page keeps their caret in view until you scroll, click, type or Esc |
 | Save state indicator (Saved / Saving / Connecting / Offline) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | phone hides ✓ when saved |
 | Page title | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | title change refused unless current title known |
 | Undo/redo across typing and box moves (⌘Z, ⌘⇧Z, Ctrl+Y) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `canvasUndo.ts`, `pageUndo.ts`, `undoTasks.ts` |
@@ -106,8 +106,8 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Bulleted lists (Ctrl+.) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
 | Word-style numbered outlines (1 → a → i; `1.`, `a.`, `i.`, `1)`) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | Tab / Shift+Tab |
 | Plain checklist | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
-| Tables: insert/delete rows and columns, header row, merge/split | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ | ● | Table ribbon group on wide layout |
-| Callout, toggle, quote, code block (highlighting), divider | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | `blocks.tsx`, `codeHighlight.ts` |
+| Tables: insert/delete rows and columns, header row, merge/split | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ | ● | Table ribbon group on wide layout; column width drag: core `setColumnWidth` (Windows left16); no header column (the web has none) |
+| Callout, toggle, quote, code block (highlighting), divider | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | `blocks.tsx`, `codeHighlight.ts`; code language select: core `setCodeLanguage`, Windows menu on the block header (left16) |
 | Backspace/Enter leave a block (Word-outline style) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `blockExit.ts` |
 | Images (insert, resize by corner) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `upload.ts`, `POST /uploads` |
 | File attachments (≤25 MB, type rules, signed short-lived links) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `/files/:id`, `/files/key` |
@@ -121,7 +121,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Outline / table of contents beside long pages | ● ✓ | ○ | ● ✓ | ● ✓ | ○ | ● | `Outline.tsx` *(verify phone)* |
 | Full width option | ● | — | ● | ● | — | ● | |
 | Page colour | ● ✓ | ● | ● ✓ | ● ✓ | ● | ● | syncs, in templates and versions; native: ribbon Page group menus (iPad, Mac); iPhone has no ribbon, so not ticked (round 34) |
-| Rule lines / grid with snapping | ● ✓ | ● | ● ✓ | ● | ● | ● | `ruleGrid.ts`; native: ribbon Page group menus (iPad, Mac); iPhone not ticked; boxes snap to the lines when dragged (round 39) |
+| Rule lines / grid with snapping | ● ✓ | ● | ● ✓ | ● ✓ | ● | ● | `ruleGrid.ts`; native: ribbon Page group menus (iPad, Mac); iPhone not ticked; boxes snap to the lines when dragged (round 39); Windows (left16): text and blocks sit on the 28 pt lines inside boxes (pitch, headings two units, blocks padded to whole units) |
 | Spellcheck | ● | ● | ● ✓ | ◐ | ● | ● | Mac app: native spelling (`spelling.rs`); else system/browser |
 | Print page, print selection; Save as PDF | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | `print/`, `PrintSelectionMenu.tsx`; iOS via native `print` plugin method; native (round 40, compiled only): Print with text or lines selected asks "selection or whole page", the selection prints as HTML under the page title |
 | Export page (Markdown / PDF) | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | `exportPage.ts`, `collabExport.ts` |
@@ -160,7 +160,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Views: Today (progress strip, streak, 7 days), My Tasks, Upcoming, Team, All tasks (status Open/Completed/All) | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ | ● | phones: Today and My Tasks tabs, rest via Notes/Tasks menu *(verify)* |
 | Calendar: month / week, drag to reschedule or onto No date, double-click to add, Mine / Everyone | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ | ● | `CalendarView.tsx`, `CalendarPanel.tsx`, `MiniCalendar.tsx` |
 | Sidebar counts (Today, My Tasks, Upcoming) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
-| Filters (tag, team, assignee, section, status…), sort, group; filter bar with Clear | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `FilterChips.tsx`, `ViewFilterBar.tsx`; native (round 41): Is / Is not on Assignee, Team, Priority, Source, Notebook, Section (red crosses), Without tags, web-style phone chips; not done: Assigned by (core's task has no assigned-by) |
+| Filters (tag, team, assignee, section, status…), sort, group; filter bar with Clear | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `FilterChips.tsx`, `ViewFilterBar.tsx`; native (round 41): Is / Is not on Assignee, Team, Priority, Source, Notebook, Section (red crosses), Without tags, web-style phone chips; not done: Assigned by (core's task has no assigned-by); Assigned by (core Task.assignedBy; Windows left16, More filters) |
 | Assignee menus grouped by team (subteams nested) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `assigneeGroups.ts`; native: the picker, and since round 38 the Tasks ribbon's Assignee filter (a team heading ticks its people, a dash when some) |
 | Saved views (server, optionally shared) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `/workspaces/:id/task-views` |
 | Keyboard: J/K, X/Space, D, A, 1–4, R/F2, ↵, S, ⌘A, Esc | ● ✓ | ◐ | ● ✓ | ● ✓ | ◐ | ● | with a hardware keyboard; native R / F2 on task rows done (round 34, F2 on iPad unverified); X, Space, 1-4, S, Return on a focused row (round 37); J/K and the arrows (grouped lists only), D and A (a date / assignee choice list), ⌘A and Esc on a focused row (round 38, `TaskRowNav.swift`); iPhone unticked (no keyboard rows) |
@@ -231,8 +231,8 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 
 | Feature | iPad | iPhone | Mac | Windows | Android | Web | Notes |
 |---|---|---|---|---|---|---|---|
-| Export workspace (.zip: Markdown, tasks, attachments, templates, backup) | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | owners/admins, 6/hour; native (left14): Settings > Workspace > Backup and import, core `exportWorkspace`, share sheet or save panel |
-| Import from export → new workspace | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | 100 MB, 3/hour; native (left14): same card, `fileImporter` for a .zip, core `importWorkspace`, then the new workspace opens |
+| Export workspace (.zip: Markdown, tasks, attachments, templates, backup) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | owners/admins, 6/hour; native (left14): Settings > Workspace > Backup and import, core `exportWorkspace`, share sheet or save panel; Windows (left16): Settings > Workspace > General > Workspace data, core `exportWorkspace` |
+| Import from export → new workspace | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | 100 MB, 3/hour; native (left14): same card, `fileImporter` for a .zip, core `importWorkspace`, then the new workspace opens; Windows (left16): same card, file picker for a .zip, core `importWorkspace`, then the new workspace opens |
 | Import from OneNote (Microsoft sign-in, pick notebooks, progress, cancel) | ◐ | ◐ | ◐ | ◐ ✓ | ◐ | ● | "start it from the web app": sign-in finishes in the browser |
 
 ## 14. Connected apps (AI connector)

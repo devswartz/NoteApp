@@ -2,6 +2,26 @@
 
 Newest first. The overseeing session folds this into `docs/rewrite/STATUS.md`.
 
+## 2026-12-01: left16: code language, column width, rule-line grid, Assigned by, follow, workspace export/import, error reports (branch `rewrite/core-windows-left16`, from `rewrite/native` 1df04e2 plus `rewrite/apple-left14` merged)
+
+Not merged; pushed. Core contract: `docs/rewrite/status/notes/left16-core.md`. Built and unit-tested locally (core built with `build-windows.sh`); no UI driven on this PC.
+
+**Built**
+- Core: `setCodeLanguage`, `codeLanguage()`, `codeLanguages()`, HTML class round trip; `setColumnWidth`, `columnWidths()`; `Task.assignedBy` (additive, default).
+- Windows: code language menu on the block header (`code-lang-<id>`); column edge drag (live, written on release); rule-line grid in boxes on ruled pages; Assigned by filter (More filters; Is / Is not; saved views); follow a collaborator (On this page now; chip `page-following`); Settings > Workspace > General "Workspace data" (`ws-export`, `ws-import`); error reports (`ErrorReporter`, PARITY 72). UI tests: `Left16Tests.cs`; look states `code-language`, `rule-grid`, `assigned-by`.
+
+**Not done**
+- Header column (the web has none). Last-column drag does not widen the table (auto columns share the box width). Spellcheck, text PDF, full width, update prompt, push reminders (as before).
+
+**Risks**
+- Nothing driven with a pointer on a real PC: column drag, language menu click, follow scrolling are checked by reading only. Rule grid is an approximation of the web's CSS (headings, callout, code header unit); compare the `rule-grid` shot.
+- First push made Android fail (a hand-built Kotlin `Task`): fixed by putting `assigned_by` last with a default.
+- Review agent found: Assigned by "is not" excluded unassigned tasks, `Ruled` never updated on kept views, an unguarded follow step: all fixed.
+
+**Apple next batch**: code language menu, column drag, `Task.assignedBy` filter (Assigned by), per the core note.
+
+**Pulled**: nothing.
+
 ## 2026-12-01: left15: more filter kinds, nested Team popover, popover keys, outline follows the scroll (branch `rewrite/windows-left15`, from `rewrite/native` aada7da)
 
 Not merged; pushed. No core, server or `src/` change. Rules: `Left15Rules.cs`, additions in `Left14Rules.cs`, `BlockOps.cs`, `TaskViews.cs`; unit tests `Left15RulesTests.cs`. Built and unit-tested locally; nothing driven with input on this PC. One commit per row. First commits: left14 CI history (above) and a sturdier lock test (waits for each password field to hold the keyboard); the assignee-filter test already waits on conditions, left as is.
