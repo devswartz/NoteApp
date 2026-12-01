@@ -201,35 +201,6 @@ fn plain_name(cd: &str, lower: &str) -> Option<String> {
     };
     (!name.is_empty()).then(|| name.to_string())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::disposition_name;
-
-    #[test]
-    fn file_names_from_content_disposition() {
-        let n = |s| disposition_name(s);
-        assert_eq!(
-            n("attachment; filename=\"a.zip\"; filename*=UTF-8''Notivelo%20data%20-%20%C3%85.zip"),
-            Some("Notivelo data - Å.zip".into())
-        );
-        assert_eq!(
-            n("attachment; filename=\"a b.zip\""),
-            Some("a b.zip".into())
-        );
-        assert_eq!(
-            n("attachment; filename=data.zip; size=3"),
-            Some("data.zip".into())
-        );
-        assert_eq!(
-            n("attachment; filename=\"../../x.zip\""),
-            Some("x.zip".into())
-        );
-        assert_eq!(n("attachment; filename=\"..\""), None);
-        assert_eq!(n("attachment"), None);
-    }
-}
-
 impl Client {
     /// The user's quiet hours, one entry per workspace that has them.
     pub fn quiet_hours(&self) -> Result<Vec<QuietHours>, ApiError> {
@@ -286,5 +257,33 @@ impl Client {
     /// Send a test notification to the user's push devices and email (POST /notifications/test).
     pub fn send_test_notification(&self) -> Result<TestSent, ApiError> {
         self.call("POST", "/notifications/test", Some(&json!({})))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::disposition_name;
+
+    #[test]
+    fn file_names_from_content_disposition() {
+        let n = |s| disposition_name(s);
+        assert_eq!(
+            n("attachment; filename=\"a.zip\"; filename*=UTF-8''Notivelo%20data%20-%20%C3%85.zip"),
+            Some("Notivelo data - Å.zip".into())
+        );
+        assert_eq!(
+            n("attachment; filename=\"a b.zip\""),
+            Some("a b.zip".into())
+        );
+        assert_eq!(
+            n("attachment; filename=data.zip; size=3"),
+            Some("data.zip".into())
+        );
+        assert_eq!(
+            n("attachment; filename=\"../../x.zip\""),
+            Some("x.zip".into())
+        );
+        assert_eq!(n("attachment; filename=\"..\""), None);
+        assert_eq!(n("attachment"), None);
     }
 }
