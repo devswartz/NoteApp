@@ -341,7 +341,7 @@ struct TasksRibbon: View {
         RibbonButton(icon: "tag", m: m, pressed: tv.isOn(.tags), caret: true, anchor: "rb-taskTags") { shell.menu = .taskTags }
         RibbonButton(icon: "users-round", m: m, pressed: tv.isOn(.team), caret: true, anchor: "rb-taskTeam") { shell.menu = .taskTeam; session.loadAllDetails() }
         RibbonButton(icon: "flag", m: m, pressed: tv.isOn(.priority), caret: true, anchor: "rb-taskPriority") { shell.menu = .taskPriority }
-        RibbonButton(icon: "sliders-horizontal", m: m, pressed: tv.isOn(.due) || tv.isOn(.source) || tv.isOn(.noTags), caret: true, anchor: "rb-taskMore") { shell.menu = .taskMore }
+        RibbonButton(icon: "sliders-horizontal", m: m, pressed: tv.isOn(.due) || tv.isOn(.source) || tv.isOn(.noTags) || tv.isOn(.notebook), caret: true, anchor: "rb-taskMore") { shell.menu = .taskMore }
         RibbonButton(icon: "funnel-x", m: m, enabled: !tv.activeKinds.isEmpty) { tv.clearAll(); tv.status = .open }
         RibbonSeparator(m: m)
         }

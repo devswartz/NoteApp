@@ -26,6 +26,7 @@ struct TaskFilterMenu: View {
         case .taskAssignee: return list == .upcoming ? nil : .assignee
         case .taskTeam: return .team
         case .taskPriority: return .priority
+        case .taskNotebook: return .notebook
         default: return nil
         }
     }
@@ -131,6 +132,22 @@ struct TaskFilterMenu: View {
                 remove(.noTags, p)
             }
             .onDisappear { tv.filterQuery = "" }
+        case .taskNotebook:
+            MenuCard(palette: p, width: 220, maxHeight: 380) {
+                let books = session.shownTree.map { TreeIndex($0).notebooks } ?? []
+                let every = Set(books.map { $0.id })
+                modeSwitch(p, .notebook)
+                if every.count > Self.searchAbove { FilterSearchField(palette: p, text: Bindable(tv).filterQuery) }
+                bulk(p, count: tv.notebooks.count, not: tv.negated.contains(.notebook), allOn: every.isSubset(of: tv.notebooks),
+                     all: { tv.notebooks = tv.notebooks.union(every) }, clear: { tv.notebooks = [] })
+                let bookQuery = searching(every.count) ? query : ""
+                ForEach(books.filter { bookQuery.isEmpty || $0.name.lowercased().contains(bookQuery) }, id: \.id) { nb in
+                    MenuItem(palette: p, title: nb.name, checked: tv.notebooks.contains(nb.id)) { toggle(&tv.notebooks, nb.id) }
+                }
+                if books.isEmpty || (!bookQuery.isEmpty && !books.contains(where: { $0.name.lowercased().contains(bookQuery) })) { noMatch(p) }
+                remove(.notebook, p)
+            }
+            .onDisappear { tv.filterQuery = "" }
         case .taskTeam:
             MenuCard(palette: p, width: 240, maxHeight: 380) {
                 if session.teams.isEmpty {
@@ -192,6 +209,7 @@ struct TaskFilterMenu: View {
                 .environment(\.tickNegated, tv.negated.contains(.source))
                 MenuSeparator(palette: p)
                 MenuItem(palette: p, title: "Without tags", icon: "tag", checked: tv.isOn(.noTags), trailingChevron: true) { shell.menu = .taskNoTags }
+                MenuItem(palette: p, title: "Notebook", icon: "book-open", checked: tv.isOn(.notebook), trailingChevron: true) { shell.menu = .taskNotebook }
                 if tv.isOn(.due) || tv.isOn(.source) {
                     MenuSeparator(palette: p)
                     MenuItem(palette: p, title: "Remove these filters", icon: "filter-x") {
@@ -295,7 +313,7 @@ struct TaskFilterMenu: View {
     /// The ribbon button a menu opens under (the extra filter kinds hang off the "more" button).
     static func anchor(_ menu: Shell.Menu) -> String {
         switch menu {
-        case .taskNoTags: return "rb-taskMore"
+        case .taskNoTags, .taskNotebook: return "rb-taskMore"
         default: return "rb-" + String(describing: menu)
         }
     }
@@ -306,6 +324,7 @@ struct TaskFilterMenu: View {
         case .assignee: return .taskAssignee
         case .tags: return .taskTags
         case .noTags: return .taskNoTags
+        case .notebook: return .taskNotebook
         case .team: return .taskTeam
         case .priority: return .taskPriority
         case .due, .source: return .taskMore
