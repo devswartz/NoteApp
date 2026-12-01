@@ -27,6 +27,7 @@ struct TaskFilterMenu: View {
         case .taskTeam: return .team
         case .taskPriority: return .priority
         case .taskNotebook: return .notebook
+        case .taskSection: return .section
         default: return nil
         }
     }
@@ -148,6 +149,11 @@ struct TaskFilterMenu: View {
                 remove(.notebook, p)
             }
             .onDisappear { tv.filterQuery = "" }
+        case .taskSection:
+            MenuCard(palette: p, width: 240, maxHeight: 380) {
+                sectionMenu(p, tv)
+            }
+            .onDisappear { tv.filterQuery = "" }
         case .taskTeam:
             MenuCard(palette: p, width: 240, maxHeight: 380) {
                 if session.teams.isEmpty {
@@ -210,6 +216,7 @@ struct TaskFilterMenu: View {
                 MenuSeparator(palette: p)
                 MenuItem(palette: p, title: "Without tags", icon: "tag", checked: tv.isOn(.noTags), trailingChevron: true) { shell.menu = .taskNoTags }
                 MenuItem(palette: p, title: "Notebook", icon: "book-open", checked: tv.isOn(.notebook), trailingChevron: true) { shell.menu = .taskNotebook }
+                MenuItem(palette: p, title: "Section", icon: "folder", checked: tv.isOn(.section), trailingChevron: true) { shell.menu = .taskSection }
                 if tv.isOn(.due) || tv.isOn(.source) {
                     MenuSeparator(palette: p)
                     MenuItem(palette: p, title: "Remove these filters", icon: "filter-x") {
@@ -222,6 +229,53 @@ struct TaskFilterMenu: View {
         default:
             EmptyView()
         }
+    }
+
+    /// One section of the Section filter: it, and its place in the notebook.
+    private struct SectionRowInfo { let section: CoreSection; let level: Int; let path: String }
+
+    /// The sections of every notebook, nested as in the tree (the web's `sectionsInOrder`).
+    private func sectionRows() -> [(Notebook, [SectionRowInfo])] {
+        guard let tree = session.shownTree else { return [] }
+        let index = TreeIndex(tree)
+        func walk(_ nb: Notebook, _ list: [CoreSection], _ level: Int, _ path: [String]) -> [SectionRowInfo] {
+            list.flatMap { s -> [SectionRowInfo] in
+                let here = path + [s.name]
+                return [SectionRowInfo(section: s, level: level, path: ([nb.name] + here).joined(separator: " \u{203A} "))]
+                    + walk(nb, index.sections(in: s), level + 1, here)
+            }
+        }
+        return index.notebooks.compactMap { nb in
+            let rows = walk(nb, index.sections(in: nb), 0, [])
+            return rows.isEmpty ? nil : (nb, rows)
+        }
+    }
+
+    @ViewBuilder
+    private func sectionMenu(_ p: Palette, _ tv: TaskViewState) -> some View {
+        let groups = sectionRows()
+        let all = groups.flatMap { $0.1 }
+        let every = Set(all.map { $0.section.id })
+        modeSwitch(p, .section)
+        if every.count > Self.searchAbove { FilterSearchField(palette: p, text: Bindable(tv).filterQuery) }
+        bulk(p, count: tv.sections.count, not: tv.negated.contains(.section), allOn: every.isSubset(of: tv.sections),
+             all: { tv.sections = tv.sections.union(every) }, clear: { tv.sections = [] })
+        if searching(every.count) {
+            let hits = all.filter { $0.path.lowercased().contains(query) }
+            ForEach(hits, id: \.section.id) { r in
+                MenuItem(palette: p, title: r.path, checked: tv.sections.contains(r.section.id)) { toggle(&tv.sections, r.section.id) }
+            }
+            if hits.isEmpty { noMatch(p) }
+        } else {
+            ForEach(groups, id: \.0.id) { group in
+                MenuLabel(palette: p, text: group.0.name)
+                ForEach(group.1, id: \.section.id) { r in
+                    MenuItem(palette: p, title: r.section.name, checked: tv.sections.contains(r.section.id), indent: CGFloat(r.level) * 12) { toggle(&tv.sections, r.section.id) }
+                }
+            }
+            if groups.isEmpty { noMatch(p) }
+        }
+        remove(.section, p)
     }
 
     private func openCounts() -> [String: Int] {
@@ -313,7 +367,7 @@ struct TaskFilterMenu: View {
     /// The ribbon button a menu opens under (the extra filter kinds hang off the "more" button).
     static func anchor(_ menu: Shell.Menu) -> String {
         switch menu {
-        case .taskNoTags, .taskNotebook: return "rb-taskMore"
+        case .taskNoTags, .taskNotebook, .taskSection: return "rb-taskMore"
         default: return "rb-" + String(describing: menu)
         }
     }
@@ -325,6 +379,7 @@ struct TaskFilterMenu: View {
         case .tags: return .taskTags
         case .noTags: return .taskNoTags
         case .notebook: return .taskNotebook
+        case .section: return .taskSection
         case .team: return .taskTeam
         case .priority: return .taskPriority
         case .due, .source: return .taskMore

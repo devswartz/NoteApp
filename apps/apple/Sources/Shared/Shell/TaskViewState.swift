@@ -51,7 +51,7 @@ enum TaskGrouping: String, CaseIterable {
 }
 
 enum TaskFilterKind: String, CaseIterable {
-    case status, assignee, tags, noTags, team, priority, due, source, notebook
+    case status, assignee, tags, noTags, team, priority, due, source, notebook, section
     var label: String {
         switch self {
         case .status: return "Status"
@@ -63,6 +63,7 @@ enum TaskFilterKind: String, CaseIterable {
         case .due: return "Due"
         case .source: return "Source"
         case .notebook: return "Notebook"
+        case .section: return "Section"
         }
     }
     var icon: String {
@@ -75,6 +76,7 @@ enum TaskFilterKind: String, CaseIterable {
         case .due: return "calendar-days"
         case .source: return "file-text"
         case .notebook: return "book-open"
+        case .section: return "folder"
         }
     }
 }
@@ -107,6 +109,8 @@ final class TaskViewState {
     var source: Set<String> = []
     /// Notebook ids: tasks on a page in one of them.
     var notebooks: Set<String> = []
+    /// Section ids: tasks on a page in one of them or in a section nested under one.
+    var sections: Set<String> = []
     var includeSubteams = true
     /// The kinds flipped to "is not" (they match tasks that have none of the values): Assignee, Team, Priority, Source
     /// (the web's `Pick.not`).
@@ -134,6 +138,7 @@ final class TaskViewState {
         case .due: return due != .any
         case .source: return !source.isEmpty
         case .notebook: return !notebooks.isEmpty
+        case .section: return !sections.isEmpty
         }
     }
 
@@ -158,6 +163,7 @@ final class TaskViewState {
         case .due: due = .any
         case .source: source = []
         case .notebook: notebooks = []
+        case .section: sections = []
         }
     }
 
@@ -192,11 +198,19 @@ final class TaskViewState {
             scope[id] = ids
         }
         var pageNotebook: [String: String] = [:]
-        if !notebooks.isEmpty, let tree = session.shownTree {
-            let sectionNotebook = Dictionary(tree.sections.map { ($0.id, $0.notebookId) }, uniquingKeysWith: { a, _ in a })
-            for p in tree.pages { pageNotebook[p.id] = sectionNotebook[p.sectionId] }
+        // For each page, its section and the sections above it (a ticked section covers its subsections).
+        var pageSections: [String: Set<String>] = [:]
+        if !notebooks.isEmpty || !sections.isEmpty, let tree = session.shownTree {
+            let byId = Dictionary(tree.sections.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            for p in tree.pages {
+                pageNotebook[p.id] = byId[p.sectionId]?.notebookId
+                var chain: Set<String> = []
+                var at: String? = p.sectionId
+                while let id = at, chain.insert(id).inserted { at = byId[id]?.parentId }
+                pageSections[p.id] = chain
+            }
         }
-        let notNotebook = negated.contains(.notebook)
+        let notNotebook = negated.contains(.notebook), notSection = negated.contains(.section)
         let notAssignee = negated.contains(.assignee), notTeam = negated.contains(.team)
         let notPriority = negated.contains(.priority), notSource = negated.contains(.source)
         return list.filter { t in
@@ -228,6 +242,11 @@ final class TaskViewState {
                 let nb = t.pageId.flatMap { pageNotebook[$0] }
                 let hit = nb.map { notebooks.contains($0) } ?? false
                 if hit == notNotebook { return false }
+            }
+            if !sections.isEmpty {
+                let chain = t.pageId.flatMap { pageSections[$0] } ?? []
+                let hit = sections.contains { chain.contains($0) }
+                if hit == notSection { return false }
             }
             if !tags.isEmpty, !t.tagIds.contains(where: { tags.contains($0) }) { return false }
             if !noTags.isEmpty, t.tagIds.contains(where: { noTags.contains($0) }) { return false }
@@ -343,6 +362,7 @@ final class TaskViewState {
         case .due: values = [due.label]
         case .source: values = source.sorted().map { $0 == "notes" ? "On pages" : "Standalone" }
         case .notebook: values = notebooks.compactMap { id in session.shownTree?.notebooks.first { $0.id == id }?.name }.sorted()
+        case .section: values = sections.compactMap { id in session.shownTree?.sections.first { $0.id == id }?.name }.sorted()
         }
         // A team filter without its subteams says "only", as the web does.
         let only = kind == .team && !includeSubteams && !teams.isEmpty && !teams.allSatisfy { $0 == "none" }
