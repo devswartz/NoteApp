@@ -1187,6 +1187,83 @@ fn table_commands_through_the_session() {
     assert_eq!(s.table_state(), None);
 }
 
+#[test]
+fn code_language_and_column_widths_through_the_session() {
+    let (s, _) = open(page("canvas-boxes"), "box:a");
+    assert_eq!(s.code_language(), None);
+    assert!(!s
+        .command("setCodeLanguage".into(), r#"{"language":"rust"}"#.into())
+        .unwrap());
+    assert!(s.command("toggleCodeBlock".into(), "".into()).unwrap());
+    assert_eq!(s.code_language(), Some(String::new()));
+    assert!(s
+        .command("setCodeLanguage".into(), r#"{"language":"rust"}"#.into())
+        .unwrap());
+    assert_eq!(s.code_language(), Some("rust".into()));
+    // No change, no step; the doc and a session opened from the saved update agree.
+    assert!(!s
+        .command("setCodeLanguage".into(), r#"{"language":"rust"}"#.into())
+        .unwrap());
+    assert!(
+        s.state().doc_json.contains("\"language\":\"rust\""),
+        "{}",
+        s.state().doc_json
+    );
+    let (again, _) = open(s.encode_update_since(Vec::new()).unwrap(), "box:a");
+    assert_eq!(again.code_language(), Some("rust".into()));
+    assert!(again.state().doc_json.contains("\"language\":\"rust\""));
+    // (Undo merges quick steps, so one undo may also take the block itself: not checked here.)
+    assert!(s
+        .command("setCodeLanguage".into(), r#"{"language":"python"}"#.into())
+        .unwrap());
+    assert!(s
+        .command("setCodeLanguage".into(), r#"{"language":""}"#.into())
+        .unwrap());
+    assert_eq!(s.code_language(), Some(String::new()));
+    assert_eq!(s.code_languages()[0].label, "Auto-detect");
+    assert!(s
+        .code_languages()
+        .iter()
+        .any(|l| l.id == "rust" && l.label == "Rust"));
+
+    // Column widths: write, read, save, undo.
+    assert_eq!(s.column_widths(), None);
+    assert!(s
+        .command(
+            "insertTable".into(),
+            r#"{"rows":2,"cols":2,"header":true}"#.into()
+        )
+        .unwrap());
+    assert_eq!(s.column_widths(), Some(vec![0.0, 0.0]));
+    assert!(s
+        .command("setColumnWidth".into(), r#"{"col":0,"width":150}"#.into())
+        .unwrap());
+    assert_eq!(s.column_widths(), Some(vec![150.0, 0.0]));
+    assert!(
+        s.state().doc_json.contains("\"colwidth\":[150"),
+        "{}",
+        s.state().doc_json
+    );
+    assert!(s.undo());
+    assert_ne!(s.column_widths(), Some(vec![150.0, 0.0]));
+}
+
+#[test]
+fn code_language_travels_with_pasted_and_copied_html() {
+    let (s, _) = open(page("canvas-boxes"), "box:a");
+    assert!(s.paste(
+        "<p>x</p><pre><code class=\"language-rust\">let a = 1;</code></pre>".into(),
+        String::new()
+    ));
+    assert!(
+        s.state().doc_json.contains("\"language\":\"rust\""),
+        "{}",
+        s.state().doc_json
+    );
+    s.command("selectAll".into(), "".into()).unwrap();
+    assert!(s.copy().html.contains("<code class=\"language-rust\">"));
+}
+
 fn lines(s: &EditorSession) -> Vec<String> {
     s.text_for_view().split('\n').map(String::from).collect()
 }

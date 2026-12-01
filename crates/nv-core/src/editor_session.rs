@@ -310,6 +310,14 @@ pub struct RemoteCursor {
     pub head: u32,
 }
 
+/// One choice of the code block language select.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct CodeLanguage {
+    /// What `language` holds ("" for auto-detect).
+    pub id: String,
+    pub label: String,
+}
+
 /// The table around the caret, for a table ribbon tab: which of its buttons are on or can work.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
 pub struct TableState {
@@ -1035,6 +1043,31 @@ impl EditorSession {
                 can_split: i.ed.can_split_cell(),
             })
         })
+    }
+
+    /// The caret's table's column widths in points, one per grid column, 0 for a column with
+    /// none (the document's `colwidth`, as the web's column drag writes it); none outside tables.
+    /// Set one with `command("setColumnWidth", {col, width})` (width 0 or missing clears it).
+    pub fn column_widths(&self) -> Option<Vec<f64>> {
+        self.read(|i| i.ed.column_widths())
+    }
+
+    /// The language of the code block at the caret ("" = auto-detect), none outside code
+    /// blocks. Set it with `command("setCodeLanguage", {language})` for the code blocks in the
+    /// selection. The choices are `code_languages()`.
+    pub fn code_language(&self) -> Option<String> {
+        self.read(|i| i.ed.code_language())
+    }
+
+    /// The code language choices in the web's order, first "Auto-detect" (empty id).
+    pub fn code_languages(&self) -> Vec<CodeLanguage> {
+        nv_editor::editor::CODE_LANGUAGES
+            .iter()
+            .map(|(id, label)| CodeLanguage {
+                id: id.to_string(),
+                label: label.to_string(),
+            })
+            .collect()
     }
 
     /// Paste what the clipboard holds (HTML preferred, then plain text).
