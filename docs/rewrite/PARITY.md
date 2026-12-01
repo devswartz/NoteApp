@@ -151,7 +151,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Insert task: /task, ⌘↵, Ctrl+1, ribbon Task button | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
 | Task chips in notes (date, priority flag, assignee) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | phone shows icon-only checklist button |
 | Deleting a task line deletes the task (undoable); cut keeps it; deleted page → standalone tasks | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `taskGate.ts`, v1.5.9 |
-| Notes under a task (bullets, numbers, paragraphs, checklists, subtasks) | ● | ● | ● | ● ✓ | ● ✓ | ● | `taskChildren.ts`, v0.5.0 |
+| Notes under a task (bullets, numbers, paragraphs, checklists, subtasks) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `taskChildren.ts`, v0.5.0; native: the engine keeps the notes inside the task item, the renderer draws them under the title with the guide line and the fold arrow (compiled and screenshotted, not tried by hand on a device) |
 | Subtasks (one level, progress 2/5) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
 | Checklist under a task (not tasks) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
 | Tasks on this page panel | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `GET /pages/:id/tasks` |
