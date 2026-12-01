@@ -518,6 +518,7 @@ struct MenuLayer: View {
                 }
             }
             #endif
+            if !phone { MenuItem(palette: p, title: FullWidth.shared.on ? "Full width: on" : "Full width: off", icon: "maximize-2") { shell.menu = nil; FullWidth.shared.on.toggle() } }
             MenuSeparator(palette: p)
             }
             HStack(spacing: 2) {

@@ -243,6 +243,7 @@ final class MacCanvasView: NSView {
         center.addObserver(self, selector: #selector(revealRequested(_:)), name: CanvasNav.revealNote, object: nil)
         center.addObserver(self, selector: #selector(userScrolled), name: NSScrollView.willStartLiveScrollNotification, object: scroll)
         center.addObserver(self, selector: #selector(commentsChanged), name: CommentsModel.changed, object: nil)
+        center.addObserver(self, selector: #selector(fullWidthChanged), name: FullWidth.changed, object: nil)
         center.addObserver(self, selector: #selector(commentUnset(_:)), name: CommentsModel.unset, object: nil)
         EditorFocus.shared.onLink = { [weak self] in self?.showLinkEditor() }
     }
@@ -510,9 +511,11 @@ final class MacCanvasView: NSView {
 
     /// A box's drawn width: wide boxes span the visible note area minus 40 pt on each side.
     private func width(of box: PageBox) -> CGFloat {
-        guard box.wide else { return CGFloat(box.w) }
+        guard box.wide || FullWidth.shared.on else { return CGFloat(box.w) }
         let w = scroll.contentView.bounds.width
-        return max((w > 1 ? w : 900) - Self.originX - 40, 120)
+        let visible = w > 1 ? w : 900
+        if !box.wide { return FullWidth.width(of: box, among: boxes, origin: Self.originX, visible: visible) { boxViews[$0.id]?.contentHeight ?? 60 } }
+        return max(visible - Self.originX - 40, 120)
     }
 
     private func makeBoxView(_ id: String) -> MacBoxView {
@@ -922,6 +925,9 @@ final class MacCanvasView: NSView {
         CommentsModel.shared.begin(box: box, quote: quote)
         hideToolbar()
     }
+
+    /// Full width was turned on or off: lay the boxes out again.
+    @objc private func fullWidthChanged() { relayout() }
 
     /// Threads were loaded, resolved or focused: draw the marks again (resolved ones plain, the open one stronger).
     @objc private func commentsChanged() {

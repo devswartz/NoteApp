@@ -54,3 +54,5 @@ Team chips, bulk delete Undo, inline rename, complete Undo, real streak, From th
 
 Line picks (Cmd-click multi-select), block drag across boxes, Link to page and Divider, template section scoping, sidebar arrow keys and F6 are in this build.
 Picks and block drag need a hardware keyboard on iPad.
+
+Batch 16: full width pages (per-device View setting), text PDFs, store new-version banner, Mac self-updater (inert until an unsandboxed Developer ID build exists).

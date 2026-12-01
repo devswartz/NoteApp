@@ -18,7 +18,7 @@ struct CodeLanguageButton: View {
         Button { shell.menu = .codeLanguage } label: {
             HStack(spacing: 4) {
                 Icon("code-xml", m.icon, p.text2.color)
-                if !m.small {
+                if !m.small && m.words {
                     Text(CodeLanguageMenu.name(language, EditorFocus.shared.codeLanguages))
                         .font(.web(13, 500)).foregroundStyle(p.text2.color).lineLimit(1)
                 }
