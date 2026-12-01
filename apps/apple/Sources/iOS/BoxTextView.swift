@@ -1519,7 +1519,7 @@ final class BoxTextView: UIView, UITextInput {
     override func toggleItalics(_ sender: Any?) { sendKey("Mod+i") }
     override func toggleUnderline(_ sender: Any?) { sendKey("Mod+u") }
 
-    private static func put(_ c: ClipboardData) {
+    static func put(_ c: ClipboardData) {
         var item: [String: Any] = ["public.utf8-plain-text": c.text]
         if !c.html.isEmpty { item["public.html"] = c.html }
         UIPasteboard.general.items = [item]

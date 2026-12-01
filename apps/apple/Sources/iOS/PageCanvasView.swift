@@ -106,6 +106,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     private let doubleTap = UITapGestureRecognizer()
     private let boxPan = BoxDragRecognizer()
     private let toolbar = FloatingToolbarView()
+    private let pickBar = PickBarView()
     private let blockHandle = UIImageView()
     private let dropLine = UIView()
     /// The offset of the block being dragged by its handle (nil: no drag).
@@ -153,6 +154,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         PageHistory.shared.beginStep = { [weak self] in self?.beginHistoryStep() }
         surface.onReorder = { [weak self] in self?.ink.layout() }
         NotificationCenter.default.addObserver(self, selector: #selector(inkToolChanged), name: InkTool.changed, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(pickModeChanged), name: PickMode.changed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(revealRequested(_:)), name: CanvasNav.revealNote, object: nil)
         subLabel.numberOfLines = 1
         titleField.isScrollEnabled = false
@@ -220,8 +222,14 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil { PickMode.set(false) }   // the page closed: leave "Select lines"
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
+        if pickBar.superview != nil { pickBar.place(in: CGRect(origin: contentOffset, size: bounds.size)) }
         if abs(bounds.width - laidOutWidth) > 0.5 {
             laidOutWidth = bounds.width
             relayout()
@@ -547,8 +555,10 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         }
         if selected != nil { select(nil) }
         // A plain tap drops the picked lines; with Cmd held (a hardware keyboard) a tap picks the line (Picks.swift).
-        let picking = tap.modifierFlags.contains(.command) && !stacked && host != nil
+        // The page menu's "Select lines" (an iPad without a keyboard) makes every tap a pick.
+        let picking = (tap.modifierFlags.contains(.command) || PickMode.on) && !stacked && host != nil
         if !picking, let any = boxViews.values.first { PagePicks.clearAll(any) }
+        if PickMode.on, picking, box(at: p) == nil { return }
         guard let box = box(at: p) else {
             if editing != nil || stacked || host == nil || p.y < originYNow || toolbar.covers(tap.location(in: self)) {
                 stopEditing()
@@ -575,6 +585,41 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         // Text with a comment: its thread opens in the comments panel (the editing carries on).
         if let thread = box.commentThread(at: tap.location(in: box)) { CommentsModel.shared.focus(thread) }
         beginEditing(box, at: tap.location(in: box))
+    }
+
+    // MARK: Select lines
+
+    /// "Select lines" turned on or off: the bar shows (or goes) and leaving the mode drops the picks.
+    @objc private func pickModeChanged() {
+        if PickMode.on {
+            pickBar.build(palette: palette)
+            pickBar.onAction = { [weak self] in self?.pickAction($0) }
+            if pickBar.superview == nil { addSubview(pickBar) }
+            pickBar.place(in: CGRect(origin: contentOffset, size: bounds.size))
+            bringSubviewToFront(pickBar)
+            notify?("Tap lines to select them")
+        } else {
+            pickBar.removeFromSuperview()
+            if let any = boxViews.values.first(where: { $0.editor != nil }) { PagePicks.clearAll(any) }
+        }
+    }
+
+    /// A pick bar button: what the keys do while lines are picked.
+    private func pickAction(_ name: String) {
+        guard let any = boxViews.values.first(where: { $0.editor != nil }) else {
+            PickMode.set(false)
+            return
+        }
+        switch name {
+        case "done":
+            PickMode.set(false)
+        case "copy":
+            if let c = PagePicks.copy(any) { BoxTextView.put(c) }
+        case "cut":
+            if let c = PagePicks.cut(any) { BoxTextView.put(c) }
+        default:
+            _ = PagePicks.handle(name, in: any)
+        }
     }
 
     // MARK: Comments

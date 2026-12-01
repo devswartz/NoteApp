@@ -509,6 +509,15 @@ struct MenuLayer: View {
             MenuItem(palette: p, title: "Print", icon: "printer", hint: "Ctrl+P") { shell.printPage(session) }
             MenuItem(palette: p, title: "Print page colour") { shell.printPage(session, colour: true) }
             MenuItem(palette: p, title: "Import Markdown…", icon: "file-up") { shell.importMarkdown(session) }
+            #if canImport(UIKit)
+            // Native only: the web picks lines with Ctrl-click, which a tablet without a keyboard can't do (iPad, not the look states).
+            if !phone && !session.preview {
+                MenuItem(palette: p, title: PickMode.on ? "Stop selecting lines" : "Select lines", icon: "list-checks") {
+                    shell.menu = nil
+                    PickMode.set(!PickMode.on)
+                }
+            }
+            #endif
             MenuSeparator(palette: p)
             }
             HStack(spacing: 2) {
