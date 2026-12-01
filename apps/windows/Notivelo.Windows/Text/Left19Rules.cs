@@ -16,7 +16,7 @@ internal static class MarkdownImportRules
     }
 
     /// <summary>The first picked file names a page that has no title (its "# Title" line then becomes the title); later files, and titled pages, keep a title as a heading.</summary>
-    public static bool NamesPage(int index, string? currentTitle) => index == 0 && string.IsNullOrWhiteSpace(currentTitle);
+    public static bool NamesPage(int index, string? currentTitle) => index == 0 && (string.IsNullOrWhiteSpace(currentTitle) || currentTitle.Trim() == "Untitled");
 
     /// <summary>Where the next box starts: 24 below the lowest box's bottom (the core cannot measure heights); 0 for an empty page (the core ignores it then).</summary>
     public static double NextY(IEnumerable<(double Top, double Height)> boxes)

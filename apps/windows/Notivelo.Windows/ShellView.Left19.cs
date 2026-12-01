@@ -21,6 +21,7 @@ public sealed partial class ShellView
             _host.OpenPage(id);
             // the page opens on its own; the import waits until it is the one on screen and can take boxes (a few seconds at most)
             for (var i = 0; i < 100 && !(_page.PageId == id && _source.CanEditBoxes(id)); i++) await Task.Delay(100);
+            if (_page.PageId != id) { _host.Toast("The new page didn’t open in time; its Markdown wasn’t imported", true); return; }
             await _page.ImportMarkdownFiles(files);
         }
         catch (Exception e) { _host.Toast("Couldn’t import: " + ErrorText.Message(e), true); }

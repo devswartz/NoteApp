@@ -19,6 +19,7 @@ public class Left19RulesTests
         Assert.True(MarkdownImportRules.NamesPage(0, ""));
         Assert.True(MarkdownImportRules.NamesPage(0, null));
         Assert.True(MarkdownImportRules.NamesPage(0, "  "));
+        Assert.True(MarkdownImportRules.NamesPage(0, "Untitled"));
         Assert.False(MarkdownImportRules.NamesPage(0, "Plan"));
         Assert.False(MarkdownImportRules.NamesPage(1, ""));
     }

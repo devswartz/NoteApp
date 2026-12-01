@@ -23,6 +23,7 @@ internal static class PushRegistration
     private static bool Enabled => PushRules.ObjectId(ConfiguredObjectId) is not null && !string.Equals(Environment.GetEnvironmentVariable("NOTIVELO_SOURCE"), "offline", StringComparison.OrdinalIgnoreCase);
 
     private static bool _registered;
+    private static int _retrying;
 
     /// <summary>The URI the server currently has for this launch, or null.</summary>
     public static string? Uri { get; private set; }
@@ -45,6 +46,9 @@ internal static class PushRegistration
     public static async Task RegisterAsync(AppSession session)
     {
         if (!Enabled || !_registered || PushRules.ObjectId(ConfiguredObjectId) is not { } id) return;
+        if (System.Threading.Interlocked.Exchange(ref _retrying, 1) == 1) return;   // one retry loop at a time (a quick sign-out and sign-in must not start a second)
+        try
+        {
         for (var failures = 0; ;)
         {
             if (await TryRegisterAsync(session, id)) return;
@@ -52,6 +56,8 @@ internal static class PushRegistration
             await Task.Delay(wait);
             if (session.Phase != SessionPhase.SignedIn || Uri is not null) return;
         }
+        }
+        finally { System.Threading.Volatile.Write(ref _retrying, 0); }
     }
 
     private static async Task<bool> TryRegisterAsync(AppSession session, string id)
