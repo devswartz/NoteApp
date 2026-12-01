@@ -17,7 +17,9 @@ enum TodayWidgetFeed {
     /// My open tasks due today or overdue, sorted like the Today view, as the widget's JSON (`TodaySnapshot`).
     static func json(_ session: SessionModel) -> String {
         let today = SessionModel.todayString
-        var snap: [String: Any] = ["v": 1, "date": today, "signedIn": session.user != nil, "locked": false, "total": 0,
+        // With the app lock on, the home screen shows a count only, never task titles (as today's app).
+        let locked = AppLock.shared.enabled
+        var snap: [String: Any] = ["v": 1, "date": today, "signedIn": session.user != nil, "locked": locked, "total": 0,
                                    "items": [[String: Any]]()]
         if session.user != nil, let ws = session.workspaceId {
             let due = TaskBuckets(tasks: session.tasks, session: session).list(.today).sorted { a, b in
@@ -28,7 +30,7 @@ enum TodayWidgetFeed {
             let base = "/w/\(escape(ws))/tasks/today"
             snap["path"] = base
             snap["total"] = due.count
-            snap["items"] = due.prefix(8).map { t -> [String: Any] in
+            snap["items"] = due.prefix(locked ? 0 : 8).map { t -> [String: Any] in
                 var item: [String: Any] = ["id": t.id, "title": String(t.title.prefix(200)),
                                            "overdue": (t.dueDate ?? today) < today, "priority": Int(t.priority),
                                            "path": "\(base)?task=\(escape(t.id))"]
