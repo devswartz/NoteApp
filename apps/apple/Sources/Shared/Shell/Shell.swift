@@ -181,8 +181,9 @@ final class Shell {
             case "empty-no-page", "notes-home", "empty-workspace-notes": route = .notes
             case "empty-section": route = .section("empty-section")
             case "templates": route = .page(LookData.pageId("empty"))
-            // The corpus page "blocks" has two headings (no strip); "document-page" has three (heading levels 1 to 3), so the strip shows.
-            case "outline": route = .page(LookData.pageId("document-page"))
+            // The corpus page "blocks" has two headings (no strip); "canvas-boxes" has three, in three boxes, so the strip shows
+            // ("document-page" keeps its headings in the legacy fragment, which the outline does not read).
+            case "outline": route = .page(LookData.pageId("canvas-boxes"))
             case "backlinks": route = .page(LookData.pageId("canvas-boxes"))
             case "empty-notebook": route = .notes
             case "trashed-page": route = .trashedPage(LookData.pageId("canvas-boxes"), "Quarterly plan")

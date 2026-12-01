@@ -396,6 +396,7 @@ struct TaskFilterBar: View {
     let palette: Palette
     @Environment(Shell.self) private var shell
     @Environment(SessionModel.self) private var session
+    @Environment(\.phoneLayout) private var phone
 
     var body: some View {
         let p = palette
@@ -426,6 +427,8 @@ extension TaskFilterBar {
     private func chip(_ k: TaskFilterKind, _ p: Palette, _ tv: TaskViewState) -> some View {
         let parts = tv.chipParts(k, session: session)
         let border = parts.not ? p.danger.withAlphaComponent(0.4) : p.border
+        // The web's chip is 28 pt high (x 24 pt wide); 36 pt each on a phone.
+        let h: CGFloat = phone ? 36 : 28, xw: CGFloat = phone ? 36 : 24
         return HStack(spacing: 0) {
             Button { shell.menu = TaskFilterMenu.menu(for: k) } label: {
                 (Text(parts.key).font(.web(12, 600)).foregroundColor(p.text.color)
@@ -436,12 +439,12 @@ extension TaskFilterBar {
             }
             .buttonStyle(.plain)
             Button { tv.clear(k) } label: {
-                Icon("x", 12, p.textMuted.color).frame(width: 36, height: 36)
+                Icon("x", 12, p.textMuted.color).frame(width: xw, height: h)
             }
             .buttonStyle(.plain)
             .accessibilityLabel("Remove \(k.label) filter")
         }
-        .frame(height: 36)
+        .frame(height: h)
         .background(p.bgElevated.color, in: Capsule())
         .overlay(Capsule().stroke(border.color, lineWidth: 1))
     }
