@@ -2,7 +2,7 @@ using Notivelo.Windows.Data;
 
 namespace Notivelo.Windows.Text;
 
-// left15: the XAML-free rules of the batch. Unit tested in Left15RulesTests.
+// left15: the XAML-free rules of the batch (the Section filter's rows; the others sit with the filter code). Unit tested in Left15RulesTests.
 
 /// <summary>The rows of the Section filter popover (the web's FilterChips <c>sectionId</c> options): each notebook is a caption over its sections, nested the way the tree is.</summary>
 internal static class SectionFilterRules
