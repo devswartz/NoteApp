@@ -82,7 +82,7 @@ struct RibbonMetrics {
         let eff = width - WindowInsets.shared.leading
         small = eff <= 1023
         if context {
-            tier = eff <= 1023 ? (21, 1) : eff <= 1279 ? (28, 3) : eff <= 1439 ? (32, 5) : nil
+            if eff <= 1023 { tier = (min: 21, pad: 1) } else if eff <= 1279 { tier = (min: 28, pad: 3) } else if eff <= 1439 { tier = (min: 32, pad: 5) } else { tier = nil }
         } else {
             tier = nil
         }
