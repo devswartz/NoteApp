@@ -19,7 +19,7 @@ Not merged; pushed. No UI driven on this PC; CI builds and runs the FlaUI tests.
 
 **Pulled**: row 2, the Share target. Its two FlaUI tests (`Left21Tests`: the NOTIVELO_SHARE_TEXT test hook should open the `share-dialog`, whose `Find` timed out after 20 s) failed in two CI runs (46707297095 and, with the automation id moved from the Border to the panel, 46713615259); both builds were green. Cause not found: either the test hook (the dialog is opened from the shell's `Loaded` through `ShellView.OfferShare`, only when the workspace is loaded) or the dialog itself did not appear in the offline mode. Reverted in the last commits; to retry: `git show eb039f6 971aca8 fe0f840`, find why `OfferShare` shows nothing in the offline mode (a look at the CI shot `share-dialog` was not taken because the first `Find` failed), and note the review's two minor findings (a second process that cannot find the first window drops the item; the toast says "Saved to Inbox" even when the first section was used).
 
-**CI (left21)**: see the final run id below. Earlier runs: 46707297095 and 46713615259 failed only the two share UI tests (build green).
+**CI (left21)**: final run 46719219006 (ba49310): success on both jobs (build x64 + arm64 with unit tests and MSIX; FlaUI UI tests). Earlier runs: 46707297095 and 46713615259 failed only the two share UI tests (build green).
 
 ## 2026-12-01: left20: polish batch (branch `rewrite/windows-left20`, from `rewrite/native` 9eb43d1)
 
