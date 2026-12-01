@@ -212,11 +212,31 @@ internal sealed class RibbonView : ThemedControl
     /// <summary>False on the Notes route while no page is open: the section ribbon (New, Import) shows instead of the page ribbon.</summary>
     public bool HasPage { get; private set; } = true;
 
-    public void Update(AppRoute route, RibbonMode mode, TaskViewKind view, bool hasPage = true)
+    public void Update(AppRoute route, RibbonMode mode, TaskViewKind view, bool hasPage = true, double width = 0)
     {
-        if (route == Route && mode == Mode && view == TaskView && hasPage == HasPage) return;
-        Route = route; Mode = mode; TaskView = view; HasPage = hasPage; Rebuild();
+        var same = route == Route && mode == Mode && view == TaskView && hasPage == HasPage;
+        Route = route; Mode = mode; TaskView = view; HasPage = hasPage;
+        if (width > 0) _width = width;
+        if (same && FitNow() == _tight) return;   // a resize builds again only when the buttons' tightness changes
+        Rebuild();
     }
+
+    /// <summary>The ribbon's width (the shell's) and the tightness the buttons were built at (<see cref="Notivelo.Windows.Text.RibbonRules"/>).</summary>
+    private double _width;
+    private Notivelo.Windows.Text.RibbonTight _tight;
+    /// <summary>Whether the group being built shows its buttons' words.</summary>
+    private bool _groupWords = true;
+
+    private static Notivelo.Windows.Text.RibbonShape Shape(Item it) => new(it.BlockType, it.Bar is not null, it.Menu, it.Word);
+
+    private Notivelo.Windows.Text.RibbonTight FitNow()
+    {
+        if (Collapsed) return _tight;
+        var left = Left().Select(g => new Notivelo.Windows.Text.RibbonGroupShape(g.Items.Select(Shape).ToList(), IsContext(g))).ToList();
+        return Notivelo.Windows.Text.RibbonRules.Fit(left, Right().Select(Shape).ToList(), Mode == RibbonMode.Full, Mode == RibbonMode.Smallest, _width);
+    }
+
+    private bool IsContext(Group g) => _inTable && Route == AppRoute.Notes && HasPage && g.Name == "Table";
 
     private sealed record Item(string Icon, string Tip, bool Disabled = false, string? Word = null, bool Menu = false, bool Pressed = false, string? Bar = null, bool BlockType = false, string? Id = null);
     private sealed record Group(string Name, IReadOnlyList<Item> Items);
@@ -340,20 +360,28 @@ internal sealed class RibbonView : ThemedControl
     {
         var full = Mode == RibbonMode.Full;
         var small = Mode == RibbonMode.Smallest;
+        _tight = FitNow();
+        var anyContext = _inTable && Route == AppRoute.Notes && HasPage;
         var host = new Grid { Padding = Collapsed ? new Thickness(16, 0, 10, 0) : full ? new Thickness(12, 6, 10, 3) : small ? new Thickness(6, 5, 4, 5) : new Thickness(12, 5, 10, 5) };
         if (Collapsed) return BuildCollapsed(host);
 
+        // the right side (History, the chevron) keeps its place; a ribbon too wide even at its tightest is cut at the end of the left groups (the web clips the row)
+        host.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        host.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var left = new StackPanel { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Stretch };
         var groups = Left();
         for (var i = 0; i < groups.Count; i++)
         {
             if (i > 0) left.Children.Add(Separator(full));
-            left.Children.Add(BuildGroup(groups[i], full));
+            _groupWords = Notivelo.Windows.Text.RibbonRules.Words(full, _width, anyContext, IsContext(groups[i]));
+            left.Children.Add(IsContext(groups[i]) ? ContextFrame(BuildGroup(groups[i], full), full) : BuildGroup(groups[i], full));
         }
-        host.Children.Add(left);
+        host.Children.Add(new Border { Child = left, Margin = new Thickness(0, 0, 8, 0), HorizontalAlignment = HorizontalAlignment.Stretch });
 
         var right = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Top };
+        Grid.SetColumn(right, 1);
         var rItems = Right();
+        _groupWords = Notivelo.Windows.Text.RibbonRules.Words(full, _width, anyContext, false);
         if (rItems.Count > 0) right.Children.Add(BuildGroup(new Group("History", rItems), full));
         var chev = Ui.IconButton("chevron-up", 16, 28, 28, "Hide ribbon");
         chev.Margin = new Thickness(small ? 2 : 8, full ? 4 : 4, 0, 0);
@@ -389,6 +417,23 @@ internal sealed class RibbonView : ThemedControl
         return s;
     }
 
+    /// <summary>The contextual group's frame (toolbar.css <c>.rb-context</c>): accent-soft tint, a 2 pt accent top border, radius 0 0 6 6 (square below 1280),
+    /// reaching the ribbon's top and bottom edges.</summary>
+    private UIElement ContextFrame(UIElement group, bool full)
+    {
+        var side = _tight == Notivelo.Windows.Text.RibbonTight.Tightest ? 2 : full ? 6 : 4;
+        var frame = new Border
+        {
+            Background = B("AccentSoft"), BorderBrush = B("Accent"), BorderThickness = new Thickness(0, 2, 0, 0),
+            CornerRadius = full ? new CornerRadius(0, 0, 6, 6) : new CornerRadius(0), Child = group,
+            Margin = full ? new Thickness(0, -6, 0, -3) : new Thickness(0, -5, 0, -5),
+            Padding = full ? new Thickness(side, 4, side, 3) : new Thickness(side, 3, side, 5),
+        };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(frame, "ribbon-context-table");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(frame, "Table");
+        return frame;
+    }
+
     private UIElement BuildGroup(Group g, bool full)
     {
         var col = new StackPanel { Spacing = 2, VerticalAlignment = VerticalAlignment.Top };
@@ -397,7 +442,7 @@ internal sealed class RibbonView : ThemedControl
         col.Children.Add(row);
         if (full)
         {
-            var name = Ui.Text(g.Name, 10.5, B("TextMuted"), lineHeight: 14);
+            var name = Ui.Text(g.Name, 10.5, IsContext(g) ? B("Accent") : B("TextMuted"), IsContext(g) ? 600 : 400, lineHeight: 14);
             name.HorizontalAlignment = HorizontalAlignment.Center;
             col.Children.Add(name);
         }
@@ -408,10 +453,11 @@ internal sealed class RibbonView : ThemedControl
     {
         var small = Mode == RibbonMode.Smallest;
         var full = Mode == RibbonMode.Full;
-        var iconSize = small ? 16 : 18;
-        var h = small ? 30 : 36;
-        var minW = small ? 25 : 36;
-        var pad = small ? new Thickness(3, 0, 3, 0) : new Thickness(8, 0, 8, 0);
+        var size = Notivelo.Windows.Text.RibbonRules.Sizing(small, _tight);
+        var iconSize = size.Icon;
+        var h = size.Height;
+        var minW = size.MinWidth;
+        var pad = new Thickness(size.Pad, 0, size.Pad, 0);
 
         if (it.BlockType)
         {
@@ -421,7 +467,7 @@ internal sealed class RibbonView : ThemedControl
             sp0.Children.Add(new Icon("chevron-down", 14));
             var bt = new Button
             {
-                Style = Ui.Style("GhostButtonStyle"), Height = h, MinWidth = small ? 84 : 124, Padding = new Thickness(10, 0, 10, 0), CornerRadius = new CornerRadius(6),
+                Style = Ui.Style("GhostButtonStyle"), Height = h, MinWidth = size.Block, Padding = size.Block < 124 ? new Thickness(6, 0, 4, 0) : new Thickness(10, 0, 10, 0), CornerRadius = new CornerRadius(6),
                 Background = B("Bg"), BorderBrush = B("Border"), BorderThickness = new Thickness(1), Foreground = B("Text"), Content = sp0,
                 IsEnabled = !it.Disabled, Margin = new Thickness(0, 0, small ? 2 : 4, 0),
             };
@@ -444,7 +490,7 @@ internal sealed class RibbonView : ThemedControl
             icon = g;
         }
         content.Children.Add(icon);
-        if (full && it.Word is not null)
+        if (full && _groupWords && it.Word is not null)
             content.Children.Add(new TextBlock { Text = it.Word, FontSize = 13, FontWeight = new FontWeight(500), VerticalAlignment = VerticalAlignment.Center, FontFamily = Ui.Font });
         if (it.Menu)
             content.Children.Add(new Icon("chevron-down", it.Word is not null && !full ? 14 : 12) { Opacity = 0.7, Margin = new Thickness(it.Word is not null ? 0 : -2, 0, 0, 0) });
