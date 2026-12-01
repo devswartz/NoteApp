@@ -51,12 +51,13 @@ enum TaskGrouping: String, CaseIterable {
 }
 
 enum TaskFilterKind: String, CaseIterable {
-    case status, assignee, tags, team, priority, due, source
+    case status, assignee, tags, noTags, team, priority, due, source
     var label: String {
         switch self {
         case .status: return "Status"
         case .assignee: return "Assignee"
         case .tags: return "Tags"
+        case .noTags: return "Without tags"
         case .team: return "Team"
         case .priority: return "Priority"
         case .due: return "Due"
@@ -67,7 +68,7 @@ enum TaskFilterKind: String, CaseIterable {
         switch self {
         case .status: return "eye"
         case .assignee: return "user"
-        case .tags: return "tag"
+        case .tags, .noTags: return "tag"
         case .team: return "users-round"
         case .priority: return "flag"
         case .due: return "calendar-days"
@@ -94,6 +95,8 @@ final class TaskViewState {
     /// Values: me, others, unassigned, or a user id.
     var assignee: Set<String> = []
     var tags: Set<String> = []
+    /// Tasks with none of these tags (the web's `tagsNone`, "Without tags").
+    var noTags: Set<String> = []
     /// Team ids, or "none".
     var teams: Set<String> = []
     var priority: Set<Int> = []
@@ -121,6 +124,7 @@ final class TaskViewState {
         case .status: return status != .open
         case .assignee: return !assignee.isEmpty
         case .tags: return !tags.isEmpty
+        case .noTags: return !noTags.isEmpty
         case .team: return !teams.isEmpty
         case .priority: return !priority.isEmpty
         case .due: return due != .any
@@ -143,6 +147,7 @@ final class TaskViewState {
         case .status: status = .open
         case .assignee: assignee = []
         case .tags: tags = []
+        case .noTags: noTags = []
         case .team: teams = []
         case .priority: priority = []
         case .due: due = .any
@@ -208,6 +213,7 @@ final class TaskViewState {
                 if hit == notSource { return false }
             }
             if !tags.isEmpty, !t.tagIds.contains(where: { tags.contains($0) }) { return false }
+            if !noTags.isEmpty, t.tagIds.contains(where: { noTags.contains($0) }) { return false }
             if !teams.isEmpty {
                 let team = session.details[t.id]?.teamId
                 let hit = teams.contains { v in
@@ -313,6 +319,7 @@ final class TaskViewState {
                 }
             }
         case .tags: values = tags.compactMap { id in session.tags.first { $0.id == id }?.name }.sorted()
+        case .noTags: values = noTags.compactMap { id in session.tags.first { $0.id == id }?.name }.sorted()
         case .team:
             values = teams.map { id in id == "none" ? "No team" : (session.teams.first { $0.id == id }.map { teamLabel($0, session.teams) } ?? "Team") }.sorted()
         case .priority: values = priority.sorted().map { $0 == 4 ? "No priority" : "Priority \($0)" }

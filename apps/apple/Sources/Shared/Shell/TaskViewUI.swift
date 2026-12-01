@@ -115,6 +115,22 @@ struct TaskFilterMenu: View {
                 remove(.tags, p)
             }
             .onDisappear { tv.filterQuery = "" }
+        case .taskNoTags:
+            MenuCard(palette: p, width: 220, maxHeight: 380) {
+                if session.tags.isEmpty {
+                    Text("Nothing to pick yet.").font(.web(12.5)).foregroundStyle(p.textMuted.color).padding(.horizontal, 10).padding(.vertical, 8)
+                }
+                let every = Set(session.tags.map { $0.id })
+                if every.count > Self.searchAbove { FilterSearchField(palette: p, text: Bindable(tv).filterQuery) }
+                if every.count > 1 { bulk(p, count: tv.noTags.count, allOn: every.isSubset(of: tv.noTags), all: { tv.noTags = tv.noTags.union(every) }, clear: { tv.noTags = [] }) }
+                let tagQuery = searching(every.count) ? query : ""
+                ForEach(session.tags.filter { tagQuery.isEmpty || $0.name.lowercased().contains(tagQuery) }, id: \.id) { t in
+                    MenuItem(palette: p, title: t.name, dot: t.color, checked: tv.noTags.contains(t.id)) { toggle(&tv.noTags, t.id) }
+                }
+                if !tagQuery.isEmpty, !session.tags.contains(where: { $0.name.lowercased().contains(tagQuery) }) { noMatch(p) }
+                remove(.noTags, p)
+            }
+            .onDisappear { tv.filterQuery = "" }
         case .taskTeam:
             MenuCard(palette: p, width: 240, maxHeight: 380) {
                 if session.teams.isEmpty {
@@ -174,6 +190,8 @@ struct TaskFilterMenu: View {
                     MenuItem(palette: p, title: "Standalone", checked: tv.source.contains("standalone")) { toggle(&tv.source, "standalone") }
                 }
                 .environment(\.tickNegated, tv.negated.contains(.source))
+                MenuSeparator(palette: p)
+                MenuItem(palette: p, title: "Without tags", icon: "tag", checked: tv.isOn(.noTags), trailingChevron: true) { shell.menu = .taskNoTags }
                 if tv.isOn(.due) || tv.isOn(.source) {
                     MenuSeparator(palette: p)
                     MenuItem(palette: p, title: "Remove these filters", icon: "filter-x") {
@@ -274,11 +292,20 @@ struct TaskFilterMenu: View {
         }
     }
 
+    /// The ribbon button a menu opens under (the extra filter kinds hang off the "more" button).
+    static func anchor(_ menu: Shell.Menu) -> String {
+        switch menu {
+        case .taskNoTags: return "rb-taskMore"
+        default: return "rb-" + String(describing: menu)
+        }
+    }
+
     static func menu(for kind: TaskFilterKind) -> Shell.Menu {
         switch kind {
         case .status: return .taskStatus
         case .assignee: return .taskAssignee
         case .tags: return .taskTags
+        case .noTags: return .taskNoTags
         case .team: return .taskTeam
         case .priority: return .taskPriority
         case .due, .source: return .taskMore

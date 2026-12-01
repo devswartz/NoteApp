@@ -165,7 +165,7 @@ struct MenuLayer: View {
         guard phone else { return false }
         switch menu {
         case .inbox, .notebookOptions, .section, .pageRow, .pageIcon, .tableMenu, .savedViews: return true
-        case .taskGroup, .taskSort, .taskKinds, .taskStatus, .taskAssignee, .taskTags, .taskTeam, .taskPriority, .taskMore: return true
+        case .taskGroup, .taskSort, .taskKinds, .taskStatus, .taskAssignee, .taskTags, .taskNoTags, .taskTeam, .taskPriority, .taskMore: return true
         default: return false
         }
     }
@@ -305,11 +305,11 @@ struct MenuLayer: View {
                 let f = anchorFrame("rb-savedViews")
                 at(CGPoint(x: f.minX, y: f.maxY + 6), .topLeading, SavedViewsMenu(palette: p))
             }
-        case .taskGroup, .taskSort, .taskKinds, .taskStatus, .taskAssignee, .taskTags, .taskTeam, .taskPriority, .taskMore:
+        case .taskGroup, .taskSort, .taskKinds, .taskStatus, .taskAssignee, .taskTags, .taskNoTags, .taskTeam, .taskPriority, .taskMore:
             if phone {
                 sheet(TaskFilterMenu(menu: menu, palette: p))
             } else {
-                let f = anchorFrame("rb-" + String(describing: menu))
+                let f = anchorFrame(TaskFilterMenu.anchor(menu))
                 at(CGPoint(x: f.minX, y: f.maxY + 6), .topLeading, TaskFilterMenu(menu: menu, palette: p))
             }
         }
