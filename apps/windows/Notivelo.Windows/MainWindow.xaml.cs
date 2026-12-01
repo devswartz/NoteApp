@@ -57,6 +57,7 @@ public sealed partial class MainWindow : Window
         {
             if (msg == App.ShowMessage) { ShowMain(); return IntPtr.Zero; }
             if (msg == 0x004A && App.LinkFromCopyData(l) is { } link) { OpenLink(link); return (IntPtr)1; }   // WM_COPYDATA: a second launch passes the link it was given
+            if (msg == 0x004A && App.ShareFromCopyData(l) is { } shared) { OfferShare(shared); return (IntPtr)1; }   // ... or the item the Share target gave it
             if (msg == 0x0016 && w != IntPtr.Zero) { _quitting = true; Cleanup(); }   // WM_ENDSESSION: the OS is shutting down or the user signs out; never hold that up in the tray
             if (msg == 0x0312 && _hotkeys?.Owns((int)w) == true) { ToggleQuickCapture(); return IntPtr.Zero; }   // WM_HOTKEY
             if (_tray?.HandleMessage(msg, w, l) == true) return IntPtr.Zero;
@@ -114,6 +115,16 @@ public sealed partial class MainWindow : Window
     }
 
     private string? _pendingLink;
+    private readonly List<Notivelo.Windows.Text.SharedItem> _pendingShares = new();
+
+    /// <summary>Something shared into the app (Windows' Share target): the window comes forward and the shell asks "Add as task" / "Save as note"; before sign-in the item waits for the shell.</summary>
+    public void OfferShare(Notivelo.Windows.Text.SharedItem item)
+    {
+        ShowMain();
+        if (_shell is { IsLoaded: true } shell) shell.OfferShare(item);
+        else if (_shell is { } early) early.Loaded += (_, _) => early.OfferShare(item);
+        else _pendingShares.Add(item);
+    }
 
     /// <summary>A link into the app (notivelo://..., from a protocol launch or a second launch): the window comes forward and the shell goes there; before sign-in it waits for the shell.</summary>
     public void OpenLink(string link)
@@ -133,6 +144,18 @@ public sealed partial class MainWindow : Window
         {
             _pendingLink = null;
             if (Notivelo.Windows.Text.Left12Rules.ParseLink(pending) is { } parsed) shell.Loaded += (_, _) => shell.FollowLink(parsed);
+        }
+        if (_pendingShares.Count > 0)
+        {
+            var waiting = _pendingShares.ToList();
+            _pendingShares.Clear();
+            shell.Loaded += (_, _) => { foreach (var s in waiting) shell.OfferShare(s); };
+        }
+        // test and screenshot modes only: NOTIVELO_SHARE_TEXT (and _URL, _TITLE) acts as if another app had shared that
+        if (Environment.GetEnvironmentVariable("NOTIVELO_SOURCE") is { Length: > 0 } && Environment.GetEnvironmentVariable("NOTIVELO_SHARE_TEXT") is { Length: > 0 } demo)
+        {
+            var seeded = Notivelo.Windows.Text.ShareRules.Normalise(demo, Environment.GetEnvironmentVariable("NOTIVELO_SHARE_URL"), Environment.GetEnvironmentVariable("NOTIVELO_SHARE_TITLE"));
+            shell.Loaded += (_, _) => shell.OfferShare(seeded);
         }
         if (Enum.TryParse<ThemeMode>(Environment.GetEnvironmentVariable("NOTIVELO_THEME"), true, out var mode)) shell.SetTheme(mode, false);
         if (Enum.TryParse<AppRoute>(Environment.GetEnvironmentVariable("NOTIVELO_ROUTE"), true, out var route)) shell.Navigate(route);
