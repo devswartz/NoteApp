@@ -269,3 +269,5 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Extensions today (iOS) | `com.devswartz.notivelo.ShareExtension`, `com.devswartz.notivelo.TodayWidget` |
 | Privacy manifest | `apps/mobile/ios/App/App/PrivacyInfo.xcprivacy`; App Store privacy answers in `docs/app-store-privacy.md` |
 | Account deletion in app, sign-up/sign-in, export compliance (`ITSAppUsesNonExemptEncryption`) | must carry over |
+
+Core note (rewrite/core-engine): Markdown import and one-step cross-box block moves are available in the core (`docs/rewrite/status/notes/core-engine-left.md`); the apps tick the rows.

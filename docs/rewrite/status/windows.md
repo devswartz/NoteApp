@@ -914,3 +914,5 @@ Branched from `origin/rewrite/native` (contains cf8cee0, not merged).
   - Real package identity and publisher once a Store/Partner Center account exists; version scheme (1.99.x like TestFlight?).
   - Pin the SDK with a `global.json`? CI uses 8.0.x; a local newer SDK works but differs.
   - Self-contained Windows App SDK (as now) versus framework-dependent, which makes a smaller MSIX but needs the runtime installed.
+
+- **Core available (branch `rewrite/core-engine`, note `notes/core-engine-left.md`):** Markdown import (`LivePage.importMarkdownFile`, `EditorSession.insertMarkdown`, `splitMarkdownTitle`) and one-undo-step cross-box block moves (`LivePage.linkUndoSteps`, `mergeBlockSlices`). Line picks and block drag need no further engine work; apps wire the two new calls.
