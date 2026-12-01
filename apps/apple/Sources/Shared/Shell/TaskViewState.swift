@@ -51,11 +51,12 @@ enum TaskGrouping: String, CaseIterable {
 }
 
 enum TaskFilterKind: String, CaseIterable {
-    case status, assignee, tags, noTags, team, priority, due, source, notebook, section
+    case status, assignee, assignedBy, tags, noTags, team, priority, due, source, notebook, section
     var label: String {
         switch self {
         case .status: return "Status"
         case .assignee: return "Assignee"
+        case .assignedBy: return "Assigned by"
         case .tags: return "Tags"
         case .noTags: return "Without tags"
         case .team: return "Team"
@@ -69,7 +70,7 @@ enum TaskFilterKind: String, CaseIterable {
     var icon: String {
         switch self {
         case .status: return "eye"
-        case .assignee: return "user"
+        case .assignee, .assignedBy: return "user"
         case .tags, .noTags: return "tag"
         case .team: return "users-round"
         case .priority: return "flag"
@@ -98,6 +99,8 @@ final class TaskViewState {
     var status: TaskStatusFilter = .open
     /// Values: me, others, unassigned, or a user id.
     var assignee: Set<String> = []
+    /// Who set the assignee: me, or a user id (the web's `assignedBy`; Is not keeps tasks nobody assigned).
+    var assignedBy: Set<String> = []
     var tags: Set<String> = []
     /// Tasks with none of these tags (the web's `tagsNone`, "Without tags").
     var noTags: Set<String> = []
@@ -131,6 +134,7 @@ final class TaskViewState {
         switch kind {
         case .status: return status != .open
         case .assignee: return !assignee.isEmpty
+        case .assignedBy: return !assignedBy.isEmpty
         case .tags: return !tags.isEmpty
         case .noTags: return !noTags.isEmpty
         case .team: return !teams.isEmpty
@@ -156,6 +160,7 @@ final class TaskViewState {
         switch kind {
         case .status: status = .open
         case .assignee: assignee = []
+        case .assignedBy: assignedBy = []
         case .tags: tags = []
         case .noTags: noTags = []
         case .team: teams = []
@@ -211,7 +216,7 @@ final class TaskViewState {
             }
         }
         let notNotebook = negated.contains(.notebook), notSection = negated.contains(.section)
-        let notAssignee = negated.contains(.assignee), notTeam = negated.contains(.team)
+        let notAssignee = negated.contains(.assignee), notAssignedBy = negated.contains(.assignedBy), notTeam = negated.contains(.team)
         let notPriority = negated.contains(.priority), notSource = negated.contains(.source)
         return list.filter { t in
             if !query.isEmpty, !t.title.lowercased().contains(query), !t.description.lowercased().contains(query) { return false }
@@ -225,6 +230,13 @@ final class TaskViewState {
                     }
                 }
                 if hit == notAssignee { return false }
+            }
+            if !assignedBy.isEmpty {
+                let hit = assignedBy.contains { v in
+                    guard let who = v == "me" ? me : v else { return false }
+                    return t.assignedBy == who
+                }
+                if hit == notAssignedBy { return false }
             }
             if !priority.isEmpty, priority.contains(Int(t.priority)) == notPriority { return false }
             switch due {
@@ -374,6 +386,7 @@ final class TaskViewState {
                 default: return session.member(v)?.name ?? "Someone"
                 }
             }
+        case .assignedBy: values = assignedBy.sorted().map { $0 == "me" ? "Me" : (session.member($0)?.name ?? "Someone") }
         case .tags: values = tags.compactMap { id in session.tags.first { $0.id == id }?.name }.sorted()
         case .noTags: values = noTags.compactMap { id in session.tags.first { $0.id == id }?.name }.sorted()
         case .team:

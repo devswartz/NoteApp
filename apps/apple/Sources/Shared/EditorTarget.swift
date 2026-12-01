@@ -14,6 +14,12 @@ protocol EditorTarget: AnyObject {
     @discardableResult func command(_ name: String, _ argsJSON: String) -> Bool
     /// The table the caret is in (header row, can merge, can split), nil outside a table.
     func tableState() -> TableState?
+    /// The language of the code block at the caret ("" = auto-detect), nil outside code blocks.
+    func codeLanguage() -> String?
+    /// The languages a code block can have (the web's list and order, Auto-detect first).
+    func codeLanguages() -> [CodeLanguage]
+    /// The width in points of each column of the caret's table (0 = none set), nil outside tables.
+    func columnWidths() -> [Double]?
     /// Typed text at the caret, as if from the keyboard (input rules and menus apply).
     func typeText(_ s: String)
     /// One Backspace key press.

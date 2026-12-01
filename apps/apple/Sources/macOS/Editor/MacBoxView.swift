@@ -80,6 +80,8 @@ final class MacBoxView: NSTextView, EditorTarget {
     /// The view's text (the session's `textForView()`).
     private var text: NSString = ""
     private var sel = (lo: 0, hi: 0)
+    /// A table column being dragged: the column and the width the mouse is at.
+    private var columnPreview: (col: Int, width: CGFloat)?
     private var marked: (lo: Int, hi: Int)?
     private var suggestion: EditorSuggestion?
     /// Set while this view writes the storage or the selection itself (the engine's state), so the selection override
@@ -154,6 +156,9 @@ final class MacBoxView: NSTextView, EditorTarget {
     var shownText: String { rendering.string.string }
 
     func tableState() -> TableState? { editor?.session.tableState() }
+    func codeLanguage() -> String? { editor?.session.codeLanguage() }
+    func codeLanguages() -> [CodeLanguage] { editor?.session.codeLanguages() ?? [] }
+    func columnWidths() -> [Double]? { editor?.session.columnWidths() }
 
     private var isFocused: Bool { window?.firstResponder === self }
 
@@ -270,7 +275,7 @@ final class MacBoxView: NSTextView, EditorTarget {
         let painter = BoxPainter(palette: p)
         for d in rendering.decorations {
             guard d.to > d.from, let first = lineBox(d.from), let bottom = lineBottom(d.to) else { continue }
-            painter.decoration(d, left: inset.width + d.left, right: inset.width + layoutWidth - d.right, first: first, bottom: bottom)
+            painter.decoration(d, left: inset.width + d.left, right: inset.width + layoutWidth - d.right, first: first, bottom: bottom, preview: columnPreview)
         }
         drawPicks()
         drawRemoteTint()
@@ -316,6 +321,28 @@ final class MacBoxView: NSTextView, EditorTarget {
         guard chrome, let m = selectedMedia, m.kind == .image, let r = mediaRect(m), m.size.width > 0,
               let h = ImageHandle.at(p, in: r, pad: 8) else { return nil }
         return (h, r, m.size.height / m.size.width, max(layoutWidth - m.x, 80))
+    }
+
+    /// The column edge of the caret's table under `p` (view coordinates): the column left of it and its width. A drag of it sets the
+    /// column's width (the web's resizable table).
+    func tableEdge(at p: CGPoint) -> (col: Int, width: CGFloat)? {
+        guard chrome, editor != nil, tableState() != nil else { return nil }
+        return TableColumns.hit(rendering.decorations, caret: sel.lo, point: p, insetLeft: textContainerInset.width, layoutWidth: layoutWidth,
+                                lineTop: { [self] in lineBox($0)?.top }, slop: 8)
+    }
+
+    /// While a column edge is dragged: the table is drawn with the column at `width`; nil ends the preview.
+    func previewColumn(_ col: Int, width: CGFloat?) {
+        columnPreview = width.map { (col, $0) }
+        needsDisplay = true
+    }
+
+    /// The drag ended: the width goes to the engine (one undo step).
+    func commitColumn(_ col: Int, width: CGFloat, from start: CGFloat) {
+        columnPreview = nil
+        guard abs(width - start) >= 1 else { needsDisplay = true; return }
+        runCommand("setColumnWidth", ["col": col, "width": Double(max(width, TableColumns.minWidth).rounded())])
+        needsDisplay = true
     }
 
     /// Resize the selected image (the web's resize handles): the width, and the height that keeps its shape.

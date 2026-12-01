@@ -123,6 +123,8 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         case move(id: String, start: CGPoint, x: Double, y: Double), resize(id: String, start: CGPoint, w: Double)
         /// A resize handle of the selected image (the shape stays: `aspect` is height over width).
         case image(id: String, handle: ImageHandle, start: CGPoint, w: CGFloat, aspect: CGFloat, maxW: CGFloat)
+        /// A column edge of the edited box's table (`w` is the column's width when the drag began).
+        case column(id: String, col: Int, start: CGPoint, w: CGFloat)
     }
     private var drag: Drag?
     /// The box selected as a whole (tap its top bar, or the context menu): the accent outline, and Delete, Cmd-C/X/V/D act on it.
@@ -199,6 +201,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         toolbar.onLink = { [weak self] in self?.showLinkEditor() }
         toolbar.onComment = { [weak self] in self?.startComment() }
         toolbar.onTable = { EditorFocus.shared.onTableMenu?() }
+        toolbar.onCodeLanguage = { EditorFocus.shared.onCodeMenu?() }
         NotificationCenter.default.addObserver(self, selector: #selector(commentsChanged), name: CommentsModel.changed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(commentUnset(_:)), name: CommentsModel.unset, object: nil)
         EditorFocus.shared.onLink = { [weak self] in self?.showLinkEditor() }
@@ -683,6 +686,8 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         if let h = box.imageHandle(at: box.convert(p, from: surface)) {
             return .image(id: b.id, handle: h.handle, start: p, w: h.rect.width, aspect: h.aspect, maxW: h.maxWidth)
         }
+        // A table's column edge (inside the box).
+        if let e = box.tableEdge(at: box.convert(p, from: surface)) { return .column(id: b.id, col: e.col, start: p, w: e.width) }
         guard !stacked else { return nil }
         // The top bar (12 high in the web, a bigger target here) and the width handle on the right edge.
         if CGRect(x: f.minX, y: f.minY - 26, width: f.width, height: 34).contains(p) {
@@ -704,6 +709,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
                 switch drag {
                 case let .move(id, _, _, _), let .resize(id, _, _): bringToFront(id)
                 case let .image(_, _, _, w, _, _): imageSent = (.distantPast, w); imageWanted = w
+                case .column: break
                 }
             }
         case .changed:
@@ -717,8 +723,12 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
                 }
                 return
             }
+            if case let .column(id, col, start, w) = drag {
+                boxViews[id]?.previewColumn(col, width: max(w + (p.x - start.x), TableColumns.minWidth))
+                return
+            }
             switch drag {
-            case .image: break
+            case .image, .column: break
             case let .move(id, start, x, y):
                 geometry.moveBox(id, x: max(x + Double(p.x - start.x), 0), y: RuleSnap.y(max(y + Double(p.y - start.y), 0), rules: settings?.rules))
             case let .resize(id, start, w):
@@ -730,7 +740,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
                 lastCommit = Date()
                 switch drag {
                 case let .move(id, _, _, _), let .resize(id, _, _): geometry.commit(id)
-                case .image: break
+                case .image, .column: break
                 }
             }
         case .ended, .cancelled, .failed:
@@ -740,6 +750,8 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             case let .move(id, _, _, _), let .resize(id, _, _): geometry.commit(id)
             case let .image(id, _, _, _, aspect, _):
                 if imageWanted != imageSent.width { boxViews[id]?.resizeImage(width: imageWanted, aspect: aspect) }
+            case let .column(id, col, start, w):
+                if pan.state == .ended { boxViews[id]?.commitColumn(col, width: max(w + (p.x - start.x), TableColumns.minWidth), from: w) } else { boxViews[id]?.previewColumn(col, width: nil) }
             }
             updateToolbar()
         default: break
@@ -942,7 +954,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             return
         }
         if toolbar.superview == nil { addSubview(toolbar) }
-        toolbar.build(palette: palette, maxWidth: stacked ? bounds.width - 16 : .greatestFiniteMagnitude, table: EditorFocus.shared.table != nil)
+        toolbar.build(palette: palette, maxWidth: stacked ? bounds.width - 16 : .greatestFiniteMagnitude, table: EditorFocus.shared.table != nil, code: EditorFocus.shared.codeLanguage != nil)
         let visible = CGRect(x: contentOffset.x, y: contentOffset.y, width: bounds.width, height: max(bounds.height - contentInset.bottom, 100))
         toolbar.isHidden = false
         toolbar.place(over: convert(rect, from: box), visible: visible)
@@ -1305,7 +1317,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     private func runLookIfAsked() {
         if LookData.state == "cursors" { runLookCursors(); return }
         guard !lookDone, UserDefaults.standard.bool(forKey: "previewSignedIn"),
-              let state = LookData.state, ["edit-caret", "ribbon-page-active", "edit-selection", "slash-menu", "edit-new-box", "edit-link", "box-selected", "table-tools", "picks", "block-drop"].contains(state) else { return }
+              let state = LookData.state, ["edit-caret", "ribbon-page-active", "edit-selection", "slash-menu", "edit-new-box", "edit-link", "box-selected", "table-tools", "code-language", "picks", "block-drop"].contains(state) else { return }
         if state == "box-selected" {
             // A box selected as a whole (no caret): the accent outline, as after a click on its top bar.
             guard let view = boxViews.values.first(where: { $0.shownText.contains("Box c") }) else { return }
@@ -1356,6 +1368,13 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
                     DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
                         EditorFocus.shared.run("insertTable", ["rows": 3, "cols": 3, "header": true])
                         if self.stacked { DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { EditorFocus.shared.onTableMenu?() } }
+                    }
+                }
+                if state == "code-language" {
+                    // "Box c" turned into a code block, the caret in it, the language menu open (the web's select).
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                        EditorFocus.shared.run("toggleCodeBlock")
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { EditorFocus.shared.onCodeMenu?() }
                     }
                 }
                 if state == "picks" {
