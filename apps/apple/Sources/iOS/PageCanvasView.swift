@@ -480,6 +480,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             maxX = max(maxX, frame.maxX)
             maxY = max(maxY, frame.maxY)
         }
+        PageBottom.y = stacked ? nil : Double(maxY - oy)
         surface.separators = separators
         surface.separatorColor = palette.border
         surface.separatorInset = 20

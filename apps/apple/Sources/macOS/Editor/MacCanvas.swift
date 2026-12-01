@@ -568,6 +568,7 @@ final class MacCanvasView: NSView {
             let ka = key(a), kb = key(b)
             return ka < kb ? .orderedAscending : (ka > kb ? .orderedDescending : .orderedSame)
         }, context: nil)
+        PageBottom.y = Double(maxY - oy)
         let vis = visible
         let size = CGSize(width: max(maxX + 240, vis.width), height: max(maxY + 320, oy + 320, vis.height))
         if surface.frame.size != size { surface.setFrameSize(size) }

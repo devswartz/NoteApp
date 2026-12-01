@@ -1,0 +1,124 @@
+import SwiftUI
+import UniformTypeIdentifiers
+#if canImport(UIKit)
+import UIKit
+#else
+import AppKit
+#endif
+
+// "Import Markdown…" (the page menu; the web's `importMarkdownFiles`, src/editor/exportPage.ts): pick .md/.markdown/.txt
+// files, each becomes one new text box under the others (core `LivePage.importMarkdownFile`); the first file's "# Title"
+// names a page that has no title. Toast "Imported <file name>".
+
+/// Where the lowest box of the open page ends, in page px (the canvases set it as they lay out; nil: not known, e.g. the
+/// phone's stacked page). The core can't measure text, so the import asks for the box to go 24 px below this.
+enum PageBottom {
+    static var y: Double?
+}
+
+struct MarkdownFile {
+    let name: String
+    let text: String
+}
+
+enum MarkdownPicker {
+    static let types: [UTType] = [UTType(filenameExtension: "md"), UTType(filenameExtension: "markdown"), .plainText].compactMap { $0 }
+
+    /// The text of a picked file: UTF-8 (a BOM is dropped), else whatever Foundation can read.
+    static func read(_ url: URL) -> MarkdownFile? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        let text = String(data: data, encoding: .utf8) ?? String(decoding: data, as: UTF8.self)
+        return MarkdownFile(name: url.lastPathComponent, text: text.hasPrefix("\u{FEFF}") ? String(text.dropFirst()) : text)
+    }
+
+    #if canImport(UIKit)
+    private static var current: PickerDelegate?
+
+    private final class PickerDelegate: NSObject, UIDocumentPickerDelegate {
+        let done: ([MarkdownFile]) -> Void
+        init(done: @escaping ([MarkdownFile]) -> Void) { self.done = done }
+        func documentPicker(_ controller: UIDocumentPickerViewController, didPickDocumentsAt urls: [URL]) {
+            MarkdownPicker.current = nil
+            done(urls.compactMap { MarkdownPicker.read($0) })
+        }
+        func documentPickerWasCancelled(_ controller: UIDocumentPickerViewController) { MarkdownPicker.current = nil }
+    }
+
+    static func pick(_ done: @escaping ([MarkdownFile]) -> Void) {
+        guard let top = FileExport.topViewController() else { return }
+        let picker = UIDocumentPickerViewController(forOpeningContentTypes: types, asCopy: true)
+        picker.allowsMultipleSelection = true
+        let delegate = PickerDelegate(done: done)
+        current = delegate
+        picker.delegate = delegate
+        top.present(picker, animated: true)
+    }
+    #else
+    static func pick(_ done: @escaping ([MarkdownFile]) -> Void) {
+        let panel = NSOpenPanel()
+        panel.allowsMultipleSelection = true
+        panel.canChooseDirectories = false
+        panel.allowedContentTypes = types
+        panel.begin { response in
+            guard response == .OK else { return }
+            done(panel.urls.compactMap { read($0) })
+        }
+    }
+    #endif
+}
+
+private final class ImportResult {
+    var title: String?
+    var boxId: String?
+}
+
+extension Shell {
+    /// Pick Markdown files and add each to the open page.
+    func importMarkdown(_ session: SessionModel) {
+        menu = nil
+        guard !session.preview, let live = openLive else {
+            notYet("Import")
+            return
+        }
+        if session.workspace?.role == "viewer" {
+            say("You can only view this workspace.")
+            return
+        }
+        MarkdownPicker.pick { [weak self, weak live] files in
+            guard let self, let live, !files.isEmpty else { return }
+            self.importNext(files, 0, live, session)
+        }
+    }
+
+    private func importNext(_ files: [MarkdownFile], _ i: Int, _ live: LivePageModel, _ session: SessionModel) {
+        guard i < files.count, openLive === live else { return }
+        let file = files[i]
+        let id = live.pageId
+        let untitled = i == 0 && (session.tree?.pages.first { $0.id == id }?.title ?? "").isEmpty
+        // The first file goes under the lowest box as measured; later ones let the core place them (the page has not been laid
+        // out again yet).
+        let y = i == 0 ? PageBottom.y.map { $0 + 24 } : nil
+        let out = ImportResult()
+        live.boxCall({ page in
+            let r = try page.importMarkdownFile(markdown: file.text, namePage: untitled, y: y)
+            out.title = r.title
+            out.boxId = r.boxId
+        }) { [weak self, weak live] err in
+            guard let self else { return }
+            if let err {
+                self.say(SessionModel.plainMessage(err))
+                return
+            }
+            if let title = out.title {
+                session.changeTree({ core, _ -> Void in try core.renamePage(pageId: id, title: title) }) { _ in }
+            }
+            self.say(out.boxId == nil ? "There is nothing to import in \(file.name)." : "Imported \(file.name)")
+            guard let live else { return }
+            // The next file after the page has shown this one (so the core's "below the lowest box" includes it).
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self, weak live] in
+                guard let self, let live else { return }
+                self.importNext(files, i + 1, live, session)
+            }
+        }
+    }
+}

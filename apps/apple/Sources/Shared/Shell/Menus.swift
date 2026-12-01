@@ -508,7 +508,7 @@ struct MenuLayer: View {
             MenuItem(palette: p, title: "Export as PDF…", icon: "file-down") { shell.exportPDF(session) }
             MenuItem(palette: p, title: "Print", icon: "printer", hint: "Ctrl+P") { shell.printPage(session) }
             MenuItem(palette: p, title: "Print page colour") { shell.printPage(session, colour: true) }
-            MenuItem(palette: p, title: "Import Markdown…", icon: "file-up") { shell.notYet("Import") }
+            MenuItem(palette: p, title: "Import Markdown…", icon: "file-up") { shell.importMarkdown(session) }
             MenuSeparator(palette: p)
             }
             HStack(spacing: 2) {
