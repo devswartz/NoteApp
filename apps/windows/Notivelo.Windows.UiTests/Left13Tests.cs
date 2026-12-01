@@ -80,4 +80,16 @@ public class Left13Tests
         FlaUI.Core.Input.Mouse.Click(new System.Drawing.Point((int)(r.Right - 30 * scale), (int)(r.Top + 14 * scale)));
         AppHost.Wait(() => h.A.Media("copies") == "1" ? "x" : null, "the Copy click to count; status: " + h.A.Status);
     });
+
+    [Fact]
+    public void A_team_changes_colour_from_its_dot() => AppHost.Run(nameof(A_team_changes_colour_from_its_dot), h =>
+    {
+        Press(h, "rail-workspace");
+        Press(h, "menu-workspace-settings");
+        Press(h, "settings-section-ws-teams");
+        Find(h, "team-row-staff");
+        Press(h, "team-color-staff");
+        Press(h, "team-color-staff-22c55e");
+        AppHost.Wait(() => (Find(h, "team-row-staff").Properties.Name.ValueOrDefault ?? "").Contains("#22c55e") ? "x" : null, "the new team colour");
+    });
 }

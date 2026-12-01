@@ -87,6 +87,13 @@ internal sealed partial class CoreNotesSource
         return err;
     }
 
+    public async Task<string?> RecolorTeam(string teamId, string color)
+    {
+        var err = await Do(c => { c.RecolorTeam(teamId, color); return null; });
+        if (err is null) await LoadTeams();
+        return err;
+    }
+
     public async Task<string?> DeleteTeam(string teamId)
     {
         var err = await Do(c => { c.DeleteTeam(teamId); return null; });
