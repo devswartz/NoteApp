@@ -871,6 +871,7 @@ internal sealed partial class BoxTextView : UserControl
             }
         }
 
+        DrawSpell(ds);
         DrawIme(ds, r);
         if (ShowSelection || (_focused && _caretOn)) DrawCaret(ds, r);
         DrawRemoteCarets(ds, r);
