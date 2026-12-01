@@ -175,12 +175,14 @@ struct AppLockOverlay: ViewModifier {
     private var cover: some View {
         let p = theme.chrome
         let method = AppLock.method ?? "Passcode"
+        // "Unlock with Touch ID", but "with your password" (the Mac without Touch ID) or "your passcode".
+        let how = method == "Password" || method == "Passcode" ? "your " + method.lowercased() : method
         return ZStack {
             p.bg.color.ignoresSafeArea()
             VStack(spacing: 10) {
                 Icon("lock", 30, p.textMuted.color)
                 Text("Notivelo is locked").font(.web(20, 650)).foregroundStyle(p.text.color)
-                Text("Unlock with \(method) to continue.").font(.web(14)).foregroundStyle(p.textMuted.color)
+                Text("Unlock with \(how) to continue.").font(.web(14)).foregroundStyle(p.textMuted.color)
                 if let error = lock.error {
                     Text(error).font(.web(12.5)).foregroundStyle(p.danger.color).multilineTextAlignment(.center).frame(maxWidth: 300)
                 }
