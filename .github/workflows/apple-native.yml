@@ -387,11 +387,22 @@ jobs:
       - name: iPad typing screenshots
         if: env.CHECKS == 'true'
         continue-on-error: true
-        timeout-minutes: 20
+        timeout-minutes: 12
         run: |
+          # The scroll test just ran: stop every simulator first, and boot without `bootstatus -b`, which hung here for 11+ minutes
+          # (no screenshot was ever taken). Wait for the Booted state with a limit instead.
+          xcrun simctl shutdown all || true
           UDID="$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPad Pro"))][0].udid')"
           [ -n "$UDID" ] && [ "$UDID" != null ] || { echo "::warning::no iPad simulator"; exit 0; }
-          xcrun simctl boot "$UDID" && xcrun simctl bootstatus "$UDID" -b > /dev/null
+          xcrun simctl boot "$UDID" || true
+          state=""
+          for _ in $(seq 1 60); do
+            state="$(xcrun simctl list devices -j | jq -r --arg u "$UDID" '[.devices[][] | select(.udid == $u)][0].state')"
+            [ "$state" = Booted ] && break
+            sleep 3
+          done
+          [ "$state" = Booted ] || { echo "::warning::the iPad simulator did not boot ($state)"; exit 0; }
+          sleep 10
           xcrun simctl ui "$UDID" appearance light
           xcrun simctl install "$UDID" "$RUNNER_TEMP/dd-ios/Build/Products/Debug-iphonesimulator/Notivelo.app"
           mkdir -p "$RUNNER_TEMP/shots"
