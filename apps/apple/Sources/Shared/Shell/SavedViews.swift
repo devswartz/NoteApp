@@ -71,7 +71,9 @@ struct ViewQuery: Equatable {
         teams = Set(pick("teamId"))
         notebooks = Set(pick("notebookId"))
         sections = Set(pick("sectionId"))
-        for (key, kind) in [("assignee", TaskFilterKind.assignee), ("priority", .priority), ("source", .source), ("teamId", .team), ("notebookId", .notebook), ("sectionId", .section)]
+        let picks: [(String, TaskFilterKind)] = [("assignee", .assignee), ("priority", .priority), ("source", .source), ("teamId", .team),
+                                                  ("notebookId", .notebook), ("sectionId", .section)]
+        for (key, kind) in picks
         where ((f[key] as? [String: Any])?["not"] as? Bool) == true && hasValues(kind) { negated.insert(kind) }
         tags = Set((f["tagsAny"] as? [String]) ?? [])
         noTags = Set((f["tagsNone"] as? [String]) ?? [])
