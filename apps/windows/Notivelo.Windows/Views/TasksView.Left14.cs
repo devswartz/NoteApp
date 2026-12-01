@@ -49,6 +49,14 @@ internal sealed partial class TasksView
                     Get = () => s.Priority.Select(p => p.ToString()).ToList(), Set = v => { s.Priority = v.Select(int.Parse).ToHashSet(); Apply(); }, Not = () => s.PriorityNot, SetNot = v => { s.PriorityNot = v; if (s.Priority.Count > 0) Apply(); },
                 });
                 return true;
+            case "Source":
+                FilterPopover.Show(Host.Overlay, anchor, new FilterPopoverSpec
+                {
+                    Id = "menu-source",
+                    Options = new List<PopOption> { new("notes", "On pages", Id: "menu-source-notes"), new("standalone", "Standalone", Id: "menu-source-standalone") },
+                    Get = () => s.Source, Set = v => { s.Source = v.ToHashSet(); Apply(); }, Not = () => s.SourceNot, SetNot = v => { s.SourceNot = v; if (s.Source.Count > 0) Apply(); },
+                });
+                return true;
             case "Assignee":
                 _ = ShowAssigneePopover(anchor);   // a failure is shown as a toast inside
                 return true;

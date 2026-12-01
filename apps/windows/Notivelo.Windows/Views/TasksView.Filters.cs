@@ -305,9 +305,7 @@ internal sealed partial class TasksView
                 items.Add(MenuEntry.Label("Due"));
                 foreach (var d in Enum.GetValues<TaskDueFilter>()) items.Add(Pick(TaskViewState.DueLabel(d), s.Due == d, () => s.Due = d, "menu-due-" + d.ToString().ToLowerInvariant()));
                 items.Add(MenuEntry.Sep());
-                items.Add(MenuEntry.Label("Source"));
-                items.Add(Pick("On pages", s.Source.Contains("notes"), () => TaskViewState.Toggle(s.Source, "notes"), "menu-source-notes"));
-                items.Add(Pick("Standalone", s.Source.Contains("standalone"), () => TaskViewState.Toggle(s.Source, "standalone"), "menu-source-standalone"));
+                items.Add(new MenuEntry("Source", "chevron-right", () => ShowPopover("Source", anchor), Id: "menu-more-source"));
                 break;
             case "Clear filters":
                 FilterPopover.Close(); s.ClearAll(); Apply();

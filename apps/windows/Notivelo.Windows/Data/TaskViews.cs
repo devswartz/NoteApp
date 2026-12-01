@@ -35,6 +35,7 @@ public sealed class TaskViewState
     public bool AssigneeNot { get; set; }
     public bool TeamNot { get; set; }
     public bool PriorityNot { get; set; }
+    public bool SourceNot { get; set; }
     public TaskDueFilter Due { get; set; } = TaskDueFilter.Any;
     /// <summary>notes, standalone.</summary>
     public HashSet<string> Source { get; set; } = new();
@@ -71,7 +72,7 @@ public sealed class TaskViewState
             case "team": Teams = new(); TeamNot = false; break;
             case "priority": Priority = new(); PriorityNot = false; break;
             case "due": Due = TaskDueFilter.Any; break;
-            case "source": Source = new(); break;
+            case "source": Source = new(); SourceNot = false; break;
         }
     }
 
@@ -123,7 +124,7 @@ public sealed class TaskViewState
             "due" => new[] { DueLabel(Due) },
             _ => Source.OrderBy(s => s).Select(s => s == "notes" ? "On pages" : "Standalone"),
         };
-        var not = kind switch { "assignee" => AssigneeNot, "team" => TeamNot, "priority" => PriorityNot, _ => false };
+        var not = kind switch { "assignee" => AssigneeNot, "team" => TeamNot, "priority" => PriorityNot, "source" => SourceNot, _ => false };
         return KindLabel(kind) + (not ? " is not " : ": ") + string.Join(", ", values);
     }
 }
@@ -185,7 +186,7 @@ public static class TaskViewLogic
                 case TaskDueFilter.Week: if (t.Due is not { } w || string.CompareOrdinal(w, weekEnd) > 0) return false; break;
                 case TaskDueFilter.None: if (t.Due is not null) return false; break;
             }
-            if (s.Source.Count > 0 && !s.Source.Any(v => v == "notes" ? t.PageId is not null : t.PageId is null)) return false;
+            if (s.Source.Count > 0 && s.Source.Any(v => v == "notes" ? t.PageId is not null : t.PageId is null) == s.SourceNot) return false;
             if (s.Tags.Count > 0 && !t.TagIds.Any(s.Tags.Contains)) return false;
             if (s.Teams.Count > 0)
             {
