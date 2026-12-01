@@ -86,18 +86,68 @@ extension Shell {
         }
         MarkdownPicker.pick { [weak self, weak live] files in
             guard let self, let live, !files.isEmpty else { return }
-            self.importNext(files, 0, live, session)
+            self.importNext(files, 0, live, session, fresh: false)
         }
     }
 
-    private func importNext(_ files: [MarkdownFile], _ i: Int, _ live: LivePageModel, _ session: SessionModel) {
+    /// The Notes ribbon's Import > "Markdown filesâ€¦" (the web's NotesRibbon `importMarkdown`): pick the files, make an untitled
+    /// page in the section, open it and import them once it is live.
+    func importMarkdownToNewPage(in sectionId: String?, _ session: SessionModel) {
+        menu = nil
+        guard let sectionId, !sectionId.isEmpty else {
+            say("Create a notebook first")
+            return
+        }
+        if session.preview {
+            notYet("Import")
+            return
+        }
+        guard session.canEditTree else {
+            say("You can only view this workspace.")
+            return
+        }
+        MarkdownPicker.pick { [weak self] files in
+            guard let self, !files.isEmpty else { return }
+            session.changeTree({ core, _ -> String in
+                try core.createPage(sectionId: sectionId, title: nil)
+            }) { [weak self] (result: Result<String, Error>) in
+                guard let self else { return }
+                switch result {
+                case let .success(id):
+                    self.expanded.insert(sectionId)
+                    self.open(page: id)
+                    self.importWhenOpen(id, files, session, tries: 0)
+                case let .failure(e):
+                    self.say(SessionModel.plainMessage(e))
+                }
+            }
+        }
+    }
+
+    /// Wait (up to 15 s) for the new page to be on screen and live, then import into it.
+    private func importWhenOpen(_ id: String, _ files: [MarkdownFile], _ session: SessionModel, tries: Int) {
+        if let live = openLive, live.pageId == id, live.state == .live {
+            importNext(files, 0, live, session, fresh: true)
+            return
+        }
+        guard tries < 60 else {
+            say("Couldnâ€™t import: the page didnâ€™t open.")
+            return
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { [weak self] in
+            self?.importWhenOpen(id, files, session, tries: tries + 1)
+        }
+    }
+
+    private func importNext(_ files: [MarkdownFile], _ i: Int, _ live: LivePageModel, _ session: SessionModel, fresh: Bool) {
         guard i < files.count, openLive === live else { return }
         let file = files[i]
         let id = live.pageId
         let untitled = i == 0 && (session.tree?.pages.first { $0.id == id }?.title ?? "").isEmpty
         // The first file goes under the lowest box as measured; later ones let the core place them (the page has not been laid
         // out again yet).
-        let y = i == 0 ? PageBottom.y.map { $0 + 24 } : nil
+        // A page made for the import is empty: the core places the box (the measured bottom may still be the last page's).
+        let y = i == 0 && !fresh ? PageBottom.y.map { $0 + 24 } : nil
         let out = ImportResult()
         live.boxCall({ page in
             let r = try page.importMarkdownFile(markdown: file.text, namePage: untitled, y: y)
@@ -117,7 +167,7 @@ extension Shell {
             // The next file after the page has shown this one (so the core's "below the lowest box" includes it).
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { [weak self, weak live] in
                 guard let self, let live else { return }
-                self.importNext(files, i + 1, live, session)
+                self.importNext(files, i + 1, live, session, fresh: fresh)
             }
         }
     }
