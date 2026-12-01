@@ -1,4 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <!-- The Store identity (name, publisher, display name) lives in Notivelo.Identity.props only. -->
+  <Import Project="..\Notivelo.Identity.props" />
   <PropertyGroup>
     <OutputType>WinExe</OutputType>
     <TargetFramework>net8.0-windows10.0.19041.0</TargetFramework>
@@ -44,6 +46,28 @@
   <PropertyGroup Condition="'$(Platform)' != 'ARM64'">
     <RuntimeIdentifier>win-x64</RuntimeIdentifier>
   </PropertyGroup>
+
+  <!-- The package manifest is generated from Package.appxmanifest.template + Notivelo.Identity.props into obj/generated (the file the packaging reads), so the identity
+       is not repeated in the manifest. -->
+  <PropertyGroup>
+    <NvManifestDir>$(MSBuildProjectDirectory)\obj\generated\</NvManifestDir>
+    <NvManifestPath>$(NvManifestDir)Package.appxmanifest</NvManifestPath>
+  </PropertyGroup>
+  <ItemGroup>
+    <AppxManifest Include="$(NvManifestPath)">
+      <SubType>Designer</SubType>
+    </AppxManifest>
+  </ItemGroup>
+  <Target Name="NvGenerateManifest" BeforeTargets="PrepareForBuild;_ValidatePresenceOfAppxManifestItems">
+    <PropertyGroup>
+      <_NvPublisher>$(NvPublisher)</_NvPublisher>
+      <_NvPublisher Condition="'$(NvUnsignedSideload)' == 'true'">$(NvPublisher), $(NvUnsignedPublisherOid)</_NvPublisher>
+      <_NvManifestText>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)Package.appxmanifest.template').Replace('@@IDENTITY_NAME@@', '$(NvIdentityName)').Replace('@@PUBLISHER@@', '$(_NvPublisher)').Replace('@@PUBLISHER_DISPLAY_NAME@@', '$(NvPublisherDisplayName)'))</_NvManifestText>
+    </PropertyGroup>
+    <MakeDir Directories="$(NvManifestDir)" />
+    <WriteLinesToFile File="$(NvManifestPath)" Lines="$([MSBuild]::Escape('$(_NvManifestText)'))" Overwrite="true" WriteOnlyWhenDifferent="true" />
+    <Message Importance="high" Text="Package identity: $(NvIdentityName) / $(_NvPublisher)" />
+  </Target>
 
   <ItemGroup>
     <Manifest Include="$(ApplicationManifest)" />

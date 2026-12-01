@@ -1,0 +1,13 @@
+<Project>
+  <!-- The Microsoft Store identity of the Windows app, in ONE place. Package.appxmanifest.template gets these through the build
+       (Notivelo.Windows.csproj, target NvGenerateManifest). Values are Partner Center's "Product identity" for the reserved name Notivelo.
+       They are not secrets. Store submission and WNS push use the same package family; nothing else in the repo repeats them. -->
+  <PropertyGroup>
+    <NvIdentityName>DevonSwartzentruber.Notivelo</NvIdentityName>
+    <NvPublisher>CN=47C1457D-FBF6-4F10-92B4-7A37AB47374C</NvPublisher>
+    <NvPublisherDisplayName>Devon Swartzentruber</NvPublisherDisplayName>
+    <!-- CI's unsigned sideload packages (-p:NvUnsignedSideload=true) append this OID to the Publisher so Windows 11 accepts them unsigned (SIDELOAD.md).
+         Never set for a package that goes to the Store or gets signed. -->
+    <NvUnsignedPublisherOid>OID.2.25.311729368913984317654407730594956997722=1</NvUnsignedPublisherOid>
+  </PropertyGroup>
+</Project>

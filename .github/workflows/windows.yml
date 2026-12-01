@@ -76,25 +76,18 @@ jobs:
         run: dotnet build apps/windows/Notivelo.Windows.sln -c Release -p:Platform=ARM64
 
       # Sideloadable without a certificate: Windows 11 installs an unsigned package with `Add-AppxPackage -AllowUnsigned` only when the manifest
-      # Publisher carries the OID below. Patched here, in the CI checkout only; the committed manifest keeps Publisher="CN=Notivelo Dev".
-      # See apps/windows/SIDELOAD.md.
-      - name: Make the manifest Publisher accept unsigned installs (CI only)
-        run: |
-          m=apps/windows/Notivelo.Windows/Package.appxmanifest
-          sed -i 's|Publisher="CN=Notivelo Dev"|Publisher="CN=Notivelo Dev, OID.2.25.311729368913984317654407730594956997722=1"|' "$m"
-          grep -n '<Identity' "$m"
-          grep -q 'OID.2.25.311729368913984317654407730594956997722=1' "$m"
-
+      # Publisher carries an OID. The build adds it when -p:NvUnsignedSideload=true (apps/windows/Notivelo.Identity.props holds the identity and the OID;
+      # the manifest is generated from Package.appxmanifest.template). The packages are NOT signed, so the Publisher needs no certificate. See apps/windows/SIDELOAD.md.
       - name: Package MSIX (x64, unsigned)
         run: >
           dotnet build apps/windows/Notivelo.Windows/Notivelo.Windows.csproj -c Release -p:Platform=x64
-          -p:GenerateAppxPackageOnBuild=true -p:AppxPackageSigningEnabled=false
+          -p:GenerateAppxPackageOnBuild=true -p:AppxPackageSigningEnabled=false -p:NvUnsignedSideload=true
           -p:AppxPackageDir="$GITHUB_WORKSPACE/msix/x64/"
 
       - name: Package MSIX (arm64, unsigned)
         run: >
           dotnet build apps/windows/Notivelo.Windows/Notivelo.Windows.csproj -c Release -p:Platform=ARM64
-          -p:GenerateAppxPackageOnBuild=true -p:AppxPackageSigningEnabled=false
+          -p:GenerateAppxPackageOnBuild=true -p:AppxPackageSigningEnabled=false -p:NvUnsignedSideload=true
           -p:AppxPackageDir="$GITHUB_WORKSPACE/msix/arm64/"
 
       - uses: actions/upload-artifact@v4
