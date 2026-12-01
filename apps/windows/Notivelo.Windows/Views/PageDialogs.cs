@@ -15,7 +15,7 @@ public enum LockMode { SetPassword, ChangePassword, LockPage, RemoveLock }
 
 /// <summary>The page-tool dialogs on the overlay (Apple's Sheets.swift / IconPicker.swift / Export.swift): version history, share, lock, page icon, Markdown export.
 /// Each is a card named for UI Automation (a StackPanel with a Name, since a Border has no peer) and fetches through the source off the UI thread.</summary>
-internal static class PageDialogs
+internal static partial class PageDialogs
 {
     internal static Brush Br(OverlayHost o, string k) => ThemeBrushes.Get(k, o);
 

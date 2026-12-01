@@ -8,7 +8,7 @@ namespace Notivelo.Windows.Views;
 
 // Settings > Security > Locked notes (the web's LockedNotesSettings): the locked-notes password (create, change), this device's status with Lock now, and the devices
 // that unlock with biometrics (remove). Biometrics are left out, as on the web when a device has none: Windows Hello needs the app registered as a unlock device
-// (Devon). Reset with the sign-in password and a code has no core call yet.
+// (Devon). Reset with the sign-in password and an emailed code is the "Forgot it?" row (left14).
 internal sealed partial class SettingsView
 {
     private FrameworkElement LockedNotesCard()
@@ -43,6 +43,9 @@ internal sealed partial class SettingsView
                     };
                 }
                 body.Children.Add(RowOf("Status on this device", PageToolRules.StatusLine(info.Unlocked), "settings-locked-status", lockNow));
+                var reset = Dialogs.Btn(_h(), "Reset...", false, id: "settings-locked-reset");
+                reset.Click += (_, _) => PageDialogs.LockReset(Host!);
+                body.Children.Add(RowOf("Forgot it?", Notivelo.Windows.Text.LockResetRules.SettingsLine, "settings-locked-reset-line", reset));
             }
             if (info.Devices is { Count: > 0 } devices)
             {
