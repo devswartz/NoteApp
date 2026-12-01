@@ -301,6 +301,7 @@ public class LookShots
         });
         Step("code-language", () =>   // left16: a code block in box a with the language menu open (the web's .code-lang select)
         {
+            Invoke("page-row-canvas"); Settle(900);
             h.A.Focus(); h.Chord(CONTROL, END); h.Press(ENTER); h.Type("``` "); h.Type("let x = 1;");
             AppHost.Wait(() => h.A.State.Block == "codeBlock" ? "x" : null, "a code block");
             var r = h.A.Bounds; var scale = r.Width / 420.0;
@@ -310,6 +311,7 @@ public class LookShots
         });
         Step("rule-grid", () =>   // left16: the rule-line grid on the canvas page, text on the 28 pt lines
         {
+            Invoke("page-row-canvas"); Settle(900);
             Invoke("ribbon-rule-lines"); Invoke("rule-lines-grid"); Settle(900); Snap("rule-grid");
             Invoke("ribbon-rule-lines"); Invoke("rule-lines-lines"); Settle(900); Snap("rule-lines");
             Invoke("ribbon-rule-lines"); Invoke("rule-lines-none"); Settle(300);
