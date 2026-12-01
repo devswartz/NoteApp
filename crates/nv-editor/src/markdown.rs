@@ -39,7 +39,27 @@ pub fn split_title(md: &str) -> (Option<String>, String) {
 pub fn parse(md: &str) -> Vec<Node> {
     let text = md.strip_prefix('\u{feff}').unwrap_or(md);
     let text = text.replace("\r\n", "\n").replace('\r', "\n");
-    let lines: Vec<String> = text.split('\n').map(expand_tabs).collect();
+    // Tabs in leading space and after markers become spaces, except inside a fenced code block.
+    let mut lines: Vec<String> = Vec::new();
+    let mut open: Option<(char, usize)> = None;
+    for raw in text.split('\n') {
+        let e = expand_tabs(raw);
+        match open {
+            None => {
+                open = fence(&e).map(|(c, n, _)| (c, n));
+                lines.push(e);
+            }
+            Some((c, n)) => {
+                let t = e.trim();
+                if indent(&e) <= 3 && t.len() >= n && t.chars().all(|x| x == c) {
+                    open = None;
+                    lines.push(e);
+                } else {
+                    lines.push(raw.to_string());
+                }
+            }
+        }
+    }
     let mut blocks = blocks(&lines);
     if blocks.is_empty() {
         blocks.push(Node::el("paragraph", vec![]));
@@ -304,8 +324,7 @@ impl Drop for Deep {
 
 fn blocks(lines: &[String]) -> Vec<Node> {
     let Some(_guard) = Deep::enter() else {
-        let text = lines.join("\n");
-        return vec![Node::el("paragraph", vec![Node::text(text.trim(), vec![])])];
+        return text_blocks("paragraph", 0, &lines.join("\n"));
     };
     let mut out = Vec::new();
     let mut i = 0;
@@ -648,8 +667,11 @@ fn flanks(chars: &[char], a: usize, b: usize) -> (bool, bool) {
 }
 
 /// Find the closer of an emphasis opener whose content starts at `from`: (start of closer, length used).
-fn closer(chars: &[char], from: usize, c: char, k: usize) -> Option<usize> {
+/// The closer's start, and whether the scan pushed an inner opener (only a scan that did not is
+/// safe to remember as failed).
+fn closer(chars: &[char], from: usize, c: char, k: usize) -> (Option<usize>, bool) {
     let mut stack: Vec<usize> = Vec::new();
+    let mut pushed = false;
     let mut j = from;
     while j < chars.len() {
         match chars[j] {
@@ -675,20 +697,22 @@ fn closer(chars: &[char], from: usize, c: char, k: usize) -> Option<usize> {
                         }
                     }
                     if left >= k {
-                        return Some(j + used);
+                        return (Some(j + used), pushed);
                     }
                     if left > 0 && open {
                         stack.push(left);
+                        pushed = true;
                     }
                 } else if open {
                     stack.push(len);
+                    pushed = true;
                 }
                 j += len;
             }
             _ => j += 1,
         }
     }
-    None
+    (None, pushed)
 }
 
 /// The matching `]` of the `[` at `i`.
@@ -805,6 +829,10 @@ fn inl(chars: &[char], marks: &[Mark], out: &mut Vec<Node>) {
     };
     // Delimiters (char, length) that found no closer: later ones of the same kind won't either.
     let mut no_closer: Vec<(char, usize)> = Vec::new();
+    let mut spent = 0usize;
+    // No `]` after a `[` that found none, and no `>` after a `<` that found none, means none later.
+    let mut no_bracket = false;
+    let mut no_gt = false;
     let in_link = marks.iter().any(|m| m.kind == "link");
     let mut plain = String::new();
     let mut i = 0;
@@ -855,7 +883,13 @@ fn inl(chars: &[char], marks: &[Mark], out: &mut Vec<Node>) {
                 let image = c == '!' && chars.get(i + 1) == Some(&'[');
                 let open = if image { i + 1 } else { i };
                 if c == '[' || image {
-                    if let Some(close) = bracket_end(chars, open) {
+                    let close_at = if no_bracket {
+                        None
+                    } else {
+                        bracket_end(chars, open)
+                    };
+                    no_bracket |= close_at.is_none();
+                    if let Some(close) = close_at {
                         if chars.get(close + 1) == Some(&'(') {
                             if let Some((url, title, end)) = destination(chars, close + 1) {
                                 let label = &chars[open + 1..close];
@@ -894,7 +928,12 @@ fn inl(chars: &[char], marks: &[Mark], out: &mut Vec<Node>) {
                 i += 1;
             }
             '<' => {
-                let end = chars[i..].iter().position(|x| *x == '>').map(|p| i + p);
+                let end = if no_gt {
+                    None
+                } else {
+                    chars[i..].iter().position(|x| *x == '>').map(|p| i + p)
+                };
+                no_gt |= end.is_none();
                 let inner: Option<String> = end.map(|e| chars[i + 1..e].iter().collect());
                 let url = inner.as_deref().filter(|s| {
                     !s.is_empty()
@@ -945,14 +984,17 @@ fn inl(chars: &[char], marks: &[Mark], out: &mut Vec<Node>) {
                 };
                 if open && k > 0 {
                     let start = i + n;
-                    let found = if no_closer.contains(&(c, k)) {
+                    // A scan costs the rest of the text; past a budget, stop looking (plain text).
+                    let found = if no_closer.contains(&(c, k)) || spent > 64 * chars.len() + 4096 {
                         None
                     } else {
-                        closer(chars, start, c, k)
+                        spent += chars.len() - start;
+                        let (f, pushed) = closer(chars, start, c, k);
+                        if f.is_none() && !pushed {
+                            no_closer.push((c, k));
+                        }
+                        f
                     };
-                    if found.is_none() {
-                        no_closer.push((c, k));
-                    }
                     if let Some(cl) = found {
                         let lead = n - k;
                         plain.extend(std::iter::repeat_n(c, lead));
@@ -1324,5 +1366,37 @@ mod review_fixes {
         assert_eq!(b[0].text_content(), "Ünï");
         assert!(b[1].text_content().contains("\\€"));
         assert_eq!(b[2].kind, "table");
+    }
+}
+
+#[cfg(test)]
+mod final_review {
+    use super::*;
+    #[test]
+    fn emphasis_after_an_unmatched_opener() {
+        let b = parse("*a *b* c");
+        assert!(b[0]
+            .content
+            .iter()
+            .any(|n| n.text == "b" && !n.marks.is_empty()));
+        let b = parse("**a **b** c");
+        assert!(b[0]
+            .content
+            .iter()
+            .any(|n| n.text == "b" && !n.marks.is_empty()));
+    }
+    #[test]
+    fn tabs_inside_fences_stay() {
+        let b = parse("```\n\tx\n```\n-\ty");
+        assert_eq!(b[0].text_content(), "\tx");
+        assert_eq!(b[1].kind, "bulletList");
+    }
+    #[test]
+    fn unmatched_openers_are_linear_enough() {
+        let t = std::time::Instant::now();
+        for s in ["[".repeat(50000), "<".repeat(50000), "*a ".repeat(50000)] {
+            let _ = parse(&s);
+        }
+        assert!(t.elapsed().as_millis() < 2000, "{:?}", t.elapsed());
     }
 }

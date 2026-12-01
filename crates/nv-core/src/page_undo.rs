@@ -155,7 +155,13 @@ impl LivePage {
         let mut changed = false;
         for k in order {
             let (m, _) = &members[k];
-            changed |= if undo { m.undo() } else { m.redo() };
+            let did = if undo { m.undo() } else { m.redo() };
+            changed |= did;
+            if !did {
+                // Part of the link went through: it cannot be replayed as one step.
+                links.remove(i);
+                return Some(changed);
+            }
             // The step now sits on the other stack, with a new stamp.
             if let Some(st) = m.page_top(!undo) {
                 links[i].members[k].1 = st;

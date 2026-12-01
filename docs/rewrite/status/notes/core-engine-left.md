@@ -5,7 +5,7 @@ For the Apple, Windows and Android sessions. All additive: new calls and two new
 `crates/nv-editor/src/markdown.rs`; uniffi: `crates/nv-core/src/markdown_import.rs`,
 `box_clipboard.rs` (`importMarkdownFile`), `editor_session.rs`, `page_undo.rs`. Tests: unit tests in
 `markdown.rs`; `crates/nv-core/tests/box_clipboard.rs`, `editor_session.rs`, `page_undo.rs`.
-Free functions live on the generated static class in C# (as `StepAfter` does).
+Free functions live on the generated static class in C# (`N.NvCore.SplitMarkdownTitle`, `N.NvCore.MarkdownToContentJson`, `N.NvCore.MergeBlockSlices`; the Windows app already calls `N.NvCore.NewBoxId`).
 
 ## 1. Import Markdown
 
@@ -62,7 +62,7 @@ C#:
 ```csharp
 var r = live.ImportMarkdownFile(text, first && string.IsNullOrEmpty(title), bottom + 24);
 if (r.title is { } t) core.RenamePage(/* ... */ t);
-var parts = NotiveloCoreMethods.SplitMarkdownTitle(text);
+var parts = N.NvCore.SplitMarkdownTitle(text);
 session.InsertMarkdown("- [ ] one\n- [x] two");
 ```
 
