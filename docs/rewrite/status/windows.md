@@ -2,6 +2,25 @@
 
 Newest first. The overseeing session folds this into `docs/rewrite/STATUS.md`.
 
+## 2026-12-01: left21: taskbar badge, Share target, print temp cleanup (branch `rewrite/windows-left21`, from `rewrite/native` d859497)
+
+Not merged; pushed. No UI driven on this PC; CI builds and runs the FlaUI tests. The XAML-free rules (badge, share, print temp: 25 tests; the share rules were later reverted with the row) were run locally in a scratch project.
+
+**Built** (one commit per row)
+1. PARITY 182, taskbar badge: `Controls/TaskbarBadge.cs` already set a `BadgeUpdateManager` badge (it threw and was swallowed unpackaged); now it asks for package identity once (`Package.Current.Id` in try/catch) and does nothing without it, and the number is `BadgeRules.Value` (`Text/Left21BadgeRules.cs`): 0 (or less) clears, else the count up to 999 (Windows itself shows "99+" above 99; the other platforms show the plain count). The count is the tray's (my open tasks due today or overdue), set from the same `Refresh` in `ShellView`; the shell's `Unloaded` (sign-out) clears it. Tests `Left21BadgeRulesTests.cs`.
+2. PARITY 251, Share target: built, then PULLED (see below). It was a `uap:Extension Category="windows.shareTarget"` (Text, URI) in the manifest, `ShareTarget` activation handling in `App.OnLaunched` with a second-process hand-off, an iOS-style dialog (Add as task / Save as note / Cancel), `ShareRules` (a port of the iOS `ShareContent`) and unit tests. The code is in commits eb039f6, 971aca8 and fe0f840 on this branch (then reverted); the pure rules passed locally (11 tests).
+3. Print temp HTML: `TextPdf.DeleteTemp` (closes the hidden WebView2 and deletes the job's HTML) runs in `MainWindow.Cleanup` (real exit: Quit, a closed window with no tray, WM_ENDSESSION), and `TextPdf.SweepStale` at launch (first instance only, off the UI thread) deletes `notivelo-print-*.html` in %TEMP% not newer than 5 minutes (`Text/Left21PrintRules.cs`; the age keeps a side-by-side test instance's job safe). Tests `Left21PrintRulesTests.cs`.
+
+**Not done**: the Share target (PARITY 251, stays not ticked). The badge number is not cut at 99 (Windows shows "99+" itself).
+
+**Risks**
+- The badge only shows with package identity (a sideloaded or Store MSIX); never seen on an installed package.
+- A print dialog still open when the app exits loses its temp HTML with it (the app is leaving anyway).
+
+**Pulled**: row 2, the Share target. Its two FlaUI tests (`Left21Tests`: the NOTIVELO_SHARE_TEXT test hook should open the `share-dialog`, whose `Find` timed out after 20 s) failed in two CI runs (46707297095 and, with the automation id moved from the Border to the panel, 46713615259); both builds were green. Cause not found: either the test hook (the dialog is opened from the shell's `Loaded` through `ShellView.OfferShare`, only when the workspace is loaded) or the dialog itself did not appear in the offline mode. Reverted in the last commits; to retry: `git show eb039f6 971aca8 fe0f840`, find why `OfferShare` shows nothing in the offline mode (a look at the CI shot `share-dialog` was not taken because the first `Find` failed), and note the review's two minor findings (a second process that cannot find the first window drops the item; the toast says "Saved to Inbox" even when the first section was used).
+
+**CI (left21)**: final run 46719219006 (ba49310): success on both jobs (build x64 + arm64 with unit tests and MSIX; FlaUI UI tests). Earlier runs: 46707297095 and 46713615259 failed only the two share UI tests (build green).
+
 ## 2026-12-01: left20: polish batch (branch `rewrite/windows-left20`, from `rewrite/native` 9eb43d1)
 
 Not merged; pushed. No UI driven on this PC; CI builds and runs the FlaUI tests.

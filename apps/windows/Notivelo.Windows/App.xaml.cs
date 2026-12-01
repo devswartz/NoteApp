@@ -35,6 +35,7 @@ public partial class App : Application
         }
         var link = ActivationLink();
         if (!IsFirstInstance(link)) { Environment.Exit(0); return; }
+        _ = Task.Run(Views.TextPdf.SweepStale);   // a crash may have left a print job's temp HTML behind
         var window = new MainWindow();
         _window = window;
         window.Activate();

@@ -238,6 +238,7 @@ public sealed partial class MainWindow : Window
     {
         try { _hotkeys?.Unregister(); } catch (Exception) { }
         try { _tray?.Dispose(); } catch (Exception) { }
+        try { TextPdf.DeleteTemp(); } catch (Exception) { }   // the print job's temp HTML
     }
 
     private readonly SubclassProc _subclass;
