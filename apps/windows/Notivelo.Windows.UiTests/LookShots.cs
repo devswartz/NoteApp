@@ -140,17 +140,50 @@ public class LookShots
             try { Find("rail-notes", 3000)?.Click(); } catch { }
             Settle(300);
         }
-        void Step(string name, Action body)
+        // What is on screen when a step can't find its box or screen: the ids that explain it, written to look-log.txt
+        string Diag()
         {
-            try { body(); }
+            try
+            {
+                var ids = w.FindAllDescendants().Select(e => { try { return e.AutomationId; } catch { return ""; } })
+                    .Where(i => i.StartsWith("page-row-") || i.StartsWith("box-box-") || i == "locked-page" || i == "settings-root" || i == "lock-dialog" || i.StartsWith("menu-") || i.EndsWith("-dialog") || i == "rail-notes").Distinct().Take(40);
+                return string.Join(",", ids);
+            }
+            catch (Exception e) { return "diag failed: " + e.Message; }
+        }
+        // The canvas page open with box a and box b in the tree. Steps that leave another page selected (the ink page, the locked Sandbox) or Settings
+        // on top make a later canvas step fail with "box a not in the UIA tree", so every canvas step starts here. Already open: nothing is touched.
+        void OpenCanvas()
+        {
+            if (Exists("box-box-a") && Exists("box-box-b")) return;
+            for (var attempt = 0; attempt < 3; attempt++)
+            {
+                try { h.Press(ESCAPE); } catch { }
+                Settle(200);
+                try { Find("rail-notes", 3000)?.Click(); } catch { }
+                Settle(400);
+                if (attempt == 1) { try { Invoke("page-row-lists"); Settle(600); } catch { } }   // leave the page first so the canvas row really reloads
+                try { Invoke("page-row-canvas"); } catch { }
+                var until = DateTime.UtcNow.AddSeconds(5);
+                while (DateTime.UtcNow < until) { if (Exists("box-box-a") && Exists("box-box-b")) { Settle(600); return; } Thread.Sleep(250); }
+            }
+            throw new InvalidOperationException("the canvas page did not open; on screen: " + Diag());
+        }
+        void Step(string name, Action body, bool canvas = false)
+        {
+            try { if (canvas) OpenCanvas(); body(); }
             catch (Exception e) { Log($"[{theme}] {name}: {e.GetType().Name}: {e.Message}"); }
             try { Reset(); } catch (Exception e) { Log($"[{theme}] {name}: reset: {e.Message}"); }
         }
-        void OpenSettings(string? section)
+        // Settings on a section, waiting for the section's nav row (the view can be a moment behind its root). null opens Profile.
+        void OpenSettings(string? section, bool workspaceMenu = false)
         {
-            Invoke("rail-account"); Find("menu-account"); Invoke("menu-settings");
+            if (workspaceMenu) { Invoke("rail-workspace"); Find("menu-workspace"); Invoke("menu-workspace-settings"); }
+            else { Invoke("rail-account"); Find("menu-account"); Invoke("menu-settings"); }
             Find("settings-root");
-            if (section is not null) { Invoke("settings-section-" + section); Settle(900); }
+            var key = section ?? "profile";
+            if (Find("settings-section-" + key, 8000) is null) throw new InvalidOperationException("no settings section " + key + "; on screen: " + Diag());
+            Invoke("settings-section-" + key); Settle(900);
         }
 
         Step("canvas-unfocused", () => { _ = h.A.State; Snap("canvas-unfocused"); });
@@ -197,23 +230,23 @@ public class LookShots
             h.B.Focus(); h.Press(ESCAPE); Settle(500); Snap("box-selected");
             var r = h.B.Bounds; FlaUI.Core.Input.Mouse.RightClick(new System.Drawing.Point(r.Left + 120, r.Top - 4));
             Find("menu-box"); Settle(400); Snap("box-menu");
-        });
+        }, canvas: true);
         Step("table", () =>   // a table inserted by the ribbon's Table button into box b, a row added; undone after the shot so the shots after it see the same page
         {
             h.B.Focus(); Invoke("ribbon-table"); h.B.WaitMedia("tables", v => v == "3x3", "a 3x3 table"); Invoke("ribbon-add-row"); h.B.WaitMedia("tables", v => v == "4x3", "a fourth row"); Settle(700); Snap("table");
             Invoke("ribbon-table-tools"); Find("table-delete-table"); Settle(400); Snap("table-menu");
-        });
-        Step("table-undo", () => { h.B.Focus(); for (var i = 0; i < 2; i++) { h.Chord(CONTROL, KEY_Z); Settle(150); } });
-        Step("remote-caret", () => { h.B.WaitMedia("remote", v => v.StartsWith("Sample Viewer@"), "the sample viewer's caret"); Settle(500); Snap("remote-caret"); });   // a coloured caret with a name flag in box b
+            h.Press(ESCAPE); Settle(200); h.B.Focus(); for (var i = 0; i < 2; i++) { h.Chord(CONTROL, KEY_Z); Settle(150); }   // undone here, in the same step, so the page keeps its undo stack
+        }, canvas: true);
+        Step("remote-caret", () => { h.B.WaitMedia("remote", v => v.StartsWith("Sample Viewer@"), "the sample viewer's caret"); Settle(500); Snap("remote-caret"); }, canvas: true);   // a coloured caret with a name flag in box b
         Step("table-merged", () =>   // a table with two header cells merged (the caret's cell with its right neighbour), undone after the shot
         {
             h.B.Focus(); Invoke("ribbon-table"); h.B.WaitMedia("tables", v => v == "3x3", "a 3x3 table"); Invoke("ribbon-table-tools"); Invoke("table-merge-cells");
             h.B.WaitMedia("merged", v => v == "1", "a merged cell"); Settle(700); Snap("table-merged");
             h.B.Focus(); for (var i = 0; i < 2; i++) { h.Chord(CONTROL, KEY_Z); Settle(150); }
-        });
-        Step("workspace-settings", () => { Invoke("rail-workspace"); Find("menu-workspace"); Invoke("menu-workspace-settings"); Find("settings-root"); Settle(900); Snap("workspace-settings"); });
-        Step("workspace-teams", () => { Invoke("rail-workspace"); Find("menu-workspace"); Invoke("menu-workspace-settings"); Find("settings-root"); Invoke("settings-section-ws-teams"); Find("team-row-staff"); Settle(700); Snap("workspace-teams"); });
-        Step("workspace-tags", () => { Invoke("rail-workspace"); Find("menu-workspace"); Invoke("menu-workspace-settings"); Find("settings-root"); Invoke("settings-section-ws-tags"); Find("tag-row-launch"); Settle(700); Snap("workspace-tags"); });
+        }, canvas: true);
+        Step("workspace-settings", () => { OpenSettings("ws-general", true); Snap("workspace-settings"); });
+        Step("workspace-teams", () => { OpenSettings("ws-teams", true); Find("team-row-staff"); Settle(700); Snap("workspace-teams"); });
+        Step("workspace-tags", () => { OpenSettings("ws-tags", true); Find("tag-row-launch"); Settle(700); Snap("workspace-tags"); });
         Step("activity", () => { Invoke("rail-workspace"); Find("menu-workspace"); Invoke("menu-activity"); Find("activity-list"); Settle(900); Snap("activity"); });
         Step("presence-list", () => { Invoke("page-presence"); Find("menu-presence"); Find("presence-sample-viewer"); Settle(500); Snap("presence-list"); });
         Step("notebook-menu", () => { Invoke("notebook-more"); Find("menu-notebook"); Snap("notebook-menu"); });
@@ -301,21 +334,19 @@ public class LookShots
         });
         Step("code-language", () =>   // left16: a code block in box a with the language menu open (the web's .code-lang select)
         {
-            Invoke("page-row-canvas"); Settle(900);
             h.A.Focus(); h.Chord(CONTROL, END); h.Press(ENTER); h.Type("``` "); h.Type("let x = 1;");
             AppHost.Wait(() => h.A.State.Block == "codeBlock" ? "x" : null, "a code block");
             var r = h.A.Bounds; var scale = r.Width / 420.0;
             FlaUI.Core.Input.Mouse.Click(new System.Drawing.Point((int)(r.Left + 30 * scale), (int)(r.Top + r.Height - 40 * scale))); Settle(300);
             try { Find("code-lang-rust", 2000); Snap("code-language-menu"); Invoke("code-lang-rust"); } catch (Exception) { }
             Settle(500); Snap("code-language");
-        });
+        }, canvas: true);
         Step("rule-grid", () =>   // left16: the rule-line grid on the canvas page, text on the 28 pt lines (opens the canvas page first)
         {
-            Invoke("page-row-canvas"); Settle(900);
             Invoke("ribbon-rule-lines"); Invoke("rule-lines-grid"); Settle(900); Snap("rule-grid");
             Invoke("ribbon-rule-lines"); Invoke("rule-lines-lines"); Settle(900); Snap("rule-lines");
             Invoke("ribbon-rule-lines"); Invoke("rule-lines-none"); Settle(300);
-        });
+        }, canvas: true);
         Step("assigned-by", () =>   // left16: the Assigned by filter popover (More filters)
         {
             Find("rail-tasks")!.Click(); Settle(500); Invoke("ribbon-all-tasks"); Settle(500);
@@ -336,11 +367,11 @@ public class LookShots
             Invoke("ribbon-assignee"); Find("menu-assignee-team-staff"); Settle(300); Snap("assignee-filter");
             Invoke("menu-assignee-team-staff"); h.Press(ESCAPE); Settle(300); Invoke("ribbon-clear-filters"); Settle(300);
         });
-        Step("workspace-general", () => { Invoke("rail-workspace"); Invoke("menu-workspace-settings"); Find("ws-onenote-open"); Settle(700); Snap("workspace-general"); });
-        Step("workspace-teams", () => { Invoke("settings-section-ws-teams"); Find("team-color-staff"); Settle(500); Snap("workspace-teams"); });
+        Step("workspace-general", () => { OpenSettings("ws-general", true); Find("ws-onenote-open"); Settle(700); Snap("workspace-general"); });
+        Step("workspace-teams-colour", () => { OpenSettings("ws-teams", true); Find("team-color-staff"); Settle(500); Snap("workspace-teams-colour"); });
         Step("notifications", () => { Invoke("rail-bell"); Find("inbox-popover"); Find("inbox-item-n1"); Settle(700); Snap("notifications"); });
         Step("share-link", () => { Invoke("page-row-canvas"); Settle(700); Invoke("page-share"); Find("share-dialog"); Invoke("share-link-create"); Find("share-link-url"); Settle(700); Snap("share-link"); });
-        Step("delete-account", () => { OpenSettings(null); Invoke("settings-delete-account"); Find("delete-account-dialog"); Find("delete-account-preview"); Settle(900); Snap("delete-account"); });
+        Step("delete-account", () => { OpenSettings("password"); Invoke("settings-delete-account"); Find("delete-account-dialog"); Find("delete-account-preview"); Settle(900); Snap("delete-account"); });
         Step("calendar", () => { Find("rail-calendar")!.Click(); Settle(900); Snap("calendar"); });
         Step("settings", () => { OpenSettings(null); Snap("settings"); });
         Step("settings-password", () => { OpenSettings("password"); Snap("settings-password"); });
