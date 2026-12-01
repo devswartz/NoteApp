@@ -1854,3 +1854,54 @@ fn collapse_into_restored(before: &Node, after: &Node, sel: Selection) -> Select
         other => other,
     }
 }
+
+#[cfg(test)]
+mod clear_formatting_tests {
+    use super::*;
+    use crate::bind::Clock;
+    use crate::notation::{parse, serialize};
+
+    fn run(src: &str) -> (String, Editor) {
+        let (doc, sel) = parse(src).unwrap();
+        let mut ed = Editor::new(doc, sel.unwrap_or(Selection::caret(1)));
+        ed.bind(nv_model::new_doc(), "default", Clock::manual());
+        assert_eq!(ed.command("clearFormatting", &json!({})), Ok(true));
+        (serialize(&ed.doc, Some(&ed.sel), &|_, v| v.clone()), ed)
+    }
+
+    #[test]
+    fn marks_come_off_the_selection() {
+        let (out, _) = run("<paragraph>a [<bold>b</bold><italic>c</italic>] d</paragraph>");
+        assert!(
+            !out.contains("<bold>") && !out.contains("<italic>"),
+            "{out}"
+        );
+        assert!(out.contains("bc"), "{out}");
+        // Marks outside the selection stay.
+        let (out, _) = run("<paragraph><bold>x</bold> [<italic>y</italic>]</paragraph>");
+        assert!(
+            out.contains("<bold>x</bold>") && !out.contains("<italic>"),
+            "{out}"
+        );
+    }
+
+    #[test]
+    fn a_caret_clears_the_typing_marks() {
+        let (_, ed) = run("<paragraph><bold>ab|</bold></paragraph>");
+        assert_eq!(ed.stored_marks, Some(Vec::new()));
+    }
+
+    #[test]
+    fn headings_and_code_blocks_become_paragraphs() {
+        let (out, _) = run("<heading level=2>[<bold>Title</bold>]</heading>");
+        assert!(
+            out.starts_with("<paragraph>") && !out.contains("heading"),
+            "{out}"
+        );
+        let (out, _) = run("<codeBlock>co|de</codeBlock>");
+        assert!(
+            out.contains("<paragraph>") && !out.contains("codeBlock"),
+            "{out}"
+        );
+    }
+}
