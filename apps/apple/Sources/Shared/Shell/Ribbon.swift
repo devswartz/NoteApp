@@ -318,6 +318,7 @@ struct NoteRibbon: View {
         RibbonButton(icon: "printer", m: m) { shell.printPage(session) }
         RibbonSeparator(m: m)
         RibbonButton(icon: "list-tree", m: m, pressed: !shell.outlineHidden) { shell.outlineHidden.toggle() }
+        RibbonButton(icon: "maximize-2", m: m, pressed: FullWidth.shared.on) { FullWidth.shared.on.toggle() }
         }
     }
 }

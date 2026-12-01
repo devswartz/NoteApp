@@ -183,7 +183,7 @@ final class Shell {
             case "templates": route = .page(LookData.pageId("empty"))
             // The corpus page "blocks" has two headings (no strip); "canvas-boxes" has three, in three boxes, so the strip shows
             // ("document-page" keeps its headings in the legacy fragment, which the outline does not read).
-            case "outline": route = .page(LookData.pageId("canvas-boxes"))
+            case "outline", "full-width": route = .page(LookData.pageId("canvas-boxes"))
             case "backlinks": route = .page(LookData.pageId("canvas-boxes"))
             case "empty-notebook": route = .notes
             case "trashed-page": route = .trashedPage(LookData.pageId("canvas-boxes"), "Quarterly plan")

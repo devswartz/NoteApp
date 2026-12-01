@@ -203,6 +203,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         toolbar.onTable = { EditorFocus.shared.onTableMenu?() }
         toolbar.onCodeLanguage = { EditorFocus.shared.onCodeMenu?() }
         NotificationCenter.default.addObserver(self, selector: #selector(commentsChanged), name: CommentsModel.changed, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(fullWidthChanged), name: FullWidth.changed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(commentUnset(_:)), name: CommentsModel.unset, object: nil)
         EditorFocus.shared.onLink = { [weak self] in self?.showLinkEditor() }
         linkEditor.onApply = { [weak self] text, address in self?.applyLink(text: text, address: address) }
@@ -422,8 +423,9 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     /// A box's drawn width: wide boxes span the visible note area minus 40 pt on each side.
     private func width(of box: PageBox) -> CGFloat {
         if stacked { return max((bounds.width > 0 ? bounds.width : 390) - 18, 120) }
-        guard box.wide else { return CGFloat(box.w) }
+        guard box.wide || FullWidth.shared.on else { return CGFloat(box.w) }
         let visible = (bounds.width > 0 ? bounds.width : 900) / max(zoomScale, 0.01)
+        if !box.wide { return FullWidth.width(of: box, among: boxes, origin: Self.originX, visible: visible) { boxViews[$0.id]?.contentHeight ?? 60 } }
         return max(visible - Self.originX - 40, 120)
     }
 
@@ -588,6 +590,8 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     }
 
     /// Threads were loaded, resolved or focused: draw the marks again (resolved ones plain, the open one stronger).
+    @objc private func fullWidthChanged() { relayout() }
+
     @objc private func commentsChanged() {
         for view in boxViews.values { view.rerender() }
     }
