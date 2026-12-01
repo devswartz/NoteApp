@@ -58,12 +58,21 @@ internal sealed partial class TasksView
 
     /// <summary>The Assignee filter: Me / Someone else / Unassigned, then everyone under their teams (see <see cref="Left12Rules.FilterGroups"/>), the open-task counts as hints.
     /// The teams are read first, so it opens a moment after the click.</summary>
+    private IReadOnlyList<TeamDetail>? _teamDetails;
+
     private async Task ShowAssigneePopover(FrameworkElement anchor)
+    {
+        try { await ShowAssigneePopoverCore(anchor); }
+        catch (Exception e) { Host?.Toast("The assignee filter could not open: " + e.Message, true); }
+    }
+
+    private async Task ShowAssigneePopoverCore(FrameworkElement anchor)
     {
         if (Host is null) return;
         var where = FilterPopover.Where(anchor);
         var s = State;
-        var teams = (await _source.LoadTeams()).Value ?? Array.Empty<TeamDetail>();
+        // the teams are read once and kept, so reopening is at once (a first open waits for them)
+        var teams = _teamDetails ?? (_teamDetails = (await _source.LoadTeams()).Value ?? Array.Empty<TeamDetail>());
         if (Host is null) return;
         Host.Overlay.CloseAll();
         var members = _source.Members();
@@ -92,5 +101,6 @@ internal sealed partial class TasksView
             Id = "menu-assignee", Options = opts,
             Get = () => s.Assignee, Set = v => { s.Assignee = v.ToHashSet(); Apply(); }, Not = () => s.AssigneeNot, SetNot = v => { s.AssigneeNot = v; if (s.Assignee.Count > 0) Apply(); },
         }, where);
+        if ((await _source.LoadTeams()).Value is { } fresh) _teamDetails = fresh;   // for the next open
     }
 }
