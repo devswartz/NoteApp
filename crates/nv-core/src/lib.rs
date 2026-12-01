@@ -28,6 +28,7 @@ mod locked;
 mod page_undo;
 mod quickadd;
 mod recurrence;
+mod repeat_api;
 mod saved_views;
 mod search;
 mod sharing;
@@ -50,6 +51,7 @@ pub use ink::{
 };
 pub use locked::*;
 pub use quickadd::{QuickAddKind, QuickAddResult, QuickAddToken};
+pub use repeat_api::{preview_occurrences, step_after};
 pub use saved_views::*;
 pub use search::*;
 pub use sharing::*;
