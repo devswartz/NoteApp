@@ -102,7 +102,7 @@ extension SessionModel {
                     if e is CancellationError { return }
                     if case let .Server(status, _, _)? = e as? CoreError, status == 401 {
                         DeviceUnlock.forget(account: account)
-                        done("Face ID doesn’t work for this sign-in any more. Enter your password.")
+                        done("\(DeviceUnlock.name) doesn’t work for this sign-in any more. Enter your password.")
                     } else {
                         done(SessionModel.plainMessage(e))
                     }

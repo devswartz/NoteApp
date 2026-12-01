@@ -2,16 +2,15 @@ import Foundation
 import NotiveloCore
 import Security
 import SwiftUI
-#if os(iOS)
 import LocalAuthentication
-#endif
 
 // Locked pages: the unlock prompt that stands in for a locked page, and Face ID for it.
 // Core: `unlockLockedNotes`, `registerUnlockDevice`, `unlockLockedNotesWithDevice`, `keepLockedNotesUnlocked`, `lockLockedNotes`
 // (docs/rewrite/status/core.md, "For apple: locked pages").
 
 /// Face ID for the locked pages. After a password unlock the core hands out a device id and secret once; they are kept in the
-/// keychain behind the biometric check (this device only) with a random install id. iPad/iPhone only.
+/// keychain behind the biometric check (this device only) with a random install id. iPad, iPhone and the Mac (Touch ID; the
+/// Mac needs the data protection keychain for an item behind biometrics).
 enum DeviceUnlock {
     struct Credential {
         let id: String
@@ -22,13 +21,29 @@ enum DeviceUnlock {
 
     /// This device can check a face or finger.
     static var available: Bool {
-        #if os(iOS)
         var error: NSError?
         return LAContext().canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error)
-        #else
-        return false
-        #endif
     }
+
+    /// What the device checks with: "Face ID", "Touch ID" or "Optic ID".
+    static var name: String {
+        let context = LAContext()
+        var error: NSError?
+        _ = context.canEvaluatePolicy(.deviceOwnerAuthenticationWithBiometrics, error: &error)
+        switch context.biometryType {
+        case .touchID: return "Touch ID"
+        case .opticID: return "Optic ID"
+        default:
+            #if os(macOS)
+            return "Touch ID"
+            #else
+            return "Face ID"
+            #endif
+        }
+    }
+
+    /// The Lucide icon for `name`.
+    static var icon: String { name == "Touch ID" ? "fingerprint-pattern" : "scan-face" }
 
     /// Made once per install (at least 16 characters, as the server asks).
     static var installId: String {
@@ -45,9 +60,13 @@ enum DeviceUnlock {
     static func has(account: String) -> Bool { available && UserDefaults.standard.bool(forKey: flag(account)) }
 
     private static func query(_ account: String) -> [String: Any] {
-        [kSecClass as String: kSecClassGenericPassword,
-         kSecAttrService as String: service,
-         kSecAttrAccount as String: account]
+        var q: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                kSecAttrService as String: service,
+                                kSecAttrAccount as String: account]
+        #if os(macOS)
+        q[kSecUseDataProtectionKeychain as String] = true
+        #endif
+        return q
     }
 
     static func forget(account: String) {
@@ -56,7 +75,6 @@ enum DeviceUnlock {
     }
 
     static func store(id: String, secret: String, account: String) {
-        #if os(iOS)
         forget(account: account)
         guard let access = SecAccessControlCreateWithFlags(nil, kSecAttrAccessibleWhenPasscodeSetThisDeviceOnly, .biometryCurrentSet, nil) else { return }
         var add = query(account)
@@ -65,12 +83,10 @@ enum DeviceUnlock {
         if SecItemAdd(add as CFDictionary, nil) == errSecSuccess {
             UserDefaults.standard.set(true, forKey: flag(account))
         }
-        #endif
     }
 
     /// Reads the secret: the system asks for Face ID. `done` runs on the main thread, with nil when it was cancelled or is gone.
     static func read(account: String, done: @escaping (Credential?) -> Void) {
-        #if os(iOS)
         DispatchQueue.global(qos: .userInitiated).async {
             let context = LAContext()
             context.localizedReason = "Unlock your locked pages"
@@ -90,9 +106,6 @@ enum DeviceUnlock {
             }
             DispatchQueue.main.async { done(credential) }
         }
-        #else
-        done(nil)
-        #endif
     }
 }
 
@@ -126,8 +139,8 @@ struct UnlockPrompt: View {
                 if face {
                     Button { useFace() } label: {
                         HStack(spacing: 6) {
-                            Icon("scan-face", 15, p.text.color)
-                            Text("Face ID").font(.web(14, 500)).foregroundStyle(p.text.color)
+                            Icon(DeviceUnlock.icon, 15, p.text.color)
+                            Text(DeviceUnlock.name).font(.web(14, 500)).foregroundStyle(p.text.color)
                         }
                         .padding(.horizontal, 12).frame(height: 32)
                         .background(theme.chrome.bgElevated.color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))

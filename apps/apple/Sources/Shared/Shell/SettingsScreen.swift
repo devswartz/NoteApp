@@ -304,9 +304,7 @@ struct SecuritySettings: View {
                         button("Lock pages now", p) { session.lockNow() }
                     }
                 }
-                #if os(iOS)
                 if DeviceUnlock.available, has { faceRow(p) }
-                #endif
             }
         }
         SettingsCard(title: "This device") {
@@ -345,17 +343,17 @@ struct SecuritySettings: View {
         }
     }
 
-    #if os(iOS)
     @State private var faceOn = false
 
     /// "Use Face ID for locked notes": on after the password unlock has made a device secret, off removes it here and on the server.
     private func faceRow(_ p: Palette) -> some View {
         let account = session.serverURL
         let on = faceOn || DeviceUnlock.has(account: account)
-        return SettingsRow(title: "Use Face ID for locked notes",
+        let title = "Use \(DeviceUnlock.name) for locked notes"
+        return SettingsRow(title: title,
                            detail: on || session.locksOpen ? "Open locked pages on this device without typing the password. Ends after 30 days, on sign-out, and when either password changes."
                                : "Unlock your locked notes with the password first.") {
-            Toggle("Use Face ID for locked notes", isOn: Binding(get: { on }, set: { want in
+            Toggle(title, isOn: Binding(get: { on }, set: { want in
                 if want {
                     session.registerDevice()
                     faceOn = true
@@ -371,7 +369,6 @@ struct SecuritySettings: View {
             .disabled(!on && !session.locksOpen)
         }
     }
-    #endif
 
     private func button(_ title: String, _ p: Palette, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
