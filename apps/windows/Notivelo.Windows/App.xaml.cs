@@ -59,6 +59,7 @@ public partial class App : Application
         {
             if (Microsoft.Windows.AppLifecycle.AppInstance.GetCurrent().GetActivatedEventArgs() is { Kind: Microsoft.Windows.AppLifecycle.ExtendedActivationKind.Protocol } a
                 && a.Data is global::Windows.ApplicationModel.Activation.IProtocolActivatedEventArgs p
+                && Notivelo.Windows.Text.AppLinkRules.IsOurs(p.Uri.AbsoluteUri)   // notivelo://, or https://app.notiveloapp.com/w/... (uap3:AppUriHandler)
                 && Notivelo.Windows.Text.Left12Rules.ParseLink(p.Uri.AbsoluteUri) is not null)
                 return p.Uri.AbsoluteUri;
         }

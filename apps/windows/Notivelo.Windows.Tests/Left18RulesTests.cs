@@ -187,3 +187,26 @@ public class Left18RulesTests
         Assert.Equal("x86_64", UpdateRules.Arch(System.Runtime.InteropServices.Architecture.X64));
     }
 }
+
+public class Left18LinkTests
+{
+    [Theory]
+    [InlineData("notivelo://page/p1", true)]
+    [InlineData("https://app.notiveloapp.com/w/ws1/p/p3", true)]
+    [InlineData("https://STAGING.notiveloapp.com/w/ws1/tasks/today?task=t9", true)]
+    [InlineData("https://app.notiveloapp.com/privacy", false)]
+    [InlineData("https://evil.example/w/ws1/p/p3", false)]
+    [InlineData("http://app.notiveloapp.com/w/ws1/p/p3", false)]
+    [InlineData("", false)]
+    [InlineData(null, false)]
+    public void Only_our_hosts_and_paths_are_links_into_the_app(string? link, bool ours) => Assert.Equal(ours, Notivelo.Windows.Text.AppLinkRules.IsOurs(link));
+
+    [Fact]
+    public void An_app_link_parses_to_the_page_it_names()
+    {
+        var l = Notivelo.Windows.Text.Left12Rules.ParseLink("https://app.notiveloapp.com/w/ws1/p/p3");
+        Assert.Equal("ws1", l!.WorkspaceId);
+        Assert.Equal(Notivelo.Windows.Text.DeepLinkKind.Page, l.Kind);
+        Assert.Equal("p3", l.Id);
+    }
+}
