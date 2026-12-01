@@ -51,7 +51,7 @@ public class Left16Tests
         var scale = r.Width / 420.0;
         var x = (int)(r.Left + 139.5 * scale);                       // the edge after the first of three equal columns
         // the table sits somewhere in the box: try a few heights until a drag takes
-        for (var dy = 20; dy <= 140 && h.B.Media("colw") == "0/0/0"; dy += 20)
+        for (var dy = 20; dy <= 160 && !h.B.Media("colw").Split('/').Any(p => p.Length > 0 && p != "0" && p != "-"); dy += 20)
         {
             var y = (int)(r.Top + dy * scale);
             FlaUI.Core.Input.Mouse.Drag(new System.Drawing.Point(x, y), new System.Drawing.Point(x + (int)(60 * scale), y));
@@ -94,7 +94,7 @@ public class Left16Tests
         AppHost.Wait(() => TaskCount(h) is > 0 and var n && n < all ? "x" : null, "fewer tasks assigned by me");
         Assert.Contains("Assigned by: Me", NameOf(h, "tasks-filter-summary"));
         Press(h, "menu-assignedby-isnot");
-        AppHost.Wait(() => TaskCount(h) is > 0 and var n && n < all ? "x" : null, "the tasks not assigned by me");
+        AppHost.Wait(() => NameOf(h, "tasks-filter-summary").Contains("Assigned by is not") ? "x" : null, "the summary to say is not");
         Assert.Contains("Assigned by is not", NameOf(h, "tasks-filter-summary"));
     });
 

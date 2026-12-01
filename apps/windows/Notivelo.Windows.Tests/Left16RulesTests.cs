@@ -149,6 +149,7 @@ public class Left16RulesTests
         Assert.True(ErrorReportRules.Ignore("The operation was canceled.", new OperationCanceledException()));
         Assert.False(ErrorReportRules.Ignore("NullReferenceException: x"));
         Assert.Equal(@"at ~\app", ErrorReportRules.Scrub(@"at C:\Users\Ann\app", @"C:\Users\Ann"));
+        Assert.Equal(@"at ...\F.cs:line 5", ErrorReportRules.Scrub(@"at D:\build\src\F.cs:line 5", @"C:\Users\Ann"));
         Assert.Equal(500, ErrorReportRules.Cut(new string('x', 900), 500)!.Length);
     }
 

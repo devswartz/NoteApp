@@ -347,6 +347,7 @@ impl Editor {
             .filter(|w| w.is_finite() && *w > 0.0)
             .map(|w| w.max(MIN_COLUMN_WIDTH).round());
         let table = self.doc.at_mut(&c.path);
+        let mut changed = false;
         for ri in 0..table.content.len() {
             for ci in 0..table.content[ri].content.len() {
                 let rect = c.grid.rects[ri][ci];
@@ -364,10 +365,13 @@ impl Editor {
                 } else {
                     Value::Null
                 };
-                cell.attrs.insert("colwidth".into(), v);
+                if cell.attr("colwidth") != &v {
+                    cell.attrs.insert("colwidth".into(), v);
+                    changed = true;
+                }
             }
         }
-        true
+        changed
     }
 
     /// Delete the selected cells' rows (a cell that spans rows takes them all); cells that
@@ -1167,6 +1171,10 @@ mod tests {
         assert_eq!(e.column_widths(), Some(vec![0.0, 180.0]));
         let out = show(&e);
         assert!(out.contains("colwidth"), "{out}");
+        // The same width again changes nothing: no step.
+        assert!(!e
+            .command("setColumnWidth", &json!({"col": 1, "width": 180.4}))
+            .unwrap());
         // The spanning cell holds one entry per column it spans.
         assert!(e
             .command("setColumnWidth", &json!({"col": 0, "width": 5}))

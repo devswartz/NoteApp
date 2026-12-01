@@ -103,7 +103,8 @@ internal static class ErrorReportRules
     public static string Scrub(string text, string profile)
     {
         if (profile.Length > 3) text = text.Replace(profile, "~", StringComparison.OrdinalIgnoreCase);
-        return text;
+        // other absolute Windows paths lose their folders and keep the file name (a stack line then reads "in ...File.cs:line 5")
+        return System.Text.RegularExpressions.Regex.Replace(text, @"[A-Za-z]:\\(?:[^\\/:*?""<>|\r\n]+\\)+", @"...\");
     }
 
     /// <summary>message, stack for a caught exception: the type and message, and the stack of it and its inner exceptions, cut to the server's limits.</summary>

@@ -91,7 +91,8 @@ internal sealed partial class CoreNotesSource
         try
         {
             var made = await _session.CallAsync(c => c.ImportWorkspace(zip));
-            await ReloadWorkspacesAsync(made.WorkspaceId);
+            // the import is done (and limited to three an hour): a failed reload is not a failed import, the workspace list catches up later
+            try { await ReloadWorkspacesAsync(made.WorkspaceId); } catch (Exception) { }
             return new AccountResult<string>(made.Name);
         }
         catch (OperationCanceledException) { return new AccountResult<string>(Error: "Cancelled."); }
