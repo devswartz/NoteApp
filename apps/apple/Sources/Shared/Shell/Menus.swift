@@ -5,7 +5,17 @@ private struct MenuPaddingKey: EnvironmentKey {
     static let defaultValue: CGFloat = 6
 }
 
+private struct TickNegatedKey: EnvironmentKey {
+    static let defaultValue = false
+}
+
 extension EnvironmentValues {
+    /// The ticks in this menu are red crosses: the filter is "Is not" (the web's `fp-box.is-not`).
+    var tickNegated: Bool {
+        get { self[TickNegatedKey.self] }
+        set { self[TickNegatedKey.self] = newValue }
+    }
+
     /// The enclosing menu card's padding (separators run out to its edges).
     var menuPadding: CGFloat {
         get { self[MenuPaddingKey.self] }
@@ -44,6 +54,8 @@ struct MenuItem: View {
     let title: String
     var icon: String?
     var hint: String?
+    /// Muted small text after the title ("Ann · Design, Ops": a person's teams in a search).
+    var sub: String?
     var tile: String?
     /// A colour (#rrggbb) drawn as a dot in the icon column (the web's `LabelDot`: a tag or a team).
     var dot: String?
@@ -56,6 +68,7 @@ struct MenuItem: View {
     var indent: CGFloat = 0
     var partial = false
     let action: () -> Void
+    @Environment(\.tickNegated) private var negated
     @Environment(\.phoneLayout) private var phone
 
     var body: some View {
@@ -76,7 +89,12 @@ struct MenuItem: View {
                     .frame(width: 18, height: 18)
                 }
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.web(phone ? 15 : 14)).foregroundStyle(fg.color).lineLimit(1)
+                    if let sub, !sub.isEmpty {
+                        (Text(title).font(.web(phone ? 15 : 14)).foregroundColor(fg.color)
+                            + Text(" \u{00B7} " + sub).font(.web(phone ? 12 : 11.5)).foregroundColor(p.textMuted.color)).lineLimit(1)
+                    } else {
+                        Text(title).font(.web(phone ? 15 : 14)).foregroundStyle(fg.color).lineLimit(1)
+                    }
                     if let note {
                         Text(note).font(.web(phone ? 12 : 11.5)).foregroundStyle(p.textMuted.color).fixedSize(horizontal: false, vertical: true)
                             .frame(maxWidth: phone ? 262 : 240, alignment: .leading)
@@ -84,7 +102,7 @@ struct MenuItem: View {
                 }
                 Spacer(minLength: 0)
                 if let hint { Text(hint).font(.web(12)).foregroundStyle(p.textMuted.color).padding(.leading, 16) }
-                if checked { Icon("check", 14, p.accent.color) } else if partial { Icon("minus", 14, p.accent.color) }
+                if checked { negated ? Icon("x", 14, p.danger.color) : Icon("check", 14, p.accent.color) } else if partial { Icon("minus", 14, p.accent.color) }
                 if trailingChevron { Icon("chevron-right", 14, p.textMuted.color) }
             }
             .padding(.leading, 10 + indent).padding(.trailing, 10)
@@ -154,7 +172,7 @@ struct MenuLayer: View {
         guard phone else { return false }
         switch menu {
         case .inbox, .notebookOptions, .section, .pageRow, .pageIcon, .tableMenu, .savedViews: return true
-        case .taskGroup, .taskSort, .taskKinds, .taskStatus, .taskAssignee, .taskTags, .taskTeam, .taskPriority, .taskMore: return true
+        case .taskGroup, .taskSort, .taskKinds, .taskStatus, .taskAssignee, .taskTags, .taskNoTags, .taskNotebook, .taskSection, .taskTeam, .taskPriority, .taskMore: return true
         default: return false
         }
     }
@@ -294,11 +312,11 @@ struct MenuLayer: View {
                 let f = anchorFrame("rb-savedViews")
                 at(CGPoint(x: f.minX, y: f.maxY + 6), .topLeading, SavedViewsMenu(palette: p))
             }
-        case .taskGroup, .taskSort, .taskKinds, .taskStatus, .taskAssignee, .taskTags, .taskTeam, .taskPriority, .taskMore:
+        case .taskGroup, .taskSort, .taskKinds, .taskStatus, .taskAssignee, .taskTags, .taskNoTags, .taskNotebook, .taskSection, .taskTeam, .taskPriority, .taskMore:
             if phone {
                 sheet(TaskFilterMenu(menu: menu, palette: p))
             } else {
-                let f = anchorFrame("rb-" + String(describing: menu))
+                let f = anchorFrame(TaskFilterMenu.anchor(menu))
                 at(CGPoint(x: f.minX, y: f.maxY + 6), .topLeading, TaskFilterMenu(menu: menu, palette: p))
             }
         }

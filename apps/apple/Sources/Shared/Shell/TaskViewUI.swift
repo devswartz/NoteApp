@@ -20,8 +20,24 @@ struct TaskFilterMenu: View {
         if set.contains(v) { set.remove(v) } else { set.insert(v) }
     }
 
-    @ViewBuilder
+    /// The kind a menu filters, when it has an Is / Is not switch (its ticks turn into red crosses).
+    private var negatedKind: TaskFilterKind? {
+        switch menu {
+        case .taskAssignee: return list == .upcoming ? nil : .assignee
+        case .taskTeam: return .team
+        case .taskPriority: return .priority
+        case .taskNotebook: return .notebook
+        case .taskSection: return .section
+        default: return nil
+        }
+    }
+
     var body: some View {
+        content.environment(\.tickNegated, negatedKind.map { shell.tv.negated.contains($0) } ?? false)
+    }
+
+    @ViewBuilder
+    private var content: some View {
         let p = palette
         let tv = shell.tv
         switch menu {
@@ -101,6 +117,43 @@ struct TaskFilterMenu: View {
                 remove(.tags, p)
             }
             .onDisappear { tv.filterQuery = "" }
+        case .taskNoTags:
+            MenuCard(palette: p, width: 220, maxHeight: 380) {
+                if session.tags.isEmpty {
+                    Text("Nothing to pick yet.").font(.web(12.5)).foregroundStyle(p.textMuted.color).padding(.horizontal, 10).padding(.vertical, 8)
+                }
+                let every = Set(session.tags.map { $0.id })
+                if every.count > Self.searchAbove { FilterSearchField(palette: p, text: Bindable(tv).filterQuery) }
+                if every.count > 1 { bulk(p, count: tv.noTags.count, allOn: every.isSubset(of: tv.noTags), all: { tv.noTags = tv.noTags.union(every) }, clear: { tv.noTags = [] }) }
+                let tagQuery = searching(every.count) ? query : ""
+                ForEach(session.tags.filter { tagQuery.isEmpty || $0.name.lowercased().contains(tagQuery) }, id: \.id) { t in
+                    MenuItem(palette: p, title: t.name, dot: t.color, checked: tv.noTags.contains(t.id)) { toggle(&tv.noTags, t.id) }
+                }
+                if !tagQuery.isEmpty, !session.tags.contains(where: { $0.name.lowercased().contains(tagQuery) }) { noMatch(p) }
+                remove(.noTags, p)
+            }
+            .onDisappear { tv.filterQuery = "" }
+        case .taskNotebook:
+            MenuCard(palette: p, width: 220, maxHeight: 380) {
+                let books = session.shownTree.map { TreeIndex($0).notebooks } ?? []
+                let every = Set(books.map { $0.id })
+                modeSwitch(p, .notebook)
+                if every.count > Self.searchAbove { FilterSearchField(palette: p, text: Bindable(tv).filterQuery) }
+                bulk(p, count: tv.notebooks.count, not: tv.negated.contains(.notebook), allOn: every.isSubset(of: tv.notebooks),
+                     all: { tv.notebooks = tv.notebooks.union(every) }, clear: { tv.notebooks = [] })
+                let bookQuery = searching(every.count) ? query : ""
+                ForEach(books.filter { bookQuery.isEmpty || $0.name.lowercased().contains(bookQuery) }, id: \.id) { nb in
+                    MenuItem(palette: p, title: nb.name, checked: tv.notebooks.contains(nb.id)) { toggle(&tv.notebooks, nb.id) }
+                }
+                if books.isEmpty || (!bookQuery.isEmpty && !books.contains(where: { $0.name.lowercased().contains(bookQuery) })) { noMatch(p) }
+                remove(.notebook, p)
+            }
+            .onDisappear { tv.filterQuery = "" }
+        case .taskSection:
+            MenuCard(palette: p, width: 240, maxHeight: 380) {
+                sectionMenu(p, tv)
+            }
+            .onDisappear { tv.filterQuery = "" }
         case .taskTeam:
             MenuCard(palette: p, width: 240, maxHeight: 380) {
                 if session.teams.isEmpty {
@@ -154,8 +207,16 @@ struct TaskFilterMenu: View {
                     MenuItem(palette: p, title: d.label, checked: tv.due == d) { tv.due = tv.due == d ? .any : d }
                 }
                 MenuLabel(palette: p, text: "Source")
-                MenuItem(palette: p, title: "On pages", checked: tv.source.contains("notes")) { toggle(&tv.source, "notes") }
-                MenuItem(palette: p, title: "Standalone", checked: tv.source.contains("standalone")) { toggle(&tv.source, "standalone") }
+                modeSwitch(p, .source)
+                Group {
+                    MenuItem(palette: p, title: "On pages", checked: tv.source.contains("notes")) { toggle(&tv.source, "notes") }
+                    MenuItem(palette: p, title: "Standalone", checked: tv.source.contains("standalone")) { toggle(&tv.source, "standalone") }
+                }
+                .environment(\.tickNegated, tv.negated.contains(.source))
+                MenuSeparator(palette: p)
+                MenuItem(palette: p, title: "Without tags", icon: "tag", checked: tv.isOn(.noTags), trailingChevron: true) { shell.menu = .taskNoTags }
+                MenuItem(palette: p, title: "Notebook", icon: "book-open", checked: tv.isOn(.notebook), trailingChevron: true) { shell.menu = .taskNotebook }
+                MenuItem(palette: p, title: "Section", icon: "folder", checked: tv.isOn(.section), trailingChevron: true) { shell.menu = .taskSection }
                 if tv.isOn(.due) || tv.isOn(.source) {
                     MenuSeparator(palette: p)
                     MenuItem(palette: p, title: "Remove these filters", icon: "filter-x") {
@@ -168,6 +229,53 @@ struct TaskFilterMenu: View {
         default:
             EmptyView()
         }
+    }
+
+    /// One section of the Section filter: it, and its place in the notebook.
+    private struct SectionRowInfo { let section: CoreSection; let level: Int; let path: String }
+
+    /// The sections of every notebook, nested as in the tree (the web's `sectionsInOrder`).
+    private func sectionRows() -> [(Notebook, [SectionRowInfo])] {
+        guard let tree = session.shownTree else { return [] }
+        let index = TreeIndex(tree)
+        func walk(_ nb: Notebook, _ list: [CoreSection], _ level: Int, _ path: [String]) -> [SectionRowInfo] {
+            list.flatMap { s -> [SectionRowInfo] in
+                let here = path + [s.name]
+                return [SectionRowInfo(section: s, level: level, path: ([nb.name] + here).joined(separator: " \u{203A} "))]
+                    + walk(nb, index.sections(in: s), level + 1, here)
+            }
+        }
+        return index.notebooks.compactMap { nb in
+            let rows = walk(nb, index.sections(in: nb), 0, [])
+            return rows.isEmpty ? nil : (nb, rows)
+        }
+    }
+
+    @ViewBuilder
+    private func sectionMenu(_ p: Palette, _ tv: TaskViewState) -> some View {
+        let groups = sectionRows()
+        let all = groups.flatMap { $0.1 }
+        let every = Set(all.map { $0.section.id })
+        modeSwitch(p, .section)
+        if every.count > Self.searchAbove { FilterSearchField(palette: p, text: Bindable(tv).filterQuery) }
+        bulk(p, count: tv.sections.count, not: tv.negated.contains(.section), allOn: every.isSubset(of: tv.sections),
+             all: { tv.sections = tv.sections.union(every) }, clear: { tv.sections = [] })
+        if searching(every.count) {
+            let hits = all.filter { $0.path.lowercased().contains(query) }
+            ForEach(hits, id: \.section.id) { r in
+                MenuItem(palette: p, title: r.path, checked: tv.sections.contains(r.section.id)) { toggle(&tv.sections, r.section.id) }
+            }
+            if hits.isEmpty { noMatch(p) }
+        } else {
+            ForEach(groups, id: \.0.id) { group in
+                MenuLabel(palette: p, text: group.0.name)
+                ForEach(group.1, id: \.section.id) { r in
+                    MenuItem(palette: p, title: r.section.name, checked: tv.sections.contains(r.section.id), indent: CGFloat(r.level) * 12) { toggle(&tv.sections, r.section.id) }
+                }
+            }
+            if groups.isEmpty { noMatch(p) }
+        }
+        remove(.section, p)
     }
 
     private func openCounts() -> [String: Int] {
@@ -223,12 +331,15 @@ struct TaskFilterMenu: View {
     private func assigneeSearch(_ p: Palette, _ tv: TaskViewState) -> some View {
         let q = query
         let fixed = [("me", "Me"), ("others", "Someone else"), ("unassigned", "Unassigned")].filter { $0.1.lowercased().contains(q) }
-        let people = session.members.filter { $0.name.lowercased().contains(q) }
+        // A person's teams are matched too (searching a team lists its people, with the teams in muted text).
+        let teamsOf: (String) -> String = { id in session.teams.filter { $0.memberIds.contains(id) }.map { $0.name }.joined(separator: ", ") }
+        let people = session.members.filter { "\($0.name) \(teamsOf($0.id))".lowercased().contains(q) }
         ForEach(fixed, id: \.0) { f in
             MenuItem(palette: p, title: f.1, checked: tv.assignee.contains(f.0)) { toggle(&tv.assignee, f.0) }
         }
         ForEach(people, id: \.id) { m in
-            MenuItem(palette: p, title: m.name, dot: m.color, checked: tv.assignee.contains(m.id)) { toggle(&tv.assignee, m.id) }
+            // Their teams in muted text, as the web's search shows them.
+            MenuItem(palette: p, title: m.name, sub: teamsOf(m.id), dot: m.color, checked: tv.assignee.contains(m.id)) { toggle(&tv.assignee, m.id) }
         }
         if fixed.isEmpty, people.isEmpty { noMatch(p) }
     }
@@ -256,11 +367,22 @@ struct TaskFilterMenu: View {
         }
     }
 
+    /// The ribbon button a menu opens under (the extra filter kinds hang off the "more" button).
+    static func anchor(_ menu: Shell.Menu) -> String {
+        switch menu {
+        case .taskNoTags, .taskNotebook, .taskSection: return "rb-taskMore"
+        default: return "rb-" + String(describing: menu)
+        }
+    }
+
     static func menu(for kind: TaskFilterKind) -> Shell.Menu {
         switch kind {
         case .status: return .taskStatus
         case .assignee: return .taskAssignee
         case .tags: return .taskTags
+        case .noTags: return .taskNoTags
+        case .notebook: return .taskNotebook
+        case .section: return .taskSection
         case .team: return .taskTeam
         case .priority: return .taskPriority
         case .due, .source: return .taskMore
@@ -274,6 +396,7 @@ struct TaskFilterBar: View {
     let palette: Palette
     @Environment(Shell.self) private var shell
     @Environment(SessionModel.self) private var session
+    @Environment(\.phoneLayout) private var phone
 
     var body: some View {
         let p = palette
@@ -292,21 +415,38 @@ struct TaskFilterBar: View {
             }
             .buttonStyle(.plain)
             ForEach(kinds, id: \.self) { k in
-                HStack(spacing: 6) {
-                    Button { shell.menu = TaskFilterMenu.menu(for: k) } label: {
-                        Text(tv.summary(k, session: session)).font(.web(13)).foregroundStyle(p.text.color).lineLimit(1)
-                    }
-                    .buttonStyle(.plain)
-                    Button { tv.clear(k) } label: {
-                        Icon("x", 13, p.textMuted.color).frame(width: 20, height: 20)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Remove \(k.label) filter")
-                }
-                .padding(.leading, 10).padding(.trailing, 4).frame(height: 28)
-                .background(p.accentSoft.color, in: Capsule())
+                chip(k, p, tv)
             }
         }
+    }
+}
+
+extension TaskFilterBar {
+    /// One condition as the web's `filter-chip`: a capsule with the name in bold, the joiner muted (red for "is not"), the values in the
+    /// accent colour (text colour for "is not"), and an x; "is not" chips have a reddish border.
+    private func chip(_ k: TaskFilterKind, _ p: Palette, _ tv: TaskViewState) -> some View {
+        let parts = tv.chipParts(k, session: session)
+        let border = parts.not ? p.danger.withAlphaComponent(0.4) : p.border
+        // The web's chip is 28 pt high (x 24 pt wide); 36 pt each on a phone.
+        let h: CGFloat = phone ? 36 : 28, xw: CGFloat = phone ? 36 : 24
+        return HStack(spacing: 0) {
+            Button { shell.menu = TaskFilterMenu.menu(for: k) } label: {
+                (Text(parts.key).font(.web(12, 600)).foregroundColor(p.text.color)
+                    + Text(parts.joiner.isEmpty ? " " : " " + parts.joiner + " ").font(.web(12, parts.not ? 600 : 400)).foregroundColor((parts.not ? p.danger : p.textMuted).color)
+                    + Text(parts.value).font(.web(12, 500)).foregroundColor((parts.not ? p.text : p.accent).color))
+                    .lineLimit(1)
+                    .padding(.leading, 10).padding(.trailing, 4).frame(maxHeight: .infinity)
+            }
+            .buttonStyle(.plain)
+            Button { tv.clear(k) } label: {
+                Icon("x", 12, p.textMuted.color).frame(width: xw, height: h)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Remove \(k.label) filter")
+        }
+        .frame(height: h)
+        .background(p.bgElevated.color, in: Capsule())
+        .overlay(Capsule().stroke(border.color, lineWidth: 1))
     }
 }
 

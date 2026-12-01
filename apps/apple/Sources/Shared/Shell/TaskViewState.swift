@@ -51,27 +51,32 @@ enum TaskGrouping: String, CaseIterable {
 }
 
 enum TaskFilterKind: String, CaseIterable {
-    case status, assignee, tags, team, priority, due, source
+    case status, assignee, tags, noTags, team, priority, due, source, notebook, section
     var label: String {
         switch self {
         case .status: return "Status"
         case .assignee: return "Assignee"
         case .tags: return "Tags"
+        case .noTags: return "Without tags"
         case .team: return "Team"
         case .priority: return "Priority"
         case .due: return "Due"
         case .source: return "Source"
+        case .notebook: return "Notebook"
+        case .section: return "Section"
         }
     }
     var icon: String {
         switch self {
         case .status: return "eye"
         case .assignee: return "user"
-        case .tags: return "tag"
+        case .tags, .noTags: return "tag"
         case .team: return "users-round"
         case .priority: return "flag"
         case .due: return "calendar-days"
         case .source: return "file-text"
+        case .notebook: return "book-open"
+        case .section: return "folder"
         }
     }
 }
@@ -94,12 +99,18 @@ final class TaskViewState {
     /// Values: me, others, unassigned, or a user id.
     var assignee: Set<String> = []
     var tags: Set<String> = []
+    /// Tasks with none of these tags (the web's `tagsNone`, "Without tags").
+    var noTags: Set<String> = []
     /// Team ids, or "none".
     var teams: Set<String> = []
     var priority: Set<Int> = []
     var due: TaskDueFilter = .any
     /// notes, standalone.
     var source: Set<String> = []
+    /// Notebook ids: tasks on a page in one of them.
+    var notebooks: Set<String> = []
+    /// Section ids: tasks on a page in one of them or in a section nested under one.
+    var sections: Set<String> = []
     var includeSubteams = true
     /// The kinds flipped to "is not" (they match tasks that have none of the values): Assignee, Team, Priority, Source
     /// (the web's `Pick.not`).
@@ -121,10 +132,13 @@ final class TaskViewState {
         case .status: return status != .open
         case .assignee: return !assignee.isEmpty
         case .tags: return !tags.isEmpty
+        case .noTags: return !noTags.isEmpty
         case .team: return !teams.isEmpty
         case .priority: return !priority.isEmpty
         case .due: return due != .any
         case .source: return !source.isEmpty
+        case .notebook: return !notebooks.isEmpty
+        case .section: return !sections.isEmpty
         }
     }
 
@@ -143,10 +157,13 @@ final class TaskViewState {
         case .status: status = .open
         case .assignee: assignee = []
         case .tags: tags = []
+        case .noTags: noTags = []
         case .team: teams = []
         case .priority: priority = []
         case .due: due = .any
         case .source: source = []
+        case .notebook: notebooks = []
+        case .section: sections = []
         }
     }
 
@@ -180,6 +197,20 @@ final class TaskViewState {
             if includeSubteams { for t in session.teams where t.parentId == id { ids.insert(t.id) } }
             scope[id] = ids
         }
+        var pageNotebook: [String: String] = [:]
+        // For each page, its section and the sections above it (a ticked section covers its subsections).
+        var pageSections: [String: Set<String>] = [:]
+        if !notebooks.isEmpty || !sections.isEmpty, let tree = session.shownTree {
+            let byId = Dictionary(tree.sections.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+            for p in tree.pages {
+                pageNotebook[p.id] = byId[p.sectionId]?.notebookId
+                var chain: Set<String> = []
+                var at: String? = p.sectionId
+                while let id = at, chain.insert(id).inserted { at = byId[id]?.parentId }
+                pageSections[p.id] = chain
+            }
+        }
+        let notNotebook = negated.contains(.notebook), notSection = negated.contains(.section)
         let notAssignee = negated.contains(.assignee), notTeam = negated.contains(.team)
         let notPriority = negated.contains(.priority), notSource = negated.contains(.source)
         return list.filter { t in
@@ -207,7 +238,18 @@ final class TaskViewState {
                 let hit = source.contains { $0 == "notes" ? t.pageId != nil : t.pageId == nil }
                 if hit == notSource { return false }
             }
+            if !notebooks.isEmpty {
+                let nb = t.pageId.flatMap { pageNotebook[$0] }
+                let hit = nb.map { notebooks.contains($0) } ?? false
+                if hit == notNotebook { return false }
+            }
+            if !sections.isEmpty {
+                let chain = t.pageId.flatMap { pageSections[$0] } ?? []
+                let hit = sections.contains { chain.contains($0) }
+                if hit == notSection { return false }
+            }
             if !tags.isEmpty, !t.tagIds.contains(where: { tags.contains($0) }) { return false }
+            if !noTags.isEmpty, t.tagIds.contains(where: { noTags.contains($0) }) { return false }
             if !teams.isEmpty {
                 let team = session.details[t.id]?.teamId
                 let hit = teams.contains { v in
@@ -300,6 +342,26 @@ final class TaskViewState {
 
     /// "Assignee: Me, Ann" for a chip or the summary line.
     func summary(_ kind: TaskFilterKind, session: SessionModel) -> String {
+        let joiner = negated.contains(kind) ? " is not " : ": "
+        return "\(kind.label)" + joiner + valueNames(kind, session: session).joined(separator: ", ") + onlySuffix(kind)
+    }
+
+    /// A team filter without its subteams says "only", as the web does.
+    private func onlySuffix(_ kind: TaskFilterKind) -> String {
+        kind == .team && !includeSubteams && !teams.isEmpty && !teams.allSatisfy { $0 == "none" } ? " only" : ""
+    }
+
+    /// A phone chip's three parts (the web's `FilterChip`): the name, the word between ("is", "is not", "is any of"), and the values
+    /// ("Alice, Bob +2").
+    func chipParts(_ kind: TaskFilterKind, session: SessionModel) -> (key: String, joiner: String, value: String, not: Bool) {
+        let names = valueNames(kind, session: session)
+        let text = names.count > 2 ? names[0] + ", " + names[1] + " +\(names.count - 2)" : names.joined(separator: ", ")
+        let not = negated.contains(kind)
+        let joiner = kind == .tags ? "is any of" : kind == .noTags ? "" : not ? "is not" : "is"
+        return (kind.label, joiner, text + onlySuffix(kind), not)
+    }
+
+    private func valueNames(_ kind: TaskFilterKind, session: SessionModel) -> [String] {
         let values: [String]
         switch kind {
         case .status: values = [status.label]
@@ -313,16 +375,16 @@ final class TaskViewState {
                 }
             }
         case .tags: values = tags.compactMap { id in session.tags.first { $0.id == id }?.name }.sorted()
+        case .noTags: values = noTags.compactMap { id in session.tags.first { $0.id == id }?.name }.sorted()
         case .team:
             values = teams.map { id in id == "none" ? "No team" : (session.teams.first { $0.id == id }.map { teamLabel($0, session.teams) } ?? "Team") }.sorted()
         case .priority: values = priority.sorted().map { $0 == 4 ? "No priority" : "Priority \($0)" }
         case .due: values = [due.label]
         case .source: values = source.sorted().map { $0 == "notes" ? "On pages" : "Standalone" }
+        case .notebook: values = notebooks.compactMap { id in session.shownTree?.notebooks.first { $0.id == id }?.name }.sorted()
+        case .section: values = sections.compactMap { id in session.shownTree?.sections.first { $0.id == id }?.name }.sorted()
         }
-        // A team filter without its subteams says "only", as the web does.
-        let only = kind == .team && !includeSubteams && !teams.isEmpty && !teams.allSatisfy { $0 == "none" }
-        let joiner = negated.contains(kind) ? " is not " : ": "
-        return "\(kind.label)" + joiner + values.joined(separator: ", ") + (only ? " only" : "")
+        return values
     }
 }
 

@@ -77,7 +77,7 @@ final class Shell {
         /// The Calendar ribbon's Tags and person filters.
         case calTags, calPeople
         /// The Tasks ribbon's menus (and the phone's filter sheets): group, sort, and the filter kinds.
-        case taskGroup, taskSort, taskKinds, taskStatus, taskAssignee, taskTags, taskTeam, taskPriority, taskMore
+        case taskGroup, taskSort, taskKinds, taskStatus, taskAssignee, taskTags, taskNoTags, taskNotebook, taskSection, taskTeam, taskPriority, taskMore
         /// The Tasks ribbon's saved views list (and the phone's view options).
         case savedViews
     }
@@ -181,7 +181,9 @@ final class Shell {
             case "empty-no-page", "notes-home", "empty-workspace-notes": route = .notes
             case "empty-section": route = .section("empty-section")
             case "templates": route = .page(LookData.pageId("empty"))
-            case "outline": route = .page(LookData.pageId("blocks"))
+            // The corpus page "blocks" has two headings (no strip); "canvas-boxes" has three, in three boxes, so the strip shows
+            // ("document-page" keeps its headings in the legacy fragment, which the outline does not read).
+            case "outline": route = .page(LookData.pageId("canvas-boxes"))
             case "backlinks": route = .page(LookData.pageId("canvas-boxes"))
             case "empty-notebook": route = .notes
             case "trashed-page": route = .trashedPage(LookData.pageId("canvas-boxes"), "Quarterly plan")
