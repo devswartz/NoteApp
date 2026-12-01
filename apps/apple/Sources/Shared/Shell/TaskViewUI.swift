@@ -414,21 +414,36 @@ struct TaskFilterBar: View {
             }
             .buttonStyle(.plain)
             ForEach(kinds, id: \.self) { k in
-                HStack(spacing: 6) {
-                    Button { shell.menu = TaskFilterMenu.menu(for: k) } label: {
-                        Text(tv.summary(k, session: session)).font(.web(13)).foregroundStyle(p.text.color).lineLimit(1)
-                    }
-                    .buttonStyle(.plain)
-                    Button { tv.clear(k) } label: {
-                        Icon("x", 13, p.textMuted.color).frame(width: 20, height: 20)
-                    }
-                    .buttonStyle(.plain)
-                    .accessibilityLabel("Remove \(k.label) filter")
-                }
-                .padding(.leading, 10).padding(.trailing, 4).frame(height: 28)
-                .background(p.accentSoft.color, in: Capsule())
+                chip(k, p, tv)
             }
         }
+    }
+}
+
+extension TaskFilterBar {
+    /// One condition as the web's `filter-chip`: a capsule with the name in bold, the joiner muted (red for "is not"), the values in the
+    /// accent colour (text colour for "is not"), and an x; "is not" chips have a reddish border.
+    private func chip(_ k: TaskFilterKind, _ p: Palette, _ tv: TaskViewState) -> some View {
+        let parts = tv.chipParts(k, session: session)
+        let border = parts.not ? p.danger.withAlphaComponent(0.4) : p.border
+        return HStack(spacing: 0) {
+            Button { shell.menu = TaskFilterMenu.menu(for: k) } label: {
+                (Text(parts.key).font(.web(12, 600)).foregroundColor(p.text.color)
+                    + Text(parts.joiner.isEmpty ? " " : " " + parts.joiner + " ").font(.web(12, parts.not ? 600 : 400)).foregroundColor((parts.not ? p.danger : p.textMuted).color)
+                    + Text(parts.value).font(.web(12, 500)).foregroundColor((parts.not ? p.text : p.accent).color))
+                    .lineLimit(1)
+                    .padding(.leading, 10).padding(.trailing, 4).frame(maxHeight: .infinity)
+            }
+            .buttonStyle(.plain)
+            Button { tv.clear(k) } label: {
+                Icon("x", 12, p.textMuted.color).frame(width: 36, height: 36)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Remove \(k.label) filter")
+        }
+        .frame(height: 36)
+        .background(p.bgElevated.color, in: Capsule())
+        .overlay(Capsule().stroke(border.color, lineWidth: 1))
     }
 }
 

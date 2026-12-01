@@ -342,6 +342,26 @@ final class TaskViewState {
 
     /// "Assignee: Me, Ann" for a chip or the summary line.
     func summary(_ kind: TaskFilterKind, session: SessionModel) -> String {
+        let joiner = negated.contains(kind) ? " is not " : ": "
+        return "\(kind.label)" + joiner + valueNames(kind, session: session).joined(separator: ", ") + onlySuffix(kind)
+    }
+
+    /// A team filter without its subteams says "only", as the web does.
+    private func onlySuffix(_ kind: TaskFilterKind) -> String {
+        kind == .team && !includeSubteams && !teams.isEmpty && !teams.allSatisfy { $0 == "none" } ? " only" : ""
+    }
+
+    /// A phone chip's three parts (the web's `FilterChip`): the name, the word between ("is", "is not", "is any of"), and the values
+    /// ("Alice, Bob +2").
+    func chipParts(_ kind: TaskFilterKind, session: SessionModel) -> (key: String, joiner: String, value: String, not: Bool) {
+        let names = valueNames(kind, session: session)
+        let text = names.count > 2 ? names[0] + ", " + names[1] + " +\(names.count - 2)" : names.joined(separator: ", ")
+        let not = negated.contains(kind)
+        let joiner = kind == .tags ? "is any of" : kind == .noTags ? "" : not ? "is not" : "is"
+        return (kind.label, joiner, text + onlySuffix(kind), not)
+    }
+
+    private func valueNames(_ kind: TaskFilterKind, session: SessionModel) -> [String] {
         let values: [String]
         switch kind {
         case .status: values = [status.label]
@@ -364,10 +384,7 @@ final class TaskViewState {
         case .notebook: values = notebooks.compactMap { id in session.shownTree?.notebooks.first { $0.id == id }?.name }.sorted()
         case .section: values = sections.compactMap { id in session.shownTree?.sections.first { $0.id == id }?.name }.sorted()
         }
-        // A team filter without its subteams says "only", as the web does.
-        let only = kind == .team && !includeSubteams && !teams.isEmpty && !teams.allSatisfy { $0 == "none" }
-        let joiner = negated.contains(kind) ? " is not " : ": "
-        return "\(kind.label)" + joiner + values.joined(separator: ", ") + (only ? " only" : "")
+        return values
     }
 }
 
