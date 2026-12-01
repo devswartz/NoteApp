@@ -1565,6 +1565,14 @@ extension PageScrollView {
     /// The page as a PDF: the canvas (title, boxes, ink) laid on pages 612 × 792 pt with 36 pt margins, scaled down to the page's
     /// width and cut into pages. White paper; with the page colour (or in the dark theme, so the text can be read) on its colour.
     func pdfData(colour: Bool) -> Data? {
+        let data = renderPDF(colour: colour, vector: false)
+        let text = ([titleField.text ?? ""] + boxViews.values.map { $0.shownText }).joined(separator: " ")
+        if let data, PDFText.carries(data, text: text) { return data }
+        // The layer render gave a picture of the text: draw the views one by one, so the text is drawn as text.
+        return renderPDF(colour: colour, vector: true) ?? data
+    }
+
+    private func renderPDF(colour: Bool, vector: Bool) -> Data? {
         stopEditing()
         _ = titleField.resignFirstResponder()
         let content = surface.bounds
@@ -1592,7 +1600,7 @@ extension PageScrollView {
                 cg.translateBy(x: inner.minX, y: inner.minY)
                 cg.scaleBy(x: scale, y: scale)
                 cg.translateBy(x: 0, y: -CGFloat(i) * span)
-                surface.layer.render(in: cg)
+                if vector { PDFPaint.tree(surface, cg) } else { surface.layer.render(in: cg) }
                 cg.restoreGState()
             }
         }
