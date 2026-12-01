@@ -456,6 +456,7 @@ struct AppShell: View {
                 shell.inbox.refresh(session, list: false)
                 AppBadge.askOnce()
                 session.registerPush()
+                ErrorReports.shared.flush(session)
             }
         }
         .onReceive(NotificationCenter.default.publisher(for: .pushTokenChanged)) { _ in session.registerPush() }
