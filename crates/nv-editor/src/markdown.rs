@@ -57,14 +57,35 @@ pub fn parse_to_json(md: &str) -> Vec<Value> {
 
 fn expand_tabs(l: &str) -> String {
     let n = l.len() - l.trim_start_matches([' ', '\t']).len();
-    if !l[..n].contains('\t') {
-        return l.to_string();
+    let mut out = if l[..n].contains('\t') {
+        let mut col = 0;
+        for c in l[..n].chars() {
+            col += if c == '\t' { 4 - col % 4 } else { 1 };
+        }
+        format!("{}{}", " ".repeat(col), &l[n..])
+    } else {
+        l.to_string()
+    };
+    // A tab right after a marker (`-`, `1.`, `#`, `>`) is a space.
+    let ind = out.len() - out.trim_start_matches(' ').len();
+    let t = &out[ind..];
+    let mlen = match t.chars().next() {
+        Some('-' | '*' | '+' | '>') => 1,
+        Some('#') => t.chars().take_while(|c| *c == '#').count(),
+        Some(c) if c.is_ascii_digit() => {
+            let d = t.chars().take_while(char::is_ascii_digit).count();
+            if matches!(t[d..].chars().next(), Some('.' | ')')) {
+                d + 1
+            } else {
+                0
+            }
+        }
+        _ => 0,
+    };
+    if mlen > 0 && t[mlen..].starts_with('\t') {
+        out.replace_range(ind + mlen..ind + mlen + 1, " ");
     }
-    let mut col = 0;
-    for c in l[..n].chars() {
-        col += if c == '\t' { 4 - col % 4 } else { 1 };
-    }
-    format!("{}{}", " ".repeat(col), &l[n..])
+    out
 }
 
 fn indent(l: &str) -> usize {
@@ -256,7 +277,36 @@ fn interrupts(lines: &[String], i: usize) -> bool {
 
 // ───────────── blocks ─────────────
 
+thread_local! {
+    static DEPTH: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+/// Containers and inline spans nest at most this deep; deeper text stays plain (a stack guard).
+const MAX_DEPTH: usize = 32;
+
+struct Deep;
+impl Deep {
+    fn enter() -> Option<Deep> {
+        DEPTH.with(|d| {
+            if d.get() >= MAX_DEPTH {
+                None
+            } else {
+                d.set(d.get() + 1);
+                Some(Deep)
+            }
+        })
+    }
+}
+impl Drop for Deep {
+    fn drop(&mut self) {
+        DEPTH.with(|d| d.set(d.get() - 1));
+    }
+}
+
 fn blocks(lines: &[String]) -> Vec<Node> {
+    let Some(_guard) = Deep::enter() else {
+        let text = lines.join("\n");
+        return vec![Node::el("paragraph", vec![Node::text(text.trim(), vec![])])];
+    };
     let mut out = Vec::new();
     let mut i = 0;
     while i < lines.len() {
@@ -386,6 +436,7 @@ fn list(lines: &[String], mut i: usize, out: &mut Vec<Node>) -> usize {
                 body.push(strip_indent(l, m.content));
             } else if !body.last().is_none_or(|p| blank(p))
                 && marker(l).is_none()
+                && !hr(l)
                 && !interrupts(lines, j)
             {
                 body.push(l.trim_start().to_string());
@@ -413,7 +464,7 @@ fn list(lines: &[String], mut i: usize, out: &mut Vec<Node>) -> usize {
         // The next item of the same list (blank lines between make it loose, which we don't keep).
         let next = (j..lines.len()).find(|k| !blank(&lines[*k]));
         match next.and_then(|k| marker(&lines[k]).map(|n| (k, n))) {
-            Some((k, n)) if n.kind == first.kind => i = k,
+            Some((k, n)) if n.kind == first.kind && !hr(&lines[k]) => i = k,
             _ => {
                 i = j;
                 break;
@@ -499,7 +550,7 @@ fn table(lines: &[String], mut i: usize, out: &mut Vec<Node>) -> usize {
 
 fn interrupts_row(lines: &[String], i: usize) -> bool {
     let l = &lines[i];
-    fence(l).is_some() || atx(l).is_some() || quote(l)
+    fence(l).is_some() || atx(l).is_some() || quote(l) || hr(l) || marker(l).is_some()
 }
 
 // ───────────── inline ─────────────
@@ -689,7 +740,7 @@ fn destination(chars: &[char], i: usize) -> Option<(String, Option<String>, usiz
             if c.is_whitespace() {
                 break;
             }
-            if c == '\\' && chars.get(j + 1).is_some_and(|n| is_punct(*n)) {
+            if c == '\\' && chars.get(j + 1).is_some_and(|n| n.is_ascii_punctuation()) {
                 url.push(chars[j + 1]);
                 j += 2;
                 continue;
@@ -714,7 +765,7 @@ fn destination(chars: &[char], i: usize) -> Option<(String, Option<String>, usiz
         j += 1;
         loop {
             let c = *chars.get(j)?;
-            if c == '\\' && chars.get(j + 1).is_some_and(|n| is_punct(*n)) {
+            if c == '\\' && chars.get(j + 1).is_some_and(|n| n.is_ascii_punctuation()) {
                 t.push(chars[j + 1]);
                 j += 2;
                 continue;
@@ -735,7 +786,7 @@ fn plain_label(chars: &[char]) -> String {
     let mut s = String::new();
     let mut i = 0;
     while i < chars.len() {
-        if chars[i] == '\\' && chars.get(i + 1).is_some_and(|c| is_punct(*c)) {
+        if chars[i] == '\\' && chars.get(i + 1).is_some_and(|c| c.is_ascii_punctuation()) {
             i += 1;
         }
         s.push(chars[i]);
@@ -745,6 +796,15 @@ fn plain_label(chars: &[char]) -> String {
 }
 
 fn inl(chars: &[char], marks: &[Mark], out: &mut Vec<Node>) {
+    let Some(_guard) = Deep::enter() else {
+        out.push(Node::text(
+            &chars.iter().collect::<String>(),
+            marks.to_vec(),
+        ));
+        return;
+    };
+    // Delimiters (char, length) that found no closer: later ones of the same kind won't either.
+    let mut no_closer: Vec<(char, usize)> = Vec::new();
     let in_link = marks.iter().any(|m| m.kind == "link");
     let mut plain = String::new();
     let mut i = 0;
@@ -756,7 +816,7 @@ fn inl(chars: &[char], marks: &[Mark], out: &mut Vec<Node>) {
                     hard_break(out, &mut plain, marks);
                     i += 2;
                 }
-                Some(n) if is_punct(*n) => {
+                Some(n) if n.is_ascii_punctuation() => {
                     plain.push(*n);
                     i += 2;
                 }
@@ -885,7 +945,15 @@ fn inl(chars: &[char], marks: &[Mark], out: &mut Vec<Node>) {
                 };
                 if open && k > 0 {
                     let start = i + n;
-                    if let Some(cl) = closer(chars, start, c, k) {
+                    let found = if no_closer.contains(&(c, k)) {
+                        None
+                    } else {
+                        closer(chars, start, c, k)
+                    };
+                    if found.is_none() {
+                        no_closer.push((c, k));
+                    }
+                    if let Some(cl) = found {
                         let lead = n - k;
                         plain.extend(std::iter::repeat_n(c, lead));
                         push_text(out, &mut plain, marks);
@@ -1216,5 +1284,45 @@ mod odd_input {
             .collect::<Vec<_>>()
             .join("\n");
         let _ = parse(&deep);
+    }
+}
+
+#[cfg(test)]
+mod review_fixes {
+    use super::*;
+    fn kinds(md: &str) -> Vec<String> {
+        parse(md).iter().map(|n| n.kind.clone()).collect()
+    }
+    #[test]
+    fn hr_after_list_and_table_end_at_block_starts() {
+        assert_eq!(kinds("- a\n- - -"), ["bulletList", "horizontalRule"]);
+        assert_eq!(kinds("* a\n* * *"), ["bulletList", "horizontalRule"]);
+        assert_eq!(
+            kinds("| a |\n|---|\n| b |\n- x\n---\ntext"),
+            ["table", "bulletList", "horizontalRule", "paragraph"]
+        );
+    }
+    #[test]
+    fn tabs_after_markers() {
+        assert_eq!(kinds("-\tfoo"), ["bulletList"]);
+        assert_eq!(kinds("1.\tfoo"), ["orderedList"]);
+        assert_eq!(kinds("#\tfoo"), ["heading"]);
+    }
+    #[test]
+    fn deep_nesting_and_long_emphasis_runs_are_safe() {
+        let _ = parse(&("- ".repeat(5000) + "x"));
+        let _ = parse(&("> ".repeat(5000) + "x"));
+        let _ = parse(&"*".repeat(5000));
+        let _ = parse(&("[".repeat(3000) + &"]".repeat(3000)));
+        let t = std::time::Instant::now();
+        let _ = parse(&"*a ".repeat(20000));
+        assert!(t.elapsed().as_millis() < 500);
+    }
+    #[test]
+    fn non_ascii_text_in_marks_links_tables() {
+        let b = parse("# Ünï\n\n**é** [ü](https://a.b/é) \\€\n\n| é | ü |\n|---|---|\n| 😀 | x |");
+        assert_eq!(b[0].text_content(), "Ünï");
+        assert!(b[1].text_content().contains("\\€"));
+        assert_eq!(b[2].kind, "table");
     }
 }
