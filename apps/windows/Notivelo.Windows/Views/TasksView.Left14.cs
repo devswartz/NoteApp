@@ -26,6 +26,18 @@ internal sealed partial class TasksView
                 });
                 return true;
             }
+            case "Without tags":
+            {
+                var tags = _source.Tags();
+                if (tags.Count == 0) return false;
+                FilterPopover.Show(Host.Overlay, anchor, new FilterPopoverSpec
+                {
+                    Id = "menu-notags",
+                    Options = tags.Select(t => new PopOption(t.Id, t.Name, Id: "menu-notag-" + t.Id)).ToList(),
+                    Get = () => s.TagsNone, Set = v => { s.TagsNone = v.ToHashSet(); Apply(); },
+                });
+                return true;
+            }
             case "Team":
             {
                 EnsureTeams();

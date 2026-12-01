@@ -306,6 +306,7 @@ internal sealed partial class TasksView
                 foreach (var d in Enum.GetValues<TaskDueFilter>()) items.Add(Pick(TaskViewState.DueLabel(d), s.Due == d, () => s.Due = d, "menu-due-" + d.ToString().ToLowerInvariant()));
                 items.Add(MenuEntry.Sep());
                 items.Add(new MenuEntry("Source", "chevron-right", () => ShowPopover("Source", anchor), Id: "menu-more-source"));
+                items.Add(new MenuEntry("Without tags", "chevron-right", () => { if (!ShowPopover("Without tags", anchor)) Host?.Toast("There are no tags yet.", false); }, Id: "menu-more-notags"));
                 break;
             case "Clear filters":
                 FilterPopover.Close(); s.ClearAll(); Apply();

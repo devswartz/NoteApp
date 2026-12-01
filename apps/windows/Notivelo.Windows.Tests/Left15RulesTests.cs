@@ -26,6 +26,22 @@ public class Left15RulesTests
     }
 
     [Fact]
+    public void Without_tags_drops_tasks_that_carry_a_ticked_tag()
+    {
+        var tasks = new[] { Fact("a", tags: new[] { "t1" }), Fact("b", tags: new[] { "t2" }), Fact("c") };
+        var s = new TaskViewState();
+        s.TagsNone.Add("t1");
+        Assert.Equal(new[] { "b", "c" }, TaskViewLogic.Filter(tasks, s, Ctx).Select(t => t.Item.Id).ToArray());
+        Assert.True(s.IsOn("notags"));
+        Assert.Contains("notags", s.ActiveFilters);
+        Assert.Equal("Without tags: Launch", s.Summary("notags", Ctx, new[] { new TagInfo("t1", "Launch", "#ff0000") }));
+        var back = SavedViewRules.FromQueryJson(SavedViewRules.ToQueryJson(s));
+        Assert.Contains("t1", back.TagsNone);
+        s.Clear("notags");
+        Assert.False(s.IsOn("notags"));
+    }
+
+    [Fact]
     public void Source_is_not_is_written_and_read_by_saved_views()
     {
         var s = new TaskViewState { SourceNot = true };
