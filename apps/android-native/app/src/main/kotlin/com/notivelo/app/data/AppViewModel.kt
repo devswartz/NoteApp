@@ -33,6 +33,9 @@ import kotlinx.coroutines.withContext
 
 /** Typing in the search palette waits this long before asking the core. */
 const val SEARCH_DEBOUNCE_MS = 200L
+
+/** How often an app that opened offline asks the server again. */
+const val OFFLINE_RETRY_MS = 15_000L
 private const val SEARCH_LIMIT = 20
 
 /**
@@ -79,10 +82,44 @@ class AppViewModel(
                 store.refreshToken = null
                 _state.update { it.copy(phase = Phase.SignedOut, error = null) }
             } catch (e: BackendError) {
-                // Keep the token: the next launch (or Retry) tries again.
-                _state.update { it.copy(phase = Phase.SignedOut, error = "Can't reach the server. Check your connection.") }
+                // Keep the token: the next launch (or Retry) tries again. With a saved workspace list the app opens from it and keeps trying.
+                val cached = try { blocking { backend.cachedWorkspaces() } } catch (x: Exception) { null }
+                if (cached.isNullOrEmpty()) {
+                    _state.update { it.copy(phase = Phase.SignedOut, error = "Can't reach the server. Check your connection.") }
+                } else {
+                    _state.update { it.copy(phase = Phase.SignedIn, server = store.server, error = null, offlineStart = true) }
+                    applyWorkspaces(cached)
+                    retryJob?.cancel()
+                    retryJob = viewModelScope.launch {
+                        while (_state.value.offlineStart && _state.value.phase == Phase.SignedIn) {
+                            delay(OFFLINE_RETRY_MS)
+                            if (_state.value.offlineStart) tryReconnect()
+                        }
+                    }
+                }
             }
         }
+    }
+
+    private var retryJob: Job? = null
+
+    /** One attempt to reach the server from an offline start: on success the session is entered as after a normal launch. */
+    private suspend fun tryReconnect() {
+        val token = store.refreshToken ?: return
+        try {
+            val signedIn = blocking { backend.restore(store.server, token) }
+            _state.update { it.copy(offlineStart = false) }
+            enter(signedIn)
+        } catch (e: BackendError.SignedOut) {
+            expire()
+        } catch (e: BackendError) {
+            // Still offline: the next try follows.
+        }
+    }
+
+    override fun retryConnection() {
+        if (!_state.value.offlineStart) return
+        viewModelScope.launch { tryReconnect() }
     }
 
     fun signIn(server: String, email: String, password: String) {
