@@ -258,7 +258,8 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
                 fill.color = px(p.accent)
                 canvas.drawRect(cr.left - 0.75f * d, cr.top + 2f * d, cr.left + 0.75f * d, cr.bottom - 2f * d, fill)
             }
-            if (z > a) drawHandles(canvas, g, a, z)
+            val imgLine = selectedImageLine()
+            if (imgLine != null) drawImageHandle(canvas, imgLine) else if (z > a) drawHandles(canvas, g, a, z)
         }
         canvas.restore()
     }
@@ -368,7 +369,9 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
                     val size = com.notivelo.app.media.MediaSizing.imageSize(
                         BoxLayoutBuilder.jsonNumber(json, "width"), BoxLayoutBuilder.jsonNumber(json, "height"), img.naturalW, img.naturalH, l.width / d,
                     )
-                    val rect = RectF(l.x, l.top, l.x + size.first * d, l.top + size.second * d)
+                    val rw = resizing?.takeIf { it.line == l.index }?.widthDp
+                    val shown = if (rw != null) ImageResize.size(rw, img.naturalW, img.naturalH) else size
+                    val rect = RectF(l.x, l.top, l.x + shown.first * d, l.top + shown.second * d)
                     c.save()
                     val clip = Path()
                     clip.addRoundRect(rect, 8f * d, 8f * d, Path.Direction.CW)
@@ -528,6 +531,10 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                if (isFocused && startImageResize(event.x, event.y)) {
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    return true
+                }
                 val h = if (isFocused || lookFocused) handleAt(event.x, event.y) else 0
                 if (h != 0) {
                     dragging = h
@@ -537,20 +544,79 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
                     return true
                 }
             }
-            MotionEvent.ACTION_MOVE -> if (dragging != 0) {
+            MotionEvent.ACTION_MOVE -> if (resizing != null) {
+                val r = resizing!!
+                resizing = ImageResize.Drag(r.line, r.pos, r.startDp, r.availDp, r.downX, ImageResize.width(r.startDp, (event.x - r.downX) / d, r.availDp), r.naturalW, r.naturalH)
+                invalidate()
+                return true
+            } else if (dragging != 0) {
                 val g = geo()
                 // The finger holds the drop, which hangs below the line: aim at the line above the finger.
                 val o = g.offsetAt(event.x - padX, event.y - padY - handleR - 4f * d)
                 input.setSelection(dragFixed, o)
                 return true
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (dragging != 0) {
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (resizing != null) {
+                val r = resizing!!
+                resizing = null
+                if (event.actionMasked == MotionEvent.ACTION_UP && r.widthDp != r.startDp) {
+                    val (n, a) = ImageResize.command(r.pos, r.widthDp, r.naturalW, r.naturalH)
+                    runFormat(n, a)
+                }
+                invalidate()
+                return true
+            } else if (dragging != 0) {
                 dragging = 0
                 showActionMode()
                 return true
             }
         }
         return gestures.onTouchEvent(event)
+    }
+
+    // Image resize: a selected picture shows a corner handle; dragging it sets the width (one setImageWidth at the end) ----------
+
+    private var resizing: ImageResize.Drag? = null
+
+    /** The image line the selection is (a tapped picture is node-selected), if any. */
+    private fun selectedImageLine(): LineBox? {
+        if (input.selStart == input.selEnd) return null
+        return geo().lines.firstOrNull { it.layout == null && it.line.kind == "image" && it.start == input.selStart && it.end == input.selEnd }
+    }
+
+    /** The picture's rect (box px, no padding) and its natural size, once it is loaded. */
+    private fun imageRect(l: LineBox): Triple<RectF, Int, Int>? {
+        val json = l.line.attrsJson ?: return null
+        val img = env.media?.peek(BoxLayoutBuilder.jsonField(json, "src").orEmpty()) ?: return null
+        val size = com.notivelo.app.media.MediaSizing.imageSize(
+            BoxLayoutBuilder.jsonNumber(json, "width"), BoxLayoutBuilder.jsonNumber(json, "height"), img.naturalW, img.naturalH, l.width / d,
+        )
+        val rw = resizing?.takeIf { it.line == l.index }?.widthDp
+        val shown = if (rw != null) ImageResize.size(rw, img.naturalW, img.naturalH) else size
+        return Triple(RectF(l.x, l.top, l.x + shown.first * d, l.top + shown.second * d), img.naturalW, img.naturalH)
+    }
+
+    /** The web's selected image: a 2 dp accent outline and a corner handle (bottom right). */
+    private fun drawImageHandle(c: Canvas, l: LineBox) {
+        val (rect, _, _) = imageRect(l) ?: return
+        stroke.strokeWidth = 2f * d
+        stroke.color = px(env.palette.accent)
+        c.drawRoundRect(rect, 8f * d, 8f * d, stroke)
+        fill.style = Paint.Style.FILL
+        fill.color = px(env.palette.accent)
+        c.drawCircle(rect.right, rect.bottom, 7f * d, fill)
+        fill.color = px(env.palette.bg)
+        c.drawCircle(rect.right, rect.bottom, 3.5f * d, fill)
+    }
+
+    /** A touch on the selected picture's corner handle starts a resize. */
+    private fun startImageResize(x: Float, y: Float): Boolean {
+        val l = selectedImageLine() ?: return false
+        val (rect, nw, nh) = imageRect(l) ?: return false
+        if (hypot(x - padX - rect.right, y - padY - rect.bottom) > 24f * d) return false
+        val w = rect.width() / d
+        resizing = ImageResize.Drag(l.index, l.line.pos.toInt(), w, l.width / d, x, w, nw, nh)
+        return true
     }
 
     /** The code language the engine reports for the caret's code block (read after each change), and the language list. */
