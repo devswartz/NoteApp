@@ -107,6 +107,10 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     /** A tap on a task line's circle: the host ticks the task (`setTaskDone`). */
     var onToggleTask: ((String) -> Unit)? = null
 
+    /** Spelling (Spelling.kt): the system checker's flagged words in this box, for the text revision they were checked at. */
+    private var speller: BoxSpellChecker? = null
+    private var spellIssues: List<SpellIssue> = emptyList()
+
     /** Titles typed here that the task list has not caught up with yet (task id to title). */
     private val localTitles = HashMap<String, String>()
     private var taskTitleSig: String? = null
@@ -192,6 +196,8 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         input = BoxInput(engine)
         wire(input)
         builtRevision = null
+        spellIssues = emptyList()
+        checkSpelling()
         requestLayout()
         invalidate()
         syncIme()
@@ -250,6 +256,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         }
 
         for (l in g.lines) drawLine(canvas, l, g)
+        drawSpelling(canvas, g, a == z && input.composing, z)
 
         if (r.view.text.isEmpty() && g.lines.isNotEmpty()) {
             textPaint.reset()
@@ -690,6 +697,12 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         if (taskTapAt(x, y)) return
         placeCaretAt(x, y)
         commentAt(input.selStart)?.let { id -> onOpenComment?.invoke(id) }
+        // A tap on a misspelt word selects it and offers the checker's suggestions in the selection menu.
+        val miss = if (input.selStart == input.selEnd) Spelling.at(spellIssues, input.selStart) else null
+        if (miss != null && miss.suggestions.isNotEmpty()) {
+            input.setSelection(miss.from, miss.to)
+            showActionMode()
+        }
         openFileAt(x, y)
         showKeyboard()
     }
@@ -710,6 +723,57 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
             }
         }
         return true
+    }
+
+    /** The flagged word the selection is exactly on (the selection menu then offers its suggestions). */
+    private fun spellMenuIssue(): SpellIssue? = spellIssues.firstOrNull { it.from == input.selStart && it.to == input.selEnd }
+
+    /** A suggestion picked: it replaces the word (one undo step, the marks kept), the caret after it. */
+    private fun replaceMisspelt(index: Int): Boolean {
+        val issue = spellMenuIssue() ?: return false
+        val word = issue.suggestions.getOrNull(index) ?: return false
+        stopActionMode()
+        if (input.composing) input.engine.finishComposition()
+        if (!input.engine.replaceRange(issue.from, issue.to, word)) return false
+        spellIssues = spellIssues - issue
+        input.refresh(false)
+        input.setSelection(issue.from + word.length, issue.from + word.length)
+        onEdited?.invoke()
+        return true
+    }
+
+    /** Red wavy underlines under the flagged words (not the word being typed). */
+    private fun drawSpelling(c: Canvas, g: BoxGeometry, typing: Boolean, caret: Int) {
+        val shown = Spelling.visible(spellIssues, caret, typing)
+        if (shown.isEmpty()) return
+        stroke.strokeWidth = 1.2f * d
+        stroke.color = px(env.palette.danger)
+        val n = input.text.length
+        for (i in shown) {
+            if (i.to > n) continue
+            val a = g.caretRect(i.from)
+            val b = g.caretRect(i.to)
+            if (b.left <= a.left || kotlin.math.abs(a.top - b.top) > 1f) continue
+            val y = a.bottom - 1.5f * d
+            val path = android.graphics.Path()
+            val step = 2f * d
+            var x = a.left
+            path.moveTo(x, y)
+            var up = true
+            while (x < b.left) {
+                val nx = kotlin.math.min(x + step, b.left)
+                path.lineTo(nx, if (up) y - 1.5f * d else y)
+                up = !up
+                x = nx
+            }
+            c.drawPath(path, stroke)
+        }
+    }
+
+    /** Ask the checker about the box's text again (after the text changed; it waits for a pause). */
+    private fun checkSpelling() {
+        val r = input.render
+        speller?.check(r.view.text, r.view.lines, r.textRevision.toLong())
     }
 
     /** The comment thread anchored on the text at [offset], if any (the innermost: the last mark of the run). */
@@ -850,6 +914,8 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
                     menu.findItem(android.R.id.cut)?.isVisible = has
                     menu.findItem(android.R.id.copy)?.isVisible = has
                     menu.findItem(COMMENT_ITEM)?.isVisible = has
+                    menu.removeGroup(SPELL_GROUP)
+                    spellMenuIssue()?.suggestions?.forEachIndexed { i, w -> menu.add(SPELL_GROUP, SPELL_ITEM + i, 10 + i, w) }
                     return true
                 }
 
@@ -932,6 +998,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         android.R.id.paste -> doPaste()
         android.R.id.pasteAsPlainText -> doPaste(plain = true)
         COMMENT_ITEM -> onComment?.let { stopActionMode(); it(); true } ?: false
+        in SPELL_ITEM until SPELL_ITEM + 5 -> replaceMisspelt(id - SPELL_ITEM)
         android.R.id.undo -> onPageUndo?.let { it(false); true } ?: input.engine.undo().also { input.refresh(false) }
         android.R.id.redo -> onPageUndo?.let { it(true); true } ?: input.engine.redo().also { input.refresh(false) }
         else -> false
@@ -1110,6 +1177,10 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     private fun changed(prev: ViewRender, next: ViewRender, fromIme: Boolean) {
         val relayout = next.textRevision != prev.textRevision
         if (relayout) onEdited?.invoke()
+        if (relayout) {
+            spellIssues = emptyList()
+            checkSpelling()
+        }
         if (relayout) {
             val old = geometry?.height
             geometry = null
@@ -1407,6 +1478,15 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         if (!lookFocused) EditorFocus.attach(this)
+        if (!lookFocused && speller == null) {
+            speller = BoxSpellChecker(context) { rev, list ->
+                if (rev == input.render.textRevision.toLong()) {
+                    spellIssues = list
+                    invalidate()
+                }
+            }
+            checkSpelling()
+        }
         // Pictures finishing their load change the lines' heights: lay out again.
         unlistenMedia = env.media?.addListener {
             builtRevision = null
@@ -1425,6 +1505,9 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
 
     override fun onDetachedFromWindow() {
         EditorFocus.detach(this)
+        speller?.close()
+        speller = null
+        spellIssues = emptyList()
         unlistenMedia?.invoke()
         unlistenMedia = null
         removeCallbacks(blink)
@@ -1435,3 +1518,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
 
 /** The selection menu's Comment item (tablets). */
 private const val COMMENT_ITEM = 0x4e0c01
+
+/** The selection menu's spelling suggestions (up to 5). */
+private const val SPELL_GROUP = 0x4e0c10
+private const val SPELL_ITEM = 0x4e0c20
