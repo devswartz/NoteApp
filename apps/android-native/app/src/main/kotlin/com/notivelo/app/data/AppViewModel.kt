@@ -56,6 +56,7 @@ class AppViewModel(
 
     private var handle: PageHandle? = null
     override val auth = com.notivelo.app.ui.auth.AuthController(backend, store, viewModelScope, io, _state, ::enter, ::expire)
+    override val extras = com.notivelo.app.ui.workspace.ExtrasController(backend, viewModelScope, io, _state, ::expire, { ws, page -> if (page != null) openPage(page) else reloadWorkspaces(ws) })
     override val account = com.notivelo.app.ui.settings.AccountController(backend, store, viewModelScope, io, _state, ::expire, ::reloadWorkspaces, ::reloadTree, ::reloadTeamsAndTags)
 
     override val pages = com.notivelo.app.ui.pages.PagesController(backend, viewModelScope, io, _state, store, { ws, t -> applyTree(ws, t, false) }, ::openPage, ::openSection, ::expire, { handle }, { _state.update { it.copy(notice = "Version restored") } })
@@ -223,6 +224,7 @@ class AppViewModel(
         }
         loadWorkspaces()
         auth.flushReports()
+        extras.loadShared()
     }
 
     // Workspaces and the tree

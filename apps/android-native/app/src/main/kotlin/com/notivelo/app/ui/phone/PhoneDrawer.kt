@@ -151,6 +151,11 @@ private fun WorkspaceSwitcher(state: AppState, actions: ShellActions, onClose: (
                 onClose()
                 actions.openMembers()
             }
+            MenuRow("Join with invite link", icon = Ic.link2) {
+                open = false
+                onClose()
+                actions.extras.openJoin(null)
+            }
             MenuRow("New workspace", icon = Ic.plus) {
                 open = false
                 onClose()

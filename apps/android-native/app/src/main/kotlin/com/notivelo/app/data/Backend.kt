@@ -74,6 +74,13 @@ interface Backend {
     /** Change a member's role (owner, admin, member, viewer) and take a member out of the workspace. */
     fun setMemberRole(workspaceId: String, userId: String, role: String): Unit = throw BackendError.Other("Changing a role is not available.")
     fun removeMember(workspaceId: String, userId: String): Unit = throw BackendError.Other("Removing a member is not available.")
+
+    /** Invite links: what a link or token is for, and accepting it as the signed-in user. */
+    fun inviteInfo(token: String): com.notivelo.core.InviteInfo = throw BackendError.Other("Invite links are not available.")
+    fun acceptInvite(token: String): com.notivelo.core.AcceptedInvite = throw BackendError.Other("Invite links are not available.")
+
+    /** Pages shared with you one by one, across workspaces (online only). */
+    fun sharedPages(): List<com.notivelo.core.SharedPageEntry> = emptyList()
     fun revokeInvite(workspaceId: String, email: String) {}
 
     /** Tick or untick a task; returns it as the server has it. */
@@ -418,6 +425,9 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun resendInvite(workspaceId: String, email: String): InviteResult = call { current().resendInvite(workspaceId, email) }
     override fun setMemberRole(workspaceId: String, userId: String, role: String) = call { current().setMemberRole(workspaceId, userId, role) }
     override fun removeMember(workspaceId: String, userId: String) = call { current().removeMember(workspaceId, userId) }
+    override fun inviteInfo(token: String) = call { current().inviteInfo(token) }
+    override fun acceptInvite(token: String) = call { current().acceptInvite(token) }
+    override fun sharedPages() = call { current().sharedPages() }
     override fun revokeInvite(workspaceId: String, email: String) = call { current().revokeInvite(workspaceId, email) }
     override fun taskDetails(workspaceId: String): List<TaskDetail> = call { current().taskDetails(workspaceId) }
     override fun teams(workspaceId: String): List<TaskTeam> = call { current().teams(workspaceId) }

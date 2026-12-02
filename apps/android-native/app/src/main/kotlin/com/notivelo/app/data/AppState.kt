@@ -121,6 +121,8 @@ data class AppState(
     val account: com.notivelo.app.ui.settings.AccountState = com.notivelo.app.ui.settings.AccountState(),
     /** "Check your email" (see [com.notivelo.app.ui.auth.AuthState]). */
     val auth: com.notivelo.app.ui.auth.AuthState = com.notivelo.app.ui.auth.AuthState(),
+    /** Joining by invite link and "Shared with me" (see [com.notivelo.app.ui.workspace.ExtrasState]). */
+    val extras: com.notivelo.app.ui.workspace.ExtrasState = com.notivelo.app.ui.workspace.ExtrasState(),
     /** Opened from what is saved on this device because the server could not be reached at launch; it keeps trying (see [AppViewModel.restore]). */
     val offlineStart: Boolean = false,
     /** Tree editing: the open menu / dialog (ui/pages). */
@@ -303,6 +305,9 @@ interface ShellActions {
 
     /** Sign-up and email confirmation (see [com.notivelo.app.ui.auth.AuthActions]). */
     val auth: com.notivelo.app.ui.auth.AuthActions get() = com.notivelo.app.ui.auth.NoAuthActions
+
+    /** Join with an invite link, Shared with me (see [com.notivelo.app.ui.workspace.ExtrasActions]). */
+    val extras: com.notivelo.app.ui.workspace.ExtrasActions get() = com.notivelo.app.ui.workspace.NoExtrasActions
 
     /** The tree's writes: create, rename, delete, duplicate, move, copy (see [com.notivelo.app.ui.pages.PagesActions]). */
     val pages: com.notivelo.app.ui.pages.PagesActions get() = com.notivelo.app.ui.pages.NoPagesActions
