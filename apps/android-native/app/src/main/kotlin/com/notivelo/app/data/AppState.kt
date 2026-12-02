@@ -42,6 +42,9 @@ data class PageView(
     val rev: Int = 0,
     /** Local edits the server has not confirmed yet (the core's `unsentUpdates`), polled while the page is open. */
     val unsent: Int = 0,
+    /** Everyone else on the page (the bar's avatars), and their carets in the boxes. */
+    val people: List<PagePerson> = emptyList(),
+    val carets: List<com.notivelo.core.BoxCursor> = emptyList(),
 )
 
 /** The quick-add dialog: the date the group it was opened from stands for. */
@@ -192,6 +195,9 @@ interface ShellActions {
 
     /** Version history of the open page (ui/page/VersionHistory.kt): list, preview, restore. */
     fun versions(op: com.notivelo.app.ui.page.VersionOp) {}
+
+    /** The edited box's caret or selection moved (view offsets): shown on the others' screens. */
+    fun cursorMoved(boxId: String, anchor: Int, head: Int) {}
 
     /** Page options › Export as Markdown (ui/page/PageExport.kt). */
     fun exportMarkdown() {}

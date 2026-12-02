@@ -88,6 +88,7 @@ fun BoxEditor(editing: EditingBox, env: PageEnv, ec: EditContext, modifier: Modi
                     v.onOpenLink = { href -> LinkEdit.openable(href)?.let { u -> runCatching { uriHandler.openUri(u) } } }
                     v.onPageUndo = { redo -> if (redo) pageActions.redoPage() else pageActions.undoPage() }
                     v.onEdited = { pageActions.pageEdited() }
+                    v.onSelection = { a, h -> pageActions.cursorMoved(editing.boxId, a, h) }
                     v.onPickMedia = { file -> pageActions.pickMedia(if (file) MediaKind.File else MediaKind.Image) }
                     v.onOpenMedia = { src, name, mime -> pageActions.openMedia(src, name, mime) }
                     v.onPasteImage = { uri ->

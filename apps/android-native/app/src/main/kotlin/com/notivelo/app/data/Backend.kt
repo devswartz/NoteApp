@@ -314,6 +314,13 @@ interface PageHandle {
     /** Local edits the server has not confirmed yet (0: everything is saved). */
     fun unsentUpdates(): Int = 0
 
+    /** Live collaboration: show this person on the page, the presence states (JSON) of everyone, the others' carets, and this person's caret. */
+    fun announcePresence(canEdit: Boolean) {}
+    fun presence(): List<String> = emptyList()
+    fun remoteCursors(): List<com.notivelo.core.BoxCursor> = emptyList()
+    fun setLocalCursor(boxId: String, anchor: Int, head: Int) {}
+    fun clearLocalCursor() {}
+
     /** A text engine on one box of this page (`box:<id>`, or `default`): its edits go into the live page. */
     fun openEditor(boxId: String, workspaceId: String): TextEngine = throw UnsupportedOperationException("not editable")
 
@@ -687,6 +694,11 @@ private class CorePageHandle(private val page: LivePage, private val core: Core,
     }
 
     override fun unsentUpdates(): Int = page.unsentUpdates().toInt()
+    override fun announcePresence(canEdit: Boolean) = page.announcePresence(canEdit)
+    override fun presence(): List<String> = page.presence()
+    override fun remoteCursors(): List<com.notivelo.core.BoxCursor> = page.remoteCursors()
+    override fun setLocalCursor(boxId: String, anchor: Int, head: Int) = page.setLocalCursor(boxId, anchor.toUInt(), head.toUInt())
+    override fun clearLocalCursor() = page.clearLocalCursor()
 
     override fun undo(): Boolean = boxCall { page.undo() }
     override fun redo(): Boolean = boxCall { page.redo() }

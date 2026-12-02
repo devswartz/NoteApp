@@ -34,6 +34,9 @@ interface TextEngine {
     fun dismissSuggestion(): Boolean
     fun close() {}
 
+    /** The other people's carets in this box (drawn as thin coloured bars). */
+    fun setRemoteCursors(cursors: List<com.notivelo.core.RemoteCursor>) {}
+
     /** The table around the caret (header row, can merge, can split); null outside tables. */
     fun tableState(): TableState? = null
 
@@ -88,6 +91,7 @@ interface TextEngine {
 /** [TextEngine] over a core session (`EditorSession.openLive` on a box of the open page). */
 class CoreTextEngine(val session: EditorSession) : TextEngine {
     override fun render(): ViewRender = session.viewRender()
+    override fun setRemoteCursors(cursors: List<com.notivelo.core.RemoteCursor>) = session.setRemoteCursors(cursors)
     override fun insertText(text: String) = session.insertText(text)
     override fun key(chord: String): Boolean = session.key(chord)
     override fun command(name: String, argsJson: String): Boolean = try {

@@ -56,6 +56,7 @@ dependencies {
     implementation(libs.coroutines.android)
 
     testImplementation(libs.junit)
+    testImplementation("org.json:json:20240303")
     testImplementation(libs.coroutines.test)
 
     // Emulator UI tests (src/androidTest): the offline source (`--es source offline`) with the real core engine.

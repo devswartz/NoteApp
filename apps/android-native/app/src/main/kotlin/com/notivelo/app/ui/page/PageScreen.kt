@@ -231,6 +231,7 @@ private fun Message(text: String, p: Palette) {
 @Composable
 private fun PageBar(state: AppState, meta: PageMeta, index: TreeIndex, phone: Boolean, taskCount: Int, save: SaveState, p: Palette, canUndo: Boolean, canRedo: Boolean) {
     val actions = LocalPageActions.current
+    val people = state.page?.takeIf { it.pageId == meta.id }?.people.orEmpty()
     val section = index.section(meta.sectionId)
     val notebook = section?.let { index.notebookOf(it) }
     Row(
@@ -246,6 +247,7 @@ private fun PageBar(state: AppState, meta: PageMeta, index: TreeIndex, phone: Bo
         if (phone) {
             Spacer(Modifier.weight(1f))
             // Phones show it only when something is up (nothing when saved).
+            PresenceStack(people, 3, p)
             if (!state.preview && save != SaveState.Saved) SaveIndicator(save, p)
             if (state.page?.info != null && !state.preview) {
                 Box(Modifier.testTag("page-draw").size(32.dp).tappable { actions.toggleDraw() }, contentAlignment = Alignment.Center) {
@@ -262,6 +264,7 @@ private fun PageBar(state: AppState, meta: PageMeta, index: TreeIndex, phone: Bo
             }
             if (section != null) WText(section.name, 13f, p.text2, lineHeight = 1.5f)
             Spacer(Modifier.weight(1f))
+            PresenceStack(people, 4, p)
             SaveIndicator(save, p)
         }
         IconWithBadge(Ic.listTodo, taskCount, p, Modifier.testTag("page-tasks-button").tappable { PageComments.panel = if (PageComments.panel == "tasks") null else "tasks" })

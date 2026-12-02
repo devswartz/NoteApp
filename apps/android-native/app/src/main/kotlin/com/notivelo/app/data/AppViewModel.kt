@@ -995,16 +995,47 @@ class AppViewModel(
 
     private var watchJob: kotlinx.coroutines.Job? = null
 
-    /** While the page is open: ask the core how many edits are unsent (the bar's Saved / Saving), until the page or its handle changes. */
+    /**
+     * While the page is open: show this person to the others once the page is connected, then read how many edits are unsent (the
+     * bar's Saved / Saving), who else is here and where their carets are, until the page or its handle changes. The core's page lock
+     * is held while a call runs, so these go through [blocking].
+     */
     private fun startPageWatch(id: String, h: PageHandle) {
         watchJob?.cancel()
         watchJob = viewModelScope.launch {
+            var announced = false
             while (isActive && _state.value.pageId == id && handle === h) {
-                val unsent = blocking { try { h.unsentUpdates() } catch (e: Exception) { 0 } }
-                editPage(id) { if (it.unsent == unsent) it else it.copy(unsent = unsent) }
-                delay(SaveState.pollMillis(unsent, false))
+                val view = _state.value.page
+                if (view?.status == PageStatus.Synced && !announced) {
+                    val canEdit = _state.value.workspace?.role != "viewer"
+                    blocking { try { h.announcePresence(canEdit) } catch (e: Exception) { } }
+                    announced = true
+                } else if (view?.status != PageStatus.Synced) {
+                    announced = false
+                }
+                val me = _state.value.user?.id
+                val read = blocking {
+                    try { Triple(h.unsentUpdates(), h.presence(), h.remoteCursors()) } catch (e: Exception) { Triple(0, emptyList<String>(), emptyList()) }
+                }
+                val people = Presence.people(read.second, me)
+                val carets = read.third
+                editPage(id) { if (it.unsent == read.first && it.people == people && it.carets == carets) it else it.copy(unsent = read.first, people = people, carets = carets) }
+                showCarets(carets)
+                delay(Presence.pollMillis(people.size, read.first))
             }
         }
+    }
+
+    /** The edited box draws the others' carets in it (its own session holds them). */
+    private fun showCarets(carets: List<com.notivelo.core.BoxCursor>) {
+        val e = _state.value.page?.editing ?: return
+        val mine = carets.filter { it.boxId == e.boxId }.map { com.notivelo.core.RemoteCursor(it.userId, it.anchor, it.head) }
+        try { e.engine.setRemoteCursors(mine) } catch (x: Exception) { }
+    }
+
+    override fun cursorMoved(boxId: String, anchor: Int, head: Int) {
+        val h = handle ?: return
+        viewModelScope.launch { blocking { try { h.setLocalCursor(boxId, anchor, head) } catch (e: Exception) { } } }
     }
 
     // Editing a box: a core session on it (others' edits come into it, its edits go into the page)
@@ -1055,6 +1086,7 @@ class AppViewModel(
         val e = _state.value.page?.editing ?: return
         val h = handle
         editPage(pid) { it.copy(editing = null) }
+        if (h != null) viewModelScope.launch { blocking { try { h.clearLocalCursor() } catch (x: Exception) { } } }
         viewModelScope.launch {
             val empty = h != null && isEmpty(e)
             blocking { try { e.engine.close() } catch (x: Exception) { } }
