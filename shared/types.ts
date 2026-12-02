@@ -575,3 +575,31 @@ export interface ConnectedApp {
   connectedAt: string;
   lastUsedAt: string | null;
 }
+
+// ── Change feed (GET /workspaces/:id/changes, server/changes.ts, docs/rewrite/status/notes/m7-server.md) ──
+
+/** What a change entry is about. */
+export type ChangeKind = 'notebook' | 'section' | 'page' | 'task';
+
+/**
+ * One record that changed after the cursor, as it is now. `upsert` carries the record exactly as GET /tree (notebook,
+ * section, page) or GET /tasks (task) would show it to the caller; `remove` means it is deleted, in the Trash, or no
+ * longer visible to the caller. Removing a notebook or section removes everything in it.
+ */
+export type ChangeEntry =
+  | { seq: number; kind: 'notebook'; id: string; op: 'upsert'; data: Notebook }
+  | { seq: number; kind: 'section'; id: string; op: 'upsert'; data: Section }
+  | { seq: number; kind: 'page'; id: string; op: 'upsert'; data: PageMeta }
+  | { seq: number; kind: 'task'; id: string; op: 'upsert'; data: Task }
+  | { seq: number; kind: ChangeKind; id: string; op: 'remove' };
+
+/** GET /workspaces/:id/changes?since=<cursor>. */
+export interface ChangesPage {
+  /** Pass as `since` next time. Opaque. */
+  cursor: string;
+  /** More entries are waiting: call again at once with `cursor` (a page can be short or even empty). */
+  hasMore: boolean;
+  /** Who may see what changed in this range: refetch the workspace's tree and tasks in full, then carry on from `cursor`. */
+  reconcile: boolean;
+  changes: ChangeEntry[];
+}

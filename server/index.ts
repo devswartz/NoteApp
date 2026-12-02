@@ -11,6 +11,7 @@ import { pruneClients } from './oauth/clients.ts';
 import { pruneEmailVerifications, pruneUnverifiedAccounts } from './verification.ts';
 import { startReminderScheduler } from './reminders/scheduler.ts';
 import { purgeExpired, TRASH_DAYS } from './trash.ts';
+import { pruneChanges, TOMBSTONE_DAYS } from './changes.ts';
 import { APP_NAME } from '../shared/config.ts';
 
 if (IS_PROD && !PUBLIC_URL) console.warn('PUBLIC_URL is not set: links in emails (password reset, invites) will be broken');
@@ -18,7 +19,7 @@ if (IS_PROD && !PUBLIC_URL) console.warn('PUBLIC_URL is not set: links in emails
 runDataMigrations();
 if (SEED_DEMO) seedDemoIfEmpty();
 // Housekeeping: expired refresh tokens, expired email-confirmation tokens, and accounts never confirmed within
-// UNVERIFIED_ACCOUNT_DAYS, and Trash items older than TRASH_DAYS (all idempotent, so they simply run on every 6-hourly pass).
+// UNVERIFIED_ACCOUNT_DAYS, Trash items older than TRASH_DAYS, and change-feed tombstones older than TOMBSTONE_DAYS (all idempotent, so they simply run on every 6-hourly pass).
 const housekeeping = () => {
   pruneRefreshTokens();
   pruneEmailVerifications();
@@ -33,6 +34,12 @@ const housekeeping = () => {
     if (n) console.log(`[trash] removed ${n} item${n === 1 ? '' : 's'} older than ${TRASH_DAYS} days`);
   } catch (e) {
     console.error('trash purge crashed', e);
+  }
+  try {
+    const n = pruneChanges();
+    if (n) console.log(`[changes] forgot ${n} deletion${n === 1 ? '' : 's'} older than ${TOMBSTONE_DAYS} days`);
+  } catch (e) {
+    console.error('change feed cleanup crashed', e);
   }
   try {
     pruneUnverifiedAccounts();
