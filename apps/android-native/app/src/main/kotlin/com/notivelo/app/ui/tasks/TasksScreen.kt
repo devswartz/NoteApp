@@ -125,7 +125,11 @@ fun TasksScreen(state: AppState, actions: ShellActions, phone: Boolean, modifier
             }
         }
         if (list == TaskList.Today) {
-            StatsCard(buckets.doneToday, buckets.list(TaskList.Today).size, Modifier.padding(top = if (phone) 12.dp else 20.dp))
+            val zone = if (state.preview) ZoneId.of("UTC") else ZoneId.systemDefault()
+            val stats = remember(state.tasks, state.details, state.user, today) {
+                Productivity.of(state.tasks, state.user?.id, today, zone) { t -> state.details[t.id]?.completedBy ?: t.assigneeId }
+            }
+            StatsCard(stats, buckets.list(TaskList.Today).size, Modifier.padding(top = if (phone) 12.dp else 20.dp))
         }
         if (list == TaskList.All) {
             AllTasksBody(state, actions, phone, ctx)
@@ -199,8 +203,10 @@ internal fun EmptyState(list: TaskList, phone: Boolean, modifier: Modifier) {
 
 /** Today's stats card: done today, left, day streak, a week of bars, the progress line. */
 @Composable
-private fun StatsCard(done: Int, left: Int, modifier: Modifier) {
+private fun StatsCard(stats: Productivity, left: Int, modifier: Modifier) {
     val p = pal()
+    val done = stats.doneToday
+    val most = maxOf(1, stats.week.maxOrNull() ?: 0)
     val shape = RoundedCornerShape(12.dp)
     val total = maxOf(done + left, 1)
     val today = LocalToday.current
@@ -210,12 +216,15 @@ private fun StatsCard(done: Int, left: Int, modifier: Modifier) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             Stat("$done", "done today")
             Stat("$left", "left")
-            Stat(if (done > 0) "1" else "0", "day streak")
+            Stat("${stats.streak}", "day streak")
             Spacer(Modifier.weight(1f))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
                 for (i in 0..6) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Box(Modifier.size(10.dp, 32.dp).background(if (i == 6) p.accent else p.bgHover, RoundedCornerShape(3.dp)))
+                        Box(Modifier.size(10.dp, 32.dp).background(p.bgHover, RoundedCornerShape(3.dp)), contentAlignment = Alignment.BottomCenter) {
+                            val n = stats.week.getOrElse(i) { 0 }
+                            if (n > 0) Box(Modifier.size(10.dp, 32.dp * (n.toFloat() / most)).background(if (i == 6) p.accent else p.textMuted, RoundedCornerShape(3.dp)))
+                        }
                         WText(letters[((dow - (6 - i)) % 7 + 7) % 7], 10.5f, p.textMuted, lineHeight = 1.3f)
                     }
                 }
