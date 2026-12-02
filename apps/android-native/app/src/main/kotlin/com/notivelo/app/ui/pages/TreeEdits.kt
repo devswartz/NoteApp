@@ -23,6 +23,12 @@ sealed interface TreeDialog {
 
     /** The Move / Copy picker for a page or a section ([copy] picks the Copy tab). */
     data class Move(val kind: NodeKind, val id: String, val copy: Boolean) : TreeDialog
+
+    /** Page sharing: people, invites and the public link. */
+    data class Share(val pageId: String) : TreeDialog
+
+    /** The page's saved versions, with Restore. */
+    data class History(val pageId: String) : TreeDialog
 }
 
 /** Tree editing state: the open dialog, a call in flight and the last error (shown in the dialog). */
@@ -33,6 +39,9 @@ data class PagesState(
     val error: String? = null,
     /** Favourite page ids per workspace id, newest last (device-local; the web keeps them in `sidebarState`). */
     val favourites: Map<String, List<String>> = emptyMap(),
+    /** The Share and Version history dialogs' lists (ui/share). */
+    val share: com.notivelo.app.ui.share.ShareState = com.notivelo.app.ui.share.ShareState(),
+    val history: com.notivelo.app.ui.share.HistoryState = com.notivelo.app.ui.share.HistoryState(),
 )
 
 /** The tree's writes (see [PagesController]); the look scenes and tests that do not edit use [NoPagesActions]. */
@@ -62,6 +71,10 @@ interface PagesActions {
 
     /** Pin a page to the sidebar's Favourites, or take it off (device-local). */
     fun toggleFavourite(pageId: String) {}
+
+    /** The Share dialog's and Version history's calls (ui/share). */
+    val share: com.notivelo.app.ui.share.ShareActions get() = com.notivelo.app.ui.share.NoShareActions
+    val history: com.notivelo.app.ui.share.HistoryActions get() = com.notivelo.app.ui.share.NoHistoryActions
 }
 
 object NoPagesActions : PagesActions

@@ -28,7 +28,13 @@ class PagesController(
     private val openPage: (String) -> Unit,
     private val openSection: (String) -> Unit,
     private val onSignedOut: () -> Unit,
+    handle: () -> com.notivelo.app.data.PageHandle?,
+    onRestored: () -> Unit,
 ) : PagesActions {
+    private val calls = com.notivelo.app.ui.share.Calls(scope, io, onSignedOut)
+    override val share: com.notivelo.app.ui.share.ShareActions = com.notivelo.app.ui.share.ShareController(backend, calls) { f -> pages(f) }
+    override val history: com.notivelo.app.ui.share.HistoryActions = com.notivelo.app.ui.share.HistoryController(backend, calls, { f -> pages(f) }, handle, onRestored)
+
     private fun pages(f: (PagesState) -> PagesState) = state.update { it.copy(pages = f(it.pages)) }
 
     init {
@@ -43,9 +49,9 @@ class PagesController(
         pages { it.copy(favourites = next) }
     }
 
-    override fun open(dialog: TreeDialog) = pages { PagesState(dialog = dialog) }
+    override fun open(dialog: TreeDialog) = pages { PagesState(dialog = dialog, favourites = it.favourites) }
 
-    override fun close() = pages { if (it.busy) it else PagesState() }
+    override fun close() = pages { if (it.busy) it else PagesState(favourites = it.favourites) }
 
     private fun index(): TreeIndex? = state.value.tree?.let(::TreeIndex)
 
@@ -65,10 +71,10 @@ class PagesController(
                     null
                 }
                 if (tree != null) applyTree(ws, tree)
-                pages { PagesState() }
+                pages { PagesState(favourites = it.favourites) }
                 done(answer)
             } catch (e: BackendError.SignedOut) {
-                pages { PagesState() }
+                pages { PagesState(favourites = it.favourites) }
                 onSignedOut()
             } catch (e: Exception) {
                 val message = when (e) {

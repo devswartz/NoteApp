@@ -252,8 +252,7 @@ class TreeEditsTest {
     @Test
     fun favouritesAreKeptPerWorkspaceInOrder() {
         val text = Favourites.write(mapOf("w1" to listOf("p2", "p1"), "w2" to listOf("x"), "w3" to emptyList()))
-        assertEquals("w1=p2,p1
-w2=x", text)
+        assertEquals("w1=p2,p1\nw2=x", text)
         assertEquals(mapOf("w1" to listOf("p2", "p1"), "w2" to listOf("x")), Favourites.parse(text))
         assertNull(Favourites.write(emptyMap()))
         assertEquals(emptyMap<String, List<String>>(), Favourites.parse(null))

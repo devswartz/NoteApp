@@ -215,6 +215,20 @@ interface Backend {
     fun deletePage(pageId: String): Unit = throw BackendError.Other("Deleting is not available.")
     fun movePage(pageId: String, sectionId: String?, index: Int?): Unit = throw BackendError.Other("Moving is not available.")
     fun copyPage(pageId: String, sectionId: String?): String = throw BackendError.Other("Copying is not available.")
+
+    // Page sharing and version history (ui/share, ui/pages)
+    fun pageShares(pageId: String): com.notivelo.core.PageShares = throw BackendError.Other("Sharing is not available.")
+    fun sharePageWithMember(pageId: String, userId: String, canEdit: Boolean): com.notivelo.core.PageShareResult = throw BackendError.Other("Sharing is not available.")
+    fun sharePageByEmail(pageId: String, email: String, canEdit: Boolean): com.notivelo.core.PageShareResult = throw BackendError.Other("Sharing is not available.")
+    fun setPageShareEdit(pageId: String, userId: String, canEdit: Boolean): com.notivelo.core.PageShares = throw BackendError.Other("Sharing is not available.")
+    fun removePageShare(pageId: String, userId: String): com.notivelo.core.PageShares = throw BackendError.Other("Sharing is not available.")
+    fun revokePageInvite(pageId: String, email: String): com.notivelo.core.PageShares = throw BackendError.Other("Sharing is not available.")
+
+    /** The page's public link, null when sharing by link is off. */
+    fun pageShareLink(pageId: String): String? = throw BackendError.Other("Sharing is not available.")
+    fun createPageShareLink(pageId: String): String = throw BackendError.Other("Sharing is not available.")
+    fun deletePageShareLink(pageId: String): Unit = throw BackendError.Other("Sharing is not available.")
+    fun pageVersions(pageId: String): List<com.notivelo.core.PageVersion> = throw BackendError.Other("Version history is not available.")
 }
 
 interface PageEvents {
@@ -249,6 +263,9 @@ interface PageHandle {
     fun pasteBoxes(json: String, x: Double?, y: Double?): List<String> = throw BackendError.Other("This page cannot be changed here.")
     fun duplicateBoxes(ids: List<String>): List<String> = throw BackendError.Other("This page cannot be changed here.")
     fun deleteBoxWithContent(id: String): Unit = throw BackendError.Other("This page cannot be changed here.")
+
+    /** Restore a saved version into the open page (the core saves the current state as "before restore" first); answers that version's id. */
+    fun restoreVersion(versionId: String): String? = throw BackendError.Other("This page cannot be changed here.")
 
     /** The page colour (none, yellow, green, blue, purple, pink, grey) and/or rule lines (none, lines, grid); null leaves one alone. Not undoable (as the web). */
     fun setPageSettings(color: String?, rules: String?): Unit = throw BackendError.Other("This page cannot be changed here.")
@@ -493,6 +510,17 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun deletePage(pageId: String) = call { current().deletePage(pageId); Unit }
     override fun movePage(pageId: String, sectionId: String?, index: Int?) = call { current().movePage(pageId, sectionId, index?.toUInt()); Unit }
     override fun copyPage(pageId: String, sectionId: String?): String = call { current().copyPage(pageId, sectionId, null) }
+
+    override fun pageShares(pageId: String): com.notivelo.core.PageShares = call { current().pageShares(pageId) }
+    override fun sharePageWithMember(pageId: String, userId: String, canEdit: Boolean): com.notivelo.core.PageShareResult = call { current().sharePageWithMember(pageId, userId, canEdit) }
+    override fun sharePageByEmail(pageId: String, email: String, canEdit: Boolean): com.notivelo.core.PageShareResult = call { current().sharePageByEmail(pageId, email, canEdit) }
+    override fun setPageShareEdit(pageId: String, userId: String, canEdit: Boolean): com.notivelo.core.PageShares = call { current().setPageShareEdit(pageId, userId, canEdit) }
+    override fun removePageShare(pageId: String, userId: String): com.notivelo.core.PageShares = call { current().removePageShare(pageId, userId) }
+    override fun revokePageInvite(pageId: String, email: String): com.notivelo.core.PageShares = call { current().revokePageInvite(pageId, email) }
+    override fun pageShareLink(pageId: String): String? = call { current().pageShareLink(pageId)?.url }
+    override fun createPageShareLink(pageId: String): String = call { current().createPageShareLink(pageId).url }
+    override fun deletePageShareLink(pageId: String) = call { current().deletePageShareLink(pageId) }
+    override fun pageVersions(pageId: String): List<com.notivelo.core.PageVersion> = call { current().pageVersions(pageId) }
 }
 
 private class CorePageHandle(private val page: LivePage, private val core: Core, private val pageId: String) : PageHandle {
@@ -513,6 +541,7 @@ private class CorePageHandle(private val page: LivePage, private val core: Core,
     override fun pasteBoxes(json: String, x: Double?, y: Double?): List<String> = boxCall { page.pasteBoxes(json, x, y, emptyMap()) }
     override fun duplicateBoxes(ids: List<String>): List<String> = boxCall { page.duplicateBoxes(ids) }
     override fun deleteBoxWithContent(id: String) = boxCall { page.deleteBoxWithContent(id) }
+    override fun restoreVersion(versionId: String): String? = boxCall { core.restoreVersion(page, versionId) }
     override fun setPageSettings(color: String?, rules: String?) {
         boxCall { page.setPageSettings(color, rules) }
     }
