@@ -72,7 +72,7 @@ fun NotiveloRoot(
         }
         if (handleBack && state.phase == Phase.SignedIn) BackHandler(enabled = state.search != null) { actions.closeSearch() }
         state.quickAdd?.let { q ->
-            com.notivelo.app.ui.tasks.QuickAddDialog(q.dueDate, LocalToday.current, actions::addQuickTask, actions::closeQuickAdd, q.text)
+            if (state.phase == Phase.SignedIn) com.notivelo.app.ui.tasks.QuickAddSheet(state, actions, q)
         }
         }
     }

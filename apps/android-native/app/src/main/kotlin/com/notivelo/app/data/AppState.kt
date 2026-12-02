@@ -238,6 +238,9 @@ interface ShellActions {
     fun addReminder(taskId: String, minutesBefore: Int) {}
     fun deleteReminder(taskId: String, reminderId: String) {}
     fun createTag(taskId: String, name: String) {}
+
+    /** Quick add with its chips: the line (parsed by the core), the chips' date, and what the other chips set. */
+    fun addQuickTaskWith(text: String, dueDate: String?, extras: com.notivelo.app.ui.tasks.QuickExtras) {}
 }
 
 object NoActions : ShellActions

@@ -414,6 +414,24 @@ class AppViewModel(
         _state.update { it.copy(undoLabel = null) }
     }
 
+    override fun addQuickTaskWith(text: String, dueDate: String?, extras: com.notivelo.app.ui.tasks.QuickExtras) {
+        val s = _state.value
+        val ws = s.workspaceId ?: return
+        val me = s.user?.id ?: return
+        if (text.isBlank()) return
+        viewModelScope.launch {
+            try {
+                val made = blocking { backend.quickAdd(ws, text.trim(), today().toString(), me, dueDate, null) }
+                _state.update { it.copy(quickAdd = null) }
+                if (_state.value.workspaceId == ws) setTasks { list -> list + made }
+                extras.changesFor(made)?.let { updateTask(made.id, it) }
+                loadTaskExtras(ws)
+            } catch (e: BackendError) {
+                _state.update { it.copy(quickAdd = null, notice = "Could not add the task.") }
+            }
+        }
+    }
+
     // Reminders and new tags (task detail)
 
     override fun loadReminders(taskId: String) {
