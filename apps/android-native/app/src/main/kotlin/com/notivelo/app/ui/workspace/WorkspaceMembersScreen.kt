@@ -64,6 +64,8 @@ import java.util.Locale
 /** What a confirm dialog on this screen is about. */
 private sealed interface Confirm {
     class Revoke(val email: String) : Confirm
+    class Remove(val userId: String, val name: String) : Confirm
+    object Leave : Confirm
 }
 
 /**
@@ -109,7 +111,14 @@ fun WorkspaceMembersScreen(state: AppState, actions: ShellActions, phone: Boolea
                     if (m.error == null) WText("Loading…", 13.5f, p.textMuted)
                 } else {
                     Column {
-                        for (member in people.members) MemberRow(member.id == state.user?.id, member, phone)
+                        for (member in people.members) {
+                            val me = member.id == state.user?.id
+                            MemberRow(
+                                me, member, phone, MemberRules.canChange(ws?.role, state.user?.id, member.id, member.role) && !m.busy, MemberRules.changeRoles(ws?.role),
+                                onRole = { actions.setMemberRole(member.id, it) },
+                                onRemove = if (me) ({ confirm = Confirm.Leave }) else if (MemberRules.canChange(ws?.role, state.user?.id, member.id, member.role)) ({ confirm = Confirm.Remove(member.id, member.name) }) else null,
+                            )
+                        }
                     }
                     if (people.invites.isNotEmpty()) {
                         WText("PENDING INVITES", 11.5f, p.textMuted, Modifier.padding(top = 4.dp), weight = 600, tracking = 0.04f)
@@ -125,6 +134,15 @@ fun WorkspaceMembersScreen(state: AppState, actions: ShellActions, phone: Boolea
         is Confirm.Revoke -> ConfirmDialog("Revoke the invite?", "${c.email} will no longer be able to join with the link they were sent.", "Revoke", { confirm = null }) {
             confirm = null
             actions.revokeInvite(c.email)
+        }
+        is Confirm.Remove -> ConfirmDialog("Remove ${c.name}?", "Their open tasks will become unassigned.", "Remove", { confirm = null }) {
+            confirm = null
+            actions.removeMember(c.userId)
+        }
+        Confirm.Leave -> ConfirmDialog("Leave this workspace?", "You will lose access to its pages and tasks until someone adds you again.", "Leave", { confirm = null }) {
+            confirm = null
+            ws?.let { actions.account.leaveWorkspace(it.id) }
+            actions.closeMembers()
         }
         null -> {}
     }
@@ -223,7 +241,10 @@ private fun CopyLink(url: String, phone: Boolean) {
 }
 
 @Composable
-private fun MemberRow(isMe: Boolean, member: com.notivelo.core.WorkspaceMember, phone: Boolean) {
+private fun MemberRow(
+    isMe: Boolean, member: com.notivelo.core.WorkspaceMember, phone: Boolean, editable: Boolean, roles: List<String>,
+    onRole: (String) -> Unit, onRemove: (() -> Unit)?,
+) {
     val p = pal()
     Row(
         Modifier.fillMaxWidth().heightIn(min = 56.dp).hairline(p.border).padding(vertical = 8.dp),
@@ -237,7 +258,8 @@ private fun MemberRow(isMe: Boolean, member: com.notivelo.core.WorkspaceMember, 
             }
             WText(member.email, if (phone) 13f else 12f, p.textMuted)
         }
-        RoleChip(member.role)
+        if (editable) RoleButton(member.role, roles, true, onRole, height = 32.dp) else RoleChip(member.role)
+        if (onRemove != null) IconAction(if (isMe) Ic.logOut else Ic.userMinus, onRemove)
     }
 }
 

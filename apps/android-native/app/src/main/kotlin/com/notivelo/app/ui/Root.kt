@@ -81,9 +81,14 @@ fun NotiveloRoot(
                 SignInScreen(
                     server = state.server, busy = state.signingIn, error = state.error,
                     onSignIn = onSignIn, emailFocusedLook = emailFocusedLook,
+                    onRegister = actions.auth::register, onClearError = actions.auth::clearError,
                 )
             }
-            Phase.SignedIn -> if (tablet) {
+            Phase.SignedIn -> if (state.user?.emailVerified == false) {
+                CompositionLocalProvider(LocalPhone provides !tablet) {
+                    com.notivelo.app.ui.auth.CheckEmailScreen(state.user?.email.orEmpty(), state.auth, actions.auth, actions::signOut)
+                }
+            } else if (tablet) {
                 var sidebarOpen by rememberSaveable { mutableStateOf(initialSidebarOpen ?: (maxWidth >= SIDEBAR_OPEN_MIN_WIDTH.dp)) }
                 shellUi.toggleSidebar = { sidebarOpen = !sidebarOpen }
                 TabletShell(state, actions, sidebarOpen, { sidebarOpen = it }, scrollPx = scrollPx)
@@ -106,6 +111,8 @@ fun NotiveloRoot(
         if (state.phase == Phase.SignedIn && shellUi.shortcutsOpen) com.notivelo.app.ui.palette.ShortcutsOverlay { shellUi.shortcutsOpen = false }
         if (state.phase == Phase.SignedIn) com.notivelo.app.ui.notifications.InboxHost(state, actions)
         if (state.phase == Phase.SignedIn) com.notivelo.app.ui.workspace.NewWorkspaceDialog(state, actions)
+        if (state.phase == Phase.SignedIn) com.notivelo.app.ui.workspace.JoinInviteDialog(state, actions)
+        if (state.phase == Phase.SignedIn) com.notivelo.app.ui.workspace.LockedPagesHost(state, actions)
         if (state.phase == Phase.SignedIn) com.notivelo.app.ui.pages.TreeHost(state, actions)
         if (state.phase == Phase.SignedIn) com.notivelo.app.ui.settings.FeedbackHost(state, actions)
         state.quickAdd?.let { q ->

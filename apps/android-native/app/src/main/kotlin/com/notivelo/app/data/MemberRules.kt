@@ -29,6 +29,13 @@ object MemberRules {
     fun rolesFor(myRole: String?): List<String> =
         if (myRole == "owner") listOf("member", "viewer", "admin", "owner") else listOf("member", "viewer", "admin")
 
+    /** Whether the signed-in person ([myRole], [myId]) may change or remove [member] (the web: owners and admins, never themselves; only an owner touches an owner). */
+    fun canChange(myRole: String?, myId: String?, memberId: String, memberRole: String) =
+        canManage(myRole) && memberId != myId && (memberRole != "owner" || myRole == "owner")
+
+    /** The roles a member can be switched to, in the web's order (Owner only for an owner). */
+    fun changeRoles(myRole: String?): List<String> = if (myRole == "owner") listOf("owner", "admin", "member", "viewer") else listOf("admin", "member", "viewer")
+
     fun label(role: String) = role.replaceFirstChar { it.uppercase() }
 
     /** The web's `ROLE_HELP`. */

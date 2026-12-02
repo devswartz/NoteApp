@@ -1,5 +1,6 @@
 package com.notivelo.app.ui.settings
 
+import kotlinx.coroutines.flow.update
 import com.notivelo.app.data.BackendError
 
 /** The calls behind Settings > Security > Locked notes, written onto the controller's state. */
@@ -48,6 +49,7 @@ internal class LockedCalls(private val c: AccountController) {
             },
         ) { st ->
             locked { it.copy(busy = false, status = st) }
+            c.state.update { it.copy(extras = it.extras.copy(unlocked = false)) }
         }
     }
 

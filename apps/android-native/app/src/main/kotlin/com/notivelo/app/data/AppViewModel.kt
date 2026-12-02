@@ -55,6 +55,8 @@ class AppViewModel(
     val state: StateFlow<AppState> = _state.asStateFlow()
 
     private var handle: PageHandle? = null
+    override val auth = com.notivelo.app.ui.auth.AuthController(backend, store, viewModelScope, io, _state, ::enter, ::expire)
+    override val extras = com.notivelo.app.ui.workspace.ExtrasController(backend, viewModelScope, io, _state, ::expire, { ws, page -> if (page != null) openPage(page) else reloadWorkspaces(ws) }, { viewModelScope.launch { openPageHandle(_state.value.pageId) } })
     override val account = com.notivelo.app.ui.settings.AccountController(backend, store, viewModelScope, io, _state, ::expire, ::reloadWorkspaces, ::reloadTree, ::reloadTeamsAndTags)
 
     override val pages = com.notivelo.app.ui.pages.PagesController(backend, viewModelScope, io, _state, store, { ws, t -> applyTree(ws, t, false) }, ::openPage, ::openSection, ::expire, { handle }, { _state.update { it.copy(notice = "Version restored") } })
@@ -221,6 +223,8 @@ class AppViewModel(
             it.copy(phase = Phase.SignedIn, signingIn = false, error = null, user = signedIn.user)
         }
         loadWorkspaces()
+        auth.flushReports()
+        extras.loadShared()
     }
 
     // Workspaces and the tree
@@ -849,6 +853,19 @@ class AppViewModel(
         _state.update { it.copy(notice = MemberRules.resentToast(r, email)) }
     }
 
+    override fun setMemberRole(userId: String, role: String) = peopleCall("Could not change the role.") { ws ->
+        blocking { backend.setMemberRole(ws, userId, role) }
+        val people = blocking { backend.people(ws) }
+        updateMembers(ws) { it.copy(people = people, busy = false) }
+    }
+
+    override fun removeMember(userId: String) = peopleCall("Could not remove the member.") { ws ->
+        blocking { backend.removeMember(ws, userId) }
+        val people = blocking { backend.people(ws) }
+        updateMembers(ws) { it.copy(people = people, busy = false) }
+        _state.update { it.copy(notice = "Member removed") }
+    }
+
     override fun revokeInvite(email: String) = peopleCall("Could not cancel the invite.") { ws ->
         blocking { backend.revokeInvite(ws, email) }
         val people = blocking { backend.people(ws) }
@@ -904,7 +921,7 @@ class AppViewModel(
         val cached = blocking { backend.cachedPage(id) }
         _state.update { it.copy(page = PageView(id, cached)) }
         val locked = _state.value.tree?.pages?.firstOrNull { it.id == id }?.locked == true
-        if (locked) return
+        if (locked && !_state.value.extras.unlocked) return
         val events = object : PageEvents {
             override fun onStatus(status: PageStatus) {
                 viewModelScope.launch { editPage(id) { it.copy(status = status) } }

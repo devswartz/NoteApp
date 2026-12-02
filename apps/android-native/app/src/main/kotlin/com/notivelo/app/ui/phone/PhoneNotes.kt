@@ -48,7 +48,7 @@ fun NotesContent(state: AppState, index: TreeIndex?, actions: ShellActions, onNo
         page != null && index != null -> com.notivelo.app.ui.page.PageScreen(state, page, index, phone = true, scrollPx = scrollPx)
         section != null && index != null -> SectionScreen(index, section, state, actions, onNotYet)
         notebook != null && index != null -> NotebookScreen(index, notebook, actions, onNotYet)
-        else -> NotebooksScreen(index, state.treeLoading, actions)
+        else -> NotebooksScreen(index, state.treeLoading, actions) { com.notivelo.app.ui.workspace.SharedWithMeGroup(state, actions, true) }
     }
 }
 
@@ -64,7 +64,7 @@ private fun Screen(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun NotebooksScreen(index: TreeIndex?, loading: Boolean, actions: ShellActions) {
+private fun NotebooksScreen(index: TreeIndex?, loading: Boolean, actions: ShellActions, shared: @Composable () -> Unit) {
     val p = pal()
     Screen {
         WText("Notes", 24f, p.text, weight = 700, lineHeight = 1.25f, tracking = -0.02f)
@@ -79,6 +79,7 @@ private fun NotebooksScreen(index: TreeIndex?, loading: Boolean, actions: ShellA
                 for (nb in notebooks) NotebookRow(nb) { actions.openPhoneNotebook(nb.id) }
             }
         }
+        shared()
     }
 }
 

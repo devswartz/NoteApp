@@ -119,6 +119,10 @@ data class AppState(
 
     /** Settings extras, the inbox and workspace screens (see [AccountState]). */
     val account: com.notivelo.app.ui.settings.AccountState = com.notivelo.app.ui.settings.AccountState(),
+    /** "Check your email" (see [com.notivelo.app.ui.auth.AuthState]). */
+    val auth: com.notivelo.app.ui.auth.AuthState = com.notivelo.app.ui.auth.AuthState(),
+    /** Joining by invite link and "Shared with me" (see [com.notivelo.app.ui.workspace.ExtrasState]). */
+    val extras: com.notivelo.app.ui.workspace.ExtrasState = com.notivelo.app.ui.workspace.ExtrasState(),
     /** Opened from what is saved on this device because the server could not be reached at launch; it keeps trying (see [AppViewModel.restore]). */
     val offlineStart: Boolean = false,
     /** Tree editing: the open menu / dialog (ui/pages). */
@@ -248,6 +252,8 @@ interface ShellActions {
     fun closeMembers() {}
     fun inviteMember(email: String, role: String) {}
     fun resendInvite(email: String) {}
+    fun setMemberRole(userId: String, role: String) {}
+    fun removeMember(userId: String) {}
     fun revokeInvite(email: String) {}
 
     /** Try the server again now (the offline pill's Retry). */
@@ -296,6 +302,12 @@ interface ShellActions {
 
     /** Settings, the inbox and the workspace screens' calls (see [com.notivelo.app.ui.settings.AccountActions]). */
     val account: com.notivelo.app.ui.settings.AccountActions get() = com.notivelo.app.ui.settings.NoAccountActions
+
+    /** Sign-up and email confirmation (see [com.notivelo.app.ui.auth.AuthActions]). */
+    val auth: com.notivelo.app.ui.auth.AuthActions get() = com.notivelo.app.ui.auth.NoAuthActions
+
+    /** Join with an invite link, Shared with me (see [com.notivelo.app.ui.workspace.ExtrasActions]). */
+    val extras: com.notivelo.app.ui.workspace.ExtrasActions get() = com.notivelo.app.ui.workspace.NoExtrasActions
 
     /** The tree's writes: create, rename, delete, duplicate, move, copy (see [com.notivelo.app.ui.pages.PagesActions]). */
     val pages: com.notivelo.app.ui.pages.PagesActions get() = com.notivelo.app.ui.pages.NoPagesActions

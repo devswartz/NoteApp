@@ -36,6 +36,18 @@ const val DEFAULT_SERVER = "https://app.notiveloapp.com"
 interface Backend {
     fun signIn(server: String, email: String, password: String): SignedIn
 
+    /** Create an account and sign in to it (the server may refuse: sign-ups closed, address taken). The address is confirmed by email: see [resendVerification]. */
+    fun register(server: String, name: String, email: String, password: String): SignedIn = throw BackendError.Other("Creating an account is not available.")
+
+    /** Send the confirmation email again; true when the address was confirmed already (nothing sent). */
+    fun resendVerification(): Boolean = throw BackendError.Other("Email confirmation is not available.")
+
+    /** The signed-in user as the server has them now ("I've verified, continue" re-reads emailVerified). */
+    fun profile(): User = throw BackendError.Other("The profile is not available.")
+
+    /** Tell the server about a crash the app kept (`POST /client-errors`, only logged there). */
+    fun reportClientError(message: String, stack: String?, source: String?, version: String?, userAgent: String?) {}
+
     /** Resume a session from its refresh token. [BackendError.SignedOut] when it no longer works. */
     fun restore(server: String, refreshToken: String): SignedIn
 
@@ -58,6 +70,17 @@ interface Backend {
 
     /** Send a pending invite again with a fresh link. */
     fun resendInvite(workspaceId: String, email: String): InviteResult = throw BackendError.Other("Invites are not available.")
+
+    /** Change a member's role (owner, admin, member, viewer) and take a member out of the workspace. */
+    fun setMemberRole(workspaceId: String, userId: String, role: String): Unit = throw BackendError.Other("Changing a role is not available.")
+    fun removeMember(workspaceId: String, userId: String): Unit = throw BackendError.Other("Removing a member is not available.")
+
+    /** Invite links: what a link or token is for, and accepting it as the signed-in user. */
+    fun inviteInfo(token: String): com.notivelo.core.InviteInfo = throw BackendError.Other("Invite links are not available.")
+    fun acceptInvite(token: String): com.notivelo.core.AcceptedInvite = throw BackendError.Other("Invite links are not available.")
+
+    /** Pages shared with you one by one, across workspaces (online only). */
+    fun sharedPages(): List<com.notivelo.core.SharedPageEntry> = emptyList()
     fun revokeInvite(workspaceId: String, email: String) {}
 
     /** Tick or untick a task; returns it as the server has it. */
@@ -179,6 +202,9 @@ interface Backend {
     fun lockedNotesStatus(): com.notivelo.core.LockedNotesStatus = throw BackendError.Other("Locked notes are not available.")
     fun setLockedNotesPassword(password: String, currentPassword: String?): String? = throw BackendError.Other("Locked notes are not available.")
     fun lockLockedNotes() {}
+
+    /** Activity on a locked page pushes the lapse back (about every minute); `unlocked` false: it lapsed. */
+    fun keepLockedNotesUnlocked(): com.notivelo.core.LockKeepalive = throw BackendError.Other("Locked pages are not available.")
     fun startLockedNotesReset(accountPassword: String) {}
     fun finishLockedNotesReset(code: String, newPassword: String) {}
 
@@ -376,6 +402,14 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun signIn(server: String, email: String, password: String): SignedIn =
         call { core(server).signIn(email, password) }
 
+    override fun register(server: String, name: String, email: String, password: String): SignedIn =
+        call { core(server).register(name, email, password) }
+
+    override fun resendVerification(): Boolean = call { current().resendVerification() }
+    override fun profile(): User = call { current().profile() }
+    override fun reportClientError(message: String, stack: String?, source: String?, version: String?, userAgent: String?) =
+        call { current().reportClientError("error", message, stack, source, version, userAgent) }
+
     override fun restore(server: String, refreshToken: String): SignedIn =
         call { core(server).restoreSession(refreshToken) }
 
@@ -392,6 +426,11 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun people(workspaceId: String): WorkspacePeople = call { current().workspacePeople(workspaceId) }
     override fun inviteMember(workspaceId: String, email: String, role: String?): InviteResult = call { current().inviteMember(workspaceId, email, role) }
     override fun resendInvite(workspaceId: String, email: String): InviteResult = call { current().resendInvite(workspaceId, email) }
+    override fun setMemberRole(workspaceId: String, userId: String, role: String) = call { current().setMemberRole(workspaceId, userId, role) }
+    override fun removeMember(workspaceId: String, userId: String) = call { current().removeMember(workspaceId, userId) }
+    override fun inviteInfo(token: String) = call { current().inviteInfo(token) }
+    override fun acceptInvite(token: String) = call { current().acceptInvite(token) }
+    override fun sharedPages() = call { current().sharedPages() }
     override fun revokeInvite(workspaceId: String, email: String) = call { current().revokeInvite(workspaceId, email) }
     override fun taskDetails(workspaceId: String): List<TaskDetail> = call { current().taskDetails(workspaceId) }
     override fun teams(workspaceId: String): List<TaskTeam> = call { current().teams(workspaceId) }
@@ -520,6 +559,7 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun lockedNotesStatus(): com.notivelo.core.LockedNotesStatus = call { current().lockedNotesStatus() }
     override fun setLockedNotesPassword(password: String, currentPassword: String?): String? = call { current().setLockedNotesPassword(password, currentPassword) }
     override fun lockLockedNotes() = call { current().lockLockedNotes() }
+    override fun keepLockedNotesUnlocked() = call { current().keepLockedNotesUnlocked() }
     override fun startLockedNotesReset(accountPassword: String) = call { current().startLockedNotesReset(accountPassword) }
     override fun finishLockedNotesReset(code: String, newPassword: String) = call { current().finishLockedNotesReset(code, newPassword) }
 

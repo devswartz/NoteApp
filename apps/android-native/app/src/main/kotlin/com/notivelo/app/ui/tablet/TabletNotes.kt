@@ -79,6 +79,7 @@ fun TabletSidebar(state: AppState, index: TreeIndex?, actions: ShellActions, onN
                 NotebookHead(index, notebook, actions, onNotYet)
                 Spacer(Modifier.height(3.dp))
                 com.notivelo.app.ui.pages.FavouritesAndRecent(state, index, actions, TreeMetrics.Tablet) { actions.openPage(it.id) }
+                com.notivelo.app.ui.workspace.SharedWithMeGroup(state, actions, false)
                 Spacer(Modifier.height(12.dp))
                 Row(Modifier.fillMaxWidth().height(26.dp).padding(start = 18.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     WText("SECTIONS", 11.5f, p.textMuted, Modifier.weight(1f), weight = 600, tracking = 0.04f)

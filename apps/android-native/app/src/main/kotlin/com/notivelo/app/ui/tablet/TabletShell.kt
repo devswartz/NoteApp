@@ -218,6 +218,10 @@ private fun WorkspaceButton(state: AppState, actions: ShellActions) {
                 open = false
                 actions.openMembers()
             }
+            MenuRow("Join with invite link", false, icon = Ic.link2) {
+                open = false
+                actions.extras.openJoin(null)
+            }
             MenuRow("New workspace", false, icon = Ic.plus) {
                 open = false
                 actions.account.newWorkspaceDialog(true)
