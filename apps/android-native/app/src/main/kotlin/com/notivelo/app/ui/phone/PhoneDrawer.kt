@@ -159,6 +159,11 @@ private fun WorkspaceSwitcher(state: AppState, actions: ShellActions, onClose: (
                 onClose()
                 actions.account.openWorkspaceSettings(com.notivelo.app.data.SettingsSection.General)
             }
+            MenuRow("Activity", icon = Ic.activity) {
+                open = false
+                onClose()
+                actions.account.openWorkspaceSettings(com.notivelo.app.data.SettingsSection.Activity)
+            }
             MenuRow("Trash", icon = Ic.trash) {
                 open = false
                 onClose()

@@ -284,6 +284,10 @@ class AccountController(
     override fun deleteForever(entry: com.notivelo.core.TrashEntry) = trashCalls.deleteForever(entry)
     override fun emptyTrash() = trashCalls.empty()
 
+    private val activityCalls = com.notivelo.app.ui.workspace.ActivityCalls(this)
+    override fun loadActivity() = activityCalls.load()
+    override fun loadOlderActivity() = activityCalls.loadOlder()
+
     // Feedback
 
     private fun feedback(f: (FeedbackState) -> FeedbackState) = update { it.copy(feedback = f(it.feedback)) }

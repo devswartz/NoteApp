@@ -151,6 +151,9 @@ interface Backend {
     fun deleteForever(workspaceId: String, kind: com.notivelo.core.TrashKind, id: String) {}
     fun emptyTrash(workspaceId: String): Int = 0
 
+    // Activity
+    fun activity(workspaceId: String, limit: UInt?, before: Long?): List<com.notivelo.core.ActivityEntry> = throw BackendError.Other("Activity is not available.")
+
     // Feedback
     fun sendFeedback(message: String, page: String?, clientVersion: String, platform: String): Boolean = throw BackendError.Other("Feedback is not available.")
 }
@@ -365,6 +368,8 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun restoreFromTrash(workspaceId: String, kind: com.notivelo.core.TrashKind, id: String): String? = call { current().restoreFromTrash(workspaceId, kind, id) }
     override fun deleteForever(workspaceId: String, kind: com.notivelo.core.TrashKind, id: String) = call { current().deleteForever(workspaceId, kind, id) }
     override fun emptyTrash(workspaceId: String): Int = call { current().emptyTrash(workspaceId).toInt() }
+
+    override fun activity(workspaceId: String, limit: UInt?, before: Long?): List<com.notivelo.core.ActivityEntry> = call { current().activity(workspaceId, limit, before) }
 
     override fun sendFeedback(message: String, page: String?, clientVersion: String, platform: String): Boolean = call { current().sendFeedback(message, page, clientVersion, platform).delivered }
 }

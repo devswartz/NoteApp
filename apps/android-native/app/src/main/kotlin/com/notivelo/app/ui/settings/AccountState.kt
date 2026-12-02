@@ -24,6 +24,7 @@ data class AccountState(
     val inbox: com.notivelo.app.ui.notifications.InboxState = com.notivelo.app.ui.notifications.InboxState(),
     val workspace: com.notivelo.app.ui.workspace.WorkspaceAdminState = com.notivelo.app.ui.workspace.WorkspaceAdminState(),
     val trash: com.notivelo.app.ui.workspace.TrashState = com.notivelo.app.ui.workspace.TrashState(),
+    val activity: com.notivelo.app.ui.workspace.ActivityState = com.notivelo.app.ui.workspace.ActivityState(),
     val feedback: FeedbackState = FeedbackState(),
 ) {
     /** What stays when the session ends: the device's own choices, nothing of the account. */

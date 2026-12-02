@@ -53,6 +53,10 @@ interface AccountActions {
     fun deleteForever(entry: com.notivelo.core.TrashEntry) {}
     fun emptyTrash() {}
 
+    /** The workspace activity feed: the newest page, older ones. */
+    fun loadActivity() {}
+    fun loadOlderActivity() {}
+
     /** Send feedback: open or close the dialog, keep the draft, send it with the app version. */
     fun openFeedback() {}
     fun closeFeedback() {}
