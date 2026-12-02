@@ -4,6 +4,13 @@ Progress, requests and handover for the **android** workstream (`apps/android-na
 
 ## Now
 
+- **android-b2 (2026-12-02, branch `rewrite/android-b2`, from `rewrite/android-b1`; not merged into rewrite/native)**: the unfinished work of four sub-builders, rescued and integrated. Nothing was run on a device or an emulator by me; no local JDK / built core on this PC, so checks are CI only.
+  - **Built** (merged, builds, JVM tests green on the build-only push): (1) floating formatting bar for the edited box (`edit/FormatBar.kt`, `FloatingBarTest`; bold/italic/etc, colour menus, placed by the box view); (2) search palette (`ui/Search.kt`, `SearchModel.kt`, `SearchTest`; phone sheet and tab, tablet modal) plus `CalendarModel.kt` (model only, no screen); (3) Settings with Profile (name, avatar colour) and About (`ui/settings/`, `SettingsState`, `SettingsTest`), reachable from the drawer's user row and the tablet account menu; (4) workspace Members screen (people, invite by email, resend, revoke; `ui/workspace/`, `MemberRules`, `MembersTest`), reachable from the workspace menu. Overlaps in AppState / AppViewModel / Icons / Root / TabletShell / Shots / lucide-to-vector.py resolved by keeping both; `settings` and `membersScreen` are mutually exclusive and both clear on navigation.
+  - **Not done**: the floating bar's Link button is a no-op (`onLink = { }`, no link editor); tablet ribbon formatting buttons; calendar screen; other Settings sections; command palette commands (search only); look shots for the new screens not compared with the references yet; the 4 new screens have no emulator test.
+  - **Risks**: nothing has been seen on a screen; the merged shots (settings, settings-list, workspace-members, search, floating bar) were not rendered (shots run only on `[checks]` commits, see the CI run below); sub-builder code was written without a local build, so look differences are likely.
+  - **Pulled**: nothing.
+  - **Rescue branches (on origin)**: `rescue/editor-format`, `rescue/settings-ui`, `rescue/workspace-members`, `rescue/search-calendar`.
+  - **CI**: build-only run 46777830683 green (build + JVM tests); `[checks]` run: see the line below, filled in at the end.
 - Images, attachments, ink editing and the PARITY audit (branch `rewrite/android-media`, cut from `rewrite/native` 562c7da, not merged; **android pauses**): CI run 45422902949 green at b3d6c0c ("android app" and "emulator UI tests"; the later commits are docs only). Android column ticked in PARITY.md: 24 of 142 rows, 118 left (see Parity left). Nothing has run on a device.
 - Steps A-C and the emulator UI tests are merged (b2780d2) and described under Done.
 

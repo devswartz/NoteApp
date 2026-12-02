@@ -33,7 +33,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Forgot / reset password | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | email link opens web `ResetPassword` |
 | Sign-in kept securely | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ◐ | mobile: secure storage plugin (Keychain/Keystore); desktop: system keychain (`secure.rs`); web: browser storage |
 | Release builds locked to app.notiveloapp.com; internal builds have hidden "Change server…" | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | — | `src/platform/serverUrl.ts`, desktop `config.rs` |
-| Profile: name, avatar colour | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | Settings → Profile |
+| Profile: name, avatar colour | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | Settings → Profile |
 | Change password | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `POST /me/password` |
 | Delete account (preview of consequences, password) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `GET /auth/account/deletion-preview`, `DELETE /auth/account`; required by App Review |
 | Export my data | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `GET /me/export` |
@@ -55,7 +55,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Resize sidebar, hide sidebar (⌘\) | ● ✓ | — | ● ✓ | ● ✓ | — | ● | native: drag, double-tap reset, Left/Right arrows by 16 on the focused edge (as the web), Cmd+\ hides (iPad keyboard, Mac View menu); compiled only |
 | Notes home overview | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `NotesHome.tsx` |
 | OneNote-style ribbon (Text, Lists, Insert, Page, View; Table group; changes per section: Tasks, Calendar) | ● ✓ | ○ | ● ✓ | ● ✓ | ○ | ● | collapse with chevron / Ctrl+F1; native Insert group: Link to page and Divider work (round 37), Clear formatting still says not yet (no engine command); Clear formatting works (round 39); phones keep floating toolbar |
-| Floating formatting toolbar (phones) | — | ● ✓ | — | — | ● | ◐ | |
+| Floating formatting toolbar (phones) | — | ● ✓ | — | — | ● ✓ | ◐ | |
 | Undo/Redo buttons in note top bar (phones) | — | ● ✓ | — | — | ● ✓ | ◐ | v1.5.13, screens ≤760 px |
 | Command palette ⌘K (search + commands) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `CommandPalette.tsx`, `shell/commands.tsx` |
 | Keyboard shortcut overlay (?) | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ | ● | phones only with a keyboard; native "?" key on iPad and Mac (round 34); iPhone unticked |
@@ -198,7 +198,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 |---|---|---|---|---|---|---|---|
 | Workspace settings: General, Members, Teams, Tags, Activity, Trash | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | separate from personal settings (v0.4.10) |
 | Rename / delete workspace (owner) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
-| Invite by email; copy, resend, revoke pending invites; invite link shown | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `MembersPanel.tsx`, `InvitePage.tsx` |
+| Invite by email; copy, resend, revoke pending invites; invite link shown | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `MembersPanel.tsx`, `InvitePage.tsx` |
 | Roles: owner, admin, member, viewer; change role, remove member | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
 | Access changes take effect immediately (open pages too) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | server-driven |
 | Admin stats (server admins) | ○ | ○ | ○ | ○ | ○ | ● | `/admin/me`, `/admin/stats` *(verify where shown)* |
@@ -207,7 +207,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 
 | Feature | iPad | iPhone | Mac | Windows | Android | Web | Notes |
 |---|---|---|---|---|---|---|---|
-| Search page titles, text, tasks (best first) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `GET /workspaces/:id/search`; phone Search tab |
+| Search page titles, text, tasks (best first) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `GET /workspaces/:id/search`; phone Search tab |
 
 ## 11. Locked pages
 
