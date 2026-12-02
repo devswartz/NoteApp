@@ -2,6 +2,7 @@ package com.notivelo.app.ui
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -17,14 +18,15 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
-import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -46,38 +48,44 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.text.KeyboardActions
 import com.notivelo.app.look.LocalPhone
 import com.notivelo.app.look.WText
 import com.notivelo.app.look.WebType
 import com.notivelo.app.look.pal
+import com.notivelo.app.ui.auth.forgotUrl
+import com.notivelo.app.ui.auth.webUrl
+
+/** Opens a page of the web app in the browser (Forgot password, Terms, Privacy, Support). */
+fun openWeb(context: android.content.Context, url: String) {
+    try {
+        context.startActivity(
+            android.content.Intent(android.content.Intent.ACTION_VIEW, android.net.Uri.parse(url))
+                .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK),
+        )
+    } catch (e: Exception) {
+        // No browser: nothing to open.
+    }
+}
+
+/** Internal (debuggable) builds may change the server; release builds are locked to the production server. */
+@Composable
+fun serverChangeAllowed(): Boolean {
+    val ctx = androidx.compose.ui.platform.LocalContext.current
+    return (ctx.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0
+}
 
 /**
- * Sign-in (LOOK.md 4.13, `Login.tsx`, `sign-in.png`): a card on a `--bg-subtle` page with an accent glow.
- * The server field is hidden (it defaults to the production server): long-press the app name to show it.
+ * The auth card (LOOK.md 4.13): a card on a `--bg-subtle` page with an accent glow, the logo row, then [content].
+ * [onLogoLongPress] is the hidden "Change server" gesture.
  */
 @Composable
-fun SignInScreen(
-    server: String,
-    busy: Boolean,
-    error: String?,
-    onSignIn: (server: String, email: String, password: String) -> Unit,
+fun AuthFrame(
     modifier: Modifier = Modifier,
-    onNotYet: (String) -> Unit = {},
-    /** Draw the email field focused (the references were captured with it focused). */
-    emailFocusedLook: Boolean = false,
+    onLogoLongPress: (() -> Unit)? = null,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit,
 ) {
     val p = pal()
-    val phone = LocalPhone.current
-    // Em-sized text follows the body size: 14 on a tablet, 15 on a phone.
-    val k = if (phone) 15f / 14f else 1f
-    var email by rememberSaveable { mutableStateOf("") }
-    var password by rememberSaveable { mutableStateOf("") }
-    var serverText by rememberSaveable(server) { mutableStateOf(server) }
-    var advanced by rememberSaveable { mutableStateOf(false) }
     val cardShape = RoundedCornerShape(16.dp)
-
     BoxWithConstraints(
         modifier
             .fillMaxSize()
@@ -114,63 +122,144 @@ fun SignInScreen(
                     .padding(32.dp),
             ) {
                 Row(
-                    Modifier.pointerInput(Unit) { detectTapGestures(onLongPress = { advanced = !advanced }) },
+                    if (onLogoLongPress != null) Modifier.pointerInput(Unit) { detectTapGestures(onLongPress = { onLogoLongPress() }) } else Modifier,
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
                 ) {
                     AppMark(34)
                     WText("Notivelo", 17f, p.text, weight = 700)
                 }
-                WText(
-                    "Welcome back", 22f, p.text, Modifier.padding(top = if (phone) 23.dp else 20.dp, bottom = 17.dp),
-                    weight = 700, lineHeight = 1.3f, tracking = -0.02f,
-                )
-                WText(
-                    "Notes and tasks, connected — for you and your team.", 14f * k, p.textMuted,
-                    lineHeight = 1.5f, maxLines = 3,
-                )
-                Column(
-                    Modifier.padding(top = 24.dp, bottom = 18.dp),
-                    verticalArrangement = Arrangement.spacedBy(14.dp),
-                ) {
-                    if (advanced) {
-                        Field("Server", serverText, { serverText = it }, k, phone, KeyboardType.Uri, ImeAction.Next)
-                    }
-                    Field("Email", email, { email = it }, k, phone, KeyboardType.Email, ImeAction.Next, lookFocused = emailFocusedLook)
-                    Field(
-                        "Password", password, { password = it }, k, phone, KeyboardType.Password, ImeAction.Go,
-                        secret = true, onGo = { onSignIn(serverText, email, password) },
-                    )
-                    WText(
-                        "Forgot password?", 12.5f * k, p.accent, Modifier.tappable { onNotYet("Password reset") },
-                        weight = 500, lineHeight = 1.3f,
-                    )
-                    if (error != null) {
-                        WText(error, 13f * k, p.danger, lineHeight = 1.4f, maxLines = 3)
-                    }
-                    Box(
-                        Modifier
-                            .fillMaxWidth()
-                            .height(if (phone) 44.dp else 40.dp)
-                            .alpha(if (busy) 0.6f else 1f)
-                            .background(p.accentSolid, RoundedCornerShape(8.dp))
-                            .tappable { if (!busy) onSignIn(serverText, email, password) },
-                        contentAlignment = Alignment.Center,
-                    ) {
-                        WText(if (busy) "Signing in…" else "Sign in", 15f, p.textOnAccent, weight = 500, lineHeight = 1f)
-                    }
-                }
-                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
-                    WText("New here? ", 12.5f * k, p.textMuted)
-                    WText("Create an account", 12.5f * k, p.accent, Modifier.tappable { onNotYet("Creating an account") }, weight = 500)
-                }
-                WText(
-                    "Privacy · Terms · Support", 12.5f * k, p.textMuted,
-                    Modifier.fillMaxWidth().padding(top = 14.dp), align = TextAlign.Center,
-                )
-                androidx.compose.foundation.layout.Spacer(Modifier.height(14.dp))
+                content()
             }
         }
+    }
+}
+
+/** The large button (`.btn.lg`: 40 high, 44 on a phone), primary or secondary. */
+@Composable
+fun AuthButton(label: String, primary: Boolean, enabled: Boolean, onClick: () -> Unit, modifier: Modifier = Modifier) {
+    val p = pal()
+    val phone = LocalPhone.current
+    val shape = RoundedCornerShape(8.dp)
+    Box(
+        modifier
+            .fillMaxWidth()
+            .height(if (phone) 44.dp else 40.dp)
+            .alpha(if (enabled) 1f else 0.6f)
+            .background(if (primary) p.accentSolid else p.bgElevated, shape)
+            .then(if (primary) Modifier else Modifier.border(1.dp, p.border, shape))
+            .tappable { if (enabled) onClick() },
+        contentAlignment = Alignment.Center,
+    ) {
+        WText(label, 15f, if (primary) p.textOnAccent else p.text, weight = 500, lineHeight = 1f)
+    }
+}
+
+/**
+ * Sign-in and "Create an account" (LOOK.md 4.13, `Login.tsx`, `sign-in.png`). Forgot password opens the web's reset form (the
+ * emailed link opens the web too); Terms, Privacy and Support open the web. The server field is only for internal builds:
+ * long-press the app name.
+ */
+@Composable
+fun SignInScreen(
+    server: String,
+    busy: Boolean,
+    error: String?,
+    onSignIn: (server: String, email: String, password: String) -> Unit,
+    modifier: Modifier = Modifier,
+    onNotYet: (String) -> Unit = {},
+    /** Draw the email field focused (the references were captured with it focused). */
+    emailFocusedLook: Boolean = false,
+    onRegister: (server: String, name: String, email: String, password: String) -> Unit = { _, _, _, _ -> },
+    onClearError: () -> Unit = {},
+    /** Start in "Create your account" (the look states). */
+    startRegistering: Boolean = false,
+    allowServerChange: Boolean = serverChangeAllowed(),
+) {
+    val p = pal()
+    val phone = LocalPhone.current
+    val context = androidx.compose.ui.platform.LocalContext.current
+    // Em-sized text follows the body size: 14 on a tablet, 15 on a phone.
+    val k = if (phone) 15f / 14f else 1f
+    var name by rememberSaveable { mutableStateOf("") }
+    var email by rememberSaveable { mutableStateOf("") }
+    var password by rememberSaveable { mutableStateOf("") }
+    var serverText by rememberSaveable(server) { mutableStateOf(server) }
+    var advanced by rememberSaveable { mutableStateOf(false) }
+    var registering by rememberSaveable { mutableStateOf(startRegistering) }
+    val shownServer = if (allowServerChange) serverText else com.notivelo.app.data.DEFAULT_SERVER
+    val submit = {
+        if (!busy) {
+            if (registering) onRegister(shownServer, name, email, password) else onSignIn(shownServer, email, password)
+        }
+    }
+    AuthFrame(modifier, onLogoLongPress = if (allowServerChange) ({ advanced = !advanced }) else null) {
+        WText(
+            if (registering) "Create your account" else "Welcome back", 22f, p.text,
+            Modifier.padding(top = if (phone) 23.dp else 20.dp, bottom = 17.dp),
+            weight = 700, lineHeight = 1.3f, tracking = -0.02f,
+        )
+        WText(
+            "Notes and tasks, connected — for you and your team.", 14f * k, p.textMuted,
+            lineHeight = 1.5f, maxLines = 3,
+        )
+        Column(
+            Modifier.padding(top = 24.dp, bottom = 18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            if (advanced && allowServerChange) {
+                Field("Server", serverText, { serverText = it }, k, phone, KeyboardType.Uri, ImeAction.Next)
+            }
+            if (registering) Field("Name", name, { name = it }, k, phone, KeyboardType.Text, ImeAction.Next)
+            Field(
+                "Email", email, { email = it }, k, phone, KeyboardType.Email, ImeAction.Next,
+                lookFocused = emailFocusedLook && !registering,
+            )
+            Field(
+                "Password", password, { password = it }, k, phone, KeyboardType.Password, ImeAction.Go,
+                secret = true, onGo = { submit() },
+            )
+            if (!registering) {
+                WText(
+                    "Forgot password?", 12.5f * k, p.accent,
+                    Modifier.tappable { openWeb(context, forgotUrl(shownServer, email)) },
+                    weight = 500, lineHeight = 1.3f,
+                )
+            }
+            if (error != null) {
+                WText(error, 13f * k, p.danger, lineHeight = 1.4f, maxLines = 3)
+            }
+            AuthButton(
+                if (registering) (if (busy) "Creating…" else "Create account") else (if (busy) "Signing in…" else "Sign in"),
+                primary = true, enabled = !busy, onClick = { submit() },
+            )
+            if (registering) {
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                    WText("By creating an account you agree to the", 12.5f * k, p.textMuted, align = TextAlign.Center)
+                }
+                Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+                    WText("Terms", 12.5f * k, p.accent, Modifier.tappable { openWeb(context, webUrl(shownServer, "/terms")) })
+                    WText(" and ", 12.5f * k, p.textMuted)
+                    WText("Privacy Policy", 12.5f * k, p.accent, Modifier.tappable { openWeb(context, webUrl(shownServer, "/privacy")) })
+                    WText(".", 12.5f * k, p.textMuted)
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
+            WText(if (registering) "Already have an account? " else "New here? ", 12.5f * k, p.textMuted)
+            WText(
+                if (registering) "Sign in" else "Create an account", 12.5f * k, p.accent,
+                Modifier.tappable { registering = !registering; onClearError() }, weight = 500,
+            )
+        }
+        Row(Modifier.fillMaxWidth().padding(top = 14.dp), horizontalArrangement = Arrangement.Center) {
+            WText("Privacy", 12.5f * k, p.textMuted, Modifier.tappable { openWeb(context, webUrl(shownServer, "/privacy")) })
+            WText(" · ", 12.5f * k, p.textMuted)
+            WText("Terms", 12.5f * k, p.textMuted, Modifier.tappable { openWeb(context, webUrl(shownServer, "/terms")) })
+            WText(" · ", 12.5f * k, p.textMuted)
+            WText("Support", 12.5f * k, p.textMuted, Modifier.tappable { openWeb(context, webUrl(shownServer, "/support")) })
+        }
+        androidx.compose.foundation.layout.Spacer(Modifier.height(14.dp))
     }
 }
 
@@ -198,7 +287,7 @@ fun AppMark(size: Int) {
 }
 
 @Composable
-private fun Field(
+internal fun Field(
     label: String,
     value: String,
     onChange: (String) -> Unit,

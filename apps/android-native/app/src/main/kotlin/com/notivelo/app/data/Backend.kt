@@ -36,6 +36,15 @@ const val DEFAULT_SERVER = "https://app.notiveloapp.com"
 interface Backend {
     fun signIn(server: String, email: String, password: String): SignedIn
 
+    /** Create an account and sign in to it (the server may refuse: sign-ups closed, address taken). The address is confirmed by email: see [resendVerification]. */
+    fun register(server: String, name: String, email: String, password: String): SignedIn = throw BackendError.Other("Creating an account is not available.")
+
+    /** Send the confirmation email again; true when the address was confirmed already (nothing sent). */
+    fun resendVerification(): Boolean = throw BackendError.Other("Email confirmation is not available.")
+
+    /** The signed-in user as the server has them now ("I've verified, continue" re-reads emailVerified). */
+    fun profile(): User = throw BackendError.Other("The profile is not available.")
+
     /** Resume a session from its refresh token. [BackendError.SignedOut] when it no longer works. */
     fun restore(server: String, refreshToken: String): SignedIn
 
@@ -375,6 +384,12 @@ class CoreBackend(private val storePath: String) : Backend {
 
     override fun signIn(server: String, email: String, password: String): SignedIn =
         call { core(server).signIn(email, password) }
+
+    override fun register(server: String, name: String, email: String, password: String): SignedIn =
+        call { core(server).register(name, email, password) }
+
+    override fun resendVerification(): Boolean = call { current().resendVerification() }
+    override fun profile(): User = call { current().profile() }
 
     override fun restore(server: String, refreshToken: String): SignedIn =
         call { core(server).restoreSession(refreshToken) }
