@@ -36,7 +36,7 @@ ICONS = {
     "copy": [], "mail": [], "rotate-cw": [], "user-minus": [],
     "between-horizontal-start": [], "between-horizontal-end": [], "between-vertical-start": [], "between-vertical-end": [],
     "panel-top": [], "table-cells-merge": [], "table-cells-split": [], "columns-3": [],
-    "scissors": [], "copy-plus": [], "clipboard-paste": [],
+    "scissors": [], "copy-plus": [], "clipboard-paste": [], "grid-3x3": [],
 }
 # Icons drawn filled as well (the priority flag): ic_<name>_filled.xml
 FILLED = ["flag"]

@@ -724,4 +724,12 @@ class AppViewModelTest {
         assertEquals("w1", com.notivelo.app.ui.page.SavedTemplates.workspaceId)
         assertTrue(com.notivelo.app.ui.page.SavedTemplates.list.isEmpty())
     }
+
+    @Test
+    fun pageColourAndRuleLinesGoToTheLivePage() {
+        val vm = livePage()
+        vm.setPageSettings("blue", null)
+        vm.setPageSettings(null, "grid")
+        assertEquals(listOf("settings blue null", "settings null grid"), backend.pageCalls)
+    }
 }

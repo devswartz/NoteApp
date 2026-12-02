@@ -762,6 +762,8 @@ class AppViewModel(
         }
     }
 
+    override fun setPageSettings(color: String?, rules: String?) = boxWrite("Could not change the page.") { h -> h.setPageSettings(color, rules) }
+
     // Templates on an empty page (ui/page/Templates.kt): the content goes in with one LivePage call (one undo step)
 
     override fun loadTemplates() {

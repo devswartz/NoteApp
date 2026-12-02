@@ -246,6 +246,10 @@ class FakeBackend : Backend {
                 pageCalls += "remove $id"
             }
 
+            override fun setPageSettings(color: String?, rules: String?) {
+                pageCalls += "settings $color $rules"
+            }
+
             override fun insertTemplateContent(json: String, kind: String, date: String, time: String): List<String> {
                 pageCalls += "template $kind ${json.length > 20}"
                 return listOf("t1")

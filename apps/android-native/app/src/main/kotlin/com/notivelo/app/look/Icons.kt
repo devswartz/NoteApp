@@ -132,6 +132,7 @@ object Ic {
     val scissors = R.drawable.ic_scissors
     val copyPlus = R.drawable.ic_copy_plus
     val clipboardPaste = R.drawable.ic_clipboard_paste
+    val grid3x3 = R.drawable.ic_grid_3x3
 }
 
 @Composable

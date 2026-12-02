@@ -144,6 +144,9 @@ interface PageHandle {
     fun duplicateBoxes(ids: List<String>): List<String> = throw BackendError.Other("This page cannot be changed here.")
     fun deleteBoxWithContent(id: String): Unit = throw BackendError.Other("This page cannot be changed here.")
 
+    /** The page colour (none, yellow, green, blue, purple, pink, grey) and/or rule lines (none, lines, grid); null leaves one alone. Not undoable (as the web). */
+    fun setPageSettings(color: String?, rules: String?): Unit = throw BackendError.Other("This page cannot be changed here.")
+
     /** A template's content into this page (`kind` canvas: its boxes; else one wide box), `{date}` / `{time}` filled. One undo step. */
     fun insertTemplateContent(json: String, kind: String, date: String, time: String): List<String> = throw BackendError.Other("This page cannot be changed here.")
 
@@ -326,6 +329,9 @@ private class CorePageHandle(private val page: LivePage, private val core: Core,
     override fun pasteBoxes(json: String, x: Double?, y: Double?): List<String> = boxCall { page.pasteBoxes(json, x, y, emptyMap()) }
     override fun duplicateBoxes(ids: List<String>): List<String> = boxCall { page.duplicateBoxes(ids) }
     override fun deleteBoxWithContent(id: String) = boxCall { page.deleteBoxWithContent(id) }
+    override fun setPageSettings(color: String?, rules: String?) {
+        boxCall { page.setPageSettings(color, rules) }
+    }
     override fun insertTemplateContent(json: String, kind: String, date: String, time: String): List<String> =
         boxCall { page.insertTemplateContent(json, kind, date, time) }
     override fun addInkStroke(tool: Int, color: Long, width: Float, pressure: Boolean, samples: DoubleArray) {

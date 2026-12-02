@@ -150,6 +150,9 @@ interface ShellActions {
     fun renamePage(id: String, title: String) {}
     fun setPageIcon(id: String, icon: String?) {}
 
+    /** The open page's colour and rule lines (ribbon › Page); null leaves one as it is. */
+    fun setPageSettings(color: String?, rules: String?) {}
+
     /** Templates on an empty page (ui/page/Templates.kt): load the workspace's saved ones; start the open page from a built-in or a saved one. */
     fun loadTemplates() {}
     fun useBuiltinTemplate(id: String) {}

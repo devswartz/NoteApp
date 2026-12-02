@@ -31,6 +31,8 @@ import com.notivelo.app.ui.page.BoxSelection
 import com.notivelo.app.ui.page.CanvasMenuCard
 import com.notivelo.app.ui.page.IconPickerCard
 import com.notivelo.app.ui.page.TemplatePicker
+import com.notivelo.app.ui.page.PageColorMenu
+import com.notivelo.app.ui.page.RuleLinesMenu
 import org.junit.Rule
 import org.junit.Test
 
@@ -79,6 +81,8 @@ class EditorShots {
     @Test fun dark_icon_picker() = shot(ThemeMode.Dark) { IconPickerCard(false, pal(), true) {} }
     @Test fun template_picker() = shot(ThemeMode.Light) { TemplatePicker("w", "s", emptyList(), pal(), NoActions) }
     @Test fun dark_template_picker() = shot(ThemeMode.Dark) { TemplatePicker("w", "s", emptyList(), pal(), NoActions) }
+    @Test fun page_colour_menu() = shot(ThemeMode.Light) { PageColorMenu("blue", pal()) {} }
+    @Test fun rule_lines_menu() = shot(ThemeMode.Light) { RuleLinesMenu("lines", pal()) {} }
     @Test fun link_editor_empty_tablet() = link(ThemeMode.Light, LinkPrefill(0, 0, "", "", false), phone = false)
 }
 

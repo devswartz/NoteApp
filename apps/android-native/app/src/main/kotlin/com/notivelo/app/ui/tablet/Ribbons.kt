@@ -26,6 +26,7 @@ import com.notivelo.app.data.TaskList
 import com.notivelo.app.data.TreeIndex
 import com.notivelo.app.edit.EditorFocus
 import com.notivelo.app.edit.NoteEditGroups
+import com.notivelo.app.ui.page.PageSettingsButtons
 import com.notivelo.app.look.Ic
 import com.notivelo.app.media.MediaKind
 import com.notivelo.app.look.LIcon
@@ -138,8 +139,14 @@ private fun NoteRibbon(m: RibbonMetrics, state: AppState, actions: ShellActions,
         RbButton(Ic.pen, m, pressed = state.ink.open) { actions.toggleDraw() }
         RbSeparator(m)
     }
-    RbButton(Ic.paintBucket, m) { onNotYet("Page colour") }
-    RbButton(Ic.rows3, m) { onNotYet("Rule lines") }
+    if (live) {
+        // Page colour and rule lines (ui/page/PageSettingsMenus.kt): written to the live page.
+        val settings = state.page?.info?.settings
+        PageSettingsButtons(m, settings?.color ?: "none", settings?.rules ?: "none") { c, r -> actions.setPageSettings(c, r) }
+    } else {
+        RbButton(Ic.paintBucket, m) { onNotYet("Page colour") }
+        RbButton(Ic.rows3, m) { onNotYet("Rule lines") }
+    }
     RbButton(Ic.printer, m) { onNotYet("Printing") }
 }
 
