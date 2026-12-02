@@ -193,6 +193,25 @@ class PagesController(
         }
     }
 
+    override fun setColor(kind: NodeKind, id: String, color: String) {
+        write(
+            "Could not change the colour.",
+            {
+                when (kind) {
+                    NodeKind.Notebook -> backend.setNotebookColor(id, color)
+                    NodeKind.Section -> backend.setSectionColor(id, color)
+                    NodeKind.Page -> {}
+                }
+            },
+        )
+    }
+
+    override fun setNotebookVisibility(notebookId: String, visibility: String) {
+        write("Could not change who can see the notebook.", { backend.setNotebookVisibility(notebookId, visibility) }) { ended ->
+            state.update { it.copy(notice = TreeRules.visibilityNotice(visibility == "private", ended)) }
+        }
+    }
+
     override fun lockPage(pageId: String) {
         write("Could not lock the page.", { backend.lockPage(pageId) }) { state.update { it.copy(notice = "Page locked") } }
     }

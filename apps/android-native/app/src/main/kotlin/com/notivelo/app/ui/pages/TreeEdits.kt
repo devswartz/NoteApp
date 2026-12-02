@@ -97,6 +97,10 @@ interface PagesActions {
     fun copyPage(id: String, sectionId: String) {}
     fun copySection(id: String, notebookId: String) {}
 
+    /** A notebook's or section's colour (#rrggbb), and a notebook's "shared" / "private" visibility. */
+    fun setColor(kind: NodeKind, id: String, color: String) {}
+    fun setNotebookVisibility(notebookId: String, visibility: String) {}
+
     /** Export the page as Markdown and hand it to the share sheet. */
     fun exportMarkdown(pageId: String) {}
     fun clearExport() {}
@@ -120,6 +124,9 @@ interface PagesActions {
 }
 
 object NoPagesActions : PagesActions
+
+/** The eight colours of the sidebar's colour row (the web's `PALETTE`). */
+val TreeColors = listOf("#6366f1", "#0ea5e9", "#10b981", "#f59e0b", "#ef4444", "#ec4899", "#8b5cf6", "#64748b")
 
 /** Pure rules of the tree menus (tested in `TreeEditsTest`). */
 object TreeRules {
@@ -145,6 +152,13 @@ object TreeRules {
             NodeKind.Page -> t.length <= 300
             else -> t.isNotEmpty() && t.length <= 100
         }
+    }
+
+    /** What a visibility change says: "Notebook is now private to you" (with how many page shares by others ended) or shared again. */
+    fun visibilityNotice(toPrivate: Boolean, endedShares: Int): String = when {
+        !toPrivate -> "Notebook shared with the workspace"
+        endedShares > 0 -> "Notebook is now private to you; $endedShares page ${if (endedShares == 1) "share" else "shares"} by others ended"
+        else -> "Notebook is now private to you"
     }
 
     /** A file name for an export: the title with characters files cannot have turned into "_" (never empty). */

@@ -230,6 +230,12 @@ interface Backend {
     fun deletePageShareLink(pageId: String): Unit = throw BackendError.Other("Sharing is not available.")
     fun pageVersions(pageId: String): List<com.notivelo.core.PageVersion> = throw BackendError.Other("Version history is not available.")
 
+    fun setNotebookColor(notebookId: String, color: String): Unit = throw BackendError.Other("Changing the colour is not available.")
+    fun setSectionColor(sectionId: String, color: String): Unit = throw BackendError.Other("Changing the colour is not available.")
+
+    /** "shared" or "private"; answers how many single-page shares ended. */
+    fun setNotebookVisibility(notebookId: String, visibility: String): Int = throw BackendError.Other("Changing who can see a notebook is not available.")
+
     // Export and templates (ui/pages)
     /** The page as Markdown; [tasks] says how to show each task embedded in it. */
     fun pageMarkdown(pageId: String, title: String, tasks: Map<String, com.notivelo.core.TaskLineInput>): String = throw BackendError.Other("Exporting is not available.")
@@ -536,6 +542,9 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun createPageShareLink(pageId: String): String = call { current().createPageShareLink(pageId).url }
     override fun deletePageShareLink(pageId: String) = call { current().deletePageShareLink(pageId) }
     override fun pageVersions(pageId: String): List<com.notivelo.core.PageVersion> = call { current().pageVersions(pageId) }
+    override fun setNotebookColor(notebookId: String, color: String) = call { current().setNotebookColor(notebookId, color) }
+    override fun setSectionColor(sectionId: String, color: String) = call { current().setSectionColor(sectionId, color) }
+    override fun setNotebookVisibility(notebookId: String, visibility: String): Int = call { current().setNotebookVisibility(notebookId, visibility).toInt() }
     override fun pageMarkdown(pageId: String, title: String, tasks: Map<String, com.notivelo.core.TaskLineInput>): String =
         call { com.notivelo.core.pageMarkdown(current().pageDocument(pageId), title, tasks) }
     override fun saveTemplate(pageId: String, name: String, contentJson: String): com.notivelo.core.TemplateInfo =

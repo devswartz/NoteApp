@@ -6,6 +6,7 @@ import com.notivelo.app.data.BackendError
 import com.notivelo.app.data.TreeIndex
 import com.notivelo.app.ui.pages.Favourites
 import com.notivelo.app.ui.pages.NodeKind
+import com.notivelo.app.ui.pages.TreeColors
 import com.notivelo.app.ui.pages.TreeDialog
 import com.notivelo.app.ui.pages.TreeRules
 import com.notivelo.core.NewNotebook
@@ -61,6 +62,17 @@ class TreeBackend(val base: FakeBackend = FakeBackend()) : Backend by base {
     override fun renameSection(sectionId: String, name: String) {
         check("renameSection:$sectionId:$name")
         put(tree().copy(sections = tree().sections.map { if (it.id == sectionId) it.copy(name = name) else it }))
+    }
+
+    override fun setSectionColor(sectionId: String, color: String) {
+        check("sectionColor:$sectionId:$color")
+        put(tree().copy(sections = tree().sections.map { if (it.id == sectionId) it.copy(color = color) else it }))
+    }
+
+    override fun setNotebookVisibility(notebookId: String, visibility: String): Int {
+        check("visibility:$notebookId:$visibility")
+        put(tree().copy(notebooks = tree().notebooks.map { if (it.id == notebookId) it.copy(visibility = visibility) else it }))
+        return 2
     }
 
     override fun renamePage(pageId: String, title: String) {
@@ -247,6 +259,26 @@ class TreeEditsTest {
         backend.fail = BackendError.Offline("offline")
         m.pages.delete(NodeKind.Page, "p1")
         assertEquals("Can't reach the server. Check your connection.", m.state.value.pages.error)
+    }
+
+    @Test
+    fun theColourRowSetsTheSectionColour() {
+        val m = model()
+        m.pages.setColor(NodeKind.Section, "s1", TreeColors[1])
+        assertEquals("sectionColor:s1:#0ea5e9", backend.calls.last())
+        assertEquals("#0ea5e9", m.state.value.tree!!.sections.first { it.id == "s1" }.color)
+        assertEquals(8, TreeColors.size)
+    }
+
+    @Test
+    fun makingANotebookPrivateSaysHowManySharesEnded() {
+        val m = model()
+        m.pages.setNotebookVisibility("n1", "private")
+        assertEquals("private", m.state.value.tree!!.notebooks.first { it.id == "n1" }.visibility)
+        assertEquals("Notebook is now private to you; 2 page shares by others ended", m.state.value.notice)
+        assertEquals("Notebook is now private to you; 1 page share by others ended", TreeRules.visibilityNotice(true, 1))
+        assertEquals("Notebook is now private to you", TreeRules.visibilityNotice(true, 0))
+        assertEquals("Notebook shared with the workspace", TreeRules.visibilityNotice(false, 0))
     }
 
     @Test

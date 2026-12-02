@@ -10,6 +10,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.ui.graphics.Color
+import com.notivelo.app.look.parseHex
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
@@ -116,7 +120,7 @@ private fun DeleteDialog(d: TreeDialog.Delete, index: TreeIndex, state: PagesSta
         footer = {
             SettingsButton("Cancel", { pages.close() }, enabled = !state.busy)
             Box(Modifier.padding(start = 8.dp))
-            SettingsButton("Delete", { pages.delete(d.kind, d.id) }, kind = ButtonKind.Danger, enabled = !state.busy, modifier = Modifier.testTag("tree-delete"))
+            SettingsButton("Move to Trash", { pages.delete(d.kind, d.id) }, kind = ButtonKind.Danger, enabled = !state.busy, modifier = Modifier.testTag("tree-delete"))
         },
     ) {
         if (state.error != null) WText(state.error, 13f, pal().danger, lineHeight = 1.4f, maxLines = 3)
@@ -174,6 +178,22 @@ internal fun MenuItem(label: String, icon: Int, tag: String, danger: Boolean = f
     }
 }
 
+/** The colour row of the notebook and section menus: eight swatches, the current one ticked. */
+@Composable
+internal fun ColorRow(value: String, onPick: (String) -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 10.dp, vertical = 8.dp).testTag("menu-colours"), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
+        for (c in TreeColors) {
+            val on = c.equals(value, ignoreCase = true)
+            Box(
+                Modifier.size(22.dp).background(parseHex(c), CircleShape).tappable { onPick(c) }.testTag("colour-$c"),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (on) LIcon(Ic.check, 12.dp, Color.White)
+            }
+        }
+    }
+}
+
 @Composable
 internal fun MenuDivider() {
     Box(Modifier.padding(vertical = 6.dp).fillMaxWidth().height(1.dp).background(pal().border))
@@ -194,6 +214,11 @@ internal fun TreeMenuItems(menu: TreeDialog.Menu, index: TreeIndex, pages: Pages
             NodeKind.Notebook -> {
                 MenuItem("New section", Ic.folderPlus, "menu-new-section") { pages.open(TreeDialog.Create(NodeKind.Section, menu.id, null)) }
                 MenuItem("Rename", Ic.pen, "menu-rename") { pages.open(TreeDialog.Rename(NodeKind.Notebook, menu.id)) }
+                val isPrivate = index.notebook(menu.id)?.visibility == "private"
+                MenuItem(if (isPrivate) "Share with workspace" else "Make private", if (isPrivate) Ic.users else Ic.lock, "menu-visibility") {
+                    pages.setNotebookVisibility(menu.id, if (isPrivate) "shared" else "private")
+                }
+                ColorRow(index.notebook(menu.id)?.color.orEmpty()) { pages.setColor(NodeKind.Notebook, menu.id, it) }
                 MenuDivider()
                 MenuItem("Delete notebook", Ic.trash, "menu-delete", danger = true) { pages.open(TreeDialog.Delete(NodeKind.Notebook, menu.id)) }
             }
@@ -207,6 +232,7 @@ internal fun TreeMenuItems(menu: TreeDialog.Menu, index: TreeIndex, pages: Pages
                 MenuItem("Duplicate", Ic.copy, "menu-duplicate") { pages.duplicate(NodeKind.Section, menu.id) }
                 MenuItem("Default template…", Ic.layoutTemplate, "menu-default-template") { pages.open(TreeDialog.DefaultTemplate(menu.id)) }
                 MenuItem("Move to…", Ic.fileSymlink, "menu-move") { pages.open(TreeDialog.Move(NodeKind.Section, menu.id, false)) }
+                ColorRow(section?.color.orEmpty()) { pages.setColor(NodeKind.Section, menu.id, it) }
                 MenuDivider()
                 MenuItem("Delete section", Ic.trash, "menu-delete", danger = true) { pages.open(TreeDialog.Delete(NodeKind.Section, menu.id)) }
             }
