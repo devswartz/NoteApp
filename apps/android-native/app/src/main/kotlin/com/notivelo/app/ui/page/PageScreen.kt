@@ -34,6 +34,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -95,6 +96,9 @@ import com.notivelo.core.ContentNode
 import com.notivelo.core.NodeKind
 import com.notivelo.core.PageMeta
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.onSizeChanged
 
 /**
  * A page open on screen (LOOK.md 4.5): the bar, then the title and "Edited" line over the canvas: boxes at their saved
@@ -167,7 +171,8 @@ fun PageScreen(
         val panelOk = !meta.locked && PageComments.panel != null
         Row(Modifier.weight(1f).fillMaxWidth()) {
         Box(Modifier.weight(1f).fillMaxHeight().background(page.bg)) {
-          CompositionLocalProvider(LocalEditContext provides editCtx, LocalBoxSelection provides (if (drawOk && !state.preview) selection else null)) {
+          val followCtx = remember(view?.reveal, view?.following) { FollowCtx(view?.reveal, view?.following != null, actions::stopFollowing) }
+          CompositionLocalProvider(LocalFollow provides followCtx, LocalEditContext provides editCtx, LocalBoxSelection provides (if (drawOk && !state.preview) selection else null)) {
             when {
                 meta.locked && !state.extras.unlocked -> com.notivelo.app.ui.workspace.LockedPageGate(state, actions, meta.title, page)
                 view?.status == PageStatus.NoAccess -> Message("You no longer have access to this page.", page)
@@ -175,6 +180,7 @@ fun PageScreen(
                 else -> TabletCanvas(meta, sub, PageLayout.withDefault(info?.boxes.orEmpty(), info?.content.orEmpty()), info?.content.orEmpty(), view?.ink.orEmpty(), info?.settings?.rules ?: "none", envTinted, scrollPx, ruled, view?.rev ?: 0, inkNow, picker)
             }
           }
+          view?.following?.let { f -> FollowChip(f, actions::stopFollowing, Modifier.align(Alignment.TopCenter).padding(top = 8.dp)) }
           if (phone && panelOk) PageSidePanel(state, meta, true, p, actions, Modifier.align(Alignment.BottomCenter))
         }
         if (!phone && panelOk) PageSidePanel(state, meta, false, p, actions)
@@ -232,6 +238,7 @@ private fun Message(text: String, p: Palette) {
 private fun PageBar(state: AppState, meta: PageMeta, index: TreeIndex, phone: Boolean, taskCount: Int, save: SaveState, p: Palette, canUndo: Boolean, canRedo: Boolean) {
     val actions = LocalPageActions.current
     val people = state.page?.takeIf { it.pageId == meta.id }?.people.orEmpty()
+    val following = state.page?.takeIf { it.pageId == meta.id }?.following
     val section = index.section(meta.sectionId)
     val notebook = section?.let { index.notebookOf(it) }
     Row(
@@ -247,7 +254,7 @@ private fun PageBar(state: AppState, meta: PageMeta, index: TreeIndex, phone: Bo
         if (phone) {
             Spacer(Modifier.weight(1f))
             // Phones show it only when something is up (nothing when saved).
-            PresenceStack(people, 3, p)
+            PresenceStack(people, 3, p, following = following, onFollow = actions::follow)
             if (!state.preview && save != SaveState.Saved) SaveIndicator(save, p)
             if (state.page?.info != null && !state.preview) {
                 Box(Modifier.testTag("page-draw").size(32.dp).tappable { actions.toggleDraw() }, contentAlignment = Alignment.Center) {
@@ -264,7 +271,7 @@ private fun PageBar(state: AppState, meta: PageMeta, index: TreeIndex, phone: Bo
             }
             if (section != null) WText(section.name, 13f, p.text2, lineHeight = 1.5f)
             Spacer(Modifier.weight(1f))
-            PresenceStack(people, 4, p)
+            PresenceStack(people, 4, p, following = following, onFollow = actions::follow)
             SaveIndicator(save, p)
         }
         IconWithBadge(Ic.listTodo, taskCount, p, Modifier.testTag("page-tasks-button").tappable { PageComments.panel = if (PageComments.panel == "tasks") null else "tasks" })
@@ -397,6 +404,7 @@ private fun TabletCanvas(
         val oy = PageLayout.ORIGIN_Y + PageLayout.iconShift(hasIcon, false)
         val scroll = rememberScrollState(scrollPx)
         val h = rememberScrollState()
+        FollowScroll(scroll, with(density) { visibleH.roundToPx() }) { id -> placed.firstOrNull { it.id == id }?.let { with(density) { it.y.dp.roundToPx() } } }
         val ruleColor = PagePalettes.rule(p)
         val pens = ink.filter { !it.highlighter }
         val glows = ink.filter { it.highlighter }
@@ -733,6 +741,9 @@ private fun PhoneCanvas(
     val hasIcon = !meta.icon.isNullOrEmpty()
     val shift = PageLayout.iconShift(hasIcon, true)
     val scroll = rememberScrollState(scrollPx)
+    val boxTops = remember { mutableMapOf<String, Int>() }
+    var viewportPx by remember { mutableStateOf(0) }
+    FollowScroll(scroll, viewportPx) { id -> boxTops[id] }
     val pens = ink.filter { !it.highlighter }
     val glows = ink.filter { it.highlighter }
     val originY = PageLayout.PHONE_ORIGIN_Y + shift
@@ -741,6 +752,7 @@ private fun PhoneCanvas(
     Column(
         Modifier
             .fillMaxSize()
+            .onSizeChanged { viewportPx = it.height }
             .verticalScroll(scroll)
             .pointerInput(Unit) { detectTapGestures { actions.stopEditing() } }
             .inkInput(inkSettings, liveInk, 0f, originY, actions::addInkStroke, actions::eraseInk)
@@ -756,7 +768,7 @@ private fun PhoneCanvas(
         PageHeader(meta, sub, p, true, Modifier.padding(horizontal = 20.dp))
         Spacer(Modifier.height((22f + 6f - PageLayout.BOX_PAD_Y + PageLayout.phoneTopGap(stacked.size)).dp))
         for (b in stacked) {
-            BoxView(b.id, byId[b.id], env, Modifier.padding(horizontal = 9.dp).fillMaxWidth())
+            BoxView(b.id, byId[b.id], env, Modifier.onGloballyPositioned { boxTops[b.id] = it.positionInParent().y.roundToInt() }.padding(horizontal = 9.dp).fillMaxWidth())
             Spacer(Modifier.height(3.5.dp))
             Box(Modifier.padding(horizontal = 20.dp).fillMaxWidth().height(1.dp).background(p.border))
             Spacer(Modifier.height(5.dp))

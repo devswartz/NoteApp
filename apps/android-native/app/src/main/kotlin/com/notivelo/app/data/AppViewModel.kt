@@ -994,6 +994,19 @@ class AppViewModel(
     }
 
     private var watchJob: kotlinx.coroutines.Job? = null
+    private var lastSpot: String? = null
+
+    override fun follow(person: PagePerson) {
+        val pid = _state.value.pageId ?: return
+        lastSpot = null
+        editPage(pid) { it.copy(following = Follow.toggle(it.following, person), reveal = null) }
+    }
+
+    override fun stopFollowing() {
+        val pid = _state.value.pageId ?: return
+        lastSpot = null
+        editPage(pid) { if (it.following == null) it else it.copy(following = null) }
+    }
 
     /**
      * While the page is open: show this person to the others once the page is connected, then read how many edits are unsent (the
@@ -1019,7 +1032,19 @@ class AppViewModel(
                 }
                 val people = Presence.people(read.second, me)
                 val carets = read.third
-                editPage(id) { if (it.unsent == read.first && it.people == people && it.carets == carets) it else it.copy(unsent = read.first, people = people, carets = carets) }
+                editPage(id) { v ->
+                    val following = Follow.stillHere(v.following, people)
+                    val spot = Follow.caretOf(following, carets)
+                    val reveal = if (spot != null && Follow.spot(spot) != lastSpot) {
+                        lastSpot = Follow.spot(spot)
+                        Reveal(spot.boxId, spot.head.toInt(), (v.reveal?.n ?: 0) + 1)
+                    } else {
+                        v.reveal
+                    }
+                    if (following == null) lastSpot = null
+                    if (v.unsent == read.first && v.people == people && v.carets == carets && v.following == following && v.reveal == reveal) v
+                    else v.copy(unsent = read.first, people = people, carets = carets, following = following, reveal = reveal)
+                }
                 showCarets(carets)
                 delay(Presence.pollMillis(people.size, read.first))
             }
@@ -1082,6 +1107,7 @@ class AppViewModel(
     }
 
     override fun stopEditing() {
+        stopFollowing()
         val pid = _state.value.pageId ?: return
         val e = _state.value.page?.editing ?: return
         val h = handle

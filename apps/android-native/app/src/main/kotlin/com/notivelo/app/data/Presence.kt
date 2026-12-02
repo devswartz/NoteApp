@@ -18,6 +18,26 @@ data class PagePerson(
     val sessions: Int,
 )
 
+/** Where a followed person's caret went: the canvas scrolls to [boxId] when it is out of view ([n] makes each move a new request). */
+@Immutable
+data class Reveal(val boxId: String, val offset: Int, val n: Int)
+
+/** Following a collaborator (collabFollow.ts, Apple's `CanvasNav`): their caret stays in view until you scroll, tap or press Esc. */
+object Follow {
+    /** Pick someone to follow; picking the one already followed stops. */
+    fun toggle(current: PagePerson?, picked: PagePerson): PagePerson? = if (current?.id == picked.id) null else picked
+
+    /** The caret of [followed] to scroll to, null when they have none or left the page. */
+    fun caretOf(followed: PagePerson?, carets: List<com.notivelo.core.BoxCursor>): com.notivelo.core.BoxCursor? =
+        followed?.let { f -> carets.firstOrNull { it.userId == f.id } }
+
+    /** Following ends when the person left. */
+    fun stillHere(followed: PagePerson?, people: List<PagePerson>): PagePerson? = followed?.takeIf { f -> people.any { it.id == f.id } }
+
+    /** A key for the caret's spot, so a still caret scrolls once. */
+    fun spot(c: com.notivelo.core.BoxCursor) = "${c.boxId}:${c.head}"
+}
+
 object Presence {
     /** Everyone else on the page from the core's presence states (JSON `{"user": {id, name, color, canEdit}, …}`), sorted by name. */
     fun people(states: List<String>, me: String?): List<PagePerson> {

@@ -54,7 +54,7 @@ private fun PersonAvatar(name: String, color: String, size: Int, ring: androidx.
  * last one "+N") that open the list "On this page now" with each person's state.
  */
 @Composable
-fun PresenceStack(people: List<PagePerson>, max: Int, p: Palette, modifier: Modifier = Modifier) {
+fun PresenceStack(people: List<PagePerson>, max: Int, p: Palette, modifier: Modifier = Modifier, following: PagePerson? = null, onFollow: (PagePerson) -> Unit = {}) {
     if (people.isEmpty()) return
     var open by remember { mutableStateOf(false) }
     val (shown, extra) = Presence.shown(people, max)
@@ -73,7 +73,7 @@ fun PresenceStack(people: List<PagePerson>, max: Int, p: Palette, modifier: Modi
         if (open) {
             val dy = with(androidx.compose.ui.platform.LocalDensity.current) { 36.dp.roundToPx() }
             Popup(alignment = Alignment.TopEnd, offset = IntOffset(0, dy), onDismissRequest = { open = false }, properties = PopupProperties(focusable = true)) {
-                PresenceMenu(people, p)
+                PresenceMenu(people, p) { u -> FollowButton(following?.id == u.id, p) { onFollow(u); open = false } }
             }
         }
     }
