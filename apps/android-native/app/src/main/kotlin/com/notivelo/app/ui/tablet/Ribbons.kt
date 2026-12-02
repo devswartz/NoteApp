@@ -189,7 +189,8 @@ private fun TasksRibbon(m: RibbonMetrics, state: AppState, actions: ShellActions
     RbSeparator(m)
     com.notivelo.app.ui.tasks.SavedViewButtons(state, actions) { icon, enabled, pressed, caret, onClick -> RbButton(icon, m, enabled = enabled, pressed = pressed, caret = caret, onClick = onClick) }
     RbSeparator(m)
-    RbButton(Ic.printer, m) { onNotYet("Printing") }
+    val printTasks = com.notivelo.app.ui.tasks.rememberTaskPrinter(state)
+    RbButton(Ic.printer, m) { printTasks() }
 }
 
 /** The Calendar ribbon (SectionRibbons.tsx): New task | Today, Previous, Next | Week, Month | Mine, Everyone, Tags, Team. */
