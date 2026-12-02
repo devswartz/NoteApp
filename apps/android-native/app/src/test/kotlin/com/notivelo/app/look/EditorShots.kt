@@ -29,6 +29,7 @@ import com.notivelo.app.ui.page.BoxMenu
 import com.notivelo.app.ui.page.BoxMenuCard
 import com.notivelo.app.ui.page.BoxSelection
 import com.notivelo.app.ui.page.CanvasMenuCard
+import com.notivelo.app.ui.page.IconPickerCard
 import org.junit.Rule
 import org.junit.Test
 
@@ -73,6 +74,8 @@ class EditorShots {
         val sel = BoxSelection()
         CanvasMenuCard(BoxMenu.OnCanvas(0.0, 0.0, 0, 0), sel, NoActions, pal())
     }
+    @Test fun icon_picker() = shot(ThemeMode.Light) { IconPickerCard(true, pal(), true) {} }
+    @Test fun dark_icon_picker() = shot(ThemeMode.Dark) { IconPickerCard(false, pal(), true) {} }
     @Test fun link_editor_empty_tablet() = link(ThemeMode.Light, LinkPrefill(0, 0, "", "", false), phone = false)
 }
 

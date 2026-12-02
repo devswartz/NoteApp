@@ -730,6 +730,36 @@ class AppViewModel(
         h.resizeBox(id, width)
     }
 
+    // Page title and icon (the page header): shown at once in the tree, then the server, then the tree as the server has it
+
+    override fun renamePage(id: String, title: String) = pageMetaWrite(id, "Could not rename the page.", { it.copy(title = title) }) {
+        backend.renamePage(id, title)
+    }
+
+    override fun setPageIcon(id: String, icon: String?) = pageMetaWrite(id, "Could not change the icon.", { it.copy(icon = icon) }) {
+        backend.setPageIcon(id, icon)
+    }
+
+    private fun pageMetaWrite(id: String, failure: String, change: (com.notivelo.core.PageMeta) -> com.notivelo.core.PageMeta, call: () -> Unit) {
+        val ws = _state.value.workspaceId ?: return
+        _state.update { s ->
+            val tree = s.tree ?: return@update s
+            s.copy(tree = tree.copy(pages = tree.pages.map { if (it.id == id) change(it) else it }))
+        }
+        viewModelScope.launch {
+            try {
+                blocking { call() }
+            } catch (e: BackendError) {
+                _state.update { it.copy(notice = failure) }
+            }
+            try {
+                val tree = blocking { backend.tree(ws) }
+                applyTree(ws, tree, loading = false)
+            } catch (e: BackendError) {
+            }
+        }
+    }
+
     // Whole boxes: copy, cut, paste, duplicate, delete (edit/BoxClipboard.kt holds the clip; one core call per box change)
 
     override fun copyBoxes(ids: List<String>, cut: Boolean) {

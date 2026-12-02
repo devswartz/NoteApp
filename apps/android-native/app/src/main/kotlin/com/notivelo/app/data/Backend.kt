@@ -95,6 +95,10 @@ interface Backend {
     /** The page as last stored on the device, if any (instant). */
     fun cachedPage(pageId: String): PageInfo?
 
+    /** Rename a page; set or clear (null) its icon (an emoji, cut to 16 characters by the server). The tree refreshes after. */
+    fun renamePage(pageId: String, title: String): Unit = throw BackendError.Other("Renaming pages is not available.")
+    fun setPageIcon(pageId: String, icon: String?): Unit = throw BackendError.Other("Page icons are not available.")
+
     /** Open a page live: [events] are called on a core thread. [PageHandle.close] ends it. */
     fun openPage(pageId: String, events: PageEvents): PageHandle
     fun signOut()
@@ -248,6 +252,9 @@ class CoreBackend(private val storePath: String) : Backend {
             ),
         )
     }
+
+    override fun renamePage(pageId: String, title: String) = call { current().renamePage(pageId, title) }
+    override fun setPageIcon(pageId: String, icon: String?) = call { current().setPageIcon(pageId, icon) }
 
     override fun uploadFile(workspaceId: String, pageId: String?, filename: String, data: ByteArray): Uploaded = call {
         val f = current().uploadFile(workspaceId, pageId, filename, data)

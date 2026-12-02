@@ -90,6 +90,26 @@ class FakeBackend : Backend {
 
     override fun tasks(workspaceId: String): List<Task> = tasks
 
+    // Page title and icon (b3 editor): the server keeps what it is given.
+    val pageMetaCalls = mutableListOf<String>()
+    var failPageMeta: BackendError? = null
+
+    private fun changePage(pageId: String, change: (com.notivelo.core.PageMeta) -> com.notivelo.core.PageMeta) {
+        trees = trees.mapValues { (_, t) -> t.copy(pages = t.pages.map { if (it.id == pageId) change(it) else it }) }
+    }
+
+    override fun renamePage(pageId: String, title: String) {
+        pageMetaCalls += "rename $pageId $title"
+        failPageMeta?.let { throw it }
+        changePage(pageId) { it.copy(title = title) }
+    }
+
+    override fun setPageIcon(pageId: String, icon: String?) {
+        pageMetaCalls += "icon $pageId $icon"
+        failPageMeta?.let { throw it }
+        changePage(pageId) { it.copy(icon = icon) }
+    }
+
     var failSetDone: BackendError? = null
     val doneCalls = mutableListOf<Pair<String, Boolean>>()
 

@@ -244,28 +244,55 @@ private fun IconWithBadge(icon: Int, badge: Int, p: Palette) {
 private fun PageHeader(meta: PageMeta, sub: String, p: Palette, phone: Boolean, modifier: Modifier = Modifier) {
     val icon = meta.icon?.takeIf { it.isNotEmpty() }
     val titleSize = if (phone) 28f else 36f
+    // A live page (the box selection is offered only there) lets you rename it and change its icon (PageTitle.kt).
+    val editable = LocalBoxSelection.current != null && !meta.locked
+    val actions = LocalPageActions.current
+    var titleFocused by remember { mutableStateOf(false) }
+    var picker by remember { mutableStateOf(false) }
+    val density = LocalDensity.current
     Column(modifier) {
-        if (icon != null) {
-            val size = if (phone) 44f else 56f
-            Box(Modifier.height((size * 1.1f + 4f).dp), contentAlignment = Alignment.TopStart) {
-                Text(icon, fontSize = size.sp, lineHeight = (size * 1.1f).sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
-            }
-        } else {
-            Row(Modifier.height((if (phone) 44 else 28).dp), verticalAlignment = Alignment.CenterVertically) {
-                if (phone) {
-                    LIcon(Ic.faceSlightlySmilingPlus, 15.dp, p.textMuted)
-                    Spacer(Modifier.width(8.dp))
-                    WText("Add icon", 13f, p.textMuted, weight = 500, lineHeight = 1.3f)
+        Box {
+            if (icon != null) {
+                val size = if (phone) 44f else 56f
+                Box(
+                    Modifier.height((size * 1.1f + 4f).dp).then(if (editable) Modifier.tappable { picker = !picker } else Modifier).testTag("page-icon"),
+                    contentAlignment = Alignment.TopStart,
+                ) {
+                    Text(icon, fontSize = size.sp, lineHeight = (size * 1.1f).sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
                 }
+            } else {
+                // "Add icon": always on phones; on tablets (no hover) while the title is being edited.
+                val showAdd = phone || (editable && (titleFocused || picker))
+                Row(
+                    Modifier.height((if (phone) 44 else 28).dp).then(if (editable) Modifier.tappable { picker = !picker } else Modifier).testTag("page-add-icon"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (showAdd) {
+                        LIcon(Ic.faceSlightlySmilingPlus, 15.dp, p.textMuted)
+                        Spacer(Modifier.width(8.dp))
+                        WText("Add icon", 13f, p.textMuted, weight = 500, lineHeight = 1.3f)
+                    }
+                }
+            }
+            if (editable && picker) {
+                val y = with(density) { ((if (icon != null) (if (phone) 44f else 56f) * 1.1f + 4f else if (phone) 44f else 28f) + 6f).dp.roundToPx() }
+                IconPickerPopup(y, icon != null, p, phone, { chosen ->
+                    picker = false
+                    actions.setPageIcon(meta.id, chosen)
+                }, { picker = false })
             }
         }
         Spacer(Modifier.height(4.dp))
-        Text(
-            text = meta.title.ifEmpty { "Untitled" },
-            color = if (meta.title.isEmpty()) p.borderStrong else p.text,
-            style = WebType.style(titleSize, 700, 1.2f, -0.025f),
-            modifier = Modifier.heightIn(min = (titleSize * 1.2f).dp),
-        )
+        if (editable) {
+            PageTitleField(meta.title, titleSize, p, { t -> actions.renamePage(meta.id, t) }, { f -> titleFocused = f })
+        } else {
+            Text(
+                text = meta.title.ifEmpty { "Untitled" },
+                color = if (meta.title.isEmpty()) p.borderStrong else p.text,
+                style = WebType.style(titleSize, 700, 1.2f, -0.025f),
+                modifier = Modifier.heightIn(min = (titleSize * 1.2f).dp),
+            )
+        }
         Spacer(Modifier.height(6.dp))
         WText(sub, 12.5f, p.textMuted, Modifier.height(18.75.dp), lineHeight = 1.5f)
     }

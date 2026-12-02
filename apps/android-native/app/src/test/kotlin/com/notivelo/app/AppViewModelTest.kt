@@ -667,4 +667,30 @@ class AppViewModelTest {
         assertEquals("Could not cut the boxes.", vm.state.value.notice)
         assertNull(com.notivelo.app.edit.BoxClipboard.json)
     }
+
+    // Page title and icon (b3 editor)
+
+    private fun pageMeta(vm: AppViewModel, id: String) = vm.state.value.tree?.pages?.first { it.id == id }
+
+    @Test
+    fun renamingAPageShowsAtOnceAndAsksTheServer() {
+        val vm = livePage()
+        vm.renamePage("p1", "Plans")
+        assertEquals("Plans", pageMeta(vm, "p1")?.title)
+        assertEquals(listOf("rename p1 Plans"), backend.pageMetaCalls)
+        vm.setPageIcon("p1", "🚀")
+        assertEquals("🚀", pageMeta(vm, "p1")?.icon)
+        vm.setPageIcon("p1", null)
+        assertNull(pageMeta(vm, "p1")?.icon)
+        assertEquals(listOf("rename p1 Plans", "icon p1 🚀", "icon p1 null"), backend.pageMetaCalls)
+    }
+
+    @Test
+    fun aRefusedRenameSaysSoAndPutsTheTitleBack() {
+        val vm = livePage()
+        backend.failPageMeta = BackendError.Other("no")
+        vm.renamePage("p1", "Plans")
+        assertEquals("Could not rename the page.", vm.state.value.notice)
+        assertEquals("Page one", pageMeta(vm, "p1")?.title)
+    }
 }
