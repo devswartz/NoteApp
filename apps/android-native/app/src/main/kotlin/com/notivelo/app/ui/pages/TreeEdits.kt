@@ -31,6 +31,8 @@ data class PagesState(
     val dialog: TreeDialog? = null,
     val busy: Boolean = false,
     val error: String? = null,
+    /** Favourite page ids per workspace id, newest last (device-local; the web keeps them in `sidebarState`). */
+    val favourites: Map<String, List<String>> = emptyMap(),
 )
 
 /** The tree's writes (see [PagesController]); the look scenes and tests that do not edit use [NoPagesActions]. */
@@ -57,6 +59,9 @@ interface PagesActions {
     fun moveSection(id: String, notebookId: String, parentSectionId: String?) {}
     fun copyPage(id: String, sectionId: String) {}
     fun copySection(id: String, notebookId: String) {}
+
+    /** Pin a page to the sidebar's Favourites, or take it off (device-local). */
+    fun toggleFavourite(pageId: String) {}
 }
 
 object NoPagesActions : PagesActions

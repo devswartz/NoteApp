@@ -48,7 +48,7 @@ fun TreeHost(state: AppState, actions: ShellActions) {
     val index = remember(tree) { TreeIndex(tree) }
     val pages = actions.pages
     when (dialog) {
-        is TreeDialog.Menu -> TreeMenu(dialog, index, pages)
+        is TreeDialog.Menu -> TreeMenu(dialog, index, pages, dialog.id in (state.workspaceId?.let { state.pages.favourites[it] }.orEmpty()))
         is TreeDialog.Create -> NameDialog(
             title = when (dialog.kind) {
                 NodeKind.Notebook -> "New notebook"
@@ -168,7 +168,7 @@ internal fun MenuDivider() {
 
 /** "Notebook options" / "Section options" / "Page options" (LOOK.md 4.9). */
 @Composable
-private fun TreeMenu(menu: TreeDialog.Menu, index: TreeIndex, pages: PagesActions) {
+private fun TreeMenu(menu: TreeDialog.Menu, index: TreeIndex, pages: PagesActions, favourite: Boolean) {
     val name = TreeRules.nameOf(index, menu.kind, menu.id) ?: return
     MenuSurface(name, onClose = { pages.close() }) {
         when (menu.kind) {
@@ -191,6 +191,8 @@ private fun TreeMenu(menu: TreeDialog.Menu, index: TreeIndex, pages: PagesAction
                 MenuItem("Delete section", Ic.trash, "menu-delete", danger = true) { pages.open(TreeDialog.Delete(NodeKind.Section, menu.id)) }
             }
             NodeKind.Page -> {
+                val fav = favourite
+                MenuItem(if (fav) "Remove from favourites" else "Add to favourites", Ic.star, "menu-favourite") { pages.toggleFavourite(menu.id); pages.close() }
                 MenuItem("Rename", Ic.pen, "menu-rename") { pages.open(TreeDialog.Rename(NodeKind.Page, menu.id)) }
                 MenuItem("Duplicate", Ic.copy, "menu-duplicate") { pages.duplicate(NodeKind.Page, menu.id) }
                 MenuItem("Move to…", Ic.fileSymlink, "menu-move") { pages.open(TreeDialog.Move(NodeKind.Page, menu.id, false)) }

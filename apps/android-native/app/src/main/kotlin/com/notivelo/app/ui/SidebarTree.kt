@@ -101,7 +101,7 @@ private fun SectionNode(
     onNotYet: (String) -> Unit,
 ) {
     val p = pal()
-    val pages = LocalPageActions.current.pages
+    val edits = LocalPageActions.current.pages
     val children = index.sections(section)
     val pages = index.pages(section)
     val isCollapsed = collapsed[section.id] == true
@@ -112,7 +112,7 @@ private fun SectionNode(
             .fillMaxWidth()
             .height(metrics.sectionHeight)
             .background(if (selected) p.bgActive else Color.Transparent, RoundedCornerShape(6.dp))
-            .rowTap({ onSection(section) }) { pages.open(TreeDialog.Menu(NodeKind.Section, section.id)) }
+            .rowTap({ onSection(section) }) { edits.open(TreeDialog.Menu(NodeKind.Section, section.id)) }
             .padding(start = (6 + 14 * depth).dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -133,9 +133,9 @@ private fun SectionNode(
             weight = if (selected) 600 else 400,
         )
         if (metrics.actions) {
-            RowAction(Ic.plus, 15.dp) { pages.newPage(section.id) }
+            RowAction(Ic.plus, 15.dp) { edits.newPage(section.id) }
             Spacer(Modifier.width(13.dp))
-            RowAction(Ic.ellipsis, 15.dp) { pages.open(TreeDialog.Menu(NodeKind.Section, section.id)) }
+            RowAction(Ic.ellipsis, 15.dp) { edits.open(TreeDialog.Menu(NodeKind.Section, section.id)) }
             Spacer(Modifier.width(11.dp))
         }
     }
@@ -155,7 +155,7 @@ private fun SectionNode(
                     PageRow(page, depth, page.id == selectedPageId, taskCounts[page.id] ?: 0, metrics, { onPage(page) }, onNotYet)
                 }
                 if (leaf) {
-                    NewPageRow(depth, metrics) { pages.newPage(section.id) }
+                    NewPageRow(depth, metrics) { edits.newPage(section.id) }
                 }
             }
         }
@@ -181,13 +181,13 @@ fun PageRow(
     onNotYet: (String) -> Unit,
 ) {
     val p = pal()
-    val pages = LocalPageActions.current.pages
+    val edits = LocalPageActions.current.pages
     Row(
         Modifier
             .fillMaxWidth()
             .height(metrics.pageHeight)
             .background(if (selected) p.bgActive else Color.Transparent, RoundedCornerShape(6.dp))
-            .rowTap(onClick) { pages.open(TreeDialog.Menu(NodeKind.Page, page.id)) }
+            .rowTap(onClick) { edits.open(TreeDialog.Menu(NodeKind.Page, page.id)) }
             .padding(start = (6 + 14 * (depth + 1) + 20).dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -217,7 +217,7 @@ fun PageRow(
             }
         }
         if (metrics.actions) {
-            RowAction(Ic.ellipsis, 15.dp) { pages.open(TreeDialog.Menu(NodeKind.Page, page.id)) }
+            RowAction(Ic.ellipsis, 15.dp) { edits.open(TreeDialog.Menu(NodeKind.Page, page.id)) }
             Spacer(Modifier.width(11.dp))
         }
     }

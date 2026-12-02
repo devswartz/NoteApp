@@ -4,6 +4,7 @@ import com.notivelo.app.data.AppViewModel
 import com.notivelo.app.data.Backend
 import com.notivelo.app.data.BackendError
 import com.notivelo.app.data.TreeIndex
+import com.notivelo.app.ui.pages.Favourites
 import com.notivelo.app.ui.pages.NodeKind
 import com.notivelo.app.ui.pages.TreeDialog
 import com.notivelo.app.ui.pages.TreeRules
@@ -246,5 +247,30 @@ class TreeEditsTest {
         backend.fail = BackendError.Offline("offline")
         m.pages.delete(NodeKind.Page, "p1")
         assertEquals("Can't reach the server. Check your connection.", m.state.value.pages.error)
+    }
+
+    @Test
+    fun favouritesAreKeptPerWorkspaceInOrder() {
+        val text = Favourites.write(mapOf("w1" to listOf("p2", "p1"), "w2" to listOf("x"), "w3" to emptyList()))
+        assertEquals("w1=p2,p1
+w2=x", text)
+        assertEquals(mapOf("w1" to listOf("p2", "p1"), "w2" to listOf("x")), Favourites.parse(text))
+        assertNull(Favourites.write(emptyMap()))
+        assertEquals(emptyMap<String, List<String>>(), Favourites.parse(null))
+        assertEquals(listOf("a", "b"), Favourites.toggle(listOf("a"), "b"))
+        assertEquals(listOf("a"), Favourites.toggle(listOf("a", "b"), "b"))
+    }
+
+    @Test
+    fun aFavouriteGoesInAndOutAndDeadOnesAreSkipped() {
+        val m = model()
+        m.pages.toggleFavourite("p2")
+        m.pages.toggleFavourite("p1")
+        val ids = m.state.value.pages.favourites["w1"]!!
+        assertEquals(listOf("p2", "p1"), ids)
+        assertEquals(listOf("p2", "p1"), Favourites.pages(TreeIndex(tree), ids).map { it.id })
+        assertEquals(listOf("p1"), Favourites.pages(TreeIndex(tree), listOf("gone", "p1")).map { it.id })
+        m.pages.toggleFavourite("p2")
+        assertEquals(listOf("p1"), m.state.value.pages.favourites["w1"])
     }
 }

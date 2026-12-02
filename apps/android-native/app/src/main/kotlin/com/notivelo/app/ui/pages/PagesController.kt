@@ -3,6 +3,7 @@ package com.notivelo.app.ui.pages
 import com.notivelo.app.data.AppState
 import com.notivelo.app.data.Backend
 import com.notivelo.app.data.BackendError
+import com.notivelo.app.data.SessionStore
 import com.notivelo.app.data.TreeIndex
 import com.notivelo.core.Tree
 import kotlinx.coroutines.CoroutineDispatcher
@@ -22,12 +23,25 @@ class PagesController(
     private val scope: CoroutineScope,
     private val io: CoroutineDispatcher,
     private val state: MutableStateFlow<AppState>,
+    private val store: SessionStore,
     private val applyTree: (workspaceId: String, tree: Tree) -> Unit,
     private val openPage: (String) -> Unit,
     private val openSection: (String) -> Unit,
     private val onSignedOut: () -> Unit,
 ) : PagesActions {
     private fun pages(f: (PagesState) -> PagesState) = state.update { it.copy(pages = f(it.pages)) }
+
+    init {
+        pages { it.copy(favourites = Favourites.parse(store.favourites)) }
+    }
+
+    override fun toggleFavourite(pageId: String) {
+        val ws = state.value.workspaceId ?: return
+        val all = state.value.pages.favourites
+        val next = all + (ws to Favourites.toggle(all[ws].orEmpty(), pageId))
+        store.favourites = Favourites.write(next)
+        pages { it.copy(favourites = next) }
+    }
 
     override fun open(dialog: TreeDialog) = pages { PagesState(dialog = dialog) }
 

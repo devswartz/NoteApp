@@ -83,7 +83,7 @@ fun PhoneDrawer(
             } else {
                 NotebookHead(state, index, notebook, actions, onNotYet)
                 Spacer(Modifier.height(5.dp))
-                RecentHeading()
+                com.notivelo.app.ui.pages.FavouritesAndRecent(state, index, actions, TreeMetrics.Phone) { actions.openPage(it.id); onClose() }
                 Spacer(Modifier.height(20.dp))
                 SectionsHeading { actions.pages.open(com.notivelo.app.ui.pages.TreeDialog.Create(com.notivelo.app.ui.pages.NodeKind.Section, notebook.id, null)) }
                 Spacer(Modifier.height(5.dp))

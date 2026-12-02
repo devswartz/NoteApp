@@ -78,15 +78,7 @@ fun TabletSidebar(state: AppState, index: TreeIndex?, actions: ShellActions, onN
             } else {
                 NotebookHead(index, notebook, actions, onNotYet)
                 Spacer(Modifier.height(3.dp))
-                Row(
-                    Modifier.padding(start = 18.dp).height(26.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    LIcon(Ic.clock, 12.dp, p.textMuted)
-                    WText("RECENT", 11.5f, p.textMuted, weight = 600, tracking = 0.04f)
-                    LIcon(Ic.chevronRight, 12.dp, p.textMuted)
-                }
+                com.notivelo.app.ui.pages.FavouritesAndRecent(state, index, actions, TreeMetrics.Tablet) { actions.openPage(it.id) }
                 Spacer(Modifier.height(12.dp))
                 Row(Modifier.fillMaxWidth().height(26.dp).padding(start = 18.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     WText("SECTIONS", 11.5f, p.textMuted, Modifier.weight(1f), weight = 600, tracking = 0.04f)

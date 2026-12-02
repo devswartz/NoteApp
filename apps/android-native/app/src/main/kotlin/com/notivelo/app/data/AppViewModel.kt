@@ -53,7 +53,7 @@ class AppViewModel(
     private var handle: PageHandle? = null
     override val account = com.notivelo.app.ui.settings.AccountController(backend, store, viewModelScope, io, _state, ::expire, ::reloadWorkspaces, ::reloadTree, ::reloadTeamsAndTags)
 
-    override val pages = com.notivelo.app.ui.pages.PagesController(backend, viewModelScope, io, _state, { ws, t -> applyTree(ws, t, false) }, ::openPage, ::openSection, ::expire)
+    override val pages = com.notivelo.app.ui.pages.PagesController(backend, viewModelScope, io, _state, store, { ws, t -> applyTree(ws, t, false) }, ::openPage, ::openSection, ::expire)
 
     init {
         restore()

@@ -15,6 +15,11 @@ interface SessionStore {
     var accent: String?
         get() = null
         set(value) {}
+
+    /** The favourite pages, per workspace (`ui/pages/Favourites.kt` writes and reads the text), per device. */
+    var favourites: String?
+        get() = null
+        set(value) {}
 }
 
 /** [SessionStore] on EncryptedSharedPreferences (AES-256, key in the Android Keystore). */
@@ -40,6 +45,9 @@ class EncryptedSessionStore(context: Context) : SessionStore {
     override var accent: String?
         get() = prefs.getString("accent", null)
         set(v) = put("accent", v)
+    override var favourites: String?
+        get() = prefs.getString("favourites", null)
+        set(v) = put("favourites", v)
 
     private companion object {
         const val FILE = "notivelo_session"
