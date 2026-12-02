@@ -79,8 +79,11 @@ class CommentsTest {
         // A reply updates in place.
         PageComments.apply(CommentResult.Thread(thread("a", comments = 2)))
         assertEquals(2, PageComments.threads.first().comments.size)
+        assertEquals("a", PageComments.activeId)
         PageComments.apply(CommentResult.Removed("c"))
         assertEquals(listOf("a", "b"), PageComments.threads.map { it.id })
+        PageComments.apply(CommentResult.Removed("a"))
+        assertEquals(listOf("b"), PageComments.threads.map { it.id })
         assertNull(PageComments.activeId)
     }
 
