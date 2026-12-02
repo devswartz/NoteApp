@@ -36,6 +36,7 @@ import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import com.notivelo.app.ui.palette.LocalShellUi
 import com.notivelo.app.ui.palette.PaletteCommand
+import com.notivelo.app.ui.palette.PaletteCommands
 import com.notivelo.app.ui.palette.PaletteContext
 import com.notivelo.app.ui.palette.PaletteItem
 import com.notivelo.app.ui.palette.PaletteModel
@@ -82,10 +83,10 @@ private val Mark = Color(0x59FACC15)
 fun SearchPalette(state: AppState, actions: ShellActions, phone: Boolean, modifier: Modifier = Modifier) {
     val search = state.search ?: return
     val p = pal()
-    val sections = PaletteModel.sections(SearchView.groups(state), search.query)
+    val shellUi = LocalShellUi.current
+    val sections = PaletteModel.sections(SearchView.groups(state), search.query, PaletteCommands.forDevice(shellUi.appLock))
     val flat = PaletteModel.flat(sections)
     var active by remember(search.query) { mutableIntStateOf(0) }
-    val shellUi = LocalShellUi.current
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { try { focus.requestFocus() } catch (e: Exception) { } }
     val shape = if (phone) RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp) else RoundedCornerShape(14.dp)

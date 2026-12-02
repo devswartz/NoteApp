@@ -22,6 +22,12 @@ class ShellUi(private val prefs: ShellPrefs? = null) {
         prefs?.ribbonCollapsed = collapsed
     }
 
+    /** The optional app lock (palette: Lock app, Turn on / off app lock). */
+    val appLock = AppLockState(prefs)
+
+    /** The activity, for the device check (set by Root; null in screenshot tests). */
+    var activity: androidx.fragment.app.FragmentActivity? = null
+
     /** The regions F6 cycles (the tablet shell fills it in). */
     val regions = RegionFocus()
 
@@ -50,4 +56,8 @@ class ShellPrefs(private val context: android.content.Context) {
     var ribbonCollapsed: Boolean
         get() = try { prefs?.getBoolean("ribbonCollapsed", false) ?: false } catch (e: Throwable) { false }
         set(v) { try { prefs?.edit()?.putBoolean("ribbonCollapsed", v)?.apply() } catch (e: Throwable) { } }
+
+    var appLock: Boolean
+        get() = try { prefs?.getBoolean("appLock", false) ?: false } catch (e: Throwable) { false }
+        set(v) { try { prefs?.edit()?.putBoolean("appLock", v)?.apply() } catch (e: Throwable) { } }
 }

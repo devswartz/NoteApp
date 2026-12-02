@@ -50,6 +50,19 @@ object PaletteCommands {
         },
     )
 
+    /** The commands for this device: [all], plus the app lock's when the device can check (Lock app when it is on; Turn it on or off). */
+    fun forDevice(lock: AppLockState): List<PaletteCommand> {
+        if (!lock.available) return all
+        val words = "biometric fingerprint face security"
+        val lockCommands = if (lock.enabled) listOf(
+            PaletteCommand("app.lock", "Lock app", "General", null, words, Ic.lock) { it.ui.appLock.lockNow() },
+            PaletteCommand("app.lockOff", "Turn off app lock", "General", null, words, Ic.lock) { it.ui.appLock.turn(false) },
+        ) else listOf(
+            PaletteCommand("app.lockOn", "Turn on app lock", "General", null, words, Ic.lock) { it.ui.appLock.turn(true) },
+        )
+        return all + lockCommands
+    }
+
     /** The commands a typed [query] keeps: every word of it must occur in the command's match text (`needle.split(/\s+/).every`). Empty: all. */
     fun filter(query: String, commands: List<PaletteCommand> = all): List<PaletteCommand> {
         val needle = query.trim().lowercase()

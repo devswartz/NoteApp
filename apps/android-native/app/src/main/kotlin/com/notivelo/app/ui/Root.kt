@@ -48,6 +48,30 @@ fun NotiveloRoot(
     val context = androidx.compose.ui.platform.LocalContext.current
     val shellUi = remember { com.notivelo.app.ui.palette.ShellUi(com.notivelo.app.ui.palette.ShellPrefs(context)) }
     shellUi.theme = state.account.theme
+    // The app lock: the device check needs the activity; the cover goes over everything while locked; going to the background starts the minute.
+    val activity = remember(context) { generateSequence(context) { (it as? android.content.ContextWrapper)?.baseContext }.filterIsInstance<androidx.fragment.app.FragmentActivity>().firstOrNull() }
+    shellUi.activity = activity
+    if (activity != null) {
+        shellUi.appLock.asker = { reason, done -> com.notivelo.app.ui.palette.DeviceCheck.ask(activity, reason, done) }
+        shellUi.appLock.available = remember(activity) { com.notivelo.app.ui.palette.DeviceCheck.available(activity) }
+        val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+        androidx.compose.runtime.DisposableEffect(lifecycle) {
+            val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+                when (event) {
+                    androidx.lifecycle.Lifecycle.Event.ON_STOP -> shellUi.appLock.onStop(android.os.SystemClock.elapsedRealtime())
+                    androidx.lifecycle.Lifecycle.Event.ON_START -> shellUi.appLock.onStart(android.os.SystemClock.elapsedRealtime())
+                    else -> {}
+                }
+            }
+            lifecycle.addObserver(observer)
+            onDispose { lifecycle.removeObserver(observer) }
+        }
+        // A locked or lock-enabled app is hidden from the recent-apps screen.
+        androidx.compose.runtime.SideEffect {
+            if (shellUi.appLock.enabled) activity.window.addFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+            else activity.window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
     BoxWithConstraints(modifier.fillMaxSize().background(p.bg)) {
         val tablet = maxWidth >= TABLET_MIN_WIDTH.dp
         CompositionLocalProvider(com.notivelo.app.ui.palette.LocalShellUi provides shellUi, com.notivelo.app.edit.LocalPageActions provides actions, com.notivelo.app.ui.notifications.LocalInbox provides com.notivelo.app.ui.notifications.InboxLocal(state.account.inbox.unread, actions.account::openInbox)) {
@@ -78,6 +102,7 @@ fun NotiveloRoot(
         }
         if (handleBack && state.phase == Phase.SignedIn) BackHandler(enabled = state.search != null) { actions.closeSearch() }
         if (state.phase == Phase.SignedIn) com.notivelo.app.ui.palette.ShellKeyHost(state, actions, shellUi)
+        if (state.phase == Phase.SignedIn) com.notivelo.app.ui.palette.AppLockCover(shellUi.appLock)
         if (state.phase == Phase.SignedIn && shellUi.shortcutsOpen) com.notivelo.app.ui.palette.ShortcutsOverlay { shellUi.shortcutsOpen = false }
         if (state.phase == Phase.SignedIn) com.notivelo.app.ui.notifications.InboxHost(state, actions)
         if (state.phase == Phase.SignedIn) com.notivelo.app.ui.workspace.NewWorkspaceDialog(state, actions)

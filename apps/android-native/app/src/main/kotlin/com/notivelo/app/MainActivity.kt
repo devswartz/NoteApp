@@ -2,7 +2,7 @@ package com.notivelo.app
 
 import android.content.pm.ApplicationInfo
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -31,7 +31,7 @@ import com.notivelo.app.media.MediaPickers
 import com.notivelo.app.media.openWithSystem
 import com.notivelo.app.ui.NotiveloRoot
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     /** Debug builds only: `--es source offline` opens a sample page with no server (OfflineBackend; the UI tests use it). */
     private val offline: Boolean by lazy {
         applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 && intent.getStringExtra("source") == "offline"
