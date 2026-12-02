@@ -283,6 +283,31 @@ class AccountController(
     override fun restoreFromTrash(entry: com.notivelo.core.TrashEntry) = trashCalls.restore(entry)
     override fun deleteForever(entry: com.notivelo.core.TrashEntry) = trashCalls.deleteForever(entry)
     override fun emptyTrash() = trashCalls.empty()
+
+    // Feedback
+
+    private fun feedback(f: (FeedbackState) -> FeedbackState) = update { it.copy(feedback = f(it.feedback)) }
+
+    override fun openFeedback() = feedback { it.copy(open = true) }
+    override fun closeFeedback() = feedback { if (it.busy) it else it.copy(open = false) }
+    override fun setFeedbackDraft(text: String) = feedback { it.copy(draft = text) }
+
+    override fun sendFeedback(appVersion: String) {
+        val f = state.value.account.feedback
+        if (f.busy || !FeedbackRules.canSend(f.draft)) return
+        feedback { it.copy(busy = true) }
+        run(
+            "Could not send your feedback.",
+            { backend.sendFeedback(f.draft.trim(), FeedbackRules.page(state.value.workspaceId), appVersion, "android") },
+            onError = { e ->
+                feedback { it.copy(busy = false) }
+                fail(e, "Could not send your feedback.")
+            },
+        ) {
+            feedback { FeedbackState() }
+            state.update { it.copy(notice = "Thanks, your feedback was sent.") }
+        }
+    }
     override fun createWorkspace(name: String) = workspaceCalls.create(name)
     override fun renameWorkspace(workspaceId: String, name: String) = workspaceCalls.rename(workspaceId, name)
     override fun deleteWorkspace(workspaceId: String) = workspaceCalls.delete(workspaceId)

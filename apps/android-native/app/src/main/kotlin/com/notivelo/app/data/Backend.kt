@@ -150,6 +150,9 @@ interface Backend {
     fun restoreFromTrash(workspaceId: String, kind: com.notivelo.core.TrashKind, id: String): String? = throw BackendError.Other("The Trash is not available.")
     fun deleteForever(workspaceId: String, kind: com.notivelo.core.TrashKind, id: String) {}
     fun emptyTrash(workspaceId: String): Int = 0
+
+    // Feedback
+    fun sendFeedback(message: String, page: String?, clientVersion: String, platform: String): Boolean = throw BackendError.Other("Feedback is not available.")
 }
 
 interface PageEvents {
@@ -362,6 +365,8 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun restoreFromTrash(workspaceId: String, kind: com.notivelo.core.TrashKind, id: String): String? = call { current().restoreFromTrash(workspaceId, kind, id) }
     override fun deleteForever(workspaceId: String, kind: com.notivelo.core.TrashKind, id: String) = call { current().deleteForever(workspaceId, kind, id) }
     override fun emptyTrash(workspaceId: String): Int = call { current().emptyTrash(workspaceId).toInt() }
+
+    override fun sendFeedback(message: String, page: String?, clientVersion: String, platform: String): Boolean = call { current().sendFeedback(message, page, clientVersion, platform).delivered }
 }
 
 private class CorePageHandle(private val page: LivePage, private val core: Core, private val pageId: String) : PageHandle {

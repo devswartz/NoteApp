@@ -120,7 +120,7 @@ private fun SectionBody(section: SettingsSection, state: AppState, actions: Shel
         SettingsSection.Shortcuts -> ShortcutsSection()
         SettingsSection.General -> com.notivelo.app.ui.workspace.WorkspaceGeneralSection(state, actions)
         SettingsSection.Trash -> com.notivelo.app.ui.workspace.TrashSection(state, actions)
-        SettingsSection.About -> AboutSection(state)
+        SettingsSection.About -> AboutSection(state, actions)
     }
 }
 

@@ -24,6 +24,7 @@ data class AccountState(
     val inbox: com.notivelo.app.ui.notifications.InboxState = com.notivelo.app.ui.notifications.InboxState(),
     val workspace: com.notivelo.app.ui.workspace.WorkspaceAdminState = com.notivelo.app.ui.workspace.WorkspaceAdminState(),
     val trash: com.notivelo.app.ui.workspace.TrashState = com.notivelo.app.ui.workspace.TrashState(),
+    val feedback: FeedbackState = FeedbackState(),
 ) {
     /** What stays when the session ends: the device's own choices, nothing of the account. */
     fun signedOut() = AccountState(theme = theme, accent = accent)
@@ -150,4 +151,17 @@ object ConnectedAppRules {
 
     fun line(app: ConnectedApp): String =
         "Connected ${day(app.connectedAt)} · " + (app.lastUsedAt?.let { "Last used ${day(it)}" } ?: "Not used yet")
+}
+
+/** "Send feedback": the dialog (the draft survives a failed send and closing it; it is cleared only after a send that went through). */
+@Immutable
+data class FeedbackState(val open: Boolean = false, val draft: String = "", val busy: Boolean = false)
+
+object FeedbackRules {
+    const val MAX = 4000
+
+    fun canSend(draft: String) = draft.trim().isNotEmpty() && draft.length <= MAX
+
+    /** The in-app path the web sends: the workspace the user is in. */
+    fun page(workspaceId: String?): String? = workspaceId?.let { "/w/$it" }
 }

@@ -268,6 +268,11 @@ private fun UserRow(state: AppState, actions: ShellActions, onClose: () -> Unit)
                 onClose()
                 actions.openSettings()
             }
+            MenuRow("Send feedback") {
+                open = false
+                onClose()
+                actions.account.openFeedback()
+            }
             MenuRow("Sign out", danger = true) {
                 open = false
                 actions.signOut()

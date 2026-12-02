@@ -232,6 +232,10 @@ private fun AccountButton(state: AppState, actions: ShellActions) {
                 open = false
                 actions.openSettings()
             }
+            AccountItem(Ic.messageSquare, "Send feedback") {
+                open = false
+                actions.account.openFeedback()
+            }
             Box(Modifier.fillMaxWidth().height(1.dp).background(p.border))
             AccountItem(Ic.logOut, "Sign out") {
                 open = false

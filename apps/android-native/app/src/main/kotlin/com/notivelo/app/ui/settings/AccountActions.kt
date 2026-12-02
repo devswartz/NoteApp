@@ -52,6 +52,12 @@ interface AccountActions {
     fun restoreFromTrash(entry: com.notivelo.core.TrashEntry) {}
     fun deleteForever(entry: com.notivelo.core.TrashEntry) {}
     fun emptyTrash() {}
+
+    /** Send feedback: open or close the dialog, keep the draft, send it with the app version. */
+    fun openFeedback() {}
+    fun closeFeedback() {}
+    fun setFeedbackDraft(text: String) {}
+    fun sendFeedback(appVersion: String) {}
     fun createWorkspace(name: String) {}
     fun renameWorkspace(workspaceId: String, name: String) {}
     fun deleteWorkspace(workspaceId: String) {}
