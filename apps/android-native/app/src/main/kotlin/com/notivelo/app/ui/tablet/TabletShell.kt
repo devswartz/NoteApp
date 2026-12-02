@@ -39,6 +39,7 @@ import com.notivelo.app.look.WText
 import com.notivelo.app.look.pal
 import com.notivelo.app.ui.Avatar
 import com.notivelo.app.ui.NotYetToast
+import com.notivelo.app.ui.SearchPalette
 import com.notivelo.app.data.Tab
 import com.notivelo.app.ui.leftRule
 import com.notivelo.app.ui.page.PageScreen
@@ -101,6 +102,7 @@ fun TabletShell(
                     .background(p.bg).leftRule(p.border),
             ) { TaskDetailContent(state, actions, phone = false) }
         }
+        SearchPalette(state, actions, phone = false)
         NotYetToast(state.notice ?: toast, { toast = null; actions.clearNotice() }, Modifier.align(Alignment.BottomCenter).padding(bottom = 20.dp))
     }
 }
@@ -133,7 +135,7 @@ private fun Rail(
         Spacer(Modifier.weight(1f))
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             FootIcon(if (sidebarOpen) Ic.panelLeftClose else Ic.panelLeftOpen) { onSidebarChange(!sidebarOpen) }
-            FootIcon(Ic.search) { onNotYet("Search") }
+            FootIcon(Ic.search) { actions.openSearch() }
             FootIcon(Ic.bell) { onNotYet("Notifications") }
             WorkspaceButton(state, actions)
             AccountButton(state, actions)

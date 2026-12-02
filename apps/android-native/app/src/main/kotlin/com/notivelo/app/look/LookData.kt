@@ -13,6 +13,11 @@ import com.notivelo.app.data.Phase
 import com.notivelo.app.ui.LocalNow
 import com.notivelo.app.ui.NotiveloRoot
 import com.notivelo.core.Notebook
+import com.notivelo.core.PageSearchHit
+import com.notivelo.core.SearchResults
+import com.notivelo.core.SnippetRun
+import com.notivelo.core.TaskSearchHit
+import com.notivelo.app.data.SearchState
 import com.notivelo.core.PageMeta
 import com.notivelo.core.Section
 import com.notivelo.core.Task
@@ -251,8 +256,24 @@ object LookData {
             "task-detail" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.My, taskDetailId = "t-review") }, mode, sidebar = null)
             // A task with another person, a team, two tags, a time, a repeat rule and details: every row filled.
             "task-detail-edit" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.Upcoming, everyone = true, taskDetailId = "m-standup") }, mode, sidebar = null)
+            "search" -> LookScene(signedIn(demo, demoTeamTree) { copy(phoneNotebookId = "look", sectionId = "corpus", search = SearchState("plan", searchResults)) }, mode, sidebar = null)
             else -> null
         }
+    }
+
+    /** What the core finds for "plan" (search.png): two pages, one with the matched text, and two tasks. */
+    private val searchResults: SearchResults by lazy {
+        SearchResults(
+            pages = listOf(
+                PageSearchHit("launch", "Launch plan", null, emptyList(), "Marketing", "Launch", "Marketing › Launch"),
+                PageSearchHit(
+                    "q4-roadmap", "Q4 roadmap", null,
+                    listOf(SnippetRun("…and mobile apps Demo User December ", false), SnippetRun("Plan", true), SnippetRun(" The marketing side …", false)),
+                    "Product", "Roadmap", "Product › Roadmap",
+                ),
+            ),
+            tasks = listOf(TaskSearchHit(detail("t-up2"), null), TaskSearchHit(detail("t1"), null)),
+        )
     }
 
     private val signedOut = AppState(phase = Phase.SignedOut)
