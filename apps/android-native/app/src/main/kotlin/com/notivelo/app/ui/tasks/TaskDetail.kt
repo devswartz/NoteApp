@@ -86,7 +86,9 @@ fun TaskDetailContent(state: AppState, actions: ShellActions, phone: Boolean, mo
     val tags = task.tagIds.mapNotNull { id -> state.tags.firstOrNull { it.id == id } }
     val who = state.person(task.assigneeId)
     val focus = LocalFocusManager.current
-    var picking by remember(task.id) { mutableStateOf<Picking?>(null) }
+    var picking by remember(task.id) {
+        mutableStateOf<Picking?>(when (TaskFocus.picker) { "due" -> Picking.Due; "assignee" -> Picking.Assignee; else -> null }.also { TaskFocus.picker = null })
+    }
     var confirmDelete by remember(task.id) { mutableStateOf(false) }
     var title by remember(task.id, task.title) { mutableStateOf(task.title) }
     var description by remember(task.id, task.description) { mutableStateOf(task.description) }
