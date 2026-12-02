@@ -144,6 +144,12 @@ interface Backend {
     fun renameWorkspace(workspaceId: String, name: String) {}
     fun deleteWorkspace(workspaceId: String) {}
     fun leaveWorkspace(workspaceId: String) {}
+
+    // Trash
+    fun trash(workspaceId: String): List<com.notivelo.core.TrashEntry> = throw BackendError.Other("The Trash is not available.")
+    fun restoreFromTrash(workspaceId: String, kind: com.notivelo.core.TrashKind, id: String): String? = throw BackendError.Other("The Trash is not available.")
+    fun deleteForever(workspaceId: String, kind: com.notivelo.core.TrashKind, id: String) {}
+    fun emptyTrash(workspaceId: String): Int = 0
 }
 
 interface PageEvents {
@@ -351,6 +357,11 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun renameWorkspace(workspaceId: String, name: String) = call { current().renameWorkspace(workspaceId, name) }
     override fun deleteWorkspace(workspaceId: String) = call { current().deleteWorkspace(workspaceId) }
     override fun leaveWorkspace(workspaceId: String) = call { current().leaveWorkspace(workspaceId) }
+
+    override fun trash(workspaceId: String): List<com.notivelo.core.TrashEntry> = call { current().trash(workspaceId) }
+    override fun restoreFromTrash(workspaceId: String, kind: com.notivelo.core.TrashKind, id: String): String? = call { current().restoreFromTrash(workspaceId, kind, id) }
+    override fun deleteForever(workspaceId: String, kind: com.notivelo.core.TrashKind, id: String) = call { current().deleteForever(workspaceId, kind, id) }
+    override fun emptyTrash(workspaceId: String): Int = call { current().emptyTrash(workspaceId).toInt() }
 }
 
 private class CorePageHandle(private val page: LivePage, private val core: Core, private val pageId: String) : PageHandle {

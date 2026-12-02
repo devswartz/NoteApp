@@ -46,6 +46,12 @@ interface AccountActions {
     /** Workspaces: the workspace menu and its settings (General). [done] counts the calls that went through so a dialog can close itself. */
     fun openWorkspaceSettings(section: com.notivelo.app.data.SettingsSection) {}
     fun newWorkspaceDialog(open: Boolean) {}
+
+    /** The workspace Trash: list, restore, delete forever, empty. */
+    fun loadTrash() {}
+    fun restoreFromTrash(entry: com.notivelo.core.TrashEntry) {}
+    fun deleteForever(entry: com.notivelo.core.TrashEntry) {}
+    fun emptyTrash() {}
     fun createWorkspace(name: String) {}
     fun renameWorkspace(workspaceId: String, name: String) {}
     fun deleteWorkspace(workspaceId: String) {}

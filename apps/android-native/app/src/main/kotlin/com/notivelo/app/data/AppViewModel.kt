@@ -47,7 +47,7 @@ class AppViewModel(
     val state: StateFlow<AppState> = _state.asStateFlow()
 
     private var handle: PageHandle? = null
-    override val account = com.notivelo.app.ui.settings.AccountController(backend, store, viewModelScope, io, _state, ::expire, ::reloadWorkspaces)
+    override val account = com.notivelo.app.ui.settings.AccountController(backend, store, viewModelScope, io, _state, ::expire, ::reloadWorkspaces, ::reloadTree)
 
     init {
         restore()
@@ -291,6 +291,20 @@ class AppViewModel(
                 sectionId = s.sectionId?.takeIf { index.section(it) != null },
                 pageId = s.pageId?.takeIf { index.page(it) != null },
             )
+        }
+    }
+
+    /** The tree changed on the server (something was restored from the Trash): read it again. */
+    fun reloadTree() {
+        val id = _state.value.workspaceId ?: return
+        viewModelScope.launch {
+            try {
+                applyTree(id, blocking { backend.tree(id) }, loading = false)
+            } catch (e: BackendError.SignedOut) {
+                expire()
+            } catch (e: BackendError) {
+                // The old tree stays; the next switch reads it again.
+            }
         }
     }
 

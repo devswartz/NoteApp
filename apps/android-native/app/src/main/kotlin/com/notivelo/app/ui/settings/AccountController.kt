@@ -25,6 +25,7 @@ class AccountController(
     internal val state: MutableStateFlow<AppState>,
     private val onSignedOut: () -> Unit,
     private val onWorkspaces: (select: String?) -> Unit = {},
+    private val onTreeChanged: () -> Unit = {},
 ) : AccountActions {
     init {
         state.update { it.copy(account = it.account.copy(theme = store.theme ?: "hybrid", accent = store.accent ?: Accents.DEFAULT)) }
@@ -276,6 +277,12 @@ class AccountController(
     private val workspaceCalls = com.notivelo.app.ui.workspace.WorkspaceCalls(this, onWorkspaces)
     override fun openWorkspaceSettings(section: com.notivelo.app.data.SettingsSection) = workspaceCalls.openSettings(section)
     override fun newWorkspaceDialog(open: Boolean) = workspaceCalls.newDialog(open)
+
+    private val trashCalls = com.notivelo.app.ui.workspace.TrashCalls(this, onTreeChanged)
+    override fun loadTrash() = trashCalls.load()
+    override fun restoreFromTrash(entry: com.notivelo.core.TrashEntry) = trashCalls.restore(entry)
+    override fun deleteForever(entry: com.notivelo.core.TrashEntry) = trashCalls.deleteForever(entry)
+    override fun emptyTrash() = trashCalls.empty()
     override fun createWorkspace(name: String) = workspaceCalls.create(name)
     override fun renameWorkspace(workspaceId: String, name: String) = workspaceCalls.rename(workspaceId, name)
     override fun deleteWorkspace(workspaceId: String) = workspaceCalls.delete(workspaceId)

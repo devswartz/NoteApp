@@ -207,6 +207,10 @@ private fun WorkspaceButton(state: AppState, actions: ShellActions) {
                 open = false
                 actions.account.openWorkspaceSettings(com.notivelo.app.data.SettingsSection.General)
             }
+            MenuRow("Trash", false, icon = Ic.trash) {
+                open = false
+                actions.account.openWorkspaceSettings(com.notivelo.app.data.SettingsSection.Trash)
+            }
         }
     }
 }
