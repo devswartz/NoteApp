@@ -57,6 +57,23 @@ class AuthController(
 
     override fun clearError() = state.update { it.copy(error = null) }
 
+    /** Sends the crashes kept from earlier runs (row 43), oldest first, at most [ErrorReports.KEEP]; one that fails stays for next time. */
+    fun flushReports(reports: ErrorReports? = ErrorReports.current) {
+        if (reports == null) return
+        val kept = reports.pending().take(ErrorReports.KEEP)
+        if (kept.isEmpty()) return
+        scope.launch {
+            for (r in kept) {
+                try {
+                    withContext(io) { backend.reportClientError(r.message, r.stack, r.source, reports.version, reports.userAgent) }
+                    reports.clear(r.id)
+                } catch (e: BackendError) {
+                    return@launch
+                }
+            }
+        }
+    }
+
     private fun startCooldown() {
         ticker?.cancel()
         update { it.copy(cooldown = RESEND_COOLDOWN_S) }

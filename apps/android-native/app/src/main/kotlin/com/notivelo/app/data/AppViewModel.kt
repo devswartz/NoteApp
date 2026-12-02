@@ -222,6 +222,7 @@ class AppViewModel(
             it.copy(phase = Phase.SignedIn, signingIn = false, error = null, user = signedIn.user)
         }
         loadWorkspaces()
+        auth.flushReports()
     }
 
     // Workspaces and the tree

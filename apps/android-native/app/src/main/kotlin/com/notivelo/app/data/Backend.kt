@@ -45,6 +45,9 @@ interface Backend {
     /** The signed-in user as the server has them now ("I've verified, continue" re-reads emailVerified). */
     fun profile(): User = throw BackendError.Other("The profile is not available.")
 
+    /** Tell the server about a crash the app kept (`POST /client-errors`, only logged there). */
+    fun reportClientError(message: String, stack: String?, source: String?, version: String?, userAgent: String?) {}
+
     /** Resume a session from its refresh token. [BackendError.SignedOut] when it no longer works. */
     fun restore(server: String, refreshToken: String): SignedIn
 
@@ -390,6 +393,8 @@ class CoreBackend(private val storePath: String) : Backend {
 
     override fun resendVerification(): Boolean = call { current().resendVerification() }
     override fun profile(): User = call { current().profile() }
+    override fun reportClientError(message: String, stack: String?, source: String?, version: String?, userAgent: String?) =
+        call { current().reportClientError("error", message, stack, source, version, userAgent) }
 
     override fun restore(server: String, refreshToken: String): SignedIn =
         call { core(server).restoreSession(refreshToken) }
