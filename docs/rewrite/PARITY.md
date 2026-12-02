@@ -52,19 +52,19 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Notes panel: notebook picker, section tree, pages list | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `NotesPanel.tsx`; separate sections/pages panels from 1200 pt wide |
 | Section ribbons / colour tabs | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ | ● | `SectionRibbons.tsx` *(verify phone form)*; iPhone (left18, checked): the web phone has no section ribbon (AppShell renders AppRibbon only when not mobile), only the colour tab on section rows and the section header, which the iPhone draws (PhoneShell, 4 x 22 pt bar) |
 | Favourites and Recent | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
-| Resize sidebar, hide sidebar (⌘\) | ● ✓ | — | ● ✓ | ● ✓ | — | ● | native: drag, double-tap reset, Left/Right arrows by 16 on the focused edge (as the web), Cmd+\ hides (iPad keyboard, Mac View menu); compiled only |
+| Resize sidebar, hide sidebar (⌘\) | ● ✓ | — | ● ✓ | ● ✓ | ● ✓ | ● | native: drag, double-tap reset, Left/Right arrows by 16 on the focused edge (as the web), Cmd+\ hides (iPad keyboard, Mac View menu); compiled only |
 | Notes home overview | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `NotesHome.tsx` |
-| OneNote-style ribbon (Text, Lists, Insert, Page, View; Table group; changes per section: Tasks, Calendar) | ● ✓ | ○ | ● ✓ | ● ✓ | ○ | ● | collapse with chevron / Ctrl+F1; native Insert group: Link to page and Divider work (round 37), Clear formatting still says not yet (no engine command); Clear formatting works (round 39); phones keep floating toolbar |
+| OneNote-style ribbon (Text, Lists, Insert, Page, View; Table group; changes per section: Tasks, Calendar) | ● ✓ | ○ | ● ✓ | ● ✓ | ◐ ✓ | ● | collapse with chevron / Ctrl+F1; native Insert group: Link to page and Divider work (round 37), Clear formatting still says not yet (no engine command); Clear formatting works (round 39); phones keep floating toolbar Android: collapse part only (chevron, Ctrl+F1; no formatting groups on phone) |
 | Floating formatting toolbar (phones) | — | ● ✓ | — | — | ● ✓ | ◐ | |
 | Undo/Redo buttons in note top bar (phones) | — | ● ✓ | — | — | ● ✓ | ◐ | v1.5.13, screens ≤760 px |
-| Command palette ⌘K (search + commands) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `CommandPalette.tsx`, `shell/commands.tsx` |
-| Keyboard shortcut overlay (?) | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ ✓ | ● | phones only with a keyboard; native "?" key on iPad and Mac (round 34); iPhone unticked; Android: Settings > Keyboard shortcuts |
-| F6 region cycling | ● ✓ | — | ● ✓ | ● ✓ | — | ● | `useF6Regions.ts`; native: ribbon, rail, sidebar, main; main focuses its container, not the caret; iPadOS delivery of F6 unverified |
+| Command palette ⌘K (search + commands) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `CommandPalette.tsx`, `shell/commands.tsx` |
+| Keyboard shortcut overlay (?) | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ ✓ | ● | phones only with a keyboard; native "?" key on iPad and Mac (round 34); iPhone unticked; Android: Settings > Keyboard shortcuts, Ctrl+/ and the palette (no bare ?) |
+| F6 region cycling | ● ✓ | — | ● ✓ | ● ✓ | ◐ ✓ | ● | `useF6Regions.ts`; native: ribbon, rail, sidebar, main; main focuses its container, not the caret; iPadOS delivery of F6 unverified Android: tablet only, not tried on a keyboard |
 | Swipe actions on rows | ● ✓ | ● ✓ | — | — | ● ✓ | ◐ | `SwipeRow.tsx` *(verify which rows)*; Android: task rows only (pages / sections not done) |
 | Toasts with Undo | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | Android: bulk writes and task complete (not restore from trash / page undo) |
-| Offline banner / pill (after 30 s) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
+| Offline banner / pill (after 30 s) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ◐ ✓ | ● | Android: shown at once for an offline start, no 30 s pill in a session |
 | "New version available, reload" prompt | ◐ ✓ | ◐ ✓ | ◐ ✓ | ◐ ✓ | ◐ | ● | service worker; bundled apps update via store/updater; Windows left18: dialog "Notivelo X is available" outside the Store (compiled only; offered once the feed has a native entry); bundled apps update via store/updater; native (left16, compiled only): App Store and TestFlight builds show a sticky "A new version is available" toast with Update (opens the store page) and a close that remembers the version, from the iTunes lookup |
-| Deep links (`notivelo://`, universal links `/w/…`) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | — | `DeepLinks.tsx`, `platform/deepLinks.ts`; Windows (left12): `notivelo://` only (protocol in the package, single-instance hand-over); `/w/…` web addresses are read but the app does not claim them yet (no app-link association) |
+| Deep links (`notivelo://`, universal links `/w/…`) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ◐ ✓ | — | `DeepLinks.tsx`, `platform/deepLinks.ts`; Windows (left12): `notivelo://` only (protocol in the package, single-instance hand-over); `/w/…` web addresses are read but the app does not claim them yet (no app-link association) Android: no invite or share-target routes; app links need assetlinks.json |
 | Themes: Light, Dark, Hybrid (default), System | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | native window theme on desktop (`theme.rs`) |
 | Accent colour (8, per device) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | Settings → Appearance |
 | Get the apps page | — | — | — | — | — | ● | Settings → Get the apps (browser only) |
@@ -217,13 +217,13 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | One password unlocks all locked pages on the device; keepalive / auto-lock | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `/locked-notes/unlock`, `/keepalive` |
 | Face ID / Touch ID / fingerprint unlock (device registration) | ● ✓ | ● ✓ | ○ ✓ | ○ | ● | ○ | `/locked-notes/devices`; Face ID untested on device; Mac (left18, native only): "Use Touch ID for locked notes" in Settings > Security and a Touch ID button on the locked-page prompt; the device secret sits in the data protection keychain behind .biometryCurrentSet |
 | Settings → Security → Locked notes: create / change password, biometrics on/off, reset with sign-in password + code | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | reset by emailed code and the biometric devices list built (round 39); Android: password create / change and reset only, biometrics on/off not done |
-| App lock with Face ID / fingerprint | ● ✓ | ● ✓ | ○ ✓ | ○ | ● | ○ | `AppLockSettings.tsx`, ⌘K → Lock app; Mac (left18, native only, beyond today's Tauri app): Settings > Security > This device "Lock with Touch ID" (LocalAuthentication, Touch ID or the Mac password); asks at launch, locks at once on sleep / screen lock / user switch, and after the app was hidden over a minute |
+| App lock with Face ID / fingerprint | ● ✓ | ● ✓ | ○ ✓ | ○ | ◐ ✓ | ○ | `AppLockSettings.tsx`, ⌘K → Lock app; Mac (left18, native only, beyond today's Tauri app): Settings > Security > This device "Lock with Touch ID" (LocalAuthentication, Touch ID or the Mac password); asks at launch, locks at once on sleep / screen lock / user switch, and after the app was hidden over a minute Android: palette commands only, no Settings switch |
 
 ## 12. Offline and caching
 
 | Feature | iPad | iPhone | Mac | Windows | Android | Web | Notes |
 |---|---|---|---|---|---|---|---|
-| Opens offline from a cold start | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | bundled web app; service worker on web |
+| Opens offline from a cold start | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | bundled web app; service worker on web |
 | Opened pages editable offline, sync on reconnect | ● | ● | ● | ● | ● | ● | `pageCache.ts`, `offlineCache.ts` |
 | Tree and tasks cached for offline reading | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `store/cache.ts` |
 
