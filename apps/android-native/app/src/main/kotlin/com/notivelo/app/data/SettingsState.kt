@@ -9,6 +9,7 @@ enum class SettingsSection(val title: String, val description: String?, val grou
     Appearance("Appearance", "How the app looks on this device.", "Account"),
     Notifications("Notifications", "How and when you hear about due tasks.", "Account"),
     ConnectedApps("Connected apps", "AI assistants and other apps you’ve allowed to use your notes.", "Account"),
+    Shortcuts("Keyboard shortcuts", "Keys the editor answers to with a hardware keyboard.", "App"),
     About("About", null, "App"),
 }
 
