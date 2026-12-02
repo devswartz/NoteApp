@@ -32,6 +32,7 @@ import com.notivelo.app.media.PickedFiles
 import com.notivelo.app.ui.page.PageEnv
 import com.notivelo.core.WorkspaceMember
 import androidx.compose.runtime.LaunchedEffect
+import com.notivelo.app.ui.page.PageComments
 
 /** What the page's boxes need to be edited: the box being edited and the names the menus offer. */
 @Immutable
@@ -79,6 +80,8 @@ fun BoxEditor(editing: EditingBox, env: PageEnv, ec: EditContext, modifier: Modi
                     v.onCodeLanguageMenu = { codeMenu = it }
                     v.onTaskTitle = { taskTitle = it; titleEdits++ }
                     v.onToggleTask = { id -> pageActions.toggleTask(id) }
+                    v.onComment = { PageComments.startOnSelection() }
+                    v.onOpenComment = { id -> PageComments.focus(id) }
                     v.onOpenLink = { href -> LinkEdit.openable(href)?.let { u -> runCatching { uriHandler.openUri(u) } } }
                     v.onPageUndo = { redo -> if (redo) pageActions.redoPage() else pageActions.undoPage() }
                     v.onEdited = { pageActions.pageEdited() }
@@ -133,7 +136,7 @@ fun BoxEditor(editing: EditingBox, env: PageEnv, ec: EditContext, modifier: Modi
             val maxW = LocalConfiguration.current.screenWidthDp - 16f
             val rows = FloatingBar.rows(maxW)
             val card: @Composable (Modifier) -> Unit = { mod ->
-                FloatingBarCard(b.active, rows, b.widthDp, env.palette, { n, a -> view?.runFormat(n, a) }, { view?.openLinkEditor() }, mod)
+                FloatingBarCard(b.active, rows, b.widthDp, env.palette, { n, a -> view?.runFormat(n, a) }, { view?.openLinkEditor() }, mod, onComment = { PageComments.startOnSelection() })
             }
             if (look) {
                 card(

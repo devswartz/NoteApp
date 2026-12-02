@@ -106,6 +106,15 @@ interface Backend {
     fun templates(workspaceId: String): List<com.notivelo.core.TemplateInfo> = emptyList()
     fun useTemplate(templateId: String, pageId: String): com.notivelo.core.TemplateContent = throw BackendError.Other("Templates are not available.")
 
+    /** Comment threads on a page (ui/page/Comments.kt): list, start, reply, resolve or reopen, edit, delete. */
+    fun pageComments(pageId: String): List<com.notivelo.core.CommentThread> = throw BackendError.Other("Comments are not available.")
+    fun addCommentThread(pageId: String, threadId: String, quote: String, body: String): com.notivelo.core.CommentThread = throw BackendError.Other("Comments are not available.")
+    fun replyToCommentThread(threadId: String, body: String): com.notivelo.core.CommentThread = throw BackendError.Other("Comments are not available.")
+    fun setCommentThreadResolved(threadId: String, resolved: Boolean): com.notivelo.core.CommentThread = throw BackendError.Other("Comments are not available.")
+    fun editComment(commentId: String, body: String): com.notivelo.core.CommentThread = throw BackendError.Other("Comments are not available.")
+    fun deleteComment(commentId: String): Boolean = throw BackendError.Other("Comments are not available.")
+    fun deleteCommentThread(threadId: String): Unit = throw BackendError.Other("Comments are not available.")
+
     /** Open a page live: [events] are called on a core thread. [PageHandle.close] ends it. */
     fun openPage(pageId: String, events: PageEvents): PageHandle
     fun signOut()
@@ -360,6 +369,15 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun backlinks(pageId: String): List<com.notivelo.core.BacklinkInfo> = call { current().backlinks(pageId) }
     override fun templates(workspaceId: String): List<com.notivelo.core.TemplateInfo> = call { current().templates(workspaceId) }
     override fun useTemplate(templateId: String, pageId: String): com.notivelo.core.TemplateContent = call { current().useTemplate(templateId, pageId) }
+    override fun pageComments(pageId: String): List<com.notivelo.core.CommentThread> = call { current().pageComments(pageId) }
+    override fun addCommentThread(pageId: String, threadId: String, quote: String, body: String): com.notivelo.core.CommentThread =
+        call { current().addCommentThread(pageId, threadId, quote, body) }
+    override fun replyToCommentThread(threadId: String, body: String): com.notivelo.core.CommentThread = call { current().replyToCommentThread(threadId, body) }
+    override fun setCommentThreadResolved(threadId: String, resolved: Boolean): com.notivelo.core.CommentThread =
+        call { if (resolved) current().resolveCommentThread(threadId) else current().reopenCommentThread(threadId) }
+    override fun editComment(commentId: String, body: String): com.notivelo.core.CommentThread = call { current().editComment(commentId, body) }
+    override fun deleteComment(commentId: String): Boolean = call { current().deleteComment(commentId) }
+    override fun deleteCommentThread(threadId: String): Unit = call { current().deleteCommentThread(threadId) }
 
     override fun uploadFile(workspaceId: String, pageId: String?, filename: String, data: ByteArray): Uploaded = call {
         val f = current().uploadFile(workspaceId, pageId, filename, data)

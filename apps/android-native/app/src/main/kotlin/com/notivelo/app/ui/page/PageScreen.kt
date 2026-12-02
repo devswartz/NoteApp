@@ -88,6 +88,7 @@ import com.notivelo.core.BoxContent
 import com.notivelo.core.ContentNode
 import com.notivelo.core.NodeKind
 import com.notivelo.core.PageMeta
+import androidx.compose.foundation.layout.fillMaxHeight
 
 /**
  * A page open on screen (LOOK.md 4.5): the bar, then the title and "Edited" line over the canvas: boxes at their saved
@@ -151,7 +152,15 @@ fun PageScreen(
         } else {
             null
         }
-        Box(Modifier.weight(1f).fillMaxWidth().background(page.bg)) {
+        // The page side panel (PagePanel.kt: Tasks on this page / Comments): tablets beside the canvas, phones a sheet over its foot.
+        LaunchedEffect(meta.id, drawOk) {
+            PageComments.show(meta.id)
+            PageComments.actions = actions
+            if (drawOk && !meta.locked) actions.comments(CommentOp.Load(meta.id))
+        }
+        val panelOk = !meta.locked && PageComments.panel != null
+        Row(Modifier.weight(1f).fillMaxWidth()) {
+        Box(Modifier.weight(1f).fillMaxHeight().background(page.bg)) {
           CompositionLocalProvider(LocalEditContext provides editCtx, LocalBoxSelection provides (if (drawOk && !state.preview) selection else null)) {
             when {
                 meta.locked -> Message("Locked pages open in the web app for now.", page)
@@ -160,6 +169,9 @@ fun PageScreen(
                 else -> TabletCanvas(meta, sub, PageLayout.withDefault(info?.boxes.orEmpty(), info?.content.orEmpty()), info?.content.orEmpty(), view?.ink.orEmpty(), info?.settings?.rules ?: "none", envTinted, scrollPx, ruled, view?.rev ?: 0, inkNow, picker)
             }
           }
+          if (phone && panelOk) PageSidePanel(state, meta, true, p, actions, Modifier.align(Alignment.BottomCenter))
+        }
+        if (!phone && panelOk) PageSidePanel(state, meta, false, p, actions)
         }
         // "Linked from N pages" (Backlinks.kt): live pages only.
         if (drawOk && !meta.locked) {
@@ -222,8 +234,8 @@ private fun PageBar(state: AppState, meta: PageMeta, index: TreeIndex, phone: Bo
                 WText(label, 12f, p.text2, lineHeight = 1.3f)
             }
         }
-        IconWithBadge(Ic.listTodo, taskCount, p)
-        IconWithBadge(Ic.messageSquare, 0, p)
+        IconWithBadge(Ic.listTodo, taskCount, p, Modifier.testTag("page-tasks-button").tappable { PageComments.panel = if (PageComments.panel == "tasks") null else "tasks" })
+        IconWithBadge(Ic.messageSquare, PageComments.openCount, p, Modifier.testTag("page-comments-button").tappable { PageComments.panel = if (PageComments.panel == "comments") null else "comments" })
         Row(
             Modifier.height(28.dp).background(p.bgElevated, RoundedCornerShape(8.dp)).border(1.dp, p.border, RoundedCornerShape(8.dp)).padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -237,8 +249,8 @@ private fun PageBar(state: AppState, meta: PageMeta, index: TreeIndex, phone: Bo
 }
 
 @Composable
-private fun IconWithBadge(icon: Int, badge: Int, p: Palette) {
-    Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+private fun IconWithBadge(icon: Int, badge: Int, p: Palette, modifier: Modifier = Modifier) {
+    Box(modifier.size(32.dp), contentAlignment = Alignment.Center) {
         LIcon(icon, 18.dp, p.text2)
         if (badge > 0) {
             Box(

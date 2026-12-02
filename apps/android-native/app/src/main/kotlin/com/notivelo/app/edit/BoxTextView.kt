@@ -38,6 +38,7 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import com.notivelo.app.ui.page.CommentQuote
 
 /**
  * One text box of a live page, editable (EDITOR.md 10.5): the engine's frame (`view_render`) laid out with
@@ -96,6 +97,12 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
 
     /** A task line's title has the keyboard: the host puts a field over it (null: none has). */
     var onTaskTitle: ((TaskTitleRequest?) -> Unit)? = null
+
+    /** Comment on the selection (the selection menu's Comment, tablets; phones have it on the floating bar). */
+    var onComment: (() -> Unit)? = null
+
+    /** A tap on commented text: the host shows its thread. */
+    var onOpenComment: ((String) -> Unit)? = null
 
     /** A tap on a task line's circle: the host ticks the task (`setTaskDone`). */
     var onToggleTask: ((String) -> Unit)? = null
@@ -682,6 +689,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         if (codeHeaderAt(x, y)) return
         if (taskTapAt(x, y)) return
         placeCaretAt(x, y)
+        commentAt(input.selStart)?.let { id -> onOpenComment?.invoke(id) }
         openFileAt(x, y)
         showKeyboard()
     }
@@ -702,6 +710,14 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
             }
         }
         return true
+    }
+
+    /** The comment thread anchored on the text at [offset], if any (the innermost: the last mark of the run). */
+    private fun commentAt(offset: Int): String? {
+        val l = geo().lineAt(offset) ?: return null
+        val rel = offset - l.start
+        val run = l.line.runs.firstOrNull { rel >= it.from.toInt() && rel < (it.from + it.len).toInt() } ?: return null
+        return run.marks.lastOrNull { it.kind == com.notivelo.core.ViewMarkKind.COMMENT }?.value
     }
 
     /** Tell the host where the focused task title is (each frame; only when it moved or changed). */
@@ -735,6 +751,16 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         localTitles[id] = text
         if (input.engine.replaceTitle(text)) onEdited?.invoke()
         input.refresh(false)
+    }
+
+    /**
+     * Comment: the selection gets the new thread's anchor (`setComment`, as the web marks it before the first comment is
+     * written; cancelling takes it off again). The quote is the selected text, or null when nothing is selected.
+     */
+    fun startComment(threadId: String): String? {
+        val quote = CommentQuote.of(input.selectedText()) ?: return null
+        if (!runFormat("setComment", "{\"threadId\":\"${threadId.replace("\"", "")}\"}")) return null
+        return quote
     }
 
     /** Enter, Backspace (empty title) or Escape in the title field. */
@@ -815,6 +841,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
                     menu.add(0, android.R.id.copy, 1, android.R.string.copy)
                     menu.add(0, android.R.id.paste, 2, android.R.string.paste)
                     menu.add(0, android.R.id.selectAll, 3, android.R.string.selectAll)
+                    if (onComment != null && !floatingBar) menu.add(0, COMMENT_ITEM, 4, "Comment")
                     return true
                 }
 
@@ -822,6 +849,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
                     val has = input.selStart != input.selEnd
                     menu.findItem(android.R.id.cut)?.isVisible = has
                     menu.findItem(android.R.id.copy)?.isVisible = has
+                    menu.findItem(COMMENT_ITEM)?.isVisible = has
                     return true
                 }
 
@@ -903,6 +931,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         android.R.id.copy -> doCopy()
         android.R.id.paste -> doPaste()
         android.R.id.pasteAsPlainText -> doPaste(plain = true)
+        COMMENT_ITEM -> onComment?.let { stopActionMode(); it(); true } ?: false
         android.R.id.undo -> onPageUndo?.let { it(false); true } ?: input.engine.undo().also { input.refresh(false) }
         android.R.id.redo -> onPageUndo?.let { it(true); true } ?: input.engine.redo().also { input.refresh(false) }
         else -> false
@@ -1403,3 +1432,6 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         super.onDetachedFromWindow()
     }
 }
+
+/** The selection menu's Comment item (tablets). */
+private const val COMMENT_ITEM = 0x4e0c01

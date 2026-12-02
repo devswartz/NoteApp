@@ -69,4 +69,7 @@ object EditorFocus {
 
     /** The ribbon's Divider: the slash menu's Divider (Apple's `insertDivider`). */
     fun insertDivider(): Boolean = view?.insertDivider() ?: false
+
+    /** Comment on the selection of the edited box (ui/page/Comments.kt): the quote, or null when nothing is selected. */
+    fun startComment(threadId: String): String? = view?.startComment(threadId)
 }

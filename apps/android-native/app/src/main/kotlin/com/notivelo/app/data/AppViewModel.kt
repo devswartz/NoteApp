@@ -1014,6 +1014,54 @@ class AppViewModel(
 
     override fun reloadTasks() = refreshTasks()
 
+    override fun comments(op: com.notivelo.app.ui.page.CommentOp) {
+        if (op is com.notivelo.app.ui.page.CommentOp.Unmark) {
+            unmarkComment(op.threadId)
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val r = blocking { com.notivelo.app.ui.page.PageComments.run(backend, op) }
+                com.notivelo.app.ui.page.PageComments.apply(r)
+                if (r is com.notivelo.app.ui.page.CommentResult.Removed) unmarkComment(r.threadId)
+            } catch (e: BackendError) {
+                // A list that can't load (offline) stays empty without a notice; the badge shows nothing.
+                if (op !is com.notivelo.app.ui.page.CommentOp.Load) {
+                    _state.update { it.copy(notice = com.notivelo.app.ui.page.PageComments.failure(op)) }
+                }
+            }
+        }
+    }
+
+    /** Take a thread's anchor off every box of the open page (the edited box through its view, the others through a session each). */
+    private fun unmarkComment(threadId: String) {
+        val page = _state.value.page ?: return
+        val h = handle ?: return
+        val ws = _state.value.workspaceId ?: return
+        val args = "{\"threadId\":\"${threadId.replace("\"", "")}\"}"
+        val editing = page.editing
+        if (editing != null && !com.notivelo.app.edit.EditorFocus.run("unsetComment", args)) editing.engine.command("unsetComment", args)
+        val info = page.info ?: return
+        val others = com.notivelo.app.ui.page.PageLayout.withDefault(info.boxes, info.content).map { it.id }.filter { it != editing?.boxId }.distinct()
+        if (others.isEmpty()) return
+        viewModelScope.launch {
+            blocking {
+                for (id in others) {
+                    try {
+                        val e = h.openEditor(id, ws)
+                        try {
+                            e.command("unsetComment", args)
+                        } finally {
+                            e.close()
+                        }
+                    } catch (e: Exception) {
+                        // A box that can't be opened keeps the anchor; the web leaves orphan anchors unstyled.
+                    }
+                }
+            }
+        }
+    }
+
     override fun loadBacklinks(pageId: String) {
         viewModelScope.launch {
             try {
