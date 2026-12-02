@@ -70,6 +70,10 @@ interface Backend {
 
     /** Send a pending invite again with a fresh link. */
     fun resendInvite(workspaceId: String, email: String): InviteResult = throw BackendError.Other("Invites are not available.")
+
+    /** Change a member's role (owner, admin, member, viewer) and take a member out of the workspace. */
+    fun setMemberRole(workspaceId: String, userId: String, role: String): Unit = throw BackendError.Other("Changing a role is not available.")
+    fun removeMember(workspaceId: String, userId: String): Unit = throw BackendError.Other("Removing a member is not available.")
     fun revokeInvite(workspaceId: String, email: String) {}
 
     /** Tick or untick a task; returns it as the server has it. */
@@ -412,6 +416,8 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun people(workspaceId: String): WorkspacePeople = call { current().workspacePeople(workspaceId) }
     override fun inviteMember(workspaceId: String, email: String, role: String?): InviteResult = call { current().inviteMember(workspaceId, email, role) }
     override fun resendInvite(workspaceId: String, email: String): InviteResult = call { current().resendInvite(workspaceId, email) }
+    override fun setMemberRole(workspaceId: String, userId: String, role: String) = call { current().setMemberRole(workspaceId, userId, role) }
+    override fun removeMember(workspaceId: String, userId: String) = call { current().removeMember(workspaceId, userId) }
     override fun revokeInvite(workspaceId: String, email: String) = call { current().revokeInvite(workspaceId, email) }
     override fun taskDetails(workspaceId: String): List<TaskDetail> = call { current().taskDetails(workspaceId) }
     override fun teams(workspaceId: String): List<TaskTeam> = call { current().teams(workspaceId) }

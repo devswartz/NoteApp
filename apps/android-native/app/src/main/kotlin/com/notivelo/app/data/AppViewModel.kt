@@ -851,6 +851,19 @@ class AppViewModel(
         _state.update { it.copy(notice = MemberRules.resentToast(r, email)) }
     }
 
+    override fun setMemberRole(userId: String, role: String) = peopleCall("Could not change the role.") { ws ->
+        blocking { backend.setMemberRole(ws, userId, role) }
+        val people = blocking { backend.people(ws) }
+        updateMembers(ws) { it.copy(people = people, busy = false) }
+    }
+
+    override fun removeMember(userId: String) = peopleCall("Could not remove the member.") { ws ->
+        blocking { backend.removeMember(ws, userId) }
+        val people = blocking { backend.people(ws) }
+        updateMembers(ws) { it.copy(people = people, busy = false) }
+        _state.update { it.copy(notice = "Member removed") }
+    }
+
     override fun revokeInvite(email: String) = peopleCall("Could not cancel the invite.") { ws ->
         blocking { backend.revokeInvite(ws, email) }
         val people = blocking { backend.people(ws) }

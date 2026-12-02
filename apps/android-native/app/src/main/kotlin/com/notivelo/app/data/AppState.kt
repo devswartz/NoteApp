@@ -250,6 +250,8 @@ interface ShellActions {
     fun closeMembers() {}
     fun inviteMember(email: String, role: String) {}
     fun resendInvite(email: String) {}
+    fun setMemberRole(userId: String, role: String) {}
+    fun removeMember(userId: String) {}
     fun revokeInvite(email: String) {}
 
     /** Try the server again now (the offline pill's Retry). */
