@@ -230,7 +230,7 @@ object LookData {
     )
 
     private val taskStates = mapOf(
-        "tasks-today" to TaskList.Today, "tasks-upcoming" to TaskList.Upcoming, "tasks-my" to TaskList.My, "tasks-all" to TaskList.All,
+        "tasks-today" to TaskList.Today, "tasks-upcoming" to TaskList.Upcoming, "tasks-my" to TaskList.My, "tasks-all" to TaskList.All, "tasks-team" to TaskList.Team,
     )
 
     /** How far the `-2` references are scrolled (px at the shot's density; refined against the references). */

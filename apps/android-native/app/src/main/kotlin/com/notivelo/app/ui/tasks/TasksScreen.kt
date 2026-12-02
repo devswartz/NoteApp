@@ -80,7 +80,7 @@ fun TasksScreen(state: AppState, actions: ShellActions, phone: Boolean, modifier
     val groups = remember(state.tasks, state.user, today, view, ctx, list, state.everyone) {
         val shown = TaskBuckets(view.filter(state.tasks, ctx), state.user?.id, today, ZoneId.of("UTC").takeIf { state.preview } ?: ZoneId.systemDefault())
         when {
-            list == TaskList.All -> emptyList()
+            list == TaskList.All || list == TaskList.Team -> emptyList()
             list == TaskList.My && view.myGroup != TaskGrouping.Due -> TaskView.grouped(shown.list(TaskList.My), view.myGroup, TaskSort.Due, ctx)
             else -> TaskView.fromGroups(shown.groups(list, state.everyone))
         }
@@ -128,6 +128,8 @@ fun TasksScreen(state: AppState, actions: ShellActions, phone: Boolean, modifier
         }
         if (list == TaskList.All) {
             AllTasksBody(state, actions, phone, ctx)
+        } else if (list == TaskList.Team) {
+            TeamTasks(state, actions, phone, ctx)
         } else if (groups.isEmpty() || groups.all { it.tasks.isEmpty() }) {
             if (list == TaskList.Today && view.activeFilters.isEmpty()) {
                 Column(Modifier.padding(top = 20.dp)) {

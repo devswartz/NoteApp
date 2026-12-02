@@ -63,6 +63,7 @@ fun TasksPanel(state: AppState, actions: ShellActions, onNotYet: (String) -> Uni
                             TaskList.My -> Ic.inbox
                             TaskList.Upcoming -> Ic.calendarRange
                             TaskList.All -> Ic.listChecks
+                            TaskList.Team -> Ic.users
                         },
                         16.dp, if (active) p.accent else p.text2,
                     )
