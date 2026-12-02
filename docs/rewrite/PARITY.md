@@ -79,7 +79,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Create section; subsections up to 3 levels | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
 | Create page (N, + , ribbon) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `POST /sections/:id/pages` |
 | Rename notebook / section / page | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
-| Page icon | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `IconPicker.tsx` |
+| Page icon | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `IconPicker.tsx` |
 | Drag to reorder / move in the tree | ● ✓ | ◐ | ● ✓ | ● ✓ | ◐ | ● | `treeDnd.ts`; phones *(verify)* |
 | Move dialog; copy page / section | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `MoveDialog.tsx`, `/pages/:id/move`, `/copy` |
 | Notebook shared vs private, share with people | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `PUT /notebooks/:id/shares` |
@@ -94,34 +94,34 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 |---|---|---|---|---|---|---|---|
 | Canvas page: click anywhere for a text box; move box by top edge, resize by right edge | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ ✓ | ● | phones stack boxes one under another with "Add a text box"; iPhone (left18): stacked boxes with "Add a text box" under them (a new box 24 px under the lowest, opened for typing) |
 | See-through boxes (only active box opaque) | ● ✓ | — | ● ✓ | ● ✓ | — | ● | |
-| Select boxes; cut/copy/paste/duplicate/delete boxes; context menu | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ | ● | `boxSelection.ts`, `boxClipboard.ts` |
+| Select boxes; cut/copy/paste/duplicate/delete boxes; context menu | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ ✓ | ● | `boxSelection.ts`, `boxClipboard.ts` |
 | Live collaboration: edits, cursors, presence | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | Yjs over y-websocket, `collab*.ts` |
 | Follow a collaborator | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `collabFollow.ts` *(verify phone)*; Windows (left16): pick a person in "On this page now"; the page keeps their caret in view until you scroll, click, type or Esc |
 | Save state indicator (Saved / Saving / Connecting / Offline) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | phone hides ✓ when saved |
-| Page title | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | title change refused unless current title known |
+| Page title | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | title change refused unless current title known |
 | Undo/redo across typing and box moves (⌘Z, ⌘⇧Z, Ctrl+Y) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `canvasUndo.ts`, `pageUndo.ts`, `undoTasks.ts` |
-| Marks: bold, italic, underline, strikethrough, code, text colour, highlight | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
-| Links: ⌘K, editor with Text + Address | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `LinkEditor.tsx` |
+| Marks: bold, italic, underline, strikethrough, code, text colour, highlight | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
+| Links: ⌘K, editor with Text + Address | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `LinkEditor.tsx` |
 | Headings 1–3 | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `#`, Ctrl+Alt+1/2/3 |
 | Bulleted lists (Ctrl+.) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
 | Word-style numbered outlines (1 → a → i; `1.`, `a.`, `i.`, `1)`) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | Tab / Shift+Tab |
 | Plain checklist | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
-| Tables: insert/delete rows and columns, header row, merge/split | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ | ● | Table ribbon group on wide layout; column width drag: core `setColumnWidth` (Windows left16; Apple left15: stored widths drawn, drag a column edge on iPad, iPhone, Mac, compiled only); no header column (the web has none) |
-| Callout, toggle, quote, code block (highlighting), divider | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `blocks.tsx`, `codeHighlight.ts`; code language select: core `setCodeLanguage`, Windows menu on the block header (left16); Apple left15: ribbon button (iPad, Mac) and toolbar "Language" button (iPad, iPhone) open the web's list, the block bar names the language (compiled only) |
+| Tables: insert/delete rows and columns, header row, merge/split | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ ✓ | ● | Table ribbon group on wide layout; column width drag: core `setColumnWidth` (Windows left16; Apple left15: stored widths drawn, drag a column edge on iPad, iPhone, Mac, compiled only); no header column (the web has none) |
+| Callout, toggle, quote, code block (highlighting), divider | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ◐ ✓ | ● | `blocks.tsx`, `codeHighlight.ts`; code language select: core `setCodeLanguage`, Windows menu on the block header (left16); Apple left15: ribbon button (iPad, Mac) and toolbar "Language" button (iPad, iPhone) open the web's list, the block bar names the language (compiled only) |
 | Backspace/Enter leave a block (Word-outline style) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `blockExit.ts` |
-| Images (insert, resize by corner) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `upload.ts`, `POST /uploads` |
+| Images (insert, resize by corner) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `upload.ts`, `POST /uploads` |
 | File attachments (≤25 MB, type rules, signed short-lived links) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `/files/:id`, `/files/key` |
 | Slash menu (/) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `SlashMenu.tsx` |
 | Markdown input rules (#, -, *, 1., >, ```) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
 | Page links `[[`, create page from link | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `PageLink.tsx` |
-| Linked from (backlinks) panel | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `GET /pages/:id/backlinks` |
+| Linked from (backlinks) panel | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `GET /pages/:id/backlinks` |
 | Drag handle: move a block with its nested lines, drop anywhere; keeps numbering | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ | ● | native (round 37, compiled only): the handle drops into another box (take then insert; Apple left17: one undo step, picks of several boxes drop together); Windows (left19): the drop is one undo step (`linkUndoSteps`); `blockMove.ts`, `listDrop.ts`, `handleReach.ts`; iPhone (left18, checked): the web phone has no block handle (`@media (hover: none)` hides it) and no move-block menu; the iPhone hides the handle on stacked pages, as the web |
 | Word-style multi-selection (Ctrl/⌘ + click/drag/double-click lines) | ● ✓ | — | ● ✓ | ● ✓ | — | ● | native (round 37, compiled only): Cmd-click (iPad hardware keyboard, Mac), Cmd-drag, double and triple click on the Mac, Delete, Cut, Copy, Tab, Option-Shift-Up/Down, handle drag, Escape; left17 (Apple): iPad "Select lines" (page menu toggle and a bar of pick actions, native-only: the web has no touch form); `linePicks*.ts`; Windows (left19): the handle drag takes the picks of every box (`mergeBlockSlices`) |
 | Copy keeps formatting; paste rich text and Markdown | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `clipboardOut.ts`, `markdownUtils.ts` |
 | Outline / table of contents beside long pages | ● ✓ | ○ | ● ✓ | ● ✓ | ○ | ● | `Outline.tsx` *(verify phone)*; phone (left18, checked): the web hides the outline on phones (`PageView.tsx`, `!isMobile`), as the iPhone does; nothing to build |
 | Full width option | ● ✓ | — | ● ✓ | ● ✓ | — | ● | native-only, Devon 2026-12-01 (a per-device View setting kept in local settings: off is today's look, on lets the canvas use the window width; Windows: left17, ribbon View group and Settings > Appearance; Apple/Mac/iPad in the Apple batch) / native-only, Devon 2026-12-01: a per-device View setting (UserDefaults, no server): off keeps boxes at their own width, on runs every box to the window edge (Mac View menu; iPad ribbon, page menu and Settings > Appearance) |
-| Page colour | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | syncs, in templates and versions; native: ribbon Page group menus (iPad, Mac); iPhone has no ribbon, so not ticked (round 34); iPhone (left18, checked): the web phone has no page colour control either (ribbon only) but shows the colour; the iPhone shows it (PageScreen tints the page) |
-| Rule lines / grid with snapping | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `ruleGrid.ts`; native: ribbon Page group menus (iPad, Mac); iPhone not ticked; boxes snap to the lines when dragged (round 39); Windows (left16): text and blocks sit on the 28 pt lines inside boxes (pitch, headings two units, blocks padded to whole units); iPhone (left18, checked): the web phone has no rule-line control either (ribbon only) but draws them; the iPhone draws them (stacked pages too) |
+| Page colour | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | syncs, in templates and versions; native: ribbon Page group menus (iPad, Mac); iPhone has no ribbon, so not ticked (round 34); iPhone (left18, checked): the web phone has no page colour control either (ribbon only) but shows the colour; the iPhone shows it (PageScreen tints the page) |
+| Rule lines / grid with snapping | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `ruleGrid.ts`; native: ribbon Page group menus (iPad, Mac); iPhone not ticked; boxes snap to the lines when dragged (round 39); Windows (left16): text and blocks sit on the 28 pt lines inside boxes (pitch, headings two units, blocks padded to whole units); iPhone (left18, checked): the web phone has no rule-line control either (ribbon only) but draws them; the iPhone draws them (stacked pages too) |
 | Spellcheck | ● | ● | ● ✓ | ◐ ✓ | ● | ● | Mac app: native spelling (`spelling.rs`); else system/browser; Windows (left22): spelling marks and suggestions in page boxes (Windows spell checker) |
 | Print page, print selection; Save as PDF | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `print/`, `PrintSelectionMenu.tsx`; iOS via native `print` plugin method; native (round 40, compiled only): Print with text or lines selected asks "selection or whole page", the selection prints as HTML under the page title; Windows (left17): Export as PDF makes a real text PDF (the job as HTML printed by WebView2 `PrintToPdf`; handwriting pages and a machine without the WebView2 runtime stay picture PDFs); the print dialog still prints pictures; iOS via native `print` plugin method; native (round 40, compiled only): Print with text or lines selected asks "selection or whole page", the selection prints as HTML under the page title; left16 (compiled only): the PDF keeps the page text as text (iPad, iPhone: checked after rendering and redrawn view by view when a bitmap came out; Mac: the print operation draws the views) |
 | Export page (Markdown / PDF) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `exportPage.ts`, `collabExport.ts`; left16: same text PDF as Save as PDF; native (left17, compiled only): page menu "Import Markdown…" (iPad, iPhone, Mac), core `importMarkdownFile`; the Notes ribbon Import is not wired |
@@ -135,11 +135,11 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 
 | Feature | iPad | iPhone | Mac | Windows | Android | Web | Notes |
 |---|---|---|---|---|---|---|---|
-| Start with a template on an empty page (built-in: meeting, project, journal) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `TemplatePicker.tsx`, `defaultTemplates.ts` |
+| Start with a template on an empty page (built-in: meeting, project, journal) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `TemplatePicker.tsx`, `defaultTemplates.ts` |
 | Save as template (workspace or private; per section) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `TemplateDialog.tsx`, `POST /pages/:id/templates`; native: "Available in" section list in Save as template and "Available in…" on a saved template (round 37, compiled only) |
 | Tasks in a template become new tasks; attachments copied | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `POST /templates/:id/use` |
 | Rename / delete template (creator or admin) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
-| `{date}`, `{time}` placeholders | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | native: filled in the name and text of built-in templates (`insertTemplateContent` with date and time) and by the server for saved ones; the Save as template dialog says so (left9, ticked left14) |
+| `{date}`, `{time}` placeholders | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | native: filled in the name and text of built-in templates (`insertTemplateContent` with date and time) and by the server for saved ones; the Save as template dialog says so (left9, ticked left14) |
 | Default template per section (inherited by subsections) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `PUT /sections/:id/default-template` |
 | New page from template (ribbon, section menu) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
 
