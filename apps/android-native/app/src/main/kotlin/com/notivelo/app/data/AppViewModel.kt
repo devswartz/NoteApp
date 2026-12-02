@@ -59,7 +59,7 @@ class AppViewModel(
     override val extras = com.notivelo.app.ui.workspace.ExtrasController(backend, viewModelScope, io, _state, ::expire, { ws, page -> if (page != null) openPage(page) else reloadWorkspaces(ws) }, { viewModelScope.launch { openPageHandle(_state.value.pageId) } })
     override val account = com.notivelo.app.ui.settings.AccountController(backend, store, viewModelScope, io, _state, ::expire, ::reloadWorkspaces, ::reloadTree, ::reloadTeamsAndTags)
 
-    override val pages = com.notivelo.app.ui.pages.PagesController(backend, viewModelScope, io, _state, store, { ws, t -> applyTree(ws, t, false) }, ::openPage, ::openSection, ::expire, { handle }, { _state.update { it.copy(notice = "Version restored") } })
+    override val pages = com.notivelo.app.ui.pages.PagesController(backend, viewModelScope, io, _state, store, { ws, t -> applyTree(ws, t, false) }, ::openPage, ::openSection, ::expire, { handle }, { _state.update { it.copy(notice = "Version restored") } }, ::useTemplate, ::reloadPage)
 
     init {
         restore()
@@ -1314,6 +1314,8 @@ class AppViewModel(
                 val (long, _, time) = PageTemplates.now()
                 blocking { h.insertTemplateContent(fill.json, fill.kind, long, time) }
                 reloadPage(pid)
+                // The template's tasks were made on the server for this page: read the tasks again so their lines show as tasks.
+                refreshTasks()
                 // Title and icon from the template, only when the page has none.
                 val meta = _state.value.tree?.pages?.firstOrNull { it.id == pid }
                 if (meta != null && meta.title.isEmpty() && fill.title.isNotEmpty()) renamePage(pid, fill.title)

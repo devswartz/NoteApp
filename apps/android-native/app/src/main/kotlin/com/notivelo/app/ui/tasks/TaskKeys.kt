@@ -1,0 +1,120 @@
+package com.notivelo.app.ui.tasks
+
+import androidx.compose.foundation.focusable
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import com.notivelo.app.data.AppState
+import com.notivelo.app.data.ShellActions
+import com.notivelo.core.TaskChanges
+
+/** What a key does on the task list (the web's `tasks/commands.tsx` row keys). */
+sealed interface TaskKeyAction {
+    data class Move(val by: Int) : TaskKeyAction
+    object Complete : TaskKeyAction
+    object Due : TaskKeyAction
+    object Assign : TaskKeyAction
+    object Rename : TaskKeyAction
+    object Select : TaskKeyAction
+    object Open : TaskKeyAction
+    object SelectAll : TaskKeyAction
+    object Clear : TaskKeyAction
+    data class Priority(val level: Int) : TaskKeyAction
+}
+
+/** The focused row and the picker a key asked for (D: due date, A: assignee), which the opened task detail shows first. */
+object TaskFocus {
+    var id: String? by mutableStateOf(null)
+    var picker: String? = null
+}
+
+/** Pure rules of the task list's keys (tested in `TaskKeysTest`). [name] is lower case: "j", "space", "enter", "esc", "up", "f2", "1". */
+object TaskKeys {
+    fun action(name: String, ctrl: Boolean): TaskKeyAction? {
+        if (ctrl) return if (name == "a") TaskKeyAction.SelectAll else null
+        return when (name) {
+            "j", "down" -> TaskKeyAction.Move(1)
+            "k", "up" -> TaskKeyAction.Move(-1)
+            "x", "space" -> TaskKeyAction.Complete
+            "d" -> TaskKeyAction.Due
+            "a" -> TaskKeyAction.Assign
+            "r", "f2" -> TaskKeyAction.Rename
+            "s" -> TaskKeyAction.Select
+            "enter" -> TaskKeyAction.Open
+            "esc" -> TaskKeyAction.Clear
+            "1", "2", "3", "4" -> TaskKeyAction.Priority(name.toInt())
+            else -> null
+        }
+    }
+
+    /** The row after moving [by] from [current] (the first or last when none is focused), clamped to the list. */
+    fun move(ids: List<String>, current: String?, by: Int): String? {
+        if (ids.isEmpty()) return null
+        val at = ids.indexOf(current)
+        if (at < 0) return if (by > 0) ids.first() else ids.last()
+        return ids[(at + by).coerceIn(0, ids.lastIndex)]
+    }
+
+    /** The key's name for [action], from a compose key. */
+    fun nameOf(key: Key): String? = when (key) {
+        Key.J -> "j"; Key.K -> "k"; Key.X -> "x"; Key.D -> "d"; Key.A -> "a"; Key.R -> "r"; Key.S -> "s"
+        Key.DirectionDown -> "down"; Key.DirectionUp -> "up"; Key.Spacebar -> "space"; Key.F2 -> "f2"
+        Key.Enter, Key.NumPadEnter -> "enter"; Key.Escape -> "esc"
+        Key.One -> "1"; Key.Two -> "2"; Key.Three -> "3"; Key.Four -> "4"
+        else -> null
+    }
+}
+
+/**
+ * Hardware keys on a task list, while the list itself has focus (not a text field): J/K and the arrows move the focused row, X / Space
+ * completes it, 1 to 4 set the priority, D and A open the task's date and assignee menus, R / F2 and Enter open the task, S picks it for the
+ * bulk bar, Ctrl+A picks every row, Esc clears.
+ */
+@Composable
+fun Modifier.taskListKeys(ids: List<String>, state: AppState, actions: ShellActions): Modifier {
+    val focus = remember { FocusRequester() }
+    var focused by remember { mutableStateOf(false) }
+    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    return this
+        .onPreviewKeyEvent { e ->
+            if (!focused || e.type != KeyEventType.KeyDown || e.isMetaPressed) return@onPreviewKeyEvent false
+            val name = TaskKeys.nameOf(e.key) ?: return@onPreviewKeyEvent false
+            val act = TaskKeys.action(name, e.isCtrlPressed) ?: return@onPreviewKeyEvent false
+            val id = TaskFocus.id?.takeIf { it in ids }
+            when (act) {
+                is TaskKeyAction.Move -> { TaskFocus.id = TaskKeys.move(ids, id, act.by); true }
+                TaskKeyAction.SelectAll -> { for (t in ids) if (t !in state.selection) actions.toggleSelect(t); true }
+                TaskKeyAction.Clear -> { TaskFocus.id = null; actions.clearSelection(); true }
+                else -> {
+                    if (id == null) return@onPreviewKeyEvent false
+                    when (act) {
+                        TaskKeyAction.Complete -> actions.toggleTask(id)
+                        is TaskKeyAction.Priority -> actions.updateTask(id, TaskChanges(priority = act.level.toUByte()))
+                        TaskKeyAction.Due -> { TaskFocus.picker = "due"; actions.openTask(id) }
+                        TaskKeyAction.Assign -> { TaskFocus.picker = "assignee"; actions.openTask(id) }
+                        TaskKeyAction.Rename, TaskKeyAction.Open -> actions.openTask(id)
+                        TaskKeyAction.Select -> actions.toggleSelect(id)
+                        else -> {}
+                    }
+                    true
+                }
+            }
+        }
+        .focusRequester(focus)
+        .onFocusChanged { focused = it.isFocused }
+        .focusable()
+}

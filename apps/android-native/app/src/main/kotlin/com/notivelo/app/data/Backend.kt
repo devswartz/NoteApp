@@ -132,6 +132,10 @@ interface Backend {
     fun templates(workspaceId: String): List<com.notivelo.core.TemplateInfo> = emptyList()
     fun useTemplate(templateId: String, pageId: String): com.notivelo.core.TemplateContent = throw BackendError.Other("Templates are not available.")
 
+    /** Rename a saved template, or delete it (its creator or an admin; the pages made from it are untouched). */
+    fun renameTemplate(templateId: String, name: String): Unit = throw BackendError.Other("Templates are not available.")
+    fun deleteTemplate(templateId: String): Unit = throw BackendError.Other("Templates are not available.")
+
     /** Comment threads on a page (ui/page/Comments.kt): list, start, reply, resolve or reopen, edit, delete. */
     fun pageComments(pageId: String): List<com.notivelo.core.CommentThread> = throw BackendError.Other("Comments are not available.")
     fun addCommentThread(pageId: String, threadId: String, quote: String, body: String): com.notivelo.core.CommentThread = throw BackendError.Other("Comments are not available.")
@@ -323,6 +327,9 @@ interface PageHandle {
      */
     fun boxesJson(ids: List<String>): String = throw BackendError.Other("This page cannot be changed here.")
     fun pasteBoxes(json: String, x: Double?, y: Double?): List<String> = throw BackendError.Other("This page cannot be changed here.")
+
+    /** A Markdown file as one new box (one undo step; [y] page px, null: first box or under the others). The file's `# Title` when it named the page ([namePage]), else null. */
+    fun importMarkdown(markdown: String, namePage: Boolean, y: Double?): String? = throw BackendError.Other("This page cannot be changed here.")
     fun duplicateBoxes(ids: List<String>): List<String> = throw BackendError.Other("This page cannot be changed here.")
     fun deleteBoxWithContent(id: String): Unit = throw BackendError.Other("This page cannot be changed here.")
 
@@ -476,6 +483,8 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun backlinks(pageId: String): List<com.notivelo.core.BacklinkInfo> = call { current().backlinks(pageId) }
     override fun templates(workspaceId: String): List<com.notivelo.core.TemplateInfo> = call { current().templates(workspaceId) }
     override fun useTemplate(templateId: String, pageId: String): com.notivelo.core.TemplateContent = call { current().useTemplate(templateId, pageId) }
+    override fun renameTemplate(templateId: String, name: String) { call { current().updateTemplate(templateId, name, null, null) } }
+    override fun deleteTemplate(templateId: String) = call { current().deleteTemplate(templateId) }
     override fun pageComments(pageId: String): List<com.notivelo.core.CommentThread> = call { current().pageComments(pageId) }
     override fun addCommentThread(pageId: String, threadId: String, quote: String, body: String): com.notivelo.core.CommentThread =
         call { current().addCommentThread(pageId, threadId, quote, body) }
@@ -649,6 +658,7 @@ private class CorePageHandle(private val page: LivePage, private val core: Core,
     override fun deleteEmptyBox(id: String) = boxCall { page.deleteBox(id) }
     override fun boxesJson(ids: List<String>): String = boxCall { page.boxesJson(ids) }
     override fun pasteBoxes(json: String, x: Double?, y: Double?): List<String> = boxCall { page.pasteBoxes(json, x, y, emptyMap()) }
+    override fun importMarkdown(markdown: String, namePage: Boolean, y: Double?): String? = boxCall { page.importMarkdownFile(markdown, namePage, y).title }
     override fun duplicateBoxes(ids: List<String>): List<String> = boxCall { page.duplicateBoxes(ids) }
     override fun deleteBoxWithContent(id: String) = boxCall { page.deleteBoxWithContent(id) }
     override fun canvasTemplateJson(): String = boxCall { page.canvasTemplateJson() }

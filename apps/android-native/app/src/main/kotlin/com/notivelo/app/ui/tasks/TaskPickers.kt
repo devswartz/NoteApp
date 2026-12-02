@@ -100,8 +100,16 @@ fun AssigneePicker(state: AppState, current: String?, onPick: (String?) -> Unit,
         if (me != null && list.none { it.id == me.id }) listOf(me) + list else list
     }
     PickerDialog("Assignee", onDismiss) {
-        for (u in people) {
-            PickerRow(if (u.id == state.user?.id) "${u.name} (you)" else u.name, current == u.id, { onPick(u.id) }) { Avatar(u, 22.dp) }
+        val byId = people.associateBy { it.id }
+        val groups = remember(state.teams, people) { AssigneeGroups.group(state.teams, people.map { PersonRef(it.id, it.name) }) }
+        for (g in groups) {
+            if (g.name.isNotEmpty()) {
+                WText(g.name, 11.5f, pal().textMuted, Modifier.padding(start = (16 + 12 * g.depth).dp, end = 16.dp, top = 8.dp, bottom = 2.dp), weight = 600, lineHeight = 1.3f)
+            }
+            for (id in g.direct) {
+                val u = byId[id] ?: continue
+                PickerRow(if (u.id == state.user?.id) "${u.name} (you)" else u.name, current == u.id, { onPick(u.id) }) { Avatar(u, 22.dp) }
+            }
         }
         PickerRow("Unassigned", current == null, { onPick(null) }, muted = true) { LIcon(Ic.user, 20.dp, pal().textMuted) }
     }
@@ -154,15 +162,16 @@ fun PriorityPicker(current: Int, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
 }
 
 @Composable
-fun RepeatPicker(current: TaskRecurrence?, onPick: (TaskRecurrence?) -> Unit, onDismiss: () -> Unit) {
+fun RepeatPicker(current: TaskRecurrence?, onPick: (TaskRecurrence?) -> Unit, onDismiss: () -> Unit, onCustom: (() -> Unit)? = null) {
     val p = pal()
     val now = TaskEdit.describeRepeat(current)
     PickerDialog("Repeat", onDismiss) {
         for ((label, rule) in TaskEdit.repeatPresets) {
             PickerRow(label, label == now, { onPick(rule) }, muted = rule == null) { LIcon(Ic.repeat, 16.dp, p.text2) }
         }
+        if (onCustom != null) PickerRow("Custom…", current != null && TaskEdit.repeatPresets.none { it.first == now }, onCustom) { LIcon(Ic.repeat, 16.dp, p.text2) }
         // A rule made elsewhere (every 3 days, on Mondays...) stays as it is until another is picked.
-        if (current != null && TaskEdit.repeatPresets.none { it.first == now }) PickerRow(now, true, onDismiss) { LIcon(Ic.repeat, 16.dp, p.text2) }
+        if (current != null && TaskEdit.repeatPresets.none { it.first == now }) PickerRow(repeatLabel(current, null), true, onDismiss) { LIcon(Ic.repeat, 16.dp, p.text2) }
     }
 }
 

@@ -8,6 +8,7 @@ import com.notivelo.app.data.TreeIndex
 import com.notivelo.core.Tree
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -30,6 +31,8 @@ class PagesController(
     private val onSignedOut: () -> Unit,
     private val handle: () -> com.notivelo.app.data.PageHandle?,
     onRestored: () -> Unit,
+    private val useTemplate: (String) -> Unit = {},
+    private val reloadPage: suspend (String) -> Unit = {},
 ) : PagesActions {
     private val calls = com.notivelo.app.ui.share.Calls(scope, io, onSignedOut)
     override val share: com.notivelo.app.ui.share.ShareActions = com.notivelo.app.ui.share.ShareController(backend, calls) { f -> pages(f) }
@@ -240,5 +243,126 @@ class PagesController(
 
     override fun copySection(id: String, notebookId: String) {
         write("Could not copy the section.", { backend.copySection(id, notebookId) }) { openSection(it) }
+    }
+
+    override fun loadTemplateList() {
+        val ws = state.value.workspaceId ?: return
+        pages { it.copy(templateList = null) }
+        calls.run({ backend.templates(ws) }, onError = { m -> pages { it.copy(error = m) } }) { list -> pages { it.copy(templateList = list) } }
+    }
+
+    /** A new page in the section, opened, then the template goes in once the page is live (the server copies the template's tasks to the page). */
+    override fun newPageFromTemplate(sectionId: String, templateId: String) {
+        write("Could not create the page.", { backend.createPage(sectionId, null) }) { id ->
+            openPage(id)
+            scope.launch {
+                var tries = 0
+                while (handle() == null && tries++ < 100) delay(100)
+                if (handle() != null && state.value.pageId == id) useTemplate(templateId)
+            }
+        }
+    }
+
+    override fun clearPrint() = pages { it.copy(print = null) }
+
+    /** Print: a page, or every page of a section or notebook (a sheet each) or just their titles. The Markdown of each page is fetched first. */
+    override fun printNode(kind: NodeKind, id: String, allPages: Boolean) {
+        val idx = index() ?: return
+        val name = TreeRules.nameOf(idx, kind, id) ?: return
+        val tasks = state.value.tasks
+        val entries = if (kind == NodeKind.Page) listOf(PrintEntry("", id, name)) else PagePrint.entries(idx, kind, id)
+        if (kind != NodeKind.Page && !allPages) {
+            pages { it.copy(print = PrintJob("Notivelo – $name", PagePrint.contentsHtml(name, entries))) }
+            return
+        }
+        state.update { it.copy(notice = "Preparing the print…") }
+        calls.run(
+            { entries.map { e -> backend.pageMarkdown(e.pageId, e.title, TreeRules.taskLines(tasks, e.pageId)) } },
+            onError = { m -> state.update { it.copy(notice = m) } },
+        ) { markdowns ->
+            val html = if (kind == NodeKind.Page) PagePrint.pageHtml(name, markdowns.firstOrNull().orEmpty()) else PagePrint.allPagesHtml(name, entries, markdowns)
+            pages { it.copy(print = PrintJob("Notivelo – $name", html)) }
+        }
+    }
+
+    override fun requestImport(pageId: String?, sectionId: String?) = pages { PagesState(importRequest = ImportRequest(pageId, sectionId), favourites = it.favourites) }
+
+    override fun clearImportRequest() = pages { it.copy(importRequest = null) }
+
+    /** Markdown files as boxes: into the open page, or into a new page in the section (opened first). The first file's `# Title` names an untitled page. */
+    override fun importMarkdown(request: ImportRequest, files: List<ImportFile>) {
+        if (files.isEmpty()) return
+        val existing = request.pageId
+        if (existing != null) return runImport(existing, files)
+        val section = request.sectionId ?: return
+        write("Could not create the page.", { backend.createPage(section, null) }) { id ->
+            openPage(id)
+            scope.launch {
+                var tries = 0
+                while (handle() == null && tries++ < 100) delay(100)
+                if (handle() != null && state.value.pageId == id) runImport(id, files)
+            }
+        }
+    }
+
+    private fun runImport(pageId: String, files: List<ImportFile>) {
+        val h = handle()
+        if (h == null || state.value.pageId != pageId) {
+            state.update { it.copy(notice = "Open the page to import into it.") }
+            return
+        }
+        val ws = state.value.workspaceId
+        val untitled = state.value.tree?.pages?.firstOrNull { it.id == pageId }?.title.isNullOrEmpty()
+        scope.launch {
+            try {
+                var title: String? = null
+                withContext(io) {
+                    files.forEachIndexed { i, f ->
+                        val y = MarkdownImportRules.nextY(h.info().boxes.map { it.y })
+                        h.importMarkdown(f.text, i == 0 && untitled, y)?.let { title = it }
+                    }
+                    title?.let { backend.renamePage(pageId, it) }
+                }
+                if (title != null && ws != null) {
+                    val tree = withContext(io) { try { backend.tree(ws) } catch (e: BackendError) { null } }
+                    if (tree != null) applyTree(ws, tree)
+                }
+                reloadPage(pageId)
+                state.update { it.copy(notice = MarkdownImportRules.notice(files)) }
+            } catch (e: BackendError.SignedOut) {
+                onSignedOut()
+            } catch (e: Exception) {
+                state.update { it.copy(notice = "Could not import the file.") }
+            }
+        }
+    }
+
+    override fun renameTemplate(templateId: String, name: String) {
+        val title = name.trim()
+        if (title.isEmpty() || title.length > 100) return
+        manage("Could not rename the template.", { backend.renameTemplate(templateId, title) }) { list ->
+            list.map { if (it.id == templateId) it.copy(name = title) else it }
+        }
+    }
+
+    override fun deleteTemplate(templateId: String) {
+        manage("Could not delete the template.", { backend.deleteTemplate(templateId) }) { list -> list.filter { it.id != templateId } }
+    }
+
+    /** A template write that keeps the dialog open: the list is updated in place. */
+    private fun manage(what: String, call: () -> Unit, change: (List<com.notivelo.core.TemplateInfo>) -> List<com.notivelo.core.TemplateInfo>) {
+        if (state.value.pages.busy) return
+        pages { it.copy(busy = true, error = null) }
+        scope.launch {
+            try {
+                withContext(io) { call() }
+                pages { it.copy(busy = false, templateList = it.templateList?.let(change)) }
+            } catch (e: BackendError.SignedOut) {
+                onSignedOut()
+            } catch (e: Exception) {
+                val message = (e as? BackendError.Other)?.message?.takeIf { it.isNotBlank() } ?: if (e is BackendError.Offline) "Can't reach the server. Check your connection." else what
+                pages { it.copy(busy = false, error = message) }
+            }
+        }
     }
 }

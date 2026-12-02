@@ -85,7 +85,7 @@ fun TasksScreen(state: AppState, actions: ShellActions, phone: Boolean, modifier
             else -> TaskView.fromGroups(shown.groups(list, state.everyone))
         }
     }
-    Box(modifier) {
+    Box(modifier.taskListKeys(groups.flatMap { g -> g.tasks.filter { !it.locked }.map { it.id } }, state, actions)) {
     Column(
         Modifier
             .verticalScroll(rememberScrollState())

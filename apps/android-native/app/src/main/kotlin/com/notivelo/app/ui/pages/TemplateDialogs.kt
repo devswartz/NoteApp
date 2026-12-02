@@ -39,6 +39,8 @@ import java.io.File
 /** Hands an exported page (Markdown) to the system share sheet through the FileProvider, then lets it go. */
 @Composable
 fun ExportHost(state: AppState, pages: PagesActions) {
+    ImportHost(state.pages, pages)
+    PrintHost(state.pages, pages)
     val export = state.pages.export ?: return
     val context = LocalContext.current
     LaunchedEffect(export) {
