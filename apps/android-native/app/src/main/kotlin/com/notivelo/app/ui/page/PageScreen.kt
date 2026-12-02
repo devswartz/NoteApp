@@ -351,6 +351,7 @@ private fun TabletCanvas(
         CanvasSurface(
             placed = placed, visibleW = visibleW, visibleH = visibleH, hasIcon = hasIcon, editingId = editingId,
             modifier = Modifier
+                .boxSelectionKeys(selection, actions)
                 .verticalScroll(scroll)
                 .horizontalScroll(h)
                 .pointerInput(Unit) {

@@ -13,6 +13,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -21,6 +23,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.foundation.focusable
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isCtrlPressed
+import androidx.compose.ui.input.key.isMetaPressed
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -95,7 +106,57 @@ class BoxSelection {
 
     companion object {
         fun selectable(id: String): Boolean = id != "default"
+
+        /**
+         * A hardware key while boxes are selected (the web's canvas shortcuts): Ctrl+X / C / V / D, Delete or Backspace, Escape.
+         * [keyCode] is Android's `KeyEvent.KEYCODE_*`; null when the key is not one of them (or Paste with nothing copied).
+         */
+        fun keyAction(keyCode: Int, ctrl: Boolean, hasSelection: Boolean, canPaste: Boolean): BoxKey? = when {
+            keyCode == android.view.KeyEvent.KEYCODE_ESCAPE -> BoxKey.Clear
+            ctrl && keyCode == android.view.KeyEvent.KEYCODE_V -> if (canPaste) BoxKey.Paste else null
+            !hasSelection -> null
+            ctrl && keyCode == android.view.KeyEvent.KEYCODE_X -> BoxKey.Cut
+            ctrl && keyCode == android.view.KeyEvent.KEYCODE_C -> BoxKey.Copy
+            ctrl && keyCode == android.view.KeyEvent.KEYCODE_D -> BoxKey.Duplicate
+            !ctrl && (keyCode == android.view.KeyEvent.KEYCODE_FORWARD_DEL || keyCode == android.view.KeyEvent.KEYCODE_DEL) -> BoxKey.Delete
+            else -> null
+        }
     }
+}
+
+/** What a hardware key does to the selected boxes ([BoxSelection.keyAction]). */
+enum class BoxKey { Cut, Copy, Paste, Duplicate, Delete, Clear }
+
+/**
+ * Hardware keys on the page while boxes are selected: the canvas takes focus when a selection starts (no box is being edited
+ * then; a box being edited keeps its own keys) and runs [BoxSelection.keyAction] through the same calls as the box menu. Copy keeps the selection; Paste lands nudged from the copied boxes.
+ */
+@Composable
+fun Modifier.boxSelectionKeys(sel: BoxSelection?, actions: ShellActions): Modifier {
+    if (sel == null) return this
+    val focus = remember { FocusRequester() }
+    // Only the canvas itself (not a box being edited inside it) answers: Ctrl+V in a box pastes text there.
+    val focused = remember { mutableStateOf(false) }
+    val selecting = sel.ids.isNotEmpty()
+    LaunchedEffect(selecting) { if (selecting) runCatching { focus.requestFocus() } }
+    return this
+        .focusRequester(focus)
+        .onFocusChanged { focused.value = it.isFocused }
+        .onPreviewKeyEvent { e ->
+            if (!focused.value || e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            val ids = sel.ids
+            when (BoxSelection.keyAction(e.nativeKeyEvent.keyCode, e.isCtrlPressed || e.isMetaPressed, ids.isNotEmpty(), BoxClipboard.canPaste)) {
+                BoxKey.Cut -> { actions.copyBoxes(ids, true); sel.clear() }
+                BoxKey.Copy -> actions.copyBoxes(ids, false)
+                BoxKey.Paste -> { actions.pasteBoxes(null, null); sel.clear() }
+                BoxKey.Duplicate -> { actions.duplicateBoxes(ids); sel.clear() }
+                BoxKey.Delete -> { actions.deleteBoxes(ids); sel.clear() }
+                BoxKey.Clear -> { if (!sel.active) return@onPreviewKeyEvent false; sel.clear() }
+                null -> return@onPreviewKeyEvent false
+            }
+            true
+        }
+        .focusable()
 }
 
 /** The page's box selection (null outside a page). */
