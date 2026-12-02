@@ -217,6 +217,52 @@ interface Backend {
 
     // Feedback
     fun sendFeedback(message: String, page: String?, clientVersion: String, platform: String): Boolean = throw BackendError.Other("Feedback is not available.")
+
+    // Tree edits (ui/pages): create, rename, delete to Trash, move, copy. Writes refresh the core's tree; the app reads it again with [tree].
+    fun createNotebook(workspaceId: String, name: String, color: String?, visibility: String?): com.notivelo.core.NewNotebook = throw BackendError.Other("Creating a notebook is not available.")
+    fun renameNotebook(notebookId: String, name: String): Unit = throw BackendError.Other("Renaming is not available.")
+    fun deleteNotebook(notebookId: String): Unit = throw BackendError.Other("Deleting is not available.")
+    fun createSection(notebookId: String, name: String, parentId: String?, color: String?): String = throw BackendError.Other("Creating a section is not available.")
+    fun renameSection(sectionId: String, name: String): Unit = throw BackendError.Other("Renaming is not available.")
+    fun deleteSection(sectionId: String): Unit = throw BackendError.Other("Deleting is not available.")
+    fun moveSection(sectionId: String, notebookId: String, parentId: String?, index: Int?): Unit = throw BackendError.Other("Moving is not available.")
+    fun copySection(sectionId: String, notebookId: String?): String = throw BackendError.Other("Copying is not available.")
+    fun createPage(sectionId: String, title: String?): String = throw BackendError.Other("Creating a page is not available.")
+    fun deletePage(pageId: String): Unit = throw BackendError.Other("Deleting is not available.")
+    fun movePage(pageId: String, sectionId: String?, index: Int?): Unit = throw BackendError.Other("Moving is not available.")
+    fun copyPage(pageId: String, sectionId: String?): String = throw BackendError.Other("Copying is not available.")
+
+    // Page sharing and version history (ui/share, ui/pages)
+    fun pageShares(pageId: String): com.notivelo.core.PageShares = throw BackendError.Other("Sharing is not available.")
+    fun sharePageWithMember(pageId: String, userId: String, canEdit: Boolean): com.notivelo.core.PageShareResult = throw BackendError.Other("Sharing is not available.")
+    fun sharePageByEmail(pageId: String, email: String, canEdit: Boolean): com.notivelo.core.PageShareResult = throw BackendError.Other("Sharing is not available.")
+    fun setPageShareEdit(pageId: String, userId: String, canEdit: Boolean): com.notivelo.core.PageShares = throw BackendError.Other("Sharing is not available.")
+    fun removePageShare(pageId: String, userId: String): com.notivelo.core.PageShares = throw BackendError.Other("Sharing is not available.")
+    fun revokePageInvite(pageId: String, email: String): com.notivelo.core.PageShares = throw BackendError.Other("Sharing is not available.")
+
+    /** The page's public link, null when sharing by link is off. */
+    fun pageShareLink(pageId: String): String? = throw BackendError.Other("Sharing is not available.")
+    fun createPageShareLink(pageId: String): String = throw BackendError.Other("Sharing is not available.")
+    fun deletePageShareLink(pageId: String): Unit = throw BackendError.Other("Sharing is not available.")
+    fun pageVersions(pageId: String): List<com.notivelo.core.PageVersion> = throw BackendError.Other("Version history is not available.")
+
+    fun setNotebookColor(notebookId: String, color: String): Unit = throw BackendError.Other("Changing the colour is not available.")
+    fun setSectionColor(sectionId: String, color: String): Unit = throw BackendError.Other("Changing the colour is not available.")
+
+    /** "shared" or "private"; answers how many single-page shares ended. */
+    fun setNotebookVisibility(notebookId: String, visibility: String): Int = throw BackendError.Other("Changing who can see a notebook is not available.")
+
+    // Export and templates (ui/pages)
+    /** The page as Markdown; [tasks] says how to show each task embedded in it. */
+    fun pageMarkdown(pageId: String, title: String, tasks: Map<String, com.notivelo.core.TaskLineInput>): String = throw BackendError.Other("Exporting is not available.")
+    fun saveTemplate(pageId: String, name: String, contentJson: String): com.notivelo.core.TemplateInfo = throw BackendError.Other("Templates are not available.")
+    fun sectionDefaultTemplates(workspaceId: String): List<com.notivelo.core.SectionDefaultTemplate> = emptyList()
+    fun setSectionDefaultTemplate(sectionId: String, choice: com.notivelo.core.DefaultTemplateChoice): Unit = throw BackendError.Other("Templates are not available.")
+
+    // Locked pages
+    fun lockPage(pageId: String): Unit = throw BackendError.Other("Locked pages are not available.")
+    fun removePageLock(pageId: String, password: String): Unit = throw BackendError.Other("Locked pages are not available.")
+    fun unlockLockedNotes(password: String): String = throw BackendError.Other("Locked pages are not available.")
 }
 
 interface PageEvents {
@@ -251,6 +297,12 @@ interface PageHandle {
     fun pasteBoxes(json: String, x: Double?, y: Double?): List<String> = throw BackendError.Other("This page cannot be changed here.")
     fun duplicateBoxes(ids: List<String>): List<String> = throw BackendError.Other("This page cannot be changed here.")
     fun deleteBoxWithContent(id: String): Unit = throw BackendError.Other("This page cannot be changed here.")
+
+    /** The open page's boxes as a template body (JSON), for "Save as template". */
+    fun canvasTemplateJson(): String = throw BackendError.Other("This page cannot be changed here.")
+
+    /** Restore a saved version into the open page (the core saves the current state as "before restore" first); answers that version's id. */
+    fun restoreVersion(versionId: String): String? = throw BackendError.Other("This page cannot be changed here.")
 
     /** The page colour (none, yellow, green, blue, purple, pink, grey) and/or rule lines (none, lines, grid); null leaves one alone. Not undoable (as the web). */
     fun setPageSettings(color: String?, rules: String?): Unit = throw BackendError.Other("This page cannot be changed here.")
@@ -504,6 +556,42 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun activity(workspaceId: String, limit: UInt?, before: Long?): List<com.notivelo.core.ActivityEntry> = call { current().activity(workspaceId, limit, before) }
 
     override fun sendFeedback(message: String, page: String?, clientVersion: String, platform: String): Boolean = call { current().sendFeedback(message, page, clientVersion, platform).delivered }
+
+    override fun createNotebook(workspaceId: String, name: String, color: String?, visibility: String?): com.notivelo.core.NewNotebook = call { current().createNotebook(workspaceId, name, color, visibility) }
+    override fun renameNotebook(notebookId: String, name: String) = call { current().renameNotebook(notebookId, name) }
+    override fun deleteNotebook(notebookId: String) = call { current().deleteNotebook(notebookId); Unit }
+    override fun createSection(notebookId: String, name: String, parentId: String?, color: String?): String = call { current().createSection(notebookId, name, parentId, color) }
+    override fun renameSection(sectionId: String, name: String) = call { current().renameSection(sectionId, name) }
+    override fun deleteSection(sectionId: String) = call { current().deleteSection(sectionId); Unit }
+    override fun moveSection(sectionId: String, notebookId: String, parentId: String?, index: Int?) = call { current().moveSection(sectionId, notebookId, parentId, index?.toUInt()); Unit }
+    override fun copySection(sectionId: String, notebookId: String?): String = call { current().copySection(sectionId, notebookId, null) }
+    override fun createPage(sectionId: String, title: String?): String = call { current().createPage(sectionId, title) }
+    override fun deletePage(pageId: String) = call { current().deletePage(pageId); Unit }
+    override fun movePage(pageId: String, sectionId: String?, index: Int?) = call { current().movePage(pageId, sectionId, index?.toUInt()); Unit }
+    override fun copyPage(pageId: String, sectionId: String?): String = call { current().copyPage(pageId, sectionId, null) }
+
+    override fun pageShares(pageId: String): com.notivelo.core.PageShares = call { current().pageShares(pageId) }
+    override fun sharePageWithMember(pageId: String, userId: String, canEdit: Boolean): com.notivelo.core.PageShareResult = call { current().sharePageWithMember(pageId, userId, canEdit) }
+    override fun sharePageByEmail(pageId: String, email: String, canEdit: Boolean): com.notivelo.core.PageShareResult = call { current().sharePageByEmail(pageId, email, canEdit) }
+    override fun setPageShareEdit(pageId: String, userId: String, canEdit: Boolean): com.notivelo.core.PageShares = call { current().setPageShareEdit(pageId, userId, canEdit) }
+    override fun removePageShare(pageId: String, userId: String): com.notivelo.core.PageShares = call { current().removePageShare(pageId, userId) }
+    override fun revokePageInvite(pageId: String, email: String): com.notivelo.core.PageShares = call { current().revokePageInvite(pageId, email) }
+    override fun pageShareLink(pageId: String): String? = call { current().pageShareLink(pageId)?.url }
+    override fun createPageShareLink(pageId: String): String = call { current().createPageShareLink(pageId).url }
+    override fun deletePageShareLink(pageId: String) = call { current().deletePageShareLink(pageId) }
+    override fun pageVersions(pageId: String): List<com.notivelo.core.PageVersion> = call { current().pageVersions(pageId) }
+    override fun setNotebookColor(notebookId: String, color: String) = call { current().setNotebookColor(notebookId, color) }
+    override fun setSectionColor(sectionId: String, color: String) = call { current().setSectionColor(sectionId, color) }
+    override fun setNotebookVisibility(notebookId: String, visibility: String): Int = call { current().setNotebookVisibility(notebookId, visibility).toInt() }
+    override fun pageMarkdown(pageId: String, title: String, tasks: Map<String, com.notivelo.core.TaskLineInput>): String =
+        call { com.notivelo.core.pageMarkdown(current().pageDocument(pageId), title, tasks) }
+    override fun saveTemplate(pageId: String, name: String, contentJson: String): com.notivelo.core.TemplateInfo =
+        call { current().savePageAsTemplate(pageId, name, null, contentJson, "canvas", null) }
+    override fun sectionDefaultTemplates(workspaceId: String): List<com.notivelo.core.SectionDefaultTemplate> = call { current().sectionDefaultTemplates(workspaceId) }
+    override fun setSectionDefaultTemplate(sectionId: String, choice: com.notivelo.core.DefaultTemplateChoice) = call { current().setSectionDefaultTemplate(sectionId, choice) }
+    override fun lockPage(pageId: String) = call { current().lockPage(pageId) }
+    override fun removePageLock(pageId: String, password: String) = call { current().removePageLock(pageId, password) }
+    override fun unlockLockedNotes(password: String): String = call { current().unlockLockedNotes(password) }
 }
 
 private class CorePageHandle(private val page: LivePage, private val core: Core, private val pageId: String) : PageHandle {
@@ -524,6 +612,8 @@ private class CorePageHandle(private val page: LivePage, private val core: Core,
     override fun pasteBoxes(json: String, x: Double?, y: Double?): List<String> = boxCall { page.pasteBoxes(json, x, y, emptyMap()) }
     override fun duplicateBoxes(ids: List<String>): List<String> = boxCall { page.duplicateBoxes(ids) }
     override fun deleteBoxWithContent(id: String) = boxCall { page.deleteBoxWithContent(id) }
+    override fun canvasTemplateJson(): String = boxCall { page.canvasTemplateJson() }
+    override fun restoreVersion(versionId: String): String? = boxCall { core.restoreVersion(page, versionId) }
     override fun setPageSettings(color: String?, rules: String?) {
         boxCall { page.setPageSettings(color, rules) }
     }

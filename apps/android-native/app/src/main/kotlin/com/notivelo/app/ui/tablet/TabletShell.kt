@@ -321,7 +321,7 @@ private fun TabletMain(
         state.tab == Tab.Calendar -> com.notivelo.app.ui.calendar.CalendarScreen(state, actions, phone = false)
         page != null && index != null -> PageScreen(state, page, index, phone = false, scrollPx = scrollPx)
         section != null && index != null && index.pages(section).isEmpty() && index.sections(section).isEmpty() ->
-            EmptySection(section, onNotYet)
+            EmptySection(section) { actions.pages.newPage(section.id) }
         else -> {
             // 64 rail + 216 sidebar (when open) + 1 border = 281
             val mainWidth = width - 64.dp - (if (sidebarOpen) LocalSidebarWidth.current else 0.dp)

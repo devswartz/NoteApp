@@ -121,6 +121,8 @@ data class AppState(
     val account: com.notivelo.app.ui.settings.AccountState = com.notivelo.app.ui.settings.AccountState(),
     /** Opened from what is saved on this device because the server could not be reached at launch; it keeps trying (see [AppViewModel.restore]). */
     val offlineStart: Boolean = false,
+    /** Tree editing: the open menu / dialog (ui/pages). */
+    val pages: com.notivelo.app.ui.pages.PagesState = com.notivelo.app.ui.pages.PagesState(),
 ) {
     val workspace: Workspace? get() = workspaces.firstOrNull { it.id == workspaceId }
 }
@@ -294,6 +296,9 @@ interface ShellActions {
 
     /** Settings, the inbox and the workspace screens' calls (see [com.notivelo.app.ui.settings.AccountActions]). */
     val account: com.notivelo.app.ui.settings.AccountActions get() = com.notivelo.app.ui.settings.NoAccountActions
+
+    /** The tree's writes: create, rename, delete, duplicate, move, copy (see [com.notivelo.app.ui.pages.PagesActions]). */
+    val pages: com.notivelo.app.ui.pages.PagesActions get() = com.notivelo.app.ui.pages.NoPagesActions
 }
 
 object NoActions : ShellActions

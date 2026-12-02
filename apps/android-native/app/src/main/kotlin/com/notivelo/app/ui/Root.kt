@@ -106,6 +106,7 @@ fun NotiveloRoot(
         if (state.phase == Phase.SignedIn && shellUi.shortcutsOpen) com.notivelo.app.ui.palette.ShortcutsOverlay { shellUi.shortcutsOpen = false }
         if (state.phase == Phase.SignedIn) com.notivelo.app.ui.notifications.InboxHost(state, actions)
         if (state.phase == Phase.SignedIn) com.notivelo.app.ui.workspace.NewWorkspaceDialog(state, actions)
+        if (state.phase == Phase.SignedIn) com.notivelo.app.ui.pages.TreeHost(state, actions)
         if (state.phase == Phase.SignedIn) com.notivelo.app.ui.settings.FeedbackHost(state, actions)
         state.quickAdd?.let { q ->
             if (state.phase == Phase.SignedIn) com.notivelo.app.ui.tasks.QuickAddSheet(state, actions, q)

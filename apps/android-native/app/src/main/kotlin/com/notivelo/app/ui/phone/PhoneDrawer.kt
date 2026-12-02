@@ -79,13 +79,13 @@ fun PhoneDrawer(
             } else if (state.tab == com.notivelo.app.data.Tab.Calendar) {
                 com.notivelo.app.ui.calendar.CalendarPanel(state, actions, onPicked = onClose) { com.notivelo.app.ui.calendar.CalendarPhoneFilters(state, actions) }
             } else if (notebook == null || index == null) {
-                NoNotebooks(onNotYet)
+                NoNotebooks { actions.pages.open(com.notivelo.app.ui.pages.TreeDialog.Create(com.notivelo.app.ui.pages.NodeKind.Notebook, null, null)) }
             } else {
                 NotebookHead(state, index, notebook, actions, onNotYet)
                 Spacer(Modifier.height(5.dp))
-                RecentHeading()
+                com.notivelo.app.ui.pages.FavouritesAndRecent(state, index, actions, TreeMetrics.Phone) { actions.openPage(it.id); onClose() }
                 Spacer(Modifier.height(20.dp))
-                SectionsHeading(onNotYet)
+                SectionsHeading { actions.pages.open(com.notivelo.app.ui.pages.TreeDialog.Create(com.notivelo.app.ui.pages.NodeKind.Section, notebook.id, null)) }
                 Spacer(Modifier.height(5.dp))
                 Box(Modifier.padding(horizontal = 8.dp)) {
                     SectionTree(
@@ -204,7 +204,7 @@ private fun NotebookHead(state: AppState, index: TreeIndex?, notebook: com.notiv
                 }
             }
         }
-        Box(Modifier.size(24.dp).tappable { onNotYet("Notebook options") }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(24.dp).tappable { actions.pages.open(com.notivelo.app.ui.pages.TreeDialog.Menu(com.notivelo.app.ui.pages.NodeKind.Notebook, notebook.id)) }, contentAlignment = Alignment.Center) {
             LIcon(Ic.ellipsis, 15.dp, p.text2)
         }
     }

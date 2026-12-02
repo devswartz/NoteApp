@@ -1,0 +1,244 @@
+package com.notivelo.app.ui.pages
+
+import com.notivelo.app.data.AppState
+import com.notivelo.app.data.Backend
+import com.notivelo.app.data.BackendError
+import com.notivelo.app.data.SessionStore
+import com.notivelo.app.data.TreeIndex
+import com.notivelo.core.Tree
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * The tree's writes: create, rename, delete, duplicate, move and copy. Each call runs off the main thread, then the tree is read again
+ * ([applyTree] keeps the open notebook, section and page when they still exist) and the new thing is opened. A failure shows in the
+ * dialog ([PagesState.error]) or, with none open, as a notice; a session that has ended calls [onSignedOut].
+ */
+class PagesController(
+    private val backend: Backend,
+    private val scope: CoroutineScope,
+    private val io: CoroutineDispatcher,
+    private val state: MutableStateFlow<AppState>,
+    private val store: SessionStore,
+    private val applyTree: (workspaceId: String, tree: Tree) -> Unit,
+    private val openPage: (String) -> Unit,
+    private val openSection: (String) -> Unit,
+    private val onSignedOut: () -> Unit,
+    private val handle: () -> com.notivelo.app.data.PageHandle?,
+    onRestored: () -> Unit,
+) : PagesActions {
+    private val calls = com.notivelo.app.ui.share.Calls(scope, io, onSignedOut)
+    override val share: com.notivelo.app.ui.share.ShareActions = com.notivelo.app.ui.share.ShareController(backend, calls) { f -> pages(f) }
+    override val history: com.notivelo.app.ui.share.HistoryActions = com.notivelo.app.ui.share.HistoryController(backend, calls, { f -> pages(f) }, handle, onRestored)
+
+    private fun pages(f: (PagesState) -> PagesState) = state.update { it.copy(pages = f(it.pages)) }
+
+    init {
+        pages { it.copy(favourites = Favourites.parse(store.favourites)) }
+    }
+
+    override fun toggleFavourite(pageId: String) {
+        val ws = state.value.workspaceId ?: return
+        val all = state.value.pages.favourites
+        val next = all + (ws to Favourites.toggle(all[ws].orEmpty(), pageId))
+        store.favourites = Favourites.write(next)
+        pages { it.copy(favourites = next) }
+    }
+
+    override fun open(dialog: TreeDialog) = pages { PagesState(dialog = dialog, favourites = it.favourites) }
+
+    override fun close() = pages { if (it.busy) it else PagesState(favourites = it.favourites) }
+
+    private fun index(): TreeIndex? = state.value.tree?.let(::TreeIndex)
+
+    /** Runs [call], reads the tree again, then [done] with the answer; closes the dialog on success. */
+    private fun <T> write(what: String, call: (workspaceId: String) -> T, done: (T) -> Unit = {}) {
+        val ws = state.value.workspaceId ?: return
+        if (state.value.pages.busy) return
+        pages { it.copy(busy = true, error = null) }
+        scope.launch {
+            try {
+                val answer = withContext(io) { call(ws) }
+                val tree = try {
+                    withContext(io) { backend.tree(ws) }
+                } catch (e: BackendError.SignedOut) {
+                    throw e
+                } catch (e: BackendError) {
+                    null
+                }
+                if (tree != null) applyTree(ws, tree)
+                pages { PagesState(favourites = it.favourites) }
+                done(answer)
+            } catch (e: BackendError.SignedOut) {
+                pages { PagesState(favourites = it.favourites) }
+                onSignedOut()
+            } catch (e: Exception) {
+                val message = when (e) {
+                    is BackendError.Offline -> "Can't reach the server. Check your connection."
+                    is BackendError.Other -> e.message?.takeIf { it.isNotBlank() } ?: what
+                    else -> what
+                }
+                pages { it.copy(busy = false, error = message) }
+                if (state.value.pages.dialog == null) state.update { it.copy(notice = message) }
+            }
+        }
+    }
+
+    override fun create(kind: NodeKind, notebookId: String?, parentId: String?, name: String) {
+        if (!TreeRules.nameOk(kind, name)) return
+        val title = name.trim()
+        when (kind) {
+            NodeKind.Notebook -> write("Could not create the notebook.", { ws -> backend.createNotebook(ws, title, null, null) }) { nb ->
+                openSection(nb.sectionId)
+            }
+            NodeKind.Section -> {
+                val nb = notebookId ?: return
+                write("Could not create the section.", { backend.createSection(nb, title, parentId, null) }) { openSection(it) }
+            }
+            NodeKind.Page -> {
+                val section = parentId ?: return
+                write("Could not create the page.", { backend.createPage(section, title.ifEmpty { null }) }) { openPage(it) }
+            }
+        }
+    }
+
+    override fun newPage(sectionId: String) {
+        write("Could not create the page.", { backend.createPage(sectionId, null) }) { openPage(it) }
+    }
+
+    override fun rename(kind: NodeKind, id: String, name: String) {
+        if (!TreeRules.nameOk(kind, name)) return
+        val title = name.trim()
+        write(
+            "Could not rename it.",
+            {
+                when (kind) {
+                    NodeKind.Notebook -> backend.renameNotebook(id, title)
+                    NodeKind.Section -> backend.renameSection(id, title)
+                    NodeKind.Page -> backend.renamePage(id, title)
+                }
+            },
+        )
+    }
+
+    override fun delete(kind: NodeKind, id: String) {
+        val name = index()?.let { TreeRules.nameOf(it, kind, id) } ?: "It"
+        write(
+            "Could not delete it.",
+            {
+                when (kind) {
+                    NodeKind.Notebook -> backend.deleteNotebook(id)
+                    NodeKind.Section -> backend.deleteSection(id)
+                    NodeKind.Page -> backend.deletePage(id)
+                }
+            },
+        ) {
+            state.update { it.copy(notice = "$name moved to the Trash") }
+        }
+    }
+
+    override fun duplicate(kind: NodeKind, id: String) {
+        when (kind) {
+            NodeKind.Page -> write("Could not duplicate the page.", { backend.copyPage(id, null) }) { openPage(it) }
+            NodeKind.Section -> write("Could not duplicate the section.", { backend.copySection(id, null) }) { openSection(it) }
+            NodeKind.Notebook -> {}
+        }
+    }
+
+    override fun exportMarkdown(pageId: String) {
+        val title = index()?.let { TreeRules.nameOf(it, NodeKind.Page, pageId) } ?: "Untitled"
+        val tasks = TreeRules.taskLines(state.value.tasks, pageId)
+        calls.run({ backend.pageMarkdown(pageId, title, tasks) }, onError = { m -> state.update { it.copy(notice = m) } }) { text ->
+            pages { it.copy(dialog = null, export = ExportedText(TreeRules.fileName(title, "md"), text)) }
+        }
+    }
+
+    override fun clearExport() = pages { it.copy(export = null) }
+
+    override fun saveAsTemplate(pageId: String, name: String) {
+        val title = name.trim()
+        val h = handle() ?: return
+        if (title.isEmpty() || title.length > 100) return
+        write("Could not save the template.", { backend.saveTemplate(pageId, title, h.canvasTemplateJson()) }) {
+            state.update { it.copy(notice = "Template saved") }
+        }
+    }
+
+    override fun loadDefaults(sectionId: String) {
+        val ws = state.value.workspaceId ?: return
+        pages { it.copy(defaults = DefaultTemplates()) }
+        calls.run({ backend.templates(ws) to backend.sectionDefaultTemplates(ws) }, onError = { m -> pages { it.copy(error = m) } }) { (templates, current) ->
+            val own = current.firstOrNull { it.sectionId == sectionId }
+            val choice = when {
+                own == null -> "inherit"
+                own.noDefaultTemplate -> "none"
+                else -> own.defaultTemplateId ?: "inherit"
+            }
+            pages { it.copy(defaults = DefaultTemplates(true, templates.filter { t -> t.visibility != "private" }, choice)) }
+        }
+    }
+
+    override fun setDefaultTemplate(sectionId: String, choice: String) {
+        val value = when (choice) {
+            "inherit" -> com.notivelo.core.DefaultTemplateChoice.Inherit
+            "none" -> com.notivelo.core.DefaultTemplateChoice.NoDefault
+            else -> com.notivelo.core.DefaultTemplateChoice.Template(choice)
+        }
+        write("Could not set the default template.", { backend.setSectionDefaultTemplate(sectionId, value) }) {
+            state.update { it.copy(notice = "Default template set") }
+        }
+    }
+
+    override fun setColor(kind: NodeKind, id: String, color: String) {
+        write(
+            "Could not change the colour.",
+            {
+                when (kind) {
+                    NodeKind.Notebook -> backend.setNotebookColor(id, color)
+                    NodeKind.Section -> backend.setSectionColor(id, color)
+                    NodeKind.Page -> {}
+                }
+            },
+        )
+    }
+
+    override fun setNotebookVisibility(notebookId: String, visibility: String) {
+        write("Could not change who can see the notebook.", { backend.setNotebookVisibility(notebookId, visibility) }) { ended ->
+            state.update { it.copy(notice = TreeRules.visibilityNotice(visibility == "private", ended)) }
+        }
+    }
+
+    override fun lockPage(pageId: String) {
+        write("Could not lock the page.", { backend.lockPage(pageId) }) { state.update { it.copy(notice = "Page locked") } }
+    }
+
+    override fun removeLock(pageId: String, password: String) {
+        if (password.isEmpty()) return
+        write("Could not remove the lock.", { backend.removePageLock(pageId, password) }) { state.update { it.copy(notice = "Lock removed") } }
+    }
+
+    override fun unlockNotes(password: String) {
+        if (password.isEmpty()) return
+        write("Could not unlock.", { backend.unlockLockedNotes(password) }) { state.update { it.copy(notice = "Locked pages unlocked") } }
+    }
+
+    override fun movePage(id: String, sectionId: String) {
+        write("Could not move the page.", { backend.movePage(id, sectionId, null) }) { state.update { it.copy(notice = "Page moved") } }
+    }
+
+    override fun moveSection(id: String, notebookId: String, parentSectionId: String?) {
+        write("Could not move the section.", { backend.moveSection(id, notebookId, parentSectionId, null) }) { state.update { it.copy(notice = "Section moved") } }
+    }
+
+    override fun copyPage(id: String, sectionId: String) {
+        write("Could not copy the page.", { backend.copyPage(id, sectionId) }) { openPage(it) }
+    }
+
+    override fun copySection(id: String, notebookId: String) {
+        write("Could not copy the section.", { backend.copySection(id, notebookId) }) { openSection(it) }
+    }
+}

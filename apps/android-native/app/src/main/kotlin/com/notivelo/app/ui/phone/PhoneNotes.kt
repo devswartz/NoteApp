@@ -128,7 +128,7 @@ private fun NotebookScreen(index: TreeIndex, notebook: Notebook, actions: ShellA
             InitialTile(notebook.name, parseHex(notebook.color), 28.dp, 7.dp, 14f)
             Spacer(Modifier.width(10.dp))
             WText(notebook.name, 22f, p.text, Modifier.weight(1f), weight = 700, tracking = -0.02f)
-            SecondaryButton("New section", Ic.plus, { onNotYet("New section") })
+            SecondaryButton("New section", Ic.plus, { actions.pages.open(com.notivelo.app.ui.pages.TreeDialog.Create(com.notivelo.app.ui.pages.NodeKind.Section, notebook.id, null)) })
         }
         Spacer(Modifier.height(18.dp))
         val sections = index.sections(notebook)
@@ -175,7 +175,7 @@ private fun SectionScreen(index: TreeIndex, section: Section, state: AppState, a
             Box(Modifier.size(width = 4.dp, height = 22.dp).background(parseHex(section.color), RoundedCornerShape(2.dp)))
             Spacer(Modifier.width(8.dp))
             WText(section.name, 22f, p.text, Modifier.weight(1f), weight = 700, tracking = -0.02f)
-            SecondaryButton("New page", Ic.plus, { onNotYet("New page") })
+            SecondaryButton("New page", Ic.plus, { actions.pages.newPage(section.id) })
         }
         Spacer(Modifier.height(18.dp))
         if (pages.isEmpty() && children.isEmpty()) {
