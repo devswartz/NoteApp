@@ -235,9 +235,19 @@ private fun Stat(n: String, label: String) {
 }
 
 /** A task row (src/components/TaskRow.tsx): circle, title, meta line, avatar. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TaskRow(task: Task, state: AppState, actions: ShellActions, phone: Boolean, today: java.time.LocalDate) {
+    // Swipe right: Complete (Reopen); swipe left: Tomorrow (the web's TaskRow swipes). Not while picking rows for the bulk bar.
+    SwipeRow(
+        right = SwipeAction(if (task.done) "Reopen" else "Complete", if (task.done) Ic.rotateCw else Ic.check, true) { actions.toggleTask(task.id) },
+        left = SwipeAction("Tomorrow", Ic.calendarDays, false) { actions.updateTask(task.id, com.notivelo.core.TaskChanges(dueDate = today.plusDays(1).toString())) },
+        disabled = task.locked || state.selection.isNotEmpty(),
+    ) { TaskRowContent(task, state, actions, phone, today) }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TaskRowContent(task: Task, state: AppState, actions: ShellActions, phone: Boolean, today: java.time.LocalDate) {
     val p = pal()
     val done = task.done
     val priority = task.priority.toInt()
