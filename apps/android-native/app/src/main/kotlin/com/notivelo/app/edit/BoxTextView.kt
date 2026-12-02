@@ -138,6 +138,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     private var builtRevision: ULong? = null
     private var builtWidth = -1
     private var builtEnv: PageEnv? = null
+    private var builtCodeLang: String? = null
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -216,8 +217,9 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     private fun ensureGeometry(contentWidth: Int): BoxGeometry {
         val r = input.render
         val g = geometry
-        if (g != null && builtRevision == r.textRevision && builtWidth == contentWidth && builtEnv === env) return g
-        val built = BoxLayoutBuilder.build(r, env, d, contentWidth)
+        if (g != null && builtRevision == r.textRevision && builtWidth == contentWidth && builtEnv === env && builtCodeLang == caretCodeLanguage) return g
+        val built = BoxLayoutBuilder.build(r, env, d, contentWidth) { first -> codeLanguageAt(first) }
+        builtCodeLang = caretCodeLanguage
         geometry = built
         builtRevision = r.textRevision
         builtWidth = contentWidth
@@ -654,6 +656,18 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
 
     /** The code language the engine reports for the caret's code block (read after each change), and the language list. */
     private var caretCodeLanguage: String? = null
+
+    /** The caret's code block's language when [first] is that block's first line (the engine names only the caret's block). */
+    private fun codeLanguageAt(first: Int): String? {
+        val lang = caretCodeLanguage?.takeIf { it.isNotEmpty() } ?: return null
+        val view = input.render.view
+        val lines = view.lines
+        val head = view.selection.head.toInt()
+        var k = lines.indexOfLast { it.offset.toInt() <= head }
+        if (k < 0 || lines[k].kind != "codeBlock") return null
+        while (k > 0 && lines[k - 1].kind == "codeBlock" && lines[k - 1].containers == lines[k].containers) k--
+        return if (lines[k].offset.toInt() == first) lang else null
+    }
     private var codeLanguages: List<com.notivelo.core.CodeLanguage> = emptyList()
 
     /** The code block header's words: the caret's block shows its language from the engine; others "Plain text" (no per-block field yet). */
@@ -1178,6 +1192,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     }
 
     private fun changed(prev: ViewRender, next: ViewRender, fromIme: Boolean) {
+        caretCodeLanguage = if (next.active.inCode) input.engine.codeLanguage() else null
         val relayout = next.textRevision != prev.textRevision
         if (relayout) onEdited?.invoke()
         if (relayout) {
@@ -1204,7 +1219,6 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         updateMenu()
         updateBar()
         updateTaskTitle()
-        caretCodeLanguage = if (next.active.inCode) input.engine.codeLanguage() else null
         EditorFocus.publish(this)
         actionMode?.let { m ->
             if (next.view.selection.anchor == next.view.selection.head) stopActionMode() else m.invalidateContentRect()

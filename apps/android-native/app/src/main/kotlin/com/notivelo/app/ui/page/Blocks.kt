@@ -72,6 +72,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import com.notivelo.app.edit.CodeHighlight
 import com.notivelo.app.edit.LocalPageActions
 import com.notivelo.app.media.MediaSizing
 import com.notivelo.app.ui.tappable
@@ -279,6 +280,7 @@ fun InlineText(
     tracking: Float = 0f,
     modifier: Modifier = Modifier,
     mono: Boolean = false,
+    codeLanguage: String? = null,
 ) {
     val p = env.palette
     if (children.isEmpty()) {
@@ -286,7 +288,8 @@ fun InlineText(
         Spacer(modifier.height((size * lineHeight).dp))
         return
     }
-    val text = inlineString(children, env, ctx, size, weight, mono)
+    val plain = inlineString(children, env, ctx, size, weight, mono)
+    val text = if (codeLanguage.isNullOrEmpty()) plain else highlightCode(plain, codeLanguage, p.dark)
     val icon = mapOf(
         PAGE_LINK_ICON to InlineTextContent(Placeholder((size * 0.95f).sp, (size * 0.95f).sp, PlaceholderVerticalAlign.TextCenter)) {
             LIcon(Ic.fileText, (size * 0.95f).dp, p.textMuted)
@@ -327,7 +330,21 @@ private fun CodeBlock(n: ContentNode, env: PageEnv) {
             WText(if (lang.isEmpty()) "Plain text" else (codeNames[lang.lowercase()] ?: lang), 12f, p.text2, lineHeight = 1.3f)
             WText("Copy", 12f, p.text2, lineHeight = 1.3f)
         }
-        InlineText(n.children, env, BlockCtx(), 13.5f, 400, 1.7f, mono = true, modifier = Modifier.padding(start = 15.dp, end = 15.dp, top = 35.dp, bottom = 13.dp))
+        InlineText(n.children, env, BlockCtx(), 13.5f, 400, 1.7f, mono = true, modifier = Modifier.padding(start = 15.dp, end = 15.dp, top = 35.dp, bottom = 13.dp), codeLanguage = lang)
+    }
+}
+
+/** A code block's text in the web's highlight.js colours (LOOK 1.6) for its language; plain when the language has none. */
+internal fun highlightCode(s: AnnotatedString, language: String, dark: Boolean): AnnotatedString {
+    val spans = CodeHighlight.spans(s.text, language.lowercase())
+    if (spans.isEmpty()) return s
+    return buildAnnotatedString {
+        append(s)
+        for (sp in spans) {
+            if (sp.start < 0 || sp.end > s.length || sp.end <= sp.start) continue
+            val italic = if (CodeHighlight.italic(sp.kind)) FontStyle.Italic else null
+            addStyle(SpanStyle(color = Color(CodeHighlight.color(sp.kind, dark)), fontStyle = italic), sp.start, sp.end)
+        }
     }
 }
 
