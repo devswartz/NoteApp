@@ -88,6 +88,12 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     /** The bar's place and active state, or null when it is not shown (no selection, code block, focus lost). */
     var onBar: ((BarSpec?) -> Unit)? = null
 
+    /** The link editor was asked for (Ctrl+K, the bar's or the ribbon's Link): the host shows it; null closes it. */
+    var onLinkEditor: ((LinkRequest?) -> Unit)? = null
+
+    /** Open link in the link editor: the host opens the address. */
+    var onOpenLink: ((String) -> Unit)? = null
+
     private var barShown: BarSpec? = null
     private var barSig = ""
 
@@ -734,6 +740,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
                 }
             }
             when (code) {
+                KeyEvent.KEYCODE_K -> if (!event.isShiftPressed && onLinkEditor != null) return openLinkEditor()
                 KeyEvent.KEYCODE_C -> return doCopy()
                 KeyEvent.KEYCODE_X -> return doCut()
                 KeyEvent.KEYCODE_V -> return doPaste(plain = event.isShiftPressed)
@@ -965,6 +972,53 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         val spec = BarSpec(place, r.active, bw)
         barShown = spec
         cb(spec)
+    }
+
+    // The link editor -------------------------------------------------------------------------------------------------------------------
+
+    /**
+     * Open the link editor on the selection, or on the whole link around the caret (selected first, so the engine's `editLink` and
+     * `unsetLink` work on it). The host places the card under the selection's last line from the [LinkRequest].
+     */
+    fun openLinkEditor(): Boolean {
+        val cb = onLinkEditor ?: return false
+        if (input.composing) input.finishComposingText()
+        val pre = LinkEdit.prefill(input.render)
+        if (pre.widened) input.setSelection(pre.from, pre.to)
+        val g = geo()
+        val a = g.caretRect(pre.from)
+        val z = g.caretRect(pre.to)
+        cb(LinkRequest(pre, (a.left + padX).roundToInt(), (z.bottom + padY).roundToInt(), (a.top + padY).roundToInt()))
+        return true
+    }
+
+    /** The editor's Apply (Enter): `editLink` with the two fields, then the keyboard comes back to the box. */
+    fun applyLink(text: String, href: String) {
+        onLinkEditor?.invoke(null)
+        LinkEdit.apply(text, href)?.let { (n, a) -> runFormat(n, a) }
+        refocusAfterPopup()
+    }
+
+    /** Remove link: the link's stretch is selected, `unsetLink` takes the mark off it. */
+    fun removeLink() {
+        onLinkEditor?.invoke(null)
+        runFormat("unsetLink")
+        refocusAfterPopup()
+    }
+
+    /** Escape, a tap outside or Back: close without applying. */
+    fun cancelLinkEditor() {
+        onLinkEditor?.invoke(null)
+        refocusAfterPopup()
+    }
+
+    private fun refocusAfterPopup() {
+        post {
+            if (isAttachedToWindow) {
+                requestFocus()
+                showKeyboard()
+            }
+        }
     }
 
     // Menus -------------------------------------------------------------------------------------------------------------------------
