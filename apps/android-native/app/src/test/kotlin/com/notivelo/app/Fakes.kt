@@ -226,6 +226,15 @@ class FakeBackend : Backend {
     override fun signOut() {
         signedOut = true
     }
+
+    var failProfile: BackendError? = null
+    val profileCalls = mutableListOf<Pair<String?, String?>>()
+
+    override fun updateProfile(name: String?, color: String?): User {
+        profileCalls += name to color
+        failProfile?.let { throw it }
+        return demoUser.copy(name = name ?: demoUser.name, color = color ?: demoUser.color)
+    }
 }
 
 fun detailOf(t: Task, team: String? = null, recurrence: TaskRecurrence? = null) = TaskDetail(

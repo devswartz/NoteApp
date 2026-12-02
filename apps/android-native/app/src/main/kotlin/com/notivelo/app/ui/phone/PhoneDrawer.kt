@@ -97,7 +97,7 @@ fun PhoneDrawer(
                 }
             }
         }
-        UserRow(state, actions)
+        UserRow(state, actions, onClose)
     }
 }
 
@@ -226,7 +226,7 @@ private fun SectionsHeading(onNotYet: (String) -> Unit) {
 }
 
 @Composable
-private fun UserRow(state: AppState, actions: ShellActions) {
+private fun UserRow(state: AppState, actions: ShellActions, onClose: () -> Unit) {
     val p = pal()
     var open by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth().hairline(p.border, top = true).navigationBarsPadding()) {
@@ -241,6 +241,11 @@ private fun UserRow(state: AppState, actions: ShellActions) {
         MenuSurface(open, { open = false }) {
             val email = state.user?.email
             if (email != null) MenuRow(email, onClick = { open = false })
+            MenuRow("Settings") {
+                open = false
+                onClose()
+                actions.openSettings()
+            }
             MenuRow("Sign out", danger = true) {
                 open = false
                 actions.signOut()

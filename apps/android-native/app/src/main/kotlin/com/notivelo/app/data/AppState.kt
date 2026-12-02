@@ -100,6 +100,8 @@ data class AppState(
     val pickRequest: MediaKind? = null,
     /** A downloaded file the activity should open with the system (then clears this). */
     val openFile: OpenFile? = null,
+    /** Settings, when open (full screen on the phone, in the content area on tablets). */
+    val settings: SettingsState? = null,
 ) {
     val workspace: Workspace? get() = workspaces.firstOrNull { it.id == workspaceId }
 }
@@ -179,6 +181,15 @@ interface ShellActions {
     fun eraseInk(track: FloatArray, partial: Boolean) {}
 
     fun signOut() {}
+
+    /** Settings: open it (the drawer's user row, the account menu), show a section (null: the phone's list), leave it, and the phone's back (section to list to the app). */
+    fun openSettings() {}
+    fun openSettingsSection(section: SettingsSection?) {}
+    fun closeSettings() {}
+    fun settingsBack() {}
+
+    /** Profile: save the name and avatar colour. */
+    fun saveProfile(name: String, color: String) {}
 }
 
 object NoActions : ShellActions

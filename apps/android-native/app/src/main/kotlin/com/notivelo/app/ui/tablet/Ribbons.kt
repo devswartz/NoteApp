@@ -66,12 +66,13 @@ fun Ribbon(width: Dp, state: AppState, actions: ShellActions, index: TreeIndex?,
         horizontalArrangement = Arrangement.spacedBy(m.gap),
     ) {
         when {
+            state.settings != null -> RbButton(Ic.arrowLeft, m) { actions.closeSettings() }
             state.tab == Tab.Tasks -> TasksRibbon(m, state, actions, onNotYet)
             onPage -> NoteRibbon(m, state, actions, onNotYet)
             else -> NotesRibbon(m, index, state, onNotYet)
         }
         Spacer(Modifier.weight(1f))
-        if (onPage && state.tab == Tab.Notes) {
+        if (onPage && state.tab == Tab.Notes && state.settings == null) {
             RbButton(Ic.listTree, m, pressed = true) { onNotYet("Hiding the outline") }
             RbButton(Ic.undo2, m, enabled = state.page?.canUndo == true) { actions.undoPage() }
             RbButton(Ic.redo2, m, enabled = state.page?.canRedo == true) { actions.redoPage() }
