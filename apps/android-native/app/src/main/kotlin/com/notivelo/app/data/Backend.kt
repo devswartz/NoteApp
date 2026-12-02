@@ -27,6 +27,8 @@ import com.notivelo.core.Tree
 import com.notivelo.core.User
 import com.notivelo.core.Workspace
 import com.notivelo.core.WorkspaceMember
+import com.notivelo.core.InviteResult
+import com.notivelo.core.WorkspacePeople
 
 const val DEFAULT_SERVER = "https://app.notiveloapp.com"
 
@@ -47,6 +49,16 @@ interface Backend {
 
     /** The workspace's people, for the `@` menu. Empty when unknown. */
     fun members(workspaceId: String): List<WorkspaceMember> = emptyList()
+
+    /** The workspace's members and (owners and admins only) pending invites: the Members screen. */
+    fun people(workspaceId: String): WorkspacePeople = throw BackendError.Other("Members are not available.")
+
+    /** Invite by email with a role (member when null). The result says if they were added or invited, and carries the invite link. */
+    fun inviteMember(workspaceId: String, email: String, role: String?): InviteResult = throw BackendError.Other("Invites are not available.")
+
+    /** Send a pending invite again with a fresh link. */
+    fun resendInvite(workspaceId: String, email: String): InviteResult = throw BackendError.Other("Invites are not available.")
+    fun revokeInvite(workspaceId: String, email: String) {}
 
     /** Tick or untick a task; returns it as the server has it. */
     fun setTaskDone(taskId: String, done: Boolean): Task
@@ -188,6 +200,10 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun setTaskDone(taskId: String, done: Boolean): Task = call { current().setTaskDone(taskId, done) }
 
     override fun members(workspaceId: String): List<WorkspaceMember> = call { current().members(workspaceId) }
+    override fun people(workspaceId: String): WorkspacePeople = call { current().workspacePeople(workspaceId) }
+    override fun inviteMember(workspaceId: String, email: String, role: String?): InviteResult = call { current().inviteMember(workspaceId, email, role) }
+    override fun resendInvite(workspaceId: String, email: String): InviteResult = call { current().resendInvite(workspaceId, email) }
+    override fun revokeInvite(workspaceId: String, email: String) = call { current().revokeInvite(workspaceId, email) }
     override fun taskDetails(workspaceId: String): List<TaskDetail> = call { current().taskDetails(workspaceId) }
     override fun teams(workspaceId: String): List<TaskTeam> = call { current().teams(workspaceId) }
     override fun tags(workspaceId: String): List<TaskTag> = call { current().tags(workspaceId) }

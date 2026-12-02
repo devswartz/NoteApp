@@ -33,6 +33,7 @@ ICONS = {
     "maximize-2": [], "file-x-corner": [], "image": [], "download": [], "trash": [], "repeat": [], "arrow-left": [],
     "info": [],
     "type": [], "heading-1": [], "heading-2": [], "heading-3": [], "square-check-big": [], "quote": [], "message-square-quote": [], "code-xml": [], "at-sign": [], "pen": [], "eraser": [], "hand": [], "pilcrow": [], "link-2-off": [], "external-link": [],
+    "copy": [], "mail": [], "rotate-cw": [], "user-minus": [],
 }
 # Icons drawn filled as well (the priority flag): ic_<name>_filled.xml
 FILLED = ["flag"]

@@ -119,7 +119,7 @@ class AppViewModel(
     // Settings
 
     override fun openSettings() {
-        _state.update { it.copy(settings = SettingsState(), taskDetailId = null) }
+        _state.update { it.copy(settings = SettingsState(), membersScreen = null, taskDetailId = null) }
     }
 
     override fun openSettingsSection(section: SettingsSection?) {
@@ -211,7 +211,7 @@ class AppViewModel(
     private suspend fun switchTo(id: String) {
         _state.update {
             it.copy(
-                workspaceId = id, tree = null, taskCounts = emptyMap(), tasks = emptyList(), members = emptyList(), details = emptyMap(), teams = emptyList(), tags = emptyList(), quickAdd = null, search = null, taskDetailId = null, treeLoading = true,
+                workspaceId = id, tree = null, taskCounts = emptyMap(), tasks = emptyList(), members = emptyList(), details = emptyMap(), teams = emptyList(), tags = emptyList(), quickAdd = null, search = null, taskDetailId = null, treeLoading = true, membersScreen = null,
                 notebookId = null, phoneNotebookId = null, sectionId = null, pageId = null,
             )
         }
@@ -287,11 +287,11 @@ class AppViewModel(
     // Navigation
 
     override fun selectNotebook(id: String) {
-        _state.update { it.copy(notebookId = id, sectionId = null, pageId = null) }
+        _state.update { it.copy(notebookId = id, sectionId = null, pageId = null, membersScreen = null) }
     }
 
     override fun openPhoneNotebook(id: String) {
-        _state.update { it.copy(tab = Tab.Notes, phoneNotebookId = id, notebookId = id, sectionId = null, pageId = null, settings = null) }
+        _state.update { it.copy(tab = Tab.Notes, phoneNotebookId = id, notebookId = id, sectionId = null, pageId = null, settings = null, membersScreen = null) }
     }
 
     override fun openSection(id: String) {
@@ -301,6 +301,7 @@ class AppViewModel(
             s.copy(
                 tab = Tab.Notes,
                 settings = null,
+                membersScreen = null,
                 sectionId = id,
                 pageId = null,
                 notebookId = section?.notebookId ?: s.notebookId,
@@ -317,6 +318,7 @@ class AppViewModel(
             s.copy(
                 tab = Tab.Notes,
                 settings = null,
+                membersScreen = null,
                 pageId = id,
                 sectionId = page?.sectionId ?: s.sectionId,
                 notebookId = section?.notebookId ?: s.notebookId,
@@ -339,13 +341,13 @@ class AppViewModel(
     }
 
     override fun goNotes() {
-        _state.update { it.copy(tab = Tab.Notes, phoneNotebookId = null, sectionId = null, pageId = null, settings = null) }
+        _state.update { it.copy(tab = Tab.Notes, phoneNotebookId = null, sectionId = null, pageId = null, settings = null, membersScreen = null) }
     }
 
     // Tasks
 
     override fun goTasks() {
-        _state.update { it.copy(tab = Tab.Tasks, settings = null) }
+        _state.update { it.copy(tab = Tab.Tasks, settings = null, membersScreen = null) }
         refreshTasks()
     }
 
@@ -520,6 +522,77 @@ class AppViewModel(
         _state.update { val t = f(it.tasks); it.copy(tasks = t, taskCounts = openTaskCounts(t)) }
     }
 
+    // Members screen
+
+    override fun openMembers() {
+        val ws = _state.value.workspaceId ?: return
+        _state.update { it.copy(membersScreen = MembersState(), settings = null, taskDetailId = null) }
+        viewModelScope.launch {
+            try {
+                val people = blocking { backend.people(ws) }
+                updateMembers(ws) { it.copy(people = people) }
+            } catch (e: Exception) {
+                membersFailed(ws, e, "Could not load the members.")
+            }
+        }
+    }
+
+    override fun closeMembers() {
+        _state.update { it.copy(membersScreen = null) }
+    }
+
+    override fun inviteMember(email: String, role: String) = peopleCall("Could not send the invite.") { ws ->
+        val to = email.trim().lowercase()
+        val r = blocking { backend.inviteMember(ws, to, role) }
+        val people = blocking { backend.people(ws) }
+        updateMembers(ws) { it.copy(people = people, busy = false, links = it.links.withLink(to, r.inviteUrl), linkFor = if (r.inviteUrl != null) to else null, sent = it.sent + 1) }
+        _state.update { it.copy(notice = MemberRules.invitedToast(r, to)) }
+    }
+
+    override fun resendInvite(email: String) = peopleCall("Could not send the invite.") { ws ->
+        val r = blocking { backend.resendInvite(ws, email) }
+        val people = blocking { backend.people(ws) }
+        updateMembers(ws) { it.copy(people = people, busy = false, links = it.links.withLink(email, r.inviteUrl), linkFor = if (r.inviteUrl != null) email else it.linkFor) }
+        _state.update { it.copy(notice = MemberRules.resentToast(r, email)) }
+    }
+
+    override fun revokeInvite(email: String) = peopleCall("Could not cancel the invite.") { ws ->
+        blocking { backend.revokeInvite(ws, email) }
+        val people = blocking { backend.people(ws) }
+        updateMembers(ws) { it.copy(people = people, busy = false, links = it.links - email, linkFor = it.linkFor?.takeIf { f -> f != email }) }
+    }
+
+    private fun Map<String, String>.withLink(email: String, url: String?) = if (url == null) this - email else this + (email to url)
+
+    /** Run one Members write: marks the screen busy, the [call] ends it with the new people; failures show on the screen. */
+    private fun peopleCall(failure: String, call: suspend (workspaceId: String) -> Unit) {
+        val s = _state.value
+        val ws = s.workspaceId ?: return
+        val screen = s.membersScreen
+        if (screen == null || screen.busy) return
+        updateMembers(ws) { it.copy(busy = true, error = null) }
+        viewModelScope.launch {
+            try {
+                call(ws)
+            } catch (e: Exception) {
+                membersFailed(ws, e, failure)
+            }
+        }
+    }
+
+    private fun updateMembers(ws: String, f: (MembersState) -> MembersState) {
+        _state.update { s -> val m = s.membersScreen; if (m != null && s.workspaceId == ws) s.copy(membersScreen = f(m)) else s }
+    }
+
+    private fun membersFailed(ws: String, e: Exception, failure: String) {
+        if (e is BackendError.SignedOut) return expire()
+        val message = when (e) {
+            is BackendError.Offline -> "You're offline."
+            is BackendError.Other -> e.message?.takeIf { it.isNotBlank() } ?: failure
+            else -> failure
+        }
+        updateMembers(ws) { it.copy(busy = false, error = message) }
+    }
     // The open page
 
     private suspend fun openPageHandle(id: String?) {
