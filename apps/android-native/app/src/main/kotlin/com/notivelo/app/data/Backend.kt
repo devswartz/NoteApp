@@ -235,6 +235,9 @@ interface Backend {
     fun deleteForever(workspaceId: String, kind: com.notivelo.core.TrashKind, id: String) {}
     fun emptyTrash(workspaceId: String): Int = 0
 
+    /** A page in the Trash read without opening it live (the core's `pageDocument`, then `readPage`). */
+    fun trashedPage(pageId: String): PageInfo = throw BackendError.Other("The Trash is not available.")
+
     // Teams and tags
     fun createTeam(workspaceId: String, name: String, color: String?, parentId: String?, memberIds: List<String>): com.notivelo.core.TaskTeam = throw BackendError.Other("Teams are not available.")
     fun renameTeam(teamId: String, name: String): com.notivelo.core.TaskTeam = throw BackendError.Other("Teams are not available.")
@@ -590,6 +593,7 @@ class CoreBackend(private val storePath: String) : Backend {
 
     override fun trash(workspaceId: String): List<com.notivelo.core.TrashEntry> = call { current().trash(workspaceId) }
     override fun restoreFromTrash(workspaceId: String, kind: com.notivelo.core.TrashKind, id: String): String? = call { current().restoreFromTrash(workspaceId, kind, id) }
+    override fun trashedPage(pageId: String): PageInfo = call { readPage(current().pageDocument(pageId)) }
     override fun deleteForever(workspaceId: String, kind: com.notivelo.core.TrashKind, id: String) = call { current().deleteForever(workspaceId, kind, id) }
     override fun emptyTrash(workspaceId: String): Int = call { current().emptyTrash(workspaceId).toInt() }
 

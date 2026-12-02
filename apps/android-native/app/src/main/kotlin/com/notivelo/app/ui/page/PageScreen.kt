@@ -189,6 +189,32 @@ fun PageScreen(
     }
 }
 
+/** A page drawn from its saved document with nothing to edit (a page in the Trash): the live page's canvas with no pen, no box editing and no picker. */
+@Composable
+internal fun ReadOnlyCanvas(state: AppState, meta: PageMeta, info: com.notivelo.core.PageInfo, phone: Boolean, scrollPx: Int = 0) {
+    val p = LocalPagePalette.current
+    val today = LocalToday.current
+    val media = LocalMedia.current
+    val tint = info.settings.color
+    val page = if (tint == "none") p else PagePalettes.tinted(p, tint)
+    val env = remember(page, phone, state.tasks, state.tree, today, media) {
+        PageEnv(
+            palette = page, phone = phone, tasks = state.tasks.associateBy { it.id },
+            pageTitles = state.otherPageTitles + (state.tree?.pages?.associate { it.id to it.title.ifEmpty { "Untitled" } } ?: emptyMap()),
+            meId = state.user?.id, meName = state.user?.name ?: "", meColor = state.user?.color ?: "#6366f1", today = today, media = media,
+        )
+    }
+    val boxes = PageLayout.withDefault(info.boxes, info.content)
+    val closed = InkSettings()
+    CompositionLocalProvider(LocalPageActions provides com.notivelo.app.data.NoActions, LocalEditContext provides EditContext(null, emptyList(), emptyList(), info), LocalBoxSelection provides null) {
+        Box(Modifier.fillMaxSize().background(page.bg)) {
+            val sub = "In the Trash"
+            if (phone) PhoneCanvas(meta, sub, boxes, info.content, emptyList(), info.settings.rules, env, scrollPx, null, false, closed, 0, null)
+            else TabletCanvas(meta, sub, boxes, info.content, emptyList(), info.settings.rules, env, scrollPx, BoxGeom.ruled(info.settings.rules), 0, closed, null)
+        }
+    }
+}
+
 @Composable
 private fun pagePalette(state: AppState): Palette = LocalPagePalette.current
 

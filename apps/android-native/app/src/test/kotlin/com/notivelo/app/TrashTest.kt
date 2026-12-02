@@ -40,6 +40,7 @@ class TrashBackend(val base: FakeBackend = FakeBackend()) : Backend by base {
     )
     var movedTo: String? = null
     var failRestore: BackendError? = null
+    var readFails = false
     val calls = mutableListOf<String>()
 
     override fun trash(workspaceId: String): List<TrashEntry> = entries.toList()
@@ -49,6 +50,12 @@ class TrashBackend(val base: FakeBackend = FakeBackend()) : Backend by base {
         failRestore?.let { throw it }
         entries.removeAll { it.id == id }
         return movedTo
+    }
+
+    override fun trashedPage(pageId: String): com.notivelo.core.PageInfo {
+        calls += "read:$pageId"
+        if (readFails) throw BackendError.Other("This page can’t be read.")
+        return com.notivelo.app.look.LookPage(emptyList(), emptyList()).info()
     }
 
     override fun deleteForever(workspaceId: String, kind: TrashKind, id: String) {
@@ -151,5 +158,67 @@ class TrashTest {
         assertEquals(0, m.state.value.account.trash.entries.size)
         assertEquals("Deleted 2 items forever", m.state.value.notice)
         assertEquals(listOf("forever:PAGE:p1", "empty"), backend.calls)
+    }
+
+    private fun inTrash(): AppViewModel {
+        val m = model()
+        m.account.openWorkspaceSettings(com.notivelo.app.data.SettingsSection.Trash)
+        return m
+    }
+
+    @Test
+    fun aTrashedPageOpensReadOnlyAndBackLeadsToTheList() {
+        val m = inTrash()
+        m.account.openTrashedPage("p1", "Old plan")
+        val t = m.state.value.settings?.trashedPage
+        assertEquals("p1", t?.id)
+        assertEquals("Old plan", t?.title)
+        assertTrue(t?.info != null)
+        assertEquals(listOf("read:p1"), backend.calls)
+        m.settingsBack()
+        assertNull(m.state.value.settings?.trashedPage)
+        assertEquals(com.notivelo.app.data.SettingsSection.Trash, m.state.value.settings?.section)
+    }
+
+    @Test
+    fun aPageThatCannotBeReadSaysSo() {
+        backend.readFails = true
+        val m = inTrash()
+        m.account.openTrashedPage("p1", " ")
+        val t = m.state.value.settings?.trashedPage
+        assertEquals("Untitled", t?.title)
+        assertNull(t?.info)
+        assertEquals("This page can’t be read.", t?.failed)
+    }
+
+    @Test
+    fun restoringATrashedPageOpensItEditable() {
+        backend.movedTo = "Inbox"
+        val m = inTrash()
+        m.account.openTrashedPage("p1", "Old plan")
+        m.account.restoreTrashedPage()
+        assertTrue(backend.calls.contains("restore:PAGE:p1"))
+        val s = m.state.value
+        assertNull(s.settings)
+        assertEquals("p1", s.pageId)
+        assertEquals("Restored to Inbox", s.notice)
+    }
+
+    @Test
+    fun aRefusedRestoreKeepsThePageOpen() {
+        backend.failRestore = BackendError.Other("Its notebook is in the Trash too.")
+        val m = inTrash()
+        m.account.openTrashedPage("p1", "Old plan")
+        m.account.restoreTrashedPage()
+        val s = m.state.value
+        assertEquals(false, s.settings?.trashedPage?.restoring)
+        assertEquals("Its notebook is in the Trash too.", s.notice)
+        assertNull(s.pageId)
+    }
+
+    @Test
+    fun viewersGetNoRestoreButton() {
+        assertTrue(com.notivelo.app.ui.page.canRestoreTrashed("member"))
+        assertFalse(com.notivelo.app.ui.page.canRestoreTrashed("viewer"))
     }
 }

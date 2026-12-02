@@ -16,6 +16,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
+import com.notivelo.app.ui.tappable
 import androidx.compose.ui.unit.dp
 import com.notivelo.app.data.AppState
 import com.notivelo.app.data.ShellActions
@@ -78,7 +80,11 @@ fun TrashSection(state: AppState, actions: ShellActions) {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp), verticalAlignment = Alignment.Top) {
                     LIcon(icon(e.kind), 18.dp, p.textMuted, Modifier.padding(top = 1.dp))
                     Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        WText(TrashRules.title(e), 14f * k, p.text, weight = 500, lineHeight = 1.3f)
+                        val open = e.kind == TrashKind.PAGE
+                        WText(
+                            TrashRules.title(e), 14f * k, if (open) p.accent else p.text, weight = 500, lineHeight = 1.3f,
+                            modifier = if (open) Modifier.testTag("trash-open").tappable { actions.account.openTrashedPage(e.id, e.name) } else Modifier,
+                        )
                         WText(TrashRules.describe(e, now), 13f * k, p.textMuted, lineHeight = 1.4f, maxLines = 4)
                     }
                 }

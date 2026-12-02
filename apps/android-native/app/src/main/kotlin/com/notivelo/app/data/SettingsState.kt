@@ -34,6 +34,18 @@ data class SettingsState(
     /** The workspace's settings (its Workspace group) rather than the personal ones. */
     val workspace: Boolean = false,
     val saving: Boolean = false,
+    /** A page from the Trash opened read-only (Workspace settings > Trash), over the section. */
+    val trashedPage: TrashedPage? = null,
+)
+
+/** A trashed page being read: [info] once the core has read its saved document, [failed] when it could not be read. */
+@Immutable
+data class TrashedPage(
+    val id: String,
+    val title: String,
+    val info: com.notivelo.core.PageInfo? = null,
+    val failed: String? = null,
+    val restoring: Boolean = false,
 )
 
 /** The avatar colours the web offers (`COLORS` in shared/config.ts). */

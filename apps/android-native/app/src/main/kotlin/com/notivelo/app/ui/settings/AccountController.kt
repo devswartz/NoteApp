@@ -298,6 +298,9 @@ class AccountController(
     override fun restoreFromTrash(entry: com.notivelo.core.TrashEntry) = trashCalls.restore(entry)
     override fun deleteForever(entry: com.notivelo.core.TrashEntry) = trashCalls.deleteForever(entry)
     override fun emptyTrash() = trashCalls.empty()
+    override fun openTrashedPage(id: String, title: String) = trashCalls.openPage(id, title)
+    override fun closeTrashedPage() = trashCalls.closePage()
+    override fun restoreTrashedPage() = trashCalls.restorePage()
 
     private val activityCalls = com.notivelo.app.ui.workspace.ActivityCalls(this)
     override fun loadActivity() = activityCalls.load()

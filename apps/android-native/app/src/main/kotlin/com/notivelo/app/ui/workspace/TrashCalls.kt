@@ -1,6 +1,8 @@
 package com.notivelo.app.ui.workspace
 
 import androidx.compose.runtime.Immutable
+import com.notivelo.app.data.BackendError
+import com.notivelo.app.data.TrashedPage
 import com.notivelo.app.ui.settings.AccountController
 import com.notivelo.core.TrashEntry
 import com.notivelo.core.TrashKind
@@ -96,6 +98,42 @@ internal class TrashCalls(private val c: AccountController, private val onTreeCh
         var movedTo: String? = null
         write(TrashRules.key(e), "Could not restore it.", { ws -> movedTo = c.backend.restoreFromTrash(ws, e.kind, e.id) }) {
             c.state.update { it.copy(notice = TrashRules.restoredToast(movedTo)) }
+            onTreeChanged()
+        }
+    }
+
+    private fun trashed(f: (TrashedPage) -> TrashedPage) = c.state.update { s ->
+        val open = s.settings ?: return@update s
+        val t = open.trashedPage ?: return@update s
+        s.copy(settings = open.copy(trashedPage = f(t)))
+    }
+
+    /** Read a trashed page without a live connection; the screen shows it under the Trash banner. */
+    fun openPage(id: String, title: String) {
+        c.state.update { s -> s.settings?.let { s.copy(settings = it.copy(trashedPage = TrashedPage(id, title.ifBlank { "Untitled" }))) } ?: s }
+        c.run(
+            "This page can’t be read.", { c.backend.trashedPage(id) },
+            onError = { e -> trashed { if (it.id == id) it.copy(failed = (e as? BackendError.Other)?.message?.takeIf { m -> m.isNotBlank() } ?: "This page can’t be read.") else it } },
+        ) { info -> trashed { if (it.id == id) it.copy(info = info) else it } }
+    }
+
+    fun closePage() = c.state.update { s -> s.settings?.let { s.copy(settings = it.copy(trashedPage = null)) } ?: s }
+
+    /** Put the page back (the server says no while its notebook is in the Trash too) and open it. */
+    fun restorePage() {
+        val t = c.state.value.settings?.trashedPage ?: return
+        val ws = workspaceId() ?: return
+        if (t.restoring) return
+        trashed { it.copy(restoring = true) }
+        var movedTo: String? = null
+        c.run(
+            "Could not restore it.", { movedTo = c.backend.restoreFromTrash(ws, TrashKind.PAGE, t.id) },
+            onError = { e ->
+                trashed { it.copy(restoring = false) }
+                c.fail(e, "Could not restore it.")
+            },
+        ) {
+            c.state.update { s -> s.copy(notice = TrashRules.restoredToast(movedTo), settings = null, tab = com.notivelo.app.data.Tab.Notes, pageId = t.id) }
             onTreeChanged()
         }
     }

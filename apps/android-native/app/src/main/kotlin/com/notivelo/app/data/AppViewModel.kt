@@ -181,6 +181,7 @@ class AppViewModel(
     override fun settingsBack() {
         _state.update { s ->
             val open = s.settings ?: return@update s
+            if (open.trashedPage != null) return@update s.copy(settings = open.copy(trashedPage = null))
             s.copy(settings = if (open.section != null) open.copy(section = null) else null)
         }
     }

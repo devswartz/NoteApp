@@ -61,6 +61,11 @@ interface AccountActions {
     fun deleteForever(entry: com.notivelo.core.TrashEntry) {}
     fun emptyTrash() {}
 
+    /** A trashed page read-only (Trash > the page's name): open, back to the list, Restore. */
+    fun openTrashedPage(id: String, title: String) {}
+    fun closeTrashedPage() {}
+    fun restoreTrashedPage() {}
+
     /** The workspace activity feed: the newest page, older ones. */
     fun loadActivity() {}
     fun loadOlderActivity() {}
