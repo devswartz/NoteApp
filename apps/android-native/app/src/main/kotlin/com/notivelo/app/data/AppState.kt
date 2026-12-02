@@ -104,6 +104,18 @@ data class AppState(
     val settings: SettingsState? = null,
     /** The workspace's Members screen (people, invites), when open. */
     val membersScreen: MembersState? = null,
+    /** The Calendar view: month or week, the day shown, whose tasks, Status. */
+    val calendar: CalendarState = CalendarState(),
+    /** How the task views are filtered, sorted and grouped (kept while the app runs). */
+    val taskView: com.notivelo.app.ui.tasks.TaskView = com.notivelo.app.ui.tasks.TaskView(),
+    /** Saved views of All tasks (own and shared), and the one All tasks was opened from. */
+    val savedViews: List<com.notivelo.core.TaskViewInfo> = emptyList(),
+    val openViewId: String? = null,
+    /** Task rows picked for the bulk bar; the toast of the last bulk write, which offers Undo. */
+    val selection: Set<String> = emptySet(),
+    val undoLabel: String? = null,
+    /** Your reminders per task, read when its detail opens. */
+    val reminders: Map<String, List<com.notivelo.core.TaskReminder>> = emptyMap(),
 ) {
     val workspace: Workspace? get() = workspaces.firstOrNull { it.id == workspaceId }
 }
@@ -199,6 +211,36 @@ interface ShellActions {
 
     /** Profile: save the name and avatar colour. */
     fun saveProfile(name: String, color: String) {}
+
+    /** The Calendar tab / rail button, and the calendar's day, mode and filters. */
+    fun goCalendar() {}
+    fun setCalendar(calendar: CalendarState) {}
+
+    /** The task views' filters, sort and group. */
+    fun setTaskView(view: com.notivelo.app.ui.tasks.TaskView) {}
+
+    /** Saved views: open one in All tasks, save the current filters as a new one, overwrite one with them, delete one. */
+    fun openSavedView(id: String) {}
+    fun saveView(name: String, shared: Boolean) {}
+    fun updateSavedView(id: String) {}
+    fun deleteSavedView(id: String) {}
+
+    /** Bulk select: pick or unpick a row, clear; write every picked task (one Undo), delete them; the Undo toast. */
+    fun toggleSelect(id: String) {}
+    fun clearSelection() {}
+    fun bulkUpdate(changes: TaskChanges, label: String) {}
+    fun bulkDelete() {}
+    fun undoBulk() {}
+    fun clearUndo() {}
+
+    /** The task detail's Reminders (read, add N minutes before the due time, remove) and "Create tag" (made and put on the task). */
+    fun loadReminders(taskId: String) {}
+    fun addReminder(taskId: String, minutesBefore: Int) {}
+    fun deleteReminder(taskId: String, reminderId: String) {}
+    fun createTag(taskId: String, name: String) {}
+
+    /** Quick add with its chips: the line (parsed by the core), the chips' date, and what the other chips set. */
+    fun addQuickTaskWith(text: String, dueDate: String?, extras: com.notivelo.app.ui.tasks.QuickExtras) {}
 }
 
 object NoActions : ShellActions

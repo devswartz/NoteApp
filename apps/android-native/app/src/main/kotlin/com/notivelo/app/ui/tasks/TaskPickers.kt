@@ -127,7 +127,7 @@ fun TeamPicker(teams: List<TaskTeam>, current: String?, onPick: (String?) -> Uni
 }
 
 @Composable
-fun TagPicker(state: AppState, current: List<String>, onChange: (List<String>) -> Unit, onDismiss: () -> Unit) {
+fun TagPicker(state: AppState, current: List<String>, onChange: (List<String>) -> Unit, onDismiss: () -> Unit, onCreate: ((String) -> Unit)? = null) {
     val p = pal()
     PickerDialog("Tags", onDismiss) {
         if (state.tags.isEmpty()) WText("No tags in this workspace yet.", 14f, p.textMuted, Modifier.padding(horizontal = 16.dp, vertical = 12.dp), lineHeight = 1.4f)
@@ -137,6 +137,7 @@ fun TagPicker(state: AppState, current: List<String>, onChange: (List<String>) -
                 Box(Modifier.size(9.dp).background(parseHex(t.color), CircleShape))
             }
         }
+        if (onCreate != null) CreateTagRow(onCreate)
     }
 }
 

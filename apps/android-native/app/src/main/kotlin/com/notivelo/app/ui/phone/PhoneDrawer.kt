@@ -76,6 +76,8 @@ fun PhoneDrawer(
             Spacer(Modifier.height(8.5.dp))
             if (state.tab == com.notivelo.app.data.Tab.Tasks) {
                 com.notivelo.app.ui.tasks.TasksPanel(state, actions, onNotYet, onPicked = onClose)
+            } else if (state.tab == com.notivelo.app.data.Tab.Calendar) {
+                com.notivelo.app.ui.calendar.CalendarPanel(state, actions, onPicked = onClose) { com.notivelo.app.ui.calendar.CalendarPhoneFilters(state, actions) }
             } else if (notebook == null || index == null) {
                 NoNotebooks(onNotYet)
             } else {

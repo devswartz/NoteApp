@@ -63,7 +63,7 @@ import com.notivelo.app.ui.tappable
 import com.notivelo.core.TaskChanges
 
 /** What a property row opens. */
-private enum class Picking { Assignee, Team, Tags, Due, Time, Priority, Repeat }
+private enum class Picking { Assignee, Team, Tags, Due, Time, Priority, Repeat, Reminder }
 
 /**
  * A task's detail (the web's task sheet): the head with the page it is on, Delete and Close, the title with its circle, the
@@ -178,7 +178,14 @@ fun TaskDetailContent(state: AppState, actions: ShellActions, phone: Boolean, mo
             Prop(Ic.repeat, "Repeat", phone, { picking = Picking.Repeat }) {
                 WText(TaskEdit.describeRepeat(detail?.recurrence), fs, if (detail?.recurrence == null) p.textMuted else p.text, lineHeight = 1.3f)
             }
-            Prop(Ic.bell, "Reminders", phone, null) {
+            androidx.compose.runtime.LaunchedEffect(task.id) { actions.loadReminders(task.id) }
+            for (r in state.reminders[task.id].orEmpty()) {
+                Prop(Ic.bell, "Reminder", phone, null) {
+                    WText(ReminderWords.describe(r), fs, p.text, lineHeight = 1.3f)
+                    Box(Modifier.size(32.dp).tappable { actions.deleteReminder(task.id, r.id) }, contentAlignment = Alignment.Center) { LIcon(Ic.x, 14.dp, p.text2) }
+                }
+            }
+            Prop(Ic.bell, "Reminders", phone, { picking = Picking.Reminder }) {
                 LIcon(Ic.plus, 14.dp, p.text2)
                 WText("Add reminder", if (phone) 15f else 13f, p.text2, weight = 600, lineHeight = 1.3f)
             }
@@ -237,7 +244,11 @@ fun TaskDetailContent(state: AppState, actions: ShellActions, phone: Boolean, mo
     when (picking) {
         Picking.Assignee -> AssigneePicker(state, task.assigneeId, { id -> edit(if (id == null) TaskChanges(clearAssignee = true) else TaskChanges(assigneeId = id)) }, { picking = null })
         Picking.Team -> TeamPicker(state.teams, detail?.teamId, { id -> edit(if (id == null) TaskChanges(clearTeam = true) else TaskChanges(teamId = id)) }, { picking = null })
-        Picking.Tags -> TagPicker(state, task.tagIds, { ids -> actions.updateTask(task.id, TaskChanges(tagIds = ids)) }, { picking = null })
+        Picking.Tags -> TagPicker(state, task.tagIds, { ids -> actions.updateTask(task.id, TaskChanges(tagIds = ids)) }, { picking = null }) { name -> actions.createTag(task.id, name) }
+        Picking.Reminder -> ReminderPicker(task.dueDate != null, { minutes ->
+            picking = null
+            actions.addReminder(task.id, minutes)
+        }) { picking = null }
         Picking.Due -> DuePicker(task.dueDate, today, { d -> edit(if (d == null) TaskChanges(clearDueDate = true, clearDueTime = true) else TaskChanges(dueDate = d.toString())) }, { picking = null })
         Picking.Time -> TimePicker(task.dueTime, { t -> edit(if (t == null) TaskChanges(clearDueTime = true) else TaskChanges(dueTime = t)) }, { picking = null })
         Picking.Priority -> PriorityPicker(priority, { n -> edit(TaskChanges(priority = n.toUByte())) }, { picking = null })

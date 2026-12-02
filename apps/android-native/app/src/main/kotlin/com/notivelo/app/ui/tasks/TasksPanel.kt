@@ -63,6 +63,7 @@ fun TasksPanel(state: AppState, actions: ShellActions, onNotYet: (String) -> Uni
                             TaskList.My -> Ic.inbox
                             TaskList.Upcoming -> Ic.calendarRange
                             TaskList.All -> Ic.listChecks
+                            TaskList.Team -> Ic.users
                         },
                         16.dp, if (active) p.accent else p.text2,
                     )
@@ -81,14 +82,7 @@ fun TasksPanel(state: AppState, actions: ShellActions, onNotYet: (String) -> Uni
             }
             Box(Modifier.height(16.dp))
             WText("VIEWS", 11.5f, p.textMuted, Modifier.padding(start = 10.dp).height(26.dp).padding(top = 5.dp), weight = 600, tracking = 0.04f)
-            Row(
-                Modifier.fillMaxWidth().height(32.dp).tappable { onNotYet("Saved views") }.padding(horizontal = 10.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                LIcon(Ic.plus, 16.dp, p.text2)
-                WText("New view", 14f, p.text2, weight = 500, lineHeight = 1.3f)
-            }
+            SavedViewRows(state, actions, onPicked)
         }
     }
 }

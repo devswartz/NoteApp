@@ -13,6 +13,7 @@ enum class TaskList(val title: String, val subtitle: String) {
     My("My Tasks", "Everything assigned to you — from every page."),
     Upcoming("Upcoming", "What’s coming up over the next two weeks."),
     All("All tasks", "Every task in the workspace. Filter by status, sort and group."),
+    Team("Team", "Who’s working on what across the workspace."),
 }
 
 /** The bottom tabs (phone) and rail buttons (tablet). */
@@ -86,11 +87,12 @@ class TaskBuckets(
         TaskList.My -> mine
         TaskList.Upcoming -> (if (everyone) open else mine).filter { t -> Due.days(t.dueDate, today)?.let { it <= 14 } ?: false }
         TaskList.All -> open
+        TaskList.Team -> open
     }
 
     /** The count beside a view in the sidebar (All has none). */
     fun count(l: TaskList): Int = when (l) {
-        TaskList.All -> 0
+        TaskList.All, TaskList.Team -> 0
         // The sidebar counts what is still ahead (tomorrow to two weeks), not what is overdue or due today.
         TaskList.Upcoming -> mine.count { t -> Due.days(t.dueDate, today)?.let { it in 1..14 } ?: false }
         else -> list(l).size

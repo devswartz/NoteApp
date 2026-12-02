@@ -86,6 +86,10 @@ fun TabletShell(
                         Column(Modifier.width(217.dp).fillMaxHeight().background(p.bgSidebar).rightRule(p.border)) {
                             TasksPanel(state, actions, notYet)
                         }
+                    } else if (state.tab == Tab.Calendar) {
+                        Column(Modifier.width(217.dp).fillMaxHeight().background(p.bgSidebar).rightRule(p.border)) {
+                            com.notivelo.app.ui.calendar.CalendarPanel(state, actions)
+                        }
                     } else {
                         TabletSidebar(state, index, actions, notYet)
                     }
@@ -131,7 +135,7 @@ private fun Rail(
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             RailButton("Notes", Ic.bookOpen, active = state.tab == Tab.Notes) { actions.goNotes() }
             RailButton("Tasks", Ic.listChecks, active = state.tab == Tab.Tasks) { actions.goTasks() }
-            RailButton("Calendar", Ic.calendarDays, active = false) { onNotYet("Calendar") }
+            RailButton("Calendar", Ic.calendarDays, active = state.tab == Tab.Calendar) { actions.goCalendar() }
         }
         Spacer(Modifier.weight(1f))
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
@@ -279,6 +283,7 @@ private fun TabletMain(
         state.settings != null -> SettingsScreen(state, actions, phone = false)
         state.membersScreen != null -> com.notivelo.app.ui.workspace.WorkspaceMembersScreen(state, actions, phone = false)
         state.tab == Tab.Tasks -> TasksScreen(state, actions, phone = false, onNotYet = onNotYet)
+        state.tab == Tab.Calendar -> com.notivelo.app.ui.calendar.CalendarScreen(state, actions, phone = false)
         page != null && index != null -> PageScreen(state, page, index, phone = false, scrollPx = scrollPx)
         section != null && index != null && index.pages(section).isEmpty() && index.sections(section).isEmpty() ->
             EmptySection(section, onNotYet)

@@ -230,7 +230,7 @@ object LookData {
     )
 
     private val taskStates = mapOf(
-        "tasks-today" to TaskList.Today, "tasks-upcoming" to TaskList.Upcoming, "tasks-my" to TaskList.My, "tasks-all" to TaskList.All,
+        "tasks-today" to TaskList.Today, "tasks-upcoming" to TaskList.Upcoming, "tasks-my" to TaskList.My, "tasks-all" to TaskList.All, "tasks-team" to TaskList.Team,
     )
 
     /** How far the `-2` references are scrolled (px at the shot's density; refined against the references). */
@@ -254,6 +254,11 @@ object LookData {
             return LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = list) }, mode, sidebar = null)
         }
         return when (name) {
+            "quick-add" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.Today, quickAdd = com.notivelo.app.data.QuickAddState()) }, mode, sidebar = null)
+            "tasks-bulk" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.Today, selection = setOf("t-review", "t-notes")) }, mode, sidebar = null)
+            "tasks-undo" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.Today, undoLabel = "Task completed") }, mode, sidebar = null)
+            "tasks-calendar" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Calendar) }, mode, sidebar = null)
+            "calendar-week" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Calendar, calendar = com.notivelo.app.data.CalendarState(mode = com.notivelo.app.data.CalendarMode.Week)) }, mode, sidebar = null)
             "empty-tasks-today" -> LookScene(signedIn("empty-space", emptyTree, emptyMap()) { copy(tab = Tab.Tasks, taskList = TaskList.Today) }, mode, sidebar = null)
             "empty-tasks-all" -> LookScene(signedIn("empty-space", emptyTree, emptyMap()) { copy(tab = Tab.Tasks, taskList = TaskList.All) }, mode, sidebar = null)
             "task-detail" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.My, taskDetailId = "t-review") }, mode, sidebar = null)

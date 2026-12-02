@@ -253,6 +253,7 @@ class AppViewModel(
             _state.update { if (it.workspaceId == ws) it.copy(tags = t) else it }
         } catch (e: BackendError) {
         }
+        loadSavedViews(ws)
         loadMembers(ws)
     }
 
@@ -359,6 +360,194 @@ class AppViewModel(
         _state.update { it.copy(everyone = everyone) }
     }
 
+    // Calendar
+
+    override fun goCalendar() {
+        _state.update { it.copy(tab = Tab.Calendar, settings = null, membersScreen = null) }
+        refreshTasks()
+    }
+
+    override fun setCalendar(calendar: CalendarState) {
+        _state.update { it.copy(calendar = calendar) }
+    }
+
+    override fun setTaskView(view: com.notivelo.app.ui.tasks.TaskView) {
+        _state.update { it.copy(taskView = view) }
+    }
+
+    // Bulk select
+
+    private var undoSteps: List<Pair<String, TaskChanges>> = emptyList()
+
+    override fun toggleSelect(id: String) {
+        _state.update { it.copy(selection = if (id in it.selection) it.selection - id else it.selection + id) }
+    }
+
+    override fun clearSelection() {
+        _state.update { it.copy(selection = emptySet()) }
+    }
+
+    override fun bulkUpdate(changes: TaskChanges, label: String) {
+        val s = _state.value
+        val ids = com.notivelo.app.ui.tasks.BulkUndo.selectable(s)
+        if (ids.isEmpty()) return
+        undoSteps = ids.mapNotNull { id -> s.tasks.firstOrNull { it.id == id }?.let { id to com.notivelo.app.ui.tasks.BulkUndo.reverse(it, changes) } }
+        _state.update { it.copy(selection = emptySet(), undoLabel = com.notivelo.app.ui.tasks.BulkUndo.label(label, ids.size)) }
+        for (id in ids) updateTask(id, changes)
+    }
+
+    override fun bulkDelete() {
+        val ids = com.notivelo.app.ui.tasks.BulkUndo.selectable(_state.value)
+        _state.update { it.copy(selection = emptySet()) }
+        for (id in ids) deleteTask(id)
+    }
+
+    override fun undoBulk() {
+        val steps = undoSteps
+        undoSteps = emptyList()
+        _state.update { it.copy(undoLabel = null) }
+        for ((id, c) in steps) updateTask(id, c)
+    }
+
+    override fun clearUndo() {
+        undoSteps = emptyList()
+        _state.update { it.copy(undoLabel = null) }
+    }
+
+    override fun addQuickTaskWith(text: String, dueDate: String?, extras: com.notivelo.app.ui.tasks.QuickExtras) {
+        val s = _state.value
+        val ws = s.workspaceId ?: return
+        val me = s.user?.id ?: return
+        if (text.isBlank()) return
+        viewModelScope.launch {
+            try {
+                val made = blocking { backend.quickAdd(ws, text.trim(), today().toString(), me, dueDate, null) }
+                _state.update { it.copy(quickAdd = null) }
+                if (_state.value.workspaceId == ws) setTasks { list -> list + made }
+                extras.changesFor(made)?.let { updateTask(made.id, it) }
+                loadTaskExtras(ws)
+            } catch (e: BackendError) {
+                _state.update { it.copy(quickAdd = null, notice = "Could not add the task.") }
+            }
+        }
+    }
+
+    // Reminders and new tags (task detail)
+
+    override fun loadReminders(taskId: String) {
+        viewModelScope.launch {
+            try {
+                val list = blocking { backend.taskReminders(taskId) }
+                _state.update { it.copy(reminders = it.reminders + (taskId to list)) }
+            } catch (e: BackendError) {
+            }
+        }
+    }
+
+    override fun addReminder(taskId: String, minutesBefore: Int) {
+        viewModelScope.launch {
+            try {
+                val made = blocking { backend.addReminder(taskId, com.notivelo.core.ReminderSpec.Before(minutesBefore.toUInt())) }
+                _state.update { it.copy(reminders = it.reminders + (taskId to (it.reminders[taskId].orEmpty() + made))) }
+            } catch (e: BackendError) {
+                _state.update { it.copy(notice = "Could not add the reminder.") }
+            }
+        }
+    }
+
+    override fun deleteReminder(taskId: String, reminderId: String) {
+        val before = _state.value.reminders[taskId].orEmpty()
+        _state.update { it.copy(reminders = it.reminders + (taskId to before.filter { r -> r.id != reminderId })) }
+        viewModelScope.launch {
+            try {
+                blocking { backend.deleteReminder(reminderId) }
+            } catch (e: BackendError) {
+                _state.update { it.copy(reminders = it.reminders + (taskId to before), notice = "Could not remove the reminder.") }
+            }
+        }
+    }
+
+    override fun createTag(taskId: String, name: String) {
+        val s = _state.value
+        val ws = s.workspaceId ?: return
+        val clean = name.trim().removePrefix("#").trim()
+        if (clean.isEmpty()) return
+        val existing = s.tags.firstOrNull { it.name.equals(clean, ignoreCase = true) }
+        val task = s.tasks.firstOrNull { it.id == taskId } ?: return
+        if (existing != null) {
+            if (existing.id !in task.tagIds) updateTask(taskId, TaskChanges(tagIds = task.tagIds + existing.id))
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val tag = blocking { backend.createTag(ws, clean, com.notivelo.app.ui.tasks.TagColors.next(s.tags.size)) }
+                _state.update { if (it.workspaceId == ws) it.copy(tags = it.tags + tag) else it }
+                val now = _state.value.tasks.firstOrNull { it.id == taskId } ?: return@launch
+                updateTask(taskId, TaskChanges(tagIds = now.tagIds + tag.id))
+            } catch (e: BackendError) {
+                _state.update { it.copy(notice = "Could not create the tag.") }
+            }
+        }
+    }
+
+    // Saved views
+
+    private suspend fun loadSavedViews(ws: String) {
+        try {
+            val views = blocking { backend.taskViews(ws) }.sortedBy { it.position }
+            _state.update { if (it.workspaceId == ws) it.copy(savedViews = views) else it }
+        } catch (e: BackendError) {
+        }
+    }
+
+    override fun openSavedView(id: String) {
+        val v = _state.value.savedViews.firstOrNull { it.id == id } ?: return
+        _state.update {
+            it.copy(tab = Tab.Tasks, taskList = TaskList.All, openViewId = id, settings = null, membersScreen = null,
+                taskView = com.notivelo.app.ui.tasks.ViewQuery.decode(v.queryJson, it.taskView))
+        }
+    }
+
+    override fun saveView(name: String, shared: Boolean) {
+        val s = _state.value
+        val ws = s.workspaceId ?: return
+        if (name.isBlank()) return
+        val query = com.notivelo.app.ui.tasks.ViewQuery.encode(s.taskView)
+        viewModelScope.launch {
+            try {
+                val made = blocking { backend.createTaskView(ws, name.trim().take(60), query, shared) }
+                _state.update { if (it.workspaceId == ws) it.copy(savedViews = it.savedViews + made, openViewId = made.id, tab = Tab.Tasks, taskList = TaskList.All) else it }
+            } catch (e: BackendError) {
+                _state.update { it.copy(notice = "Could not save the view.") }
+            }
+        }
+    }
+
+    override fun updateSavedView(id: String) {
+        val query = com.notivelo.app.ui.tasks.ViewQuery.encode(_state.value.taskView)
+        viewModelScope.launch {
+            try {
+                val saved = blocking { backend.updateTaskViewQuery(id, query) }
+                _state.update { st -> st.copy(savedViews = st.savedViews.map { if (it.id == id) saved else it }) }
+            } catch (e: BackendError) {
+                _state.update { it.copy(notice = "Could not update the view.") }
+            }
+        }
+    }
+
+    override fun deleteSavedView(id: String) {
+        val before = _state.value.savedViews
+        if (before.none { it.id == id }) return
+        _state.update { st -> st.copy(savedViews = st.savedViews.filter { it.id != id }, openViewId = if (st.openViewId == id) null else st.openViewId) }
+        viewModelScope.launch {
+            try {
+                blocking { backend.deleteTaskView(id) }
+            } catch (e: BackendError) {
+                _state.update { it.copy(savedViews = before, notice = "Could not delete the view.") }
+            }
+        }
+    }
+
     override fun openTask(id: String?) {
         _state.update { it.copy(taskDetailId = id) }
     }
@@ -386,13 +575,20 @@ class AppViewModel(
         if (before.locked) return
         val done = !before.done
         setTasks { it.withDone(id, done, java.time.Instant.now().toString()) }
+        // The web's "Task completed" toast with Undo (not for repeating tasks, which move on to their next date).
+        val offerUndo = done && _state.value.details[id]?.recurrence == null
+        if (offerUndo) {
+            undoSteps = listOf(id to TaskChanges(done = false))
+            _state.update { it.copy(undoLabel = "Task completed") }
+        }
         viewModelScope.launch {
             try {
                 val saved = blocking { backend.setTaskDone(id, done) }
                 setTasks { list -> list.map { if (it.id == id) saved else it } }
             } catch (e: BackendError) {
                 setTasks { list -> list.map { if (it.id == id) before else it } }
-                _state.update { it.copy(notice = "Could not update the task.") }
+                if (offerUndo) undoSteps = emptyList()
+                _state.update { it.copy(notice = "Could not update the task.", undoLabel = if (offerUndo) null else it.undoLabel) }
             }
         }
     }
