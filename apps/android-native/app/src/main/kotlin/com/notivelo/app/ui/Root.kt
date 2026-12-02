@@ -9,6 +9,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
@@ -44,9 +45,11 @@ fun NotiveloRoot(
     scrollPx: Int = 0,
 ) {
     val p = pal()
+    val shellUi = remember { com.notivelo.app.ui.palette.ShellUi() }
+    shellUi.theme = state.account.theme
     BoxWithConstraints(modifier.fillMaxSize().background(p.bg)) {
         val tablet = maxWidth >= TABLET_MIN_WIDTH.dp
-        CompositionLocalProvider(com.notivelo.app.edit.LocalPageActions provides actions, com.notivelo.app.ui.notifications.LocalInbox provides com.notivelo.app.ui.notifications.InboxLocal(state.account.inbox.unread, actions.account::openInbox)) {
+        CompositionLocalProvider(com.notivelo.app.ui.palette.LocalShellUi provides shellUi, com.notivelo.app.edit.LocalPageActions provides actions, com.notivelo.app.ui.notifications.LocalInbox provides com.notivelo.app.ui.notifications.InboxLocal(state.account.inbox.unread, actions.account::openInbox)) {
         when (state.phase) {
             Phase.Loading -> Box(Modifier.fillMaxSize().background(p.bg))
             Phase.SignedOut -> CompositionLocalProvider(LocalPhone provides !tablet) {
@@ -57,6 +60,7 @@ fun NotiveloRoot(
             }
             Phase.SignedIn -> if (tablet) {
                 var sidebarOpen by rememberSaveable { mutableStateOf(initialSidebarOpen ?: (maxWidth >= SIDEBAR_OPEN_MIN_WIDTH.dp)) }
+                shellUi.toggleSidebar = { sidebarOpen = !sidebarOpen }
                 TabletShell(state, actions, sidebarOpen, { sidebarOpen = it }, scrollPx = scrollPx)
             } else {
                 var drawerOpen by rememberSaveable { mutableStateOf(initialDrawerOpen) }
@@ -67,6 +71,7 @@ fun NotiveloRoot(
                         if (state.settings != null) actions.settingsBack() else if (state.membersScreen != null) actions.closeMembers() else if (drawerOpen) drawerOpen = false else if (state.taskDetailId != null) actions.openTask(null) else actions.back()
                     }
                 }
+                shellUi.toggleSidebar = { drawerOpen = !drawerOpen }
                 PhoneShell(state, actions, drawerOpen, { drawerOpen = it }, scrollPx = scrollPx)
             }
         }

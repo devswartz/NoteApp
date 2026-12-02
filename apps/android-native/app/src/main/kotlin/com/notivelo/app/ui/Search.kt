@@ -24,7 +24,22 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.input.key.Key
+import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.key
+import androidx.compose.ui.input.key.onPreviewKeyEvent
+import androidx.compose.ui.input.key.type
+import androidx.compose.ui.platform.testTag
+import com.notivelo.app.ui.palette.LocalShellUi
+import com.notivelo.app.ui.palette.PaletteCommand
+import com.notivelo.app.ui.palette.PaletteContext
+import com.notivelo.app.ui.palette.PaletteItem
+import com.notivelo.app.ui.palette.PaletteModel
+import com.notivelo.app.ui.palette.PaletteSection
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
@@ -67,11 +82,13 @@ private val Mark = Color(0x59FACC15)
 fun SearchPalette(state: AppState, actions: ShellActions, phone: Boolean, modifier: Modifier = Modifier) {
     val search = state.search ?: return
     val p = pal()
-    val groups = SearchView.groups(state)
+    val sections = PaletteModel.sections(SearchView.groups(state), search.query)
+    val flat = PaletteModel.flat(sections)
+    var active by remember(search.query) { mutableIntStateOf(0) }
+    val shellUi = LocalShellUi.current
     val focus = remember { FocusRequester() }
     LaunchedEffect(Unit) { try { focus.requestFocus() } catch (e: Exception) { } }
     val shape = if (phone) RoundedCornerShape(bottomStart = 16.dp, bottomEnd = 16.dp) else RoundedCornerShape(14.dp)
-    val first = groups.firstOrNull()?.rows?.firstOrNull()
     fun open(row: SearchRow) {
         actions.closeSearch()
         when (row.kind) {
@@ -79,6 +96,13 @@ fun SearchPalette(state: AppState, actions: ShellActions, phone: Boolean, modifi
             SearchKind.Task -> actions.openTask(row.id)
             SearchKind.Create -> actions.newTaskFrom(row.label)
         }
+    }
+    fun run(item: PaletteItem) {
+        val command = item.command
+        if (command != null) {
+            actions.closeSearch()
+            command.run(PaletteContext(actions, shellUi))
+        } else item.row?.let(::open)
     }
     Box(modifier.fillMaxSize()) {
         Box(Modifier.fillMaxSize().background(p.bgOverlay).tappable { actions.closeSearch() })
@@ -105,8 +129,8 @@ fun SearchPalette(state: AppState, actions: ShellActions, phone: Boolean, modifi
                     textStyle = WebType.style(16f, 400, 1.3f).copy(color = p.text),
                     cursorBrush = SolidColor(p.accent),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
-                    keyboardActions = KeyboardActions(onSearch = { first?.let(::open) }),
-                    modifier = Modifier.weight(1f).focusRequester(focus),
+                    keyboardActions = KeyboardActions(onSearch = { flat.getOrNull(active)?.let(::run) }),
+                    modifier = Modifier.weight(1f).focusRequester(focus).onPreviewKeyEvent { e -> paletteKey(e, flat.size, active, { active = it }) { flat.getOrNull(active)?.let(::run) } },
                     decorationBox = { inner ->
                         Box(contentAlignment = Alignment.CenterStart) {
                             if (search.query.isEmpty()) WText("Search pages and tasks…", 16f, p.textPlaceholder, lineHeight = 1.3f)
@@ -118,8 +142,12 @@ fun SearchPalette(state: AppState, actions: ShellActions, phone: Boolean, modifi
             Column(
                 Modifier.heightIn(max = if (phone) 520.dp else 380.dp).verticalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 4.dp),
             ) {
-                groups.forEachIndexed { gi, g -> Group(g, phone, activeFirst = gi == 0, state, ::open) }
-                if (SearchView.empty(state)) WText("No results", 14f, p.textMuted, Modifier.fillMaxWidth().padding(vertical = 14.dp), align = TextAlign.Center)
+                var at = 0
+                for (sec in sections) {
+                    Section(sec, phone, activeIndex = active, start = at, state, ::run)
+                    at += sec.items.size
+                }
+                if (SearchView.empty(state) && sections.none { it.title == PaletteModel.ACTIONS }) WText("No results", 14f, p.textMuted, Modifier.fillMaxWidth().padding(vertical = 14.dp), align = TextAlign.Center)
                 Spacer(Modifier.height(4.dp))
             }
         }
@@ -127,16 +155,51 @@ fun SearchPalette(state: AppState, actions: ShellActions, phone: Boolean, modifi
 }
 
 @Composable
-private fun Group(g: SearchGroup, phone: Boolean, activeFirst: Boolean, state: AppState, onOpen: (SearchRow) -> Unit) {
+private fun Section(sec: PaletteSection, phone: Boolean, activeIndex: Int, start: Int, state: AppState, onRun: (PaletteItem) -> Unit) {
     val p = pal()
-    if (g.title.isNotEmpty()) {
-        WText(g.title.uppercase(), 11.5f, p.textMuted, Modifier.padding(start = 10.dp, top = 10.dp, bottom = 4.dp), weight = 600, tracking = 0.04f)
+    if (sec.title.isNotEmpty()) {
+        WText(sec.title.uppercase(), 11.5f, p.textMuted, Modifier.padding(start = 10.dp, top = 10.dp, bottom = 4.dp), weight = 600, tracking = 0.04f)
     }
-    g.rows.forEachIndexed { i, row -> ResultRow(row, phone, active = activeFirst && i == 0, state, onOpen) }
+    sec.items.forEachIndexed { i, item ->
+        val active = start + i == activeIndex
+        item.command?.let { CommandRow(it, phone, active) { onRun(item) } } ?: item.row?.let { ResultRow(it, phone, active, state) { onRun(item) } }
+    }
+}
+
+/** Up / Down move the highlight, Enter runs it (the palette's list keys; Tab and Escape are the system's). */
+private fun paletteKey(e: androidx.compose.ui.input.key.KeyEvent, count: Int, active: Int, setActive: (Int) -> Unit, run: () -> Unit): Boolean {
+    if (e.type != KeyEventType.KeyDown) return false
+    return when (e.key) {
+        Key.DirectionDown -> { setActive(PaletteModel.move(active, 1, count)); true }
+        Key.DirectionUp -> { setActive(PaletteModel.move(active, -1, count)); true }
+        Key.Enter, Key.NumPadEnter -> { run(); true }
+        else -> false
+    }
+}
+
+/** An action: its icon, title and, at the right, its keys or its group (`.palette-item` with `sub`). */
+@Composable
+private fun CommandRow(c: PaletteCommand, phone: Boolean, active: Boolean, onRun: () -> Unit) {
+    val p = pal()
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(if (phone) 44.dp else 38.dp)
+            .background(if (active) p.bgHover else Color.Transparent, RoundedCornerShape(8.dp))
+            .tappable(onRun)
+            .padding(horizontal = 8.dp)
+            .testTag("palette-" + c.id),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Box(Modifier.size(18.dp), contentAlignment = Alignment.Center) { LIcon(c.icon, 16.dp, p.text2) }
+        Text(c.title, color = p.text, style = WebType.style(if (phone) 16f else 13.5f, 400, 1.3f), maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        Text(c.keys ?: c.group, color = p.textMuted, style = WebType.style(if (phone) 13f else 12.5f, 400, 1.3f), maxLines = 1)
+    }
 }
 
 @Composable
-private fun ResultRow(row: SearchRow, phone: Boolean, active: Boolean, state: AppState, onOpen: (SearchRow) -> Unit) {
+private fun ResultRow(row: SearchRow, phone: Boolean, active: Boolean, state: AppState, onOpen: () -> Unit) {
     val p = pal()
     val today = LocalToday.current
     val shape = RoundedCornerShape(8.dp)
@@ -147,7 +210,7 @@ private fun ResultRow(row: SearchRow, phone: Boolean, active: Boolean, state: Ap
             .fillMaxWidth()
             .height(if (phone) 44.dp else 38.dp)
             .background(if (active) p.bgHover else Color.Transparent, shape)
-            .tappable { onOpen(row) }
+            .tappable(onOpen)
             .padding(horizontal = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(12.dp),
