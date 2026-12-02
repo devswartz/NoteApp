@@ -26,6 +26,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.focus.focusGroup
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
@@ -74,14 +76,21 @@ fun TabletShell(
     val p = pal()
     val index = remember(state.tree) { state.tree?.let(::TreeIndex) }
     var toast by remember { mutableStateOf<String?>(null) }
+    // F6 cycles ribbon, rail, sidebar, content (ui/palette/ShellKeys.kt); a region that cannot take focus (the sidebar when hidden) is skipped.
+    val shellUi = com.notivelo.app.ui.palette.LocalShellUi.current
+    val regions = remember { List(4) { androidx.compose.ui.focus.FocusRequester() } }
+    androidx.compose.runtime.SideEffect {
+        shellUi.regions.count = regions.size
+        shellUi.regions.focus = { i -> try { regions[i].requestFocus(); true } catch (e: Exception) { false } }
+    }
     val notYet: (String) -> Unit = { toast = "$it is not in the native preview yet." }
     BoxWithConstraints(modifier.fillMaxSize().background(p.bg)) {
         val width = maxWidth
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            Ribbon(width, state, actions, index, notYet)
+            Box(Modifier.focusRequester(regions[0]).focusGroup()) { Ribbon(width, state, actions, index, notYet) }
             Row(Modifier.weight(1f).fillMaxWidth()) {
-                Rail(state, actions, sidebarOpen, onSidebarChange, notYet)
-                if (sidebarOpen) {
+                Box(Modifier.focusRequester(regions[1]).focusGroup()) { Rail(state, actions, sidebarOpen, onSidebarChange, notYet) }
+                if (sidebarOpen) Box(Modifier.focusRequester(regions[2]).focusGroup()) {
                     if (state.tab == Tab.Tasks) {
                         Column(Modifier.width(217.dp).fillMaxHeight().background(p.bgSidebar).rightRule(p.border)) {
                             TasksPanel(state, actions, notYet)
@@ -94,7 +103,7 @@ fun TabletShell(
                         TabletSidebar(state, index, actions, notYet)
                     }
                 }
-                Box(Modifier.weight(1f).fillMaxHeight().background(p.bg)) {
+                Box(Modifier.weight(1f).fillMaxHeight().background(p.bg).focusRequester(regions[3]).focusGroup()) {
                     TabletMain(scrollPx, state, index, actions, width, sidebarOpen, notYet)
                 }
             }

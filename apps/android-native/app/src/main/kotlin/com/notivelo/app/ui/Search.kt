@@ -130,7 +130,7 @@ fun SearchPalette(state: AppState, actions: ShellActions, phone: Boolean, modifi
                     cursorBrush = SolidColor(p.accent),
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Search),
                     keyboardActions = KeyboardActions(onSearch = { flat.getOrNull(active)?.let(::run) }),
-                    modifier = Modifier.weight(1f).focusRequester(focus).onPreviewKeyEvent { e -> paletteKey(e, flat.size, active, { active = it }) { flat.getOrNull(active)?.let(::run) } },
+                    modifier = Modifier.weight(1f).focusRequester(focus).onPreviewKeyEvent { e -> paletteKey(e, flat.size, active, { active = it }, actions::closeSearch) { flat.getOrNull(active)?.let(::run) } },
                     decorationBox = { inner ->
                         Box(contentAlignment = Alignment.CenterStart) {
                             if (search.query.isEmpty()) WText("Search pages and tasks…", 16f, p.textPlaceholder, lineHeight = 1.3f)
@@ -167,12 +167,13 @@ private fun Section(sec: PaletteSection, phone: Boolean, activeIndex: Int, start
 }
 
 /** Up / Down move the highlight, Enter runs it (the palette's list keys; Tab and Escape are the system's). */
-private fun paletteKey(e: androidx.compose.ui.input.key.KeyEvent, count: Int, active: Int, setActive: (Int) -> Unit, run: () -> Unit): Boolean {
+private fun paletteKey(e: androidx.compose.ui.input.key.KeyEvent, count: Int, active: Int, setActive: (Int) -> Unit, close: () -> Unit, run: () -> Unit): Boolean {
     if (e.type != KeyEventType.KeyDown) return false
     return when (e.key) {
         Key.DirectionDown -> { setActive(PaletteModel.move(active, 1, count)); true }
         Key.DirectionUp -> { setActive(PaletteModel.move(active, -1, count)); true }
         Key.Enter, Key.NumPadEnter -> { run(); true }
+        Key.Escape -> { close(); true }
         else -> false
     }
 }

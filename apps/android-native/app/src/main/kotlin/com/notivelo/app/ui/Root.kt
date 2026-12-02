@@ -76,6 +76,8 @@ fun NotiveloRoot(
             }
         }
         if (handleBack && state.phase == Phase.SignedIn) BackHandler(enabled = state.search != null) { actions.closeSearch() }
+        if (state.phase == Phase.SignedIn) com.notivelo.app.ui.palette.ShellKeyHost(state, actions, shellUi)
+        if (state.phase == Phase.SignedIn && shellUi.shortcutsOpen) com.notivelo.app.ui.palette.ShortcutsOverlay { shellUi.shortcutsOpen = false }
         if (state.phase == Phase.SignedIn) com.notivelo.app.ui.notifications.InboxHost(state, actions)
         if (state.phase == Phase.SignedIn) com.notivelo.app.ui.workspace.NewWorkspaceDialog(state, actions)
         if (state.phase == Phase.SignedIn) com.notivelo.app.ui.settings.FeedbackHost(state, actions)

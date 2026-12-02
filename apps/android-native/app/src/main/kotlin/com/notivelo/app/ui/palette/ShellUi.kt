@@ -13,6 +13,9 @@ import com.notivelo.app.data.ShellActions
 class ShellUi {
     var shortcutsOpen by mutableStateOf(false)
 
+    /** The regions F6 cycles (the tablet shell fills it in). */
+    val regions = RegionFocus()
+
     /** Toggles the tablet sidebar or the phone drawer (set by Root). */
     var toggleSidebar: () -> Unit = {}
 
