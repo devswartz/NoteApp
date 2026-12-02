@@ -48,20 +48,21 @@ class BarSpec(val place: BarPlace, val active: ViewActive, val widthDp: Float)
 
 /**
  * The floating formatting toolbar over a text selection on phones (LOOK.md 4.6, `FormattingMenu`): Heading 1-3, Quote | Bold,
- * Italic, Underline, Strikethrough, Code, Link, Text colour, Highlight | Task. (The web's Comment button is not here: comments
- * are not built in the native apps yet.) The layout, the active state, the commands and the place are pure, for the tests.
+ * Italic, Underline, Strikethrough, Code, Link, Text colour, Highlight | Task, Comment (the comment starts a thread on the
+ * selection, ui/page/Comments.kt). The layout, the active state, the commands and the place are pure, for the tests.
  */
 object FloatingBar {
     const val PAD = 3f
     const val BUTTON = 30f
     private const val SEP = 7f
     private const val TASK = 64f
+    private const val COMMENT = 92f
 
     val items: List<BarItem> = listOf(
         BarItem("h1", BUTTON), BarItem("h2", BUTTON), BarItem("h3", BUTTON), BarItem("quote", BUTTON), BarItem("|", SEP),
         BarItem("bold", BUTTON), BarItem("italic", BUTTON), BarItem("underline", BUTTON), BarItem("strike", BUTTON),
         BarItem("code", BUTTON), BarItem("link", BUTTON), BarItem("color", BUTTON), BarItem("highlight", BUTTON), BarItem("|", SEP),
-        BarItem("task", TASK),
+        BarItem("task", TASK), BarItem("comment", COMMENT),
     )
 
     /** The rows the buttons wrap into within [maxWidth] dp; a separator never starts or ends a row. */
@@ -227,7 +228,7 @@ fun ColorMenu(highlight: Boolean, selected: String?, p: Palette, onPick: (String
  * when Text colour or Highlight is open. [onRun] runs an engine command, [onLink] opens the link editor.
  */
 @Composable
-fun FloatingBarCard(active: ViewActive, rows: List<List<BarItem>>, widthDp: Float, p: Palette, onRun: (String, String) -> Unit, onLink: () -> Unit, modifier: Modifier = Modifier) {
+fun FloatingBarCard(active: ViewActive, rows: List<List<BarItem>>, widthDp: Float, p: Palette, onRun: (String, String) -> Unit, onLink: () -> Unit, modifier: Modifier = Modifier, onComment: () -> Unit = {}) {
     var open by remember { mutableStateOf<String?>(null) }
     val shape = RoundedCornerShape(10.dp)
     Column(modifier.width(widthDp.dp)) {
@@ -248,9 +249,10 @@ fun FloatingBarCard(active: ViewActive, rows: List<List<BarItem>>, widthDp: Floa
                             continue
                         }
                         val on = FloatingBar.isActive(item.id, active)
-                        BarButton(barIcon(item.id), if (item.id == "task") "Task" else null, on, p) {
+                        BarButton(barIcon(item.id), when (item.id) { "task" -> "Task"; "comment" -> "Comment"; else -> null }, on, p) {
                             when (item.id) {
                                 "link" -> { open = null; onLink() }
+                                "comment" -> { open = null; onComment() }
                                 "color", "highlight" -> open = if (open == item.id) null else item.id
                                 else -> { open = null; FloatingBar.command(item.id)?.let { (n, a) -> onRun(n, a) } }
                             }
@@ -285,5 +287,6 @@ private fun barIcon(id: String): Int = when (id) {
     "link" -> Ic.link2
     "color" -> Ic.baseline
     "highlight" -> Ic.highlighter
+    "comment" -> Ic.messageSquare
     else -> Ic.circleCheck
 }

@@ -106,6 +106,22 @@ interface Backend {
     fun templates(workspaceId: String): List<com.notivelo.core.TemplateInfo> = emptyList()
     fun useTemplate(templateId: String, pageId: String): com.notivelo.core.TemplateContent = throw BackendError.Other("Templates are not available.")
 
+    /** Comment threads on a page (ui/page/Comments.kt): list, start, reply, resolve or reopen, edit, delete. */
+    fun pageComments(pageId: String): List<com.notivelo.core.CommentThread> = throw BackendError.Other("Comments are not available.")
+    fun addCommentThread(pageId: String, threadId: String, quote: String, body: String): com.notivelo.core.CommentThread = throw BackendError.Other("Comments are not available.")
+    fun replyToCommentThread(threadId: String, body: String): com.notivelo.core.CommentThread = throw BackendError.Other("Comments are not available.")
+    fun setCommentThreadResolved(threadId: String, resolved: Boolean): com.notivelo.core.CommentThread = throw BackendError.Other("Comments are not available.")
+    fun editComment(commentId: String, body: String): com.notivelo.core.CommentThread = throw BackendError.Other("Comments are not available.")
+    fun deleteComment(commentId: String): Boolean = throw BackendError.Other("Comments are not available.")
+    fun deleteCommentThread(threadId: String): Unit = throw BackendError.Other("Comments are not available.")
+
+    /** A page made from a `[[` link's "Create" row (edit/Suggestions.kt): a blank page titled [title] in [sectionId]; its id. */
+    fun createLinkedPage(sectionId: String, title: String): String = throw BackendError.Other("Creating a page is not available.")
+
+    /** Version history (ui/page/VersionHistory.kt): the page's saved versions, newest first; one version's boxes for the preview. */
+    fun pageVersions(pageId: String): List<com.notivelo.core.PageVersion> = throw BackendError.Other("Version history is not available.")
+    fun pageVersionContent(pageId: String, versionId: String): List<com.notivelo.core.BoxContent> = throw BackendError.Other("Version history is not available.")
+
     /** Open a page live: [events] are called on a core thread. [PageHandle.close] ends it. */
     fun openPage(pageId: String, events: PageEvents): PageHandle
     fun signOut()
@@ -239,6 +255,12 @@ interface PageHandle {
     /** The page colour (none, yellow, green, blue, purple, pink, grey) and/or rule lines (none, lines, grid); null leaves one alone. Not undoable (as the web). */
     fun setPageSettings(color: String?, rules: String?): Unit = throw BackendError.Other("This page cannot be changed here.")
 
+    /** Restore a saved version into this open page (the current state is saved as "before restore" first). */
+    fun restoreVersion(versionId: String): Unit = throw BackendError.Other("This page cannot be changed here.")
+
+    /** The whole page as a Yjs update (Export as Markdown reads it with the core's `pageMarkdown`). */
+    fun document(): ByteArray = throw BackendError.Other("This page cannot be read here.")
+
     /** A template's content into this page (`kind` canvas: its boxes; else one wide box), `{date}` / `{time}` filled. One undo step. */
     fun insertTemplateContent(json: String, kind: String, date: String, time: String): List<String> = throw BackendError.Other("This page cannot be changed here.")
 
@@ -253,6 +275,9 @@ interface PageHandle {
     fun redo(): Boolean = false
     fun canUndo(): Boolean = false
     fun canRedo(): Boolean = false
+
+    /** The newest edits of [engines] (in the order made) undo and redo as one page step: a block taken from one box and put in another. */
+    fun linkUndoSteps(engines: List<TextEngine>): Boolean = false
     fun close()
 }
 
@@ -360,6 +385,19 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun backlinks(pageId: String): List<com.notivelo.core.BacklinkInfo> = call { current().backlinks(pageId) }
     override fun templates(workspaceId: String): List<com.notivelo.core.TemplateInfo> = call { current().templates(workspaceId) }
     override fun useTemplate(templateId: String, pageId: String): com.notivelo.core.TemplateContent = call { current().useTemplate(templateId, pageId) }
+    override fun pageComments(pageId: String): List<com.notivelo.core.CommentThread> = call { current().pageComments(pageId) }
+    override fun addCommentThread(pageId: String, threadId: String, quote: String, body: String): com.notivelo.core.CommentThread =
+        call { current().addCommentThread(pageId, threadId, quote, body) }
+    override fun replyToCommentThread(threadId: String, body: String): com.notivelo.core.CommentThread = call { current().replyToCommentThread(threadId, body) }
+    override fun setCommentThreadResolved(threadId: String, resolved: Boolean): com.notivelo.core.CommentThread =
+        call { if (resolved) current().resolveCommentThread(threadId) else current().reopenCommentThread(threadId) }
+    override fun editComment(commentId: String, body: String): com.notivelo.core.CommentThread = call { current().editComment(commentId, body) }
+    override fun deleteComment(commentId: String): Boolean = call { current().deleteComment(commentId) }
+    override fun deleteCommentThread(threadId: String): Unit = call { current().deleteCommentThread(threadId) }
+    override fun createLinkedPage(sectionId: String, title: String): String = call { current().createPage(sectionId, title) }
+    override fun pageVersions(pageId: String): List<com.notivelo.core.PageVersion> = call { current().pageVersions(pageId) }
+    override fun pageVersionContent(pageId: String, versionId: String): List<com.notivelo.core.BoxContent> =
+        call { com.notivelo.core.pageContent(current().pageVersion(pageId, versionId).document) }
 
     override fun uploadFile(workspaceId: String, pageId: String?, filename: String, data: ByteArray): Uploaded = call {
         val f = current().uploadFile(workspaceId, pageId, filename, data)
@@ -489,6 +527,10 @@ private class CorePageHandle(private val page: LivePage, private val core: Core,
     override fun setPageSettings(color: String?, rules: String?) {
         boxCall { page.setPageSettings(color, rules) }
     }
+    override fun restoreVersion(versionId: String) {
+        boxCall { core.restoreVersion(page, versionId) }
+    }
+    override fun document(): ByteArray = boxCall { page.document() }
     override fun insertTemplateContent(json: String, kind: String, date: String, time: String): List<String> =
         boxCall { page.insertTemplateContent(json, kind, date, time) }
     override fun addInkStroke(tool: Int, color: Long, width: Float, pressure: Boolean, samples: DoubleArray) {
@@ -503,6 +545,11 @@ private class CorePageHandle(private val page: LivePage, private val core: Core,
     override fun redo(): Boolean = boxCall { page.redo() }
     override fun canUndo(): Boolean = page.canUndo()
     override fun canRedo(): Boolean = page.canRedo()
+    override fun linkUndoSteps(engines: List<TextEngine>): Boolean = try {
+        page.linkUndoSteps(engines.mapNotNull { (it as? CoreTextEngine)?.session })
+    } catch (e: Exception) {
+        false
+    }
 
     private fun <T> boxCall(block: () -> T): T = try {
         block()

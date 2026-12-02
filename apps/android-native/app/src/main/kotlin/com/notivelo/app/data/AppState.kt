@@ -173,6 +173,27 @@ interface ShellActions {
     /** The open page's colour and rule lines (ribbon › Page); null leaves one as it is. */
     fun setPageSettings(color: String?, rules: String?) {}
 
+    /** A task line in a box changed a task (title typed, new task line): read the task list again (edit/TaskTitle.kt). */
+    fun reloadTasks() {}
+
+    /** Comment threads on the open page (ui/page/Comments.kt): the call runs, [com.notivelo.app.ui.page.PageComments] keeps the answer. */
+    fun comments(op: com.notivelo.app.ui.page.CommentOp) {}
+
+    /** `[[` › Create "title": a page beside the open one; [done] gets its id (the box then links to it). */
+    fun createLinkedPage(title: String, done: (String) -> Unit) {}
+
+    /** Version history of the open page (ui/page/VersionHistory.kt): list, preview, restore. */
+    fun versions(op: com.notivelo.app.ui.page.VersionOp) {}
+
+    /** Page options › Export as Markdown (ui/page/PageExport.kt). */
+    fun exportMarkdown() {}
+
+    /**
+     * The grip dropped a block (or the picked lines) of the edited box on another box (edit/BlockDrag.kt): [from] is the
+     * block's view offset in the edited box; [locate] gives the drop's view offset and side in the target box's engine.
+     */
+    fun moveBlockToBox(targetBoxId: String, from: Int, locate: (com.notivelo.app.edit.TextEngine) -> Pair<Int, Boolean>?) {}
+
     /** Templates on an empty page (ui/page/Templates.kt): load the workspace's saved ones; start the open page from a built-in or a saved one. */
     fun loadTemplates() {}
     fun useBuiltinTemplate(id: String) {}

@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.notivelo.app.edit.BoxClipboard
 import com.notivelo.app.edit.EditingBox
+import com.notivelo.app.edit.TextEngine
 import com.notivelo.app.ui.page.PageBacklinks
 import com.notivelo.app.ui.page.PageTemplates
 import com.notivelo.app.ui.page.SavedTemplates
@@ -1045,6 +1046,150 @@ class AppViewModel(
                 val tree = blocking { backend.tree(ws) }
                 applyTree(ws, tree, loading = false)
             } catch (e: BackendError) {
+            }
+        }
+    }
+
+    override fun reloadTasks() = refreshTasks()
+
+    override fun comments(op: com.notivelo.app.ui.page.CommentOp) {
+        if (op is com.notivelo.app.ui.page.CommentOp.Unmark) {
+            unmarkComment(op.threadId)
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val r = blocking { com.notivelo.app.ui.page.PageComments.run(backend, op) }
+                com.notivelo.app.ui.page.PageComments.apply(r)
+                if (r is com.notivelo.app.ui.page.CommentResult.Removed) unmarkComment(r.threadId)
+            } catch (e: BackendError) {
+                // A list that can't load (offline) stays empty without a notice; the badge shows nothing.
+                if (op !is com.notivelo.app.ui.page.CommentOp.Load) {
+                    _state.update { it.copy(notice = com.notivelo.app.ui.page.PageComments.failure(op)) }
+                }
+            }
+        }
+    }
+
+    override fun versions(op: com.notivelo.app.ui.page.VersionOp) {
+        val h = handle
+        viewModelScope.launch {
+            try {
+                val r = blocking { com.notivelo.app.ui.page.PageVersions.run(backend, h, op) }
+                com.notivelo.app.ui.page.PageVersions.apply(op, r, this@AppViewModel)
+                if (op is com.notivelo.app.ui.page.VersionOp.Restore) {
+                    _state.update { it.copy(notice = "Restored the version.") }
+                    _state.value.pageId?.let { reloadPage(it) }
+                }
+            } catch (e: BackendError) {
+                com.notivelo.app.ui.page.PageVersions.failed(op)
+                val msg = when (op) {
+                    is com.notivelo.app.ui.page.VersionOp.Load -> "Could not load the versions."
+                    is com.notivelo.app.ui.page.VersionOp.Preview -> "Could not load this version."
+                    is com.notivelo.app.ui.page.VersionOp.Restore -> "Could not restore the version."
+                }
+                _state.update { it.copy(notice = msg) }
+            }
+        }
+    }
+
+    override fun exportMarkdown() {
+        val s = _state.value
+        val h = handle ?: return
+        val title = s.tree?.pages?.firstOrNull { it.id == s.pageId }?.title?.ifEmpty { "Untitled" } ?: "Untitled"
+        val tasks = com.notivelo.app.ui.page.PageExport.taskLines(s.tasks)
+        viewModelScope.launch {
+            try {
+                val md = blocking { com.notivelo.app.ui.page.PageExport.markdown(h.document(), title, tasks) }
+                com.notivelo.app.ui.page.PageExport.ready = title to md
+            } catch (e: Exception) {
+                _state.update { it.copy(notice = "Could not export the page.") }
+            }
+        }
+    }
+
+    override fun moveBlockToBox(targetBoxId: String, from: Int, locate: (TextEngine) -> Pair<Int, Boolean>?) {
+        val s = _state.value
+        val pid = s.pageId ?: return
+        val h = handle ?: return
+        val ws = s.workspaceId ?: return
+        val src = s.page?.editing ?: return
+        if (src.boxId == targetBoxId) return
+        viewModelScope.launch {
+            try {
+                val tgt = blocking { h.openEditor(targetBoxId, ws) }
+                val spot = locate(tgt)
+                // Take from the edited box, put in the target, one page undo step; a refused insert puts the take back.
+                val moved = spot != null && blocking {
+                    val e = src.engine
+                    val slice = (if (e.pickCount() > 0) e.takePicks() else e.takeBlock(from)) ?: return@blocking false
+                    if (tgt.insertBlockAt(spot.first, slice, spot.second)) {
+                        h.linkUndoSteps(listOf(e, tgt))
+                        true
+                    } else {
+                        e.undo()
+                        false
+                    }
+                }
+                if (!moved || _state.value.pageId != pid || handle !== h) {
+                    blocking { tgt.close() }
+                    return@launch
+                }
+                // The target box is edited next, with the caret in the moved block (as the Apple app).
+                editPage(pid) { it.copy(editing = EditingBox(targetBoxId, tgt)) }
+                blocking { try { src.engine.close() } catch (x: Exception) { } }
+                refreshFlags(pid)
+            } catch (e: Exception) {
+                _state.update { it.copy(notice = "Could not move the block.") }
+            }
+        }
+    }
+
+    override fun createLinkedPage(title: String, done: (String) -> Unit) {
+        val s = _state.value
+        val pid = s.pageId ?: return
+        val section = s.tree?.pages?.firstOrNull { it.id == pid }?.sectionId ?: return
+        val ws = s.workspaceId ?: return
+        viewModelScope.launch {
+            try {
+                val id = blocking { backend.createLinkedPage(section, title) }
+                done(id)
+                // The new page shows in the tree (and the `[[` menu) after the tree is read again.
+                try {
+                    applyTree(ws, blocking { backend.tree(ws) }, loading = false)
+                } catch (e: BackendError) {
+                }
+            } catch (e: BackendError) {
+                _state.update { it.copy(notice = "Could not create the page.") }
+            }
+        }
+    }
+
+    /** Take a thread's anchor off every box of the open page (the edited box through its view, the others through a session each). */
+    private fun unmarkComment(threadId: String) {
+        val page = _state.value.page ?: return
+        val h = handle ?: return
+        val ws = _state.value.workspaceId ?: return
+        val args = "{\"threadId\":\"${threadId.replace("\"", "")}\"}"
+        val editing = page.editing
+        if (editing != null && !com.notivelo.app.edit.EditorFocus.run("unsetComment", args)) editing.engine.command("unsetComment", args)
+        val info = page.info ?: return
+        val others = com.notivelo.app.ui.page.PageLayout.withDefault(info.boxes, info.content).map { it.id }.filter { it != editing?.boxId }.distinct()
+        if (others.isEmpty()) return
+        viewModelScope.launch {
+            blocking {
+                for (id in others) {
+                    try {
+                        val e = h.openEditor(id, ws)
+                        try {
+                            e.command("unsetComment", args)
+                        } finally {
+                            e.close()
+                        }
+                    } catch (e: Exception) {
+                        // A box that can't be opened keeps the anchor; the web leaves orphan anchors unstyled.
+                    }
+                }
             }
         }
     }

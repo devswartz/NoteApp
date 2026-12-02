@@ -38,6 +38,7 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import com.notivelo.app.ui.page.CommentQuote
 
 /**
  * One text box of a live page, editable (EDITOR.md 10.5): the engine's frame (`view_render`) laid out with
@@ -94,6 +95,29 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     /** Open link in the link editor: the host opens the address. */
     var onOpenLink: ((String) -> Unit)? = null
 
+    /** A task line's title has the keyboard: the host puts a field over it (null: none has). */
+    var onTaskTitle: ((TaskTitleRequest?) -> Unit)? = null
+
+    /** Comment on the selection (the selection menu's Comment, tablets; phones have it on the floating bar). */
+    var onComment: (() -> Unit)? = null
+
+    /** `[[` › Create "title": the host makes the page and calls back with its id. */
+    var onCreatePage: ((String, (String) -> Unit) -> Unit)? = null
+
+    /** A tap on commented text: the host shows its thread. */
+    var onOpenComment: ((String) -> Unit)? = null
+
+    /** A tap on a task line's circle: the host ticks the task (`setTaskDone`). */
+    var onToggleTask: ((String) -> Unit)? = null
+
+    /** Spelling (Spelling.kt): the system checker's flagged words in this box, for the text revision they were checked at. */
+    private var speller: BoxSpellChecker? = null
+    private var spellIssues: List<SpellIssue> = emptyList()
+
+    /** Titles typed here that the task list has not caught up with yet (task id to title). */
+    private val localTitles = HashMap<String, String>()
+    private var taskTitleSig: String? = null
+
     private var barShown: BarSpec? = null
     private var barSig = ""
 
@@ -114,6 +138,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     private var builtRevision: ULong? = null
     private var builtWidth = -1
     private var builtEnv: PageEnv? = null
+    private var builtCodeLang: String? = null
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -175,6 +200,8 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         input = BoxInput(engine)
         wire(input)
         builtRevision = null
+        spellIssues = emptyList()
+        checkSpelling()
         requestLayout()
         invalidate()
         syncIme()
@@ -190,8 +217,9 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     private fun ensureGeometry(contentWidth: Int): BoxGeometry {
         val r = input.render
         val g = geometry
-        if (g != null && builtRevision == r.textRevision && builtWidth == contentWidth && builtEnv === env) return g
-        val built = BoxLayoutBuilder.build(r, env, d, contentWidth)
+        if (g != null && builtRevision == r.textRevision && builtWidth == contentWidth && builtEnv === env && builtCodeLang == caretCodeLanguage) return g
+        val built = BoxLayoutBuilder.build(r, env, d, contentWidth) { first -> codeLanguageAt(first) }
+        builtCodeLang = caretCodeLanguage
         geometry = built
         builtRevision = r.textRevision
         builtWidth = contentWidth
@@ -231,8 +259,15 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
             fill.color = px(p.accent.copy(alpha = 0.22f))
             canvas.drawPath(g.selectionPath(a, z, 6f * d), fill)
         }
+        drawPicks(canvas, g)
 
         for (l in g.lines) drawLine(canvas, l, g)
+        dropLineY?.let { y ->
+            fill.style = Paint.Style.FILL
+            fill.color = px(p.accent)
+            canvas.drawRect(0f, y - d, w, y + d, fill)
+        }
+        drawSpelling(canvas, g, a == z && input.composing, z)
 
         if (r.view.text.isEmpty() && g.lines.isNotEmpty()) {
             textPaint.reset()
@@ -345,7 +380,13 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
                 }
                 textPaint.color = px(if (task?.done == true) p.textMuted else p.text)
                 textPaint.isStrikeThruText = task?.done == true
-                c.drawText(task?.title ?: "Task", l.x + 36f * d, cy - (textPaint.ascent() + textPaint.descent()) / 2f, textPaint)
+                // The title being typed is in the field over the line (BoxEditor), not drawn twice.
+                val id = l.line.taskId
+                if (id == null || id != input.render.focusTaskId) {
+                    val title = TaskLines.title(id?.let { localTitles[it] }, task)
+                    if (title.isEmpty()) textPaint.color = px(p.textMuted)
+                    c.drawText(title.ifEmpty { "Task" }, l.x + 36f * d, cy - (textPaint.ascent() + textPaint.descent()) / 2f, textPaint)
+                }
             }
             "fileAttachment" -> {
                 val rect = RectF(l.x, l.top + 0.5f * d, width - 2 * padX, l.top + l.height - 0.5f * d)
@@ -529,6 +570,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     // Touch -------------------------------------------------------------------------------------------------------------
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (pickTouch(event)) return true
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 if (isFocused && startImageResize(event.x, event.y)) {
@@ -621,6 +663,128 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
 
     /** The code language the engine reports for the caret's code block (read after each change), and the language list. */
     private var caretCodeLanguage: String? = null
+
+    // Picked lines (LinePicks) and the block grip (BlockDrag) -----------------------------------------------------------------
+
+    /** The picks and the live selection as drawn; empty when nothing is picked. */
+    private var pickDraw: List<IntRange> = emptyList()
+    private var pickPress = false
+
+    /** The block the grip drags (drawn in the accent tint) and the drop line in this box (content px). */
+    private var dragExtent: IntRange? = null
+    private var dropLineY: Float? = null
+
+    /** Where the grip goes: the caret's block (or the first pick's); null hides it. */
+    var onGrip: ((GripSpec?) -> Unit)? = null
+
+    private fun updatePicks() {
+        pickDraw = if (input.engine.pickCount() > 0) input.engine.pickRanges().filter { !it.isEmpty() } else emptyList()
+    }
+
+    private fun updateGrip() {
+        val cb = onGrip ?: return
+        val at = pickDraw.firstOrNull()?.first ?: input.render.view.selection.head.toInt()
+        val from = input.engine.blockExtent(at)?.first ?: at
+        val l = geo().lineAt(from)
+        cb(if (l == null) null else GripSpec(from, l.top + padY, l.rowHeight.toFloat()))
+    }
+
+    private fun drawPicks(c: Canvas, g: BoxGeometry) {
+        val ext = dragExtent
+        if (pickDraw.isEmpty() && ext == null) return
+        fill.style = Paint.Style.FILL
+        fill.color = px(env.palette.accent.copy(alpha = 0.28f))
+        for (r in pickDraw) c.drawPath(g.selectionPath(r.first, r.last + 1, 6f * d), fill)
+        if (ext != null && pickDraw.isEmpty()) c.drawPath(g.selectionPath(ext.first, maxOf(ext.first, ext.last + 1), 6f * d), fill)
+    }
+
+    /** Ctrl-tap (hardware keyboard) picks or unpicks the line; a plain press drops the picks. True when the touch is taken. */
+    private fun pickTouch(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                pickPress = isFocused && LinePicks.pickGesture(e.metaState)
+                if (!pickPress && pickDraw.isNotEmpty()) {
+                    input.engine.pickClear(false)
+                    input.refresh(false)
+                    updatePicks()
+                    invalidate()
+                }
+                return pickPress
+            }
+            MotionEvent.ACTION_MOVE -> return pickPress
+            MotionEvent.ACTION_UP -> if (pickPress) {
+                pickPress = false
+                input.engine.pickToggleLine(geo().offsetAt(e.x - padX, e.y - padY))
+                input.refresh(false)
+                updatePicks()
+                invalidate()
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> if (pickPress) {
+                pickPress = false
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun toLocal(wx: Float, wy: Float): Pair<Float, Float> {
+        val loc = IntArray(2)
+        getLocationInWindow(loc)
+        return (wx - loc[0]) to (wy - loc[1])
+    }
+
+    /** The caret to the start of this box's [index]th non-empty heading (the page outline); false when there is none. */
+    fun caretToHeading(index: Int): Boolean {
+        val v = input.render.view
+        val l = v.lines.filter { it.kind == "heading" && v.text.substring(it.offset.toInt(), minOf(v.text.length, (it.offset + it.len).toInt())).isNotBlank() }
+            .getOrNull(index) ?: return false
+        input.setSelection(l.offset.toInt(), l.offset.toInt())
+        return true
+    }
+
+    /** The grip's drag starts: the block (or the picks) shows as taken. */
+    fun beginBlockDrag(from: Int) {
+        dragExtent = if (pickDraw.isEmpty()) input.engine.blockExtent(from) ?: (from until from) else null
+        invalidate()
+    }
+
+    /** The finger at window px [wx], [wy]: the drop line follows it while it is over this box. True when over this box. */
+    fun dragOver(wx: Float, wy: Float): Boolean {
+        val (x, y) = toLocal(wx, wy)
+        val inside = x >= 0f && y >= 0f && x <= width && y <= height
+        dropLineY = if (inside) BlockDrag.dropSpot(geo(), input.engine, y - padY)?.lineY else null
+        invalidate()
+        return inside
+    }
+
+    fun endBlockDrag() {
+        dragExtent = null
+        dropLineY = null
+        invalidate()
+    }
+
+    /** Drop in this box at window px: the block holding [from] (or the picks) moves there. One undo step. */
+    fun dropHere(from: Int, wx: Float, wy: Float): Boolean {
+        val (_, y) = toLocal(wx, wy)
+        val spot = BlockDrag.dropSpot(geo(), input.engine, y - padY) ?: return false
+        val e = input.engine
+        val done = if (e.pickCount() > 0) e.pickMoveTo(spot.offset, spot.after) else e.moveBlock(from, spot.offset, spot.after)
+        input.refresh(false)
+        return done
+    }
+
+    /** The caret's code block's language when [first] is that block's first line (the engine names only the caret's block). */
+    private fun codeLanguageAt(first: Int): String? {
+        val lang = caretCodeLanguage?.takeIf { it.isNotEmpty() } ?: return null
+        val view = input.render.view
+        val lines = view.lines
+        val head = view.selection.head.toInt()
+        var k = lines.indexOfLast { it.offset.toInt() <= head }
+        if (k < 0 || lines[k].kind != "codeBlock") return null
+        while (k > 0 && lines[k - 1].kind == "codeBlock" && lines[k - 1].containers == lines[k].containers) k--
+        return if (lines[k].offset.toInt() == first) lang else null
+    }
     private var codeLanguages: List<com.notivelo.core.CodeLanguage> = emptyList()
 
     /** The code block header's words: the caret's block shows its language from the engine; others "Plain text" (no per-block field yet). */
@@ -664,9 +828,150 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         stopActionMode()
         if (!isFocused) requestFocus()
         if (codeHeaderAt(x, y)) return
+        if (taskTapAt(x, y)) return
         placeCaretAt(x, y)
+        commentAt(input.selStart)?.let { id -> onOpenComment?.invoke(id) }
+        // A tap on a misspelt word selects it and offers the checker's suggestions in the selection menu.
+        val miss = if (input.selStart == input.selEnd) Spelling.at(spellIssues, input.selStart) else null
+        if (miss != null && miss.suggestions.isNotEmpty()) {
+            input.setSelection(miss.from, miss.to)
+            showActionMode()
+        }
         openFileAt(x, y)
         showKeyboard()
+    }
+
+    /** A tap on a task line: the circle ticks the task, the title takes the keyboard (the engine's `focusTitle`). */
+    private fun taskTapAt(x: Float, y: Float): Boolean {
+        val g = geo()
+        val line = g.lineAt(g.offsetAt(x - padX, y - padY)) ?: return false
+        if (line.line.kind != "taskRef") return false
+        val ly = y - padY
+        if (ly < line.top || ly > line.top + line.height) return false
+        val id = line.line.taskId ?: return false
+        when (TaskLines.hit(x - padX - line.x, d)) {
+            TaskLines.Hit.Circle -> onToggleTask?.invoke(id) ?: return false
+            TaskLines.Hit.Title -> {
+                if (onTaskTitle == null) return false
+                runFormat("focusTitle", "{\"id\":\"${id.replace("\"", "")}\"}")
+            }
+        }
+        return true
+    }
+
+    /** The flagged word the selection is exactly on (the selection menu then offers its suggestions). */
+    private fun spellMenuIssue(): SpellIssue? = spellIssues.firstOrNull { it.from == input.selStart && it.to == input.selEnd }
+
+    /** A suggestion picked: it replaces the word (one undo step, the marks kept), the caret after it. */
+    private fun replaceMisspelt(index: Int): Boolean {
+        val issue = spellMenuIssue() ?: return false
+        val word = issue.suggestions.getOrNull(index) ?: return false
+        stopActionMode()
+        if (input.composing) input.engine.finishComposition()
+        if (!input.engine.replaceRange(issue.from, issue.to, word)) return false
+        spellIssues = spellIssues - issue
+        input.refresh(false)
+        input.setSelection(issue.from + word.length, issue.from + word.length)
+        onEdited?.invoke()
+        return true
+    }
+
+    /** Red wavy underlines under the flagged words (not the word being typed). */
+    private fun drawSpelling(c: Canvas, g: BoxGeometry, typing: Boolean, caret: Int) {
+        val shown = Spelling.visible(spellIssues, caret, typing)
+        if (shown.isEmpty()) return
+        stroke.strokeWidth = 1.2f * d
+        stroke.color = px(env.palette.danger)
+        val n = input.text.length
+        for (i in shown) {
+            if (i.to > n) continue
+            val a = g.caretRect(i.from)
+            val b = g.caretRect(i.to)
+            if (b.left <= a.left || kotlin.math.abs(a.top - b.top) > 1f) continue
+            val y = a.bottom - 1.5f * d
+            val path = android.graphics.Path()
+            val step = 2f * d
+            var x = a.left
+            path.moveTo(x, y)
+            var up = true
+            while (x < b.left) {
+                val nx = kotlin.math.min(x + step, b.left)
+                path.lineTo(nx, if (up) y - 1.5f * d else y)
+                up = !up
+                x = nx
+            }
+            c.drawPath(path, stroke)
+        }
+    }
+
+    /** Ask the checker about the box's text again (after the text changed; it waits for a pause). */
+    private fun checkSpelling() {
+        val r = input.render
+        speller?.check(r.view.text, r.view.lines, r.textRevision.toLong())
+    }
+
+    /** The comment thread anchored on the text at [offset], if any (the innermost: the last mark of the run). */
+    private fun commentAt(offset: Int): String? {
+        val l = geo().lineAt(offset) ?: return null
+        val rel = offset - l.start
+        val run = l.line.runs.firstOrNull { rel >= it.from.toInt() && rel < (it.from + it.len).toInt() } ?: return null
+        return run.marks.lastOrNull { it.kind == com.notivelo.core.ViewMarkKind.COMMENT }?.value
+    }
+
+    /** Tell the host where the focused task title is (each frame; only when it moved or changed). */
+    private fun updateTaskTitle() {
+        val cb = onTaskTitle ?: return
+        TaskLines.settle(localTitles, env.tasks)
+        val id = input.render.focusTaskId
+        val line = id?.let { t -> geo().lines.firstOrNull { it.line.kind == "taskRef" && it.line.taskId == t } }
+        if (id == null || line == null) {
+            if (taskTitleSig != null) {
+                taskTitleSig = null
+                cb(null)
+                if (isAttachedToWindow) post { requestFocus(); showKeyboard() }
+            }
+            return
+        }
+        val left = padX + line.x + 36f * d
+        val req = TaskTitleRequest(
+            id, localTitles[id] ?: env.tasks[id]?.title ?: "",
+            left.roundToInt(), (padY + line.top).roundToInt(), (width - padX - left).roundToInt(), line.height.roundToInt(),
+        )
+        val sig = "$id:${req.x}:${req.y}:${req.width}:${req.height}"
+        if (sig == taskTitleSig) return
+        taskTitleSig = sig
+        cb(req)
+    }
+
+    /** The title field's text changed: the task's new title. */
+    fun setTaskTitle(text: String) {
+        val id = input.render.focusTaskId ?: return
+        localTitles[id] = text
+        if (input.engine.replaceTitle(text)) onEdited?.invoke()
+        input.refresh(false)
+    }
+
+    /**
+     * Comment: the selection gets the new thread's anchor (`setComment`, as the web marks it before the first comment is
+     * written; cancelling takes it off again). The quote is the selected text, or null when nothing is selected.
+     */
+    fun startComment(threadId: String): String? {
+        val quote = CommentQuote.of(input.selectedText()) ?: return null
+        if (!runFormat("setComment", "{\"threadId\":\"${threadId.replace("\"", "")}\"}")) return null
+        return quote
+    }
+
+    /** Enter, Backspace (empty title) or Escape in the title field. */
+    fun taskTitleKey(chord: String) {
+        val id = input.render.focusTaskId ?: return
+        if (chord == "Escape") {
+            // Back to the box's text, after the task line.
+            val line = geo().lines.firstOrNull { it.line.kind == "taskRef" && it.line.taskId == id }
+            if (line != null) input.setSelection(line.end, line.end)
+            return
+        }
+        input.sendChord(chord)
+        onEdited?.invoke()
     }
 
     /** A tap on a file card opens its file (the node is selected too). */
@@ -734,6 +1039,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
                     menu.add(0, android.R.id.copy, 1, android.R.string.copy)
                     menu.add(0, android.R.id.paste, 2, android.R.string.paste)
                     menu.add(0, android.R.id.selectAll, 3, android.R.string.selectAll)
+                    if (onComment != null && !floatingBar) menu.add(0, COMMENT_ITEM, 4, "Comment")
                     return true
                 }
 
@@ -741,6 +1047,9 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
                     val has = input.selStart != input.selEnd
                     menu.findItem(android.R.id.cut)?.isVisible = has
                     menu.findItem(android.R.id.copy)?.isVisible = has
+                    menu.findItem(COMMENT_ITEM)?.isVisible = has
+                    menu.removeGroup(SPELL_GROUP)
+                    spellMenuIssue()?.suggestions?.forEachIndexed { i, w -> menu.add(SPELL_GROUP, SPELL_ITEM + i, 10 + i, w) }
                     return true
                 }
 
@@ -822,6 +1131,8 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         android.R.id.copy -> doCopy()
         android.R.id.paste -> doPaste()
         android.R.id.pasteAsPlainText -> doPaste(plain = true)
+        COMMENT_ITEM -> onComment?.let { stopActionMode(); it(); true } ?: false
+        in SPELL_ITEM until SPELL_ITEM + 5 -> replaceMisspelt(id - SPELL_ITEM)
         android.R.id.undo -> onPageUndo?.let { it(false); true } ?: input.engine.undo().also { input.refresh(false) }
         android.R.id.redo -> onPageUndo?.let { it(true); true } ?: input.engine.redo().also { input.refresh(false) }
         else -> false
@@ -838,6 +1149,16 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         if (event.action != KeyEvent.ACTION_DOWN) return false
         val code = event.keyCode
         val ctrl = event.isCtrlPressed || event.isMetaPressed
+        if (menuShown == null && pickDraw.isNotEmpty()) {
+            val op = LinePicks.keyOp(code, ctrl, event.isAltPressed, event.isShiftPressed)
+            if (op != null) {
+                val done = LinePicks.run(input.engine, op) { data -> clipboard()?.setPrimaryClip(ClipData.newHtmlText("Notivelo", data.text, data.html)) }
+                input.refresh(false)
+                updatePicks()
+                invalidate()
+                if (done) return true
+            }
+        }
         if (ctrl && !event.isAltPressed) {
             val pageUndo = onPageUndo
             if (pageUndo != null) {
@@ -998,8 +1319,13 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     }
 
     private fun changed(prev: ViewRender, next: ViewRender, fromIme: Boolean) {
+        caretCodeLanguage = if (next.active.inCode) input.engine.codeLanguage() else null
         val relayout = next.textRevision != prev.textRevision
         if (relayout) onEdited?.invoke()
+        if (relayout) {
+            spellIssues = emptyList()
+            checkSpelling()
+        }
         if (relayout) {
             val old = geometry?.height
             geometry = null
@@ -1019,7 +1345,9 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         }
         updateMenu()
         updateBar()
-        caretCodeLanguage = if (next.active.inCode) input.engine.codeLanguage() else null
+        updateTaskTitle()
+        updatePicks()
+        updateGrip()
         EditorFocus.publish(this)
         actionMode?.let { m ->
             if (next.view.selection.anchor == next.view.selection.head) stopActionMode() else m.invalidateContentRect()
@@ -1208,12 +1536,44 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     fun pickRow(i: Int) {
         val m = menuShown ?: return
         val row = m.rows.getOrNull(i) ?: return
+        if (m.kind == SuggestionTrigger.PAGE_LINK) {
+            Suggestions.createTitle(row)?.let { title ->
+                createLinkedPage(title)
+                return
+            }
+        }
         val (name, args) = Suggestions.pickCommand(m.kind, row)
         if (input.composing) input.engine.finishComposition()
         input.engine.command(name, args)
         input.refresh(false)
         // The engine only removes the typed "/image"; the pickers are the host's.
         if (m.kind == SuggestionTrigger.SLASH) mediaFor(row.id)
+    }
+
+    /**
+     * `[[` › Create "title" (the web's `pickPage` for a new title): the typed `[[title` goes, the host makes a page beside this
+     * one, then a link to it goes in where the `[[` was, with a space after it.
+     */
+    private fun createLinkedPage(title: String) {
+        val s = input.render.suggestion ?: return
+        val cb = onCreatePage ?: return
+        if (input.composing) input.engine.finishComposition()
+        val at = s.viewFrom.toInt()
+        input.engine.replaceRange(at, s.viewTo.toInt(), "")
+        input.engine.dismissSuggestion()
+        input.refresh(false)
+        onEdited?.invoke()
+        cb(title) { pageId ->
+            post {
+                if (!isAttachedToWindow) return@post
+                val o = at.coerceIn(0, input.text.length)
+                input.setSelection(o, o)
+                input.engine.command("insertPageLink", "{\"pageId\":${Suggestions.jsonString(pageId)}}")
+                input.engine.insertText(" ")
+                input.refresh(false)
+                onEdited?.invoke()
+            }
+        }
     }
 
     private fun mediaFor(id: String?) {
@@ -1296,6 +1656,15 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
         if (!lookFocused) EditorFocus.attach(this)
+        if (!lookFocused && speller == null) {
+            speller = BoxSpellChecker(context) { rev, list ->
+                if (rev == input.render.textRevision.toLong()) {
+                    spellIssues = list
+                    invalidate()
+                }
+            }
+            checkSpelling()
+        }
         // Pictures finishing their load change the lines' heights: lay out again.
         unlistenMedia = env.media?.addListener {
             builtRevision = null
@@ -1314,6 +1683,9 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
 
     override fun onDetachedFromWindow() {
         EditorFocus.detach(this)
+        speller?.close()
+        speller = null
+        spellIssues = emptyList()
         unlistenMedia?.invoke()
         unlistenMedia = null
         removeCallbacks(blink)
@@ -1321,3 +1693,10 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         super.onDetachedFromWindow()
     }
 }
+
+/** The selection menu's Comment item (tablets). */
+private const val COMMENT_ITEM = 0x4e0c01
+
+/** The selection menu's spelling suggestions (up to 5). */
+private const val SPELL_GROUP = 0x4e0c10
+private const val SPELL_ITEM = 0x4e0c20

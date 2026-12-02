@@ -1,5 +1,6 @@
 package com.notivelo.app.edit
 
+import com.notivelo.core.BlockSlice
 import com.notivelo.core.ClipboardData
 import com.notivelo.core.CodeLanguage
 import com.notivelo.core.TableState
@@ -41,10 +42,51 @@ interface TextEngine {
 
     /** The languages a code block can have, Auto-detect first. */
     fun codeLanguages(): List<CodeLanguage> = emptyList()
+
+    /** Replace the whole title of the task line that has the keyboard (`focus_task_id`); false when none has it. */
+    fun replaceTitle(text: String): Boolean = false
+
+    // Picked lines (the web's linePicks: Ctrl-tap keeps lines beside the selection) and blocks moved by the grip.
+
+    /** How many ranges are picked (not counting the live selection). */
+    fun pickCount(): Int = 0
+
+    /** The picks and the live selection, merged and in order: what draws as picked. */
+    fun pickRanges(): List<IntRange> = emptyList()
+
+    /** Pick or unpick the line holding [offset]; true when it is picked afterwards. */
+    fun pickToggleLine(offset: Int): Boolean = false
+
+    /** Drop the picks ([collapse]: the selection becomes a caret too). */
+    fun pickClear(collapse: Boolean) {}
+    fun pickCopy(): ClipboardData = ClipboardData("", "")
+    fun pickCut(): ClipboardData = ClipboardData("", "")
+    fun pickDelete(): Boolean = false
+    fun pickIndent(): Boolean = false
+    fun pickOutdent(): Boolean = false
+    fun pickMove(up: Boolean): Boolean = false
+
+    /** The picks' blocks go before or after the block holding [to] (one undo step). */
+    fun pickMoveTo(to: Int, after: Boolean): Boolean = false
+
+    /** The view range of the block holding [offset] (a list item with its nested lines, or the top-level block). */
+    fun blockExtent(offset: Int): IntRange? = null
+
+    /** Move the block holding [from] before or after the block holding [to], in this box (one undo step). */
+    fun moveBlock(from: Int, to: Int, after: Boolean): Boolean = false
+
+    /** Take the block holding [offset] out of this box (one undo step; `undo` puts it back). */
+    fun takeBlock(offset: Int): BlockSlice? = null
+
+    /** Take the picked lines' blocks out of this box as one slice (one undo step). */
+    fun takePicks(): BlockSlice? = null
+
+    /** Put a taken slice before or after the block holding [offset] (one undo step). */
+    fun insertBlockAt(offset: Int, slice: BlockSlice, after: Boolean): Boolean = false
 }
 
 /** [TextEngine] over a core session (`EditorSession.openLive` on a box of the open page). */
-class CoreTextEngine(private val session: EditorSession) : TextEngine {
+class CoreTextEngine(val session: EditorSession) : TextEngine {
     override fun render(): ViewRender = session.viewRender()
     override fun insertText(text: String) = session.insertText(text)
     override fun key(chord: String): Boolean = session.key(chord)
@@ -86,10 +128,44 @@ class CoreTextEngine(private val session: EditorSession) : TextEngine {
         null
     }
 
+    override fun replaceTitle(text: String): Boolean = try {
+        session.viewRender().focusTaskId != null && session.replaceRange(0u, 1_000_000u, text)
+    } catch (e: Exception) {
+        false
+    }
+
     override fun codeLanguages(): List<CodeLanguage> = try {
         session.codeLanguages()
     } catch (e: Exception) {
         emptyList()
+    }
+
+    override fun pickCount(): Int = safe(0) { session.pickCount().toInt() }
+    override fun pickRanges(): List<IntRange> = safe(emptyList()) {
+        session.pickRanges().map { minOf(it.anchor, it.head).toInt() until maxOf(it.anchor, it.head).toInt() }
+    }
+    override fun pickToggleLine(offset: Int): Boolean = safe(false) { session.pickToggleLine(offset.toUInt()) }
+    override fun pickClear(collapse: Boolean) = safe(Unit) { session.pickClear(collapse) }
+    override fun pickCopy(): ClipboardData = safe(ClipboardData("", "")) { session.pickCopy() }
+    override fun pickCut(): ClipboardData = safe(ClipboardData("", "")) { session.pickCut() }
+    override fun pickDelete(): Boolean = safe(false) { session.pickDelete() }
+    override fun pickIndent(): Boolean = safe(false) { session.pickIndent() }
+    override fun pickOutdent(): Boolean = safe(false) { session.pickOutdent() }
+    override fun pickMove(up: Boolean): Boolean = safe(false) { session.pickMove(up) }
+    override fun pickMoveTo(to: Int, after: Boolean): Boolean = safe(false) { session.pickMoveTo(to.toUInt(), after) }
+    override fun blockExtent(offset: Int): IntRange? = safe(null) {
+        session.blockExtent(offset.toUInt())?.let { minOf(it.anchor, it.head).toInt() until maxOf(it.anchor, it.head).toInt() }
+    }
+    override fun moveBlock(from: Int, to: Int, after: Boolean): Boolean = safe(false) { session.moveBlock(from.toUInt(), to.toUInt(), after) }
+    override fun takeBlock(offset: Int): BlockSlice? = safe(null) { session.takeBlock(offset.toUInt()) }
+    override fun takePicks(): BlockSlice? = safe(null) { session.takePicks() }
+    override fun insertBlockAt(offset: Int, slice: BlockSlice, after: Boolean): Boolean =
+        safe(false) { session.insertBlockAt(offset.toUInt(), slice, after) }
+
+    private inline fun <T> safe(fallback: T, f: () -> T): T = try {
+        f()
+    } catch (e: Exception) {
+        fallback
     }
 }
 

@@ -17,12 +17,12 @@ class FloatingBarTest {
     private fun ids(rows: List<List<BarItem>>) = rows.map { r -> r.map { it.id } }
 
     @Test fun phoneWidthWrapsTheHighlightOntoASecondRow() {
-        // iphone/edit-selection.png: Highlight, then Task, on the second row of a 390 dp screen.
+        // iphone/edit-selection.png: Highlight, then Task and Comment, on the second row of a 390 dp screen.
         val rows = FloatingBar.rows(390f - 16f)
         assertEquals(
             listOf(
                 listOf("h1", "h2", "h3", "quote", "|", "bold", "italic", "underline", "strike", "code", "link", "color"),
-                listOf("highlight", "|", "task"),
+                listOf("highlight", "|", "task", "comment"),
             ),
             ids(rows),
         )
@@ -34,7 +34,7 @@ class FloatingBarTest {
     @Test fun aWideScreenKeepsOneRowAndNoSeparatorHangs() {
         val rows = FloatingBar.rows(600f)
         assertEquals(1, rows.size)
-        assertEquals("task", rows[0].last().id)
+        assertEquals("comment", rows[0].last().id)
         assertFalse(rows[0].first().separator)
         assertEquals(36f, FloatingBar.size(rows, 600f).second, 0.01f)
         // A width that breaks right after a separator drops it from the end of the row.

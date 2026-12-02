@@ -86,6 +86,19 @@ object Suggestions {
         return scored.take(8).map { MenuRow(it.third.id, it.third.title.ifEmpty { "Untitled" }, it.third.crumb, "file-text", null) }
     }
 
+    /** The id prefix of the `[[` menu's "Create “title”" row. */
+    const val CREATE_PAGE = "create:"
+
+    /** "Create “title”" after the pages, when something is typed and no page has exactly that title (the web's `pageItems.ts`). */
+    fun createRow(query: String, pages: List<PageChoice>): MenuRow? {
+        val title = query.trim()
+        if (title.isEmpty() || pages.any { it.title.trim().equals(title, ignoreCase = true) }) return null
+        return MenuRow(CREATE_PAGE + title, "Create “$title”", "", "plus", null)
+    }
+
+    /** The title of a "Create" row, or null for a page row. */
+    fun createTitle(row: MenuRow): String? = if (row.id.startsWith(CREATE_PAGE)) row.id.removePrefix(CREATE_PAGE) else null
+
     /** People for `@`: name or email contains the query, at most 8. */
     fun peopleRows(query: String, people: List<WorkspaceMember>): List<MenuRow> {
         val q = query.trim().lowercase()
@@ -109,7 +122,7 @@ object Suggestions {
                 if (rows.isEmpty()) return null
             }
             SuggestionTrigger.PAGE_LINK -> {
-                rows = pageRows(s.query, pages)
+                rows = pageRows(s.query, pages) + listOfNotNull(createRow(s.query, pages))
                 highlighted = if (rows.isEmpty()) null else ownHighlight.coerceIn(0, rows.size - 1)
                 empty = "Type a page title…"
             }
@@ -173,6 +186,7 @@ internal fun menuIcon(name: String?): Int? = when (name) {
     "link-2", "link" -> Ic.link2
     "file-symlink" -> Ic.fileSymlink
     "file-text" -> Ic.fileText
+    "plus" -> Ic.plus
     "quote" -> Ic.quote
     "message-square-quote" -> Ic.messageSquareQuote
     "code-xml", "code-2", "code" -> Ic.codeXml

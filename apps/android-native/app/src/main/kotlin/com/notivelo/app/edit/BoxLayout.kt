@@ -16,6 +16,7 @@ import android.text.style.LineHeightSpan
 import android.text.style.MetricAffectingSpan
 import android.text.style.ReplacementSpan
 import android.text.style.StrikethroughSpan
+import android.text.style.StyleSpan
 import android.text.style.UnderlineSpan
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.toArgb
@@ -269,7 +270,11 @@ object BoxLayoutBuilder {
     private fun sameBlock(a: ViewLine, first: ViewLine): Boolean =
         first.containers.isNotEmpty() && a.containers.firstOrNull() == first.containers.first()
 
-    fun build(render: ViewRender, env: PageEnv, density: Float, widthPx: Int): BoxGeometry {
+    /**
+     * [codeLanguage]: the language of the code block whose first line starts at a view offset (the engine knows only the
+     * caret's block); its lines are coloured as the web's highlight.js (LOOK 1.6). Null or "" draws plain.
+     */
+    fun build(render: ViewRender, env: PageEnv, density: Float, widthPx: Int, codeLanguage: (Int) -> String? = { null }): BoxGeometry {
         val view = render.view
         val text = view.text
         val d = density
@@ -291,9 +296,10 @@ object BoxLayoutBuilder {
             val blockTop = y
             val (pt, pb) = padding(kind)
             y += pt * d
+            val code = if (kind == BlockKind.Code && first.kind == "codeBlock") codeSpans(text, lines, i, j, codeLanguage(first.offset.toInt())) else null
             for (k in i until j) {
                 val line = lines[k]
-                val lb = lineBox(k, line, text, env, d, widthPx, y, kind, line.containers.contains("blockquote"), marked)
+                val lb = lineBox(k, line, text, env, d, widthPx, y, kind, line.containers.contains("blockquote"), marked, code?.get(k - i))
                 out += lb
                 y += lb.height
             }
@@ -306,7 +312,27 @@ object BoxLayoutBuilder {
         return BoxGeometry(out, blocks, y, text.length)
     }
 
-    private fun lineBox(index: Int, line: ViewLine, text: String, env: PageEnv, d: Float, widthPx: Int, top: Float, kind: BlockKind, inQuote: Boolean, marked: Pair<Int, Int>?): LineBox {
+    /** Highlight spans per line (line-relative offsets) of the code block's lines [from] until [to]; null when the language has none. */
+    internal fun codeSpans(text: String, lines: List<ViewLine>, from: Int, to: Int, language: String?): List<List<CodeHighlight.Span>>? {
+        if (language.isNullOrEmpty()) return null
+        val start = lines[from].offset.toInt()
+        val last = lines[to - 1]
+        val end = (last.offset + last.len).toInt().coerceAtMost(text.length)
+        if (end <= start) return null
+        val spans = CodeHighlight.spans(text.substring(start, end), language.lowercase())
+        if (spans.isEmpty()) return null
+        return (from until to).map { k ->
+            val ls = lines[k].offset.toInt() - start
+            val le = ls + lines[k].len.toInt()
+            spans.mapNotNull { sp ->
+                val a = maxOf(sp.start, ls)
+                val b = minOf(sp.end, le)
+                if (b > a) CodeHighlight.Span(a - ls, b - ls, sp.kind) else null
+            }
+        }
+    }
+
+    private fun lineBox(index: Int, line: ViewLine, text: String, env: PageEnv, d: Float, widthPx: Int, top: Float, kind: BlockKind, inQuote: Boolean, marked: Pair<Int, Int>?, code: List<CodeHighlight.Span>?): LineBox {
         val p = env.palette
         // Indentation from the containers, from the box down.
         var x = 0f
@@ -393,7 +419,7 @@ object BoxLayoutBuilder {
         val checked = line.checked == true
         val rowH = (size * lh * d).roundToInt().coerceAtLeast(1)
         val seg = text.substring(start, end)
-        val sp = styled(seg, line, env, d, size, weight, isMono, if (checked) p.textMuted else color, checked, rowH, marked?.let { (it.first - start) to (it.second - start) })
+        val sp = styled(seg, line, env, d, size, weight, isMono, if (checked) p.textMuted else color, checked, rowH, marked?.let { (it.first - start) to (it.second - start) }, code)
         val paint = TextPaint(Paint.ANTI_ALIAS_FLAG)
         paint.textSize = size * d
         paint.color = (if (checked) p.textMuted else color).toArgb()
@@ -415,7 +441,7 @@ object BoxLayoutBuilder {
 
     private fun styled(
         seg: String, line: ViewLine, env: PageEnv, d: Float, size: Float, weight: Int, mono: Boolean, color: Color,
-        checked: Boolean, rowH: Int, marked: Pair<Int, Int>?,
+        checked: Boolean, rowH: Int, marked: Pair<Int, Int>?, code: List<CodeHighlight.Span>?,
     ): SpannableStringBuilder {
         val p = env.palette
         val sp = SpannableStringBuilder(seg)
@@ -483,6 +509,15 @@ object BoxLayoutBuilder {
                 else -> AtomSpan("◻", argb(p.textMuted), 0, false, 1f * d, 0f)
             }
             sp.setSpan(span, at, at + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        if (code != null) {
+            for (c in code) {
+                val a = c.start.coerceIn(0, seg.length)
+                val b = c.end.coerceIn(a, seg.length)
+                if (b <= a) continue
+                sp.setSpan(ForegroundColorSpan(CodeHighlight.color(c.kind, p.dark)), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                if (CodeHighlight.italic(c.kind)) sp.setSpan(StyleSpan(Typeface.ITALIC), a, b, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+            }
         }
         return sp
     }

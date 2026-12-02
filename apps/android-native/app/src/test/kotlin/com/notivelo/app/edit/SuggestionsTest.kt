@@ -52,11 +52,26 @@ class SuggestionsTest {
             SuggestionTrigger.PAGE_LINK, "road", base.from, base.to, base.viewFrom, base.viewTo, emptyList(), emptyList(), null,
         )
         val m = Suggestions.model(s, pages, emptyList(), 5, 0f, 0f, 0f, 0f, 0f)!!
-        assertEquals(1, m.rows.size)
-        assertEquals(0, m.highlighted)
+        // The page, then "Create “road”" (no page is titled exactly that).
+        assertEquals(listOf("p2", "create:road"), m.rows.map { it.id })
+        assertEquals(1, m.highlighted)
         val none = Suggestions.model(s, emptyList(), emptyList(), 3, 0f, 0f, 0f, 0f, 0f)!!
-        assertNull(none.highlighted)
+        assertEquals(0, none.highlighted)
         assertEquals("Type a page title…", none.empty)
+        val empty = Suggestions.model(
+            EditorSuggestion(SuggestionTrigger.PAGE_LINK, "", base.from, base.to, base.viewFrom, base.viewTo, emptyList(), emptyList(), null),
+            emptyList(), emptyList(), 3, 0f, 0f, 0f, 0f, 0f,
+        )!!
+        assertNull(empty.highlighted)
+    }
+
+    @Test
+    fun createRowOnlyForANewTitle() {
+        assertEquals("Create “Roadmap 2027”", Suggestions.createRow(" Roadmap 2027 ", pages)!!.title)
+        assertEquals("Roadmap 2027", Suggestions.createTitle(Suggestions.createRow("Roadmap 2027", pages)!!))
+        assertNull(Suggestions.createRow("weekly SYNC", pages))
+        assertNull(Suggestions.createRow("  ", pages))
+        assertNull(Suggestions.createTitle(MenuRow("p1", "Weekly sync", "", null, null)))
     }
 
     @Test

@@ -6,11 +6,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -48,6 +46,7 @@ import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.foundation.text.InlineTextContent
 import androidx.compose.foundation.text.appendInlineContent
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -72,6 +71,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.Layout
+import com.notivelo.app.edit.CodeHighlight
 import com.notivelo.app.edit.LocalPageActions
 import com.notivelo.app.media.MediaSizing
 import com.notivelo.app.ui.tappable
@@ -81,6 +82,7 @@ import com.notivelo.core.Mark
 import com.notivelo.core.NodeKind
 import com.notivelo.core.Task
 import java.time.LocalDate
+import androidx.compose.ui.platform.testTag
 
 /** What the blocks need besides their content: the page's palette, the layout (phone sizes), and who and what they refer to. */
 @Immutable
@@ -278,6 +280,7 @@ fun InlineText(
     tracking: Float = 0f,
     modifier: Modifier = Modifier,
     mono: Boolean = false,
+    codeLanguage: String? = null,
 ) {
     val p = env.palette
     if (children.isEmpty()) {
@@ -285,7 +288,8 @@ fun InlineText(
         Spacer(modifier.height((size * lineHeight).dp))
         return
     }
-    val text = inlineString(children, env, ctx, size, weight, mono)
+    val plain = inlineString(children, env, ctx, size, weight, mono)
+    val text = if (codeLanguage.isNullOrEmpty()) plain else highlightCode(plain, codeLanguage, p.dark)
     val icon = mapOf(
         PAGE_LINK_ICON to InlineTextContent(Placeholder((size * 0.95f).sp, (size * 0.95f).sp, PlaceholderVerticalAlign.TextCenter)) {
             LIcon(Ic.fileText, (size * 0.95f).dp, p.textMuted)
@@ -326,7 +330,21 @@ private fun CodeBlock(n: ContentNode, env: PageEnv) {
             WText(if (lang.isEmpty()) "Plain text" else (codeNames[lang.lowercase()] ?: lang), 12f, p.text2, lineHeight = 1.3f)
             WText("Copy", 12f, p.text2, lineHeight = 1.3f)
         }
-        InlineText(n.children, env, BlockCtx(), 13.5f, 400, 1.7f, mono = true, modifier = Modifier.padding(start = 15.dp, end = 15.dp, top = 35.dp, bottom = 13.dp))
+        InlineText(n.children, env, BlockCtx(), 13.5f, 400, 1.7f, mono = true, modifier = Modifier.padding(start = 15.dp, end = 15.dp, top = 35.dp, bottom = 13.dp), codeLanguage = lang)
+    }
+}
+
+/** A code block's text in the web's highlight.js colours (LOOK 1.6) for its language; plain when the language has none. */
+internal fun highlightCode(s: AnnotatedString, language: String, dark: Boolean): AnnotatedString {
+    val spans = CodeHighlight.spans(s.text, language.lowercase())
+    if (spans.isEmpty()) return s
+    return buildAnnotatedString {
+        append(s)
+        for (sp in spans) {
+            if (sp.start < 0 || sp.end > s.length || sp.end <= sp.start) continue
+            val italic = if (CodeHighlight.italic(sp.kind)) FontStyle.Italic else null
+            addStyle(SpanStyle(color = Color(CodeHighlight.color(sp.kind, dark)), fontStyle = italic), sp.start, sp.end)
+        }
     }
 }
 
@@ -449,29 +467,54 @@ private fun CheckList(n: ContentNode, env: PageEnv, ctx: BlockCtx) {
 @Composable
 private fun TableBlock(n: ContentNode, env: PageEnv) {
     val p = env.palette
-    val rows = n.children
-    Column(Modifier.fillMaxWidth().border(1.dp, p.border)) {
-        rows.forEachIndexed { r, row ->
-            Row(Modifier.fillMaxWidth().height(IntrinsicSize.Min)) {
-                row.children.forEachIndexed { c, cell ->
-                    val header = cell.kind == NodeKind.TableHeader
-                    val last = c == row.children.lastIndex
-                    val lastRow = r == rows.lastIndex
-                    Box(
-                        Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .background(if (header) p.bgSubtle else Color.Transparent)
-                            .drawBehind {
-                                if (!last) drawRect(p.border, Offset(size.width - 1.dp.toPx(), 0f), Size(1.dp.toPx(), size.height))
-                                if (!lastRow) drawRect(p.border, Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx()))
-                            }
-                            .padding(horizontal = 10.dp, vertical = 6.5.dp),
-                    ) {
-                        BlockList(cell.children, env, BlockCtx(weight = if (header) 600 else 400))
-                    }
+    // Merged cells (colspan / rowspan) take their slots of the grid; columns share the width equally.
+    val cells = remember(n) { n.children.map { row -> row.children } }
+    val flat = remember(cells) { cells.flatten() }
+    val slots = remember(cells) {
+        TableGrid.slots(cells.map { row -> row.map { (it.num("colspan")?.toInt() ?: 1) to (it.num("rowspan")?.toInt() ?: 1) } })
+    }
+    val cols = TableGrid.columns(slots)
+    val rowCount = TableGrid.rows(slots)
+    // Where the grid lines fell in the last layout, for the header tint and the inner borders.
+    val xs = remember(n) { IntArray(cols + 1) }
+    val ys = remember(n) { IntArray(rowCount + 1) }
+    Layout(
+        content = {
+            for (cell in flat) {
+                val header = cell.kind == NodeKind.TableHeader
+                Box(Modifier.padding(horizontal = 10.dp, vertical = 6.5.dp)) {
+                    BlockList(cell.children, env, BlockCtx(weight = if (header) 600 else 400))
                 }
             }
+        },
+        modifier = Modifier
+            .fillMaxWidth()
+            .border(1.dp, p.border)
+            .drawBehind {
+                val line = 1.dp.toPx()
+                slots.forEachIndexed { i, s ->
+                    val l = xs[s.col].toFloat()
+                    val t = ys[s.row].toFloat()
+                    val r = xs[s.col + s.colspan].toFloat()
+                    val b = ys[s.row + s.rowspan].toFloat()
+                    if (flat[i].kind == NodeKind.TableHeader) drawRect(p.bgSubtle, Offset(l, t), Size(r - l, b - t))
+                    if (s.col + s.colspan < cols) drawRect(p.border, Offset(r - line, t), Size(line, b - t))
+                    if (s.row + s.rowspan < rowCount) drawRect(p.border, Offset(l, b - line), Size(r - l, line))
+                }
+            },
+    ) { measurables, constraints ->
+        val total = constraints.maxWidth
+        if (cols == 0 || total == Constraints.Infinity) return@Layout layout(0, 0) {}
+        for (c in 0..cols) xs[c] = total * c / cols
+        val placeables = measurables.mapIndexed { i, m ->
+            val s = slots[i]
+            m.measure(Constraints.fixedWidth(xs[s.col + s.colspan] - xs[s.col]))
+        }
+        val heights = TableGrid.rowHeights(slots, placeables.map { it.height }, rowCount)
+        ys[0] = 0
+        for (r in 0 until rowCount) ys[r + 1] = ys[r] + heights[r]
+        layout(total, ys[rowCount]) {
+            placeables.forEachIndexed { i, pl -> pl.place(xs[slots[i].col], ys[slots[i].row]) }
         }
     }
 }
@@ -614,7 +657,9 @@ private fun TaskLine(n: ContentNode, env: PageEnv, ctx: BlockCtx) {
                 LIcon(Ic.chevronDown, 14.dp, p.textMuted, Modifier.offset(x = (-20).dp, y = 10.dp))
             }
             Row(Modifier.fillMaxWidth().height(34.dp), verticalAlignment = Alignment.CenterVertically) {
-                TaskCircle(priority, done, p, 18.dp)
+                // The circle ticks the task (the web's TaskRef checkbox); the box does not start editing.
+                val actions = LocalPageActions.current
+                TaskCircle(priority, done, p, 18.dp, Modifier.testTag("task-circle-$id").tappable { actions.toggleTask(id) })
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = task.title,

@@ -31,6 +31,8 @@ import com.notivelo.app.media.MediaKind
 import com.notivelo.app.media.PickedFiles
 import com.notivelo.app.ui.page.PageEnv
 import com.notivelo.core.WorkspaceMember
+import androidx.compose.runtime.LaunchedEffect
+import com.notivelo.app.ui.page.PageComments
 
 /** What the page's boxes need to be edited: the box being edited and the names the menus offer. */
 @Immutable
@@ -62,6 +64,9 @@ fun BoxEditor(editing: EditingBox, env: PageEnv, ec: EditContext, modifier: Modi
     var bar by remember { mutableStateOf<BarSpec?>(null) }
     var link by remember { mutableStateOf<LinkRequest?>(null) }
     var codeMenu by remember { mutableStateOf<CodeMenuRequest?>(null) }
+    var taskTitle by remember { mutableStateOf<TaskTitleRequest?>(null) }
+    var titleEdits by remember { mutableStateOf(0) }
+    var grip by remember { mutableStateOf<GripSpec?>(null) }
     val uriHandler = LocalUriHandler.current
     val density = LocalDensity.current
     val pageActions = LocalPageActions.current
@@ -74,6 +79,12 @@ fun BoxEditor(editing: EditingBox, env: PageEnv, ec: EditContext, modifier: Modi
                     v.onBar = { bar = it }
                     v.onLinkEditor = { link = it }
                     v.onCodeLanguageMenu = { codeMenu = it }
+                    v.onTaskTitle = { taskTitle = it; titleEdits++ }
+                    v.onGrip = { grip = it }
+                    v.onToggleTask = { id -> pageActions.toggleTask(id) }
+                    v.onComment = { PageComments.startOnSelection() }
+                    v.onOpenComment = { id -> PageComments.focus(id) }
+                    v.onCreatePage = { title, done -> pageActions.createLinkedPage(title, done) }
                     v.onOpenLink = { href -> LinkEdit.openable(href)?.let { u -> runCatching { uriHandler.openUri(u) } } }
                     v.onPageUndo = { redo -> if (redo) pageActions.redoPage() else pageActions.undoPage() }
                     v.onEdited = { pageActions.pageEdited() }
@@ -109,6 +120,31 @@ fun BoxEditor(editing: EditingBox, env: PageEnv, ec: EditContext, modifier: Modi
             },
             modifier = Modifier.fillMaxWidth(),
         )
+        // A heading picked in the page outline: the caret goes to it (the view then scrolls it into sight).
+        val jump = OutlineJump.pending
+        val jv = view
+        if (jump != null && jump.first == editing.boxId && jv != null && !look) {
+            LaunchedEffect(jump, jv) {
+                OutlineJump.pending = null
+                jv.post { jv.caretToHeading(jump.second) }
+            }
+        }
+        // The block grip beside the caret's block (tablets): drag to move the block or the picked lines, here or into another box.
+        val gs = grip
+        val gv = view
+        if (gs != null && gv != null && !look && !env.phone) BlockGrip(gv, gs, editing.boxId, env, pageActions)
+        // A task line's title being typed: a field over the line (the web's TaskRef title input).
+        val tt = taskTitle
+        if (tt != null && !look) {
+            TaskTitleField(tt, env.body, env.palette.text, env.palette.accent, { t -> view?.setTaskTitle(t); titleEdits++ }, { k -> view?.taskTitleKey(k) })
+        }
+        // The task list catches up with titles typed here (and task lines made here) after a pause.
+        if (titleEdits > 0) {
+            LaunchedEffect(titleEdits) {
+                kotlinx.coroutines.delay(1500)
+                pageActions.reloadTasks()
+            }
+        }
         // The floating formatting bar (phones): a popup that does not take focus either, so the selection and the keyboard stay.
         val lookBar = if (look && env.phone) lookBar(editing, env, maxWidthPx, density.density, LocalConfiguration.current.screenWidthDp.toFloat()) else null
         val b = if (look) lookBar else bar
@@ -116,7 +152,7 @@ fun BoxEditor(editing: EditingBox, env: PageEnv, ec: EditContext, modifier: Modi
             val maxW = LocalConfiguration.current.screenWidthDp - 16f
             val rows = FloatingBar.rows(maxW)
             val card: @Composable (Modifier) -> Unit = { mod ->
-                FloatingBarCard(b.active, rows, b.widthDp, env.palette, { n, a -> view?.runFormat(n, a) }, { view?.openLinkEditor() }, mod)
+                FloatingBarCard(b.active, rows, b.widthDp, env.palette, { n, a -> view?.runFormat(n, a) }, { view?.openLinkEditor() }, mod, onComment = { PageComments.startOnSelection() })
             }
             if (look) {
                 card(
@@ -160,6 +196,29 @@ fun BoxEditor(editing: EditingBox, env: PageEnv, ec: EditContext, modifier: Modi
                     onOpen = { h -> view?.onOpenLink?.invoke(h) },
                     onCancel = { view?.cancelLinkEditor() ?: run { link = null } },
                 )
+            }
+        }
+        // Phones: the Table button over the box's top right while the caret is in a table, its menu under it (not focusable).
+        val table = EditorFocus.table
+        var tableOpen by remember { mutableStateOf(false) }
+        if (table == null) tableOpen = false
+        if (table != null && TableTools.phoneButton(env.phone, table, look)) {
+            val m = with(density) { 8.dp.roundToPx() }
+            Popup(
+                popupPositionProvider = object : PopupPositionProvider {
+                    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+                        val x = (anchorBounds.right - popupContentSize.width).coerceIn(m, maxOf(m, windowSize.width - m - popupContentSize.width))
+                        val y = (anchorBounds.top - with(density) { 34.dp.roundToPx() }).coerceAtLeast(m)
+                        return IntOffset(x, y)
+                    }
+                },
+                onDismissRequest = { tableOpen = false },
+                properties = PopupProperties(focusable = false),
+            ) {
+                PhoneTableButton(table, tableOpen, env.palette, { tableOpen = !tableOpen }) { id ->
+                    tableOpen = false
+                    EditorFocus.run(id)
+                }
             }
         }
         // The code language menu (a tap on a code block's header): under the header, not focusable (the keyboard stays with the box).

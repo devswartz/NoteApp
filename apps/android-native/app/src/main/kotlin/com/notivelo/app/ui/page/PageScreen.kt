@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -40,6 +41,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
@@ -47,6 +49,8 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,6 +63,7 @@ import com.notivelo.app.data.InkShape
 import com.notivelo.app.data.PageStatus
 import com.notivelo.app.data.TreeIndex
 import com.notivelo.app.edit.BoxEditor
+import com.notivelo.app.edit.BlockDrag
 import com.notivelo.app.edit.EditContext
 import com.notivelo.app.edit.LocalEditContext
 import com.notivelo.app.edit.LocalPageActions
@@ -88,6 +93,7 @@ import com.notivelo.core.BoxContent
 import com.notivelo.core.ContentNode
 import com.notivelo.core.NodeKind
 import com.notivelo.core.PageMeta
+import androidx.compose.foundation.layout.fillMaxHeight
 
 /**
  * A page open on screen (LOOK.md 4.5): the bar, then the title and "Edited" line over the canvas: boxes at their saved
@@ -151,7 +157,15 @@ fun PageScreen(
         } else {
             null
         }
-        Box(Modifier.weight(1f).fillMaxWidth().background(page.bg)) {
+        // The page side panel (PagePanel.kt: Tasks on this page / Comments): tablets beside the canvas, phones a sheet over its foot.
+        LaunchedEffect(meta.id, drawOk) {
+            PageComments.show(meta.id)
+            PageComments.actions = actions
+            if (drawOk && !meta.locked) actions.comments(CommentOp.Load(meta.id))
+        }
+        val panelOk = !meta.locked && PageComments.panel != null
+        Row(Modifier.weight(1f).fillMaxWidth()) {
+        Box(Modifier.weight(1f).fillMaxHeight().background(page.bg)) {
           CompositionLocalProvider(LocalEditContext provides editCtx, LocalBoxSelection provides (if (drawOk && !state.preview) selection else null)) {
             when {
                 meta.locked -> Message("Locked pages open in the web app for now.", page)
@@ -160,7 +174,14 @@ fun PageScreen(
                 else -> TabletCanvas(meta, sub, PageLayout.withDefault(info?.boxes.orEmpty(), info?.content.orEmpty()), info?.content.orEmpty(), view?.ink.orEmpty(), info?.settings?.rules ?: "none", envTinted, scrollPx, ruled, view?.rev ?: 0, inkNow, picker)
             }
           }
+          if (phone && panelOk) PageSidePanel(state, meta, true, p, actions, Modifier.align(Alignment.BottomCenter))
         }
+        if (!phone && panelOk) PageSidePanel(state, meta, false, p, actions)
+        }
+        // Page options › Version history (VersionHistory.kt).
+        val role = state.workspaces.firstOrNull { it.id == state.workspaceId }?.role
+        VersionHistoryDialog(env, state.members, drawOk && role != "viewer", p, actions)
+        PageExportEffect()
         // "Linked from N pages" (Backlinks.kt): live pages only.
         if (drawOk && !meta.locked) {
             BacklinksBar(meta.id, state.tree?.pages?.maxOfOrNull { it.updatedAt } ?: "", page, actions)
@@ -222,8 +243,8 @@ private fun PageBar(state: AppState, meta: PageMeta, index: TreeIndex, phone: Bo
                 WText(label, 12f, p.text2, lineHeight = 1.3f)
             }
         }
-        IconWithBadge(Ic.listTodo, taskCount, p)
-        IconWithBadge(Ic.messageSquare, 0, p)
+        IconWithBadge(Ic.listTodo, taskCount, p, Modifier.testTag("page-tasks-button").tappable { PageComments.panel = if (PageComments.panel == "tasks") null else "tasks" })
+        IconWithBadge(Ic.messageSquare, PageComments.openCount, p, Modifier.testTag("page-comments-button").tappable { PageComments.panel = if (PageComments.panel == "comments") null else "comments" })
         Row(
             Modifier.height(28.dp).background(p.bgElevated, RoundedCornerShape(8.dp)).border(1.dp, p.border, RoundedCornerShape(8.dp)).padding(horizontal = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
@@ -232,13 +253,13 @@ private fun PageBar(state: AppState, meta: PageMeta, index: TreeIndex, phone: Bo
             LIcon(Ic.userPlus, 14.dp, p.text)
             WText("Share", 13f, p.text, weight = 500, lineHeight = 1f)
         }
-        Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) { LIcon(Ic.ellipsis, 18.dp, p.text2) }
+        PageOptionsButton(meta.id, state.page?.info != null && !state.preview && !meta.locked, p, actions)
     }
 }
 
 @Composable
-private fun IconWithBadge(icon: Int, badge: Int, p: Palette) {
-    Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) {
+private fun IconWithBadge(icon: Int, badge: Int, p: Palette, modifier: Modifier = Modifier) {
+    Box(modifier.size(32.dp), contentAlignment = Alignment.Center) {
         LIcon(icon, 18.dp, p.text2)
         if (badge > 0) {
             Box(
@@ -417,6 +438,11 @@ private fun TabletCanvas(
                 BoxView(b.id, byId[b.id], env, Modifier.width(b.width.dp + if (live) BoxGeom.FRAME_END.dp else 0.dp), hooks)
             },
         )
+        // The page outline (3+ headings; hidden at 700 wide or less, as the web's container rule).
+        if (visibleW > 700.dp) {
+            val headings = remember(laidOut, byId) { PageOutline.items(laidOut, byId) }
+            OutlineRail(headings, laidOut, scroll, env, Modifier.align(Alignment.TopEnd))
+        }
         val canvasMenu = selection?.menu as? BoxMenu.OnCanvas
         if (selection != null && canvasMenu != null) {
             ContextPopup(canvasMenu.x, canvasMenu.y, { selection.closeMenu() }) { CanvasMenuCard(canvasMenu, selection, actions, p) }
@@ -476,8 +502,14 @@ private fun BoxView(boxId: String, content: BoxContent?, env: PageEnv, modifier:
     val ec = LocalEditContext.current
     val actions = LocalPageActions.current
     val editing = ec.editing?.takeIf { it.boxId == boxId }
+    // Where the box is on screen, for a block dropped on it by the grip (edit/BlockDrag.kt).
+    DisposableEffect(boxId) { onDispose { BlockDrag.boxes.remove(boxId) } }
+    val placed = modifier.onGloballyPositioned { c ->
+        val at = c.positionInWindow()
+        BlockDrag.boxes[boxId] = Rect(at, Size(c.size.width.toFloat(), c.size.height.toFloat()))
+    }
     if (editing != null) {
-        if (frame == null) BoxEditor(editing, env, ec, modifier) else FramedEditor(editing, env, ec, frame, modifier)
+        if (frame == null) BoxEditor(editing, env, ec, placed) else FramedEditor(editing, env, ec, frame, placed)
         return
     }
     val sel = LocalBoxSelection.current
@@ -497,7 +529,7 @@ private fun BoxView(boxId: String, content: BoxContent?, env: PageEnv, modifier:
         }
     }
     val selected = sel?.isSelected(boxId) == true
-    Box(modifier) {
+    Box(placed) {
         Column(
             Modifier
                 .fillMaxWidth()

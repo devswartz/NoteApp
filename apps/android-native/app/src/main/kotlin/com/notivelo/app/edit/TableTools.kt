@@ -73,6 +73,31 @@ object TableTools {
         val tools = all(s)
         return ids.map { id -> tools.first { it.id == id } }
     }
+
+    /** Phones have no ribbon: a Table button over the edited box while the caret is in a table (Apple's phone Table button). */
+    fun phoneButton(phone: Boolean, state: TableState?, look: Boolean): Boolean = phone && state != null && !look
+}
+
+/** The phone's Table button (a pill over the box's top right) and, open, the table menu under it. */
+@Composable
+fun PhoneTableButton(state: TableState, open: Boolean, p: Palette, onToggle: () -> Unit, onRun: (String) -> Unit) {
+    Column(horizontalAlignment = Alignment.End) {
+        val shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp)
+        Row(
+            Modifier.height(28.dp).background(p.bgElevated, shape).border(1.dp, p.border, shape).tappable(onToggle)
+                .padding(horizontal = 10.dp).testTag("phone-table"),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            LIcon(Ic.table, 14.dp, p.text)
+            WText("Table", 13f, p.text, weight = 500, lineHeight = 1f)
+            LIcon(Ic.chevronDown, 12.dp, p.text2)
+        }
+        if (open) {
+            Spacer(Modifier.height(6.dp))
+            TableMenuCard(state, p, onRun)
+        }
+    }
 }
 
 /** The code block language select (the web's `<select>`, Apple's `CodeLanguageMenu`). Pure, for the tests. */
