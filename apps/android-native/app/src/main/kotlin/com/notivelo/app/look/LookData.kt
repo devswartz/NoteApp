@@ -8,6 +8,7 @@ import com.notivelo.app.edit.LocalLookEdit
 import com.notivelo.app.edit.StaticEngine
 import com.notivelo.app.edit.StaticRender
 import com.notivelo.app.data.AppState
+import com.notivelo.app.data.MembersState
 import com.notivelo.app.data.NoActions
 import com.notivelo.app.data.Phase
 import com.notivelo.app.ui.LocalNow
@@ -257,6 +258,27 @@ object LookData {
 
     private val signedOut = AppState(phase = Phase.SignedOut)
 
+    /** The Members screen: the owner, two members, an admin, a viewer, a pending invite and one that has expired, and the link just made. */
+    private fun membersScene(): LookScene {
+        val people = com.notivelo.core.WorkspacePeople(
+            members = listOf(
+                WorkspaceMember("demo", "Demo User", "demo@example.com", "#f59e0b", "owner"),
+                WorkspaceMember("sam", "Sam Rivera", "sam@example.com", "#10b981", "admin"),
+                WorkspaceMember("alex", "Alex Chen", "alex@example.com", "#6366f1", "member"),
+                WorkspaceMember("kim", "Kim Okafor", "kim@example.com", "#ec4899", "viewer"),
+            ),
+            invites = listOf(
+                com.notivelo.core.PendingInvite("jo@example.com", "member", "demo", ago(60.0 * 24), now.plusSeconds(13L * 86400).toString()),
+                com.notivelo.core.PendingInvite("lee@example.com", "viewer", "sam", ago(60.0 * 24 * 20), ago(60.0 * 24 * 6)),
+            ),
+        )
+        val link = "https://app.notiveloapp.com/invite/9f2c1ab07d4e"
+        return LookScene(
+            signedIn("demo-team", demoTeamTree) { copy(membersScreen = MembersState(people = people, links = mapOf("jo@example.com" to link), linkFor = "jo@example.com")) },
+            sidebar = null,
+        )
+    }
+
     /** A box of the Canvas page being edited, with the engine's frame fixed: caret, selection, or the slash menu open. */
     private fun editScene(full: String): LookScene? {
         val mode = when {
@@ -283,6 +305,7 @@ object LookData {
     /** The scene for a state name (the reference file name without `.png`), or null. */
     fun scene(name: String): LookScene? = dataScene(name) ?: editScene(name) ?: when (name) {
         "sign-in" -> LookScene(signedOut, ThemeMode.Light)
+        "workspace-members" -> membersScene()
         "dark-sign-in" -> LookScene(signedOut, ThemeMode.Dark)
         "hybrid-sign-in" -> LookScene(signedOut, ThemeMode.Hybrid)
         // Phone

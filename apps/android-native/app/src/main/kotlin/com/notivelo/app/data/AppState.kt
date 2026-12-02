@@ -93,6 +93,8 @@ data class AppState(
     val pickRequest: MediaKind? = null,
     /** A downloaded file the activity should open with the system (then clears this). */
     val openFile: OpenFile? = null,
+    /** The workspace's Members screen (people, invites), when open. */
+    val membersScreen: MembersState? = null,
 ) {
     val workspace: Workspace? get() = workspaces.firstOrNull { it.id == workspaceId }
 }
@@ -164,6 +166,13 @@ interface ShellActions {
     fun setInk(ink: InkSettings) {}
     fun addInkStroke(stroke: InkStrokeSpec) {}
     fun eraseInk(track: FloatArray, partial: Boolean) {}
+
+    // Members (the workspace menu's Members screen)
+    fun openMembers() {}
+    fun closeMembers() {}
+    fun inviteMember(email: String, role: String) {}
+    fun resendInvite(email: String) {}
+    fun revokeInvite(email: String) {}
 
     fun signOut() {}
 }

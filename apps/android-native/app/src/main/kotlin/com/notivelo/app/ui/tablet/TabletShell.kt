@@ -191,6 +191,11 @@ private fun WorkspaceButton(state: AppState, actions: ShellActions) {
                 open = false
                 actions.selectWorkspace(w.id)
             }
+            Box(Modifier.padding(vertical = 4.dp).fillMaxWidth().height(1.dp).background(pal().border))
+            MenuRow("Members", false, icon = Ic.usersRound) {
+                open = false
+                actions.openMembers()
+            }
         }
     }
 }
@@ -223,11 +228,12 @@ internal fun Menu(expanded: Boolean, onDismiss: () -> Unit, content: @Composable
 }
 
 @Composable
-internal fun MenuRow(label: String, selected: Boolean, danger: Boolean = false, onClick: () -> Unit) {
+internal fun MenuRow(label: String, selected: Boolean, danger: Boolean = false, icon: Int? = null, onClick: () -> Unit) {
     val p = pal()
     DropdownMenuItem(
         text = { WText(label, 14f, if (danger) p.danger else if (selected) p.accent else p.text, weight = if (selected) 600 else 400) },
         onClick = onClick,
+        leadingIcon = icon?.let { { LIcon(it, 15.dp, p.text2) } },
     )
 }
 
@@ -246,6 +252,7 @@ private fun TabletMain(
     val page = index?.page(state.pageId)
     val section = index?.section(state.sectionId)
     when {
+        state.membersScreen != null -> com.notivelo.app.ui.workspace.WorkspaceMembersScreen(state, actions, phone = false)
         state.tab == Tab.Tasks -> TasksScreen(state, actions, phone = false, onNotYet = onNotYet)
         page != null && index != null -> PageScreen(state, page, index, phone = false, scrollPx = scrollPx)
         section != null && index != null && index.pages(section).isEmpty() && index.sections(section).isEmpty() ->

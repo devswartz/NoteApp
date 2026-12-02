@@ -112,6 +112,7 @@ fun PhoneShell(
                         .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)),
                 ) { TaskDetailContent(state, actions, phone = true) }
             }
+            if (state.membersScreen != null) com.notivelo.app.ui.workspace.WorkspaceMembersScreen(state, actions, phone = true)
             if (drawerOpen) {
                 var closing by remember { mutableStateOf(0f) }
                 Box(
