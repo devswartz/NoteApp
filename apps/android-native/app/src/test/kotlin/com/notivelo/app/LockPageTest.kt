@@ -18,7 +18,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 
-class LockBackend(val base: FakeBackend = FakeBackend()) : Backend by base {
+class PageLockBackend(val base: FakeBackend = FakeBackend()) : Backend by base {
     val calls = mutableListOf<String>()
     var fail: BackendError? = null
 
@@ -46,12 +46,12 @@ class LockBackend(val base: FakeBackend = FakeBackend()) : Backend by base {
 @OptIn(ExperimentalCoroutinesApi::class)
 class LockPageTest {
     private val dispatcher = UnconfinedTestDispatcher()
-    private lateinit var backend: LockBackend
+    private lateinit var backend: PageLockBackend
 
     @Before
     fun setUp() {
         Dispatchers.setMain(dispatcher)
-        backend = LockBackend()
+        backend = PageLockBackend()
         backend.base.trees = mapOf("w1" to Tree(listOf(notebook("n1")), listOf(section("s1", "n1")), listOf(page("p1", "s1", "Secret"))))
     }
 
