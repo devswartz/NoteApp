@@ -116,6 +116,80 @@ interface Backend {
 
     /** A new tag in the workspace (the task detail's "Create tag"). */
     fun createTag(workspaceId: String, name: String, color: String): TaskTag = throw BackendError.Other("Tags are not available.")
+
+    // Account (Settings > Profile: password, your data, delete account)
+
+    /** The password changed: the other sessions are gone and this one has a fresh refresh token. */
+    fun changePassword(currentPassword: String, newPassword: String): SignedIn = throw BackendError.Other("Changing the password is not available.")
+
+    /** A zip of everything the user owns. */
+    fun exportMyData(): com.notivelo.core.DataExportFile = throw BackendError.Other("Exporting is not available.")
+
+    /** What deleting the account would do to the user's workspaces. */
+    fun accountDeletionPreview(): com.notivelo.core.AccountDeletionPreview = throw BackendError.Other("Deleting the account is not available.")
+
+    /** Deletes the account for good; the core signs out. */
+    fun deleteAccount(password: String): Unit = throw BackendError.Other("Deleting the account is not available.")
+
+    // Notification settings (Settings > Notifications)
+    fun notificationSettings(): com.notivelo.core.NotificationSettings = throw BackendError.Other("Notification settings are not available.")
+    fun updateNotificationSettings(change: com.notivelo.core.NotificationSettingsChange): com.notivelo.core.NotificationSettings = throw BackendError.Other("Notification settings are not available.")
+    fun quietHours(): List<com.notivelo.core.QuietHours> = emptyList()
+    fun setQuietHours(workspaceId: String, start: String, end: String): com.notivelo.core.QuietHours = throw BackendError.Other("Quiet hours are not available.")
+    fun clearQuietHours(workspaceId: String) {}
+    fun calendarFeedEnabled(): Boolean = false
+
+    /** Makes a new feed link (the old one stops); the full URL is only known now. */
+    fun resetCalendarFeed(): String = throw BackendError.Other("The calendar feed is not available.")
+    fun disableCalendarFeed() {}
+    fun sendTestNotification(): com.notivelo.core.TestNotificationResult = throw BackendError.Other("Test notifications are not available.")
+
+    // Connected apps (Settings > Connected apps)
+    fun connectedApps(): List<com.notivelo.core.ConnectedApp> = emptyList()
+    fun disconnectApp(clientId: String) {}
+
+    // Locked notes (Settings > Security)
+    fun lockedNotesStatus(): com.notivelo.core.LockedNotesStatus = throw BackendError.Other("Locked notes are not available.")
+    fun setLockedNotesPassword(password: String, currentPassword: String?): String? = throw BackendError.Other("Locked notes are not available.")
+    fun lockLockedNotes() {}
+    fun startLockedNotesReset(accountPassword: String) {}
+    fun finishLockedNotesReset(code: String, newPassword: String) {}
+
+    // Inbox (the bell)
+    fun notifications(limit: UInt?, before: String?): com.notivelo.core.NotificationPage = throw BackendError.Other("The inbox is not available.")
+    fun unreadNotificationCount(): Int = 0
+    fun markNotificationRead(id: String) {}
+    fun markAllNotificationsRead() {}
+
+    // Workspaces (create, rename, delete, leave)
+    fun createWorkspace(name: String): String = throw BackendError.Other("Creating a workspace is not available.")
+    fun exportWorkspace(workspaceId: String): com.notivelo.core.DataExportFile = throw BackendError.Other("Exporting is not available.")
+    fun importWorkspace(zip: ByteArray): com.notivelo.core.ImportedWorkspaceInfo = throw BackendError.Other("Importing is not available.")
+    fun renameWorkspace(workspaceId: String, name: String) {}
+    fun deleteWorkspace(workspaceId: String) {}
+    fun leaveWorkspace(workspaceId: String) {}
+
+    // Trash
+    fun trash(workspaceId: String): List<com.notivelo.core.TrashEntry> = throw BackendError.Other("The Trash is not available.")
+    fun restoreFromTrash(workspaceId: String, kind: com.notivelo.core.TrashKind, id: String): String? = throw BackendError.Other("The Trash is not available.")
+    fun deleteForever(workspaceId: String, kind: com.notivelo.core.TrashKind, id: String) {}
+    fun emptyTrash(workspaceId: String): Int = 0
+
+    // Teams and tags
+    fun createTeam(workspaceId: String, name: String, color: String?, parentId: String?, memberIds: List<String>): com.notivelo.core.TaskTeam = throw BackendError.Other("Teams are not available.")
+    fun renameTeam(teamId: String, name: String): com.notivelo.core.TaskTeam = throw BackendError.Other("Teams are not available.")
+    fun recolorTeam(teamId: String, color: String): com.notivelo.core.TaskTeam = throw BackendError.Other("Teams are not available.")
+    fun setTeamMembers(teamId: String, userIds: List<String>): com.notivelo.core.TaskTeam = throw BackendError.Other("Teams are not available.")
+    fun deleteTeam(teamId: String) {}
+    fun renameTag(tagId: String, name: String): com.notivelo.core.TaskTag = throw BackendError.Other("Tags are not available.")
+    fun recolorTag(tagId: String, color: String): com.notivelo.core.TaskTag = throw BackendError.Other("Tags are not available.")
+    fun deleteTag(tagId: String) {}
+
+    // Activity
+    fun activity(workspaceId: String, limit: UInt?, before: Long?): List<com.notivelo.core.ActivityEntry> = throw BackendError.Other("Activity is not available.")
+
+    // Feedback
+    fun sendFeedback(message: String, page: String?, clientVersion: String, platform: String): Boolean = throw BackendError.Other("Feedback is not available.")
 }
 
 interface PageEvents {
@@ -305,6 +379,60 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun addReminder(taskId: String, spec: com.notivelo.core.ReminderSpec): com.notivelo.core.TaskReminder = call { current().addReminder(taskId, spec) }
     override fun deleteReminder(reminderId: String) = call { current().deleteReminder(reminderId) }
     override fun createTag(workspaceId: String, name: String, color: String): TaskTag = call { current().createTag(workspaceId, name, color) }
+
+    override fun changePassword(currentPassword: String, newPassword: String): SignedIn = call { current().changePassword(currentPassword, newPassword) }
+    override fun exportMyData(): com.notivelo.core.DataExportFile = call { current().exportMyData() }
+    override fun accountDeletionPreview(): com.notivelo.core.AccountDeletionPreview = call { current().accountDeletionPreview() }
+    override fun deleteAccount(password: String): Unit = call { current().deleteAccount(password) }
+
+    override fun notificationSettings(): com.notivelo.core.NotificationSettings = call { current().notificationSettings() }
+    override fun updateNotificationSettings(change: com.notivelo.core.NotificationSettingsChange): com.notivelo.core.NotificationSettings = call { current().updateNotificationSettings(change) }
+    override fun quietHours(): List<com.notivelo.core.QuietHours> = call { current().quietHours() }
+    override fun setQuietHours(workspaceId: String, start: String, end: String): com.notivelo.core.QuietHours = call { current().setQuietHours(workspaceId, start, end) }
+    override fun clearQuietHours(workspaceId: String) = call { current().clearQuietHours(workspaceId) }
+    override fun calendarFeedEnabled(): Boolean = call { current().calendarFeedEnabled() }
+    override fun resetCalendarFeed(): String = call { current().resetCalendarFeed() }
+    override fun disableCalendarFeed() = call { current().disableCalendarFeed() }
+    override fun sendTestNotification(): com.notivelo.core.TestNotificationResult = call { current().sendTestNotification() }
+
+    override fun connectedApps(): List<com.notivelo.core.ConnectedApp> = call { current().connectedApps() }
+    override fun disconnectApp(clientId: String) = call { current().disconnectApp(clientId) }
+
+    override fun lockedNotesStatus(): com.notivelo.core.LockedNotesStatus = call { current().lockedNotesStatus() }
+    override fun setLockedNotesPassword(password: String, currentPassword: String?): String? = call { current().setLockedNotesPassword(password, currentPassword) }
+    override fun lockLockedNotes() = call { current().lockLockedNotes() }
+    override fun startLockedNotesReset(accountPassword: String) = call { current().startLockedNotesReset(accountPassword) }
+    override fun finishLockedNotesReset(code: String, newPassword: String) = call { current().finishLockedNotesReset(code, newPassword) }
+
+    override fun notifications(limit: UInt?, before: String?): com.notivelo.core.NotificationPage = call { current().notifications(limit, before) }
+    override fun unreadNotificationCount(): Int = call { current().unreadNotificationCount().toInt() }
+    override fun markNotificationRead(id: String) = call { current().markNotificationRead(id) }
+    override fun markAllNotificationsRead() = call { current().markAllNotificationsRead() }
+
+    override fun createWorkspace(name: String): String = call { current().createWorkspace(name) }
+    override fun exportWorkspace(workspaceId: String): com.notivelo.core.DataExportFile = call { current().exportWorkspace(workspaceId) }
+    override fun importWorkspace(zip: ByteArray): com.notivelo.core.ImportedWorkspaceInfo = call { current().importWorkspace(zip) }
+    override fun renameWorkspace(workspaceId: String, name: String) = call { current().renameWorkspace(workspaceId, name) }
+    override fun deleteWorkspace(workspaceId: String) = call { current().deleteWorkspace(workspaceId) }
+    override fun leaveWorkspace(workspaceId: String) = call { current().leaveWorkspace(workspaceId) }
+
+    override fun trash(workspaceId: String): List<com.notivelo.core.TrashEntry> = call { current().trash(workspaceId) }
+    override fun restoreFromTrash(workspaceId: String, kind: com.notivelo.core.TrashKind, id: String): String? = call { current().restoreFromTrash(workspaceId, kind, id) }
+    override fun deleteForever(workspaceId: String, kind: com.notivelo.core.TrashKind, id: String) = call { current().deleteForever(workspaceId, kind, id) }
+    override fun emptyTrash(workspaceId: String): Int = call { current().emptyTrash(workspaceId).toInt() }
+
+    override fun createTeam(workspaceId: String, name: String, color: String?, parentId: String?, memberIds: List<String>): com.notivelo.core.TaskTeam = call { current().createTeam(workspaceId, name, color, parentId, memberIds) }
+    override fun renameTeam(teamId: String, name: String): com.notivelo.core.TaskTeam = call { current().renameTeam(teamId, name) }
+    override fun recolorTeam(teamId: String, color: String): com.notivelo.core.TaskTeam = call { current().recolorTeam(teamId, color) }
+    override fun setTeamMembers(teamId: String, userIds: List<String>): com.notivelo.core.TaskTeam = call { current().setTeamMembers(teamId, userIds) }
+    override fun deleteTeam(teamId: String) = call { current().deleteTeam(teamId) }
+    override fun renameTag(tagId: String, name: String): com.notivelo.core.TaskTag = call { current().renameTag(tagId, name) }
+    override fun recolorTag(tagId: String, color: String): com.notivelo.core.TaskTag = call { current().recolorTag(tagId, color) }
+    override fun deleteTag(tagId: String) = call { current().deleteTag(tagId) }
+
+    override fun activity(workspaceId: String, limit: UInt?, before: Long?): List<com.notivelo.core.ActivityEntry> = call { current().activity(workspaceId, limit, before) }
+
+    override fun sendFeedback(message: String, page: String?, clientVersion: String, platform: String): Boolean = call { current().sendFeedback(message, page, clientVersion, platform).delivered }
 }
 
 private class CorePageHandle(private val page: LivePage, private val core: Core, private val pageId: String) : PageHandle {

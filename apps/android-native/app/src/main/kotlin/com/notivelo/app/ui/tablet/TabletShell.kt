@@ -141,7 +141,7 @@ private fun Rail(
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             FootIcon(if (sidebarOpen) Ic.panelLeftClose else Ic.panelLeftOpen) { onSidebarChange(!sidebarOpen) }
             FootIcon(Ic.search) { actions.openSearch() }
-            FootIcon(Ic.bell) { onNotYet("Notifications") }
+            com.notivelo.app.ui.notifications.BellButton(40, Ic.bell)
             WorkspaceButton(state, actions)
             AccountButton(state, actions)
         }
@@ -203,6 +203,22 @@ private fun WorkspaceButton(state: AppState, actions: ShellActions) {
                 open = false
                 actions.openMembers()
             }
+            MenuRow("New workspace", false, icon = Ic.plus) {
+                open = false
+                actions.account.newWorkspaceDialog(true)
+            }
+            MenuRow("Workspace settings", false, icon = Ic.settings) {
+                open = false
+                actions.account.openWorkspaceSettings(com.notivelo.app.data.SettingsSection.General)
+            }
+            MenuRow("Activity", false, icon = Ic.activity) {
+                open = false
+                actions.account.openWorkspaceSettings(com.notivelo.app.data.SettingsSection.Activity)
+            }
+            MenuRow("Trash", false, icon = Ic.trash) {
+                open = false
+                actions.account.openWorkspaceSettings(com.notivelo.app.data.SettingsSection.Trash)
+            }
         }
     }
 }
@@ -223,6 +239,10 @@ private fun AccountButton(state: AppState, actions: ShellActions) {
             AccountItem(Ic.settings, "Settings") {
                 open = false
                 actions.openSettings()
+            }
+            AccountItem(Ic.messageSquare, "Send feedback") {
+                open = false
+                actions.account.openFeedback()
             }
             Box(Modifier.fillMaxWidth().height(1.dp).background(p.border))
             AccountItem(Ic.logOut, "Sign out") {

@@ -6,13 +6,33 @@ import com.notivelo.core.User
 /** The sections of Settings (the web's `SECTIONS`, the ones that work here), in the order of its nav. */
 enum class SettingsSection(val title: String, val description: String?, val group: String) {
     Profile("Profile", "How you appear to your team, and how you sign in.", "Account"),
+    Appearance("Appearance", "How the app looks on this device.", "Account"),
+    Security("Security", "Locked notes, and locking the app on this device.", "Account"),
+    Notifications("Notifications", "How and when you hear about due tasks.", "Account"),
+    ConnectedApps("Connected apps", "AI assistants and other apps you’ve allowed to use your notes.", "Account"),
+    Shortcuts("Keyboard shortcuts", "Keys the editor answers to with a hardware keyboard.", "App"),
     About("About", null, "App"),
+    General("General", "Name, backups and imports for this workspace.", "Workspace"),
+    Teams("Teams", "Groups of people that tasks can belong to, with subteams.", "Workspace"),
+    Tags("Tags", "Labels for tasks, shared across the workspace.", "Workspace"),
+    Trash("Trash", "Deleted pages, sections and notebooks stay here for 60 days, then they are removed for good.", "Workspace"),
+    Activity("Activity", "Who changed what in this workspace, newest first.", "Workspace"),
+
+    ;
+
+    companion object {
+        /** The sections of the personal settings (Account and App) or of the workspace's (the Workspace group), in nav order. */
+        fun of(workspace: Boolean): List<SettingsSection> = entries.filter { (it.group == "Workspace") == workspace }
+        fun groups(workspace: Boolean): List<String> = if (workspace) listOf("Workspace") else listOf("Account", "App")
+    }
 }
 
 /** Settings open: the section on screen (the phone's list when null; the tablet shows Profile then) and the pending saves. */
 @Immutable
 data class SettingsState(
     val section: SettingsSection? = null,
+    /** The workspace's settings (its Workspace group) rather than the personal ones. */
+    val workspace: Boolean = false,
     val saving: Boolean = false,
 )
 

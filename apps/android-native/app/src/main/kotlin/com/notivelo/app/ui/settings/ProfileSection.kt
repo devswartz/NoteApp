@@ -24,6 +24,7 @@ import com.notivelo.app.look.LocalPhone
 import com.notivelo.app.look.WText
 import com.notivelo.app.look.pal
 import com.notivelo.app.ui.Avatar
+import com.notivelo.app.ui.tappable
 
 /** Profile: name, email (read only), avatar colour with Save changes; then the sign-out card. */
 @Composable
@@ -72,22 +73,44 @@ internal fun ProfileSection(state: AppState, actions: ShellActions) {
             SettingsButton("Sign out", actions::signOut, icon = Ic.logOut)
         }
     }
+    AccountCards(state, actions)
 }
 
-/** About: the app and the platform. */
+/** About: the app, its version, the platform, the legal pages, and Send feedback. */
 @Composable
-internal fun AboutSection(state: AppState) {
+internal fun AboutSection(state: AppState, actions: ShellActions) {
     val p = pal()
     val k = bodyScale()
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val uri = androidx.compose.ui.platform.LocalUriHandler.current
+    val site = state.server.trimEnd('/')
     SettingsCard {
         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
             WText("Notivelo", 14f * k, p.text, weight = 600, lineHeight = 1.3f)
             WText("Collaborative notes with built-in task management", 13f * k, p.textMuted, lineHeight = 1.4f, maxLines = 2)
         }
         androidx.compose.foundation.layout.Box(Modifier.size(16.dp))
+        AboutRow("App version", appVersion(context))
         AboutRow("Platform", "Android")
+        Row(Modifier.fillMaxWidth().padding(vertical = 4.dp)) {
+            WText("Legal", 13f * k, p.textMuted, Modifier.width(140.dp))
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                for ((i, link) in LEGAL_LINKS.withIndex()) {
+                    if (i > 0) WText("·", 13f * k, p.textMuted)
+                    WText(link.first, 13f * k, p.accent, Modifier.tappable { runCatching { uri.openUri(site + link.second) } }, underline = true)
+                }
+            }
+        }
+    }
+    SettingsCard {
+        SettingRow("Send feedback", "A bug, an idea, something confusing. It goes to the Notivelo team with your name and email.") {
+            SettingsButton("Send feedback", actions.account::openFeedback, icon = Ic.send)
+        }
     }
 }
+
+/** The web's Privacy, Terms and Support pages, under the server's address. */
+internal val LEGAL_LINKS = listOf("Privacy" to "/privacy", "Terms" to "/terms", "Support" to "/support")
 
 @Composable
 internal fun AboutRow(label: String, value: String) {

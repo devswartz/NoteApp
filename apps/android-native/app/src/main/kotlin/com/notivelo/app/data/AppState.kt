@@ -116,6 +116,9 @@ data class AppState(
     val undoLabel: String? = null,
     /** Your reminders per task, read when its detail opens. */
     val reminders: Map<String, List<com.notivelo.core.TaskReminder>> = emptyMap(),
+
+    /** Settings extras, the inbox and workspace screens (see [AccountState]). */
+    val account: com.notivelo.app.ui.settings.AccountState = com.notivelo.app.ui.settings.AccountState(),
 ) {
     val workspace: Workspace? get() = workspaces.firstOrNull { it.id == workspaceId }
 }
@@ -241,6 +244,9 @@ interface ShellActions {
 
     /** Quick add with its chips: the line (parsed by the core), the chips' date, and what the other chips set. */
     fun addQuickTaskWith(text: String, dueDate: String?, extras: com.notivelo.app.ui.tasks.QuickExtras) {}
+
+    /** Settings, the inbox and the workspace screens' calls (see [com.notivelo.app.ui.settings.AccountActions]). */
+    val account: com.notivelo.app.ui.settings.AccountActions get() = com.notivelo.app.ui.settings.NoAccountActions
 }
 
 object NoActions : ShellActions

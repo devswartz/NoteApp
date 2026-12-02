@@ -47,6 +47,7 @@ class AppViewModel(
     val state: StateFlow<AppState> = _state.asStateFlow()
 
     private var handle: PageHandle? = null
+    override val account = com.notivelo.app.ui.settings.AccountController(backend, store, viewModelScope, io, _state, ::expire, ::reloadWorkspaces, ::reloadTree, ::reloadTeamsAndTags)
 
     init {
         restore()
@@ -112,7 +113,7 @@ class AppViewModel(
             }
             store.refreshToken = null
             store.workspaceId = null
-            _state.value = AppState(phase = Phase.SignedOut, server = store.server)
+            _state.value = AppState(phase = Phase.SignedOut, server = store.server, account = _state.value.account.signedOut())
         }
     }
 
@@ -208,6 +209,26 @@ class AppViewModel(
         viewModelScope.launch { switchTo(id) }
     }
 
+    /** After a workspace was created, deleted or left: read the list again and open [select] (the one the app picks when none or it is gone). */
+    fun reloadWorkspaces(select: String?) {
+        viewModelScope.launch {
+            try {
+                val fresh = blocking { backend.workspaces() }
+                if (select != null) {
+                    store.workspaceId = select
+                    _state.update { it.copy(workspaces = fresh) }
+                    if (select != _state.value.workspaceId) switchTo(select)
+                } else {
+                    applyWorkspaces(fresh)
+                }
+            } catch (e: BackendError.SignedOut) {
+                expire()
+            } catch (e: BackendError) {
+                report(e)
+            }
+        }
+    }
+
     private suspend fun switchTo(id: String) {
         _state.update {
             it.copy(
@@ -274,6 +295,38 @@ class AppViewModel(
         }
     }
 
+    /** The tree changed on the server (something was restored from the Trash): read it again. */
+    fun reloadTree() {
+        val id = _state.value.workspaceId ?: return
+        viewModelScope.launch {
+            try {
+                applyTree(id, blocking { backend.tree(id) }, loading = false)
+            } catch (e: BackendError.SignedOut) {
+                expire()
+            } catch (e: BackendError) {
+                // The old tree stays; the next switch reads it again.
+            }
+        }
+    }
+
+    /** Teams or tags changed: read both lists of the open workspace again. */
+    fun reloadTeamsAndTags() {
+        val ws = _state.value.workspaceId ?: return
+        viewModelScope.launch {
+            try {
+                val t = blocking { backend.teams(ws) }
+                _state.update { if (it.workspaceId == ws) it.copy(teams = t) else it }
+            } catch (e: BackendError) {
+            }
+            try {
+                val t = blocking { backend.tags(ws) }
+                _state.update { if (it.workspaceId == ws) it.copy(tags = t) else it }
+            } catch (e: BackendError) {
+            }
+            loadMembers(ws)
+        }
+    }
+
     private suspend fun storeRefreshToken() {
         val token = blocking { backend.refreshToken() } ?: return
         // A session that expired meanwhile stays forgotten.
@@ -282,7 +335,7 @@ class AppViewModel(
 
     private fun expire() {
         store.refreshToken = null
-        _state.value = AppState(phase = Phase.SignedOut, server = store.server)
+        _state.value = AppState(phase = Phase.SignedOut, server = store.server, account = _state.value.account.signedOut())
     }
 
     // Navigation

@@ -151,6 +151,26 @@ private fun WorkspaceSwitcher(state: AppState, actions: ShellActions, onClose: (
                 onClose()
                 actions.openMembers()
             }
+            MenuRow("New workspace", icon = Ic.plus) {
+                open = false
+                onClose()
+                actions.account.newWorkspaceDialog(true)
+            }
+            MenuRow("Workspace settings", icon = Ic.settings) {
+                open = false
+                onClose()
+                actions.account.openWorkspaceSettings(com.notivelo.app.data.SettingsSection.General)
+            }
+            MenuRow("Activity", icon = Ic.activity) {
+                open = false
+                onClose()
+                actions.account.openWorkspaceSettings(com.notivelo.app.data.SettingsSection.Activity)
+            }
+            MenuRow("Trash", icon = Ic.trash) {
+                open = false
+                onClose()
+                actions.account.openWorkspaceSettings(com.notivelo.app.data.SettingsSection.Trash)
+            }
         }
     }
 }
@@ -254,6 +274,11 @@ private fun UserRow(state: AppState, actions: ShellActions, onClose: () -> Unit)
                 open = false
                 onClose()
                 actions.openSettings()
+            }
+            MenuRow("Send feedback") {
+                open = false
+                onClose()
+                actions.account.openFeedback()
             }
             MenuRow("Sign out", danger = true) {
                 open = false

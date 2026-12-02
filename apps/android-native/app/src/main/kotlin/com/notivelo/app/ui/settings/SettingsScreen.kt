@@ -37,10 +37,19 @@ import com.notivelo.app.ui.tappable
 private val SettingsSection.icon: Int
     get() = when (this) {
         SettingsSection.Profile -> Ic.user
+        SettingsSection.Appearance -> Ic.palette
+        SettingsSection.Security -> Ic.lock
+        SettingsSection.Notifications -> Ic.bell
+        SettingsSection.ConnectedApps -> Ic.plug
+        SettingsSection.Shortcuts -> Ic.keyboard
+        SettingsSection.General -> Ic.buildingComplex
+        SettingsSection.Teams -> Ic.usersRound
+        SettingsSection.Tags -> Ic.tag
+        SettingsSection.Trash -> Ic.trash
+        SettingsSection.Activity -> Ic.activity
         SettingsSection.About -> Ic.info
     }
 
-private val GROUPS = listOf("Account", "App")
 
 /**
  * Settings (LOOK.md 4.x, `Settings.tsx`, `settings.png`): on a tablet the section nav (200 wide) beside the section
@@ -49,7 +58,7 @@ private val GROUPS = listOf("Account", "App")
 @Composable
 fun SettingsScreen(state: AppState, actions: ShellActions, phone: Boolean, modifier: Modifier = Modifier) {
     val open = state.settings ?: return
-    if (phone) PhoneSettings(state, open.section, actions, modifier) else TabletSettings(state, open.section ?: SettingsSection.Profile, actions, modifier)
+    if (phone) PhoneSettings(state, open.section, actions, modifier) else TabletSettings(state, open.section ?: SettingsSection.of(open.workspace).first(), actions, modifier)
 }
 
 @Composable
@@ -61,10 +70,10 @@ private fun TabletSettings(state: AppState, section: SettingsSection, actions: S
         horizontalArrangement = Arrangement.spacedBy(48.dp),
     ) {
         Column(Modifier.width(200.dp)) {
-            WText("Settings", 16f, p.text, Modifier.padding(horizontal = 8.dp), weight = 600, tracking = -0.01f)
+            WText(settingsTitle(state), 16f, p.text, Modifier.padding(horizontal = 8.dp), weight = 600, tracking = -0.01f)
             Box(Modifier.height(20.dp))
             Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                for (g in GROUPS) {
+                for (g in SettingsSection.groups(state.settings?.workspace == true)) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         WText(g, 11.5f, p.textMuted, Modifier.padding(start = 8.dp, bottom = 6.dp), weight = 600)
                         for (s in SettingsSection.entries.filter { it.group == g }) NavItem(s, s == section) { actions.openSettingsSection(s) }
@@ -109,7 +118,17 @@ private fun SectionHead(section: SettingsSection) {
 private fun SectionBody(section: SettingsSection, state: AppState, actions: ShellActions) {
     when (section) {
         SettingsSection.Profile -> ProfileSection(state, actions)
-        SettingsSection.About -> AboutSection(state)
+        SettingsSection.Appearance -> AppearanceSection(state, actions)
+        SettingsSection.Security -> SecuritySection(state, actions)
+        SettingsSection.Notifications -> NotificationsSection(state, actions)
+        SettingsSection.ConnectedApps -> ConnectedAppsSection(state, actions)
+        SettingsSection.Shortcuts -> ShortcutsSection()
+        SettingsSection.General -> com.notivelo.app.ui.workspace.WorkspaceGeneralSection(state, actions)
+        SettingsSection.Teams -> com.notivelo.app.ui.workspace.TeamsSection(state, actions)
+        SettingsSection.Tags -> com.notivelo.app.ui.workspace.TagsSection(state, actions)
+        SettingsSection.Trash -> com.notivelo.app.ui.workspace.TrashSection(state, actions)
+        SettingsSection.Activity -> com.notivelo.app.ui.workspace.ActivitySection(state, actions)
+        SettingsSection.About -> AboutSection(state, actions)
     }
 }
 
@@ -124,16 +143,16 @@ private fun PhoneSettings(state: AppState, section: SettingsSection?, actions: S
                 Box(Modifier.size(44.dp).tappable(actions::settingsBack), contentAlignment = Alignment.Center) {
                     LIcon(Ic.chevronLeft, 22.dp, p.text2)
                 }
-                WText("Settings", 15f, p.text, Modifier.weight(1f), weight = 600, align = androidx.compose.ui.text.style.TextAlign.Center)
+                WText(settingsTitle(state), 15f, p.text, Modifier.weight(1f), weight = 600, align = androidx.compose.ui.text.style.TextAlign.Center)
                 Box(Modifier.size(44.dp))
             }
         }
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 40.dp)) {
             if (section == null) {
-                WText("Settings", 24f, p.text, weight = 700, tracking = -0.02f, lineHeight = 1.25f)
+                WText(settingsTitle(state), 24f, p.text, weight = 700, tracking = -0.02f, lineHeight = 1.25f)
                 Box(Modifier.height(20.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
-                    for (g in GROUPS) SectionGroup(g) { actions.openSettingsSection(it) }
+                    for (g in SettingsSection.groups(state.settings?.workspace == true)) SectionGroup(g) { actions.openSettingsSection(it) }
                 }
             } else {
                 SectionHead(section)
@@ -165,3 +184,6 @@ private fun SectionGroup(group: String, onPick: (SettingsSection) -> Unit) {
     }
 }
 
+/** "Settings", or "<workspace> settings" on the workspace's own page. */
+internal fun settingsTitle(state: AppState): String =
+    if (state.settings?.workspace == true) (state.workspace?.name ?: "Workspace") + " settings" else "Settings"
