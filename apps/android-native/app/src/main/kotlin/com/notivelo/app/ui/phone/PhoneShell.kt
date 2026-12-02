@@ -65,7 +65,7 @@ fun PhoneShell(
     val index = remember(state.tree) { state.tree?.let(::TreeIndex) }
     var toast by remember { mutableStateOf<String?>(null) }
     val notYet: (String) -> Unit = { toast = "$it is not in the native preview yet." }
-    val tasksTab = state.tab == Tab.Tasks
+    val tasksTab = state.tab != Tab.Notes
     val onPage = state.pageId != null && !tasksTab
     val inSection = state.sectionId != null && !onPage && !tasksTab
 
@@ -82,7 +82,7 @@ fun PhoneShell(
                     onNotYet = notYet,
                 )
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    if (tasksTab) TasksScreen(state, actions, phone = true, onNotYet = notYet) else NotesContent(state, index, actions, notYet, scrollPx)
+                    if (state.tab == Tab.Calendar) com.notivelo.app.ui.calendar.CalendarScreen(state, actions, phone = true) else if (tasksTab) TasksScreen(state, actions, phone = true, onNotYet = notYet) else NotesContent(state, index, actions, notYet, scrollPx)
                     if (!onPage) Fab(Modifier.align(Alignment.BottomEnd)) { actions.newTask() }
                 }
                 TabBar(state.tab, state.search != null, actions, onNotYet = notYet)
@@ -212,7 +212,7 @@ private fun TabBar(tab: Tab, searching: Boolean, actions: ShellActions, onNotYet
     ) {
         TabItem("Notes", Ic.bookOpen, Ic.bookOpenS23, active = !searching && tab == com.notivelo.app.data.Tab.Notes, Modifier.weight(1f)) { actions.goNotes() }
         TabItem("Tasks", Ic.listChecks, Ic.listChecksS23, active = !searching && tab == com.notivelo.app.data.Tab.Tasks, Modifier.weight(1f)) { actions.goTasks() }
-        TabItem("Calendar", Ic.calendarDays, Ic.calendarDaysS23, active = false, Modifier.weight(1f)) { onNotYet("Calendar") }
+        TabItem("Calendar", Ic.calendarDays, Ic.calendarDaysS23, active = !searching && tab == com.notivelo.app.data.Tab.Calendar, Modifier.weight(1f)) { actions.goCalendar() }
         TabItem("Search", Ic.search, Ic.searchS23, active = searching, Modifier.weight(1f)) { actions.openSearch() }
     }
 }

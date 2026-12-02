@@ -104,6 +104,8 @@ data class AppState(
     val settings: SettingsState? = null,
     /** The workspace's Members screen (people, invites), when open. */
     val membersScreen: MembersState? = null,
+    /** The Calendar view: month or week, the day shown, whose tasks, Status. */
+    val calendar: CalendarState = CalendarState(),
 ) {
     val workspace: Workspace? get() = workspaces.firstOrNull { it.id == workspaceId }
 }
@@ -199,6 +201,10 @@ interface ShellActions {
 
     /** Profile: save the name and avatar colour. */
     fun saveProfile(name: String, color: String) {}
+
+    /** The Calendar tab / rail button, and the calendar's day, mode and filters. */
+    fun goCalendar() {}
+    fun setCalendar(calendar: CalendarState) {}
 }
 
 object NoActions : ShellActions

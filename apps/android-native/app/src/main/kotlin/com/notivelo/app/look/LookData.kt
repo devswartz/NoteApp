@@ -254,6 +254,8 @@ object LookData {
             return LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = list) }, mode, sidebar = null)
         }
         return when (name) {
+            "tasks-calendar" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Calendar) }, mode, sidebar = null)
+            "calendar-week" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Calendar, calendar = com.notivelo.app.data.CalendarState(mode = com.notivelo.app.data.CalendarMode.Week)) }, mode, sidebar = null)
             "empty-tasks-today" -> LookScene(signedIn("empty-space", emptyTree, emptyMap()) { copy(tab = Tab.Tasks, taskList = TaskList.Today) }, mode, sidebar = null)
             "empty-tasks-all" -> LookScene(signedIn("empty-space", emptyTree, emptyMap()) { copy(tab = Tab.Tasks, taskList = TaskList.All) }, mode, sidebar = null)
             "task-detail" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.My, taskDetailId = "t-review") }, mode, sidebar = null)

@@ -359,6 +359,17 @@ class AppViewModel(
         _state.update { it.copy(everyone = everyone) }
     }
 
+    // Calendar
+
+    override fun goCalendar() {
+        _state.update { it.copy(tab = Tab.Calendar, settings = null, membersScreen = null) }
+        refreshTasks()
+    }
+
+    override fun setCalendar(calendar: CalendarState) {
+        _state.update { it.copy(calendar = calendar) }
+    }
+
     override fun openTask(id: String?) {
         _state.update { it.copy(taskDetailId = id) }
     }

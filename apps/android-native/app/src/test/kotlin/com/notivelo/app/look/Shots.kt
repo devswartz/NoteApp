@@ -61,6 +61,8 @@ abstract class DataShots(config: DeviceConfig) : ShotsBase(config) {
     @Test fun edit_selection() = shot("edit-selection")
     @Test fun slash_menu() = shot("slash-menu")
     @Test fun search() = shot("search")
+    @Test fun tasks_calendar() = shot("tasks-calendar")
+    @Test fun calendar_week() = shot("calendar-week")
 }
 
 /** Dark and Hybrid variants (iphone and ipad-landscape have them). */
