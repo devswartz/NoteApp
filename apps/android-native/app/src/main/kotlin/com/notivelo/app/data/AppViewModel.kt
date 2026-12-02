@@ -47,7 +47,7 @@ class AppViewModel(
     val state: StateFlow<AppState> = _state.asStateFlow()
 
     private var handle: PageHandle? = null
-    override val account = com.notivelo.app.ui.settings.AccountController(backend, store, viewModelScope, io, _state, ::expire)
+    override val account = com.notivelo.app.ui.settings.AccountController(backend, store, viewModelScope, io, _state, ::expire, ::reloadWorkspaces)
 
     init {
         restore()
@@ -207,6 +207,26 @@ class AppViewModel(
         if (id == _state.value.workspaceId) return
         store.workspaceId = id
         viewModelScope.launch { switchTo(id) }
+    }
+
+    /** After a workspace was created, deleted or left: read the list again and open [select] (the one the app picks when none or it is gone). */
+    fun reloadWorkspaces(select: String?) {
+        viewModelScope.launch {
+            try {
+                val fresh = blocking { backend.workspaces() }
+                if (select != null) {
+                    store.workspaceId = select
+                    _state.update { it.copy(workspaces = fresh) }
+                    if (select != _state.value.workspaceId) switchTo(select)
+                } else {
+                    applyWorkspaces(fresh)
+                }
+            } catch (e: BackendError.SignedOut) {
+                expire()
+            } catch (e: BackendError) {
+                report(e)
+            }
+        }
     }
 
     private suspend fun switchTo(id: String) {

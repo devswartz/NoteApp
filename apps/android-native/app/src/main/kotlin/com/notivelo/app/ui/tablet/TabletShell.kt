@@ -199,6 +199,14 @@ private fun WorkspaceButton(state: AppState, actions: ShellActions) {
                 open = false
                 actions.openMembers()
             }
+            MenuRow("New workspace", false, icon = Ic.plus) {
+                open = false
+                actions.account.newWorkspaceDialog(true)
+            }
+            MenuRow("Workspace settings", false, icon = Ic.settings) {
+                open = false
+                actions.account.openWorkspaceSettings(com.notivelo.app.data.SettingsSection.General)
+            }
         }
     }
 }

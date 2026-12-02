@@ -72,6 +72,7 @@ fun NotiveloRoot(
         }
         if (handleBack && state.phase == Phase.SignedIn) BackHandler(enabled = state.search != null) { actions.closeSearch() }
         if (state.phase == Phase.SignedIn) com.notivelo.app.ui.notifications.InboxHost(state, actions)
+        if (state.phase == Phase.SignedIn) com.notivelo.app.ui.workspace.NewWorkspaceDialog(state, actions)
         state.quickAdd?.let { q ->
             com.notivelo.app.ui.tasks.QuickAddDialog(q.dueDate, LocalToday.current, actions::addQuickTask, actions::closeQuickAdd, q.text)
         }

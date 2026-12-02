@@ -24,6 +24,7 @@ class AccountController(
     private val io: CoroutineDispatcher,
     internal val state: MutableStateFlow<AppState>,
     private val onSignedOut: () -> Unit,
+    private val onWorkspaces: (select: String?) -> Unit = {},
 ) : AccountActions {
     init {
         state.update { it.copy(account = it.account.copy(theme = store.theme ?: "hybrid", accent = store.accent ?: Accents.DEFAULT)) }
@@ -135,7 +136,7 @@ class AccountController(
         }
     }
 
-    private fun messageOf(e: Exception, what: String): String = when (e) {
+    internal fun messageOf(e: Exception, what: String): String = when (e) {
         is BackendError.Offline -> "Can't reach the server. Check your connection."
         is BackendError.Other -> e.message?.takeIf { it.isNotBlank() } ?: what
         else -> what
@@ -269,4 +270,14 @@ class AccountController(
     override fun markNotificationRead(id: String) = inboxCalls.markRead(id)
     override fun markAllNotificationsRead() = inboxCalls.markAllRead()
     override fun loadMoreNotifications() = inboxCalls.loadMore()
+
+    // Workspaces
+
+    private val workspaceCalls = com.notivelo.app.ui.workspace.WorkspaceCalls(this, onWorkspaces)
+    override fun openWorkspaceSettings(section: com.notivelo.app.data.SettingsSection) = workspaceCalls.openSettings(section)
+    override fun newWorkspaceDialog(open: Boolean) = workspaceCalls.newDialog(open)
+    override fun createWorkspace(name: String) = workspaceCalls.create(name)
+    override fun renameWorkspace(workspaceId: String, name: String) = workspaceCalls.rename(workspaceId, name)
+    override fun deleteWorkspace(workspaceId: String) = workspaceCalls.delete(workspaceId)
+    override fun leaveWorkspace(workspaceId: String) = workspaceCalls.leave(workspaceId)
 }

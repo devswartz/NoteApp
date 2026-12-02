@@ -149,6 +149,16 @@ private fun WorkspaceSwitcher(state: AppState, actions: ShellActions, onClose: (
                 onClose()
                 actions.openMembers()
             }
+            MenuRow("New workspace", icon = Ic.plus) {
+                open = false
+                onClose()
+                actions.account.newWorkspaceDialog(true)
+            }
+            MenuRow("Workspace settings", icon = Ic.settings) {
+                open = false
+                onClose()
+                actions.account.openWorkspaceSettings(com.notivelo.app.data.SettingsSection.General)
+            }
         }
     }
 }

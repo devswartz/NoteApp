@@ -42,6 +42,14 @@ interface AccountActions {
     fun markNotificationRead(id: String) {}
     fun markAllNotificationsRead() {}
     fun loadMoreNotifications() {}
+
+    /** Workspaces: the workspace menu and its settings (General). [done] counts the calls that went through so a dialog can close itself. */
+    fun openWorkspaceSettings(section: com.notivelo.app.data.SettingsSection) {}
+    fun newWorkspaceDialog(open: Boolean) {}
+    fun createWorkspace(name: String) {}
+    fun renameWorkspace(workspaceId: String, name: String) {}
+    fun deleteWorkspace(workspaceId: String) {}
+    fun leaveWorkspace(workspaceId: String) {}
 }
 
 object NoAccountActions : AccountActions

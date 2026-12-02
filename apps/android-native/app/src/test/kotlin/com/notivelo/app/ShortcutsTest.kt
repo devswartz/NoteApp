@@ -27,8 +27,10 @@ class ShortcutsTest {
 
     @Test
     fun settingsSectionsAreGroupedAccountThenApp() {
-        val groups = SettingsSection.entries.map { it.group }.distinct()
+        val groups = SettingsSection.of(false).map { it.group }.distinct()
         assertEquals(listOf("Account", "App"), groups)
-        assertEquals("About", SettingsSection.entries.last().title)
+        assertEquals("About", SettingsSection.of(false).last().title)
+        assertEquals(listOf("Account", "App"), SettingsSection.groups(false))
+        assertEquals(listOf("Workspace"), SettingsSection.groups(true))
     }
 }

@@ -138,6 +138,12 @@ interface Backend {
     fun unreadNotificationCount(): Int = 0
     fun markNotificationRead(id: String) {}
     fun markAllNotificationsRead() {}
+
+    // Workspaces (create, rename, delete, leave)
+    fun createWorkspace(name: String): String = throw BackendError.Other("Creating a workspace is not available.")
+    fun renameWorkspace(workspaceId: String, name: String) {}
+    fun deleteWorkspace(workspaceId: String) {}
+    fun leaveWorkspace(workspaceId: String) {}
 }
 
 interface PageEvents {
@@ -340,6 +346,11 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun unreadNotificationCount(): Int = call { current().unreadNotificationCount().toInt() }
     override fun markNotificationRead(id: String) = call { current().markNotificationRead(id) }
     override fun markAllNotificationsRead() = call { current().markAllNotificationsRead() }
+
+    override fun createWorkspace(name: String): String = call { current().createWorkspace(name) }
+    override fun renameWorkspace(workspaceId: String, name: String) = call { current().renameWorkspace(workspaceId, name) }
+    override fun deleteWorkspace(workspaceId: String) = call { current().deleteWorkspace(workspaceId) }
+    override fun leaveWorkspace(workspaceId: String) = call { current().leaveWorkspace(workspaceId) }
 }
 
 private class CorePageHandle(private val page: LivePage, private val core: Core, private val pageId: String) : PageHandle {
