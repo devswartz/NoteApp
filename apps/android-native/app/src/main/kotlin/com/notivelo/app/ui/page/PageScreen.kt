@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.sp
 import com.notivelo.app.data.AppState
 import com.notivelo.app.data.InkShape
 import com.notivelo.app.data.PageStatus
+import com.notivelo.app.data.SaveState
 import com.notivelo.app.data.TreeIndex
 import com.notivelo.app.edit.BoxEditor
 import com.notivelo.app.edit.BlockDrag
@@ -115,7 +116,7 @@ fun PageScreen(
     val onThisPage = state.tasks.filter { it.pageId == meta.id }.map { it.id }.toSet()
     val taskCount = state.tasks.count { !it.done && (it.pageId == meta.id || it.parentId in onThisPage) }
     Column(modifier.fillMaxSize().background(p.bg)) {
-        PageBar(state, meta, index, phone, taskCount, view?.status ?: PageStatus.Connecting, p, view?.canUndo == true, view?.canRedo == true)
+        PageBar(state, meta, index, phone, taskCount, SaveState.of(view?.status ?: PageStatus.Connecting, view?.unsent ?: 0), p, view?.canUndo == true, view?.canRedo == true)
         val info = view?.info
         val actions = LocalPageActions.current
         // Draw mode needs a live page (the stored copy can't take strokes).
@@ -228,7 +229,7 @@ private fun Message(text: String, p: Palette) {
 // Bar ----------------------------------------------------------------------------------------------------------------
 
 @Composable
-private fun PageBar(state: AppState, meta: PageMeta, index: TreeIndex, phone: Boolean, taskCount: Int, status: PageStatus, p: Palette, canUndo: Boolean, canRedo: Boolean) {
+private fun PageBar(state: AppState, meta: PageMeta, index: TreeIndex, phone: Boolean, taskCount: Int, save: SaveState, p: Palette, canUndo: Boolean, canRedo: Boolean) {
     val actions = LocalPageActions.current
     val section = index.section(meta.sectionId)
     val notebook = section?.let { index.notebookOf(it) }
@@ -244,6 +245,8 @@ private fun PageBar(state: AppState, meta: PageMeta, index: TreeIndex, phone: Bo
     ) {
         if (phone) {
             Spacer(Modifier.weight(1f))
+            // Phones show it only when something is up (nothing when saved).
+            if (!state.preview && save != SaveState.Saved) SaveIndicator(save, p)
             if (state.page?.info != null && !state.preview) {
                 Box(Modifier.testTag("page-draw").size(32.dp).tappable { actions.toggleDraw() }, contentAlignment = Alignment.Center) {
                     LIcon(Ic.pen, 18.dp, if (state.ink.open) p.accent else p.text2)
@@ -259,15 +262,7 @@ private fun PageBar(state: AppState, meta: PageMeta, index: TreeIndex, phone: Bo
             }
             if (section != null) WText(section.name, 13f, p.text2, lineHeight = 1.5f)
             Spacer(Modifier.weight(1f))
-            val (label, icon) = when (status) {
-                PageStatus.Synced -> "Saved" to Ic.check
-                PageStatus.Offline -> "Offline" to Ic.circleCheck
-                else -> "Connecting…" to Ic.clock
-            }
-            Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                LIcon(icon, 14.dp, p.text2)
-                WText(label, 12f, p.text2, lineHeight = 1.3f)
-            }
+            SaveIndicator(save, p)
         }
         IconWithBadge(Ic.listTodo, taskCount, p, Modifier.testTag("page-tasks-button").tappable { PageComments.panel = if (PageComments.panel == "tasks") null else "tasks" })
         IconWithBadge(Ic.messageSquare, PageComments.openCount, p, Modifier.testTag("page-comments-button").tappable { PageComments.panel = if (PageComments.panel == "comments") null else "comments" })
@@ -280,6 +275,20 @@ private fun PageBar(state: AppState, meta: PageMeta, index: TreeIndex, phone: Bo
             WText("Share", 13f, p.text, weight = 500, lineHeight = 1f)
         }
         PageOptionsButton(meta.id, state.page?.info != null && !state.preview && !meta.locked, p, actions)
+    }
+}
+
+/** "Saved / Saving… / Connecting… / Offline" (Apple's page bar, `collabStatus`). */
+@Composable
+internal fun SaveIndicator(save: SaveState, p: Palette, modifier: Modifier = Modifier) {
+    val icon = when (save) {
+        SaveState.Saved -> Ic.check
+        SaveState.Offline -> Ic.circleCheck
+        else -> Ic.clock
+    }
+    Row(modifier.padding(horizontal = 6.dp).testTag("save-state"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        LIcon(icon, 14.dp, p.text2)
+        WText(save.label, 12f, p.text2, lineHeight = 1.3f)
     }
 }
 

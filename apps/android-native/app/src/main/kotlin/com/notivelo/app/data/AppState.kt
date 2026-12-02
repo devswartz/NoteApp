@@ -40,6 +40,8 @@ data class PageView(
     val canRedo: Boolean = false,
     /** Counts every box write and undo, so the canvas drops the drag it was showing. */
     val rev: Int = 0,
+    /** Local edits the server has not confirmed yet (the core's `unsentUpdates`), polled while the page is open. */
+    val unsent: Int = 0,
 )
 
 /** The quick-add dialog: the date the group it was opened from stands for. */

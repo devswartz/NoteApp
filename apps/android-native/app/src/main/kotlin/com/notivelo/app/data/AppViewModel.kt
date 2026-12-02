@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -981,6 +982,7 @@ class AppViewModel(
             val h = blocking { backend.openPage(id, events) }
             if (_state.value.pageId == id) {
                 handle = h
+                startPageWatch(id, h)
             } else {
                 blocking { h.close() }
             }
@@ -988,6 +990,20 @@ class AppViewModel(
             expire()
         } catch (e: BackendError) {
             editPage(id) { it.copy(status = PageStatus.Offline) }
+        }
+    }
+
+    private var watchJob: kotlinx.coroutines.Job? = null
+
+    /** While the page is open: ask the core how many edits are unsent (the bar's Saved / Saving), until the page or its handle changes. */
+    private fun startPageWatch(id: String, h: PageHandle) {
+        watchJob?.cancel()
+        watchJob = viewModelScope.launch {
+            while (isActive && _state.value.pageId == id && handle === h) {
+                val unsent = blocking { try { h.unsentUpdates() } catch (e: Exception) { 0 } }
+                editPage(id) { if (it.unsent == unsent) it else it.copy(unsent = unsent) }
+                delay(SaveState.pollMillis(unsent, false))
+            }
         }
     }
 

@@ -311,6 +311,9 @@ interface PageHandle {
     /** The strokes in drawing order, with their outlines. */
     fun ink(): List<InkShape>
 
+    /** Local edits the server has not confirmed yet (0: everything is saved). */
+    fun unsentUpdates(): Int = 0
+
     /** A text engine on one box of this page (`box:<id>`, or `default`): its edits go into the live page. */
     fun openEditor(boxId: String, workspaceId: String): TextEngine = throw UnsupportedOperationException("not editable")
 
@@ -682,6 +685,8 @@ private class CorePageHandle(private val page: LivePage, private val core: Core,
     override fun eraseInk(track: FloatArray, radius: Float, partial: Boolean) {
         boxCall { page.eraseInk(track.toList(), radius, partial) }
     }
+
+    override fun unsentUpdates(): Int = page.unsentUpdates().toInt()
 
     override fun undo(): Boolean = boxCall { page.undo() }
     override fun redo(): Boolean = boxCall { page.redo() }
