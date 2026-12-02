@@ -14,6 +14,7 @@ use nv_model::yrs::{ReadTxn, StateVector, Transact};
 use nv_model::{DocKind, Page, TaskLine};
 
 mod account;
+mod admin_stats;
 #[cfg(target_os = "android")]
 mod android;
 mod box_clipboard;
@@ -40,6 +41,7 @@ mod tree_edit;
 mod versions;
 mod workspace_admin;
 pub use account::*;
+pub use admin_stats::*;
 pub use boxes::*;
 pub use client::*;
 pub use content::*;
