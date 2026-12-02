@@ -232,6 +232,9 @@ interface ShellActions {
     fun closeSearch() {}
     fun setSearchQuery(query: String) {}
     fun newTaskFrom(text: String) {}
+
+    /** Share target "Save as note" (ui/system/ShareHost.kt): a page in the Inbox section titled [title], [bodyJson] (editor JSON) in one box, opened. */
+    fun saveSharedNote(title: String, bodyJson: String?) {}
     fun addQuickTask(text: String) {}
 
     /** Images and files: ask for the picker (the edited box takes the result), upload a picked or pasted file (null: it could not be read), open a stored file. */

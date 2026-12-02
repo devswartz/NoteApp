@@ -62,6 +62,7 @@ class MainActivity : FragmentActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
         followLinks(intent)
+        if (!offline) com.notivelo.app.system.ShareIntake.take(intent)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -84,6 +85,10 @@ class MainActivity : FragmentActivity() {
             }
         }
         followLinks(intent)
+        // Shared text (share sheet > Notivelo): ui/system/ShareHost.kt asks Add as task or Save as note.
+        if (!offline && look == null && savedInstanceState == null) com.notivelo.app.system.ShareIntake.take(intent)
+        // Reminders, badge, widget (system/): not for look scenes or the offline test source.
+        if (!offline && look == null) com.notivelo.app.system.SystemSync(this, model, app.backend, app.store).start()
         setContent {
             if (look != null) {
                 LookRoot(look)
