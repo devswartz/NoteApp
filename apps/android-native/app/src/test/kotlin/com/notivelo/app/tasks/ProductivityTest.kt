@@ -30,4 +30,12 @@ class ProductivityTest {
         assertEquals(2, p.streak)
         assertEquals(0, Productivity.of(emptyList(), "me", today, utc) { it.assigneeId }.streak)
     }
+
+    @Test
+    fun countsWhoTickedNotWhoIsAssigned() {
+        val tasks = listOf(done("a", "2026-11-21", by = "sam"), done("b", "2026-11-21"), task("c", completedAt = "not a date", done = true))
+        val p = Productivity.of(tasks, "me", today, utc) { if (it.id == "a") "me" else "sam" }
+        assertEquals(1, p.doneToday)
+        assertEquals(0, Productivity.of(tasks, null, today, utc) { "me" }.doneToday)
+    }
 }
