@@ -87,13 +87,13 @@ object PageOutline {
 }
 
 @Composable
-internal fun OutlineRail(items: List<PageHeading>, placed: List<PlacedBox>, scroll: ScrollState, env: PageEnv, modifier: Modifier) {
+internal fun OutlineRail(items: List<PageHeading>, placed: List<PlacedBox>, scroll: ScrollState, env: PageEnv, modifier: Modifier, startOpen: Boolean = false) {
     if (items.size < 3) return
     val p = env.palette
     val d = LocalDensity.current.density
     val actions = LocalPageActions.current
     val scope = rememberCoroutineScope()
-    var open by remember { mutableStateOf(false) }
+    var open by remember { mutableStateOf(startOpen) }
     val boxTop = placed.associate { it.id to it.y }
     val active = PageOutline.active(items, boxTop, scroll.value / d)
     val minLevel = items.minOf { it.level }
