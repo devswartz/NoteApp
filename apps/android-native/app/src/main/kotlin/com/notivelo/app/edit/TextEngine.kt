@@ -41,6 +41,9 @@ interface TextEngine {
 
     /** The languages a code block can have, Auto-detect first. */
     fun codeLanguages(): List<CodeLanguage> = emptyList()
+
+    /** Replace the whole title of the task line that has the keyboard (`focus_task_id`); false when none has it. */
+    fun replaceTitle(text: String): Boolean = false
 }
 
 /** [TextEngine] over a core session (`EditorSession.openLive` on a box of the open page). */
@@ -84,6 +87,12 @@ class CoreTextEngine(private val session: EditorSession) : TextEngine {
         session.codeLanguage()
     } catch (e: Exception) {
         null
+    }
+
+    override fun replaceTitle(text: String): Boolean = try {
+        session.viewRender().focusTaskId != null && session.replaceRange(0u, 1_000_000u, text)
+    } catch (e: Exception) {
+        false
     }
 
     override fun codeLanguages(): List<CodeLanguage> = try {

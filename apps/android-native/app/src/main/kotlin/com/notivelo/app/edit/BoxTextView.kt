@@ -94,6 +94,16 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     /** Open link in the link editor: the host opens the address. */
     var onOpenLink: ((String) -> Unit)? = null
 
+    /** A task line's title has the keyboard: the host puts a field over it (null: none has). */
+    var onTaskTitle: ((TaskTitleRequest?) -> Unit)? = null
+
+    /** A tap on a task line's circle: the host ticks the task (`setTaskDone`). */
+    var onToggleTask: ((String) -> Unit)? = null
+
+    /** Titles typed here that the task list has not caught up with yet (task id to title). */
+    private val localTitles = HashMap<String, String>()
+    private var taskTitleSig: String? = null
+
     private var barShown: BarSpec? = null
     private var barSig = ""
 
@@ -345,7 +355,13 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
                 }
                 textPaint.color = px(if (task?.done == true) p.textMuted else p.text)
                 textPaint.isStrikeThruText = task?.done == true
-                c.drawText(task?.title ?: "Task", l.x + 36f * d, cy - (textPaint.ascent() + textPaint.descent()) / 2f, textPaint)
+                // The title being typed is in the field over the line (BoxEditor), not drawn twice.
+                val id = l.line.taskId
+                if (id == null || id != input.render.focusTaskId) {
+                    val title = TaskLines.title(id?.let { localTitles[it] }, task)
+                    if (title.isEmpty()) textPaint.color = px(p.textMuted)
+                    c.drawText(title.ifEmpty { "Task" }, l.x + 36f * d, cy - (textPaint.ascent() + textPaint.descent()) / 2f, textPaint)
+                }
             }
             "fileAttachment" -> {
                 val rect = RectF(l.x, l.top + 0.5f * d, width - 2 * padX, l.top + l.height - 0.5f * d)
@@ -664,9 +680,74 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         stopActionMode()
         if (!isFocused) requestFocus()
         if (codeHeaderAt(x, y)) return
+        if (taskTapAt(x, y)) return
         placeCaretAt(x, y)
         openFileAt(x, y)
         showKeyboard()
+    }
+
+    /** A tap on a task line: the circle ticks the task, the title takes the keyboard (the engine's `focusTitle`). */
+    private fun taskTapAt(x: Float, y: Float): Boolean {
+        val g = geo()
+        val line = g.lineAt(g.offsetAt(x - padX, y - padY)) ?: return false
+        if (line.line.kind != "taskRef") return false
+        val ly = y - padY
+        if (ly < line.top || ly > line.top + line.height) return false
+        val id = line.line.taskId ?: return false
+        when (TaskLines.hit(x - padX - line.x, d)) {
+            TaskLines.Hit.Circle -> onToggleTask?.invoke(id) ?: return false
+            TaskLines.Hit.Title -> {
+                if (onTaskTitle == null) return false
+                runFormat("focusTitle", "{\"id\":\"${id.replace("\"", "")}\"}")
+            }
+        }
+        return true
+    }
+
+    /** Tell the host where the focused task title is (each frame; only when it moved or changed). */
+    private fun updateTaskTitle() {
+        val cb = onTaskTitle ?: return
+        TaskLines.settle(localTitles, env.tasks)
+        val id = input.render.focusTaskId
+        val line = id?.let { t -> geo().lines.firstOrNull { it.line.kind == "taskRef" && it.line.taskId == t } }
+        if (id == null || line == null) {
+            if (taskTitleSig != null) {
+                taskTitleSig = null
+                cb(null)
+                if (isAttachedToWindow) post { requestFocus(); showKeyboard() }
+            }
+            return
+        }
+        val left = padX + line.x + 36f * d
+        val req = TaskTitleRequest(
+            id, localTitles[id] ?: env.tasks[id]?.title ?: "",
+            left.roundToInt(), (padY + line.top).roundToInt(), (width - padX - left).roundToInt(), line.height.roundToInt(),
+        )
+        val sig = "$id:${req.x}:${req.y}:${req.width}:${req.height}"
+        if (sig == taskTitleSig) return
+        taskTitleSig = sig
+        cb(req)
+    }
+
+    /** The title field's text changed: the task's new title. */
+    fun setTaskTitle(text: String) {
+        val id = input.render.focusTaskId ?: return
+        localTitles[id] = text
+        if (input.engine.replaceTitle(text)) onEdited?.invoke()
+        input.refresh(false)
+    }
+
+    /** Enter, Backspace (empty title) or Escape in the title field. */
+    fun taskTitleKey(chord: String) {
+        val id = input.render.focusTaskId ?: return
+        if (chord == "Escape") {
+            // Back to the box's text, after the task line.
+            val line = geo().lines.firstOrNull { it.line.kind == "taskRef" && it.line.taskId == id }
+            if (line != null) input.setSelection(line.end, line.end)
+            return
+        }
+        input.sendChord(chord)
+        onEdited?.invoke()
     }
 
     /** A tap on a file card opens its file (the node is selected too). */
@@ -1019,6 +1100,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         }
         updateMenu()
         updateBar()
+        updateTaskTitle()
         caretCodeLanguage = if (next.active.inCode) input.engine.codeLanguage() else null
         EditorFocus.publish(this)
         actionMode?.let { m ->

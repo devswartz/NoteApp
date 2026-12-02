@@ -31,6 +31,7 @@ import com.notivelo.app.media.MediaKind
 import com.notivelo.app.media.PickedFiles
 import com.notivelo.app.ui.page.PageEnv
 import com.notivelo.core.WorkspaceMember
+import androidx.compose.runtime.LaunchedEffect
 
 /** What the page's boxes need to be edited: the box being edited and the names the menus offer. */
 @Immutable
@@ -62,6 +63,8 @@ fun BoxEditor(editing: EditingBox, env: PageEnv, ec: EditContext, modifier: Modi
     var bar by remember { mutableStateOf<BarSpec?>(null) }
     var link by remember { mutableStateOf<LinkRequest?>(null) }
     var codeMenu by remember { mutableStateOf<CodeMenuRequest?>(null) }
+    var taskTitle by remember { mutableStateOf<TaskTitleRequest?>(null) }
+    var titleEdits by remember { mutableStateOf(0) }
     val uriHandler = LocalUriHandler.current
     val density = LocalDensity.current
     val pageActions = LocalPageActions.current
@@ -74,6 +77,8 @@ fun BoxEditor(editing: EditingBox, env: PageEnv, ec: EditContext, modifier: Modi
                     v.onBar = { bar = it }
                     v.onLinkEditor = { link = it }
                     v.onCodeLanguageMenu = { codeMenu = it }
+                    v.onTaskTitle = { taskTitle = it; titleEdits++ }
+                    v.onToggleTask = { id -> pageActions.toggleTask(id) }
                     v.onOpenLink = { href -> LinkEdit.openable(href)?.let { u -> runCatching { uriHandler.openUri(u) } } }
                     v.onPageUndo = { redo -> if (redo) pageActions.redoPage() else pageActions.undoPage() }
                     v.onEdited = { pageActions.pageEdited() }
@@ -109,6 +114,18 @@ fun BoxEditor(editing: EditingBox, env: PageEnv, ec: EditContext, modifier: Modi
             },
             modifier = Modifier.fillMaxWidth(),
         )
+        // A task line's title being typed: a field over the line (the web's TaskRef title input).
+        val tt = taskTitle
+        if (tt != null && !look) {
+            TaskTitleField(tt, env.body, env.palette.text, env.palette.accent, { t -> view?.setTaskTitle(t); titleEdits++ }, { k -> view?.taskTitleKey(k) })
+        }
+        // The task list catches up with titles typed here (and task lines made here) after a pause.
+        if (titleEdits > 0) {
+            LaunchedEffect(titleEdits) {
+                kotlinx.coroutines.delay(1500)
+                pageActions.reloadTasks()
+            }
+        }
         // The floating formatting bar (phones): a popup that does not take focus either, so the selection and the keyboard stay.
         val lookBar = if (look && env.phone) lookBar(editing, env, maxWidthPx, density.density, LocalConfiguration.current.screenWidthDp.toFloat()) else null
         val b = if (look) lookBar else bar

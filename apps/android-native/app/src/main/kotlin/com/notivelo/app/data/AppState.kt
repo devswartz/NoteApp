@@ -171,6 +171,9 @@ interface ShellActions {
     /** The open page's colour and rule lines (ribbon › Page); null leaves one as it is. */
     fun setPageSettings(color: String?, rules: String?) {}
 
+    /** A task line in a box changed a task (title typed, new task line): read the task list again (edit/TaskTitle.kt). */
+    fun reloadTasks() {}
+
     /** Templates on an empty page (ui/page/Templates.kt): load the workspace's saved ones; start the open page from a built-in or a saved one. */
     fun loadTemplates() {}
     fun useBuiltinTemplate(id: String) {}

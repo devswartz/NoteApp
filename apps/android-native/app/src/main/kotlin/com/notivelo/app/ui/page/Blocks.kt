@@ -81,6 +81,7 @@ import com.notivelo.core.Mark
 import com.notivelo.core.NodeKind
 import com.notivelo.core.Task
 import java.time.LocalDate
+import androidx.compose.ui.platform.testTag
 
 /** What the blocks need besides their content: the page's palette, the layout (phone sizes), and who and what they refer to. */
 @Immutable
@@ -614,7 +615,9 @@ private fun TaskLine(n: ContentNode, env: PageEnv, ctx: BlockCtx) {
                 LIcon(Ic.chevronDown, 14.dp, p.textMuted, Modifier.offset(x = (-20).dp, y = 10.dp))
             }
             Row(Modifier.fillMaxWidth().height(34.dp), verticalAlignment = Alignment.CenterVertically) {
-                TaskCircle(priority, done, p, 18.dp)
+                // The circle ticks the task (the web's TaskRef checkbox); the box does not start editing.
+                val actions = LocalPageActions.current
+                TaskCircle(priority, done, p, 18.dp, Modifier.testTag("task-circle-$id").tappable { actions.toggleTask(id) })
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = task.title,

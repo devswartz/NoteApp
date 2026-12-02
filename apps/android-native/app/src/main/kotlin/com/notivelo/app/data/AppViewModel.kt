@@ -1012,6 +1012,8 @@ class AppViewModel(
         }
     }
 
+    override fun reloadTasks() = refreshTasks()
+
     override fun loadBacklinks(pageId: String) {
         viewModelScope.launch {
             try {
