@@ -37,7 +37,7 @@ Nothing.
 
 ## CI
 
-See the last line of this file (filled in when the final run finishes).
+Full run (build, JVM tests, Paparazzi shots, emulator tests, started by hand) **46813001044 green** on the branch head. Earlier: build-only 46810693054 green; a first full run 46811403247 failed in the shots (the import file picker needs an activity result registry the shots lack), fixed in the next commit.
 
 ## PARITY rows to tick (Android column)
 
