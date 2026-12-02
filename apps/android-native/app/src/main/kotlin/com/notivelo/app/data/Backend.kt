@@ -23,6 +23,7 @@ import com.notivelo.core.parseQuickAdd
 import com.notivelo.core.resolveMember
 import com.notivelo.core.resolveTeam
 import com.notivelo.core.Tree
+import com.notivelo.core.User
 import com.notivelo.core.Workspace
 import com.notivelo.core.WorkspaceMember
 
@@ -81,6 +82,9 @@ interface Backend {
     /** Open a page live: [events] are called on a core thread. [PageHandle.close] ends it. */
     fun openPage(pageId: String, events: PageEvents): PageHandle
     fun signOut()
+
+    /** Change the name and/or avatar colour (null leaves it); returns the user as the server has them. */
+    fun updateProfile(name: String?, color: String?): User = throw BackendError.Other("Editing the profile is not available.")
 }
 
 interface PageEvents {
@@ -253,6 +257,8 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun signOut() {
         core?.signOut()
     }
+
+    override fun updateProfile(name: String?, color: String?): User = call { current().updateProfile(name, color) }
 }
 
 private class CorePageHandle(private val page: LivePage, private val core: Core, private val pageId: String) : PageHandle {

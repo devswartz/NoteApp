@@ -1,0 +1,27 @@
+package com.notivelo.app.data
+
+import androidx.compose.runtime.Immutable
+import com.notivelo.core.User
+
+/** The sections of Settings (the web's `SECTIONS`, the ones that work here), in the order of its nav. */
+enum class SettingsSection(val title: String, val description: String?, val group: String) {
+    Profile("Profile", "How you appear to your team, and how you sign in.", "Account"),
+    About("About", null, "App"),
+}
+
+/** Settings open: the section on screen (the phone's list when null; the tablet shows Profile then) and the pending saves. */
+@Immutable
+data class SettingsState(
+    val section: SettingsSection? = null,
+    val saving: Boolean = false,
+)
+
+/** The avatar colours the web offers (`COLORS` in shared/config.ts). */
+val AVATAR_COLORS = listOf("#6366f1", "#0ea5e9", "#10b981", "#f59e0b", "#ef4444", "#ec4899", "#8b5cf6", "#14b8a6")
+
+/** What the Save button would send: the name (trimmed) and colour that differ from the user's, or null when nothing would change. */
+fun profileChanges(user: User, name: String, color: String): Pair<String?, String?>? {
+    val n = name.trim().takeIf { it.isNotEmpty() && it != user.name }
+    val c = color.takeIf { !it.equals(user.color, ignoreCase = true) }
+    return if (n == null && c == null) null else n to c
+}

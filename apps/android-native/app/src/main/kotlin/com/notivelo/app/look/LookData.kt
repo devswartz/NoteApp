@@ -23,6 +23,8 @@ import com.notivelo.core.TaskTeam
 import com.notivelo.core.WorkspaceMember
 import com.notivelo.app.data.PageStatus
 import com.notivelo.app.data.PageView
+import com.notivelo.app.data.SettingsSection
+import com.notivelo.app.data.SettingsState
 import com.notivelo.app.data.Tab
 import com.notivelo.app.data.TaskList
 import com.notivelo.app.ui.LocalToday
@@ -298,6 +300,9 @@ object LookData {
         // Tablet (the same names where the reference exists; `sidebar` is the sidebar column with Canvas open)
         "empty-no-page" -> LookScene(signedIn("demo-team", demoTeamTree) { copy(sectionId = "corpus") })
         "sidebar" -> LookScene(signedIn("demo-team", demoTeamTree) { copy(sectionId = "corpus", pageId = pageId("canvas")) })
+        // Settings: Profile on both (`settings.png`); the phone's list of sections
+        "settings" -> LookScene(signedIn("demo-team", demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.Today, settings = SettingsState(SettingsSection.Profile)) }, sidebar = null)
+        "settings-list" -> LookScene(signedIn("demo-team", demoTeamTree) { copy(settings = SettingsState()) })
         else -> null
     }
 }

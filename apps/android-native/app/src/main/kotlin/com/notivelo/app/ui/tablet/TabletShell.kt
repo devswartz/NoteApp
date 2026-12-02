@@ -39,6 +39,7 @@ import com.notivelo.app.look.WText
 import com.notivelo.app.look.pal
 import com.notivelo.app.ui.Avatar
 import com.notivelo.app.ui.NotYetToast
+import com.notivelo.app.ui.settings.SettingsScreen
 import com.notivelo.app.data.Tab
 import com.notivelo.app.ui.leftRule
 import com.notivelo.app.ui.page.PageScreen
@@ -197,17 +198,38 @@ private fun WorkspaceButton(state: AppState, actions: ShellActions) {
 
 @Composable
 private fun AccountButton(state: AppState, actions: ShellActions) {
+    val p = pal()
     var open by remember { mutableStateOf(false) }
     Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
         Box(Modifier.tappable { open = true }) { Avatar(state.user, 26.dp) }
         Menu(open, { open = false }) {
-            state.user?.email?.let { MenuRow(it, false) { open = false } }
-            MenuRow("Sign out", false, danger = true) {
+            // `menu-account.png`: name and email, then Settings, then Sign out.
+            Column(Modifier.width(240.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                WText(state.user?.name ?: "", 14f, p.text, weight = 600)
+                WText(state.user?.email ?: "", 13f, p.textMuted)
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(p.border))
+            AccountItem(Ic.settings, "Settings") {
+                open = false
+                actions.openSettings()
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(p.border))
+            AccountItem(Ic.logOut, "Sign out") {
                 open = false
                 actions.signOut()
             }
         }
     }
+}
+
+@Composable
+private fun AccountItem(icon: Int, label: String, onClick: () -> Unit) {
+    val p = pal()
+    DropdownMenuItem(
+        text = { WText(label, 14f, p.text) },
+        leadingIcon = { LIcon(icon, 16.dp, p.text2) },
+        onClick = onClick,
+    )
 }
 
 @Composable
@@ -246,6 +268,7 @@ private fun TabletMain(
     val page = index?.page(state.pageId)
     val section = index?.section(state.sectionId)
     when {
+        state.settings != null -> SettingsScreen(state, actions, phone = false)
         state.tab == Tab.Tasks -> TasksScreen(state, actions, phone = false, onNotYet = onNotYet)
         page != null && index != null -> PageScreen(state, page, index, phone = false, scrollPx = scrollPx)
         section != null && index != null && index.pages(section).isEmpty() && index.sections(section).isEmpty() ->

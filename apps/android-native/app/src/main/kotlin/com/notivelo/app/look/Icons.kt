@@ -79,6 +79,7 @@ object Ic {
     val arrowUpDown = R.drawable.ic_arrow_up_down
     val eye = R.drawable.ic_eye
     val user = R.drawable.ic_user
+    val info = R.drawable.ic_info
     val tag = R.drawable.ic_tag
     val usersRound = R.drawable.ic_users_round
     val users = R.drawable.ic_users

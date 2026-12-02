@@ -42,6 +42,7 @@ import com.notivelo.app.look.LocalPhone
 import com.notivelo.app.look.WText
 import com.notivelo.app.look.pal
 import com.notivelo.app.ui.NotYetToast
+import com.notivelo.app.ui.settings.SettingsScreen
 import com.notivelo.app.ui.hairline
 import com.notivelo.app.ui.tappable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -84,7 +85,8 @@ fun PhoneShell(
                 }
                 TabBar(state.tab, actions, onNotYet = notYet)
             }
-            if (!drawerOpen && state.taskDetailId == null) {
+            if (state.settings != null) SettingsScreen(state, actions, phone = true)
+            if (!drawerOpen && state.taskDetailId == null && state.settings == null) {
                 // A swipe from the left edge opens the drawer (all at once: no following the finger yet).
                 var dragged by remember { mutableStateOf(0f) }
                 Box(

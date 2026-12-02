@@ -87,6 +87,8 @@ class PhoneShots : ThemedDataShots(phone) {
     @Test fun empty_workspace_notes() = shot("empty-workspace-notes")
     @Test fun empty_workspace_drawer() = shot("empty-workspace-drawer")
     @Test fun empty_section() = shot("empty-section")
+    @Test fun settings() = shot("settings")
+    @Test fun settings_list() = shot("settings-list")
 }
 
 class TabletPortraitShots : DataShots(tablet(false)) {
@@ -95,6 +97,7 @@ class TabletPortraitShots : DataShots(tablet(false)) {
     @Test fun empty_section() = shot("empty-section")
     @Test fun empty_workspace_notes() = shot("empty-workspace-notes")
     @Test fun sidebar() = shot("sidebar")
+    @Test fun settings() = shot("settings")
 }
 
 class TabletLandscapeShots : ThemedDataShots(tablet(true)) {
@@ -105,4 +108,5 @@ class TabletLandscapeShots : ThemedDataShots(tablet(true)) {
     @Test fun empty_section() = shot("empty-section")
     @Test fun empty_workspace_notes() = shot("empty-workspace-notes")
     @Test fun sidebar() = shot("sidebar")
+    @Test fun settings() = shot("settings")
 }

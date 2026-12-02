@@ -110,6 +110,60 @@ class AppViewModel(
         }
     }
 
+    // Settings
+
+    override fun openSettings() {
+        _state.update { it.copy(settings = SettingsState(), taskDetailId = null) }
+    }
+
+    override fun openSettingsSection(section: SettingsSection?) {
+        _state.update { s -> s.settings?.let { s.copy(settings = it.copy(section = section)) } ?: s }
+    }
+
+    override fun closeSettings() {
+        _state.update { it.copy(settings = null) }
+    }
+
+    /** The phone's back: a section to the list of sections, the list to the app. */
+    override fun settingsBack() {
+        _state.update { s ->
+            val open = s.settings ?: return@update s
+            s.copy(settings = if (open.section != null) open.copy(section = null) else null)
+        }
+    }
+
+    private fun setSettings(f: (SettingsState) -> SettingsState) {
+        _state.update { s -> s.settings?.let { s.copy(settings = f(it)) } ?: s }
+    }
+
+    /** Says what went wrong in the toast (the session ending signs out instead). */
+    private fun report(e: BackendError) {
+        when (e) {
+            is BackendError.SignedOut -> expire()
+            is BackendError.Offline -> _state.update { it.copy(notice = "Can't reach the server. Check your connection.") }
+            is BackendError.Other -> _state.update { it.copy(notice = e.message ?: "Something went wrong.") }
+        }
+    }
+
+    override fun saveProfile(name: String, color: String) {
+        val s = _state.value
+        val user = s.user ?: return
+        if (s.settings?.saving == true) return
+        val (newName, newColor) = profileChanges(user, name, color) ?: return
+        setSettings { it.copy(saving = true) }
+        viewModelScope.launch {
+            try {
+                val saved = blocking { backend.updateProfile(newName, newColor) }
+                _state.update { it.copy(user = saved, notice = "Profile updated") }
+                setSettings { it.copy(saving = false) }
+                storeRefreshToken()
+            } catch (e: BackendError) {
+                setSettings { it.copy(saving = false) }
+                report(e)
+            }
+        }
+    }
+
     private suspend fun enter(signedIn: SignedIn) {
         store.refreshToken = blocking { backend.refreshToken() } ?: signedIn.refreshToken
         _state.update {
@@ -231,7 +285,7 @@ class AppViewModel(
     }
 
     override fun openPhoneNotebook(id: String) {
-        _state.update { it.copy(tab = Tab.Notes, phoneNotebookId = id, notebookId = id, sectionId = null, pageId = null) }
+        _state.update { it.copy(tab = Tab.Notes, phoneNotebookId = id, notebookId = id, sectionId = null, pageId = null, settings = null) }
     }
 
     override fun openSection(id: String) {
@@ -240,6 +294,7 @@ class AppViewModel(
             val section = index?.section(id)
             s.copy(
                 tab = Tab.Notes,
+                settings = null,
                 sectionId = id,
                 pageId = null,
                 notebookId = section?.notebookId ?: s.notebookId,
@@ -255,6 +310,7 @@ class AppViewModel(
             val section = index?.section(page?.sectionId)
             s.copy(
                 tab = Tab.Notes,
+                settings = null,
                 pageId = id,
                 sectionId = page?.sectionId ?: s.sectionId,
                 notebookId = section?.notebookId ?: s.notebookId,
@@ -277,18 +333,18 @@ class AppViewModel(
     }
 
     override fun goNotes() {
-        _state.update { it.copy(tab = Tab.Notes, phoneNotebookId = null, sectionId = null, pageId = null) }
+        _state.update { it.copy(tab = Tab.Notes, phoneNotebookId = null, sectionId = null, pageId = null, settings = null) }
     }
 
     // Tasks
 
     override fun goTasks() {
-        _state.update { it.copy(tab = Tab.Tasks) }
+        _state.update { it.copy(tab = Tab.Tasks, settings = null) }
         refreshTasks()
     }
 
     override fun selectTaskList(list: TaskList) {
-        _state.update { it.copy(tab = Tab.Tasks, taskList = list) }
+        _state.update { it.copy(tab = Tab.Tasks, taskList = list, settings = null) }
     }
 
     override fun setEveryone(everyone: Boolean) {
