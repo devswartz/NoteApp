@@ -106,6 +106,8 @@ data class AppState(
     val membersScreen: MembersState? = null,
     /** The Calendar view: month or week, the day shown, whose tasks, Status. */
     val calendar: CalendarState = CalendarState(),
+    /** How the task views are filtered, sorted and grouped (kept while the app runs). */
+    val taskView: com.notivelo.app.ui.tasks.TaskView = com.notivelo.app.ui.tasks.TaskView(),
 ) {
     val workspace: Workspace? get() = workspaces.firstOrNull { it.id == workspaceId }
 }
@@ -205,6 +207,9 @@ interface ShellActions {
     /** The Calendar tab / rail button, and the calendar's day, mode and filters. */
     fun goCalendar() {}
     fun setCalendar(calendar: CalendarState) {}
+
+    /** The task views' filters, sort and group. */
+    fun setTaskView(view: com.notivelo.app.ui.tasks.TaskView) {}
 }
 
 object NoActions : ShellActions

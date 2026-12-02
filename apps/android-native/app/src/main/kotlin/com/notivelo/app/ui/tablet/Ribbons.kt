@@ -181,16 +181,11 @@ private fun TasksRibbon(m: RibbonMetrics, state: AppState, actions: ShellActions
     RbButton(Ic.inbox, m, pressed = list == TaskList.My) { actions.selectTaskList(TaskList.My) }
     RbButton(Ic.listChecks, m, pressed = list == TaskList.All) { actions.selectTaskList(TaskList.All) }
     RbSeparator(m)
-    RbButton(Ic.layers, m, enabled = !fixed, caret = true) { onNotYet("Grouping") }
-    RbButton(Ic.arrowUpDown, m, enabled = !fixed, caret = true) { onNotYet("Sorting") }
-    RbSeparator(m)
-    RbButton(Ic.eye, m, caret = true) { onNotYet("Filters") }
-    RbButton(Ic.user, m, enabled = !fixed && list != TaskList.My, caret = true) { onNotYet("Filters") }
-    RbButton(Ic.tag, m, caret = true) { onNotYet("Filters") }
-    RbButton(Ic.usersRound, m, caret = true) { onNotYet("Filters") }
-    RbButton(Ic.flag, m, caret = true) { onNotYet("Filters") }
-    RbButton(Ic.slidersHorizontal, m, caret = true) { onNotYet("Filters") }
-    RbButton(Ic.funnelX, m, enabled = false) {}
+    com.notivelo.app.ui.tasks.TaskRibbonFilters(
+        state, actions,
+        button = { icon, enabled, pressed, caret, onClick -> RbButton(icon, m, enabled = enabled, pressed = pressed, caret = caret, onClick = onClick) },
+        separator = { RbSeparator(m) },
+    )
     RbSeparator(m)
     RbButton(Ic.bookmark, m, caret = true) { onNotYet("Saved views") }
     RbButton(Ic.bookmarkPlus, m, enabled = false) {}

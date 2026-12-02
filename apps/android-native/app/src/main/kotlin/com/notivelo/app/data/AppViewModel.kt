@@ -370,6 +370,10 @@ class AppViewModel(
         _state.update { it.copy(calendar = calendar) }
     }
 
+    override fun setTaskView(view: com.notivelo.app.ui.tasks.TaskView) {
+        _state.update { it.copy(taskView = view) }
+    }
+
     override fun openTask(id: String?) {
         _state.update { it.copy(taskDetailId = id) }
     }
