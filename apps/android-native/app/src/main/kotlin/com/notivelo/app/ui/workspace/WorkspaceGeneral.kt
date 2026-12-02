@@ -62,6 +62,7 @@ fun WorkspaceGeneralSection(state: AppState, actions: ShellActions) {
         androidx.compose.foundation.layout.Spacer(Modifier.padding(top = 12.dp))
         WText("Your role: ${MemberRules.label(ws.role)} — ${MemberRules.help(ws.role)}", 13f * k, p.textMuted, lineHeight = 1.45f, maxLines = 3)
     }
+    BackupCard(state, actions)
     SettingsCard(title = "Leave workspace", description = "You lose access to everything in it unless someone invites you again. The last owner can’t leave: make someone else an owner first.") {
         SettingsButton("Leave workspace…", { leaving = true }, kind = ButtonKind.Danger, icon = Ic.logOut)
     }

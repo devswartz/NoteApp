@@ -342,4 +342,7 @@ class AccountController(
     override fun renameWorkspace(workspaceId: String, name: String) = workspaceCalls.rename(workspaceId, name)
     override fun deleteWorkspace(workspaceId: String) = workspaceCalls.delete(workspaceId)
     override fun leaveWorkspace(workspaceId: String) = workspaceCalls.leave(workspaceId)
+    override fun exportWorkspaceData(workspaceId: String) = workspaceCalls.exportData(workspaceId)
+    override fun clearWorkspaceExport() = workspaceCalls.clearExport()
+    override fun importWorkspaceData(zip: ByteArray) = workspaceCalls.importData(zip)
 }

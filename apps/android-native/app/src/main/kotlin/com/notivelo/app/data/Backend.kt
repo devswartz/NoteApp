@@ -148,6 +148,8 @@ interface Backend {
 
     // Workspaces (create, rename, delete, leave)
     fun createWorkspace(name: String): String = throw BackendError.Other("Creating a workspace is not available.")
+    fun exportWorkspace(workspaceId: String): com.notivelo.core.DataExportFile = throw BackendError.Other("Exporting is not available.")
+    fun importWorkspace(zip: ByteArray): com.notivelo.core.ImportedWorkspaceInfo = throw BackendError.Other("Importing is not available.")
     fun renameWorkspace(workspaceId: String, name: String) {}
     fun deleteWorkspace(workspaceId: String) {}
     fun leaveWorkspace(workspaceId: String) {}
@@ -383,6 +385,8 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun markAllNotificationsRead() = call { current().markAllNotificationsRead() }
 
     override fun createWorkspace(name: String): String = call { current().createWorkspace(name) }
+    override fun exportWorkspace(workspaceId: String): com.notivelo.core.DataExportFile = call { current().exportWorkspace(workspaceId) }
+    override fun importWorkspace(zip: ByteArray): com.notivelo.core.ImportedWorkspaceInfo = call { current().importWorkspace(zip) }
     override fun renameWorkspace(workspaceId: String, name: String) = call { current().renameWorkspace(workspaceId, name) }
     override fun deleteWorkspace(workspaceId: String) = call { current().deleteWorkspace(workspaceId) }
     override fun leaveWorkspace(workspaceId: String) = call { current().leaveWorkspace(workspaceId) }

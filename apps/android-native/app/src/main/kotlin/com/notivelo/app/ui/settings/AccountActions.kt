@@ -85,6 +85,11 @@ interface AccountActions {
     fun renameWorkspace(workspaceId: String, name: String) {}
     fun deleteWorkspace(workspaceId: String) {}
     fun leaveWorkspace(workspaceId: String) {}
+
+    /** Backup and import (General): the workspace as a zip to share, and a new workspace from a picked export zip. */
+    fun exportWorkspaceData(workspaceId: String) {}
+    fun clearWorkspaceExport() {}
+    fun importWorkspaceData(zip: ByteArray) {}
 }
 
 object NoAccountActions : AccountActions

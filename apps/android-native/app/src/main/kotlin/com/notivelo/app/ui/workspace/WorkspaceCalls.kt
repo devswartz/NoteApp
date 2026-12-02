@@ -9,7 +9,7 @@ import kotlinx.coroutines.flow.update
 
 /** The workspace screens' shared state: a call in flight, the server's refusal to show in the dialog, and how many calls went through (a dialog closes when it moves). */
 @Immutable
-data class WorkspaceAdminState(val busy: Boolean = false, val error: String? = null, val done: Int = 0, /** The New workspace dialog is open. */ val creating: Boolean = false)
+data class WorkspaceAdminState(val busy: Boolean = false, val error: String? = null, val done: Int = 0, /** The New workspace dialog is open. */ val creating: Boolean = false, /** Backup and import: "export" or "import" while one runs, and the zip an export made (to share, then clear). */ val data: String? = null, val exportFile: com.notivelo.app.ui.settings.ExportFile? = null)
 
 /** What the signed-in person may do in a workspace, by role. */
 object WorkspaceRules {
@@ -46,6 +46,43 @@ internal class WorkspaceCalls(private val c: AccountController, private val onWo
         ) {
             admin { it.copy(busy = false, error = null, done = it.done + 1) }
             done()
+        }
+    }
+
+    fun exportData(workspaceId: String) {
+        if (c.state.value.account.workspace.data != null) return
+        admin { it.copy(data = "export") }
+        c.run(
+            "Could not export the workspace.",
+            { c.backend.exportWorkspace(workspaceId) },
+            onError = { e ->
+                admin { it.copy(data = null) }
+                c.fail(e, "Could not export the workspace.")
+            },
+        ) { f ->
+            admin { it.copy(data = null, exportFile = com.notivelo.app.ui.settings.ExportFile(f.filename, f.bytes)) }
+        }
+    }
+
+    fun clearExport() {
+        admin { it.copy(exportFile = null) }
+    }
+
+    /** Makes a new workspace from an export zip, then reads the workspace list and opens the new one. */
+    fun importData(zip: ByteArray) {
+        if (c.state.value.account.workspace.data != null) return
+        admin { it.copy(data = "import") }
+        c.run(
+            "Could not import the workspace.",
+            { c.backend.importWorkspace(zip) },
+            onError = { e ->
+                admin { it.copy(data = null) }
+                c.fail(e, "Could not import the workspace.")
+            },
+        ) { r ->
+            admin { it.copy(data = null) }
+            c.state.update { it.copy(settings = null, notice = "Imported as “${r.name}”") }
+            onWorkspaces(r.workspaceId)
         }
     }
 
