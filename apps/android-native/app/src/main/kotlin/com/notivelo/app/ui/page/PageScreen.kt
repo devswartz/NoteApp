@@ -140,8 +140,12 @@ fun PageScreen(
         }
         val editCtx = remember(view?.editing, choices, state.members, info, view?.rev) { EditContext(view?.editing, choices, state.members, info) }
         val ruled = BoxGeom.ruled(info?.settings?.rules)
+        // Selected boxes (BoxSelection.kt): per page; editing a box or a change that removes boxes updates it.
+        val selection = remember(meta.id) { BoxSelection() }
+        LaunchedEffect(info?.boxes) { selection.keepOnly(info?.boxes.orEmpty().map { it.id }.toSet()) }
+        LaunchedEffect(view?.editing?.boxId) { if (view?.editing != null) selection.clear() }
         Box(Modifier.weight(1f).fillMaxWidth().background(page.bg)) {
-          CompositionLocalProvider(LocalEditContext provides editCtx) {
+          CompositionLocalProvider(LocalEditContext provides editCtx, LocalBoxSelection provides (if (drawOk && !state.preview) selection else null)) {
             when {
                 meta.locked -> Message("Locked pages open in the web app for now.", page)
                 view?.status == PageStatus.NoAccess -> Message("You no longer have access to this page.", page)
@@ -303,17 +307,35 @@ private fun TabletCanvas(
         val editingNow by rememberUpdatedState(editingId)
         val ruledNow by rememberUpdatedState(ruled)
         val drawingNow by rememberUpdatedState(inkSettings.open)
+        val selection = LocalBoxSelection.current
+        val selNow by rememberUpdatedState(selection)
         CanvasSurface(
             placed = placed, visibleW = visibleW, visibleH = visibleH, hasIcon = hasIcon, editingId = editingId,
             modifier = Modifier
                 .verticalScroll(scroll)
                 .horizontalScroll(h)
                 .pointerInput(Unit) {
-                    detectTapGestures { o ->
+                    detectTapGestures(
+                        onLongPress = { o ->
+                            // Empty canvas, long press: Paste / New text box here (the web's right-click menu).
+                            val sel = selNow
+                            val xDp = o.x / density1
+                            val yDp = o.y / density1
+                            if (sel != null && !drawingNow && yDp >= oy) {
+                                if (editingNow != null) actions.stopEditing()
+                                val (bx, by) = BoxGeom.atClick((xDp - PageLayout.ORIGIN_X).toDouble(), (yDp - oy).toDouble(), ruledNow)
+                                sel.longPressCanvas(bx, by, (o.x - h.value).toInt(), (o.y - scroll.value).toInt())
+                            }
+                        },
+                    ) { o ->
                         // Empty canvas: a first tap ends editing; otherwise a box is made there (the web's click-to-create).
                         val xDp = o.x / density1
                         val yDp = o.y / density1
-                        if (drawingNow) {
+                        val sel = selNow
+                        if (sel != null && sel.active) {
+                            // Boxes selected or a menu open: the tap only clears them.
+                            sel.clear()
+                        } else if (drawingNow) {
                             // A finger that does not draw: nothing is made (the bar stays open until a box is tapped).
                         } else if (editingNow != null || yDp < oy) {
                             actions.stopEditing()
@@ -349,6 +371,10 @@ private fun TabletCanvas(
                 BoxView(b.id, byId[b.id], env, Modifier.width(b.width.dp + if (live) BoxGeom.FRAME_END.dp else 0.dp), hooks)
             },
         )
+        val canvasMenu = selection?.menu as? BoxMenu.OnCanvas
+        if (selection != null && canvasMenu != null) {
+            ContextPopup(canvasMenu.x, canvasMenu.y, { selection.closeMenu() }) { CanvasMenuCard(canvasMenu, selection, actions, p) }
+        }
     }
 }
 
@@ -408,12 +434,41 @@ private fun BoxView(boxId: String, content: BoxContent?, env: PageEnv, modifier:
         if (frame == null) BoxEditor(editing, env, ec, modifier) else FramedEditor(editing, env, ec, frame, modifier)
         return
     }
-    val tap = Modifier.pointerInput(boxId) { detectTapGestures { o -> actions.startEditing(boxId, o.x, o.y) } }
-    Column(modifier.testTag("box-$boxId").then(tap).padding(horizontal = PageLayout.BOX_PAD_X.dp, vertical = PageLayout.BOX_PAD_Y.dp)) {
-        if (isBlank(nodes)) {
-            WText("Type '/' for commands…", env.body, p.textPlaceholder, lineHeight = 1.7f)
-        } else {
-            BlockList(nodes, env)
+    val sel = LocalBoxSelection.current
+    val selNow by rememberUpdatedState(sel)
+    val editingNow by rememberUpdatedState(ec.editing)
+    val tap = Modifier.pointerInput(boxId) {
+        detectTapGestures(
+            onLongPress = { o ->
+                val s = selNow
+                if (s != null && BoxSelection.selectable(boxId)) {
+                    if (editingNow != null) actions.stopEditing()
+                    s.longPressBox(boxId, o.x.toInt(), o.y.toInt())
+                }
+            },
+        ) { o ->
+            if (selNow?.tapBox(boxId) != true) actions.startEditing(boxId, o.x, o.y)
+        }
+    }
+    val selected = sel?.isSelected(boxId) == true
+    Box(modifier) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .testTag("box-$boxId")
+                .then(if (selected) Modifier.border(2.dp, p.accent, RoundedCornerShape(6.dp)) else Modifier)
+                .then(tap)
+                .padding(horizontal = PageLayout.BOX_PAD_X.dp, vertical = PageLayout.BOX_PAD_Y.dp),
+        ) {
+            if (isBlank(nodes)) {
+                WText("Type '/' for commands…", env.body, p.textPlaceholder, lineHeight = 1.7f)
+            } else {
+                BlockList(nodes, env)
+            }
+        }
+        val m = sel?.menu
+        if (sel != null && m is BoxMenu.OnBox && m.boxId == boxId) {
+            ContextPopup(m.x, m.y, { sel.closeMenu() }) { BoxMenuCard(sel, actions, p, env.phone) }
         }
     }
 }

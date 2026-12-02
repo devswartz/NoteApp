@@ -129,6 +129,9 @@ object Ic {
     val tableCellsMerge = R.drawable.ic_table_cells_merge
     val tableCellsSplit = R.drawable.ic_table_cells_split
     val columns3 = R.drawable.ic_columns_3
+    val scissors = R.drawable.ic_scissors
+    val copyPlus = R.drawable.ic_copy_plus
+    val clipboardPaste = R.drawable.ic_clipboard_paste
 }
 
 @Composable

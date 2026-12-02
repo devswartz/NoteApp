@@ -619,4 +619,52 @@ class AppViewModelTest {
         vm.startEditing("b2")
         assertFalse(vm.state.value.ink.open)
     }
+
+    // Whole boxes (b3 editor): copy, cut, paste, duplicate, delete
+
+    @Test
+    fun copyThenPasteGoesThroughTheBoxClipboard() {
+        com.notivelo.app.edit.BoxClipboard.clear()
+        val vm = livePage()
+        vm.pasteBoxes(null, null)
+        assertTrue(backend.pageCalls.isEmpty())
+        vm.copyBoxes(listOf("b1", "b2"), cut = false)
+        assertEquals("{\"boxes\":[\"b1\",\"b2\"]}", com.notivelo.app.edit.BoxClipboard.json)
+        vm.pasteBoxes(120.0, 300.0)
+        vm.pasteBoxes(null, null)
+        assertEquals(
+            listOf("clip b1,b2", "paste {\"boxes\":[\"b1\",\"b2\"]} at 120,300", "paste {\"boxes\":[\"b1\",\"b2\"]} at null,null"),
+            backend.pageCalls,
+        )
+        com.notivelo.app.edit.BoxClipboard.clear()
+    }
+
+    @Test
+    fun cutCopiesThenRemovesEachBox() {
+        com.notivelo.app.edit.BoxClipboard.clear()
+        val vm = livePage()
+        vm.copyBoxes(listOf("b1"), cut = true)
+        assertEquals(listOf("clip b1", "remove b1"), backend.pageCalls)
+        assertTrue(com.notivelo.app.edit.BoxClipboard.canPaste)
+        com.notivelo.app.edit.BoxClipboard.clear()
+    }
+
+    @Test
+    fun duplicateAndDeleteBoxes() {
+        val vm = livePage()
+        vm.duplicateBoxes(listOf("b1"))
+        vm.deleteBoxes(listOf("b1", "b2"))
+        vm.deleteBoxes(emptyList())
+        assertEquals(listOf("duplicate b1", "remove b1", "remove b2"), backend.pageCalls)
+    }
+
+    @Test
+    fun aRefusedCopySaysSoAndKeepsTheOldClip() {
+        com.notivelo.app.edit.BoxClipboard.clear()
+        val vm = livePage()
+        backend.failBox = BackendError.Other("no")
+        vm.copyBoxes(listOf("b1"), cut = true)
+        assertEquals("Could not cut the boxes.", vm.state.value.notice)
+        assertNull(com.notivelo.app.edit.BoxClipboard.json)
+    }
 }

@@ -24,6 +24,11 @@ import com.notivelo.core.ViewActive
 import com.notivelo.core.ViewMark
 import com.notivelo.core.ViewMarkKind
 import com.notivelo.app.edit.LinkPrefill
+import com.notivelo.app.data.NoActions
+import com.notivelo.app.ui.page.BoxMenu
+import com.notivelo.app.ui.page.BoxMenuCard
+import com.notivelo.app.ui.page.BoxSelection
+import com.notivelo.app.ui.page.CanvasMenuCard
 import org.junit.Rule
 import org.junit.Test
 
@@ -55,6 +60,18 @@ class EditorShots {
     @Test fun table_menu() = shot(ThemeMode.Light) { TableMenuCard(TableState(true, false, true), pal()) {} }
     @Test fun code_language_menu() = shot(ThemeMode.Light) {
         CodeLanguageMenu("python", listOf(CodeLanguage("", "Auto-detect"), CodeLanguage("python", "Python"), CodeLanguage("rust", "Rust")), pal(), 220.dp) {}
+    }
+    @Test fun box_menu() = shot(ThemeMode.Light) {
+        val sel = BoxSelection().also { it.longPressBox("a", 0, 0) }
+        BoxMenuCard(sel, NoActions, pal(), phone = false)
+    }
+    @Test fun dark_box_menu_phone() = shot(ThemeMode.Dark) {
+        val sel = BoxSelection().also { it.longPressBox("a", 0, 0) }
+        BoxMenuCard(sel, NoActions, pal(), phone = true)
+    }
+    @Test fun canvas_menu() = shot(ThemeMode.Light) {
+        val sel = BoxSelection()
+        CanvasMenuCard(BoxMenu.OnCanvas(0.0, 0.0, 0, 0), sel, NoActions, pal())
     }
     @Test fun link_editor_empty_tablet() = link(ThemeMode.Light, LinkPrefill(0, 0, "", "", false), phone = false)
 }

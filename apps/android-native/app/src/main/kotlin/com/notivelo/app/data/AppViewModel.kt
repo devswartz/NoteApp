@@ -3,6 +3,7 @@ package com.notivelo.app.data
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.notivelo.app.edit.BoxClipboard
 import com.notivelo.app.edit.EditingBox
 import com.notivelo.app.ink.InkSettings
 import com.notivelo.app.ink.InkStrokeSpec
@@ -727,6 +728,39 @@ class AppViewModel(
 
     override fun resizeBox(id: String, width: Double) = boxWrite("Could not resize the box.") { h ->
         h.resizeBox(id, width)
+    }
+
+    // Whole boxes: copy, cut, paste, duplicate, delete (edit/BoxClipboard.kt holds the clip; one core call per box change)
+
+    override fun copyBoxes(ids: List<String>, cut: Boolean) {
+        if (ids.isEmpty()) return
+        val pid = _state.value.pageId ?: return
+        val h = handle ?: return
+        viewModelScope.launch {
+            try {
+                val json = blocking { h.boxesJson(ids) }
+                if (cut) blocking { ids.forEach { h.deleteBoxWithContent(it) } }
+                BoxClipboard.put(json)
+            } catch (e: BackendError) {
+                _state.update { it.copy(notice = if (cut) "Could not cut the boxes." else "Could not copy the boxes.") }
+            }
+            if (cut) reloadPage(pid)
+        }
+    }
+
+    override fun pasteBoxes(x: Double?, y: Double?) {
+        val json = BoxClipboard.json ?: return
+        boxWrite("Could not paste the boxes.") { h -> h.pasteBoxes(json, x, y) }
+    }
+
+    override fun duplicateBoxes(ids: List<String>) {
+        if (ids.isEmpty()) return
+        boxWrite("Could not duplicate the boxes.") { h -> h.duplicateBoxes(ids) }
+    }
+
+    override fun deleteBoxes(ids: List<String>) {
+        if (ids.isEmpty()) return
+        boxWrite("Could not delete the boxes.") { h -> ids.forEach { h.deleteBoxWithContent(it) } }
     }
 
     private fun boxWrite(failure: String, call: (PageHandle) -> Unit) {

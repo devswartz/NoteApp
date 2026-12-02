@@ -146,6 +146,12 @@ interface ShellActions {
     fun moveBox(id: String, x: Double, y: Double) {}
     fun resizeBox(id: String, width: Double) {}
 
+    /** Whole boxes on the open page (edit/BoxClipboard.kt): copy or cut [ids] to the box clipboard, paste it (page px; null: nudged), duplicate, delete. */
+    fun copyBoxes(ids: List<String>, cut: Boolean) {}
+    fun pasteBoxes(x: Double?, y: Double?) {}
+    fun duplicateBoxes(ids: List<String>) {}
+    fun deleteBoxes(ids: List<String>) {}
+
     /** The page's undo and redo: one stack across text, ink and boxes. */
     fun undoPage() {}
     fun redoPage() {}

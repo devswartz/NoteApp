@@ -126,6 +126,16 @@ interface PageHandle {
     /** Remove a box that holds nothing (the core refuses one with content). */
     fun deleteEmptyBox(id: String) {}
 
+    /**
+     * Whole boxes (the web's box clipboard, `LivePage.boxesJson` / `pasteBoxes` / `duplicateBoxes` / `deleteBoxWithContent`): the
+     * clip of [ids], paste a clip (its top-left at page px [x], [y], or nudged from where it was when null), duplicate, delete a box
+     * whatever it holds. One undo step each. Pasted and duplicated boxes keep the same tasks.
+     */
+    fun boxesJson(ids: List<String>): String = throw UnsupportedOperationException("not editable")
+    fun pasteBoxes(json: String, x: Double?, y: Double?): List<String> = throw UnsupportedOperationException("not editable")
+    fun duplicateBoxes(ids: List<String>): List<String> = throw UnsupportedOperationException("not editable")
+    fun deleteBoxWithContent(id: String) {}
+
     /** Ink: one stroke from its samples (six numbers each: x, y, pressure, altitude, azimuth, t ms; page points), one undo step. [color] is 0xRRGGBBAA. */
     fun addInkStroke(tool: Int, color: Long, width: Float, pressure: Boolean, samples: DoubleArray) {}
 
@@ -296,6 +306,10 @@ private class CorePageHandle(private val page: LivePage, private val core: Core,
     override fun resizeBox(id: String, w: Double) = boxCall { page.resizeBox(id, w) }
     override fun bringToFront(id: String) { boxCall { page.bringToFront(id) } }
     override fun deleteEmptyBox(id: String) = boxCall { page.deleteBox(id) }
+    override fun boxesJson(ids: List<String>): String = boxCall { page.boxesJson(ids) }
+    override fun pasteBoxes(json: String, x: Double?, y: Double?): List<String> = boxCall { page.pasteBoxes(json, x, y, emptyMap()) }
+    override fun duplicateBoxes(ids: List<String>): List<String> = boxCall { page.duplicateBoxes(ids) }
+    override fun deleteBoxWithContent(id: String) = boxCall { page.deleteBoxWithContent(id) }
     override fun addInkStroke(tool: Int, color: Long, width: Float, pressure: Boolean, samples: DoubleArray) {
         boxCall { page.addInkStrokeFromSamples(tool.toUByte(), color.toUInt(), width, pressure, false, samples.toList()) }
     }

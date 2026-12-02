@@ -196,6 +196,27 @@ class FakeBackend : Backend {
                 pageCalls += "delete $id"
             }
 
+            override fun boxesJson(ids: List<String>): String {
+                failBox?.let { throw it }
+                pageCalls += "clip ${ids.joinToString(",")}"
+                return "{\"boxes\":[${ids.joinToString(",") { "\"$it\"" }}]}"
+            }
+
+            override fun pasteBoxes(json: String, x: Double?, y: Double?): List<String> {
+                failBox?.let { throw it }
+                pageCalls += "paste $json at ${x?.toInt()},${y?.toInt()}"
+                return listOf("p1")
+            }
+
+            override fun duplicateBoxes(ids: List<String>): List<String> {
+                pageCalls += "duplicate ${ids.joinToString(",")}"
+                return ids.map { "$it-copy" }
+            }
+
+            override fun deleteBoxWithContent(id: String) {
+                pageCalls += "remove $id"
+            }
+
             override fun addInkStroke(tool: Int, color: Long, width: Float, pressure: Boolean, samples: DoubleArray) {
                 failBox?.let { throw it }
                 pageCalls += "stroke tool=$tool color=${java.lang.Long.toHexString(color)} w=$width pressure=$pressure n=${samples.size / 6}"
