@@ -55,7 +55,7 @@ sealed class BoxMenu {
  * Selected boxes on the open page (the web's box selection, `menu-text-box.png`): a long press on a box selects it (alone, unless
  * it is already selected) and opens its menu (Cut, Copy, Duplicate, Delete); while boxes are selected a tap on another box adds or
  * removes it, a tap on empty canvas clears; a long press on empty canvas opens Paste / New text box here. The page's own default
- * box (a document page's text, not a real box) cannot be selected. Compose state; the rules are plain, for the tests.
+ * box (a document page's text, not a real box) cannot be selected. Hardware keys on the selection: [boxSelectionKeys]. Compose state; the rules are plain, for the tests.
  */
 class BoxSelection {
     var ids by mutableStateOf<List<String>>(emptyList())

@@ -13,11 +13,14 @@ Branch `rewrite/android-b3-editor`, cut from `origin/rewrite/native` 0473a4a (20
 7. **Page colour and rule lines** (`ui/page/PageSettingsMenus.kt`; 56cc1daa). Ribbon › Page on a live page: Page colour (PaintBucket with a bar in the tint; 4-column swatch grid, No colour struck, accent ring on the current) and Rule lines (None / Lines / Grid) write `LivePage.setPageSettings` (not undoable, as the web). Look scenes (no live page) keep the old buttons. Tests: `PageSettingsRulesTest`, an `AppViewModelTest` case. Shots: both menus.
 8. **Linked from N pages** (`ui/page/Backlinks.kt`; 831b5372). Apple's `BacklinksBar`: a bar at the bottom of a live page when other pages link here (`Core.backlinks`), opening into the list (icon or FileText, title, Notebook › Section); a row opens the page; looked up again when the tree changes. Tests: `BacklinksTest`, an `AppViewModelTest` case.
 9. **Image resize by corner** (`edit/ImageResize.kt`; cea9ee3a). A tapped (node-selected) picture in the edited box gets the accent outline and a corner handle; dragging resizes live (48 dp to the room, aspect kept), release writes `setImageWidth {pos, width, height}`. Tests: `ImageResizeTest`.
+10. **Keyboard on selected boxes** (`ui/page/BoxSelection.kt` `boxSelectionKeys`). When boxes are selected the canvas takes focus: Ctrl/Cmd+X, C (keeps the selection), V (nudged paste), D (duplicate), Delete/Backspace, Escape (clear) run the box menu's calls. Only the canvas itself answers (a box being edited keeps its own Ctrl+V). Tests: `BoxKeysTest`.
+
+Image and file attachments (`Core.uploadFile`) were already wired before this branch (slash menu, b2); the ribbon's Image / File buttons use the same picker.
 
 ## Not done
 
 - Phones: no table tools (phones have no ribbon; Apple has a phone Table button) and no block-type / list controls beyond the floating bar.
-- Ribbon: no tooltips ("Click in a page to format"); hardware shortcuts for block types (Ctrl+Alt+0..3) are shown in the menu but not handled; Ctrl+C/X/V/D/Delete on selected boxes not handled (touch menus only); "Print selection" not added.
+- Ribbon: no tooltips ("Click in a page to format"); hardware shortcuts for block types (Ctrl+Alt+0..3) are shown in the menu but not handled; "Print selection" not added.
 - Link editor: no look state inside a page (card shot only); Ctrl+K on a phone soft keyboard n/a.
 - Code block headers: only the block with the caret shows its language; others still say "Plain text" (see Requests).
 - Box clipboard: not on the system clipboard (other apps can't paste the boxes' text); copies keep the same tasks; Delete of several boxes is one undo step per box.
@@ -36,7 +39,7 @@ Branch `rewrite/android-b3-editor`, cut from `origin/rewrite/native` 0473a4a (20
 
 ## Pulled
 
-Nothing.
+Nothing. (Second worker, 2026-12-01: rescued the first worker's uncommitted `TemplatesTest` fix (backslash char literal) to `rescue/android-b3-editor-wip`, which fixed run 46783703738; fixed `ImageResizeTest` (fallback height now whole dp).)
 
 ## Shared files touched (additive only)
 
@@ -54,7 +57,7 @@ Nothing.
 - Marks: bold, italic, underline, strikethrough, code, text colour, highlight (§4) — with the floating bar (b2) and the ribbon, every mark can be applied without a keyboard
 - Tables: insert/delete rows and columns, header row, merge/split (§4) — tablet ribbon only; phones still can't (◐ if phones count)
 - Callout, toggle, quote, code block (highlighting), divider (§4) — code language now settable; callout emoji still not (◐)
-- Select boxes; cut/copy/paste/duplicate/delete boxes; context menu (§4)
+- Select boxes; cut/copy/paste/duplicate/delete boxes; context menu (§4) — touch menus and hardware keys
 - Page title (§4); Page icon (§3)
 - Page colour (§4); Rule lines / grid with snapping (§4) — rule lines settable; snapping already in box create/move
 - Start with a template on an empty page (built-in: meeting, project, journal) (§5); `{date}`, `{time}` placeholders (§5) — on insert
@@ -71,4 +74,7 @@ Nothing.
 
 - f2cf01ca (row 1): run 46781512260 green (build + JVM tests).
 - ea316c9c (rows 2-3): run 46782622065 green.
-- 4a605850 (rows 4-6): run 46783703738 — see below.
+- 4a605850 (rows 4-6): run 46783703738 red (TemplatesTest char literal); fixed by the rescue commit.
+- e95963c5 (rows 7-9 + rescue): run 46784631735 red (ImageResizeTest float equality); fixed next.
+- ImageResize fix: run 46785338516 green. Box keys: run 46786676754 green.
+- `[checks]` head: run RUNID.
