@@ -55,4 +55,12 @@ class TableToolsTest {
         assertEquals("setCodeLanguage" to "{\"language\":\"python\"}", CodeLang.command("python"))
         assertEquals("setCodeLanguage" to "{\"language\":\"\"}", CodeLang.command(""))
     }
+
+    @Test fun phonesGetATableButtonInTablesOnly() {
+        val t = TableState(true, false, false)
+        assertTrue(TableTools.phoneButton(true, t, false))
+        assertFalse(TableTools.phoneButton(true, null, false))
+        assertFalse(TableTools.phoneButton(false, t, false))
+        assertFalse(TableTools.phoneButton(true, t, true))
+    }
 }

@@ -183,6 +183,29 @@ fun BoxEditor(editing: EditingBox, env: PageEnv, ec: EditContext, modifier: Modi
                 )
             }
         }
+        // Phones: the Table button over the box's top right while the caret is in a table, its menu under it (not focusable).
+        val table = EditorFocus.table
+        var tableOpen by remember { mutableStateOf(false) }
+        if (table == null) tableOpen = false
+        if (table != null && TableTools.phoneButton(env.phone, table, look)) {
+            val m = with(density) { 8.dp.roundToPx() }
+            Popup(
+                popupPositionProvider = object : PopupPositionProvider {
+                    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+                        val x = (anchorBounds.right - popupContentSize.width).coerceIn(m, maxOf(m, windowSize.width - m - popupContentSize.width))
+                        val y = (anchorBounds.top - with(density) { 34.dp.roundToPx() }).coerceAtLeast(m)
+                        return IntOffset(x, y)
+                    }
+                },
+                onDismissRequest = { tableOpen = false },
+                properties = PopupProperties(focusable = false),
+            ) {
+                PhoneTableButton(table, tableOpen, env.palette, { tableOpen = !tableOpen }) { id ->
+                    tableOpen = false
+                    EditorFocus.run(id)
+                }
+            }
+        }
         // The code language menu (a tap on a code block's header): under the header, not focusable (the keyboard stays with the box).
         val cm = codeMenu
         if (cm != null && !look) {
