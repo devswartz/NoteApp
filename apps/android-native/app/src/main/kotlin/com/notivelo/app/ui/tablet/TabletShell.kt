@@ -20,6 +20,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -78,30 +79,33 @@ fun TabletShell(
     var toast by remember { mutableStateOf<String?>(null) }
     // F6 cycles ribbon, rail, sidebar, content (ui/palette/ShellKeys.kt); a region that cannot take focus (the sidebar when hidden) is skipped.
     val shellUi = com.notivelo.app.ui.palette.LocalShellUi.current
+    val sidebarWidth = rememberSidebarWidth()
     val regions = remember { List(4) { androidx.compose.ui.focus.FocusRequester() } }
     androidx.compose.runtime.SideEffect {
         shellUi.regions.count = regions.size
         shellUi.regions.focus = { i -> try { regions[i].requestFocus(); true } catch (e: Exception) { false } }
     }
     val notYet: (String) -> Unit = { toast = "$it is not in the native preview yet." }
+    CompositionLocalProvider(LocalSidebarWidth provides sidebarWidth.value.dp) {
     BoxWithConstraints(modifier.fillMaxSize().background(p.bg)) {
         val width = maxWidth
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
             Box(Modifier.focusRequester(regions[0]).focusGroup()) { Ribbon(width, state, actions, index, notYet) }
             Row(Modifier.weight(1f).fillMaxWidth()) {
                 Box(Modifier.focusRequester(regions[1]).focusGroup()) { Rail(state, actions, sidebarOpen, onSidebarChange, notYet) }
-                if (sidebarOpen) Box(Modifier.focusRequester(regions[2]).focusGroup()) {
+                if (sidebarOpen) Box(Modifier.width(sidebarWidth.value.dp).fillMaxHeight().focusRequester(regions[2]).focusGroup()) {
                     if (state.tab == Tab.Tasks) {
-                        Column(Modifier.width(217.dp).fillMaxHeight().background(p.bgSidebar).rightRule(p.border)) {
+                        Column(Modifier.fillMaxWidth().fillMaxHeight().background(p.bgSidebar).rightRule(p.border)) {
                             TasksPanel(state, actions, notYet)
                         }
                     } else if (state.tab == Tab.Calendar) {
-                        Column(Modifier.width(217.dp).fillMaxHeight().background(p.bgSidebar).rightRule(p.border)) {
+                        Column(Modifier.fillMaxWidth().fillMaxHeight().background(p.bgSidebar).rightRule(p.border)) {
                             com.notivelo.app.ui.calendar.CalendarPanel(state, actions)
                         }
                     } else {
                         TabletSidebar(state, index, actions, notYet)
                     }
+                    SidebarResizer(sidebarWidth, Modifier.align(Alignment.CenterEnd))
                 }
                 Box(Modifier.weight(1f).fillMaxHeight().background(p.bg).focusRequester(regions[3]).focusGroup()) {
                     TabletMain(scrollPx, state, index, actions, width, sidebarOpen, notYet)
@@ -118,6 +122,7 @@ fun TabletShell(
         }
         SearchPalette(state, actions, phone = false)
         NotYetToast(state.notice ?: toast, { toast = null; actions.clearNotice() }, Modifier.align(Alignment.BottomCenter).padding(bottom = 20.dp))
+    }
     }
 }
 
@@ -318,7 +323,7 @@ private fun TabletMain(
             EmptySection(section, onNotYet)
         else -> {
             // 64 rail + 216 sidebar (when open) + 1 border = 281
-            val mainWidth = width - 64.dp - (if (sidebarOpen) 217.dp else 0.dp)
+            val mainWidth = width - 64.dp - (if (sidebarOpen) LocalSidebarWidth.current else 0.dp)
             NotesOverview(index, mainWidth, actions)
         }
     }

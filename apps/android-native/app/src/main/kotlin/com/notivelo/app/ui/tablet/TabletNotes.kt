@@ -54,7 +54,7 @@ fun TabletSidebar(state: AppState, index: TreeIndex?, actions: ShellActions, onN
     val notebook = index?.resolveNotebook(state.notebookId)
     Column(
         Modifier
-            .width(217.dp)
+            .fillMaxWidth()
             .fillMaxHeight()
             .background(p.bgSidebar)
             .rightRule(p.border),
