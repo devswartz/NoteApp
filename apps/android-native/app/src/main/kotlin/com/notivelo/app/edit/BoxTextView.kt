@@ -82,6 +82,15 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     /** An image was pasted from the clipboard (a content Uri): the host uploads it. */
     var onPasteImage: ((android.net.Uri) -> Unit)? = null
 
+    /** Phones: the floating formatting bar over a selection is wanted; the host shows it from [onBar]. */
+    var floatingBar = false
+
+    /** The bar's place and active state, or null when it is not shown (no selection, code block, focus lost). */
+    var onBar: ((BarSpec?) -> Unit)? = null
+
+    private var barShown: BarSpec? = null
+    private var barSig = ""
+
     private var unlistenMedia: (() -> Unit)? = null
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
 
@@ -640,6 +649,11 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
                         (min(a.left, z.left) + padX).toInt(), (a.top + padY).toInt(),
                         (max(a.left, z.left) + padX).toInt() + 1, (z.bottom + padY).toInt(),
                     )
+                    // The formatting bar hangs over (or under) the selection: the Cut / Copy / Paste bar goes beyond it.
+                    barShown?.let { b ->
+                        val room = ((barHeightDp() + 6f) * d).toInt()
+                        if (b.place.below) outRect.bottom += room else outRect.top -= room
+                    }
                 }
             },
             ActionMode.TYPE_FLOATING,
@@ -890,6 +904,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
             syncIme()
         }
         updateMenu()
+        updateBar()
         actionMode?.let { m ->
             if (next.view.selection.anchor == next.view.selection.head) stopActionMode() else m.invalidateContentRect()
         }
@@ -897,6 +912,59 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
             val c = geo().caretRect(next.view.selection.head.toInt())
             requestRectangleOnScreen(Rect(c.left.roundToInt(), (c.top - 8 * d).roundToInt(), c.left.roundToInt() + 2, (c.bottom + padY + 12 * d).roundToInt()), false)
         }
+    }
+
+    // The floating formatting bar ----------------------------------------------------------------------------------------------
+
+    private fun barMaxWidthDp(): Float = resources.displayMetrics.widthPixels / d - 16f
+
+    private fun barHeightDp(): Float = FloatingBar.size(FloatingBar.rows(barMaxWidthDp()), barMaxWidthDp()).second
+
+    /** Run an engine command from a bar or ribbon button on the selection, then read the frame again and tell the page. */
+    fun runFormat(name: String, args: String = "{}"): Boolean {
+        if (input.composing) input.engine.finishComposition()
+        val done = input.engine.command(name, args)
+        input.refresh(false)
+        onEdited?.invoke()
+        return done
+    }
+
+    /** Over a non-empty selection that is not in a code block (LOOK.md 4.6): work out where the bar goes and tell the host. */
+    internal fun updateBar() {
+        val cb = onBar ?: return
+        val r = input.render
+        val show = floatingBar && (isFocused || lookFocused) && input.selStart != input.selEnd && !r.active.inCode && !input.composing
+        if (!show) {
+            if (barShown != null) {
+                barShown = null
+                barSig = ""
+                cb(null)
+            }
+            return
+        }
+        val g = geo()
+        val a = g.caretRect(input.selStart)
+        val z = g.caretRect(input.selEnd)
+        val oneLine = a.top == z.top
+        val left = if (oneLine) min(a.left, z.left) + padX else padX
+        val right = if (oneLine) max(a.left, z.left) + padX else width - padX
+        val maxW = barMaxWidthDp()
+        val (bw, bh) = FloatingBar.size(FloatingBar.rows(maxW), maxW)
+        val loc = IntArray(2)
+        val frame = Rect()
+        getLocationOnScreen(loc)
+        getWindowVisibleDisplayFrame(frame)
+        val place = FloatingBar.place(
+            left, a.top + padY, right, z.bottom + padY, bw * d, bh * d, loc[0].toFloat(), loc[1].toFloat(),
+            resources.displayMetrics.widthPixels.toFloat(), frame.top + 96f * d, 8f * d, 8f * d, 28f * d,
+        )
+        val sig = "${place.x},${place.y},${place.below}|" + r.active.marks.joinToString(",") { "${it.kind}${it.value}" } +
+            "|${r.active.block}${r.active.headingLevel}${r.active.inQuote}"
+        if (sig == barSig) return
+        barSig = sig
+        val spec = BarSpec(place, r.active, bw)
+        barShown = spec
+        cb(spec)
     }
 
     // Menus -------------------------------------------------------------------------------------------------------------------------
@@ -1035,6 +1103,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
             if (input.composing) input.finishComposingText()
             stopActionMode()
             updateMenu(force = true)
+            updateBar()
         }
         invalidate()
     }

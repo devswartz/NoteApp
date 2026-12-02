@@ -113,6 +113,9 @@ object Ic {
     val pen = R.drawable.ic_pen
     val eraser = R.drawable.ic_eraser
     val hand = R.drawable.ic_hand
+    val pilcrow = R.drawable.ic_pilcrow
+    val link2Off = R.drawable.ic_link_2_off
+    val externalLink = R.drawable.ic_external_link
 }
 
 @Composable
