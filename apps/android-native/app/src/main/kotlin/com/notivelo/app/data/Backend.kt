@@ -11,6 +11,7 @@ import com.notivelo.core.LivePageListener
 import com.notivelo.core.LiveStatus
 import com.notivelo.core.PageInfo
 import com.notivelo.core.readPage
+import com.notivelo.core.SearchResults
 import com.notivelo.core.SignedIn
 import com.notivelo.core.NewTaskInput
 import com.notivelo.core.Task
@@ -23,8 +24,11 @@ import com.notivelo.core.parseQuickAdd
 import com.notivelo.core.resolveMember
 import com.notivelo.core.resolveTeam
 import com.notivelo.core.Tree
+import com.notivelo.core.User
 import com.notivelo.core.Workspace
 import com.notivelo.core.WorkspaceMember
+import com.notivelo.core.InviteResult
+import com.notivelo.core.WorkspacePeople
 
 const val DEFAULT_SERVER = "https://app.notiveloapp.com"
 
@@ -46,6 +50,16 @@ interface Backend {
     /** The workspace's people, for the `@` menu. Empty when unknown. */
     fun members(workspaceId: String): List<WorkspaceMember> = emptyList()
 
+    /** The workspace's members and (owners and admins only) pending invites: the Members screen. */
+    fun people(workspaceId: String): WorkspacePeople = throw BackendError.Other("Members are not available.")
+
+    /** Invite by email with a role (member when null). The result says if they were added or invited, and carries the invite link. */
+    fun inviteMember(workspaceId: String, email: String, role: String?): InviteResult = throw BackendError.Other("Invites are not available.")
+
+    /** Send a pending invite again with a fresh link. */
+    fun resendInvite(workspaceId: String, email: String): InviteResult = throw BackendError.Other("Invites are not available.")
+    fun revokeInvite(workspaceId: String, email: String) {}
+
     /** Tick or untick a task; returns it as the server has it. */
     fun setTaskDone(taskId: String, done: Boolean): Task
 
@@ -65,6 +79,9 @@ interface Backend {
     fun createSubtask(workspaceId: String, parentId: String, pageId: String?, title: String): Task =
         throw BackendError.Other("Adding tasks is not available.")
 
+    /** Search page titles and text and task titles, best match first in each list. Online only. */
+    fun search(workspaceId: String, query: String, limit: Int): SearchResults = SearchResults(emptyList(), emptyList())
+
     /** The first date of a repeat rule on or after [from] (YYYY-MM-DD), for a rule set on a task with no date. */
     fun firstOccurrence(rule: TaskRecurrence, from: String): String = from
 
@@ -81,6 +98,9 @@ interface Backend {
     /** Open a page live: [events] are called on a core thread. [PageHandle.close] ends it. */
     fun openPage(pageId: String, events: PageEvents): PageHandle
     fun signOut()
+
+    /** Change the name and/or avatar colour (null leaves it); returns the user as the server has them. */
+    fun updateProfile(name: String?, color: String?): User = throw BackendError.Other("Editing the profile is not available.")
 }
 
 interface PageEvents {
@@ -180,9 +200,14 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun setTaskDone(taskId: String, done: Boolean): Task = call { current().setTaskDone(taskId, done) }
 
     override fun members(workspaceId: String): List<WorkspaceMember> = call { current().members(workspaceId) }
+    override fun people(workspaceId: String): WorkspacePeople = call { current().workspacePeople(workspaceId) }
+    override fun inviteMember(workspaceId: String, email: String, role: String?): InviteResult = call { current().inviteMember(workspaceId, email, role) }
+    override fun resendInvite(workspaceId: String, email: String): InviteResult = call { current().resendInvite(workspaceId, email) }
+    override fun revokeInvite(workspaceId: String, email: String) = call { current().revokeInvite(workspaceId, email) }
     override fun taskDetails(workspaceId: String): List<TaskDetail> = call { current().taskDetails(workspaceId) }
     override fun teams(workspaceId: String): List<TaskTeam> = call { current().teams(workspaceId) }
     override fun tags(workspaceId: String): List<TaskTag> = call { current().tags(workspaceId) }
+    override fun search(workspaceId: String, query: String, limit: Int): SearchResults = call { current().search(workspaceId, query, limit.toUInt()) }
     override fun updateTask(taskId: String, changes: TaskChanges): TaskDetail = call { current().updateTask(taskId, changes) }
     override fun deleteTask(taskId: String) = call { current().deleteTask(taskId) }
     override fun firstOccurrence(rule: TaskRecurrence, from: String): String = try { com.notivelo.core.firstOccurrence(rule, from) } catch (e: Exception) { from }
@@ -253,6 +278,8 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun signOut() {
         core?.signOut()
     }
+
+    override fun updateProfile(name: String?, color: String?): User = call { current().updateProfile(name, color) }
 }
 
 private class CorePageHandle(private val page: LivePage, private val core: Core, private val pageId: String) : PageHandle {

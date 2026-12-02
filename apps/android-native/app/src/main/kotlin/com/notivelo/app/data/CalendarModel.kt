@@ -1,0 +1,69 @@
+package com.notivelo.app.data
+
+import androidx.compose.runtime.Immutable
+import com.notivelo.core.Task
+import com.notivelo.core.TaskChanges
+import java.time.LocalDate
+import java.time.format.TextStyle
+import java.util.Locale
+
+enum class CalendarMode { Month, Week }
+
+/** The Calendar view: month or week, the day it is on (none: today), and whose tasks it shows. */
+@Immutable
+data class CalendarState(val mode: CalendarMode = CalendarMode.Month, val cursor: String? = null, val everyone: Boolean = false)
+
+/** The day grids and task buckets of the web's `CalendarView` (weeks start on Monday). */
+object CalendarGrid {
+    private val uk = Locale.UK
+
+    /** The Monday on or before [d]. */
+    fun weekStart(d: LocalDate): LocalDate = d.minusDays((d.dayOfWeek.value - 1).toLong())
+
+    /** The 42 days (six weeks, Monday first) shown for the month containing [d]. */
+    fun monthGrid(d: LocalDate): List<LocalDate> {
+        val start = weekStart(d.withDayOfMonth(1))
+        return List(42) { start.plusDays(it.toLong()) }
+    }
+
+    fun weekDays(d: LocalDate): List<LocalDate> {
+        val start = weekStart(d)
+        return List(7) { start.plusDays(it.toLong()) }
+    }
+
+    fun days(d: LocalDate, mode: CalendarMode): List<LocalDate> = if (mode == CalendarMode.Month) monthGrid(d) else weekDays(d)
+
+    /** A week or a month before (n = -1) or after (n = 1); a month steps to its first day. */
+    fun step(d: LocalDate, mode: CalendarMode, n: Int): LocalDate =
+        if (mode == CalendarMode.Week) d.plusWeeks(n.toLong()) else d.withDayOfMonth(1).plusMonths(n.toLong())
+
+    /** "November 2026", or "16 Nov – 22 Nov, 2026" for a week. */
+    fun title(d: LocalDate, mode: CalendarMode): String {
+        if (mode == CalendarMode.Month) return Due.fmt(d, "MMMM yyyy")
+        val w = weekDays(d)
+        return Due.fmt(w.first(), "d MMM") + " – " + Due.fmt(w.last(), "d MMM") + ", " + w.last().year
+    }
+
+    /** Mon, Tue, ... */
+    val weekdays: List<String> = (1..7).map { java.time.DayOfWeek.of(it).getDisplayName(TextStyle.SHORT, uk) }
+
+    /** "Saturday 21 Nov" for the phone's week list. */
+    fun dayLabel(d: LocalDate): String = Due.fmt(d, "EEEE d MMM")
+
+    private val order = compareBy<Task>({ it.dueDate ?: "9999" }, { it.dueTime ?: "99" }, { it.priority.toInt() }, { it.createdAt })
+
+    /** What the calendar shows: open tasks, [mine] only unless [everyone]; and the dated ones by day (earliest, then priority). */
+    fun scope(tasks: List<Task>, everyone: Boolean, mine: (Task) -> Boolean): List<Task> =
+        tasks.filter { !it.done && !it.locked && (everyone || mine(it)) }
+
+    fun byDay(tasks: List<Task>): Map<String, List<Task>> = tasks.filter { it.dueDate != null }.sortedWith(order).groupBy { it.dueDate!! }
+
+    /** The "No date" tray: by priority, then creation. */
+    fun undated(tasks: List<Task>): List<Task> = tasks.filter { it.dueDate == null }.sortedWith(compareBy({ it.priority.toInt() }, { it.createdAt }))
+
+    /** The change that drops a task on [day], or on "No date" (null): a new date keeps its time, no date drops both. */
+    fun moveTo(day: LocalDate?): TaskChanges = if (day != null) TaskChanges(dueDate = day.toString()) else TaskChanges(clearDueDate = true, clearDueTime = true)
+
+    /** Week of the cursor containing [d] as the cursor of a day tapped in the month. */
+    fun parse(s: String?, fallback: LocalDate): LocalDate = Due.date(s) ?: fallback
+}

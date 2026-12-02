@@ -72,7 +72,7 @@ fun PhoneDrawer(
             .rightRule(p.border),
     ) {
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).statusBarsPadding()) {
-            WorkspaceSwitcher(state, actions)
+            WorkspaceSwitcher(state, actions, onClose)
             Spacer(Modifier.height(8.5.dp))
             if (state.tab == com.notivelo.app.data.Tab.Tasks) {
                 com.notivelo.app.ui.tasks.TasksPanel(state, actions, onNotYet, onPicked = onClose)
@@ -97,7 +97,7 @@ fun PhoneDrawer(
                 }
             }
         }
-        UserRow(state, actions)
+        UserRow(state, actions, onClose)
     }
 }
 
@@ -114,16 +114,17 @@ private fun MenuSurface(expanded: Boolean, onDismiss: () -> Unit, content: @Comp
 }
 
 @Composable
-private fun MenuRow(label: String, selected: Boolean = false, danger: Boolean = false, onClick: () -> Unit) {
+private fun MenuRow(label: String, selected: Boolean = false, danger: Boolean = false, icon: Int? = null, onClick: () -> Unit) {
     val p = pal()
     DropdownMenuItem(
         text = { WText(label, 15f, if (danger) p.danger else if (selected) p.accent else p.text, weight = if (selected) 600 else 400) },
         onClick = onClick,
+        leadingIcon = icon?.let { { LIcon(it, 16.dp, p.text2) } },
     )
 }
 
 @Composable
-private fun WorkspaceSwitcher(state: AppState, actions: ShellActions) {
+private fun WorkspaceSwitcher(state: AppState, actions: ShellActions, onClose: () -> Unit) {
     val p = pal()
     var open by remember { mutableStateOf(false) }
     Box(Modifier.padding(start = 16.dp, top = 10.dp)) {
@@ -141,6 +142,12 @@ private fun WorkspaceSwitcher(state: AppState, actions: ShellActions) {
             for (w in state.workspaces) MenuRow(w.name, selected = w.id == state.workspaceId) {
                 open = false
                 actions.selectWorkspace(w.id)
+            }
+            Box(Modifier.padding(vertical = 4.dp).fillMaxWidth().height(1.dp).background(p.border))
+            MenuRow("Members", icon = Ic.usersRound) {
+                open = false
+                onClose()
+                actions.openMembers()
             }
         }
     }
@@ -226,7 +233,7 @@ private fun SectionsHeading(onNotYet: (String) -> Unit) {
 }
 
 @Composable
-private fun UserRow(state: AppState, actions: ShellActions) {
+private fun UserRow(state: AppState, actions: ShellActions, onClose: () -> Unit) {
     val p = pal()
     var open by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth().hairline(p.border, top = true).navigationBarsPadding()) {
@@ -241,6 +248,11 @@ private fun UserRow(state: AppState, actions: ShellActions) {
         MenuSurface(open, { open = false }) {
             val email = state.user?.email
             if (email != null) MenuRow(email, onClick = { open = false })
+            MenuRow("Settings") {
+                open = false
+                onClose()
+                actions.openSettings()
+            }
             MenuRow("Sign out", danger = true) {
                 open = false
                 actions.signOut()

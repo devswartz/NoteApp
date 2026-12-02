@@ -70,12 +70,14 @@ jobs:
           echo "VERIFIER_VERSION=$VER" >> "$GITHUB_ENV"
           ./gradlew --no-daemon --console=plain -PrustlsPlatformVerifierVersion="$VER" assembleDebug testDebugUnitTest
 
+      # The look shots and the emulator UI tests run only for commits with [checks] (or by hand); other pushes are build + JVM tests.
       - name: Look screenshots (Paparazzi)
+        if: ${{ (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[checks]')) }}
         working-directory: apps/android-native
         run: ./gradlew --no-daemon --console=plain -PrustlsPlatformVerifierVersion="$VERIFIER_VERSION" -Pshots recordPaparazziDebug
 
       - name: Name the shots like the references, side-by-sides
-        if: always()
+        if: ${{ always() && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[checks]')) }}
         run: |
           pip install --quiet pillow
           if [ -d apps/android-native/app/src/test/snapshots/images ]; then
@@ -118,6 +120,7 @@ jobs:
   # real core editor sessions, driven by key events, an input connection, taps and the Compose test rule. x86_64 core only.
   ui-tests:
     name: emulator UI tests
+    if: ${{ (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[checks]')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:

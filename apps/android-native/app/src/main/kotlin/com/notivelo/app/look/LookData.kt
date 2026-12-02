@@ -8,11 +8,17 @@ import com.notivelo.app.edit.LocalLookEdit
 import com.notivelo.app.edit.StaticEngine
 import com.notivelo.app.edit.StaticRender
 import com.notivelo.app.data.AppState
+import com.notivelo.app.data.MembersState
 import com.notivelo.app.data.NoActions
 import com.notivelo.app.data.Phase
 import com.notivelo.app.ui.LocalNow
 import com.notivelo.app.ui.NotiveloRoot
 import com.notivelo.core.Notebook
+import com.notivelo.core.PageSearchHit
+import com.notivelo.core.SearchResults
+import com.notivelo.core.SnippetRun
+import com.notivelo.core.TaskSearchHit
+import com.notivelo.app.data.SearchState
 import com.notivelo.core.PageMeta
 import com.notivelo.core.Section
 import com.notivelo.core.Task
@@ -23,6 +29,8 @@ import com.notivelo.core.TaskTeam
 import com.notivelo.core.WorkspaceMember
 import com.notivelo.app.data.PageStatus
 import com.notivelo.app.data.PageView
+import com.notivelo.app.data.SettingsSection
+import com.notivelo.app.data.SettingsState
 import com.notivelo.app.data.Tab
 import com.notivelo.app.data.TaskList
 import com.notivelo.app.ui.LocalToday
@@ -251,11 +259,48 @@ object LookData {
             "task-detail" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.My, taskDetailId = "t-review") }, mode, sidebar = null)
             // A task with another person, a team, two tags, a time, a repeat rule and details: every row filled.
             "task-detail-edit" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.Upcoming, everyone = true, taskDetailId = "m-standup") }, mode, sidebar = null)
+            "search" -> LookScene(signedIn(demo, demoTeamTree) { copy(phoneNotebookId = "look", sectionId = "corpus", search = SearchState("plan", searchResults)) }, mode, sidebar = null)
             else -> null
         }
     }
 
+    /** What the core finds for "plan" (search.png): two pages, one with the matched text, and two tasks. */
+    private val searchResults: SearchResults by lazy {
+        SearchResults(
+            pages = listOf(
+                PageSearchHit("launch", "Launch plan", null, emptyList(), "Marketing", "Launch", "Marketing › Launch"),
+                PageSearchHit(
+                    "q4-roadmap", "Q4 roadmap", null,
+                    listOf(SnippetRun("…and mobile apps Demo User December ", false), SnippetRun("Plan", true), SnippetRun(" The marketing side …", false)),
+                    "Product", "Roadmap", "Product › Roadmap",
+                ),
+            ),
+            tasks = listOf(TaskSearchHit(detail("t-up2"), null), TaskSearchHit(detail("t1"), null)),
+        )
+    }
+
     private val signedOut = AppState(phase = Phase.SignedOut)
+
+    /** The Members screen: the owner, two members, an admin, a viewer, a pending invite and one that has expired, and the link just made. */
+    private fun membersScene(): LookScene {
+        val people = com.notivelo.core.WorkspacePeople(
+            members = listOf(
+                WorkspaceMember("demo", "Demo User", "demo@example.com", "#f59e0b", "owner"),
+                WorkspaceMember("sam", "Sam Rivera", "sam@example.com", "#10b981", "admin"),
+                WorkspaceMember("alex", "Alex Chen", "alex@example.com", "#6366f1", "member"),
+                WorkspaceMember("kim", "Kim Okafor", "kim@example.com", "#ec4899", "viewer"),
+            ),
+            invites = listOf(
+                com.notivelo.core.PendingInvite("jo@example.com", "member", "demo", ago(60.0 * 24), now.plusSeconds(13L * 86400).toString()),
+                com.notivelo.core.PendingInvite("lee@example.com", "viewer", "sam", ago(60.0 * 24 * 20), ago(60.0 * 24 * 6)),
+            ),
+        )
+        val link = "https://app.notiveloapp.com/invite/9f2c1ab07d4e"
+        return LookScene(
+            signedIn("demo-team", demoTeamTree) { copy(membersScreen = MembersState(people = people, links = mapOf("jo@example.com" to link), linkFor = "jo@example.com")) },
+            sidebar = null,
+        )
+    }
 
     /** A box of the Canvas page being edited, with the engine's frame fixed: caret, selection, or the slash menu open. */
     private fun editScene(full: String): LookScene? {
@@ -283,6 +328,7 @@ object LookData {
     /** The scene for a state name (the reference file name without `.png`), or null. */
     fun scene(name: String): LookScene? = dataScene(name) ?: editScene(name) ?: when (name) {
         "sign-in" -> LookScene(signedOut, ThemeMode.Light)
+        "workspace-members" -> membersScene()
         "dark-sign-in" -> LookScene(signedOut, ThemeMode.Dark)
         "hybrid-sign-in" -> LookScene(signedOut, ThemeMode.Hybrid)
         // Phone
@@ -298,6 +344,9 @@ object LookData {
         // Tablet (the same names where the reference exists; `sidebar` is the sidebar column with Canvas open)
         "empty-no-page" -> LookScene(signedIn("demo-team", demoTeamTree) { copy(sectionId = "corpus") })
         "sidebar" -> LookScene(signedIn("demo-team", demoTeamTree) { copy(sectionId = "corpus", pageId = pageId("canvas")) })
+        // Settings: Profile on both (`settings.png`); the phone's list of sections
+        "settings" -> LookScene(signedIn("demo-team", demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.Today, settings = SettingsState(SettingsSection.Profile)) }, sidebar = null)
+        "settings-list" -> LookScene(signedIn("demo-team", demoTeamTree) { copy(settings = SettingsState()) })
         else -> null
     }
 }

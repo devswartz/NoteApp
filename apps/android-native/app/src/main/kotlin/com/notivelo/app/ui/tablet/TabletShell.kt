@@ -39,6 +39,8 @@ import com.notivelo.app.look.WText
 import com.notivelo.app.look.pal
 import com.notivelo.app.ui.Avatar
 import com.notivelo.app.ui.NotYetToast
+import com.notivelo.app.ui.SearchPalette
+import com.notivelo.app.ui.settings.SettingsScreen
 import com.notivelo.app.data.Tab
 import com.notivelo.app.ui.leftRule
 import com.notivelo.app.ui.page.PageScreen
@@ -101,6 +103,7 @@ fun TabletShell(
                     .background(p.bg).leftRule(p.border),
             ) { TaskDetailContent(state, actions, phone = false) }
         }
+        SearchPalette(state, actions, phone = false)
         NotYetToast(state.notice ?: toast, { toast = null; actions.clearNotice() }, Modifier.align(Alignment.BottomCenter).padding(bottom = 20.dp))
     }
 }
@@ -133,7 +136,7 @@ private fun Rail(
         Spacer(Modifier.weight(1f))
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             FootIcon(if (sidebarOpen) Ic.panelLeftClose else Ic.panelLeftOpen) { onSidebarChange(!sidebarOpen) }
-            FootIcon(Ic.search) { onNotYet("Search") }
+            FootIcon(Ic.search) { actions.openSearch() }
             FootIcon(Ic.bell) { onNotYet("Notifications") }
             WorkspaceButton(state, actions)
             AccountButton(state, actions)
@@ -191,23 +194,49 @@ private fun WorkspaceButton(state: AppState, actions: ShellActions) {
                 open = false
                 actions.selectWorkspace(w.id)
             }
+            Box(Modifier.padding(vertical = 4.dp).fillMaxWidth().height(1.dp).background(pal().border))
+            MenuRow("Members", false, icon = Ic.usersRound) {
+                open = false
+                actions.openMembers()
+            }
         }
     }
 }
 
 @Composable
 private fun AccountButton(state: AppState, actions: ShellActions) {
+    val p = pal()
     var open by remember { mutableStateOf(false) }
     Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
         Box(Modifier.tappable { open = true }) { Avatar(state.user, 26.dp) }
         Menu(open, { open = false }) {
-            state.user?.email?.let { MenuRow(it, false) { open = false } }
-            MenuRow("Sign out", false, danger = true) {
+            // `menu-account.png`: name and email, then Settings, then Sign out.
+            Column(Modifier.width(240.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                WText(state.user?.name ?: "", 14f, p.text, weight = 600)
+                WText(state.user?.email ?: "", 13f, p.textMuted)
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(p.border))
+            AccountItem(Ic.settings, "Settings") {
+                open = false
+                actions.openSettings()
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(p.border))
+            AccountItem(Ic.logOut, "Sign out") {
                 open = false
                 actions.signOut()
             }
         }
     }
+}
+
+@Composable
+private fun AccountItem(icon: Int, label: String, onClick: () -> Unit) {
+    val p = pal()
+    DropdownMenuItem(
+        text = { WText(label, 14f, p.text) },
+        leadingIcon = { LIcon(icon, 16.dp, p.text2) },
+        onClick = onClick,
+    )
 }
 
 @Composable
@@ -223,11 +252,12 @@ internal fun Menu(expanded: Boolean, onDismiss: () -> Unit, content: @Composable
 }
 
 @Composable
-internal fun MenuRow(label: String, selected: Boolean, danger: Boolean = false, onClick: () -> Unit) {
+internal fun MenuRow(label: String, selected: Boolean, danger: Boolean = false, icon: Int? = null, onClick: () -> Unit) {
     val p = pal()
     DropdownMenuItem(
         text = { WText(label, 14f, if (danger) p.danger else if (selected) p.accent else p.text, weight = if (selected) 600 else 400) },
         onClick = onClick,
+        leadingIcon = icon?.let { { LIcon(it, 15.dp, p.text2) } },
     )
 }
 
@@ -246,6 +276,8 @@ private fun TabletMain(
     val page = index?.page(state.pageId)
     val section = index?.section(state.sectionId)
     when {
+        state.settings != null -> SettingsScreen(state, actions, phone = false)
+        state.membersScreen != null -> com.notivelo.app.ui.workspace.WorkspaceMembersScreen(state, actions, phone = false)
         state.tab == Tab.Tasks -> TasksScreen(state, actions, phone = false, onNotYet = onNotYet)
         page != null && index != null -> PageScreen(state, page, index, phone = false, scrollPx = scrollPx)
         section != null && index != null && index.pages(section).isEmpty() && index.sections(section).isEmpty() ->

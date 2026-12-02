@@ -62,16 +62,17 @@ fun NotiveloRoot(
                 var drawerOpen by rememberSaveable { mutableStateOf(initialDrawerOpen) }
                 if (handleBack) {
                     val notes = state.tab == com.notivelo.app.data.Tab.Notes
-                    val canGoBack = state.taskDetailId != null || (notes && (state.pageId != null || state.sectionId != null || state.phoneNotebookId != null))
+                    val canGoBack = state.settings != null || state.membersScreen != null || state.taskDetailId != null || (notes && (state.pageId != null || state.sectionId != null || state.phoneNotebookId != null))
                     BackHandler(enabled = drawerOpen || canGoBack) {
-                        if (drawerOpen) drawerOpen = false else if (state.taskDetailId != null) actions.openTask(null) else actions.back()
+                        if (state.settings != null) actions.settingsBack() else if (state.membersScreen != null) actions.closeMembers() else if (drawerOpen) drawerOpen = false else if (state.taskDetailId != null) actions.openTask(null) else actions.back()
                     }
                 }
                 PhoneShell(state, actions, drawerOpen, { drawerOpen = it }, scrollPx = scrollPx)
             }
         }
+        if (handleBack && state.phase == Phase.SignedIn) BackHandler(enabled = state.search != null) { actions.closeSearch() }
         state.quickAdd?.let { q ->
-            com.notivelo.app.ui.tasks.QuickAddDialog(q.dueDate, LocalToday.current, actions::addQuickTask, actions::closeQuickAdd)
+            com.notivelo.app.ui.tasks.QuickAddDialog(q.dueDate, LocalToday.current, actions::addQuickTask, actions::closeQuickAdd, q.text)
         }
         }
     }

@@ -60,6 +60,7 @@ abstract class DataShots(config: DeviceConfig) : ShotsBase(config) {
     @Test fun edit_caret() = shot("edit-caret")
     @Test fun edit_selection() = shot("edit-selection")
     @Test fun slash_menu() = shot("slash-menu")
+    @Test fun search() = shot("search")
 }
 
 /** Dark and Hybrid variants (iphone and ipad-landscape have them). */
@@ -87,6 +88,9 @@ class PhoneShots : ThemedDataShots(phone) {
     @Test fun empty_workspace_notes() = shot("empty-workspace-notes")
     @Test fun empty_workspace_drawer() = shot("empty-workspace-drawer")
     @Test fun empty_section() = shot("empty-section")
+    @Test fun settings() = shot("settings")
+    @Test fun settings_list() = shot("settings-list")
+    @Test fun workspace_members() = shot("workspace-members")
 }
 
 class TabletPortraitShots : DataShots(tablet(false)) {
@@ -95,6 +99,8 @@ class TabletPortraitShots : DataShots(tablet(false)) {
     @Test fun empty_section() = shot("empty-section")
     @Test fun empty_workspace_notes() = shot("empty-workspace-notes")
     @Test fun sidebar() = shot("sidebar")
+    @Test fun settings() = shot("settings")
+    @Test fun workspace_members() = shot("workspace-members")
 }
 
 class TabletLandscapeShots : ThemedDataShots(tablet(true)) {
@@ -105,4 +111,5 @@ class TabletLandscapeShots : ThemedDataShots(tablet(true)) {
     @Test fun empty_section() = shot("empty-section")
     @Test fun empty_workspace_notes() = shot("empty-workspace-notes")
     @Test fun sidebar() = shot("sidebar")
+    @Test fun settings() = shot("settings")
 }

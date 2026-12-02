@@ -79,6 +79,7 @@ object Ic {
     val arrowUpDown = R.drawable.ic_arrow_up_down
     val eye = R.drawable.ic_eye
     val user = R.drawable.ic_user
+    val info = R.drawable.ic_info
     val tag = R.drawable.ic_tag
     val usersRound = R.drawable.ic_users_round
     val users = R.drawable.ic_users
@@ -113,6 +114,13 @@ object Ic {
     val pen = R.drawable.ic_pen
     val eraser = R.drawable.ic_eraser
     val hand = R.drawable.ic_hand
+    val pilcrow = R.drawable.ic_pilcrow
+    val link2Off = R.drawable.ic_link_2_off
+    val externalLink = R.drawable.ic_external_link
+    val copy = R.drawable.ic_copy
+    val mail = R.drawable.ic_mail
+    val rotateCw = R.drawable.ic_rotate_cw
+    val userMinus = R.drawable.ic_user_minus
 }
 
 @Composable

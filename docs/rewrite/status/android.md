@@ -4,6 +4,13 @@ Progress, requests and handover for the **android** workstream (`apps/android-na
 
 ## Now
 
+- **android-b2 (2026-12-02, branch `rewrite/android-b2`, from `rewrite/android-b1`; not merged into rewrite/native)**: the unfinished work of four sub-builders, rescued and integrated. Nothing was run on a device or an emulator by me; no local JDK / built core on this PC, so checks are CI only.
+  - **Built** (merged, builds, JVM tests green on the build-only push): (1) floating formatting bar for the edited box (`edit/FormatBar.kt`, `FloatingBarTest`; bold/italic/etc, colour menus, placed by the box view); (2) search palette (`ui/Search.kt`, `SearchModel.kt`, `SearchTest`; phone sheet and tab, tablet modal) plus `CalendarModel.kt` (model only, no screen); (3) Settings with Profile (name, avatar colour) and About (`ui/settings/`, `SettingsState`, `SettingsTest`), reachable from the drawer's user row and the tablet account menu; (4) workspace Members screen (people, invite by email, resend, revoke; `ui/workspace/`, `MemberRules`, `MembersTest`), reachable from the workspace menu. Overlaps in AppState / AppViewModel / Icons / Root / TabletShell / Shots / lucide-to-vector.py resolved by keeping both; `settings` and `membersScreen` are mutually exclusive and both clear on navigation.
+  - **Not done**: the floating bar's Link button is a no-op (`onLink = { }`, no link editor); tablet ribbon formatting buttons; calendar screen; other Settings sections; command palette commands (search only); look shots for the new screens not compared with the references yet; the 4 new screens have no emulator test.
+  - **Risks**: nothing has been seen on a screen; the shots rendered in the full CI run but were not compared with the references; sub-builder code was written without a local build, so look differences are likely.
+  - **Pulled**: nothing.
+  - **Rescue branches (on origin)**: `rescue/editor-format`, `rescue/settings-ui`, `rescue/workspace-members`, `rescue/search-calendar`.
+  - **CI**: build-only run 46777830683 green (build + JVM tests); full run (look shots + 16 emulator tests, started by hand because a docs-only push does not trigger) 46778957472 green.
 - Images, attachments, ink editing and the PARITY audit (branch `rewrite/android-media`, cut from `rewrite/native` 562c7da, not merged; **android pauses**): CI run 45422902949 green at b3d6c0c ("android app" and "emulator UI tests"; the later commits are docs only). Android column ticked in PARITY.md: 24 of 142 rows, 118 left (see Parity left). Nothing has run on a device.
 - Steps A-C and the emulator UI tests are merged (b2780d2) and described under Done.
 
@@ -75,72 +82,155 @@ Progress, requests and handover for the **android** workstream (`apps/android-na
 - Phone notebook screen and section page rows have no reference; they follow the section screen's style.
 - No hover, drag-resize of the sidebar, ribbon collapse, Recent group contents, Favourites, row menus, search, notifications.
 
-## Parity left (Android, 2026-11-24)
+## Parity left (Android, audit 2026-12-01)
 
-Audit of `docs/rewrite/PARITY.md` (Android column) against `apps/android-native` at b3d6c0c (branch `rewrite/android-media`, docs only; no code touched). Of the 142 rows with an Android ● or ◐, **24 are ticked ✓** (checked by reading the code, with the JVM tests, Paparazzi shots and the 16 emulator UI tests as evidence where one exists) and **118 are left**. Classes: **no-server** = can be built in the app now with core calls that exist (Windows and Apple already use them) or with none; **Devon** = needs Devon (accounts, store, signing, a decision); **M7** = needs a new core call on a server route that exists, or the M7 local-first work (the Windows rule; Apple counts a new core call as no-server). A ✓ means built and compiled; nothing ran on a device or against a server. Not listed: rows that are `—` for Android, and Handwriting / ink, which is `○` in PARITY (flag off everywhere) but is built natively (below).
+Audit of `docs/rewrite/PARITY.md` (Android column) against `apps/android-native` at `origin/rewrite/native` aee13c2 (docs only; no code touched). **24 rows are ticked ✓; 118 rows with an Android ● or ◐ are not.** Classes: **buildable** = in the app now with core calls that exist (the Rust core has gained most of what the old M7 list wanted, and Android already opens it with `Core.withStore`) or with none; **needs Devon** = account, store, signing, Firebase or a product decision; **needs device** = only checkable with real hardware; **needs server (M7)** = a core call that does not exist yet, or the local-first work. Nothing here has run on a device. Not counted: the five `○` rows (ribbon, outline, ink, admin stats, Markdown import); ink is built on Android (see Images, attachments and ink), Markdown import (`importMarkdownFile`, `insertMarkdown`) and the outline (`outline`) are buildable. Not listed: `—` rows.
 
-**Ticked (24):** sign-in, sign-in kept securely, sign out, workspace switcher, notes panel, notes home overview, undo/redo in the phone bar, canvas page (phones stack boxes), page undo/redo, headings, bulleted lists, numbered outlines, plain checklist, Backspace/Enter leave a block, file attachments, slash menu, Markdown input rules, copy and paste (HTML + plain), task chips in notes, notes under a task, subtasks, checklist under a task, quick add, sidebar counts. Judgement calls: leaving a block, the list rules, and notes and checklists under a task are the engine's behaviour, drawn by `Blocks.kt` and typed through the view (the emulator tests cover typing, Enter, the `- ` rule, the slash menu and undo, not each list kind); file attachments are built on this branch (picker, `uploadFile`, `insertFile`, cards open through FileProvider) and have no emulator test.
+Requests answered since the last audit: `downloadFile` (authenticated fetch) and `setCodeLanguage` / `codeLanguages` are in the core; the store and offline task queue exist (`withStore`, `sendTaskChanges`). Still open: a change notification for `Core.tasks`, an offline `LivePage`, callout emoji and table cell position on `ViewLine`, a bring-to-front inside the move's undo step.
 
-**Images (row not ticked):** insert from the picker, the `/` menu, the tablet ribbon and paste, and display through `downloadFile` with a memory and disk cache all work; resizing by a corner (`setImageWidth`) and the full-size view do not. **Ink (row is `○`, not ticked):** Draw button (tablet ribbon, phone page bar), pen, highlighter, eraser, partial eraser, the web's colours and widths, stylus, finger with "draw with finger", one core call per gesture, covered by page undo; saved ink settings and the camera are not built.
-
-**Most used no-server rows, in order** (everyday flows first):
-
-1. Create notebook / section / page, rename, page icon, delete to Trash and Trash: toasts "not in the native preview yet" today.
-2. Floating formatting toolbar, marks, links editor and the editor ribbon: formatting can only be applied with a hardware keyboard.
-3. Search and Calendar tabs: both are toasts.
-4. Page title edit; save state with "Saving".
-5. Task flows: tick and edit a task from its line in a page, Task button, Tasks on this page, filters, sort, group, Team view, reminders and the other detail fields.
-6. Offline: cold start with no network, cached tasks.
-7. Share, comments, version history, notification inbox.
-
-### no-server
+### Buildable (111)
 
 | Row | Android today | What it needs |
 |---|---|---|
-| Create account, email confirmation screen (without Resend), forgot password, profile, change password, delete account, invite link | missing (toasts "Creating an account", "Password reset"); Privacy · Terms · Support is text, not links | sign-in card forms and a Settings screen (none yet) on `register`, `restore_session`, change password, `delete_account`, accept invite |
-| Release builds locked to the server, hidden Change server; Privacy, Terms, Support links | long-press shows the server field in every build; links not tappable | gate the field on `FLAG_DEBUGGABLE`; open the three pages |
-| Bottom tab bar | Notes, Tasks, Calendar, Search; Calendar and Search are toasts; no Today or + | tabs as the web (Notes, Today, +, My Tasks, Search) |
-| Section ribbons / colour tabs; Favourites and Recent | section colour bars only; Recent in the tablet sidebar, no Favourites | section tab strip; device-local favourites |
-| Create notebook / section / page, rename, page icon, move and copy, share a notebook, delete to Trash | missing (the ribbon's "New section" and the menus are toasts) | tree write calls and dialogs |
-| Tree drag; Trash list / restore; trashed page read-only with Restore | missing | move calls by drag; `CachedTrashedPages`, `RestoreFromTrash`, read-only banner |
-| Floating formatting toolbar; marks; links editor; tables; callout, toggle, code | marks, tables, callouts, toggles and code are drawn; no way to apply a mark, edit a link, add a table row, set a callout emoji or code language | toolbar and ribbon buttons on the engine's mark, link and table commands; core `ViewLine` for the emoji and language |
-| Page links: create page from link; page title edit; image resize; spellcheck | `[[` menu works; title is display only; images draw without handles; the custom view has no spell check | `CreatePage`; a title field; `setImageWidth` on a corner drag; Android spell-check on a real device |
-| Boxes: select, cut/copy/paste/duplicate/delete, context menu; drag handle; cursors and presence; follow a collaborator | create, move, resize, delete-empty; no box selection, no presence | selection state, `DeleteBoxWithContent`, `CreateBoxWithId`; `AnnouncePresence`, `Presence`, `RemoteCursors`; engine `moveBlockUp/Down` |
-| Save state with Saving; offline pill after 30 s; toasts with Undo | Saved, Offline, Connecting only; toasts have no action | an unsent-updates poll; an Undo action on the toast |
-| Command palette; shortcut overlay; swipe actions; themes; accent colour | missing; the app follows the system | small UI work and a Settings screen |
-| Deep links `notivelo://`; share target; Today widget; haptics; keyboard-aware layout; local notifications; launcher badge | missing (no intent filters, widget or receiver; no scroll above the keyboard) | manifest intent filters, an `ACTION_SEND` target, an app widget, haptic feedback, `imePadding` with scroll-into-view, `POST_NOTIFICATIONS` |
-| Print page / selection / PDF, print section / notebook, print task view, export page | missing (the ribbon's Print is a toast) | `PrintManager`; Markdown export and the share sheet |
-| Version history; share with people; public share link; Shared with me; comments, panel, @mentions in comments | missing (comment anchors are drawn only) | the Windows page-tools calls, panels and dialogs |
-| Task in a note is the real task; insert task; deleting a task line deletes the task; Tasks on this page | task lines drawn with real task data; no tick or edit from the line, no Task button, no panel | `setTaskDone` from the line, `focus_task_id` (core request), ribbon and `/task`, a page task list |
-| Task detail extras; views Team, status, streak; calendar; filters, sort, group; assignee groups by team; keyboard; bulk; inline rename; custom recurrence; tasks offline | Mine / Everyone, buckets and a detail with presets; no reminders, assigned-by, new tags, Calendar, filters, selection | reminder and notes calls, `TaskDetails`; client code; `CachedTasks` |
-| Reminders; notification inbox; notification settings | missing | reminder calls, `notifications`, settings calls |
-| Lock / unlock a page, one password and keepalive; Settings > Security > Locked notes; app lock with biometrics | missing | the lock calls (built on Windows), `SetLockedNotesPassword`, `BiometricPrompt` (device only) |
-| Search; access changes take effect | Search tab is a toast; a page you lose shows "You no longer have access" (other cases unchecked) | `search`; check removal from a workspace |
-| Opens offline from a cold start; tree and tasks cached | offline at launch keeps the token and shows an error on the sign-in screen; the tree is cached, tasks are not | open the shell from `cachedWorkspaces` / `cachedTree` and cached tasks |
-| Import from OneNote; Connected apps | missing | link out to the web importer; list and revoke |
+| Create account (open sign-up) (§1) | missing (toast "Creating an account") | Create-account form on the sign-in card: `register`, then `profile` |
+| Email confirmation screen (Check your email, Resend, I've verified, Sign out) (§1) | missing | Check-your-email screen: `resendVerification` (60 s countdown), "I have verified" via `profile`, sign out |
+| Forgot / reset password (§1) | missing (toast) | Open the web reset page in the browser; no core call |
+| Release builds locked to app.notiveloapp.com; internal builds have hidden "Change server…" (§1) | long-press shows the server field in every build | Show the field only when `FLAG_DEBUGGABLE` |
+| Profile: name, avatar colour (§1) | missing (no Settings screen) | Settings > Profile: `profile`, `updateProfile` |
+| Change password (§1) | missing | Settings > Account: `changePassword` |
+| Delete account (preview of consequences, password) (§1) | missing | `accountDeletionPreview`, `deleteAccount` with password |
+| Export my data (§1) | missing | `exportMyData`, then the share sheet (FileProvider) |
+| Privacy, Terms, Support links (§1) | text, not links | Tappable links to the three web pages |
+| Invite link: open, accept, join workspace (§1) | missing | `inviteInfo`, `acceptInvite` from a pasted link or a `notivelo://` intent |
+| Bottom tab bar (Notes, Today, +, My Tasks, Search) (§2) | Notes, Tasks, Calendar, Search; Calendar and Search are toasts; no Today or + | Tabs as the web (Notes, Today, +, My Tasks, Search); + opens quick add |
+| Create workspace (§2) | missing | `createWorkspace`, then `workspaces` |
+| Section ribbons / colour tabs (§2) | section colour bars only | Section tab strip on wide layouts: `tree`, `setSectionColor` |
+| Favourites and Recent (§2) | Recent in the tablet sidebar; no Favourites | Device-local favourites list (no core call); Recent on phones |
+| Floating formatting toolbar (phones) (§2) | missing (formatting needs a hardware keyboard) | Floating toolbar on `EditorSession` `toggleMark`, `setHeading`, `toggleBulletList`, `toggleChecklist`, `setColor`, `setHighlight`, `editLink` |
+| Command palette ⌘K (search + commands) (§2) | missing | Palette over `search`, the tree and task commands |
+| Keyboard shortcut overlay (?) (§2) | missing | Overlay of the hardware-key chords the view already handles; no core call |
+| Swipe actions on rows (§2) | missing | Swipe on task, page and section rows: `setTaskDone`, `deleteTask`, `deletePage` |
+| Toasts with Undo (§2) | toasts without an action | Undo action on the toast: `restoreTask`, `restoreFromTrash`, `LivePage.undo` |
+| Offline banner / pill (after 30 s) (§2) | Saved, Offline, Connecting only | Pill after 30 s offline; `unsentUpdates`, `unsentPages`, `unsentTaskChanges` |
+| Deep links (`notivelo://`, universal links `/w/…`) (§2) | no intent filters | `notivelo://` intent filter in the manifest, route to page, task or invite |
+| Themes: Light, Dark, Hybrid (default), System (§2) | follows the system only | Light / Dark / Hybrid / System in Settings > Appearance (`Palette.kt` has the palettes); no core call |
+| Accent colour (8, per device) (§2) | missing | Eight accent colours, kept per device; no core call |
+| Send feedback (≤4000 chars, 5/hour) (§2) | missing | `sendFeedback` (4000 chars) |
+| Error reporting (§2) | missing | `reportClientError` from an uncaught-exception handler and the last run's crash |
+| Create notebook (dialog, notebook templates) (§3) | missing (toast) | `createNotebook`, `setNotebookColor`; notebook templates are client-side |
+| Create section; subsections up to 3 levels (§3) | missing (the ribbon's "New section" is a toast) | `createSection` (parent id for subsections up to 3 levels) |
+| Create page (N, + , ribbon) (§3) | missing | `createPage`, then open it |
+| Rename notebook / section / page (§3) | missing | `renameNotebook`, `renameSection`, `renamePage` |
+| Page icon (§3) | icon drawn; no picker | `setPageIcon` |
+| Drag to reorder / move in the tree (§3) | missing | Long-press drag in the tree: `moveNotebook`, `moveSection`, `movePage` |
+| Move dialog; copy page / section (§3) | missing | Move dialog: `movePage`, `moveSection`; `copyPage`, `copySection` |
+| Notebook shared vs private, share with people (§3) | missing | `notebookShares`, `setNotebookShares`, `setNotebookVisibility`, `workspacePeople` |
+| Delete to Trash (60 days) (§3) | missing | `deletePage`, `deleteSection`, `deleteNotebook` (confirmed) |
+| Trash: list, restore, delete forever, empty (§3) | missing | `trash`, `cachedTrashedPages`, `restoreFromTrash`, `deleteForever`, `emptyTrash` |
+| Tasks of a page in Trash stay usable; page opens read-only with Restore (§3) | missing | Read-only banner with Restore on a trashed page: `restoreFromTrash`; tasks via `pageTasks` |
+| Print section / notebook (All pages, Contents only) (§3) | missing | `PrintManager` over the section's pages (`pageDocument`) |
+| Select boxes; cut/copy/paste/duplicate/delete boxes; context menu (§4) | no box selection | Selection state; `duplicateBoxes`, `pasteBoxes`, `deleteBoxWithContent`; copy and cut through `box_clipboard` |
+| Live collaboration: edits, cursors, presence (§4) | edits live; no cursors or presence | `announcePresence`, `setLocalCursor`, `remoteCursors`, `presence`; draw carets with name flags |
+| Follow a collaborator (§4) | missing | "On this page now" list from `presence`; scroll to the person's `remoteCursors` head; no other core call |
+| Save state indicator (Saved / Saving / Connecting / Offline) (§4) | Saved, Offline, Connecting | Add Saving from `unsentUpdates`; hide the tick when saved on phones |
+| Page title (§4) | display only | Title field: `renamePage` (refused unless the current title is known) |
+| Marks: bold, italic, underline, strikethrough, code, text colour, highlight (§4) | drawn; cannot be applied without a keyboard | Toolbar and ribbon: `toggleMark`, `setColor`, `setHighlight`, `clearFormatting` |
+| Links: ⌘K, editor with Text + Address (§4) | drawn; no editor | Link editor (Text + Address): `setLink`, `editLink` |
+| Tables: insert/delete rows and columns, header row, merge/split (§4) | drawn; edits as stacked cell lines | Table ribbon group: `insertTable`, `addRowBefore/After`, `addColumnBefore/After`, `deleteRow`, `deleteColumn`, `toggleHeaderRow`, `mergeCells`, `splitCell`, `setColumnWidth`, `tableState`, `columnWidths` |
+| Callout, toggle, quote, code block (highlighting), divider (§4) | drawn; callout emoji always the default, code header always "Plain text" | `toggleQuote`, `toggleCodeBlock`, `setCodeLanguage`, `codeLanguage`, `codeLanguages`, `openToggles`; callout emoji has no engine command (stays as the document has it) |
+| Images (insert, resize by corner) (§4) | insert and display work; no resize or full-size view | `setImageWidth` on a corner drag; full-size viewer |
+| Page links `[[`, create page from link (§4) | `[[` menu works | `createPage` for a new title from the link |
+| Linked from (backlinks) panel (§4) | missing | `backlinks` for a "Linked from" panel under the page |
+| Drag handle: move a block with its nested lines, drop anywhere; keeps numbering (§4) | missing | `moveBlockUp`, `moveBlockDown`, `moveBlockTo`, `takeBlock`, `insertBlockAt`, `moveBlock`, `linkUndoSteps` (one undo step) |
+| Page colour (§4) | shown; ribbon item enabled, no write | `setPageSettings` (colour) |
+| Rule lines / grid with snapping (§4) | rule lines and grid shown; no write, no snapping | `setPageSettings` (rule lines); snap on drag |
+| Print page, print selection; Save as PDF (§4) | the ribbon's Print is a toast | `PrintManager` for page and selection (Save as PDF is its target) |
+| Export page (Markdown / PDF) (§4) | missing | `pageMarkdown`; PDF through `PrintManager`; share sheet |
+| Version history: list, preview, restore (undoable) (§4) | ribbon button dimmed | `pageVersions`, `pageVersion`, `restoreVersion` |
+| Share a page with people (view / edit, outside the workspace) (§4) | missing | `pageShares`, `sharePageWithMember`, `sharePageByEmail`, `setPageShareEdit`, `removePageShare`, `revokePageInvite` |
+| Share link "Anyone with the link can view" (public read-only page) (§4) | missing | `pageShareLink`, `createPageShareLink`, `deletePageShareLink` |
+| Shared with me (§4) | missing | `sharedPages` |
+| Start with a template on an empty page (built-in: meeting, project, journal) (§5) | missing | Picker on an empty page: `templates`, `useTemplate`, `insertTemplateContent`, `claimPendingTemplate` |
+| Save as template (workspace or private; per section) (§5) | missing | `savePageAsTemplate`, `sectionDefaultTemplates` |
+| Tasks in a template become new tasks; attachments copied (§5) | missing | `useTemplate` / `createPageFromTemplate` (the server copies tasks and attachments) |
+| Rename / delete template (creator or admin) (§5) | missing | `updateTemplate`, `deleteTemplate` |
+| `{date}`, `{time}` placeholders (§5) | missing | `insertTemplateContent` with date and time |
+| Default template per section (inherited by subsections) (§5) | missing | `setSectionDefaultTemplate`, `sectionDefaultTemplates` |
+| New page from template (ribbon, section menu) (§5) | missing | `createPageFromTemplate` from the section menu and ribbon |
+| Task in a note is the real task (one task everywhere) (§6) | task lines drawn with real task data | Tick through `setTaskDone`; edit the title inside the page (`focus_task_id` is on the view frame); `setTaskTitle` |
+| Insert task: /task, ⌘↵, Ctrl+1, ribbon Task button (§6) | missing | `/task` slash entry (engine `insertTask`, `convertToTask`) and the ribbon Task button; `createTaskWith` |
+| Deleting a task line deletes the task (undoable); cut keeps it; deleted page → standalone tasks (§6) | missing | Deleting a task line removes the task: `deleteTask`, undo `restoreTask` (`canRestoreTask`) |
+| Tasks on this page panel (§6) | missing | Panel from `pageTasks` |
+| Task detail: title, description, due date/time, priority, assignee, tags, team, assigned-by, reminders, recurrence, From the note (§6) | title, details, assignee, team, tags, due date and time, priority, repeat, subtasks; no reminders, notes list, new tags, assigned-by | `taskReminders`, `addReminder`, `updateReminder`, `deleteReminder`, `taskNotes`, `createTag`, `Task.assignedBy` |
+| Views: Today (progress strip, streak, 7 days), My Tasks, Upcoming, Team, All tasks (status Open/Completed/All) (§6) | Mine / Everyone, Today, Upcoming, My Tasks, All; no Team, status, streak | Team and status views on `tasks`, `teams`; streak and 7-day strip computed client-side |
+| Calendar: month / week, drag to reschedule or onto No date, double-click to add, Mine / Everyone (§6) | tab is a toast | Month / week views on `tasks`; drag to reschedule through `updateTask`; `calendarFeedEnabled` |
+| Filters (tag, team, assignee, section, status…), sort, group; filter bar with Clear (§6) | missing | Filter bar, sort, group over `tasks`, `taskDetails`, `tags`, `teams`, `Task.assignedBy` |
+| Assignee menus grouped by team (subteams nested) (§6) | flat assignee picker | Groups by team from `teams`, `members` |
+| Saved views (server, optionally shared) (§6) | missing | `taskViews`, `createTaskView`, `updateTaskView`, `deleteTaskView` |
+| Keyboard: J/K, X/Space, D, A, 1–4, R/F2, ↵, S, ⌘A, Esc (§6) | missing | Key handling on the task list (hardware keyboard); `setTaskDone`, `updateTask` |
+| Bulk select and bulk bar (complete, reschedule, assign, priority, delete; one Undo) (§6) | missing | Long-press selection and a bulk bar: `setTaskDone`, `updateTask`, `deleteTask` |
+| Inline rename, complete with Undo (§6) | tick only | Inline rename: `setTaskTitle`; Undo toast with `setTaskDone` |
+| Recurrence (every N days/weeks on days, monthly by date or nth weekday, last, until, count, after completion) (§6) | presets only | Custom rules with `describeRecurrence`, `previewOccurrences`, `stepAfter`, `firstOccurrence` |
+| Print task view (⌘P) (§6) | missing | `PrintManager` over the open task list |
+| Tags: create, rename, colour, delete (§6) | new tags only by name in quick add | `tags`, `createTag`, `renameTag`, `recolorTag`, `deleteTag` |
+| Teams and subteams, members (§6) | missing | `teams`, `members`, `createTeam`, `renameTeam`, `recolorTeam`, `moveTeam`, `reorderTeam`, `setTeamMembers`, `addTeamMember`, `removeTeamMember`, `deleteTeam` |
+| Tasks offline: read-only (§6) | tasks not cached for a cold start | Read `cachedTasks` offline; the store already queues edits (`unsentTaskChanges`, `sendTaskChanges`), so editable offline too |
+| Reminders: fixed time or N minutes before; default time for date-only tasks (§7) | missing | `taskReminders`, `addReminder`, `updateReminder`, `deleteReminder`; default time from `notificationSettings` |
+| Local notifications (§7) | missing | `AlarmManager` from `taskReminders`; `POST_NOTIFICATIONS` |
+| App icon badge: due today (§7) | missing | Notification dot / count from `tasks` due today (stock Android has no numeric badge) |
+| Notification inbox (bell): mentions, replies, assignments; read / read all (§7) | missing | Bell and inbox: `notifications`, `unreadNotificationCount`, `markNotificationRead`, `markAllNotificationsRead` |
+| Settings → Notifications: time zone, default reminder time, email reminders, daily digest, quiet hours per workspace, calendar feed link, test notification (§7) | missing | Settings > Notifications: `notificationSettings`, `updateNotificationSettings`, `quietHours`, `setQuietHours`, `clearQuietHours`, `sendTestNotification` |
+| Activity feed (workspace) (§7) | missing | `activity` |
+| Comment on selected text (thread anchored in the doc) (§8) | anchors drawn only | Comment on selection: `newCommentThreadId`, `setComment`, `addCommentThread` |
+| Comments panel: reply, edit, delete, resolve, reopen (§8) | missing | `pageComments`, `replyToCommentThread`, `editComment`, `deleteComment`, `deleteCommentThread`, `resolveCommentThread`, `reopenCommentThread` |
+| @mentions in comments (and pages) with notifications (§8) | `@` menu in the text only | `insertMention` exists; comment mentions through `addCommentThread` / `replyToCommentThread` (the server notifies) |
+| Workspace settings: General, Members, Teams, Tags, Activity, Trash (§9) | missing | Settings screens over `renameWorkspace`, `workspacePeople`, `teams`, `tags`, `activity`, `trash` |
+| Rename / delete workspace (owner) (§9) | missing | `renameWorkspace`, `deleteWorkspace` (owner) |
+| Invite by email; copy, resend, revoke pending invites; invite link shown (§9) | missing | `inviteMember`, `resendInvite`, `revokeInvite`, `workspacePeople` |
+| Roles: owner, admin, member, viewer; change role, remove member (§9) | missing | `setMemberRole`, `removeMember`, `leaveWorkspace` |
+| Access changes take effect immediately (open pages too) (§9) | a lost page shows "You no longer have access"; other cases unchecked | Handle removal in the shell: workspace list, `members` refresh, open pages |
+| Search page titles, text, tasks (best first) (§10) | tab is a toast | `search` |
+| Lock / unlock a private page (locked, not encrypted) (§11) | missing | `lockPage`, `removePageLock`, `unlockLockedNotes`, `lockLockedNotes`, `lockedNotesStatus` |
+| One password unlocks all locked pages on the device; keepalive / auto-lock (§11) | missing | `unlockLockedNotes`, `keepLockedNotesUnlocked`, `lockLockedNotes` |
+| Settings → Security → Locked notes: create / change password, biometrics on/off, reset with sign-in password + code (§11) | missing | `setLockedNotesPassword`, `startLockedNotesReset`, `finishLockedNotesReset` |
+| Opens offline from a cold start (§12) | offline at launch keeps the token and shows an error on the sign-in screen | Open the shell from `cachedWorkspaces`, `cachedTree`, `cachedTasks`, `cachedPageDocument` |
+| Tree and tasks cached for offline reading (§12) | tree cached; tasks not | `cachedTree`, `cachedTasks` |
+| Export workspace (.zip: Markdown, tasks, attachments, templates, backup) (§13) | missing | `exportWorkspace`, then the share sheet |
+| Import from export → new workspace (§13) | missing | `importWorkspace` from a picked .zip, then `workspaces` |
+| Import from OneNote (Microsoft sign-in, pick notebooks, progress, cancel) (§13) | missing | Open the web importer in the browser (sign-in finishes there); no core call |
+| Settings → Connected apps: list, revoke (§14) | missing | `connectedApps`, `disconnectApp` |
+| Share sheet / share target: Add as task, Save as note (Inbox section) (§15) | no intent filter | `ACTION_SEND` target: `createTask`, or a page in the Inbox section |
+| Home-screen Today widget (§15) | missing | App widget over `cachedTasks` / `tasks`, tick via `setTaskDone` |
+| Haptics (§15) | missing | `HapticFeedback` on task ticks; no core call |
+| Keyboard-aware layout (§15) | no scroll above the keyboard | `imePadding` and scroll the caret into view; no core call |
 
-### Devon
+### Needs Devon (3)
 
-| Row | What it needs |
-|---|---|
-| Push reminders with snooze | Firebase project and `google-services.json`, Play signing, a core call for the device token |
-| "New version available" | decision: Play in-app updates, or only the Play Store |
-| App links for `/w/…` | `assetlinks.json` on app.notiveloapp.com with the release signing SHA-256 |
+| Row | Android today | What it needs |
+|---|---|---|
+| "New version available, reload" prompt (§2) | missing | Decision: Play in-app updates, or only the Play Store |
+| Push reminders with snooze actions (10 min, 1 h, tomorrow) (§7) | missing | Firebase project and `google-services.json`, Play signing; then `registerPushDevice`, `unregisterPushDevice`, `snoozeReminder`, `sendTestNotification` |
+| Universal links / app links for `/w/…` (§15) | missing | `assetlinks.json` on app.notiveloapp.com and staging with the release signing SHA-256 |
 
-### M7 (a new core call on an existing server route, or the local-first work)
+### Needs device (3)
 
-| Rows | Missing |
-|---|---|
-| Resend verification email; export my data; send feedback; error reporting | resend-verification, `GET /me/export`, `POST /feedback`, `POST /client-errors` |
-| Create workspace; rename/delete workspace; workspace settings; activity feed | `/workspaces` create, `PATCH/DELETE /workspaces/:id`, activity |
-| Templates: all seven rows | `/workspaces/:id/templates`, `/pages/:id/templates`, `/templates/:id(/use)`, `/sections/:id/default-template` |
-| Backlinks; page colour and rule lines (write) | `GET /pages/:id/backlinks`; a page-settings write (shown, not changeable) |
-| Saved views; tags rename/colour/delete; teams and members | `/workspaces/:id/task-views`, `/tags/:id`, `/teams/:id` |
-| Export workspace, import from export | export and import routes |
-| Fingerprint unlock and device registration | `/locked-notes/devices` call (check whether core has it) |
-| Opened pages editable offline | store-backed offline pages and the offline queue |
+| Row | Android today | What it needs |
+|---|---|---|
+| Spellcheck (§4) | custom view has no spell check | Android `SpellCheckerSession` marks and suggestions in `BoxTextView`; needs a keyboard and checker to verify |
+| Face ID / Touch ID / fingerprint unlock (device registration) (§11) | missing | `registerUnlockDevice`, `removeUnlockDevice`, `unlockLockedNotesWithDevice` behind a `BiometricPrompt` and a Keystore key; only a device with a sensor can check it |
+| App lock with Face ID / fingerprint (§11) | missing | `BiometricPrompt` gate on resume; hardware behaviour only checkable on a device |
 
-**Counts:** ticked 24; left 118 = no-server 90, Devon 3, M7 25.
+### Needs server (M7) (1)
+
+| Row | Android today | Missing core call |
+|---|---|---|
+| Opened pages editable offline, sync on reconnect (§12) | a page opens only through `openLivePage` (needs a connection) | An offline `LivePage` open from the stored document (core request, M7 local-first work); the store and queue exist (`unsentPages`) |
+
+### n/a on Android (0)
+
+None.
+
+**Counts:** ticked 24; left 118 = buildable 111, needs Devon 3, needs device 3, needs server (M7) 1, n/a 0.
 
 ## Requests
 
