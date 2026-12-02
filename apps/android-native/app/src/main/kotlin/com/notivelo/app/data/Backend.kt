@@ -244,7 +244,6 @@ interface Backend {
     fun pageShareLink(pageId: String): String? = throw BackendError.Other("Sharing is not available.")
     fun createPageShareLink(pageId: String): String = throw BackendError.Other("Sharing is not available.")
     fun deletePageShareLink(pageId: String): Unit = throw BackendError.Other("Sharing is not available.")
-    fun pageVersions(pageId: String): List<com.notivelo.core.PageVersion> = throw BackendError.Other("Version history is not available.")
 
     fun setNotebookColor(notebookId: String, color: String): Unit = throw BackendError.Other("Changing the colour is not available.")
     fun setSectionColor(sectionId: String, color: String): Unit = throw BackendError.Other("Changing the colour is not available.")
@@ -300,9 +299,6 @@ interface PageHandle {
 
     /** The open page's boxes as a template body (JSON), for "Save as template". */
     fun canvasTemplateJson(): String = throw BackendError.Other("This page cannot be changed here.")
-
-    /** Restore a saved version into the open page (the core saves the current state as "before restore" first); answers that version's id. */
-    fun restoreVersion(versionId: String): String? = throw BackendError.Other("This page cannot be changed here.")
 
     /** The page colour (none, yellow, green, blue, purple, pink, grey) and/or rule lines (none, lines, grid); null leaves one alone. Not undoable (as the web). */
     fun setPageSettings(color: String?, rules: String?): Unit = throw BackendError.Other("This page cannot be changed here.")
@@ -579,7 +575,6 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun pageShareLink(pageId: String): String? = call { current().pageShareLink(pageId)?.url }
     override fun createPageShareLink(pageId: String): String = call { current().createPageShareLink(pageId).url }
     override fun deletePageShareLink(pageId: String) = call { current().deletePageShareLink(pageId) }
-    override fun pageVersions(pageId: String): List<com.notivelo.core.PageVersion> = call { current().pageVersions(pageId) }
     override fun setNotebookColor(notebookId: String, color: String) = call { current().setNotebookColor(notebookId, color) }
     override fun setSectionColor(sectionId: String, color: String) = call { current().setSectionColor(sectionId, color) }
     override fun setNotebookVisibility(notebookId: String, visibility: String): Int = call { current().setNotebookVisibility(notebookId, visibility).toInt() }
@@ -613,7 +608,6 @@ private class CorePageHandle(private val page: LivePage, private val core: Core,
     override fun duplicateBoxes(ids: List<String>): List<String> = boxCall { page.duplicateBoxes(ids) }
     override fun deleteBoxWithContent(id: String) = boxCall { page.deleteBoxWithContent(id) }
     override fun canvasTemplateJson(): String = boxCall { page.canvasTemplateJson() }
-    override fun restoreVersion(versionId: String): String? = boxCall { core.restoreVersion(page, versionId) }
     override fun setPageSettings(color: String?, rules: String?) {
         boxCall { page.setPageSettings(color, rules) }
     }
