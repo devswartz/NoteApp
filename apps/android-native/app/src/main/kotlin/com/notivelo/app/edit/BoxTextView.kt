@@ -71,6 +71,9 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     /** The box's text changed (typing, paste, someone else's edit): the host reads the undo state again. */
     var onEdited: (() -> Unit)? = null
 
+    /** The selection (view offsets: anchor, head) changed or the text moved under it: for the others' screens. */
+    var onSelection: ((Int, Int) -> Unit)? = null
+
     /** The menu opened, changed or closed (null): the host shows the popup. */
     var onMenu: ((MenuModel?) -> Unit)? = null
 
@@ -1332,6 +1335,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
             val g = geo()
             if (old == null || old != g.height) requestLayout()
         }
+        if (next.view.selection != prev.view.selection || relayout) onSelection?.invoke(next.view.selection.anchor.toInt(), next.view.selection.head.toInt())
         caretOn = true
         if (isFocused) {
             removeCallbacks(blink)

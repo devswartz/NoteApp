@@ -58,6 +58,10 @@ private val SettingsSection.icon: Int
 @Composable
 fun SettingsScreen(state: AppState, actions: ShellActions, phone: Boolean, modifier: Modifier = Modifier) {
     val open = state.settings ?: return
+    open.trashedPage?.let { t ->
+        com.notivelo.app.ui.page.TrashedPageScreen(state, t, actions.account, phone, modifier)
+        return
+    }
     if (phone) PhoneSettings(state, open.section, actions, modifier) else TabletSettings(state, open.section ?: SettingsSection.of(open.workspace).first(), actions, modifier)
 }
 

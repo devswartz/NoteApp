@@ -34,6 +34,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import kotlin.math.roundToInt
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
@@ -61,6 +62,7 @@ import androidx.compose.ui.unit.sp
 import com.notivelo.app.data.AppState
 import com.notivelo.app.data.InkShape
 import com.notivelo.app.data.PageStatus
+import com.notivelo.app.data.SaveState
 import com.notivelo.app.data.TreeIndex
 import com.notivelo.app.edit.BoxEditor
 import com.notivelo.app.edit.BlockDrag
@@ -94,6 +96,9 @@ import com.notivelo.core.ContentNode
 import com.notivelo.core.NodeKind
 import com.notivelo.core.PageMeta
 import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInParent
+import androidx.compose.ui.layout.onSizeChanged
 
 /**
  * A page open on screen (LOOK.md 4.5): the bar, then the title and "Edited" line over the canvas: boxes at their saved
@@ -115,7 +120,7 @@ fun PageScreen(
     val onThisPage = state.tasks.filter { it.pageId == meta.id }.map { it.id }.toSet()
     val taskCount = state.tasks.count { !it.done && (it.pageId == meta.id || it.parentId in onThisPage) }
     Column(modifier.fillMaxSize().background(p.bg)) {
-        PageBar(state, meta, index, phone, taskCount, view?.status ?: PageStatus.Connecting, p, view?.canUndo == true, view?.canRedo == true)
+        PageBar(state, meta, index, phone, taskCount, SaveState.of(view?.status ?: PageStatus.Connecting, view?.unsent ?: 0), p, view?.canUndo == true, view?.canRedo == true)
         val info = view?.info
         val actions = LocalPageActions.current
         // Draw mode needs a live page (the stored copy can't take strokes).
@@ -166,7 +171,8 @@ fun PageScreen(
         val panelOk = !meta.locked && PageComments.panel != null
         Row(Modifier.weight(1f).fillMaxWidth()) {
         Box(Modifier.weight(1f).fillMaxHeight().background(page.bg)) {
-          CompositionLocalProvider(LocalEditContext provides editCtx, LocalBoxSelection provides (if (drawOk && !state.preview) selection else null)) {
+          val followCtx = remember(view?.reveal, view?.following) { FollowCtx(view?.reveal, view?.following != null, actions::stopFollowing) }
+          CompositionLocalProvider(LocalFollow provides followCtx, LocalEditContext provides editCtx, LocalBoxSelection provides (if (drawOk && !state.preview) selection else null)) {
             when {
                 meta.locked && !state.extras.unlocked -> com.notivelo.app.ui.workspace.LockedPageGate(state, actions, meta.title, page)
                 view?.status == PageStatus.NoAccess -> Message("You no longer have access to this page.", page)
@@ -174,6 +180,7 @@ fun PageScreen(
                 else -> TabletCanvas(meta, sub, PageLayout.withDefault(info?.boxes.orEmpty(), info?.content.orEmpty()), info?.content.orEmpty(), view?.ink.orEmpty(), info?.settings?.rules ?: "none", envTinted, scrollPx, ruled, view?.rev ?: 0, inkNow, picker)
             }
           }
+          view?.following?.let { f -> FollowChip(f, actions::stopFollowing, Modifier.align(Alignment.TopCenter).padding(top = 8.dp)) }
           if (phone && panelOk) PageSidePanel(state, meta, true, p, actions, Modifier.align(Alignment.BottomCenter))
         }
         if (!phone && panelOk) PageSidePanel(state, meta, false, p, actions)
@@ -185,6 +192,32 @@ fun PageScreen(
         // "Linked from N pages" (Backlinks.kt): live pages only.
         if (drawOk && !meta.locked) {
             BacklinksBar(meta.id, state.tree?.pages?.maxOfOrNull { it.updatedAt } ?: "", page, actions)
+        }
+    }
+}
+
+/** A page drawn from its saved document with nothing to edit (a page in the Trash): the live page's canvas with no pen, no box editing and no picker. */
+@Composable
+internal fun ReadOnlyCanvas(state: AppState, meta: PageMeta, info: com.notivelo.core.PageInfo, phone: Boolean, scrollPx: Int = 0) {
+    val p = LocalPagePalette.current
+    val today = LocalToday.current
+    val media = LocalMedia.current
+    val tint = info.settings.color
+    val page = if (tint == "none") p else PagePalettes.tinted(p, tint)
+    val env = remember(page, phone, state.tasks, state.tree, today, media) {
+        PageEnv(
+            palette = page, phone = phone, tasks = state.tasks.associateBy { it.id },
+            pageTitles = state.otherPageTitles + (state.tree?.pages?.associate { it.id to it.title.ifEmpty { "Untitled" } } ?: emptyMap()),
+            meId = state.user?.id, meName = state.user?.name ?: "", meColor = state.user?.color ?: "#6366f1", today = today, media = media,
+        )
+    }
+    val boxes = PageLayout.withDefault(info.boxes, info.content)
+    val closed = InkSettings()
+    CompositionLocalProvider(LocalPageActions provides com.notivelo.app.data.NoActions, LocalEditContext provides EditContext(null, emptyList(), emptyList(), info), LocalBoxSelection provides null) {
+        Box(Modifier.fillMaxSize().background(page.bg)) {
+            val sub = "In the Trash"
+            if (phone) PhoneCanvas(meta, sub, boxes, info.content, emptyList(), info.settings.rules, env, scrollPx, null, false, closed, 0, null)
+            else TabletCanvas(meta, sub, boxes, info.content, emptyList(), info.settings.rules, env, scrollPx, BoxGeom.ruled(info.settings.rules), 0, closed, null)
         }
     }
 }
@@ -202,8 +235,10 @@ private fun Message(text: String, p: Palette) {
 // Bar ----------------------------------------------------------------------------------------------------------------
 
 @Composable
-private fun PageBar(state: AppState, meta: PageMeta, index: TreeIndex, phone: Boolean, taskCount: Int, status: PageStatus, p: Palette, canUndo: Boolean, canRedo: Boolean) {
+private fun PageBar(state: AppState, meta: PageMeta, index: TreeIndex, phone: Boolean, taskCount: Int, save: SaveState, p: Palette, canUndo: Boolean, canRedo: Boolean) {
     val actions = LocalPageActions.current
+    val people = state.page?.takeIf { it.pageId == meta.id }?.people.orEmpty()
+    val following = state.page?.takeIf { it.pageId == meta.id }?.following
     val section = index.section(meta.sectionId)
     val notebook = section?.let { index.notebookOf(it) }
     Row(
@@ -218,6 +253,9 @@ private fun PageBar(state: AppState, meta: PageMeta, index: TreeIndex, phone: Bo
     ) {
         if (phone) {
             Spacer(Modifier.weight(1f))
+            // Phones show it only when something is up (nothing when saved).
+            PresenceStack(people, 3, p, following = following, onFollow = actions::follow)
+            if (!state.preview && save != SaveState.Saved) SaveIndicator(save, p)
             if (state.page?.info != null && !state.preview) {
                 Box(Modifier.testTag("page-draw").size(32.dp).tappable { actions.toggleDraw() }, contentAlignment = Alignment.Center) {
                     LIcon(Ic.pen, 18.dp, if (state.ink.open) p.accent else p.text2)
@@ -233,15 +271,8 @@ private fun PageBar(state: AppState, meta: PageMeta, index: TreeIndex, phone: Bo
             }
             if (section != null) WText(section.name, 13f, p.text2, lineHeight = 1.5f)
             Spacer(Modifier.weight(1f))
-            val (label, icon) = when (status) {
-                PageStatus.Synced -> "Saved" to Ic.check
-                PageStatus.Offline -> "Offline" to Ic.circleCheck
-                else -> "Connecting…" to Ic.clock
-            }
-            Row(Modifier.padding(horizontal = 6.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-                LIcon(icon, 14.dp, p.text2)
-                WText(label, 12f, p.text2, lineHeight = 1.3f)
-            }
+            PresenceStack(people, 4, p, following = following, onFollow = actions::follow)
+            SaveIndicator(save, p)
         }
         IconWithBadge(Ic.listTodo, taskCount, p, Modifier.testTag("page-tasks-button").tappable { PageComments.panel = if (PageComments.panel == "tasks") null else "tasks" })
         IconWithBadge(Ic.messageSquare, PageComments.openCount, p, Modifier.testTag("page-comments-button").tappable { PageComments.panel = if (PageComments.panel == "comments") null else "comments" })
@@ -254,6 +285,20 @@ private fun PageBar(state: AppState, meta: PageMeta, index: TreeIndex, phone: Bo
             WText("Share", 13f, p.text, weight = 500, lineHeight = 1f)
         }
         PageOptionsButton(meta.id, state.page?.info != null && !state.preview && !meta.locked, p, actions)
+    }
+}
+
+/** "Saved / Saving… / Connecting… / Offline" (Apple's page bar, `collabStatus`). */
+@Composable
+internal fun SaveIndicator(save: SaveState, p: Palette, modifier: Modifier = Modifier) {
+    val icon = when (save) {
+        SaveState.Saved -> Ic.check
+        SaveState.Offline -> Ic.circleCheck
+        else -> Ic.clock
+    }
+    Row(modifier.padding(horizontal = 6.dp).testTag("save-state"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+        LIcon(icon, 14.dp, p.text2)
+        WText(save.label, 12f, p.text2, lineHeight = 1.3f)
     }
 }
 
@@ -359,6 +404,7 @@ private fun TabletCanvas(
         val oy = PageLayout.ORIGIN_Y + PageLayout.iconShift(hasIcon, false)
         val scroll = rememberScrollState(scrollPx)
         val h = rememberScrollState()
+        FollowScroll(scroll, with(density) { visibleH.roundToPx() }) { id -> placed.firstOrNull { it.id == id }?.let { with(density) { it.y.dp.roundToPx() } } }
         val ruleColor = PagePalettes.rule(p)
         val pens = ink.filter { !it.highlighter }
         val glows = ink.filter { it.highlighter }
@@ -695,6 +741,9 @@ private fun PhoneCanvas(
     val hasIcon = !meta.icon.isNullOrEmpty()
     val shift = PageLayout.iconShift(hasIcon, true)
     val scroll = rememberScrollState(scrollPx)
+    val boxTops = remember { mutableMapOf<String, Int>() }
+    var viewportPx by remember { mutableStateOf(0) }
+    FollowScroll(scroll, viewportPx) { id -> boxTops[id] }
     val pens = ink.filter { !it.highlighter }
     val glows = ink.filter { it.highlighter }
     val originY = PageLayout.PHONE_ORIGIN_Y + shift
@@ -703,6 +752,7 @@ private fun PhoneCanvas(
     Column(
         Modifier
             .fillMaxSize()
+            .onSizeChanged { viewportPx = it.height }
             .verticalScroll(scroll)
             .pointerInput(Unit) { detectTapGestures { actions.stopEditing() } }
             .inkInput(inkSettings, liveInk, 0f, originY, actions::addInkStroke, actions::eraseInk)
@@ -718,7 +768,7 @@ private fun PhoneCanvas(
         PageHeader(meta, sub, p, true, Modifier.padding(horizontal = 20.dp))
         Spacer(Modifier.height((22f + 6f - PageLayout.BOX_PAD_Y + PageLayout.phoneTopGap(stacked.size)).dp))
         for (b in stacked) {
-            BoxView(b.id, byId[b.id], env, Modifier.padding(horizontal = 9.dp).fillMaxWidth())
+            BoxView(b.id, byId[b.id], env, Modifier.onGloballyPositioned { boxTops[b.id] = it.positionInParent().y.roundToInt() }.padding(horizontal = 9.dp).fillMaxWidth())
             Spacer(Modifier.height(3.5.dp))
             Box(Modifier.padding(horizontal = 20.dp).fillMaxWidth().height(1.dp).background(p.border))
             Spacer(Modifier.height(5.dp))
