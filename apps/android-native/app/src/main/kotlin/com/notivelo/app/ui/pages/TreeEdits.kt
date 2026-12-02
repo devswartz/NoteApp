@@ -29,6 +29,12 @@ sealed interface TreeDialog {
 
     /** The page's saved versions, with Restore. */
     data class History(val pageId: String) : TreeDialog
+
+    /** Lock a page, or (with [remove]) remove its lock. */
+    data class Lock(val pageId: String, val remove: Boolean) : TreeDialog
+
+    /** Unlock the account's locked pages with the locked-notes password. */
+    object Unlock : TreeDialog
 }
 
 /** Tree editing state: the open dialog, a call in flight and the last error (shown in the dialog). */
@@ -68,6 +74,11 @@ interface PagesActions {
     fun moveSection(id: String, notebookId: String, parentSectionId: String?) {}
     fun copyPage(id: String, sectionId: String) {}
     fun copySection(id: String, notebookId: String) {}
+
+    /** Lock a page (only you can see it), remove a lock with the password, unlock the locked pages with the password. */
+    fun lockPage(pageId: String) {}
+    fun removeLock(pageId: String, password: String) {}
+    fun unlockNotes(password: String) {}
 
     /** Pin a page to the sidebar's Favourites, or take it off (device-local). */
     fun toggleFavourite(pageId: String) {}

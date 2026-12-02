@@ -149,6 +149,20 @@ class PagesController(
         }
     }
 
+    override fun lockPage(pageId: String) {
+        write("Could not lock the page.", { backend.lockPage(pageId) }) { state.update { it.copy(notice = "Page locked") } }
+    }
+
+    override fun removeLock(pageId: String, password: String) {
+        if (password.isEmpty()) return
+        write("Could not remove the lock.", { backend.removePageLock(pageId, password) }) { state.update { it.copy(notice = "Lock removed") } }
+    }
+
+    override fun unlockNotes(password: String) {
+        if (password.isEmpty()) return
+        write("Could not unlock.", { backend.unlockLockedNotes(password) }) { state.update { it.copy(notice = "Locked pages unlocked") } }
+    }
+
     override fun movePage(id: String, sectionId: String) {
         write("Could not move the page.", { backend.movePage(id, sectionId, null) }) { state.update { it.copy(notice = "Page moved") } }
     }

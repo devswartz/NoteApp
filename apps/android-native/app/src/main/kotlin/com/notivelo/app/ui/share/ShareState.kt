@@ -58,7 +58,7 @@ object NoHistoryActions : HistoryActions
 
 /** Pure rules of the Share dialog (tested in `ShareTest`). */
 object ShareRules {
-    private val email = Regex("^[^@\s]+@[^@\s]+\.[^@\s]+$")
+    private val email = Regex("""^[^@\s]+@[^@\s]+\.[^@\s]+$""")
 
     fun emailOk(text: String) = email.matches(text.trim())
 

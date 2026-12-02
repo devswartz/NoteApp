@@ -69,6 +69,8 @@ fun TreeHost(state: AppState, actions: ShellActions) {
         ) { pages.rename(dialog.kind, dialog.id, it) }
         is TreeDialog.Delete -> DeleteDialog(dialog, index, state.pages, pages)
         is TreeDialog.Move -> MoveDialog(dialog, index, state.pages, pages)
+        is TreeDialog.Lock -> LockDialog(dialog, state.pages, pages)
+        TreeDialog.Unlock -> PasswordDialog("Unlock locked pages", "Enter your locked-notes password. They lock again after 5 minutes without activity.", "Unlock", state.pages, pages) { pages.unlockNotes(it) }
         is TreeDialog.Share -> com.notivelo.app.ui.share.ShareDialog(dialog.pageId, TreeRules.nameOf(index, NodeKind.Page, dialog.pageId) ?: return, state, pages)
         is TreeDialog.History -> com.notivelo.app.ui.share.HistoryDialog(dialog.pageId, TreeRules.nameOf(index, NodeKind.Page, dialog.pageId) ?: return, state, pages)
     }
@@ -193,11 +195,18 @@ private fun TreeMenu(menu: TreeDialog.Menu, index: TreeIndex, pages: PagesAction
                 MenuItem("Delete section", Ic.trash, "menu-delete", danger = true) { pages.open(TreeDialog.Delete(NodeKind.Section, menu.id)) }
             }
             NodeKind.Page -> {
+                val locked = index.page(menu.id)?.locked == true
                 val fav = favourite
                 MenuItem(if (fav) "Remove from favourites" else "Add to favourites", Ic.star, "menu-favourite") { pages.toggleFavourite(menu.id); pages.close() }
-                MenuItem("Share…", Ic.userPlus, "menu-share") { pages.open(TreeDialog.Share(menu.id)) }
+                if (!locked) MenuItem("Share…", Ic.userPlus, "menu-share") { pages.open(TreeDialog.Share(menu.id)) }
                 MenuItem("Rename", Ic.pen, "menu-rename") { pages.open(TreeDialog.Rename(NodeKind.Page, menu.id)) }
-                MenuItem("Duplicate", Ic.copy, "menu-duplicate") { pages.duplicate(NodeKind.Page, menu.id) }
+                if (locked) {
+                    MenuItem("Unlock locked pages…", Ic.lock, "menu-unlock") { pages.open(TreeDialog.Unlock) }
+                    MenuItem("Remove lock…", Ic.lock, "menu-remove-lock") { pages.open(TreeDialog.Lock(menu.id, true)) }
+                } else {
+                    MenuItem("Lock page", Ic.lock, "menu-lock") { pages.open(TreeDialog.Lock(menu.id, false)) }
+                    MenuItem("Duplicate", Ic.copy, "menu-duplicate") { pages.duplicate(NodeKind.Page, menu.id) }
+                }
                 MenuItem("Version history", Ic.clock, "menu-history") { pages.open(TreeDialog.History(menu.id)) }
                 MenuItem("Move to…", Ic.fileSymlink, "menu-move") { pages.open(TreeDialog.Move(NodeKind.Page, menu.id, false)) }
                 MenuDivider()

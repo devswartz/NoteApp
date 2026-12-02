@@ -229,6 +229,11 @@ interface Backend {
     fun createPageShareLink(pageId: String): String = throw BackendError.Other("Sharing is not available.")
     fun deletePageShareLink(pageId: String): Unit = throw BackendError.Other("Sharing is not available.")
     fun pageVersions(pageId: String): List<com.notivelo.core.PageVersion> = throw BackendError.Other("Version history is not available.")
+
+    // Locked pages
+    fun lockPage(pageId: String): Unit = throw BackendError.Other("Locked pages are not available.")
+    fun removePageLock(pageId: String, password: String): Unit = throw BackendError.Other("Locked pages are not available.")
+    fun unlockLockedNotes(password: String): String = throw BackendError.Other("Locked pages are not available.")
 }
 
 interface PageEvents {
@@ -521,6 +526,9 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun createPageShareLink(pageId: String): String = call { current().createPageShareLink(pageId).url }
     override fun deletePageShareLink(pageId: String) = call { current().deletePageShareLink(pageId) }
     override fun pageVersions(pageId: String): List<com.notivelo.core.PageVersion> = call { current().pageVersions(pageId) }
+    override fun lockPage(pageId: String) = call { current().lockPage(pageId) }
+    override fun removePageLock(pageId: String, password: String) = call { current().removePageLock(pageId, password) }
+    override fun unlockLockedNotes(password: String): String = call { current().unlockLockedNotes(password) }
 }
 
 private class CorePageHandle(private val page: LivePage, private val core: Core, private val pageId: String) : PageHandle {
