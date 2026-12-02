@@ -1,0 +1,250 @@
+package com.notivelo.app
+
+import com.notivelo.app.data.AppViewModel
+import com.notivelo.app.data.Backend
+import com.notivelo.app.data.BackendError
+import com.notivelo.app.data.TreeIndex
+import com.notivelo.app.ui.pages.NodeKind
+import com.notivelo.app.ui.pages.TreeDialog
+import com.notivelo.app.ui.pages.TreeRules
+import com.notivelo.core.NewNotebook
+import com.notivelo.core.Tree
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.resetMain
+import kotlinx.coroutines.test.setMain
+import org.junit.After
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Before
+import org.junit.Test
+
+/** Keeps a tree in memory and edits it as the server would (enough to see the app read it back). */
+class TreeBackend(val base: FakeBackend = FakeBackend()) : Backend by base {
+    val calls = mutableListOf<String>()
+    var fail: BackendError? = null
+    private var next = 1
+
+    private fun tree(): Tree = base.trees["w1"]!!
+    private fun put(t: Tree) { base.trees = base.trees + ("w1" to t) }
+    private fun check(call: String) {
+        calls += call
+        fail?.let { throw it }
+    }
+
+    override fun createNotebook(workspaceId: String, name: String, color: String?, visibility: String?): NewNotebook {
+        check("createNotebook:$name")
+        val id = "nb${next++}"
+        val sid = "s${next++}"
+        put(tree().copy(notebooks = tree().notebooks + notebook(id, name), sections = tree().sections + section(sid, id, "General")))
+        return NewNotebook(id, sid)
+    }
+
+    override fun createSection(notebookId: String, name: String, parentId: String?, color: String?): String {
+        check("createSection:$notebookId:$parentId:$name")
+        val id = "s${next++}"
+        put(tree().copy(sections = tree().sections + section(id, notebookId, name, parent = parentId)))
+        return id
+    }
+
+    override fun createPage(sectionId: String, title: String?): String {
+        check("createPage:$sectionId:${title ?: "-"}")
+        val id = "p${next++}"
+        put(tree().copy(pages = tree().pages + page(id, sectionId, title ?: "")))
+        return id
+    }
+
+    override fun renameSection(sectionId: String, name: String) {
+        check("renameSection:$sectionId:$name")
+        put(tree().copy(sections = tree().sections.map { if (it.id == sectionId) it.copy(name = name) else it }))
+    }
+
+    override fun renamePage(pageId: String, title: String) {
+        check("renamePage:$pageId:$title")
+        put(tree().copy(pages = tree().pages.map { if (it.id == pageId) it.copy(title = title) else it }))
+    }
+
+    override fun deletePage(pageId: String) {
+        check("deletePage:$pageId")
+        put(tree().copy(pages = tree().pages.filter { it.id != pageId }))
+    }
+
+    override fun copyPage(pageId: String, sectionId: String?): String {
+        check("copyPage:$pageId:$sectionId")
+        val id = "p${next++}"
+        val src = tree().pages.first { it.id == pageId }
+        put(tree().copy(pages = tree().pages + src.copy(id = id, sectionId = sectionId ?: src.sectionId, title = src.title + " (copy)")))
+        return id
+    }
+
+    override fun movePage(pageId: String, sectionId: String?, index: Int?) {
+        check("movePage:$pageId:$sectionId")
+        put(tree().copy(pages = tree().pages.map { if (it.id == pageId) it.copy(sectionId = sectionId ?: it.sectionId) else it }))
+    }
+
+    override fun moveSection(sectionId: String, notebookId: String, parentId: String?, index: Int?) {
+        check("moveSection:$sectionId:$notebookId:$parentId")
+        put(tree().copy(sections = tree().sections.map { if (it.id == sectionId) it.copy(notebookId = notebookId, parentId = parentId) else it }))
+    }
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class TreeEditsTest {
+    private val dispatcher = UnconfinedTestDispatcher()
+    private lateinit var backend: TreeBackend
+
+    private val tree = Tree(
+        notebooks = listOf(notebook("n1", "Work", 0.0), notebook("n2", "Home", 1.0)),
+        sections = listOf(
+            section("s1", "n1", "Inbox"),
+            section("s2", "n1", "Projects", position = 1.0),
+            section("s3", "n1", "Q4", parent = "s2"),
+            section("s4", "n1", "Deep", parent = "s3"),
+            section("s5", "n2", "Chores"),
+        ),
+        pages = listOf(page("p1", "s1", "Hello"), page("p2", "s1", "")),
+    )
+
+    @Before
+    fun setUp() {
+        Dispatchers.setMain(dispatcher)
+        backend = TreeBackend()
+        backend.base.trees = mapOf("w1" to tree)
+    }
+
+    @After
+    fun tearDown() = Dispatchers.resetMain()
+
+    private fun model() = AppViewModel(backend, MemoryStore(refreshToken = "t"), dispatcher)
+
+    @Test
+    fun namesAreOneToHundredCharactersExceptPageTitles() {
+        assertFalse(TreeRules.nameOk(NodeKind.Section, "  "))
+        assertTrue(TreeRules.nameOk(NodeKind.Section, " Plans "))
+        assertFalse(TreeRules.nameOk(NodeKind.Notebook, "x".repeat(101)))
+        assertTrue(TreeRules.nameOk(NodeKind.Page, ""))
+        assertFalse(TreeRules.nameOk(NodeKind.Page, "x".repeat(301)))
+    }
+
+    @Test
+    fun sectionsNestThreeLevels() {
+        val index = TreeIndex(tree)
+        assertEquals(1, TreeRules.sectionDepth(index, index.section("s1")!!))
+        assertEquals(3, TreeRules.sectionDepth(index, index.section("s4")!!))
+        assertTrue(TreeRules.canAddSubsection(index, index.section("s2")!!))
+        assertTrue(TreeRules.canAddSubsection(index, index.section("s3")!!))
+        assertFalse(TreeRules.canAddSubsection(index, index.section("s4")!!))
+    }
+
+    @Test
+    fun aSectionCannotMoveIntoItselfOrPastThreeLevels() {
+        val index = TreeIndex(tree)
+        val t = TreeRules.targets(index, NodeKind.Section, "s2")
+        // Its own subtree is not offered; the other notebook is.
+        assertTrue(t.none { it.sectionId == "s2" || it.sectionId == "s3" || it.sectionId == "s4" })
+        assertTrue(t.any { it.notebookId == "n2" && it.sectionId == null })
+        // Projects holds Q4 > Deep (two levels below it), so it fits only at the top of a notebook, under no section.
+        assertFalse(t.first { it.sectionId == "s1" }.enabled)
+        assertFalse(t.first { it.sectionId == "s5" }.enabled)
+    }
+
+    @Test
+    fun aLeafSectionCanGoUnderASecondLevelSection() {
+        val index = TreeIndex(tree)
+        val t = TreeRules.targets(index, NodeKind.Section, "s5")
+        assertTrue(t.first { it.sectionId == "s1" }.enabled)
+        assertTrue(t.first { it.sectionId == "s2" }.enabled)
+        // Under Q4 (depth 2) it would sit at 3: allowed; under Deep (depth 3) it would sit at 4: not.
+        assertTrue(t.first { it.sectionId == "s3" }.enabled)
+        assertFalse(t.first { it.sectionId == "s4" }.enabled)
+    }
+
+    @Test
+    fun aPageGoesIntoAnySection() {
+        val t = TreeRules.targets(TreeIndex(tree), NodeKind.Page, "p1")
+        assertEquals(5, t.size)
+        assertTrue(t.all { it.enabled })
+    }
+
+    @Test
+    fun creatingAPageOpensIt() {
+        val m = model()
+        m.pages.newPage("s1")
+        assertEquals(listOf("createPage:s1:-"), backend.calls)
+        assertEquals(3, m.state.value.tree!!.pages.size)
+        assertEquals(m.state.value.tree!!.pages.last().id, m.state.value.pageId)
+        assertNull(m.state.value.pages.dialog)
+    }
+
+    @Test
+    fun creatingASectionOrNotebookOpensIt() {
+        val m = model()
+        m.pages.create(NodeKind.Section, "n1", "s1", "  Plans ")
+        assertEquals("createSection:n1:s1:Plans", backend.calls.last())
+        assertEquals(m.state.value.tree!!.sections.last().id, m.state.value.sectionId)
+        m.pages.create(NodeKind.Notebook, null, null, "Ideas")
+        assertEquals("createNotebook:Ideas", backend.calls.last())
+        assertEquals(m.state.value.tree!!.notebooks.last().id, m.state.value.notebookId)
+    }
+
+    @Test
+    fun aBlankNameIsNeverSent() {
+        val m = model()
+        m.pages.create(NodeKind.Section, "n1", null, "   ")
+        m.pages.create(NodeKind.Notebook, null, null, "")
+        assertTrue(backend.calls.isEmpty())
+    }
+
+    @Test
+    fun renamingChangesTheTree() {
+        val m = model()
+        m.pages.open(TreeDialog.Rename(NodeKind.Page, "p1"))
+        m.pages.rename(NodeKind.Page, "p1", " New title ")
+        assertEquals("New title", m.state.value.tree!!.pages.first { it.id == "p1" }.title)
+        assertNull(m.state.value.pages.dialog)
+    }
+
+    @Test
+    fun deletingTheOpenPageClosesItAndSaysTrash() {
+        val m = model()
+        m.openPage("p1")
+        m.pages.delete(NodeKind.Page, "p1")
+        assertNull(m.state.value.pageId)
+        assertEquals("Hello moved to the Trash", m.state.value.notice)
+        assertTrue(m.state.value.tree!!.pages.none { it.id == "p1" })
+    }
+
+    @Test
+    fun duplicatingAndMovingPages() {
+        val m = model()
+        m.pages.duplicate(NodeKind.Page, "p1")
+        assertTrue(m.state.value.tree!!.pages.any { it.title == "Hello (copy)" })
+        m.pages.movePage("p1", "s5")
+        assertEquals("s5", m.state.value.tree!!.pages.first { it.id == "p1" }.sectionId)
+        m.pages.moveSection("s5", "n1", "s1")
+        assertEquals("s1", m.state.value.tree!!.sections.first { it.id == "s5" }.parentId)
+    }
+
+    @Test
+    fun aRefusedWriteKeepsTheDialogOpenWithTheReason() {
+        val m = model()
+        m.pages.open(TreeDialog.Rename(NodeKind.Section, "s1"))
+        backend.fail = BackendError.Other("Name is too long")
+        m.pages.rename(NodeKind.Section, "s1", "x")
+        assertEquals("Name is too long", m.state.value.pages.error)
+        assertTrue(m.state.value.pages.dialog is TreeDialog.Rename)
+        assertFalse(m.state.value.pages.busy)
+    }
+
+    @Test
+    fun anOfflineWriteSaysSo() {
+        val m = model()
+        m.pages.open(TreeDialog.Delete(NodeKind.Page, "p1"))
+        backend.fail = BackendError.Offline("offline")
+        m.pages.delete(NodeKind.Page, "p1")
+        assertEquals("Can't reach the server. Check your connection.", m.state.value.pages.error)
+    }
+}

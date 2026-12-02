@@ -1,0 +1,159 @@
+package com.notivelo.app.ui.pages
+
+import androidx.compose.runtime.Immutable
+import com.notivelo.app.data.TreeIndex
+import com.notivelo.core.Notebook
+import com.notivelo.core.PageMeta
+import com.notivelo.core.Section
+
+/** What a tree row stands for. */
+enum class NodeKind { Notebook, Section, Page }
+
+/** The tree dialogs and menus (one open at a time; [PagesState.dialog]). */
+sealed interface TreeDialog {
+    /** A row's options menu (the web's "Notebook options" / "Section options" / "Page options"). */
+    data class Menu(val kind: NodeKind, val id: String) : TreeDialog
+
+    /** Name a new notebook, section (in [notebookId], under [parentId] or at the top) or, with [kind] Page, a page in section [parentId]. */
+    data class Create(val kind: NodeKind, val notebookId: String?, val parentId: String?) : TreeDialog
+
+    data class Rename(val kind: NodeKind, val id: String) : TreeDialog
+
+    data class Delete(val kind: NodeKind, val id: String) : TreeDialog
+
+    /** The Move / Copy picker for a page or a section ([copy] picks the Copy tab). */
+    data class Move(val kind: NodeKind, val id: String, val copy: Boolean) : TreeDialog
+}
+
+/** Tree editing state: the open dialog, a call in flight and the last error (shown in the dialog). */
+@Immutable
+data class PagesState(
+    val dialog: TreeDialog? = null,
+    val busy: Boolean = false,
+    val error: String? = null,
+)
+
+/** The tree's writes (see [PagesController]); the look scenes and tests that do not edit use [NoPagesActions]. */
+interface PagesActions {
+    fun open(dialog: TreeDialog) {}
+    fun close() {}
+
+    /** Create a notebook, a section or a page and open it (see [TreeDialog.Create]); blank names are refused for notebooks and sections. */
+    fun create(kind: NodeKind, notebookId: String?, parentId: String?, name: String) {}
+
+    /** A new untitled page at the end of [sectionId], opened at once (the row's +, "New page"). */
+    fun newPage(sectionId: String) {}
+
+    fun rename(kind: NodeKind, id: String, name: String) {}
+
+    /** Delete to the Trash (pages, sections, notebooks; 60 days). */
+    fun delete(kind: NodeKind, id: String) {}
+
+    /** Duplicate a page or section next to the original ("(copy)"). */
+    fun duplicate(kind: NodeKind, id: String) {}
+
+    /** Move a page into [sectionId], or a section into notebook [notebookId] (under [parentSectionId] or at the top). */
+    fun movePage(id: String, sectionId: String) {}
+    fun moveSection(id: String, notebookId: String, parentSectionId: String?) {}
+    fun copyPage(id: String, sectionId: String) {}
+    fun copySection(id: String, notebookId: String) {}
+}
+
+object NoPagesActions : PagesActions
+
+/** Pure rules of the tree menus (tested in `TreeEditsTest`). */
+object TreeRules {
+    /** Sections nest up to 3 levels (the server refuses a 4th). */
+    const val MAX_SECTION_DEPTH = 3
+
+    fun sectionDepth(index: TreeIndex, section: Section): Int {
+        var depth = 1
+        var parent = index.parentOf(section)
+        while (parent != null && depth < 10) {
+            depth++
+            parent = index.parentOf(parent)
+        }
+        return depth
+    }
+
+    fun canAddSubsection(index: TreeIndex, section: Section) = sectionDepth(index, section) < MAX_SECTION_DEPTH
+
+    /** Notebook and section names are 1 to 100 characters after trimming; a page title may be empty (up to 300). */
+    fun nameOk(kind: NodeKind, name: String): Boolean {
+        val t = name.trim()
+        return when (kind) {
+            NodeKind.Page -> t.length <= 300
+            else -> t.isNotEmpty() && t.length <= 100
+        }
+    }
+
+    fun nameOf(index: TreeIndex, kind: NodeKind, id: String): String? = when (kind) {
+        NodeKind.Notebook -> index.notebook(id)?.name
+        NodeKind.Section -> index.section(id)?.name
+        NodeKind.Page -> index.page(id)?.title?.ifEmpty { "Untitled" }
+    }
+
+    fun noun(kind: NodeKind) = when (kind) {
+        NodeKind.Notebook -> "notebook"
+        NodeKind.Section -> "section"
+        NodeKind.Page -> "page"
+    }
+
+    /** The delete confirmation's text. */
+    fun deleteTitle(kind: NodeKind, name: String) = "Delete ${noun(kind)} \"$name\"?"
+
+    fun deleteBody(kind: NodeKind) = when (kind) {
+        NodeKind.Page -> "It moves to the Trash for 60 days. Its tasks stay in your task list."
+        NodeKind.Section -> "It moves to the Trash for 60 days with its subsections and pages. Its tasks stay in your task list."
+        NodeKind.Notebook -> "It moves to the Trash for 60 days with its sections and pages. Its tasks stay in your task list."
+    }
+
+    /** A place a page or section can go: a section row ("Notebook › Section › Sub") or a notebook row (sections only). */
+    @Immutable
+    data class Target(val notebookId: String, val sectionId: String?, val label: String, val depth: Int, val enabled: Boolean)
+
+    /**
+     * The destinations of the Move / Copy picker, in tree order. A page goes into any section. A section goes to a notebook's top
+     * level or under a section that is not itself, inside itself or already at the deepest level (its own subtree adds levels).
+     */
+    fun targets(index: TreeIndex, kind: NodeKind, id: String): List<Target> {
+        val out = mutableListOf<Target>()
+        val moving = if (kind == NodeKind.Section) index.section(id) else null
+        val height = moving?.let { subtreeHeight(index, it) } ?: 0
+        fun walk(nb: Notebook, parent: Section, depth: Int) {
+            val self = moving != null && (parent.id == moving.id || isInside(index, parent, moving))
+            if (!self) {
+                // A section placed under [parent] sits at depth + 1 and its own subsections below that.
+                val ok = kind == NodeKind.Page || depth + 1 + height <= MAX_SECTION_DEPTH
+                out += Target(nb.id, parent.id, parent.name, depth, ok)
+                for (c in index.sections(parent)) walk(nb, c, depth + 1)
+            }
+        }
+        for (nb in index.notebooks) {
+            if (kind == NodeKind.Section) out += Target(nb.id, null, nb.name, 0, true)
+            for (s in index.sections(nb)) walk(nb, s, 1)
+        }
+        return out
+    }
+
+    /** Levels a section brings with it: 0 for a leaf. */
+    fun subtreeHeight(index: TreeIndex, s: Section): Int = (index.sections(s).maxOfOrNull { subtreeHeight(index, it) + 1 }) ?: 0
+
+    /** Whether [s] sits somewhere below [ancestor]. */
+    fun isInside(index: TreeIndex, s: Section, ancestor: Section): Boolean {
+        var p = index.parentOf(s)
+        var n = 0
+        while (p != null && n++ < 10) {
+            if (p.id == ancestor.id) return true
+            p = index.parentOf(p)
+        }
+        return false
+    }
+
+    /** "Notebook › Section" path of a page (the Move dialog's "from"). */
+    fun path(index: TreeIndex, page: PageMeta): String {
+        val s = index.section(page.sectionId) ?: return ""
+        val nb: Notebook? = index.notebookOf(s)
+        return listOfNotNull(nb?.name, s.name).joinToString(" › ")
+    }
+}

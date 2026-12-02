@@ -1,6 +1,9 @@
 package com.notivelo.app.ui
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -33,6 +36,17 @@ import com.notivelo.app.look.pal
 import com.notivelo.core.Notebook
 import com.notivelo.core.PageMeta
 import com.notivelo.core.Section
+import com.notivelo.app.edit.LocalPageActions
+import com.notivelo.app.ui.pages.NodeKind
+import com.notivelo.app.ui.pages.TreeDialog
+
+/** A tap that opens the row; a long press (or a right-click) opens the row's options menu (LOOK.md 2.4: long-press = context menu). */
+@OptIn(ExperimentalFoundationApi::class)
+@Composable
+private fun Modifier.rowTap(onClick: () -> Unit, onMenu: () -> Unit): Modifier {
+    val source = remember { MutableInteractionSource() }
+    return combinedClickable(interactionSource = source, indication = null, onClick = onClick, onLongClick = onMenu)
+}
 
 /** Row sizes of the sections tree (LOOK.md 4.3): the phone drawer's are bigger and always show the row actions. */
 class TreeMetrics(
@@ -87,6 +101,7 @@ private fun SectionNode(
     onNotYet: (String) -> Unit,
 ) {
     val p = pal()
+    val pages = LocalPageActions.current.pages
     val children = index.sections(section)
     val pages = index.pages(section)
     val isCollapsed = collapsed[section.id] == true
@@ -97,7 +112,7 @@ private fun SectionNode(
             .fillMaxWidth()
             .height(metrics.sectionHeight)
             .background(if (selected) p.bgActive else Color.Transparent, RoundedCornerShape(6.dp))
-            .tappable { onSection(section) }
+            .rowTap({ onSection(section) }) { pages.open(TreeDialog.Menu(NodeKind.Section, section.id)) }
             .padding(start = (6 + 14 * depth).dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -118,9 +133,9 @@ private fun SectionNode(
             weight = if (selected) 600 else 400,
         )
         if (metrics.actions) {
-            RowAction(Ic.plus, 15.dp) { onNotYet("New page") }
+            RowAction(Ic.plus, 15.dp) { pages.newPage(section.id) }
             Spacer(Modifier.width(13.dp))
-            RowAction(Ic.ellipsis, 15.dp) { onNotYet("Section options") }
+            RowAction(Ic.ellipsis, 15.dp) { pages.open(TreeDialog.Menu(NodeKind.Section, section.id)) }
             Spacer(Modifier.width(11.dp))
         }
     }
@@ -140,7 +155,7 @@ private fun SectionNode(
                     PageRow(page, depth, page.id == selectedPageId, taskCounts[page.id] ?: 0, metrics, { onPage(page) }, onNotYet)
                 }
                 if (leaf) {
-                    NewPageRow(depth, metrics) { onNotYet("New page") }
+                    NewPageRow(depth, metrics) { pages.newPage(section.id) }
                 }
             }
         }
@@ -166,12 +181,13 @@ fun PageRow(
     onNotYet: (String) -> Unit,
 ) {
     val p = pal()
+    val pages = LocalPageActions.current.pages
     Row(
         Modifier
             .fillMaxWidth()
             .height(metrics.pageHeight)
             .background(if (selected) p.bgActive else Color.Transparent, RoundedCornerShape(6.dp))
-            .tappable(onClick)
+            .rowTap(onClick) { pages.open(TreeDialog.Menu(NodeKind.Page, page.id)) }
             .padding(start = (6 + 14 * (depth + 1) + 20).dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -201,7 +217,7 @@ fun PageRow(
             }
         }
         if (metrics.actions) {
-            RowAction(Ic.ellipsis, 15.dp) { onNotYet("Page options") }
+            RowAction(Ic.ellipsis, 15.dp) { pages.open(TreeDialog.Menu(NodeKind.Page, page.id)) }
             Spacer(Modifier.width(11.dp))
         }
     }

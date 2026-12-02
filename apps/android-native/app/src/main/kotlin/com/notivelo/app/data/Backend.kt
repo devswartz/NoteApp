@@ -201,6 +201,20 @@ interface Backend {
 
     // Feedback
     fun sendFeedback(message: String, page: String?, clientVersion: String, platform: String): Boolean = throw BackendError.Other("Feedback is not available.")
+
+    // Tree edits (ui/pages): create, rename, delete to Trash, move, copy. Writes refresh the core's tree; the app reads it again with [tree].
+    fun createNotebook(workspaceId: String, name: String, color: String?, visibility: String?): com.notivelo.core.NewNotebook = throw BackendError.Other("Creating a notebook is not available.")
+    fun renameNotebook(notebookId: String, name: String): Unit = throw BackendError.Other("Renaming is not available.")
+    fun deleteNotebook(notebookId: String): Unit = throw BackendError.Other("Deleting is not available.")
+    fun createSection(notebookId: String, name: String, parentId: String?, color: String?): String = throw BackendError.Other("Creating a section is not available.")
+    fun renameSection(sectionId: String, name: String): Unit = throw BackendError.Other("Renaming is not available.")
+    fun deleteSection(sectionId: String): Unit = throw BackendError.Other("Deleting is not available.")
+    fun moveSection(sectionId: String, notebookId: String, parentId: String?, index: Int?): Unit = throw BackendError.Other("Moving is not available.")
+    fun copySection(sectionId: String, notebookId: String?): String = throw BackendError.Other("Copying is not available.")
+    fun createPage(sectionId: String, title: String?): String = throw BackendError.Other("Creating a page is not available.")
+    fun deletePage(pageId: String): Unit = throw BackendError.Other("Deleting is not available.")
+    fun movePage(pageId: String, sectionId: String?, index: Int?): Unit = throw BackendError.Other("Moving is not available.")
+    fun copyPage(pageId: String, sectionId: String?): String = throw BackendError.Other("Copying is not available.")
 }
 
 interface PageEvents {
@@ -466,6 +480,19 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun activity(workspaceId: String, limit: UInt?, before: Long?): List<com.notivelo.core.ActivityEntry> = call { current().activity(workspaceId, limit, before) }
 
     override fun sendFeedback(message: String, page: String?, clientVersion: String, platform: String): Boolean = call { current().sendFeedback(message, page, clientVersion, platform).delivered }
+
+    override fun createNotebook(workspaceId: String, name: String, color: String?, visibility: String?): com.notivelo.core.NewNotebook = call { current().createNotebook(workspaceId, name, color, visibility) }
+    override fun renameNotebook(notebookId: String, name: String) = call { current().renameNotebook(notebookId, name) }
+    override fun deleteNotebook(notebookId: String) = call { current().deleteNotebook(notebookId); Unit }
+    override fun createSection(notebookId: String, name: String, parentId: String?, color: String?): String = call { current().createSection(notebookId, name, parentId, color) }
+    override fun renameSection(sectionId: String, name: String) = call { current().renameSection(sectionId, name) }
+    override fun deleteSection(sectionId: String) = call { current().deleteSection(sectionId); Unit }
+    override fun moveSection(sectionId: String, notebookId: String, parentId: String?, index: Int?) = call { current().moveSection(sectionId, notebookId, parentId, index?.toUInt()); Unit }
+    override fun copySection(sectionId: String, notebookId: String?): String = call { current().copySection(sectionId, notebookId, null) }
+    override fun createPage(sectionId: String, title: String?): String = call { current().createPage(sectionId, title) }
+    override fun deletePage(pageId: String) = call { current().deletePage(pageId); Unit }
+    override fun movePage(pageId: String, sectionId: String?, index: Int?) = call { current().movePage(pageId, sectionId, index?.toUInt()); Unit }
+    override fun copyPage(pageId: String, sectionId: String?): String = call { current().copyPage(pageId, sectionId, null) }
 }
 
 private class CorePageHandle(private val page: LivePage, private val core: Core, private val pageId: String) : PageHandle {

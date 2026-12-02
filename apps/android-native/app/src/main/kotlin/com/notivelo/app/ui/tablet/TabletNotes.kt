@@ -73,7 +73,7 @@ fun TabletSidebar(state: AppState, index: TreeIndex?, actions: ShellActions, onN
                 }
                 Row(Modifier.padding(start = 18.dp, top = 2.dp)) {
                     WText("No notebooks yet. ", 12.5f, p.textMuted)
-                    WText("Create one", 12.5f, p.accent, Modifier.tappable { onNotYet("New notebook") }, weight = 500)
+                    WText("Create one", 12.5f, p.accent, Modifier.tappable { actions.pages.open(com.notivelo.app.ui.pages.TreeDialog.Create(com.notivelo.app.ui.pages.NodeKind.Notebook, null, null)) }, weight = 500)
                 }
             } else {
                 NotebookHead(index, notebook, actions, onNotYet)
@@ -90,7 +90,7 @@ fun TabletSidebar(state: AppState, index: TreeIndex?, actions: ShellActions, onN
                 Spacer(Modifier.height(12.dp))
                 Row(Modifier.fillMaxWidth().height(26.dp).padding(start = 18.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     WText("SECTIONS", 11.5f, p.textMuted, Modifier.weight(1f), weight = 600, tracking = 0.04f)
-                    Box(Modifier.size(24.dp).tappable { onNotYet("New section") }, contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(24.dp).tappable { notebook?.let { actions.pages.open(com.notivelo.app.ui.pages.TreeDialog.Create(com.notivelo.app.ui.pages.NodeKind.Section, it.id, null)) } }, contentAlignment = Alignment.Center) {
                         LIcon(Ic.plus, 15.dp, p.text2)
                     }
                 }
@@ -140,7 +140,7 @@ private fun NotebookHead(index: TreeIndex, notebook: Notebook, actions: ShellAct
             }
         }
         Spacer(Modifier.width(6.dp))
-        Box(Modifier.size(24.dp).tappable { onNotYet("Notebook options") }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(24.dp).tappable { actions.pages.open(com.notivelo.app.ui.pages.TreeDialog.Menu(com.notivelo.app.ui.pages.NodeKind.Notebook, notebook.id)) }, contentAlignment = Alignment.Center) {
             LIcon(Ic.ellipsis, 15.dp, p.text2)
         }
     }

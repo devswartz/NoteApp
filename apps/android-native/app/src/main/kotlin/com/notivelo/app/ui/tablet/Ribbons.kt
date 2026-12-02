@@ -119,10 +119,13 @@ private fun RbButton(icon: Int, m: RibbonMetrics, enabled: Boolean = true, press
 @Composable
 private fun NotesRibbon(m: RibbonMetrics, index: TreeIndex?, state: AppState, onNotYet: (String) -> Unit) {
     val hasNotebook = index?.notebooks?.isNotEmpty() == true && state.notebookId != null
-    RbButton(Ic.filePlus, m, hasNotebook) { onNotYet("New page") }
+    val pages = com.notivelo.app.edit.LocalPageActions.current.pages
+    val notebook = index?.resolveNotebook(state.notebookId)
+    val section = state.sectionId ?: notebook?.let { nb -> index?.sections(nb)?.firstOrNull()?.id }
+    RbButton(Ic.filePlus, m, hasNotebook && section != null) { section?.let { pages.newPage(it) } }
     RbButton(Ic.layoutTemplate, m, hasNotebook, caret = true) { onNotYet("Page templates") }
-    RbButton(Ic.folderPlus, m, hasNotebook) { onNotYet("New section") }
-    RbButton(Ic.bookPlus, m) { onNotYet("New notebook") }
+    RbButton(Ic.folderPlus, m, hasNotebook) { notebook?.let { pages.open(com.notivelo.app.ui.pages.TreeDialog.Create(com.notivelo.app.ui.pages.NodeKind.Section, it.id, null)) } }
+    RbButton(Ic.bookPlus, m) { pages.open(com.notivelo.app.ui.pages.TreeDialog.Create(com.notivelo.app.ui.pages.NodeKind.Notebook, null, null)) }
     RbSeparator(m)
     RbButton(Ic.upload, m, caret = true) { onNotYet("Import") }
 }
