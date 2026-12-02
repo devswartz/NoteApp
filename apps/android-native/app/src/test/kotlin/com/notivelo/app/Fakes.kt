@@ -92,6 +92,38 @@ class FakeBackend : Backend {
 
     override fun tasks(workspaceId: String): List<Task> = tasks
 
+    // Page title and icon (b3 editor): the server keeps what it is given.
+    val pageMetaCalls = mutableListOf<String>()
+    var failPageMeta: BackendError? = null
+
+    private fun changePage(pageId: String, change: (com.notivelo.core.PageMeta) -> com.notivelo.core.PageMeta) {
+        trees = trees.mapValues { (_, t) -> t.copy(pages = t.pages.map { if (it.id == pageId) change(it) else it }) }
+    }
+
+    override fun renamePage(pageId: String, title: String) {
+        pageMetaCalls += "rename $pageId $title"
+        failPageMeta?.let { throw it }
+        changePage(pageId) { it.copy(title = title) }
+    }
+
+    var templates = listOf<com.notivelo.core.TemplateInfo>()
+    var backlinks = listOf<com.notivelo.core.BacklinkInfo>()
+
+    override fun backlinks(pageId: String): List<com.notivelo.core.BacklinkInfo> = backlinks
+
+    override fun templates(workspaceId: String): List<com.notivelo.core.TemplateInfo> = templates
+
+    override fun useTemplate(templateId: String, pageId: String): com.notivelo.core.TemplateContent {
+        pageMetaCalls += "use $templateId $pageId"
+        return com.notivelo.core.TemplateContent("Weekly {date}", "🗓️", "canvas", "{\"type\":\"doc\",\"content\":[]}", emptyList(), templateId)
+    }
+
+    override fun setPageIcon(pageId: String, icon: String?) {
+        pageMetaCalls += "icon $pageId $icon"
+        failPageMeta?.let { throw it }
+        changePage(pageId) { it.copy(icon = icon) }
+    }
+
     var failSetDone: BackendError? = null
     val doneCalls = mutableListOf<Pair<String, Boolean>>()
 
@@ -196,6 +228,36 @@ class FakeBackend : Backend {
 
             override fun deleteEmptyBox(id: String) {
                 pageCalls += "delete $id"
+            }
+
+            override fun boxesJson(ids: List<String>): String {
+                failBox?.let { throw it }
+                pageCalls += "clip ${ids.joinToString(",")}"
+                return "{\"boxes\":[${ids.joinToString(",") { "\"$it\"" }}]}"
+            }
+
+            override fun pasteBoxes(json: String, x: Double?, y: Double?): List<String> {
+                failBox?.let { throw it }
+                pageCalls += "paste $json at ${x?.toInt()},${y?.toInt()}"
+                return listOf("p1")
+            }
+
+            override fun duplicateBoxes(ids: List<String>): List<String> {
+                pageCalls += "duplicate ${ids.joinToString(",")}"
+                return ids.map { "$it-copy" }
+            }
+
+            override fun deleteBoxWithContent(id: String) {
+                pageCalls += "remove $id"
+            }
+
+            override fun setPageSettings(color: String?, rules: String?) {
+                pageCalls += "settings $color $rules"
+            }
+
+            override fun insertTemplateContent(json: String, kind: String, date: String, time: String): List<String> {
+                pageCalls += "template $kind ${json.length > 20}"
+                return listOf("t1")
             }
 
             override fun addInkStroke(tool: Int, color: Long, width: Float, pressure: Boolean, samples: DoubleArray) {

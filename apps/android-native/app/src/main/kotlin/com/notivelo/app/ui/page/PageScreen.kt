@@ -140,15 +140,30 @@ fun PageScreen(
         }
         val editCtx = remember(view?.editing, choices, state.members, info, view?.rev) { EditContext(view?.editing, choices, state.members, info) }
         val ruled = BoxGeom.ruled(info?.settings?.rules)
+        // Selected boxes (BoxSelection.kt): per page; editing a box or a change that removes boxes updates it.
+        val selection = remember(meta.id) { BoxSelection() }
+        LaunchedEffect(info?.boxes) { selection.keepOnly(info?.boxes.orEmpty().map { it.id }.toSet()) }
+        LaunchedEffect(view?.editing?.boxId) { if (view?.editing != null) selection.clear() }
+        // "Start with a template, or just type" on a new, empty live page (Templates.kt).
+        val showPicker = drawOk && !meta.locked && info != null && PageTemplates.pageIsEmpty(info.boxes, info.content)
+        val picker: (@Composable () -> Unit)? = if (showPicker) {
+            { TemplatePicker(state.workspaceId, meta.sectionId, state.tree?.sections.orEmpty(), page, actions) }
+        } else {
+            null
+        }
         Box(Modifier.weight(1f).fillMaxWidth().background(page.bg)) {
-          CompositionLocalProvider(LocalEditContext provides editCtx) {
+          CompositionLocalProvider(LocalEditContext provides editCtx, LocalBoxSelection provides (if (drawOk && !state.preview) selection else null)) {
             when {
                 meta.locked -> Message("Locked pages open in the web app for now.", page)
                 view?.status == PageStatus.NoAccess -> Message("You no longer have access to this page.", page)
-                phone -> PhoneCanvas(meta, sub, PageLayout.withDefault(info?.boxes.orEmpty(), info?.content.orEmpty()), info?.content.orEmpty(), view?.ink.orEmpty(), info?.settings?.rules ?: "none", envTinted, scrollPx, view?.editing?.boxId, view?.info != null && !state.preview, inkNow, view?.rev ?: 0)
-                else -> TabletCanvas(meta, sub, PageLayout.withDefault(info?.boxes.orEmpty(), info?.content.orEmpty()), info?.content.orEmpty(), view?.ink.orEmpty(), info?.settings?.rules ?: "none", envTinted, scrollPx, ruled, view?.rev ?: 0, inkNow)
+                phone -> PhoneCanvas(meta, sub, PageLayout.withDefault(info?.boxes.orEmpty(), info?.content.orEmpty()), info?.content.orEmpty(), view?.ink.orEmpty(), info?.settings?.rules ?: "none", envTinted, scrollPx, view?.editing?.boxId, view?.info != null && !state.preview, inkNow, view?.rev ?: 0, picker)
+                else -> TabletCanvas(meta, sub, PageLayout.withDefault(info?.boxes.orEmpty(), info?.content.orEmpty()), info?.content.orEmpty(), view?.ink.orEmpty(), info?.settings?.rules ?: "none", envTinted, scrollPx, ruled, view?.rev ?: 0, inkNow, picker)
             }
           }
+        }
+        // "Linked from N pages" (Backlinks.kt): live pages only.
+        if (drawOk && !meta.locked) {
+            BacklinksBar(meta.id, state.tree?.pages?.maxOfOrNull { it.updatedAt } ?: "", page, actions)
         }
     }
 }
@@ -240,28 +255,55 @@ private fun IconWithBadge(icon: Int, badge: Int, p: Palette) {
 private fun PageHeader(meta: PageMeta, sub: String, p: Palette, phone: Boolean, modifier: Modifier = Modifier) {
     val icon = meta.icon?.takeIf { it.isNotEmpty() }
     val titleSize = if (phone) 28f else 36f
+    // A live page (the box selection is offered only there) lets you rename it and change its icon (PageTitle.kt).
+    val editable = LocalBoxSelection.current != null && !meta.locked
+    val actions = LocalPageActions.current
+    var titleFocused by remember { mutableStateOf(false) }
+    var picker by remember { mutableStateOf(false) }
+    val density = LocalDensity.current
     Column(modifier) {
-        if (icon != null) {
-            val size = if (phone) 44f else 56f
-            Box(Modifier.height((size * 1.1f + 4f).dp), contentAlignment = Alignment.TopStart) {
-                Text(icon, fontSize = size.sp, lineHeight = (size * 1.1f).sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
-            }
-        } else {
-            Row(Modifier.height((if (phone) 44 else 28).dp), verticalAlignment = Alignment.CenterVertically) {
-                if (phone) {
-                    LIcon(Ic.faceSlightlySmilingPlus, 15.dp, p.textMuted)
-                    Spacer(Modifier.width(8.dp))
-                    WText("Add icon", 13f, p.textMuted, weight = 500, lineHeight = 1.3f)
+        Box {
+            if (icon != null) {
+                val size = if (phone) 44f else 56f
+                Box(
+                    Modifier.height((size * 1.1f + 4f).dp).then(if (editable) Modifier.tappable { picker = !picker } else Modifier).testTag("page-icon"),
+                    contentAlignment = Alignment.TopStart,
+                ) {
+                    Text(icon, fontSize = size.sp, lineHeight = (size * 1.1f).sp, maxLines = 1, softWrap = false, overflow = TextOverflow.Clip)
                 }
+            } else {
+                // "Add icon": always on phones; on tablets (no hover) while the title is being edited.
+                val showAdd = phone || (editable && (titleFocused || picker))
+                Row(
+                    Modifier.height((if (phone) 44 else 28).dp).then(if (editable) Modifier.tappable { picker = !picker } else Modifier).testTag("page-add-icon"),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (showAdd) {
+                        LIcon(Ic.faceSlightlySmilingPlus, 15.dp, p.textMuted)
+                        Spacer(Modifier.width(8.dp))
+                        WText("Add icon", 13f, p.textMuted, weight = 500, lineHeight = 1.3f)
+                    }
+                }
+            }
+            if (editable && picker) {
+                val y = with(density) { ((if (icon != null) (if (phone) 44f else 56f) * 1.1f + 4f else if (phone) 44f else 28f) + 6f).dp.roundToPx() }
+                IconPickerPopup(y, icon != null, p, phone, { chosen ->
+                    picker = false
+                    actions.setPageIcon(meta.id, chosen)
+                }, { picker = false })
             }
         }
         Spacer(Modifier.height(4.dp))
-        Text(
-            text = meta.title.ifEmpty { "Untitled" },
-            color = if (meta.title.isEmpty()) p.borderStrong else p.text,
-            style = WebType.style(titleSize, 700, 1.2f, -0.025f),
-            modifier = Modifier.heightIn(min = (titleSize * 1.2f).dp),
-        )
+        if (editable) {
+            PageTitleField(meta.title, titleSize, p, { t -> actions.renamePage(meta.id, t) }, { f -> titleFocused = f })
+        } else {
+            Text(
+                text = meta.title.ifEmpty { "Untitled" },
+                color = if (meta.title.isEmpty()) p.borderStrong else p.text,
+                style = WebType.style(titleSize, 700, 1.2f, -0.025f),
+                modifier = Modifier.heightIn(min = (titleSize * 1.2f).dp),
+            )
+        }
         Spacer(Modifier.height(6.dp))
         WText(sub, 12.5f, p.textMuted, Modifier.height(18.75.dp), lineHeight = 1.5f)
     }
@@ -273,6 +315,7 @@ private fun PageHeader(meta: PageMeta, sub: String, p: Palette, phone: Boolean, 
 private fun TabletCanvas(
     meta: PageMeta, sub: String, boxes: List<com.notivelo.core.PageBox>, content: List<BoxContent>,
     ink: List<InkShape>, rules: String, env: PageEnv, scrollPx: Int, ruled: Boolean, rev: Int, inkSettings: InkSettings,
+    picker: (@Composable () -> Unit)?,
 ) {
     val p = env.palette
     val liveInk = remember { InkLive() }
@@ -303,17 +346,36 @@ private fun TabletCanvas(
         val editingNow by rememberUpdatedState(editingId)
         val ruledNow by rememberUpdatedState(ruled)
         val drawingNow by rememberUpdatedState(inkSettings.open)
+        val selection = LocalBoxSelection.current
+        val selNow by rememberUpdatedState(selection)
         CanvasSurface(
             placed = placed, visibleW = visibleW, visibleH = visibleH, hasIcon = hasIcon, editingId = editingId,
             modifier = Modifier
+                .boxSelectionKeys(selection, actions)
                 .verticalScroll(scroll)
                 .horizontalScroll(h)
                 .pointerInput(Unit) {
-                    detectTapGestures { o ->
+                    detectTapGestures(
+                        onLongPress = { o ->
+                            // Empty canvas, long press: Paste / New text box here (the web's right-click menu).
+                            val sel = selNow
+                            val xDp = o.x / density1
+                            val yDp = o.y / density1
+                            if (sel != null && !drawingNow && yDp >= oy) {
+                                if (editingNow != null) actions.stopEditing()
+                                val (bx, by) = BoxGeom.atClick((xDp - PageLayout.ORIGIN_X).toDouble(), (yDp - oy).toDouble(), ruledNow)
+                                sel.longPressCanvas(bx, by, (o.x - h.value).toInt(), (o.y - scroll.value).toInt())
+                            }
+                        },
+                    ) { o ->
                         // Empty canvas: a first tap ends editing; otherwise a box is made there (the web's click-to-create).
                         val xDp = o.x / density1
                         val yDp = o.y / density1
-                        if (drawingNow) {
+                        val sel = selNow
+                        if (sel != null && sel.active) {
+                            // Boxes selected or a menu open: the tap only clears them.
+                            sel.clear()
+                        } else if (drawingNow) {
                             // A finger that does not draw: nothing is made (the bar stays open until a box is tapped).
                         } else if (editingNow != null || yDp < oy) {
                             actions.stopEditing()
@@ -332,7 +394,13 @@ private fun TabletCanvas(
                     drawLiveInk(liveInk, PageLayout.ORIGIN_X, oy, p.text)
                 },
             header = {
-                PageHeader(meta, sub, p, false, Modifier.width((visibleW - (PageLayout.ORIGIN_X + PageLayout.BOX_PAD_X).dp - 40.dp).coerceAtLeast(100.dp)))
+                Column {
+                    PageHeader(meta, sub, p, false, Modifier.width((visibleW - (PageLayout.ORIGIN_X + PageLayout.BOX_PAD_X).dp - 40.dp).coerceAtLeast(100.dp)))
+                    if (picker != null) {
+                        Spacer(Modifier.height(28.dp))
+                        picker()
+                    }
+                }
             },
             box = { b ->
                 val live = editingId == b.id
@@ -349,6 +417,10 @@ private fun TabletCanvas(
                 BoxView(b.id, byId[b.id], env, Modifier.width(b.width.dp + if (live) BoxGeom.FRAME_END.dp else 0.dp), hooks)
             },
         )
+        val canvasMenu = selection?.menu as? BoxMenu.OnCanvas
+        if (selection != null && canvasMenu != null) {
+            ContextPopup(canvasMenu.x, canvasMenu.y, { selection.closeMenu() }) { CanvasMenuCard(canvasMenu, selection, actions, p) }
+        }
     }
 }
 
@@ -408,12 +480,41 @@ private fun BoxView(boxId: String, content: BoxContent?, env: PageEnv, modifier:
         if (frame == null) BoxEditor(editing, env, ec, modifier) else FramedEditor(editing, env, ec, frame, modifier)
         return
     }
-    val tap = Modifier.pointerInput(boxId) { detectTapGestures { o -> actions.startEditing(boxId, o.x, o.y) } }
-    Column(modifier.testTag("box-$boxId").then(tap).padding(horizontal = PageLayout.BOX_PAD_X.dp, vertical = PageLayout.BOX_PAD_Y.dp)) {
-        if (isBlank(nodes)) {
-            WText("Type '/' for commands…", env.body, p.textPlaceholder, lineHeight = 1.7f)
-        } else {
-            BlockList(nodes, env)
+    val sel = LocalBoxSelection.current
+    val selNow by rememberUpdatedState(sel)
+    val editingNow by rememberUpdatedState(ec.editing)
+    val tap = Modifier.pointerInput(boxId) {
+        detectTapGestures(
+            onLongPress = { o ->
+                val s = selNow
+                if (s != null && BoxSelection.selectable(boxId)) {
+                    if (editingNow != null) actions.stopEditing()
+                    s.longPressBox(boxId, o.x.toInt(), o.y.toInt())
+                }
+            },
+        ) { o ->
+            if (selNow?.tapBox(boxId) != true) actions.startEditing(boxId, o.x, o.y)
+        }
+    }
+    val selected = sel?.isSelected(boxId) == true
+    Box(modifier) {
+        Column(
+            Modifier
+                .fillMaxWidth()
+                .testTag("box-$boxId")
+                .then(if (selected) Modifier.border(2.dp, p.accent, RoundedCornerShape(6.dp)) else Modifier)
+                .then(tap)
+                .padding(horizontal = PageLayout.BOX_PAD_X.dp, vertical = PageLayout.BOX_PAD_Y.dp),
+        ) {
+            if (isBlank(nodes)) {
+                WText("Type '/' for commands…", env.body, p.textPlaceholder, lineHeight = 1.7f)
+            } else {
+                BlockList(nodes, env)
+            }
+        }
+        val m = sel?.menu
+        if (sel != null && m is BoxMenu.OnBox && m.boxId == boxId) {
+            ContextPopup(m.x, m.y, { sel.closeMenu() }) { BoxMenuCard(sel, actions, p, env.phone) }
         }
     }
 }
@@ -552,6 +653,7 @@ private fun DrawScope.drawInk(shapes: List<InkShape>, originX: Float, originY: F
 private fun PhoneCanvas(
     meta: PageMeta, sub: String, boxes: List<com.notivelo.core.PageBox>, content: List<BoxContent>,
     ink: List<InkShape>, rules: String, env: PageEnv, scrollPx: Int, editingId: String?, live: Boolean, inkSettings: InkSettings, rev: Int,
+    picker: (@Composable () -> Unit)?,
 ) {
     val p = env.palette
     val liveInk = remember { InkLive() }
@@ -589,6 +691,7 @@ private fun PhoneCanvas(
             Box(Modifier.padding(horizontal = 20.dp).fillMaxWidth().height(1.dp).background(p.border))
             Spacer(Modifier.height(5.dp))
         }
+        if (picker != null) Box(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) { picker() }
         // The web's stacked layout has no free placement: a box is added under the others.
         if (live) {
             Row(

@@ -88,6 +88,12 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     /** The bar's place and active state, or null when it is not shown (no selection, code block, focus lost). */
     var onBar: ((BarSpec?) -> Unit)? = null
 
+    /** The link editor was asked for (Ctrl+K, the bar's or the ribbon's Link): the host shows it; null closes it. */
+    var onLinkEditor: ((LinkRequest?) -> Unit)? = null
+
+    /** Open link in the link editor: the host opens the address. */
+    var onOpenLink: ((String) -> Unit)? = null
+
     private var barShown: BarSpec? = null
     private var barSig = ""
 
@@ -252,7 +258,8 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
                 fill.color = px(p.accent)
                 canvas.drawRect(cr.left - 0.75f * d, cr.top + 2f * d, cr.left + 0.75f * d, cr.bottom - 2f * d, fill)
             }
-            if (z > a) drawHandles(canvas, g, a, z)
+            val imgLine = selectedImageLine()
+            if (imgLine != null) drawImageHandle(canvas, imgLine) else if (z > a) drawHandles(canvas, g, a, z)
         }
         canvas.restore()
     }
@@ -293,7 +300,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
                     textPaint.textSize = 12f * d
                     textPaint.color = px(p.text2)
                     val base = b.top + 9f * d - textPaint.ascent() + (12f * 1.3f * d - (textPaint.descent() - textPaint.ascent())) / 2f
-                    c.drawText("Plain text", 14f * d, base, textPaint)
+                    c.drawText(codeHeaderLabel(b, g), 14f * d, base, textPaint)
                     textPaint.textAlign = Paint.Align.RIGHT
                     c.drawText("Copy", w - 14f * d, base, textPaint)
                 }
@@ -362,7 +369,9 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
                     val size = com.notivelo.app.media.MediaSizing.imageSize(
                         BoxLayoutBuilder.jsonNumber(json, "width"), BoxLayoutBuilder.jsonNumber(json, "height"), img.naturalW, img.naturalH, l.width / d,
                     )
-                    val rect = RectF(l.x, l.top, l.x + size.first * d, l.top + size.second * d)
+                    val rw = resizing?.takeIf { it.line == l.index }?.widthDp
+                    val shown = if (rw != null) ImageResize.size(rw, img.naturalW, img.naturalH) else size
+                    val rect = RectF(l.x, l.top, l.x + shown.first * d, l.top + shown.second * d)
                     c.save()
                     val clip = Path()
                     clip.addRoundRect(rect, 8f * d, 8f * d, Path.Direction.CW)
@@ -522,6 +531,10 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                if (isFocused && startImageResize(event.x, event.y)) {
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    return true
+                }
                 val h = if (isFocused || lookFocused) handleAt(event.x, event.y) else 0
                 if (h != 0) {
                     dragging = h
@@ -531,14 +544,28 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
                     return true
                 }
             }
-            MotionEvent.ACTION_MOVE -> if (dragging != 0) {
+            MotionEvent.ACTION_MOVE -> if (resizing != null) {
+                val r = resizing!!
+                resizing = ImageResize.Drag(r.line, r.pos, r.startDp, r.availDp, r.downX, ImageResize.width(r.startDp, (event.x - r.downX) / d, r.availDp), r.naturalW, r.naturalH)
+                invalidate()
+                return true
+            } else if (dragging != 0) {
                 val g = geo()
                 // The finger holds the drop, which hangs below the line: aim at the line above the finger.
                 val o = g.offsetAt(event.x - padX, event.y - padY - handleR - 4f * d)
                 input.setSelection(dragFixed, o)
                 return true
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (dragging != 0) {
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (resizing != null) {
+                val r = resizing!!
+                resizing = null
+                if (event.actionMasked == MotionEvent.ACTION_UP && r.widthDp != r.startDp) {
+                    val (n, a) = ImageResize.command(r.pos, r.widthDp, r.naturalW, r.naturalH)
+                    runFormat(n, a)
+                }
+                invalidate()
+                return true
+            } else if (dragging != 0) {
                 dragging = 0
                 showActionMode()
                 return true
@@ -547,10 +574,96 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         return gestures.onTouchEvent(event)
     }
 
+    // Image resize: a selected picture shows a corner handle; dragging it sets the width (one setImageWidth at the end) ----------
+
+    private var resizing: ImageResize.Drag? = null
+
+    /** The image line the selection is (a tapped picture is node-selected), if any. */
+    private fun selectedImageLine(): LineBox? {
+        if (input.selStart == input.selEnd) return null
+        return geo().lines.firstOrNull { it.layout == null && it.line.kind == "image" && it.start == input.selStart && it.end == input.selEnd }
+    }
+
+    /** The picture's rect (box px, no padding) and its natural size, once it is loaded. */
+    private fun imageRect(l: LineBox): Triple<RectF, Int, Int>? {
+        val json = l.line.attrsJson ?: return null
+        val img = env.media?.peek(BoxLayoutBuilder.jsonField(json, "src").orEmpty()) ?: return null
+        val size = com.notivelo.app.media.MediaSizing.imageSize(
+            BoxLayoutBuilder.jsonNumber(json, "width"), BoxLayoutBuilder.jsonNumber(json, "height"), img.naturalW, img.naturalH, l.width / d,
+        )
+        val rw = resizing?.takeIf { it.line == l.index }?.widthDp
+        val shown = if (rw != null) ImageResize.size(rw, img.naturalW, img.naturalH) else size
+        return Triple(RectF(l.x, l.top, l.x + shown.first * d, l.top + shown.second * d), img.naturalW, img.naturalH)
+    }
+
+    /** The web's selected image: a 2 dp accent outline and a corner handle (bottom right). */
+    private fun drawImageHandle(c: Canvas, l: LineBox) {
+        val (rect, _, _) = imageRect(l) ?: return
+        stroke.strokeWidth = 2f * d
+        stroke.color = px(env.palette.accent)
+        c.drawRoundRect(rect, 8f * d, 8f * d, stroke)
+        fill.style = Paint.Style.FILL
+        fill.color = px(env.palette.accent)
+        c.drawCircle(rect.right, rect.bottom, 7f * d, fill)
+        fill.color = px(env.palette.bg)
+        c.drawCircle(rect.right, rect.bottom, 3.5f * d, fill)
+    }
+
+    /** A touch on the selected picture's corner handle starts a resize. */
+    private fun startImageResize(x: Float, y: Float): Boolean {
+        val l = selectedImageLine() ?: return false
+        val (rect, nw, nh) = imageRect(l) ?: return false
+        if (hypot(x - padX - rect.right, y - padY - rect.bottom) > 24f * d) return false
+        val w = rect.width() / d
+        resizing = ImageResize.Drag(l.index, l.line.pos.toInt(), w, l.width / d, x, w, nw, nh)
+        return true
+    }
+
+    /** The code language the engine reports for the caret's code block (read after each change), and the language list. */
+    private var caretCodeLanguage: String? = null
+    private var codeLanguages: List<com.notivelo.core.CodeLanguage> = emptyList()
+
+    /** The code block header's words: the caret's block shows its language from the engine; others "Plain text" (no per-block field yet). */
+    private fun codeHeaderLabel(b: BlockBox, g: BoxGeometry): String {
+        val lang = caretCodeLanguage ?: return "Plain text"
+        val head = input.render.view.selection.head.toInt()
+        val first = g.lines.getOrNull(b.firstLine) ?: return "Plain text"
+        val last = g.lines.getOrNull(b.lastLine) ?: return "Plain text"
+        if (head < first.start || head > last.end) return "Plain text"
+        if (lang.isEmpty()) return "Plain text"
+        if (codeLanguages.isEmpty()) codeLanguages = input.engine.codeLanguages()
+        return CodeLang.name(lang, codeLanguages)
+    }
+
+    /** The code language menu was asked for (a tap on a code block's header): the host shows it at ([x], [y]) px in this view; null closes it. */
+    var onCodeLanguageMenu: ((CodeMenuRequest?) -> Unit)? = null
+
+    /** A tap on a code block's language (its header's left part, box px): the caret goes into the block and the menu opens. */
+    private fun codeHeaderAt(x: Float, y: Float): Boolean {
+        val cb = onCodeLanguageMenu ?: return false
+        val g = geo()
+        val bx = x - padX
+        val by = y - padY
+        val b = g.blocks.firstOrNull { it.kind == BlockKind.Code && by >= it.top && by <= it.top + 30f * d && bx <= 160f * d } ?: return false
+        val first = g.lines.getOrNull(b.firstLine) ?: return false
+        input.setSelection(first.start, first.start)
+        val lang = input.engine.codeLanguage() ?: return false
+        if (codeLanguages.isEmpty()) codeLanguages = input.engine.codeLanguages()
+        cb(CodeMenuRequest(lang, codeLanguages, (padX + 8f * d).roundToInt(), (b.top + padY + 30f * d).roundToInt()))
+        return true
+    }
+
+    /** The menu's pick: `setCodeLanguage` on the caret's block. */
+    fun pickCodeLanguage(id: String) {
+        onCodeLanguageMenu?.invoke(null)
+        CodeLang.command(id).let { (n, a) -> runFormat(n, a) }
+    }
+
     /** A tap: focus, put the caret there (an object line's tap selects the node), show the keyboard. */
     fun tapAt(x: Float, y: Float) {
         stopActionMode()
         if (!isFocused) requestFocus()
+        if (codeHeaderAt(x, y)) return
         placeCaretAt(x, y)
         openFileAt(x, y)
         showKeyboard()
@@ -734,6 +847,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
                 }
             }
             when (code) {
+                KeyEvent.KEYCODE_K -> if (!event.isShiftPressed && onLinkEditor != null) return openLinkEditor()
                 KeyEvent.KEYCODE_C -> return doCopy()
                 KeyEvent.KEYCODE_X -> return doCut()
                 KeyEvent.KEYCODE_V -> return doPaste(plain = event.isShiftPressed)
@@ -905,6 +1019,8 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         }
         updateMenu()
         updateBar()
+        caretCodeLanguage = if (next.active.inCode) input.engine.codeLanguage() else null
+        EditorFocus.publish(this)
         actionMode?.let { m ->
             if (next.view.selection.anchor == next.view.selection.head) stopActionMode() else m.invalidateContentRect()
         }
@@ -919,6 +1035,28 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     private fun barMaxWidthDp(): Float = resources.displayMetrics.widthPixels / d - 16f
 
     private fun barHeightDp(): Float = FloatingBar.size(FloatingBar.rows(barMaxWidthDp()), barMaxWidthDp()).second
+
+    /** Text typed at the caret as if from the keyboard (input rules and menus apply): the ribbon's Link to page types `[[`. */
+    fun typeText(t: String): Boolean {
+        val done = input.commitText(t, 1)
+        if (!isFocused) refocusAfterPopup()
+        return done
+    }
+
+    /**
+     * The ribbon's Divider: a typed "/" opens the slash menu and its Divider is picked, so the rule goes in as from the menu.
+     * When the menu does not open here (the caret is inside a word) the "/" is taken back.
+     */
+    fun insertDivider(): Boolean {
+        input.commitText("/", 1)
+        if (input.engine.command("pickSlash", "{\"title\":\"Divider\"}")) {
+            input.refresh(false)
+            onEdited?.invoke()
+            return true
+        }
+        input.sendChord("Backspace")
+        return false
+    }
 
     /** Run an engine command from a bar or ribbon button on the selection, then read the frame again and tell the page. */
     fun runFormat(name: String, args: String = "{}"): Boolean {
@@ -965,6 +1103,53 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         val spec = BarSpec(place, r.active, bw)
         barShown = spec
         cb(spec)
+    }
+
+    // The link editor -------------------------------------------------------------------------------------------------------------------
+
+    /**
+     * Open the link editor on the selection, or on the whole link around the caret (selected first, so the engine's `editLink` and
+     * `unsetLink` work on it). The host places the card under the selection's last line from the [LinkRequest].
+     */
+    fun openLinkEditor(): Boolean {
+        val cb = onLinkEditor ?: return false
+        if (input.composing) input.finishComposingText()
+        val pre = LinkEdit.prefill(input.render)
+        if (pre.widened) input.setSelection(pre.from, pre.to)
+        val g = geo()
+        val a = g.caretRect(pre.from)
+        val z = g.caretRect(pre.to)
+        cb(LinkRequest(pre, (a.left + padX).roundToInt(), (z.bottom + padY).roundToInt(), (a.top + padY).roundToInt()))
+        return true
+    }
+
+    /** The editor's Apply (Enter): `editLink` with the two fields, then the keyboard comes back to the box. */
+    fun applyLink(text: String, href: String) {
+        onLinkEditor?.invoke(null)
+        LinkEdit.apply(text, href)?.let { (n, a) -> runFormat(n, a) }
+        refocusAfterPopup()
+    }
+
+    /** Remove link: the link's stretch is selected, `unsetLink` takes the mark off it. */
+    fun removeLink() {
+        onLinkEditor?.invoke(null)
+        runFormat("unsetLink")
+        refocusAfterPopup()
+    }
+
+    /** Escape, a tap outside or Back: close without applying. */
+    fun cancelLinkEditor() {
+        onLinkEditor?.invoke(null)
+        refocusAfterPopup()
+    }
+
+    private fun refocusAfterPopup() {
+        post {
+            if (isAttachedToWindow) {
+                requestFocus()
+                showKeyboard()
+            }
+        }
     }
 
     // Menus -------------------------------------------------------------------------------------------------------------------------
@@ -1110,6 +1295,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        if (!lookFocused) EditorFocus.attach(this)
         // Pictures finishing their load change the lines' heights: lay out again.
         unlistenMedia = env.media?.addListener {
             builtRevision = null
@@ -1127,6 +1313,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     }
 
     override fun onDetachedFromWindow() {
+        EditorFocus.detach(this)
         unlistenMedia?.invoke()
         unlistenMedia = null
         removeCallbacks(blink)

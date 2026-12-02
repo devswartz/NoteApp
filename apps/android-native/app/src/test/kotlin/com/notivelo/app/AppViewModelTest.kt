@@ -619,4 +619,126 @@ class AppViewModelTest {
         vm.startEditing("b2")
         assertFalse(vm.state.value.ink.open)
     }
+
+    // Whole boxes (b3 editor): copy, cut, paste, duplicate, delete
+
+    @Test
+    fun copyThenPasteGoesThroughTheBoxClipboard() {
+        com.notivelo.app.edit.BoxClipboard.clear()
+        val vm = livePage()
+        vm.pasteBoxes(null, null)
+        assertTrue(backend.pageCalls.isEmpty())
+        vm.copyBoxes(listOf("b1", "b2"), cut = false)
+        assertEquals("{\"boxes\":[\"b1\",\"b2\"]}", com.notivelo.app.edit.BoxClipboard.json)
+        vm.pasteBoxes(120.0, 300.0)
+        vm.pasteBoxes(null, null)
+        assertEquals(
+            listOf("clip b1,b2", "paste {\"boxes\":[\"b1\",\"b2\"]} at 120,300", "paste {\"boxes\":[\"b1\",\"b2\"]} at null,null"),
+            backend.pageCalls,
+        )
+        com.notivelo.app.edit.BoxClipboard.clear()
+    }
+
+    @Test
+    fun cutCopiesThenRemovesEachBox() {
+        com.notivelo.app.edit.BoxClipboard.clear()
+        val vm = livePage()
+        vm.copyBoxes(listOf("b1"), cut = true)
+        assertEquals(listOf("clip b1", "remove b1"), backend.pageCalls)
+        assertTrue(com.notivelo.app.edit.BoxClipboard.canPaste)
+        com.notivelo.app.edit.BoxClipboard.clear()
+    }
+
+    @Test
+    fun duplicateAndDeleteBoxes() {
+        val vm = livePage()
+        vm.duplicateBoxes(listOf("b1"))
+        vm.deleteBoxes(listOf("b1", "b2"))
+        vm.deleteBoxes(emptyList())
+        assertEquals(listOf("duplicate b1", "remove b1", "remove b2"), backend.pageCalls)
+    }
+
+    @Test
+    fun aRefusedCopySaysSoAndKeepsTheOldClip() {
+        com.notivelo.app.edit.BoxClipboard.clear()
+        val vm = livePage()
+        backend.failBox = BackendError.Other("no")
+        vm.copyBoxes(listOf("b1"), cut = true)
+        assertEquals("Could not cut the boxes.", vm.state.value.notice)
+        assertNull(com.notivelo.app.edit.BoxClipboard.json)
+    }
+
+    // Page title and icon (b3 editor)
+
+    private fun pageMeta(vm: AppViewModel, id: String) = vm.state.value.tree?.pages?.first { it.id == id }
+
+    @Test
+    fun renamingAPageShowsAtOnceAndAsksTheServer() {
+        val vm = livePage()
+        vm.renamePage("p1", "Plans")
+        assertEquals("Plans", pageMeta(vm, "p1")?.title)
+        assertEquals(listOf("rename p1 Plans"), backend.pageMetaCalls)
+        vm.setPageIcon("p1", "🚀")
+        assertEquals("🚀", pageMeta(vm, "p1")?.icon)
+        vm.setPageIcon("p1", null)
+        assertNull(pageMeta(vm, "p1")?.icon)
+        assertEquals(listOf("rename p1 Plans", "icon p1 🚀", "icon p1 null"), backend.pageMetaCalls)
+    }
+
+    @Test
+    fun aRefusedRenameSaysSoAndPutsTheTitleBack() {
+        val vm = livePage()
+        backend.failPageMeta = BackendError.Other("no")
+        vm.renamePage("p1", "Plans")
+        assertEquals("Could not rename the page.", vm.state.value.notice)
+        assertEquals("Page one", pageMeta(vm, "p1")?.title)
+    }
+
+    // Templates on an empty page (b3 editor)
+
+    @Test
+    fun aBuiltinTemplateGoesInAndKeepsAnExistingTitle() {
+        val vm = livePage()
+        vm.useBuiltinTemplate("meeting")
+        assertEquals(listOf("template canvas true"), backend.pageCalls)
+        // "Page one" has a title: only the icon is set.
+        assertEquals(listOf("icon p1 🤝"), backend.pageMetaCalls)
+        assertEquals("Started from Meeting notes", vm.state.value.notice)
+        vm.useBuiltinTemplate("nope")
+        assertEquals(1, backend.pageCalls.size)
+    }
+
+    @Test
+    fun aSavedTemplateIsUsedThenInserted() {
+        val vm = livePage()
+        vm.useTemplate("t9")
+        assertEquals("use t9 p1", backend.pageMetaCalls.first())
+        assertEquals(listOf("template canvas true"), backend.pageCalls)
+        assertEquals("Started from template", vm.state.value.notice)
+    }
+
+    @Test
+    fun savedTemplatesLoadForTheWorkspace() {
+        val vm = livePage()
+        vm.loadTemplates()
+        assertEquals("w1", com.notivelo.app.ui.page.SavedTemplates.workspaceId)
+        assertTrue(com.notivelo.app.ui.page.SavedTemplates.list.isEmpty())
+    }
+
+    @Test
+    fun pageColourAndRuleLinesGoToTheLivePage() {
+        val vm = livePage()
+        vm.setPageSettings("blue", null)
+        vm.setPageSettings(null, "grid")
+        assertEquals(listOf("settings blue null", "settings null grid"), backend.pageCalls)
+    }
+
+    @Test
+    fun backlinksLoadForThePage() {
+        val vm = livePage()
+        backend.backlinks = listOf(com.notivelo.core.BacklinkInfo("p9", "Plans", null, "Work", "Notes", "2026-11-30T10:00:00Z"))
+        vm.loadBacklinks("p1")
+        assertEquals("p1", com.notivelo.app.ui.page.PageBacklinks.pageId)
+        assertEquals(listOf("p9"), com.notivelo.app.ui.page.PageBacklinks.list.map { it.pageId })
+    }
 }

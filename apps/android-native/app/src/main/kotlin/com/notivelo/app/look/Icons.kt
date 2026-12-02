@@ -134,6 +134,18 @@ object Ic {
     val globe = R.drawable.ic_globe
     val star = R.drawable.ic_star
     val rotateCcw = R.drawable.ic_rotate_ccw
+    val betweenHorizontalStart = R.drawable.ic_between_horizontal_start
+    val betweenHorizontalEnd = R.drawable.ic_between_horizontal_end
+    val betweenVerticalStart = R.drawable.ic_between_vertical_start
+    val betweenVerticalEnd = R.drawable.ic_between_vertical_end
+    val panelTop = R.drawable.ic_panel_top
+    val tableCellsMerge = R.drawable.ic_table_cells_merge
+    val tableCellsSplit = R.drawable.ic_table_cells_split
+    val columns3 = R.drawable.ic_columns_3
+    val scissors = R.drawable.ic_scissors
+    val copyPlus = R.drawable.ic_copy_plus
+    val clipboardPaste = R.drawable.ic_clipboard_paste
+    val grid3x3 = R.drawable.ic_grid_3x3
 }
 
 @Composable

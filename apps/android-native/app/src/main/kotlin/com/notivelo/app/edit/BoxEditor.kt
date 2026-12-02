@@ -14,6 +14,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalUriHandler
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntRect
@@ -59,6 +60,9 @@ fun BoxEditor(editing: EditingBox, env: PageEnv, ec: EditContext, modifier: Modi
     var menu by remember { mutableStateOf<MenuModel?>(null) }
     var view by remember { mutableStateOf<BoxTextView?>(null) }
     var bar by remember { mutableStateOf<BarSpec?>(null) }
+    var link by remember { mutableStateOf<LinkRequest?>(null) }
+    var codeMenu by remember { mutableStateOf<CodeMenuRequest?>(null) }
+    val uriHandler = LocalUriHandler.current
     val density = LocalDensity.current
     val pageActions = LocalPageActions.current
     val content: @Composable (Int) -> Unit = { maxWidthPx ->
@@ -68,6 +72,9 @@ fun BoxEditor(editing: EditingBox, env: PageEnv, ec: EditContext, modifier: Modi
                     v.onMenu = { menu = it }
                     v.floatingBar = env.phone
                     v.onBar = { bar = it }
+                    v.onLinkEditor = { link = it }
+                    v.onCodeLanguageMenu = { codeMenu = it }
+                    v.onOpenLink = { href -> LinkEdit.openable(href)?.let { u -> runCatching { uriHandler.openUri(u) } } }
                     v.onPageUndo = { redo -> if (redo) pageActions.redoPage() else pageActions.undoPage() }
                     v.onEdited = { pageActions.pageEdited() }
                     v.onPickMedia = { file -> pageActions.pickMedia(if (file) MediaKind.File else MediaKind.Image) }
@@ -109,7 +116,7 @@ fun BoxEditor(editing: EditingBox, env: PageEnv, ec: EditContext, modifier: Modi
             val maxW = LocalConfiguration.current.screenWidthDp - 16f
             val rows = FloatingBar.rows(maxW)
             val card: @Composable (Modifier) -> Unit = { mod ->
-                FloatingBarCard(b.active, rows, b.widthDp, env.palette, { n, a -> view?.runFormat(n, a) }, { }, mod)
+                FloatingBarCard(b.active, rows, b.widthDp, env.palette, { n, a -> view?.runFormat(n, a) }, { view?.openLinkEditor() }, mod)
             }
             if (look) {
                 card(
@@ -126,6 +133,51 @@ fun BoxEditor(editing: EditingBox, env: PageEnv, ec: EditContext, modifier: Modi
                     },
                     properties = PopupProperties(focusable = false),
                 ) { card(Modifier) }
+            }
+        }
+        // The link editor: a focusable popup (its fields take the keyboard) under the selection, flipped above when there is no room.
+        val lr = link
+        if (lr != null && !look) {
+            val screenDp = LocalConfiguration.current.screenWidthDp.toFloat()
+            val gap = with(density) { 8.dp.roundToPx() }
+            val margin = with(density) { 8.dp.roundToPx() }
+            Popup(
+                popupPositionProvider = object : PopupPositionProvider {
+                    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+                        val x = (anchorBounds.left + lr.x).coerceIn(margin, maxOf(margin, windowSize.width - margin - popupContentSize.width))
+                        val below = anchorBounds.top + lr.below + gap
+                        val y = if (below + popupContentSize.height <= windowSize.height - margin) below else maxOf(margin, anchorBounds.top + lr.top - gap - popupContentSize.height)
+                        return IntOffset(x, y)
+                    }
+                },
+                onDismissRequest = { view?.cancelLinkEditor() ?: run { link = null } },
+                properties = PopupProperties(focusable = true),
+            ) {
+                LinkEditorCard(
+                    lr.prefill, LinkEdit.width(screenDp), env.phone, env.palette,
+                    onApply = { t, h -> view?.applyLink(t, h) },
+                    onRemove = { view?.removeLink() },
+                    onOpen = { h -> view?.onOpenLink?.invoke(h) },
+                    onCancel = { view?.cancelLinkEditor() ?: run { link = null } },
+                )
+            }
+        }
+        // The code language menu (a tap on a code block's header): under the header, not focusable (the keyboard stays with the box).
+        val cm = codeMenu
+        if (cm != null && !look) {
+            Popup(
+                popupPositionProvider = object : PopupPositionProvider {
+                    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+                        val m = with(density) { 8.dp.roundToPx() }
+                        val x = (anchorBounds.left + cm.x).coerceIn(m, maxOf(m, windowSize.width - m - popupContentSize.width))
+                        val y = (anchorBounds.top + cm.y).coerceIn(m, maxOf(m, windowSize.height - m - popupContentSize.height))
+                        return IntOffset(x, y)
+                    }
+                },
+                onDismissRequest = { codeMenu = null },
+                properties = PopupProperties(focusable = false),
+            ) {
+                CodeLanguageMenu(cm.current, cm.languages, env.palette, 220.dp) { id -> view?.pickCodeLanguage(id) }
             }
         }
         // The look scenes have no window to post to: the menu is worked out here, from the width the box got.

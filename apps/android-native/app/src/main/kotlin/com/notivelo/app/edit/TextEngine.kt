@@ -1,6 +1,8 @@
 package com.notivelo.app.edit
 
 import com.notivelo.core.ClipboardData
+import com.notivelo.core.CodeLanguage
+import com.notivelo.core.TableState
 import com.notivelo.core.EditorSession
 import com.notivelo.core.ViewRender
 
@@ -30,6 +32,15 @@ interface TextEngine {
     fun pickSuggestion(): Boolean
     fun dismissSuggestion(): Boolean
     fun close() {}
+
+    /** The table around the caret (header row, can merge, can split); null outside tables. */
+    fun tableState(): TableState? = null
+
+    /** The language of the code block at the caret ("" = auto-detect); null outside code blocks. */
+    fun codeLanguage(): String? = null
+
+    /** The languages a code block can have, Auto-detect first. */
+    fun codeLanguages(): List<CodeLanguage> = emptyList()
 }
 
 /** [TextEngine] over a core session (`EditorSession.openLive` on a box of the open page). */
@@ -61,6 +72,24 @@ class CoreTextEngine(private val session: EditorSession) : TextEngine {
     override fun dismissSuggestion(): Boolean = session.dismissSuggestion()
     override fun close() {
         session.close()
+    }
+
+    override fun tableState(): TableState? = try {
+        session.tableState()
+    } catch (e: Exception) {
+        null
+    }
+
+    override fun codeLanguage(): String? = try {
+        session.codeLanguage()
+    } catch (e: Exception) {
+        null
+    }
+
+    override fun codeLanguages(): List<CodeLanguage> = try {
+        session.codeLanguages()
+    } catch (e: Exception) {
+        emptyList()
     }
 }
 

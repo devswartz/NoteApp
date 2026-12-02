@@ -24,6 +24,9 @@ import com.notivelo.app.data.ShellActions
 import com.notivelo.app.data.Tab
 import com.notivelo.app.data.TaskList
 import com.notivelo.app.data.TreeIndex
+import com.notivelo.app.edit.EditorFocus
+import com.notivelo.app.edit.NoteEditGroups
+import com.notivelo.app.ui.page.PageSettingsButtons
 import com.notivelo.app.look.Ic
 import com.notivelo.app.media.MediaKind
 import com.notivelo.app.look.LIcon
@@ -127,45 +130,24 @@ private fun NotesRibbon(m: RibbonMetrics, index: TreeIndex?, state: AppState, on
 /** Text, Lists, Insert, Page: the editing controls are dimmed (no box is being edited); Page colour, Rule lines and Print are on. */
 @Composable
 private fun NoteRibbon(m: RibbonMetrics, state: AppState, actions: ShellActions, onNotYet: (String) -> Unit) {
-    val p = pal()
-    // Images and files go into the box being edited; Draw needs a live page.
-    val editing = state.page?.editing != null
+    // Text, Lists, Insert (edit/RibbonEdit.kt): on while a box is edited, run through EditorFocus; images and files go into that box.
+    val editing = state.page?.editing
     val live = state.page?.info != null && !state.preview
-    Row(
-        Modifier
-            .width(m.block)
-            .height(m.height)
-            .alpha(0.4f)
-            .background(p.bg, RoundedCornerShape(6.dp))
-            .border(1.dp, p.border, RoundedCornerShape(6.dp))
-            .padding(start = if (m.small) 6.dp else 10.dp, end = if (m.small) 4.dp else 6.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        WText("Normal", 13f, p.text, Modifier.weight(1f), weight = 500, lineHeight = 1.3f)
-        LIcon(Ic.chevronDown, 14.dp, p.text)
-    }
-    for (icon in listOf(Ic.letterB, Ic.italic, Ic.underline, Ic.strikethrough, Ic.baseline, Ic.highlighter, Ic.removeFormatting)) {
-        RbButton(icon, m, enabled = false) {}
-    }
-    RbSeparator(m)
-    for (icon in listOf(Ic.list, Ic.listOrdered, Ic.listIndentDecrease, Ic.listIndentIncrease)) RbButton(icon, m, enabled = false) {}
-    Row(Modifier.height(m.height).alpha(0.4f), verticalAlignment = Alignment.CenterVertically) {
-        LIcon(Ic.circleCheck, m.icon, p.text2, Modifier.padding(start = m.pad, end = 4.dp))
-        LIcon(Ic.chevronDown, 14.dp, p.text2, Modifier.padding(horizontal = 2.dp))
-    }
-    RbSeparator(m)
-    RbButton(Ic.table, m, enabled = false) {}
-    RbButton(Ic.imagePlus, m, enabled = editing) { actions.pickMedia(MediaKind.Image) }
-    RbButton(Ic.paperclip, m, enabled = editing) { actions.pickMedia(MediaKind.File) }
-    for (icon in listOf(Ic.link2, Ic.fileSymlink, Ic.minus)) RbButton(icon, m, enabled = false) {}
+    NoteEditGroups(m, editing != null, EditorFocus.active ?: editing?.engine?.render()?.active) { file -> actions.pickMedia(if (file) MediaKind.File else MediaKind.Image) }
     RbSeparator(m)
     if (live) {
         // Draw (the web's ink bar): the pen bar opens under the ribbon. Not in the look scenes, which have no live page.
         RbButton(Ic.pen, m, pressed = state.ink.open) { actions.toggleDraw() }
         RbSeparator(m)
     }
-    RbButton(Ic.paintBucket, m) { onNotYet("Page colour") }
-    RbButton(Ic.rows3, m) { onNotYet("Rule lines") }
+    if (live) {
+        // Page colour and rule lines (ui/page/PageSettingsMenus.kt): written to the live page.
+        val settings = state.page?.info?.settings
+        PageSettingsButtons(m, settings?.color ?: "none", settings?.rules ?: "none") { c, r -> actions.setPageSettings(c, r) }
+    } else {
+        RbButton(Ic.paintBucket, m) { onNotYet("Page colour") }
+        RbButton(Ic.rows3, m) { onNotYet("Rule lines") }
+    }
     RbButton(Ic.printer, m) { onNotYet("Printing") }
 }
 

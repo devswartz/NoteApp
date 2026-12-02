@@ -161,6 +161,27 @@ interface ShellActions {
     fun moveBox(id: String, x: Double, y: Double) {}
     fun resizeBox(id: String, width: Double) {}
 
+    /** The open page's title and icon (null clears it): shown at once, written to the server, the tree read again. */
+    fun renamePage(id: String, title: String) {}
+    fun setPageIcon(id: String, icon: String?) {}
+
+    /** Look up the pages linking to [pageId] (ui/page/Backlinks.kt shows them). */
+    fun loadBacklinks(pageId: String) {}
+
+    /** The open page's colour and rule lines (ribbon › Page); null leaves one as it is. */
+    fun setPageSettings(color: String?, rules: String?) {}
+
+    /** Templates on an empty page (ui/page/Templates.kt): load the workspace's saved ones; start the open page from a built-in or a saved one. */
+    fun loadTemplates() {}
+    fun useBuiltinTemplate(id: String) {}
+    fun useTemplate(templateId: String) {}
+
+    /** Whole boxes on the open page (edit/BoxClipboard.kt): copy or cut [ids] to the box clipboard, paste it (page px; null: nudged), duplicate, delete. */
+    fun copyBoxes(ids: List<String>, cut: Boolean) {}
+    fun pasteBoxes(x: Double?, y: Double?) {}
+    fun duplicateBoxes(ids: List<String>) {}
+    fun deleteBoxes(ids: List<String>) {}
+
     /** The page's undo and redo: one stack across text, ink and boxes. */
     fun undoPage() {}
     fun redoPage() {}

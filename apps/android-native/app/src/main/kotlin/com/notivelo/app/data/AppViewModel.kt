@@ -3,7 +3,11 @@ package com.notivelo.app.data
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.notivelo.app.edit.BoxClipboard
 import com.notivelo.app.edit.EditingBox
+import com.notivelo.app.ui.page.PageBacklinks
+import com.notivelo.app.ui.page.PageTemplates
+import com.notivelo.app.ui.page.SavedTemplates
 import com.notivelo.app.ink.InkSettings
 import com.notivelo.app.ink.InkStrokeSpec
 import com.notivelo.app.media.MediaKind
@@ -976,6 +980,140 @@ class AppViewModel(
 
     override fun resizeBox(id: String, width: Double) = boxWrite("Could not resize the box.") { h ->
         h.resizeBox(id, width)
+    }
+
+    // Page title and icon (the page header): shown at once in the tree, then the server, then the tree as the server has it
+
+    override fun renamePage(id: String, title: String) = pageMetaWrite(id, "Could not rename the page.", { it.copy(title = title) }) {
+        backend.renamePage(id, title)
+    }
+
+    override fun setPageIcon(id: String, icon: String?) = pageMetaWrite(id, "Could not change the icon.", { it.copy(icon = icon) }) {
+        backend.setPageIcon(id, icon)
+    }
+
+    private fun pageMetaWrite(id: String, failure: String, change: (com.notivelo.core.PageMeta) -> com.notivelo.core.PageMeta, call: () -> Unit) {
+        val ws = _state.value.workspaceId ?: return
+        _state.update { s ->
+            val tree = s.tree ?: return@update s
+            s.copy(tree = tree.copy(pages = tree.pages.map { if (it.id == id) change(it) else it }))
+        }
+        viewModelScope.launch {
+            try {
+                blocking { call() }
+            } catch (e: BackendError) {
+                _state.update { it.copy(notice = failure) }
+            }
+            try {
+                val tree = blocking { backend.tree(ws) }
+                applyTree(ws, tree, loading = false)
+            } catch (e: BackendError) {
+            }
+        }
+    }
+
+    override fun loadBacklinks(pageId: String) {
+        viewModelScope.launch {
+            try {
+                val links = blocking { backend.backlinks(pageId) }
+                PageBacklinks.put(pageId, links)
+            } catch (e: BackendError) {
+            }
+        }
+    }
+
+    override fun setPageSettings(color: String?, rules: String?) = boxWrite("Could not change the page.") { h -> h.setPageSettings(color, rules) }
+
+    // Templates on an empty page (ui/page/Templates.kt): the content goes in with one LivePage call (one undo step)
+
+    override fun loadTemplates() {
+        val ws = _state.value.workspaceId ?: return
+        viewModelScope.launch {
+            try {
+                val list = blocking { backend.templates(ws) }
+                SavedTemplates.put(ws, list)
+            } catch (e: BackendError) {
+            }
+        }
+    }
+
+    override fun useBuiltinTemplate(id: String) {
+        val t = PageTemplates.builtin(id) ?: return
+        startFromTemplate(t.name) {
+            val (long, short, _) = PageTemplates.now()
+            TemplateFill(t.contentJson(long), "canvas", t.title(long, short), t.icon)
+        }
+    }
+
+    override fun useTemplate(templateId: String) {
+        val pid = _state.value.pageId ?: return
+        val info = SavedTemplates.list.firstOrNull { it.id == templateId }
+        startFromTemplate(info?.name ?: "template") {
+            val c = backend.useTemplate(templateId, pid)
+            val (long, _, time) = PageTemplates.now()
+            TemplateFill(c.contentJson, c.kind, PageTemplates.filled(c.title, long, time), c.icon ?: info?.icon)
+        }
+    }
+
+    private class TemplateFill(val json: String, val kind: String, val title: String, val icon: String?)
+
+    private fun startFromTemplate(name: String, content: () -> TemplateFill) {
+        val pid = _state.value.pageId ?: return
+        val h = handle ?: return
+        if (templateBusy) return
+        templateBusy = true
+        viewModelScope.launch {
+            try {
+                val fill = blocking { content() }
+                val (long, _, time) = PageTemplates.now()
+                blocking { h.insertTemplateContent(fill.json, fill.kind, long, time) }
+                reloadPage(pid)
+                // Title and icon from the template, only when the page has none.
+                val meta = _state.value.tree?.pages?.firstOrNull { it.id == pid }
+                if (meta != null && meta.title.isEmpty() && fill.title.isNotEmpty()) renamePage(pid, fill.title)
+                if (meta != null && meta.icon.isNullOrEmpty() && !fill.icon.isNullOrEmpty()) setPageIcon(pid, fill.icon)
+                _state.update { it.copy(notice = "Started from $name") }
+            } catch (e: Exception) {
+                _state.update { it.copy(notice = (e as? BackendError)?.message ?: "Could not use the template.") }
+            } finally {
+                templateBusy = false
+            }
+        }
+    }
+
+    private var templateBusy = false
+
+    // Whole boxes: copy, cut, paste, duplicate, delete (edit/BoxClipboard.kt holds the clip; one core call per box change)
+
+    override fun copyBoxes(ids: List<String>, cut: Boolean) {
+        if (ids.isEmpty()) return
+        val pid = _state.value.pageId ?: return
+        val h = handle ?: return
+        viewModelScope.launch {
+            try {
+                val json = blocking { h.boxesJson(ids) }
+                if (cut) blocking { ids.forEach { h.deleteBoxWithContent(it) } }
+                BoxClipboard.put(json)
+            } catch (e: Exception) {
+                _state.update { it.copy(notice = if (cut) "Could not cut the boxes." else "Could not copy the boxes.") }
+            }
+            if (cut) reloadPage(pid)
+        }
+    }
+
+    override fun pasteBoxes(x: Double?, y: Double?) {
+        val json = BoxClipboard.json ?: return
+        boxWrite("Could not paste the boxes.") { h -> h.pasteBoxes(json, x, y) }
+    }
+
+    override fun duplicateBoxes(ids: List<String>) {
+        if (ids.isEmpty()) return
+        boxWrite("Could not duplicate the boxes.") { h -> h.duplicateBoxes(ids) }
+    }
+
+    override fun deleteBoxes(ids: List<String>) {
+        if (ids.isEmpty()) return
+        boxWrite("Could not delete the boxes.") { h -> ids.forEach { h.deleteBoxWithContent(it) } }
     }
 
     private fun boxWrite(failure: String, call: (PageHandle) -> Unit) {
