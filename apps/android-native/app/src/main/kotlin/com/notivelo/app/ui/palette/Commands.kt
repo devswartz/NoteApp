@@ -54,7 +54,7 @@ object PaletteCommands {
     fun filter(query: String, commands: List<PaletteCommand> = all): List<PaletteCommand> {
         val needle = query.trim().lowercase()
         if (needle.isEmpty()) return commands
-        val words = needle.split(Regex("\s+"))
+        val words = needle.split(Regex("""\s+"""))
         return commands.filter { c -> words.all { it in c.match } }
     }
 }

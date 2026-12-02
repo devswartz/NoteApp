@@ -66,7 +66,7 @@ fun ShellKeyHost(state: AppState, actions: ShellActions, ui: ShellUi) {
         ShellKeyDispatcher.handler = handler@{ e ->
             val s = latest.value
             if (s.phase != Phase.SignedIn || e.action != KeyEvent.ACTION_DOWN) return@handler false
-            val key = ShellKeys.resolve(e.keyCode, e.isCtrlPressed || e.isMetaPressed, e.isShiftPressed, e.isAltPressed, s.editing != null) ?: return@handler false
+            val key = ShellKeys.resolve(e.keyCode, e.isCtrlPressed || e.isMetaPressed, e.isShiftPressed, e.isAltPressed, s.page?.editing != null) ?: return@handler false
             when (key) {
                 ShellKey.Palette -> if (s.search != null) actions.closeSearch() else actions.openSearch()
                 ShellKey.Shortcuts -> ui.shortcutsOpen = !ui.shortcutsOpen
