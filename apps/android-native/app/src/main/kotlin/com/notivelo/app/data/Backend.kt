@@ -151,6 +151,16 @@ interface Backend {
     fun deleteForever(workspaceId: String, kind: com.notivelo.core.TrashKind, id: String) {}
     fun emptyTrash(workspaceId: String): Int = 0
 
+    // Teams and tags
+    fun createTeam(workspaceId: String, name: String, color: String?, parentId: String?, memberIds: List<String>): com.notivelo.core.TaskTeam = throw BackendError.Other("Teams are not available.")
+    fun renameTeam(teamId: String, name: String): com.notivelo.core.TaskTeam = throw BackendError.Other("Teams are not available.")
+    fun recolorTeam(teamId: String, color: String): com.notivelo.core.TaskTeam = throw BackendError.Other("Teams are not available.")
+    fun setTeamMembers(teamId: String, userIds: List<String>): com.notivelo.core.TaskTeam = throw BackendError.Other("Teams are not available.")
+    fun deleteTeam(teamId: String) {}
+    fun renameTag(tagId: String, name: String): com.notivelo.core.TaskTag = throw BackendError.Other("Tags are not available.")
+    fun recolorTag(tagId: String, color: String): com.notivelo.core.TaskTag = throw BackendError.Other("Tags are not available.")
+    fun deleteTag(tagId: String) {}
+
     // Activity
     fun activity(workspaceId: String, limit: UInt?, before: Long?): List<com.notivelo.core.ActivityEntry> = throw BackendError.Other("Activity is not available.")
 
@@ -368,6 +378,15 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun restoreFromTrash(workspaceId: String, kind: com.notivelo.core.TrashKind, id: String): String? = call { current().restoreFromTrash(workspaceId, kind, id) }
     override fun deleteForever(workspaceId: String, kind: com.notivelo.core.TrashKind, id: String) = call { current().deleteForever(workspaceId, kind, id) }
     override fun emptyTrash(workspaceId: String): Int = call { current().emptyTrash(workspaceId).toInt() }
+
+    override fun createTeam(workspaceId: String, name: String, color: String?, parentId: String?, memberIds: List<String>): com.notivelo.core.TaskTeam = call { current().createTeam(workspaceId, name, color, parentId, memberIds) }
+    override fun renameTeam(teamId: String, name: String): com.notivelo.core.TaskTeam = call { current().renameTeam(teamId, name) }
+    override fun recolorTeam(teamId: String, color: String): com.notivelo.core.TaskTeam = call { current().recolorTeam(teamId, color) }
+    override fun setTeamMembers(teamId: String, userIds: List<String>): com.notivelo.core.TaskTeam = call { current().setTeamMembers(teamId, userIds) }
+    override fun deleteTeam(teamId: String) = call { current().deleteTeam(teamId) }
+    override fun renameTag(tagId: String, name: String): com.notivelo.core.TaskTag = call { current().renameTag(tagId, name) }
+    override fun recolorTag(tagId: String, color: String): com.notivelo.core.TaskTag = call { current().recolorTag(tagId, color) }
+    override fun deleteTag(tagId: String) = call { current().deleteTag(tagId) }
 
     override fun activity(workspaceId: String, limit: UInt?, before: Long?): List<com.notivelo.core.ActivityEntry> = call { current().activity(workspaceId, limit, before) }
 

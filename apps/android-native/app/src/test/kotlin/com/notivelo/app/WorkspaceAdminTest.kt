@@ -94,7 +94,8 @@ class WorkspaceAdminTest {
         val s = m.state.value.settings
         assertEquals(SettingsSection.General, s?.section)
         assertTrue(s?.workspace == true)
-        assertEquals(listOf(SettingsSection.General), SettingsSection.of(true))
+        assertEquals(SettingsSection.General, SettingsSection.of(true).first())
+        assertTrue(SettingsSection.of(true).all { it.group == "Workspace" })
         assertTrue(SettingsSection.Profile in SettingsSection.of(false))
         assertFalse(SettingsSection.General in SettingsSection.of(false))
     }

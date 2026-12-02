@@ -26,6 +26,7 @@ class AccountController(
     private val onSignedOut: () -> Unit,
     private val onWorkspaces: (select: String?) -> Unit = {},
     private val onTreeChanged: () -> Unit = {},
+    private val onTeamsChanged: () -> Unit = {},
 ) : AccountActions {
     init {
         state.update { it.copy(account = it.account.copy(theme = store.theme ?: "hybrid", accent = store.accent ?: Accents.DEFAULT)) }
@@ -33,6 +34,10 @@ class AccountController(
 
     internal fun update(f: (AccountState) -> AccountState) {
         state.update { it.copy(account = f(it.account)) }
+    }
+
+    internal fun setNotice(text: String) {
+        state.update { it.copy(notice = text) }
     }
 
     /** Tells the user what went wrong (the session ending signs out instead); [what] is the fallback sentence. */
@@ -287,6 +292,17 @@ class AccountController(
     private val activityCalls = com.notivelo.app.ui.workspace.ActivityCalls(this)
     override fun loadActivity() = activityCalls.load()
     override fun loadOlderActivity() = activityCalls.loadOlder()
+
+    private val teamsCalls = com.notivelo.app.ui.workspace.TeamsCalls(this, onTeamsChanged)
+    override fun loadTeamsAndTags() = teamsCalls.load()
+    override fun createTeam(name: String, parentId: String?) = teamsCalls.createTeam(name, parentId)
+    override fun renameTeam(id: String, name: String) = teamsCalls.renameTeam(id, name)
+    override fun recolorTeam(id: String, color: String) = teamsCalls.recolorTeam(id, color)
+    override fun setTeamMembers(id: String, userIds: List<String>) = teamsCalls.setTeamMembers(id, userIds)
+    override fun deleteTeam(id: String) = teamsCalls.deleteTeam(id)
+    override fun renameTag(id: String, name: String) = teamsCalls.renameTag(id, name)
+    override fun recolorTag(id: String, color: String) = teamsCalls.recolorTag(id, color)
+    override fun deleteTag(id: String) = teamsCalls.deleteTag(id)
 
     // Feedback
 

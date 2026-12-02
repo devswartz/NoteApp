@@ -57,6 +57,17 @@ interface AccountActions {
     fun loadActivity() {}
     fun loadOlderActivity() {}
 
+    /** Teams and tags (owners and admins): read them again, make, rename, recolour, set members, delete. */
+    fun loadTeamsAndTags() {}
+    fun createTeam(name: String, parentId: String?) {}
+    fun renameTeam(id: String, name: String) {}
+    fun recolorTeam(id: String, color: String) {}
+    fun setTeamMembers(id: String, userIds: List<String>) {}
+    fun deleteTeam(id: String) {}
+    fun renameTag(id: String, name: String) {}
+    fun recolorTag(id: String, color: String) {}
+    fun deleteTag(id: String) {}
+
     /** Send feedback: open or close the dialog, keep the draft, send it with the app version. */
     fun openFeedback() {}
     fun closeFeedback() {}

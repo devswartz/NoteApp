@@ -12,6 +12,8 @@ enum class SettingsSection(val title: String, val description: String?, val grou
     Shortcuts("Keyboard shortcuts", "Keys the editor answers to with a hardware keyboard.", "App"),
     About("About", null, "App"),
     General("General", "Name, backups and imports for this workspace.", "Workspace"),
+    Teams("Teams", "Groups of people that tasks can belong to, with subteams.", "Workspace"),
+    Tags("Tags", "Labels for tasks, shared across the workspace.", "Workspace"),
     Trash("Trash", "Deleted pages, sections and notebooks stay here for 60 days, then they are removed for good.", "Workspace"),
     Activity("Activity", "Who changed what in this workspace, newest first.", "Workspace"),
 

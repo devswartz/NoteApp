@@ -47,7 +47,7 @@ class AppViewModel(
     val state: StateFlow<AppState> = _state.asStateFlow()
 
     private var handle: PageHandle? = null
-    override val account = com.notivelo.app.ui.settings.AccountController(backend, store, viewModelScope, io, _state, ::expire, ::reloadWorkspaces, ::reloadTree)
+    override val account = com.notivelo.app.ui.settings.AccountController(backend, store, viewModelScope, io, _state, ::expire, ::reloadWorkspaces, ::reloadTree, ::reloadTeamsAndTags)
 
     init {
         restore()
@@ -305,6 +305,24 @@ class AppViewModel(
             } catch (e: BackendError) {
                 // The old tree stays; the next switch reads it again.
             }
+        }
+    }
+
+    /** Teams or tags changed: read both lists of the open workspace again. */
+    fun reloadTeamsAndTags() {
+        val ws = _state.value.workspaceId ?: return
+        viewModelScope.launch {
+            try {
+                val t = blocking { backend.teams(ws) }
+                _state.update { if (it.workspaceId == ws) it.copy(teams = t) else it }
+            } catch (e: BackendError) {
+            }
+            try {
+                val t = blocking { backend.tags(ws) }
+                _state.update { if (it.workspaceId == ws) it.copy(tags = t) else it }
+            } catch (e: BackendError) {
+            }
+            loadMembers(ws)
         }
     }
 

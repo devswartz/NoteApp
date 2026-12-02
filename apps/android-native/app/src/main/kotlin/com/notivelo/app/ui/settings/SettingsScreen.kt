@@ -42,6 +42,8 @@ private val SettingsSection.icon: Int
         SettingsSection.ConnectedApps -> Ic.plug
         SettingsSection.Shortcuts -> Ic.keyboard
         SettingsSection.General -> Ic.buildingComplex
+        SettingsSection.Teams -> Ic.usersRound
+        SettingsSection.Tags -> Ic.tag
         SettingsSection.Trash -> Ic.trash
         SettingsSection.Activity -> Ic.activity
         SettingsSection.About -> Ic.info
@@ -120,6 +122,8 @@ private fun SectionBody(section: SettingsSection, state: AppState, actions: Shel
         SettingsSection.ConnectedApps -> ConnectedAppsSection(state, actions)
         SettingsSection.Shortcuts -> ShortcutsSection()
         SettingsSection.General -> com.notivelo.app.ui.workspace.WorkspaceGeneralSection(state, actions)
+        SettingsSection.Teams -> com.notivelo.app.ui.workspace.TeamsSection(state, actions)
+        SettingsSection.Tags -> com.notivelo.app.ui.workspace.TagsSection(state, actions)
         SettingsSection.Trash -> com.notivelo.app.ui.workspace.TrashSection(state, actions)
         SettingsSection.Activity -> com.notivelo.app.ui.workspace.ActivitySection(state, actions)
         SettingsSection.About -> AboutSection(state, actions)
