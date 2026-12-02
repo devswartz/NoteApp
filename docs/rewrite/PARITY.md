@@ -85,7 +85,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Notebook shared vs private, share with people | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `PUT /notebooks/:id/shares`; Android (b4-tree): Make private / Share with workspace; no Share with people |
 | Delete to Trash (60 days) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
 | Trash: list, restore, delete forever, empty | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `TrashView.tsx`, `/trash` routes |
-| Tasks of a page in Trash stay usable; page opens read-only with Restore | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | v1.5.12 |
+| Tasks of a page in Trash stay usable; page opens read-only with Restore | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | v1.5.12 |
 | Print section / notebook (All pages, Contents only) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | native print dialog; native: section menu and notebook options, merged PDF for All pages (round 35; big notebooks print in memory, Mac unverified) |
 
 ## 4. Page canvas and editor
@@ -95,9 +95,9 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Canvas page: click anywhere for a text box; move box by top edge, resize by right edge | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ ✓ | ● | phones stack boxes one under another with "Add a text box"; iPhone (left18): stacked boxes with "Add a text box" under them (a new box 24 px under the lowest, opened for typing) |
 | See-through boxes (only active box opaque) | ● ✓ | — | ● ✓ | ● ✓ | — | ● | |
 | Select boxes; cut/copy/paste/duplicate/delete boxes; context menu | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ ✓ | ● | `boxSelection.ts`, `boxClipboard.ts` |
-| Live collaboration: edits, cursors, presence | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | Yjs over y-websocket, `collab*.ts` |
-| Follow a collaborator | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `collabFollow.ts` *(verify phone)*; Windows (left16): pick a person in "On this page now"; the page keeps their caret in view until you scroll, click, type or Esc |
-| Save state indicator (Saved / Saving / Connecting / Offline) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | phone hides ✓ when saved |
+| Live collaboration: edits, cursors, presence | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | Yjs over y-websocket, `collab*.ts` |
+| Follow a collaborator | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `collabFollow.ts` *(verify phone)*; Windows (left16): pick a person in "On this page now"; the page keeps their caret in view until you scroll, click, type or Esc |
+| Save state indicator (Saved / Saving / Connecting / Offline) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | phone hides ✓ when saved |
 | Page title | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | title change refused unless current title known |
 | Undo/redo across typing and box moves (⌘Z, ⌘⇧Z, Ctrl+Y) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `canvasUndo.ts`, `pageUndo.ts`, `undoTasks.ts` |
 | Marks: bold, italic, underline, strikethrough, code, text colour, highlight | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |

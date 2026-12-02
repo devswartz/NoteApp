@@ -6,6 +6,7 @@ Progress, requests and handover for the **android** workstream (`apps/android-na
 
 ## Now
 
+- **Merged `rewrite/android-b6` into rewrite/native (2026-12-02)**: Trash page opens read-only with Restore, live collaboration (presence avatars, "On this page now", remote carets in the edited box), Follow a collaborator, save state indicator. Merge commit 0ff3b385 (clean, no conflicts). Android CI run 46876720266. Nothing run on a device; two people on one page not tried. PARITY Android column ticked on rows 49, 54, 55, 56. Details: `docs/rewrite/status/notes/android-b6.md`.
 - **Merged `rewrite/android-b5-system` into rewrite/native (2026-12-02)**: tasks cached for offline reading and shown at once, local task reminders (AlarmManager, Snooze 10 min / 1 hour / Tomorrow), home-screen Today widget, due-today badge (quiet notification), share target (Add as task / Save as note). Full CI run 46814931870 green. Not tried on a device (alarm timing under Doze, launcher badge, widget). Details in `status/notes/android-b5-system.md`.
 
 - **Merged `rewrite/android-b5-accounts` into rewrite/native (2026-12-02)**: Create account, Check your email (Resend, I've verified), Forgot password (browser hand-off), release lock / hidden Change server, error reporting (crashes), roles and remove member, Join with invite link (paste), Shared with me, locked-page gate (view only, keepalive). Merge commit 902ad9db, no conflicts. Full CI run 46813436331 green (build, JVM tests, shots, emulator tests); nothing run on a device. PARITY Android column ticked on 12 rows (Create account, Email confirmation, Forgot / reset (half), Release lock, Invite link (half), Create workspace, Error reporting (half), Shared with me, Rename / delete workspace, Roles, Access changes (half), One password (half)). Not done: in-app forgot form (needs core call), invite deep links, editing locked pages, biometrics. Details: `docs/rewrite/status/notes/android-b5-accounts.md`.
@@ -106,10 +107,6 @@ Rows whose Android cell has no ✓ in `docs/rewrite/PARITY.md`: 13 (about 137 of
 | Row | What is missing |
 |---|---|
 | "New version available, reload" prompt | Update check and a toast; not built |
-| Tasks of a page in Trash stay usable; page opens read-only with Restore (54) | Needs a core read without a live page (`pageDocument` / `readPage`, not in `Backend`), a route and screen, and an "Open" entry on the Trash list (`ui/workspace/TrashSection.kt`); Apple's `TrashedPage.swift` is the model |
-| Live collaboration: edits, cursors, presence | Needs core: presence avatars and remote carets |
-| Follow a collaborator | Needs the same presence data |
-| Save state indicator (Saved / Saving / Connecting / Offline) (61) | Needs `unsentUpdates` polled and `PageScreen` to show it; do it with the offline pill (`rewrite/android-b5-system` lists `unsentUpdates`) |
 | Handwriting / ink | On hold (ink returns on native pages) |
 | Push reminders with snooze actions | Local reminders are built; remote push needs Devon (FCM) |
 | Admin stats (server admins) | Not built |
