@@ -161,6 +161,10 @@ fun PageScreen(
             }
           }
         }
+        // "Linked from N pages" (Backlinks.kt): live pages only.
+        if (drawOk && !meta.locked) {
+            BacklinksBar(meta.id, state.tree?.pages?.maxOfOrNull { it.updatedAt } ?: "", page, actions)
+        }
     }
 }
 

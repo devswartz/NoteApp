@@ -150,6 +150,9 @@ interface ShellActions {
     fun renamePage(id: String, title: String) {}
     fun setPageIcon(id: String, icon: String?) {}
 
+    /** Look up the pages linking to [pageId] (ui/page/Backlinks.kt shows them). */
+    fun loadBacklinks(pageId: String) {}
+
     /** The open page's colour and rule lines (ribbon › Page); null leaves one as it is. */
     fun setPageSettings(color: String?, rules: String?) {}
 

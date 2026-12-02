@@ -105,6 +105,9 @@ class FakeBackend : Backend {
     }
 
     var templates = listOf<com.notivelo.core.TemplateInfo>()
+    var backlinks = listOf<com.notivelo.core.BacklinkInfo>()
+
+    override fun backlinks(pageId: String): List<com.notivelo.core.BacklinkInfo> = backlinks
 
     override fun templates(workspaceId: String): List<com.notivelo.core.TemplateInfo> = templates
 

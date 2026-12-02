@@ -732,4 +732,13 @@ class AppViewModelTest {
         vm.setPageSettings(null, "grid")
         assertEquals(listOf("settings blue null", "settings null grid"), backend.pageCalls)
     }
+
+    @Test
+    fun backlinksLoadForThePage() {
+        val vm = livePage()
+        backend.backlinks = listOf(com.notivelo.core.BacklinkInfo("p9", "Plans", null, "Work", "Notes", "2026-11-30T10:00:00Z"))
+        vm.loadBacklinks("p1")
+        assertEquals("p1", com.notivelo.app.ui.page.PageBacklinks.pageId)
+        assertEquals(listOf("p9"), com.notivelo.app.ui.page.PageBacklinks.list.map { it.pageId })
+    }
 }

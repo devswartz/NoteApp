@@ -99,6 +99,9 @@ interface Backend {
     fun renamePage(pageId: String, title: String): Unit = throw BackendError.Other("Renaming pages is not available.")
     fun setPageIcon(pageId: String, icon: String?): Unit = throw BackendError.Other("Page icons are not available.")
 
+    /** The pages that link to [pageId] with [[...]], newest edit first. Online only. */
+    fun backlinks(pageId: String): List<com.notivelo.core.BacklinkInfo> = emptyList()
+
     /** The workspace's saved page templates; use one on a page (the server copies its tasks and files and answers its content). */
     fun templates(workspaceId: String): List<com.notivelo.core.TemplateInfo> = emptyList()
     fun useTemplate(templateId: String, pageId: String): com.notivelo.core.TemplateContent = throw BackendError.Other("Templates are not available.")
@@ -265,6 +268,7 @@ class CoreBackend(private val storePath: String) : Backend {
 
     override fun renamePage(pageId: String, title: String) = call { current().renamePage(pageId, title) }
     override fun setPageIcon(pageId: String, icon: String?) = call { current().setPageIcon(pageId, icon) }
+    override fun backlinks(pageId: String): List<com.notivelo.core.BacklinkInfo> = call { current().backlinks(pageId) }
     override fun templates(workspaceId: String): List<com.notivelo.core.TemplateInfo> = call { current().templates(workspaceId) }
     override fun useTemplate(templateId: String, pageId: String): com.notivelo.core.TemplateContent = call { current().useTemplate(templateId, pageId) }
 

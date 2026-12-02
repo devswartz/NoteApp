@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.notivelo.app.edit.BoxClipboard
 import com.notivelo.app.edit.EditingBox
+import com.notivelo.app.ui.page.PageBacklinks
 import com.notivelo.app.ui.page.PageTemplates
 import com.notivelo.app.ui.page.SavedTemplates
 import com.notivelo.app.ink.InkSettings
@@ -757,6 +758,16 @@ class AppViewModel(
             try {
                 val tree = blocking { backend.tree(ws) }
                 applyTree(ws, tree, loading = false)
+            } catch (e: BackendError) {
+            }
+        }
+    }
+
+    override fun loadBacklinks(pageId: String) {
+        viewModelScope.launch {
+            try {
+                val links = blocking { backend.backlinks(pageId) }
+                PageBacklinks.put(pageId, links)
             } catch (e: BackendError) {
             }
         }
