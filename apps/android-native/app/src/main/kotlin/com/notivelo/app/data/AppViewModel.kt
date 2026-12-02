@@ -113,7 +113,7 @@ class AppViewModel(
             }
             store.refreshToken = null
             store.workspaceId = null
-            _state.value = AppState(phase = Phase.SignedOut, server = store.server)
+            _state.value = AppState(phase = Phase.SignedOut, server = store.server, account = _state.value.account.signedOut())
         }
     }
 
@@ -282,7 +282,7 @@ class AppViewModel(
 
     private fun expire() {
         store.refreshToken = null
-        _state.value = AppState(phase = Phase.SignedOut, server = store.server)
+        _state.value = AppState(phase = Phase.SignedOut, server = store.server, account = _state.value.account.signedOut())
     }
 
     // Navigation

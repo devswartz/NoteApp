@@ -101,6 +101,20 @@ interface Backend {
 
     /** Change the name and/or avatar colour (null leaves it); returns the user as the server has them. */
     fun updateProfile(name: String?, color: String?): User = throw BackendError.Other("Editing the profile is not available.")
+
+    // Account (Settings > Profile: password, your data, delete account)
+
+    /** The password changed: the other sessions are gone and this one has a fresh refresh token. */
+    fun changePassword(currentPassword: String, newPassword: String): SignedIn = throw BackendError.Other("Changing the password is not available.")
+
+    /** A zip of everything the user owns. */
+    fun exportMyData(): com.notivelo.core.DataExportFile = throw BackendError.Other("Exporting is not available.")
+
+    /** What deleting the account would do to the user's workspaces. */
+    fun accountDeletionPreview(): com.notivelo.core.AccountDeletionPreview = throw BackendError.Other("Deleting the account is not available.")
+
+    /** Deletes the account for good; the core signs out. */
+    fun deleteAccount(password: String): Unit = throw BackendError.Other("Deleting the account is not available.")
 }
 
 interface PageEvents {
@@ -280,6 +294,11 @@ class CoreBackend(private val storePath: String) : Backend {
     }
 
     override fun updateProfile(name: String?, color: String?): User = call { current().updateProfile(name, color) }
+
+    override fun changePassword(currentPassword: String, newPassword: String): SignedIn = call { current().changePassword(currentPassword, newPassword) }
+    override fun exportMyData(): com.notivelo.core.DataExportFile = call { current().exportMyData() }
+    override fun accountDeletionPreview(): com.notivelo.core.AccountDeletionPreview = call { current().accountDeletionPreview() }
+    override fun deleteAccount(password: String): Unit = call { current().deleteAccount(password) }
 }
 
 private class CorePageHandle(private val page: LivePage, private val core: Core, private val pageId: String) : PageHandle {

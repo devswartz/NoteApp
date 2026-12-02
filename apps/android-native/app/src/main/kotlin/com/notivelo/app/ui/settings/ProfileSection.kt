@@ -72,6 +72,7 @@ internal fun ProfileSection(state: AppState, actions: ShellActions) {
             SettingsButton("Sign out", actions::signOut, icon = Ic.logOut)
         }
     }
+    AccountCards(state, actions)
 }
 
 /** About: the app and the platform. */

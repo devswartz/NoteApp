@@ -65,4 +65,77 @@ class AccountController(
         store.accent = id
         update { it.copy(accent = id) }
     }
+
+    // Account: password, data export, delete account
+
+    override fun changePassword(current: String, next: String) {
+        if (state.value.account.password.busy || !PasswordRules.canSubmit(current, next, next)) return
+        update { it.copy(password = it.password.copy(busy = true, error = null)) }
+        run(
+            "Could not change the password.",
+            { backend.changePassword(current, next) },
+            onError = { e ->
+                if (e is BackendError.SignedOut) onSignedOut()
+                else update { it.copy(password = it.password.copy(busy = false, error = messageOf(e, "Could not change the password."))) }
+            },
+        ) { signedIn ->
+            // The server signed the other devices out and gave this one a fresh session: keep its token.
+            store.refreshToken = signedIn.refreshToken
+            update { it.copy(password = PasswordState(changes = it.password.changes + 1)) }
+            state.update { it.copy(notice = "Password changed. Other devices have been signed out.") }
+        }
+    }
+
+    override fun exportMyData() {
+        if (state.value.account.export.busy) return
+        update { it.copy(export = ExportState(busy = true)) }
+        run(
+            "Could not export your data.",
+            { backend.exportMyData() },
+            onError = { e ->
+                update { it.copy(export = ExportState()) }
+                fail(e, "Could not export your data.")
+            },
+        ) { f ->
+            update { it.copy(export = ExportState(file = ExportFile(f.filename, f.bytes))) }
+        }
+    }
+
+    override fun clearExport() {
+        update { it.copy(export = ExportState()) }
+    }
+
+    override fun openDeleteAccount() {
+        update { it.copy(deletion = DeletionState(open = true)) }
+        run("Could not load what deleting would do.", { backend.accountDeletionPreview() }, onError = { }) { p ->
+            update { a -> if (a.deletion.open) a.copy(deletion = a.deletion.copy(preview = p)) else a }
+        }
+    }
+
+    override fun closeDeleteAccount() {
+        if (state.value.account.deletion.busy) return
+        update { it.copy(deletion = DeletionState()) }
+    }
+
+    override fun deleteAccount(password: String) {
+        if (password.isEmpty() || state.value.account.deletion.busy) return
+        update { it.copy(deletion = it.deletion.copy(busy = true, error = null)) }
+        run(
+            "Could not delete the account.",
+            { backend.deleteAccount(password) },
+            onError = { e ->
+                if (e is BackendError.SignedOut) onSignedOut()
+                else update { it.copy(deletion = it.deletion.copy(busy = false, error = messageOf(e, "Could not delete the account."))) }
+            },
+        ) {
+            // The core has signed out; the app returns to its sign-in screen.
+            onSignedOut()
+        }
+    }
+
+    private fun messageOf(e: Exception, what: String): String = when (e) {
+        is BackendError.Offline -> "Can't reach the server. Check your connection."
+        is BackendError.Other -> e.message?.takeIf { it.isNotBlank() } ?: what
+        else -> what
+    }
 }
