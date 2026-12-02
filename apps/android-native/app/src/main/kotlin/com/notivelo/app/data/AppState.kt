@@ -104,6 +104,8 @@ data class AppState(
     val settings: SettingsState? = null,
     /** The workspace's Members screen (people, invites), when open. */
     val membersScreen: MembersState? = null,
+    /** Settings extras, the inbox and workspace screens (see [AccountState]). */
+    val account: com.notivelo.app.ui.settings.AccountState = com.notivelo.app.ui.settings.AccountState(),
 ) {
     val workspace: Workspace? get() = workspaces.firstOrNull { it.id == workspaceId }
 }
@@ -199,6 +201,9 @@ interface ShellActions {
 
     /** Profile: save the name and avatar colour. */
     fun saveProfile(name: String, color: String) {}
+
+    /** Settings, the inbox and the workspace screens' calls (see [com.notivelo.app.ui.settings.AccountActions]). */
+    val account: com.notivelo.app.ui.settings.AccountActions get() = com.notivelo.app.ui.settings.NoAccountActions
 }
 
 object NoActions : ShellActions

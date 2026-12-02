@@ -121,6 +121,19 @@ object Ic {
     val mail = R.drawable.ic_mail
     val rotateCw = R.drawable.ic_rotate_cw
     val userMinus = R.drawable.ic_user_minus
+    val moon = R.drawable.ic_moon
+    val contrast = R.drawable.ic_contrast
+    val monitor = R.drawable.ic_monitor
+    val palette = R.drawable.ic_palette
+    val plug = R.drawable.ic_plug
+    val keyboard = R.drawable.ic_keyboard
+    val send = R.drawable.ic_send
+    val buildingComplex = R.drawable.ic_building_complex
+    val activity = R.drawable.ic_activity
+    val checkCheck = R.drawable.ic_check_check
+    val globe = R.drawable.ic_globe
+    val star = R.drawable.ic_star
+    val rotateCcw = R.drawable.ic_rotate_ccw
 }
 
 @Composable

@@ -37,6 +37,7 @@ import com.notivelo.app.ui.tappable
 private val SettingsSection.icon: Int
     get() = when (this) {
         SettingsSection.Profile -> Ic.user
+        SettingsSection.Appearance -> Ic.palette
         SettingsSection.About -> Ic.info
     }
 
@@ -109,6 +110,7 @@ private fun SectionHead(section: SettingsSection) {
 private fun SectionBody(section: SettingsSection, state: AppState, actions: ShellActions) {
     when (section) {
         SettingsSection.Profile -> ProfileSection(state, actions)
+        SettingsSection.Appearance -> AppearanceSection(state, actions)
         SettingsSection.About -> AboutSection(state)
     }
 }

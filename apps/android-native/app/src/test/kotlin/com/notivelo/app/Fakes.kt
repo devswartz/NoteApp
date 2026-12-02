@@ -40,7 +40,9 @@ class MemoryStore(
     override var refreshToken: String? = null,
     override var workspaceId: String? = null,
     override var theme: String? = null,
-) : SessionStore
+) : SessionStore {
+    override var accent: String? = null
+}
 
 /** A [Backend] that answers from maps, or throws what a test sets. */
 class FakeBackend : Backend {

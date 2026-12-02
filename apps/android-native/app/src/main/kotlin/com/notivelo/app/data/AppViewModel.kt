@@ -47,6 +47,7 @@ class AppViewModel(
     val state: StateFlow<AppState> = _state.asStateFlow()
 
     private var handle: PageHandle? = null
+    override val account = com.notivelo.app.ui.settings.AccountController(backend, store, viewModelScope, io, _state, ::expire)
 
     init {
         restore()

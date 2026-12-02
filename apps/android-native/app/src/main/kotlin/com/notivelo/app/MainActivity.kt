@@ -66,7 +66,7 @@ class MainActivity : ComponentActivity() {
                 LookRoot(look)
             } else {
                 val state by model.state.collectAsStateWithLifecycle()
-                NotiveloTheme(mode) {
+                NotiveloTheme(com.notivelo.app.ui.settings.Accents.themeMode(state.account.theme), state.account.accent) {
                     SystemBars()
                     CompositionLocalProvider(LocalMedia provides (if (offline) null else app.media.cache)) {
                         NotiveloRoot(state = state, actions = model, onSignIn = model::signIn)

@@ -6,6 +6,7 @@ import com.notivelo.core.User
 /** The sections of Settings (the web's `SECTIONS`, the ones that work here), in the order of its nav. */
 enum class SettingsSection(val title: String, val description: String?, val group: String) {
     Profile("Profile", "How you appear to your team, and how you sign in.", "Account"),
+    Appearance("Appearance", "How the app looks on this device.", "Account"),
     About("About", null, "App"),
 }
 

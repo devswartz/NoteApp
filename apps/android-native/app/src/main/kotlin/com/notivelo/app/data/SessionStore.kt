@@ -11,6 +11,10 @@ interface SessionStore {
     var refreshToken: String?
     var workspaceId: String?
     var theme: String?
+    /** The accent colour id (Settings > Appearance), per device. */
+    var accent: String?
+        get() = null
+        set(value) {}
 }
 
 /** [SessionStore] on EncryptedSharedPreferences (AES-256, key in the Android Keystore). */
@@ -33,6 +37,9 @@ class EncryptedSessionStore(context: Context) : SessionStore {
     override var theme: String?
         get() = prefs.getString("theme", null)
         set(v) = put("theme", v)
+    override var accent: String?
+        get() = prefs.getString("accent", null)
+        set(v) = put("accent", v)
 
     private companion object {
         const val FILE = "notivelo_session"
