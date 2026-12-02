@@ -32,23 +32,37 @@ fun ShareHost(state: AppState, actions: ShellActions, locked: Boolean) {
 
 @Composable
 internal fun ShareChooser(state: AppState, item: SharedItem, actions: ShellActions) {
-    val p = pal()
     val content = ShareContent(item)
     val role = state.workspaces.firstOrNull { it.id == state.workspaceId }?.role
     val canWrite = role != "viewer"
     val close = { ShareIntake.pending = null }
-    MenuSurface("Save to Notivelo", close) {
-        WText(content.title, 14f, p.text, Modifier.padding(horizontal = 10.dp, vertical = 4.dp), weight = 600, maxLines = 2)
-        if (!canWrite) WText("You can only view this workspace.", 13f, p.textMuted, Modifier.padding(horizontal = 10.dp, vertical = 4.dp), maxLines = 2)
-        MenuDivider()
-        MenuItem("Add as task", Ic.squareCheck, "share-task", enabled = canWrite) {
-            close()
-            actions.newTaskFrom(content.quickAdd)
-        }
-        MenuItem("Save as note", Ic.filePlus, "share-note", enabled = canWrite) {
-            close()
-            actions.saveSharedNote(content.title, content.bodyJson)
-        }
-        MenuItem("Cancel", Ic.x, "share-cancel") { close() }
+    MenuSurface(SHARE_TITLE, close) {
+        ShareChoices(
+            content.title,
+            canWrite,
+            onTask = {
+                close()
+                actions.newTaskFrom(content.quickAdd)
+            },
+            onNote = {
+                close()
+                actions.saveSharedNote(content.title, content.bodyJson)
+            },
+            onCancel = close,
+        )
     }
+}
+
+internal const val SHARE_TITLE = "Save to Notivelo"
+
+/** The chooser's rows (the menu card's content; the look shots draw it in a MenuCardBox). */
+@Composable
+internal fun ShareChoices(title: String, canWrite: Boolean, onTask: () -> Unit, onNote: () -> Unit, onCancel: () -> Unit) {
+    val p = pal()
+    WText(title, 14f, p.text, Modifier.padding(horizontal = 10.dp, vertical = 4.dp), weight = 600, maxLines = 2)
+    if (!canWrite) WText("You can only view this workspace.", 13f, p.textMuted, Modifier.padding(horizontal = 10.dp, vertical = 4.dp), maxLines = 2)
+    MenuDivider()
+    MenuItem("Add as task", Ic.squareCheck, "share-task", enabled = canWrite, onClick = onTask)
+    MenuItem("Save as note", Ic.filePlus, "share-note", enabled = canWrite, onClick = onNote)
+    MenuItem("Cancel", Ic.x, "share-cancel", onClick = onCancel)
 }
