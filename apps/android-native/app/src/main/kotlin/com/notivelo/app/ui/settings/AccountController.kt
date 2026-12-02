@@ -4,6 +4,7 @@ import com.notivelo.app.data.AppState
 import com.notivelo.app.data.Backend
 import com.notivelo.app.data.BackendError
 import com.notivelo.app.data.SessionStore
+import com.notivelo.core.ConnectedApp
 import com.notivelo.core.NotificationSettingsChange
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
@@ -223,6 +224,39 @@ class AccountController(
     override fun sendTestNotification() {
         run("Could not send a test notification.", { backend.sendTestNotification() }) { r ->
             state.update { it.copy(notice = NotificationRules.testMessage(r.sent.toInt())) }
+        }
+    }
+
+    // Connected apps
+
+    private fun connected(f: (ConnectedAppsState) -> ConnectedAppsState) = update { it.copy(connected = f(it.connected)) }
+
+    override fun loadConnectedApps() {
+        run(
+            "Could not load the connected apps.",
+            { backend.connectedApps() },
+            onError = { e ->
+                connected { it.copy(failed = true) }
+                fail(e, "Could not load the connected apps.")
+            },
+        ) { apps ->
+            connected { it.copy(loaded = true, failed = false, apps = apps) }
+        }
+    }
+
+    override fun disconnectApp(app: ConnectedApp) {
+        if (state.value.account.connected.busyId != null) return
+        connected { it.copy(busyId = app.clientId) }
+        run(
+            "Could not disconnect the app.",
+            { backend.disconnectApp(app.clientId); backend.connectedApps() },
+            onError = { e ->
+                connected { it.copy(busyId = null) }
+                fail(e, "Could not disconnect the app.")
+            },
+        ) { apps ->
+            connected { it.copy(apps = apps, busyId = null) }
+            state.update { it.copy(notice = "${app.name} disconnected") }
         }
     }
 }

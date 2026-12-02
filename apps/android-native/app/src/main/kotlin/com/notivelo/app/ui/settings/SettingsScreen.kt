@@ -39,6 +39,7 @@ private val SettingsSection.icon: Int
         SettingsSection.Profile -> Ic.user
         SettingsSection.Appearance -> Ic.palette
         SettingsSection.Notifications -> Ic.bell
+        SettingsSection.ConnectedApps -> Ic.plug
         SettingsSection.About -> Ic.info
     }
 
@@ -113,6 +114,7 @@ private fun SectionBody(section: SettingsSection, state: AppState, actions: Shel
         SettingsSection.Profile -> ProfileSection(state, actions)
         SettingsSection.Appearance -> AppearanceSection(state, actions)
         SettingsSection.Notifications -> NotificationsSection(state, actions)
+        SettingsSection.ConnectedApps -> ConnectedAppsSection(state, actions)
         SettingsSection.About -> AboutSection(state)
     }
 }

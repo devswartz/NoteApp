@@ -128,6 +128,10 @@ interface Backend {
     fun resetCalendarFeed(): String = throw BackendError.Other("The calendar feed is not available.")
     fun disableCalendarFeed() {}
     fun sendTestNotification(): com.notivelo.core.TestNotificationResult = throw BackendError.Other("Test notifications are not available.")
+
+    // Connected apps (Settings > Connected apps)
+    fun connectedApps(): List<com.notivelo.core.ConnectedApp> = emptyList()
+    fun disconnectApp(clientId: String) {}
 }
 
 interface PageEvents {
@@ -322,6 +326,9 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun resetCalendarFeed(): String = call { current().resetCalendarFeed() }
     override fun disableCalendarFeed() = call { current().disableCalendarFeed() }
     override fun sendTestNotification(): com.notivelo.core.TestNotificationResult = call { current().sendTestNotification() }
+
+    override fun connectedApps(): List<com.notivelo.core.ConnectedApp> = call { current().connectedApps() }
+    override fun disconnectApp(clientId: String) = call { current().disconnectApp(clientId) }
 }
 
 private class CorePageHandle(private val page: LivePage, private val core: Core, private val pageId: String) : PageHandle {

@@ -2,6 +2,7 @@ package com.notivelo.app.ui.settings
 
 import androidx.compose.runtime.Immutable
 import com.notivelo.core.AccountDeletionPreview
+import com.notivelo.core.ConnectedApp
 import com.notivelo.core.NotificationSettings
 import com.notivelo.core.NotificationSettingsChange
 import com.notivelo.core.QuietHours
@@ -19,6 +20,7 @@ data class AccountState(
     val export: ExportState = ExportState(),
     val deletion: DeletionState = DeletionState(),
     val notifications: NotificationsState = NotificationsState(),
+    val connected: ConnectedAppsState = ConnectedAppsState(),
 ) {
     /** What stays when the session ends: the device's own choices, nothing of the account. */
     fun signedOut() = AccountState(theme = theme, accent = accent)
@@ -125,4 +127,24 @@ object NotificationRules {
     fun zones(all: Collection<String>, current: String, device: String): List<String> =
         (all.filter { it.contains('/') && !it.startsWith("Etc/") && !it.startsWith("SystemV/") } + listOf(current, device, "UTC"))
             .filter { it.isNotBlank() }.distinct().sorted()
+}
+
+/** Connected apps: the AI assistants the user allowed, loaded when the section opens. */
+@Immutable
+data class ConnectedAppsState(val loaded: Boolean = false, val failed: Boolean = false, val apps: List<ConnectedApp> = emptyList(), val busyId: String? = null)
+
+object ConnectedAppRules {
+    /** What the app may do, as the web's line says it. */
+    fun scopeText(scopes: List<String>): String =
+        if ("notes:write" in scopes) "Read your notes, write to your notes" else "Read your notes only"
+
+    /** "3 Dec 2026" for an ISO instant; the text itself when it can't be read. */
+    fun day(iso: String, zone: java.time.ZoneId = java.time.ZoneId.systemDefault(), locale: java.util.Locale = java.util.Locale.getDefault()): String = try {
+        java.time.format.DateTimeFormatter.ofPattern("d MMM yyyy", locale).format(java.time.Instant.parse(iso).atZone(zone))
+    } catch (e: Exception) {
+        iso
+    }
+
+    fun line(app: ConnectedApp): String =
+        "Connected ${day(app.connectedAt)} · " + (app.lastUsedAt?.let { "Last used ${day(it)}" } ?: "Not used yet")
 }

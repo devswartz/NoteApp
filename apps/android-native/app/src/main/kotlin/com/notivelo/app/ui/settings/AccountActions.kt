@@ -1,5 +1,6 @@
 package com.notivelo.app.ui.settings
 
+import com.notivelo.core.ConnectedApp
 import com.notivelo.core.NotificationSettingsChange
 
 /** What Settings, the inbox and the workspace screens can ask for. [AccountController] does them; the look scenes use [NoAccountActions]. */
@@ -29,6 +30,10 @@ interface AccountActions {
     fun dismissCalendarFeedUrl() {}
     fun pickTimeZone(open: Boolean) {}
     fun sendTestNotification() {}
+
+    /** Connected apps: list them, disconnect one (it loses access at once). */
+    fun loadConnectedApps() {}
+    fun disconnectApp(app: ConnectedApp) {}
 }
 
 object NoAccountActions : AccountActions
