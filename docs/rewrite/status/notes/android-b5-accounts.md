@@ -38,7 +38,7 @@ Nothing.
 
 ## CI run id
 
-See the final entry at the bottom (filled in at the end).
+Full run (build, JVM tests, shots, emulator tests) **46810837781 green** on the branch head (docs commit on top of 1f5c1187). Earlier runs: 46808331086 (auth, error reports, roles) and 46809773219 (head before docs) green.
 
 ## PARITY rows to tick (Android column)
 
