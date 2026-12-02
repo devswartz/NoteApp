@@ -184,6 +184,7 @@ fun previewLabel(date: String): String = runCatching {
     "${DAY_NAMES[d.dayOfWeek.value % 7].take(3)} ${d.dayOfMonth} ${d.month.name.take(3).lowercase().replaceFirstChar { it.uppercase() }} ${d.year}"
 }.getOrDefault(date)
 
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 private fun <T> Chips(options: List<Pair<T, String>>, selected: T, tag: String, onPick: (T) -> Unit) {
     androidx.compose.foundation.layout.FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
