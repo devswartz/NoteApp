@@ -202,6 +202,9 @@ interface Backend {
     fun lockedNotesStatus(): com.notivelo.core.LockedNotesStatus = throw BackendError.Other("Locked notes are not available.")
     fun setLockedNotesPassword(password: String, currentPassword: String?): String? = throw BackendError.Other("Locked notes are not available.")
     fun lockLockedNotes() {}
+
+    /** Activity on a locked page pushes the lapse back (about every minute); `unlocked` false: it lapsed. */
+    fun keepLockedNotesUnlocked(): com.notivelo.core.LockKeepalive = throw BackendError.Other("Locked pages are not available.")
     fun startLockedNotesReset(accountPassword: String) {}
     fun finishLockedNotesReset(code: String, newPassword: String) {}
 
@@ -556,6 +559,7 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun lockedNotesStatus(): com.notivelo.core.LockedNotesStatus = call { current().lockedNotesStatus() }
     override fun setLockedNotesPassword(password: String, currentPassword: String?): String? = call { current().setLockedNotesPassword(password, currentPassword) }
     override fun lockLockedNotes() = call { current().lockLockedNotes() }
+    override fun keepLockedNotesUnlocked() = call { current().keepLockedNotesUnlocked() }
     override fun startLockedNotesReset(accountPassword: String) = call { current().startLockedNotesReset(accountPassword) }
     override fun finishLockedNotesReset(code: String, newPassword: String) = call { current().finishLockedNotesReset(code, newPassword) }
 

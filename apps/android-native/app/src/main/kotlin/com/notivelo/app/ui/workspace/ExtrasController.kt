@@ -21,6 +21,7 @@ class ExtrasController(
     private val state: MutableStateFlow<AppState>,
     private val onSignedOut: () -> Unit,
     private val onJoined: (workspaceId: String, pageId: String?) -> Unit,
+    private val onUnlocked: () -> Unit = {},
 ) : ExtrasActions {
     private fun join(f: (JoinState) -> JoinState) = state.update { s -> s.extras.join?.let { s.copy(extras = s.extras.copy(join = f(it))) } ?: s }
 
@@ -106,5 +107,96 @@ class ExtrasController(
                 state.update { it.copy(notice = message(e, "Could not remove the page.")) }
             }
         }
+    }
+
+    private fun gate(f: (LockGate) -> LockGate) = state.update { it.copy(extras = it.extras.copy(gate = f(it.extras.gate))) }
+
+    /** The lock screen appeared: ask the server whether this sign-in is unlocked already (then the page opens without the password). */
+    override fun checkLockStatus() {
+        scope.launch {
+            try {
+                val st = withContext(io) { backend.lockedNotesStatus() }
+                gate { it.copy(status = st) }
+                if (st.unlocked && !state.value.extras.unlocked) markUnlocked()
+            } catch (e: BackendError.SignedOut) {
+                onSignedOut()
+            } catch (e: BackendError) {
+                // The password field still works.
+            }
+        }
+    }
+
+    private fun markUnlocked() {
+        state.update { it.copy(extras = it.extras.copy(unlocked = true, gate = LockGate())) }
+        onUnlocked()
+    }
+
+    override fun unlockPages(password: String) {
+        val g = state.value.extras.gate
+        if (g.busy || password.isEmpty()) return
+        gate { it.copy(busy = true, error = null) }
+        scope.launch {
+            try {
+                withContext(io) { backend.unlockLockedNotes(password) }
+                markUnlocked()
+            } catch (e: BackendError.SignedOut) {
+                onSignedOut()
+            } catch (e: BackendError) {
+                gate { it.copy(busy = false, error = LockText.refusal(e)) }
+                // Tries left, or the pause, from the server.
+                try {
+                    val st = withContext(io) { backend.lockedNotesStatus() }
+                    gate { it.copy(status = st) }
+                } catch (x: BackendError) {
+                    // Keep the last status.
+                }
+            }
+        }
+    }
+
+    override fun lockKeepalive() {
+        if (!state.value.extras.unlocked) return
+        scope.launch {
+            try {
+                val k = withContext(io) { backend.keepLockedNotesUnlocked() }
+                if (!k.unlocked) state.update { it.copy(extras = it.extras.copy(unlocked = false)) }
+            } catch (e: BackendError.SignedOut) {
+                onSignedOut()
+            } catch (e: BackendError) {
+                // Offline: the next minute tries again.
+            }
+        }
+    }
+
+    override fun relock() {
+        if (!state.value.extras.unlocked) return
+        state.update { it.copy(extras = it.extras.copy(unlocked = false)) }
+        scope.launch {
+            try {
+                withContext(io) { backend.lockLockedNotes() }
+            } catch (e: BackendError) {
+                // The server's own lapse locks it anyway.
+            }
+        }
+    }
+}
+
+/** The lock screen's words (the web's `LockScreen`). */
+object LockText {
+    const val INTRO = "This page is locked. Enter your locked-notes password to open it."
+    const val KEEPALIVE_MS = 60_000L
+
+    fun refusal(e: BackendError): String = when (e) {
+        is BackendError.Offline -> "Can't reach the server. Check your connection."
+        else -> {
+            val m = e.message.orEmpty()
+            if (m.contains("wrong", true) || m.contains("isn't right", true) || m.contains("incorrect", true)) "That password isn’t right." else m.ifBlank { "Couldn’t unlock" }
+        }
+    }
+
+    /** "2 tries left before unlocking is paused for 15 minutes." once a try went wrong ([left] is the core's `triesBeforeLockout`); null otherwise. */
+    fun triesLeft(failures: Int, left: Int): String? {
+        if (failures <= 0 || left <= 0) return null
+        return "$left ${if (left == 1) "try" else "tries"} left before unlocking is paused for 15 minutes."
     }
 }

@@ -56,7 +56,7 @@ class AppViewModel(
 
     private var handle: PageHandle? = null
     override val auth = com.notivelo.app.ui.auth.AuthController(backend, store, viewModelScope, io, _state, ::enter, ::expire)
-    override val extras = com.notivelo.app.ui.workspace.ExtrasController(backend, viewModelScope, io, _state, ::expire, { ws, page -> if (page != null) openPage(page) else reloadWorkspaces(ws) })
+    override val extras = com.notivelo.app.ui.workspace.ExtrasController(backend, viewModelScope, io, _state, ::expire, { ws, page -> if (page != null) openPage(page) else reloadWorkspaces(ws) }, { viewModelScope.launch { openPageHandle(_state.value.pageId) } })
     override val account = com.notivelo.app.ui.settings.AccountController(backend, store, viewModelScope, io, _state, ::expire, ::reloadWorkspaces, ::reloadTree, ::reloadTeamsAndTags)
 
     override val pages = com.notivelo.app.ui.pages.PagesController(backend, viewModelScope, io, _state, store, { ws, t -> applyTree(ws, t, false) }, ::openPage, ::openSection, ::expire, { handle }, { _state.update { it.copy(notice = "Version restored") } })
@@ -921,7 +921,7 @@ class AppViewModel(
         val cached = blocking { backend.cachedPage(id) }
         _state.update { it.copy(page = PageView(id, cached)) }
         val locked = _state.value.tree?.pages?.firstOrNull { it.id == id }?.locked == true
-        if (locked) return
+        if (locked && !_state.value.extras.unlocked) return
         val events = object : PageEvents {
             override fun onStatus(status: PageStatus) {
                 viewModelScope.launch { editPage(id) { it.copy(status = status) } }

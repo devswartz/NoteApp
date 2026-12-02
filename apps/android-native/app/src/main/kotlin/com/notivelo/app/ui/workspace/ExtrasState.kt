@@ -15,11 +15,18 @@ data class JoinState(
     val error: String? = null,
 )
 
+/** What the lock screen of a locked page shows: the account's lock status (tries, pause), a call in flight, a refusal. */
+@Immutable
+data class LockGate(val status: com.notivelo.core.LockedNotesStatus? = null, val busy: Boolean = false, val error: String? = null)
+
 /** Joining by invite link, and "Shared with me". */
 @Immutable
 data class ExtrasState(
     val join: JoinState? = null,
     val shared: List<SharedPageEntry> = emptyList(),
+    /** The locked-notes password was accepted and has not lapsed: locked pages open (row 143). */
+    val unlocked: Boolean = false,
+    val gate: LockGate = LockGate(),
 )
 
 interface ExtrasActions {
@@ -33,6 +40,12 @@ interface ExtrasActions {
     /** Read "Shared with me" again; remove a page from it (your own share ends). */
     fun loadShared() {}
     fun removeShared(pageId: String) {}
+
+    /** Locked pages (row 143): read whether this sign-in is unlocked (when a locked page opens), unlock with the password, keep it unlocked while a locked page is on screen, lock again (app in the background). */
+    fun checkLockStatus() {}
+    fun unlockPages(password: String) {}
+    fun lockKeepalive() {}
+    fun relock() {}
 }
 
 object NoExtrasActions : ExtrasActions
