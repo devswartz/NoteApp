@@ -759,6 +759,48 @@ class AppViewModel(
         _state.update { it.copy(search = null, quickAdd = QuickAddState(text = text)) }
     }
 
+    override fun saveSharedNote(title: String, bodyJson: String?) {
+        val ws = _state.value.workspaceId ?: return
+        val section = _state.value.tree?.let { com.notivelo.app.system.ShareIntake.inboxSection(it) }
+        if (section == null) {
+            _state.update { it.copy(notice = "There is no section to save the note in.") }
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val id = blocking { backend.createPage(section, title) }
+                try {
+                    applyTree(ws, blocking { backend.tree(ws) }, loading = false)
+                } catch (e: BackendError.SignedOut) {
+                    throw e
+                } catch (e: BackendError) {
+                }
+                openPage(id)
+                if (bodyJson != null) {
+                    // The page's live handle comes once it is open: then the text goes in as one wide box (a document template).
+                    val h = kotlinx.coroutines.withTimeoutOrNull(20_000) {
+                        while (!(_state.value.page?.pageId == id && handle != null)) delay(100)
+                        handle
+                    }
+                    if (h != null && _state.value.pageId == id) {
+                        try {
+                            blocking { h.insertTemplateContent(bodyJson, "document", "", "") }
+                            reloadPage(id)
+                        } catch (e: Exception) {
+                            _state.update { it.copy(notice = "The note was made, but its text could not be added.") }
+                            return@launch
+                        }
+                    }
+                }
+                _state.update { it.copy(notice = "Saved to Inbox") }
+            } catch (e: BackendError.SignedOut) {
+                expire()
+            } catch (e: BackendError) {
+                _state.update { it.copy(notice = if (e is BackendError.Offline) "You're offline. The note was not saved." else e.message ?: "Could not save the note.") }
+            }
+        }
+    }
+
     // Search
 
     private var searchJob: Job? = null

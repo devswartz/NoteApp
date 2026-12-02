@@ -42,6 +42,12 @@
                 <data android:scheme="https" android:host="app.notiveloapp.com" android:pathPrefix="/w/" />
                 <data android:scheme="https" android:host="app.notiveloapp.com" android:pathPrefix="/page/" />
             </intent-filter>
+            <!-- Share target: text and links from other apps, Add as task or Save as note (system/ShareIntake.kt). -->
+            <intent-filter>
+                <action android:name="android.intent.action.SEND" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="text/plain" />
+            </intent-filter>
         </activity>
 
         <!-- Local task reminders: an alarm fires, a Snooze is picked, or the device restarted (system/ReminderReceiver.kt). -->
