@@ -23,7 +23,7 @@ object PageExport {
 
     /** "Q4 plan.md": the title without the characters file systems refuse; "Untitled.md" for none. */
     fun fileName(title: String): String {
-        val t = title.replace(Regex("[\\/:*?\"<>|\n\r\t]"), " ").replace(Regex("\s+"), " ").trim().take(80)
+        val t = title.replace(Regex("[\\\\/:*?\"<>|\n\r\t]"), " ").replace(Regex("\\s+"), " ").trim().take(80)
         return (t.ifEmpty { "Untitled" }) + ".md"
     }
 
