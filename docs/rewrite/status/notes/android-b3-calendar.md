@@ -34,7 +34,7 @@ Worker notes for the manager: what was built, what is not, risks, CI, and the PA
 
 ## CI
 
-- CI_PLACEHOLDER
+- `[checks]` run 46786595750 on 7968bca7, the head of `rewrite/android-b3-calendar`: android app (build, JVM tests, Paparazzi shots) success, emulator UI tests success. Earlier build-only runs: 46784940074 (print, green), 46785639018 (tick Undo + look states, green).
 
 ## PARITY rows to tick (Android column)
 
