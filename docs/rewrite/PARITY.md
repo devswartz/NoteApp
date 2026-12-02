@@ -28,18 +28,18 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Feature | iPad | iPhone | Mac | Windows | Android | Web | Notes |
 |---|---|---|---|---|---|---|---|
 | Sign in (email + password) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `POST /auth/login`, refresh tokens (`/auth/refresh`) |
-| Create account (open sign-up) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `/auth/register`; `/login?mode=register&email=…` prefill (web) |
-| Email confirmation screen (Check your email, Resend, I've verified, Sign out) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `CheckEmail.tsx`, `VerifyEmail.tsx`; unconfirmed accounts deleted after 7 days; native Resend has a 60 s countdown (round 34) |
-| Forgot / reset password | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | email link opens web `ResetPassword` |
+| Create account (open sign-up) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `/auth/register`; `/login?mode=register&email=…` prefill (web) |
+| Email confirmation screen (Check your email, Resend, I've verified, Sign out) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `CheckEmail.tsx`, `VerifyEmail.tsx`; unconfirmed accounts deleted after 7 days; native Resend has a 60 s countdown (round 34) |
+| Forgot / reset password | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | email link opens web `ResetPassword`; Android (b5-accounts): half, opens the web reset form in the browser (no core call for forgot) |
 | Sign-in kept securely | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ◐ | mobile: secure storage plugin (Keychain/Keystore); desktop: system keychain (`secure.rs`); web: browser storage |
-| Release builds locked to app.notiveloapp.com; internal builds have hidden "Change server…" | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | — | `src/platform/serverUrl.ts`, desktop `config.rs` |
+| Release builds locked to app.notiveloapp.com; internal builds have hidden "Change server…" | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | — | `src/platform/serverUrl.ts`, desktop `config.rs` |
 | Profile: name, avatar colour | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | Settings → Profile |
 | Change password | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `POST /me/password` |
 | Delete account (preview of consequences, password) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `GET /auth/account/deletion-preview`, `DELETE /auth/account`; required by App Review |
 | Export my data | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `GET /me/export` |
 | Privacy, Terms, Support links | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | sign-in screen and Settings → About |
 | Sign out | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
-| Invite link: open, accept, join workspace | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `/invites/:token`; universal links on iOS |
+| Invite link: open, accept, join workspace | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `/invites/:token`; universal links on iOS; Android (b5-accounts): half, paste link or token in Join dialog; no deep link |
 
 ## 2. Navigation and shell
 
@@ -48,7 +48,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Rail: Notes, Tasks, Calendar | ● ✓ | — | ● ✓ | ● ✓ | — | ● | `Rail.tsx`; phones use the tab bar |
 | Bottom tab bar (Notes, Today, +, My Tasks, Search) | — | ● ✓ | — | — | ● | ◐ | `MobileChrome.tsx`; web on narrow screens |
 | Workspace switcher (top of sidebar) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
-| Create workspace | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `POST /workspaces` |
+| Create workspace | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `POST /workspaces` |
 | Notes panel: notebook picker, section tree, pages list | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `NotesPanel.tsx`; separate sections/pages panels from 1200 pt wide |
 | Section ribbons / colour tabs | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ | ● | `SectionRibbons.tsx` *(verify phone form)*; iPhone (left18, checked): the web phone has no section ribbon (AppShell renders AppRibbon only when not mobile), only the colour tab on section rows and the section header, which the iPhone draws (PhoneShell, 4 x 22 pt bar) |
 | Favourites and Recent | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | Android (b4-tree): device-local, FAVOURITES above RECENT in drawer and sidebar |
@@ -69,7 +69,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Accent colour (8, per device) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | Settings → Appearance |
 | Get the apps page | — | — | — | — | — | ● | Settings → Get the apps (browser only) |
 | Send feedback (≤4000 chars, 5/hour) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `POST /feedback` |
-| Error reporting | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `POST /client-errors`; native (left14): MetricKit crash diagnostics of the last run are kept on the device and sent by core `reportClientError` after sign-in (`ErrorReports.swift`); no JavaScript-style uncaught-error hook exists in Swift, so only crashes are reported; Windows (left16): unhandled .NET exceptions go through core `reportClientError` after sign-in (throttled like the web, five kept, nothing from the sample) |
+| Error reporting | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `POST /client-errors`; native (left14): MetricKit crash diagnostics of the last run are kept on the device and sent by core `reportClientError` after sign-in (`ErrorReports.swift`); no JavaScript-style uncaught-error hook exists in Swift, so only crashes are reported; Windows (left16): unhandled .NET exceptions go through core `reportClientError` after sign-in (throttled like the web, five kept, nothing from the sample); Android (b5-accounts): crashes kept in files/crash-reports and sent by core reportClientError after sign-in |
 
 ## 3. Notebooks, sections, pages (tree)
 
@@ -128,7 +128,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Version history: list, preview, restore (undoable) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `VersionHistory.tsx`, `/pages/:id/versions` |
 | Share a page with people (view / edit, outside the workspace) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `PageShareDialog.tsx`, `/pages/:id/shares`; Android (b4-tree): from the page menu; the page top bar Share button is not wired yet |
 | Share link "Anyone with the link can view" (public read-only page) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `/pages/:id/link`, `server/publicPage.ts`; Android (b4-tree): switch and Copy link in the Share dialog |
-| Shared with me | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `SharedWithMe.tsx`, `/shared-pages`, `/shared-tasks` |
+| Shared with me | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `SharedWithMe.tsx`, `/shared-pages`, `/shared-tasks` |
 | Handwriting / ink | ○ | ○ | ○ | ○ | ○ | ○ | behind the `ink` flag, off for everyone; native goal is ink on every page (beyond parity) |
 
 ## 5. Templates
@@ -197,10 +197,10 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Feature | iPad | iPhone | Mac | Windows | Android | Web | Notes |
 |---|---|---|---|---|---|---|---|
 | Workspace settings: General, Members, Teams, Tags, Activity, Trash | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | separate from personal settings (v0.4.10) |
-| Rename / delete workspace (owner) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
+| Rename / delete workspace (owner) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
 | Invite by email; copy, resend, revoke pending invites; invite link shown | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `MembersPanel.tsx`, `InvitePage.tsx` |
-| Roles: owner, admin, member, viewer; change role, remove member | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
-| Access changes take effect immediately (open pages too) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | server-driven |
+| Roles: owner, admin, member, viewer; change role, remove member | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
+| Access changes take effect immediately (open pages too) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | server-driven; Android (b5-accounts): half, role change and removal re-read the list; open page shows no access |
 | Admin stats (server admins) | ○ | ○ | ○ | ○ | ○ | ● | `/admin/me`, `/admin/stats` *(verify where shown)* |
 
 ## 10. Search
@@ -214,7 +214,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Feature | iPad | iPhone | Mac | Windows | Android | Web | Notes |
 |---|---|---|---|---|---|---|---|
 | Lock / unlock a private page (locked, not encrypted) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `LockedNotes.tsx`, `/pages/:id/lock`; Android (b4-tree): lock, remove lock, unlock from the tree menu; opening a locked page is not built |
-| One password unlocks all locked pages on the device; keepalive / auto-lock | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `/locked-notes/unlock`, `/keepalive` |
+| One password unlocks all locked pages on the device; keepalive / auto-lock | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `/locked-notes/unlock`, `/keepalive`; Android (b5-accounts): half, view only, keepalive and lock on background; no editing, no biometrics |
 | Face ID / Touch ID / fingerprint unlock (device registration) | ● ✓ | ● ✓ | ○ ✓ | ○ | ● | ○ | `/locked-notes/devices`; Face ID untested on device; Mac (left18, native only): "Use Touch ID for locked notes" in Settings > Security and a Touch ID button on the locked-page prompt; the device secret sits in the data protection keychain behind .biometryCurrentSet |
 | Settings → Security → Locked notes: create / change password, biometrics on/off, reset with sign-in password + code | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | reset by emailed code and the biometric devices list built (round 39); Android: password create / change and reset only, biometrics on/off not done |
 | App lock with Face ID / fingerprint | ● ✓ | ● ✓ | ○ ✓ | ○ | ◐ ✓ | ○ | `AppLockSettings.tsx`, ⌘K → Lock app; Mac (left18, native only, beyond today's Tauri app): Settings > Security > This device "Lock with Touch ID" (LocalAuthentication, Touch ID or the Mac password); asks at launch, locks at once on sleep / screen lock / user switch, and after the app was hidden over a minute Android: palette commands only, no Settings switch |
