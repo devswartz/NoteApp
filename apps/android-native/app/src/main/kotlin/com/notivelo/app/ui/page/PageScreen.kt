@@ -173,6 +173,9 @@ fun PageScreen(
         }
         if (!phone && panelOk) PageSidePanel(state, meta, false, p, actions)
         }
+        // Page options › Version history (VersionHistory.kt).
+        val role = state.workspaces.firstOrNull { it.id == state.workspaceId }?.role
+        VersionHistoryDialog(env, state.members, drawOk && role != "viewer", p, actions)
         // "Linked from N pages" (Backlinks.kt): live pages only.
         if (drawOk && !meta.locked) {
             BacklinksBar(meta.id, state.tree?.pages?.maxOfOrNull { it.updatedAt } ?: "", page, actions)
@@ -244,7 +247,7 @@ private fun PageBar(state: AppState, meta: PageMeta, index: TreeIndex, phone: Bo
             LIcon(Ic.userPlus, 14.dp, p.text)
             WText("Share", 13f, p.text, weight = 500, lineHeight = 1f)
         }
-        Box(Modifier.size(32.dp), contentAlignment = Alignment.Center) { LIcon(Ic.ellipsis, 18.dp, p.text2) }
+        PageOptionsButton(meta.id, state.page?.info != null && !state.preview && !meta.locked, p, actions)
     }
 }
 

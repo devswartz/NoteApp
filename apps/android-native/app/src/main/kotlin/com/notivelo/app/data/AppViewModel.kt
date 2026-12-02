@@ -1033,6 +1033,28 @@ class AppViewModel(
         }
     }
 
+    override fun versions(op: com.notivelo.app.ui.page.VersionOp) {
+        val h = handle
+        viewModelScope.launch {
+            try {
+                val r = blocking { com.notivelo.app.ui.page.PageVersions.run(backend, h, op) }
+                com.notivelo.app.ui.page.PageVersions.apply(op, r, this@AppViewModel)
+                if (op is com.notivelo.app.ui.page.VersionOp.Restore) {
+                    _state.update { it.copy(notice = "Restored the version.") }
+                    _state.value.pageId?.let { reloadPage(it) }
+                }
+            } catch (e: BackendError) {
+                com.notivelo.app.ui.page.PageVersions.failed(op)
+                val msg = when (op) {
+                    is com.notivelo.app.ui.page.VersionOp.Load -> "Could not load the versions."
+                    is com.notivelo.app.ui.page.VersionOp.Preview -> "Could not load this version."
+                    is com.notivelo.app.ui.page.VersionOp.Restore -> "Could not restore the version."
+                }
+                _state.update { it.copy(notice = msg) }
+            }
+        }
+    }
+
     override fun createLinkedPage(title: String, done: (String) -> Unit) {
         val s = _state.value
         val pid = s.pageId ?: return

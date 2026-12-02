@@ -180,6 +180,9 @@ interface ShellActions {
     /** `[[` › Create "title": a page beside the open one; [done] gets its id (the box then links to it). */
     fun createLinkedPage(title: String, done: (String) -> Unit) {}
 
+    /** Version history of the open page (ui/page/VersionHistory.kt): list, preview, restore. */
+    fun versions(op: com.notivelo.app.ui.page.VersionOp) {}
+
     /** Templates on an empty page (ui/page/Templates.kt): load the workspace's saved ones; start the open page from a built-in or a saved one. */
     fun loadTemplates() {}
     fun useBuiltinTemplate(id: String) {}
