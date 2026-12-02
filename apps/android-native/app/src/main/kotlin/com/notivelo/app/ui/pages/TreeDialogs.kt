@@ -43,12 +43,13 @@ import com.notivelo.app.ui.tappable
 /** Shows the open tree menu or dialog ([PagesState.dialog]); hosted once by the root. */
 @Composable
 fun TreeHost(state: AppState, actions: ShellActions) {
+    ExportHost(state, actions.pages)
     val dialog = state.pages.dialog ?: return
     val tree = state.tree ?: return
     val index = remember(tree) { TreeIndex(tree) }
     val pages = actions.pages
     when (dialog) {
-        is TreeDialog.Menu -> TreeMenu(dialog, index, pages, dialog.id in (state.workspaceId?.let { state.pages.favourites[it] }.orEmpty()))
+        is TreeDialog.Menu -> TreeMenu(dialog, index, pages, state.pageId, dialog.id in (state.workspaceId?.let { state.pages.favourites[it] }.orEmpty()))
         is TreeDialog.Create -> NameDialog(
             title = when (dialog.kind) {
                 NodeKind.Notebook -> "New notebook"
@@ -69,6 +70,8 @@ fun TreeHost(state: AppState, actions: ShellActions) {
         ) { pages.rename(dialog.kind, dialog.id, it) }
         is TreeDialog.Delete -> DeleteDialog(dialog, index, state.pages, pages)
         is TreeDialog.Move -> MoveDialog(dialog, index, state.pages, pages)
+        is TreeDialog.SaveTemplate -> SaveTemplateDialog(dialog, TreeRules.nameOf(index, NodeKind.Page, dialog.pageId) ?: return, state.pages, pages)
+        is TreeDialog.DefaultTemplate -> DefaultTemplateDialog(dialog, TreeRules.nameOf(index, NodeKind.Section, dialog.sectionId) ?: return, state.pages, pages)
         is TreeDialog.Lock -> LockDialog(dialog, state.pages, pages)
         TreeDialog.Unlock -> PasswordDialog("Unlock locked pages", "Enter your locked-notes password. They lock again after 5 minutes without activity.", "Unlock", state.pages, pages) { pages.unlockNotes(it) }
         is TreeDialog.Share -> com.notivelo.app.ui.share.ShareDialog(dialog.pageId, TreeRules.nameOf(index, NodeKind.Page, dialog.pageId) ?: return, state, pages)
@@ -172,7 +175,7 @@ internal fun MenuDivider() {
 
 /** "Notebook options" / "Section options" / "Page options" (LOOK.md 4.9). */
 @Composable
-private fun TreeMenu(menu: TreeDialog.Menu, index: TreeIndex, pages: PagesActions, favourite: Boolean) {
+private fun TreeMenu(menu: TreeDialog.Menu, index: TreeIndex, pages: PagesActions, openPageId: String?, favourite: Boolean) {
     val name = TreeRules.nameOf(index, menu.kind, menu.id) ?: return
     MenuSurface(name, onClose = { pages.close() }) {
         when (menu.kind) {
@@ -190,6 +193,7 @@ private fun TreeMenu(menu: TreeDialog.Menu, index: TreeIndex, pages: PagesAction
                 }
                 MenuItem("Rename", Ic.pen, "menu-rename") { pages.open(TreeDialog.Rename(NodeKind.Section, menu.id)) }
                 MenuItem("Duplicate", Ic.copy, "menu-duplicate") { pages.duplicate(NodeKind.Section, menu.id) }
+                MenuItem("Default template…", Ic.layoutTemplate, "menu-default-template") { pages.open(TreeDialog.DefaultTemplate(menu.id)) }
                 MenuItem("Move to…", Ic.fileSymlink, "menu-move") { pages.open(TreeDialog.Move(NodeKind.Section, menu.id, false)) }
                 MenuDivider()
                 MenuItem("Delete section", Ic.trash, "menu-delete", danger = true) { pages.open(TreeDialog.Delete(NodeKind.Section, menu.id)) }
@@ -208,6 +212,8 @@ private fun TreeMenu(menu: TreeDialog.Menu, index: TreeIndex, pages: PagesAction
                     MenuItem("Duplicate", Ic.copy, "menu-duplicate") { pages.duplicate(NodeKind.Page, menu.id) }
                 }
                 MenuItem("Version history", Ic.clock, "menu-history") { pages.open(TreeDialog.History(menu.id)) }
+                if (!locked && menu.id == openPageId) MenuItem("Save as template…", Ic.layoutTemplate, "menu-save-template") { pages.open(TreeDialog.SaveTemplate(menu.id)) }
+                if (!locked) MenuItem("Export as Markdown", Ic.download, "menu-export-md") { pages.exportMarkdown(menu.id); pages.close() }
                 MenuItem("Move to…", Ic.fileSymlink, "menu-move") { pages.open(TreeDialog.Move(NodeKind.Page, menu.id, false)) }
                 MenuDivider()
                 MenuItem("Delete page", Ic.trash, "menu-delete", danger = true) { pages.open(TreeDialog.Delete(NodeKind.Page, menu.id)) }

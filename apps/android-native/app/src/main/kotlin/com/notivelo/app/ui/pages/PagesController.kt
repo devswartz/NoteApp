@@ -28,7 +28,7 @@ class PagesController(
     private val openPage: (String) -> Unit,
     private val openSection: (String) -> Unit,
     private val onSignedOut: () -> Unit,
-    handle: () -> com.notivelo.app.data.PageHandle?,
+    private val handle: () -> com.notivelo.app.data.PageHandle?,
     onRestored: () -> Unit,
 ) : PagesActions {
     private val calls = com.notivelo.app.ui.share.Calls(scope, io, onSignedOut)
@@ -146,6 +146,50 @@ class PagesController(
             NodeKind.Page -> write("Could not duplicate the page.", { backend.copyPage(id, null) }) { openPage(it) }
             NodeKind.Section -> write("Could not duplicate the section.", { backend.copySection(id, null) }) { openSection(it) }
             NodeKind.Notebook -> {}
+        }
+    }
+
+    override fun exportMarkdown(pageId: String) {
+        val title = index()?.let { TreeRules.nameOf(it, NodeKind.Page, pageId) } ?: "Untitled"
+        val tasks = TreeRules.taskLines(state.value.tasks, pageId)
+        calls.run({ backend.pageMarkdown(pageId, title, tasks) }, onError = { m -> state.update { it.copy(notice = m) } }) { text ->
+            pages { it.copy(dialog = null, export = ExportedText(TreeRules.fileName(title, "md"), text)) }
+        }
+    }
+
+    override fun clearExport() = pages { it.copy(export = null) }
+
+    override fun saveAsTemplate(pageId: String, name: String) {
+        val title = name.trim()
+        val h = handle() ?: return
+        if (title.isEmpty() || title.length > 100) return
+        write("Could not save the template.", { backend.saveTemplate(pageId, title, h.canvasTemplateJson()) }) {
+            state.update { it.copy(notice = "Template saved") }
+        }
+    }
+
+    override fun loadDefaults(sectionId: String) {
+        val ws = state.value.workspaceId ?: return
+        pages { it.copy(defaults = DefaultTemplates()) }
+        calls.run({ backend.templates(ws) to backend.sectionDefaultTemplates(ws) }, onError = { m -> pages { it.copy(error = m) } }) { (templates, current) ->
+            val own = current.firstOrNull { it.sectionId == sectionId }
+            val choice = when {
+                own == null -> "inherit"
+                own.noDefaultTemplate -> "none"
+                else -> own.defaultTemplateId ?: "inherit"
+            }
+            pages { it.copy(defaults = DefaultTemplates(true, templates.filter { t -> t.visibility != "private" }, choice)) }
+        }
+    }
+
+    override fun setDefaultTemplate(sectionId: String, choice: String) {
+        val value = when (choice) {
+            "inherit" -> com.notivelo.core.DefaultTemplateChoice.Inherit
+            "none" -> com.notivelo.core.DefaultTemplateChoice.NoDefault
+            else -> com.notivelo.core.DefaultTemplateChoice.Template(choice)
+        }
+        write("Could not set the default template.", { backend.setSectionDefaultTemplate(sectionId, value) }) {
+            state.update { it.copy(notice = "Default template set") }
         }
     }
 

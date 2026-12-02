@@ -35,6 +35,12 @@ sealed interface TreeDialog {
 
     /** Unlock the account's locked pages with the locked-notes password. */
     object Unlock : TreeDialog
+
+    /** Save the open page as a template (named). */
+    data class SaveTemplate(val pageId: String) : TreeDialog
+
+    /** The template new pages in a section start from. */
+    data class DefaultTemplate(val sectionId: String) : TreeDialog
 }
 
 /** Tree editing state: the open dialog, a call in flight and the last error (shown in the dialog). */
@@ -48,6 +54,22 @@ data class PagesState(
     /** The Share and Version history dialogs' lists (ui/share). */
     val share: com.notivelo.app.ui.share.ShareState = com.notivelo.app.ui.share.ShareState(),
     val history: com.notivelo.app.ui.share.HistoryState = com.notivelo.app.ui.share.HistoryState(),
+    /** A page exported as Markdown, waiting to be handed to the share sheet ([PagesActions.clearExport] when done). */
+    val export: ExportedText? = null,
+    /** The "Default template" picker: the workspace's templates and the section's current choice. */
+    val defaults: DefaultTemplates = DefaultTemplates(),
+)
+
+/** A text file ready to share. */
+@Immutable
+data class ExportedText(val name: String, val text: String)
+
+/** The Default template dialog's data: [choice] is "inherit", "none" or a template id. */
+@Immutable
+data class DefaultTemplates(
+    val loaded: Boolean = false,
+    val templates: List<com.notivelo.core.TemplateInfo> = emptyList(),
+    val choice: String = "inherit",
 )
 
 /** The tree's writes (see [PagesController]); the look scenes and tests that do not edit use [NoPagesActions]. */
@@ -74,6 +96,15 @@ interface PagesActions {
     fun moveSection(id: String, notebookId: String, parentSectionId: String?) {}
     fun copyPage(id: String, sectionId: String) {}
     fun copySection(id: String, notebookId: String) {}
+
+    /** Export the page as Markdown and hand it to the share sheet. */
+    fun exportMarkdown(pageId: String) {}
+    fun clearExport() {}
+
+    /** Save the open page as a template, and choose / read a section's default template ("inherit", "none" or a template id). */
+    fun saveAsTemplate(pageId: String, name: String) {}
+    fun loadDefaults(sectionId: String) {}
+    fun setDefaultTemplate(sectionId: String, choice: String) {}
 
     /** Lock a page (only you can see it), remove a lock with the password, unlock the locked pages with the password. */
     fun lockPage(pageId: String) {}
@@ -115,6 +146,16 @@ object TreeRules {
             else -> t.isNotEmpty() && t.length <= 100
         }
     }
+
+    /** A file name for an export: the title with characters files cannot have turned into "_" (never empty). */
+    fun fileName(title: String, extension: String): String {
+        val clean = title.trim().replace(Regex("[\\\\/:*?\"<>|]"), "_").take(80).trim()
+        return (clean.ifEmpty { "Untitled" }) + "." + extension
+    }
+
+    /** What the Markdown export shows for each task of the workspace that sits on the page: shown with its title, state and date. */
+    fun taskLines(tasks: List<com.notivelo.core.Task>, pageId: String): Map<String, com.notivelo.core.TaskLineInput> =
+        tasks.filter { it.pageId == pageId }.associate { it.id to com.notivelo.core.TaskLineInput.Shown(it.title, it.done, it.dueDate) }
 
     fun nameOf(index: TreeIndex, kind: NodeKind, id: String): String? = when (kind) {
         NodeKind.Notebook -> index.notebook(id)?.name

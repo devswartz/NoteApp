@@ -230,6 +230,13 @@ interface Backend {
     fun deletePageShareLink(pageId: String): Unit = throw BackendError.Other("Sharing is not available.")
     fun pageVersions(pageId: String): List<com.notivelo.core.PageVersion> = throw BackendError.Other("Version history is not available.")
 
+    // Export and templates (ui/pages)
+    /** The page as Markdown; [tasks] says how to show each task embedded in it. */
+    fun pageMarkdown(pageId: String, title: String, tasks: Map<String, com.notivelo.core.TaskLineInput>): String = throw BackendError.Other("Exporting is not available.")
+    fun saveTemplate(pageId: String, name: String, contentJson: String): com.notivelo.core.TemplateInfo = throw BackendError.Other("Templates are not available.")
+    fun sectionDefaultTemplates(workspaceId: String): List<com.notivelo.core.SectionDefaultTemplate> = emptyList()
+    fun setSectionDefaultTemplate(sectionId: String, choice: com.notivelo.core.DefaultTemplateChoice): Unit = throw BackendError.Other("Templates are not available.")
+
     // Locked pages
     fun lockPage(pageId: String): Unit = throw BackendError.Other("Locked pages are not available.")
     fun removePageLock(pageId: String, password: String): Unit = throw BackendError.Other("Locked pages are not available.")
@@ -268,6 +275,9 @@ interface PageHandle {
     fun pasteBoxes(json: String, x: Double?, y: Double?): List<String> = throw BackendError.Other("This page cannot be changed here.")
     fun duplicateBoxes(ids: List<String>): List<String> = throw BackendError.Other("This page cannot be changed here.")
     fun deleteBoxWithContent(id: String): Unit = throw BackendError.Other("This page cannot be changed here.")
+
+    /** The open page's boxes as a template body (JSON), for "Save as template". */
+    fun canvasTemplateJson(): String = throw BackendError.Other("This page cannot be changed here.")
 
     /** Restore a saved version into the open page (the core saves the current state as "before restore" first); answers that version's id. */
     fun restoreVersion(versionId: String): String? = throw BackendError.Other("This page cannot be changed here.")
@@ -526,6 +536,12 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun createPageShareLink(pageId: String): String = call { current().createPageShareLink(pageId).url }
     override fun deletePageShareLink(pageId: String) = call { current().deletePageShareLink(pageId) }
     override fun pageVersions(pageId: String): List<com.notivelo.core.PageVersion> = call { current().pageVersions(pageId) }
+    override fun pageMarkdown(pageId: String, title: String, tasks: Map<String, com.notivelo.core.TaskLineInput>): String =
+        call { com.notivelo.core.pageMarkdown(current().pageDocument(pageId), title, tasks) }
+    override fun saveTemplate(pageId: String, name: String, contentJson: String): com.notivelo.core.TemplateInfo =
+        call { current().savePageAsTemplate(pageId, name, null, contentJson, "canvas", null) }
+    override fun sectionDefaultTemplates(workspaceId: String): List<com.notivelo.core.SectionDefaultTemplate> = call { current().sectionDefaultTemplates(workspaceId) }
+    override fun setSectionDefaultTemplate(sectionId: String, choice: com.notivelo.core.DefaultTemplateChoice) = call { current().setSectionDefaultTemplate(sectionId, choice) }
     override fun lockPage(pageId: String) = call { current().lockPage(pageId) }
     override fun removePageLock(pageId: String, password: String) = call { current().removePageLock(pageId, password) }
     override fun unlockLockedNotes(password: String): String = call { current().unlockLockedNotes(password) }
@@ -549,6 +565,7 @@ private class CorePageHandle(private val page: LivePage, private val core: Core,
     override fun pasteBoxes(json: String, x: Double?, y: Double?): List<String> = boxCall { page.pasteBoxes(json, x, y, emptyMap()) }
     override fun duplicateBoxes(ids: List<String>): List<String> = boxCall { page.duplicateBoxes(ids) }
     override fun deleteBoxWithContent(id: String) = boxCall { page.deleteBoxWithContent(id) }
+    override fun canvasTemplateJson(): String = boxCall { page.canvasTemplateJson() }
     override fun restoreVersion(versionId: String): String? = boxCall { core.restoreVersion(page, versionId) }
     override fun setPageSettings(color: String?, rules: String?) {
         boxCall { page.setPageSettings(color, rules) }
