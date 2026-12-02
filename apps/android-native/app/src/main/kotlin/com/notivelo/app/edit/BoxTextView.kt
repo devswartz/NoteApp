@@ -734,6 +734,15 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         return (wx - loc[0]) to (wy - loc[1])
     }
 
+    /** The caret to the start of this box's [index]th non-empty heading (the page outline); false when there is none. */
+    fun caretToHeading(index: Int): Boolean {
+        val v = input.render.view
+        val l = v.lines.filter { it.kind == "heading" && v.text.substring(it.offset.toInt(), minOf(v.text.length, (it.offset + it.len).toInt())).isNotBlank() }
+            .getOrNull(index) ?: return false
+        input.setSelection(l.offset.toInt(), l.offset.toInt())
+        return true
+    }
+
     /** The grip's drag starts: the block (or the picks) shows as taken. */
     fun beginBlockDrag(from: Int) {
         dragExtent = if (pickDraw.isEmpty()) input.engine.blockExtent(from) ?: (from until from) else null

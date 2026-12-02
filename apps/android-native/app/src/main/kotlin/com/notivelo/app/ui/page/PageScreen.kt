@@ -438,6 +438,11 @@ private fun TabletCanvas(
                 BoxView(b.id, byId[b.id], env, Modifier.width(b.width.dp + if (live) BoxGeom.FRAME_END.dp else 0.dp), hooks)
             },
         )
+        // The page outline (3+ headings; hidden at 700 wide or less, as the web's container rule).
+        if (visibleW > 700.dp) {
+            val headings = remember(laidOut, byId) { PageOutline.items(laidOut, byId) }
+            OutlineRail(headings, laidOut, scroll, env, Modifier.align(Alignment.TopEnd))
+        }
         val canvasMenu = selection?.menu as? BoxMenu.OnCanvas
         if (selection != null && canvasMenu != null) {
             ContextPopup(canvasMenu.x, canvasMenu.y, { selection.closeMenu() }) { CanvasMenuCard(canvasMenu, selection, actions, p) }

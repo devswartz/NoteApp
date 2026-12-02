@@ -120,6 +120,15 @@ fun BoxEditor(editing: EditingBox, env: PageEnv, ec: EditContext, modifier: Modi
             },
             modifier = Modifier.fillMaxWidth(),
         )
+        // A heading picked in the page outline: the caret goes to it (the view then scrolls it into sight).
+        val jump = OutlineJump.pending
+        val jv = view
+        if (jump != null && jump.first == editing.boxId && jv != null && !look) {
+            LaunchedEffect(jump, jv) {
+                OutlineJump.pending = null
+                jv.post { jv.caretToHeading(jump.second) }
+            }
+        }
         // The block grip beside the caret's block (tablets): drag to move the block or the picked lines, here or into another box.
         val gs = grip
         val gv = view
