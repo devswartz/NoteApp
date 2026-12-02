@@ -34,10 +34,10 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Sign-in kept securely | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ◐ | mobile: secure storage plugin (Keychain/Keystore); desktop: system keychain (`secure.rs`); web: browser storage |
 | Release builds locked to app.notiveloapp.com; internal builds have hidden "Change server…" | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | — | `src/platform/serverUrl.ts`, desktop `config.rs` |
 | Profile: name, avatar colour | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | Settings → Profile |
-| Change password | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `POST /me/password` |
-| Delete account (preview of consequences, password) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `GET /auth/account/deletion-preview`, `DELETE /auth/account`; required by App Review |
-| Export my data | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `GET /me/export` |
-| Privacy, Terms, Support links | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | sign-in screen and Settings → About |
+| Change password | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `POST /me/password` |
+| Delete account (preview of consequences, password) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `GET /auth/account/deletion-preview`, `DELETE /auth/account`; required by App Review |
+| Export my data | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `GET /me/export` |
+| Privacy, Terms, Support links | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | sign-in screen and Settings → About |
 | Sign out | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
 | Invite link: open, accept, join workspace | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `/invites/:token`; universal links on iOS |
 
@@ -58,17 +58,17 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Floating formatting toolbar (phones) | — | ● ✓ | — | — | ● ✓ | ◐ | |
 | Undo/Redo buttons in note top bar (phones) | — | ● ✓ | — | — | ● ✓ | ◐ | v1.5.13, screens ≤760 px |
 | Command palette ⌘K (search + commands) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `CommandPalette.tsx`, `shell/commands.tsx` |
-| Keyboard shortcut overlay (?) | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ | ● | phones only with a keyboard; native "?" key on iPad and Mac (round 34); iPhone unticked |
+| Keyboard shortcut overlay (?) | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ ✓ | ● | phones only with a keyboard; native "?" key on iPad and Mac (round 34); iPhone unticked; Android: Settings > Keyboard shortcuts |
 | F6 region cycling | ● ✓ | — | ● ✓ | ● ✓ | — | ● | `useF6Regions.ts`; native: ribbon, rail, sidebar, main; main focuses its container, not the caret; iPadOS delivery of F6 unverified |
 | Swipe actions on rows | ● ✓ | ● ✓ | — | — | ● ✓ | ◐ | `SwipeRow.tsx` *(verify which rows)*; Android: task rows only (pages / sections not done) |
 | Toasts with Undo | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | Android: bulk writes and task complete (not restore from trash / page undo) |
 | Offline banner / pill (after 30 s) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
 | "New version available, reload" prompt | ◐ ✓ | ◐ ✓ | ◐ ✓ | ◐ ✓ | ◐ | ● | service worker; bundled apps update via store/updater; Windows left18: dialog "Notivelo X is available" outside the Store (compiled only; offered once the feed has a native entry); bundled apps update via store/updater; native (left16, compiled only): App Store and TestFlight builds show a sticky "A new version is available" toast with Update (opens the store page) and a close that remembers the version, from the iTunes lookup |
 | Deep links (`notivelo://`, universal links `/w/…`) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | — | `DeepLinks.tsx`, `platform/deepLinks.ts`; Windows (left12): `notivelo://` only (protocol in the package, single-instance hand-over); `/w/…` web addresses are read but the app does not claim them yet (no app-link association) |
-| Themes: Light, Dark, Hybrid (default), System | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | native window theme on desktop (`theme.rs`) |
-| Accent colour (8, per device) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | Settings → Appearance |
+| Themes: Light, Dark, Hybrid (default), System | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | native window theme on desktop (`theme.rs`) |
+| Accent colour (8, per device) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | Settings → Appearance |
 | Get the apps page | — | — | — | — | — | ● | Settings → Get the apps (browser only) |
-| Send feedback (≤4000 chars, 5/hour) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `POST /feedback` |
+| Send feedback (≤4000 chars, 5/hour) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `POST /feedback` |
 | Error reporting | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `POST /client-errors`; native (left14): MetricKit crash diagnostics of the last run are kept on the device and sent by core `reportClientError` after sign-in (`ErrorReports.swift`); no JavaScript-style uncaught-error hook exists in Swift, so only crashes are reported; Windows (left16): unhandled .NET exceptions go through core `reportClientError` after sign-in (throttled like the web, five kept, nothing from the sample) |
 
 ## 3. Notebooks, sections, pages (tree)
@@ -84,7 +84,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Move dialog; copy page / section | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `MoveDialog.tsx`, `/pages/:id/move`, `/copy` |
 | Notebook shared vs private, share with people | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `PUT /notebooks/:id/shares` |
 | Delete to Trash (60 days) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
-| Trash: list, restore, delete forever, empty | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `TrashView.tsx`, `/trash` routes |
+| Trash: list, restore, delete forever, empty | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `TrashView.tsx`, `/trash` routes |
 | Tasks of a page in Trash stay usable; page opens read-only with Restore | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | v1.5.12 |
 | Print section / notebook (All pages, Contents only) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | native print dialog; native: section menu and notebook options, merged PDF for All pages (round 35; big notebooks print in memory, Mac unverified) |
 
@@ -168,8 +168,8 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Inline rename, complete with Undo | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | Android: complete with Undo only (no inline rename) |
 | Recurrence (every N days/weeks on days, monthly by date or nth weekday, last, until, count, after completion) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `RecurrencePicker.tsx`; same task moves to next date |
 | Print task view (⌘P) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | native: Tasks ribbon Print and Mac Cmd-P give a text PDF of the open tasks in Today, My Tasks, Upcoming, All tasks (not Team, not Completed); no iPhone ribbon |
-| Tags: create, rename, colour, delete | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `Labels.tsx`, `/tags` |
-| Teams and subteams, members | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `TeamsSettings.tsx`, `/teams` |
+| Tags: create, rename, colour, delete | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `Labels.tsx`, `/tags` |
+| Teams and subteams, members | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `TeamsSettings.tsx`, `/teams` |
 | Tasks offline: read-only | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | native target M7: editable offline |
 
 ## 7. Reminders and notifications
@@ -180,9 +180,9 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Push reminders with snooze actions (10 min, 1 h, tomorrow) | ● ✓ | ● ✓ | ◐ | ◐ ✓ | ● | ● | iOS APNs, Android FCM (`SnoozeReceiver`), web push; desktop *(verify: webview notifications)*; Windows left18: WNS channel through the Windows App SDK, registered every launch, unregistered on sign-out and deletion, snooze and open from the toast (compiled only; off until the Entra object id is set and Microsoft maps the PFN) |
 | Local notifications | ● | ● | ○ | ○ ✓ | ● | — | `@capacitor/local-notifications`; Windows left20: scheduled toasts for task reminders (ReminderToasts, built in left14/left18), beyond today's Tauri app |
 | App icon badge: due today | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ○ | Mac Dock badge; Windows tray count and, in the packaged app, the taskbar badge (left21) |
-| Notification inbox (bell): mentions, replies, assignments; read / read all | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `NotificationBell.tsx`, `/notifications` |
-| Settings → Notifications: time zone, default reminder time, email reminders, daily digest, quiet hours per workspace, calendar feed link, test notification | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `NotificationSettingsPanel.tsx` |
-| Activity feed (workspace) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `ActivityFeed.tsx`, `/workspaces/:id/activity` |
+| Notification inbox (bell): mentions, replies, assignments; read / read all | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `NotificationBell.tsx`, `/notifications` |
+| Settings → Notifications: time zone, default reminder time, email reminders, daily digest, quiet hours per workspace, calendar feed link, test notification | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `NotificationSettingsPanel.tsx` |
+| Activity feed (workspace) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `ActivityFeed.tsx`, `/workspaces/:id/activity` |
 
 ## 8. Comments and mentions
 
@@ -196,7 +196,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 
 | Feature | iPad | iPhone | Mac | Windows | Android | Web | Notes |
 |---|---|---|---|---|---|---|---|
-| Workspace settings: General, Members, Teams, Tags, Activity, Trash | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | separate from personal settings (v0.4.10) |
+| Workspace settings: General, Members, Teams, Tags, Activity, Trash | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | separate from personal settings (v0.4.10) |
 | Rename / delete workspace (owner) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
 | Invite by email; copy, resend, revoke pending invites; invite link shown | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `MembersPanel.tsx`, `InvitePage.tsx` |
 | Roles: owner, admin, member, viewer; change role, remove member | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
@@ -216,7 +216,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Lock / unlock a private page (locked, not encrypted) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `LockedNotes.tsx`, `/pages/:id/lock` |
 | One password unlocks all locked pages on the device; keepalive / auto-lock | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `/locked-notes/unlock`, `/keepalive` |
 | Face ID / Touch ID / fingerprint unlock (device registration) | ● ✓ | ● ✓ | ○ ✓ | ○ | ● | ○ | `/locked-notes/devices`; Face ID untested on device; Mac (left18, native only): "Use Touch ID for locked notes" in Settings > Security and a Touch ID button on the locked-page prompt; the device secret sits in the data protection keychain behind .biometryCurrentSet |
-| Settings → Security → Locked notes: create / change password, biometrics on/off, reset with sign-in password + code | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | reset by emailed code and the biometric devices list built (round 39) |
+| Settings → Security → Locked notes: create / change password, biometrics on/off, reset with sign-in password + code | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | reset by emailed code and the biometric devices list built (round 39); Android: password create / change and reset only, biometrics on/off not done |
 | App lock with Face ID / fingerprint | ● ✓ | ● ✓ | ○ ✓ | ○ | ● | ○ | `AppLockSettings.tsx`, ⌘K → Lock app; Mac (left18, native only, beyond today's Tauri app): Settings > Security > This device "Lock with Touch ID" (LocalAuthentication, Touch ID or the Mac password); asks at launch, locks at once on sleep / screen lock / user switch, and after the app was hidden over a minute |
 
 ## 12. Offline and caching
@@ -231,8 +231,8 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 
 | Feature | iPad | iPhone | Mac | Windows | Android | Web | Notes |
 |---|---|---|---|---|---|---|---|
-| Export workspace (.zip: Markdown, tasks, attachments, templates, backup) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | owners/admins, 6/hour; native (left14): Settings > Workspace > Backup and import, core `exportWorkspace`, share sheet or save panel; Windows (left16): Settings > Workspace > General > Workspace data, core `exportWorkspace` |
-| Import from export → new workspace | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | 100 MB, 3/hour; native (left14): same card, `fileImporter` for a .zip, core `importWorkspace`, then the new workspace opens; Windows (left16): same card, file picker for a .zip, core `importWorkspace`, then the new workspace opens |
+| Export workspace (.zip: Markdown, tasks, attachments, templates, backup) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | owners/admins, 6/hour; native (left14): Settings > Workspace > Backup and import, core `exportWorkspace`, share sheet or save panel; Windows (left16): Settings > Workspace > General > Workspace data, core `exportWorkspace` |
+| Import from export → new workspace | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | 100 MB, 3/hour; native (left14): same card, `fileImporter` for a .zip, core `importWorkspace`, then the new workspace opens; Windows (left16): same card, file picker for a .zip, core `importWorkspace`, then the new workspace opens |
 | Import from OneNote (Microsoft sign-in, pick notebooks, progress, cancel) | ◐ ✓ | ◐ | ◐ ✓ | ◐ ✓ | ◐ | ● | "start it from the web app": sign-in finishes in the browser; Apple (left18): Notes ribbon Import > "From OneNote…" opens the web workspace settings (the importer) in the browser, iPad and Mac; the iPhone has no ribbon, so no entry point there |
 | Import Markdown files (page menu; Notes ribbon Import) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ○ | ● | core `importMarkdownFile` per file, one new box under the others, the first file's `# Title` names an untitled page, toast "Imported <file>"; Windows (left19): file picker for .md, .markdown, .txt (several); Apple (left17/left18): page menu "Import Markdown…" (iPad, iPhone, Mac) and the Notes ribbon Import > "Markdown files…" (iPad, Mac: pick, new untitled page, open, import) |
 
@@ -241,7 +241,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Feature | iPad | iPhone | Mac | Windows | Android | Web | Notes |
 |---|---|---|---|---|---|---|---|
 | OAuth consent page for AI apps | — | — | — | — | — | ● | `OAuthConsent.tsx`, `server/oauth` |
-| Settings → Connected apps: list, revoke | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `ConnectedApps.tsx` |
+| Settings → Connected apps: list, revoke | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `ConnectedApps.tsx` |
 | MCP connector at `/mcp` | — | — | — | — | — | — | server only; unchanged by the rewrite |
 
 ## 15. Platform integrations
