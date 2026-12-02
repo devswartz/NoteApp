@@ -32,7 +32,49 @@ checked. Compiled and JVM-tested in CI only; nothing run on a device or against 
    `Title.md` to the share sheet.
 8. Look states: `look/PagePanelShots.kt` (comments panel, composer; light and dark). Not reference states.
 
+Second pass (worker ce178539, same branch; rescued the predecessor's two unpushed commits and its notes draft, also on
+`rescue/android-b4-editor-wip`):
+
+9. **CI fix** (1d3b3f29): `PageExport.fileName` regex escapes (`Regex("\\s+")`, was an invalid `"\s"` string escape); the rescued Export commit did not compile.
+10. **Code block highlighting** (401f1d9f): `edit/CodeHighlight.kt`, a port of the Apple app's tokenizer (c-like family,
+    python, ruby, bash, sql, yaml, json, css, diff, markdown, xml), LOOK 1.6 colours light/dark (by the app palette),
+    comments italic. Static code blocks are coloured by their `language`; in the edited box, the caret's code block (the
+    engine names only that block's language), across its lines (a block comment over several lines stays one span).
+11. **Line picks and block drag across boxes** (936b60ab): `edit/LinePicks.kt`, `edit/BlockDrag.kt`, `edit/BlockGrip.kt`.
+    Hardware keyboard: Ctrl-tap picks / unpicks a line (`pickToggleLine`), a plain press drops the picks; picks draw as the
+    accent at 28 %; Backspace/Delete, Ctrl+C/X (`pickCopy/pickCut`), Tab/Shift+Tab, Alt+Shift+Up/Down, Escape act on them.
+    Block grip (tablets only: the web hides it on touch-only screens, Apple shows it on iPad): 20 x 24 beside the caret's
+    block (or the first pick's), a popup that does not take focus. Dragging tints the block and draws the 2 dp drop line in
+    the edited box; a drop in the same box is `moveBlock` / `pickMoveTo`; on another box `takeBlock` / `takePicks`, then
+    `insertBlockAt` in a session opened on the target (laid out with `BoxLayoutBuilder` at the box's drawn place),
+    `LivePage.linkUndoSteps` (one page undo step); a refused insert undoes the take; the target box is edited next.
+12. **Page outline** (d61ed687): `ui/page/Outline.kt`. 3+ non-empty headings, canvas wider than 700 (tablets): the strip of
+    16 x 2 bars 72 from the top (heading in view in the accent), tap opens the 240 wide card (ON THIS PAGE, indented by
+    level); a heading scrolls to its box, opens it and puts the caret on the heading (`OutlineJump`, `caretToHeading`).
+13. **Merged table cells** (b965ecc7): `ui/page/TableGrid.kt`; static tables place cells by `colspan` / `rowspan` in the
+    web's grid (rows list only the cells that start in them; a tall merged cell grows its last row); header tint and inner
+    borders follow the slots. Merge / split commands were already in b3 (ribbon) and this branch (phone Table pill).
+14. Look states (a7aae304): `look/EditorB4Shots.kt` (code highlight + merged table, light/dark; outline strip and card; grip).
+    Not reference states.
+
 ## Not done
+
+- **Find in page**: no web feature or PARITY row (the browser's own Ctrl+F); not built.
+- **Callout emoji** and **toggle fold/unfold** in the edited box: no core command (`setCalloutEmoji`, a toggle `open` command);
+  blocked on core (see Requests). Static boxes draw both already.
+- Code highlighting in the edited box covers only the caret's code block (other blocks plain until the caret is in them);
+  "Plain text"/auto-detect blocks stay plain (no language detection).
+- Picks: hardware keyboard only (no touch gesture, as the iPad); picks live in the edited box's session only (no picks across
+  boxes); the right-click/selection menu doesn't act on picks.
+- Block drag: no drop line drawn over a static (not edited) target box; no auto-scroll while dragging near the edge; grip
+  hidden on phones. An emptied source box is kept (deleting it would add an undo step and break the link).
+- Outline: the ribbon's Outline (View) button still says "not yet" (`ui/tablet/Ribbons.kt`, shell's file); the heading in
+  view is judged by its box's top (no per-heading positions); headings inside closed toggles are listed but the caret jump
+  counts only headings the engine view shows.
+- Merged cells in the edited box still draw as stacked cell lines (the b3 edited-table layout); column widths stay equal
+  (`colwidth` not read).
+- Box snapping to rule lines and the box context menu were already built in b3 (create/move snap, long-press menu);
+  nothing new here.
 
 - **Block drag handle (118)**: not built. A touch grip needs to sit outside the box's bounds (the web's 26 pt gutter), so it
   has to be a popup or a page-level overlay, and a drop into another box needs page-level hit testing of the static boxes
@@ -53,6 +95,13 @@ checked. Compiled and JVM-tested in CI only; nothing run on a device or against 
 
 ## Risks
 
+- Grip popup position: `clippingEnabled = false`, placed from the anchor's window bounds; the drop point is that position
+  plus the drag; boxes register `positionInWindow` + size. Unchecked on a device (popup offset, drag over the canvas while
+  it scrolls, the target box's layout matching its drawn Compose layout for the drop offset).
+- Cross-box drop closes the source session after linking; `linkUndoSteps` is called right after the insert as the core asks.
+- Ctrl-tap relies on `MotionEvent.metaState` carrying the keyboard's Ctrl (true for USB/Bluetooth keyboards on Android).
+- Highlighting colours follow the app theme, the web's follow the OS (`prefers-color-scheme`).
+
 - Nothing seen on screen: the task title field over the line, the side panel / bottom sheet, the comments composer above the
   IME, the phone Table pill and the Page options popup (TopEnd + 36 dp) are unchecked for position and keyboard behaviour.
 - Task title field: the box view loses focus to the field (its focus-loss path runs); when the engine leaves the title, the
@@ -65,9 +114,13 @@ checked. Compiled and JVM-tested in CI only; nothing run on a device or against 
 
 ## Pulled
 
-Nothing. (Run 46794255066 failed on one wrong assertion in the new `CommentsTest`; fixed in the next commit.)
+Nothing (second pass: nothing either). (Run 46794255066 failed on one wrong assertion in the new `CommentsTest`; fixed in the next commit.)
 
 ## Shared files touched (additive only)
+
+- Second pass: `data/Backend.kt` `PageHandle.linkUndoSteps(engines)` (+ Core override over `CoreTextEngine.session`, now
+  public); `data/AppState.kt` `ShellActions.moveBlockToBox(targetBoxId, from, locate)` after `exportMarkdown`;
+  `data/AppViewModel.kt` its override (before `createLinkedPage`) and `import ...edit.TextEngine`.
 
 - `data/Backend.kt`: `Backend.pageComments / addCommentThread / replyToCommentThread / setCommentThreadResolved /
   editComment / deleteComment / deleteCommentThread / createLinkedPage / pageVersions / pageVersionContent`;
@@ -93,8 +146,16 @@ Nothing. (Run 46794255066 failed on one wrong assertion in the new `CommentsTest
 - Tables (§4): now ◐ → ● (phone table tools were the missing half)
 - Version history: list, preview, restore (undoable) (§4)
 - Export page (Markdown / PDF) (§4): half (Markdown only, ◐)
+- Callout, toggle, quote, code block (highlighting), divider (§4): highlighting now drawn; still ◐ for the callout emoji
+- Drag handle: move a block with its nested lines, drop anywhere; keeps numbering (§4): tablets (◐ if phones count)
+- Multi-selection of lines (picks) (§4): hardware keyboard, as iPad/Mac
+- Outline / table of contents beside long pages (§4): tablets (the web hides it on phones)
+- Tables: merge/split (§4): merged cells now drawn in static boxes
 
 ## Requests (core)
+
+- `setCalloutEmoji` command (and the emoji on `ViewLine`), a toggle open/close command for `detailsSummary` lines.
+- Shell (Ribbons.kt): wire the View › Outline button to show/hide `OutlineRail` (today a "not yet" toast).
 
 - Still open from b3: `language` on code lines (every code header), callout emoji on `ViewLine` (and a `setCalloutEmoji`
   command): the callout emoji row stays half.
@@ -106,4 +167,6 @@ Nothing. (Run 46794255066 failed on one wrong assertion in the new `CommentsTest
 - 46793142540 green (task lines).
 - 46794255066 failed (CommentsTest assertion), 46795206235 green (comments fix, spellcheck, `[[` create, phone table).
 - 46796425283 green (version history).
-- Final full run (build, JVM tests, shots, emulator tests): see below.
+- Second pass: 46798694938 failed (Gradle plugin portal could not resolve Paparazzi: infrastructure, no code change);
+  46799286445 green (highlighting, picks, block drag); 46800067008 green (outline).
+- Final full run (build, JVM tests, Paparazzi shots, emulator UI tests; [checks] on a7aae304): **46800963717 green**.
