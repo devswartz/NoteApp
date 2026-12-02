@@ -375,6 +375,45 @@ class AppViewModel(
         _state.update { it.copy(taskView = view) }
     }
 
+    // Bulk select
+
+    private var undoSteps: List<Pair<String, TaskChanges>> = emptyList()
+
+    override fun toggleSelect(id: String) {
+        _state.update { it.copy(selection = if (id in it.selection) it.selection - id else it.selection + id) }
+    }
+
+    override fun clearSelection() {
+        _state.update { it.copy(selection = emptySet()) }
+    }
+
+    override fun bulkUpdate(changes: TaskChanges, label: String) {
+        val s = _state.value
+        val ids = com.notivelo.app.ui.tasks.BulkUndo.selectable(s)
+        if (ids.isEmpty()) return
+        undoSteps = ids.mapNotNull { id -> s.tasks.firstOrNull { it.id == id }?.let { id to com.notivelo.app.ui.tasks.BulkUndo.reverse(it, changes) } }
+        _state.update { it.copy(selection = emptySet(), undoLabel = com.notivelo.app.ui.tasks.BulkUndo.label(label, ids.size)) }
+        for (id in ids) updateTask(id, changes)
+    }
+
+    override fun bulkDelete() {
+        val ids = com.notivelo.app.ui.tasks.BulkUndo.selectable(_state.value)
+        _state.update { it.copy(selection = emptySet()) }
+        for (id in ids) deleteTask(id)
+    }
+
+    override fun undoBulk() {
+        val steps = undoSteps
+        undoSteps = emptyList()
+        _state.update { it.copy(undoLabel = null) }
+        for ((id, c) in steps) updateTask(id, c)
+    }
+
+    override fun clearUndo() {
+        undoSteps = emptyList()
+        _state.update { it.copy(undoLabel = null) }
+    }
+
     // Saved views
 
     private suspend fun loadSavedViews(ws: String) {

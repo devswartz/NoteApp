@@ -111,6 +111,9 @@ data class AppState(
     /** Saved views of All tasks (own and shared), and the one All tasks was opened from. */
     val savedViews: List<com.notivelo.core.TaskViewInfo> = emptyList(),
     val openViewId: String? = null,
+    /** Task rows picked for the bulk bar; the toast of the last bulk write, which offers Undo. */
+    val selection: Set<String> = emptySet(),
+    val undoLabel: String? = null,
 ) {
     val workspace: Workspace? get() = workspaces.firstOrNull { it.id == workspaceId }
 }
@@ -219,6 +222,14 @@ interface ShellActions {
     fun saveView(name: String, shared: Boolean) {}
     fun updateSavedView(id: String) {}
     fun deleteSavedView(id: String) {}
+
+    /** Bulk select: pick or unpick a row, clear; write every picked task (one Undo), delete them; the Undo toast. */
+    fun toggleSelect(id: String) {}
+    fun clearSelection() {}
+    fun bulkUpdate(changes: TaskChanges, label: String) {}
+    fun bulkDelete() {}
+    fun undoBulk() {}
+    fun clearUndo() {}
 }
 
 object NoActions : ShellActions

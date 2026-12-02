@@ -85,8 +85,9 @@ fun TasksScreen(state: AppState, actions: ShellActions, phone: Boolean, modifier
             else -> TaskView.fromGroups(shown.groups(list, state.everyone))
         }
     }
+    Box(modifier) {
     Column(
-        modifier
+        Modifier
             .verticalScroll(rememberScrollState())
             .padding(top = if (phone) 20.dp else 42.dp, start = if (phone) 16.dp else 40.dp, end = if (phone) 16.dp else 40.dp, bottom = if (phone) 96.dp else 120.dp),
     ) {
@@ -141,6 +142,8 @@ fun TasksScreen(state: AppState, actions: ShellActions, phone: Boolean, modifier
         } else {
             TaskBlocks(groups, state, actions, phone, Modifier.padding(top = 20.dp))
         }
+    }
+    BulkLayer(state, actions, phone, Modifier.align(Alignment.BottomCenter))
     }
 }
 
@@ -239,11 +242,13 @@ fun TaskRow(task: Task, state: AppState, actions: ShellActions, phone: Boolean, 
     val done = task.done
     val priority = task.priority.toInt()
     val pageTitle = task.pageId?.let { id -> state.tree?.pages?.firstOrNull { it.id == id }?.title ?: state.otherPageTitles[id] }
+    val selected = task.id in state.selection
     Row(
         Modifier
             .fillMaxWidth()
+            .background(if (selected) p.accentSoft else Color.Transparent)
             .drawBehind { drawRect(p.border, Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx())) }
-            .tappable { if (!task.locked) actions.openTask(task.id) }
+            .taskRowGestures(task, state, actions)
             .padding(vertical = if (phone) 12.dp else 13.dp, horizontal = if (phone) 12.dp else 6.dp),
         horizontalArrangement = Arrangement.spacedBy(if (phone) 16.dp else 10.dp),
     ) {
