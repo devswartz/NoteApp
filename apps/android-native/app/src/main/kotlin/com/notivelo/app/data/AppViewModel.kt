@@ -5,6 +5,7 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.notivelo.app.edit.BoxClipboard
 import com.notivelo.app.edit.EditingBox
+import com.notivelo.app.edit.TextEngine
 import com.notivelo.app.ui.page.PageBacklinks
 import com.notivelo.app.ui.page.PageTemplates
 import com.notivelo.app.ui.page.SavedTemplates
@@ -1066,6 +1067,43 @@ class AppViewModel(
                 com.notivelo.app.ui.page.PageExport.ready = title to md
             } catch (e: Exception) {
                 _state.update { it.copy(notice = "Could not export the page.") }
+            }
+        }
+    }
+
+    override fun moveBlockToBox(targetBoxId: String, from: Int, locate: (TextEngine) -> Pair<Int, Boolean>?) {
+        val s = _state.value
+        val pid = s.pageId ?: return
+        val h = handle ?: return
+        val ws = s.workspaceId ?: return
+        val src = s.page?.editing ?: return
+        if (src.boxId == targetBoxId) return
+        viewModelScope.launch {
+            try {
+                val tgt = blocking { h.openEditor(targetBoxId, ws) }
+                val spot = locate(tgt)
+                // Take from the edited box, put in the target, one page undo step; a refused insert puts the take back.
+                val moved = spot != null && blocking {
+                    val e = src.engine
+                    val slice = (if (e.pickCount() > 0) e.takePicks() else e.takeBlock(from)) ?: return@blocking false
+                    if (tgt.insertBlockAt(spot.first, slice, spot.second)) {
+                        h.linkUndoSteps(listOf(e, tgt))
+                        true
+                    } else {
+                        e.undo()
+                        false
+                    }
+                }
+                if (!moved || _state.value.pageId != pid || handle !== h) {
+                    blocking { tgt.close() }
+                    return@launch
+                }
+                // The target box is edited next, with the caret in the moved block (as the Apple app).
+                editPage(pid) { it.copy(editing = EditingBox(targetBoxId, tgt)) }
+                blocking { try { src.engine.close() } catch (x: Exception) { } }
+                refreshFlags(pid)
+            } catch (e: Exception) {
+                _state.update { it.copy(notice = "Could not move the block.") }
             }
         }
     }

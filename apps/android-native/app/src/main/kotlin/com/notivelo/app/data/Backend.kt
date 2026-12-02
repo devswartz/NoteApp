@@ -275,6 +275,9 @@ interface PageHandle {
     fun redo(): Boolean = false
     fun canUndo(): Boolean = false
     fun canRedo(): Boolean = false
+
+    /** The newest edits of [engines] (in the order made) undo and redo as one page step: a block taken from one box and put in another. */
+    fun linkUndoSteps(engines: List<TextEngine>): Boolean = false
     fun close()
 }
 
@@ -542,6 +545,11 @@ private class CorePageHandle(private val page: LivePage, private val core: Core,
     override fun redo(): Boolean = boxCall { page.redo() }
     override fun canUndo(): Boolean = page.canUndo()
     override fun canRedo(): Boolean = page.canRedo()
+    override fun linkUndoSteps(engines: List<TextEngine>): Boolean = try {
+        page.linkUndoSteps(engines.mapNotNull { (it as? CoreTextEngine)?.session })
+    } catch (e: Exception) {
+        false
+    }
 
     private fun <T> boxCall(block: () -> T): T = try {
         block()

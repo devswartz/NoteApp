@@ -259,8 +259,14 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
             fill.color = px(p.accent.copy(alpha = 0.22f))
             canvas.drawPath(g.selectionPath(a, z, 6f * d), fill)
         }
+        drawPicks(canvas, g)
 
         for (l in g.lines) drawLine(canvas, l, g)
+        dropLineY?.let { y ->
+            fill.style = Paint.Style.FILL
+            fill.color = px(p.accent)
+            canvas.drawRect(0f, y - d, w, y + d, fill)
+        }
         drawSpelling(canvas, g, a == z && input.composing, z)
 
         if (r.view.text.isEmpty() && g.lines.isNotEmpty()) {
@@ -564,6 +570,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     // Touch -------------------------------------------------------------------------------------------------------------
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (pickTouch(event)) return true
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
                 if (isFocused && startImageResize(event.x, event.y)) {
@@ -656,6 +663,107 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
 
     /** The code language the engine reports for the caret's code block (read after each change), and the language list. */
     private var caretCodeLanguage: String? = null
+
+    // Picked lines (LinePicks) and the block grip (BlockDrag) -----------------------------------------------------------------
+
+    /** The picks and the live selection as drawn; empty when nothing is picked. */
+    private var pickDraw: List<IntRange> = emptyList()
+    private var pickPress = false
+
+    /** The block the grip drags (drawn in the accent tint) and the drop line in this box (content px). */
+    private var dragExtent: IntRange? = null
+    private var dropLineY: Float? = null
+
+    /** Where the grip goes: the caret's block (or the first pick's); null hides it. */
+    var onGrip: ((GripSpec?) -> Unit)? = null
+
+    private fun updatePicks() {
+        pickDraw = if (input.engine.pickCount() > 0) input.engine.pickRanges().filter { !it.isEmpty() } else emptyList()
+    }
+
+    private fun updateGrip() {
+        val cb = onGrip ?: return
+        val at = pickDraw.firstOrNull()?.first ?: input.render.view.selection.head.toInt()
+        val from = input.engine.blockExtent(at)?.first ?: at
+        val l = geo().lineAt(from)
+        cb(if (l == null) null else GripSpec(from, l.top + padY, l.rowHeight.toFloat()))
+    }
+
+    private fun drawPicks(c: Canvas, g: BoxGeometry) {
+        val ext = dragExtent
+        if (pickDraw.isEmpty() && ext == null) return
+        fill.style = Paint.Style.FILL
+        fill.color = px(env.palette.accent.copy(alpha = 0.28f))
+        for (r in pickDraw) c.drawPath(g.selectionPath(r.first, r.last + 1, 6f * d), fill)
+        if (ext != null && pickDraw.isEmpty()) c.drawPath(g.selectionPath(ext.first, maxOf(ext.first, ext.last + 1), 6f * d), fill)
+    }
+
+    /** Ctrl-tap (hardware keyboard) picks or unpicks the line; a plain press drops the picks. True when the touch is taken. */
+    private fun pickTouch(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                pickPress = isFocused && LinePicks.pickGesture(e.metaState)
+                if (!pickPress && pickDraw.isNotEmpty()) {
+                    input.engine.pickClear(false)
+                    input.refresh(false)
+                    updatePicks()
+                    invalidate()
+                }
+                return pickPress
+            }
+            MotionEvent.ACTION_MOVE -> return pickPress
+            MotionEvent.ACTION_UP -> if (pickPress) {
+                pickPress = false
+                input.engine.pickToggleLine(geo().offsetAt(e.x - padX, e.y - padY))
+                input.refresh(false)
+                updatePicks()
+                invalidate()
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> if (pickPress) {
+                pickPress = false
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun toLocal(wx: Float, wy: Float): Pair<Float, Float> {
+        val loc = IntArray(2)
+        getLocationInWindow(loc)
+        return (wx - loc[0]) to (wy - loc[1])
+    }
+
+    /** The grip's drag starts: the block (or the picks) shows as taken. */
+    fun beginBlockDrag(from: Int) {
+        dragExtent = if (pickDraw.isEmpty()) input.engine.blockExtent(from) ?: (from until from) else null
+        invalidate()
+    }
+
+    /** The finger at window px [wx], [wy]: the drop line follows it while it is over this box. True when over this box. */
+    fun dragOver(wx: Float, wy: Float): Boolean {
+        val (x, y) = toLocal(wx, wy)
+        val inside = x >= 0f && y >= 0f && x <= width && y <= height
+        dropLineY = if (inside) BlockDrag.dropSpot(geo(), input.engine, y - padY)?.lineY else null
+        invalidate()
+        return inside
+    }
+
+    fun endBlockDrag() {
+        dragExtent = null
+        dropLineY = null
+        invalidate()
+    }
+
+    /** Drop in this box at window px: the block holding [from] (or the picks) moves there. One undo step. */
+    fun dropHere(from: Int, wx: Float, wy: Float): Boolean {
+        val (_, y) = toLocal(wx, wy)
+        val spot = BlockDrag.dropSpot(geo(), input.engine, y - padY) ?: return false
+        val e = input.engine
+        val done = if (e.pickCount() > 0) e.pickMoveTo(spot.offset, spot.after) else e.moveBlock(from, spot.offset, spot.after)
+        input.refresh(false)
+        return done
+    }
 
     /** The caret's code block's language when [first] is that block's first line (the engine names only the caret's block). */
     private fun codeLanguageAt(first: Int): String? {
@@ -1032,6 +1140,16 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         if (event.action != KeyEvent.ACTION_DOWN) return false
         val code = event.keyCode
         val ctrl = event.isCtrlPressed || event.isMetaPressed
+        if (menuShown == null && pickDraw.isNotEmpty()) {
+            val op = LinePicks.keyOp(code, ctrl, event.isAltPressed, event.isShiftPressed)
+            if (op != null) {
+                val done = LinePicks.run(input.engine, op) { data -> clipboard()?.setPrimaryClip(ClipData.newHtmlText("Notivelo", data.text, data.html)) }
+                input.refresh(false)
+                updatePicks()
+                invalidate()
+                if (done) return true
+            }
+        }
         if (ctrl && !event.isAltPressed) {
             val pageUndo = onPageUndo
             if (pageUndo != null) {
@@ -1219,6 +1337,8 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         updateMenu()
         updateBar()
         updateTaskTitle()
+        updatePicks()
+        updateGrip()
         EditorFocus.publish(this)
         actionMode?.let { m ->
             if (next.view.selection.anchor == next.view.selection.head) stopActionMode() else m.invalidateContentRect()

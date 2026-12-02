@@ -186,6 +186,12 @@ interface ShellActions {
     /** Page options › Export as Markdown (ui/page/PageExport.kt). */
     fun exportMarkdown() {}
 
+    /**
+     * The grip dropped a block (or the picked lines) of the edited box on another box (edit/BlockDrag.kt): [from] is the
+     * block's view offset in the edited box; [locate] gives the drop's view offset and side in the target box's engine.
+     */
+    fun moveBlockToBox(targetBoxId: String, from: Int, locate: (com.notivelo.app.edit.TextEngine) -> Pair<Int, Boolean>?) {}
+
     /** Templates on an empty page (ui/page/Templates.kt): load the workspace's saved ones; start the open page from a built-in or a saved one. */
     fun loadTemplates() {}
     fun useBuiltinTemplate(id: String) {}

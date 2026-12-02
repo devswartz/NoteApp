@@ -25,6 +25,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -40,6 +41,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathFillType
@@ -47,6 +49,8 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.Layout
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.style.TextOverflow
@@ -59,6 +63,7 @@ import com.notivelo.app.data.InkShape
 import com.notivelo.app.data.PageStatus
 import com.notivelo.app.data.TreeIndex
 import com.notivelo.app.edit.BoxEditor
+import com.notivelo.app.edit.BlockDrag
 import com.notivelo.app.edit.EditContext
 import com.notivelo.app.edit.LocalEditContext
 import com.notivelo.app.edit.LocalPageActions
@@ -492,8 +497,14 @@ private fun BoxView(boxId: String, content: BoxContent?, env: PageEnv, modifier:
     val ec = LocalEditContext.current
     val actions = LocalPageActions.current
     val editing = ec.editing?.takeIf { it.boxId == boxId }
+    // Where the box is on screen, for a block dropped on it by the grip (edit/BlockDrag.kt).
+    DisposableEffect(boxId) { onDispose { BlockDrag.boxes.remove(boxId) } }
+    val placed = modifier.onGloballyPositioned { c ->
+        val at = c.positionInWindow()
+        BlockDrag.boxes[boxId] = Rect(at, Size(c.size.width.toFloat(), c.size.height.toFloat()))
+    }
     if (editing != null) {
-        if (frame == null) BoxEditor(editing, env, ec, modifier) else FramedEditor(editing, env, ec, frame, modifier)
+        if (frame == null) BoxEditor(editing, env, ec, placed) else FramedEditor(editing, env, ec, frame, placed)
         return
     }
     val sel = LocalBoxSelection.current
@@ -513,7 +524,7 @@ private fun BoxView(boxId: String, content: BoxContent?, env: PageEnv, modifier:
         }
     }
     val selected = sel?.isSelected(boxId) == true
-    Box(modifier) {
+    Box(placed) {
         Column(
             Modifier
                 .fillMaxWidth()

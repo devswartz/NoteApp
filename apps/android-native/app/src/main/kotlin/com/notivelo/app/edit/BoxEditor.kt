@@ -66,6 +66,7 @@ fun BoxEditor(editing: EditingBox, env: PageEnv, ec: EditContext, modifier: Modi
     var codeMenu by remember { mutableStateOf<CodeMenuRequest?>(null) }
     var taskTitle by remember { mutableStateOf<TaskTitleRequest?>(null) }
     var titleEdits by remember { mutableStateOf(0) }
+    var grip by remember { mutableStateOf<GripSpec?>(null) }
     val uriHandler = LocalUriHandler.current
     val density = LocalDensity.current
     val pageActions = LocalPageActions.current
@@ -79,6 +80,7 @@ fun BoxEditor(editing: EditingBox, env: PageEnv, ec: EditContext, modifier: Modi
                     v.onLinkEditor = { link = it }
                     v.onCodeLanguageMenu = { codeMenu = it }
                     v.onTaskTitle = { taskTitle = it; titleEdits++ }
+                    v.onGrip = { grip = it }
                     v.onToggleTask = { id -> pageActions.toggleTask(id) }
                     v.onComment = { PageComments.startOnSelection() }
                     v.onOpenComment = { id -> PageComments.focus(id) }
@@ -118,6 +120,10 @@ fun BoxEditor(editing: EditingBox, env: PageEnv, ec: EditContext, modifier: Modi
             },
             modifier = Modifier.fillMaxWidth(),
         )
+        // The block grip beside the caret's block (tablets): drag to move the block or the picked lines, here or into another box.
+        val gs = grip
+        val gv = view
+        if (gs != null && gv != null && !look && !env.phone) BlockGrip(gv, gs, editing.boxId, env, pageActions)
         // A task line's title being typed: a field over the line (the web's TaskRef title input).
         val tt = taskTitle
         if (tt != null && !look) {
