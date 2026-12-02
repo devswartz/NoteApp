@@ -12,6 +12,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.layout.layout
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.IntOffset
@@ -57,6 +58,7 @@ fun BoxEditor(editing: EditingBox, env: PageEnv, ec: EditContext, modifier: Modi
     val look = LocalLookEdit.current
     var menu by remember { mutableStateOf<MenuModel?>(null) }
     var view by remember { mutableStateOf<BoxTextView?>(null) }
+    var bar by remember { mutableStateOf<BarSpec?>(null) }
     val density = LocalDensity.current
     val pageActions = LocalPageActions.current
     val content: @Composable (Int) -> Unit = { maxWidthPx ->
@@ -64,6 +66,8 @@ fun BoxEditor(editing: EditingBox, env: PageEnv, ec: EditContext, modifier: Modi
             factory = { ctx ->
                 BoxTextView(ctx, editing.engine, env).also { v ->
                     v.onMenu = { menu = it }
+                    v.floatingBar = env.phone
+                    v.onBar = { bar = it }
                     v.onPageUndo = { redo -> if (redo) pageActions.redoPage() else pageActions.undoPage() }
                     v.onEdited = { pageActions.pageEdited() }
                     v.onPickMedia = { file -> pageActions.pickMedia(if (file) MediaKind.File else MediaKind.Image) }
@@ -90,6 +94,7 @@ fun BoxEditor(editing: EditingBox, env: PageEnv, ec: EditContext, modifier: Modi
             },
             update = { v ->
                 v.env = env
+                v.floatingBar = env.phone
                 v.pages = ec.pages
                 v.people = ec.people
                 if (v.input.engine !== editing.engine) v.attach(editing.engine)
@@ -97,6 +102,32 @@ fun BoxEditor(editing: EditingBox, env: PageEnv, ec: EditContext, modifier: Modi
             },
             modifier = Modifier.fillMaxWidth(),
         )
+        // The floating formatting bar (phones): a popup that does not take focus either, so the selection and the keyboard stay.
+        val lookBar = if (look && env.phone) lookBar(editing, env, maxWidthPx, density.density, LocalConfiguration.current.screenWidthDp.toFloat()) else null
+        val b = if (look) lookBar else bar
+        if (b != null) {
+            val maxW = LocalConfiguration.current.screenWidthDp - 16f
+            val rows = FloatingBar.rows(maxW)
+            val card: @Composable (Modifier) -> Unit = { mod ->
+                FloatingBarCard(b.active, rows, b.widthDp, env.palette, { n, a -> view?.runFormat(n, a) }, { }, mod)
+            }
+            if (look) {
+                card(
+                    Modifier.layout { measurable, _ ->
+                        val pl = measurable.measure(Constraints())
+                        layout(0, 0) { pl.place(b.place.x, b.place.y) }
+                    },
+                )
+            } else {
+                Popup(
+                    popupPositionProvider = object : PopupPositionProvider {
+                        override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset =
+                            IntOffset(anchorBounds.left + b.place.x, anchorBounds.top + b.place.y)
+                    },
+                    properties = PopupProperties(focusable = false),
+                ) { card(Modifier) }
+            }
+        }
         // The look scenes have no window to post to: the menu is worked out here, from the width the box got.
         val m = if (look) lookMenu(editing, env, ec, maxWidthPx, density.density) else menu
         if (m != null) {
@@ -128,6 +159,27 @@ fun BoxEditor(editing: EditingBox, env: PageEnv, ec: EditContext, modifier: Modi
     } else {
         Box(modifier) { content(0) }
     }
+}
+
+/** The bar for the look scenes: over the selection from the layout the view makes, as `iphone/edit-selection.png` (room above). */
+private fun lookBar(editing: EditingBox, env: PageEnv, widthPx: Int, density: Float, screenDp: Float): BarSpec? {
+    val r = editing.engine.render()
+    val sel = r.view.selection
+    val from = minOf(sel.anchor, sel.head).toInt()
+    val to = maxOf(sel.anchor, sel.head).toInt()
+    if (from == to || r.active.inCode) return null
+    val padX = 11f * density
+    val padY = 7f * density
+    val g = BoxLayoutBuilder.build(r, env, density, maxOf(1, widthPx - (2 * padX).toInt()))
+    val a = g.caretRect(from)
+    val z = g.caretRect(to)
+    val maxW = screenDp - 16f
+    val (bw, bh) = FloatingBar.size(FloatingBar.rows(maxW), maxW)
+    val place = FloatingBar.place(
+        minOf(a.left, z.left) + padX, a.top + padY, maxOf(a.left, z.left) + padX, z.bottom + padY, bw * density, bh * density,
+        0f, 100000f, screenDp * density, 0f, 8f * density, 8f * density, 28f * density,
+    )
+    return BarSpec(place, r.active, bw)
 }
 
 /** The menu for the look scenes: the caret's place from the same layout the view makes, room above (as the reference, which has the box near the page end). */
