@@ -154,15 +154,16 @@ fun PriorityPicker(current: Int, onPick: (Int) -> Unit, onDismiss: () -> Unit) {
 }
 
 @Composable
-fun RepeatPicker(current: TaskRecurrence?, onPick: (TaskRecurrence?) -> Unit, onDismiss: () -> Unit) {
+fun RepeatPicker(current: TaskRecurrence?, onPick: (TaskRecurrence?) -> Unit, onDismiss: () -> Unit, onCustom: (() -> Unit)? = null) {
     val p = pal()
     val now = TaskEdit.describeRepeat(current)
     PickerDialog("Repeat", onDismiss) {
         for ((label, rule) in TaskEdit.repeatPresets) {
             PickerRow(label, label == now, { onPick(rule) }, muted = rule == null) { LIcon(Ic.repeat, 16.dp, p.text2) }
         }
+        if (onCustom != null) PickerRow("Custom…", current != null && TaskEdit.repeatPresets.none { it.first == now }, onCustom) { LIcon(Ic.repeat, 16.dp, p.text2) }
         // A rule made elsewhere (every 3 days, on Mondays...) stays as it is until another is picked.
-        if (current != null && TaskEdit.repeatPresets.none { it.first == now }) PickerRow(now, true, onDismiss) { LIcon(Ic.repeat, 16.dp, p.text2) }
+        if (current != null && TaskEdit.repeatPresets.none { it.first == now }) PickerRow(repeatLabel(current, null), true, onDismiss) { LIcon(Ic.repeat, 16.dp, p.text2) }
     }
 }
 

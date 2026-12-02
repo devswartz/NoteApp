@@ -63,7 +63,7 @@ import com.notivelo.app.ui.tappable
 import com.notivelo.core.TaskChanges
 
 /** What a property row opens. */
-private enum class Picking { Assignee, Team, Tags, Due, Time, Priority, Repeat, Reminder }
+private enum class Picking { Assignee, Team, Tags, Due, Time, Priority, Repeat, RepeatCustom, Reminder }
 
 /**
  * A task's detail (the web's task sheet): the head with the page it is on, Delete and Close, the title with its circle, the
@@ -176,7 +176,7 @@ fun TaskDetailContent(state: AppState, actions: ShellActions, phone: Boolean, mo
                 }
             }
             Prop(Ic.repeat, "Repeat", phone, { picking = Picking.Repeat }) {
-                WText(TaskEdit.describeRepeat(detail?.recurrence), fs, if (detail?.recurrence == null) p.textMuted else p.text, lineHeight = 1.3f)
+                WText(repeatLabel(detail?.recurrence, task.dueDate), fs, if (detail?.recurrence == null) p.textMuted else p.text, lineHeight = 1.3f)
             }
             androidx.compose.runtime.LaunchedEffect(task.id) { actions.loadReminders(task.id) }
             for (r in state.reminders[task.id].orEmpty()) {
@@ -252,7 +252,12 @@ fun TaskDetailContent(state: AppState, actions: ShellActions, phone: Boolean, mo
         Picking.Due -> DuePicker(task.dueDate, today, { d -> edit(if (d == null) TaskChanges(clearDueDate = true, clearDueTime = true) else TaskChanges(dueDate = d.toString())) }, { picking = null })
         Picking.Time -> TimePicker(task.dueTime, { t -> edit(if (t == null) TaskChanges(clearDueTime = true) else TaskChanges(dueTime = t)) }, { picking = null })
         Picking.Priority -> PriorityPicker(priority, { n -> edit(TaskChanges(priority = n.toUByte())) }, { picking = null })
-        Picking.Repeat -> RepeatPicker(detail?.recurrence, { rule -> edit(if (rule == null) TaskChanges(clearRecurrence = true) else TaskChanges(recurrence = rule)) }, { picking = null })
+        Picking.Repeat -> RepeatPicker(detail?.recurrence, { rule -> edit(if (rule == null) TaskChanges(clearRecurrence = true) else TaskChanges(recurrence = rule)) }, { picking = null }, onCustom = { picking = Picking.RepeatCustom })
+        Picking.RepeatCustom -> RepeatEditor(
+            detail?.recurrence, repeatPreviewStart(task.dueDate, today),
+            { rule, start -> runCatching { com.notivelo.core.previewOccurrences(rule, start, 4u) }.getOrDefault(emptyList()) },
+            { rule -> edit(TaskChanges(recurrence = rule)) }, { picking = null },
+        )
         null -> {}
     }
     if (confirmDelete) {
