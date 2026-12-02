@@ -347,6 +347,18 @@ object LookData {
         // Settings: Profile on both (`settings.png`); the phone's list of sections
         "settings" -> LookScene(signedIn("demo-team", demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.Today, settings = SettingsState(SettingsSection.Profile)) }, sidebar = null)
         "settings-list" -> LookScene(signedIn("demo-team", demoTeamTree) { copy(settings = SettingsState()) })
+        // The sections that need no server answer (the phone shows one section per screen, the tablet the nav beside it)
+        "settings-appearance" -> LookScene(signedIn("demo-team", demoTeamTree) { copy(settings = SettingsState(SettingsSection.Appearance)) })
+        "settings-shortcuts" -> LookScene(signedIn("demo-team", demoTeamTree) { copy(settings = SettingsState(SettingsSection.Shortcuts)) })
+        "settings-about" -> LookScene(signedIn("demo-team", demoTeamTree) { copy(settings = SettingsState(SettingsSection.About)) })
+        "settings-security" -> LookScene(signedIn("demo-team", demoTeamTree) {
+            val status = com.notivelo.core.LockedNotesStatus(
+                hasPassword = true, unlocked = true, expiresAt = null, idleMs = 300000UL, lockedPages = 2u,
+                failures = 0u, blockedUntil = null, triesBeforeLockout = 5u, devices = emptyList(),
+            )
+            copy(settings = SettingsState(SettingsSection.Security), account = account.copy(locked = com.notivelo.app.ui.settings.LockedNotesState(loaded = true, status = status)))
+        })
+        "workspace-general" -> LookScene(signedIn("demo-team", demoTeamTree) { copy(settings = SettingsState(SettingsSection.General, workspace = true)) })
         else -> null
     }
 }

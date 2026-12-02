@@ -90,6 +90,11 @@ class PhoneShots : ThemedDataShots(phone) {
     @Test fun empty_section() = shot("empty-section")
     @Test fun settings() = shot("settings")
     @Test fun settings_list() = shot("settings-list")
+    @Test fun settings_appearance() = shot("settings-appearance")
+    @Test fun settings_security() = shot("settings-security")
+    @Test fun settings_shortcuts() = shot("settings-shortcuts")
+    @Test fun settings_about() = shot("settings-about")
+    @Test fun workspace_general() = shot("workspace-general")
     @Test fun workspace_members() = shot("workspace-members")
 }
 
@@ -101,6 +106,11 @@ class TabletPortraitShots : DataShots(tablet(false)) {
     @Test fun sidebar() = shot("sidebar")
     @Test fun settings() = shot("settings")
     @Test fun workspace_members() = shot("workspace-members")
+    @Test fun settings_appearance() = shot("settings-appearance")
+    @Test fun settings_security() = shot("settings-security")
+    @Test fun settings_shortcuts() = shot("settings-shortcuts")
+    @Test fun settings_about() = shot("settings-about")
+    @Test fun workspace_general() = shot("workspace-general")
 }
 
 class TabletLandscapeShots : ThemedDataShots(tablet(true)) {
@@ -112,4 +122,9 @@ class TabletLandscapeShots : ThemedDataShots(tablet(true)) {
     @Test fun empty_workspace_notes() = shot("empty-workspace-notes")
     @Test fun sidebar() = shot("sidebar")
     @Test fun settings() = shot("settings")
+    @Test fun settings_appearance() = shot("settings-appearance")
+    @Test fun settings_security() = shot("settings-security")
+    @Test fun settings_shortcuts() = shot("settings-shortcuts")
+    @Test fun settings_about() = shot("settings-about")
+    @Test fun workspace_general() = shot("workspace-general")
 }
