@@ -282,6 +282,9 @@ class AppViewModel(
         }
         val cached = blocking { backend.cachedTree(id) }
         if (cached != null) applyTree(id, cached, loading = true)
+        // Tasks as last stored on this device: shown at once (and all there is offline) until the server answers.
+        val cachedTasks = try { blocking { backend.cachedTasks(id) } } catch (e: Exception) { null }
+        if (cachedTasks != null) _state.update { if (it.workspaceId == id) it.copy(tasks = cachedTasks, taskCounts = openTaskCounts(cachedTasks)) else it }
         try {
             val tree = blocking { backend.tree(id) }
             applyTree(id, tree, loading = false)

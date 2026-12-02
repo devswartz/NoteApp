@@ -47,6 +47,9 @@ interface Backend {
     fun tree(workspaceId: String): Tree
     fun tasks(workspaceId: String): List<Task>
 
+    /** The workspace's tasks as last stored on this device (local, instant), or null: what a cold start offline shows. */
+    fun cachedTasks(workspaceId: String): List<Task>? = null
+
     /** The workspace's people, for the `@` menu. Empty when unknown. */
     fun members(workspaceId: String): List<WorkspaceMember> = emptyList()
 
@@ -385,6 +388,7 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun cachedTree(workspaceId: String): Tree? = core?.cachedTree(workspaceId)
     override fun tree(workspaceId: String): Tree = call { current().tree(workspaceId) }
     override fun tasks(workspaceId: String): List<Task> = call { current().tasks(workspaceId) }
+    override fun cachedTasks(workspaceId: String): List<Task>? = core?.cachedTasks(workspaceId)
 
     override fun setTaskDone(taskId: String, done: Boolean): Task = call { current().setTaskDone(taskId, done) }
 
