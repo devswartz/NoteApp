@@ -38,7 +38,7 @@ Nothing pulled. Runs that failed on the way were compile or test errors of mine,
 
 ## CI run id
 
-Build and JVM tests green: 46798307089 (re-run). Full run with shots and emulator tests: see the end of this file.
+Build and JVM tests green: 46798307089 (re-run). Full run (shots and 16 emulator tests, started by hand on the branch head): **46799732355 green** (android app and emulator UI tests).
 
 ## PARITY rows to tick (Android column)
 
