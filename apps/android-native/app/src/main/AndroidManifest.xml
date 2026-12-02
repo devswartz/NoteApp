@@ -3,6 +3,10 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <!-- Local task reminders (system/ReminderAlarms.kt): notifications, exact alarms when allowed, rescheduled after a restart. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 
     <application
         android:name=".NotiveloApp"
@@ -39,6 +43,16 @@
                 <data android:scheme="https" android:host="app.notiveloapp.com" android:pathPrefix="/page/" />
             </intent-filter>
         </activity>
+
+        <!-- Local task reminders: an alarm fires, a Snooze is picked, or the device restarted (system/ReminderReceiver.kt). -->
+        <receiver
+            android:name=".system.ReminderReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
+            </intent-filter>
+        </receiver>
 
         <!-- Downloaded files open through this (ACTION_VIEW on a content Uri of the cache's open/ folder). -->
         <provider

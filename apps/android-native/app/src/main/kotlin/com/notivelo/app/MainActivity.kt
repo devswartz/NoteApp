@@ -84,6 +84,8 @@ class MainActivity : FragmentActivity() {
             }
         }
         followLinks(intent)
+        // Reminders, badge, widget (system/): not for look scenes or the offline test source.
+        if (!offline && look == null) com.notivelo.app.system.SystemSync(this, model, app.backend, app.store).start()
         setContent {
             if (look != null) {
                 LookRoot(look)
