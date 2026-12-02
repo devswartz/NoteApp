@@ -69,7 +69,7 @@ fun Ribbon(width: Dp, state: AppState, actions: ShellActions, index: TreeIndex?,
             onPage -> "Text · Lists · Insert · Page · View"
             else -> "New · Import"
         }
-        CollapsedRibbon(strip) { shellUi.setRibbonCollapsed(false) }
+        CollapsedRibbon(strip) { shellUi.collapseRibbon(false) }
         return
     }
     Row(
@@ -94,7 +94,7 @@ fun Ribbon(width: Dp, state: AppState, actions: ShellActions, index: TreeIndex?,
             RbButton(Ic.undo2, m, enabled = state.page?.canUndo == true) { actions.undoPage() }
             RbButton(Ic.redo2, m, enabled = state.page?.canRedo == true) { actions.redoPage() }
         }
-        Box(Modifier.padding(start = 4.dp).size(28.dp).tappable { shellUi.setRibbonCollapsed(true) }, contentAlignment = Alignment.Center) {
+        Box(Modifier.padding(start = 4.dp).size(28.dp).tappable { shellUi.collapseRibbon(true) }, contentAlignment = Alignment.Center) {
             LIcon(Ic.chevronUp, 16.dp, p.text2)
         }
     }

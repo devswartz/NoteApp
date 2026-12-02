@@ -17,7 +17,7 @@ class ShellUi(private val prefs: ShellPrefs? = null) {
     var ribbonCollapsed by mutableStateOf(prefs?.ribbonCollapsed ?: false)
         private set
 
-    fun setRibbonCollapsed(collapsed: Boolean) {
+    fun collapseRibbon(collapsed: Boolean) {
         ribbonCollapsed = collapsed
         prefs?.ribbonCollapsed = collapsed
     }

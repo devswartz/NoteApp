@@ -71,7 +71,7 @@ fun ShellKeyHost(state: AppState, actions: ShellActions, ui: ShellUi) {
                 ShellKey.Palette -> if (s.search != null) actions.closeSearch() else actions.openSearch()
                 ShellKey.Shortcuts -> ui.shortcutsOpen = !ui.shortcutsOpen
                 ShellKey.ToggleSidebar -> ui.toggleSidebar()
-                ShellKey.ToggleRibbon -> ui.setRibbonCollapsed(!ui.ribbonCollapsed)
+                ShellKey.ToggleRibbon -> ui.collapseRibbon(!ui.ribbonCollapsed)
                 ShellKey.NextRegion -> ui.regions.cycle(1)
                 ShellKey.PreviousRegion -> ui.regions.cycle(-1)
             }
