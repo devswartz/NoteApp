@@ -575,13 +575,20 @@ class AppViewModel(
         if (before.locked) return
         val done = !before.done
         setTasks { it.withDone(id, done, java.time.Instant.now().toString()) }
+        // The web's "Task completed" toast with Undo (not for repeating tasks, which move on to their next date).
+        val offerUndo = done && _state.value.details[id]?.recurrence == null
+        if (offerUndo) {
+            undoSteps = listOf(id to TaskChanges(done = false))
+            _state.update { it.copy(undoLabel = "Task completed") }
+        }
         viewModelScope.launch {
             try {
                 val saved = blocking { backend.setTaskDone(id, done) }
                 setTasks { list -> list.map { if (it.id == id) saved else it } }
             } catch (e: BackendError) {
                 setTasks { list -> list.map { if (it.id == id) before else it } }
-                _state.update { it.copy(notice = "Could not update the task.") }
+                if (offerUndo) undoSteps = emptyList()
+                _state.update { it.copy(notice = "Could not update the task.", undoLabel = if (offerUndo) null else it.undoLabel) }
             }
         }
     }

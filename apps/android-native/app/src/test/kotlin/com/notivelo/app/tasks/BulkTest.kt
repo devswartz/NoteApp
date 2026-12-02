@@ -59,6 +59,23 @@ class BulkTest {
     }
 
     @Test
+    fun aTickOffersUndo() {
+        val vm = model(task("a", 0), task("b", 1, done = true))
+        vm.toggleTask("a")
+        assertEquals("Task completed", vm.state.value.undoLabel)
+        vm.undoBulk()
+        assertNull(vm.state.value.undoLabel)
+        assertEquals("a" to false, backend.updates.last().first to backend.updates.last().second.done)
+        assertFalse(vm.state.value.tasks.first { it.id == "a" }.done)
+        // Reopening offers no Undo; a refused tick takes its Undo back.
+        vm.toggleTask("b")
+        assertNull(vm.state.value.undoLabel)
+        backend.failSetDone = com.notivelo.app.data.BackendError.Offline("down")
+        vm.toggleTask("a")
+        assertNull(vm.state.value.undoLabel)
+    }
+
+    @Test
     fun bulkWriteAndUndo() {
         val vm = model(task("a", 0, priority = 3), task("b", null, priority = 4), task("c", 1))
         vm.toggleSelect("a")
