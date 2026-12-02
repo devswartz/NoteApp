@@ -159,11 +159,11 @@ private fun NotesRibbon(m: RibbonMetrics, index: TreeIndex?, state: AppState, on
     val notebook = index?.resolveNotebook(state.notebookId)
     val section = state.sectionId ?: notebook?.let { nb -> index?.sections(nb)?.firstOrNull()?.id }
     RbButton(Ic.filePlus, m, hasNotebook && section != null) { section?.let { pages.newPage(it) } }
-    RbButton(Ic.layoutTemplate, m, hasNotebook, caret = true) { onNotYet("Page templates") }
+    RbButton(Ic.layoutTemplate, m, hasNotebook && section != null, caret = true) { section?.let { pages.open(com.notivelo.app.ui.pages.TreeDialog.NewFromTemplate(it)) } }
     RbButton(Ic.folderPlus, m, hasNotebook) { notebook?.let { pages.open(com.notivelo.app.ui.pages.TreeDialog.Create(com.notivelo.app.ui.pages.NodeKind.Section, it.id, null)) } }
     RbButton(Ic.bookPlus, m) { pages.open(com.notivelo.app.ui.pages.TreeDialog.Create(com.notivelo.app.ui.pages.NodeKind.Notebook, null, null)) }
     RbSeparator(m)
-    RbButton(Ic.upload, m, caret = true) { onNotYet("Import") }
+    RbButton(Ic.upload, m, caret = true) { pages.open(com.notivelo.app.ui.pages.TreeDialog.Import(section)) }
 }
 
 /** Text, Lists, Insert, Page: the editing controls are dimmed (no box is being edited); Page colour, Rule lines and Print are on. */

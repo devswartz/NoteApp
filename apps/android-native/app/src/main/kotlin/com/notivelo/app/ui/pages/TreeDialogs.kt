@@ -78,6 +78,7 @@ fun TreeHost(state: AppState, actions: ShellActions) {
         is TreeDialog.DefaultTemplate -> DefaultTemplateDialog(dialog, TreeRules.nameOf(index, NodeKind.Section, dialog.sectionId) ?: return, state.pages, pages)
         is TreeDialog.NewFromTemplate -> NewFromTemplateDialog(dialog, TreeRules.nameOf(index, NodeKind.Section, dialog.sectionId) ?: return, state.pages, pages)
         TreeDialog.ManageTemplates -> ManageTemplatesDialog(state.pages, pages)
+        is TreeDialog.Import -> ImportMenu(dialog, state, pages)
         is TreeDialog.Lock -> LockDialog(dialog, state.pages, pages)
         TreeDialog.Unlock -> PasswordDialog("Unlock locked pages", "Enter your locked-notes password. They lock again after 5 minutes without activity.", "Unlock", state.pages, pages) { pages.unlockNotes(it) }
         is TreeDialog.Share -> com.notivelo.app.ui.share.ShareDialog(dialog.pageId, TreeRules.nameOf(index, NodeKind.Page, dialog.pageId) ?: return, state, pages)
@@ -256,6 +257,7 @@ internal fun TreeMenuItems(menu: TreeDialog.Menu, index: TreeIndex, pages: Pages
                 MenuItem("Version history", Ic.clock, "menu-history") { pages.open(TreeDialog.History(menu.id)) }
                 if (!locked && menu.id == openPageId) MenuItem("Save as template…", Ic.layoutTemplate, "menu-save-template") { pages.open(TreeDialog.SaveTemplate(menu.id)) }
                 if (!locked) MenuItem("Export as Markdown", Ic.download, "menu-export-md") { pages.exportMarkdown(menu.id); pages.close() }
+                if (!locked && menu.id == openPageId) MenuItem("Import Markdown…", Ic.upload, "menu-import-md") { pages.requestImport(menu.id, null) }
                 MenuItem("Move to…", Ic.fileSymlink, "menu-move") { pages.open(TreeDialog.Move(NodeKind.Page, menu.id, false)) }
                 MenuDivider()
                 MenuItem("Delete page", Ic.trash, "menu-delete", danger = true) { pages.open(TreeDialog.Delete(NodeKind.Page, menu.id)) }

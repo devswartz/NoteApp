@@ -298,6 +298,9 @@ interface PageHandle {
      */
     fun boxesJson(ids: List<String>): String = throw BackendError.Other("This page cannot be changed here.")
     fun pasteBoxes(json: String, x: Double?, y: Double?): List<String> = throw BackendError.Other("This page cannot be changed here.")
+
+    /** A Markdown file as one new box (one undo step; [y] page px, null: first box or under the others). The file's `# Title` when it named the page ([namePage]), else null. */
+    fun importMarkdown(markdown: String, namePage: Boolean, y: Double?): String? = throw BackendError.Other("This page cannot be changed here.")
     fun duplicateBoxes(ids: List<String>): List<String> = throw BackendError.Other("This page cannot be changed here.")
     fun deleteBoxWithContent(id: String): Unit = throw BackendError.Other("This page cannot be changed here.")
 
@@ -611,6 +614,7 @@ private class CorePageHandle(private val page: LivePage, private val core: Core,
     override fun deleteEmptyBox(id: String) = boxCall { page.deleteBox(id) }
     override fun boxesJson(ids: List<String>): String = boxCall { page.boxesJson(ids) }
     override fun pasteBoxes(json: String, x: Double?, y: Double?): List<String> = boxCall { page.pasteBoxes(json, x, y, emptyMap()) }
+    override fun importMarkdown(markdown: String, namePage: Boolean, y: Double?): String? = boxCall { page.importMarkdownFile(markdown, namePage, y).title }
     override fun duplicateBoxes(ids: List<String>): List<String> = boxCall { page.duplicateBoxes(ids) }
     override fun deleteBoxWithContent(id: String) = boxCall { page.deleteBoxWithContent(id) }
     override fun canvasTemplateJson(): String = boxCall { page.canvasTemplateJson() }

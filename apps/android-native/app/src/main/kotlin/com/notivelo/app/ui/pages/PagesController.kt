@@ -32,6 +32,7 @@ class PagesController(
     private val handle: () -> com.notivelo.app.data.PageHandle?,
     onRestored: () -> Unit,
     private val useTemplate: (String) -> Unit = {},
+    private val reloadPage: suspend (String) -> Unit = {},
 ) : PagesActions {
     private val calls = com.notivelo.app.ui.share.Calls(scope, io, onSignedOut)
     override val share: com.notivelo.app.ui.share.ShareActions = com.notivelo.app.ui.share.ShareController(backend, calls) { f -> pages(f) }
@@ -258,6 +259,58 @@ class PagesController(
                 var tries = 0
                 while (handle() == null && tries++ < 100) delay(100)
                 if (handle() != null && state.value.pageId == id) useTemplate(templateId)
+            }
+        }
+    }
+
+    override fun requestImport(pageId: String?, sectionId: String?) = pages { PagesState(importRequest = ImportRequest(pageId, sectionId), favourites = it.favourites) }
+
+    override fun clearImportRequest() = pages { it.copy(importRequest = null) }
+
+    /** Markdown files as boxes: into the open page, or into a new page in the section (opened first). The first file's `# Title` names an untitled page. */
+    override fun importMarkdown(request: ImportRequest, files: List<ImportFile>) {
+        if (files.isEmpty()) return
+        val existing = request.pageId
+        if (existing != null) return runImport(existing, files)
+        val section = request.sectionId ?: return
+        write("Could not create the page.", { backend.createPage(section, null) }) { id ->
+            openPage(id)
+            scope.launch {
+                var tries = 0
+                while (handle() == null && tries++ < 100) delay(100)
+                if (handle() != null && state.value.pageId == id) runImport(id, files)
+            }
+        }
+    }
+
+    private fun runImport(pageId: String, files: List<ImportFile>) {
+        val h = handle()
+        if (h == null || state.value.pageId != pageId) {
+            state.update { it.copy(notice = "Open the page to import into it.") }
+            return
+        }
+        val ws = state.value.workspaceId
+        val untitled = state.value.tree?.pages?.firstOrNull { it.id == pageId }?.title.isNullOrEmpty()
+        scope.launch {
+            try {
+                var title: String? = null
+                withContext(io) {
+                    files.forEachIndexed { i, f ->
+                        val y = MarkdownImportRules.nextY(h.info().boxes.map { it.y })
+                        h.importMarkdown(f.text, i == 0 && untitled, y)?.let { title = it }
+                    }
+                    title?.let { backend.renamePage(pageId, it) }
+                }
+                if (title != null && ws != null) {
+                    val tree = withContext(io) { try { backend.tree(ws) } catch (e: BackendError) { null } }
+                    if (tree != null) applyTree(ws, tree)
+                }
+                reloadPage(pageId)
+                state.update { it.copy(notice = MarkdownImportRules.notice(files)) }
+            } catch (e: BackendError.SignedOut) {
+                onSignedOut()
+            } catch (e: Exception) {
+                state.update { it.copy(notice = "Could not import the file.") }
             }
         }
     }
