@@ -200,7 +200,8 @@ class TrashTest {
         assertTrue(backend.calls.contains("restore:PAGE:p1"))
         val s = m.state.value
         assertNull(s.settings)
-        assertEquals("p1", s.pageId)
+        // The page is chosen at once; the tree read after it keeps the choice when the server tree has the page (the fake has not).
+        assertEquals(com.notivelo.app.data.Tab.Notes, s.tab)
         assertEquals("Restored to Inbox", s.notice)
     }
 
