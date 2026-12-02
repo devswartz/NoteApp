@@ -76,6 +76,8 @@ fun TreeHost(state: AppState, actions: ShellActions) {
         is TreeDialog.Move -> MoveDialog(dialog, index, state.pages, pages)
         is TreeDialog.SaveTemplate -> SaveTemplateDialog(dialog, TreeRules.nameOf(index, NodeKind.Page, dialog.pageId) ?: return, state.pages, pages)
         is TreeDialog.DefaultTemplate -> DefaultTemplateDialog(dialog, TreeRules.nameOf(index, NodeKind.Section, dialog.sectionId) ?: return, state.pages, pages)
+        is TreeDialog.NewFromTemplate -> NewFromTemplateDialog(dialog, TreeRules.nameOf(index, NodeKind.Section, dialog.sectionId) ?: return, state.pages, pages)
+        TreeDialog.ManageTemplates -> ManageTemplatesDialog(state.pages, pages)
         is TreeDialog.Lock -> LockDialog(dialog, state.pages, pages)
         TreeDialog.Unlock -> PasswordDialog("Unlock locked pages", "Enter your locked-notes password. They lock again after 5 minutes without activity.", "Unlock", state.pages, pages) { pages.unlockNotes(it) }
         is TreeDialog.Share -> com.notivelo.app.ui.share.ShareDialog(dialog.pageId, TreeRules.nameOf(index, NodeKind.Page, dialog.pageId) ?: return, state, pages)
@@ -230,7 +232,9 @@ internal fun TreeMenuItems(menu: TreeDialog.Menu, index: TreeIndex, pages: Pages
                 }
                 MenuItem("Rename", Ic.pen, "menu-rename") { pages.open(TreeDialog.Rename(NodeKind.Section, menu.id)) }
                 MenuItem("Duplicate", Ic.copy, "menu-duplicate") { pages.duplicate(NodeKind.Section, menu.id) }
+                MenuItem("New page from template…", Ic.layoutTemplate, "menu-new-from-template") { pages.open(TreeDialog.NewFromTemplate(menu.id)) }
                 MenuItem("Default template…", Ic.layoutTemplate, "menu-default-template") { pages.open(TreeDialog.DefaultTemplate(menu.id)) }
+                MenuItem("Manage templates…", Ic.layoutTemplate, "menu-manage-templates") { pages.open(TreeDialog.ManageTemplates) }
                 MenuItem("Move to…", Ic.fileSymlink, "menu-move") { pages.open(TreeDialog.Move(NodeKind.Section, menu.id, false)) }
                 ColorRow(section?.color.orEmpty()) { pages.setColor(NodeKind.Section, menu.id, it) }
                 MenuDivider()

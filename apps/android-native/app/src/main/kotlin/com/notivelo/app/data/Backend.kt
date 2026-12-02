@@ -106,6 +106,10 @@ interface Backend {
     fun templates(workspaceId: String): List<com.notivelo.core.TemplateInfo> = emptyList()
     fun useTemplate(templateId: String, pageId: String): com.notivelo.core.TemplateContent = throw BackendError.Other("Templates are not available.")
 
+    /** Rename a saved template, or delete it (its creator or an admin; the pages made from it are untouched). */
+    fun renameTemplate(templateId: String, name: String): Unit = throw BackendError.Other("Templates are not available.")
+    fun deleteTemplate(templateId: String): Unit = throw BackendError.Other("Templates are not available.")
+
     /** Comment threads on a page (ui/page/Comments.kt): list, start, reply, resolve or reopen, edit, delete. */
     fun pageComments(pageId: String): List<com.notivelo.core.CommentThread> = throw BackendError.Other("Comments are not available.")
     fun addCommentThread(pageId: String, threadId: String, quote: String, body: String): com.notivelo.core.CommentThread = throw BackendError.Other("Comments are not available.")
@@ -433,6 +437,8 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun backlinks(pageId: String): List<com.notivelo.core.BacklinkInfo> = call { current().backlinks(pageId) }
     override fun templates(workspaceId: String): List<com.notivelo.core.TemplateInfo> = call { current().templates(workspaceId) }
     override fun useTemplate(templateId: String, pageId: String): com.notivelo.core.TemplateContent = call { current().useTemplate(templateId, pageId) }
+    override fun renameTemplate(templateId: String, name: String) { call { current().updateTemplate(templateId, name, null, null) } }
+    override fun deleteTemplate(templateId: String) = call { current().deleteTemplate(templateId) }
     override fun pageComments(pageId: String): List<com.notivelo.core.CommentThread> = call { current().pageComments(pageId) }
     override fun addCommentThread(pageId: String, threadId: String, quote: String, body: String): com.notivelo.core.CommentThread =
         call { current().addCommentThread(pageId, threadId, quote, body) }

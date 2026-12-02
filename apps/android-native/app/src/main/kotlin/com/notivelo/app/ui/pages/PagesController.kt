@@ -8,6 +8,7 @@ import com.notivelo.app.data.TreeIndex
 import com.notivelo.core.Tree
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -30,6 +31,7 @@ class PagesController(
     private val onSignedOut: () -> Unit,
     private val handle: () -> com.notivelo.app.data.PageHandle?,
     onRestored: () -> Unit,
+    private val useTemplate: (String) -> Unit = {},
 ) : PagesActions {
     private val calls = com.notivelo.app.ui.share.Calls(scope, io, onSignedOut)
     override val share: com.notivelo.app.ui.share.ShareActions = com.notivelo.app.ui.share.ShareController(backend, calls) { f -> pages(f) }
@@ -240,5 +242,52 @@ class PagesController(
 
     override fun copySection(id: String, notebookId: String) {
         write("Could not copy the section.", { backend.copySection(id, notebookId) }) { openSection(it) }
+    }
+
+    override fun loadTemplateList() {
+        val ws = state.value.workspaceId ?: return
+        pages { it.copy(templateList = null) }
+        calls.run({ backend.templates(ws) }, onError = { m -> pages { it.copy(error = m) } }) { list -> pages { it.copy(templateList = list) } }
+    }
+
+    /** A new page in the section, opened, then the template goes in once the page is live (the server copies the template's tasks to the page). */
+    override fun newPageFromTemplate(sectionId: String, templateId: String) {
+        write("Could not create the page.", { backend.createPage(sectionId, null) }) { id ->
+            openPage(id)
+            scope.launch {
+                var tries = 0
+                while (handle() == null && tries++ < 100) delay(100)
+                if (handle() != null && state.value.pageId == id) useTemplate(templateId)
+            }
+        }
+    }
+
+    override fun renameTemplate(templateId: String, name: String) {
+        val title = name.trim()
+        if (title.isEmpty() || title.length > 100) return
+        manage("Could not rename the template.", { backend.renameTemplate(templateId, title) }) { list ->
+            list.map { if (it.id == templateId) it.copy(name = title) else it }
+        }
+    }
+
+    override fun deleteTemplate(templateId: String) {
+        manage("Could not delete the template.", { backend.deleteTemplate(templateId) }) { list -> list.filter { it.id != templateId } }
+    }
+
+    /** A template write that keeps the dialog open: the list is updated in place. */
+    private fun manage(what: String, call: () -> Unit, change: (List<com.notivelo.core.TemplateInfo>) -> List<com.notivelo.core.TemplateInfo>) {
+        if (state.value.pages.busy) return
+        pages { it.copy(busy = true, error = null) }
+        scope.launch {
+            try {
+                withContext(io) { call() }
+                pages { it.copy(busy = false, templateList = it.templateList?.let(change)) }
+            } catch (e: BackendError.SignedOut) {
+                onSignedOut()
+            } catch (e: Exception) {
+                val message = (e as? BackendError.Other)?.message?.takeIf { it.isNotBlank() } ?: if (e is BackendError.Offline) "Can't reach the server. Check your connection." else what
+                pages { it.copy(busy = false, error = message) }
+            }
+        }
     }
 }

@@ -41,6 +41,12 @@ sealed interface TreeDialog {
 
     /** The template new pages in a section start from. */
     data class DefaultTemplate(val sectionId: String) : TreeDialog
+
+    /** "New page from template": pick a saved template (or built-in) for a new page in the section. */
+    data class NewFromTemplate(val sectionId: String) : TreeDialog
+
+    /** "Manage templates": rename or delete the workspace's saved templates. */
+    object ManageTemplates : TreeDialog
 }
 
 /** Tree editing state: the open dialog, a call in flight and the last error (shown in the dialog). */
@@ -58,6 +64,8 @@ data class PagesState(
     val export: ExportedText? = null,
     /** The "Default template" picker: the workspace's templates and the section's current choice. */
     val defaults: DefaultTemplates = DefaultTemplates(),
+    /** The saved templates for "New page from template" and "Manage templates" (null until loaded). */
+    val templateList: List<com.notivelo.core.TemplateInfo>? = null,
 )
 
 /** A text file ready to share. */
@@ -109,6 +117,12 @@ interface PagesActions {
     fun saveAsTemplate(pageId: String, name: String) {}
     fun loadDefaults(sectionId: String) {}
     fun setDefaultTemplate(sectionId: String, choice: String) {}
+
+    /** Read the workspace's templates; start a new page in [sectionId] from one; rename or delete one. */
+    fun loadTemplateList() {}
+    fun newPageFromTemplate(sectionId: String, templateId: String) {}
+    fun renameTemplate(templateId: String, name: String) {}
+    fun deleteTemplate(templateId: String) {}
 
     /** Lock a page (only you can see it), remove a lock with the password, unlock the locked pages with the password. */
     fun lockPage(pageId: String) {}
