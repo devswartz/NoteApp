@@ -1033,6 +1033,26 @@ class AppViewModel(
         }
     }
 
+    override fun createLinkedPage(title: String, done: (String) -> Unit) {
+        val s = _state.value
+        val pid = s.pageId ?: return
+        val section = s.tree?.pages?.firstOrNull { it.id == pid }?.sectionId ?: return
+        val ws = s.workspaceId ?: return
+        viewModelScope.launch {
+            try {
+                val id = blocking { backend.createLinkedPage(section, title) }
+                done(id)
+                // The new page shows in the tree (and the `[[` menu) after the tree is read again.
+                try {
+                    applyTree(ws, blocking { backend.tree(ws) }, loading = false)
+                } catch (e: BackendError) {
+                }
+            } catch (e: BackendError) {
+                _state.update { it.copy(notice = "Could not create the page.") }
+            }
+        }
+    }
+
     /** Take a thread's anchor off every box of the open page (the edited box through its view, the others through a session each). */
     private fun unmarkComment(threadId: String) {
         val page = _state.value.page ?: return

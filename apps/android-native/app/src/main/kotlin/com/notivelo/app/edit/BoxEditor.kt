@@ -82,6 +82,7 @@ fun BoxEditor(editing: EditingBox, env: PageEnv, ec: EditContext, modifier: Modi
                     v.onToggleTask = { id -> pageActions.toggleTask(id) }
                     v.onComment = { PageComments.startOnSelection() }
                     v.onOpenComment = { id -> PageComments.focus(id) }
+                    v.onCreatePage = { title, done -> pageActions.createLinkedPage(title, done) }
                     v.onOpenLink = { href -> LinkEdit.openable(href)?.let { u -> runCatching { uriHandler.openUri(u) } } }
                     v.onPageUndo = { redo -> if (redo) pageActions.redoPage() else pageActions.undoPage() }
                     v.onEdited = { pageActions.pageEdited() }

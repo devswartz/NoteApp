@@ -101,6 +101,9 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     /** Comment on the selection (the selection menu's Comment, tablets; phones have it on the floating bar). */
     var onComment: (() -> Unit)? = null
 
+    /** `[[` › Create "title": the host makes the page and calls back with its id. */
+    var onCreatePage: ((String, (String) -> Unit) -> Unit)? = null
+
     /** A tap on commented text: the host shows its thread. */
     var onOpenComment: ((String) -> Unit)? = null
 
@@ -1390,12 +1393,44 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     fun pickRow(i: Int) {
         val m = menuShown ?: return
         val row = m.rows.getOrNull(i) ?: return
+        if (m.kind == SuggestionTrigger.PAGE_LINK) {
+            Suggestions.createTitle(row)?.let { title ->
+                createLinkedPage(title)
+                return
+            }
+        }
         val (name, args) = Suggestions.pickCommand(m.kind, row)
         if (input.composing) input.engine.finishComposition()
         input.engine.command(name, args)
         input.refresh(false)
         // The engine only removes the typed "/image"; the pickers are the host's.
         if (m.kind == SuggestionTrigger.SLASH) mediaFor(row.id)
+    }
+
+    /**
+     * `[[` › Create "title" (the web's `pickPage` for a new title): the typed `[[title` goes, the host makes a page beside this
+     * one, then a link to it goes in where the `[[` was, with a space after it.
+     */
+    private fun createLinkedPage(title: String) {
+        val s = input.render.suggestion ?: return
+        val cb = onCreatePage ?: return
+        if (input.composing) input.engine.finishComposition()
+        val at = s.viewFrom.toInt()
+        input.engine.replaceRange(at, s.viewTo.toInt(), "")
+        input.engine.dismissSuggestion()
+        input.refresh(false)
+        onEdited?.invoke()
+        cb(title) { pageId ->
+            post {
+                if (!isAttachedToWindow) return@post
+                val o = at.coerceIn(0, input.text.length)
+                input.setSelection(o, o)
+                input.engine.command("insertPageLink", "{\"pageId\":${Suggestions.jsonString(pageId)}}")
+                input.engine.insertText(" ")
+                input.refresh(false)
+                onEdited?.invoke()
+            }
+        }
     }
 
     private fun mediaFor(id: String?) {

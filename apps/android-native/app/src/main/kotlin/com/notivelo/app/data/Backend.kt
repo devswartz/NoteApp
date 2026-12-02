@@ -115,6 +115,9 @@ interface Backend {
     fun deleteComment(commentId: String): Boolean = throw BackendError.Other("Comments are not available.")
     fun deleteCommentThread(threadId: String): Unit = throw BackendError.Other("Comments are not available.")
 
+    /** A page made from a `[[` link's "Create" row (edit/Suggestions.kt): a blank page titled [title] in [sectionId]; its id. */
+    fun createLinkedPage(sectionId: String, title: String): String = throw BackendError.Other("Creating a page is not available.")
+
     /** Open a page live: [events] are called on a core thread. [PageHandle.close] ends it. */
     fun openPage(pageId: String, events: PageEvents): PageHandle
     fun signOut()
@@ -378,6 +381,7 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun editComment(commentId: String, body: String): com.notivelo.core.CommentThread = call { current().editComment(commentId, body) }
     override fun deleteComment(commentId: String): Boolean = call { current().deleteComment(commentId) }
     override fun deleteCommentThread(threadId: String): Unit = call { current().deleteCommentThread(threadId) }
+    override fun createLinkedPage(sectionId: String, title: String): String = call { current().createPage(sectionId, title) }
 
     override fun uploadFile(workspaceId: String, pageId: String?, filename: String, data: ByteArray): Uploaded = call {
         val f = current().uploadFile(workspaceId, pageId, filename, data)

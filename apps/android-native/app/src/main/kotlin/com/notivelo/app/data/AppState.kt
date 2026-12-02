@@ -177,6 +177,9 @@ interface ShellActions {
     /** Comment threads on the open page (ui/page/Comments.kt): the call runs, [com.notivelo.app.ui.page.PageComments] keeps the answer. */
     fun comments(op: com.notivelo.app.ui.page.CommentOp) {}
 
+    /** `[[` › Create "title": a page beside the open one; [done] gets its id (the box then links to it). */
+    fun createLinkedPage(title: String, done: (String) -> Unit) {}
+
     /** Templates on an empty page (ui/page/Templates.kt): load the workspace's saved ones; start the open page from a built-in or a saved one. */
     fun loadTemplates() {}
     fun useBuiltinTemplate(id: String) {}
