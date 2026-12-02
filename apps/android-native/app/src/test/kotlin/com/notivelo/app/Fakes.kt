@@ -104,6 +104,15 @@ class FakeBackend : Backend {
         changePage(pageId) { it.copy(title = title) }
     }
 
+    var templates = listOf<com.notivelo.core.TemplateInfo>()
+
+    override fun templates(workspaceId: String): List<com.notivelo.core.TemplateInfo> = templates
+
+    override fun useTemplate(templateId: String, pageId: String): com.notivelo.core.TemplateContent {
+        pageMetaCalls += "use $templateId $pageId"
+        return com.notivelo.core.TemplateContent("Weekly {date}", "🗓️", "canvas", "{\"type\":\"doc\",\"content\":[]}", emptyList(), templateId)
+    }
+
     override fun setPageIcon(pageId: String, icon: String?) {
         pageMetaCalls += "icon $pageId $icon"
         failPageMeta?.let { throw it }
@@ -235,6 +244,11 @@ class FakeBackend : Backend {
 
             override fun deleteBoxWithContent(id: String) {
                 pageCalls += "remove $id"
+            }
+
+            override fun insertTemplateContent(json: String, kind: String, date: String, time: String): List<String> {
+                pageCalls += "template $kind ${json.length > 20}"
+                return listOf("t1")
             }
 
             override fun addInkStroke(tool: Int, color: Long, width: Float, pressure: Boolean, samples: DoubleArray) {

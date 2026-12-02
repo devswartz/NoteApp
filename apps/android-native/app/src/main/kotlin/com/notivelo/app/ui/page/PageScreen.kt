@@ -144,13 +144,20 @@ fun PageScreen(
         val selection = remember(meta.id) { BoxSelection() }
         LaunchedEffect(info?.boxes) { selection.keepOnly(info?.boxes.orEmpty().map { it.id }.toSet()) }
         LaunchedEffect(view?.editing?.boxId) { if (view?.editing != null) selection.clear() }
+        // "Start with a template, or just type" on a new, empty live page (Templates.kt).
+        val showPicker = drawOk && !meta.locked && info != null && PageTemplates.pageIsEmpty(info.boxes, info.content)
+        val picker: (@Composable () -> Unit)? = if (showPicker) {
+            { TemplatePicker(state.workspaceId, meta.sectionId, state.tree?.sections.orEmpty(), page, actions) }
+        } else {
+            null
+        }
         Box(Modifier.weight(1f).fillMaxWidth().background(page.bg)) {
           CompositionLocalProvider(LocalEditContext provides editCtx, LocalBoxSelection provides (if (drawOk && !state.preview) selection else null)) {
             when {
                 meta.locked -> Message("Locked pages open in the web app for now.", page)
                 view?.status == PageStatus.NoAccess -> Message("You no longer have access to this page.", page)
-                phone -> PhoneCanvas(meta, sub, PageLayout.withDefault(info?.boxes.orEmpty(), info?.content.orEmpty()), info?.content.orEmpty(), view?.ink.orEmpty(), info?.settings?.rules ?: "none", envTinted, scrollPx, view?.editing?.boxId, view?.info != null && !state.preview, inkNow, view?.rev ?: 0)
-                else -> TabletCanvas(meta, sub, PageLayout.withDefault(info?.boxes.orEmpty(), info?.content.orEmpty()), info?.content.orEmpty(), view?.ink.orEmpty(), info?.settings?.rules ?: "none", envTinted, scrollPx, ruled, view?.rev ?: 0, inkNow)
+                phone -> PhoneCanvas(meta, sub, PageLayout.withDefault(info?.boxes.orEmpty(), info?.content.orEmpty()), info?.content.orEmpty(), view?.ink.orEmpty(), info?.settings?.rules ?: "none", envTinted, scrollPx, view?.editing?.boxId, view?.info != null && !state.preview, inkNow, view?.rev ?: 0, picker)
+                else -> TabletCanvas(meta, sub, PageLayout.withDefault(info?.boxes.orEmpty(), info?.content.orEmpty()), info?.content.orEmpty(), view?.ink.orEmpty(), info?.settings?.rules ?: "none", envTinted, scrollPx, ruled, view?.rev ?: 0, inkNow, picker)
             }
           }
         }
@@ -304,6 +311,7 @@ private fun PageHeader(meta: PageMeta, sub: String, p: Palette, phone: Boolean, 
 private fun TabletCanvas(
     meta: PageMeta, sub: String, boxes: List<com.notivelo.core.PageBox>, content: List<BoxContent>,
     ink: List<InkShape>, rules: String, env: PageEnv, scrollPx: Int, ruled: Boolean, rev: Int, inkSettings: InkSettings,
+    picker: (@Composable () -> Unit)?,
 ) {
     val p = env.palette
     val liveInk = remember { InkLive() }
@@ -381,7 +389,13 @@ private fun TabletCanvas(
                     drawLiveInk(liveInk, PageLayout.ORIGIN_X, oy, p.text)
                 },
             header = {
-                PageHeader(meta, sub, p, false, Modifier.width((visibleW - (PageLayout.ORIGIN_X + PageLayout.BOX_PAD_X).dp - 40.dp).coerceAtLeast(100.dp)))
+                Column {
+                    PageHeader(meta, sub, p, false, Modifier.width((visibleW - (PageLayout.ORIGIN_X + PageLayout.BOX_PAD_X).dp - 40.dp).coerceAtLeast(100.dp)))
+                    if (picker != null) {
+                        Spacer(Modifier.height(28.dp))
+                        picker()
+                    }
+                }
             },
             box = { b ->
                 val live = editingId == b.id
@@ -634,6 +648,7 @@ private fun DrawScope.drawInk(shapes: List<InkShape>, originX: Float, originY: F
 private fun PhoneCanvas(
     meta: PageMeta, sub: String, boxes: List<com.notivelo.core.PageBox>, content: List<BoxContent>,
     ink: List<InkShape>, rules: String, env: PageEnv, scrollPx: Int, editingId: String?, live: Boolean, inkSettings: InkSettings, rev: Int,
+    picker: (@Composable () -> Unit)?,
 ) {
     val p = env.palette
     val liveInk = remember { InkLive() }
@@ -671,6 +686,7 @@ private fun PhoneCanvas(
             Box(Modifier.padding(horizontal = 20.dp).fillMaxWidth().height(1.dp).background(p.border))
             Spacer(Modifier.height(5.dp))
         }
+        if (picker != null) Box(Modifier.padding(horizontal = 20.dp, vertical = 8.dp)) { picker() }
         // The web's stacked layout has no free placement: a box is added under the others.
         if (live) {
             Row(

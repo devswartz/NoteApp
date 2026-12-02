@@ -693,4 +693,35 @@ class AppViewModelTest {
         assertEquals("Could not rename the page.", vm.state.value.notice)
         assertEquals("Page one", pageMeta(vm, "p1")?.title)
     }
+
+    // Templates on an empty page (b3 editor)
+
+    @Test
+    fun aBuiltinTemplateGoesInAndKeepsAnExistingTitle() {
+        val vm = livePage()
+        vm.useBuiltinTemplate("meeting")
+        assertEquals(listOf("template canvas true"), backend.pageCalls)
+        // "Page one" has a title: only the icon is set.
+        assertEquals(listOf("icon p1 🤝"), backend.pageMetaCalls)
+        assertEquals("Started from Meeting notes", vm.state.value.notice)
+        vm.useBuiltinTemplate("nope")
+        assertEquals(1, backend.pageCalls.size)
+    }
+
+    @Test
+    fun aSavedTemplateIsUsedThenInserted() {
+        val vm = livePage()
+        vm.useTemplate("t9")
+        assertEquals("use t9 p1", backend.pageMetaCalls.first())
+        assertEquals(listOf("template canvas true"), backend.pageCalls)
+        assertEquals("Started from template", vm.state.value.notice)
+    }
+
+    @Test
+    fun savedTemplatesLoadForTheWorkspace() {
+        val vm = livePage()
+        vm.loadTemplates()
+        assertEquals("w1", com.notivelo.app.ui.page.SavedTemplates.workspaceId)
+        assertTrue(com.notivelo.app.ui.page.SavedTemplates.list.isEmpty())
+    }
 }

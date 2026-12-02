@@ -99,6 +99,10 @@ interface Backend {
     fun renamePage(pageId: String, title: String): Unit = throw BackendError.Other("Renaming pages is not available.")
     fun setPageIcon(pageId: String, icon: String?): Unit = throw BackendError.Other("Page icons are not available.")
 
+    /** The workspace's saved page templates; use one on a page (the server copies its tasks and files and answers its content). */
+    fun templates(workspaceId: String): List<com.notivelo.core.TemplateInfo> = emptyList()
+    fun useTemplate(templateId: String, pageId: String): com.notivelo.core.TemplateContent = throw BackendError.Other("Templates are not available.")
+
     /** Open a page live: [events] are called on a core thread. [PageHandle.close] ends it. */
     fun openPage(pageId: String, events: PageEvents): PageHandle
     fun signOut()
@@ -135,10 +139,13 @@ interface PageHandle {
      * clip of [ids], paste a clip (its top-left at page px [x], [y], or nudged from where it was when null), duplicate, delete a box
      * whatever it holds. One undo step each. Pasted and duplicated boxes keep the same tasks.
      */
-    fun boxesJson(ids: List<String>): String = throw UnsupportedOperationException("not editable")
-    fun pasteBoxes(json: String, x: Double?, y: Double?): List<String> = throw UnsupportedOperationException("not editable")
-    fun duplicateBoxes(ids: List<String>): List<String> = throw UnsupportedOperationException("not editable")
-    fun deleteBoxWithContent(id: String) {}
+    fun boxesJson(ids: List<String>): String = throw BackendError.Other("This page cannot be changed here.")
+    fun pasteBoxes(json: String, x: Double?, y: Double?): List<String> = throw BackendError.Other("This page cannot be changed here.")
+    fun duplicateBoxes(ids: List<String>): List<String> = throw BackendError.Other("This page cannot be changed here.")
+    fun deleteBoxWithContent(id: String): Unit = throw BackendError.Other("This page cannot be changed here.")
+
+    /** A template's content into this page (`kind` canvas: its boxes; else one wide box), `{date}` / `{time}` filled. One undo step. */
+    fun insertTemplateContent(json: String, kind: String, date: String, time: String): List<String> = throw BackendError.Other("This page cannot be changed here.")
 
     /** Ink: one stroke from its samples (six numbers each: x, y, pressure, altitude, azimuth, t ms; page points), one undo step. [color] is 0xRRGGBBAA. */
     fun addInkStroke(tool: Int, color: Long, width: Float, pressure: Boolean, samples: DoubleArray) {}
@@ -255,6 +262,8 @@ class CoreBackend(private val storePath: String) : Backend {
 
     override fun renamePage(pageId: String, title: String) = call { current().renamePage(pageId, title) }
     override fun setPageIcon(pageId: String, icon: String?) = call { current().setPageIcon(pageId, icon) }
+    override fun templates(workspaceId: String): List<com.notivelo.core.TemplateInfo> = call { current().templates(workspaceId) }
+    override fun useTemplate(templateId: String, pageId: String): com.notivelo.core.TemplateContent = call { current().useTemplate(templateId, pageId) }
 
     override fun uploadFile(workspaceId: String, pageId: String?, filename: String, data: ByteArray): Uploaded = call {
         val f = current().uploadFile(workspaceId, pageId, filename, data)
@@ -317,6 +326,8 @@ private class CorePageHandle(private val page: LivePage, private val core: Core,
     override fun pasteBoxes(json: String, x: Double?, y: Double?): List<String> = boxCall { page.pasteBoxes(json, x, y, emptyMap()) }
     override fun duplicateBoxes(ids: List<String>): List<String> = boxCall { page.duplicateBoxes(ids) }
     override fun deleteBoxWithContent(id: String) = boxCall { page.deleteBoxWithContent(id) }
+    override fun insertTemplateContent(json: String, kind: String, date: String, time: String): List<String> =
+        boxCall { page.insertTemplateContent(json, kind, date, time) }
     override fun addInkStroke(tool: Int, color: Long, width: Float, pressure: Boolean, samples: DoubleArray) {
         boxCall { page.addInkStrokeFromSamples(tool.toUByte(), color.toUInt(), width, pressure, false, samples.toList()) }
     }

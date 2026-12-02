@@ -150,6 +150,11 @@ interface ShellActions {
     fun renamePage(id: String, title: String) {}
     fun setPageIcon(id: String, icon: String?) {}
 
+    /** Templates on an empty page (ui/page/Templates.kt): load the workspace's saved ones; start the open page from a built-in or a saved one. */
+    fun loadTemplates() {}
+    fun useBuiltinTemplate(id: String) {}
+    fun useTemplate(templateId: String) {}
+
     /** Whole boxes on the open page (edit/BoxClipboard.kt): copy or cut [ids] to the box clipboard, paste it (page px; null: nudged), duplicate, delete. */
     fun copyBoxes(ids: List<String>, cut: Boolean) {}
     fun pasteBoxes(x: Double?, y: Double?) {}

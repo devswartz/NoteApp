@@ -5,6 +5,8 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
 import com.notivelo.app.edit.BoxClipboard
 import com.notivelo.app.edit.EditingBox
+import com.notivelo.app.ui.page.PageTemplates
+import com.notivelo.app.ui.page.SavedTemplates
 import com.notivelo.app.ink.InkSettings
 import com.notivelo.app.ink.InkStrokeSpec
 import com.notivelo.app.media.MediaKind
@@ -760,6 +762,65 @@ class AppViewModel(
         }
     }
 
+    // Templates on an empty page (ui/page/Templates.kt): the content goes in with one LivePage call (one undo step)
+
+    override fun loadTemplates() {
+        val ws = _state.value.workspaceId ?: return
+        viewModelScope.launch {
+            try {
+                val list = blocking { backend.templates(ws) }
+                SavedTemplates.put(ws, list)
+            } catch (e: BackendError) {
+            }
+        }
+    }
+
+    override fun useBuiltinTemplate(id: String) {
+        val t = PageTemplates.builtin(id) ?: return
+        startFromTemplate(t.name) {
+            val (long, short, _) = PageTemplates.now()
+            TemplateFill(t.contentJson(long), "canvas", t.title(long, short), t.icon)
+        }
+    }
+
+    override fun useTemplate(templateId: String) {
+        val pid = _state.value.pageId ?: return
+        val info = SavedTemplates.list.firstOrNull { it.id == templateId }
+        startFromTemplate(info?.name ?: "template") {
+            val c = backend.useTemplate(templateId, pid)
+            val (long, _, time) = PageTemplates.now()
+            TemplateFill(c.contentJson, c.kind, PageTemplates.filled(c.title, long, time), c.icon ?: info?.icon)
+        }
+    }
+
+    private class TemplateFill(val json: String, val kind: String, val title: String, val icon: String?)
+
+    private fun startFromTemplate(name: String, content: () -> TemplateFill) {
+        val pid = _state.value.pageId ?: return
+        val h = handle ?: return
+        if (templateBusy) return
+        templateBusy = true
+        viewModelScope.launch {
+            try {
+                val fill = blocking { content() }
+                val (long, _, time) = PageTemplates.now()
+                blocking { h.insertTemplateContent(fill.json, fill.kind, long, time) }
+                reloadPage(pid)
+                // Title and icon from the template, only when the page has none.
+                val meta = _state.value.tree?.pages?.firstOrNull { it.id == pid }
+                if (meta != null && meta.title.isEmpty() && fill.title.isNotEmpty()) renamePage(pid, fill.title)
+                if (meta != null && meta.icon.isNullOrEmpty() && !fill.icon.isNullOrEmpty()) setPageIcon(pid, fill.icon)
+                _state.update { it.copy(notice = "Started from $name") }
+            } catch (e: Exception) {
+                _state.update { it.copy(notice = (e as? BackendError)?.message ?: "Could not use the template.") }
+            } finally {
+                templateBusy = false
+            }
+        }
+    }
+
+    private var templateBusy = false
+
     // Whole boxes: copy, cut, paste, duplicate, delete (edit/BoxClipboard.kt holds the clip; one core call per box change)
 
     override fun copyBoxes(ids: List<String>, cut: Boolean) {
@@ -771,7 +832,7 @@ class AppViewModel(
                 val json = blocking { h.boxesJson(ids) }
                 if (cut) blocking { ids.forEach { h.deleteBoxWithContent(it) } }
                 BoxClipboard.put(json)
-            } catch (e: BackendError) {
+            } catch (e: Exception) {
                 _state.update { it.copy(notice = if (cut) "Could not cut the boxes." else "Could not copy the boxes.") }
             }
             if (cut) reloadPage(pid)
