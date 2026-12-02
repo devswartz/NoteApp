@@ -19,6 +19,7 @@ private class LinkRecorder : ShellActions {
     override fun selectWorkspace(id: String) { calls += "ws:$id" }
     override fun openPage(id: String) { calls += "page:$id" }
     override fun goNotes() { calls += "notes" }
+    override fun goCalendar() { calls += "calendar" }
     override fun goTasks() { calls += "tasks" }
     override fun selectTaskList(list: TaskList) { calls += "list:${list.name}" }
     override fun openTask(id: String?) { calls += "task:$id" }
