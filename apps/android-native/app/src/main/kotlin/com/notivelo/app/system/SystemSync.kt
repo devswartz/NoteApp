@@ -25,8 +25,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * What the app keeps up to date outside its window while it runs, from the task list: the local reminders
- * (AlarmManager). Started by MainActivity (not for look scenes or the offline test source). Sign-out clears it all.
+ * What the app keeps up to date outside its window while it runs, from the task list: the Today widget's snapshot
+ * and the local reminders (AlarmManager). Started by MainActivity (not for look scenes or the offline test source). Sign-out clears it all.
  */
 class SystemSync(
     private val activity: FragmentActivity,
@@ -37,6 +37,9 @@ class SystemSync(
     private val context: Context = activity.applicationContext
     private val prefs = context.getSharedPreferences("system", Context.MODE_PRIVATE)
     private val ask = if (Build.VERSION.SDK_INT >= 33) activity.registerForActivityResult(ActivityResultContracts.RequestPermission()) { } else null
+
+    /** The snapshot last handed to the widget (and the badge): only a change is published. */
+    private var published: TodaySnapshot? = null
 
     private data class Key(val phase: Phase, val userId: String?, val workspaceId: String?, val tasks: List<Task>)
 
@@ -55,6 +58,8 @@ class SystemSync(
         val me = k.userId ?: return
         val ws = k.workspaceId ?: return
         if (k.phase != Phase.SignedIn) return
+        val appLock = try { com.notivelo.app.ui.palette.ShellPrefs(context).appLock } catch (e: Throwable) { false }
+        publish(TodayFeed.build(k.tasks, me, ws, appLock, java.time.LocalDate.now()))
         // A burst of changes (ticks, a sync, a workspace switch) plans once; a newer list cancels this one.
         delay(3_000)
         planReminders(k, me, ws)
@@ -102,7 +107,14 @@ class SystemSync(
         try { launcher.launch(Manifest.permission.POST_NOTIFICATIONS) } catch (e: Exception) { }
     }
 
+    private fun publish(snap: TodaySnapshot) {
+        if (snap == published) return
+        published = snap
+        try { TodayWidget.update(context, snap) } catch (e: Exception) { }
+    }
+
     private fun signedOut() {
+        publish(TodayFeed.signedOut(java.time.LocalDate.now()))
         ReminderAlarms.clear(context)
         try { NotificationManagerCompat.from(context).cancelAll() } catch (e: Exception) { }
     }
