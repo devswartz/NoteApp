@@ -21,6 +21,7 @@ data class AccountState(
     val deletion: DeletionState = DeletionState(),
     val notifications: NotificationsState = NotificationsState(),
     val connected: ConnectedAppsState = ConnectedAppsState(),
+    val locked: LockedNotesState = LockedNotesState(),
     val inbox: com.notivelo.app.ui.notifications.InboxState = com.notivelo.app.ui.notifications.InboxState(),
     val workspace: com.notivelo.app.ui.workspace.WorkspaceAdminState = com.notivelo.app.ui.workspace.WorkspaceAdminState(),
     val trash: com.notivelo.app.ui.workspace.TrashState = com.notivelo.app.ui.workspace.TrashState(),
@@ -165,4 +166,40 @@ object FeedbackRules {
 
     /** The in-app path the web sends: the workspace the user is in. */
     fun page(workspaceId: String?): String? = workspaceId?.let { "/w/$it" }
+}
+
+/**
+ * Security > Locked notes: what the server says about the account's locked-notes password and this sign-in, a call in flight,
+ * the server's refusal to show under the open dialog, whether the reset's code was emailed, and a counter that closes the dialog when a call went through.
+ */
+@Immutable
+data class LockedNotesState(
+    val loaded: Boolean = false,
+    val failed: Boolean = false,
+    val status: com.notivelo.core.LockedNotesStatus? = null,
+    val busy: Boolean = false,
+    val error: String? = null,
+    val codeSent: Boolean = false,
+    val done: Int = 0,
+)
+
+/** The locked-notes password's checks, as the web states them (`MIN` in LockedNotes.tsx; the core allows 6 to 72 bytes). */
+object LockedRules {
+    const val MIN = 6
+    const val MAX = 72
+
+    /** What is wrong with a new password and its repeat so far (nothing typed is not an error), or null. */
+    fun error(next: String, again: String): String? = when {
+        next.isNotEmpty() && next.length < MIN -> "Use at least $MIN characters"
+        next.toByteArray().size > MAX -> "Use at most $MAX characters"
+        again.isNotEmpty() && again != next -> "The passwords didn’t match"
+        else -> null
+    }
+
+    fun canSave(next: String, again: String) = next.length >= MIN && next.toByteArray().size <= MAX && next == again
+
+    /** The row's line under "Locked-notes password". */
+    fun passwordLine(hasPassword: Boolean, lockedPages: Int): String =
+        if (hasPassword) "Set · $lockedPages locked page${if (lockedPages == 1) "" else "s"}"
+        else "Not set yet. You’ll be asked to create one when you first lock a page."
 }

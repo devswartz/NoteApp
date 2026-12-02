@@ -38,6 +38,7 @@ private val SettingsSection.icon: Int
     get() = when (this) {
         SettingsSection.Profile -> Ic.user
         SettingsSection.Appearance -> Ic.palette
+        SettingsSection.Security -> Ic.lock
         SettingsSection.Notifications -> Ic.bell
         SettingsSection.ConnectedApps -> Ic.plug
         SettingsSection.Shortcuts -> Ic.keyboard
@@ -118,6 +119,7 @@ private fun SectionBody(section: SettingsSection, state: AppState, actions: Shel
     when (section) {
         SettingsSection.Profile -> ProfileSection(state, actions)
         SettingsSection.Appearance -> AppearanceSection(state, actions)
+        SettingsSection.Security -> SecuritySection(state, actions)
         SettingsSection.Notifications -> NotificationsSection(state, actions)
         SettingsSection.ConnectedApps -> ConnectedAppsSection(state, actions)
         SettingsSection.Shortcuts -> ShortcutsSection()

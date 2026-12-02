@@ -35,6 +35,14 @@ interface AccountActions {
     fun loadConnectedApps() {}
     fun disconnectApp(app: ConnectedApp) {}
 
+    /** Security > Locked notes: read the status, set or change the password, lock now, reset with the sign-in password and an emailed code. */
+    fun loadLockedNotes() {}
+    fun saveLockedPassword(password: String, current: String?) {}
+    fun lockNotesNow() {}
+    fun startLockedReset(accountPassword: String) {}
+    fun finishLockedReset(code: String, newPassword: String) {}
+    fun clearLockedError() {}
+
     /** The inbox behind the bell: the unread count (polled), open it, mark one or all read, older ones. */
     fun refreshUnread() {}
     fun openInbox() {}

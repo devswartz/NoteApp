@@ -133,6 +133,13 @@ interface Backend {
     fun connectedApps(): List<com.notivelo.core.ConnectedApp> = emptyList()
     fun disconnectApp(clientId: String) {}
 
+    // Locked notes (Settings > Security)
+    fun lockedNotesStatus(): com.notivelo.core.LockedNotesStatus = throw BackendError.Other("Locked notes are not available.")
+    fun setLockedNotesPassword(password: String, currentPassword: String?): String? = throw BackendError.Other("Locked notes are not available.")
+    fun lockLockedNotes() {}
+    fun startLockedNotesReset(accountPassword: String) {}
+    fun finishLockedNotesReset(code: String, newPassword: String) {}
+
     // Inbox (the bell)
     fun notifications(limit: UInt?, before: String?): com.notivelo.core.NotificationPage = throw BackendError.Other("The inbox is not available.")
     fun unreadNotificationCount(): Int = 0
@@ -363,6 +370,12 @@ class CoreBackend(private val storePath: String) : Backend {
 
     override fun connectedApps(): List<com.notivelo.core.ConnectedApp> = call { current().connectedApps() }
     override fun disconnectApp(clientId: String) = call { current().disconnectApp(clientId) }
+
+    override fun lockedNotesStatus(): com.notivelo.core.LockedNotesStatus = call { current().lockedNotesStatus() }
+    override fun setLockedNotesPassword(password: String, currentPassword: String?): String? = call { current().setLockedNotesPassword(password, currentPassword) }
+    override fun lockLockedNotes() = call { current().lockLockedNotes() }
+    override fun startLockedNotesReset(accountPassword: String) = call { current().startLockedNotesReset(accountPassword) }
+    override fun finishLockedNotesReset(code: String, newPassword: String) = call { current().finishLockedNotesReset(code, newPassword) }
 
     override fun notifications(limit: UInt?, before: String?): com.notivelo.core.NotificationPage = call { current().notifications(limit, before) }
     override fun unreadNotificationCount(): Int = call { current().unreadNotificationCount().toInt() }

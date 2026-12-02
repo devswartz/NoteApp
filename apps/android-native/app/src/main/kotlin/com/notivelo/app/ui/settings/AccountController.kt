@@ -267,6 +267,16 @@ class AccountController(
         }
     }
 
+    // Locked notes
+
+    private val lockedCalls = LockedCalls(this)
+    override fun loadLockedNotes() = lockedCalls.load()
+    override fun saveLockedPassword(password: String, current: String?) = lockedCalls.save(password, current)
+    override fun lockNotesNow() = lockedCalls.lockNow()
+    override fun startLockedReset(accountPassword: String) = lockedCalls.startReset(accountPassword)
+    override fun finishLockedReset(code: String, newPassword: String) = lockedCalls.finishReset(code, newPassword)
+    override fun clearLockedError() = lockedCalls.clearError()
+
     // Inbox
 
     private val inboxCalls = InboxCalls(this, onSignedOut)

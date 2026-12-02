@@ -7,6 +7,7 @@ import com.notivelo.core.User
 enum class SettingsSection(val title: String, val description: String?, val group: String) {
     Profile("Profile", "How you appear to your team, and how you sign in.", "Account"),
     Appearance("Appearance", "How the app looks on this device.", "Account"),
+    Security("Security", "Locked notes, and locking the app on this device.", "Account"),
     Notifications("Notifications", "How and when you hear about due tasks.", "Account"),
     ConnectedApps("Connected apps", "AI assistants and other apps you’ve allowed to use your notes.", "Account"),
     Shortcuts("Keyboard shortcuts", "Keys the editor answers to with a hardware keyboard.", "App"),
