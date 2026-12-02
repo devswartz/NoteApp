@@ -34,7 +34,8 @@ Nothing.
 ## CI
 
 - Build + JVM tests: 46808479400 (to 30f3e546) green, 46809930423 (to b2cd50ae) green.
-- Full `[checks]` run: see below.
+- Full `[checks]` run 46810824161 on 5264d610: green (build, JVM tests, look shots, emulator UI tests). The emulator job first failed resolving the Paparazzi Gradle plugin (a network failure before any test ran) and passed on a re-run of that job.
+- The new look shots (`SystemShots`) are rendered but not uploaded: `collect-shots.py` only collects the three reference viewports, so they were not looked at.
 
 ## PARITY rows to tick (Android column)
 
