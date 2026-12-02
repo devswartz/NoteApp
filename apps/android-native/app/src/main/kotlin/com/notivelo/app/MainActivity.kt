@@ -46,6 +46,24 @@ class MainActivity : ComponentActivity() {
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
         com.notivelo.app.ui.palette.ShellKeyDispatcher.handle(event) || super.dispatchKeyEvent(event)
 
+    private val links by lazy {
+        com.notivelo.app.ui.palette.DeepLinkFollower(model) { Toast.makeText(this, "You don’t have access to that workspace.", Toast.LENGTH_SHORT).show() }
+    }
+
+    /** A link into the app (notivelo://, the web address): kept until signed in and the workspace's tree is read, then followed. */
+    private fun followLinks(i: android.content.Intent?) {
+        val data = i?.takeIf { it.action == android.content.Intent.ACTION_VIEW }?.dataString ?: return
+        val link = com.notivelo.app.ui.palette.DeepLink.parse(data) ?: return
+        links.set(link)
+        lifecycleScope.launch { model.state.first { links.onState(it) } }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        followLinks(intent)
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
@@ -65,6 +83,7 @@ class MainActivity : ComponentActivity() {
                 model.openPage(OfflineBackend.PAGE_ID)
             }
         }
+        followLinks(intent)
         setContent {
             if (look != null) {
                 LookRoot(look)
