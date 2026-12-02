@@ -4,6 +4,7 @@ import com.notivelo.app.data.AppState
 import com.notivelo.app.data.Backend
 import com.notivelo.app.data.BackendError
 import com.notivelo.app.data.SessionStore
+import com.notivelo.core.NotificationSettingsChange
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -137,5 +138,91 @@ class AccountController(
         is BackendError.Offline -> "Can't reach the server. Check your connection."
         is BackendError.Other -> e.message?.takeIf { it.isNotBlank() } ?: what
         else -> what
+    }
+
+    // Notifications settings
+
+    private fun notifications(f: (NotificationsState) -> NotificationsState) = update { it.copy(notifications = f(it.notifications)) }
+
+    override fun loadNotifications() {
+        run(
+            "Could not load the notification settings.",
+            { Triple(backend.notificationSettings(), backend.quietHours(), backend.calendarFeedEnabled()) },
+            onError = { e ->
+                notifications { it.copy(failed = true) }
+                fail(e, "Could not load the notification settings.")
+            },
+        ) { (settings, quiet, feed) ->
+            notifications { it.copy(loaded = true, failed = false, settings = settings, quiet = quiet, feedEnabled = feed) }
+        }
+    }
+
+    override fun saveNotificationSettings(change: NotificationSettingsChange) {
+        val before = state.value.account.notifications.settings ?: return
+        notifications { it.copy(settings = NotificationRules.merge(before, change)) }
+        run(
+            "Could not save the notification settings.",
+            { backend.updateNotificationSettings(change) },
+            onError = { e ->
+                notifications { it.copy(settings = before) }
+                fail(e, "Could not save the notification settings.")
+            },
+        ) { saved ->
+            notifications { it.copy(settings = saved) }
+        }
+    }
+
+    override fun setQuietHours(workspaceId: String, start: String, end: String) {
+        val before = state.value.account.notifications.quiet
+        notifications { it.copy(quiet = NotificationRules.withQuiet(before, workspaceId, start, end)) }
+        run(
+            "Could not save the quiet hours.",
+            { backend.setQuietHours(workspaceId, start, end) },
+            onError = { e ->
+                notifications { it.copy(quiet = before) }
+                fail(e, "Could not save the quiet hours.")
+            },
+        ) { saved ->
+            notifications { it.copy(quiet = NotificationRules.withQuiet(it.quiet, saved.workspaceId, saved.start, saved.end)) }
+        }
+    }
+
+    override fun clearQuietHours(workspaceId: String) {
+        val before = state.value.account.notifications.quiet
+        notifications { n -> n.copy(quiet = n.quiet.filter { it.workspaceId != workspaceId }) }
+        run(
+            "Could not turn the quiet hours off.",
+            { backend.clearQuietHours(workspaceId) },
+            onError = { e ->
+                notifications { it.copy(quiet = before) }
+                fail(e, "Could not turn the quiet hours off.")
+            },
+        ) { }
+    }
+
+    override fun resetCalendarFeed() {
+        run("Could not make the calendar link.", { backend.resetCalendarFeed() }) { url ->
+            notifications { it.copy(feedEnabled = true, feedUrl = url) }
+        }
+    }
+
+    override fun disableCalendarFeed() {
+        run("Could not turn the calendar feed off.", { backend.disableCalendarFeed() }) {
+            notifications { it.copy(feedEnabled = false, feedUrl = null) }
+        }
+    }
+
+    override fun dismissCalendarFeedUrl() {
+        notifications { it.copy(feedUrl = null) }
+    }
+
+    override fun pickTimeZone(open: Boolean) {
+        notifications { it.copy(pickingTimeZone = open) }
+    }
+
+    override fun sendTestNotification() {
+        run("Could not send a test notification.", { backend.sendTestNotification() }) { r ->
+            state.update { it.copy(notice = NotificationRules.testMessage(r.sent.toInt())) }
+        }
     }
 }

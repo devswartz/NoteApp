@@ -115,6 +115,19 @@ interface Backend {
 
     /** Deletes the account for good; the core signs out. */
     fun deleteAccount(password: String): Unit = throw BackendError.Other("Deleting the account is not available.")
+
+    // Notification settings (Settings > Notifications)
+    fun notificationSettings(): com.notivelo.core.NotificationSettings = throw BackendError.Other("Notification settings are not available.")
+    fun updateNotificationSettings(change: com.notivelo.core.NotificationSettingsChange): com.notivelo.core.NotificationSettings = throw BackendError.Other("Notification settings are not available.")
+    fun quietHours(): List<com.notivelo.core.QuietHours> = emptyList()
+    fun setQuietHours(workspaceId: String, start: String, end: String): com.notivelo.core.QuietHours = throw BackendError.Other("Quiet hours are not available.")
+    fun clearQuietHours(workspaceId: String) {}
+    fun calendarFeedEnabled(): Boolean = false
+
+    /** Makes a new feed link (the old one stops); the full URL is only known now. */
+    fun resetCalendarFeed(): String = throw BackendError.Other("The calendar feed is not available.")
+    fun disableCalendarFeed() {}
+    fun sendTestNotification(): com.notivelo.core.TestNotificationResult = throw BackendError.Other("Test notifications are not available.")
 }
 
 interface PageEvents {
@@ -299,6 +312,16 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun exportMyData(): com.notivelo.core.DataExportFile = call { current().exportMyData() }
     override fun accountDeletionPreview(): com.notivelo.core.AccountDeletionPreview = call { current().accountDeletionPreview() }
     override fun deleteAccount(password: String): Unit = call { current().deleteAccount(password) }
+
+    override fun notificationSettings(): com.notivelo.core.NotificationSettings = call { current().notificationSettings() }
+    override fun updateNotificationSettings(change: com.notivelo.core.NotificationSettingsChange): com.notivelo.core.NotificationSettings = call { current().updateNotificationSettings(change) }
+    override fun quietHours(): List<com.notivelo.core.QuietHours> = call { current().quietHours() }
+    override fun setQuietHours(workspaceId: String, start: String, end: String): com.notivelo.core.QuietHours = call { current().setQuietHours(workspaceId, start, end) }
+    override fun clearQuietHours(workspaceId: String) = call { current().clearQuietHours(workspaceId) }
+    override fun calendarFeedEnabled(): Boolean = call { current().calendarFeedEnabled() }
+    override fun resetCalendarFeed(): String = call { current().resetCalendarFeed() }
+    override fun disableCalendarFeed() = call { current().disableCalendarFeed() }
+    override fun sendTestNotification(): com.notivelo.core.TestNotificationResult = call { current().sendTestNotification() }
 }
 
 private class CorePageHandle(private val page: LivePage, private val core: Core, private val pageId: String) : PageHandle {

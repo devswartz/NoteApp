@@ -7,6 +7,7 @@ import com.notivelo.core.User
 enum class SettingsSection(val title: String, val description: String?, val group: String) {
     Profile("Profile", "How you appear to your team, and how you sign in.", "Account"),
     Appearance("Appearance", "How the app looks on this device.", "Account"),
+    Notifications("Notifications", "How and when you hear about due tasks.", "Account"),
     About("About", null, "App"),
 }
 

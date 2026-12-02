@@ -38,6 +38,7 @@ private val SettingsSection.icon: Int
     get() = when (this) {
         SettingsSection.Profile -> Ic.user
         SettingsSection.Appearance -> Ic.palette
+        SettingsSection.Notifications -> Ic.bell
         SettingsSection.About -> Ic.info
     }
 
@@ -111,6 +112,7 @@ private fun SectionBody(section: SettingsSection, state: AppState, actions: Shel
     when (section) {
         SettingsSection.Profile -> ProfileSection(state, actions)
         SettingsSection.Appearance -> AppearanceSection(state, actions)
+        SettingsSection.Notifications -> NotificationsSection(state, actions)
         SettingsSection.About -> AboutSection(state)
     }
 }

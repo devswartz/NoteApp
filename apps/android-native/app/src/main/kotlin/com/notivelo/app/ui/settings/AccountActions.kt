@@ -1,5 +1,7 @@
 package com.notivelo.app.ui.settings
 
+import com.notivelo.core.NotificationSettingsChange
+
 /** What Settings, the inbox and the workspace screens can ask for. [AccountController] does them; the look scenes use [NoAccountActions]. */
 interface AccountActions {
     fun setTheme(theme: String) {}
@@ -16,6 +18,17 @@ interface AccountActions {
     fun openDeleteAccount() {}
     fun closeDeleteAccount() {}
     fun deleteAccount(password: String) {}
+
+    /** Notifications: read what the server has, change settings (shown at once, replaced by the answer), quiet hours per workspace, the calendar feed and a test. */
+    fun loadNotifications() {}
+    fun saveNotificationSettings(change: NotificationSettingsChange) {}
+    fun setQuietHours(workspaceId: String, start: String, end: String) {}
+    fun clearQuietHours(workspaceId: String) {}
+    fun resetCalendarFeed() {}
+    fun disableCalendarFeed() {}
+    fun dismissCalendarFeedUrl() {}
+    fun pickTimeZone(open: Boolean) {}
+    fun sendTestNotification() {}
 }
 
 object NoAccountActions : AccountActions

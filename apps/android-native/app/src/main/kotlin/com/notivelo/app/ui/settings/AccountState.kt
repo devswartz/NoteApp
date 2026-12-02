@@ -2,6 +2,9 @@ package com.notivelo.app.ui.settings
 
 import androidx.compose.runtime.Immutable
 import com.notivelo.core.AccountDeletionPreview
+import com.notivelo.core.NotificationSettings
+import com.notivelo.core.NotificationSettingsChange
+import com.notivelo.core.QuietHours
 
 /**
  * Everything Settings, the notification inbox and the workspace screens hold that [com.notivelo.app.data.AppState] doesn't already:
@@ -15,6 +18,7 @@ data class AccountState(
     val password: PasswordState = PasswordState(),
     val export: ExportState = ExportState(),
     val deletion: DeletionState = DeletionState(),
+    val notifications: NotificationsState = NotificationsState(),
 ) {
     /** What stays when the session ends: the device's own choices, nothing of the account. */
     fun signedOut() = AccountState(theme = theme, accent = accent)
@@ -71,4 +75,54 @@ object DeletionText {
         if (p.sharedOwnership.isNotEmpty()) add("Other owners carry on:" to " ${names(p.sharedOwnership.map { it.name })}.")
         if (p.leftWorkspaces.isNotEmpty()) add("You leave:" to " ${names(p.leftWorkspaces.map { it.name })}.")
     }
+}
+
+/** The Notifications section: what the server has, loaded when the section opens. */
+@Immutable
+data class NotificationsState(
+    val loaded: Boolean = false,
+    val failed: Boolean = false,
+    val settings: NotificationSettings? = null,
+    val quiet: List<QuietHours> = emptyList(),
+    val feedEnabled: Boolean? = null,
+    /** The calendar feed's private link: the server shows it once, when it was made. */
+    val feedUrl: String? = null,
+    val pickingTimeZone: Boolean = false,
+)
+
+object NotificationRules {
+    const val QUIET_START = "22:00"
+    const val QUIET_END = "07:00"
+
+    /** [s] with the fields [c] sets (the screen shows it at once; the server's answer replaces it). */
+    fun merge(s: NotificationSettings, c: NotificationSettingsChange) = s.copy(
+        timeZone = c.timeZone ?: s.timeZone,
+        emailEnabled = c.emailEnabled ?: s.emailEnabled,
+        defaultReminderTime = c.defaultReminderTime ?: s.defaultReminderTime,
+        digestEnabled = c.digestEnabled ?: s.digestEnabled,
+        digestTime = c.digestTime ?: s.digestTime,
+    )
+
+    fun withQuiet(list: List<QuietHours>, workspaceId: String, start: String, end: String): List<QuietHours> =
+        list.filter { it.workspaceId != workspaceId } + QuietHours(workspaceId, start, end)
+
+    /** The toast after "Send a test notification". */
+    fun testMessage(sent: Int): String =
+        if (sent > 0) "Test sent to $sent destination${if (sent == 1) "" else "s"}" else "Nothing to send to — turn on email reminders or push first"
+
+    /** HH:mm for a picked time. */
+    fun time(hour: Int, minute: Int) = "%02d:%02d".format(hour, minute)
+
+    /** The hour and minute of an HH:mm string (midnight when it can't be read). */
+    fun parse(t: String): Pair<Int, Int> {
+        val parts = t.split(":")
+        val h = parts.getOrNull(0)?.toIntOrNull()?.takeIf { it in 0..23 } ?: return 0 to 0
+        val m = parts.getOrNull(1)?.toIntOrNull()?.takeIf { it in 0..59 } ?: 0
+        return h to m
+    }
+
+    /** The time zones to pick from: every IANA region zone, sorted, with [current] and [device] included. */
+    fun zones(all: Collection<String>, current: String, device: String): List<String> =
+        (all.filter { it.contains('/') && !it.startsWith("Etc/") && !it.startsWith("SystemV/") } + listOf(current, device, "UTC"))
+            .filter { it.isNotBlank() }.distinct().sorted()
 }
