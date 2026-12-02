@@ -51,7 +51,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Create workspace | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `POST /workspaces` |
 | Notes panel: notebook picker, section tree, pages list | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `NotesPanel.tsx`; separate sections/pages panels from 1200 pt wide |
 | Section ribbons / colour tabs | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ | ● | `SectionRibbons.tsx` *(verify phone form)*; iPhone (left18, checked): the web phone has no section ribbon (AppShell renders AppRibbon only when not mobile), only the colour tab on section rows and the section header, which the iPhone draws (PhoneShell, 4 x 22 pt bar) |
-| Favourites and Recent | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
+| Favourites and Recent | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | Android (b4-tree): device-local, FAVOURITES above RECENT in drawer and sidebar |
 | Resize sidebar, hide sidebar (⌘\) | ● ✓ | — | ● ✓ | ● ✓ | ● ✓ | ● | native: drag, double-tap reset, Left/Right arrows by 16 on the focused edge (as the web), Cmd+\ hides (iPad keyboard, Mac View menu); compiled only |
 | Notes home overview | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `NotesHome.tsx` |
 | OneNote-style ribbon (Text, Lists, Insert, Page, View; Table group; changes per section: Tasks, Calendar) | ● ✓ | ○ | ● ✓ | ● ✓ | ◐ ✓ | ● | collapse with chevron / Ctrl+F1; native Insert group: Link to page and Divider work (round 37), Clear formatting still says not yet (no engine command); Clear formatting works (round 39); phones keep floating toolbar Android: collapse part only (chevron, Ctrl+F1; no formatting groups on phone) |
@@ -75,15 +75,15 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 
 | Feature | iPad | iPhone | Mac | Windows | Android | Web | Notes |
 |---|---|---|---|---|---|---|---|
-| Create notebook (dialog, notebook templates) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `NewNotebookDialog.tsx`, `notebookTemplates.ts` |
-| Create section; subsections up to 3 levels | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
-| Create page (N, + , ribbon) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `POST /sections/:id/pages` |
-| Rename notebook / section / page | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
+| Create notebook (dialog, notebook templates) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `NewNotebookDialog.tsx`, `notebookTemplates.ts` |
+| Create section; subsections up to 3 levels | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
+| Create page (N, + , ribbon) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `POST /sections/:id/pages` |
+| Rename notebook / section / page | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
 | Page icon | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `IconPicker.tsx` |
-| Drag to reorder / move in the tree | ● ✓ | ◐ | ● ✓ | ● ✓ | ◐ | ● | `treeDnd.ts`; phones *(verify)* |
-| Move dialog; copy page / section | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `MoveDialog.tsx`, `/pages/:id/move`, `/copy` |
-| Notebook shared vs private, share with people | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `PUT /notebooks/:id/shares` |
-| Delete to Trash (60 days) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
+| Drag to reorder / move in the tree | ● ✓ | ◐ | ● ✓ | ● ✓ | ◐ ✓ | ● | `treeDnd.ts`; phones *(verify)*; Android (b4-tree): Move dialog only, no drag gesture |
+| Move dialog; copy page / section | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `MoveDialog.tsx`, `/pages/:id/move`, `/copy` |
+| Notebook shared vs private, share with people | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `PUT /notebooks/:id/shares`; Android (b4-tree): Make private / Share with workspace; no Share with people |
+| Delete to Trash (60 days) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
 | Trash: list, restore, delete forever, empty | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `TrashView.tsx`, `/trash` routes |
 | Tasks of a page in Trash stay usable; page opens read-only with Restore | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | v1.5.12 |
 | Print section / notebook (All pages, Contents only) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | native print dialog; native: section menu and notebook options, merged PDF for All pages (round 35; big notebooks print in memory, Mac unverified) |
@@ -126,8 +126,8 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Print page, print selection; Save as PDF | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `print/`, `PrintSelectionMenu.tsx`; iOS via native `print` plugin method; native (round 40, compiled only): Print with text or lines selected asks "selection or whole page", the selection prints as HTML under the page title; Windows (left17): Export as PDF makes a real text PDF (the job as HTML printed by WebView2 `PrintToPdf`; handwriting pages and a machine without the WebView2 runtime stay picture PDFs); the print dialog still prints pictures; iOS via native `print` plugin method; native (round 40, compiled only): Print with text or lines selected asks "selection or whole page", the selection prints as HTML under the page title; left16 (compiled only): the PDF keeps the page text as text (iPad, iPhone: checked after rendering and redrawn view by view when a bitmap came out; Mac: the print operation draws the views) |
 | Export page (Markdown / PDF) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ◐ ✓ | ● | `exportPage.ts`, `collabExport.ts`; left16: same text PDF as Save as PDF; native (left17, compiled only): page menu "Import Markdown…" (iPad, iPhone, Mac), core `importMarkdownFile`; the Notes ribbon Import is not wired |
 | Version history: list, preview, restore (undoable) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `VersionHistory.tsx`, `/pages/:id/versions` |
-| Share a page with people (view / edit, outside the workspace) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `PageShareDialog.tsx`, `/pages/:id/shares` |
-| Share link "Anyone with the link can view" (public read-only page) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `/pages/:id/link`, `server/publicPage.ts` |
+| Share a page with people (view / edit, outside the workspace) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `PageShareDialog.tsx`, `/pages/:id/shares`; Android (b4-tree): from the page menu; the page top bar Share button is not wired yet |
+| Share link "Anyone with the link can view" (public read-only page) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `/pages/:id/link`, `server/publicPage.ts`; Android (b4-tree): switch and Copy link in the Share dialog |
 | Shared with me | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `SharedWithMe.tsx`, `/shared-pages`, `/shared-tasks` |
 | Handwriting / ink | ○ | ○ | ○ | ○ | ○ | ○ | behind the `ink` flag, off for everyone; native goal is ink on every page (beyond parity) |
 
@@ -136,11 +136,11 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Feature | iPad | iPhone | Mac | Windows | Android | Web | Notes |
 |---|---|---|---|---|---|---|---|
 | Start with a template on an empty page (built-in: meeting, project, journal) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `TemplatePicker.tsx`, `defaultTemplates.ts` |
-| Save as template (workspace or private; per section) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `TemplateDialog.tsx`, `POST /pages/:id/templates`; native: "Available in" section list in Save as template and "Available in…" on a saved template (round 37, compiled only) |
+| Save as template (workspace or private; per section) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `TemplateDialog.tsx`, `POST /pages/:id/templates`; native: "Available in" section list in Save as template and "Available in…" on a saved template (round 37, compiled only); Android (b4-tree): open page, Save as template |
 | Tasks in a template become new tasks; attachments copied | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `POST /templates/:id/use` |
 | Rename / delete template (creator or admin) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
 | `{date}`, `{time}` placeholders | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | native: filled in the name and text of built-in templates (`insertTemplateContent` with date and time) and by the server for saved ones; the Save as template dialog says so (left9, ticked left14) |
-| Default template per section (inherited by subsections) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `PUT /sections/:id/default-template` |
+| Default template per section (inherited by subsections) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `PUT /sections/:id/default-template`; Android (b4-tree): picker only; New page does not use it yet |
 | New page from template (ribbon, section menu) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
 
 ## 6. Tasks
@@ -213,7 +213,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 
 | Feature | iPad | iPhone | Mac | Windows | Android | Web | Notes |
 |---|---|---|---|---|---|---|---|
-| Lock / unlock a private page (locked, not encrypted) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `LockedNotes.tsx`, `/pages/:id/lock` |
+| Lock / unlock a private page (locked, not encrypted) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `LockedNotes.tsx`, `/pages/:id/lock`; Android (b4-tree): lock, remove lock, unlock from the tree menu; opening a locked page is not built |
 | One password unlocks all locked pages on the device; keepalive / auto-lock | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `/locked-notes/unlock`, `/keepalive` |
 | Face ID / Touch ID / fingerprint unlock (device registration) | ● ✓ | ● ✓ | ○ ✓ | ○ | ● | ○ | `/locked-notes/devices`; Face ID untested on device; Mac (left18, native only): "Use Touch ID for locked notes" in Settings > Security and a Touch ID button on the locked-page prompt; the device secret sits in the data protection keychain behind .biometryCurrentSet |
 | Settings → Security → Locked notes: create / change password, biometrics on/off, reset with sign-in password + code | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | reset by emailed code and the biometric devices list built (round 39); Android: password create / change and reset only, biometrics on/off not done |
