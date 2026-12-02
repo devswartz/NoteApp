@@ -77,4 +77,4 @@ Nothing. (Second worker, 2026-12-01: rescued the first worker's uncommitted `Tem
 - 4a605850 (rows 4-6): run 46783703738 red (TemplatesTest char literal); fixed by the rescue commit.
 - e95963c5 (rows 7-9 + rescue): run 46784631735 red (ImageResizeTest float equality); fixed next.
 - ImageResize fix: run 46785338516 green. Box keys: run 46786676754 green.
-- `[checks]` head: run RUNID.
+- `[checks]` head: run 46787633649 green (build, JVM tests, Paparazzi shots, emulator UI tests).
