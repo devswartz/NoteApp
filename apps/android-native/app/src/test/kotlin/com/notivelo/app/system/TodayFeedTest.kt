@@ -66,3 +66,10 @@ class TodayFeedTest {
         assertNull(TodayFeed.decode("x"))
     }
 }
+
+class BadgeTextTest {
+    @Test fun `badge notification says how many are due`() {
+        assertEquals("1 task due today", Badge.text(1))
+        assertEquals("3 tasks due today", Badge.text(3))
+    }
+}

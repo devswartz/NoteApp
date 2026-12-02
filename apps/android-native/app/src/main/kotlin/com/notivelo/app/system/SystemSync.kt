@@ -25,8 +25,8 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * What the app keeps up to date outside its window while it runs, from the task list: the Today widget's snapshot
- * and the local reminders (AlarmManager). Started by MainActivity (not for look scenes or the offline test source). Sign-out clears it all.
+ * What the app keeps up to date outside its window while it runs, from the task list: the Today widget's snapshot,
+ * the app icon's badge and the local reminders (AlarmManager). Started by MainActivity (not for look scenes or the offline test source). Sign-out clears it all.
  */
 class SystemSync(
     private val activity: FragmentActivity,
@@ -59,7 +59,9 @@ class SystemSync(
         val ws = k.workspaceId ?: return
         if (k.phase != Phase.SignedIn) return
         val appLock = try { com.notivelo.app.ui.palette.ShellPrefs(context).appLock } catch (e: Throwable) { false }
-        publish(TodayFeed.build(k.tasks, me, ws, appLock, java.time.LocalDate.now()))
+        val snap = TodayFeed.build(k.tasks, me, ws, appLock, java.time.LocalDate.now())
+        publish(snap)
+        if (snap.total > 0) askOnce()
         // A burst of changes (ticks, a sync, a workspace switch) plans once; a newer list cancels this one.
         delay(3_000)
         planReminders(k, me, ws)
@@ -111,6 +113,7 @@ class SystemSync(
         if (snap == published) return
         published = snap
         try { TodayWidget.update(context, snap) } catch (e: Exception) { }
+        try { Badge.update(context, snap) } catch (e: Exception) { }
     }
 
     private fun signedOut() {
