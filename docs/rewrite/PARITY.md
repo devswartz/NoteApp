@@ -170,16 +170,16 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Print task view (⌘P) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | native: Tasks ribbon Print and Mac Cmd-P give a text PDF of the open tasks in Today, My Tasks, Upcoming, All tasks (not Team, not Completed); no iPhone ribbon |
 | Tags: create, rename, colour, delete | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `Labels.tsx`, `/tags` |
 | Teams and subteams, members | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `TeamsSettings.tsx`, `/teams` |
-| Tasks offline: read-only | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | native target M7: editable offline |
+| Tasks offline: read-only | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | native target M7: editable offline |
 
 ## 7. Reminders and notifications
 
 | Feature | iPad | iPhone | Mac | Windows | Android | Web | Notes |
 |---|---|---|---|---|---|---|---|
-| Reminders: fixed time or N minutes before; default time for date-only tasks | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `ReminderPicker.tsx`, `/tasks/:id/reminders` |
+| Reminders: fixed time or N minutes before; default time for date-only tasks | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `ReminderPicker.tsx`, `/tasks/:id/reminders`; Android (b5-system): half, local alarms for reminders set elsewhere; no push or server snooze |
 | Push reminders with snooze actions (10 min, 1 h, tomorrow) | ● ✓ | ● ✓ | ◐ | ◐ ✓ | ● | ● | iOS APNs, Android FCM (`SnoozeReceiver`), web push; desktop *(verify: webview notifications)*; Windows left18: WNS channel through the Windows App SDK, registered every launch, unregistered on sign-out and deletion, snooze and open from the toast (compiled only; off until the Entra object id is set and Microsoft maps the PFN) |
-| Local notifications | ● | ● | ○ | ○ ✓ | ● | — | `@capacitor/local-notifications`; Windows left20: scheduled toasts for task reminders (ReminderToasts, built in left14/left18), beyond today's Tauri app |
-| App icon badge: due today | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ○ | Mac Dock badge; Windows tray count and, in the packaged app, the taskbar badge (left21) |
+| Local notifications | ● | ● | ○ | ○ ✓ | ● ✓ | — | `@capacitor/local-notifications`; Windows left20: scheduled toasts for task reminders (ReminderToasts, built in left14/left18), beyond today's Tauri app; Android (b5-system): AlarmManager, Snooze 10 min / 1 hour / Tomorrow |
+| App icon badge: due today | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ○ | Mac Dock badge; Windows tray count and, in the packaged app, the taskbar badge (left21); Android (b5-system): quiet Due-today notification carries the count |
 | Notification inbox (bell): mentions, replies, assignments; read / read all | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `NotificationBell.tsx`, `/notifications` |
 | Settings → Notifications: time zone, default reminder time, email reminders, daily digest, quiet hours per workspace, calendar feed link, test notification | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `NotificationSettingsPanel.tsx` |
 | Activity feed (workspace) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `ActivityFeed.tsx`, `/workspaces/:id/activity` |
@@ -225,7 +225,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 |---|---|---|---|---|---|---|---|
 | Opens offline from a cold start | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | bundled web app; service worker on web |
 | Opened pages editable offline, sync on reconnect | ● | ● | ● | ● | ● | ● | `pageCache.ts`, `offlineCache.ts` |
-| Tree and tasks cached for offline reading | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `store/cache.ts` |
+| Tree and tasks cached for offline reading | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `store/cache.ts` |
 
 ## 13. Import and export
 
@@ -248,8 +248,8 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 
 | Feature | iPad | iPhone | Mac | Windows | Android | Web | Notes |
 |---|---|---|---|---|---|---|---|
-| Share sheet / share target: Add as task, Save as note (Inbox section) | ● ✓ | ● ✓ | ○ | ○ ✓ | ● | ○ | iOS ShareExtension + App Group `group.com.devswartz.notivelo`; Android SEND intent; Windows: built in left21, pulled (its UI tests failed twice in CI), see windows.md; Windows (left22): retry built and green in CI (run 46738886793) |
-| Home-screen Today widget | ● ✓ | ● ✓ | ○ | ○ | ● | — | iOS TodayWidget (WidgetKit), Android `TodayWidgetProvider` |
+| Share sheet / share target: Add as task, Save as note (Inbox section) | ● ✓ | ● ✓ | ○ | ○ ✓ | ● ✓ | ○ | iOS ShareExtension + App Group `group.com.devswartz.notivelo`; Android SEND intent; Windows: built in left21, pulled (its UI tests failed twice in CI), see windows.md; Windows (left22): retry built and green in CI (run 46738886793); Android (b5-system): ACTION_SEND text, Add as task / Save as note |
+| Home-screen Today widget | ● ✓ | ● ✓ | ○ | ○ | ● ✓ | — | iOS TodayWidget (WidgetKit), Android `TodayWidgetProvider`; Android (b5-system): RemoteViews TodayWidget |
 | Haptics | ● ✓ | ● ✓ | — | — | ● | — | native: haptic on task toggles in the task sheet and on a page's task circle (round 35); circle hit area unverified on device |
 | Keyboard-aware layout | ● ✓ | ● ✓ | — | — | ● | ◐ | `keyboardInset.ts` |
 | Menu bar / tray icon with due-today count and quick actions | — | — | ● ✓ | ● ✓ | — | — | `tray.rs` |
