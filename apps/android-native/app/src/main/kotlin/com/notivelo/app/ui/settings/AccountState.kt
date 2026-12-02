@@ -21,6 +21,7 @@ data class AccountState(
     val deletion: DeletionState = DeletionState(),
     val notifications: NotificationsState = NotificationsState(),
     val connected: ConnectedAppsState = ConnectedAppsState(),
+    val inbox: com.notivelo.app.ui.notifications.InboxState = com.notivelo.app.ui.notifications.InboxState(),
 ) {
     /** What stays when the session ends: the device's own choices, nothing of the account. */
     fun signedOut() = AccountState(theme = theme, accent = accent)

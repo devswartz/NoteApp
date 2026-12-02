@@ -34,6 +34,14 @@ interface AccountActions {
     /** Connected apps: list them, disconnect one (it loses access at once). */
     fun loadConnectedApps() {}
     fun disconnectApp(app: ConnectedApp) {}
+
+    /** The inbox behind the bell: the unread count (polled), open it, mark one or all read, older ones. */
+    fun refreshUnread() {}
+    fun openInbox() {}
+    fun closeInbox() {}
+    fun markNotificationRead(id: String) {}
+    fun markAllNotificationsRead() {}
+    fun loadMoreNotifications() {}
 }
 
 object NoAccountActions : AccountActions

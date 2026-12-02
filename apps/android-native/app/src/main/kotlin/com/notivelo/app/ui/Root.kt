@@ -46,7 +46,7 @@ fun NotiveloRoot(
     val p = pal()
     BoxWithConstraints(modifier.fillMaxSize().background(p.bg)) {
         val tablet = maxWidth >= TABLET_MIN_WIDTH.dp
-        CompositionLocalProvider(com.notivelo.app.edit.LocalPageActions provides actions) {
+        CompositionLocalProvider(com.notivelo.app.edit.LocalPageActions provides actions, com.notivelo.app.ui.notifications.LocalInbox provides com.notivelo.app.ui.notifications.InboxLocal(state.account.inbox.unread, actions.account::openInbox)) {
         when (state.phase) {
             Phase.Loading -> Box(Modifier.fillMaxSize().background(p.bg))
             Phase.SignedOut -> CompositionLocalProvider(LocalPhone provides !tablet) {
@@ -71,6 +71,7 @@ fun NotiveloRoot(
             }
         }
         if (handleBack && state.phase == Phase.SignedIn) BackHandler(enabled = state.search != null) { actions.closeSearch() }
+        if (state.phase == Phase.SignedIn) com.notivelo.app.ui.notifications.InboxHost(state, actions)
         state.quickAdd?.let { q ->
             com.notivelo.app.ui.tasks.QuickAddDialog(q.dueDate, LocalToday.current, actions::addQuickTask, actions::closeQuickAdd, q.text)
         }

@@ -1,0 +1,70 @@
+package com.notivelo.app.ui.notifications
+
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.compositionLocalOf
+import com.notivelo.core.AppNotification
+
+/** The notification inbox behind the bell: the newest page of notifications, the unread count of the whole inbox, and what is loading. */
+@Immutable
+data class InboxState(
+    val open: Boolean = false,
+    val loading: Boolean = false,
+    val failed: Boolean = false,
+    val items: List<AppNotification> = emptyList(),
+    /** Unread in the whole inbox (the bell's badge), not only in [items]. */
+    val unread: Int = 0,
+    /** The cursor for the next older page; none when everything is loaded. */
+    val nextBefore: String? = null,
+    val loadingMore: Boolean = false,
+)
+
+/** What the bell shows and does, read from the shells' call sites through [LocalInbox] (they have no access to the account state). */
+@Immutable
+class InboxLocal(val unread: Int, val open: () -> Unit)
+
+val LocalInbox = compositionLocalOf { InboxLocal(0) {} }
+
+/** Where tapping a notification goes. */
+sealed class InboxTarget {
+    class Page(val id: String) : InboxTarget()
+    class Task(val id: String) : InboxTarget()
+    object None : InboxTarget()
+}
+
+object InboxRules {
+    val PAGE_SIZE: UInt = 30u
+
+    /** The badge's text: nothing for none, 99+ above 99. */
+    fun badge(unread: Int): String? = when {
+        unread <= 0 -> null
+        unread > 99 -> "99+"
+        else -> unread.toString()
+    }
+
+    /** The content description of the bell. */
+    fun label(unread: Int): String = if (unread > 0) "Notifications, $unread unread" else "Notifications"
+
+    /** [items] with [id] read, as the server will have it. */
+    fun markRead(items: List<AppNotification>, id: String, readAt: String): List<AppNotification> =
+        items.map { if (it.id == id && !it.isRead) it.copy(isRead = true, readAt = readAt) else it }
+
+    fun markAll(items: List<AppNotification>, readAt: String): List<AppNotification> =
+        items.map { if (it.isRead) it else it.copy(isRead = true, readAt = readAt) }
+
+    /** Older items appended to the ones shown; any already there are dropped. */
+    fun append(items: List<AppNotification>, more: List<AppNotification>): List<AppNotification> {
+        val have = items.map { it.id }.toSet()
+        return items + more.filter { it.id !in have }
+    }
+
+    /** The page the notification is about, else its task, else nothing (it only marks as read). */
+    fun target(n: AppNotification): InboxTarget {
+        val page = n.pageId
+        val task = n.taskId
+        return when {
+            page != null -> InboxTarget.Page(page)
+            task != null -> InboxTarget.Task(task)
+            else -> InboxTarget.None
+        }
+    }
+}

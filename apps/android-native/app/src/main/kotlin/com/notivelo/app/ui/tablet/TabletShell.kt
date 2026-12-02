@@ -137,7 +137,7 @@ private fun Rail(
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             FootIcon(if (sidebarOpen) Ic.panelLeftClose else Ic.panelLeftOpen) { onSidebarChange(!sidebarOpen) }
             FootIcon(Ic.search) { actions.openSearch() }
-            FootIcon(Ic.bell) { onNotYet("Notifications") }
+            com.notivelo.app.ui.notifications.BellButton(40, Ic.bell)
             WorkspaceButton(state, actions)
             AccountButton(state, actions)
         }

@@ -132,6 +132,12 @@ interface Backend {
     // Connected apps (Settings > Connected apps)
     fun connectedApps(): List<com.notivelo.core.ConnectedApp> = emptyList()
     fun disconnectApp(clientId: String) {}
+
+    // Inbox (the bell)
+    fun notifications(limit: UInt?, before: String?): com.notivelo.core.NotificationPage = throw BackendError.Other("The inbox is not available.")
+    fun unreadNotificationCount(): Int = 0
+    fun markNotificationRead(id: String) {}
+    fun markAllNotificationsRead() {}
 }
 
 interface PageEvents {
@@ -329,6 +335,11 @@ class CoreBackend(private val storePath: String) : Backend {
 
     override fun connectedApps(): List<com.notivelo.core.ConnectedApp> = call { current().connectedApps() }
     override fun disconnectApp(clientId: String) = call { current().disconnectApp(clientId) }
+
+    override fun notifications(limit: UInt?, before: String?): com.notivelo.core.NotificationPage = call { current().notifications(limit, before) }
+    override fun unreadNotificationCount(): Int = call { current().unreadNotificationCount().toInt() }
+    override fun markNotificationRead(id: String) = call { current().markNotificationRead(id) }
+    override fun markAllNotificationsRead() = call { current().markAllNotificationsRead() }
 }
 
 private class CorePageHandle(private val page: LivePage, private val core: Core, private val pageId: String) : PageHandle {

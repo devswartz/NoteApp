@@ -185,7 +185,7 @@ private fun TopBar(
                 }
             }
             Row(Modifier.width(88.dp), horizontalArrangement = Arrangement.End) {
-                IconButton44(Ic.bell, 20) { onNotYet("Notifications") }
+                com.notivelo.app.ui.notifications.BellButton(44, Ic.bell)
                 IconButton44(Ic.search, 20, onSearch)
             }
         }

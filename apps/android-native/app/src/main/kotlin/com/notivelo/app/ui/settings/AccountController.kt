@@ -259,4 +259,14 @@ class AccountController(
             state.update { it.copy(notice = "${app.name} disconnected") }
         }
     }
+
+    // Inbox
+
+    private val inboxCalls = InboxCalls(this, onSignedOut)
+    override fun refreshUnread() = inboxCalls.refreshUnread()
+    override fun openInbox() = inboxCalls.open()
+    override fun closeInbox() = inboxCalls.close()
+    override fun markNotificationRead(id: String) = inboxCalls.markRead(id)
+    override fun markAllNotificationsRead() = inboxCalls.markAllRead()
+    override fun loadMoreNotifications() = inboxCalls.loadMore()
 }
