@@ -414,6 +414,64 @@ class AppViewModel(
         _state.update { it.copy(undoLabel = null) }
     }
 
+    // Reminders and new tags (task detail)
+
+    override fun loadReminders(taskId: String) {
+        viewModelScope.launch {
+            try {
+                val list = blocking { backend.taskReminders(taskId) }
+                _state.update { it.copy(reminders = it.reminders + (taskId to list)) }
+            } catch (e: BackendError) {
+            }
+        }
+    }
+
+    override fun addReminder(taskId: String, minutesBefore: Int) {
+        viewModelScope.launch {
+            try {
+                val made = blocking { backend.addReminder(taskId, com.notivelo.core.ReminderSpec.Before(minutesBefore.toUInt())) }
+                _state.update { it.copy(reminders = it.reminders + (taskId to (it.reminders[taskId].orEmpty() + made))) }
+            } catch (e: BackendError) {
+                _state.update { it.copy(notice = "Could not add the reminder.") }
+            }
+        }
+    }
+
+    override fun deleteReminder(taskId: String, reminderId: String) {
+        val before = _state.value.reminders[taskId].orEmpty()
+        _state.update { it.copy(reminders = it.reminders + (taskId to before.filter { r -> r.id != reminderId })) }
+        viewModelScope.launch {
+            try {
+                blocking { backend.deleteReminder(reminderId) }
+            } catch (e: BackendError) {
+                _state.update { it.copy(reminders = it.reminders + (taskId to before), notice = "Could not remove the reminder.") }
+            }
+        }
+    }
+
+    override fun createTag(taskId: String, name: String) {
+        val s = _state.value
+        val ws = s.workspaceId ?: return
+        val clean = name.trim().removePrefix("#").trim()
+        if (clean.isEmpty()) return
+        val existing = s.tags.firstOrNull { it.name.equals(clean, ignoreCase = true) }
+        val task = s.tasks.firstOrNull { it.id == taskId } ?: return
+        if (existing != null) {
+            if (existing.id !in task.tagIds) updateTask(taskId, TaskChanges(tagIds = task.tagIds + existing.id))
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val tag = blocking { backend.createTag(ws, clean, com.notivelo.app.ui.tasks.TagColors.next(s.tags.size)) }
+                _state.update { if (it.workspaceId == ws) it.copy(tags = it.tags + tag) else it }
+                val now = _state.value.tasks.firstOrNull { it.id == taskId } ?: return@launch
+                updateTask(taskId, TaskChanges(tagIds = now.tagIds + tag.id))
+            } catch (e: BackendError) {
+                _state.update { it.copy(notice = "Could not create the tag.") }
+            }
+        }
+    }
+
     // Saved views
 
     private suspend fun loadSavedViews(ws: String) {

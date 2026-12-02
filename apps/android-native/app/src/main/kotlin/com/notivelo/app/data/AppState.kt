@@ -114,6 +114,8 @@ data class AppState(
     /** Task rows picked for the bulk bar; the toast of the last bulk write, which offers Undo. */
     val selection: Set<String> = emptySet(),
     val undoLabel: String? = null,
+    /** Your reminders per task, read when its detail opens. */
+    val reminders: Map<String, List<com.notivelo.core.TaskReminder>> = emptyMap(),
 ) {
     val workspace: Workspace? get() = workspaces.firstOrNull { it.id == workspaceId }
 }
@@ -230,6 +232,12 @@ interface ShellActions {
     fun bulkDelete() {}
     fun undoBulk() {}
     fun clearUndo() {}
+
+    /** The task detail's Reminders (read, add N minutes before the due time, remove) and "Create tag" (made and put on the task). */
+    fun loadReminders(taskId: String) {}
+    fun addReminder(taskId: String, minutesBefore: Int) {}
+    fun deleteReminder(taskId: String, reminderId: String) {}
+    fun createTag(taskId: String, name: String) {}
 }
 
 object NoActions : ShellActions
