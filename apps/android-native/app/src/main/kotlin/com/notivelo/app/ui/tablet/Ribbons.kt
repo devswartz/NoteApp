@@ -187,8 +187,7 @@ private fun TasksRibbon(m: RibbonMetrics, state: AppState, actions: ShellActions
         separator = { RbSeparator(m) },
     )
     RbSeparator(m)
-    RbButton(Ic.bookmark, m, caret = true) { onNotYet("Saved views") }
-    RbButton(Ic.bookmarkPlus, m, enabled = false) {}
+    com.notivelo.app.ui.tasks.SavedViewButtons(state, actions) { icon, enabled, pressed, caret, onClick -> RbButton(icon, m, enabled = enabled, pressed = pressed, caret = caret, onClick = onClick) }
     RbSeparator(m)
     RbButton(Ic.printer, m) { onNotYet("Printing") }
 }

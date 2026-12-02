@@ -108,6 +108,9 @@ data class AppState(
     val calendar: CalendarState = CalendarState(),
     /** How the task views are filtered, sorted and grouped (kept while the app runs). */
     val taskView: com.notivelo.app.ui.tasks.TaskView = com.notivelo.app.ui.tasks.TaskView(),
+    /** Saved views of All tasks (own and shared), and the one All tasks was opened from. */
+    val savedViews: List<com.notivelo.core.TaskViewInfo> = emptyList(),
+    val openViewId: String? = null,
 ) {
     val workspace: Workspace? get() = workspaces.firstOrNull { it.id == workspaceId }
 }
@@ -210,6 +213,12 @@ interface ShellActions {
 
     /** The task views' filters, sort and group. */
     fun setTaskView(view: com.notivelo.app.ui.tasks.TaskView) {}
+
+    /** Saved views: open one in All tasks, save the current filters as a new one, overwrite one with them, delete one. */
+    fun openSavedView(id: String) {}
+    fun saveView(name: String, shared: Boolean) {}
+    fun updateSavedView(id: String) {}
+    fun deleteSavedView(id: String) {}
 }
 
 object NoActions : ShellActions

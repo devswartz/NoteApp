@@ -101,6 +101,13 @@ interface Backend {
 
     /** Change the name and/or avatar colour (null leaves it); returns the user as the server has them. */
     fun updateProfile(name: String?, color: String?): User = throw BackendError.Other("Editing the profile is not available.")
+
+    /** Saved views of All tasks: yours and the shared ones, in order; save one (the web's query JSON), overwrite its query, delete. Online only. */
+    fun taskViews(workspaceId: String): List<com.notivelo.core.TaskViewInfo> = emptyList()
+    fun createTaskView(workspaceId: String, name: String, queryJson: String, shared: Boolean): com.notivelo.core.TaskViewInfo =
+        throw BackendError.Other("Saved views are not available.")
+    fun updateTaskViewQuery(id: String, queryJson: String): com.notivelo.core.TaskViewInfo = throw BackendError.Other("Saved views are not available.")
+    fun deleteTaskView(id: String) {}
 }
 
 interface PageEvents {
@@ -280,6 +287,12 @@ class CoreBackend(private val storePath: String) : Backend {
     }
 
     override fun updateProfile(name: String?, color: String?): User = call { current().updateProfile(name, color) }
+
+    override fun taskViews(workspaceId: String): List<com.notivelo.core.TaskViewInfo> = call { current().taskViews(workspaceId) }
+    override fun createTaskView(workspaceId: String, name: String, queryJson: String, shared: Boolean): com.notivelo.core.TaskViewInfo =
+        call { current().createTaskView(workspaceId, name, queryJson, shared) }
+    override fun updateTaskViewQuery(id: String, queryJson: String): com.notivelo.core.TaskViewInfo = call { current().updateTaskView(id = id, queryJson = queryJson) }
+    override fun deleteTaskView(id: String) = call { current().deleteTaskView(id) }
 }
 
 private class CorePageHandle(private val page: LivePage, private val core: Core, private val pageId: String) : PageHandle {

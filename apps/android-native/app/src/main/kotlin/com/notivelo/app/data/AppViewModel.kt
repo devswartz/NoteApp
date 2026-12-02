@@ -253,6 +253,7 @@ class AppViewModel(
             _state.update { if (it.workspaceId == ws) it.copy(tags = t) else it }
         } catch (e: BackendError) {
         }
+        loadSavedViews(ws)
         loadMembers(ws)
     }
 
@@ -372,6 +373,64 @@ class AppViewModel(
 
     override fun setTaskView(view: com.notivelo.app.ui.tasks.TaskView) {
         _state.update { it.copy(taskView = view) }
+    }
+
+    // Saved views
+
+    private suspend fun loadSavedViews(ws: String) {
+        try {
+            val views = blocking { backend.taskViews(ws) }.sortedBy { it.position }
+            _state.update { if (it.workspaceId == ws) it.copy(savedViews = views) else it }
+        } catch (e: BackendError) {
+        }
+    }
+
+    override fun openSavedView(id: String) {
+        val v = _state.value.savedViews.firstOrNull { it.id == id } ?: return
+        _state.update {
+            it.copy(tab = Tab.Tasks, taskList = TaskList.All, openViewId = id, settings = null, membersScreen = null,
+                taskView = com.notivelo.app.ui.tasks.ViewQuery.decode(v.queryJson, it.taskView))
+        }
+    }
+
+    override fun saveView(name: String, shared: Boolean) {
+        val s = _state.value
+        val ws = s.workspaceId ?: return
+        if (name.isBlank()) return
+        val query = com.notivelo.app.ui.tasks.ViewQuery.encode(s.taskView)
+        viewModelScope.launch {
+            try {
+                val made = blocking { backend.createTaskView(ws, name.trim().take(60), query, shared) }
+                _state.update { if (it.workspaceId == ws) it.copy(savedViews = it.savedViews + made, openViewId = made.id, tab = Tab.Tasks, taskList = TaskList.All) else it }
+            } catch (e: BackendError) {
+                _state.update { it.copy(notice = "Could not save the view.") }
+            }
+        }
+    }
+
+    override fun updateSavedView(id: String) {
+        val query = com.notivelo.app.ui.tasks.ViewQuery.encode(_state.value.taskView)
+        viewModelScope.launch {
+            try {
+                val saved = blocking { backend.updateTaskViewQuery(id, query) }
+                _state.update { st -> st.copy(savedViews = st.savedViews.map { if (it.id == id) saved else it }) }
+            } catch (e: BackendError) {
+                _state.update { it.copy(notice = "Could not update the view.") }
+            }
+        }
+    }
+
+    override fun deleteSavedView(id: String) {
+        val before = _state.value.savedViews
+        if (before.none { it.id == id }) return
+        _state.update { st -> st.copy(savedViews = st.savedViews.filter { it.id != id }, openViewId = if (st.openViewId == id) null else st.openViewId) }
+        viewModelScope.launch {
+            try {
+                blocking { backend.deleteTaskView(id) }
+            } catch (e: BackendError) {
+                _state.update { it.copy(savedViews = before, notice = "Could not delete the view.") }
+            }
+        }
     }
 
     override fun openTask(id: String?) {
