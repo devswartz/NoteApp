@@ -309,6 +309,17 @@ fun PageOptionsButton(pageId: String, enabled: Boolean, p: Palette, actions: She
                         LIcon(Ic.rotateCcw, 15.dp, p.textMuted)
                         WText("Version history", 14f, p.text)
                     }
+                    Row(
+                        Modifier.fillMaxWidth().height(32.dp).tappable {
+                            open = false
+                            actions.exportMarkdown()
+                        }.padding(horizontal = 10.dp).testTag("page-option-markdown"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        LIcon(Ic.download, 15.dp, p.textMuted)
+                        WText("Export as Markdown", 14f, p.text)
+                    }
                 }
             }
         }

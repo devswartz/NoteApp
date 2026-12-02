@@ -1055,6 +1055,21 @@ class AppViewModel(
         }
     }
 
+    override fun exportMarkdown() {
+        val s = _state.value
+        val h = handle ?: return
+        val title = s.tree?.pages?.firstOrNull { it.id == s.pageId }?.title?.ifEmpty { "Untitled" } ?: "Untitled"
+        val tasks = com.notivelo.app.ui.page.PageExport.taskLines(s.tasks)
+        viewModelScope.launch {
+            try {
+                val md = blocking { com.notivelo.app.ui.page.PageExport.markdown(h.document(), title, tasks) }
+                com.notivelo.app.ui.page.PageExport.ready = title to md
+            } catch (e: Exception) {
+                _state.update { it.copy(notice = "Could not export the page.") }
+            }
+        }
+    }
+
     override fun createLinkedPage(title: String, done: (String) -> Unit) {
         val s = _state.value
         val pid = s.pageId ?: return

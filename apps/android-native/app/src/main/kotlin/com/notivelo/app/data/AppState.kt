@@ -183,6 +183,9 @@ interface ShellActions {
     /** Version history of the open page (ui/page/VersionHistory.kt): list, preview, restore. */
     fun versions(op: com.notivelo.app.ui.page.VersionOp) {}
 
+    /** Page options › Export as Markdown (ui/page/PageExport.kt). */
+    fun exportMarkdown() {}
+
     /** Templates on an empty page (ui/page/Templates.kt): load the workspace's saved ones; start the open page from a built-in or a saved one. */
     fun loadTemplates() {}
     fun useBuiltinTemplate(id: String) {}

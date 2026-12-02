@@ -258,6 +258,9 @@ interface PageHandle {
     /** Restore a saved version into this open page (the current state is saved as "before restore" first). */
     fun restoreVersion(versionId: String): Unit = throw BackendError.Other("This page cannot be changed here.")
 
+    /** The whole page as a Yjs update (Export as Markdown reads it with the core's `pageMarkdown`). */
+    fun document(): ByteArray = throw BackendError.Other("This page cannot be read here.")
+
     /** A template's content into this page (`kind` canvas: its boxes; else one wide box), `{date}` / `{time}` filled. One undo step. */
     fun insertTemplateContent(json: String, kind: String, date: String, time: String): List<String> = throw BackendError.Other("This page cannot be changed here.")
 
@@ -524,6 +527,7 @@ private class CorePageHandle(private val page: LivePage, private val core: Core,
     override fun restoreVersion(versionId: String) {
         boxCall { core.restoreVersion(page, versionId) }
     }
+    override fun document(): ByteArray = boxCall { page.document() }
     override fun insertTemplateContent(json: String, kind: String, date: String, time: String): List<String> =
         boxCall { page.insertTemplateContent(json, kind, date, time) }
     override fun addInkStroke(tool: Int, color: Long, width: Float, pressure: Boolean, samples: DoubleArray) {
