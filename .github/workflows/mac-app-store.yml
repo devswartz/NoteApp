@@ -39,7 +39,7 @@ env:
 jobs:
   mas:
     name: macOS App Store (universal .pkg)
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 60
     env:
       HAS_MAS: ${{ secrets.APPLE_MAS_APP_CERTIFICATE != '' && secrets.APPLE_MAS_INSTALLER_CERTIFICATE != '' && secrets.APPLE_MAS_PROVISION_PROFILE != '' && secrets.APPLE_TEAM_ID != '' }}
@@ -59,7 +59,7 @@ jobs:
           node-version: 22
           cache: npm
 
-      # Newest stable Xcode on the image: App Store Connect requires a recent SDK.
+      # Newest stable Xcode on the image: App Store Connect requires a recent SDK. The `xcode-27` runner carries Xcode 27, as apple-native.yml.
       - name: Xcode
         if: env.HAS_MAS == 'true'
         run: |
