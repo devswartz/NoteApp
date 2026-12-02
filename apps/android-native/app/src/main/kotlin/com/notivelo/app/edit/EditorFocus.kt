@@ -1,0 +1,72 @@
+package com.notivelo.app.edit
+
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.notivelo.core.CodeLanguage
+import com.notivelo.core.TableState
+import com.notivelo.core.ViewActive
+
+/**
+ * The box being edited, as the shell sees it (the tablet ribbon, its menus): Apple's `EditorFocus.shared`. The edited
+ * [BoxTextView] registers itself while attached and publishes what the ribbon shows (the active marks and block, the table and
+ * the code language at the caret) after every change; the ribbon's buttons run engine commands through it. One box is edited at
+ * a time, so one holder is enough. Compose state, so the ribbon redraws when the selection moves.
+ */
+object EditorFocus {
+    private var view: BoxTextView? = null
+
+    /** Marks and block at the selection; null when no box is being edited. */
+    var active by mutableStateOf<ViewActive?>(null)
+        private set
+
+    /** The table around the caret, null outside tables. */
+    var table by mutableStateOf<TableState?>(null)
+        private set
+
+    /** The language of the code block at the caret ("" = auto-detect), null outside code blocks. */
+    var codeLanguage by mutableStateOf<String?>(null)
+        private set
+
+    /** The languages a code block can have, Auto-detect first (read once from the engine). */
+    var codeLanguages: List<CodeLanguage> = emptyList()
+        private set
+
+    internal fun attach(v: BoxTextView) {
+        view = v
+        publish(v)
+    }
+
+    internal fun detach(v: BoxTextView) {
+        if (view !== v) return
+        view = null
+        active = null
+        table = null
+        codeLanguage = null
+    }
+
+    /** The view's frame changed: read what the ribbon shows again. */
+    internal fun publish(v: BoxTextView) {
+        if (view !== v) return
+        val e = v.input.engine
+        active = v.input.render.active
+        table = e.tableState()
+        codeLanguage = e.codeLanguage()
+        if (codeLanguages.isEmpty() && codeLanguage != null) codeLanguages = e.codeLanguages()
+    }
+
+    /** A box is being edited (its view is on screen). */
+    val editing: Boolean get() = view != null
+
+    /** Run an engine command on the edited box (a ribbon button); false when nothing is edited or the engine refused. */
+    fun run(name: String, args: String = "{}"): Boolean = view?.runFormat(name, args) ?: false
+
+    /** The ribbon's Link: the link editor on the selection. */
+    fun openLinkEditor(): Boolean = view?.openLinkEditor() ?: false
+
+    /** The ribbon's Link to page: types `[[`, which opens the page menu at the caret (the web inserts the same text). */
+    fun startPageLink(): Boolean = view?.typeText("[[") ?: false
+
+    /** The ribbon's Divider: the slash menu's Divider (Apple's `insertDivider`). */
+    fun insertDivider(): Boolean = view?.insertDivider() ?: false
+}

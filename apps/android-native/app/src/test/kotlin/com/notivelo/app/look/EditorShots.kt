@@ -10,7 +10,14 @@ import androidx.compose.ui.unit.dp
 import app.cash.paparazzi.DeviceConfig
 import app.cash.paparazzi.Paparazzi
 import com.android.resources.Density
+import androidx.compose.foundation.layout.Row
+import androidx.compose.ui.Alignment
 import com.notivelo.app.edit.LinkEditorCard
+import com.notivelo.app.edit.NoteEditGroups
+import com.notivelo.app.ui.tablet.RibbonMetrics
+import com.notivelo.core.ViewActive
+import com.notivelo.core.ViewMark
+import com.notivelo.core.ViewMarkKind
 import com.notivelo.app.edit.LinkPrefill
 import org.junit.Rule
 import org.junit.Test
@@ -41,4 +48,31 @@ class EditorShots {
     @Test fun link_editor_existing() = link(ThemeMode.Light, LinkPrefill(0, 8, "the docs", "https://example.com/docs", true))
     @Test fun dark_link_editor_existing() = link(ThemeMode.Dark, LinkPrefill(0, 8, "the docs", "https://example.com/docs", true))
     @Test fun link_editor_empty_tablet() = link(ThemeMode.Light, LinkPrefill(0, 0, "", "", false), phone = false)
+}
+
+/** The note ribbon's Text, Lists and Insert groups on a 1180 x 60 strip at 1x (ribbon-page-idle.png / ribbon-page-active.png). */
+class EditorRibbonShots {
+    @get:Rule
+    val paparazzi = Paparazzi(
+        deviceConfig = DeviceConfig.PIXEL_5.copy(screenWidth = 1180, screenHeight = 60, xdpi = 160, ydpi = 160, density = Density.MEDIUM, softButtons = false),
+        theme = "android:Theme.Material.Light.NoActionBar",
+    )
+
+    private fun ribbon(mode: ThemeMode, editing: Boolean, active: ViewActive?, widthDp: Int) = paparazzi.snapshot {
+        NotiveloTheme(mode) {
+        Row(
+            Modifier.background(pal().bgSidebar).padding(start = 6.dp, top = 5.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            NoteEditGroups(RibbonMetrics(widthDp.dp), editing, active) {}
+        }
+        }
+    }
+
+    private val boldH2 = ViewActive(listOf(ViewMark(ViewMarkKind.BOLD, null), ViewMark(ViewMarkKind.TEXT_COLOR, "red")), "heading", 2.toUByte(), "bulletList", false, false)
+
+    @Test fun ribbon_edit_idle() = ribbon(ThemeMode.Light, false, null, 820)
+    @Test fun ribbon_edit_active() = ribbon(ThemeMode.Light, true, boldH2, 820)
+    @Test fun dark_ribbon_edit_active() = ribbon(ThemeMode.Dark, true, boldH2, 820)
+    @Test fun ribbon_edit_active_wide() = ribbon(ThemeMode.Light, true, boldH2, 1180)
 }

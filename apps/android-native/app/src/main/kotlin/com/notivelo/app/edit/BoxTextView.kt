@@ -912,6 +912,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         }
         updateMenu()
         updateBar()
+        EditorFocus.publish(this)
         actionMode?.let { m ->
             if (next.view.selection.anchor == next.view.selection.head) stopActionMode() else m.invalidateContentRect()
         }
@@ -926,6 +927,28 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     private fun barMaxWidthDp(): Float = resources.displayMetrics.widthPixels / d - 16f
 
     private fun barHeightDp(): Float = FloatingBar.size(FloatingBar.rows(barMaxWidthDp()), barMaxWidthDp()).second
+
+    /** Text typed at the caret as if from the keyboard (input rules and menus apply): the ribbon's Link to page types `[[`. */
+    fun typeText(t: String): Boolean {
+        val done = input.commitText(t, 1)
+        if (!isFocused) refocusAfterPopup()
+        return done
+    }
+
+    /**
+     * The ribbon's Divider: a typed "/" opens the slash menu and its Divider is picked, so the rule goes in as from the menu.
+     * When the menu does not open here (the caret is inside a word) the "/" is taken back.
+     */
+    fun insertDivider(): Boolean {
+        input.commitText("/", 1)
+        if (input.engine.command("pickSlash", "{\"title\":\"Divider\"}")) {
+            input.refresh(false)
+            onEdited?.invoke()
+            return true
+        }
+        input.sendChord("Backspace")
+        return false
+    }
 
     /** Run an engine command from a bar or ribbon button on the selection, then read the frame again and tell the page. */
     fun runFormat(name: String, args: String = "{}"): Boolean {
@@ -1164,6 +1187,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        if (!lookFocused) EditorFocus.attach(this)
         // Pictures finishing their load change the lines' heights: lay out again.
         unlistenMedia = env.media?.addListener {
             builtRevision = null
@@ -1181,6 +1205,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     }
 
     override fun onDetachedFromWindow() {
+        EditorFocus.detach(this)
         unlistenMedia?.invoke()
         unlistenMedia = null
         removeCallbacks(blink)
