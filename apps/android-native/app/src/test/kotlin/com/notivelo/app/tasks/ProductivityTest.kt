@@ -1,0 +1,33 @@
+package com.notivelo.app.tasks
+
+import com.notivelo.app.tasks.TaskFixtures.task
+import com.notivelo.app.tasks.TaskFixtures.today
+import com.notivelo.app.ui.tasks.Productivity
+import java.time.ZoneId
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class ProductivityTest {
+    private val utc = ZoneId.of("UTC")
+    private fun done(id: String, day: String, by: String = "me") = task(id, done = true, assignee = by, completedAt = "${day}T10:00:00Z")
+
+    @Test
+    fun streakAndWeek() {
+        val tasks = listOf(
+            done("a", "2026-11-21"), done("b", "2026-11-21"), done("c", "2026-11-20"), done("d", "2026-11-19"),
+            done("e", "2026-11-17"), done("f", "2026-11-21", by = "sam"), task("open", 0),
+        )
+        val p = Productivity.of(tasks, "me", today, utc) { it.assigneeId }
+        assertEquals(2, p.doneToday)
+        assertEquals(3, p.streak)
+        assertEquals(listOf(0, 0, 1, 0, 1, 1, 2), p.week)
+    }
+
+    @Test
+    fun aStreakEndingYesterdayStillCounts() {
+        val p = Productivity.of(listOf(done("a", "2026-11-20"), done("b", "2026-11-19")), "me", today, utc) { it.assigneeId }
+        assertEquals(0, p.doneToday)
+        assertEquals(2, p.streak)
+        assertEquals(0, Productivity.of(emptyList(), "me", today, utc) { it.assigneeId }.streak)
+    }
+}
