@@ -60,8 +60,8 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Command palette ⌘K (search + commands) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `CommandPalette.tsx`, `shell/commands.tsx` |
 | Keyboard shortcut overlay (?) | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ | ● | phones only with a keyboard; native "?" key on iPad and Mac (round 34); iPhone unticked |
 | F6 region cycling | ● ✓ | — | ● ✓ | ● ✓ | — | ● | `useF6Regions.ts`; native: ribbon, rail, sidebar, main; main focuses its container, not the caret; iPadOS delivery of F6 unverified |
-| Swipe actions on rows | ● ✓ | ● ✓ | — | — | ● | ◐ | `SwipeRow.tsx` *(verify which rows)* |
-| Toasts with Undo | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
+| Swipe actions on rows | ● ✓ | ● ✓ | — | — | ● ✓ | ◐ | `SwipeRow.tsx` *(verify which rows)*; Android: task rows only (pages / sections not done) |
+| Toasts with Undo | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | Android: bulk writes and task complete (not restore from trash / page undo) |
 | Offline banner / pill (after 30 s) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
 | "New version available, reload" prompt | ◐ ✓ | ◐ ✓ | ◐ ✓ | ◐ ✓ | ◐ | ● | service worker; bundled apps update via store/updater; Windows left18: dialog "Notivelo X is available" outside the Store (compiled only; offered once the feed has a native entry); bundled apps update via store/updater; native (left16, compiled only): App Store and TestFlight builds show a sticky "A new version is available" toast with Update (opens the store page) and a close that remembers the version, from the iTunes lookup |
 | Deep links (`notivelo://`, universal links `/w/…`) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | — | `DeepLinks.tsx`, `platform/deepLinks.ts`; Windows (left12): `notivelo://` only (protocol in the package, single-instance hand-over); `/w/…` web addresses are read but the app does not claim them yet (no app-link association) |
@@ -155,19 +155,19 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Subtasks (one level, progress 2/5) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
 | Checklist under a task (not tasks) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
 | Tasks on this page panel | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `GET /pages/:id/tasks` |
-| Task detail: title, description, due date/time, priority, assignee, tags, team, assigned-by, reminders, recurrence, From the note | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `TaskDetail.tsx`, `GET /tasks/:id/notes`. Native: every field editable (apple-wire); "From the note" not yet |
+| Task detail: title, description, due date/time, priority, assignee, tags, team, assigned-by, reminders, recurrence, From the note | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `TaskDetail.tsx`, `GET /tasks/:id/notes`. Native: every field editable (apple-wire); "From the note" not yet; Android: reminders and new tags in; no notes list (`taskNotes`) or fixed-time reminders |
 | Quick add (Q) with natural language (dates, times, p1–p4, repeats, @assignee) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `QuickAdd.tsx`; phone via + tab |
-| Views: Today (progress strip, streak, 7 days), My Tasks, Upcoming, Team, All tasks (status Open/Completed/All) | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ | ● | phones: Today and My Tasks tabs, rest via Notes/Tasks menu *(verify)* |
-| Calendar: month / week, drag to reschedule or onto No date, double-click to add, Mine / Everyone | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ | ● | `CalendarView.tsx`, `CalendarPanel.tsx`, `MiniCalendar.tsx` |
+| Views: Today (progress strip, streak, 7 days), My Tasks, Upcoming, Team, All tasks (status Open/Completed/All) | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ ✓ | ● | phones: Today and My Tasks tabs, rest via Notes/Tasks menu *(verify)* |
+| Calendar: month / week, drag to reschedule or onto No date, double-click to add, Mine / Everyone | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ ✓ | ● | `CalendarView.tsx`, `CalendarPanel.tsx`, `MiniCalendar.tsx`; Android: not the calendar feed |
 | Sidebar counts (Today, My Tasks, Upcoming) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
-| Filters (tag, team, assignee, section, status…), sort, group; filter bar with Clear | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `FilterChips.tsx`, `ViewFilterBar.tsx`; native (round 41): Is / Is not on Assignee, Assigned by (left15, in More filters, saved views), Team, Priority, Source, Notebook, Section (red crosses), Without tags, web-style phone chips; not done: Assigned by (core's task has no assigned-by); Assigned by (core Task.assignedBy; Windows left16, More filters) |
+| Filters (tag, team, assignee, section, status…), sort, group; filter bar with Clear | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `FilterChips.tsx`, `ViewFilterBar.tsx`; native (round 41): Is / Is not on Assignee, Assigned by (left15, in More filters, saved views), Team, Priority, Source, Notebook, Section (red crosses), Without tags, web-style phone chips; not done: Assigned by (core's task has no assigned-by); Assigned by (core Task.assignedBy; Windows left16, More filters) |
 | Assignee menus grouped by team (subteams nested) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `assigneeGroups.ts`; native: the picker, and since round 38 the Tasks ribbon's Assignee filter (a team heading ticks its people, a dash when some) |
-| Saved views (server, optionally shared) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `/workspaces/:id/task-views` |
+| Saved views (server, optionally shared) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `/workspaces/:id/task-views` |
 | Keyboard: J/K, X/Space, D, A, 1–4, R/F2, ↵, S, ⌘A, Esc | ● ✓ | ◐ | ● ✓ | ● ✓ | ◐ | ● | with a hardware keyboard; native R / F2 on task rows done (round 34, F2 on iPad unverified); X, Space, 1-4, S, Return on a focused row (round 37); J/K and the arrows (grouped lists only), D and A (a date / assignee choice list), ⌘A and Esc on a focused row (round 38, `TaskRowNav.swift`); iPhone unticked (no keyboard rows) |
-| Bulk select and bulk bar (complete, reschedule, assign, priority, delete; one Undo) | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ | ● | `BulkBar.tsx`, `selection.ts`; iPhone (left18, checked): the web phone starts a selection only with a modifier click or the S key, then shows the bulk bar above the tab bar; the iPhone has long-press to select and the phone-width BulkBar |
-| Inline rename, complete with Undo | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
+| Bulk select and bulk bar (complete, reschedule, assign, priority, delete; one Undo) | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ ✓ | ● | `BulkBar.tsx`, `selection.ts`; iPhone (left18, checked): the web phone starts a selection only with a modifier click or the S key, then shows the bulk bar above the tab bar; the iPhone has long-press to select and the phone-width BulkBar |
+| Inline rename, complete with Undo | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | Android: complete with Undo only (no inline rename) |
 | Recurrence (every N days/weeks on days, monthly by date or nth weekday, last, until, count, after completion) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `RecurrencePicker.tsx`; same task moves to next date |
-| Print task view (⌘P) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | native: Tasks ribbon Print and Mac Cmd-P give a text PDF of the open tasks in Today, My Tasks, Upcoming, All tasks (not Team, not Completed); no iPhone ribbon |
+| Print task view (⌘P) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | native: Tasks ribbon Print and Mac Cmd-P give a text PDF of the open tasks in Today, My Tasks, Upcoming, All tasks (not Team, not Completed); no iPhone ribbon |
 | Tags: create, rename, colour, delete | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `Labels.tsx`, `/tags` |
 | Teams and subteams, members | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `TeamsSettings.tsx`, `/teams` |
 | Tasks offline: read-only | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | native target M7: editable offline |
