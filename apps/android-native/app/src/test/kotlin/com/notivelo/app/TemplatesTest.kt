@@ -22,7 +22,7 @@ class TemplatesTest {
             if (inStr) {
                 when {
                     esc -> esc = false
-                    c == '\' -> esc = true
+                    c == '\\' -> esc = true
                     c == '"' -> inStr = false
                 }
                 continue
