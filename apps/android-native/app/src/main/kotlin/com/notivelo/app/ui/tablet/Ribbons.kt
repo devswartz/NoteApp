@@ -17,6 +17,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import com.notivelo.app.data.AppState
@@ -59,6 +60,18 @@ fun Ribbon(width: Dp, state: AppState, actions: ShellActions, index: TreeIndex?,
     val p = pal()
     val m = RibbonMetrics(width)
     val onPage = state.tab == Tab.Notes && state.pageId != null && index?.page(state.pageId) != null
+    val shellUi = com.notivelo.app.ui.palette.LocalShellUi.current
+    if (shellUi.ribbonCollapsed) {
+        val strip = when {
+            state.settings != null -> "Navigate"
+            state.tab == Tab.Tasks -> "New · Show · Organise · Filter · Views · Print"
+            state.tab == Tab.Calendar -> "New · Navigate · View · Filter"
+            onPage -> "Text · Lists · Insert · Page · View"
+            else -> "New · Import"
+        }
+        CollapsedRibbon(strip) { shellUi.collapseRibbon(false) }
+        return
+    }
     Row(
         Modifier
             .fillMaxWidth()
@@ -81,8 +94,31 @@ fun Ribbon(width: Dp, state: AppState, actions: ShellActions, index: TreeIndex?,
             RbButton(Ic.undo2, m, enabled = state.page?.canUndo == true) { actions.undoPage() }
             RbButton(Ic.redo2, m, enabled = state.page?.canRedo == true) { actions.redoPage() }
         }
-        Box(Modifier.padding(start = 4.dp).size(28.dp).tappable { onNotYet("Collapsing the ribbon") }, contentAlignment = Alignment.Center) {
+        Box(Modifier.padding(start = 4.dp).size(28.dp).tappable { shellUi.collapseRibbon(true) }, contentAlignment = Alignment.Center) {
             LIcon(Ic.chevronUp, 16.dp, p.text2)
+        }
+    }
+}
+
+/** The collapsed ribbon (`.ribbon.is-collapsed`): a 30 dp strip naming the groups, with "Show ribbon" at the right; a tap anywhere brings the ribbon back. */
+@Composable
+private fun CollapsedRibbon(strip: String, onShow: () -> Unit) {
+    val p = pal()
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(30.dp)
+            .background(p.bgSidebar)
+            .hairline(p.border)
+            .tappable(onShow)
+            .padding(start = 16.dp, end = 10.dp)
+            .testTag("ribbon-collapsed"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        WText(strip, 12f, p.textMuted, Modifier.weight(1f), lineHeight = 1.3f)
+        Row(Modifier.height(26.dp).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            WText("Show ribbon", 14f, p.text2, weight = 500, lineHeight = 1.2f)
+            LIcon(Ic.chevronDown, 14.dp, p.text2)
         }
     }
 }

@@ -2,7 +2,7 @@ package com.notivelo.app
 
 import android.content.pm.ApplicationInfo
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -31,7 +31,7 @@ import com.notivelo.app.media.MediaPickers
 import com.notivelo.app.media.openWithSystem
 import com.notivelo.app.ui.NotiveloRoot
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     /** Debug builds only: `--es source offline` opens a sample page with no server (OfflineBackend; the UI tests use it). */
     private val offline: Boolean by lazy {
         applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 && intent.getStringExtra("source") == "offline"
@@ -40,6 +40,28 @@ class MainActivity : ComponentActivity() {
     private val model: AppViewModel by viewModels {
         val app = application as NotiveloApp
         if (offline) AppViewModel.Factory(OfflineBackend(), MemorySessionStore(refreshToken = "offline-token")) else AppViewModel.Factory(app.backend, app.store, app.media)
+    }
+
+    /** Hardware shortcuts (Ctrl+K and the rest, ui/palette/ShellKeys.kt) get the key before any view, native text views included. */
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
+        com.notivelo.app.ui.palette.ShellKeyDispatcher.handle(event) || super.dispatchKeyEvent(event)
+
+    private val links by lazy {
+        com.notivelo.app.ui.palette.DeepLinkFollower(model) { Toast.makeText(this, "You don’t have access to that workspace.", Toast.LENGTH_SHORT).show() }
+    }
+
+    /** A link into the app (notivelo://, the web address): kept until signed in and the workspace's tree is read, then followed. */
+    private fun followLinks(i: android.content.Intent?) {
+        val data = i?.takeIf { it.action == android.content.Intent.ACTION_VIEW }?.dataString ?: return
+        val link = com.notivelo.app.ui.palette.DeepLink.parse(data) ?: return
+        links.set(link)
+        lifecycleScope.launch { model.state.first { links.onState(it) } }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        followLinks(intent)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -61,6 +83,7 @@ class MainActivity : ComponentActivity() {
                 model.openPage(OfflineBackend.PAGE_ID)
             }
         }
+        followLinks(intent)
         setContent {
             if (look != null) {
                 LookRoot(look)

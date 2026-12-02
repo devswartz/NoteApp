@@ -265,6 +265,10 @@ object LookData {
             // A task with another person, a team, two tags, a time, a repeat rule and details: every row filled.
             "task-detail-edit" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.Upcoming, everyone = true, taskDetailId = "m-standup") }, mode, sidebar = null)
             "search" -> LookScene(signedIn(demo, demoTeamTree) { copy(phoneNotebookId = "look", sectionId = "corpus", search = SearchState("plan", searchResults)) }, mode, sidebar = null)
+            // The palette with nothing typed: recent pages, then the actions (shell/commands.tsx).
+            "palette-actions" -> LookScene(signedIn(demo, demoTeamTree) { copy(phoneNotebookId = "look", sectionId = "corpus", search = SearchState()) }, mode, sidebar = null)
+            // An app opened from what is saved on the device while the server was out of reach.
+            "offline-start" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.Today, offlineStart = true) }, mode, sidebar = null)
             else -> null
         }
     }

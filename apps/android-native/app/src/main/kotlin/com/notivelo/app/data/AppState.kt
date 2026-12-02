@@ -119,6 +119,8 @@ data class AppState(
 
     /** Settings extras, the inbox and workspace screens (see [AccountState]). */
     val account: com.notivelo.app.ui.settings.AccountState = com.notivelo.app.ui.settings.AccountState(),
+    /** Opened from what is saved on this device because the server could not be reached at launch; it keeps trying (see [AppViewModel.restore]). */
+    val offlineStart: Boolean = false,
 ) {
     val workspace: Workspace? get() = workspaces.firstOrNull { it.id == workspaceId }
 }
@@ -224,6 +226,9 @@ interface ShellActions {
     fun inviteMember(email: String, role: String) {}
     fun resendInvite(email: String) {}
     fun revokeInvite(email: String) {}
+
+    /** Try the server again now (the offline pill's Retry). */
+    fun retryConnection() {}
 
     fun signOut() {}
 

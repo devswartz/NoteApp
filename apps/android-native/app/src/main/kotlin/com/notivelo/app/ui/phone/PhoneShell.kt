@@ -145,6 +145,7 @@ fun PhoneShell(
                 )
             }
             SearchPalette(state, actions, phone = true)
+            com.notivelo.app.ui.palette.OfflinePill(state, actions, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 64.dp))
             NotYetToast(state.notice ?: toast, { toast = null; actions.clearNotice() }, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 76.dp))
         }
     }
