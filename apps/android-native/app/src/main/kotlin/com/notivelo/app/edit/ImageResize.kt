@@ -19,7 +19,7 @@ object ImageResize {
 
     /** Width and height (dp) of a picture shown [widthDp] wide. */
     fun size(widthDp: Float, naturalW: Int, naturalH: Int): Pair<Float, Float> =
-        widthDp to if (naturalW > 0) (widthDp * naturalH / naturalW).roundToInt().toFloat() else widthDp * 0.6f
+        widthDp to if (naturalW > 0) (widthDp * naturalH / naturalW).roundToInt().toFloat() else (widthDp * 0.6f).roundToInt().toFloat()
 
     /** The engine call at the end of the drag. */
     fun command(pos: Int, widthDp: Float, naturalW: Int, naturalH: Int): Pair<String, String> {
