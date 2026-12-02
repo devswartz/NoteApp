@@ -40,6 +40,7 @@ object ShortcutList {
         Shortcut("Search", listOf("Ctrl", "F")),
         Shortcut("Keyboard shortcuts", listOf("Ctrl", "/")),
         Shortcut("Toggle sidebar", listOf("Ctrl", "\\")),
+        Shortcut("Collapse or show the ribbon", listOf("Ctrl", "F1")),
         Shortcut("Next region", listOf("F6")),
         Shortcut("Previous region", listOf("Shift", "F6")),
     )

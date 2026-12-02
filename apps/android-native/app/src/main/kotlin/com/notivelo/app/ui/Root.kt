@@ -45,7 +45,8 @@ fun NotiveloRoot(
     scrollPx: Int = 0,
 ) {
     val p = pal()
-    val shellUi = remember { com.notivelo.app.ui.palette.ShellUi() }
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val shellUi = remember { com.notivelo.app.ui.palette.ShellUi(com.notivelo.app.ui.palette.ShellPrefs(context)) }
     shellUi.theme = state.account.theme
     BoxWithConstraints(modifier.fillMaxSize().background(p.bg)) {
         val tablet = maxWidth >= TABLET_MIN_WIDTH.dp

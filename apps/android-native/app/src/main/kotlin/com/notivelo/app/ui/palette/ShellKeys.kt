@@ -9,11 +9,11 @@ import com.notivelo.app.data.Phase
 import com.notivelo.app.data.ShellActions
 
 /** What a hardware chord asks of the shell. */
-enum class ShellKey { Palette, Shortcuts, ToggleSidebar, NextRegion, PreviousRegion }
+enum class ShellKey { Palette, Shortcuts, ToggleSidebar, ToggleRibbon, NextRegion, PreviousRegion }
 
 /**
  * The shell's hardware-keyboard shortcuts (tablets, phones with a keyboard, ChromeOS), the web's global ones: Ctrl+K opens the palette (Ctrl+F too),
- * Ctrl+/ (Ctrl+?) the shortcuts overlay, Ctrl+\ hides the sidebar, F6 and Shift+F6 cycle the regions. Meta counts as Ctrl.
+ * Ctrl+/ (Ctrl+?) the shortcuts overlay, Ctrl+\ hides the sidebar, Ctrl+F1 collapses the ribbon, F6 and Shift+F6 cycle the regions. Meta counts as Ctrl.
  * Bare letters (`?`, `g t`, `q`) are not taken: a soft keyboard types them into whatever field has focus.
  */
 object ShellKeys {
@@ -22,6 +22,7 @@ object ShellKeys {
         if (keyCode == KeyEvent.KEYCODE_F6 && !ctrl && !alt) return if (shift) ShellKey.PreviousRegion else ShellKey.NextRegion
         if (!ctrl || alt) return null
         return when (keyCode) {
+            KeyEvent.KEYCODE_F1 -> if (shift) null else ShellKey.ToggleRibbon
             KeyEvent.KEYCODE_K -> if (editing || shift) null else ShellKey.Palette
             KeyEvent.KEYCODE_F -> if (shift) null else ShellKey.Palette
             KeyEvent.KEYCODE_SLASH -> ShellKey.Shortcuts
@@ -70,6 +71,7 @@ fun ShellKeyHost(state: AppState, actions: ShellActions, ui: ShellUi) {
                 ShellKey.Palette -> if (s.search != null) actions.closeSearch() else actions.openSearch()
                 ShellKey.Shortcuts -> ui.shortcutsOpen = !ui.shortcutsOpen
                 ShellKey.ToggleSidebar -> ui.toggleSidebar()
+                ShellKey.ToggleRibbon -> ui.setRibbonCollapsed(!ui.ribbonCollapsed)
                 ShellKey.NextRegion -> ui.regions.cycle(1)
                 ShellKey.PreviousRegion -> ui.regions.cycle(-1)
             }

@@ -29,6 +29,8 @@ class ShellKeysTest {
         assertEquals(ShellKey.Shortcuts, key(KeyEvent.KEYCODE_SLASH, ctrl = true))
         assertEquals(ShellKey.Shortcuts, key(KeyEvent.KEYCODE_SLASH, ctrl = true, shift = true))
         assertEquals(ShellKey.ToggleSidebar, key(KeyEvent.KEYCODE_BACKSLASH, ctrl = true))
+        assertEquals(ShellKey.ToggleRibbon, key(KeyEvent.KEYCODE_F1, ctrl = true))
+        assertNull(key(KeyEvent.KEYCODE_F1))
         assertEquals(ShellKey.NextRegion, key(KeyEvent.KEYCODE_F6))
         assertEquals(ShellKey.PreviousRegion, key(KeyEvent.KEYCODE_F6, shift = true))
     }

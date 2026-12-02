@@ -10,8 +10,17 @@ import com.notivelo.app.data.ShellActions
  * The shell's own state that is not part of [com.notivelo.app.data.AppState]: the shortcuts overlay, and a handle on the sidebar (the tablet's
  * panel, the phone's drawer) that Root keeps up to date. Palette commands and hardware shortcuts use it.
  */
-class ShellUi {
+class ShellUi(private val prefs: ShellPrefs? = null) {
     var shortcutsOpen by mutableStateOf(false)
+
+    /** The ribbon collapsed to its strip (Ctrl+F1, the chevron); kept on this device. */
+    var ribbonCollapsed by mutableStateOf(prefs?.ribbonCollapsed ?: false)
+        private set
+
+    fun setRibbonCollapsed(collapsed: Boolean) {
+        ribbonCollapsed = collapsed
+        prefs?.ribbonCollapsed = collapsed
+    }
 
     /** The regions F6 cycles (the tablet shell fills it in). */
     val regions = RegionFocus()
@@ -31,3 +40,14 @@ object ThemeCycle {
 }
 
 val LocalShellUi = staticCompositionLocalOf { ShellUi() }
+
+/** What the shell keeps on this device (the `shell` preferences, with the sidebar width). A context that has no preferences (a screenshot test) keeps nothing. */
+class ShellPrefs(private val context: android.content.Context) {
+    private val prefs: android.content.SharedPreferences? by lazy {
+        try { context.applicationContext.getSharedPreferences("shell", android.content.Context.MODE_PRIVATE) } catch (e: Throwable) { null }
+    }
+
+    var ribbonCollapsed: Boolean
+        get() = try { prefs?.getBoolean("ribbonCollapsed", false) ?: false } catch (e: Throwable) { false }
+        set(v) { try { prefs?.edit()?.putBoolean("ribbonCollapsed", v)?.apply() } catch (e: Throwable) { } }
+}

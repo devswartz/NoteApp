@@ -46,9 +46,9 @@ val LocalSidebarWidth = compositionLocalOf { SidebarWidth.DEFAULT.dp }
 
 /** The width kept per device (`shell` preferences). */
 internal class SidebarWidthStore(private val context: Context) {
-    private val prefs get() = context.getSharedPreferences("shell", Context.MODE_PRIVATE)
-    fun read(): Float = SidebarWidth.restore(prefs.getFloat("sidebarWidth", SidebarWidth.DEFAULT))
-    fun write(w: Float) { prefs.edit().putFloat("sidebarWidth", w).apply() }
+    private val prefs: android.content.SharedPreferences? by lazy { try { context.getSharedPreferences("shell", Context.MODE_PRIVATE) } catch (e: Throwable) { null } }
+    fun read(): Float = try { SidebarWidth.restore(prefs?.getFloat("sidebarWidth", SidebarWidth.DEFAULT) ?: SidebarWidth.DEFAULT) } catch (e: Throwable) { SidebarWidth.DEFAULT }
+    fun write(w: Float) { try { prefs?.edit()?.putFloat("sidebarWidth", w)?.apply() } catch (e: Throwable) { } }
 }
 
 /** The width state of a tablet shell: starts from the stored one; [set] clamps, [commit] stores. */
