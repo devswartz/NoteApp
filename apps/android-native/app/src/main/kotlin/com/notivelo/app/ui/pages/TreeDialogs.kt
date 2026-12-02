@@ -126,26 +126,32 @@ private fun DeleteDialog(d: TreeDialog.Delete, index: TreeIndex, state: PagesSta
 /** A menu surface: a bottom sheet on a phone (LOOK.md 7: context menus as bottom sheets), a centred card on a tablet. */
 @Composable
 internal fun MenuSurface(title: String?, onClose: () -> Unit, content: @Composable () -> Unit) {
-    val p = pal()
     val phone = LocalConfiguration.current.screenWidthDp < TABLET_MIN_WIDTH
     Dialog(onDismissRequest = onClose, properties = DialogProperties(usePlatformDefaultWidth = false)) {
         Box(Modifier.fillMaxSize().tappable(onClose), contentAlignment = if (phone) Alignment.BottomCenter else Alignment.Center) {
-            val shape = if (phone) RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp) else RoundedCornerShape(12.dp)
-            Column(
-                Modifier
-                    .then(if (phone) Modifier.fillMaxWidth() else Modifier.widthIn(max = 280.dp).fillMaxWidth(0.9f))
-                    .tappable { }
-                    .background(p.bgElevated, shape)
-                    .border(1.dp, p.border, shape)
-                    .padding(if (phone) 12.dp else 6.dp)
-                    .testTag("tree-menu"),
-            ) {
-                if (title != null) {
-                    WText(title, 12f, p.textMuted, Modifier.padding(horizontal = 10.dp, vertical = 6.dp), weight = 600)
-                }
-                content()
-            }
+            MenuCardBox(title, phone, content)
         }
+    }
+}
+
+/** The menu's card itself (the dialog's content; the look shots draw it on its own). */
+@Composable
+internal fun MenuCardBox(title: String?, phone: Boolean, content: @Composable () -> Unit) {
+    val p = pal()
+    val shape = if (phone) RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp) else RoundedCornerShape(12.dp)
+    Column(
+        Modifier
+            .then(if (phone) Modifier.fillMaxWidth() else Modifier.widthIn(max = 280.dp).fillMaxWidth(0.9f))
+            .tappable { }
+            .background(p.bgElevated, shape)
+            .border(1.dp, p.border, shape)
+            .padding(if (phone) 12.dp else 6.dp)
+            .testTag("tree-menu"),
+    ) {
+        if (title != null) {
+            WText(title, 12f, p.textMuted, Modifier.padding(horizontal = 10.dp, vertical = 6.dp), weight = 600)
+        }
+        content()
     }
 }
 
@@ -177,7 +183,13 @@ internal fun MenuDivider() {
 @Composable
 private fun TreeMenu(menu: TreeDialog.Menu, index: TreeIndex, pages: PagesActions, openPageId: String?, favourite: Boolean) {
     val name = TreeRules.nameOf(index, menu.kind, menu.id) ?: return
-    MenuSurface(name, onClose = { pages.close() }) {
+    MenuSurface(name, onClose = { pages.close() }) { TreeMenuItems(menu, index, pages, openPageId, favourite) }
+}
+
+/** The rows of a tree row's options menu. */
+@Composable
+internal fun TreeMenuItems(menu: TreeDialog.Menu, index: TreeIndex, pages: PagesActions, openPageId: String?, favourite: Boolean) {
+    run {
         when (menu.kind) {
             NodeKind.Notebook -> {
                 MenuItem("New section", Ic.folderPlus, "menu-new-section") { pages.open(TreeDialog.Create(NodeKind.Section, menu.id, null)) }

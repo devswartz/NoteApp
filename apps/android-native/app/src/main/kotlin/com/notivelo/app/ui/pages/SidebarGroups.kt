@@ -34,9 +34,9 @@ import com.notivelo.core.PageMeta
  * [onOpen] opens a page (the phone drawer also closes itself).
  */
 @Composable
-fun FavouritesAndRecent(state: AppState, index: TreeIndex, actions: ShellActions, metrics: TreeMetrics, onOpen: (PageMeta) -> Unit) {
+fun FavouritesAndRecent(state: AppState, index: TreeIndex, actions: ShellActions, metrics: TreeMetrics, startOpen: Boolean = false, onOpen: (PageMeta) -> Unit) {
     val favourites = Favourites.pages(index, (state.workspaceId?.let { state.pages.favourites[it] }.orEmpty()))
-    var recentOpen by rememberSaveable { mutableStateOf(false) }
+    var recentOpen by rememberSaveable { mutableStateOf(startOpen) }
     Column(Modifier.fillMaxWidth()) {
         if (favourites.isNotEmpty()) {
             GroupHeading("FAVOURITES", Ic.star, null, Modifier.testTag("favourites-heading")) {}
