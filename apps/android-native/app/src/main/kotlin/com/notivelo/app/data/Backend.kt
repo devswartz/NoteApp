@@ -254,6 +254,10 @@ interface Backend {
     // Feedback
     fun sendFeedback(message: String, page: String?, clientVersion: String, platform: String): Boolean = throw BackendError.Other("Feedback is not available.")
 
+    // Server admin (Settings > Admin stats): whether the signed-in user runs this server, and its health and usage numbers.
+    fun isServerAdmin(): Boolean = false
+    fun serverAdminStats(): com.notivelo.core.AdminStats = throw BackendError.Other("Admin stats are not available.")
+
     // Tree edits (ui/pages): create, rename, delete to Trash, move, copy. Writes refresh the core's tree; the app reads it again with [tree].
     fun createNotebook(workspaceId: String, name: String, color: String?, visibility: String?): com.notivelo.core.NewNotebook = throw BackendError.Other("Creating a notebook is not available.")
     fun renameNotebook(notebookId: String, name: String): Unit = throw BackendError.Other("Renaming is not available.")
@@ -619,6 +623,9 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun activity(workspaceId: String, limit: UInt?, before: Long?): List<com.notivelo.core.ActivityEntry> = call { current().activity(workspaceId, limit, before) }
 
     override fun sendFeedback(message: String, page: String?, clientVersion: String, platform: String): Boolean = call { current().sendFeedback(message, page, clientVersion, platform).delivered }
+
+    override fun isServerAdmin(): Boolean = call { current().isServerAdmin() }
+    override fun serverAdminStats(): com.notivelo.core.AdminStats = call { current().serverAdminStats() }
 
     override fun createNotebook(workspaceId: String, name: String, color: String?, visibility: String?): com.notivelo.core.NewNotebook = call { current().createNotebook(workspaceId, name, color, visibility) }
     override fun renameNotebook(notebookId: String, name: String) = call { current().renameNotebook(notebookId, name) }

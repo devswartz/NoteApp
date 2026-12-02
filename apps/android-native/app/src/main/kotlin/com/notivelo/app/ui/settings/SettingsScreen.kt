@@ -19,6 +19,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -48,6 +49,7 @@ private val SettingsSection.icon: Int
         SettingsSection.Trash -> Ic.trash
         SettingsSection.Activity -> Ic.activity
         SettingsSection.About -> Ic.info
+        SettingsSection.AdminStats -> Ic.monitor
     }
 
 
@@ -58,6 +60,7 @@ private val SettingsSection.icon: Int
 @Composable
 fun SettingsScreen(state: AppState, actions: ShellActions, phone: Boolean, modifier: Modifier = Modifier) {
     val open = state.settings ?: return
+    LaunchedEffect(open.workspace) { if (!open.workspace) actions.account.checkServerAdmin() }
     open.trashedPage?.let { t ->
         com.notivelo.app.ui.page.TrashedPageScreen(state, t, actions.account, phone, modifier)
         return
@@ -77,7 +80,7 @@ private fun TabletSettings(state: AppState, section: SettingsSection, actions: S
             WText(settingsTitle(state), 16f, p.text, Modifier.padding(horizontal = 8.dp), weight = 600, tracking = -0.01f)
             Box(Modifier.height(20.dp))
             Column(verticalArrangement = Arrangement.spacedBy(20.dp)) {
-                for (g in SettingsSection.groups(state.settings?.workspace == true)) {
+                for (g in SettingsSection.groups(state.settings?.workspace == true, state.account.adminStats.admin)) {
                     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         WText(g, 11.5f, p.textMuted, Modifier.padding(start = 8.dp, bottom = 6.dp), weight = 600)
                         for (s in SettingsSection.entries.filter { it.group == g }) NavItem(s, s == section) { actions.openSettingsSection(s) }
@@ -133,6 +136,7 @@ private fun SectionBody(section: SettingsSection, state: AppState, actions: Shel
         SettingsSection.Trash -> com.notivelo.app.ui.workspace.TrashSection(state, actions)
         SettingsSection.Activity -> com.notivelo.app.ui.workspace.ActivitySection(state, actions)
         SettingsSection.About -> AboutSection(state, actions)
+        SettingsSection.AdminStats -> AdminStatsSection(state, actions)
     }
 }
 
@@ -156,7 +160,7 @@ private fun PhoneSettings(state: AppState, section: SettingsSection?, actions: S
                 WText(settingsTitle(state), 24f, p.text, weight = 700, tracking = -0.02f, lineHeight = 1.25f)
                 Box(Modifier.height(20.dp))
                 Column(verticalArrangement = Arrangement.spacedBy(24.dp)) {
-                    for (g in SettingsSection.groups(state.settings?.workspace == true)) SectionGroup(g) { actions.openSettingsSection(it) }
+                    for (g in SettingsSection.groups(state.settings?.workspace == true, state.account.adminStats.admin)) SectionGroup(g) { actions.openSettingsSection(it) }
                 }
             } else {
                 SectionHead(section)

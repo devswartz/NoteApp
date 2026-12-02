@@ -4,7 +4,8 @@ import SwiftUI
 /// Settings (src/pages/Settings.tsx, LOOK.md 3.2, `settings.png`): a section list (a side list on wide screens, a grouped
 /// list then a section on phones) and the open section's cards. Built here: Profile (name, avatar colour; Sign out),
 /// Appearance (theme and accent colour, per device), Notifications, Security (locked pages), Connected apps,
-/// Keyboard shortcuts and About (account sections in `SettingsAccount.swift`). The workspace sections are not built.
+/// Keyboard shortcuts and About (account sections in `SettingsAccount.swift`), and Admin stats for the server's admins
+/// (`SettingsAdminStats.swift`). The workspace sections are not built.
 struct SettingsSection: Identifiable {
     let id: String
     let title: String
@@ -24,6 +25,7 @@ struct SettingsSection: Identifiable {
         SettingsSection(id: "tags", title: "Tags", description: "Labels for tasks, shared across the workspace.", icon: "tag", group: "Workspace"),
         SettingsSection(id: "activity", title: "Activity", description: "Who changed what in this workspace, newest first.", icon: "activity", group: "Workspace"),
         SettingsSection(id: "shortcuts", title: "Keyboard shortcuts", description: "For a keyboard, and the Mac’s menus.", icon: "keyboard", group: "App"),
+        SettingsSection(id: "admin", title: "Admin stats", description: "How this server is doing. Only the server’s admins see this.", icon: "layout-dashboard", group: "App"),
         SettingsSection(id: "about", title: "About", description: "", icon: "info", group: "App"),
     ]
 }
@@ -32,11 +34,14 @@ struct SettingsScreen: View {
     @Environment(Shell.self) private var shell
     @Environment(SessionModel.self) private var session
     @Environment(\.phoneLayout) private var phone
+    @State private var serverAdmin = false
     let theme = Theme.shared
 
     private var workspaceScope: Bool { shell.settingsWorkspace }
     private var groups: [String] { workspaceScope ? ["Workspace"] : ["Account", "App"] }
-    private var sections: [SettingsSection] { SettingsSection.all.filter { groups.contains($0.group) } }
+    private var sections: [SettingsSection] {
+        SettingsSection.all.filter { groups.contains($0.group) && ($0.id != "admin" || serverAdmin) }
+    }
     private var pageTitle: String { workspaceScope ? "\(session.shownWorkspace?.name ?? "Workspace") settings" : "Settings" }
 
     private var current: SettingsSection? {
@@ -89,6 +94,14 @@ struct SettingsScreen: View {
             }
         }
         .noEdgeEffect()
+        .onAppear(perform: checkServerAdmin)
+    }
+
+    /// Admin stats shows only when the server says this user runs it; any error hides it.
+    private func checkServerAdmin() {
+        session.call({ try $0.isServerAdmin() }) { result in
+            if case let .success(yes) = result { serverAdmin = yes } else { serverAdmin = false }
+        }
     }
 
     // MARK: List
@@ -145,6 +158,7 @@ struct SettingsScreen: View {
             case "teams": TeamsSettings()
             case "tags": TagsSettings()
             case "activity": ActivitySettings()
+            case "admin": AdminStatsSettings()
             default: AboutSettings()
             }
         }

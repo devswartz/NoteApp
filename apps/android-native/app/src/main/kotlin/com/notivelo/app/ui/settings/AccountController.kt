@@ -317,6 +317,12 @@ class AccountController(
     override fun recolorTag(id: String, color: String) = teamsCalls.recolorTag(id, color)
     override fun deleteTag(id: String) = teamsCalls.deleteTag(id)
 
+    // Admin stats
+
+    private val adminStatsCalls = AdminStatsCalls(this)
+    override fun checkServerAdmin() = adminStatsCalls.check()
+    override fun loadAdminStats() = adminStatsCalls.load()
+
     // Feedback
 
     private fun feedback(f: (FeedbackState) -> FeedbackState) = update { it.copy(feedback = f(it.feedback)) }

@@ -431,6 +431,11 @@ public interface INotesSource
     bool IsTrashedPage(string pageId) => false;
     /// <summary>Put a trashed page back (its notebook may be in the Trash too: the server says so). On success the page opens editable; <c>Note</c> says where it went when its old place was gone.</summary>
     Task<TreeResult> RestoreTrashedPage(string pageId) => Task.FromResult(new TreeResult(Error: "Not available."));
+    // ---- admin stats: the server's health and usage numbers (the core's is_server_admin / server_admin_stats; online only, nothing stored) ----
+    /// <summary>The signed-in person runs this server (GET /admin/me). False offline, on a refusal or on any error: Settings then hides "Admin stats".</summary>
+    Task<bool> IsServerAdmin() => Task.FromResult(false);
+    /// <summary>One read of the server's numbers (admins only); a sentence on failure.</summary>
+    Task<PageToolResult<Notivelo.Native.AdminStats>> LoadServerStats() => Task.FromResult(PageToolResult<Notivelo.Native.AdminStats>.Fail("Not available."));
 
     TaskCounts GetTaskCounts();
     TodayStats GetTodayStats();
