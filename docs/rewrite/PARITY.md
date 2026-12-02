@@ -46,11 +46,11 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Feature | iPad | iPhone | Mac | Windows | Android | Web | Notes |
 |---|---|---|---|---|---|---|---|
 | Rail: Notes, Tasks, Calendar | ● ✓ | — | ● ✓ | ● ✓ | — | ● | `Rail.tsx`; phones use the tab bar |
-| Bottom tab bar (Notes, Today, +, My Tasks, Search) | — | ● ✓ | — | — | ● | ◐ | `MobileChrome.tsx`; web on narrow screens |
+| Bottom tab bar (Notes, Today, +, My Tasks, Search) | — | ● ✓ | — | — | ● ✓ | ◐ | `MobileChrome.tsx`; web on narrow screens |
 | Workspace switcher (top of sidebar) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
 | Create workspace | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `POST /workspaces` |
 | Notes panel: notebook picker, section tree, pages list | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `NotesPanel.tsx`; separate sections/pages panels from 1200 pt wide |
-| Section ribbons / colour tabs | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ | ● | `SectionRibbons.tsx` *(verify phone form)*; iPhone (left18, checked): the web phone has no section ribbon (AppShell renders AppRibbon only when not mobile), only the colour tab on section rows and the section header, which the iPhone draws (PhoneShell, 4 x 22 pt bar) |
+| Section ribbons / colour tabs | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ ✓ | ● | `SectionRibbons.tsx` *(verify phone form)*; iPhone (left18, checked): the web phone has no section ribbon (AppShell renders AppRibbon only when not mobile), only the colour tab on section rows and the section header, which the iPhone draws (PhoneShell, 4 x 22 pt bar) |
 | Favourites and Recent | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | Android (b4-tree): device-local, FAVOURITES above RECENT in drawer and sidebar |
 | Resize sidebar, hide sidebar (⌘\) | ● ✓ | — | ● ✓ | ● ✓ | ● ✓ | ● | native: drag, double-tap reset, Left/Right arrows by 16 on the focused edge (as the web), Cmd+\ hides (iPad keyboard, Mac View menu); compiled only |
 | Notes home overview | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `NotesHome.tsx` |
@@ -86,7 +86,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Delete to Trash (60 days) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
 | Trash: list, restore, delete forever, empty | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `TrashView.tsx`, `/trash` routes |
 | Tasks of a page in Trash stay usable; page opens read-only with Restore | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | v1.5.12 |
-| Print section / notebook (All pages, Contents only) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | native print dialog; native: section menu and notebook options, merged PDF for All pages (round 35; big notebooks print in memory, Mac unverified) |
+| Print section / notebook (All pages, Contents only) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | native print dialog; native: section menu and notebook options, merged PDF for All pages (round 35; big notebooks print in memory, Mac unverified) |
 
 ## 4. Page canvas and editor
 
@@ -123,7 +123,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Page colour | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | syncs, in templates and versions; native: ribbon Page group menus (iPad, Mac); iPhone has no ribbon, so not ticked (round 34); iPhone (left18, checked): the web phone has no page colour control either (ribbon only) but shows the colour; the iPhone shows it (PageScreen tints the page) |
 | Rule lines / grid with snapping | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `ruleGrid.ts`; native: ribbon Page group menus (iPad, Mac); iPhone not ticked; boxes snap to the lines when dragged (round 39); Windows (left16): text and blocks sit on the 28 pt lines inside boxes (pitch, headings two units, blocks padded to whole units); iPhone (left18, checked): the web phone has no rule-line control either (ribbon only) but draws them; the iPhone draws them (stacked pages too) |
 | Spellcheck | ● | ● | ● ✓ | ◐ ✓ | ● ✓ | ● | Mac app: native spelling (`spelling.rs`); else system/browser; Windows (left22): spelling marks and suggestions in page boxes (Windows spell checker) |
-| Print page, print selection; Save as PDF | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `print/`, `PrintSelectionMenu.tsx`; iOS via native `print` plugin method; native (round 40, compiled only): Print with text or lines selected asks "selection or whole page", the selection prints as HTML under the page title; Windows (left17): Export as PDF makes a real text PDF (the job as HTML printed by WebView2 `PrintToPdf`; handwriting pages and a machine without the WebView2 runtime stay picture PDFs); the print dialog still prints pictures; iOS via native `print` plugin method; native (round 40, compiled only): Print with text or lines selected asks "selection or whole page", the selection prints as HTML under the page title; left16 (compiled only): the PDF keeps the page text as text (iPad, iPhone: checked after rendering and redrawn view by view when a bitmap came out; Mac: the print operation draws the views) |
+| Print page, print selection; Save as PDF | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `print/`, `PrintSelectionMenu.tsx`; iOS via native `print` plugin method; native (round 40, compiled only): Print with text or lines selected asks "selection or whole page", the selection prints as HTML under the page title; Windows (left17): Export as PDF makes a real text PDF (the job as HTML printed by WebView2 `PrintToPdf`; handwriting pages and a machine without the WebView2 runtime stay picture PDFs); the print dialog still prints pictures; iOS via native `print` plugin method; native (round 40, compiled only): Print with text or lines selected asks "selection or whole page", the selection prints as HTML under the page title; left16 (compiled only): the PDF keeps the page text as text (iPad, iPhone: checked after rendering and redrawn view by view when a bitmap came out; Mac: the print operation draws the views) |
 | Export page (Markdown / PDF) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ◐ ✓ | ● | `exportPage.ts`, `collabExport.ts`; left16: same text PDF as Save as PDF; native (left17, compiled only): page menu "Import Markdown…" (iPad, iPhone, Mac), core `importMarkdownFile`; the Notes ribbon Import is not wired |
 | Version history: list, preview, restore (undoable) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `VersionHistory.tsx`, `/pages/:id/versions` |
 | Share a page with people (view / edit, outside the workspace) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `PageShareDialog.tsx`, `/pages/:id/shares`; Android (b4-tree): from the page menu; the page top bar Share button is not wired yet |
@@ -137,11 +137,11 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 |---|---|---|---|---|---|---|---|
 | Start with a template on an empty page (built-in: meeting, project, journal) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `TemplatePicker.tsx`, `defaultTemplates.ts` |
 | Save as template (workspace or private; per section) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `TemplateDialog.tsx`, `POST /pages/:id/templates`; native: "Available in" section list in Save as template and "Available in…" on a saved template (round 37, compiled only); Android (b4-tree): open page, Save as template |
-| Tasks in a template become new tasks; attachments copied | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `POST /templates/:id/use` |
-| Rename / delete template (creator or admin) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
+| Tasks in a template become new tasks; attachments copied | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `POST /templates/:id/use` |
+| Rename / delete template (creator or admin) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
 | `{date}`, `{time}` placeholders | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | native: filled in the name and text of built-in templates (`insertTemplateContent` with date and time) and by the server for saved ones; the Save as template dialog says so (left9, ticked left14) |
 | Default template per section (inherited by subsections) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `PUT /sections/:id/default-template`; Android (b4-tree): picker only; New page does not use it yet |
-| New page from template (ribbon, section menu) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
+| New page from template (ribbon, section menu) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
 
 ## 6. Tasks
 
@@ -161,12 +161,12 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Calendar: month / week, drag to reschedule or onto No date, double-click to add, Mine / Everyone | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ ✓ | ● | `CalendarView.tsx`, `CalendarPanel.tsx`, `MiniCalendar.tsx`; Android: not the calendar feed |
 | Sidebar counts (Today, My Tasks, Upcoming) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
 | Filters (tag, team, assignee, section, status…), sort, group; filter bar with Clear | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `FilterChips.tsx`, `ViewFilterBar.tsx`; native (round 41): Is / Is not on Assignee, Assigned by (left15, in More filters, saved views), Team, Priority, Source, Notebook, Section (red crosses), Without tags, web-style phone chips; not done: Assigned by (core's task has no assigned-by); Assigned by (core Task.assignedBy; Windows left16, More filters) |
-| Assignee menus grouped by team (subteams nested) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `assigneeGroups.ts`; native: the picker, and since round 38 the Tasks ribbon's Assignee filter (a team heading ticks its people, a dash when some) |
+| Assignee menus grouped by team (subteams nested) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `assigneeGroups.ts`; native: the picker, and since round 38 the Tasks ribbon's Assignee filter (a team heading ticks its people, a dash when some) |
 | Saved views (server, optionally shared) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `/workspaces/:id/task-views` |
-| Keyboard: J/K, X/Space, D, A, 1–4, R/F2, ↵, S, ⌘A, Esc | ● ✓ | ◐ | ● ✓ | ● ✓ | ◐ | ● | with a hardware keyboard; native R / F2 on task rows done (round 34, F2 on iPad unverified); X, Space, 1-4, S, Return on a focused row (round 37); J/K and the arrows (grouped lists only), D and A (a date / assignee choice list), ⌘A and Esc on a focused row (round 38, `TaskRowNav.swift`); iPhone unticked (no keyboard rows) |
+| Keyboard: J/K, X/Space, D, A, 1–4, R/F2, ↵, S, ⌘A, Esc | ● ✓ | ◐ | ● ✓ | ● ✓ | ◐ ✓ | ● | with a hardware keyboard; native R / F2 on task rows done (round 34, F2 on iPad unverified); X, Space, 1-4, S, Return on a focused row (round 37); J/K and the arrows (grouped lists only), D and A (a date / assignee choice list), ⌘A and Esc on a focused row (round 38, `TaskRowNav.swift`); iPhone unticked (no keyboard rows) |
 | Bulk select and bulk bar (complete, reschedule, assign, priority, delete; one Undo) | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ ✓ | ● | `BulkBar.tsx`, `selection.ts`; iPhone (left18, checked): the web phone starts a selection only with a modifier click or the S key, then shows the bulk bar above the tab bar; the iPhone has long-press to select and the phone-width BulkBar |
 | Inline rename, complete with Undo | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | Android: complete with Undo only (no inline rename) |
-| Recurrence (every N days/weeks on days, monthly by date or nth weekday, last, until, count, after completion) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `RecurrencePicker.tsx`; same task moves to next date |
+| Recurrence (every N days/weeks on days, monthly by date or nth weekday, last, until, count, after completion) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `RecurrencePicker.tsx`; same task moves to next date |
 | Print task view (⌘P) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | native: Tasks ribbon Print and Mac Cmd-P give a text PDF of the open tasks in Today, My Tasks, Upcoming, All tasks (not Team, not Completed); no iPhone ribbon |
 | Tags: create, rename, colour, delete | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `Labels.tsx`, `/tags` |
 | Teams and subteams, members | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `TeamsSettings.tsx`, `/teams` |
@@ -233,8 +233,8 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 |---|---|---|---|---|---|---|---|
 | Export workspace (.zip: Markdown, tasks, attachments, templates, backup) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | owners/admins, 6/hour; native (left14): Settings > Workspace > Backup and import, core `exportWorkspace`, share sheet or save panel; Windows (left16): Settings > Workspace > General > Workspace data, core `exportWorkspace` |
 | Import from export → new workspace | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | 100 MB, 3/hour; native (left14): same card, `fileImporter` for a .zip, core `importWorkspace`, then the new workspace opens; Windows (left16): same card, file picker for a .zip, core `importWorkspace`, then the new workspace opens |
-| Import from OneNote (Microsoft sign-in, pick notebooks, progress, cancel) | ◐ ✓ | ◐ | ◐ ✓ | ◐ ✓ | ◐ | ● | "start it from the web app": sign-in finishes in the browser; Apple (left18): Notes ribbon Import > "From OneNote…" opens the web workspace settings (the importer) in the browser, iPad and Mac; the iPhone has no ribbon, so no entry point there |
-| Import Markdown files (page menu; Notes ribbon Import) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ○ | ● | core `importMarkdownFile` per file, one new box under the others, the first file's `# Title` names an untitled page, toast "Imported <file>"; Windows (left19): file picker for .md, .markdown, .txt (several); Apple (left17/left18): page menu "Import Markdown…" (iPad, iPhone, Mac) and the Notes ribbon Import > "Markdown files…" (iPad, Mac: pick, new untitled page, open, import) |
+| Import from OneNote (Microsoft sign-in, pick notebooks, progress, cancel) | ◐ ✓ | ◐ | ◐ ✓ | ◐ ✓ | ◐ ✓ | ● | "start it from the web app": sign-in finishes in the browser; Apple (left18): Notes ribbon Import > "From OneNote…" opens the web workspace settings (the importer) in the browser, iPad and Mac; the iPhone has no ribbon, so no entry point there |
+| Import Markdown files (page menu; Notes ribbon Import) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ○ ✓ | ● | core `importMarkdownFile` per file, one new box under the others, the first file's `# Title` names an untitled page, toast "Imported <file>"; Windows (left19): file picker for .md, .markdown, .txt (several); Apple (left17/left18): page menu "Import Markdown…" (iPad, iPhone, Mac) and the Notes ribbon Import > "Markdown files…" (iPad, Mac: pick, new untitled page, open, import) |
 
 ## 14. Connected apps (AI connector)
 
