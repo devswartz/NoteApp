@@ -65,6 +65,8 @@ abstract class DataShots(config: DeviceConfig) : ShotsBase(config) {
     @Test fun calendar_week() = shot("calendar-week")
     @Test fun tasks_team() = shot("tasks-team")
     @Test fun quick_add() = shot("quick-add")
+    @Test fun tasks_bulk() = shot("tasks-bulk")
+    @Test fun tasks_undo() = shot("tasks-undo")
 }
 
 /** Dark and Hybrid variants (iphone and ipad-landscape have them). */
