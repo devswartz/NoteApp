@@ -1252,6 +1252,8 @@ class AppViewModel(
                 val (long, _, time) = PageTemplates.now()
                 blocking { h.insertTemplateContent(fill.json, fill.kind, long, time) }
                 reloadPage(pid)
+                // The template's tasks were made on the server for this page: read the tasks again so their lines show as tasks.
+                refreshTasks()
                 // Title and icon from the template, only when the page has none.
                 val meta = _state.value.tree?.pages?.firstOrNull { it.id == pid }
                 if (meta != null && meta.title.isEmpty() && fill.title.isNotEmpty()) renamePage(pid, fill.title)

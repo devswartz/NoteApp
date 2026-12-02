@@ -90,9 +90,6 @@ fun Modifier.taskListKeys(ids: List<String>, state: AppState, actions: ShellActi
     var focused by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     return this
-        .focusRequester(focus)
-        .onFocusChanged { focused = it.isFocused }
-        .focusable()
         .onPreviewKeyEvent { e ->
             if (!focused || e.type != KeyEventType.KeyDown || e.isMetaPressed) return@onPreviewKeyEvent false
             val name = TaskKeys.nameOf(e.key) ?: return@onPreviewKeyEvent false
@@ -117,4 +114,7 @@ fun Modifier.taskListKeys(ids: List<String>, state: AppState, actions: ShellActi
                 }
             }
         }
+        .focusRequester(focus)
+        .onFocusChanged { focused = it.isFocused }
+        .focusable()
 }
