@@ -1,6 +1,7 @@
 package com.notivelo.app.ui.workspace
 
 import android.content.Intent
+import androidx.activity.compose.LocalActivityResultRegistryOwner
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -54,14 +55,22 @@ internal fun BackupCard(state: AppState, actions: ShellActions) {
         }
         actions.account.clearWorkspaceExport()
     }
-    val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-        if (uri == null) return@rememberLauncherForActivityResult
-        val bytes = try {
-            context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
-        } catch (e: Exception) {
-            null
+    // The look shots have no activity to hand a file picker out; the button is then inert.
+    val pick: () -> Unit = if (LocalActivityResultRegistryOwner.current == null) {
+        val inert: () -> Unit = {}
+        inert
+    } else {
+        val picker = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+            if (uri == null) return@rememberLauncherForActivityResult
+            val bytes = try {
+                context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+            } catch (e: Exception) {
+                null
+            }
+            if (bytes != null) actions.account.importWorkspaceData(bytes)
         }
-        if (bytes != null) actions.account.importWorkspaceData(bytes)
+        val open: () -> Unit = { picker.launch("application/zip") }
+        open
     }
     val busy = admin.data != null
     SettingsCard(title = "Backup and import", description = BackupText.description(canExport)) {
@@ -69,7 +78,7 @@ internal fun BackupCard(state: AppState, actions: ShellActions) {
             if (canExport) {
                 SettingsButton(BackupText.exportLabel(admin.data == "export"), { actions.account.exportWorkspaceData(ws.id) }, icon = Ic.download, enabled = !busy)
             }
-            SettingsButton(BackupText.importLabel(admin.data == "import"), { picker.launch("application/zip") }, icon = Ic.upload, enabled = !busy)
+            SettingsButton(BackupText.importLabel(admin.data == "import"), pick, icon = Ic.upload, enabled = !busy)
         }
     }
 }
