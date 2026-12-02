@@ -18,6 +18,8 @@ const CONTENT = [BODY, TASK, COMMENT];
 const LOCK_PW = 'diary-pass-1';
 
 let app: TestApp;
+/** A cursor from before anything was written (server/changes.ts). */
+let feedStart: string;
 let owner: TestUser, admin: TestUser, member: TestUser;
 let privSec: string;
 let ws: string, nb: string, sec: string, page: string, task: string, file: string, fileUrl: string, thread: string, comment: string, version: string;
@@ -25,6 +27,8 @@ const mcpTokens = new Map<string, { userId: string; scopes: string[]; clientId: 
 
 before(async () => {
   app = await startTestApp();
+  const { db } = await import('../server/db.ts');
+  feedStart = `${db.prepare('SELECT epoch FROM feed_meta').pluck().get()}.0`;
   const { setMcpTokenVerifier } = await import('../server/mcp/index.ts');
   setMcpTokenVerifier(async (t) => (mcpTokens.get(t) as never) ?? null);
   [owner, admin, member] = await Promise.all(['LkOwner', 'LkAdmin', 'LkMember'].map((n) => app.signUp(n)));
@@ -92,6 +96,8 @@ function fill(route: string): string[] {
     .replace(/^\/comments\/:id/, `/comments/${comment}`)
     .replace(':vid', version)
     .replace(/:\w+/g, 'x');
+  // The change feed from its very start: every entry ever written for the workspace, the locked page's and task's too.
+  if (route === '/workspaces/:id/changes') return [`${base}?since=${feedStart}`];
   if (route === '/workspaces/:id/search') return [TITLE, BODY, TASK, 'zqx'].map((q) => `${base}?q=${encodeURIComponent(q)}`);
   return [base];
 }

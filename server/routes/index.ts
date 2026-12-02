@@ -14,6 +14,7 @@ import { pageLinkRoutes } from './pageLinks.ts';
 import { trashRoutes } from './trash.ts';
 import { lockRoutes } from './locks.ts';
 import { taskRoutes } from './tasks.ts';
+import { changeRoutes } from './changes.ts';
 import { teamRoutes } from './teams.ts';
 import { searchRoutes } from './search.ts';
 import { fileRoutes } from './files.ts';
@@ -62,6 +63,7 @@ api.use(pageLinkRoutes); // share links: /pages/:id/link
 api.use(lockRoutes); // locked pages: password, unlock/relock, lock a page (server/locks.ts)
 api.use(trashRoutes);
 api.use(taskRoutes);
+api.use(changeRoutes); // change feed for offline-capable clients (server/changes.ts)
 api.use(teamRoutes); // tags, teams, saved task views
 api.use(searchRoutes);
 api.use(fileRoutes);

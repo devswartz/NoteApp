@@ -211,6 +211,7 @@ const ROWS: Row[] = [
   { method: 'DELETE', route: '/workspaces/:id/trash', path: (f) => `/workspaces/${f.ws}/trash`, expect: ADMIN },
   { method: 'GET', route: '/workspaces/:id/search', path: (f) => `/workspaces/${f.ws}/search?q=page`, expect: READ },
   { method: 'GET', route: '/workspaces/:id/tasks', path: (f) => `/workspaces/${f.ws}/tasks`, expect: READ },
+  { method: 'GET', route: '/workspaces/:id/changes', path: (f) => `/workspaces/${f.ws}/changes?since=head`, expect: READ },
   { method: 'GET', route: '/workspaces/:id/tasks/completed', path: (f) => `/workspaces/${f.ws}/tasks/completed`, expect: READ },
   { method: 'POST', route: '/workspaces/:id/tasks', path: (f) => `/workspaces/${f.ws}/tasks`, body: () => ({ title: 'New' }), expect: WRITE },
   // Tags (anyone who can edit creates; owners/admins rename/delete), teams (owners/admins), saved views (personal for anyone; shared ones owners/admins).
