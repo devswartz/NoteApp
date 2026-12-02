@@ -37,6 +37,13 @@ object MarkdownImportRules {
  */
 @Composable
 fun ImportHost(state: PagesState, pages: PagesActions) {
+    // The look shots (Paparazzi) have no activity result registry; there is nothing to pick there.
+    if (androidx.activity.compose.LocalActivityResultRegistryOwner.current == null) return
+    ImportPicker(state, pages)
+}
+
+@Composable
+private fun ImportPicker(state: PagesState, pages: PagesActions) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val request = state.importRequest
