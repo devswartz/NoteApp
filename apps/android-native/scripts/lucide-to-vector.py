@@ -34,6 +34,8 @@ ICONS = {
     "info": [],
     "type": [], "heading-1": [], "heading-2": [], "heading-3": [], "square-check-big": [], "quote": [], "message-square-quote": [], "code-xml": [], "at-sign": [], "pen": [], "eraser": [], "hand": [], "pilcrow": [], "link-2-off": [], "external-link": [],
     "copy": [], "mail": [], "rotate-cw": [], "user-minus": [],
+    "between-horizontal-start": [], "between-horizontal-end": [], "between-vertical-start": [], "between-vertical-end": [],
+    "panel-top": [], "table-cells-merge": [], "table-cells-split": [], "columns-3": [],
 }
 # Icons drawn filled as well (the priority flag): ic_<name>_filled.xml
 FILLED = ["flag"]

@@ -299,7 +299,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
                     textPaint.textSize = 12f * d
                     textPaint.color = px(p.text2)
                     val base = b.top + 9f * d - textPaint.ascent() + (12f * 1.3f * d - (textPaint.descent() - textPaint.ascent())) / 2f
-                    c.drawText("Plain text", 14f * d, base, textPaint)
+                    c.drawText(codeHeaderLabel(b, g), 14f * d, base, textPaint)
                     textPaint.textAlign = Paint.Align.RIGHT
                     c.drawText("Copy", w - 14f * d, base, textPaint)
                 }
@@ -553,10 +553,51 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         return gestures.onTouchEvent(event)
     }
 
+    /** The code language the engine reports for the caret's code block (read after each change), and the language list. */
+    private var caretCodeLanguage: String? = null
+    private var codeLanguages: List<com.notivelo.core.CodeLanguage> = emptyList()
+
+    /** The code block header's words: the caret's block shows its language from the engine; others "Plain text" (no per-block field yet). */
+    private fun codeHeaderLabel(b: BlockBox, g: BoxGeometry): String {
+        val lang = caretCodeLanguage ?: return "Plain text"
+        val head = input.render.view.selection.head.toInt()
+        val first = g.lines.getOrNull(b.firstLine) ?: return "Plain text"
+        val last = g.lines.getOrNull(b.lastLine) ?: return "Plain text"
+        if (head < first.start || head > last.end) return "Plain text"
+        if (lang.isEmpty()) return "Plain text"
+        if (codeLanguages.isEmpty()) codeLanguages = input.engine.codeLanguages()
+        return CodeLang.name(lang, codeLanguages)
+    }
+
+    /** The code language menu was asked for (a tap on a code block's header): the host shows it at ([x], [y]) px in this view; null closes it. */
+    var onCodeLanguageMenu: ((CodeMenuRequest?) -> Unit)? = null
+
+    /** A tap on a code block's language (its header's left part, box px): the caret goes into the block and the menu opens. */
+    private fun codeHeaderAt(x: Float, y: Float): Boolean {
+        val cb = onCodeLanguageMenu ?: return false
+        val g = geo()
+        val bx = x - padX
+        val by = y - padY
+        val b = g.blocks.firstOrNull { it.kind == BlockKind.Code && by >= it.top && by <= it.top + 30f * d && bx <= 160f * d } ?: return false
+        val first = g.lines.getOrNull(b.firstLine) ?: return false
+        input.setSelection(first.start, first.start)
+        val lang = input.engine.codeLanguage() ?: return false
+        if (codeLanguages.isEmpty()) codeLanguages = input.engine.codeLanguages()
+        cb(CodeMenuRequest(lang, codeLanguages, (padX + 8f * d).roundToInt(), (b.top + padY + 30f * d).roundToInt()))
+        return true
+    }
+
+    /** The menu's pick: `setCodeLanguage` on the caret's block. */
+    fun pickCodeLanguage(id: String) {
+        onCodeLanguageMenu?.invoke(null)
+        CodeLang.command(id).let { (n, a) -> runFormat(n, a) }
+    }
+
     /** A tap: focus, put the caret there (an object line's tap selects the node), show the keyboard. */
     fun tapAt(x: Float, y: Float) {
         stopActionMode()
         if (!isFocused) requestFocus()
+        if (codeHeaderAt(x, y)) return
         placeCaretAt(x, y)
         openFileAt(x, y)
         showKeyboard()
@@ -912,6 +953,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         }
         updateMenu()
         updateBar()
+        caretCodeLanguage = if (next.active.inCode) input.engine.codeLanguage() else null
         EditorFocus.publish(this)
         actionMode?.let { m ->
             if (next.view.selection.anchor == next.view.selection.head) stopActionMode() else m.invalidateContentRect()

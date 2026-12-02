@@ -121,6 +121,14 @@ object Ic {
     val mail = R.drawable.ic_mail
     val rotateCw = R.drawable.ic_rotate_cw
     val userMinus = R.drawable.ic_user_minus
+    val betweenHorizontalStart = R.drawable.ic_between_horizontal_start
+    val betweenHorizontalEnd = R.drawable.ic_between_horizontal_end
+    val betweenVerticalStart = R.drawable.ic_between_vertical_start
+    val betweenVerticalEnd = R.drawable.ic_between_vertical_end
+    val panelTop = R.drawable.ic_panel_top
+    val tableCellsMerge = R.drawable.ic_table_cells_merge
+    val tableCellsSplit = R.drawable.ic_table_cells_split
+    val columns3 = R.drawable.ic_columns_3
 }
 
 @Composable

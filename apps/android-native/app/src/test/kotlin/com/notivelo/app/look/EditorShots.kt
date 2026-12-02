@@ -14,6 +14,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.ui.Alignment
 import com.notivelo.app.edit.LinkEditorCard
 import com.notivelo.app.edit.NoteEditGroups
+import com.notivelo.app.edit.NoteEditGroupsWith
+import com.notivelo.app.edit.TableMenuCard
+import com.notivelo.app.edit.CodeLanguageMenu
+import com.notivelo.core.CodeLanguage
+import com.notivelo.core.TableState
 import com.notivelo.app.ui.tablet.RibbonMetrics
 import com.notivelo.core.ViewActive
 import com.notivelo.core.ViewMark
@@ -30,7 +35,7 @@ import org.junit.Test
 class EditorShots {
     @get:Rule
     val paparazzi = Paparazzi(
-        deviceConfig = DeviceConfig.PIXEL_5.copy(screenWidth = 780, screenHeight = 360, xdpi = 320, ydpi = 320, density = Density.XHIGH, softButtons = false),
+        deviceConfig = DeviceConfig.PIXEL_5.copy(screenWidth = 780, screenHeight = 1000, xdpi = 320, ydpi = 320, density = Density.XHIGH, softButtons = false),
         theme = "android:Theme.Material.Light.NoActionBar",
     )
 
@@ -47,6 +52,10 @@ class EditorShots {
     @Test fun link_editor_new() = link(ThemeMode.Light, LinkPrefill(0, 8, "the docs", "", false))
     @Test fun link_editor_existing() = link(ThemeMode.Light, LinkPrefill(0, 8, "the docs", "https://example.com/docs", true))
     @Test fun dark_link_editor_existing() = link(ThemeMode.Dark, LinkPrefill(0, 8, "the docs", "https://example.com/docs", true))
+    @Test fun table_menu() = shot(ThemeMode.Light) { TableMenuCard(TableState(true, false, true), pal()) {} }
+    @Test fun code_language_menu() = shot(ThemeMode.Light) {
+        CodeLanguageMenu("python", listOf(CodeLanguage("", "Auto-detect"), CodeLanguage("python", "Python"), CodeLanguage("rust", "Rust")), pal(), 220.dp) {}
+    }
     @Test fun link_editor_empty_tablet() = link(ThemeMode.Light, LinkPrefill(0, 0, "", "", false), phone = false)
 }
 
@@ -75,4 +84,17 @@ class EditorRibbonShots {
     @Test fun ribbon_edit_active() = ribbon(ThemeMode.Light, true, boldH2, 820)
     @Test fun dark_ribbon_edit_active() = ribbon(ThemeMode.Dark, true, boldH2, 820)
     @Test fun ribbon_edit_active_wide() = ribbon(ThemeMode.Light, true, boldH2, 1180)
+
+    private fun ribbonIn(table: TableState?, code: String?, widthDp: Int) = paparazzi.snapshot {
+        NotiveloTheme(ThemeMode.Light) {
+            Row(Modifier.background(pal().bgSidebar).padding(start = 6.dp, top = 5.dp, bottom = 6.dp), verticalAlignment = Alignment.CenterVertically) {
+                val a = ViewActive(emptyList(), if (code != null) "codeBlock" else "paragraph", 0.toUByte(), null, false, code != null)
+                NoteEditGroupsWith(RibbonMetrics(widthDp.dp), true, a, table, code, listOf(CodeLanguage("", "Auto-detect"), CodeLanguage("python", "Python")), {})
+            }
+        }
+    }
+
+    @Test fun ribbon_table_wide() = ribbonIn(TableState(true, true, false), null, 1180)
+    @Test fun ribbon_table_small() = ribbonIn(TableState(false, false, true), null, 820)
+    @Test fun ribbon_code_language() = ribbonIn(null, "python", 1180)
 }

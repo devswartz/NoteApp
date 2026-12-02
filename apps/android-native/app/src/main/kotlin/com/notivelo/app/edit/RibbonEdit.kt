@@ -46,6 +46,8 @@ import com.notivelo.app.look.WebType
 import com.notivelo.app.look.pal
 import com.notivelo.app.ui.tablet.RibbonMetrics
 import com.notivelo.app.ui.tappable
+import com.notivelo.core.CodeLanguage
+import com.notivelo.core.TableState
 import com.notivelo.core.ViewActive
 import com.notivelo.core.ViewMarkKind
 
@@ -245,6 +247,20 @@ private fun BlockTypeMenu(m: RibbonMetrics, a: ViewActive?, onDismiss: () -> Uni
  */
 @Composable
 fun NoteEditGroups(m: RibbonMetrics, editing: Boolean, active: ViewActive?, onMedia: (Boolean) -> Unit) {
+    NoteEditGroupsWith(m, editing, active, EditorFocus.table, EditorFocus.codeLanguage, EditorFocus.codeLanguages, onMedia)
+}
+
+/** [NoteEditGroups] with the table and code language given (the shots); then the contextual Table group and the code language button. */
+@Composable
+fun NoteEditGroupsWith(
+    m: RibbonMetrics,
+    editing: Boolean,
+    active: ViewActive?,
+    table: TableState?,
+    codeLanguage: String?,
+    languages: List<CodeLanguage>,
+    onMedia: (Boolean) -> Unit,
+) {
     val p = pal()
     var menu by remember { mutableStateOf<String?>(null) }
     val on = editing
@@ -333,13 +349,17 @@ fun NoteEditGroups(m: RibbonMetrics, editing: Boolean, active: ViewActive?, onMe
     }
     EdRibbonSeparator(m)
     // Insert
-    EdRibbonButton(Ic.table, m, on, false, false, null, "rb-table-insert") {
-        menu = null
-        EditorFocus.run("insertTable", """{"rows":3,"cols":3,"header":true}""")
+    if (!(on && table != null)) {
+        EdRibbonButton(Ic.table, m, on, false, false, null, "rb-table-insert") {
+            menu = null
+            EditorFocus.run("insertTable", """{"rows":3,"cols":3,"header":true}""")
+        }
     }
     EdRibbonButton(Ic.imagePlus, m, on, false, false, null, "rb-image") { menu = null; onMedia(false) }
     EdRibbonButton(Ic.paperclip, m, on, false, false, null, "rb-file") { menu = null; onMedia(true) }
     EdRibbonButton(Ic.link2, m, on, RibbonEdit.markPressed("link", a), false, null, "rb-link") { menu = null; EditorFocus.openLinkEditor() }
     EdRibbonButton(Ic.fileSymlink, m, on, false, false, null, "rb-page-link") { menu = null; EditorFocus.startPageLink() }
     EdRibbonButton(Ic.minus, m, on, false, false, null, "rb-divider") { menu = null; EditorFocus.insertDivider() }
+    if (on && table != null) TableRibbonGroup(m, table) { id -> EditorFocus.run(id) }
+    if (on && codeLanguage != null) CodeLanguageButton(m, codeLanguage, languages) { n, args -> EditorFocus.run(n, args) }
 }
