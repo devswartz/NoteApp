@@ -103,7 +103,7 @@ class AccountTest {
         assertEquals("Current password is wrong", pw.error)
         assertFalse(pw.busy)
         assertEquals(0, pw.changes)
-        assertEquals("t", store.refreshToken)
+        assertEquals("rt-rotated", store.refreshToken)
     }
 
     @Test
@@ -157,7 +157,7 @@ class AccountTest {
         assertTrue(d.open)
         assertEquals("Wrong password", d.error)
         assertFalse(d.busy)
-        assertEquals("t", store.refreshToken)
+        assertEquals("rt-rotated", store.refreshToken)
     }
 
     @Test
