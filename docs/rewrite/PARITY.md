@@ -106,26 +106,26 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Bulleted lists (Ctrl+.) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
 | Word-style numbered outlines (1 → a → i; `1.`, `a.`, `i.`, `1)`) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | Tab / Shift+Tab |
 | Plain checklist | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
-| Tables: insert/delete rows and columns, header row, merge/split | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ ✓ | ● | Table ribbon group on wide layout; column width drag: core `setColumnWidth` (Windows left16; Apple left15: stored widths drawn, drag a column edge on iPad, iPhone, Mac, compiled only); no header column (the web has none) |
+| Tables: insert/delete rows and columns, header row, merge/split | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ● ✓ | ● | Table ribbon group on wide layout; column width drag: core `setColumnWidth` (Windows left16; Apple left15: stored widths drawn, drag a column edge on iPad, iPhone, Mac, compiled only); no header column (the web has none) |
 | Callout, toggle, quote, code block (highlighting), divider | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ◐ ✓ | ● | `blocks.tsx`, `codeHighlight.ts`; code language select: core `setCodeLanguage`, Windows menu on the block header (left16); Apple left15: ribbon button (iPad, Mac) and toolbar "Language" button (iPad, iPhone) open the web's list, the block bar names the language (compiled only) |
 | Backspace/Enter leave a block (Word-outline style) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `blockExit.ts` |
 | Images (insert, resize by corner) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `upload.ts`, `POST /uploads` |
 | File attachments (≤25 MB, type rules, signed short-lived links) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `/files/:id`, `/files/key` |
 | Slash menu (/) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `SlashMenu.tsx` |
 | Markdown input rules (#, -, *, 1., >, ```) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
-| Page links `[[`, create page from link | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `PageLink.tsx` |
+| Page links `[[`, create page from link | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `PageLink.tsx` |
 | Linked from (backlinks) panel | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `GET /pages/:id/backlinks` |
-| Drag handle: move a block with its nested lines, drop anywhere; keeps numbering | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ | ● | native (round 37, compiled only): the handle drops into another box (take then insert; Apple left17: one undo step, picks of several boxes drop together); Windows (left19): the drop is one undo step (`linkUndoSteps`); `blockMove.ts`, `listDrop.ts`, `handleReach.ts`; iPhone (left18, checked): the web phone has no block handle (`@media (hover: none)` hides it) and no move-block menu; the iPhone hides the handle on stacked pages, as the web |
+| Drag handle: move a block with its nested lines, drop anywhere; keeps numbering | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ ✓ | ● | native (round 37, compiled only): the handle drops into another box (take then insert; Apple left17: one undo step, picks of several boxes drop together); Windows (left19): the drop is one undo step (`linkUndoSteps`); `blockMove.ts`, `listDrop.ts`, `handleReach.ts`; iPhone (left18, checked): the web phone has no block handle (`@media (hover: none)` hides it) and no move-block menu; the iPhone hides the handle on stacked pages, as the web |
 | Word-style multi-selection (Ctrl/⌘ + click/drag/double-click lines) | ● ✓ | — | ● ✓ | ● ✓ | — | ● | native (round 37, compiled only): Cmd-click (iPad hardware keyboard, Mac), Cmd-drag, double and triple click on the Mac, Delete, Cut, Copy, Tab, Option-Shift-Up/Down, handle drag, Escape; left17 (Apple): iPad "Select lines" (page menu toggle and a bar of pick actions, native-only: the web has no touch form); `linePicks*.ts`; Windows (left19): the handle drag takes the picks of every box (`mergeBlockSlices`) |
 | Copy keeps formatting; paste rich text and Markdown | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `clipboardOut.ts`, `markdownUtils.ts` |
-| Outline / table of contents beside long pages | ● ✓ | ○ | ● ✓ | ● ✓ | ○ | ● | `Outline.tsx` *(verify phone)*; phone (left18, checked): the web hides the outline on phones (`PageView.tsx`, `!isMobile`), as the iPhone does; nothing to build |
+| Outline / table of contents beside long pages | ● ✓ | ○ | ● ✓ | ● ✓ | ○ ✓ | ● | `Outline.tsx` *(verify phone)*; phone (left18, checked): the web hides the outline on phones (`PageView.tsx`, `!isMobile`), as the iPhone does; nothing to build; Android (b4-editor, tablets only): outline rail beside long pages |
 | Full width option | ● ✓ | — | ● ✓ | ● ✓ | — | ● | native-only, Devon 2026-12-01 (a per-device View setting kept in local settings: off is today's look, on lets the canvas use the window width; Windows: left17, ribbon View group and Settings > Appearance; Apple/Mac/iPad in the Apple batch) / native-only, Devon 2026-12-01: a per-device View setting (UserDefaults, no server): off keeps boxes at their own width, on runs every box to the window edge (Mac View menu; iPad ribbon, page menu and Settings > Appearance) |
 | Page colour | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | syncs, in templates and versions; native: ribbon Page group menus (iPad, Mac); iPhone has no ribbon, so not ticked (round 34); iPhone (left18, checked): the web phone has no page colour control either (ribbon only) but shows the colour; the iPhone shows it (PageScreen tints the page) |
 | Rule lines / grid with snapping | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `ruleGrid.ts`; native: ribbon Page group menus (iPad, Mac); iPhone not ticked; boxes snap to the lines when dragged (round 39); Windows (left16): text and blocks sit on the 28 pt lines inside boxes (pitch, headings two units, blocks padded to whole units); iPhone (left18, checked): the web phone has no rule-line control either (ribbon only) but draws them; the iPhone draws them (stacked pages too) |
-| Spellcheck | ● | ● | ● ✓ | ◐ ✓ | ● | ● | Mac app: native spelling (`spelling.rs`); else system/browser; Windows (left22): spelling marks and suggestions in page boxes (Windows spell checker) |
+| Spellcheck | ● | ● | ● ✓ | ◐ ✓ | ● ✓ | ● | Mac app: native spelling (`spelling.rs`); else system/browser; Windows (left22): spelling marks and suggestions in page boxes (Windows spell checker) |
 | Print page, print selection; Save as PDF | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `print/`, `PrintSelectionMenu.tsx`; iOS via native `print` plugin method; native (round 40, compiled only): Print with text or lines selected asks "selection or whole page", the selection prints as HTML under the page title; Windows (left17): Export as PDF makes a real text PDF (the job as HTML printed by WebView2 `PrintToPdf`; handwriting pages and a machine without the WebView2 runtime stay picture PDFs); the print dialog still prints pictures; iOS via native `print` plugin method; native (round 40, compiled only): Print with text or lines selected asks "selection or whole page", the selection prints as HTML under the page title; left16 (compiled only): the PDF keeps the page text as text (iPad, iPhone: checked after rendering and redrawn view by view when a bitmap came out; Mac: the print operation draws the views) |
-| Export page (Markdown / PDF) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `exportPage.ts`, `collabExport.ts`; left16: same text PDF as Save as PDF; native (left17, compiled only): page menu "Import Markdown…" (iPad, iPhone, Mac), core `importMarkdownFile`; the Notes ribbon Import is not wired |
-| Version history: list, preview, restore (undoable) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `VersionHistory.tsx`, `/pages/:id/versions` |
+| Export page (Markdown / PDF) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ◐ ✓ | ● | `exportPage.ts`, `collabExport.ts`; left16: same text PDF as Save as PDF; native (left17, compiled only): page menu "Import Markdown…" (iPad, iPhone, Mac), core `importMarkdownFile`; the Notes ribbon Import is not wired |
+| Version history: list, preview, restore (undoable) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `VersionHistory.tsx`, `/pages/:id/versions` |
 | Share a page with people (view / edit, outside the workspace) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `PageShareDialog.tsx`, `/pages/:id/shares` |
 | Share link "Anyone with the link can view" (public read-only page) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `/pages/:id/link`, `server/publicPage.ts` |
 | Shared with me | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `SharedWithMe.tsx`, `/shared-pages`, `/shared-tasks` |
@@ -147,14 +147,14 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 
 | Feature | iPad | iPhone | Mac | Windows | Android | Web | Notes |
 |---|---|---|---|---|---|---|---|
-| Task in a note is the real task (one task everywhere) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `TaskRef.tsx`, `taskRefIds.ts` |
-| Insert task: /task, ⌘↵, Ctrl+1, ribbon Task button | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | |
+| Task in a note is the real task (one task everywhere) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `TaskRef.tsx`, `taskRefIds.ts` |
+| Insert task: /task, ⌘↵, Ctrl+1, ribbon Task button | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
 | Task chips in notes (date, priority flag, assignee) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | phone shows icon-only checklist button |
-| Deleting a task line deletes the task (undoable); cut keeps it; deleted page → standalone tasks | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `taskGate.ts`, v1.5.9 |
+| Deleting a task line deletes the task (undoable); cut keeps it; deleted page → standalone tasks | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `taskGate.ts`, v1.5.9 |
 | Notes under a task (bullets, numbers, paragraphs, checklists, subtasks) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `taskChildren.ts`, v0.5.0; native: the engine keeps the notes inside the task item, the renderer draws them under the title with the guide line and the fold arrow (compiled and screenshotted, not tried by hand on a device) |
 | Subtasks (one level, progress 2/5) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
 | Checklist under a task (not tasks) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
-| Tasks on this page panel | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `GET /pages/:id/tasks` |
+| Tasks on this page panel | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `GET /pages/:id/tasks` |
 | Task detail: title, description, due date/time, priority, assignee, tags, team, assigned-by, reminders, recurrence, From the note | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `TaskDetail.tsx`, `GET /tasks/:id/notes`. Native: every field editable (apple-wire); "From the note" not yet; Android: reminders and new tags in; no notes list (`taskNotes`) or fixed-time reminders |
 | Quick add (Q) with natural language (dates, times, p1–p4, repeats, @assignee) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `QuickAdd.tsx`; phone via + tab |
 | Views: Today (progress strip, streak, 7 days), My Tasks, Upcoming, Team, All tasks (status Open/Completed/All) | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ ✓ | ● | phones: Today and My Tasks tabs, rest via Notes/Tasks menu *(verify)* |
@@ -188,9 +188,9 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 
 | Feature | iPad | iPhone | Mac | Windows | Android | Web | Notes |
 |---|---|---|---|---|---|---|---|
-| Comment on selected text (thread anchored in the doc) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `collabComments.ts` |
-| Comments panel: reply, edit, delete, resolve, reopen | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `collabCommentsPanel.tsx`, `/comment-threads` |
-| @mentions in comments (and pages) with notifications | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | ● | `collabMentions.ts` |
+| Comment on selected text (thread anchored in the doc) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `collabComments.ts` |
+| Comments panel: reply, edit, delete, resolve, reopen | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `collabCommentsPanel.tsx`, `/comment-threads` |
+| @mentions in comments (and pages) with notifications | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `collabMentions.ts` |
 
 ## 9. Workspace, members and roles
 
