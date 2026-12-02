@@ -187,7 +187,8 @@ private fun NoteRibbon(m: RibbonMetrics, state: AppState, actions: ShellActions,
         RbButton(Ic.paintBucket, m) { onNotYet("Page colour") }
         RbButton(Ic.rows3, m) { onNotYet("Rule lines") }
     }
-    RbButton(Ic.printer, m) { onNotYet("Printing") }
+    val pageActions = com.notivelo.app.edit.LocalPageActions.current.pages
+    RbButton(Ic.printer, m, enabled = state.pageId != null) { state.pageId?.let { pageActions.printNode(com.notivelo.app.ui.pages.NodeKind.Page, it, true) } }
 }
 
 /** The Tasks ribbon (SectionRibbons.tsx): New | Show | Organise | Filter | Views | Print. */

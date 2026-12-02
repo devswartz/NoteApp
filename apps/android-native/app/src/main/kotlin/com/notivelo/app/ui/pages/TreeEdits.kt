@@ -48,6 +48,9 @@ sealed interface TreeDialog {
     /** "Manage templates": rename or delete the workspace's saved templates. */
     object ManageTemplates : TreeDialog
 
+    /** Print a section or notebook: All pages or Contents only. */
+    data class Print(val kind: NodeKind, val id: String) : TreeDialog
+
     /** The Notes ribbon's Import menu: Markdown files (into a new page in [sectionId]) and From OneNote (the web's importer). */
     data class Import(val sectionId: String?) : TreeDialog
 }
@@ -71,6 +74,8 @@ data class PagesState(
     val templateList: List<com.notivelo.core.TemplateInfo>? = null,
     /** A Markdown import waiting for the file picker ([ImportHost]). */
     val importRequest: ImportRequest? = null,
+    /** A print job waiting for the system print dialog ([PrintHost]). */
+    val print: PrintJob? = null,
 )
 
 /** A text file ready to share. */
@@ -129,6 +134,10 @@ interface PagesActions {
     /** "Import Markdown…": ask for the files (into the open page, or a new page in a section), then import them. */
     fun requestImport(pageId: String?, sectionId: String?) {}
     fun clearImportRequest() {}
+
+    /** Print a page, or a section or notebook (all its pages, or a contents list): the system print dialog (Save as PDF). */
+    fun printNode(kind: NodeKind, id: String, allPages: Boolean) {}
+    fun clearPrint() {}
     fun importMarkdown(request: ImportRequest, files: List<ImportFile>) {}
     fun newPageFromTemplate(sectionId: String, templateId: String) {}
     fun renameTemplate(templateId: String, name: String) {}

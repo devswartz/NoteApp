@@ -79,6 +79,7 @@ fun TreeHost(state: AppState, actions: ShellActions) {
         is TreeDialog.NewFromTemplate -> NewFromTemplateDialog(dialog, TreeRules.nameOf(index, NodeKind.Section, dialog.sectionId) ?: return, state.pages, pages)
         TreeDialog.ManageTemplates -> ManageTemplatesDialog(state.pages, pages)
         is TreeDialog.Import -> ImportMenu(dialog, state, pages)
+        is TreeDialog.Print -> PrintMenu(dialog, TreeRules.nameOf(index, dialog.kind, dialog.id) ?: return, pages)
         is TreeDialog.Lock -> LockDialog(dialog, state.pages, pages)
         TreeDialog.Unlock -> PasswordDialog("Unlock locked pages", "Enter your locked-notes password. They lock again after 5 minutes without activity.", "Unlock", state.pages, pages) { pages.unlockNotes(it) }
         is TreeDialog.Share -> com.notivelo.app.ui.share.ShareDialog(dialog.pageId, TreeRules.nameOf(index, NodeKind.Page, dialog.pageId) ?: return, state, pages)
@@ -217,6 +218,7 @@ internal fun TreeMenuItems(menu: TreeDialog.Menu, index: TreeIndex, pages: Pages
             NodeKind.Notebook -> {
                 MenuItem("New section", Ic.folderPlus, "menu-new-section") { pages.open(TreeDialog.Create(NodeKind.Section, menu.id, null)) }
                 MenuItem("Rename", Ic.pen, "menu-rename") { pages.open(TreeDialog.Rename(NodeKind.Notebook, menu.id)) }
+                MenuItem("Print…", Ic.printer, "menu-print") { pages.open(TreeDialog.Print(NodeKind.Notebook, menu.id)) }
                 val isPrivate = index.notebook(menu.id)?.visibility == "private"
                 MenuItem(if (isPrivate) "Share with workspace" else "Make private", if (isPrivate) Ic.users else Ic.lock, "menu-visibility") {
                     pages.setNotebookVisibility(menu.id, if (isPrivate) "shared" else "private")
@@ -233,6 +235,7 @@ internal fun TreeMenuItems(menu: TreeDialog.Menu, index: TreeIndex, pages: Pages
                 }
                 MenuItem("Rename", Ic.pen, "menu-rename") { pages.open(TreeDialog.Rename(NodeKind.Section, menu.id)) }
                 MenuItem("Duplicate", Ic.copy, "menu-duplicate") { pages.duplicate(NodeKind.Section, menu.id) }
+                MenuItem("Print…", Ic.printer, "menu-print") { pages.open(TreeDialog.Print(NodeKind.Section, menu.id)) }
                 MenuItem("New page from template…", Ic.layoutTemplate, "menu-new-from-template") { pages.open(TreeDialog.NewFromTemplate(menu.id)) }
                 MenuItem("Default template…", Ic.layoutTemplate, "menu-default-template") { pages.open(TreeDialog.DefaultTemplate(menu.id)) }
                 MenuItem("Manage templates…", Ic.layoutTemplate, "menu-manage-templates") { pages.open(TreeDialog.ManageTemplates) }
@@ -257,6 +260,7 @@ internal fun TreeMenuItems(menu: TreeDialog.Menu, index: TreeIndex, pages: Pages
                 MenuItem("Version history", Ic.clock, "menu-history") { pages.open(TreeDialog.History(menu.id)) }
                 if (!locked && menu.id == openPageId) MenuItem("Save as template…", Ic.layoutTemplate, "menu-save-template") { pages.open(TreeDialog.SaveTemplate(menu.id)) }
                 if (!locked) MenuItem("Export as Markdown", Ic.download, "menu-export-md") { pages.exportMarkdown(menu.id); pages.close() }
+                if (!locked) MenuItem("Print…", Ic.printer, "menu-print") { pages.printNode(NodeKind.Page, menu.id, true); pages.close() }
                 if (!locked && menu.id == openPageId) MenuItem("Import Markdown…", Ic.upload, "menu-import-md") { pages.requestImport(menu.id, null) }
                 MenuItem("Move to…", Ic.fileSymlink, "menu-move") { pages.open(TreeDialog.Move(NodeKind.Page, menu.id, false)) }
                 MenuDivider()

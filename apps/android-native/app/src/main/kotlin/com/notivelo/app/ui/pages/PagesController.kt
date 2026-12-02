@@ -263,6 +263,28 @@ class PagesController(
         }
     }
 
+    override fun clearPrint() = pages { it.copy(print = null) }
+
+    /** Print: a page, or every page of a section or notebook (a sheet each) or just their titles. The Markdown of each page is fetched first. */
+    override fun printNode(kind: NodeKind, id: String, allPages: Boolean) {
+        val idx = index() ?: return
+        val name = TreeRules.nameOf(idx, kind, id) ?: return
+        val tasks = state.value.tasks
+        val entries = if (kind == NodeKind.Page) listOf(PrintEntry("", id, name)) else PagePrint.entries(idx, kind, id)
+        if (kind != NodeKind.Page && !allPages) {
+            pages { it.copy(print = PrintJob("Notivelo – $name", PagePrint.contentsHtml(name, entries))) }
+            return
+        }
+        state.update { it.copy(notice = "Preparing the print…") }
+        calls.run(
+            { entries.map { e -> backend.pageMarkdown(e.pageId, e.title, TreeRules.taskLines(tasks, e.pageId)) } },
+            onError = { m -> state.update { it.copy(notice = m) } },
+        ) { markdowns ->
+            val html = if (kind == NodeKind.Page) PagePrint.pageHtml(name, markdowns.firstOrNull().orEmpty()) else PagePrint.allPagesHtml(name, entries, markdowns)
+            pages { it.copy(print = PrintJob("Notivelo – $name", html)) }
+        }
+    }
+
     override fun requestImport(pageId: String?, sectionId: String?) = pages { PagesState(importRequest = ImportRequest(pageId, sectionId), favourites = it.favourites) }
 
     override fun clearImportRequest() = pages { it.copy(importRequest = null) }
