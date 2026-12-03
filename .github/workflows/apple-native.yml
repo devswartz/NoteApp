@@ -114,7 +114,7 @@ jobs:
 
       # Reuse ONE development certificate instead of letting Xcode create a new "Created via API" one on every run
       # (docs/audit/certificate-creation.md). Optional secrets: APPLE_DEV_CERTIFICATE (base64 .p12 of an "Apple Development"
-      # certificate made on a Mac, not by CI) and APPLE_DEV_CERTIFICATE_PASSWORD. Without them nothing changes: Xcode creates a
+      # certificate made by apple-dev-cert.yml or on a Mac) and APPLE_DEV_CERTIFICATE_PASSWORD. Without them nothing changes: Xcode creates a
       # certificate and the revoke steps remove it afterwards. Xcode reuses a valid development certificate whose private key is
       # in the keychain, so the archives (iOS and Mac) then create none.
       - name: Import the reusable development certificate
@@ -142,12 +142,15 @@ jobs:
             security delete-keychain "$KEYCHAIN" || true
             exit 0
           fi
-          # The revoke steps delete every certificate named "Created via API"; one of those would be revoked under us.
-          if echo "$IDENTITY" | grep -qi "created via api"; then
-            echo "::warning::APPLE_DEV_CERTIFICATE is a 'Created via API' certificate, which the revoke steps would delete. Use one made on a Mac. Not using it."
+          # The revoke steps delete every "Created via API" certificate, and the one apple-dev-cert.yml makes is named that too. They
+          # spare it by serial: vars.APPLE_DEV_CERTIFICATE_SERIAL, and DEV_CERT_SERIAL here, read from the imported certificate.
+          SERIAL="$(security find-certificate -c "$IDENTITY" -p "$KEYCHAIN" | openssl x509 -noout -serial | sed 's/^serial=//')"
+          if [ -z "$SERIAL" ]; then
+            echo "::warning::Could not read the serial of the imported certificate, so the revoke steps could delete it. Not using it."
             security delete-keychain "$KEYCHAIN" || true
             exit 0
           fi
+          echo "DEV_CERT_SERIAL=$SERIAL" >> "$GITHUB_ENV"
           security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
           echo "DEV_KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
           echo "::notice::Reusing the imported development certificate ($IDENTITY); Xcode will not create one."
@@ -159,6 +162,7 @@ jobs:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          APPLE_DEV_CERTIFICATE_SERIAL: ${{ vars.APPLE_DEV_CERTIFICATE_SERIAL }}
         run: node scripts/ios-revoke-ci-certs.mjs
 
       - name: Archive and upload to TestFlight
@@ -274,6 +278,7 @@ jobs:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          APPLE_DEV_CERTIFICATE_SERIAL: ${{ vars.APPLE_DEV_CERTIFICATE_SERIAL }}
         run: node scripts/ios-revoke-ci-certs.mjs
 
       - name: Remove the development certificate keychain

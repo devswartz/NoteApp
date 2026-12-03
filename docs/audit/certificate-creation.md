@@ -65,21 +65,60 @@ The distribution signing behaviour is unchanged (same flags, same export, same v
   The keychain is deleted at the end of the job (`if: always()`).
 - Without the secrets the workflows behave exactly as before (a warning is logged; the revoke steps still clean up), so nothing
   breaks until the secret is added.
-- The step refuses (with a warning) a certificate whose name contains "Created via API", because the revoke script would
-  delete it mid-run. The certificate must be an "Apple Development: <name>" certificate made on a Mac.
+- The revoke script spares the reusable certificate by **id or serial number**, never by name, because a certificate made
+  through the API is always named "Apple Development: Created via API (…)" (Apple ignores the CSR's name). Sources:
+  the repository variable `APPLE_DEV_CERTIFICATE_SERIAL` (`"<certificate id> <serial>"`, passed to every revoke step), and
+  `DEV_CERT_SERIAL`, which the import step reads from the imported certificate itself. The import step no longer refuses
+  "Created via API" certificates; it refuses one whose serial it cannot read.
 
 CI check and test builds already use `CODE_SIGNING_ALLOWED=NO`; no change needed there. `mac-app-store.yml` and `desktop.yml` do not
 create certificates and are unchanged.
 
-### One-time setup (Devon, on a Mac)
+### One-time setup: `apple-dev-cert.yml` (approved: exactly one more development certificate)
 
-1. Keychain Access: export the "Apple Development: <your name>" certificate with its private key as a `.p12` with a password
-   (or create a fresh one in Xcode > Settings > Accounts > Manage Certificates).
-2. `base64 -i dev.p12 | pbcopy`, then set the repository secrets `APPLE_DEV_CERTIFICATE` (that text) and
-   `APPLE_DEV_CERTIFICATE_PASSWORD`.
-3. Run a `[testflight]` build. The log should say "Reusing the imported development certificate", and the revoke step
-   "0 'Created via API'" afterwards. Revoke the existing leftover "Created via API" certificates once by hand, or let the next
-   upload run's first revoke step do it.
+Manual workflow on the `xcode-27` runner, no PAT needed (`GITHUB_TOKEN` cannot write secrets, so the secrets are set from a
+local `gh` login). The repository is **public**, so artifacts are downloadable by any GitHub user: the workflow uploads only a
+bundle encrypted to an RSA public key you pass in; the private key never leaves your machine.
+
+What the run does: guards (refuses if the `APPLE_DEV_CERTIFICATE` secret or the `APPLE_DEV_CERTIFICATE_SERIAL` variable is
+set, if an earlier run of it succeeded, or while `apple-native.yml`/`mobile.yml` is running or queued); makes an RSA key and
+CSR; creates one `DEVELOPMENT` certificate through the App Store Connect API (`scripts/apple-dev-cert.mjs`, key secrets
+`ASC_KEY_*`); checks the certificate matches the key; builds a `.p12` with a random password and checks it imports in a
+throwaway keychain; encrypts `devcert.p12`, `devcert.p12.b64`, `password.txt` and `keep.txt` (AES-256-CBC with a random key,
+key wrapped with RSA-OAEP) and uploads `bundle.tgz.enc` + `key.enc` as artifact `apple-dev-cert-encrypted`, kept 1 day. If it
+fails after Apple made the certificate and before the upload, it revokes that certificate. It prints ids, serial and subject
+only, never the key, password or `.p12`.
+
+Steps (Git Bash's `openssl` is enough; replace `<branch>` and `<run-id>`):
+
+```sh
+mkdir devcert && cd devcert
+openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 -out recipient.key
+openssl pkey -in recipient.key -pubout -out recipient.pub
+gh workflow run apple-dev-cert.yml --ref <branch> -f recipient_public_key="$(base64 -w0 recipient.pub)"
+# when it has succeeded:
+gh run download <run-id> -n apple-dev-cert-encrypted -D enc
+openssl pkeyutl -decrypt -inkey recipient.key -pkeyopt rsa_padding_mode:oaep -in enc/key.enc -out aes.txt
+openssl enc -d -aes-256-cbc -K "$(cut -d' ' -f1 aes.txt)" -iv "$(cut -d' ' -f2 aes.txt)" -in enc/bundle.tgz.enc -out bundle.tgz
+mkdir out && tar -xzf bundle.tgz -C out
+gh secret set APPLE_DEV_CERTIFICATE < out/devcert.p12.b64
+gh secret set APPLE_DEV_CERTIFICATE_PASSWORD < out/password.txt
+gh variable set APPLE_DEV_CERTIFICATE_SERIAL < out/keep.txt
+# delete the artifact, then the local files
+gh api -X DELETE "repos/{owner}/{repo}/actions/artifacts/$(gh api "repos/{owner}/{repo}/actions/runs/<run-id>/artifacts" -q '.artifacts[0].id')"
+cd .. && rm -rf devcert
+```
+
+The file also has a `push` trigger for its own branch (`rewrite/ci-dev-cert-job`) whose run is always skipped: it only makes
+GitHub register the workflow, so it can be dispatched with `--ref rewrite/ci-dev-cert-job` without merging to `main`. If
+`gh workflow run` still says the workflow is not found, check `gh workflow list` for it (it appears after that push).
+
+**Until the variable is set**, no `[testflight]` build may run: its revoke steps would delete the new certificate (it is named
+"Created via API"). Then run a `[testflight]` build. The log should say "Reusing the imported development certificate" and the
+revoke step "keeping certificate … (allow-listed)" and "0 'Created via API' to revoke".
+
+Alternative without the workflow: export your own Mac's "Apple Development: <your name>" certificate with its key as `.p12` and
+set the two secrets by hand (no variable needed; the import step spares it by serial anyway).
 
 ### Not verified
 

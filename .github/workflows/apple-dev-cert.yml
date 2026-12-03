@@ -1,0 +1,209 @@
+name: Apple development certificate (one-off)
+# Creates ONE Apple Development certificate for CI to reuse (docs/audit/certificate-creation.md), so the archive steps in
+# apple-native.yml and mobile.yml stop making a new "Created via API" certificate on every run. Manual only; never on push.
+#
+# What it does on the runner: makes a private key and CSR, asks the App Store Connect API (ASC_KEY_* secrets, as the revoke
+# script) for one DEVELOPMENT certificate, builds a .p12 with a random password, encrypts the bundle to the public key you pass
+# in, and uploads ONLY the ciphertext as an artifact kept for 1 day. Nothing secret is printed. The repository is public, so the
+# artifact is useless without your private key, which never leaves your machine.
+#
+# Before dispatch (on your machine): make an RSA key pair and pass the PUBLIC key (PEM, or the PEM base64'd on one line):
+#   openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:4096 -out devcert-recipient.key
+#   openssl pkey -in devcert-recipient.key -pubout -out devcert-recipient.pub
+#   gh workflow run apple-dev-cert.yml --ref <branch> -f recipient_public_key="$(base64 -w0 devcert-recipient.pub)"
+# After it succeeds: download, decrypt, set the secrets and the variable, delete the artifact. Steps: docs/audit/certificate-creation.md.
+#
+# Guards: refuses when APPLE_DEV_CERTIFICATE or vars.APPLE_DEV_CERTIFICATE_SERIAL is already set, when an earlier run of this
+# workflow succeeded (Devon approved exactly one certificate), and while an Apple upload workflow is running (its revoke step
+# would delete the new certificate before the serial allow-list is set). If anything fails after Apple created the certificate
+# and before the artifact is uploaded, the certificate is revoked again.
+on:
+  workflow_dispatch:
+    inputs:
+      recipient_public_key:
+        description: RSA public key (PEM, or base64 of the PEM on one line) to encrypt the result to. At least 3072 bits.
+        required: true
+        type: string
+  # Only so GitHub registers this file from a branch and `gh workflow run --ref <branch>` can find it without merging to main.
+  # A push never runs the job (see `if:` below).
+  push:
+    branches: ['rewrite/ci-dev-cert-job']
+    paths: ['.github/workflows/apple-dev-cert.yml']
+
+permissions:
+  contents: read
+  actions: read # gh run list, for the guards
+
+concurrency:
+  group: apple-dev-cert
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  create:
+    if: github.event_name == 'workflow_dispatch'
+    runs-on: xcode-27
+    timeout-minutes: 15
+    env:
+      OPENSSL: /usr/bin/openssl # the system LibreSSL: its .p12 files import cleanly with `security import`
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Guards
+        env:
+          HAS_DEV_CERT: ${{ secrets.APPLE_DEV_CERTIFICATE != '' }}
+          HAS_ASC: ${{ secrets.ASC_KEY_P8 != '' && secrets.ASC_KEY_ID != '' && secrets.ASC_ISSUER_ID != '' }}
+          KEEP_VAR: ${{ vars.APPLE_DEV_CERTIFICATE_SERIAL }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if [ "$HAS_DEV_CERT" = "true" ]; then
+            echo "::error::The APPLE_DEV_CERTIFICATE secret already exists. Refusing to create another certificate."; exit 1
+          fi
+          if [ -n "$KEEP_VAR" ]; then
+            echo "::error::vars.APPLE_DEV_CERTIFICATE_SERIAL is already set, so a certificate was already made. Refusing to create another."; exit 1
+          fi
+          if [ "$HAS_ASC" != "true" ]; then
+            echo "::error::ASC_KEY_P8, ASC_KEY_ID and ASC_ISSUER_ID are needed."; exit 1
+          fi
+          DONE="$(gh run list -R "$GITHUB_REPOSITORY" --workflow apple-dev-cert.yml --status success --limit 1 --json databaseId -q 'length')"
+          if [ "${DONE:-0}" != "0" ]; then
+            echo "::error::An earlier run of this workflow already succeeded (one certificate was approved). If its artifact was lost, revoke that certificate first and delete the run."; exit 1
+          fi
+          for wf in apple-native.yml mobile.yml; do
+            for st in in_progress queued; do
+              N="$(gh run list -R "$GITHUB_REPOSITORY" --workflow "$wf" --status "$st" --limit 1 --json databaseId -q 'length')"
+              if [ "${N:-0}" != "0" ]; then
+                echo "::error::$wf has a run $st; its revoke step could delete the new certificate. Try again when it is done."; exit 1
+              fi
+            done
+          done
+          echo "Guards passed."
+
+      - name: Check the recipient public key
+        env:
+          RECIPIENT: ${{ inputs.recipient_public_key }}
+        run: |
+          umask 077
+          WORK="$RUNNER_TEMP/devcert"
+          echo "WORK=$WORK" >> "$GITHUB_ENV"
+          rm -rf "$WORK" && mkdir -p "$WORK/out" "$WORK/bundle"
+          if printf '%s' "$RECIPIENT" | grep -q -- '-----BEGIN'; then
+            printf '%s\n' "$RECIPIENT" > "$WORK/recipient.pub"
+          else
+            printf '%s' "$RECIPIENT" | tr -d ' \r\n' | base64 --decode > "$WORK/recipient.pub"
+          fi
+          BITS="$("$OPENSSL" pkey -pubin -in "$WORK/recipient.pub" -noout -text | sed -nE 's/.*\(([0-9]+) bit\).*/\1/p' | head -1)"
+          if [ -z "$BITS" ] || [ "$BITS" -lt 3072 ]; then
+            echo "::error::recipient_public_key is not an RSA public key of at least 3072 bits."; exit 1
+          fi
+          echo "Recipient key: RSA $BITS bit."
+
+      - name: Make the private key and CSR
+        run: |
+          umask 077
+          "$OPENSSL" genrsa -out "$WORK/key.pem" 2048 2>/dev/null
+          "$OPENSSL" req -new -key "$WORK/key.pem" -subj "/CN=Notivelo CI Development/O=Notivelo" -out "$WORK/csr.pem"
+          echo "Key and CSR made."
+
+      # From here on Apple has a certificate; the last step revokes it again if the run fails before the upload.
+      - name: Create the development certificate
+        id: create
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: node scripts/apple-dev-cert.mjs create "$WORK/csr.pem" "$WORK/cert.der"
+
+      - name: Build and check the .p12
+        env:
+          API_SERIAL: ${{ steps.create.outputs.serial }}
+          CERT_ID: ${{ steps.create.outputs.id }}
+        run: |
+          umask 077
+          "$OPENSSL" x509 -inform DER -in "$WORK/cert.der" -out "$WORK/cert.pem"
+          # The certificate must belong to our key.
+          if [ "$("$OPENSSL" x509 -in "$WORK/cert.pem" -noout -pubkey)" != "$("$OPENSSL" pkey -in "$WORK/key.pem" -pubout)" ]; then
+            echo "::error::The certificate Apple returned does not match the generated key."; exit 1
+          fi
+          SERIAL="$("$OPENSSL" x509 -in "$WORK/cert.pem" -noout -serial | sed 's/^serial=//' | tr 'a-f' 'A-F' | sed 's/^0*//')"
+          WANT="$(printf '%s' "$API_SERIAL" | tr 'a-f' 'A-F' | sed 's/^0*//')"
+          if [ -n "$WANT" ] && [ "$SERIAL" != "$WANT" ]; then
+            echo "::error::Serial mismatch between the API ($WANT) and the certificate ($SERIAL)."; exit 1
+          fi
+          echo "Subject: $("$OPENSSL" x509 -in "$WORK/cert.pem" -noout -subject)"
+          echo "Serial: $SERIAL"
+          # Include Apple's WWDR G3 intermediate when it can be fetched, so the identity is valid even on a machine without it.
+          CHAIN=()
+          if curl -fsSL --max-time 30 https://www.apple.com/certificateauthority/AppleWWDRCAG3.cer -o "$WORK/wwdr.cer" \
+             && "$OPENSSL" x509 -inform DER -in "$WORK/wwdr.cer" -out "$WORK/wwdr.pem" 2>/dev/null; then
+            CHAIN=(-certfile "$WORK/wwdr.pem")
+          else
+            echo "::warning::Could not fetch the WWDR G3 intermediate; the .p12 holds only the certificate and key."
+          fi
+          "$OPENSSL" rand -hex 24 | tr -d '\n' > "$WORK/bundle/password.txt"
+          "$OPENSSL" pkcs12 -export -inkey "$WORK/key.pem" -in "$WORK/cert.pem" "${CHAIN[@]}" \
+            -name "Notivelo CI Development" -passout "file:$WORK/bundle/password.txt" -out "$WORK/bundle/devcert.p12"
+          base64 -i "$WORK/bundle/devcert.p12" | tr -d '\n' > "$WORK/bundle/devcert.p12.b64"
+          printf '%s %s\n' "$CERT_ID" "$SERIAL" > "$WORK/bundle/keep.txt"
+          # Check: the .p12 imports and yields a code signing identity (throwaway keychain, never on the search list).
+          KC="$WORK/check.keychain"; KCP="$("$OPENSSL" rand -hex 16)"
+          security create-keychain -p "$KCP" "$KC"
+          security unlock-keychain -p "$KCP" "$KC"
+          security import "$WORK/bundle/devcert.p12" -k "$KC" -P "$(cat "$WORK/bundle/password.txt")" -T /usr/bin/codesign >/dev/null
+          IDS="$(security find-identity -p codesigning "$KC" | grep -c '"Apple Development: ' || true)"
+          VALID="$(security find-identity -v -p codesigning "$KC" | grep -c '"Apple Development: ' || true)"
+          security delete-keychain "$KC" || true
+          echo "Identities in the .p12: $IDS (valid on this runner: $VALID)."
+          if [ "$IDS" = "0" ]; then echo "::error::The .p12 does not contain an Apple Development identity."; exit 1; fi
+          rm -f "$WORK/key.pem" "$WORK/cert.der" "$WORK/csr.pem"
+
+      # Hybrid encryption with only `openssl` needed to decrypt: a random AES-256 key and IV encrypt the bundle (CBC), and the
+      # recipient's RSA key wraps them (OAEP). Only the two ciphertexts are uploaded.
+      - name: Encrypt the bundle
+        run: |
+          umask 077
+          tar -czf "$WORK/bundle.tgz" -C "$WORK/bundle" devcert.p12 devcert.p12.b64 password.txt keep.txt
+          rm -rf "$WORK/bundle"
+          "$OPENSSL" rand -hex 32 | tr -d '\n' > "$WORK/aes.key"
+          "$OPENSSL" rand -hex 16 | tr -d '\n' > "$WORK/aes.iv"
+          "$OPENSSL" enc -aes-256-cbc -K "$(cat "$WORK/aes.key")" -iv "$(cat "$WORK/aes.iv")" -in "$WORK/bundle.tgz" -out "$WORK/out/bundle.tgz.enc"
+          printf '%s %s' "$(cat "$WORK/aes.key")" "$(cat "$WORK/aes.iv")" \
+            | "$OPENSSL" pkeyutl -encrypt -pubin -inkey "$WORK/recipient.pub" -pkeyopt rsa_padding_mode:oaep -out "$WORK/out/key.enc"
+          rm -f "$WORK/bundle.tgz" "$WORK/aes.key" "$WORK/aes.iv"
+          ls -l "$WORK/out"
+
+      - name: Upload the encrypted bundle (kept 1 day)
+        id: upload
+        uses: actions/upload-artifact@v4
+        with:
+          name: apple-dev-cert-encrypted
+          path: ${{ runner.temp }}/devcert/out/
+          retention-days: 1
+          if-no-files-found: error
+
+      - name: Next steps
+        env:
+          CERT_ID: ${{ steps.create.outputs.id }}
+        run: |
+          {
+            echo "### Development certificate created (id $CERT_ID)"
+            echo "Artifact \`apple-dev-cert-encrypted\` (1 day). Decrypt it with the private key, set APPLE_DEV_CERTIFICATE,"
+            echo "APPLE_DEV_CERTIFICATE_PASSWORD and the variable APPLE_DEV_CERTIFICATE_SERIAL, then delete the artifact."
+            echo "Steps: docs/audit/certificate-creation.md. Do not run a [testflight] build before the variable is set."
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Revoke the certificate if the run failed before the upload
+        if: failure() && steps.create.outputs.id != '' && steps.upload.outcome != 'success'
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          CERT_ID: ${{ steps.create.outputs.id }}
+        run: node scripts/apple-dev-cert.mjs revoke "$CERT_ID"
+
+      - name: Remove the working files
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/devcert"
