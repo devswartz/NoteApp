@@ -80,12 +80,16 @@ public class OfflineTests
     });
 
     [Fact]
-    public void Online_Sync_now_and_Refresh_everything_answer() => AppHost.Run(nameof(Online_Sync_now_and_Refresh_everything_answer), h =>
+    public void Online_Sync_now_answers() => AppHost.Run(nameof(Online_Sync_now_answers), h =>
     {
         RunCommand(h, "sync now", "app.sync");
         WaitLog(h, "sync now");
         WaitToast(h, "Synced.");
-        Thread.Sleep(3500);   // the first toast fades
+    });
+
+    [Fact]
+    public void Online_Refresh_everything_answers() => AppHost.Run(nameof(Online_Refresh_everything_answers), h =>
+    {
         RunCommand(h, "refresh everything", "app.resync");
         WaitLog(h, "sync everything");
         WaitToast(h, "Synced.");
