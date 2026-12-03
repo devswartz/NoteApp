@@ -105,7 +105,7 @@ pub fn new_task_id() -> String {
 #[derive(Default)]
 pub(crate) struct TaskState {
     /// Held across each write and across sending the queue: one at a time, in order.
-    order: Mutex<()>,
+    pub(crate) order: Mutex<()>,
     /// Tasks deleted through this Core, with their subtasks (task first), for `restore_task`.
     deleted: Mutex<HashMap<String, Vec<nv_api::Task>>>,
     /// The last task write the server refused.
@@ -131,7 +131,7 @@ enum Wrote {
 }
 
 /// Now as the server writes times (`new Date().toISOString()`).
-fn now_iso() -> String {
+pub(crate) fn now_iso() -> String {
     let d = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default();
@@ -247,7 +247,10 @@ impl Core {
     }
 
     fn task_failed(&self, what: &str, e: &ApiError) {
-        let msg = format!("{what}: {e}");
+        self.task_failed_msg(format!("{what}: {e}"));
+    }
+
+    fn task_failed_msg(&self, msg: String) {
         eprintln!("[nv-core] task write refused: {msg}");
         *self.tasks.error.lock().unwrap_or_else(|e| e.into_inner()) = Some(msg);
     }
@@ -276,6 +279,17 @@ impl Core {
         let Some(store) = &self.store else {
             return Ok(0);
         };
+        // Tree changes queued offline go first (a task may sit on a page made offline): the
+        // feed's push sends them, then these, in one order (`feed.rs`).
+        if self.tree_ops_queued(None) {
+            let p = self.push_locked()?;
+            for r in &p.refused {
+                if r.starts_with("task ") {
+                    self.task_failed_msg(format!("queued change to {r}"));
+                }
+            }
+            return Ok(p.waiting);
+        }
         let ops = store.task_ops().unwrap_or_default();
         let mut left = ops.len() as u32;
         for q in ops {

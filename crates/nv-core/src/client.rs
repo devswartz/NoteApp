@@ -363,6 +363,8 @@ pub struct Core {
     /// This sign-in may have its locked pages unlocked (set by the unlock calls and the status
     /// calls, cleared by locking and sign-out): see `locked.rs`.
     pub(crate) maybe_unlocked: AtomicBool,
+    /// Local-first sync of tree and tasks (M7, `feed.rs`).
+    pub(crate) feed: crate::feed::FeedState,
 }
 
 impl Core {
@@ -379,6 +381,7 @@ impl Core {
             backoff: Mutex::new(Backoff::default()),
             tasks: Default::default(),
             maybe_unlocked: AtomicBool::new(false),
+            feed: Default::default(),
         })
     }
 
@@ -429,6 +432,24 @@ impl Core {
             auth_retries: 3,
         };
         (doc, forbidden, relay, options)
+    }
+
+    /// What `flush_page_edits` needs: a live page with no app listener.
+    pub(crate) fn flush_parts(
+        &self,
+        page_id: &str,
+    ) -> (
+        nv_model::yrs::Doc,
+        Arc<AtomicBool>,
+        Arc<dyn nv_sync::Listener>,
+        nv_sync::Options,
+    ) {
+        let (doc, forbidden, relay, options) = self.live_parts(page_id, Sink::Quiet);
+        (doc, forbidden, relay, options)
+    }
+
+    pub(crate) fn core_session(&self) -> Arc<dyn nv_sync::Session> {
+        Arc::new(CoreSession(self.api.clone()))
     }
 
     fn live_page(
@@ -502,6 +523,7 @@ impl Core {
             backoff: Mutex::new(Backoff::default()),
             tasks: Default::default(),
             maybe_unlocked: AtomicBool::new(false),
+            feed: Default::default(),
         })
     }
 
@@ -516,6 +538,7 @@ impl Core {
             backoff: Mutex::new(Backoff::default()),
             tasks: Default::default(),
             maybe_unlocked: AtomicBool::new(false),
+            feed: Default::default(),
         })
     }
 
@@ -571,6 +594,7 @@ impl Core {
     pub fn sign_out(&self) {
         self.api.logout();
         self.tasks.clear();
+        self.feed.clear();
         self.set_maybe_unlocked(false);
         if let Some(s) = &self.store {
             let _ = s.clear();
@@ -607,7 +631,10 @@ impl Core {
         Ok(tree(self.fetch(
             || self.api.tree(&workspace_id),
             |s, t| {
-                let _ = s.put_tree(&workspace_id, t);
+                // Not over queued offline tree changes (`sync_workspace` merges those).
+                if !self.tree_ops_queued(Some(&workspace_id)) {
+                    let _ = s.put_tree(&workspace_id, t);
+                }
             },
             |s| s.tree(&workspace_id).ok().flatten(),
         )?))
@@ -805,6 +832,8 @@ pub trait PageListener: Send + Sync {
 enum Sink {
     Live(Arc<dyn LivePageListener>),
     Sync(Arc<dyn PageListener>),
+    /// No app listener (`flush_page_edits`).
+    Quiet,
 }
 
 struct Relay {
@@ -881,14 +910,16 @@ impl nv_sync::Listener for Relay {
                     l.on_status(s)
                 }
             }
+            Sink::Quiet => {}
         }
     }
     fn on_doc_changed(&self) {
-        let page = page_info(&Page::read(&self.doc));
-        match &self.sink {
-            Sink::Live(l) => l.on_change(page),
-            Sink::Sync(l) => l.on_change(page),
-        }
+        let l: &dyn Fn(PageInfo) = match &self.sink {
+            Sink::Live(l) => &|p| l.on_change(p),
+            Sink::Sync(l) => &|p| l.on_change(p),
+            Sink::Quiet => return,
+        };
+        l(page_info(&Page::read(&self.doc)));
     }
 }
 
