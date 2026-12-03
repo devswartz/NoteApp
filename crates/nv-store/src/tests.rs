@@ -565,10 +565,13 @@ fn upgrades_a_version_2_database_in_place() {
         tx.commit().unwrap();
     }
     let s = Store::open(&db.0).unwrap();
-    assert_eq!(s.schema_version().unwrap(), 3);
+    assert_eq!(s.schema_version().unwrap(), SCHEMA_VERSION);
     assert_eq!(s.queued_updates("p1").unwrap().len(), 1, "data kept");
     s.queue_task_op("w1", "t1", None, &TaskOp::Delete).unwrap();
     assert_eq!(s.task_ops().unwrap().len(), 1);
+    // Version 4 tables are there too.
+    assert_eq!(s.feed_cursor("w1").unwrap(), None);
+    assert!(s.tree_ops().unwrap().is_empty());
 }
 
 #[test]
@@ -724,4 +727,115 @@ fn a_locked_pages_text_is_gone_from_the_file_after_it_is_locked() {
     let has = |n: &str| all.windows(n.len()).any(|w| w == n.as_bytes());
     assert!(!has("SECRET"), "text of a locked page is still in the file");
     assert!(has("Locked task"));
+}
+
+fn change(kind: &str, id: &str, data: Option<serde_json::Value>) -> ChangeEntry {
+    serde_json::from_value(serde_json::json!({
+        "seq": 1, "kind": kind, "id": id,
+        "op": if data.is_some() { "upsert" } else { "remove" },
+        "data": data,
+    }))
+    .unwrap()
+}
+
+#[test]
+fn feed_cursor_survives_reopen_and_unknown_kinds_are_ignored() {
+    let db = TempDb::new("feed");
+    {
+        let s = Store::open(&db.0).unwrap();
+        assert_eq!(s.feed_cursor("w1").unwrap(), None);
+        let page: ChangesPage = serde_json::from_value(serde_json::json!({
+            "cursor": "e.5", "hasMore": false, "reconcile": false,
+            "changes": [
+                {"seq": 4, "kind": "comment", "id": "c1", "op": "upsert", "data": {}},
+                {"seq": 5, "kind": "task", "id": "t1", "op": "frobnicate"},
+                {"seq": 5, "kind": "page", "id": "p9", "op": "upsert", "data": {"bad": true}}
+            ]
+        }))
+        .unwrap();
+        let a = s.apply_changes("w1", &page).unwrap();
+        assert_eq!((a.applied, a.ignored), (0, 3));
+        assert!(!a.tree_changed && !a.tasks_changed);
+    }
+    let s = Store::open(&db.0).unwrap();
+    assert_eq!(s.feed_cursor("w1").unwrap().as_deref(), Some("e.5"));
+    assert!(s.feed_synced_at("w1").unwrap().is_some());
+    s.reset_feed("w1").unwrap();
+    assert_eq!(s.feed_cursor("w1").unwrap(), None);
+}
+
+#[test]
+fn feed_page_upsert_restores_from_trash_and_clear_drops_feed_state() {
+    let s = Store::open_in_memory().unwrap();
+    let tree = Tree {
+        notebooks: vec![],
+        sections: vec![],
+        pages: vec![],
+        trashed_pages: vec![TrashedPage {
+            id: "p1".into(),
+            title: "Old".into(),
+        }],
+    };
+    s.resync_workspace("w1", &tree, &[], "e.1").unwrap();
+    let page = ChangesPage {
+        cursor: "e.2".into(),
+        has_more: false,
+        reconcile: false,
+        changes: vec![change(
+            "page",
+            "p1",
+            Some(serde_json::to_value(page("p1", false)).unwrap()),
+        )],
+    };
+    s.apply_changes("w1", &page).unwrap();
+    let t = s.tree("w1").unwrap().unwrap();
+    assert_eq!(t.pages.len(), 1);
+    assert!(t.trashed_pages.is_empty());
+    s.queue_tree_op("w1", NodeKind::Page, "p1", &TreeOp::Delete)
+        .unwrap()
+        .unwrap();
+    s.clear().unwrap();
+    assert!(s.tree_ops().unwrap().is_empty());
+    assert_eq!(s.feed_cursor("w1").unwrap(), None);
+}
+
+#[test]
+fn tree_ops_on_locked_pages_are_refused_and_remap_rewrites_references() {
+    let s = Store::open_in_memory().unwrap();
+    let tree = Tree {
+        notebooks: vec![],
+        sections: vec![],
+        pages: vec![page("p1", false), page("locked", true)],
+        trashed_pages: vec![],
+    };
+    s.put_tree("w1", &tree).unwrap();
+    let rename = TreeOp::Update {
+        patch: serde_json::json!({"title": "x"}),
+    };
+    assert_eq!(
+        s.queue_tree_op("w1", NodeKind::Page, "locked", &rename)
+            .unwrap(),
+        None
+    );
+    s.queue_tree_op(
+        "w1",
+        NodeKind::Page,
+        "p1",
+        &TreeOp::Move {
+            body: serde_json::json!({"sectionId": "local-s"}),
+        },
+    )
+    .unwrap()
+    .unwrap();
+    s.remap_id("local-s", "s9").unwrap();
+    let ops = s.tree_ops().unwrap();
+    assert_eq!(
+        ops[0].op,
+        TreeOp::Move {
+            body: serde_json::json!({"sectionId": "s9"})
+        }
+    );
+    s.remap_id("p1", "p7").unwrap();
+    assert_eq!(s.tree_ops().unwrap()[0].node_id, "p7");
+    assert_eq!(s.tree("w1").unwrap().unwrap().pages[0].id, "p7");
 }
