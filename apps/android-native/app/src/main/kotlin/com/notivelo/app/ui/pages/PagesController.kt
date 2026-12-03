@@ -67,13 +67,16 @@ class PagesController(
             try {
                 val answer = withContext(io) { call(ws) }
                 val tree = try {
-                    withContext(io) { backend.tree(ws) }
+                    withContext(io) { backend.treeAfterWrite(ws) }
                 } catch (e: BackendError.SignedOut) {
                     throw e
                 } catch (e: BackendError) {
                     null
                 }
                 if (tree != null) applyTree(ws, tree)
+                // Tree writes are queued (M7): what waits to be sent, and whether the core found the server unreachable.
+                val (waiting, offline) = withContext(io) { try { backend.pendingChanges() to backend.isOffline() } catch (e: Exception) { 0 to false } }
+                state.update { if (it.waiting == waiting && it.syncOffline == offline) it else it.copy(waiting = waiting, syncOffline = offline) }
                 pages { PagesState(favourites = it.favourites) }
                 done(answer)
             } catch (e: BackendError.SignedOut) {
@@ -96,7 +99,8 @@ class PagesController(
         val title = name.trim()
         when (kind) {
             NodeKind.Notebook -> write("Could not create the notebook.", { ws -> backend.createNotebook(ws, title, null, null) }) { nb ->
-                openSection(nb.sectionId)
+                // Made offline: its "General" section arrives with the next sync.
+                if (nb.sectionId.isNotEmpty()) openSection(nb.sectionId) else state.update { it.copy(notebookId = nb.id, sectionId = null, pageId = null) }
             }
             NodeKind.Section -> {
                 val nb = notebookId ?: return
@@ -324,7 +328,7 @@ class PagesController(
                     title?.let { backend.renamePage(pageId, it) }
                 }
                 if (title != null && ws != null) {
-                    val tree = withContext(io) { try { backend.tree(ws) } catch (e: BackendError) { null } }
+                    val tree = withContext(io) { try { backend.treeAfterWrite(ws) } catch (e: BackendError) { null } }
                     if (tree != null) applyTree(ws, tree)
                 }
                 reloadPage(pageId)

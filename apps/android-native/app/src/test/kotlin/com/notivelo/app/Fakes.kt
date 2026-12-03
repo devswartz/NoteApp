@@ -299,6 +299,37 @@ class FakeBackend : Backend {
         failProfile?.let { throw it }
         return demoUser.copy(name = name ?: demoUser.name, color = color ?: demoUser.color)
     }
+
+    // Local-first sync (M7): what each sync answers, in order (the last one repeats), and the core's offline state.
+    var syncResults = mutableListOf(com.notivelo.app.data.SyncResult())
+    val syncs = mutableListOf<String>()
+    var pending = 0
+    var offline = false
+    val localNodes = mutableSetOf<String>()
+    val flushed = mutableListOf<String>()
+    var onRemapped: ((Map<String, String>) -> Unit)? = null
+
+    override fun syncWorkspace(workspaceId: String): com.notivelo.app.data.SyncResult {
+        syncs += "sync:$workspaceId"
+        return if (syncResults.size > 1) syncResults.removeAt(0) else syncResults.first()
+    }
+
+    override fun resyncWorkspace(workspaceId: String): com.notivelo.app.data.SyncResult {
+        syncs += "resync:$workspaceId"
+        return if (syncResults.size > 1) syncResults.removeAt(0) else syncResults.first()
+    }
+
+    override fun pendingChanges(): Int = pending
+    override fun isOffline(): Boolean = offline
+    override fun isLocalNode(nodeId: String): Boolean = nodeId in localNodes
+    override fun flushPageEdits(pageId: String): Boolean {
+        flushed += pageId
+        return true
+    }
+
+    override fun setSyncListener(onRemapped: (Map<String, String>) -> Unit, onOffline: (Boolean) -> Unit) {
+        this.onRemapped = onRemapped
+    }
 }
 
 fun detailOf(t: Task, team: String? = null, recurrence: TaskRecurrence? = null) = TaskDetail(

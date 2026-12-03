@@ -22,11 +22,14 @@ import com.notivelo.app.ui.tappable
 
 /**
  * The offline notice (`OfflineBanner`, the web's quiet pill: elevated, hairline border, a warm dot, 12 dp muted text) for an app that opened
- * from what is saved on this device. It keeps trying the server on its own; Retry tries now. Shown only for that cold start: [AppState.offlineStart].
+ * from what is saved on this device ([AppState.offlineStart]), or that found the server unreachable in a session ([AppState.syncOffline]: changes
+ * wait on the device). It keeps trying the server on its own; Retry tries now.
  */
 @Composable
 fun OfflinePill(state: AppState, actions: ShellActions, modifier: Modifier = Modifier) {
-    if (!state.offlineStart) return
+    if (!state.offlineStart && !state.syncOffline) return
+    // An offline start says the app shows what is stored; a session that lost the server says changes wait (the web's notice, with the count).
+    val text = if (state.offlineStart) "Offline. Showing what is saved on this device." else com.notivelo.app.data.OfflineSync.pillText(state.waiting)
     val p = pal()
     Row(
         modifier
@@ -40,7 +43,7 @@ fun OfflinePill(state: AppState, actions: ShellActions, modifier: Modifier = Mod
         horizontalArrangement = Arrangement.spacedBy(8.dp),
     ) {
         androidx.compose.foundation.layout.Box(Modifier.size(7.dp).background(p.warn, CircleShape))
-        WText("Offline. Showing what is saved on this device.", 12f, p.textMuted, lineHeight = 1.2f, maxLines = 1)
+        WText(text, 12f, p.textMuted, lineHeight = 1.2f, maxLines = 1)
         WText("Retry", 12f, p.accent, Modifier.tappable { actions.retryConnection() }.padding(horizontal = 8.dp, vertical = 6.dp).testTag("offline-retry"), weight = 600, lineHeight = 1.2f)
     }
 }

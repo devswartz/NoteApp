@@ -133,6 +133,9 @@ data class AppState(
     val extras: com.notivelo.app.ui.workspace.ExtrasState = com.notivelo.app.ui.workspace.ExtrasState(),
     /** Opened from what is saved on this device because the server could not be reached at launch; it keeps trying (see [AppViewModel.restore]). */
     val offlineStart: Boolean = false,
+    /** Local-first sync (M7): the last sync found the server unreachable (the pill shows), and the tree and task changes waiting to be sent. */
+    val syncOffline: Boolean = false,
+    val waiting: Int = 0,
     /** Tree editing: the open menu / dialog (ui/pages). */
     val pages: com.notivelo.app.ui.pages.PagesState = com.notivelo.app.ui.pages.PagesState(),
 ) {
