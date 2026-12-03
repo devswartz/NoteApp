@@ -86,6 +86,10 @@ interface AccountActions {
     fun closeFeedback() {}
     fun setFeedbackDraft(text: String) {}
     fun sendFeedback(appVersion: String) {}
+
+    /** Admin stats: ask whether this user runs the server (when Settings opens; the section shows only then), read the numbers. */
+    fun checkServerAdmin() {}
+    fun loadAdminStats() {}
     fun createWorkspace(name: String) {}
     fun renameWorkspace(workspaceId: String, name: String) {}
     fun deleteWorkspace(workspaceId: String) {}

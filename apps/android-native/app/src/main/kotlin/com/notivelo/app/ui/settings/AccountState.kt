@@ -27,6 +27,7 @@ data class AccountState(
     val trash: com.notivelo.app.ui.workspace.TrashState = com.notivelo.app.ui.workspace.TrashState(),
     val activity: com.notivelo.app.ui.workspace.ActivityState = com.notivelo.app.ui.workspace.ActivityState(),
     val feedback: FeedbackState = FeedbackState(),
+    val adminStats: AdminStatsState = AdminStatsState(),
 ) {
     /** What stays when the session ends: the device's own choices, nothing of the account. */
     fun signedOut() = AccountState(theme = theme, accent = accent)

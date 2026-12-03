@@ -196,7 +196,7 @@ public sealed partial class ShellView : UserControl
     /// <summary>Show a route. Settings keeps the sidebar of the route it was opened from and the ribbon's back arrow returns to it.</summary>
     private void GoTo(AppRoute route)
     {
-        if (route == AppRoute.Settings && _route != AppRoute.Settings) _before = _route;
+        if (route == AppRoute.Settings && _route != AppRoute.Settings) { _before = _route; _settings.CheckServerAdmin(); }
         _route = route;
         Refresh();
     }

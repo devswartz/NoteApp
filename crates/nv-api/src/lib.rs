@@ -8,6 +8,7 @@
 //! The client is blocking: the core calls it from its own threads, never the UI thread.
 
 mod account;
+mod admin;
 mod files;
 mod inbox;
 mod locks;
@@ -26,6 +27,7 @@ use base64::Engine;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 
+pub use admin::*;
 pub use files::{sign_file_name, sign_upload_path, MAX_UPLOAD_BYTES};
 pub use types::*;
 

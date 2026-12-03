@@ -12,6 +12,7 @@ enum class SettingsSection(val title: String, val description: String?, val grou
     ConnectedApps("Connected apps", "AI assistants and other apps you’ve allowed to use your notes.", "Account"),
     Shortcuts("Keyboard shortcuts", "Keys the editor answers to with a hardware keyboard.", "App"),
     About("About", null, "App"),
+    AdminStats("Admin stats", "Health and usage numbers for this server. Only server admins see this.", "Server"),
     General("General", "Name, backups and imports for this workspace.", "Workspace"),
     Teams("Teams", "Groups of people that tasks can belong to, with subteams.", "Workspace"),
     Tags("Tags", "Labels for tasks, shared across the workspace.", "Workspace"),
@@ -22,8 +23,11 @@ enum class SettingsSection(val title: String, val description: String?, val grou
 
     companion object {
         /** The sections of the personal settings (Account and App) or of the workspace's (the Workspace group), in nav order. */
-        fun of(workspace: Boolean): List<SettingsSection> = entries.filter { (it.group == "Workspace") == workspace }
-        fun groups(workspace: Boolean): List<String> = if (workspace) listOf("Workspace") else listOf("Account", "App")
+        fun of(workspace: Boolean, admin: Boolean = false): List<SettingsSection> = groups(workspace, admin).flatMap { g -> entries.filter { it.group == g } }
+
+        /** The nav's groups; "Server" (Admin stats) only for a server admin ([admin]), in the personal settings. */
+        fun groups(workspace: Boolean, admin: Boolean = false): List<String> =
+            if (workspace) listOf("Workspace") else if (admin) listOf("Account", "App", "Server") else listOf("Account", "App")
     }
 }
 
