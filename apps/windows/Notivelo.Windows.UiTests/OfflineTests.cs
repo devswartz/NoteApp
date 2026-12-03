@@ -45,6 +45,7 @@ public class OfflineTests
         Press(h, "rail-search");
         Find(h, "search-input");
         h.Type(query);
+        Thread.Sleep(700);   // the list is rebuilt after typing: press the new row, not the one of the empty query
         Press(h, "search-command-" + id);
     }
 
@@ -84,6 +85,7 @@ public class OfflineTests
         RunCommand(h, "sync now", "app.sync");
         WaitLog(h, "sync now");
         WaitToast(h, "Synced.");
+        Thread.Sleep(3500);   // the first toast fades
         RunCommand(h, "refresh everything", "app.resync");
         WaitLog(h, "sync everything");
         WaitToast(h, "Synced.");
