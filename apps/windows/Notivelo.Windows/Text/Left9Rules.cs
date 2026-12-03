@@ -21,6 +21,8 @@ public static class Left9Rules
             new("app.feedback", "Send feedback", "General", "message-square", null, "bug idea suggestion report problem help contact"),
             new("app.sidebar", "Toggle sidebar", "General", "panel-left", null, "hide show panel"),
             new("app.theme", "Switch theme (light / dark / hybrid / system)", "General", "sun-moon", null, "dark mode appearance"),
+            new("app.sync", "Sync now", "General", "rotate-cw", null, "offline reconnect send pending changes waiting refresh"),
+            new("app.resync", "Refresh everything from the server", "General", "rotate-ccw", null, "sync reload offline resync"),
         };
         if (onPage || place == "tasks") l.Add(new("view.print", onPage ? "Print page…" : "Print this view…", onPage ? "Notes" : "General", "printer", "Ctrl+P", "pdf save paper" + (onPage ? "" : " tasks")));
         if (canEdit)

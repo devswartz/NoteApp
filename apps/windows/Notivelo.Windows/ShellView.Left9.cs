@@ -18,6 +18,14 @@ public sealed partial class ShellView
         _host.FavouritesChanged += () => _sidebar.Refresh();
     }
 
+    /// <summary>M7: "Sync now" / "Refresh everything": the result as a toast.</summary>
+    private async void SyncFromPalette(bool everything)
+    {
+        string? text;
+        try { text = await _source.SyncNow(everything); } catch (Exception e) { text = e.Message; }
+        _host.Toast(text ?? OfflineRules.SyncedText);
+    }
+
     /// <summary>A command picked in the palette (<see cref="Left9Rules.Commands"/>): the shell does what the web's command does.</summary>
     private void RunCommand(string id)
     {
@@ -27,6 +35,8 @@ public sealed partial class ShellView
             case "app.feedback": _host.OpenFeedback(); break;
             case "app.sidebar": _sidebarOpen = !_sidebarOpen; ApplySidebar(); _rail.SetSidebarOpen(_sidebarOpen); break;
             case "app.theme": SetTheme(Left9Rules.NextTheme(_theme)); break;
+            case "app.sync": SyncFromPalette(false); break;
+            case "app.resync": SyncFromPalette(true); break;
             case "view.print":
                 if (_route == AppRoute.Notes) _page.Print();
                 else if (_route == AppRoute.Tasks) PrintTasks();
