@@ -414,6 +414,10 @@ impl Core {
             store: self.store.clone(),
             forbidden: forbidden.clone(),
             sink,
+            local: self
+                .store
+                .as_ref()
+                .is_some_and(|s| crate::feed::is_local_in(s, page_id)),
         });
         let options = nv_sync::Options {
             backoff: self.backoff.lock().unwrap().clone(),
@@ -715,6 +719,12 @@ impl Core {
     /// such edits applies them to the document first. Close it when the page leaves the screen.
     /// With a store, the document is saved on this device each time it is in sync and when it
     /// closes, unless the page is locked.
+    ///
+    /// A page made offline (`is_local_node`) never connects under its local id: the server
+    /// doesn't know it (it would answer 4403). It reports `Reconnecting` (code none, reason
+    /// `nv_sync::HELD_REASON`) once and keeps its edits in the store; after
+    /// `on_ids_remapped` close it and open it again under the server's id (the remap moves the
+    /// stored copy and the edits kept until then to that id).
     pub fn open_live_page(
         &self,
         page_id: String,
@@ -722,13 +732,15 @@ impl Core {
     ) -> Result<Arc<LivePage>, CoreError> {
         self.refresh_lock_knowledge(self.page_workspace(&page_id));
         let (doc, forbidden, relay, options) = self.live_parts(&page_id, Sink::Live(listener));
-        let live = LiveDoc::start(
-            &self.api.collab_url(&page_id),
-            doc.clone(),
-            Arc::new(CoreSession(self.api.clone())),
-            relay,
-            options,
-        )?;
+        let url = self.api.collab_url(&page_id);
+        let session = Arc::new(CoreSession(self.api.clone()));
+        let live = if relay.local {
+            // Held for good: once remapped this id is stale (and would still get 4403).
+            let hold: Arc<dyn nv_sync::Hold> = Arc::new(|| true);
+            LiveDoc::start_held(&url, doc.clone(), session, relay, options, hold)?
+        } else {
+            LiveDoc::start(&url, doc.clone(), session, relay, options)?
+        };
         Ok(self.live_page(page_id, doc, forbidden, live))
     }
 
@@ -789,7 +801,8 @@ pub enum LiveEnd {
     /// `close()` was called.
     Closed,
     /// The server says this user can't open the page (any more): it was locked, deleted, or
-    /// shared away (close code 4403). Its stored copy and queued edits are deleted.
+    /// shared away (close code 4403). Its stored copy and queued edits are deleted, except for a
+    /// page made offline (`is_local_node`), whose edits are kept for when the server has it.
     NoAccess,
     /// The session couldn't be refreshed (the refresh token was rejected): sign in again.
     SignedOut,
@@ -842,6 +855,8 @@ struct Relay {
     store: Option<Arc<Store>>,
     forbidden: Arc<AtomicBool>,
     sink: Sink,
+    /// The page was made offline (its id local) when it was opened: a 4403 keeps its edits.
+    local: bool,
 }
 
 fn live_status(s: Status) -> LiveStatus {
@@ -887,6 +902,16 @@ fn sync_status(s: Status) -> Option<SyncStatus> {
     })
 }
 
+impl Relay {
+    fn is_local(&self) -> bool {
+        self.local
+            || self
+                .store
+                .as_ref()
+                .is_some_and(|s| crate::feed::is_local_in(s, &self.page_id))
+    }
+}
+
 impl nv_sync::Listener for Relay {
     fn on_status(&self, s: Status) {
         match &s {
@@ -894,6 +919,8 @@ impl nv_sync::Listener for Relay {
             Status::Synced if !self.forbidden.load(Ordering::SeqCst) => {
                 save_page(&self.store, &self.page_id, &self.doc)
             }
+            // A page made offline: the server just doesn't know its id yet. Keep everything.
+            Status::Closed { code: 4403, .. } if self.is_local() => {}
             // Access is gone (the page was locked, or moved out of reach): drop any copy.
             Status::Closed { code: 4403, .. } => {
                 self.forbidden.store(true, Ordering::SeqCst);
@@ -1245,6 +1272,7 @@ mod tests {
             store: Some(store.clone()),
             forbidden: forbidden.clone(),
             sink: Sink::Sync(Arc::new(Quiet)),
+            local: false,
         };
         let live = LivePage {
             page_id: page_id.into(),
@@ -1317,6 +1345,41 @@ mod tests {
         live.close();
         relay.on_status(Status::Synced);
         assert_eq!(store.page_doc("p1").unwrap(), None);
+    }
+
+    #[test]
+    fn a_4403_on_a_page_made_offline_keeps_its_copy_and_edits() {
+        let store = Arc::new(Store::open_in_memory().unwrap());
+        store
+            .put_tree("w1", &tree_with(&[("local-1", false)]))
+            .unwrap();
+        // Made offline: its create is still queued, so the server doesn't know the id.
+        store
+            .queue_tree_op(
+                "w1",
+                nv_store::NodeKind::Page,
+                "local-1",
+                &nv_store::TreeOp::Create {
+                    body: serde_json::json!({ "title": "Draft", "sectionId": "s1" }),
+                },
+            )
+            .unwrap();
+        let (relay, live) = page(&store, "local-1");
+        relay.on_status(Status::Synced);
+        store
+            .queue_updates("local-1", &[live.document()])
+            .unwrap()
+            .unwrap();
+        relay.on_status(Status::Closed {
+            code: 4403,
+            reason: "unknown page".into(),
+        });
+        assert!(store.page_doc("local-1").unwrap().is_some());
+        assert_eq!(store.queued_updates("local-1").unwrap().len(), 1);
+        assert!(!relay.forbidden.load(Ordering::SeqCst));
+        // Still saved afterwards.
+        relay.on_status(Status::Synced);
+        assert!(store.page_doc("local-1").unwrap().is_some());
     }
 }
 

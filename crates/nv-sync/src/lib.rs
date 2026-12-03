@@ -11,8 +11,8 @@ pub mod protocol;
 
 pub use feed::{FeedError, FeedServer, FeedSync, PushReport, SentNode, SentTask, SyncReport};
 pub use live::{
-    open_socket, AuthError, Backoff, ConnectError, Listener, LiveDoc, Options, Outbox, Session,
-    Status,
+    open_socket, AuthError, Backoff, ConnectError, Hold, Listener, LiveDoc, Options, Outbox,
+    Session, Status, HELD_REASON, HOLD_POLL,
 };
 pub use protocol::{Handled, RemoteHook, RemoteHooks, SyncDoc, SyncError, REMOTE_ORIGIN};
 pub use yrs;

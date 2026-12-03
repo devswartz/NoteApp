@@ -760,11 +760,7 @@ impl Core {
     pub fn is_local_node(&self, node_id: String) -> bool {
         self.store
             .as_ref()
-            .and_then(|s| s.tree_ops().ok())
-            .is_some_and(|ops| {
-                ops.iter()
-                    .any(|q| q.node_id == node_id && matches!(q.op, TreeOp::Create { .. }))
-            })
+            .is_some_and(|s| is_local_in(s, &node_id))
     }
 
     /// When the workspace last pulled from the feed (Unix ms), or none.
@@ -1192,4 +1188,12 @@ impl Core {
         })
         .map(|_| ())
     }
+}
+
+/// Whether the store still queues the create of `node_id` (its id is local; see `is_local_node`).
+pub(crate) fn is_local_in(store: &Store, node_id: &str) -> bool {
+    store.tree_ops().is_ok_and(|ops| {
+        ops.iter()
+            .any(|q| q.node_id == node_id && matches!(q.op, TreeOp::Create { .. }))
+    })
 }
