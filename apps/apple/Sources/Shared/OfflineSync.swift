@@ -200,6 +200,7 @@ extension Shell {
 }
 
 /// Syncs when the app comes to the front and every 45 s while it is in front (there is no push nudge from the server yet).
+/// Launch, reconnect and pull-to-refresh sync through `SessionModel.reload`.
 struct OfflineSyncDriver: ViewModifier {
     let session: SessionModel
     @Environment(\.scenePhase) private var scenePhase
