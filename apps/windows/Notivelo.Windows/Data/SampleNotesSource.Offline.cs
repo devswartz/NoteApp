@@ -8,9 +8,9 @@ public sealed partial class SampleNotesSource
 
     public int PendingChanges => _forcedOffline ? _queued : 0;
 
-    public Task<string?> SyncNow(bool everything)
+    public System.Threading.Tasks.Task<string?> SyncNow(bool everything)
     {
         Log(everything ? "sync everything" : "sync now");
-        return Task.FromResult<string?>(OfflineRules.SyncResult(_forcedOffline, PendingChanges, null));
+        return System.Threading.Tasks.Task.FromResult<string?>(OfflineRules.SyncResult(_forcedOffline, PendingChanges, null));
     }
 }
