@@ -4,6 +4,8 @@ The **core** stream owns `crates/` (except `crates/nv-editor`), `tests/corpus/`,
 and the Rust parts of CI. The overseeing session folds this file into `docs/rewrite/STATUS.md`.
 
 ## Now
+- **4403 data-loss fix merged into `rewrite/native`** (branch `rewrite/core-4403-fix` via `rewrite/merge-core-4403-fix`, merge 1396e88b, no conflicts; CI green: Rust 47186772607, Windows core 47186772650, Android core 47186772906, Windows native 47186772351, Android native 47186774754, Apple native 47186772604). A page made offline is held (not connected) until its ids are remapped, so the server's 4403 no longer deletes its stored copy and unsent edits. Additive nv-sync `LiveDoc::start_held` / `Hold`. Built and tested in CI only. No PARITY ticks. Notes: `notes/core-4403-fix.md`.
+
 - **Ink core merged into `rewrite/native`** (branch `rewrite/ink-core` via `rewrite/merge-ink-core`, no conflicts; CI green: Rust 47129342489, Windows core 47129342620, Android core 47129342647, Windows native 47129343161, Android native 47129342727, Apple native 47129342791). `nv-ink` library additions (api, select, set, transform, zkey, corpus test); not wired into the apps yet. Built and tested in CI only. No PARITY ticks. Notes: `notes/ink.md`, `../INK.md`.
 
 - **M7 uniffi merged into `rewrite/native`** (branch `rewrite/m7-uniffi` via `rewrite/merge-m7-uniffi`, no conflicts; CI green: Rust 47122941916, Windows core 47122941768, Android core 47122941800, Windows native 47122941727, Apple native 47122941758, Android native 47126837888 (rerun; the push run was cancelled by a concurrency clash)). nv-core `feed.rs`: local-first sync exposed over uniffi (additive). Built and tested in CI only. No PARITY ticks. Notes: `notes/m7-uniffi.md`.
