@@ -26,6 +26,7 @@ mod feed;
 mod files;
 mod inbox;
 pub mod ink;
+pub mod ink_model;
 mod locked;
 mod markdown_import;
 mod page_undo;
@@ -54,6 +55,7 @@ pub use ink::{
     ink_outline_ops, ink_outline_svg, ink_outline_triangles, read_ink, InkBounds, InkEraseResult,
     InkError, InkMovedStroke, InkStrokeBuilder, InkStrokeInfo,
 };
+pub use ink_model::*;
 pub use locked::*;
 pub use markdown_import::*;
 pub use quickadd::{QuickAddKind, QuickAddResult, QuickAddToken};

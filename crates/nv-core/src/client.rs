@@ -469,6 +469,7 @@ impl Core {
             closed: AtomicBool::new(false),
             live: Mutex::new(Some(live)),
             ink_undo: Mutex::new(None),
+            ink_model: Mutex::new(None),
             page_undo: Default::default(),
             presence: Default::default(),
         })
@@ -939,6 +940,8 @@ pub struct LivePage {
     live: Mutex<Option<LiveDoc>>,
     /// Ink undo (see `ink.rs`), made at the first ink edit.
     pub(crate) ink_undo: Mutex<Option<nv_model::yrs::undo::UndoManager<u64>>>,
+    /// The ink model and its observer (`ink_model.rs`), made at the first `ink_model()`.
+    pub(crate) ink_model: Mutex<Option<crate::ink_model::ModelHold>>,
     /// Page-level undo: the shared stamp counter and the live text sessions (`page_undo.rs`).
     pub(crate) page_undo: crate::page_undo::PageUndo,
     /// What this client shows the others (see `announce_presence`, `set_local_cursor`).
@@ -1256,6 +1259,7 @@ mod tests {
             closed: AtomicBool::new(true),
             live: Mutex::new(None),
             ink_undo: Mutex::new(None),
+            ink_model: Mutex::new(None),
             page_undo: Default::default(),
             presence: Default::default(),
         };
