@@ -4,6 +4,8 @@ The **core** stream owns `crates/` (except `crates/nv-editor`), `tests/corpus/`,
 and the Rust parts of CI. The overseeing session folds this file into `docs/rewrite/STATUS.md`.
 
 ## Now
+- **Ink core merged into `rewrite/native`** (branch `rewrite/ink-core` via `rewrite/merge-ink-core`, no conflicts; CI green: Rust 47129342489, Windows core 47129342620, Android core 47129342647, Windows native 47129343161, Android native 47129342727, Apple native 47129342791). `nv-ink` library additions (api, select, set, transform, zkey, corpus test); not wired into the apps yet. Built and tested in CI only. No PARITY ticks. Notes: `notes/ink.md`, `../INK.md`.
+
 - **M7 uniffi merged into `rewrite/native`** (branch `rewrite/m7-uniffi` via `rewrite/merge-m7-uniffi`, no conflicts; CI green: Rust 47122941916, Windows core 47122941768, Android core 47122941800, Windows native 47122941727, Apple native 47122941758, Android native 47126837888 (rerun; the push run was cancelled by a concurrency clash)). nv-core `feed.rs`: local-first sync exposed over uniffi (additive). Built and tested in CI only. No PARITY ticks. Notes: `notes/m7-uniffi.md`.
 
 - **M7 client core merged into `rewrite/native`** (branch `rewrite/m7-client-core` via `rewrite/merge-m7-client-core`, merge f6ba2564; CI green: Rust 47106976713, Android core 47106976719, Windows core 47106976618, Android native 47106976674, Windows native 47106976738, Apple native 47106976601). nv-store schema 4 (change-feed cursor, tree-op queue) and nv-sync feed client, built and tested in Rust only; not wired into nv-core or the apps yet. No PARITY ticks. Notes: `notes/m7-client-core.md`.
