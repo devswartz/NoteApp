@@ -22,6 +22,7 @@ mod boxes;
 mod client;
 mod content;
 mod editor_session;
+mod feed;
 mod files;
 mod inbox;
 pub mod ink;
@@ -46,6 +47,7 @@ pub use boxes::*;
 pub use client::*;
 pub use content::*;
 pub use editor_session::*;
+pub use feed::{IdRemap, PendingChanges, QueuedTreeChange, SyncListener, SyncSummary};
 pub use files::*;
 pub use inbox::*;
 pub use ink::{

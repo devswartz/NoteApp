@@ -154,6 +154,11 @@ impl Core {
             None => store.tree_workspaces().unwrap_or_default(),
         };
         for w in workspaces {
+            // Queued offline tree changes would be wiped by a full replace: the next
+            // `sync_workspace` brings the server's state in through the feed instead.
+            if self.tree_ops_queued(Some(&w)) {
+                continue;
+            }
             if let Ok(t) = self.api.tree(&w) {
                 let _ = store.put_tree(&w, &t);
             }
