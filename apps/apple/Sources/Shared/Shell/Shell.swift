@@ -521,6 +521,8 @@ struct AppShell: View {
         .modifier(MacAutoLock(session: session))
         #endif
         .modifier(ShellRouting(shell: shell, session: session))
+        // Local-first sync (M7): to the front and every 45 s while in front (`OfflineSync.swift`).
+        .modifier(OfflineSyncDriver(session: session))
     }
 
     /// The iPad's and the Mac's layout: ribbon across the top, then rail, sidebar and the main area.

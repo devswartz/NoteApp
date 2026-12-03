@@ -61,6 +61,8 @@ struct PageScreen: View {
             if ready, let live { TemplatesModel.shared.consume(pageId: pageId, host: live, session, shell) }
         }
         .onChange(of: session.locksOpen) { _, open in locksChanged(open) }
+        // A page whose row arrives after the page was shown (a link, an id the sync just replaced): open it then.
+        .onChange(of: meta != nil) { _, known in if known, live == nil { openPage() } }
         // While a locked page is open, ask the server about once a minute so it stays unlocked.
         .task(id: session.locksOpen && meta?.locked == true) {
             guard session.locksOpen, meta?.locked == true else { return }
@@ -172,6 +174,7 @@ struct PageScreen: View {
         case .connecting: return "Connecting…"
         case .offline: return "Offline"
         case .ended: return "Offline"
+        case .waiting: return session.isOffline ? "Offline" : "Connecting…"
         }
     }
 
@@ -237,8 +240,10 @@ struct PageScreen: View {
             notFound(palette)
         } else if let live, case .ended = live.state {
             notFound(palette)
+        } else if let live, live.state == .waiting {
+            message("Not synced yet", "This page was made offline. You can write on it once it has synced.", palette)
         } else if let live, case let .offline(text) = live.state {
-            message("Offline", "\(text)\nTrying again…", palette)
+            message("Offline", (text.isEmpty ? "This page hasn’t been opened on this device yet." : text) + "\nTrying again…", palette)
         } else {
             // `.page-loading`: an empty page until the document is there.
             Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
