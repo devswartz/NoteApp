@@ -5,6 +5,8 @@ id stream status
 Progress, requests and handover for the **android** workstream (`apps/android-native/`, `.github/workflows/android-native.yml`). `apps/mobile/android` is today's Capacitor app and is not touched.
 
 ## Now
+- **Admin stats merged into `rewrite/native`** (branch `rewrite/admin-stats` via `rewrite/merge-admin-stats`, CI green: Rust 47102505730, Android native 47102507267, Windows native 47102513302, Apple native 47102505728 push build). Android. Server admins see an "Admin stats" entry in Settings (`isServerAdmin`/`serverAdminStats` core calls). Built and unit-tested in CI only; not tried against a real server or on a device. PARITY row 204 ticked. Notes: `notes/admin-stats.md`.
+
 
 - **Merged `rewrite/android-b6` into rewrite/native (2026-12-02)**: Trash page opens read-only with Restore, live collaboration (presence avatars, "On this page now", remote carets in the edited box), Follow a collaborator, save state indicator. Merge commit 0ff3b385 (clean, no conflicts). Android CI run 46876720266. Nothing run on a device; two people on one page not tried. PARITY Android column ticked on rows 49, 54, 55, 56. Details: `docs/rewrite/status/notes/android-b6.md`.
 - **Merged `rewrite/android-b5-system` into rewrite/native (2026-12-02)**: tasks cached for offline reading and shown at once, local task reminders (AlarmManager, Snooze 10 min / 1 hour / Tomorrow), home-screen Today widget, due-today badge (quiet notification), share target (Add as task / Save as note). Full CI run 46814931870 green. Not tried on a device (alarm timing under Doze, launcher badge, widget). Details in `status/notes/android-b5-system.md`.

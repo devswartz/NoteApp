@@ -4,6 +4,8 @@ The **core** stream owns `crates/` (except `crates/nv-editor`), `tests/corpus/`,
 and the Rust parts of CI. The overseeing session folds this file into `docs/rewrite/STATUS.md`.
 
 ## Now
+- **Admin stats merged into `rewrite/native`** (branch `rewrite/admin-stats` via `rewrite/merge-admin-stats`, CI green: Rust 47102505730, Android native 47102507267, Windows native 47102513302, Apple native 47102505728 push build). Core: new `admin_stats.rs`. Server admins see an "Admin stats" entry in Settings (`isServerAdmin`/`serverAdminStats` core calls). Built and unit-tested in CI only; not tried against a real server or on a device. PARITY row 204 ticked. Notes: `notes/admin-stats.md`.
+
 
 - **Line picks and block moves are done on `rewrite/core-blockmove`** (cut from `rewrite/native` f3d53ecb, not merged; touches `crates/nv-editor` at the manager's request): Word-style multi-selection of lines, and taking a block with its nested lines out of one box and putting it into another, on `EditorSession`; contract in `docs/rewrite/status/notes/blockmove-core.md` (for apple-left9 / windows-left10).
 

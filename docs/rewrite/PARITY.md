@@ -201,7 +201,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Invite by email; copy, resend, revoke pending invites; invite link shown | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `MembersPanel.tsx`, `InvitePage.tsx` |
 | Roles: owner, admin, member, viewer; change role, remove member | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
 | Access changes take effect immediately (open pages too) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | server-driven; Android (b5-accounts): half, role change and removal re-read the list; open page shows no access |
-| Admin stats (server admins) | ○ | ○ | ○ | ○ | ○ | ● | `/admin/me`, `/admin/stats` *(verify where shown)* |
+| Admin stats (server admins) | ○ ✓ | ○ ✓ | ○ ✓ | ○ ✓ | ○ ✓ | ● | `/admin/me`, `/admin/stats` *(verify where shown)* |
 
 ## 10. Search
 
