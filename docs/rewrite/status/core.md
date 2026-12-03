@@ -4,6 +4,8 @@ The **core** stream owns `crates/` (except `crates/nv-editor`), `tests/corpus/`,
 and the Rust parts of CI. The overseeing session folds this file into `docs/rewrite/STATUS.md`.
 
 ## Now
+- **M7 uniffi merged into `rewrite/native`** (branch `rewrite/m7-uniffi` via `rewrite/merge-m7-uniffi`, no conflicts; CI green: Rust 47122941916, Windows core 47122941768, Android core 47122941800, Windows native 47122941727, Apple native 47122941758, Android native 47126837888 (rerun; the push run was cancelled by a concurrency clash)). nv-core `feed.rs`: local-first sync exposed over uniffi (additive). Built and tested in CI only. No PARITY ticks. Notes: `notes/m7-uniffi.md`.
+
 - **M7 client core merged into `rewrite/native`** (branch `rewrite/m7-client-core` via `rewrite/merge-m7-client-core`, merge f6ba2564; CI green: Rust 47106976713, Android core 47106976719, Windows core 47106976618, Android native 47106976674, Windows native 47106976738, Apple native 47106976601). nv-store schema 4 (change-feed cursor, tree-op queue) and nv-sync feed client, built and tested in Rust only; not wired into nv-core or the apps yet. No PARITY ticks. Notes: `notes/m7-client-core.md`.
 
 - **Admin stats merged into `rewrite/native`** (branch `rewrite/admin-stats` via `rewrite/merge-admin-stats`, CI green: Rust 47102505730, Android native 47102507267, Windows native 47102513302, Apple native 47102505728 push build). Core: new `admin_stats.rs`. Server admins see an "Admin stats" entry in Settings (`isServerAdmin`/`serverAdminStats` core calls). Built and unit-tested in CI only; not tried against a real server or on a device. PARITY row 204 ticked. Notes: `notes/admin-stats.md`.
