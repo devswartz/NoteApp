@@ -8,6 +8,11 @@
 // Xcode-managed development profiles ("iOS Team Provisioning Profile…") left behind by them. Everything else is kept: your own
 // Mac's "Apple Development: Your Name" certificate, distribution certificates, profiles that are still valid. It logs ids and
 // display names, never keys. Failures here never fail the build (the build may still work), they only warn.
+//
+// Exempt: the ONE development certificate CI reuses (.github/workflows/apple-dev-cert.yml). Apple names it "Created via API" too,
+// so it is spared by certificate id or serial number, never by name: APPLE_DEV_CERTIFICATE_SERIAL (repository variable, "<id>
+// <serial>") and DEV_CERT_SERIAL (set by the workflows' import step from the imported .p12). Both may list several values,
+// separated by spaces or commas.
 import { createSign } from 'node:crypto';
 
 const { ASC_KEY_P8, ASC_KEY_ID, ASC_ISSUER_ID } = process.env;
@@ -44,10 +49,19 @@ async function all(path) {
   return out;
 }
 
+const norm = (v) => String(v ?? '').trim().toUpperCase().replace(/^0+/, '');
+const keep = new Set(
+  `${process.env.APPLE_DEV_CERTIFICATE_SERIAL ?? ''} ${process.env.DEV_CERT_SERIAL ?? ''}`.split(/[\s,]+/).map(norm).filter(Boolean),
+);
+const kept = (c) => keep.has(norm(c.id)) || keep.has(norm(c.attributes.serialNumber));
+
 try {
   const certs = await all('/v1/certificates?filter[certificateType]=DEVELOPMENT,IOS_DEVELOPMENT');
-  const ours = certs.filter((c) => /created via api/i.test(`${c.attributes.name ?? ''} ${c.attributes.displayName ?? ''}`));
-  console.log(`${certs.length} development certificate(s) in the account; ${ours.length} "Created via API"; keeping ${certs.length - ours.length}.`);
+  const viaApi = certs.filter((c) => /created via api/i.test(`${c.attributes.name ?? ''} ${c.attributes.displayName ?? ''}`));
+  const spared = viaApi.filter(kept);
+  const ours = viaApi.filter((c) => !kept(c));
+  for (const c of spared) console.log(`keeping certificate ${c.id}: the reusable CI development certificate (allow-listed)`);
+  console.log(`${certs.length} development certificate(s) in the account; ${ours.length} "Created via API" to revoke; keeping ${certs.length - ours.length}.`);
   for (const c of ours) {
     console.log(`${dry ? 'would revoke' : 'revoking'} certificate ${c.id}: ${c.attributes.displayName ?? c.attributes.name} (expires ${c.attributes.expirationDate ?? '?'})`);
     if (!dry) await api('DELETE', `/v1/certificates/${c.id}`);

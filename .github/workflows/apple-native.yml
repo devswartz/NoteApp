@@ -112,6 +112,49 @@ jobs:
           path: ${{ runner.temp }}/notivelo-mac.zip
           retention-days: 14
 
+      # Reuse ONE development certificate instead of letting Xcode create a new "Created via API" one on every run
+      # (docs/audit/certificate-creation.md). Optional secrets: APPLE_DEV_CERTIFICATE (base64 .p12 of an "Apple Development"
+      # certificate made by apple-dev-cert.yml or on a Mac) and APPLE_DEV_CERTIFICATE_PASSWORD. Without them nothing changes: Xcode creates a
+      # certificate and the revoke steps remove it afterwards. Xcode reuses a valid development certificate whose private key is
+      # in the keychain, so the archives (iOS and Mac) then create none.
+      - name: Import the reusable development certificate
+        if: env.HAS_ASC == 'true' && env.UPLOAD == 'true'
+        env:
+          APPLE_DEV_CERTIFICATE: ${{ secrets.APPLE_DEV_CERTIFICATE }}
+          APPLE_DEV_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_DEV_CERTIFICATE_PASSWORD }}
+        run: |
+          if [ -z "$APPLE_DEV_CERTIFICATE" ]; then
+            echo "::warning::APPLE_DEV_CERTIFICATE is not set, so Xcode will create a new development certificate on this run (removed again by the revoke step). See docs/audit/certificate-creation.md."
+            exit 0
+          fi
+          KEYCHAIN="$RUNNER_TEMP/devcert.keychain"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          echo "$APPLE_DEV_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/devcert.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/devcert.p12" -k "$KEYCHAIN" -P "$APPLE_DEV_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          rm -f "$RUNNER_TEMP/devcert.p12"
+          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" | grep -E '"(Apple Development|Mac Development|iPhone Developer): ' | head -1 | sed -E 's/.*"(.*)"/\1/')"
+          if [ -z "$IDENTITY" ]; then
+            echo "::warning::No valid development identity in APPLE_DEV_CERTIFICATE; not using it."
+            security delete-keychain "$KEYCHAIN" || true
+            exit 0
+          fi
+          # The revoke steps delete every "Created via API" certificate, and the one apple-dev-cert.yml makes is named that too. They
+          # spare it by serial: vars.APPLE_DEV_CERTIFICATE_SERIAL, and DEV_CERT_SERIAL here, read from the imported certificate.
+          SERIAL="$(security find-certificate -c "$IDENTITY" -p "$KEYCHAIN" | openssl x509 -noout -serial | sed 's/^serial=//')"
+          if [ -z "$SERIAL" ]; then
+            echo "::warning::Could not read the serial of the imported certificate, so the revoke steps could delete it. Not using it."
+            security delete-keychain "$KEYCHAIN" || true
+            exit 0
+          fi
+          echo "DEV_CERT_SERIAL=$SERIAL" >> "$GITHUB_ENV"
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          echo "DEV_KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+          echo "::notice::Reusing the imported development certificate ($IDENTITY); Xcode will not create one."
+
       # Same certificate housekeeping as mobile.yml (scripts/ios-revoke-ci-certs.mjs, docs/IOS-SIGNING.md).
       - name: Revoke leftover CI development certificates
         if: env.HAS_ASC == 'true' && env.UPLOAD == 'true'
@@ -119,6 +162,7 @@ jobs:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          APPLE_DEV_CERTIFICATE_SERIAL: ${{ vars.APPLE_DEV_CERTIFICATE_SERIAL }}
         run: node scripts/ios-revoke-ci-certs.mjs
 
       - name: Archive and upload to TestFlight
@@ -234,7 +278,12 @@ jobs:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          APPLE_DEV_CERTIFICATE_SERIAL: ${{ vars.APPLE_DEV_CERTIFICATE_SERIAL }}
         run: node scripts/ios-revoke-ci-certs.mjs
+
+      - name: Remove the development certificate keychain
+        if: always() && env.DEV_KEYCHAIN != ''
+        run: security delete-keychain "$DEV_KEYCHAIN" || true
 
       # Read-only: Apple's processing state of the latest uploads (did earlier 1.99.x builds go through?).
       - name: Recent TestFlight builds
