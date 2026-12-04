@@ -224,7 +224,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Feature | iPad | iPhone | Mac | Windows | Android | Web | Notes |
 |---|---|---|---|---|---|---|---|
 | Opens offline from a cold start | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | bundled web app; service worker on web |
-| Opened pages editable offline, sync on reconnect | ● ✓ | ● ✓ | ● ✓ | ● | ● ✓ | ● | `pageCache.ts`, `offlineCache.ts`; Android (offline-android): tree and task changes queue offline and send on reconnect, pages made offline stay editable (CI only); Apple (offline-apple): built, CI-compiled; core M7 sync, stored copy seeded by the app, pages made offline open after their first sync |
+| Opened pages editable offline, sync on reconnect | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `pageCache.ts`, `offlineCache.ts`; Android (offline-android): tree and task changes queue offline and send on reconnect, pages made offline stay editable (CI only); Apple (offline-apple): built, CI-compiled; core M7 sync, stored copy seeded by the app, pages made offline open after their first sync; Windows (offline-windows): OpenLivePage + stored copy, 45 s sync timer, queued tree writes (CI only) |
 | Tree and tasks cached for offline reading | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `store/cache.ts` |
 
 ## 13. Import and export
