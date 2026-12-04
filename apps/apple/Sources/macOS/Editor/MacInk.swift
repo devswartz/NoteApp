@@ -31,8 +31,8 @@ final class MacInkView: NSView {
     var moving: Set<String> = [] {
         didSet { if moving != oldValue { needsDisplay = true } }
     }
-    var shift = CGSize.zero {
-        didSet { if shift != oldValue { needsDisplay = true } }
+    var xform = CGAffineTransform.identity {
+        didSet { if xform != oldValue { needsDisplay = true } }
     }
     /// Where the view sorts among the surface's subviews (the boxes sort by z; these go to the ends).
     var sortKey: Double { under ? -Double.infinity : Double.greatestFiniteMagnitude }
@@ -86,7 +86,7 @@ final class MacInkView: NSView {
         ctx.translateBy(x: origin.x, y: origin.y)
         for item in items {
             ctx.saveGState()
-            if moving.contains(item.id) { ctx.translateBy(x: shift.width, y: shift.height) }
+            if moving.contains(item.id) { ctx.concatenate(xform) }
             let color = InkGeometry.color(item.color, dark: dark)
             ctx.addPath(item.path)
             ctx.setFillColor(dimmed.contains(item.id) ? (color.copy(alpha: color.alpha * 0.25) ?? color) : color)
@@ -126,11 +126,18 @@ final class MacInkInput: NSView {
     var guide: CGPath? {
         didSet { needsDisplay = true }
     }
+    var handles: [CGPoint] = [] {
+        didSet { needsDisplay = true }
+    }
+    /// Handle dot radius (page points): constant on screen at any zoom.
+    var handleRadius: CGFloat = 5 {
+        didSet { if handleRadius != oldValue { needsDisplay = true } }
+    }
     var selection: CGRect? {
         didSet { needsDisplay = true }
     }
-    var shift = CGSize.zero {
-        didSet { if shift != oldValue { needsDisplay = true } }
+    var xform = CGAffineTransform.identity {
+        didSet { if xform != oldValue { needsDisplay = true } }
     }
     var sortKey: Double { .infinity }
 
@@ -159,8 +166,9 @@ final class MacInkInput: NSView {
         ctx.translateBy(x: origin.x, y: origin.y)
         let c = accent.cgColor
         if let selection {
-            let frame = CGPath(roundedRect: selection.insetBy(dx: -4, dy: -4).offsetBy(dx: shift.width, dy: shift.height),
-                               cornerWidth: 4, cornerHeight: 4, transform: nil)
+            ctx.saveGState()
+            ctx.concatenate(xform)
+            let frame = CGPath(roundedRect: selection, cornerWidth: 2, cornerHeight: 2, transform: nil)
             ctx.addPath(frame)
             ctx.setFillColor(c.copy(alpha: 0.06) ?? c)
             ctx.fillPath()
@@ -169,6 +177,15 @@ final class MacInkInput: NSView {
             ctx.setLineWidth(1.5)
             ctx.setLineDash(phase: 0, lengths: [5, 4])
             ctx.strokePath()
+            ctx.setLineDash(phase: 0, lengths: [])
+            for h in handles {
+                let dot = CGRect(x: h.x - handleRadius, y: h.y - handleRadius, width: handleRadius * 2, height: handleRadius * 2)
+                ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+                ctx.fillEllipse(in: dot)
+                ctx.setStrokeColor(c)
+                ctx.strokeEllipse(in: dot)
+            }
+            ctx.restoreGState()
         }
         if let live {
             ctx.addPath(live.path)
@@ -197,6 +214,8 @@ final class MacInkController: InkSessionView {
     let session = InkSession()
     private let tool = InkTool.shared
     private var token: NSObjectProtocol?
+    /// The page's zoom (1 = actual size), for the selection handles' size; the canvas sets it.
+    var zoom: () -> CGFloat = { 1 }
     /// A pen tool was chosen: no box is being edited then.
     var onInking: (() -> Void)?
 
@@ -212,6 +231,7 @@ final class MacInkController: InkSessionView {
 
     init() {
         session.view = self
+        session.zoom = { [weak self] in self?.zoom() ?? 1 }
         input.onDown = { [weak self] p, ms in self?.session.begin(p, samples: InkSession.sample(p, ms: ms), pen: false) }
         input.onDrag = { [weak self] p, ms in self?.session.move([p], samples: InkSession.sample(p, ms: ms)) }
         input.onUp = { [weak self] in self?.session.end([], samples: []) }
@@ -275,11 +295,13 @@ final class MacInkController: InkSessionView {
 
     func inkGuide(_ path: CGPath?) { input.guide = path }
 
-    func inkSelection(_ rect: CGRect?) {
+    func inkSelection(_ rect: CGRect?, handles: [CGPoint]) {
+        input.handleRadius = 5 / max(zoom(), 0.05)
+        input.handles = rect == nil ? [] : handles
         input.selection = rect
-        input.shift = .zero
-        under.shift = .zero
-        over.shift = .zero
+        input.xform = .identity
+        under.xform = .identity
+        over.xform = .identity
     }
 
     func inkDim(_ ids: Set<String>) {
@@ -287,12 +309,11 @@ final class MacInkController: InkSessionView {
         over.dimmed = ids
     }
 
-    func inkTranslate(_ ids: Set<String>, dx: CGFloat, dy: CGFloat) {
-        let shift = CGSize(width: dx, height: dy)
+    func inkTransform(_ ids: Set<String>, _ t: CGAffineTransform) {
         under.moving = ids
         over.moving = ids
-        under.shift = shift
-        over.shift = shift
-        input.shift = shift
+        under.xform = t
+        over.xform = t
+        input.xform = ids.isEmpty ? .identity : t
     }
 }

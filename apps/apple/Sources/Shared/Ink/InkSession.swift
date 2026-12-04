@@ -62,12 +62,12 @@ protocol InkSessionView: AnyObject {
     func inkLive(_ path: CGPath?, color: UInt32)
     /// The eraser's disc or the lasso's loop (nil clears).
     func inkGuide(_ path: CGPath?)
-    /// The frame round the strokes the lasso holds (nil: none).
-    func inkSelection(_ rect: CGRect?)
+    /// The frame round the strokes the lasso holds (nil: none) and where its resize and rotate handles go (page points).
+    func inkSelection(_ rect: CGRect?, handles: [CGPoint])
     /// Strokes the whole-stroke eraser would take, drawn faint (empty: all normal).
     func inkDim(_ ids: Set<String>)
-    /// While the selection is dragged: the strokes and the frame follow by (dx, dy); (0, 0) puts them back.
-    func inkTranslate(_ ids: Set<String>, dx: CGFloat, dy: CGFloat)
+    /// While the selection is dragged, resized or turned: the strokes, the frame and its handles follow `t` (page points); the identity puts them back.
+    func inkTransform(_ ids: Set<String>, _ t: CGAffineTransform)
 }
 
 /// A page's ink drawing, the part that doesn't depend on UIKit or AppKit: the pen, highlighter, both erasers and the lasso
@@ -81,7 +81,14 @@ final class InkSession {
         case erase(track: [Float], hits: Set<String>, partial: Bool)
         case lasso(polygon: [CGPoint])
         case move(start: CGPoint, dx: CGFloat, dy: CGFloat)
+        /// A resize or rotate handle of the selection frame is dragged; `matrix` is core's `inkDragMatrix` (a b c d e f).
+        case transform(handle: UInt8, start: CGPoint, frame: InkRect, matrix: [Float])
     }
+
+    /// The page's zoom (1 = actual size): the selection handles keep their size on screen. The canvas sets it.
+    var zoom: () -> CGFloat = { 1 }
+    /// How near (screen points) a touch must be to grab a handle.
+    private static let handleReach: Float = 18
 
     weak var view: InkSessionView?
     weak var host: PageEditHost? {
@@ -184,7 +191,11 @@ final class InkSession {
             gesture = .erase(track: [Float(p.x), Float(p.y)], hits: [], partial: tool.kind == .partialEraser)
             eraseMoved(to: [p])
         case .lasso:
-            if !selected.isEmpty, selectionRect().insetBy(dx: -12, dy: -12).contains(p) {
+            if !selected.isEmpty, let frame = selectionFrame(),
+               let handle = inkHandleAt(frame: frame, x: Float(p.x), y: Float(p.y), reach: Self.handleReach, zoom: Float(max(zoom(), 0.05))),
+               handle <= 8 {
+                gesture = .transform(handle: handle, start: p, frame: frame, matrix: [])
+            } else if !selected.isEmpty, selectionRect().insetBy(dx: -12, dy: -12).contains(p) {
                 gesture = .move(start: p, dx: 0, dy: 0)
             } else {
                 setSelection([])
@@ -216,8 +227,19 @@ final class InkSession {
             guard let p = points.last else { return }
             let dx = p.x - start.x, dy = p.y - start.y
             gesture = .move(start: start, dx: dx, dy: dy)
-            view?.inkTranslate(selected, dx: dx, dy: dy)
+            view?.inkTransform(selected, CGAffineTransform(translationX: dx, y: dy))
+        case let .transform(handle, start, frame, _):
+            guard let p = points.last else { return }
+            let m = inkDragMatrix(frame: frame, handle: handle, x0: Float(start.x), y0: Float(start.y), x1: Float(p.x), y1: Float(p.y), keepAspect: true)
+            guard m.count == 6 else { return }
+            gesture = .transform(handle: handle, start: start, frame: frame, matrix: m)
+            view?.inkTransform(selected, Self.affine(m))
         }
+    }
+
+    /// core's matrix (a b c d e f) as a CGAffineTransform.
+    private static func affine(_ m: [Float]) -> CGAffineTransform {
+        CGAffineTransform(a: CGFloat(m[0]), b: CGFloat(m[1]), c: CGFloat(m[2]), d: CGFloat(m[3]), tx: CGFloat(m[4]), ty: CGFloat(m[5]))
     }
 
     /// The pointer lifted: one core call for the whole gesture.
@@ -236,6 +258,8 @@ final class InkSession {
             lassoEnded(polygon + points)
         case let .move(_, dx, dy):
             moveEnded(dx, dy)
+        case let .transform(_, _, _, matrix):
+            transformEnded(matrix)
         }
     }
 
@@ -244,7 +268,7 @@ final class InkSession {
         gesture = nil
         clearLive()
         view?.inkDim([])
-        view?.inkTranslate(selected, dx: 0, dy: 0)
+        view?.inkTransform(selected, .identity)
     }
 
     // MARK: Drawing a stroke
@@ -382,25 +406,105 @@ final class InkSession {
         return rect
     }
 
+    /// The frame round the selection as core's `InkRect` (what the handle calls take).
+    private func selectionFrame() -> InkRect? {
+        let r = selectionRect()
+        guard !selected.isEmpty, !r.isNull else { return nil }
+        return InkRect(minX: Float(r.minX), minY: Float(r.minY), maxX: Float(r.maxX), maxY: Float(r.maxY))
+    }
+
+    /// Where the eight resize handles and the rotate handle go (core's `inkHandlePosition`).
+    private func handlePoints(_ frame: InkRect) -> [CGPoint] {
+        let z = Float(max(zoom(), 0.05))
+        return (UInt8(0)...8).compactMap { h in
+            let xy = inkHandlePosition(frame: frame, handle: h, zoom: z)
+            return xy.count == 2 ? CGPoint(x: CGFloat(xy[0]), y: CGFloat(xy[1])) : nil
+        }
+    }
+
     private func setSelection(_ ids: Set<String>) {
         selected = ids
         let rect = selectionRect()
-        view?.inkSelection(ids.isEmpty || rect.isNull ? nil : rect)
-        tool.setSelectionCount(ids.count)
+        let shown = !(ids.isEmpty || rect.isNull)
+        let frame = shown ? selectionFrame() : nil
+        view?.inkSelection(shown ? rect : nil, handles: frame.map(handlePoints) ?? [])
+        let infos = ids.compactMap { strokes[$0] }
+        tool.setSelectionCount(ids.count, highlighter: !infos.isEmpty && infos.allSatisfy { $0.tool == 1 })
         tool.deleteSelection = ids.isEmpty ? nil : { [weak self] in self?.deleteSelected() }
+        tool.selectionAction = ids.isEmpty ? nil : { [weak self] in self?.selectionAction($0) }
+    }
+
+    /// The ink bar's selection buttons.
+    private func selectionAction(_ action: InkTool.SelectionAction) {
+        let ids = Array(selected)
+        guard !ids.isEmpty else { return }
+        switch action {
+        case let .color(c):
+            // The palette on show is the highlighters' or the pens'; only strokes of that tool change.
+            let hl: UInt8 = tool.selectionHighlighter ? 1 : 0
+            let mine = ids.filter { (strokes[$0]?.tool == 1 ? 1 : 0) == hl }
+            guard !mine.isEmpty else { return }
+            modelEdit("change the colour") { $0.restyle(ids: mine, color: c, width: nil) }
+        case let .width(w):
+            let hl: UInt8 = tool.selectionHighlighter ? 1 : 0
+            let mine = ids.filter { (strokes[$0]?.tool == 1 ? 1 : 0) == hl }
+            guard !mine.isEmpty else { return }
+            modelEdit("change the width") { $0.restyle(ids: mine, color: nil, width: w) }
+        case .duplicate:
+            modelEdit("duplicate") { $0.duplicate(ids: ids, dx: 16, dy: 16) }
+        case .bringToFront:
+            modelEdit("bring to front") { $0.bringToFront(ids: ids) }
+        case .sendToBack:
+            modelEdit("send to back") { $0.sendToBack(ids: ids) }
+        }
+    }
+
+    /// One edit of the page's ink through core's model: the model returns the `InkEdit`, `commitInkEdit` writes it (one
+    /// transaction, one undo step). The strokes it made have new ids; the selection follows them.
+    private func modelEdit(_ what: String, _ make: @escaping (InkPageModel) throws -> InkEdit) {
+        guard host != nil else { return }
+        let slot = InkSlot<[String]>()
+        write(what, { page in
+            let edit = try make(page.inkModel())
+            guard !edit.removed.isEmpty || !edit.added.isEmpty else { return }
+            _ = try page.commitInkEdit(edit: edit)
+            slot.value = edit.added.map(\.id)
+        }) { [weak self] ok in
+            guard let self else { return }
+            if !ok {
+                self.view?.inkTransform(self.selected, .identity)
+                return
+            }
+            let following = Set(slot.value ?? [])
+            self.reload { [weak self] in
+                guard let self else { return }
+                self.view?.inkTransform([], .identity)
+                self.setSelection(following.filter { self.strokes[$0] != nil })
+            }
+        }
+    }
+
+    /// A handle was let go: the dragged matrix is applied to the selected strokes (`InkPageModel.transform`).
+    private func transformEnded(_ matrix: [Float]) {
+        guard host != nil, matrix.count == 6, !selected.isEmpty else {
+            view?.inkTransform(selected, .identity)
+            return
+        }
+        let ids = Array(selected)
+        modelEdit("resize") { try $0.transform(ids: ids, matrix: matrix, scaleWidth: false) }
     }
 
     /// Clear the lasso's selection (the page went read-only, the tool changed).
     func clearSelection() { setSelection([]) }
 
     private func moveEnded(_ dx: CGFloat, _ dy: CGFloat) {
-        guard host != nil, hypot(dx, dy) >= 1, !selected.isEmpty else { view?.inkTranslate(selected, dx: 0, dy: 0); return }
+        guard host != nil, hypot(dx, dy) >= 1, !selected.isEmpty else { view?.inkTransform(selected, .identity); return }
         let ids = Array(selected)
         let slot = InkSlot<[InkMovedStroke]>()
         write("move", { page in slot.value = try page.moveInkStrokes(ids: ids, dx: Float(dx), dy: Float(dy)) }) { [weak self] ok in
             guard let self else { return }
             if !ok {
-                self.view?.inkTranslate(self.selected, dx: 0, dy: 0)
+                self.view?.inkTransform(self.selected, .identity)
                 return
             }
             // The moved strokes have new ids: the selection follows them.
