@@ -214,6 +214,7 @@ internal sealed partial class CoreNotesSource
         {
             if (_state == PageState.Locked && _openId is not null) { _state = PageState.Connecting; _attempts = 0; _info = null; StartOpen(); }
             KeepAlive();
+            _ = SyncNow(true);   // unlocking changes the task list's redaction without a feed entry (m7-uniffi.md item 7)
             return Task.CompletedTask;
         });
         return err;
@@ -241,6 +242,7 @@ internal sealed partial class CoreNotesSource
     {
         var err = await Lock(c => { c.LockLockedNotes(); return null; });
         if (err is null && _openId is { } id && IsLockedPage(id)) LockLapsed();
+        if (err is null) _ = SyncNow(true);   // relocking: the same (item 7)
         return err;
     }
 

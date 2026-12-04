@@ -159,6 +159,10 @@ internal sealed partial class PageView : ThemedControl
         p.Children.Add(new Icon(off ? "cloud-off" : st == SaveState.Saving ? "loader-circle" : "check", 14, off ? B("Warn") : B("Text2")));
         p.Children.Add(Ui.Text(text, 12, off ? B("Warn") : B("Text2")));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(p, text);
+        // M7: what is still on this device only
+        var tip = OfflineRules.WaitingTip(off, _source.PendingChanges);
+        ToolTipService.SetToolTip(p, tip);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(p, tip ?? "");
     }
 
     private async void PollSave()

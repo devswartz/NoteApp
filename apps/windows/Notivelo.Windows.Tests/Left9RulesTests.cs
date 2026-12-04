@@ -22,7 +22,7 @@ public class Left9RulesTests
     }
 
     [Theory]
-    [InlineData("", 19)]
+    [InlineData("", 21)]   // + Sync now, Refresh everything (M7)
     [InlineData("calendar", 1)]
     [InlineData("go to cal", 1)]
     [InlineData("dark mode", 1)]

@@ -147,6 +147,12 @@ public interface INotesSource
     Task<PageToolResult<NotebookSharesInfo>> SetNotebookShares(string notebookId, IReadOnlyList<string> userIds) => Task.FromResult(PageToolResult<NotebookSharesInfo>.Fail("Not available."));
     /// <summary>The connection is down (a page that cannot connect, a failed load): the page's top bar says "Offline" and, after 30 s, the offline pill shows.</summary>
     bool IsOffline => false;
+    /// <summary>M7: changes made on this device the server doesn't have yet (tree, tasks, page edits); the offline pill and the save status say how many.</summary>
+    int PendingChanges => 0;
+    /// <summary>M7: send what is queued and pull the change feed now (<paramref name="everything"/>: a full refetch). A sentence for a toast, or null.</summary>
+    Task<string?> SyncNow(bool everything) => Task.FromResult<string?>(null);
+    /// <summary>M7: the open page was made offline and the sync gave it the server's id <c>(local, server)</c>: the shell's selection follows.</summary>
+    event Action<string, string>? PageIdRemapped { add { } remove { } }
 
     /// <summary>Delete moves to the Trash (kept 60 days).</summary>
     Task<TreeResult> Delete(TreeKind kind, string id) => Task.FromResult(new TreeResult(Error: "Not available."));

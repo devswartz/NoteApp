@@ -89,6 +89,10 @@ public sealed partial class ShellView : UserControl
         Action<string> sourceNotice = t => DispatcherQueue.TryEnqueue(() => _host.Toast(t));
         Loaded += (_, _) => _source.Notice += sourceNotice;
         Unloaded += (_, _) => _source.Notice -= sourceNotice;
+        // M7: a page made offline got the server's id; the shown page follows (before the tree redraw drops the old id)
+        Action<string, string> remapped = (from, to) => { if (_pageId == from) _pageId = to; if (_shownTrashed == from) _shownTrashed = to; };
+        Loaded += (_, _) => _source.PageIdRemapped += remapped;
+        Unloaded += (_, _) => _source.PageIdRemapped -= remapped;
         Loaded += (_, _) => BoxTextView.Notice += notice;
         Unloaded += (_, _) => BoxTextView.Notice -= notice;
 
@@ -118,7 +122,7 @@ public sealed partial class ShellView : UserControl
         _ribbon.PageSettingChosen += OnPageSetting;
         _ribbon.OutlineRequested += anchor => _page.ShowOutline(anchor);
         // the bell: the unread count on sign-in, when the window comes to the front and every minute
-        Action activated = () => DispatcherQueue.TryEnqueue(() => _host.Inbox.Refresh(false));
+        Action activated = () => DispatcherQueue.TryEnqueue(() => { _host.Inbox.Refresh(false); _ = _source.SyncNow(false); });   // M7: pull the change feed on activation
         Loaded += (_, _) => { MainWindow.WindowActivated += activated; _inboxTimer.Start(); _host.Inbox.Refresh(false); };
         Unloaded += (_, _) => { MainWindow.WindowActivated -= activated; _inboxTimer.Stop(); TaskbarBadge.Set(0); MainWindow.SetTodayCount(0); };
         _inboxTimer.Tick += (_, _) => _host.Inbox.Refresh(false);
@@ -310,13 +314,15 @@ public sealed partial class ShellView : UserControl
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
         row.Children.Add(new Border { Width = 7, Height = 7, CornerRadius = new CornerRadius(3.5), Background = ThemeBrushes.Get("Warn", ElementTheme.Dark), VerticalAlignment = VerticalAlignment.Center });
-        row.Children.Add(Ui.Text(ShellRules.OfflineText, 11.5, ThemeBrushes.Get("TextMuted", ElementTheme.Dark), 500).With(t => t.VerticalAlignment = VerticalAlignment.Center));
+        _offlineText = Ui.Text(ShellRules.OfflineText, 11.5, ThemeBrushes.Get("TextMuted", ElementTheme.Dark), 500).With(t => t.VerticalAlignment = VerticalAlignment.Center);
+        row.Children.Add(_offlineText);
         var x = Ui.IconButton("x", 12, 22, 22, "Dismiss");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(x, "offline-pill-x");
         x.Click += (_, _) => { _pillDismissed = true; UpdateOffline(); };
         row.Children.Add(x);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(row, "offline-pill");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(row, ShellRules.OfflineText);
+        _offlineRow = row;
         _offlinePill.Child = row;
         _offlinePill.Padding = new Thickness(12, 4, 4, 4);
         _offlinePill.CornerRadius = new CornerRadius(16);
@@ -338,7 +344,17 @@ public sealed partial class ShellView : UserControl
         if (off && _offlineSince is null) _offlineSince = DateTime.UtcNow;
         if (!off) { _offlineSince = null; _pillDismissed = false; }
         _offlinePill.Visibility = ShellRules.ShowOfflinePill(_offlineSince, DateTime.UtcNow, _pillDismissed, ForceOffline) ? Visibility.Visible : Visibility.Collapsed;
+        // M7: how many changes wait for the connection
+        var text = OfflineRules.PillText(_source.PendingChanges);
+        if (_offlineText is { } tb && tb.Text != text)
+        {
+            tb.Text = text;
+            if (_offlineRow is { } r) Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(r, text);
+        }
     }
+
+    private TextBlock? _offlineText;
+    private StackPanel? _offlineRow;
 
     // Dev hook (NOTIVELO_PAGE=<part of a title>): open that page as soon as the tree has loaded.
     /// <summary>The page the person opened from the Trash (or from a task): it stays shown, read-only, though it is no longer in the tree.</summary>

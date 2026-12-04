@@ -68,6 +68,7 @@ internal sealed partial class CoreNotesSource
             _save = AuditRules.SaveOf(IsOffline, updates, pages);
         }
         catch (Exception) { _save = AuditRules.SaveOf(IsOffline, 0, 0); }
+        await RefreshPending();   // M7: the waiting count for the pill and the save status's tooltip
     }
 
     // ---- public share link ----

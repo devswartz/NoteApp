@@ -63,6 +63,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
     /// <summary>Workspaces (the stored copy first), then the chosen workspace's tree and tasks.</summary>
     public async void Start()
     {
+        StartSync();
         try
         {
             if (_workspaces.Length == 0)
@@ -119,6 +120,16 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
                 var (t, ts) = await Task.Run(() => (_session.Core.CachedTree(id), _session.Core.CachedTasks(id)));
                 if (id == _wsId && _tree is null && t is not null) { _tree = t; _tasks = ts ?? Array.Empty<N.Task>(); Rebuild(); Raise(); }
             }
+            // M7: push the queue and pull the change feed into the store, then draw from the store (offline: the stored copy stays)
+            if (await SyncOnce(id, false) is null && id == _wsId && _tree is not null)
+            {
+                Loading = false; LoadError = null;
+                Raise();
+                _ = RefreshPending();
+                _ = LoadMembersAsync(id);
+                return;
+            }
+            if (id != _wsId) return;
             var (tree, tasks) = await _session.CallAsync(c => (c.Tree(id), c.Tasks(id)));
             if (id != _wsId) return;
             _tree = tree; _tasks = tasks; _tasksVersion++; LoadError = null; Loading = false; _netDown = false;
@@ -238,14 +249,18 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         var id = _openId;
         if (id is null || _live is not null || _disposed) return;
         if (PageLockedNow(id)) { _state = PageState.Locked; _stateMessage = null; Raise(); return; }   // the lock screen asks for the password first
+        // made offline: the server doesn't know the page yet, so it is not opened live (that would end it as "no access"); the sync's remap opens it
+        if (IsLocalPage(id)) { _state = PageState.Offline; _stateMessage = OfflineRules.LocalPageText; Raise(); return; }
         var gen = ++_gen;
         var listener = new Listener(this, gen);
+        _pageOffline = false; _seeded = false; _wantSeed = false;
         try
         {
-            var live = await _session.CallAsync(c => c.OpenPage(id, listener));
+            var live = await _session.CallAsync(c => c.OpenLivePage(id, listener));
             if (gen != _gen || _disposed) { CloseInBackground(live); return; }
             _live = live;
             StartPresence(live, gen);
+            if (_wantSeed) OpenOffline(live, gen);
             // Synced may have been heard before this hop (an empty page sends no change).
             if (_info is null && _state == PageState.Live) { _info = await Task.Run(() => live.Info()); Raise(); }
         }
@@ -275,28 +290,66 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
 
     private void DropConnection() { CloseLive(); }
 
-    private void Heard(N.SyncStatus status, int gen)
+    /// <summary>The open page is not connected (it keeps reconnecting by itself); edits stay on this device until it is.</summary>
+    private bool _pageOffline;
+    /// <summary>The stored copy was put into the page this time (offline open); wanted before the live page was handed back.</summary>
+    private bool _seeded, _wantSeed;
+
+    private void Heard(N.LiveStatus status, int gen)
     {
         if (gen != _gen || _disposed) return;
         switch (status)
         {
-            case N.SyncStatus.Synced:
-                _attempts = 0; _state = PageState.Live; _stateMessage = null;
-                if (_info is null && _live is { } live) { _ = ReadInfoAsync(live, gen); return; }
+            case N.LiveStatus.Synced:
+            {
+                var was = IsOffline;
+                _attempts = 0; _pageOffline = false; _state = PageState.Live; _stateMessage = null;
+                if (_info is null && _live is { } live) { _ = ReadInfoAsync(live, gen); if (was != IsOffline) Raise(); return; }
                 Raise();
                 break;
-            case N.SyncStatus.Closed c:
-                DropConnection();
-                if (c.Code == 4403 && _openId is { } lockedId && IsLockedPage(lockedId)) LockLapsed();
-                else if (c.Code == 4403) { _state = PageState.Ended; _stateMessage = "You no longer have access to this page."; Raise(); }
-                else if (c.Code == 4401 && _attempts < 3) { _attempts++; StartOpen(); }
-                else { _state = PageState.Offline; _stateMessage = c.Reason.Length == 0 ? $"Disconnected ({c.Code})." : c.Reason; Raise(); RetryLater(); }
+            }
+            case N.LiveStatus.Reconnecting:
+            {
+                var was = IsOffline;
+                _pageOffline = true;
+                // never in sync this time: show (and edit) the copy stored on this device
+                if (_state != PageState.Live) { if (_live is { } live) OpenOffline(live, gen); else _wantSeed = true; }
+                if (was != IsOffline) Raise();
                 break;
-            case N.SyncStatus.Failed f:
+            }
+            case N.LiveStatus.Ended e:
                 DropConnection();
-                _state = PageState.Offline; _stateMessage = f.Message;
-                Raise(); RetryLater();
+                _pageOffline = false;
+                if (e.Reason == N.LiveEnd.Closed) return;
+                if (e.Reason == N.LiveEnd.NoAccess && _openId is { } lockedId && IsLockedPage(lockedId)) { LockLapsed(); return; }
+                _state = PageState.Ended;
+                _stateMessage = e.Reason == N.LiveEnd.NoAccess ? "You no longer have access to this page." : "You were signed out. Sign in again.";
+                Raise();
                 break;
+        }
+    }
+
+    /// <summary>Offline open: put the stored copy into the live page (nothing new for the server when it reconnects: it has those changes) and let it be edited.
+    /// A page never stored here and with no queued edits can't be shown.</summary>
+    private async void OpenOffline(N.LivePage live, int gen)
+    {
+        if (_seeded || _openId is not { } id) return;
+        _seeded = true;
+        try
+        {
+            var (doc, unsent) = await Task.Run(() => (_session.Core.CachedPageDocument(id), live.UnsentUpdates()));
+            if (gen != _gen || _disposed || _state == PageState.Live) return;
+            if (doc is null && unsent == 0) { _state = PageState.Offline; _stateMessage = OfflineRules.NotOnDeviceText; Raise(); return; }
+            if (doc is not null) await Task.Run(() => live.ApplyUpdate(doc));
+            var info = await Task.Run(() => live.Info());
+            if (gen != _gen || _disposed || _state == PageState.Live) return;
+            _info = info; _state = PageState.Live; _stateMessage = null;
+            Raise();
+        }
+        catch (Exception e)
+        {
+            if (gen != _gen || _disposed || _state == PageState.Live) return;
+            _state = PageState.Offline; _stateMessage = ErrorText.Message(e); Raise();
         }
     }
 
@@ -310,12 +363,13 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
     {
         if (gen != _gen || _disposed) return;
         _info = page;
-        if (_state == PageState.Connecting) _state = PageState.Live;
+        // Live comes with Synced (OpenLivePage reports it after the first sync) or, offline, once the stored copy is in (OpenOffline): a change heard
+        // before either (queued edits put back at open) must not make the page editable without its stored copy
         Raise();
     }
 
     /// <summary>Hears a live page on the core's sync thread; changes are coalesced (a newer one replaces one still waiting for the UI thread).</summary>
-    private sealed class Listener : N.PageListener
+    private sealed class Listener : N.LivePageListener
     {
         private readonly CoreNotesSource _owner;
         private readonly int _gen;
@@ -324,7 +378,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
 
         public Listener(CoreNotesSource owner, int gen) { _owner = owner; _gen = gen; }
 
-        public void OnStatus(N.SyncStatus status)
+        public void OnStatus(N.LiveStatus status)
         {
             try { _owner._session.Post(() => { Flush(); _owner.Heard(status, _gen); }); } catch { }
         }
@@ -958,55 +1012,56 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
 
     public async Task<TreeResult> CreateNotebook(string name)
     {
-        var r = await Change(c => (c.CreateNotebook(_wsId!, name).Id, null));
+        var ws = _wsId;
+        var r = await Queue(c => c.QueueCreateNotebook(ws!, name, "", ""));
         if (r.Ok && r.Id is not null && _notebooks.Any(n => n.Id == r.Id)) { _notebookId = r.Id; Raise(); }
         return r;
     }
 
-    public Task<TreeResult> CreateSection(string notebookId, string? parentId, string name) => Change(c => (c.CreateSection(notebookId, name, parentId), null));
+    public Task<TreeResult> CreateSection(string notebookId, string? parentId, string name) => Queue(c => c.QueueCreateSection(notebookId, parentId, name, ""));
     public async Task<TreeResult> CreatePage(string sectionId, string title)
     {
-        if (title.Length > 0) return await Change(c => (c.CreatePage(sectionId, title), null));
+        if (title.Length > 0) return await Queue(c => c.QueueCreatePage(sectionId, title));
         // the New page button: the section's default template (its own, else the nearest parent's) fills the page once it is open
         N.CreatedPage? created = null;
         var r = await Change(c => { created = c.CreatePageFromTemplate(sectionId, null, "default"); return (created.Id, null); });
-        if (!r.Ok) return await Change(c => (c.CreatePage(sectionId, title), null));
+        if (!r.Ok) return await Queue(c => c.QueueCreatePage(sectionId, title));   // offline (or refused): a plain page through the queue
         if (created?.PendingTemplate is not null && r.Id is not null) _pendingTemplate[r.Id] = "claim";
         return r;
     }
 
-    public Task<TreeResult> Rename(TreeKind kind, string id, string name) => Change(c =>
+    public Task<TreeResult> Rename(TreeKind kind, string id, string name) => Queue(c =>
     {
         switch (kind)
         {
-            case TreeKind.Notebook: c.RenameNotebook(id, name); break;
-            case TreeKind.Section: c.RenameSection(id, name); break;
-            default: c.RenamePage(id, name); break;
+            case TreeKind.Notebook: c.QueueRenameNotebook(id, name); break;
+            case TreeKind.Section: c.QueueRenameSection(id, name); break;
+            default: c.QueueRenamePage(id, name); break;
         }
-        return (null, null);
+        return null;
     });
 
     public Task<TreeResult> Duplicate(TreeKind kind, string id) => Change(c => (kind == TreeKind.Section ? c.CopySection(id) : c.CopyPage(id), null));
 
-    public Task<TreeResult> Move(TreeKind kind, string id, string notebookId, string? sectionId) => Change(c =>
+    public Task<TreeResult> Move(TreeKind kind, string id, string notebookId, string? sectionId) => Queue(c =>
     {
-        if (kind == TreeKind.Page) { if (sectionId is not null) c.MovePage(id, sectionId); }
-        else if (kind == TreeKind.Section) c.MoveSection(id, notebookId, sectionId);
-        return (null, null);
+        if (kind == TreeKind.Page) { if (sectionId is not null) c.QueueMovePage(id, sectionId, null); }
+        else if (kind == TreeKind.Section) c.QueueMoveSection(id, notebookId, sectionId, null);
+        return null;
     });
 
     public Task<TreeResult> Delete(TreeKind kind, string id)
     {
         if (kind == TreeKind.Page && _openId == id) OpenPage(null);
-        return Change(c =>
+        return Queue(c =>
         {
             switch (kind)
             {
-                case TreeKind.Notebook: c.DeleteNotebook(id); break;
-                case TreeKind.Section: c.DeleteSection(id); break;
-                default: c.DeletePage(id); break;
+                case TreeKind.Notebook: c.QueueDeleteNotebook(id); break;
+                case TreeKind.Section: c.QueueDeleteSection(id); break;
+                default: c.QueueDeletePage(id); break;
             }
-            return (null, null);
+            return null;
         });
     }
 
@@ -1136,6 +1191,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
     public void Dispose()
     {
         _disposed = true;
+        StopSync();
         CloseLive();
     }
 }
