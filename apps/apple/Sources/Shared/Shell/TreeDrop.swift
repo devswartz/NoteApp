@@ -6,7 +6,7 @@ import UIKit
 
 /// Drag in the sidebar tree (the Mac): a page onto another page goes just before it (also in another section), a page onto a
 /// section goes to its end, a section onto a section nests inside it, a section onto the notebook name moves it to that notebook's
-/// top level. Core: `movePage`, `moveSection`. The payload is "page:<id>" or "section:<id>". The iPad and iPhone keep the
+/// top level. Core: `queueMovePage`, `queueMoveSection` (M7: work offline, sent when they can be). The payload is "page:<id>" or "section:<id>". The iPad and iPhone keep the
 /// "Move to…" dialog (a touch drag would take the long press that opens a row's menu).
 enum DropTarget: Equatable {
     case page(String)
@@ -25,10 +25,10 @@ extension Shell {
             guard id != over, let dest = tree.pages.first(where: { $0.id == over }) else { return false }
             let siblings = tree.pages.filter { $0.sectionId == dest.sectionId && $0.id != id }.sorted { $0.position < $1.position }
             let at = UInt32(siblings.firstIndex { $0.id == over } ?? siblings.count)
-            treeMove(session, "Page moved", expand: dest.sectionId) { _ = try $0.movePage(pageId: id, sectionId: dest.sectionId, index: at) }
+            treeMove(session, "Page moved", expand: dest.sectionId) { try $0.queueMovePage(pageId: id, sectionId: dest.sectionId, index: at) }
         case let ("page", .section(section)):
             guard tree.pages.first(where: { $0.id == id })?.sectionId != section else { return false }
-            treeMove(session, "Page moved", expand: section) { _ = try $0.movePage(pageId: id, sectionId: section, index: nil) }
+            treeMove(session, "Page moved", expand: section) { try $0.queueMovePage(pageId: id, sectionId: section, index: nil) }
         case let ("section", .section(parent)):
             guard id != parent, SectionRules.canNest(id, under: parent, tree),
                   let dest = tree.sections.first(where: { $0.id == parent }) else {
@@ -36,10 +36,10 @@ extension Shell {
                 return false
             }
             treeMove(session, "Section moved", expand: parent) {
-                _ = try $0.moveSection(sectionId: id, notebookId: dest.notebookId, parentId: parent, index: nil)
+                try $0.queueMoveSection(sectionId: id, notebookId: dest.notebookId, parentId: parent, index: nil)
             }
         case let ("section", .notebook(notebook)):
-            treeMove(session, "Section moved", expand: nil) { _ = try $0.moveSection(sectionId: id, notebookId: notebook, parentId: nil, index: nil) }
+            treeMove(session, "Section moved", expand: nil) { try $0.queueMoveSection(sectionId: id, notebookId: notebook, parentId: nil, index: nil) }
         default:
             return false
         }

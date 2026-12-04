@@ -11,24 +11,34 @@ extension SessionModel {
     }
 
     /// A tree write: `work` runs on the core queue. After every write the core fetches the workspace's tree again and
-    /// stores it, so the stored tree is taken as the new one (without a store it is fetched here).
+    /// stores it, so the stored tree is taken as the new one (without a store it is fetched here). The `queue*` writes (M7)
+    /// change the stored tree at once and send when they can, so this also runs while the app opened offline.
     func changeTree<T>(_ work: @escaping (Core, String) throws -> T, then done: @escaping (Result<T, Error>) -> Void) {
         guard let ws = workspaceId else {
             done(.failure(CancellationError()))
             return
         }
-        call({ core -> (T, Tree?) in
+        call(localFirst: true, { core -> (T, Tree?, PendingChanges) in
             let value = try work(core, ws)
-            return (value, core.cachedTree(workspaceId: ws) ?? (try? core.tree(workspaceId: ws)))
+            return (value, core.cachedTree(workspaceId: ws) ?? (try? core.tree(workspaceId: ws)), core.pendingChanges())
         }) { result in
             switch result {
-            case let .success((value, tree)):
+            case let .success((value, tree, pending)):
                 if ws == self.workspaceId, let tree { self.tree = tree }
+                self.pendingCount = Int(pending.total)
                 done(.success(value))
             case let .failure(e):
+                // A write the server refused for good was dropped and the workspace refetched: show the stored tree again.
+                if ws == self.workspaceId, let tree = self.local({ $0.cachedTree(workspaceId: ws) }) ?? nil { self.tree = tree }
                 done(.failure(e))
             }
         }
+    }
+
+    /// Whether a tree write can go straight to the server with the older online call (which answers more: the tasks a delete
+    /// keeps, a template's sections): online and nothing queued that it would overtake. Else the `queue*` call.
+    static func canWriteDirect(_ core: Core) -> Bool {
+        !core.isOffline() && core.pendingChanges().treeChanges == 0
     }
 
     // MARK: Shared with me
@@ -69,7 +79,8 @@ extension SessionModel {
     private func didUnlock() {
         locksOpen = true
         loadLockStatus()
-        refreshTasks()
+        // The task list changes without a change-feed entry (M7): a full refetch of the workspace (it reads the tasks too).
+        resyncNow()
     }
 
     /// Unlock the locked pages with the password; `done` gets nil, or what went wrong.
@@ -128,7 +139,7 @@ extension SessionModel {
         locksOpen = false
         call({ try $0.lockLockedNotes() }) { _ in
             self.loadLockStatus()
-            self.refreshTasks()
+            self.resyncNow()
         }
     }
 

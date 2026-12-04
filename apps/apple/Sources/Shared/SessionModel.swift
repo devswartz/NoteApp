@@ -41,6 +41,19 @@ final class SessionModel {
     /// the sign-in could be resumed (tried again when the network comes back, and every 30 seconds).
     private(set) var offlineRestore = false
     @ObservationIgnored private var pathSatisfied = true
+    /// The core's own offline flag (`Core.isOffline`, heard through its `SyncListener`): the last sync or queued write could not
+    /// reach the server although the device may have a network path.
+    var coreOffline = false
+    /// Changes made on this device the server doesn't have yet (`Core.pendingChanges().total`): tree and task changes and pages
+    /// with queued edits. The offline pill counts them.
+    var pendingCount = 0
+    /// One sync at a time (`syncNow`); a request while one runs runs once more after it.
+    @ObservationIgnored var syncing = false
+    @ObservationIgnored var syncAgain = false
+    /// Pages whose queued offline edits are being sent in the background (`Core.flushPageEdits`).
+    @ObservationIgnored var flushing: Set<String> = []
+    /// Where `flushPageEdits` runs: it blocks up to 15 s per page, so not on the core call queue.
+    @ObservationIgnored let flushQueue = DispatchQueue(label: "com.devswartz.notivelo.flush", qos: .utility)
     @ObservationIgnored private var retryingRestore = false
     /// The workspace's members, tags and teams (what a task's assignee, tag and team ids point at).
     private(set) var members: [WorkspaceMember] = []
@@ -161,6 +174,7 @@ final class SessionModel {
         error = nil
         canRetryRestore = false
         phase = .signedIn
+        listenToSync()
         loadWorkspaces()
         scheduleOfflineRetry()
     }
@@ -175,10 +189,12 @@ final class SessionModel {
     /// Resume the sign-in now that the network may be back: on success the lists are read from the server; if the server
     /// refuses the token the sign-in screen comes back; otherwise it stays offline and tries again later.
     func retryOfflineRestore() {
-        guard offlineRestore, !retryingRestore, let token = savedToken ?? Keychain.read(account: serverURL) else { return }
+        guard offlineRestore, !retryingRestore, let kept = savedToken ?? Keychain.read(account: serverURL) else { return }
         retryingRestore = true
         let core = self.core
         queue.async {
+            // A live page or a queued change may already have refreshed the session (the token rotates): resume with the newest.
+            let token = core.refreshToken() ?? kept
             let result = Result { try core.restoreSession(refreshToken: token) }
             let latest = core.refreshToken()
             DispatchQueue.main.async {
@@ -392,10 +408,16 @@ final class SessionModel {
         error = nil
         canRetryRestore = false
         phase = .signedIn
+        listenToSync()
         loadWorkspaces()
     }
 
     private func endSession(message: String?) {
+        core.clearSyncListener()
+        coreOffline = false
+        pendingCount = 0
+        syncing = false
+        syncAgain = false
         core = preview ? Core(serverUrl: serverURL) : Self.makeCore(serverURL)
         savedToken = nil
         user = nil
@@ -457,8 +479,12 @@ final class SessionModel {
 
     /// Run `work` on the core queue; `done` gets the result on the main thread. A call that
     /// finds the session gone ends it here too.
-    func call<T>(_ work: @escaping (Core) throws -> T, then done: @escaping (Result<T, Error>) -> Void) {
-        guard !preview, phase == .signedIn, !offlineRestore else {
+    ///
+    /// `localFirst`: also while the app opened offline (`offlineRestore`), for the calls that work from the on-device store and
+    /// queue what they change (sync, `queue*` tree writes, opening a page live). The core still holds the kept refresh token then
+    /// (`restoreSession` keeps it when the network fails), so they wait for the network instead of failing.
+    func call<T>(localFirst: Bool = false, _ work: @escaping (Core) throws -> T, then done: @escaping (Result<T, Error>) -> Void) {
+        guard !preview, phase == .signedIn, localFirst || !offlineRestore else {
             done(.failure(CancellationError()))
             return
         }
@@ -479,6 +505,12 @@ final class SessionModel {
                 done(result)
             }
         }
+    }
+
+    /// A quick local read of the core (the on-device store), on the calling thread. Nil in corpus mode.
+    func local<T>(_ read: (Core) -> T) -> T? {
+        guard !preview else { return nil }
+        return read(core)
     }
 
     // MARK: Workspace, tree, tasks
@@ -580,15 +612,32 @@ final class SessionModel {
             tree = cached
             tasks = core.cachedTasks(workspaceId: ws) ?? []
         }
-        call({ core -> (Tree, [CoreTask]) in try (core.tree(workspaceId: ws), core.tasks(workspaceId: ws)) }) { result in
+        // Local first (M7): send what this device queued and pull the change feed into the store, then draw from the store. The tree
+        // comes from the store whenever the sync ran (it holds the pages and sections made offline, which `tree()` would not show);
+        // offline, the tasks too. Without a store, or when the sync itself fails, the server's lists as before.
+        call(localFirst: true, { core -> (Tree, [CoreTask], SyncSummary?, PendingChanges) in
+            var summary: SyncSummary?
+            do {
+                summary = try core.syncWorkspace(workspaceId: ws)
+            } catch let e as CoreError where e == .SignedOut {
+                throw e
+            } catch {}
+            let stored = summary == nil ? nil : core.cachedTree(workspaceId: ws)
+            let tree = try stored ?? core.tree(workspaceId: ws)
+            let offline = summary?.offline == true
+            let tasks = try (offline ? core.cachedTasks(workspaceId: ws) : nil) ?? core.tasks(workspaceId: ws)
+            return (tree, tasks, summary, core.pendingChanges())
+        }) { result in
             defer { done?() }
             guard ws == self.workspaceId else { return }
             self.loading = false
             switch result {
-            case let .success((tree, tasks)):
+            case let .success((tree, tasks, summary, pending)):
                 self.tree = tree
                 self.tasks = tasks
                 self.loadError = nil
+                self.pendingCount = Int(pending.total)
+                if let summary { self.synced(summary, workspace: ws) }
                 self.loadLookups()
                 self.loadShared()
                 self.loadLockStatus()
@@ -607,6 +656,26 @@ final class SessionModel {
 
     fileprivate func setTasksFromStore(_ list: [CoreTask]) { tasks = list }
 
+    /// A sync changed the stored lists (`OfflineSync.swift`): show them.
+    func showStored(tree: Tree?, tasks list: [CoreTask]?, workspace ws: String) {
+        guard ws == workspaceId else { return }
+        if let tree { self.tree = tree }
+        if let list { tasks = list }
+    }
+
+    /// The sync found the workspace gone (or this account removed from it): the core deleted what it kept for it. Forget it here
+    /// too and open another one.
+    func forgetWorkspace(_ ws: String) {
+        workspaces.removeAll { $0.id == ws }
+        guard workspaceId == ws else { return }
+        workspaceId = nil
+        tree = nil
+        tasks = []
+        pendingDone = [:]
+        UserDefaults.standard.removeObject(forKey: workspaceKey)
+        loadWorkspaces()
+    }
+
     /// A task just made, shown at once (the list is read again soon after).
     func appendTask(_ t: CoreTask) { if !tasks.contains(where: { $0.id == t.id }) { tasks.append(t) } }
 
@@ -622,12 +691,13 @@ final class SessionModel {
     func setDone(_ task: CoreTask, _ done: Bool) {
         let id = task.id
         pendingDone[id] = done
-        call({ try $0.setTaskDone(taskId: id, done: done) }) { result in
+        call(localFirst: true, { try $0.setTaskDone(taskId: id, done: done) }) { result in
             switch result {
             case let .success(updated):
                 if let i = self.tasks.firstIndex(where: { $0.id == id }) { self.tasks[i] = updated }
                 self.pendingDone[id] = nil
                 self.refreshTasks()
+                self.refreshPending()
             case let .failure(e):
                 self.pendingDone[id] = nil
                 if !(e is CancellationError) { self.loadError = CoreBridge.message(e) }
@@ -693,6 +763,7 @@ extension SessionModel {
                     guard let self, ws == self.workspaceId, core === self.core else { return }
                     if let cached { self.setTasksFromStore(cached) }
                     self.refreshTasks()
+                    self.refreshPending()
                 }
             }
         }

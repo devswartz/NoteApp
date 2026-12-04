@@ -223,6 +223,8 @@ struct SyncBadge: View {
             badge("Offline: showing the last version", "wifi.slash")
         case let .ended(message):
             badge(message, "exclamationmark.triangle")
+        case .waiting:
+            badge("Made offline: opens once it has synced", "icloud.and.arrow.up")
         }
     }
 
