@@ -70,8 +70,16 @@ import com.notivelo.app.edit.EditContext
 import com.notivelo.app.edit.LocalEditContext
 import com.notivelo.app.edit.LocalPageActions
 import com.notivelo.app.edit.PageChoice
+import com.notivelo.app.ink.CoreSelectGeom
 import com.notivelo.app.ink.InkBar
+import com.notivelo.app.ink.InkOp
+import com.notivelo.app.ink.InkSelectLive
+import com.notivelo.app.ink.LocalInkPick
+import com.notivelo.app.ink.drawInkSelection
+import com.notivelo.app.ink.drawInkTransformed
+import com.notivelo.app.ink.inkSelectInput
 import com.notivelo.app.ink.InkLive
+import com.notivelo.app.ink.InkPick
 import com.notivelo.app.ink.InkSettings
 import com.notivelo.app.ink.drawLiveInk
 import com.notivelo.app.ink.inkInput
@@ -125,7 +133,7 @@ fun PageScreen(
         val actions = LocalPageActions.current
         // Draw mode needs a live page (the stored copy can't take strokes).
         val drawOk = info != null && !state.preview
-        if (drawOk && state.ink.open) InkBar(state.ink, p, actions::setInk, actions::toggleDraw)
+        if (drawOk && state.ink.open) InkBar(state.ink, p, actions::setInk, actions::toggleDraw, pick = view?.inkPick ?: InkPick.None, onOp = actions::inkApply)
         val inkNow = if (drawOk) state.ink else state.ink.copy(open = false)
         val today = LocalToday.current
         val media = LocalMedia.current
@@ -172,7 +180,7 @@ fun PageScreen(
         Row(Modifier.weight(1f).fillMaxWidth()) {
         Box(Modifier.weight(1f).fillMaxHeight().background(page.bg)) {
           val followCtx = remember(view?.reveal, view?.following) { FollowCtx(view?.reveal, view?.following != null, actions::stopFollowing) }
-          CompositionLocalProvider(LocalFollow provides followCtx, LocalEditContext provides editCtx, LocalBoxSelection provides (if (drawOk && !state.preview) selection else null)) {
+          CompositionLocalProvider(LocalFollow provides followCtx, LocalEditContext provides editCtx, LocalBoxSelection provides (if (drawOk && !state.preview) selection else null), LocalInkPick provides (view?.inkPick ?: InkPick.None)) {
             when {
                 meta.locked && !state.extras.unlocked -> com.notivelo.app.ui.workspace.LockedPageGate(state, actions, meta.title, page)
                 view?.status == PageStatus.NoAccess -> Message("You no longer have access to this page.", page)
@@ -387,7 +395,10 @@ private fun TabletCanvas(
 ) {
     val p = env.palette
     val liveInk = remember { InkLive() }
-    LaunchedEffect(rev) { liveInk.clear() }
+    val pick = LocalInkPick.current
+    val selLive = remember { InkSelectLive() }
+    val pickSet = remember(pick) { pick.ids.toSet() }
+    LaunchedEffect(rev) { liveInk.clear(); selLive.clear() }
     val density = LocalDensity.current
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val visibleW = maxWidth
@@ -455,12 +466,17 @@ private fun TabletCanvas(
                     }
                 }
                 .inkInput(inkSettings, liveInk, PageLayout.ORIGIN_X, oy, actions::addInkStroke, actions::eraseInk)
+                .inkSelectInput(inkSettings, pick, selLive, CoreSelectGeom, PageLayout.ORIGIN_X, oy, actions::inkLasso, actions::inkTap) { m -> actions.inkApply(InkOp.Transform(m)) }
                 .drawBehind { drawRules(rules, oy, ruleColor) }
                 .drawWithContent {
-                    drawInk(glows, PageLayout.ORIGIN_X, oy)
+                    val mtx = selLive.matrix
+                    val hide = if (mtx != null) pickSet else emptySet()
+                    drawInk(glows, PageLayout.ORIGIN_X, oy, hide)
                     drawContent()
-                    drawInk(pens, PageLayout.ORIGIN_X, oy)
+                    drawInk(pens, PageLayout.ORIGIN_X, oy, hide)
+                    if (mtx != null) drawInkTransformed(ink.filter { it.id in pickSet }, mtx, PageLayout.ORIGIN_X, oy, ::inkPath)
                     drawLiveInk(liveInk, PageLayout.ORIGIN_X, oy, p.text)
+                    drawInkSelection(pick, selLive, CoreSelectGeom, PageLayout.ORIGIN_X, oy, p.accent, p.bg)
                 },
             header = {
                 Column {
@@ -714,7 +730,7 @@ private fun inkPath(ops: FloatArray): Path {
 }
 
 /** Strokes in page points from the surface's origin: highlighters go under the boxes, pens over (core `inkStrokes` + `inkOutline`). */
-private fun DrawScope.drawInk(shapes: List<InkShape>, originX: Float, originY: Float) {
+private fun DrawScope.drawInk(shapes: List<InkShape>, originX: Float, originY: Float, hide: Set<String> = emptySet()) {
     if (shapes.isEmpty()) return
     val d = density
     val ox = originX.dp.toPx()
@@ -723,7 +739,7 @@ private fun DrawScope.drawInk(shapes: List<InkShape>, originX: Float, originY: F
         translate(ox, oy)
         scale(d, d, Offset.Zero)
     }) {
-        for (s in shapes) drawPath(inkPath(s.ops), Color(s.argb))
+        for (s in shapes) if (s.id !in hide) drawPath(inkPath(s.ops), Color(s.argb))
     }
 }
 
@@ -737,7 +753,10 @@ private fun PhoneCanvas(
 ) {
     val p = env.palette
     val liveInk = remember { InkLive() }
-    LaunchedEffect(rev) { liveInk.clear() }
+    val pick = LocalInkPick.current
+    val selLive = remember { InkSelectLive() }
+    val pickSet = remember(pick) { pick.ids.toSet() }
+    LaunchedEffect(rev) { liveInk.clear(); selLive.clear() }
     val stacked = remember(boxes, content, editingId) { PageLayout.stack(boxes, content, editingId) }
     val byId = remember(content) { content.associateBy { it.boxId ?: "default" } }
     val hasIcon = !meta.icon.isNullOrEmpty()
@@ -758,12 +777,17 @@ private fun PhoneCanvas(
             .verticalScroll(scroll)
             .pointerInput(Unit) { detectTapGestures { actions.stopEditing() } }
             .inkInput(inkSettings, liveInk, 0f, originY, actions::addInkStroke, actions::eraseInk)
+            .inkSelectInput(inkSettings, pick, selLive, CoreSelectGeom, 0f, originY, actions::inkLasso, actions::inkTap) { m -> actions.inkApply(InkOp.Transform(m)) }
             .drawBehind { drawRules(rules, originY, ruleColor) }
             .drawWithContent {
-                drawInk(glows, 0f, originY)
+                val mtx = selLive.matrix
+                val hide = if (mtx != null) pickSet else emptySet()
+                drawInk(glows, 0f, originY, hide)
                 drawContent()
-                drawInk(pens, 0f, originY)
+                drawInk(pens, 0f, originY, hide)
+                if (mtx != null) drawInkTransformed(ink.filter { it.id in pickSet }, mtx, 0f, originY, ::inkPath)
                 drawLiveInk(liveInk, 0f, originY, p.text)
+                drawInkSelection(pick, selLive, CoreSelectGeom, 0f, originY, p.accent, p.bg)
             },
     ) {
         Spacer(Modifier.height(12.dp))

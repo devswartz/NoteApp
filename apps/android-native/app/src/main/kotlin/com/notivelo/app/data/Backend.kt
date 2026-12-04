@@ -1,5 +1,9 @@
 package com.notivelo.app.data
 
+import com.notivelo.app.ink.InkFrame
+import com.notivelo.app.ink.InkOp
+import com.notivelo.app.ink.InkPick
+import com.notivelo.app.ink.InkSelect
 import com.notivelo.app.edit.CoreTextEngine
 import com.notivelo.app.edit.TextEngine
 import com.notivelo.core.Core
@@ -416,6 +420,11 @@ interface PageHandle {
     /** Ink: erase along a track (x, y pairs, page points) with a disc of [radius]; [partial] cuts strokes instead of deleting them. One undo step. */
     fun eraseInk(track: FloatArray, radius: Float, partial: Boolean) {}
 
+    /** Select tool: strokes inside a lasso (x y pairs, page points), the topmost stroke at a point, and one menu edit (a core edit, one undo step); each returns the selection now (edits: the new ids). */
+    fun inkLasso(polygon: FloatArray): InkPick = InkPick.None
+    fun inkTap(x: Float, y: Float, radius: Float): InkPick = InkPick.None
+    fun inkApply(ids: List<String>, op: InkOp): InkPick = InkPick.None
+
     /** The page's one undo stack (text, ink, boxes). */
     fun undo(): Boolean = false
     fun redo(): Boolean = false
@@ -804,16 +813,54 @@ private class CorePageHandle(private val page: LivePage, private val core: Core,
         throw BackendError.Other(e.message ?: "The page could not be changed.")
     }
 
-    override fun ink(): List<InkShape> = page.inkStrokes().filter { it.readable }.mapNotNull { s ->
-        val ops = page.inkOutline(s.id)
-        if (ops.isEmpty()) {
-            null
-        } else {
-            val c = s.color.toLong()
-            // 0xRRGGBBAA as stored to ARGB.
-            val argb = (((c and 0xFF) shl 24) or ((c shr 8) and 0xFFFFFF)).toInt()
-            InkShape(s.id, s.tool.toInt() == 1, argb, ops.toFloatArray())
+    /** The ink model's draw lists, both layers (0 under the boxes: highlighters; 1 over: the rest), in drawing order. */
+    override fun ink(): List<InkShape> {
+        val model = page.inkModel()
+        val out = ArrayList<InkShape>()
+        for (layer in 0..1) {
+            for (item in model.drawList(layer.toUByte(), null, false)) {
+                if (item.ops.isEmpty()) continue
+                val c = item.color.toLong()
+                // 0xRRGGBBAA as stored to ARGB.
+                val argb = (((c and 0xFF) shl 24) or ((c shr 8) and 0xFFFFFF)).toInt()
+                out.add(InkShape(item.id, layer == 0, argb, item.ops.toFloatArray()))
+            }
         }
+        return out
+    }
+
+    private fun pickOf(ids: List<String>): InkPick {
+        if (ids.isEmpty()) return InkPick.None
+        val r = page.inkModel().selectionBounds(ids) ?: return InkPick.None
+        return InkPick(ids, InkFrame(r.minX, r.minY, r.maxX, r.maxY))
+    }
+
+    override fun inkLasso(polygon: FloatArray): InkPick = boxCall { pickOf(page.inkModel().hitLasso(polygon.toList(), 0.5f)) }
+
+    override fun inkTap(x: Float, y: Float, radius: Float): InkPick = boxCall { pickOf(page.inkModel().hitPoint(x, y, radius).take(1)) }
+
+    override fun inkApply(ids: List<String>, op: InkOp): InkPick = boxCall {
+        val model = page.inkModel()
+        val added = ArrayList<String>()
+        fun commit(edit: com.notivelo.core.InkEdit) {
+            page.commitInkEdit(edit)
+            for (b in edit.added) added.add(b.id)
+        }
+        when (op) {
+            is InkOp.Transform -> commit(model.transform(ids, op.matrix.toList(), true))
+            is InkOp.Recolor -> {
+                val mine = ids.toSet()
+                val have = model.strokes().filter { it.id in mine }.map { it.id to it.color.toLong() }
+                for ((alpha, group) in InkSelect.alphaGroups(have)) {
+                    commit(model.restyle(group, (((op.rgb.toLong() and 0xFFFFFF) shl 8) or alpha).toUInt(), null))
+                }
+            }
+            InkOp.Delete -> commit(model.delete(ids))
+            InkOp.Duplicate -> commit(model.duplicate(ids, 16f, 16f))
+            InkOp.ToFront -> commit(model.bringToFront(ids))
+            InkOp.ToBack -> commit(model.sendToBack(ids))
+        }
+        pickOf(added)
     }
 
     override fun close() {

@@ -620,6 +620,28 @@ class AppViewModelTest {
         assertFalse(vm.state.value.ink.open)
     }
 
+    @Test
+    fun theSelectToolPicksAndEditsThroughThePageAndKeepsTheNewIds() {
+        val vm = livePage()
+        vm.toggleDraw()
+        vm.setInk(vm.state.value.ink.copy(kind = com.notivelo.app.ink.InkKind.Select))
+        vm.inkApply(com.notivelo.app.ink.InkOp.Delete) // nothing picked yet: nothing happens
+        assertTrue(backend.pageCalls.isEmpty())
+        vm.inkLasso(floatArrayOf(0f, 0f, 10f, 0f, 10f, 10f))
+        assertEquals(listOf("s1"), vm.state.value.page?.inkPick?.ids)
+        vm.inkApply(com.notivelo.app.ink.InkOp.Transform(floatArrayOf(1f, 0f, 0f, 1f, 5f, 6f)))
+        // Strokes are immutable: the edit's new id is the selection now.
+        assertEquals(listOf("lasso n=3", "ink Transform s1"), backend.pageCalls)
+        assertEquals(listOf("s2"), vm.state.value.page?.inkPick?.ids)
+        assertEquals(5f, vm.state.value.page?.inkPick?.frame?.minX)
+        vm.inkApply(com.notivelo.app.ink.InkOp.Delete)
+        assertFalse(vm.state.value.page?.inkPick?.any == true)
+        // Leaving the tool drops a pick.
+        vm.inkLasso(floatArrayOf(0f, 0f, 1f, 1f))
+        vm.setInk(vm.state.value.ink.copy(kind = com.notivelo.app.ink.InkKind.Pen))
+        assertEquals(0, vm.state.value.page?.inkPick?.ids?.size)
+    }
+
     // Whole boxes (b3 editor): copy, cut, paste, duplicate, delete
 
     @Test

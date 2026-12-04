@@ -9,6 +9,8 @@ import com.notivelo.app.edit.TextEngine
 import com.notivelo.app.ui.page.PageBacklinks
 import com.notivelo.app.ui.page.PageTemplates
 import com.notivelo.app.ui.page.SavedTemplates
+import com.notivelo.app.ink.InkOp
+import com.notivelo.app.ink.InkPick
 import com.notivelo.app.ink.InkSettings
 import com.notivelo.app.ink.InkStrokeSpec
 import com.notivelo.app.media.MediaKind
@@ -1297,7 +1299,7 @@ class AppViewModel(
     // Boxes: create, move, resize (one core call each, so one undo step each)
 
     private fun closeInkBar() {
-        if (_state.value.ink.open) _state.update { it.copy(ink = it.ink.copy(open = false)) }
+        if (_state.value.ink.open) _state.update { it.copy(ink = it.ink.copy(open = false), page = it.page?.copy(inkPick = InkPick.None)) }
     }
 
     override fun createBox(x: Double, y: Double) {
@@ -1714,11 +1716,11 @@ class AppViewModel(
 
     override fun toggleDraw() {
         stopEditing()
-        _state.update { it.copy(ink = it.ink.copy(open = !it.ink.open)) }
+        _state.update { it.copy(ink = it.ink.copy(open = !it.ink.open), page = it.page?.copy(inkPick = InkPick.None)) }
     }
 
     override fun setInk(ink: InkSettings) {
-        _state.update { it.copy(ink = ink) }
+        _state.update { s -> s.copy(ink = ink, page = if (ink.kind == com.notivelo.app.ink.InkKind.Select && ink.open) s.page else s.page?.copy(inkPick = InkPick.None)) }
     }
 
     override fun addInkStroke(stroke: InkStrokeSpec) = boxWrite("Could not save the stroke.") { h ->
@@ -1727,6 +1729,45 @@ class AppViewModel(
 
     override fun eraseInk(track: FloatArray, partial: Boolean) = boxWrite("Could not erase.") { h ->
         h.eraseInk(track, InkSettings.ERASER_RADIUS, partial)
+    }
+
+    // Select tool: the pick lives on the page's view; edits go through the ink model and the core's one write path.
+
+    override fun inkLasso(polygon: FloatArray) = inkPickCall("Could not select.", false) { it.inkLasso(polygon) }
+
+    override fun inkTap(x: Float, y: Float) = inkPickCall("Could not select.", false) { it.inkTap(x, y, 8f) }
+
+    override fun inkClearPick() {
+        val pid = _state.value.pageId ?: return
+        editPage(pid) { if (it.inkPick.ids.isEmpty()) it else it.copy(inkPick = InkPick.None) }
+    }
+
+    override fun inkApply(op: InkOp) {
+        val ids = _state.value.page?.inkPick?.ids.orEmpty()
+        if (ids.isEmpty()) return
+        inkPickCall("Could not change the strokes.", true) { it.inkApply(ids, op) }
+    }
+
+    private fun inkPickCall(failure: String, write: Boolean, call: (PageHandle) -> InkPick) {
+        val pid = _state.value.pageId ?: return
+        val h = handle ?: return
+        viewModelScope.launch {
+            var pick: InkPick? = null
+            try {
+                pick = blocking { call(h) }
+            } catch (e: BackendError) {
+                _state.update { it.copy(notice = failure) }
+            }
+            if (write) reloadPage(pid)
+            if (pick != null) editPage(pid) { it.copy(inkPick = pick) }
+        }
+    }
+
+    /** A pick whose strokes are no longer on the page (undone, erased, a remote edit) is dropped. */
+    private fun keepPick(pv: PageView): PageView {
+        if (pv.inkPick.ids.isEmpty()) return pv
+        val have = pv.ink.mapTo(HashSet()) { it.id }
+        return if (pv.inkPick.ids.all { it in have }) pv else pv.copy(inkPick = InkPick.None)
     }
 
     // Page undo: the core's one stack (text of boxes opened live, ink, boxes). While a box is edited this is still the one to call:
@@ -1783,7 +1824,7 @@ class AppViewModel(
         var gone: EditingBox? = null
         editPage(pid) { pv ->
             var next = pv.copy(canUndo = snap.canUndo, canRedo = snap.canRedo, rev = pv.rev + 1)
-            if (snap.info != null) next = next.copy(info = snap.info, ink = snap.ink ?: pv.ink)
+            if (snap.info != null) next = keepPick(next.copy(info = snap.info, ink = snap.ink ?: pv.ink))
             val e = pv.editing
             if (snap.info != null && e != null && e.boxId != "default" && snap.info.boxes.none { it.id == e.boxId }) {
                 gone = e
@@ -1805,7 +1846,7 @@ class AppViewModel(
     private suspend fun applyPage(id: String, info: PageInfo) {
         val h = handle ?: return
         val (fresh, ink) = blocking { info to h.ink() }
-        editPage(id) { it.copy(info = fresh, ink = ink) }
+        editPage(id) { keepPick(it.copy(info = fresh, ink = ink)) }
         refreshFlags(id)
     }
 

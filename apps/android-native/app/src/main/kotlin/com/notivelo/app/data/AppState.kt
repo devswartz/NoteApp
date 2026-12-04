@@ -2,6 +2,8 @@ package com.notivelo.app.data
 
 import androidx.compose.runtime.Immutable
 import com.notivelo.app.edit.EditingBox
+import com.notivelo.app.ink.InkOp
+import com.notivelo.app.ink.InkPick
 import com.notivelo.app.ink.InkSettings
 import com.notivelo.app.ink.InkStrokeSpec
 import com.notivelo.app.media.MediaKind
@@ -32,6 +34,8 @@ data class PageView(
     val pageId: String,
     val info: PageInfo? = null,
     val ink: List<InkShape> = emptyList(),
+    /** The strokes the Select tool has picked (ids as the ink model has them now) and their frame. */
+    val inkPick: InkPick = InkPick.None,
     val status: PageStatus = PageStatus.Connecting,
     /** The box being edited (its text engine), if any. */
     val editing: EditingBox? = null,
@@ -267,6 +271,12 @@ interface ShellActions {
     fun setInk(ink: InkSettings) {}
     fun addInkStroke(stroke: InkStrokeSpec) {}
     fun eraseInk(track: FloatArray, partial: Boolean) {}
+
+    /** Select tool: pick by lasso (page points, x y pairs) or by tap, clear the pick, or apply a menu edit to the pick (one undo step). */
+    fun inkLasso(polygon: FloatArray) {}
+    fun inkTap(x: Float, y: Float) {}
+    fun inkClearPick() {}
+    fun inkApply(op: InkOp) {}
 
     // Members (the workspace menu's Members screen)
     fun openMembers() {}
