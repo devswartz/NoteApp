@@ -62,7 +62,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | F6 region cycling | ● ✓ | — | ● ✓ | ● ✓ | ◐ ✓ | ● | `useF6Regions.ts`; native: ribbon, rail, sidebar, main; main focuses its container, not the caret; iPadOS delivery of F6 unverified Android: tablet only, not tried on a keyboard |
 | Swipe actions on rows | ● ✓ | ● ✓ | — | — | ● ✓ | ◐ | `SwipeRow.tsx` *(verify which rows)*; Android: task rows only (pages / sections not done) |
 | Toasts with Undo | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | Android: bulk writes and task complete (not restore from trash / page undo) |
-| Offline banner / pill (after 30 s) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ◐ ✓ | ● | Android: shown at once for an offline start, no 30 s pill in a session |
+| Offline banner / pill (after 30 s) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ◐ ✓ | ● | Android: shown at once for an offline start; in a session it shows at the first failed sync (within 45 s), not after 30 s |
 | "New version available, reload" prompt | ◐ ✓ | ◐ ✓ | ◐ ✓ | ◐ ✓ | ◐ | ● | service worker; bundled apps update via store/updater; Windows left18: dialog "Notivelo X is available" outside the Store (compiled only; offered once the feed has a native entry); bundled apps update via store/updater; native (left16, compiled only): App Store and TestFlight builds show a sticky "A new version is available" toast with Update (opens the store page) and a close that remembers the version, from the iTunes lookup |
 | Deep links (`notivelo://`, universal links `/w/…`) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ◐ ✓ | — | `DeepLinks.tsx`, `platform/deepLinks.ts`; Windows (left12): `notivelo://` only (protocol in the package, single-instance hand-over); `/w/…` web addresses are read but the app does not claim them yet (no app-link association) Android: no invite or share-target routes; app links need assetlinks.json |
 | Themes: Light, Dark, Hybrid (default), System | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | native window theme on desktop (`theme.rs`) |
@@ -224,7 +224,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Feature | iPad | iPhone | Mac | Windows | Android | Web | Notes |
 |---|---|---|---|---|---|---|---|
 | Opens offline from a cold start | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | bundled web app; service worker on web |
-| Opened pages editable offline, sync on reconnect | ● | ● | ● | ● | ● | ● | `pageCache.ts`, `offlineCache.ts` |
+| Opened pages editable offline, sync on reconnect | ● | ● | ● | ● | ● ✓ | ● | `pageCache.ts`, `offlineCache.ts`; Android (offline-android): tree and task changes queue offline and send on reconnect, pages made offline stay editable (CI only) |
 | Tree and tasks cached for offline reading | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `store/cache.ts` |
 
 ## 13. Import and export
