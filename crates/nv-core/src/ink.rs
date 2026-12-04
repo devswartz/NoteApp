@@ -594,7 +594,10 @@ pub fn read_ink(document: Vec<u8>) -> Result<Vec<InkStrokeInfo>, CoreError> {
 }
 
 impl LivePage {
-    fn ink_edit<R>(&self, f: impl FnOnce(&Doc) -> Result<R, InkError>) -> Result<R, InkError> {
+    pub(crate) fn ink_edit<R>(
+        &self,
+        f: impl FnOnce(&Doc) -> Result<R, InkError>,
+    ) -> Result<R, InkError> {
         if self.is_closed() {
             return Err(InkError::Closed);
         }
@@ -638,7 +641,7 @@ impl LivePage {
 /// sent like any local edit). Ink undo tracks this origin only.
 const INK_ORIGIN: &str = "nv-core:ink";
 
-fn ink_origin() -> nv_model::yrs::Origin {
+pub(crate) fn ink_origin() -> nv_model::yrs::Origin {
     nv_model::yrs::Origin::from(INK_ORIGIN)
 }
 
