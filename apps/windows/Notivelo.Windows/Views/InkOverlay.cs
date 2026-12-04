@@ -47,6 +47,10 @@ internal sealed class InkOverlay : UserControl
     private readonly List<float> _track = new();
     private readonly List<Vector2> _poly = new();
     private Vector2 _moveStart, _shift;
+    private byte _handle = 9;   // the part of the selection frame being dragged (0-7 resize, 8 rotate, 9 body)
+    private (float X0, float Y0, float X1, float Y1) _frame0;
+    private float[] _matrix = Identity;
+    private static readonly float[] Identity = { 1, 0, 0, 1, 0, 0 };
     private float[]? _liveOps;
     private Vector2? _disc;
 
@@ -67,7 +71,7 @@ internal sealed class InkOverlay : UserControl
         PointerCaptureLost += (_, _) => Cancel();
         KeyDown += OnKey;
         Loaded += (_, _) => _tool.Changed += ToolChanged;
-        Unloaded += (_, _) => { _tool.Changed -= ToolChanged; _tool.DeleteSelection = null; _tool.SetSelectionCount(0); };
+        Unloaded += (_, _) => { _tool.Changed -= ToolChanged; ClearActions(); _tool.SetSelectionCount(0); };
         ToolChanged();
     }
 
@@ -89,7 +93,16 @@ internal sealed class InkOverlay : UserControl
     }
 
     private void Status() =>
-        AutomationProperties.SetItemStatus(this, $"strokes={_strokes.Count};selected={_selected.Count};tool={_tool.Kind.ToString().ToLowerInvariant()};live={(_mode == Mode.None ? 0 : 1)}");
+        AutomationProperties.SetItemStatus(this,
+            $"strokes={_strokes.Count};selected={_selected.Count};tool={_tool.Kind.ToString().ToLowerInvariant()};live={(_mode == Mode.None ? 0 : 1)}" + SelectionStatus());
+
+    /// <summary>For the UI tests: the selection frame (page px) and the first selected stroke's colour, e.g. ";frame=10,20,110,70;color=1D4ED8".</summary>
+    private string SelectionStatus()
+    {
+        if (InkRules.Frame(_strokes, _selected) is not { } f) return "";
+        var first = _strokes.FirstOrDefault(s => _selected.Contains(s.Id));
+        return $";frame={f.X0:0},{f.Y0:0},{f.X1:0},{f.Y1:0};color={(first?.Color ?? 0) >> 8:X6}";
+    }
 
     // ---- pointer -----------------------------------------------------------------------------------------------------------------
 
@@ -97,7 +110,8 @@ internal sealed class InkOverlay : UserControl
     {
         var pen = p.PointerDeviceType == PointerDeviceType.Pen;
         var pressure = pen ? Math.Clamp(p.Properties.Pressure, 0.0, 1.0) : 0.5;
-        return new[] { p.Position.X, p.Position.Y, pressure, Math.PI / 2, 0, (p.Timestamp - _t0) / 1000.0 };
+        var (alt, az) = pen ? InkRules.Tilt(p.Properties.XTilt, p.Properties.YTilt) : (Math.PI / 2, 0.0);
+        return new[] { p.Position.X, p.Position.Y, pressure, alt, az, (p.Timestamp - _t0) / 1000.0 };
     }
 
     private static Vector2 V(PointerPoint p) => new((float)p.Position.X, (float)p.Position.Y);
@@ -149,7 +163,7 @@ internal sealed class InkOverlay : UserControl
             case InkKind.Pen or InkKind.Highlighter:
                 if (_tool.StrokeStyle is not { } style) return;
                 _style = style;
-                _builder = new InkStrokeBuilder(style.Tool, style.Color, style.Width, _pen, false);
+                _builder = new InkStrokeBuilder(style.Tool, style.Color, style.Width, _pen, _pen);
                 try { _builder.PushMany(Sample(p)); } catch (Exception) { }
                 _mode = Mode.Stroke;
                 DrawLive();
@@ -160,9 +174,9 @@ internal sealed class InkOverlay : UserControl
                 _disc = at;
                 break;
             case InkKind.Lasso:
-                if (_selected.Count > 0 && SelectionRect() is { } r && Inflate(r, 12).Contains(new Point(at.X, at.Y)))
+                if (_selected.Count > 0 && InkRules.Frame(_strokes, _selected) is { } fr && HandleAt(fr, at) is { } h)
                 {
-                    _mode = Mode.Move; _moveStart = at; _shift = default;
+                    _mode = Mode.Move; _moveStart = at; _shift = default; _handle = h; _frame0 = fr; _matrix = Identity;
                 }
                 else
                 {
@@ -192,7 +206,11 @@ internal sealed class InkOverlay : UserControl
                 break;
             case Mode.Move:
                 _shift = V(pts[^1]) - _moveStart;
-                _under.Translate(_selected, _shift.X, _shift.Y); _over.Translate(_selected, _shift.X, _shift.Y);
+                _matrix = _handle == 9
+                    ? new[] { 1, 0, 0, 1, _shift.X, _shift.Y }
+                    : NvCore.InkDragMatrix(FrameRect(_frame0), _handle, _moveStart.X, _moveStart.Y, _moveStart.X + _shift.X, _moveStart.Y + _shift.Y, true);
+                var m = ToMatrix(_matrix);
+                _under.Apply(_selected, m); _over.Apply(_selected, m);
                 break;
         }
         _c.Invalidate();
@@ -228,7 +246,7 @@ internal sealed class InkOverlay : UserControl
                 break;
             case Mode.Move:
                 MoveEnded(at - _moveStart);
-                _shift = default;
+                _shift = default; _matrix = Identity;
                 break;
         }
         Status(); _c.Invalidate();
@@ -239,7 +257,7 @@ internal sealed class InkOverlay : UserControl
     {
         if (_mode == Mode.None) return;
         _mode = Mode.None;
-        _builder?.Dispose(); _builder = null; _liveOps = null; _disc = null; _poly.Clear(); _shift = default;
+        _builder?.Dispose(); _builder = null; _liveOps = null; _disc = null; _poly.Clear(); _shift = default; _matrix = Identity;
         _under.Translate(new(), 0, 0); _over.Translate(new(), 0, 0);
         Status(); _c.Invalidate();
     }
@@ -268,15 +286,58 @@ internal sealed class InkOverlay : UserControl
     private void MoveEnded(Vector2 d)
     {
         var ids = _selected.ToList();
-        if (d.Length() < 1 || ids.Count == 0) { _under.Translate(new(), 0, 0); _over.Translate(new(), 0, 0); return; }
-        var moved = _source.MoveInkStrokes(_pageId, ids, d.X, d.Y);
-        if (moved is null) { _under.Translate(new(), 0, 0); _over.Translate(new(), 0, 0); return; }
-        // the moved strokes have new ids: the selection follows them
-        var map = moved.ToDictionary(m => m.OldId, m => m.NewId);
-        _selected = ids.Select(id => map.GetValueOrDefault(id, id)).ToHashSet();
-        _reload();
+        var matrix = _matrix;
         _under.Translate(new(), 0, 0); _over.Translate(new(), 0, 0);
+        if (ids.Count == 0 || (_handle == 9 ? d.Length() < 1 : matrix.Length < 6 || matrix.SequenceEqual(Identity))) return;
+        if (_handle == 9)
+        {
+            if (_source.MoveInkStrokes(_pageId, ids, d.X, d.Y) is not { } moved) return;
+            // the moved strokes have new ids: the selection follows them
+            var map = moved.ToDictionary(m => m.OldId, m => m.NewId);
+            _selected = ids.Select(id => map.GetValueOrDefault(id, id)).ToHashSet();
+        }
+        else
+        {
+            // resize or rotate: the core's transform of the frame drag, one edit; the new strokes are the selection
+            if (_source.TransformInk(_pageId, ids, matrix) is not { } made) return;
+            _selected = made.ToHashSet();
+        }
+        _reload();
     }
+
+    /// <summary>Runs a selection edit and keeps the strokes it made selected.</summary>
+    private void SelectionEdit(Func<List<string>, IReadOnlyList<string>?> edit)
+    {
+        if (_selected.Count == 0) return;
+        if (edit(_selected.ToList()) is not { } made) return;
+        _selected = made.ToHashSet();
+        _reload();
+    }
+
+    private void Recolor(uint rgb) => SelectionEdit(ids =>
+    {
+        // pens and highlighters keep their own alpha: one edit per kind present
+        var all = new List<string>();
+        foreach (var hl in new[] { false, true })
+        {
+            var of = InkRules.OfKind(_strokes, _selected, hl);
+            if (of.Count == 0) continue;
+            if (_source.RestyleInk(_pageId, of, InkRules.Recolor(rgb, hl)) is not { } made) return null;
+            all.AddRange(made);
+        }
+        return all.Count == 0 ? null : all;
+    });
+
+    private static Matrix3x2 ToMatrix(float[] m) => m.Length < 6 ? Matrix3x2.Identity : new Matrix3x2(m[0], m[1], m[2], m[3], m[4], m[5]);
+
+    /// <summary>The part of the selection frame at a point: a handle (the core's reach test), else the body, also a little outside the frame.</summary>
+    private static byte? HandleAt((float X0, float Y0, float X1, float Y1) f, Vector2 at)
+    {
+        if (NvCore.InkHandleAt(FrameRect(f), at.X, at.Y, 10, 1) is { } h) return h;
+        return at.X >= f.X0 - 12 && at.X <= f.X1 + 12 && at.Y >= f.Y0 - 12 && at.Y <= f.Y1 + 12 ? (byte)9 : null;
+    }
+
+    private static InkRect FrameRect((float X0, float Y0, float X1, float Y1) f) => new(f.X0, f.Y0, f.X1, f.Y1);
 
     private void DeleteSelected()
     {
@@ -295,16 +356,22 @@ internal sealed class InkOverlay : UserControl
     private void SetSelection(HashSet<string> ids)
     {
         _selected = ids;
-        _tool.DeleteSelection = ids.Count == 0 ? null : DeleteSelected;
+        if (ids.Count == 0) ClearActions();
+        else
+        {
+            _tool.DeleteSelection = DeleteSelected;
+            _tool.DuplicateSelection = () => SelectionEdit(i => _source.DuplicateInk(_pageId, i, 16, 16));
+            _tool.BringSelectionToFront = () => SelectionEdit(i => _source.InkToFront(_pageId, i));
+            _tool.SendSelectionToBack = () => SelectionEdit(i => _source.InkToBack(_pageId, i));
+            _tool.RecolorSelection = Recolor;
+        }
         _tool.SetSelectionCount(ids.Count);
         Status(); _c.Invalidate();
     }
 
-    private Rect? SelectionRect()
+    private void ClearActions()
     {
-        float x0 = float.MaxValue, y0 = float.MaxValue, x1 = float.MinValue, y1 = float.MinValue;
-        foreach (var s in _strokes.Where(s => _selected.Contains(s.Id))) { x0 = Math.Min(x0, s.MinX); y0 = Math.Min(y0, s.MinY); x1 = Math.Max(x1, s.MaxX); y1 = Math.Max(y1, s.MaxY); }
-        return x0 > x1 ? null : new Rect(x0, y0, x1 - x0, y1 - y0);
+        _tool.DeleteSelection = null; _tool.DuplicateSelection = null; _tool.BringSelectionToFront = null; _tool.SendSelectionToBack = null; _tool.RecolorSelection = null;
     }
 
     private static Rect Inflate(Rect r, double d) => new(r.X - d, r.Y - d, r.Width + 2 * d, r.Height + 2 * d);
@@ -323,11 +390,23 @@ internal sealed class InkOverlay : UserControl
         if (_disc is { } c) ds.DrawCircle(c, InkTool.EraserRadius, global::Windows.UI.Color.FromArgb(160, 128, 128, 128), 1);
         if (_mode == Mode.Lasso && _poly.Count > 1)
             for (var i = 1; i < _poly.Count; i++) ds.DrawLine(_poly[i - 1], _poly[i], accent, 1.5f, dash);
-        if (_selected.Count > 0 && SelectionRect() is { } r)
+        if (_selected.Count > 0 && InkRules.Frame(_strokes, _selected) is { } fr)
         {
-            var f = Inflate(r, 4);
-            var off = _mode == Mode.Move ? _shift : default;
-            ds.DrawRectangle(new Rect(f.X + off.X, f.Y + off.Y, f.Width, f.Height), accent, 1.5f, dash);
+            var frame = FrameRect(fr);
+            // while a handle is dragged the frame follows it (the box around the transformed frame)
+            if (_mode == Mode.Move && NvCore.InkTransformedFrame(frame, _matrix) is { } tf) frame = tf;
+            var o = Inflate(new Rect(frame.MinX, frame.MinY, frame.MaxX - frame.MinX, frame.MaxY - frame.MinY), 3);
+            ds.DrawRectangle(o, accent, 1.5f, dash);
+            var white = global::Windows.UI.Color.FromArgb(255, 255, 255, 255);
+            var rot = NvCore.InkHandlePosition(frame, 8, 1);
+            if (rot.Length >= 2) { var top = NvCore.InkHandlePosition(frame, 1, 1); ds.DrawLine(top[0], top[1] - 3, rot[0], rot[1], accent, 1); ds.FillCircle(rot[0], rot[1], 5, white); ds.DrawCircle(rot[0], rot[1], 5, accent, 1.5f); }
+            for (byte h = 0; h < 8; h++)
+            {
+                var p = NvCore.InkHandlePosition(frame, h, 1);
+                if (p.Length < 2) continue;
+                var sq = new Rect(p[0] - 4, p[1] - 4, 8, 8);
+                ds.FillRectangle(sq, white); ds.DrawRectangle(sq, accent, 1.5f);
+            }
         }
     }
 }

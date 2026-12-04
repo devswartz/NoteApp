@@ -558,6 +558,26 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         return InkCall(pageId, l => r = l.MoveInkStrokes(ids.ToArray(), dx, dy)) && r is not null ? r.Select(m => (m.OldId, m.NewId)).ToList() : null;
     }
 
+    /// <summary>One edit of the page's ink model, written as one transaction (<c>CommitInkEdit</c>); the ids of the strokes it made.</summary>
+    private IReadOnlyList<string>? CommitInk(string pageId, Func<N.InkPageModel, N.InkEdit> make)
+    {
+        if (LivePageOf(pageId) is not { } live) return null;
+        try
+        {
+            using var model = live.InkModel();
+            var edit = make(model);
+            live.CommitInkEdit(edit);
+            return edit.Added.Select(b => b.Id).ToList();
+        }
+        catch (Exception e) { System.Diagnostics.Debug.WriteLine("ink edit: " + e.Message); return null; }
+    }
+
+    public IReadOnlyList<string>? TransformInk(string pageId, IReadOnlyList<string> ids, float[] matrix) => CommitInk(pageId, m => m.Transform(ids.ToArray(), matrix, true));
+    public IReadOnlyList<string>? RestyleInk(string pageId, IReadOnlyList<string> ids, uint color) => CommitInk(pageId, m => m.Restyle(ids.ToArray(), color, null));
+    public IReadOnlyList<string>? DuplicateInk(string pageId, IReadOnlyList<string> ids, float dx, float dy) => CommitInk(pageId, m => m.Duplicate(ids.ToArray(), dx, dy));
+    public IReadOnlyList<string>? InkToFront(string pageId, IReadOnlyList<string> ids) => CommitInk(pageId, m => m.BringToFront(ids.ToArray()));
+    public IReadOnlyList<string>? InkToBack(string pageId, IReadOnlyList<string> ids) => CommitInk(pageId, m => m.SendToBack(ids.ToArray()));
+
     public async void CreateTask(string id, string title, bool done, string? pageId)
     {
         var ws = _wsId;

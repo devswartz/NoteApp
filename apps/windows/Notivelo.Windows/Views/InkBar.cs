@@ -47,6 +47,14 @@ internal sealed class InkBar : ThemedControl
         b.AllowFocusOnInteraction = false; b.IsTabStop = false;   // a box keeps the keyboard
     }
 
+    private static void ActionButton(StackPanel row, string icon, string tip, string id, System.Action click)
+    {
+        var b = Ui.IconButton(icon, 18, 36, 36, tip);
+        Plain(b, tip, id);
+        b.Click += (_, _) => click();
+        row.Children.Add(b);
+    }
+
     private UIElement Sep() => new Border { Width = 1, Height = 22, Background = B("Border"), Margin = new Thickness(5, 0, 5, 0), VerticalAlignment = VerticalAlignment.Center };
 
     protected override UIElement Build()
@@ -59,7 +67,7 @@ internal sealed class InkBar : ThemedControl
         row.Children.Add(Tool("highlighter", InkKind.Highlighter, "Highlighter"));
         row.Children.Add(Tool("eraser", InkKind.Eraser, "Eraser (whole strokes)"));
         row.Children.Add(Tool("slice", InkKind.PartialEraser, "Partial eraser"));
-        row.Children.Add(Tool("lasso", InkKind.Lasso, "Lasso: select, move and delete strokes"));
+        row.Children.Add(Tool("lasso", InkKind.Lasso, "Lasso: select, move, resize, rotate and delete strokes"));
         if (drawing)
         {
             row.Children.Add(Sep());
@@ -97,10 +105,20 @@ internal sealed class InkBar : ThemedControl
         if (_ink.Kind == InkKind.Lasso && _ink.SelectionCount > 0)
         {
             row.Children.Add(Sep());
-            var del = Ui.IconButton("trash", 18, 36, 36, "Delete selected strokes");
-            Plain(del, "Delete selected strokes", "ink-delete");
-            del.Click += (_, _) => _ink.DeleteSelection?.Invoke();
-            row.Children.Add(del);
+            foreach (var sw in InkTool.PenColors)
+            {
+                var dot = new Ellipse { Width = 18, Height = 18, Fill = Swatch(sw.Hex), Stroke = B("Border"), StrokeThickness = 1 };
+                var b = new Button { Style = Ui.Style("GhostButtonStyle"), Height = 36, MinWidth = 30, Padding = new Thickness(0), CornerRadius = new CornerRadius(6), Content = dot };
+                Plain(b, "Recolour selection: " + sw.Name, "ink-selcolor-" + sw.Name.ToLowerInvariant());
+                var hex = sw.Hex;
+                b.Click += (_, _) => _ink.RecolorSelection?.Invoke(hex);
+                row.Children.Add(b);
+            }
+            row.Children.Add(Sep());
+            ActionButton(row, "copy", "Duplicate selected strokes", "ink-duplicate", () => _ink.DuplicateSelection?.Invoke());
+            ActionButton(row, "arrow-up", "Bring selected strokes to front", "ink-front", () => _ink.BringSelectionToFront?.Invoke());
+            ActionButton(row, "arrow-down", "Send selected strokes to back", "ink-back", () => _ink.SendSelectionToBack?.Invoke());
+            ActionButton(row, "trash", "Delete selected strokes", "ink-delete", () => _ink.DeleteSelection?.Invoke());
         }
 
         var close = Ui.IconButton("x", 18, 36, 36, "Close pen tools");

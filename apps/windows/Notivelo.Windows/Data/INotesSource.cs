@@ -84,6 +84,15 @@ public interface INotesSource
     IReadOnlyList<(string OldId, string NewId)>? MoveInkStrokes(string pageId, IReadOnlyList<string> ids, float dx, float dy) => null;
     /// <summary>Core <c>DeleteInkStrokes</c>.</summary>
     bool DeleteInkStrokes(string pageId, IReadOnlyList<string> ids) => false;
+    /// <summary>Selection edits through the core's ink model (<c>transform</c>, <c>restyle</c>, <c>duplicate</c>, <c>bring_to_front</c>, <c>send_to_back</c>), each written
+    /// with <c>CommitInkEdit</c> (one undo step). They return the new ids of the strokes the edit made (strokes are immutable), or null when it failed.
+    /// <paramref name="matrix"/> is a b c d e f (x' = a x + c y + e).</summary>
+    IReadOnlyList<string>? TransformInk(string pageId, IReadOnlyList<string> ids, float[] matrix) => null;
+    /// <summary>Colour as 0xRRGGBBAA.</summary>
+    IReadOnlyList<string>? RestyleInk(string pageId, IReadOnlyList<string> ids, uint color) => null;
+    IReadOnlyList<string>? DuplicateInk(string pageId, IReadOnlyList<string> ids, float dx, float dy) => null;
+    IReadOnlyList<string>? InkToFront(string pageId, IReadOnlyList<string> ids) => null;
+    IReadOnlyList<string>? InkToBack(string pageId, IReadOnlyList<string> ids) => null;
 
 
     // ---- parity B: tree actions (the core's create/rename/move/delete/trash calls; each refreshes the tree), search, task detail ----

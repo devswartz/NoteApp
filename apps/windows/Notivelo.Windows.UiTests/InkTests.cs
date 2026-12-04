@@ -125,4 +125,72 @@ public class InkTests
         h.Chord(CONTROL, KEY_Y);
         WaitStatus(h, s => s.Strokes == 1, "the stroke redone");
     });
+
+    private static string Key(AppHost h, string key) =>
+        (Find(h, "ink-overlay").Properties.ItemStatus.ValueOrDefault ?? "").Split(';').Select(p => p.Split('=', 2)).Where(p => p.Length == 2 && p[0] == key).Select(p => p[1]).FirstOrDefault() ?? "";
+
+    /// <summary>The selection frame in page px (left, top, right, bottom).</summary>
+    private static int[] Frame(AppHost h) => Key(h, "frame").Split(',').Select(int.Parse).ToArray();
+
+    /// <summary>Draws a wave and selects it with a tap of the lasso; returns the wave's origin.</summary>
+    private static Point DrawAndSelect(AppHost h)
+    {
+        OpenPen(h);
+        var o = Origin(h);
+        Drag(Wave(o));
+        WaitStatus(h, s => s.Strokes == 1, "one stroke");
+        Click(h, "ink-tool-lasso");
+        Mouse.MoveTo(o);
+        Mouse.Click();
+        Thread.Sleep(300);
+        WaitStatus(h, s => s.Selected == 1, "the stroke selected");
+        return o;
+    }
+
+    private static Point Screen(AppHost h, float x, float y)
+    {
+        var r = Find(h, "ink-overlay").BoundingRectangle;
+        return new Point((int)(r.Left + x), (int)(r.Top + y));
+    }
+
+    [Fact]
+    public void Resize_handle_scales_the_selection() => AppHost.Run(nameof(Resize_handle_scales_the_selection), h =>
+    {
+        DrawAndSelect(h);
+        var f = Frame(h);
+        var from = Screen(h, f[2], f[3]);   // bottom right handle
+        Drag(new List<Point> { from, new(from.X + 40, from.Y + 40) });
+        AppHost.Wait(() => Frame(h) is { } n && n[2] - n[0] > (f[2] - f[0]) + 20 ? "x" : null, "the frame wider after the resize", 8000);
+        WaitStatus(h, s => s.Strokes == 1 && s.Selected == 1, "still one selected stroke");
+    });
+
+    [Fact]
+    public void Rotate_handle_turns_the_selection() => AppHost.Run(nameof(Rotate_handle_turns_the_selection), h =>
+    {
+        DrawAndSelect(h);
+        var f = Frame(h);
+        float cx = (f[0] + f[2]) / 2f, cy = (f[1] + f[3]) / 2f;
+        var from = Screen(h, cx, f[1] - 24);   // the rotate handle above the top edge
+        var to = Screen(h, cx + 70, cy);       // a quarter turn clockwise
+        Drag(new List<Point> { from, new(to.X, from.Y), to });
+        AppHost.Wait(() => Frame(h) is { } n && n[3] - n[1] > (f[3] - f[1]) + 50 ? "x" : null, "the frame taller after the turn", 8000);
+    });
+
+    [Fact]
+    public void Selection_can_be_recoloured_and_duplicated() => AppHost.Run(nameof(Selection_can_be_recoloured_and_duplicated), h =>
+    {
+        DrawAndSelect(h);
+        Assert.Equal("1F2328", Key(h, "color"));
+        Click(h, "ink-selcolor-blue");
+        AppHost.Wait(() => Key(h, "color") == "1D4ED8" ? "x" : null, "the stroke blue", 8000);
+        WaitStatus(h, s => s.Strokes == 1 && s.Selected == 1, "still one selected stroke");
+        Click(h, "ink-duplicate");
+        WaitStatus(h, s => s.Strokes == 2 && s.Selected == 1, "a copy, and the copy selected");
+        Click(h, "ink-front");
+        WaitStatus(h, s => s.Strokes == 2 && s.Selected == 1, "brought to front, still selected");
+        Click(h, "ink-back");
+        WaitStatus(h, s => s.Strokes == 2 && s.Selected == 1, "sent to back, still selected");
+        h.Chord(CONTROL, KEY_Z);
+        WaitStatus(h, s => s.Strokes == 2, "the restack undone");
+    });
 }
