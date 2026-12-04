@@ -42,6 +42,42 @@ class MainActivity : FragmentActivity() {
         if (offline) AppViewModel.Factory(OfflineBackend(), MemorySessionStore(refreshToken = "offline-token")) else AppViewModel.Factory(app.backend, app.store, app.media)
     }
 
+    /** Local-first sync (M7): sync when the app comes to the front and when the network comes back. Not for the offline test source. */
+    private var network: android.net.ConnectivityManager.NetworkCallback? = null
+
+    /** A debug look scene (`--es lookState ...`) has no session: no sync. */
+    private val lookMode: Boolean by lazy {
+        applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 && intent.getStringExtra("lookState") != null
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (offline || lookMode) return
+        model.onForeground()
+        if (network == null) {
+            val cm = getSystemService(android.net.ConnectivityManager::class.java) ?: return
+            val cb = object : android.net.ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(n: android.net.Network) {
+                    runOnUiThread { model.onNetworkBack() }
+                }
+            }
+            try {
+                cm.registerDefaultNetworkCallback(cb)
+                network = cb
+            } catch (e: Exception) {
+                // Too many callbacks or no permission: foreground and the timer still sync.
+            }
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (offline || lookMode) return
+        model.onBackground()
+        network?.let { cb -> try { getSystemService(android.net.ConnectivityManager::class.java)?.unregisterNetworkCallback(cb) } catch (e: Exception) { } }
+        network = null
+    }
+
     /** Hardware shortcuts (Ctrl+K and the rest, ui/palette/ShellKeys.kt) get the key before any view, native text views included. */
     override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
         com.notivelo.app.ui.palette.ShellKeyDispatcher.handle(event) || super.dispatchKeyEvent(event)

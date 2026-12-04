@@ -302,7 +302,52 @@ interface Backend {
     fun lockPage(pageId: String): Unit = throw BackendError.Other("Locked pages are not available.")
     fun removePageLock(pageId: String, password: String): Unit = throw BackendError.Other("Locked pages are not available.")
     fun unlockLockedNotes(password: String): String = throw BackendError.Other("Locked pages are not available.")
+
+    // Local-first sync (M7, docs/rewrite/status/notes/m7-uniffi.md). Tree writes above go through the core's queue: they change the
+    // stored tree at once, work offline and are sent when the server can be reached.
+
+    /** Send what is queued, then bring the workspace up to date from the change feed. Offline is not an error: [SyncResult.offline]. */
+    fun syncWorkspace(workspaceId: String): SyncResult = SyncResult()
+
+    /** Send what is queued, then refetch the workspace in full (after unlocking or relocking locked pages). */
+    fun resyncWorkspace(workspaceId: String): SyncResult = syncWorkspace(workspaceId)
+
+    /** Whether the last sync found the server unreachable, and how many changes (tree and task) wait to be sent. */
+    fun isOffline(): Boolean = false
+    fun pendingChanges(): Int = 0
+
+    /** The node was made offline and the server does not know it yet: don't open it live, share or lock it. */
+    fun isLocalNode(nodeId: String): Boolean = false
+
+    /** Send the queued edits of a page that is not open (made offline); false when they could not be sent yet. */
+    fun flushPageEdits(pageId: String): Boolean = true
+
+    /** The tree as stored on the device after a write (it holds the queued changes); the server's tree when nothing is stored. */
+    fun treeAfterWrite(workspaceId: String): Tree = tree(workspaceId)
+
+    /** Ids of nodes made offline switch to the server's ([onRemapped], local → server); the connection drops or comes back. Called on a core thread. */
+    fun setSyncListener(onRemapped: (Map<String, String>) -> Unit, onOffline: (Boolean) -> Unit) {}
 }
+
+/** What a sync did (the core's `SyncSummary`, in the app's terms). */
+data class SyncResult(
+    val treeChanged: Boolean = false,
+    val tasksChanged: Boolean = false,
+    val offline: Boolean = false,
+    /** Changes still waiting to be sent. */
+    val waiting: Int = 0,
+    /** Changes the server refused for good ("kind id: reason"); they were dropped and the workspace read again. */
+    val refused: List<String> = emptyList(),
+    /** Nodes made offline that got the server's id: local → server. */
+    val remapped: Map<String, String> = emptyMap(),
+    /** Pages that became locked (their stored document was dropped) or were removed: close them if open. */
+    val lockedPages: List<String> = emptyList(),
+    val removedPages: List<String> = emptyList(),
+    /** The workspace is gone or this account was removed from it; everything stored for it was deleted. */
+    val forgotten: Boolean = false,
+    /** Pages with page edits queued on this device. */
+    val queuedPages: List<String> = emptyList(),
+)
 
 interface PageEvents {
     fun onStatus(status: PageStatus)
@@ -495,7 +540,7 @@ class CoreBackend(private val storePath: String) : Backend {
         )
     }
 
-    override fun renamePage(pageId: String, title: String) = call { current().renamePage(pageId, title) }
+    override fun renamePage(pageId: String, title: String) = call { current().queueRenamePage(pageId, title) }
     override fun setPageIcon(pageId: String, icon: String?) = call { current().setPageIcon(pageId, icon) }
     override fun backlinks(pageId: String): List<com.notivelo.core.BacklinkInfo> = call { current().backlinks(pageId) }
     override fun templates(workspaceId: String): List<com.notivelo.core.TemplateInfo> = call { current().templates(workspaceId) }
@@ -511,7 +556,7 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun editComment(commentId: String, body: String): com.notivelo.core.CommentThread = call { current().editComment(commentId, body) }
     override fun deleteComment(commentId: String): Boolean = call { current().deleteComment(commentId) }
     override fun deleteCommentThread(threadId: String): Unit = call { current().deleteCommentThread(threadId) }
-    override fun createLinkedPage(sectionId: String, title: String): String = call { current().createPage(sectionId, title) }
+    override fun createLinkedPage(sectionId: String, title: String): String = call { current().queueCreatePage(sectionId, title) }
     override fun pageVersions(pageId: String): List<com.notivelo.core.PageVersion> = call { current().pageVersions(pageId) }
     override fun pageVersionContent(pageId: String, versionId: String): List<com.notivelo.core.BoxContent> =
         call { com.notivelo.core.pageContent(current().pageVersion(pageId, versionId).document) }
@@ -627,17 +672,25 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun isServerAdmin(): Boolean = call { current().isServerAdmin() }
     override fun serverAdminStats(): com.notivelo.core.AdminStats = call { current().serverAdminStats() }
 
-    override fun createNotebook(workspaceId: String, name: String, color: String?, visibility: String?): com.notivelo.core.NewNotebook = call { current().createNotebook(workspaceId, name, color, visibility) }
-    override fun renameNotebook(notebookId: String, name: String) = call { current().renameNotebook(notebookId, name) }
-    override fun deleteNotebook(notebookId: String) = call { current().deleteNotebook(notebookId); Unit }
-    override fun createSection(notebookId: String, name: String, parentId: String?, color: String?): String = call { current().createSection(notebookId, name, parentId, color) }
-    override fun renameSection(sectionId: String, name: String) = call { current().renameSection(sectionId, name) }
-    override fun deleteSection(sectionId: String) = call { current().deleteSection(sectionId); Unit }
-    override fun moveSection(sectionId: String, notebookId: String, parentId: String?, index: Int?) = call { current().moveSection(sectionId, notebookId, parentId, index?.toUInt()); Unit }
+    // Tree writes through the core's queue (M7): the stored tree changes at once, the change is sent now when online, later when not.
+    // A new notebook is made online first (the answer carries its "General" section); offline it is queued and has no section yet.
+    override fun createNotebook(workspaceId: String, name: String, color: String?, visibility: String?): com.notivelo.core.NewNotebook = try {
+        current().createNotebook(workspaceId, name, color, visibility)
+    } catch (e: CoreException.Network) {
+        com.notivelo.core.NewNotebook(id = call { current().queueCreateNotebook(workspaceId, name, color.orEmpty(), visibility.orEmpty()) }, sectionId = "")
+    } catch (e: CoreException) {
+        throw map(e)
+    }
+    override fun renameNotebook(notebookId: String, name: String) = call { current().queueRenameNotebook(notebookId, name) }
+    override fun deleteNotebook(notebookId: String) = call { current().queueDeleteNotebook(notebookId) }
+    override fun createSection(notebookId: String, name: String, parentId: String?, color: String?): String = call { current().queueCreateSection(notebookId, parentId, name, color.orEmpty()) }
+    override fun renameSection(sectionId: String, name: String) = call { current().queueRenameSection(sectionId, name) }
+    override fun deleteSection(sectionId: String) = call { current().queueDeleteSection(sectionId) }
+    override fun moveSection(sectionId: String, notebookId: String, parentId: String?, index: Int?) = call { current().queueMoveSection(sectionId, notebookId, parentId, index?.toUInt()) }
     override fun copySection(sectionId: String, notebookId: String?): String = call { current().copySection(sectionId, notebookId, null) }
-    override fun createPage(sectionId: String, title: String?): String = call { current().createPage(sectionId, title) }
-    override fun deletePage(pageId: String) = call { current().deletePage(pageId); Unit }
-    override fun movePage(pageId: String, sectionId: String?, index: Int?) = call { current().movePage(pageId, sectionId, index?.toUInt()); Unit }
+    override fun createPage(sectionId: String, title: String?): String = call { current().queueCreatePage(sectionId, title.orEmpty()) }
+    override fun deletePage(pageId: String) = call { current().queueDeletePage(pageId) }
+    override fun movePage(pageId: String, sectionId: String?, index: Int?) = call { current().queueMovePage(pageId, sectionId, index?.toUInt()) }
     override fun copyPage(pageId: String, sectionId: String?): String = call { current().copyPage(pageId, sectionId, null) }
 
     override fun pageShares(pageId: String): com.notivelo.core.PageShares = call { current().pageShares(pageId) }
@@ -661,7 +714,35 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun lockPage(pageId: String) = call { current().lockPage(pageId) }
     override fun removePageLock(pageId: String, password: String) = call { current().removePageLock(pageId, password) }
     override fun unlockLockedNotes(password: String): String = call { current().unlockLockedNotes(password) }
+
+    override fun syncWorkspace(workspaceId: String): SyncResult = call { current().syncWorkspace(workspaceId).toResult() }
+    override fun resyncWorkspace(workspaceId: String): SyncResult = call { current().resyncWorkspace(workspaceId).toResult() }
+    override fun isOffline(): Boolean = core?.isOffline() ?: false
+    override fun pendingChanges(): Int = core?.pendingChanges()?.total?.toInt() ?: 0
+    override fun isLocalNode(nodeId: String): Boolean = core?.isLocalNode(nodeId) ?: false
+    override fun flushPageEdits(pageId: String): Boolean = call { current().flushPageEdits(pageId, 15_000u) }
+    override fun treeAfterWrite(workspaceId: String): Tree = core?.cachedTree(workspaceId) ?: tree(workspaceId)
+
+    override fun setSyncListener(onRemapped: (Map<String, String>) -> Unit, onOffline: (Boolean) -> Unit) {
+        current().setSyncListener(object : com.notivelo.core.SyncListener {
+            override fun onIdsRemapped(remaps: List<com.notivelo.core.IdRemap>) = onRemapped(remaps.associate { it.localId to it.serverId })
+            override fun onOfflineChanged(offline: Boolean) = onOffline(offline)
+        })
+    }
 }
+
+private fun com.notivelo.core.SyncSummary.toResult() = SyncResult(
+    treeChanged = treeChanged,
+    tasksChanged = tasksChanged,
+    offline = offline,
+    waiting = waiting.toInt(),
+    refused = refused,
+    remapped = remapped.associate { it.localId to it.serverId },
+    lockedPages = lockedPages,
+    removedPages = removedPages,
+    forgotten = forgotten,
+    queuedPages = queuedPages,
+)
 
 private class CorePageHandle(private val page: LivePage, private val core: Core, private val pageId: String) : PageHandle {
     override fun info(): PageInfo = page.info()

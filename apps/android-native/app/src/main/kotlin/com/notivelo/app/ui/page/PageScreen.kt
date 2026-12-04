@@ -120,7 +120,7 @@ fun PageScreen(
     val onThisPage = state.tasks.filter { it.pageId == meta.id }.map { it.id }.toSet()
     val taskCount = state.tasks.count { !it.done && (it.pageId == meta.id || it.parentId in onThisPage) }
     Column(modifier.fillMaxSize().background(p.bg)) {
-        PageBar(state, meta, index, phone, taskCount, SaveState.of(view?.status ?: PageStatus.Connecting, view?.unsent ?: 0), p, view?.canUndo == true, view?.canRedo == true)
+        PageBar(state, meta, index, phone, taskCount, SaveState.of(view?.status ?: PageStatus.Connecting, view?.unsent ?: 0, state.syncOffline || state.offlineStart), p, view?.canUndo == true, view?.canRedo == true)
         val info = view?.info
         val actions = LocalPageActions.current
         // Draw mode needs a live page (the stored copy can't take strokes).
@@ -297,8 +297,10 @@ internal fun SaveIndicator(save: SaveState, p: Palette, modifier: Modifier = Mod
         else -> Ic.clock
     }
     Row(modifier.padding(horizontal = 6.dp).testTag("save-state"), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
-        LIcon(icon, 14.dp, p.text2)
-        WText(save.label, 12f, p.text2, lineHeight = 1.3f)
+        // LOOK.md: offline is the warn colour 65 % into the text colour.
+        val color = if (save == SaveState.Offline) androidx.compose.ui.graphics.lerp(p.text, p.warn, 0.65f) else p.text2
+        LIcon(icon, 14.dp, color)
+        WText(save.label, 12f, color, lineHeight = 1.3f)
     }
 }
 

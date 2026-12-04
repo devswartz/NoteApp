@@ -27,6 +27,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -62,11 +63,23 @@ class AppViewModel(
 
     override val pages = com.notivelo.app.ui.pages.PagesController(backend, viewModelScope, io, _state, store, { ws, t -> applyTree(ws, t, false) }, ::openPage, ::openSection, ::expire, { handle }, { _state.update { it.copy(notice = "Version restored") } }, ::useTemplate, ::reloadPage)
 
+    // Sync state (see "Local-first sync" below): declared before init, which may already sync.
+    private var syncing = false
+    private var syncLoop: Job? = null
+    private var foreground = true
+
+    /** A page made offline (the server doesn't know its id yet) that is open live; it is closed while a sync may reach the server. */
+    private var localOpen: String? = null
+
     init {
         restore()
         // A page is open live while it is the one chosen; leaving it closes the connection.
         viewModelScope.launch {
             _state.map { it.pageId }.distinctUntilChanged().collect { openPageHandle(it) }
+        }
+        // Unlocking or relocking locked pages changes what the tasks show without a feed entry: refetch the workspace (m7-uniffi item 7).
+        viewModelScope.launch {
+            _state.map { it.extras.unlocked }.distinctUntilChanged().drop(1).collect { syncNow(full = true) }
         }
     }
 
@@ -95,6 +108,8 @@ class AppViewModel(
                 } else {
                     _state.update { it.copy(phase = Phase.SignedIn, server = store.server, error = null, offlineStart = true) }
                     applyWorkspaces(cached)
+                    listenForSync()
+                    startSyncLoop()
                     retryJob?.cancel()
                     retryJob = viewModelScope.launch {
                         while (_state.value.offlineStart && _state.value.phase == Phase.SignedIn) {
@@ -124,8 +139,8 @@ class AppViewModel(
     }
 
     override fun retryConnection() {
-        if (!_state.value.offlineStart) return
-        viewModelScope.launch { tryReconnect() }
+        // An offline start tries to sign in again; a session that lost the server syncs (which sends what waits).
+        if (_state.value.offlineStart) viewModelScope.launch { tryReconnect() } else syncNow()
     }
 
     fun signIn(server: String, email: String, password: String) {
@@ -227,6 +242,9 @@ class AppViewModel(
         loadWorkspaces()
         auth.flushReports()
         extras.loadShared()
+        listenForSync()
+        startSyncLoop()
+        syncNow()
     }
 
     // Workspaces and the tree
@@ -308,6 +326,7 @@ class AppViewModel(
             // Counts are a nicety.
         }
         loadTaskExtras(id)
+        syncNow()
     }
 
     /** Team, repeat rule, tags, teams and people: from the full task records and the workspace's lists. Online only; quiet when it fails. */
@@ -776,7 +795,8 @@ class AppViewModel(
             try {
                 val id = blocking { backend.createPage(section, title) }
                 try {
-                    applyTree(ws, blocking { backend.tree(ws) }, loading = false)
+                    applyTree(ws, blocking { backend.treeAfterWrite(ws) }, loading = false)
+                    refreshPending()
                 } catch (e: BackendError.SignedOut) {
                     throw e
                 } catch (e: BackendError) {
@@ -950,6 +970,147 @@ class AppViewModel(
         }
         updateMembers(ws) { it.copy(busy = false, error = message) }
     }
+    // Local-first sync (M7, docs/rewrite/status/notes/m7-uniffi.md): the core keeps the tree, tasks and page edits on the device and
+    // sends what is queued; the app syncs on launch, workspace switch, foreground, network back, after unlocking, and on a timer.
+    private fun listenForSync() {
+        try {
+            backend.setSyncListener(
+                onRemapped = { ids -> viewModelScope.launch { applyRemap(ids) } },
+                onOffline = { off -> viewModelScope.launch { _state.update { if (it.syncOffline == off) it else it.copy(syncOffline = off) } } },
+            )
+        } catch (e: Exception) {
+            // No core yet: the next sign-in registers it.
+        }
+    }
+
+    private fun startSyncLoop() {
+        if (syncLoop?.isActive == true) return
+        syncLoop = viewModelScope.launch {
+            var waited = 0L
+            while (isActive) {
+                delay(OfflineSync.PENDING_MS)
+                waited += OfflineSync.PENDING_MS
+                if (!foreground) continue
+                if (waited >= OfflineSync.EVERY_MS) {
+                    waited = 0L
+                    syncNow(timer = true)
+                } else if (_state.value.syncOffline || _state.value.waiting > 0) {
+                    // Task writes queue too: keep the "waiting" count current between syncs.
+                    refreshPending()
+                }
+            }
+        }
+    }
+
+    /** The app came to the front (MainActivity's onStart): sync now. */
+    fun onForeground() {
+        foreground = true
+        syncNow()
+    }
+
+    fun onBackground() {
+        foreground = false
+    }
+
+    /** The device's network came back (MainActivity's network callback): an offline start tries the server, a session syncs. */
+    fun onNetworkBack() {
+        if (_state.value.offlineStart) retryConnection() else syncNow()
+    }
+
+    /**
+     * Sync the open workspace (send what is queued, pull the change feed) unless one is running. The timer leaves alone a session
+     * that is offline with a page made offline open (syncing would close its editor every time); the other triggers don't.
+     */
+    fun syncNow(full: Boolean = false, timer: Boolean = false) {
+        val s = _state.value
+        val ws = s.workspaceId ?: return
+        if (s.phase != Phase.SignedIn || syncing) return
+        if (timer && s.syncOffline && localOpen != null && localOpen == s.pageId) return
+        syncing = true
+        viewModelScope.launch {
+            try {
+                sync(ws, full)
+            } finally {
+                syncing = false
+            }
+        }
+    }
+
+    private suspend fun sync(ws: String, full: Boolean) {
+        // The server refuses a live connection to an id it does not know (and the core then drops the page's copy): close first.
+        val local = localOpen?.takeIf { it == _state.value.pageId && handle != null }
+        if (local != null) closeHandle()
+        val r = try {
+            blocking { if (full) backend.resyncWorkspace(ws) else backend.syncWorkspace(ws) }
+        } catch (e: BackendError.SignedOut) {
+            expire()
+            return
+        } catch (e: BackendError) {
+            null
+        }
+        if (r != null) applySync(ws, r)
+        val pending = try { blocking { backend.pendingChanges() } } catch (e: Exception) { r?.waiting ?: 0 }
+        _state.update { it.copy(syncOffline = r?.offline ?: it.syncOffline, waiting = pending) }
+        // Still offline (the id did not change): edit it again.
+        if (local != null && _state.value.pageId == local && handle == null) openPageHandle(local)
+    }
+
+    private suspend fun applySync(ws: String, r: SyncResult) {
+        if (r.remapped.isNotEmpty()) _state.update { OfflineSync.remap(it, r.remapped) }
+        if (_state.value.workspaceId != ws) return
+        if (r.forgotten) {
+            _state.update { it.copy(notice = "This workspace is no longer available.") }
+            reloadWorkspaces(null)
+            return
+        }
+        val s = _state.value
+        OfflineSync.closeNotice(s.pageId, r, s.extras.unlocked)?.let { msg -> _state.update { it.copy(pageId = null, notice = msg) } }
+        if (r.treeChanged || r.remapped.isNotEmpty()) {
+            val tree = try { blocking { backend.cachedTree(ws) } } catch (e: Exception) { null }
+            if (tree != null) applyTree(ws, tree, loading = false)
+        }
+        if (r.tasksChanged) {
+            val tasks = try { blocking { backend.cachedTasks(ws) } } catch (e: Exception) { null }
+            if (tasks != null) _state.update { if (it.workspaceId == ws) it.copy(tasks = tasks, taskCounts = openTaskCounts(tasks)) else it }
+            if (!r.offline) loadTaskExtras(ws)
+        }
+        OfflineSync.refusedNotice(r.refused)?.let { msg -> _state.update { it.copy(notice = msg) } }
+        val flush = OfflineSync.pagesToFlush(r, _state.value.pageId)
+        if (flush.isNotEmpty()) {
+            viewModelScope.launch {
+                for (p in flush) try { blocking { backend.flushPageEdits(p) } } catch (e: Exception) { }
+            }
+        }
+    }
+
+    /** Ids made offline switched to the server's (the core's listener): follow them, and draw the stored tree that has them. */
+    private suspend fun applyRemap(ids: Map<String, String>) {
+        if (ids.isEmpty()) return
+        if (localOpen != null && ids.containsKey(localOpen)) localOpen = null
+        _state.update { OfflineSync.remap(it, ids) }
+        val ws = _state.value.workspaceId ?: return
+        val tree = try { blocking { backend.cachedTree(ws) } } catch (e: Exception) { null }
+        if (tree != null) applyTree(ws, tree, loading = false)
+    }
+
+    /** After a tree or task write: what waits to be sent, and whether the core found the server unreachable. */
+    fun refreshPending() {
+        viewModelScope.launch {
+            val (n, off) = try { blocking { backend.pendingChanges() to backend.isOffline() } } catch (e: Exception) { return@launch }
+            _state.update { if (it.waiting == n && it.syncOffline == off) it else it.copy(waiting = n, syncOffline = off) }
+        }
+    }
+
+    /** Ends the open page's live connection but keeps it on screen (what is stored is shown until it opens again). */
+    private suspend fun closeHandle() {
+        val old = handle ?: return
+        handle = null
+        watchJob?.cancel()
+        _state.value.page?.editing?.let { e -> blocking { try { e.engine.close() } catch (x: Exception) { } } }
+        _state.update { s -> s.page?.let { s.copy(page = it.copy(editing = null)) } ?: s }
+        blocking { try { old.close() } catch (e: Exception) { } }
+    }
+
     // The open page
 
     private suspend fun openPageHandle(id: String?) {
@@ -969,6 +1130,18 @@ class AppViewModel(
         _state.update { it.copy(page = PageView(id, cached)) }
         val locked = _state.value.tree?.pages?.firstOrNull { it.id == id }?.locked == true
         if (locked && !_state.value.extras.unlocked) return
+        // A page made offline: edit it live only while offline (its edits wait on the device). Online, send it first: the sync gives it
+        // the server's id and it opens under that one (the server refuses a connection to an id it does not know).
+        if (blocking { backend.isLocalNode(id) }) {
+            if (!blocking { backend.isOffline() }) {
+                editPage(id) { it.copy(status = PageStatus.Connecting) }
+                syncNow()
+                return
+            }
+            localOpen = id
+        } else if (localOpen == id) {
+            localOpen = null
+        }
         val events = object : PageEvents {
             override fun onStatus(status: PageStatus) {
                 viewModelScope.launch { editPage(id) { it.copy(status = status) } }
@@ -1182,8 +1355,9 @@ class AppViewModel(
                 _state.update { it.copy(notice = failure) }
             }
             try {
-                val tree = blocking { backend.tree(ws) }
+                val tree = blocking { backend.treeAfterWrite(ws) }
                 applyTree(ws, tree, loading = false)
+                refreshPending()
             } catch (e: BackendError) {
             }
         }
@@ -1295,7 +1469,8 @@ class AppViewModel(
                 done(id)
                 // The new page shows in the tree (and the `[[` menu) after the tree is read again.
                 try {
-                    applyTree(ws, blocking { backend.tree(ws) }, loading = false)
+                    refreshPending()
+                    applyTree(ws, blocking { backend.treeAfterWrite(ws) }, loading = false)
                 } catch (e: BackendError) {
                 }
             } catch (e: BackendError) {
