@@ -4,6 +4,8 @@ The **core** stream owns `crates/` (except `crates/nv-editor`), `tests/corpus/`,
 and the Rust parts of CI. The overseeing session folds this file into `docs/rewrite/STATUS.md`.
 
 ## Now
+- **Ink through uniffi merged into `rewrite/native`** (branch `rewrite/ink-uniffi`, merge fc9ca615, no conflicts; CI green on the merge: Rust 47239220827, Android core 47239220743, Windows core 47239220888, Android native 47239220899, Apple native 47239220747, Windows native 47239220935). `nv-core` `ink_model.rs`: `LivePage.inkModel()` and `InkPageModel` over uniffi (additive). Not wired into any app yet, so the ink PARITY row stays ○. Built and tested in CI only. Notes: `notes/ink-uniffi.md`.
+
 - **4403 data-loss fix merged into `rewrite/native`** (branch `rewrite/core-4403-fix` via `rewrite/merge-core-4403-fix`, merge 1396e88b, no conflicts; CI green: Rust 47186772607, Windows core 47186772650, Android core 47186772906, Windows native 47186772351, Android native 47186774754, Apple native 47186772604). A page made offline is held (not connected) until its ids are remapped, so the server's 4403 no longer deletes its stored copy and unsent edits. Additive nv-sync `LiveDoc::start_held` / `Hold`. Built and tested in CI only. No PARITY ticks. Notes: `notes/core-4403-fix.md`.
 
 - **Ink core merged into `rewrite/native`** (branch `rewrite/ink-core` via `rewrite/merge-ink-core`, no conflicts; CI green: Rust 47129342489, Windows core 47129342620, Android core 47129342647, Windows native 47129343161, Android native 47129342727, Apple native 47129342791). `nv-ink` library additions (api, select, set, transform, zkey, corpus test); not wired into the apps yet. Built and tested in CI only. No PARITY ticks. Notes: `notes/ink.md`, `../INK.md`.
