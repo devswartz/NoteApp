@@ -113,9 +113,10 @@ The file also has a `push` trigger for its own branch (`rewrite/ci-dev-cert-job`
 GitHub register the workflow, so it can be dispatched with `--ref rewrite/ci-dev-cert-job` without merging to `main`. If
 `gh workflow run` still says the workflow is not found, check `gh workflow list` for it (it appears after that push).
 
-**Until the variable is set**, no `[testflight]` build may run: its revoke steps would delete the new certificate (it is named
-"Created via API"). Then run a `[testflight]` build. The log should say "Reusing the imported development certificate" and the
-revoke step "keeping certificate … (allow-listed)" and "0 'Created via API' to revoke".
+Since 2026-12-05 the revoke step only revokes a certificate created during the same run and signing its archive (section
+"Shared team" below), so it cannot touch the new certificate either way; until the variable is set it revokes nothing at all.
+After setting it, a `[testflight]` build should log "Reusing the imported development certificate", the archive signed by the
+allow-listed serial, and "Revoked 0 certificate(s)".
 
 Alternative without the workflow: export your own Mac's "Apple Development: <your name>" certificate with its key as `.p12` and
 set the two secrets by hand (no variable needed; the import step spares it by serial anyway).
@@ -179,10 +180,13 @@ allow-listed), e.g. the four above at 16:22, which can break a Casa run that is 
    missing from the account (revoked elsewhere). Trade-off: until the variable is set again, `[testflight]` runs leave the
    certificate Xcode creates behind, one per run; keep those runs rare or clean up by hand.
 
+3. **NoteApp, superseding 2.** (below, "Shared team"): name matching is gone altogether; only a certificate proven to be the
+   run's own is revoked.
+
 ### Workflows with a revoke step
 
-On `rewrite/native`: `apple-native.yml` (2 steps) and `mobile.yml` (2 steps) pass `vars.APPLE_DEV_CERTIFICATE_SERIAL` to
-every revoke step; `apple-dev-cert.yml` only revokes the certificate it created itself, by id, if its own run fails.
+On `rewrite/native`: `apple-native.yml` and `mobile.yml` each have one snapshot step before the archive and one revoke step
+after it (proof-based, below); `apple-dev-cert.yml` only revokes the certificate it created itself, by id, if its own run fails.
 `apple-cert-cleanup.yml` exists only on `rewrite/ci-cert-cleanup` (not merged); it keeps a hard-coded id/serial and refuses to
 run when that certificate is missing, so it is safe but stale once a replacement exists.
 
@@ -196,3 +200,36 @@ Still **without** the allow-list (old workflow files and the old script, so the 
   them (or delete the branches).
 - 21 other old branches (`feat/*`, `fix/*`, `ci/*`, …): `mobile.yml` only. It uploads (and revokes) only on a tag push or a manual
   TestFlight run, so they matter only if a tag is put on one of their commits.
+
+## Shared team: revoke only what this run provably created (2026-12-05, branch `rewrite/ci-cert-protect`)
+
+Casa's manager reported that our revoke steps revoked Casa-made certificates (for example `B7Q3BV8988` and `79DM6MT4NA`, in our
+run 47540396712 at 16:22), because the script revoked by **name** and every API-made certificate is called
+"Apple Development: Created via API" whoever made it. Casa fixed its side. Rule from now on, for both projects:
+
+> Notivelo and Casa share one Apple team and one App Store Connect key. A workflow may only revoke a certificate it can prove it
+> created. Names, "Created via API", age or "keep newest N" are never proof.
+
+`scripts/ios-revoke-ci-certs.mjs` now works in two phases:
+
+1. `snapshot <before.json>`, before the archive: the ids of every certificate in the account, and the time.
+2. `revoke <before.json> <archive-certs-dir>`, after the archive (`if: always()`). The workflow first extracts the signing
+   certificates from this run's own `.xcarchive`(s) with `codesign -d --extract-certificates`. A certificate is revoked only if
+   **all** of these hold:
+   - `APPLE_DEV_CERTIFICATE_SERIAL` is set, well-formed (`<id> <serial>`) and names a certificate present in the account;
+     otherwise nothing is revoked (fail closed);
+   - its id is not in the snapshot, and its X.509 `notBefore` is within the run's window (snapshot time minus 5 minutes .. now);
+   - its DER (SHA-256) and serial equal a leaf signing certificate of this run's archive. A runner can only sign with a
+     certificate whose private key is in its own keychain, so a certificate made by Casa (or any other run) can never match;
+   - it is a development certificate, not allow-listed and not the imported one (`DEV_CERT_SERIAL`).
+
+No snapshot, no extracted certificate, an API error or any doubt: nothing is revoked. Leftovers of earlier runs are never
+touched, and profiles are no longer deleted (Xcode-managed profile names are shared too). With the imported certificate in use
+Xcode makes none, so normally the step logs "Revoked 0 certificate(s)". The `apple` job of `apple-native.yml` also checks, on
+every run and without secrets, that the script parses and does nothing without its inputs. Not run end to end: that needs a
+`[testflight]` build, which this change did not trigger.
+
+`mac-app-store.yml` and `desktop.yml` have no revoke step (they import their own certificates).
+
+Certificate `68KYHBPJTB` (created 2026-12-05 16:34:55Z, possibly by one of our runs) is left alone: Casa will not touch it and
+neither does this repository; it was only listed (dry run).
