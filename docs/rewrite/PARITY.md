@@ -129,7 +129,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Share a page with people (view / edit, outside the workspace) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `PageShareDialog.tsx`, `/pages/:id/shares`; Android (b4-tree): from the page menu; the page top bar Share button is not wired yet |
 | Share link "Anyone with the link can view" (public read-only page) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `/pages/:id/link`, `server/publicPage.ts`; Android (b4-tree): switch and Copy link in the Share dialog |
 | Shared with me | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `SharedWithMe.tsx`, `/shared-pages`, `/shared-tasks` |
-| Handwriting / ink | ○ | ○ | ○ | ○ | ○ | ○ | behind the `ink` flag, off for everyone; native goal is ink on every page (beyond parity) |
+| Handwriting / ink | ○ | ○ | ○ | ○ | ○ | ○ | behind the `ink` flag, off for everyone; native goal is ink on every page (beyond parity); Apple (rewrite/ink-apple, merged 2026-12-05): built on iPad (Pencil, finger option), Mac (mouse/trackpad) and iPhone: pen, highlighter, erasers, Select with move/resize/rotate/recolour/duplicate/order, undo; compiled in CI only, so left unticked until the device checks in `status/notes/ink-apple.md` pass |
 
 ## 5. Templates
 
