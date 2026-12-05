@@ -208,15 +208,21 @@ internal sealed class InkOverlay : UserControl
                 foreach (var p in pts) { var v = V(p); if (Vector2.Distance(v, _poly[^1]) >= 1.5f) _poly.Add(v); }
                 break;
             case Mode.Move:
-                _shift = V(pts[^1]) - _moveStart;
-                _matrix = _handle == 9
-                    ? new[] { 1, 0, 0, 1, _shift.X, _shift.Y }
-                    : NvCore.InkDragMatrix(FrameRect(_frame0), _handle, _moveStart.X, _moveStart.Y, _moveStart.X + _shift.X, _moveStart.Y + _shift.Y, true);
+                DragTo(V(pts[^1]));
                 var m = ToMatrix(_matrix);
                 _under.Apply(_selected, m); _over.Apply(_selected, m);
                 break;
         }
         _c.Invalidate();
+    }
+
+    /// <summary>The drag of the selection frame's handle so far, as the matrix the core gives for it.</summary>
+    private void DragTo(Vector2 at)
+    {
+        _shift = at - _moveStart;
+        _matrix = _handle == 9
+            ? new[] { 1, 0, 0, 1, _shift.X, _shift.Y }
+            : NvCore.InkDragMatrix(FrameRect(_frame0), _handle, _moveStart.X, _moveStart.Y, at.X, at.Y, true);
     }
 
     private void End(PointerPoint last)
@@ -248,6 +254,7 @@ internal sealed class InkOverlay : UserControl
                 _poly.Clear();
                 break;
             case Mode.Move:
+                DragTo(at);   // the release point counts even when the last moves were coalesced away
                 MoveEnded(at - _moveStart);
                 _shift = default; _matrix = Identity;
                 break;

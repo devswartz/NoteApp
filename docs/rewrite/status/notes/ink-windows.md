@@ -40,3 +40,9 @@ Eraser dimming of the strokes it would take, finger-draw toggle, Win2D virtual c
 
 Row 132 "Handwriting / ink", Windows column: `◐ ✓` is justified for pen, highlighter, eraser, lasso, move and transform, colour,
 width, duplicate, order and undo (all driven by FlaUI with the mouse). Not full `●`: real pen input is unverified.
+
+## Finding from CI (second round)
+
+On the runner the synthetic mouse moves between press and release are mostly coalesced away (the test wave comes out 3 px
+tall), so a handle drag saw no usable move and committed the identity. The overlay now computes the drag's matrix again from
+the release point (`DragTo`), which also keeps a real pen's last sample from being lost.
