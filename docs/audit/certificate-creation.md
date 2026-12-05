@@ -238,3 +238,11 @@ neither does this repository; it was only listed (re-run 2 of the list-only run 
 one, `LV7AD7JG99` (serial `490CD98813BCBD935AA4875B7D3FA6B`, expiry stamp 16:48:35), was also present. No Notivelo run
 archived or signed anything after 16:42 (the `[testflight]` run 47540396712 finished its `apple` job at 16:40:00), so neither
 was made by this repository as far as GitHub shows; both are left alone.
+
+### Replacement certificate (2026-12-05)
+
+The stale `APPLE_DEV_CERTIFICATE`, `APPLE_DEV_CERTIFICATE_PASSWORD` and `APPLE_DEV_CERTIFICATE_SERIAL` (2K2B4WXJYJ) were removed,
+the guard in `apple-dev-cert.yml` stopped counting run 47230767941, and run 47557424663 (on `rewrite/native`) created the one
+approved replacement: **`N7HU9J9R49`**, serial `2A0C287B9729A9C3907E38A6BD52539A`, expiry stamp 2027-12-05T18:54:38. The two
+secrets and the variable (`N7HU9J9R49 2A0C287B9729A9C3907E38A6BD52539A`) are set from local files; the artifact and the local
+key directory were deleted. Casa must never revoke this certificate.
