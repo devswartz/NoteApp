@@ -218,7 +218,7 @@ run 47540396712 at 16:22), because the script revoked by **name** and every API-
    **all** of these hold:
    - `APPLE_DEV_CERTIFICATE_SERIAL` is set, well-formed (`<id> <serial>`) and names a certificate present in the account;
      otherwise nothing is revoked (fail closed);
-   - its id is not in the snapshot, and its X.509 `notBefore` is within the run's window (snapshot time minus 5 minutes .. now);
+   - its id is not in the snapshot, and its X.509 `notBefore` is within the run's window (snapshot time minus 30 minutes .. now; Apple backdates `notBefore` by about 10 minutes);
    - its DER (SHA-256) and serial equal a leaf signing certificate of this run's archive. A runner can only sign with a
      certificate whose private key is in its own keychain, so a certificate made by Casa (or any other run) can never match;
    - it is a development certificate, not allow-listed and not the imported one (`DEV_CERT_SERIAL`).
@@ -232,4 +232,9 @@ every run and without secrets, that the script parses and does nothing without i
 `mac-app-store.yml` and `desktop.yml` have no revoke step (they import their own certificates).
 
 Certificate `68KYHBPJTB` (created 2026-12-05 16:34:55Z, possibly by one of our runs) is left alone: Casa will not touch it and
-neither does this repository; it was only listed (dry run).
+neither does this repository; it was only listed (re-run 2 of the list-only run 47543555106, 2026-12-05 17:01 UTC):
+`68KYHBPJTB` DEVELOPMENT "Created via API", serial `7C2924BA3C7674753DE3B575548082A0`, expiry stamp 2027-12-05T16:34:54 (it was
+**not** in the account at 16:42:26, so it was really created after that, consistent with the ~10-minute backdating). A second
+one, `LV7AD7JG99` (serial `490CD98813BCBD935AA4875B7D3FA6B`, expiry stamp 16:48:35), was also present. No Notivelo run
+archived or signed anything after 16:42 (the `[testflight]` run 47540396712 finished its `apple` job at 16:40:00), so neither
+was made by this repository as far as GitHub shows; both are left alone.

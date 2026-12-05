@@ -71,6 +71,8 @@ const values = (v) => String(v ?? '').split(/[\s,]+/).map(norm).filter(Boolean);
 const sha256 = (buf) => createHash('sha256').update(buf).digest('hex');
 const name = (c) => c.attributes.displayName ?? c.attributes.name ?? '?';
 const DEV_TYPES = new Set(['DEVELOPMENT', 'IOS_DEVELOPMENT', 'MAC_APP_DEVELOPMENT']);
+// Apple backdates notBefore (and the expiry) by about 10 minutes, so the window opens 30 minutes before the snapshot.
+const BACKDATE_MS = 30 * 60 * 1000;
 const SLACK_MS = 5 * 60 * 1000;
 
 try {
@@ -159,7 +161,7 @@ async function revoke() {
       skip('Apple returned no readable certificate content, so it cannot be matched to this run\'s archive'); continue;
     }
     const issued = (x.validFromDate ?? new Date(x.validFrom)).getTime();
-    if (!(issued >= takenAt - SLACK_MS && issued <= now + SLACK_MS)) { skip(`issued ${x.validFrom}, outside this run's window`); continue; }
+    if (!(issued >= takenAt - BACKDATE_MS && issued <= now + SLACK_MS)) { skip(`issued ${x.validFrom}, outside this run's window`); continue; }
     const der = sha256(x.raw);
     if (norm(x.serialNumber) !== serial || !signers.some((s) => s.der === der && s.serial === serial)) {
       skip('not the certificate this run\'s archive is signed with (made by someone else in the shared team)'); continue;
