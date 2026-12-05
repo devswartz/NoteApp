@@ -1,5 +1,5 @@
 name: apple-cert-cleanup
-# One-off, manual: revoke every extra Apple Development certificate (see scripts/apple-cert-cleanup.mjs). Keeps id 2K2B4WXJYJ.
+# One-off, manual (list-only on push): revoke every extra Apple Development certificate (see scripts/apple-cert-cleanup.mjs). Keeps id 2K2B4WXJYJ.
 on:
   # workflow_dispatch only works once this file is on the default branch; until then a push to this branch runs it:
   # always a dry run, unless the head commit message contains [revoke-certs] (then it revokes).
