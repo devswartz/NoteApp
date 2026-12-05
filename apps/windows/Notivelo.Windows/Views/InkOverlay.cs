@@ -52,6 +52,7 @@ internal sealed class InkOverlay : UserControl
     private float[] _matrix = Identity;
     private static readonly float[] Identity = { 1, 0, 0, 1, 0, 0 };
     private float[]? _liveOps;
+    private string _last = "";   // test readout: the last frame-handle gesture (handle, matrix, result)
     private Vector2? _disc;
 
     public InkOverlay(INotesSource source, string pageId, InkLayer under, InkLayer over, Action reload)
@@ -103,7 +104,7 @@ internal sealed class InkOverlay : UserControl
         var first = _strokes.FirstOrDefault(s => _selected.Contains(s.Id));
         string H(byte h) { try { var p = NvCore.InkHandlePosition(FrameRect(f), h, 1); return p.Length >= 2 ? $"{p[0]:0},{p[1]:0}" : "0,0"; } catch (Exception) { return "0,0"; } }
         var scale = XamlRoot?.RasterizationScale ?? 1.0;
-        return $";frame={f.X0:0},{f.Y0:0},{f.X1:0},{f.Y1:0};color={(first?.Color ?? 0) >> 8:X6};scale={scale:0.00};br={H(4)};rot={H(8)}";
+        return $";frame={f.X0:0},{f.Y0:0},{f.X1:0},{f.Y1:0};color={(first?.Color ?? 0) >> 8:X6};scale={scale:0.00};br={H(4)};rot={H(8)};last={_last}";
     }
 
     // ---- pointer -----------------------------------------------------------------------------------------------------------------
@@ -289,6 +290,7 @@ internal sealed class InkOverlay : UserControl
     {
         var ids = _selected.ToList();
         var matrix = _matrix;
+        _last = $"h{_handle}/m{string.Join(' ', matrix.Select(v => v.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture)))}";
         _under.Translate(new(), 0, 0); _over.Translate(new(), 0, 0);
         if (ids.Count == 0 || (_handle == 9 ? d.Length() < 1 : matrix.Length < 6 || matrix.SequenceEqual(Identity))) return;
         if (_handle == 9)

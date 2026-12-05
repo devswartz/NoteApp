@@ -155,6 +155,13 @@ public class InkTests
         return new Point((int)(r.Left + x * scale), (int)(r.Top + y * scale));
     }
 
+    /// <summary>Waits for a condition; a timeout says what the overlay read at the end.</summary>
+    private static void WaitOr(AppHost h, Func<bool> ok, string what)
+    {
+        try { AppHost.Wait(() => ok() ? "x" : null, what, 8000); }
+        catch (TimeoutException) { throw new TimeoutException(what + " [" + (Find(h, "ink-overlay").Properties.ItemStatus.ValueOrDefault ?? "") + "]"); }
+    }
+
     private static float[] Pt(AppHost h, string key) => Key(h, key).Split(',').Select(float.Parse).ToArray();
 
     [Fact]
@@ -165,7 +172,7 @@ public class InkTests
         var br = Pt(h, "br");   // bottom right handle, where the app puts it
         var from = Screen(h, br[0], br[1]);
         Drag(new List<Point> { from, new(from.X + 90, from.Y + 90) });
-        AppHost.Wait(() => Frame(h) is { } n && n[2] - n[0] > (f[2] - f[0]) + 20 ? "x" : null, "the frame wider after the resize", 8000);
+        WaitOr(h, () => Frame(h) is { } n && n[2] - n[0] > (f[2] - f[0]) + 20, "the frame wider after the resize");
         WaitStatus(h, s => s.Strokes == 1 && s.Selected == 1, "still one selected stroke");
     });
 
@@ -179,7 +186,7 @@ public class InkTests
         var from = Screen(h, rot[0], rot[1]);
         var to = Screen(h, cx + 90, cy);   // a quarter turn clockwise
         Drag(new List<Point> { from, new(to.X, from.Y), to });
-        AppHost.Wait(() => Frame(h) is { } n && n[3] - n[1] > (f[3] - f[1]) + 50 ? "x" : null, "the frame taller after the turn", 8000);
+        WaitOr(h, () => Frame(h) is { } n && n[3] - n[1] > (f[3] - f[1]) + 50, "the frame taller after the turn");
     });
 
     [Fact]
