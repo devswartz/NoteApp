@@ -125,3 +125,74 @@ set the two secrets by hand (no variable needed; the import step spares it by se
 Not run: the Apple workflows were not triggered (instruction), and nothing could be compiled or executed here. The YAML parses.
 That Xcode really skips creating a certificate when an imported one is present is standard automatic-signing behaviour but is
 confirmed only by the first run after the secret is added.
+
+## 2026-12-05: the reusable certificate 2K2B4WXJYJ was revoked outside this repository
+
+Read-only investigation (GitHub run logs and job step results; the Apple API was not called).
+
+### Timeline (UTC)
+
+| When | What | Evidence |
+|---|---|---|
+| 2026-12-03 23:49 | `apple-dev-cert.yml` creates `2K2B4WXJYJ`, serial `5A090FF5406FFC7E78ABA9F1D0C46373` (Apple's expiry stamp 2027-12-03T23:39:15, i.e. about 10 minutes before the real creation time; the same offset holds for the other certificates below) | run 47230767941 |
+| 12-03 23:50 to 12-05 14:32 | 9 `apple-native.yml` runs (`rewrite/native`, `rewrite/merge-*-tmp`, `rewrite/ink-apple`): every import and revoke step **skipped** (no `[testflight]`) | runs 47230982605, 47239160033, 47239220747, 47243135511, 47244925199, 47248952355, 47248962501, 47331488760, 47531142904 |
+| 12-05 13:39:21 | One-off `apple-cert-cleanup` (`rewrite/ci-cert-cleanup`, `[revoke-certs]`): 15 certificates, revokes 10 "Created via API" development certificates, **keeps 2K2B4WXJYJ** ("kept certificate 2K2B4WXJYJ still present") | run 47526163044 |
+| 12-05 ~13:55, ~15:40, ~16:19, ~16:20 | Four new "Created via API" development certificates appear (`B7Q3BV8988`, `79DM6MT4NA`, `3FJ4P778TA`, `8ZNXPYZ58C`). No NoteApp run archived anything then; their times match signed runs of the **Casa** repository's `iOS shell` workflow (13:47, 15:30, 16:10 ×2) | Casa runs 47526891831, 47536558112, 47540414664, 47540440096 (log: `Signing Identity: "Apple Development: Created via API"`) |
+| 12-05 16:22:16 | `apple-native.yml` `[testflight]` run, first revoke step: "4 development certificate(s) in the account; 4 'Created via API' to revoke; keeping 0", revokes the four Casa certificates above. **2K2B4WXJYJ is already gone.** (The import step still "succeeded": the revoked certificate was valid in the runner's keychain, but Xcode did not use it and created `675CK737FC`, which the final revoke step removed.) | run 47540396712 |
+| 12-05 16:42 | `apple-cert-cleanup` list-only run: "The certificate to keep was not found in the account; refusing to continue." | run 47543555106 |
+
+So 2K2B4WXJYJ was revoked between **13:39:23 and 16:22:16 on 2026-12-05**. All 48 NoteApp workflow runs created after the
+certificate (any workflow, any branch) were checked: none ran a revoke step in that window. `mobile.yml`, `mac-app-store.yml`,
+`desktop.yml` and `store-submit.yml` had no runs at all after 12-03 23:40. The branches without the allow-list (below) had no
+`[testflight]` run in the window either.
+
+### Cause: the Casa repository's certificate cleanup
+
+`devswartz/Casa` signs its iOS app with the **same Apple team** and the same pattern as ours:
+
+- `.github/workflows/ios.yml` (Casa, at `ad755bd5`), triggered by pushes touching `ios/**` and by hand, step **"Archive (signed)"**
+  runs `xcodebuild -allowProvisioningUpdates -authenticationKeyPath/ID/IssuerID … archive` on a fresh `macos-15` runner, so Xcode
+  mints a new `Apple Development: Created via API` certificate on every signed run. That workflow has **no** revoke step itself.
+- The revocation is done by Casa's homelab agent with an **out-of-repository** script, documented in Casa
+  `docs/ops/apple-portal-automation.md` ("Certificate limit", commit `06c91cd6`, 2026-12-05 13:47):
+  `/home/agent/casa-work-jobs/asc/cert-cleanup.mjs --apply < AuthKey_<key id>.p8`. Filter: `certificateType` is
+  `DEVELOPMENT` or `IOS_DEVELOPMENT` **and** the name is exactly `Apple Development: Created via API`; it keeps only the
+  **newest 2** (`--keep 0` deletes all) and is meant to be run "before every TestFlight run".
+
+Our reusable certificate has exactly that name (Apple names every API-created certificate so), and it was the **oldest** one.
+As soon as two newer Casa certificates existed (from ~15:40), any `--apply` run before Casa's 15:52, 15:57 or 16:10 dispatches
+revoked it. The exact minute is not visible from GitHub (the script runs on the homelab, not in Actions); its doc says it ran
+on 12-05 from ~13:45 on. Nothing in this repository can prevent it: the Casa script must spare the certificate by id/serial
+before a replacement is created.
+
+The interference goes both ways: our revoke steps revoke Casa's throwaway certificates too (they are "Created via API" and not
+allow-listed), e.g. the four above at 16:22, which can break a Casa run that is between its archive and export.
+
+### What has to change before a replacement certificate is created
+
+1. **Casa** (Devon / Casa's agent): `cert-cleanup.mjs` must never revoke the NoteApp certificate, by id or serial (read from
+   NoteApp's `APPLE_DEV_CERTIFICATE_SERIAL` variable, or a hard-coded list kept in sync), and "keep newest N" must not count it.
+   Better: Casa reuses one certificate too (the fix its own doc proposes), so it stops minting certificates.
+2. **NoteApp** (done on `rewrite/native`, branch `rewrite/ci-cert-protect`): `scripts/ios-revoke-ci-certs.mjs` fails closed:
+   with `APPLE_DEV_CERTIFICATE_SERIAL` unset or empty it revokes nothing (and deletes no profiles); it always spares the
+   certificate whose serial matches the imported `.p12` (`DEV_CERT_SERIAL`); and it warns when the allow-listed certificate is
+   missing from the account (revoked elsewhere). Trade-off: until the variable is set again, `[testflight]` runs leave the
+   certificate Xcode creates behind, one per run; keep those runs rare or clean up by hand.
+
+### Workflows with a revoke step
+
+On `rewrite/native`: `apple-native.yml` (2 steps) and `mobile.yml` (2 steps) pass `vars.APPLE_DEV_CERTIFICATE_SERIAL` to
+every revoke step; `apple-dev-cert.yml` only revokes the certificate it created itself, by id, if its own run fails.
+`apple-cert-cleanup.yml` exists only on `rewrite/ci-cert-cleanup` (not merged); it keeps a hard-coded id/serial and refuses to
+run when that certificate is missing, so it is safe but stale once a replacement exists.
+
+Still **without** the allow-list (old workflow files and the old script, so the fail-closed script does not protect them):
+
+- `main`: `mobile.yml` (2 steps). A release tag (`v*.*.*`, `mobile-v*`) built from `main` would revoke the reusable
+  certificate. Bring the change to `main` before the next tag, or tag only from a commit that has it.
+- 148 stale `rewrite/*` branches, all forked before `335eddcd` and already merged (`apple-left*`, `windows-left*`, `core-*`,
+  `editor-*`, `android-*`, `merge-*`, `offline-*`, `ink-core`, `ink-uniffi`, `ci-no-cert-creation`, …): `apple-native.yml`
+  and/or `mobile.yml`. They only revoke on a pushed `[testflight]` commit or a manual run with TestFlight ticked; do neither on
+  them (or delete the branches).
+- 21 other old branches (`feat/*`, `fix/*`, `ci/*`, …): `mobile.yml` only. It uploads (and revokes) only on a tag push or a manual
+  TestFlight run, so they matter only if a tag is put on one of their commits.

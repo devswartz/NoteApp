@@ -12,7 +12,8 @@
 // Exempt: the ONE development certificate CI reuses (.github/workflows/apple-dev-cert.yml). Apple names it "Created via API" too,
 // so it is spared by certificate id or serial number, never by name: APPLE_DEV_CERTIFICATE_SERIAL (repository variable, "<id>
 // <serial>") and DEV_CERT_SERIAL (set by the workflows' import step from the imported .p12). Both may list several values,
-// separated by spaces or commas.
+// separated by spaces or commas. Fail closed: if APPLE_DEV_CERTIFICATE_SERIAL is unset or empty it revokes nothing (and deletes no
+// profiles), whatever DEV_CERT_SERIAL says; the certificate whose serial matches DEV_CERT_SERIAL is always spared too.
 import { createSign } from 'node:crypto';
 
 const { ASC_KEY_P8, ASC_KEY_ID, ASC_ISSUER_ID } = process.env;
@@ -50,9 +51,22 @@ async function all(path) {
 }
 
 const norm = (v) => String(v ?? '').trim().toUpperCase().replace(/^0+/, '');
-const keep = new Set(
-  `${process.env.APPLE_DEV_CERTIFICATE_SERIAL ?? ''} ${process.env.DEV_CERT_SERIAL ?? ''}`.split(/[\s,]+/).map(norm).filter(Boolean),
-);
+const values = (v) => String(v ?? '').split(/[\s,]+/).map(norm).filter(Boolean);
+const allowList = values(process.env.APPLE_DEV_CERTIFICATE_SERIAL);
+const imported = values(process.env.DEV_CERT_SERIAL);
+
+// Fail closed (docs/audit/certificate-creation.md): without the allow-list variable this script cannot tell the reusable
+// certificate from a throwaway one (both are "Created via API"), so it revokes nothing at all. A workflow that forgets to pass
+// vars.APPLE_DEV_CERTIFICATE_SERIAL, or a repository where the variable is unset or empty, gets a warning and no revocations.
+if (allowList.length === 0) {
+  console.log(
+    '::warning::APPLE_DEV_CERTIFICATE_SERIAL is unset or empty, so no development certificate is revoked (fail closed). ' +
+      'Pass vars.APPLE_DEV_CERTIFICATE_SERIAL to this step; see docs/audit/certificate-creation.md.',
+  );
+  process.exit(0);
+}
+
+const keep = new Set([...allowList, ...imported]);
 const kept = (c) => keep.has(norm(c.id)) || keep.has(norm(c.attributes.serialNumber));
 
 try {
@@ -60,7 +74,15 @@ try {
   const viaApi = certs.filter((c) => /created via api/i.test(`${c.attributes.name ?? ''} ${c.attributes.displayName ?? ''}`));
   const spared = viaApi.filter(kept);
   const ours = viaApi.filter((c) => !kept(c));
-  for (const c of spared) console.log(`keeping certificate ${c.id}: the reusable CI development certificate (allow-listed)`);
+  for (const c of spared) {
+    const why = imported.some((v) => v === norm(c.attributes.serialNumber)) ? 'imported on this run' : 'allow-listed';
+    console.log(`keeping certificate ${c.id}: the reusable CI development certificate (${why})`);
+  }
+  // The allow-listed certificate should exist; if it does not, something outside this repository revoked it (2026-12-05: the
+  // Casa repository's own cleanup). Say so loudly instead of silently carrying on.
+  if (!certs.some((c) => allowList.includes(norm(c.id)) || allowList.includes(norm(c.attributes.serialNumber)))) {
+    console.log('::warning::The allow-listed development certificate (APPLE_DEV_CERTIFICATE_SERIAL) is not in the account any more; it was revoked elsewhere. See docs/audit/certificate-creation.md.');
+  }
   console.log(`${certs.length} development certificate(s) in the account; ${ours.length} "Created via API" to revoke; keeping ${certs.length - ours.length}.`);
   for (const c of ours) {
     console.log(`${dry ? 'would revoke' : 'revoking'} certificate ${c.id}: ${c.attributes.displayName ?? c.attributes.name} (expires ${c.attributes.expirationDate ?? '?'})`);
