@@ -61,6 +61,12 @@ try {
   const spared = viaApi.filter(kept);
   const ours = viaApi.filter((c) => !kept(c));
   for (const c of spared) console.log(`keeping certificate ${c.id}: the reusable CI development certificate (allow-listed)`);
+  // Diagnostics (ids and serials are not secrets): show what is allow-listed and what the account holds, so a "keeping 0" is explainable.
+  console.log(`allow-list (normalised): ${keep.size ? [...keep].join(' ') : '(empty)'}`);
+  for (const c of certs) console.log(`  account cert ${c.id}\t${c.attributes.certificateType}\tserial ${c.attributes.serialNumber ?? '?'}\t${kept(c) ? 'ALLOW-LISTED' : 'not allow-listed'}`);
+  if (keep.size && !certs.some(kept)) {
+    console.log('::error::The allow-listed development certificate is NOT in the account (revoked or expired?). The imported .p12 is dead; make a new one with apple-dev-cert.yml and update APPLE_DEV_CERTIFICATE*.');
+  }
   console.log(`${certs.length} development certificate(s) in the account; ${ours.length} "Created via API" to revoke; keeping ${certs.length - ours.length}.`);
   for (const c of ours) {
     console.log(`${dry ? 'would revoke' : 'revoking'} certificate ${c.id}: ${c.attributes.displayName ?? c.attributes.name} (expires ${c.attributes.expirationDate ?? '?'})`);
