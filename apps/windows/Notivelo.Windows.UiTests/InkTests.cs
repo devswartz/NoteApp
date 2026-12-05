@@ -147,19 +147,24 @@ public class InkTests
         return o;
     }
 
+    /// <summary>A point in page px (overlay DIPs) as a screen pixel: the overlay's rectangle is in physical pixels, so the display scale comes in.</summary>
     private static Point Screen(AppHost h, float x, float y)
     {
         var r = Find(h, "ink-overlay").BoundingRectangle;
-        return new Point((int)(r.Left + x), (int)(r.Top + y));
+        var scale = double.Parse(Key(h, "scale"), System.Globalization.CultureInfo.InvariantCulture);
+        return new Point((int)(r.Left + x * scale), (int)(r.Top + y * scale));
     }
+
+    private static float[] Pt(AppHost h, string key) => Key(h, key).Split(',').Select(float.Parse).ToArray();
 
     [Fact]
     public void Resize_handle_scales_the_selection() => AppHost.Run(nameof(Resize_handle_scales_the_selection), h =>
     {
         DrawAndSelect(h);
         var f = Frame(h);
-        var from = Screen(h, f[2], f[3]);   // bottom right handle
-        Drag(new List<Point> { from, new(from.X + 40, from.Y + 40) });
+        var br = Pt(h, "br");   // bottom right handle, where the app puts it
+        var from = Screen(h, br[0], br[1]);
+        Drag(new List<Point> { from, new(from.X + 90, from.Y + 90) });
         AppHost.Wait(() => Frame(h) is { } n && n[2] - n[0] > (f[2] - f[0]) + 20 ? "x" : null, "the frame wider after the resize", 8000);
         WaitStatus(h, s => s.Strokes == 1 && s.Selected == 1, "still one selected stroke");
     });
@@ -170,8 +175,9 @@ public class InkTests
         DrawAndSelect(h);
         var f = Frame(h);
         float cx = (f[0] + f[2]) / 2f, cy = (f[1] + f[3]) / 2f;
-        var from = Screen(h, cx, f[1] - 24);   // the rotate handle above the top edge
-        var to = Screen(h, cx + 70, cy);       // a quarter turn clockwise
+        var rot = Pt(h, "rot");   // the rotate handle above the top edge
+        var from = Screen(h, rot[0], rot[1]);
+        var to = Screen(h, cx + 90, cy);   // a quarter turn clockwise
         Drag(new List<Point> { from, new(to.X, from.Y), to });
         AppHost.Wait(() => Frame(h) is { } n && n[3] - n[1] > (f[3] - f[1]) + 50 ? "x" : null, "the frame taller after the turn", 8000);
     });

@@ -101,7 +101,9 @@ internal sealed class InkOverlay : UserControl
     {
         if (InkRules.Frame(_strokes, _selected) is not { } f) return "";
         var first = _strokes.FirstOrDefault(s => _selected.Contains(s.Id));
-        return $";frame={f.X0:0},{f.Y0:0},{f.X1:0},{f.Y1:0};color={(first?.Color ?? 0) >> 8:X6}";
+        string H(byte h) { try { var p = NvCore.InkHandlePosition(FrameRect(f), h, 1); return p.Length >= 2 ? $"{p[0]:0},{p[1]:0}" : "0,0"; } catch (Exception) { return "0,0"; } }
+        var scale = XamlRoot?.RasterizationScale ?? 1.0;
+        return $";frame={f.X0:0},{f.Y0:0},{f.X1:0},{f.Y1:0};color={(first?.Color ?? 0) >> 8:X6};scale={scale:0.00};br={H(4)};rot={H(8)}";
     }
 
     // ---- pointer -----------------------------------------------------------------------------------------------------------------
