@@ -274,6 +274,13 @@ Please note anything that loses or doubles text, puts the caret in the wrong pla
 
 ## How Devon tests this build
 
+- **Next TestFlight build 1.99.x (rewrite/native after the ink-apple merge, 2026-12-05)**: the number is in "TestFlight so far". New since 1.99.209 (all compiled in CI only, nothing run on a device). What to try:
+  1. **Ink (iPad + Pencil)**: open the ink bar, write with the pen, then highlighter; the stroke should look the same after lifting the Pencil. Erase (whole stroke and partial), then undo/redo (it is the page's one history, text included). Finger drawing is the "Draw with a finger" setting; with it off a finger scrolls, a second finger scrolls/zooms.
+  2. **Select**: lasso or tap a stroke; move, resize and rotate with the handles, change colour and width, duplicate, bring to front / send to back, delete; undo after each. Dark theme: black ink shows light.
+  3. **Ink on Mac**: draw with mouse or trackpad, erase, lasso-move, Cmd-Z. A page drawn on the web (or Android) should show identical strokes and edits should sync back.
+  4. **Offline editing**: open a page, turn on airplane mode, keep typing; the pill shows "N waiting"; force-quit and reopen offline: the page still opens with your text. Turn the network back on: the pill clears and the same text is on the web.
+  5. **Admin stats**: only if your account is a server admin: Settings shows "Admin stats"; the numbers should match the web.
+
 - **1.99.209 (130.209)**, iOS and Mac (`rewrite/apple-left7`, run 46188829223). What to try:
   1. On a page, tap a task's circle: it ticks; tap again: it unticks. iOS buzzes; a non-repeating task shows Undo, which puts it back. Try it on iPad, iPhone and Mac.
   2. iPad/Mac: drag the sidebar's right edge wider and narrower (it stops at about 180 and 420); double-click it: back to the default. Quit and reopen: the width is remembered. On iPad check the thin edge is easy enough to grab.

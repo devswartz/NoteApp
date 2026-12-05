@@ -59,3 +59,5 @@ Batch 16: full width pages (per-device View setting), text PDFs, store new-versi
 
 Batch 17: one-undo-step cross-box block drops, picks of several boxes drop together, Import Markdown (page menu), iPad Select lines mode.
 Batch 17 final run: build-only check green on a87311b; this commit starts the checks and TestFlight run.
+
+Prototype build 2026-12-05: rewrite/native with Apple ink (selection tools) and offline editing; TestFlight 1.99.x.
