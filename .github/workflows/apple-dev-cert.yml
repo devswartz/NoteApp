@@ -14,7 +14,8 @@ name: Apple development certificate (one-off)
 # After it succeeds: download, decrypt, set the secrets and the variable, delete the artifact. Steps: docs/audit/certificate-creation.md.
 #
 # Guards: refuses when APPLE_DEV_CERTIFICATE or vars.APPLE_DEV_CERTIFICATE_SERIAL is already set, when an earlier run of this
-# workflow succeeded (Devon approved exactly one certificate), and while an Apple upload workflow is running (its revoke step
+# workflow succeeded (Devon approved exactly one certificate; the revoked 2K2B4WXJYJ run is not counted, one replacement
+# approved 2026-12-05), and while an Apple upload workflow is running (its revoke step
 # would delete the new certificate before the serial allow-list is set). If anything fails after Apple created the certificate
 # and before the artifact is uploaded, the certificate is revoked again.
 on:
@@ -68,7 +69,9 @@ jobs:
           if [ "$HAS_ASC" != "true" ]; then
             echo "::error::ASC_KEY_P8, ASC_KEY_ID and ASC_ISSUER_ID are needed."; exit 1
           fi
-          DONE="$(gh run list -R "$GITHUB_REPOSITORY" --workflow apple-dev-cert.yml --status success --limit 1 --json databaseId -q 'length')"
+          # Run 47230767941 made 2K2B4WXJYJ, which was revoked outside this repository on 2026-12-05; Devon approved exactly one
+          # replacement, so only that run is not counted. Any other successful run still blocks.
+          DONE="$(gh run list -R "$GITHUB_REPOSITORY" --workflow apple-dev-cert.yml --status success --limit 20 --json databaseId -q '[.[] | select(.databaseId != 47230767941)] | length')"
           if [ "${DONE:-0}" != "0" ]; then
             echo "::error::An earlier run of this workflow already succeeded (one certificate was approved). If its artifact was lost, revoke that certificate first and delete the run."; exit 1
           fi
