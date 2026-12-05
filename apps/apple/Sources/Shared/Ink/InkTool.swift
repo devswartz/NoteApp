@@ -50,6 +50,13 @@ final class InkTool {
     /// Strokes the lasso holds, and what deletes them (set by the canvas that shows them).
     private(set) var selectionCount = 0
     @ObservationIgnored var deleteSelection: (() -> Void)?
+    /// Every selected stroke is a highlighter (the selection's colour and width choices then are the highlighter's).
+    private(set) var selectionHighlighter = false
+    /// What the ink bar asks of the selection (set by the canvas that shows it): restyle, duplicate, order.
+    enum SelectionAction {
+        case color(UInt32), width(Float), duplicate, bringToFront, sendToBack
+    }
+    @ObservationIgnored var selectionAction: ((SelectionAction) -> Void)?
 
     private init() {
         let d = UserDefaults.standard
@@ -91,7 +98,10 @@ final class InkTool {
         UserDefaults.standard.set(on, forKey: "ink.finger")
         post()
     }
-    func setSelectionCount(_ n: Int) { if selectionCount != n { selectionCount = n } }
+    func setSelectionCount(_ n: Int, highlighter: Bool = false) {
+        if selectionCount != n { selectionCount = n }
+        if selectionHighlighter != highlighter { selectionHighlighter = highlighter }
+    }
 
     /// The style a new stroke gets: tool number, 0xRRGGBBAA, width (nil for tools that don't draw).
     var strokeStyle: (tool: UInt8, color: UInt32, width: Float)? {

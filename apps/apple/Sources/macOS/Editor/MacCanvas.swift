@@ -217,6 +217,7 @@ final class MacCanvasView: NSView {
         surface.addSubview(ink.over)
         surface.addSubview(ink.input)
         ink.onInking = { [weak self] in self?.stopEditing() }
+        ink.zoom = { [weak self] in self?.scroll.magnification ?? 1 }
         ink.notify = { [weak self] in self?.notify?($0) }
         PageHistory.shared.notify = { [weak self] in self?.notify?($0) }
         PageHistory.shared.beginStep = { [weak self] in self?.beginHistoryStep() }

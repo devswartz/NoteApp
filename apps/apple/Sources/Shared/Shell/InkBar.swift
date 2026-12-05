@@ -68,9 +68,7 @@ struct InkBar: View {
                 .accessibilityIdentifier("ink-finger")
             #endif
             if ink.kind == .lasso && ink.selectionCount > 0 {
-                RibbonSeparator(m: m)
-                RibbonButton(icon: "trash", m: m) { ink.deleteSelection?() }
-                    .accessibilityLabel("Delete selected strokes")
+                selectionControls(p)
             }
             Spacer(minLength: 0)
             RibbonButton(icon: "x", m: m) { ink.toggleBar() }
@@ -80,6 +78,46 @@ struct InkBar: View {
         .padding(.vertical, 3)
         .frame(maxWidth: .infinity)
         .overlay(alignment: .top) { Rectangle().fill(p.border.color).frame(height: 1) }
+    }
+
+    /// What the lasso's selection takes: a colour and a width (the palette of its tool), duplicate, front and back, delete.
+    /// The corner and rotate handles on the page resize and turn it.
+    @ViewBuilder
+    private func selectionControls(_ p: Palette) -> some View {
+        let hl = ink.selectionHighlighter
+        RibbonSeparator(m: m)
+        ForEach(hl ? InkTool.highlighterColors : InkTool.penColors, id: \.hex) { swatch in
+            Button {
+                ink.selectionAction?(.color(InkTool.pack(swatch.hex, hl ? InkTool.highlighterAlpha : 1)))
+            } label: {
+                Circle().fill(Self.color(swatch.hex)).frame(width: 18, height: 18)
+                    .overlay(Circle().stroke(Color.primary.opacity(0.15), lineWidth: 1))
+                    .padding(3)
+                    .frame(minWidth: m.minWidth).frame(height: m.height)
+            }
+            .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
+            .accessibilityLabel("Selection \(swatch.name)")
+        }
+        RibbonSeparator(m: m)
+        ForEach(Array((hl ? InkTool.highlighterWidths : InkTool.penWidths).enumerated()), id: \.offset) { i, w in
+            Button { ink.selectionAction?(.width(w)) } label: {
+                let d = CGFloat(4 + i * 4)
+                Circle().fill(p.text2.color).frame(width: d, height: d)
+                    .frame(minWidth: m.minWidth).frame(height: m.height)
+            }
+            .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
+            .accessibilityLabel("Selection \(InkTool.widthNames[i])")
+        }
+        RibbonSeparator(m: m)
+        RibbonButton(icon: "copy", m: m) { ink.selectionAction?(.duplicate) }
+            .accessibilityLabel("Duplicate selected strokes")
+            .accessibilityIdentifier("ink-duplicate")
+        RibbonButton(icon: "bring-to-front", m: m) { ink.selectionAction?(.bringToFront) }
+            .accessibilityLabel("Bring selected strokes to front")
+        RibbonButton(icon: "send-to-back", m: m) { ink.selectionAction?(.sendToBack) }
+            .accessibilityLabel("Send selected strokes to back")
+        RibbonButton(icon: "trash", m: m) { ink.deleteSelection?() }
+            .accessibilityLabel("Delete selected strokes")
     }
 
     private func tool(_ icon: String, _ kind: InkTool.Kind, _ label: String) -> some View {

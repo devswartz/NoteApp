@@ -120,6 +120,7 @@ final class InkController: NSObject, InkSessionView, UIGestureRecognizerDelegate
     private let liveShape = CAShapeLayer()
     private let guideShape = CAShapeLayer()
     private let selectionShape = CAShapeLayer()
+    private let handleShape = CAShapeLayer()
     private var entries: [String: Entry] = [:]
     private let defaultPanTypes: [NSNumber]
     private let defaultPanTouches: Int
@@ -157,13 +158,15 @@ final class InkController: NSObject, InkSessionView, UIGestureRecognizerDelegate
         defaultPanTouches = scroll.panGestureRecognizer.minimumNumberOfTouches
         super.init()
         session.view = self
+        session.zoom = { [weak scroll] in scroll?.zoomScale ?? 1 }
         surface.addSubview(underView)
         surface.addSubview(overView)
         surface.addSubview(liveView)
         liveShape.anchorPoint = .zero
         guideShape.anchorPoint = .zero
         selectionShape.anchorPoint = .zero
-        for s in [selectionShape, guideShape, liveShape] {
+        handleShape.anchorPoint = .zero
+        for s in [selectionShape, handleShape, guideShape, liveShape] {
             s.actions = ["path": NSNull(), "position": NSNull(), "fillColor": NSNull(), "strokeColor": NSNull(), "opacity": NSNull(), "hidden": NSNull()]
             liveView.layer.addSublayer(s)
         }
@@ -195,7 +198,7 @@ final class InkController: NSObject, InkSessionView, UIGestureRecognizerDelegate
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for e in entries.values { e.layer.position = origin }
-        for s in [liveShape, guideShape, selectionShape] { s.position = origin }
+        for s in [liveShape, guideShape, selectionShape, handleShape] { s.position = origin }
         CATransaction.commit()
     }
 
@@ -291,11 +294,18 @@ final class InkController: NSObject, InkSessionView, UIGestureRecognizerDelegate
 
     func inkGuide(_ path: CGPath?) { guideShape.path = path }
 
-    func inkSelection(_ rect: CGRect?) {
+    func inkSelection(_ rect: CGRect?, handles: [CGPoint]) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        selectionShape.path = rect.map { CGPath(roundedRect: $0.insetBy(dx: -4, dy: -4), cornerWidth: 4, cornerHeight: 4, transform: nil) }
+        selectionShape.path = rect.map { CGPath(roundedRect: $0, cornerWidth: 2, cornerHeight: 2, transform: nil) }
+        // The handles keep their size on screen at any zoom.
+        let r = 5 / max(scroll?.zoomScale ?? 1, 0.05)
+        let dots = CGMutablePath()
+        for h in handles { dots.addEllipse(in: CGRect(x: h.x - r, y: h.y - r, width: r * 2, height: r * 2)) }
+        handleShape.path = rect == nil ? nil : dots
+        handleShape.lineWidth = 1.5
         selectionShape.transform = CATransform3DIdentity
+        handleShape.transform = CATransform3DIdentity
         CATransaction.commit()
     }
 
@@ -303,13 +313,14 @@ final class InkController: NSObject, InkSessionView, UIGestureRecognizerDelegate
         for (id, e) in entries { e.layer.opacity = ids.contains(id) ? 0.25 : 1 }
     }
 
-    /// While the selection is dragged: its strokes and its frame follow the pointer.
-    func inkTranslate(_ ids: Set<String>, dx: CGFloat, dy: CGFloat) {
+    /// While the selection is dragged, resized or turned: its strokes, its frame and its handles follow `t`.
+    func inkTransform(_ ids: Set<String>, _ t: CGAffineTransform) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        let t = CATransform3DMakeTranslation(dx, dy, 0)
-        for (id, e) in entries { e.layer.transform = ids.contains(id) ? t : CATransform3DIdentity }
-        selectionShape.transform = t
+        let m = CATransform3DMakeAffineTransform(t)
+        for (id, e) in entries { e.layer.transform = ids.contains(id) ? m : CATransform3DIdentity }
+        selectionShape.transform = ids.isEmpty ? CATransform3DIdentity : m
+        handleShape.transform = ids.isEmpty ? CATransform3DIdentity : m
         CATransaction.commit()
     }
 
@@ -376,5 +387,8 @@ final class InkController: NSObject, InkSessionView, UIGestureRecognizerDelegate
         selectionShape.strokeColor = c.cgColor
         selectionShape.lineWidth = 1.5
         selectionShape.lineDashPattern = [5, 4]
+        handleShape.fillColor = UIColor.white.cgColor
+        handleShape.strokeColor = c.cgColor
+        handleShape.lineWidth = 1.5
     }
 }
