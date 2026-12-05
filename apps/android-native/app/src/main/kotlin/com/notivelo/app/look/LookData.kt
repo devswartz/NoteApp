@@ -215,7 +215,7 @@ object LookData {
     private fun onPage(id: String, notebook: String, section: String): AppState.() -> AppState = {
         copy(
             notebookId = notebook, phoneNotebookId = notebook, sectionId = section, pageId = id,
-            page = PageView(id, pageOf(id)?.info(), emptyList(), PageStatus.Synced),
+            page = PageView(id, pageOf(id)?.info(), emptyList(), status = PageStatus.Synced),
         )
     }
 
