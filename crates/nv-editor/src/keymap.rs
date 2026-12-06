@@ -177,7 +177,10 @@ mod tests {
     use crate::selection::Selection;
 
     fn show(ed: &Editor) -> String {
-        serialize(&ed.doc, None, &|_, v| v.clone()).replace('\n', "")
+        serialize(&ed.doc, None, &|_, v| v.clone())
+            .replace('\n', "")
+            .trim_end_matches("<paragraph></paragraph>")
+            .to_string()
     }
 
     fn editor(src: &str, caret_in: &str) -> Editor {
