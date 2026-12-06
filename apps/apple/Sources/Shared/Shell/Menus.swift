@@ -32,10 +32,18 @@ struct MenuCard<Content: View>: View {
     var padding: CGFloat = 6
     /// Taller than this, the content is cut off (a phone's popover can't scroll here).
     var maxHeight: CGFloat? = nil
+    /// With a `maxHeight`: the content scrolls inside it instead of being cut off (the phone's long page menu, whose last item is Delete page).
+    var scrolls = false
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) { content() }
+        Group {
+            if scrolls, maxHeight != nil {
+                ScrollView(.vertical, showsIndicators: false) { VStack(alignment: .leading, spacing: 0) { content() } }
+            } else {
+                VStack(alignment: .leading, spacing: 0) { content() }
+            }
+        }
             .fixedSize(horizontal: false, vertical: true)
             .frame(height: maxHeight, alignment: .top)
             .clipped()
@@ -496,7 +504,7 @@ struct MenuLayer: View {
     private func pageOptions(_ p: Palette) -> some View {
         let tree = session.shownTree
         let index = tree.map(TreeIndex.init)
-        return MenuCard(palette: p, width: 300, maxHeight: phone ? 492 : nil) {
+        return MenuCard(palette: p, width: 300, maxHeight: phone ? 492 : nil, scrolls: true) {
             Group {
             MenuItem(palette: p, title: "Share…", icon: "user-plus") { if let id = openPageId { shell.openSheet(.sharePage(id), session, "Sharing") } }
             MenuSeparator(palette: p)
