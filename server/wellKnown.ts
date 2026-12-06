@@ -27,6 +27,8 @@ export const DEFAULT_APP_ID = 'com.devswartz.notivelo';
 
 // Windows app identity: the ONE place the package family name lives. Name and Publisher are the values in the
 // Windows app's Package.appxmanifest <Identity>; the PFN is derived from them (docs/rewrite/status/notes/windows-store-identity.md).
+// Confirmed against Partner Center > Product identity on 2026-12-06: PFN DevonSwartzentruber.Notivelo_1vp57cdxtr902 (Store ID 9P4N50QX0D51).
+// Only the Store package carries this identity; the Windows test builds use Notivelo.Test and are deliberately not listed.
 export const WINDOWS_PACKAGE_NAME = 'DevonSwartzentruber.Notivelo';
 export const WINDOWS_PUBLISHER = 'CN=47C1457D-FBF6-4F10-92B4-7A37AB47374C';
 
