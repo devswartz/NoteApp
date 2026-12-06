@@ -104,6 +104,74 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      # Signed test packages for a normal Windows 11 PC (no -AllowUnsigned, no security setting changed). Same Store identity, built WITHOUT the unsigned OID,
+      # signed with a throwaway self-signed certificate whose Subject is exactly the manifest Publisher. Only the public .cer is uploaded; the PFX and the key
+      # are deleted at the end of the step. The user imports the .cer into Trusted People first (docs/rewrite/status/windows-test-guide.md).
+      - name: Package MSIX (x64, test-signed)
+        run: >
+          dotnet build apps/windows/Notivelo.Windows/Notivelo.Windows.csproj -c Release -p:Platform=x64
+          -p:GenerateAppxPackageOnBuild=true -p:AppxPackageSigningEnabled=false
+          -p:AppxPackageDir="$GITHUB_WORKSPACE/msix-signed/x64/"
+
+      - name: Package MSIX (arm64, test-signed)
+        run: >
+          dotnet build apps/windows/Notivelo.Windows/Notivelo.Windows.csproj -c Release -p:Platform=ARM64
+          -p:GenerateAppxPackageOnBuild=true -p:AppxPackageSigningEnabled=false
+          -p:AppxPackageDir="$GITHUB_WORKSPACE/msix-signed/arm64/"
+
+      - name: Sign the test packages with a throwaway certificate
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $props = Get-Content apps/windows/Notivelo.Identity.props -Raw
+          $subject = [regex]::Match($props, '<NvPublisher>(.*?)</NvPublisher>').Groups[1].Value
+          if (-not $subject) { throw 'NvPublisher not found' }
+          "Subject: $subject"
+          $cert = New-SelfSignedCertificate -Type Custom -Subject $subject -KeyUsage DigitalSignature -FriendlyName 'Notivelo test signing (throwaway)' `
+            -CertStoreLocation 'Cert:\CurrentUser\My' -KeyExportPolicy Exportable -NotAfter (Get-Date).AddDays(30) `
+            -TextExtension @('2.5.29.37={text}1.3.6.1.5.5.7.3.3', '2.5.29.19={text}')
+          $pfx = Join-Path $env:RUNNER_TEMP 'notivelo-test.pfx'
+          $plain = [guid]::NewGuid().ToString()
+          $pw = ConvertTo-SecureString -String $plain -Force -AsPlainText
+          Export-PfxCertificate -Cert $cert -FilePath $pfx -Password $pw | Out-Null
+          New-Item -ItemType Directory -Force -Path msix-signed/cer | Out-Null
+          Export-Certificate -Cert $cert -FilePath msix-signed/cer/Notivelo-test-signing.cer | Out-Null
+          $signtool = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe' | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $signtool) { throw 'signtool.exe not found' }
+          try {
+            foreach ($m in Get-ChildItem msix-signed -Recurse -Filter *.msix) {
+              & $signtool.FullName sign /fd SHA256 /f $pfx /p $plain $m.FullName
+              if ($LASTEXITCODE -ne 0) { throw "signtool failed for $($m.Name)" }
+              "signed: $($m.FullName)"
+            }
+          } finally {
+            Remove-Item $pfx -Force -ErrorAction SilentlyContinue
+            Remove-Item "Cert:\CurrentUser\My\$($cert.Thumbprint)" -Force -ErrorAction SilentlyContinue
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notivelo-windows-x64-msix-test-signed
+          path: msix-signed/x64/**/*.msix
+          if-no-files-found: error
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notivelo-windows-arm64-msix-test-signed
+          path: msix-signed/arm64/**/*.msix
+          if-no-files-found: error
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notivelo-windows-test-signing-cer
+          path: msix-signed/cer/Notivelo-test-signing.cer
+          if-no-files-found: error
+          retention-days: 14
+
+  # (test-signed packages are produced by the `windows` job above; see its "test-signed" steps)
+
   # The input checks that used to be a manual list: FlaUI (UIA3) drives the real app with real keys and the mouse. The app is built
   # unpackaged (no MSIX identity needed) and started in its offline test mode (NOTIVELO_SOURCE=offline: no server, a fixed page of
   # boxes over local documents). Needs the runner's interactive desktop; screenshots of failures are kept for 3 days, the look screenshots (LookShots) for 7.
