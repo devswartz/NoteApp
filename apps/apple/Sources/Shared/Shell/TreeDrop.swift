@@ -168,7 +168,7 @@ struct TouchTreeDrag: ViewModifier {
 }
 #endif
 
-/// The row being dragged, under the finger.
+/// The row being dragged, under the finger (iPad and iPhone).
 struct TreeDragPreview: View {
     @Environment(Shell.self) private var shell
     let theme = Theme.shared
