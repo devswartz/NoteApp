@@ -455,6 +455,7 @@ struct MenuLayer: View {
                 if let nb { if session.preview { shell.notYet("Changing who sees a notebook") } else { shell.setVisibility(nb.id, private: nb.visibility != "private", session) } }
             }
             MenuItem(palette: p, title: "Print…", icon: "printer") { if let nb { shell.askPrint(.notebook, nb.id, session) } }
+            if phone { MenuItem(palette: p, title: "Import from OneNote…", icon: "file-up") { shell.importFromOneNote(session) } }
             ColorRow(palette: p, selected: nb?.color) { c in if let nb { if session.preview { shell.notYet("Notebook colours") } else { shell.recolour(.notebook, nb.id, c, session) } } }
             MenuSeparator(palette: p)
             MenuItem(palette: p, title: "Delete notebook", icon: "trash", danger: true) { if let nb { shell.delete(.notebook, nb.id, session) } }
@@ -512,6 +513,7 @@ struct MenuLayer: View {
             MenuItem(palette: p, title: "Print", icon: "printer", hint: "Ctrl+P") { shell.printPage(session) }
             MenuItem(palette: p, title: "Print page colour") { shell.printPage(session, colour: true) }
             MenuItem(palette: p, title: "Import Markdown…", icon: "file-up") { shell.importMarkdown(session) }
+            if phone { MenuItem(palette: p, title: "Import from OneNote…", icon: "file-up") { shell.importFromOneNote(session) } }
             #if canImport(UIKit)
             // Native only: the web picks lines with Ctrl-click, which a tablet without a keyboard can't do (iPad, not the look states).
             if !phone && !session.preview {

@@ -426,7 +426,7 @@ struct AppShell: View {
             Group {
                 #if os(iOS)
                 if width <= 760 {
-                    PhoneShell(width: width)
+                    PhoneShell(width: width).overlay { TreeDragPreview() }
                 } else {
                     desktop(width: width, chrome: chrome)
                 }
