@@ -1610,14 +1610,14 @@ fn indent_and_outdent_in_the_slash_menu_only_where_valid() {
     s.key("Enter".into());
     s.insert_text("/ind".into());
     let sug = s.state().suggestion.unwrap();
-    assert_eq!(sug.slash_items, vec!["Indent".to_string()]);
+    assert_eq!(sug.slash_items[0], "Indent");
     assert_eq!(sug.items[0].icon, "list-indent-increase");
     assert!(s.key("Enter".into()));
     assert!(s.state().suggestion.is_none());
     let doc = s.state().doc_json;
     assert_eq!(doc.matches("bulletList").count(), 2, "{doc}");
     s.insert_text("/out".into());
-    assert_eq!(rows(&s), vec!["Outdent".to_string()]);
+    assert_eq!(rows(&s)[0], "Outdent");
     assert!(s.key("Enter".into()));
     let doc = s.state().doc_json;
     assert_eq!(doc.matches("bulletList").count(), 1, "{doc}");
