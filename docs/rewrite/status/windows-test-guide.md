@@ -1,4 +1,22 @@
-# Installing the Windows test build (signed with a throwaway certificate)
+# Windows test build: how to run it
+
+## Easiest: the portable zip (no certificate, no install)
+
+CI artifact `notivelo-windows-x64-portable` (ARM64 PCs: `notivelo-windows-arm64-portable`), kept 14 days. GitHub gives it as a zip; inside is a `Notivelo` folder.
+
+1. Unzip it anywhere.
+2. Run `Notivelo\Notivelo.exe`.
+3. To remove: delete the folder. App data in `%LOCALAPPDATA%\Notivelo` stays until you delete it.
+
+If Windows shows "Windows protected your PC": More info, then Run anyway. The WebView2 runtime is needed for PDF text export (already on Windows 11).
+
+It is the unpackaged app (the same build the UI tests use). These only work in the packaged MSIX: the taskbar badge, the share target, and `/w/` links.
+
+## Optional: the packaged MSIX
+
+Only if you need the packaged-only features above.
+
+### Signed MSIX (throwaway certificate)
 
 For a normal Windows 11 PC. Nothing here turns off a security feature. The unsigned package (`...-msix-unsigned`) cannot be installed this way; use the `test-signed` one.
 
@@ -12,7 +30,7 @@ CI (`.github/workflows/windows.yml`, job `windows`) makes a new throwaway self-s
 
 Pick x64 or arm64 by `$env:PROCESSOR_ARCHITECTURE` (`AMD64` = x64, `ARM64` = arm64). **The `.msix` and the `.cer` must come from the same CI run**: every run makes a new certificate, so an old `.cer` does not match a new package.
 
-## Install
+### Install
 
 1. **Trust the certificate first.** Open PowerShell **as administrator** (Start, type PowerShell, right-click, Run as administrator), go to the folder with the files and run:
 
@@ -34,7 +52,7 @@ Each build is version `0.0.1.0`: uninstall the old copy before installing a newe
 
 If the install fails with a different error, the certificate Subject and the package Publisher do not match. CI takes the Subject from `NvPublisher` in `apps/windows/Notivelo.Identity.props`, so this only happens if someone changed the signing step.
 
-## Uninstall
+### Uninstall
 
 ```powershell
 Get-AppxPackage DevonSwartzentruber.Notivelo | Remove-AppxPackage
@@ -48,7 +66,7 @@ Get-ChildItem Cert:\LocalMachine\TrustedPeople | Where-Object FriendlyName -like
 
 App data (`%LOCALAPPDATA%\Notivelo`) and the saved sign-in stay until you delete them.
 
-## Smart App Control
+### Smart App Control
 
 Check: Windows Security > App & browser control > Smart App Control settings. It says **On**, **Evaluation** or **Off**.
 
@@ -60,6 +78,6 @@ Check: Windows Security > App & browser control > Smart App Control settings. It
 
 Note: a PC that was installed fresh recently often has Smart App Control On; one upgraded from an older Windows usually has it Off.
 
-## What this has not shown yet
+### What this has not shown yet
 
 The workflow was written from the documented MSIX signing rules and has not been installed on a real PC yet. If the install fails, send the exact error text.

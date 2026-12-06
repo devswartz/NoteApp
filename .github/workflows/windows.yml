@@ -75,6 +75,41 @@ jobs:
       - name: Build arm64 Release
         run: dotnet build apps/windows/Notivelo.Windows.sln -c Release -p:Platform=ARM64
 
+      # Portable build: the unpackaged self-contained app (no MSIX, no certificate, no install). Unzip, run Notivelo.exe.
+      - name: Portable zip (x64, arm64)
+        run: |
+          for arch in x64 ARM64; do
+            lower=$(echo "$arch" | tr 'A-Z' 'a-z')
+            dotnet publish apps/windows/Notivelo.Windows/Notivelo.Windows.csproj -c Release -p:Platform=$arch \
+              -p:WindowsPackageType=None -o "$GITHUB_WORKSPACE/portable-$lower/Notivelo"
+            cat > "$GITHUB_WORKSPACE/portable-$lower/Notivelo/README.txt" <<EOF
+          Notivelo (portable test build, $lower)
+
+          Unzip this folder anywhere and run Notivelo.exe. Nothing is installed.
+          To remove it, delete the folder (app data stays in %LOCALAPPDATA%\Notivelo until you delete it).
+
+          If Windows shows "Windows protected your PC": click More info, then Run anyway.
+          The WebView2 runtime is needed for PDF text export (it is already on Windows 11).
+
+          Only works in the packaged (MSIX) build: taskbar badge, share target, /w/ links.
+          EOF
+            sed -i 's/^          //' "$GITHUB_WORKSPACE/portable-$lower/Notivelo/README.txt"
+          done
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notivelo-windows-x64-portable
+          path: portable-x64/
+          if-no-files-found: error
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notivelo-windows-arm64-portable
+          path: portable-arm64/
+          if-no-files-found: error
+          retention-days: 14
+
       # Sideloadable without a certificate: Windows 11 installs an unsigned package with `Add-AppxPackage -AllowUnsigned` only when the manifest
       # Publisher carries an OID. The build adds it when -p:NvUnsignedSideload=true (apps/windows/Notivelo.Identity.props holds the identity and the OID;
       # the manifest is generated from Package.appxmanifest.template). The packages are NOT signed, so the Publisher needs no certificate. See apps/windows/SIDELOAD.md.
