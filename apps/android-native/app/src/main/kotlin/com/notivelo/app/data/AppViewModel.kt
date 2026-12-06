@@ -1627,7 +1627,7 @@ class AppViewModel(
     }
 
     override fun pasteBoxes(x: Double?, y: Double?) {
-        val json = BoxClipboard.json ?: return
+        val json = BoxClipboard.current() ?: return
         boxWrite("Could not paste the boxes.") { h -> h.pasteBoxes(json, x, y) }
     }
 
