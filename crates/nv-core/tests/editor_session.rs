@@ -1606,8 +1606,7 @@ fn indent_and_outdent_in_the_slash_menu_only_where_valid() {
     // Two bullets: the second can go in, and then out again.
     s.key("Mod+a".into());
     s.insert_text("one".into());
-    assert!(s.command("toggleList".into(), r#"{"type":"bulletList"}"#.into()).unwrap_or(false)
-        || s.key("Mod+Shift+8".into()));
+    assert!(s.key("Mod+Shift+8".into()));
     s.key("Enter".into());
     s.insert_text("/ind".into());
     let sug = s.state().suggestion.unwrap();

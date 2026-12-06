@@ -275,12 +275,7 @@ impl Editor {
             }
         }
         let i = r.index_at(b - 1);
-        i > 0
-            && self
-                .doc
-                .at(&r.path_to(b - 1))
-                .content[i - 1]
-                .is(crate::tasks::TASK)
+        i > 0 && self.doc.at(&r.path_to(b - 1)).content[i - 1].is(crate::tasks::TASK)
     }
 
     /// Whether Shift+Tab would outdent the line at `pos`: a list item, or a line in a task's notes.
