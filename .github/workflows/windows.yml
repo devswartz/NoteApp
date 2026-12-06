@@ -479,7 +479,7 @@ jobs:
 
       - name: Look screenshots (Hybrid, large window)
         timeout-minutes: 15
-        run: dotnet test apps/windows/Notivelo.Windows.UiTests/Notivelo.Windows.UiTests.csproj -c Release --no-restore --filter "FullyQualifiedName~LookShots.Hybrid" --logger "console;verbosity=normal"
+        run: dotnet test apps/windows/Notivelo.Windows.UiTests/Notivelo.Windows.UiTests.csproj -c Release --filter "FullyQualifiedName~LookShots.Hybrid" --logger "console;verbosity=normal"
 
       - name: Pick the Store set, make the logos, check every size
         shell: pwsh
