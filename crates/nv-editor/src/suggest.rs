@@ -249,6 +249,9 @@ impl Editor {
         if d < 2 {
             return false;
         }
+        if self.can_rejoin_list_above() {
+            return true;
+        }
         let in_item = (1..=d)
             .rev()
             .find(|&k| r.node(&self.doc, k).is_list_item())
