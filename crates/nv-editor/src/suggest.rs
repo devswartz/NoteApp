@@ -245,12 +245,12 @@ impl Editor {
         {
             return false;
         }
+        if self.can_rejoin_list_above() {
+            return true;
+        }
         let d = r.depth();
         if d < 2 {
             return false;
-        }
-        if self.can_rejoin_list_above() {
-            return true;
         }
         let in_item = (1..=d)
             .rev()
