@@ -13,6 +13,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -21,6 +22,27 @@ import com.notivelo.app.data.ShellActions
 import com.notivelo.app.look.Ic
 import com.notivelo.app.look.WText
 import com.notivelo.app.look.pal
+
+/**
+ * Security > This device: the app lock switch (`AppLockSettings.tsx`). Turning it on asks the device check once (fingerprint, face or screen lock);
+ * turning it off needs no check. Shown only where the device has a check set up (or the lock is already on, so it can be turned off).
+ */
+@Composable
+internal fun AppLockCard(lock: com.notivelo.app.ui.palette.AppLockState) {
+    if (!lock.available && !lock.enabled) return
+    val p = pal()
+    val k = bodyScale()
+    SettingsCard(title = "This device") {
+        SettingRow(
+            "Lock the app",
+            "Ask for your fingerprint, face or screen lock when Notivelo opens and after it has been in the background for over a minute.",
+            Modifier.testTag("app-lock-row"),
+        ) {
+            SwitchToggle(lock.enabled, { lock.turn(it) }, Modifier.testTag("app-lock-switch"))
+        }
+        lock.error?.let { WText(it, 13f * k, p.danger, Modifier.padding(top = 8.dp), lineHeight = 1.4f, maxLines = 3) }
+    }
+}
 
 private enum class LockDialog { Change, Reset }
 
@@ -34,6 +56,7 @@ internal fun SecuritySection(state: AppState, actions: ShellActions) {
     var dialog by rememberSaveable { mutableStateOf<LockDialog?>(null) }
     // A call that went through closes the dialog (the counter moves).
     LaunchedEffect(l.done) { if (l.done > 0) dialog = null }
+    AppLockCard(com.notivelo.app.ui.palette.LocalShellUi.current.appLock)
     val status = l.status
     if (status == null) {
         SettingsCard {
