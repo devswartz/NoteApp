@@ -6,7 +6,7 @@ import UIKit
 
 /// Drag in the sidebar tree (the Mac): a page onto another page goes just before it (also in another section), a page onto a
 /// section goes to its end, a section onto a section nests inside it, a section onto the notebook name moves it to that notebook's
-/// top level. Core: `queueMovePage`, `queueMoveSection` (M7: work offline, sent when they can be). The payload is "page:<id>" or "section:<id>". The iPad and iPhone keep the
+/// top level. Core: `queueMovePage`, `queueMoveSection` (M7: work offline, sent when they can be). The payload is "page:<id>" or "section:<id>". The iPad and iPhone also keep the
 /// "Move to…" dialog (a touch drag would take the long press that opens a row's menu).
 enum DropTarget: Equatable {
     case page(String)
@@ -91,7 +91,7 @@ extension View {
 
 /// The tree drag on the iPad (the Mac has `draggable`): press and hold, then move to drag a row; press, hold and let go opens
 /// the row's menu (as the long press did before). Targets come from the rows' frames (`Shell.frames`), the drops are the
-/// Mac's (`Shell.dropped`). The iPhone keeps "Move to…" (the web's phone has no drag).
+/// Mac's (`Shell.dropped`). The iPhone drags the same way, and keeps "Move to…".
 struct TreeDragState: Equatable {
     var payload: String
     var label: String
@@ -99,16 +99,15 @@ struct TreeDragState: Equatable {
     var over: DropTarget?
 }
 
-/// Long press on a tree row: the row's menu, and on the iPad also the drag (`drag`: "page:<id>" or "section:<id>").
+/// Long press on a tree row: the row's menu, and on the iPad and iPhone also the drag (`drag`: "page:<id>" or "section:<id>").
 struct TreeRowPress: ViewModifier {
     let drag: String?
     let label: String
     let menu: () -> Void
-    @Environment(\.phoneLayout) private var phone
 
     func body(content: Content) -> some View {
         #if os(iOS)
-        if phone || drag == nil {
+        if drag == nil {
             content.onLongPressGesture(minimumDuration: 0.5) { menu() }
         } else if let drag {
             content.modifier(TouchTreeDrag(drag: drag, label: label, menu: menu))
