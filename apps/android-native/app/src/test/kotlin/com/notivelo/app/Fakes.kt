@@ -269,6 +269,22 @@ class FakeBackend : Backend {
                 pageCalls += "erase n=${track.size / 2} r=$radius partial=$partial"
             }
 
+            override fun inkLasso(polygon: FloatArray): com.notivelo.app.ink.InkPick {
+                pageCalls += "lasso n=${polygon.size / 2}"
+                return com.notivelo.app.ink.InkPick(listOf("s1"), com.notivelo.app.ink.InkFrame(0f, 0f, 10f, 10f))
+            }
+
+            override fun inkTap(x: Float, y: Float, radius: Float): com.notivelo.app.ink.InkPick {
+                pageCalls += "tap ${x.toInt()},${y.toInt()}"
+                return com.notivelo.app.ink.InkPick.None
+            }
+
+            override fun inkApply(ids: List<String>, op: com.notivelo.app.ink.InkOp): com.notivelo.app.ink.InkPick {
+                failBox?.let { throw it }
+                pageCalls += "ink ${op::class.simpleName} ${ids.joinToString(",")}"
+                return if (op is com.notivelo.app.ink.InkOp.Delete) com.notivelo.app.ink.InkPick.None else com.notivelo.app.ink.InkPick(listOf("s2"), com.notivelo.app.ink.InkFrame(5f, 6f, 15f, 16f))
+            }
+
             override fun undo(): Boolean {
                 pageCalls += "undo"
                 return true
