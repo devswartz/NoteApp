@@ -53,6 +53,7 @@ class AppViewModel(
     private val store: SessionStore,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val media: MediaHooks = NoMediaHooks,
+    private val updates: UpdateSource = NoUpdateSource,
     private val today: () -> LocalDate = { LocalDate.now() },
 ) : ViewModel(), ShellActions {
     private val _state = MutableStateFlow(AppState(server = store.server))
@@ -60,8 +61,10 @@ class AppViewModel(
 
     private var handle: PageHandle? = null
     override val auth = com.notivelo.app.ui.auth.AuthController(backend, store, viewModelScope, io, _state, ::enter, ::expire)
-    override val extras = com.notivelo.app.ui.workspace.ExtrasController(backend, viewModelScope, io, _state, ::expire, { ws, page -> if (page != null) openPage(page) else reloadWorkspaces(ws) }, { viewModelScope.launch { openPageHandle(_state.value.pageId) } })
-    override val account = com.notivelo.app.ui.settings.AccountController(backend, store, viewModelScope, io, _state, ::expire, ::reloadWorkspaces, ::reloadTree, ::reloadTeamsAndTags)
+    /** Fingerprint unlock of locked notes: the device check is the activity's BiometricPrompt (set by Root). */
+    private val biometric = BiometricUnlock(backend, store, DeviceBiometrics)
+    override val extras = com.notivelo.app.ui.workspace.ExtrasController(backend, viewModelScope, io, _state, ::expire, { ws, page -> if (page != null) openPage(page) else reloadWorkspaces(ws) }, { viewModelScope.launch { openPageHandle(_state.value.pageId) } }, biometric)
+    override val account = com.notivelo.app.ui.settings.AccountController(backend, store, viewModelScope, io, _state, ::expire, ::reloadWorkspaces, ::reloadTree, ::reloadTeamsAndTags, biometric)
 
     override val pages = com.notivelo.app.ui.pages.PagesController(backend, viewModelScope, io, _state, store, { ws, t -> applyTree(ws, t, false) }, ::openPage, ::openSection, ::expire, { handle }, { _state.update { it.copy(notice = "Version restored") } }, ::useTemplate, ::reloadPage)
 
@@ -191,6 +194,10 @@ class AppViewModel(
         _state.update { s -> s.settings?.let { s.copy(settings = it.copy(section = section)) } ?: s }
     }
 
+    override fun openCalendarFeed() {
+        _state.update { it.copy(settings = SettingsState(section = SettingsSection.Notifications), membersScreen = null, taskDetailId = null) }
+    }
+
     override fun closeSettings() {
         _state.update { it.copy(settings = null) }
     }
@@ -247,6 +254,26 @@ class AppViewModel(
         listenForSync()
         startSyncLoop()
         syncNow()
+        checkForUpdate()
+    }
+
+    // New version (row 66)
+    private var updateChecked = false
+
+    /** Once per launch, after sign-in: read the feed and offer a newer version unless that one was closed already. A failed read says nothing. */
+    private fun checkForUpdate() {
+        if (updateChecked) return
+        updateChecked = true
+        viewModelScope.launch {
+            val offer = withContext(io) { try { UpdateRules.pick(updates.feed(), updates.currentVersion) } catch (e: Exception) { null } }
+            if (offer != null && store.dismissedUpdate != offer.version) _state.update { it.copy(update = offer) }
+        }
+    }
+
+    override fun dismissUpdate() {
+        val offer = _state.value.update ?: return
+        store.dismissedUpdate = offer.version
+        _state.update { it.copy(update = null) }
     }
 
     // Workspaces and the tree
@@ -1423,6 +1450,21 @@ class AppViewModel(
         }
     }
 
+    override fun exportPdf() {
+        val s = _state.value
+        val h = handle ?: return
+        val title = s.tree?.pages?.firstOrNull { it.id == s.pageId }?.title?.ifEmpty { "Untitled" } ?: "Untitled"
+        val tasks = com.notivelo.app.ui.page.PageExport.taskLines(s.tasks)
+        viewModelScope.launch {
+            try {
+                val md = blocking { com.notivelo.app.ui.page.PageExport.markdown(h.document(), title, tasks) }
+                com.notivelo.app.ui.page.PageExport.readyPdf = title to md
+            } catch (e: Exception) {
+                _state.update { it.copy(notice = "Could not export the page.") }
+            }
+        }
+    }
+
     override fun moveBlockToBox(targetBoxId: String, from: Int, locate: (TextEngine) -> Pair<Int, Boolean>?) {
         val s = _state.value
         val pid = s.pageId ?: return
@@ -1602,7 +1644,7 @@ class AppViewModel(
     }
 
     override fun pasteBoxes(x: Double?, y: Double?) {
-        val json = BoxClipboard.json ?: return
+        val json = BoxClipboard.current() ?: return
         boxWrite("Could not paste the boxes.") { h -> h.pasteBoxes(json, x, y) }
     }
 
@@ -1859,8 +1901,8 @@ class AppViewModel(
         const val NEW_BOX_WIDTH = 360.0
     }
 
-    class Factory(private val backend: Backend, private val store: SessionStore, private val media: MediaHooks = NoMediaHooks) : ViewModelProvider.Factory {
+    class Factory(private val backend: Backend, private val store: SessionStore, private val media: MediaHooks = NoMediaHooks, private val updates: UpdateSource = NoUpdateSource) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T = AppViewModel(backend, store, media = media) as T
+        override fun <T : ViewModel> create(modelClass: Class<T>): T = AppViewModel(backend, store, media = media, updates = updates) as T
     }
 }

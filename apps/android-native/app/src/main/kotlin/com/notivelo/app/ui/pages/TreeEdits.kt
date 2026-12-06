@@ -80,7 +80,8 @@ data class PagesState(
 
 /** A text file ready to share. */
 @Immutable
-data class ExportedText(val name: String, val text: String)
+/** [pdf]: [text] is the page's Markdown, to be laid out as a PDF when shared (ui/pages/PagePdf.kt). */
+data class ExportedText(val name: String, val text: String, val pdf: Boolean = false)
 
 /** The Default template dialog's data: [choice] is "inherit", "none" or a template id. */
 @Immutable
@@ -112,6 +113,10 @@ interface PagesActions {
     /** Move a page into [sectionId], or a section into notebook [notebookId] (under [parentSectionId] or at the top). */
     fun movePage(id: String, sectionId: String) {}
     fun moveSection(id: String, notebookId: String, parentSectionId: String?) {}
+
+    /** Drag to reorder: the same moves with the place among the new siblings (`index`, 0 first; null: last). */
+    fun placePage(id: String, sectionId: String, index: Int?) {}
+    fun placeSection(id: String, notebookId: String, parentSectionId: String?, index: Int?) {}
     fun copyPage(id: String, sectionId: String) {}
     fun copySection(id: String, notebookId: String) {}
 
@@ -121,6 +126,7 @@ interface PagesActions {
 
     /** Export the page as Markdown and hand it to the share sheet. */
     fun exportMarkdown(pageId: String) {}
+    fun exportPdf(pageId: String) {}
     fun clearExport() {}
 
     /** Save the open page as a template, and choose / read a section's default template ("inherit", "none" or a template id). */

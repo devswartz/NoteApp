@@ -22,6 +22,7 @@ class ExtrasController(
     private val onSignedOut: () -> Unit,
     private val onJoined: (workspaceId: String, pageId: String?) -> Unit,
     private val onUnlocked: () -> Unit = {},
+    private val biometric: com.notivelo.app.data.BiometricUnlock? = null,
 ) : ExtrasActions {
     private fun join(f: (JoinState) -> JoinState) = state.update { s -> s.extras.join?.let { s.copy(extras = s.extras.copy(join = f(it))) } ?: s }
 
@@ -116,7 +117,7 @@ class ExtrasController(
         scope.launch {
             try {
                 val st = withContext(io) { backend.lockedNotesStatus() }
-                gate { it.copy(status = st) }
+                gate { it.copy(status = st, biometric = biometric?.let { b -> b.enabled && b.check.available } == true) }
                 if (st.unlocked && !state.value.extras.unlocked) markUnlocked()
             } catch (e: BackendError.SignedOut) {
                 onSignedOut()
@@ -149,6 +150,30 @@ class ExtrasController(
                     gate { it.copy(status = st) }
                 } catch (x: BackendError) {
                     // Keep the last status.
+                }
+            }
+        }
+    }
+
+    override fun unlockWithBiometric() {
+        val b = biometric ?: return
+        val g = state.value.extras.gate
+        if (g.busy || !g.biometric) return
+        gate { it.copy(busy = true, error = null) }
+        b.check.ask("Unlock locked notes") { ok, message ->
+            if (!ok) {
+                gate { it.copy(busy = false, error = message) }
+                return@ask
+            }
+            scope.launch {
+                try {
+                    withContext(io) { b.unlockWithDevice() }
+                    markUnlocked()
+                } catch (e: BackendError.SignedOut) {
+                    onSignedOut()
+                } catch (e: BackendError) {
+                    // A secret the server refused is forgotten: the password is asked for from now on.
+                    gate { it.copy(busy = false, error = LockText.refusal(e), biometric = b.enabled && b.check.available) }
                 }
             }
         }

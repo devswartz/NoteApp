@@ -169,4 +169,7 @@ class MemorySessionStore(
     override var refreshToken: String? = null,
     override var workspaceId: String? = null,
     override var theme: String? = null,
-) : SessionStore
+) : SessionStore {
+    override var unlockDevice: String? = null
+    override var dismissedUpdate: String? = null
+}

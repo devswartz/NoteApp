@@ -31,6 +31,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
@@ -141,6 +142,8 @@ private fun Header(
             }
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                 Spacer(Modifier.weight(1f))
+                FeedButton(actions)
+                Spacer(Modifier.width(10.dp))
                 StatusPicker(cal, phone = true, actions)
                 Spacer(Modifier.width(10.dp))
                 Segmented(listOf("Month", "Week"), if (cal.mode == CalendarMode.Month) 0 else 1) { i ->
@@ -152,9 +155,28 @@ private fun Header(
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
             WText(title, 24f, p.text, Modifier.widthIn(min = 200.dp), weight = 700, lineHeight = 1.3f, tracking = -0.02f)
             Spacer(Modifier.weight(1f))
+            FeedButton(actions)
+            Spacer(Modifier.width(12.dp))
             StatusPicker(cal, phone = false, actions)
         }
     }
+}
+
+/** "Calendar feed": opens Settings > Notifications, where the private subscribe-by-URL link is made, copied and reset. */
+@Composable
+private fun FeedButton(actions: ShellActions) {
+    val p = pal()
+    val shape = RoundedCornerShape(8.dp)
+    Box(
+        Modifier.height(28.dp)
+            .shadow(1.dp, shape, clip = false, ambientColor = p.shadow, spotColor = p.shadow)
+            .background(p.bgElevated, shape)
+            .border(1.dp, p.border, shape)
+            .tappable { actions.openCalendarFeed() }
+            .padding(horizontal = 10.dp)
+            .testTag("calendar-feed"),
+        contentAlignment = Alignment.Center,
+    ) { WText("Calendar feed", 13.5f, p.text, weight = 500, lineHeight = 1f) }
 }
 
 /** "Today" (`.btn.btn-secondary.btn-sm`). */

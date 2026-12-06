@@ -307,6 +307,11 @@ interface Backend {
     fun removePageLock(pageId: String, password: String): Unit = throw BackendError.Other("Locked pages are not available.")
     fun unlockLockedNotes(password: String): String = throw BackendError.Other("Locked pages are not available.")
 
+    /** Fingerprint unlock (core: register once after a password unlock, then unlock with the kept secret; a refused secret is `device_revoked`). */
+    fun registerUnlockDevice(installId: String, label: String?): com.notivelo.core.NewUnlockDevice = throw BackendError.Other("Fingerprint unlock is not available.")
+    fun removeUnlockDevice(deviceId: String) {}
+    fun unlockLockedNotesWithDevice(deviceId: String, secret: String, installId: String): String = throw BackendError.Other("Fingerprint unlock is not available.")
+
     // Local-first sync (M7, docs/rewrite/status/notes/m7-uniffi.md). Tree writes above go through the core's queue: they change the
     // stored tree at once, work offline and are sent when the server can be reached.
 
@@ -723,6 +728,9 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun lockPage(pageId: String) = call { current().lockPage(pageId) }
     override fun removePageLock(pageId: String, password: String) = call { current().removePageLock(pageId, password) }
     override fun unlockLockedNotes(password: String): String = call { current().unlockLockedNotes(password) }
+    override fun registerUnlockDevice(installId: String, label: String?) = call { current().registerUnlockDevice(installId, label) }
+    override fun removeUnlockDevice(deviceId: String) = call { current().removeUnlockDevice(deviceId) }
+    override fun unlockLockedNotesWithDevice(deviceId: String, secret: String, installId: String): String = call { current().unlockLockedNotesWithDevice(deviceId, secret, installId) }
 
     override fun syncWorkspace(workspaceId: String): SyncResult = call { current().syncWorkspace(workspaceId).toResult() }
     override fun resyncWorkspace(workspaceId: String): SyncResult = call { current().resyncWorkspace(workspaceId).toResult() }

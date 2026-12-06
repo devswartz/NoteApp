@@ -197,6 +197,7 @@ fun PageScreen(
         val role = state.workspaces.firstOrNull { it.id == state.workspaceId }?.role
         VersionHistoryDialog(env, state.members, drawOk && role != "viewer", p, actions)
         PageExportEffect()
+        PageExportPdfEffect()
         // "Linked from N pages" (Backlinks.kt): live pages only.
         if (drawOk && !meta.locked) {
             BacklinksBar(meta.id, state.tree?.pages?.maxOfOrNull { it.updatedAt } ?: "", page, actions)

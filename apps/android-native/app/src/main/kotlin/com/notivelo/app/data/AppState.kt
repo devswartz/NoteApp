@@ -93,6 +93,8 @@ data class AppState(
     val page: PageView? = null,
     /** A short message for the toast (a refused task tick). */
     val notice: String? = null,
+    /** A newer version of the app is out (row 66): the sticky toast offers it until closed. */
+    val update: UpdateOffer? = null,
     /** The look scenes: stand-in data (a page is "edited by you"). */
     val preview: Boolean = false,
     /** Titles of pages the tasks are written on that the tree doesn't list (the look scenes). */
@@ -216,6 +218,9 @@ interface ShellActions {
     /** Page options › Export as Markdown (ui/page/PageExport.kt). */
     fun exportMarkdown() {}
 
+    /** Page options › Export as PDF: the same Markdown laid out on A4 sheets, shared as a file. */
+    fun exportPdf() {}
+
     /**
      * The grip dropped a block (or the picked lines) of the edited box on another box (edit/BlockDrag.kt): [from] is the
      * block's view offset in the edited box; [locate] gives the drop's view offset and side in the target box's engine.
@@ -295,6 +300,12 @@ interface ShellActions {
     /** Settings: open it (the drawer's user row, the account menu), show a section (null: the phone's list), leave it, and the phone's back (section to list to the app). */
     fun openSettings() {}
     fun openSettingsSection(section: SettingsSection?) {}
+
+    /** The Calendar view's "Calendar feed" button: Settings, on Notifications, where the feed link lives. */
+    fun openCalendarFeed() {}
+
+    /** The "new version" toast was closed: this version is not offered again. */
+    fun dismissUpdate() {}
     fun closeSettings() {}
     fun settingsBack() {}
 

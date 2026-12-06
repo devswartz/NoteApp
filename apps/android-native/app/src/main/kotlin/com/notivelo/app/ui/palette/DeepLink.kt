@@ -17,6 +17,10 @@ data class DeepLink(val workspaceId: String?, val target: Target) {
         data class Task(val id: String) : Target
         data object Settings : Target
         data object Trash : Target
+        /** An invite link (`/invite/<token>`, `notivelo://invite/<token>`): opens the Join dialog with the token. */
+        data class Invite(val token: String) : Target
+        /** A page shared with you (`/shared/<pageId>`): opens that page, wherever it lives. */
+        data class Shared(val pageId: String) : Target
     }
 
     companion object {
@@ -30,6 +34,8 @@ data class DeepLink(val workspaceId: String?, val target: Target) {
             val task = uri.rawQuery.orEmpty().split('&').map { it.split('=', limit = 2) }.firstOrNull { it[0] == "task" && it.size == 2 }?.let { decode(it[1]) }
             if (parts.isEmpty()) return null
             if (parts[0] == "page" && parts.size > 1) return DeepLink(null, Target.Page(parts[1]))
+            if ((parts[0] == "invite" || parts[0] == "invites") && parts.size > 1) return DeepLink(null, Target.Invite(parts[1]))
+            if (parts[0] == "shared" && parts.size > 1) return DeepLink(null, Target.Shared(parts[1]))
             if (parts[0] != "w" || parts.size < 2) return null
             val ws = parts[1]
             val rest = parts.drop(2)
@@ -90,6 +96,8 @@ class DeepLinkFollower(private val actions: ShellActions, private val onNoAccess
             is DeepLink.Target.Task -> { actions.goTasks(); actions.selectTaskList(TaskList.Today); actions.openTask(t.id) }
             DeepLink.Target.Settings -> actions.openSettings()
             DeepLink.Target.Trash -> actions.account.openWorkspaceSettings(SettingsSection.Trash)
+            is DeepLink.Target.Invite -> actions.extras.openJoin(t.token)
+            is DeepLink.Target.Shared -> actions.openPage(t.pageId)
         }
     }
 }

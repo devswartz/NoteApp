@@ -50,6 +50,13 @@ class SettingsTest {
     }
 
     @Test
+    fun theCalendarFeedButtonOpensNotificationsSettings() {
+        val vm = model()
+        vm.openCalendarFeed()
+        assertEquals(SettingsSection.Notifications, vm.state.value.settings?.section)
+    }
+
+    @Test
     fun settingsOpensAndGoesBackStepByStep() {
         val vm = model()
         assertNull(vm.state.value.settings)

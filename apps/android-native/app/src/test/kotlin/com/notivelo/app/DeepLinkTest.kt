@@ -24,6 +24,9 @@ private class LinkRecorder : ShellActions {
     override fun selectTaskList(list: TaskList) { calls += "list:${list.name}" }
     override fun openTask(id: String?) { calls += "task:$id" }
     override fun openSettings() { calls += "settings" }
+    override val extras = object : com.notivelo.app.ui.workspace.ExtrasActions {
+        override fun openJoin(token: String?) { calls += "join:$token" }
+    }
 }
 
 /** Deep links (notivelo:// and the web address) and how they are followed. */
@@ -95,5 +98,21 @@ class DeepLinkTest {
         f.set(DeepLink("w1", Target.Tasks("upcoming"))); f.onState(signedIn())
         f.set(DeepLink("w1", Target.Tasks("calendar"))); f.onState(signedIn())
         assertEquals(listOf("tasks", "list:Upcoming", "calendar"), rec.calls)
+    }
+
+    @Test fun `invite and shared page links are read`() {
+        assertEquals(DeepLink(null, Target.Invite("tok1")), DeepLink.parse("https://app.notiveloapp.com/invite/tok1"))
+        assertEquals(DeepLink(null, Target.Invite("tok1")), DeepLink.parse("https://app.notiveloapp.com/invites/tok1?x=1"))
+        assertEquals(DeepLink(null, Target.Invite("tok1")), DeepLink.parse("notivelo://invite/tok1"))
+        assertEquals(DeepLink(null, Target.Shared("p7")), DeepLink.parse("https://app.notiveloapp.com/shared/p7"))
+        assertNull(DeepLink.parse("https://app.notiveloapp.com/invite"))
+    }
+
+    @Test fun `an invite opens the join dialog and a shared page opens the page`() {
+        val rec = LinkRecorder()
+        val f = DeepLinkFollower(rec) { }
+        f.set(DeepLink(null, Target.Invite("tok1"))); assertTrue(f.onState(signedIn()))
+        f.set(DeepLink(null, Target.Shared("p7"))); assertTrue(f.onState(signedIn()))
+        assertEquals(listOf("join:tok1", "page:p7"), rec.calls)
     }
 }

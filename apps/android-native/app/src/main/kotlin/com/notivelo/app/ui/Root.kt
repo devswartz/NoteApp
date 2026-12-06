@@ -5,6 +5,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
@@ -53,6 +55,8 @@ fun NotiveloRoot(
     shellUi.activity = activity
     if (activity != null) {
         shellUi.appLock.asker = { reason, done -> com.notivelo.app.ui.palette.DeviceCheck.ask(activity, reason, done) }
+        com.notivelo.app.data.DeviceBiometrics.asker = shellUi.appLock.asker
+        com.notivelo.app.data.DeviceBiometrics.isAvailable = com.notivelo.app.ui.palette.DeviceCheck.available(activity)
         shellUi.appLock.available = remember(activity) { com.notivelo.app.ui.palette.DeviceCheck.available(activity) }
         val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
         androidx.compose.runtime.DisposableEffect(lifecycle) {
@@ -111,6 +115,7 @@ fun NotiveloRoot(
         if (state.phase == Phase.SignedIn) com.notivelo.app.ui.system.ShareHost(state, actions, shellUi.appLock.locked)
         if (state.phase == Phase.SignedIn && shellUi.shortcutsOpen) com.notivelo.app.ui.palette.ShortcutsOverlay { shellUi.shortcutsOpen = false }
         if (state.phase == Phase.SignedIn) com.notivelo.app.ui.notifications.InboxHost(state, actions)
+        if (state.phase == Phase.SignedIn) UpdateToastHost(state.update, actions::dismissUpdate, Modifier.align(androidx.compose.ui.Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (tablet) 72.dp else 132.dp))
         if (state.phase == Phase.SignedIn) com.notivelo.app.ui.workspace.NewWorkspaceDialog(state, actions)
         if (state.phase == Phase.SignedIn) com.notivelo.app.ui.workspace.JoinInviteDialog(state, actions)
         if (state.phase == Phase.SignedIn) com.notivelo.app.ui.workspace.LockedPagesHost(state, actions)

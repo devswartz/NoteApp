@@ -11,6 +11,12 @@ object OfflineSync {
     /** How often the count of waiting changes is read again while offline or something waits. */
     const val PENDING_MS = 5_000L
 
+    /** How long a session must stay offline before the pill shows (one failed sync is not an outage). */
+    const val PILL_AFTER_MS = 30_000L
+
+    /** The pill shows at once for an app opened offline; for a lost server only once it has been offline [PILL_AFTER_MS] ([longOffline]). */
+    fun pillVisible(offlineStart: Boolean, syncOffline: Boolean, longOffline: Boolean): Boolean = offlineStart || (syncOffline && longOffline)
+
     /** Nodes made offline got the server's ids: the open page, section and notebook follow them. */
     fun remap(s: AppState, ids: Map<String, String>): AppState {
         if (ids.isEmpty()) return s

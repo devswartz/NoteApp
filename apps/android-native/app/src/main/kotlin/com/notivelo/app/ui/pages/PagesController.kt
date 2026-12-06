@@ -164,6 +164,14 @@ class PagesController(
         }
     }
 
+    override fun exportPdf(pageId: String) {
+        val title = index()?.let { TreeRules.nameOf(it, NodeKind.Page, pageId) } ?: "Untitled"
+        val tasks = TreeRules.taskLines(state.value.tasks, pageId)
+        calls.run({ backend.pageMarkdown(pageId, title, tasks) }, onError = { m -> state.update { it.copy(notice = m) } }) { text ->
+            pages { it.copy(dialog = null, export = ExportedText(TreeRules.fileName(title, "pdf"), text, pdf = true)) }
+        }
+    }
+
     override fun clearExport() = pages { it.copy(export = null) }
 
     override fun saveAsTemplate(pageId: String, name: String) {
@@ -239,6 +247,14 @@ class PagesController(
 
     override fun moveSection(id: String, notebookId: String, parentSectionId: String?) {
         write("Could not move the section.", { backend.moveSection(id, notebookId, parentSectionId, null) }) { state.update { it.copy(notice = "Section moved") } }
+    }
+
+    override fun placePage(id: String, sectionId: String, index: Int?) {
+        write("Could not move the page.", { backend.movePage(id, sectionId, index) }) { state.update { it.copy(notice = "Page moved") } }
+    }
+
+    override fun placeSection(id: String, notebookId: String, parentSectionId: String?, index: Int?) {
+        write("Could not move the section.", { backend.moveSection(id, notebookId, parentSectionId, index) }) { state.update { it.copy(notice = "Section moved") } }
     }
 
     override fun copyPage(id: String, sectionId: String) {

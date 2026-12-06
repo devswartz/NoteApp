@@ -17,7 +17,7 @@ data class JoinState(
 
 /** What the lock screen of a locked page shows: the account's lock status (tries, pause), a call in flight, a refusal. */
 @Immutable
-data class LockGate(val status: com.notivelo.core.LockedNotesStatus? = null, val busy: Boolean = false, val error: String? = null)
+data class LockGate(val status: com.notivelo.core.LockedNotesStatus? = null, val busy: Boolean = false, val error: String? = null, val biometric: Boolean = false)
 
 /** Joining by invite link, and "Shared with me". */
 @Immutable
@@ -44,6 +44,8 @@ interface ExtrasActions {
     /** Locked pages (row 143): read whether this sign-in is unlocked (when a locked page opens), unlock with the password, keep it unlocked while a locked page is on screen, lock again (app in the background). */
     fun checkLockStatus() {}
     fun unlockPages(password: String) {}
+    /** Unlock with the device check (fingerprint, face, screen lock) and the secret kept for this device; a refusal falls back to the password. */
+    fun unlockWithBiometric() {}
     fun lockKeepalive() {}
     fun relock() {}
 }

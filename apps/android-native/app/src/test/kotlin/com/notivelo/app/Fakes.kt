@@ -42,6 +42,8 @@ class MemoryStore(
     override var theme: String? = null,
 ) : SessionStore {
     override var accent: String? = null
+    override var dismissedUpdate: String? = null
+    override var unlockDevice: String? = null
 }
 
 /** A [Backend] that answers from maps, or throws what a test sets. */
