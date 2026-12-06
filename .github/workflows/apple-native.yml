@@ -2,7 +2,7 @@ name: Apple native
 # The native iPad/iPhone and Mac apps of the rewrite (apps/apple, XcodeGen). Every push to a rewrite branch that touches them runs
 # job `apple` only: the core, the iPad/iPhone simulator build and the Mac build, plus the TestFlight upload on request. No screenshot
 # or UI test runs by default. The built core (target/apple/NotiveloCore) is cached by a hash of crates/, Cargo.* and the
-# toolchain, so a Swift-only change skips the Rust build; the Xcode build products are kept per branch for incremental builds.
+# toolchain, so a Swift-only change skips the Rust build.
 # The slow job `checks` (Mac screenshots, look side-by-sides, scroll test, iPad typing shots; about 90 min) runs only when
 #   - the head commit message contains [looks], or
 #   - it is run by hand with "looks" ticked.
@@ -84,20 +84,8 @@ jobs:
         with:
           path: target/apple/NotiveloCore
           key: ${{ env.CORE_KEY }}
-      # Xcode build products of this branch, for incremental Swift builds.
-      - name: Build products cache
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/dd-ios
-          key: dd-ios-${{ github.ref_name }}-${{ github.sha }}
-          restore-keys: dd-ios-${{ github.ref_name }}-
-      - name: Mac build products cache
-        uses: actions/cache@v4
-        with:
-          path: ${{ runner.temp }}/dd-mac
-          key: dd-mac-${{ github.ref_name }}-${{ github.sha }}
-          restore-keys: dd-mac-${{ github.ref_name }}-
-
+      # (A DerivedData cache was measured: the Swift builds only went 2.0 -> 1.7 and 1.5 -> 1.1 min while restore + save cost
+      # about 1.5 min, so there is none.)
       - uses: dtolnay/rust-toolchain@master
         if: steps.core.outputs.cache-hit != 'true'
         with:
@@ -533,4 +521,3 @@ jobs:
           path: ${{ runner.temp }}/shots/
           if-no-files-found: ignore
           retention-days: 14
-# (cache hit check)
