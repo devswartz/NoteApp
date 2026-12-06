@@ -203,6 +203,15 @@ pub struct ViewLine {
     /// On an object line (rule, image, file attachment, task reference, ...): the node's
     /// attributes as a JSON object. None on text lines.
     pub attrs_json: Option<String>,
+    /// On the first line inside a callout: its emoji (💡 when the callout has none), None
+    /// elsewhere. Set it with `command("setCalloutEmoji", {emoji})`. Changes only with
+    /// `text_revision`.
+    #[uniffi(default = None)]
+    pub callout_emoji: Option<String>,
+    /// On a code block's line: its language id from `code_languages()` ("" = auto-detect),
+    /// None elsewhere. Set it with `command("setCodeLanguage", {language})`.
+    #[uniffi(default = None)]
+    pub code_language: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -1437,6 +1446,8 @@ fn view_state(ed: &Editor, v: &ViewText) -> ViewState {
                     })
                     .collect(),
                 attrs_json: l.attrs_json.clone(),
+                callout_emoji: l.callout_emoji.clone(),
+                code_language: l.code_language.clone(),
             })
             .collect(),
         text: v.text.clone(),

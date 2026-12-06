@@ -125,6 +125,8 @@ The iOS store / bundle / entitlements tables at the end of PARITY.md are Apple-o
 
 ## Requests
 
+- **FULFILLED (core, `rewrite/core-callout-code`): `ViewLine.calloutEmoji` / `codeLanguage`** (row 110 can be wired now). `calloutEmoji` is on the first line inside a callout, `codeLanguage` on a code block's line ("" = auto-detect), `null` elsewhere. Set with `command("setCalloutEmoji", {emoji})` and `command("setCodeLanguage", {language})`. Details in `status/core.md` "Now". Existing `ViewLine(...)` constructors keep compiling (defaults).
+
 - android -> core (optional): image width and height from `uploadFile`, or `insertImage` taking the natural size.
 
 - android -> core: a change notification for `Core.tasks` (a tick or edit on another device or page does not redraw the task views; the app re-reads when the Tasks tab opens and after its own tick).

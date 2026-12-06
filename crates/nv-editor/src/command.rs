@@ -38,6 +38,8 @@ impl Editor {
             "toggleCodeBlock" => self.toggle_code_block(),
             // The code block language select: `{language}` ("" is auto-detect).
             "setCodeLanguage" => self.set_code_language(s(a, "language")),
+            // The callout's icon: `{emoji}` for the callout around the caret.
+            "setCalloutEmoji" => self.set_callout_emoji(s(a, "emoji")),
             "setParagraph" => self.set_block_type("paragraph", Attrs::new()),
             "setHeading" => self.set_block_type("heading", one("level", &a["level"])),
             "toggleHeading" => self.toggle_heading(a["level"].as_u64().unwrap_or(1)),

@@ -1200,6 +1200,15 @@ fn code_language_and_column_widths_through_the_session() {
         .command("setCodeLanguage".into(), r#"{"language":"rust"}"#.into())
         .unwrap());
     assert_eq!(s.code_language(), Some("rust".into()));
+    // The view carries it on the block's line (and nothing on other lines).
+    let lines = s.view_state().lines;
+    let code: Vec<_> = lines.iter().filter(|l| l.kind == "codeBlock").collect();
+    assert_eq!(code.len(), 1);
+    assert_eq!(code[0].code_language.as_deref(), Some("rust"));
+    assert!(lines
+        .iter()
+        .filter(|l| l.kind != "codeBlock")
+        .all(|l| l.code_language.is_none() && l.callout_emoji.is_none()));
     // No change, no step; the doc and a session opened from the saved update agree.
     assert!(!s
         .command("setCodeLanguage".into(), r#"{"language":"rust"}"#.into())
