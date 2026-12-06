@@ -285,6 +285,9 @@ interface ShellActions {
     /** Settings: open it (the drawer's user row, the account menu), show a section (null: the phone's list), leave it, and the phone's back (section to list to the app). */
     fun openSettings() {}
     fun openSettingsSection(section: SettingsSection?) {}
+
+    /** The Calendar view's "Calendar feed" button: Settings, on Notifications, where the feed link lives. */
+    fun openCalendarFeed() {}
     fun closeSettings() {}
     fun settingsBack() {}
 

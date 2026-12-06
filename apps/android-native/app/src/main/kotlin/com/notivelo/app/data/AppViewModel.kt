@@ -189,6 +189,10 @@ class AppViewModel(
         _state.update { s -> s.settings?.let { s.copy(settings = it.copy(section = section)) } ?: s }
     }
 
+    override fun openCalendarFeed() {
+        _state.update { it.copy(settings = SettingsState(section = SettingsSection.Notifications), membersScreen = null, taskDetailId = null) }
+    }
+
     override fun closeSettings() {
         _state.update { it.copy(settings = null) }
     }
