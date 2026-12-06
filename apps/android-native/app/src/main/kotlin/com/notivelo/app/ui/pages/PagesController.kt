@@ -241,6 +241,14 @@ class PagesController(
         write("Could not move the section.", { backend.moveSection(id, notebookId, parentSectionId, null) }) { state.update { it.copy(notice = "Section moved") } }
     }
 
+    override fun placePage(id: String, sectionId: String, index: Int?) {
+        write("Could not move the page.", { backend.movePage(id, sectionId, index) }) { state.update { it.copy(notice = "Page moved") } }
+    }
+
+    override fun placeSection(id: String, notebookId: String, parentSectionId: String?, index: Int?) {
+        write("Could not move the section.", { backend.moveSection(id, notebookId, parentSectionId, index) }) { state.update { it.copy(notice = "Section moved") } }
+    }
+
     override fun copyPage(id: String, sectionId: String) {
         write("Could not copy the page.", { backend.copyPage(id, sectionId) }) { openPage(it) }
     }

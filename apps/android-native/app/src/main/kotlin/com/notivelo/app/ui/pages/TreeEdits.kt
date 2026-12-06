@@ -112,6 +112,10 @@ interface PagesActions {
     /** Move a page into [sectionId], or a section into notebook [notebookId] (under [parentSectionId] or at the top). */
     fun movePage(id: String, sectionId: String) {}
     fun moveSection(id: String, notebookId: String, parentSectionId: String?) {}
+
+    /** Drag to reorder: the same moves with the place among the new siblings (`index`, 0 first; null: last). */
+    fun placePage(id: String, sectionId: String, index: Int?) {}
+    fun placeSection(id: String, notebookId: String, parentSectionId: String?, index: Int?) {}
     fun copyPage(id: String, sectionId: String) {}
     fun copySection(id: String, notebookId: String) {}
 

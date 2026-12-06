@@ -39,11 +39,15 @@ import com.notivelo.core.Section
 import com.notivelo.app.edit.LocalPageActions
 import com.notivelo.app.ui.pages.NodeKind
 import com.notivelo.app.ui.pages.TreeDialog
+import com.notivelo.app.ui.pages.TreeDragState
+import com.notivelo.app.ui.pages.TreeMove
+import com.notivelo.app.ui.pages.dropMark
+import com.notivelo.app.ui.pages.treeDrag
 
 /** A tap that opens the row; a long press (or a right-click) opens the row's options menu (LOOK.md 2.4: long-press = context menu). */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
-private fun Modifier.rowTap(onClick: () -> Unit, onMenu: () -> Unit): Modifier {
+private fun Modifier.rowTap(onClick: () -> Unit, onMenu: (() -> Unit)? = null): Modifier {
     val source = remember { MutableInteractionSource() }
     return combinedClickable(interactionSource = source, indication = null, onClick = onClick, onLongClick = onMenu)
 }
@@ -79,9 +83,19 @@ fun SectionTree(
     onNotYet: (String) -> Unit,
 ) {
     val collapsed = remember(notebook.id) { mutableStateMapOf<String, Boolean>() }
+    // Drag to reorder (row 83): a long press picks a row up, letting go makes the Move dialog's move at that place.
+    val pages = LocalPageActions.current.pages
+    val drag = remember { TreeDragState() }
+    drag.index = index
+    drag.onMove = { m ->
+        when (m) {
+            is TreeMove.Page -> pages.placePage(m.id, m.sectionId, m.index)
+            is TreeMove.Section -> pages.placeSection(m.id, m.notebookId, m.parentId, m.index)
+        }
+    }
     Column {
         for (section in index.sections(notebook)) {
-            SectionNode(index, section, 0, collapsed, selectedSectionId, selectedPageId, taskCounts, metrics, onSection, onPage, onNotYet)
+            SectionNode(index, section, 0, collapsed, drag, selectedSectionId, selectedPageId, taskCounts, metrics, onSection, onPage, onNotYet)
         }
     }
 }
@@ -92,6 +106,7 @@ private fun SectionNode(
     section: Section,
     depth: Int,
     collapsed: MutableMap<String, Boolean>,
+    drag: TreeDragState,
     selectedSectionId: String?,
     selectedPageId: String?,
     taskCounts: Map<String, Int>,
@@ -112,7 +127,9 @@ private fun SectionNode(
             .fillMaxWidth()
             .height(metrics.sectionHeight)
             .background(if (selected) p.bgActive else Color.Transparent, RoundedCornerShape(6.dp))
-            .rowTap({ onSection(section) }) { edits.open(TreeDialog.Menu(NodeKind.Section, section.id)) }
+            .rowTap({ onSection(section) })
+            .treeDrag(drag, NodeKind.Section, section.id) { edits.open(TreeDialog.Menu(NodeKind.Section, section.id)) }
+            .dropMark(drag, NodeKind.Section, section.id, p.accent)
             .padding(start = (6 + 14 * depth).dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
@@ -149,10 +166,10 @@ private fun SectionNode(
             Box(Modifier.width(1.dp).fillMaxHeight().background(p.border))
             Column(Modifier.padding(start = 4.dp).fillMaxWidth()) {
                 for (child in children) {
-                    SectionNode(index, child, depth + 1, collapsed, selectedSectionId, selectedPageId, taskCounts, metrics, onSection, onPage, onNotYet)
+                    SectionNode(index, child, depth + 1, collapsed, drag, selectedSectionId, selectedPageId, taskCounts, metrics, onSection, onPage, onNotYet)
                 }
                 for (page in pages) {
-                    PageRow(page, depth, page.id == selectedPageId, taskCounts[page.id] ?: 0, metrics, { onPage(page) }, onNotYet)
+                    PageRow(page, depth, page.id == selectedPageId, taskCounts[page.id] ?: 0, metrics, { onPage(page) }, onNotYet, drag)
                 }
                 if (leaf) {
                     NewPageRow(depth, metrics) { edits.newPage(section.id) }
@@ -179,6 +196,7 @@ fun PageRow(
     metrics: TreeMetrics,
     onClick: () -> Unit,
     onNotYet: (String) -> Unit,
+    drag: TreeDragState? = null,
 ) {
     val p = pal()
     val edits = LocalPageActions.current.pages
@@ -187,7 +205,9 @@ fun PageRow(
             .fillMaxWidth()
             .height(metrics.pageHeight)
             .background(if (selected) p.bgActive else Color.Transparent, RoundedCornerShape(6.dp))
-            .rowTap(onClick) { edits.open(TreeDialog.Menu(NodeKind.Page, page.id)) }
+            .rowTap(onClick, if (drag == null) ({ edits.open(TreeDialog.Menu(NodeKind.Page, page.id)) }) else null)
+            .treeDrag(drag, NodeKind.Page, page.id) { edits.open(TreeDialog.Menu(NodeKind.Page, page.id)) }
+            .dropMark(drag, NodeKind.Page, page.id, p.accent)
             .padding(start = (6 + 14 * (depth + 1) + 20).dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
