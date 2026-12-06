@@ -260,6 +260,7 @@ internal fun TreeMenuItems(menu: TreeDialog.Menu, index: TreeIndex, pages: Pages
                 MenuItem("Version history", Ic.clock, "menu-history") { pages.open(TreeDialog.History(menu.id)) }
                 if (!locked && menu.id == openPageId) MenuItem("Save as template…", Ic.layoutTemplate, "menu-save-template") { pages.open(TreeDialog.SaveTemplate(menu.id)) }
                 if (!locked) MenuItem("Export as Markdown", Ic.download, "menu-export-md") { pages.exportMarkdown(menu.id); pages.close() }
+                if (!locked) MenuItem("Export as PDF", Ic.download, "menu-export-pdf") { pages.exportPdf(menu.id); pages.close() }
                 if (!locked) MenuItem("Print…", Ic.printer, "menu-print") { pages.printNode(NodeKind.Page, menu.id, true); pages.close() }
                 if (!locked && menu.id == openPageId) MenuItem("Import Markdown…", Ic.upload, "menu-import-md") { pages.requestImport(menu.id, null) }
                 MenuItem("Move to…", Ic.fileSymlink, "menu-move") { pages.open(TreeDialog.Move(NodeKind.Page, menu.id, false)) }

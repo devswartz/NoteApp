@@ -164,6 +164,14 @@ class PagesController(
         }
     }
 
+    override fun exportPdf(pageId: String) {
+        val title = index()?.let { TreeRules.nameOf(it, NodeKind.Page, pageId) } ?: "Untitled"
+        val tasks = TreeRules.taskLines(state.value.tasks, pageId)
+        calls.run({ backend.pageMarkdown(pageId, title, tasks) }, onError = { m -> state.update { it.copy(notice = m) } }) { text ->
+            pages { it.copy(dialog = null, export = ExportedText(TreeRules.fileName(title, "pdf"), text, pdf = true)) }
+        }
+    }
+
     override fun clearExport() = pages { it.copy(export = null) }
 
     override fun saveAsTemplate(pageId: String, name: String) {

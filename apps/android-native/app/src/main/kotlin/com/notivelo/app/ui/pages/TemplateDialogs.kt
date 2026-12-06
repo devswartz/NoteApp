@@ -47,13 +47,13 @@ fun ExportHost(state: AppState, pages: PagesActions) {
         try {
             val dir = File(context.cacheDir, "open").apply { mkdirs() }
             val file = File(dir, export.name)
-            file.writeText(export.text)
+            if (export.pdf) file.writeBytes(kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) { PagePdf.render(export.text) }) else file.writeText(export.text)
             val uri = FileProvider.getUriForFile(context, context.packageName + ".files", file)
             val send = Intent(Intent.ACTION_SEND)
-                .setType("text/markdown")
+                .setType(if (export.pdf) "application/pdf" else "text/markdown")
                 .putExtra(Intent.EXTRA_STREAM, uri)
                 .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
-            context.startActivity(Intent.createChooser(send, "Export as Markdown").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            context.startActivity(Intent.createChooser(send, if (export.pdf) "Export as PDF" else "Export as Markdown").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         } catch (e: Exception) {
             // Nothing to share with; the user can ask again.
         }

@@ -320,6 +320,17 @@ fun PageOptionsButton(pageId: String, enabled: Boolean, p: Palette, actions: She
                         LIcon(Ic.download, 15.dp, p.textMuted)
                         WText("Export as Markdown", 14f, p.text)
                     }
+                    Row(
+                        Modifier.fillMaxWidth().height(32.dp).tappable {
+                            open = false
+                            actions.exportPdf()
+                        }.padding(horizontal = 10.dp).testTag("page-option-pdf"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        LIcon(Ic.download, 15.dp, p.textMuted)
+                        WText("Export as PDF", 14f, p.text)
+                    }
                 }
             }
         }

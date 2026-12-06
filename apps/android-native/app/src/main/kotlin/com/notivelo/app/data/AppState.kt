@@ -214,6 +214,9 @@ interface ShellActions {
     /** Page options › Export as Markdown (ui/page/PageExport.kt). */
     fun exportMarkdown() {}
 
+    /** Page options › Export as PDF: the same Markdown laid out on A4 sheets, shared as a file. */
+    fun exportPdf() {}
+
     /**
      * The grip dropped a block (or the picked lines) of the edited box on another box (edit/BlockDrag.kt): [from] is the
      * block's view offset in the edited box; [locate] gives the drop's view offset and side in the target box's engine.
