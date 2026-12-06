@@ -1016,6 +1016,28 @@ impl Editor {
         changed
     }
 
+    /// Set the `emoji` of the callout around the caret (the web's icon picker). False outside
+    /// callouts, for an empty emoji, or when nothing changes.
+    pub fn set_callout_emoji(&mut self, emoji: &str) -> bool {
+        let emoji = emoji.trim();
+        if emoji.is_empty() {
+            return false;
+        }
+        let (from, _) = self.range();
+        let r = self.resolve(from);
+        let Some(d) = r.find(&self.doc, |n| n.is("callout")) else {
+            return false;
+        };
+        let path = r.path_to(d);
+        let n = self.doc.at_mut(&path);
+        let want = json!(emoji);
+        if n.attrs.get("emoji") == Some(&want) {
+            return false;
+        }
+        n.attrs.insert("emoji".into(), want);
+        true
+    }
+
     pub fn toggle_code_block(&mut self) -> bool {
         let (from, _) = self.range();
         if self.resolve(from).parent(&self.doc).is("codeBlock") {
