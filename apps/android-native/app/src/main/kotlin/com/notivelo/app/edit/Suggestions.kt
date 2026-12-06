@@ -179,6 +179,8 @@ internal fun menuIcon(name: String?): Int? = when (name) {
     "list-plus" -> Ic.listPlus
     "list" -> Ic.list
     "list-ordered" -> Ic.listOrdered
+    "list-indent-increase" -> Ic.listIndentIncrease
+    "list-indent-decrease" -> Ic.listIndentDecrease
     "chevron-right" -> Ic.chevronRight
     "table" -> Ic.table
     "image" -> Ic.image

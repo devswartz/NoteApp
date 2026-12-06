@@ -111,7 +111,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Backspace/Enter leave a block (Word-outline style) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `blockExit.ts` |
 | Images (insert, resize by corner) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `upload.ts`, `POST /uploads` |
 | File attachments (≤25 MB, type rules, signed short-lived links) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `/files/:id`, `/files/key` |
-| Slash menu (/) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `SlashMenu.tsx` |
+| Slash menu (/) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `SlashMenu.tsx`; native-only (Devon 2026-12-06): "Indent" and "Outdent" rows (core `suggest.rs`, so every platform; the same op as Tab / Shift+Tab, offered only where valid: a list item with one before it or a line below a task; a list item or a line in a task's notes) so phones can nest without a Tab key; not checked on device |
 | Markdown input rules (#, -, *, 1., >, ```) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
 | Page links `[[`, create page from link | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `PageLink.tsx` |
 | Linked from (backlinks) panel | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `GET /pages/:id/backlinks` |
