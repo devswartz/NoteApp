@@ -81,3 +81,34 @@ Note: a PC that was installed fresh recently often has Smart App Control On; one
 ### What this has not shown yet
 
 The workflow was written from the documented MSIX signing rules and has not been installed on a real PC yet. If the install fails, send the exact error text.
+
+---
+
+# The installer (Notivelo-Setup-x64.exe): the way people will get the app from the website
+
+An ordinary `.exe` installer, no certificate and no PowerShell. It is not signed yet, so Windows shows a SmartScreen warning the first time. That is expected.
+
+CI artifact `notivelo-windows-x64-setup` (ARM64 PCs: `notivelo-windows-arm64-setup`), kept 14 days. GitHub gives it as a zip with `Notivelo-Setup-x64.exe` inside. Pick x64 or arm64 by `$env:PROCESSOR_ARCHITECTURE` (`AMD64` = x64).
+
+## Install
+
+1. Unzip the artifact and double-click `Notivelo-Setup-x64.exe`.
+2. If you see a blue box **"Windows protected your PC"**: click **More info**, then **Run anyway**. (The button only appears after More info.)
+3. The setup asks no admin question. Choose the language if it asks, optionally tick "Create a desktop shortcut", click Next, Install, Finish.
+4. Start Notivelo from the Start menu (folder Notivelo) or the desktop shortcut. It is installed in `%LOCALAPPDATA%\Programs\Notivelo`.
+
+If the browser or Edge says the download is "not commonly downloaded" or blocks it: click the three dots on the download, **Keep**, then **Keep anyway** / **Show more**. Same reason (no signature yet).
+
+## Update
+
+Run a newer `Notivelo-Setup-x64.exe`. It finds the installed copy and upgrades it in place; your notes and sign-in stay.
+
+## Remove
+
+Settings, Apps, Installed apps, **Notivelo**, Uninstall (or the "Uninstall Notivelo" Start menu entry). App data in `%LOCALAPPDATA%\Notivelo` stays until you delete it.
+
+## Notes
+
+- It is the unpackaged app, like the portable zip: no taskbar badge, share target or `/w/` links (those need the packaged build from the Store).
+- CI installs and uninstalls it silently on a Windows runner on every push (`/VERYSILENT`), checks the files, Start menu entry and Apps & features entry, runs the upgrade, and tries to launch the app (the launch check is advisory only). It has not been tried by hand on a PC yet.
+- Not yet verified: that SmartScreen looks exactly as described above (this guide is written from Microsoft's documented behaviour).

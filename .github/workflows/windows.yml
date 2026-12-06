@@ -2,7 +2,7 @@ name: Windows native
 # The native Windows app of the rewrite (apps/windows, WinUI 3, .NET 8, single-project MSIX). Builds x64 Release and packages an
 # unsigned MSIX on every push to a rewrite branch (and PRs) that touches it, then uploads it as a short-lived artifact.
 # Every package of the `windows` job carries the TEST identity (Notivelo.Test / CN=Notivelo Test, apps/windows/Notivelo.Identity.props), never the Store one:
-# unsigned sideload MSIX (SIDELOAD.md), test-signed MSIX and the unpackaged portable zip (docs/rewrite/status/windows-test-guide.md).
+# the direct-download installer (Inno Setup, docs/audit/windows-direct-download.md), unsigned sideload MSIX (SIDELOAD.md), test-signed MSIX and the unpackaged portable zip (docs/rewrite/status/windows-test-guide.md).
 # The Store-submission package (the real Partner Center identity, unsigned: the Store signs it) is built ONLY by the `windows-store` job, run by hand:
 #   gh workflow run windows.yml --ref <branch> -f store_package=true -f store_version=1.0.0.0
 # Nothing is uploaded to Partner Center by CI (docs/audit/windows-store-setup.md).
@@ -122,6 +122,156 @@ jobs:
         with:
           name: notivelo-windows-arm64-portable
           path: portable-arm64/
+          if-no-files-found: error
+          retention-days: 14
+
+      # ---- Direct-download installer (Inno Setup), from the SAME unpackaged self-contained output as the portable zip: no package identity, no MSIX. ----
+      # Per user (%LOCALAPPDATA%\Programs\Notivelo, no admin), Start menu + optional desktop shortcut, uninstaller in Apps & features, upgrades in place (stable AppId).
+      # Unsigned unless signing secrets exist; see the "Sign" steps. docs/audit/windows-direct-download.md.
+      - name: Install Inno Setup
+        shell: pwsh
+        run: |
+          choco install innosetup --no-progress -y
+          $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+          if (-not (Test-Path $iscc)) { throw 'ISCC.exe not found after choco install' }
+          & $iscc /? | Select-Object -First 2
+
+      # Optional signing (skipped when no secrets are set). Azure Trusted Signing: secrets AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET,
+      # TRUSTED_SIGNING_ENDPOINT, TRUSTED_SIGNING_ACCOUNT, TRUSTED_SIGNING_PROFILE. Or a certificate: WINDOWS_CERT_PFX_BASE64 + WINDOWS_CERT_PASSWORD.
+      # The certificate path signs Notivelo.exe and nv_core.dll before packaging and the setup exes after; Trusted Signing signs the x64 setup exe (add the arm64 folder the same way).
+      - name: Detect signing configuration
+        id: signcfg
+        run: |
+          mode=none
+          if [ -n "$TS_ACCOUNT" ] && [ -n "$AZ_CLIENT" ]; then mode=trusted-signing
+          elif [ -n "$PFX_B64" ]; then mode=pfx; fi
+          echo "mode=$mode" >> "$GITHUB_OUTPUT"
+          echo "installer signing: $mode"
+        env:
+          TS_ACCOUNT: ${{ secrets.TRUSTED_SIGNING_ACCOUNT }}
+          AZ_CLIENT: ${{ secrets.AZURE_CLIENT_ID }}
+          PFX_B64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+
+      - name: Sign the app files (x64, arm64)
+        if: steps.signcfg.outputs.mode == 'pfx'
+        shell: pwsh
+        env:
+          PFX_B64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          PFX_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pfx = Join-Path $env:RUNNER_TEMP 'sign.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX_B64))
+          $signtool = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe' | Sort-Object FullName -Descending | Select-Object -First 1
+          try {
+            foreach ($f in Get-ChildItem portable-x64\Notivelo, portable-arm64\Notivelo -Include Notivelo.exe, nv_core.dll -Recurse) {
+              & $signtool.FullName sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f $pfx /p $env:PFX_PASSWORD $f.FullName
+              if ($LASTEXITCODE -ne 0) { throw "signtool failed for $($f.Name)" }
+            }
+          } finally { Remove-Item $pfx -Force -ErrorAction SilentlyContinue }
+
+      - name: Build the installers (x64, arm64)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+          # The version of the build. A release job passes the tag's version here instead (docs/audit/windows-direct-download.md).
+          $version = "0.0.1.$env:GITHUB_RUN_NUMBER"
+          foreach ($arch in 'x64', 'arm64') {
+            $src = Join-Path $env:GITHUB_WORKSPACE "portable-$arch\Notivelo"
+            $out = Join-Path $env:GITHUB_WORKSPACE "installer-$arch"
+            & $iscc "/DAppVersion=$version" "/DArch=$arch" "/DSourceDir=$src" "/DOutDir=$out" apps\windows\installer\Notivelo.iss
+            if ($LASTEXITCODE -ne 0) { throw "ISCC failed for $arch" }
+            $exe = Join-Path $out "Notivelo-Setup-$arch.exe"
+            if (-not (Test-Path $exe)) { throw "$exe was not produced" }
+            "{0}: {1:N1} MB" -f $exe, ((Get-Item $exe).Length / 1MB)
+          }
+
+      - name: Sign the setup files with a certificate
+        if: steps.signcfg.outputs.mode == 'pfx'
+        shell: pwsh
+        env:
+          PFX_B64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
+          PFX_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $pfx = Join-Path $env:RUNNER_TEMP 'sign.pfx'
+          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX_B64))
+          $signtool = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe' | Sort-Object FullName -Descending | Select-Object -First 1
+          try {
+            foreach ($f in Get-ChildItem installer-x64, installer-arm64 -Filter Notivelo-Setup-*.exe) {
+              & $signtool.FullName sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f $pfx /p $env:PFX_PASSWORD $f.FullName
+              if ($LASTEXITCODE -ne 0) { throw "signtool failed for $($f.Name)" }
+            }
+          } finally { Remove-Item $pfx -Force -ErrorAction SilentlyContinue }
+
+      - name: Sign the setup files (Azure Trusted Signing)
+        if: steps.signcfg.outputs.mode == 'trusted-signing'
+        uses: azure/trusted-signing-action@v0.5.0
+        with:
+          azure-tenant-id: ${{ secrets.AZURE_TENANT_ID }}
+          azure-client-id: ${{ secrets.AZURE_CLIENT_ID }}
+          azure-client-secret: ${{ secrets.AZURE_CLIENT_SECRET }}
+          endpoint: ${{ secrets.TRUSTED_SIGNING_ENDPOINT }}
+          trusted-signing-account-name: ${{ secrets.TRUSTED_SIGNING_ACCOUNT }}
+          certificate-profile-name: ${{ secrets.TRUSTED_SIGNING_PROFILE }}
+          files-folder: ${{ github.workspace }}\installer-x64
+          files-folder-filter: exe
+          file-digest: SHA256
+          timestamp-rfc3161: http://timestamp.acs.microsoft.com
+          timestamp-digest: SHA256
+
+      # Silent install, launch, uninstall of the x64 installer on the runner. The install and the uninstall must work (they fail the job);
+      # the launch check is advisory (a GUI app on a headless runner can exit early) and never fails the job.
+      - name: Installer smoke test (silent install, launch, silent uninstall)
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $setup = Join-Path $env:GITHUB_WORKSPACE 'installer-x64\Notivelo-Setup-x64.exe'
+          $dir = Join-Path $env:LOCALAPPDATA 'Programs\Notivelo'
+          $log = Join-Path $env:RUNNER_TEMP 'notivelo-setup.log'
+          $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', "/LOG=$log" -Wait -PassThru
+          "setup exit code: $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { if (Test-Path $log) { Get-Content $log -Tail 40 }; throw 'silent install failed' }
+          if (-not (Test-Path "$dir\Notivelo.exe")) { throw "Notivelo.exe is not in $dir" }
+          if (-not (Test-Path "$dir\unins000.exe")) { throw 'uninstaller missing' }
+          $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{8B4C2E1A-6D3F-4A57-9E0B-5C7D1F2A9B34}_is1'
+          if (-not (Test-Path $key)) { throw 'Apps & features entry (HKCU Uninstall key) missing' }
+          "uninstall entry: " + (Get-ItemProperty $key).DisplayName + ' ' + (Get-ItemProperty $key).DisplayVersion
+          if (-not (Test-Path (Join-Path $env:APPDATA 'Microsoft\Windows\Start Menu\Programs\Notivelo\Notivelo.lnk'))) { throw 'Start menu shortcut missing' }
+
+          # advisory: launch and see whether it stays up for a few seconds
+          try {
+            $app = Start-Process "$dir\Notivelo.exe" -PassThru
+            Start-Sleep -Seconds 8
+            if ($app.HasExited) { "launch check: exited early with code $($app.ExitCode) (advisory only)" } else { "launch check: running after 8 s"; Stop-Process -Id $app.Id -Force }
+          } catch { "launch check failed: $_ (advisory only)" }
+          Get-Process Notivelo -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+
+          # in-place upgrade: running the same setup again keeps one install, one uninstall entry
+          $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          if ($p.ExitCode -ne 0) { throw "second (upgrade) install failed: $($p.ExitCode)" }
+          $n = (Get-ChildItem 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall' | Where-Object { (Get-ItemProperty $_.PSPath).DisplayName -eq 'Notivelo' } | Measure-Object).Count
+          if ($n -ne 1) { throw "expected one Notivelo uninstall entry after upgrade, found $n" }
+
+          $p = Start-Process "$dir\unins000.exe" -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait -PassThru
+          "uninstall exit code: $($p.ExitCode)"
+          Start-Sleep -Seconds 3
+          if (Test-Path "$dir\Notivelo.exe") { throw 'Notivelo.exe still present after uninstall' }
+          if (Test-Path $key) { throw 'uninstall entry still present' }
+          'installer smoke test passed'
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notivelo-windows-x64-setup
+          path: installer-x64/Notivelo-Setup-x64.exe
+          if-no-files-found: error
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notivelo-windows-arm64-setup
+          path: installer-arm64/Notivelo-Setup-arm64.exe
           if-no-files-found: error
           retention-days: 14
 
