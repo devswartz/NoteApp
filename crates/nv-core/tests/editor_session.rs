@@ -1595,3 +1595,39 @@ three"
     };
     assert!(merge_block_slices(vec![bad]).is_err());
 }
+
+#[test]
+fn indent_and_outdent_in_the_slash_menu_only_where_valid() {
+    let (s, _) = open(page("canvas-boxes"), "box:a");
+    let rows = |s: &EditorSession| {
+        s.state()
+            .suggestion
+            .map(|g| g.slash_items)
+            .unwrap_or_default()
+    };
+    // A plain first line: nothing to nest under, nothing to lift out of.
+    s.key("Mod+a".into());
+    s.insert_text("/ind".into());
+    assert!(!rows(&s).contains(&"Indent".to_string()));
+    s.key("Mod+a".into());
+    s.insert_text("/out".into());
+    assert!(!rows(&s).contains(&"Outdent".to_string()));
+    // Two bullets: the second can go in, and then out again.
+    s.key("Mod+a".into());
+    s.insert_text("one".into());
+    assert!(s.key("Mod+Shift+8".into()));
+    s.key("Enter".into());
+    s.insert_text("/ind".into());
+    let sug = s.state().suggestion.unwrap();
+    assert_eq!(sug.slash_items[0], "Indent");
+    assert_eq!(sug.items[0].icon, "list-indent-increase");
+    assert!(s.key("Enter".into()));
+    assert!(s.state().suggestion.is_none());
+    let doc = s.state().doc_json;
+    assert_eq!(doc.matches("bulletList").count(), 2, "{doc}");
+    s.insert_text("/out".into());
+    assert_eq!(rows(&s)[0], "Outdent");
+    assert!(s.key("Enter".into()));
+    let doc = s.state().doc_json;
+    assert_eq!(doc.matches("bulletList").count(), 1, "{doc}");
+}

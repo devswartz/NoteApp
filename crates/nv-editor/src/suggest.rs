@@ -38,6 +38,8 @@ pub const SLASH_ITEMS: &[(&str, &str)] = &[
     ),
     ("Bulleted list", "ul unordered bullet"),
     ("Numbered list", "ol ordered number"),
+    ("Indent", "tab nest in right demote"),
+    ("Outdent", "shift tab out left promote unindent"),
     ("Toggle", "toggle collapse collapsible details expand fold"),
     ("Table", "grid spreadsheet"),
     ("Image", "picture photo upload"),
@@ -75,6 +77,16 @@ pub const SLASH_DETAILS: &[(&str, &str, &str)] = &[
     ("Bulleted list", "Simple bulleted list", "list"),
     ("Numbered list", "List with numbering", "list-ordered"),
     (
+        "Indent",
+        "Nest this line one level in (like Tab)",
+        "list-indent-increase",
+    ),
+    (
+        "Outdent",
+        "Move this line one level out (like Shift+Tab)",
+        "list-indent-decrease",
+    ),
+    (
         "Toggle",
         "Collapsible section with hidden content",
         "chevron-right",
@@ -111,11 +123,24 @@ pub fn slash_details(title: &str) -> (&'static str, &'static str) {
 /// "Add checklist" is offered only next to a task (`task_near`: on a line in a task's notes or
 /// just below a task), as today's menu does; `Editor::slash_items` passes the caret's context.
 pub fn filter_slash(query: &str, task_near: bool) -> Vec<&'static str> {
+    filter_slash_for(query, task_near, true, true)
+}
+
+/// `filter_slash` with the line's context: "Indent" and "Outdent" are offered only where Tab and
+/// Shift+Tab would do something on the line (`can_indent`, `can_outdent`).
+pub fn filter_slash_for(
+    query: &str,
+    task_near: bool,
+    can_indent: bool,
+    can_outdent: bool,
+) -> Vec<&'static str> {
     let q = query.trim().to_lowercase();
     let mut scored: Vec<(usize, usize, &str)> = SLASH_ITEMS
         .iter()
         .enumerate()
         .filter(|(_, (title, _))| task_near || *title != "Add checklist")
+        .filter(|(_, (title, _))| can_indent || *title != "Indent")
+        .filter(|(_, (title, _))| can_outdent || *title != "Outdent")
         .filter_map(|(n, (title, kw))| {
             let t = title.to_lowercase();
             let all = format!("{t} {}", kw.to_lowercase());
@@ -200,9 +225,85 @@ impl Editor {
     /// `filter_slash` offers for its query at the caret.
     pub fn slash_items(&self) -> Vec<&'static str> {
         match self.suggestion().filter(|s| s.trigger == Trigger::Slash) {
-            Some(s) => filter_slash(&s.query, self.task_near(s.from).is_some()),
+            Some(s) => filter_slash_for(
+                &s.query,
+                self.task_near(s.from).is_some(),
+                self.can_indent_at(s.from),
+                self.can_outdent_at(s.from),
+            ),
             None => Vec::new(),
         }
+    }
+
+    /// Whether Tab would indent the line at `pos`: a list item with one before it, or a line (or
+    /// a list's first line) just below a task. Not in a table cell, where Tab moves between cells.
+    pub fn can_indent_at(&self, pos: usize) -> bool {
+        let r = self.resolve(pos);
+        if !r.parent(&self.doc).is_textblock()
+            || r.parent(&self.doc).is("codeBlock")
+            || self.cell_at().is_some()
+        {
+            return false;
+        }
+        if self.can_rejoin_list_above() {
+            return true;
+        }
+        let d = r.depth();
+        if d < 2 {
+            return false;
+        }
+        let in_item = (1..=d)
+            .rev()
+            .find(|&k| r.node(&self.doc, k).is_list_item())
+            .filter(|&k| {
+                !(k..=d).any(|j| {
+                    matches!(
+                        r.node(&self.doc, j).kind.as_str(),
+                        "codeBlock" | "tableCell" | "tableHeader" | "taskRef"
+                    )
+                })
+            });
+        if let Some(k) = in_item {
+            if k >= 1 && r.index_at(k - 1) > 0 {
+                return true;
+            }
+        }
+        // Into the task above: the line, or its whole list when on the list's very first line.
+        let mut b = d;
+        if d >= 3 && r.node(&self.doc, d - 1).is_list_item() {
+            if r.index_at(d - 1) == 0 && r.index_at(d - 2) == 0 {
+                b -= 2;
+            } else {
+                return false;
+            }
+        }
+        let i = r.index_at(b - 1);
+        i > 0 && self.doc.at(&r.path_to(b - 1)).content[i - 1].is(crate::tasks::TASK)
+    }
+
+    /// Whether Shift+Tab would outdent the line at `pos`: a list item, or a line in a task's notes.
+    pub fn can_outdent_at(&self, pos: usize) -> bool {
+        let r = self.resolve(pos);
+        if !r.parent(&self.doc).is_textblock()
+            || r.parent(&self.doc).is("codeBlock")
+            || self.cell_at().is_some()
+        {
+            return false;
+        }
+        let d = r.depth();
+        for k in (1..=d).rev() {
+            let n = r.node(&self.doc, k);
+            if n.is_list_item() {
+                return true;
+            }
+            if matches!(
+                n.kind.as_str(),
+                "codeBlock" | "tableCell" | "tableHeader" | "taskRef"
+            ) {
+                return false;
+            }
+        }
+        d >= 2 && r.node(&self.doc, d - 1).is(crate::tasks::TASK)
     }
 
     /// The task a line belongs with, for "Add checklist" (taskChildren.ts `taskNear`): the
@@ -321,6 +422,8 @@ impl Editor {
             "Checklist" => self.toggle_list("taskList"),
             "Bulleted list" => self.toggle_list("bulletList"),
             "Numbered list" => self.toggle_list("orderedList"),
+            "Indent" => self.tab(),
+            "Outdent" => self.shift_tab(),
             "Toggle" => self.set_details(),
             "Table" => self.insert_table(3, 3, true),
             "Link to page" => {
