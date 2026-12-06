@@ -46,7 +46,7 @@ internal fun AppLockCard(lock: com.notivelo.app.ui.palette.AppLockState) {
 
 private enum class LockDialog { Change, Reset }
 
-/** Security (`LockedNotesSettings` in LockedNotes.tsx): the locked-notes password (create, change), this device's status with Lock now, and Forgot it (reset by email code). Biometric unlock is not here yet. */
+/** Security (`LockedNotesSettings` in LockedNotes.tsx): the locked-notes password (create, change), this device's status with Lock now, and Forgot it (reset by email code). */
 @Composable
 internal fun SecuritySection(state: AppState, actions: ShellActions) {
     val l = state.account.locked
@@ -84,6 +84,16 @@ internal fun SecuritySection(state: AppState, actions: ShellActions) {
                         "Locked pages lock again after 5 minutes without activity, when the app goes to the background, and when you sign out.",
                 ) {
                     if (status.unlocked) SettingsButton("Lock now", actions.account::lockNotesNow, icon = Ic.lock, enabled = !l.busy)
+                }
+                if (l.biometricAvailable || l.biometricOn) {
+                    RowGap()
+                    SettingRow(
+                        "Unlock with fingerprint",
+                        "Open locked pages with your fingerprint, face or screen lock instead of the password, on this device only. Turning it on needs the notes unlocked with your password first.",
+                        Modifier.testTag("biometric-row"),
+                    ) {
+                        SwitchToggle(l.biometricOn, { actions.account.setBiometricUnlock(it) }, Modifier.testTag("biometric-switch"), enabled = !l.busy)
+                    }
                 }
                 RowGap()
                 SettingRow("Forgot it?", "Reset with your sign-in password and a code sent to your email. Your locked pages stay locked.") {

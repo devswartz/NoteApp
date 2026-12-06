@@ -53,6 +53,8 @@ fun NotiveloRoot(
     shellUi.activity = activity
     if (activity != null) {
         shellUi.appLock.asker = { reason, done -> com.notivelo.app.ui.palette.DeviceCheck.ask(activity, reason, done) }
+        com.notivelo.app.data.DeviceBiometrics.asker = shellUi.appLock.asker
+        com.notivelo.app.data.DeviceBiometrics.isAvailable = com.notivelo.app.ui.palette.DeviceCheck.available(activity)
         shellUi.appLock.available = remember(activity) { com.notivelo.app.ui.palette.DeviceCheck.available(activity) }
         val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
         androidx.compose.runtime.DisposableEffect(lifecycle) {

@@ -19,6 +19,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -47,6 +48,9 @@ fun LockedPageGate(state: AppState, actions: ShellActions, title: String, p: Pal
     val st = g.status
     var password by rememberSaveable { mutableStateOf("") }
     LaunchedEffect(Unit) { actions.extras.checkLockStatus() }
+    // Fingerprint unlock is offered once when the screen appears, then by its button.
+    var asked by rememberSaveable { mutableStateOf(false) }
+    LaunchedEffect(g.biometric) { if (g.biometric && !asked) { asked = true; actions.extras.unlockWithBiometric() } }
     val blocked = LockText.blockedMessage(st?.blockedUntil, Instant.now(), ZoneId.systemDefault())
     val noPassword = st != null && !st.hasPassword
     val unlock = { if (!g.busy && blocked == null && password.isNotEmpty()) { actions.extras.unlockPages(password); password = "" } }
@@ -70,6 +74,12 @@ fun LockedPageGate(state: AppState, actions: ShellActions, title: String, p: Pal
                     enabled = !g.busy && !noPassword && blocked == null && password.isNotEmpty(),
                 )
             }
+                if (g.biometric) {
+                    SettingsButton(
+                        "Use fingerprint", actions.extras::unlockWithBiometric, Modifier.fillMaxWidth().testTag("lock-biometric"), icon = Ic.lock,
+                        enabled = !g.busy && blocked == null,
+                    )
+                }
         }
     }
 }

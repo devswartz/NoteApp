@@ -16,6 +16,11 @@ interface SessionStore {
         get() = null
         set(value) {}
 
+    /** The key for fingerprint unlock of locked notes ([UnlockKey.encode]), encrypted, per device. */
+    var unlockDevice: String?
+        get() = null
+        set(value) {}
+
     /** The favourite pages, per workspace (`ui/pages/Favourites.kt` writes and reads the text), per device. */
     var favourites: String?
         get() = null
@@ -48,6 +53,9 @@ class EncryptedSessionStore(context: Context) : SessionStore {
     override var favourites: String?
         get() = prefs.getString("favourites", null)
         set(v) = put("favourites", v)
+    override var unlockDevice: String?
+        get() = prefs.getString("unlockDevice", null)
+        set(v) = put("unlockDevice", v)
 
     private companion object {
         const val FILE = "notivelo_session"

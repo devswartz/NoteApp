@@ -27,6 +27,7 @@ class AccountController(
     private val onWorkspaces: (select: String?) -> Unit = {},
     private val onTreeChanged: () -> Unit = {},
     private val onTeamsChanged: () -> Unit = {},
+    internal val biometric: com.notivelo.app.data.BiometricUnlock? = null,
 ) : AccountActions {
     init {
         state.update { it.copy(account = it.account.copy(theme = store.theme ?: "hybrid", accent = store.accent ?: Accents.DEFAULT)) }
@@ -276,6 +277,7 @@ class AccountController(
     override fun startLockedReset(accountPassword: String) = lockedCalls.startReset(accountPassword)
     override fun finishLockedReset(code: String, newPassword: String) = lockedCalls.finishReset(code, newPassword)
     override fun clearLockedError() = lockedCalls.clearError()
+    override fun setBiometricUnlock(on: Boolean) = lockedCalls.setBiometric(on)
 
     // Inbox
 

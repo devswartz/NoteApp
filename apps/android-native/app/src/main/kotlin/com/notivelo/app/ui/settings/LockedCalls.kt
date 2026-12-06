@@ -16,7 +16,7 @@ internal class LockedCalls(private val c: AccountController) {
                 c.fail(e, "Could not load the locked-notes settings.")
             },
         ) { s ->
-            locked { it.copy(loaded = true, failed = false, status = s) }
+            locked { it.copy(loaded = true, failed = false, status = s, biometricAvailable = c.biometric?.available == true, biometricOn = c.biometric?.enabled == true) }
         }
     }
 
@@ -35,6 +35,29 @@ internal class LockedCalls(private val c: AccountController) {
             { c.backend.setLockedNotesPassword(password, current.takeIf { had }); c.backend.lockedNotesStatus() },
             if (had) "Locked-notes password changed. Biometric unlock was turned off on every device." else "Locked-notes password set",
         )
+    }
+
+    /** Turning it on asks the device check, then registers this device; off forgets it here and on the server. */
+    fun setBiometric(on: Boolean) {
+        val b = c.biometric ?: return
+        val s = c.state.value.account.locked
+        if (s.busy) return
+        if (!on) {
+            locked { it.copy(busy = true) }
+            c.run("Could not turn off fingerprint unlock.", { b.forget() }, onError = { e -> locked { it.copy(busy = false) }; c.fail(e, "Could not turn off fingerprint unlock.") }) {
+                locked { it.copy(busy = false, biometricOn = false) }
+            }
+            return
+        }
+        if (s.status?.unlocked != true) { c.setNotice("Open a locked page and unlock it with your password first, then turn this on."); return }
+        locked { it.copy(busy = true) }
+        b.check.ask("Turn on fingerprint unlock") { ok, message ->
+            if (!ok) { locked { it.copy(busy = false) }; message?.let { m -> c.setNotice(m) }; return@ask }
+            c.run("Could not turn on fingerprint unlock.", { b.register("Android") }, onError = { e -> locked { it.copy(busy = false) }; c.fail(e, "Could not turn on fingerprint unlock.") }) {
+                locked { it.copy(busy = false, biometricOn = true) }
+                c.setNotice("Fingerprint unlock is on for this device.")
+            }
+        }
     }
 
     fun lockNow() {
@@ -78,7 +101,9 @@ internal class LockedCalls(private val c: AccountController) {
 
     private fun call(what: String, call: () -> com.notivelo.core.LockedNotesStatus, notice: String) {
         c.run(what, call, onError = { e -> failed(e, what) }) { st ->
-            locked { it.copy(busy = false, error = null, codeSent = false, status = st, done = it.done + 1) }
+            // A changed or reset password makes the server drop every device.
+            if (st.devices.isEmpty()) c.biometric?.clearLocal()
+            locked { it.copy(busy = false, error = null, codeSent = false, status = st, done = it.done + 1, biometricOn = c.biometric?.enabled == true) }
             c.setNotice(notice)
         }
     }

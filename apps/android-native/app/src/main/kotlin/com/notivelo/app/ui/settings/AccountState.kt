@@ -182,6 +182,9 @@ data class LockedNotesState(
     val error: String? = null,
     val codeSent: Boolean = false,
     val done: Int = 0,
+    /** The device can check (or fingerprint unlock is on already), and whether it is on for this device. */
+    val biometricAvailable: Boolean = false,
+    val biometricOn: Boolean = false,
 )
 
 /** The locked-notes password's checks, as the web states them (`MIN` in LockedNotes.tsx; the core allows 6 to 72 bytes). */

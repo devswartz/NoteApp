@@ -43,6 +43,9 @@ interface AccountActions {
     fun finishLockedReset(code: String, newPassword: String) {}
     fun clearLockedError() {}
 
+    /** Security > Locked notes: turn fingerprint unlock on (needs this sign-in unlocked with the password, and one device check) or off. */
+    fun setBiometricUnlock(on: Boolean) {}
+
     /** The inbox behind the bell: the unread count (polled), open it, mark one or all read, older ones. */
     fun refreshUnread() {}
     fun openInbox() {}
