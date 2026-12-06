@@ -90,7 +90,11 @@ public class LookShots
         // the open dialog is replaced by these files in the offline test mode: a picture and a document (the media step picks both)
         var pick = new Dictionary<string, string> { ["NOTIVELO_THEME"] = theme };
         try { foreach (var kv in TestMedia.Pick(TestMedia.WritePng("Team offsite.png", 320, 180), TestMedia.WriteFile("Quarterly report.pdf", 1_258_291))) pick[kv.Key] = kv.Value; } catch { }
-        try { host = AppHost.Launch(pick, 1196, 859); }   // outer size: the visible frame is then 1180 wide and 851 high (31 of it the title bar, so the client is 1180x820)
+        // NV_SHOT_CLIENT_W / NV_SHOT_CLIENT_H: the client size (default 1180x820); the Store-screenshots job sets 1920x1000 (window shown at x = -8: the 8 px invisible border is off screen)
+        static int Env(string k, int d) => int.TryParse(Environment.GetEnvironmentVariable(k), out var v) && v > 0 ? v : d;
+        var cw = Env("NV_SHOT_CLIENT_W", 1180); var ch = Env("NV_SHOT_CLIENT_H", 820);
+        if (cw != 1180 || ch != 820) pick["NV_SHOT_X"] = "-8";
+        try { host = AppHost.Launch(pick, cw + 16, ch + 39); }   // outer size: the visible frame is then 1180 wide and 851 high (31 of it the title bar, so the client is 1180x820)
         catch (Exception e) { Log($"[{theme}] launch failed: {e.Message}"); return; }
         using var h = host;
         var w = h.Window;

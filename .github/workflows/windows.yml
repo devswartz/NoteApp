@@ -5,6 +5,7 @@ name: Windows native
 # unsigned sideload MSIX (SIDELOAD.md), test-signed MSIX and the unpackaged portable zip (docs/rewrite/status/windows-test-guide.md).
 # The Store-submission package (the real Partner Center identity, unsigned: the Store signs it) is built ONLY by the `windows-store` job, run by hand:
 #   gh workflow run windows.yml --ref <branch> -f store_package=true -f store_version=1.0.0.0
+# The Store screenshots + logos: gh workflow run windows.yml --ref <branch> -f store_shots=true  (job `windows-store-shots`, artifact notivelo-windows-store-screenshots).
 # Nothing is uploaded to Partner Center by CI (docs/audit/windows-store-setup.md).
 # The app compiles the core's C# bindings and ships nv_core.dll, so the job first builds the core with
 # crates/nv-core/build-windows.sh (the same script as windows-core.yml). It runs on core changes too.
@@ -19,6 +20,10 @@ on:
         description: 'Store package version (a.b.c.0, higher than the last submission)'
         type: string
         default: '1.0.0.0'
+      store_shots:
+        description: 'Build ONLY the Microsoft Store screenshots (1920x1000 client, hybrid look, sample data) and the 300/512 logos'
+        type: boolean
+        default: false
   push:
     branches: ['rewrite/**']
     paths: ['apps/windows/**', 'crates/**', 'Cargo.toml', 'Cargo.lock', '.github/workflows/windows.yml']
@@ -30,7 +35,7 @@ permissions:
 
 concurrency:
   # The Store-submission run has its own group so it never cancels (or is cancelled by) the test builds of the same branch.
-  group: windows-native-${{ github.ref }}-${{ inputs.store_package && 'store' || 'test' }}
+  group: windows-native-${{ github.ref }}-${{ inputs.store_package && 'store' || inputs.store_shots && 'shots' || 'test' }}
   cancel-in-progress: true
 
 env:
@@ -46,7 +51,7 @@ defaults:
 jobs:
   windows:
     name: windows (x64 + arm64 build, unsigned MSIX)
-    if: ${{ !inputs.store_package }}
+    if: ${{ !inputs.store_package && !inputs.store_shots }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -324,7 +329,7 @@ jobs:
   # boxes over local documents). Needs the runner's interactive desktop; screenshots of failures are kept for 3 days, the look screenshots (LookShots) for 7.
   windows-uitest:
     name: windows UI tests (FlaUI, offline mode)
-    if: ${{ !inputs.store_package }}
+    if: ${{ !inputs.store_package && !inputs.store_shots }}
     runs-on: windows-latest
     timeout-minutes: 40
     env:
@@ -414,3 +419,134 @@ jobs:
           path: look-shots/
           if-no-files-found: ignore
           retention-days: 7
+
+  # Microsoft Store screenshots, run by hand only (workflow_dispatch with store_shots=true): the look-screenshot test (LookShots.Hybrid, offline sample data)
+  # with a 1920x1000 client window on a 1920x1080 desktop (visible frame 1920x1031, over the 1366x768 minimum), plus the 300x300 and 512x512 store logos
+  # made from the app icon. Only PNGs are produced and uploaded; sizes are printed and checked. docs/store/windows-listing.md section 7.
+  windows-store-shots:
+    name: windows Store screenshots (1920x1000, hybrid, sample data)
+    if: ${{ inputs.store_shots }}
+    runs-on: windows-latest
+    timeout-minutes: 40
+    env:
+      NV_TARGETS: x86_64-pc-windows-msvc
+      NOTIVELO_EXE: ${{ github.workspace }}\out-ui\Notivelo.exe
+      UITEST_SHOTS: ${{ github.workspace }}\uitest-shots
+      LOOK_SHOTS: ${{ github.workspace }}\look-shots
+      NV_SHOT_CLIENT_W: '1920'
+      NV_SHOT_CLIENT_H: '1000'
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-uitest
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Cache uniffi-bindgen-cs
+        id: bindgen-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/uniffi-bindgen-cs.exe
+          key: uniffi-bindgen-cs-${{ env.UNIFFI_BINDGEN_CS_TAG }}-${{ env.RUST_TOOLCHAIN }}
+      - name: Install uniffi-bindgen-cs
+        if: steps.bindgen-cache.outputs.cache-hit != 'true'
+        run: cargo install uniffi-bindgen-cs --locked --git https://github.com/NordSecurity/uniffi-bindgen-cs --tag "$UNIFFI_BINDGEN_CS_TAG"
+
+      - name: Build nv_core.dll (x64) and the C# bindings
+        run: bash crates/nv-core/build-windows.sh
+
+      - name: Build the app (x64 Release, unpackaged)
+        run: >
+          dotnet build apps/windows/Notivelo.Windows/Notivelo.Windows.csproj -c Release -p:Platform=x64
+          -p:WindowsPackageType=None -o "$GITHUB_WORKSPACE/out-ui"
+
+      - name: Raise the display resolution to 1920x1080 (this job only)
+        shell: pwsh
+        run: |
+          try { Set-DisplayResolution -Width 1920 -Height 1080 -Force } catch { "Set-DisplayResolution failed: $_" }
+          Add-Type -AssemblyName System.Windows.Forms
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          "desktop: $($b.Width)x$($b.Height)"
+          if ($b.Width -lt 1920 -or $b.Height -lt 1080) { throw "the desktop is only $($b.Width)x$($b.Height); a 1920x1080 desktop is needed" }
+
+      - name: Look screenshots (Hybrid, large window)
+        timeout-minutes: 15
+        run: dotnet test apps/windows/Notivelo.Windows.UiTests/Notivelo.Windows.UiTests.csproj -c Release --no-restore --filter "FullyQualifiedName~LookShots.Hybrid" --logger "console;verbosity=normal"
+
+      - name: Pick the Store set, make the logos, check every size
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.Drawing
+          if (Test-Path look-shots/look-log.txt) { "--- look-log.txt"; Get-Content look-shots/look-log.txt }
+          "--- all shots"
+          Get-ChildItem look-shots -Filter *.png | ForEach-Object { $i = [System.Drawing.Image]::FromFile($_.FullName); "{0} {1}x{2}" -f $_.Name, $i.Width, $i.Height; $i.Dispose() }
+          # numbered, in the order of the listing (docs/store/windows-listing.md section 7); missing ones are skipped with a warning
+          $set = [ordered]@{
+            '01-notes-page'    = 'page-canvas-hybrid'
+            '02-outline'       = 'outline-hybrid'
+            '03-tasks'         = 'tasks-hybrid'
+            '04-calendar'      = 'calendar-hybrid'
+            '05-share-dialog'  = 'share-dialog-hybrid'
+            '06-templates'     = 'template-picker-hybrid'
+            '07-ink'           = 'ink-toolbar-hybrid'
+            '08-appearance'    = 'settings-appearance-hybrid'
+            '09-media'         = 'page-media-hybrid'
+            '10-task-details'  = 'task-sheet-full-hybrid'
+          }
+          New-Item -ItemType Directory -Force store-shots | Out-Null
+          foreach ($k in $set.Keys) {
+            $src = "look-shots/$($set[$k]).png"
+            if (Test-Path $src) { Copy-Item $src "store-shots/$k.png" } else { Write-Warning "missing $src" }
+          }
+          # logos: from the 1024 app icon (the Windows tile assets are only 150 px), rounded plate, transparent corners
+          $srcIcon = [System.Drawing.Image]::FromFile((Resolve-Path 'apps/apple/Resources/Assets.xcassets/AppIcon.appiconset/AppIcon-1024.png').Path)
+          foreach ($n in 300, 512) {
+            $bmp = New-Object System.Drawing.Bitmap $n, $n, ([System.Drawing.Imaging.PixelFormat]::Format32bppArgb)
+            $g = [System.Drawing.Graphics]::FromImage($bmp)
+            $g.SmoothingMode = 'HighQuality'; $g.InterpolationMode = 'HighQualityBicubic'; $g.PixelOffsetMode = 'HighQuality'
+            $r = [int]($n * 0.22); $d = 2 * $r
+            $path = New-Object System.Drawing.Drawing2D.GraphicsPath
+            $path.AddArc(0, 0, $d, $d, 180, 90); $path.AddArc($n - $d - 1, 0, $d, $d, 270, 90)
+            $path.AddArc($n - $d - 1, $n - $d - 1, $d, $d, 0, 90); $path.AddArc(0, $n - $d - 1, $d, $d, 90, 90); $path.CloseFigure()
+            $g.SetClip($path)
+            $g.DrawImage($srcIcon, 0, 0, $n, $n)
+            $g.Dispose(); $bmp.Save("store-shots/logo-$($n)x$($n).png", [System.Drawing.Imaging.ImageFormat]::Png); $bmp.Dispose()
+          }
+          $srcIcon.Dispose()
+          "--- Store set"
+          $bad = @()
+          foreach ($f in Get-ChildItem store-shots -Filter *.png) {
+            $i = [System.Drawing.Image]::FromFile($f.FullName); $w = $i.Width; $h = $i.Height; $i.Dispose()
+            "{0} {1}x{2} {3} KB" -f $f.Name, $w, $h, [int]($f.Length / 1024)
+            if ($f.Name -like 'logo-*') { if ($w -ne $h -or $w -lt 300) { $bad += $f.Name } }
+            elseif ($w -lt 1366 -or $h -lt 768) { $bad += $f.Name }
+          }
+          $nShots = (Get-ChildItem store-shots -Filter '[0-9]*.png').Count
+          "screenshots: $nShots"
+          if ($bad) { throw "wrong size: $($bad -join ', ')" }
+          if ($nShots -lt 4) { throw "only $nShots screenshots (need 4 or more)" }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notivelo-windows-store-screenshots
+          path: store-shots/
+          if-no-files-found: error
+          retention-days: 14
+
+      # Every hybrid shot of the run (to pick others), short-lived.
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: notivelo-windows-store-screenshots-all
+          path: look-shots/
+          if-no-files-found: ignore
+          retention-days: 3
