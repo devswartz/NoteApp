@@ -122,6 +122,15 @@ class OfflineSyncTest {
     }
 
     @Test
+    fun thePillWaitsThirtySecondsOfflineInASession() {
+        assertEquals(30_000L, OfflineSync.PILL_AFTER_MS)
+        assertFalse(OfflineSync.pillVisible(offlineStart = false, syncOffline = true, longOffline = false))
+        assertTrue(OfflineSync.pillVisible(offlineStart = false, syncOffline = true, longOffline = true))
+        assertFalse(OfflineSync.pillVisible(offlineStart = false, syncOffline = false, longOffline = true))
+        assertTrue(OfflineSync.pillVisible(offlineStart = true, syncOffline = false, longOffline = false))
+    }
+
+    @Test
     fun aRemovedOpenPageCloses() {
         val vm = model()
         vm.openPage("p1")
