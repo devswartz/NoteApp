@@ -1,11 +1,24 @@
 name: Windows native
 # The native Windows app of the rewrite (apps/windows, WinUI 3, .NET 8, single-project MSIX). Builds x64 Release and packages an
 # unsigned MSIX on every push to a rewrite branch (and PRs) that touches it, then uploads it as a short-lived artifact.
-# No signing, no Store identity, no upload anywhere: the packages (x64, arm64) are unsigned and sideload with Add-AppxPackage -AllowUnsigned (SIDELOAD.md).
+# Every package of the `windows` job carries the TEST identity (Notivelo.Test / CN=Notivelo Test, apps/windows/Notivelo.Identity.props), never the Store one:
+# unsigned sideload MSIX (SIDELOAD.md), test-signed MSIX and the unpackaged portable zip (docs/rewrite/status/windows-test-guide.md).
+# The Store-submission package (the real Partner Center identity, unsigned: the Store signs it) is built ONLY by the `windows-store` job, run by hand:
+#   gh workflow run windows.yml --ref <branch> -f store_package=true -f store_version=1.0.0.0
+# Nothing is uploaded to Partner Center by CI (docs/audit/windows-store-setup.md).
 # The app compiles the core's C# bindings and ships nv_core.dll, so the job first builds the core with
 # crates/nv-core/build-windows.sh (the same script as windows-core.yml). It runs on core changes too.
 on:
   workflow_dispatch:
+    inputs:
+      store_package:
+        description: 'Build ONLY the Store-submission package (real Partner Center identity, unsigned) instead of the test builds'
+        type: boolean
+        default: false
+      store_version:
+        description: 'Store package version (a.b.c.0, higher than the last submission)'
+        type: string
+        default: '1.0.0.0'
   push:
     branches: ['rewrite/**']
     paths: ['apps/windows/**', 'crates/**', 'Cargo.toml', 'Cargo.lock', '.github/workflows/windows.yml']
@@ -32,6 +45,7 @@ defaults:
 jobs:
   windows:
     name: windows (x64 + arm64 build, unsigned MSIX)
+    if: ${{ !inputs.store_package }}
     runs-on: windows-latest
     timeout-minutes: 45
     steps:
@@ -139,8 +153,8 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
-      # Signed test packages for a normal Windows 11 PC (no -AllowUnsigned, no security setting changed). Same Store identity, built WITHOUT the unsigned OID,
-      # signed with a throwaway self-signed certificate whose Subject is exactly the manifest Publisher. Only the public .cer is uploaded; the PFX and the key
+      # Signed test packages for a normal Windows 11 PC (no -AllowUnsigned, no security setting changed). The TEST identity (NvTestIdentityName / NvTestPublisher),
+      # built WITHOUT the unsigned OID, signed with a throwaway self-signed certificate whose Subject is exactly the manifest Publisher (CN=Notivelo Test). Only the public .cer is uploaded; the PFX and the key
       # are deleted at the end of the step. The user imports the .cer into Trusted People first (docs/rewrite/status/windows-test-guide.md).
       - name: Package MSIX (x64, test-signed)
         run: >
@@ -159,8 +173,17 @@ jobs:
         run: |
           $ErrorActionPreference = 'Stop'
           $props = Get-Content apps/windows/Notivelo.Identity.props -Raw
-          $subject = [regex]::Match($props, '<NvPublisher>(.*?)</NvPublisher>').Groups[1].Value
-          if (-not $subject) { throw 'NvPublisher not found' }
+          $subject = [regex]::Match($props, '<NvTestPublisher>(.*?)</NvTestPublisher>').Groups[1].Value
+          if (-not $subject) { throw 'NvTestPublisher not found' }
+          # Never the Store identity: a test package must not be installable as (or over) the Store app.
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          foreach ($m in Get-ChildItem msix, msix-signed -Recurse -Filter *.msix) {
+            $zip = [System.IO.Compression.ZipFile]::OpenRead($m.FullName)
+            try { $xml = [xml](New-Object System.IO.StreamReader(($zip.Entries | Where-Object FullName -eq 'AppxManifest.xml').Open())).ReadToEnd() } finally { $zip.Dispose() }
+            $id = $xml.Package.Identity
+            "$($m.Name): $($id.Name) / $($id.Publisher)"
+            if ($id.Name -ne 'Notivelo.Test' -or -not $id.Publisher.StartsWith('CN=Notivelo Test')) { throw "$($m.Name) does not carry the test identity" }
+          }
           "Subject: $subject"
           $cert = New-SelfSignedCertificate -Type Custom -Subject $subject -KeyUsage DigitalSignature -FriendlyName 'Notivelo test signing (throwaway)' `
             -CertStoreLocation 'Cert:\CurrentUser\My' -KeyExportPolicy Exportable -NotAfter (Get-Date).AddDays(30) `
@@ -207,11 +230,100 @@ jobs:
 
   # (test-signed packages are produced by the `windows` job above; see its "test-signed" steps)
 
+  # The Store-submission package, run by hand only (workflow_dispatch with store_package=true). The REAL Partner Center identity (-p:NvStoreBuild=true:
+  # DevonSwartzentruber.Notivelo / CN=47C1457D-..., WNS push on), no OID, NOT signed: Partner Center signs it. Upload the artifact's .msixupload files
+  # (or the .msix files) in the submission's Packages page. docs/audit/windows-store-setup.md.
+  windows-store:
+    name: windows Store-submission package (x64 + arm64, unsigned)
+    if: ${{ inputs.store_package }}
+    runs-on: windows-latest
+    timeout-minutes: 45
+    env:
+      STORE_VERSION: ${{ inputs.store_version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Check the version
+        run: |
+          echo "version: $STORE_VERSION"
+          [[ "$STORE_VERSION" =~ ^[1-9][0-9]{0,4}\.[0-9]{1,5}\.[0-9]{1,5}\.0$ ]] || { echo "store_version must be a.b.c.0 with a >= 1"; exit 1; }
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: x86_64-pc-windows-msvc, aarch64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Cache uniffi-bindgen-cs
+        id: bindgen-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/uniffi-bindgen-cs.exe
+          key: uniffi-bindgen-cs-${{ env.UNIFFI_BINDGEN_CS_TAG }}-${{ env.RUST_TOOLCHAIN }}
+      - name: Install uniffi-bindgen-cs
+        if: steps.bindgen-cache.outputs.cache-hit != 'true'
+        run: cargo install uniffi-bindgen-cs --locked --git https://github.com/NordSecurity/uniffi-bindgen-cs --tag "$UNIFFI_BINDGEN_CS_TAG"
+
+      - name: Build nv_core.dll (x64, arm64) and the C# bindings
+        run: bash crates/nv-core/build-windows.sh
+
+      - name: Restore
+        run: dotnet restore apps/windows/Notivelo.Windows.sln
+
+      - name: Package for the Store (x64)
+        run: >
+          dotnet build apps/windows/Notivelo.Windows/Notivelo.Windows.csproj -c Release -p:Platform=x64
+          -p:NvStoreBuild=true -p:NvPackageVersion="$STORE_VERSION"
+          -p:GenerateAppxPackageOnBuild=true -p:AppxPackageSigningEnabled=false -p:UapAppxPackageBuildMode=StoreUpload
+          -p:AppxPackageDir="$GITHUB_WORKSPACE/store/x64/"
+
+      - name: Package for the Store (arm64)
+        run: >
+          dotnet build apps/windows/Notivelo.Windows/Notivelo.Windows.csproj -c Release -p:Platform=ARM64
+          -p:NvStoreBuild=true -p:NvPackageVersion="$STORE_VERSION"
+          -p:GenerateAppxPackageOnBuild=true -p:AppxPackageSigningEnabled=false -p:UapAppxPackageBuildMode=StoreUpload
+          -p:AppxPackageDir="$GITHUB_WORKSPACE/store/arm64/"
+
+      - name: Check the Store identity in the packages
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Get-ChildItem store -Recurse -File | ForEach-Object { "$($_.FullName.Substring($PWD.Path.Length)) ($($_.Length) bytes)" }
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $packages = Get-ChildItem store -Recurse -Filter *.msix
+          if (-not $packages) { throw 'no .msix produced' }
+          foreach ($m in $packages) {
+            $zip = [System.IO.Compression.ZipFile]::OpenRead($m.FullName)
+            try { $xml = [xml](New-Object System.IO.StreamReader(($zip.Entries | Where-Object FullName -eq 'AppxManifest.xml').Open())).ReadToEnd() } finally { $zip.Dispose() }
+            $id = $xml.Package.Identity
+            "$($m.Name): $($id.Name) / $($id.Publisher) / $($id.Version) / $($id.ProcessorArchitecture) / $($xml.Package.Properties.PublisherDisplayName)"
+            if ($id.Name -ne 'DevonSwartzentruber.Notivelo') { throw 'wrong identity name' }
+            if ($id.Publisher -ne 'CN=47C1457D-FBF6-4F10-92B4-7A37AB47374C') { throw 'wrong publisher' }
+            if ($id.Version -ne $env:STORE_VERSION) { throw 'wrong version' }
+            if ($xml.OuterXml -notmatch '6ec00bbb-87b2-4a4c-8ad3-a5e7fe074c45') { throw 'push COM class is not the Entra application id' }
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: notivelo-windows-store-submission-${{ inputs.store_version }}
+          path: |
+            store/**/*.msixupload
+            store/**/*.msix
+          if-no-files-found: error
+          retention-days: 30
+
   # The input checks that used to be a manual list: FlaUI (UIA3) drives the real app with real keys and the mouse. The app is built
   # unpackaged (no MSIX identity needed) and started in its offline test mode (NOTIVELO_SOURCE=offline: no server, a fixed page of
   # boxes over local documents). Needs the runner's interactive desktop; screenshots of failures are kept for 3 days, the look screenshots (LookShots) for 7.
   windows-uitest:
     name: windows UI tests (FlaUI, offline mode)
+    if: ${{ !inputs.store_package }}
     runs-on: windows-latest
     timeout-minutes: 40
     env:

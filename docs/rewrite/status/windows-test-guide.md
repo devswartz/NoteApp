@@ -46,16 +46,16 @@ Pick x64 or arm64 by `$env:PROCESSOR_ARCHITECTURE` (`AMD64` = x64, `ARM64` = arm
    Add-AppxPackage -Path .\Notivelo.Windows_0.0.1.0_x64.msix
    ```
 
-3. Start "Notivelo" from the Start menu. The app is self-contained.
+3. Start "Notivelo (test)" from the Start menu. The app is self-contained. Test packages carry their own identity (`Notivelo.Test`, Publisher `CN=Notivelo Test`), never the Store one, so they install next to the Store app without touching it; push reminders (WNS) are off in them.
 
 Each build is version `0.0.1.0`: uninstall the old copy before installing a newer build.
 
-If the install fails with a different error, the certificate Subject and the package Publisher do not match. CI takes the Subject from `NvPublisher` in `apps/windows/Notivelo.Identity.props`, so this only happens if someone changed the signing step.
+If the install fails with a different error, the certificate Subject and the package Publisher do not match. CI takes the Subject from `NvTestPublisher` in `apps/windows/Notivelo.Identity.props`, so this only happens if someone changed the signing step.
 
 ### Uninstall
 
 ```powershell
-Get-AppxPackage DevonSwartzentruber.Notivelo | Remove-AppxPackage
+Get-AppxPackage Notivelo.Test | Remove-AppxPackage
 ```
 
 Also remove the test certificate when you are done (administrator PowerShell). It is the only certificate with the friendly name "Notivelo test signing (throwaway)":
