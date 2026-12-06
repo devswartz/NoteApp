@@ -21,6 +21,11 @@ interface SessionStore {
         get() = null
         set(value) {}
 
+    /** The version whose "new version available" toast was closed, so it is not offered again until a newer one comes out. */
+    var dismissedUpdate: String?
+        get() = null
+        set(value) {}
+
     /** The favourite pages, per workspace (`ui/pages/Favourites.kt` writes and reads the text), per device. */
     var favourites: String?
         get() = null
@@ -56,6 +61,9 @@ class EncryptedSessionStore(context: Context) : SessionStore {
     override var unlockDevice: String?
         get() = prefs.getString("unlockDevice", null)
         set(v) = put("unlockDevice", v)
+    override var dismissedUpdate: String?
+        get() = prefs.getString("dismissedUpdate", null)
+        set(v) = put("dismissedUpdate", v)
 
     private companion object {
         const val FILE = "notivelo_session"

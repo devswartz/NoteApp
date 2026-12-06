@@ -37,9 +37,11 @@ class MainActivity : FragmentActivity() {
         applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 && intent.getStringExtra("source") == "offline"
     }
 
+    private fun versionName(): String = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "0.0.0" } catch (e: Exception) { "0.0.0" }
+
     private val model: AppViewModel by viewModels {
         val app = application as NotiveloApp
-        if (offline) AppViewModel.Factory(OfflineBackend(), MemorySessionStore(refreshToken = "offline-token")) else AppViewModel.Factory(app.backend, app.store, app.media)
+        if (offline) AppViewModel.Factory(OfflineBackend(), MemorySessionStore(refreshToken = "offline-token")) else AppViewModel.Factory(app.backend, app.store, app.media, com.notivelo.app.data.HttpUpdateSource(versionName()))
     }
 
     /** Local-first sync (M7): sync when the app comes to the front and when the network comes back. Not for the offline test source. */

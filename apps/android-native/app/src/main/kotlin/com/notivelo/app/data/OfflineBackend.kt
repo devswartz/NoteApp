@@ -171,4 +171,5 @@ class MemorySessionStore(
     override var theme: String? = null,
 ) : SessionStore {
     override var unlockDevice: String? = null
+    override var dismissedUpdate: String? = null
 }

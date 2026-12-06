@@ -52,6 +52,7 @@ class AppViewModel(
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val media: MediaHooks = NoMediaHooks,
     private val today: () -> LocalDate = { LocalDate.now() },
+    private val updates: UpdateSource = NoUpdateSource,
 ) : ViewModel(), ShellActions {
     private val _state = MutableStateFlow(AppState(server = store.server))
     val state: StateFlow<AppState> = _state.asStateFlow()
@@ -251,6 +252,26 @@ class AppViewModel(
         listenForSync()
         startSyncLoop()
         syncNow()
+        checkForUpdate()
+    }
+
+    // New version (row 66)
+    private var updateChecked = false
+
+    /** Once per launch, after sign-in: read the feed and offer a newer version unless that one was closed already. A failed read says nothing. */
+    private fun checkForUpdate() {
+        if (updateChecked) return
+        updateChecked = true
+        viewModelScope.launch {
+            val offer = withContext(io) { try { UpdateRules.pick(updates.feed(), updates.currentVersion) } catch (e: Exception) { null } }
+            if (offer != null && store.dismissedUpdate != offer.version) _state.update { it.copy(update = offer) }
+        }
+    }
+
+    override fun dismissUpdate() {
+        val offer = _state.value.update ?: return
+        store.dismissedUpdate = offer.version
+        _state.update { it.copy(update = null) }
     }
 
     // Workspaces and the tree
@@ -1824,8 +1845,8 @@ class AppViewModel(
         const val NEW_BOX_WIDTH = 360.0
     }
 
-    class Factory(private val backend: Backend, private val store: SessionStore, private val media: MediaHooks = NoMediaHooks) : ViewModelProvider.Factory {
+    class Factory(private val backend: Backend, private val store: SessionStore, private val media: MediaHooks = NoMediaHooks, private val updates: UpdateSource = NoUpdateSource) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T = AppViewModel(backend, store, media = media) as T
+        override fun <T : ViewModel> create(modelClass: Class<T>): T = AppViewModel(backend, store, media = media, updates = updates) as T
     }
 }

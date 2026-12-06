@@ -89,6 +89,8 @@ data class AppState(
     val page: PageView? = null,
     /** A short message for the toast (a refused task tick). */
     val notice: String? = null,
+    /** A newer version of the app is out (row 66): the sticky toast offers it until closed. */
+    val update: UpdateOffer? = null,
     /** The look scenes: stand-in data (a page is "edited by you"). */
     val preview: Boolean = false,
     /** Titles of pages the tasks are written on that the tree doesn't list (the look scenes). */
@@ -288,6 +290,9 @@ interface ShellActions {
 
     /** The Calendar view's "Calendar feed" button: Settings, on Notifications, where the feed link lives. */
     fun openCalendarFeed() {}
+
+    /** The "new version" toast was closed: this version is not offered again. */
+    fun dismissUpdate() {}
     fun closeSettings() {}
     fun settingsBack() {}
 
