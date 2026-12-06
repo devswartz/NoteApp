@@ -80,7 +80,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Create page (N, + , ribbon) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `POST /sections/:id/pages` |
 | Rename notebook / section / page | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
 | Page icon | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `IconPicker.tsx` |
-| Drag to reorder / move in the tree | ● ✓ | ◐ | ● ✓ | ● ✓ | ◐ ✓ | ● | `treeDnd.ts`; phones *(verify)*; Android (b4-tree): Move dialog only, no drag gesture |
+| Drag to reorder / move in the tree | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ ✓ | ● | `treeDnd.ts`; phones *(verify)*; Android (b4-tree): Move dialog only, no drag gesture; iPhone (2026-12-06, rewrite/iphone-gaps): long press then drag a page or section, same core move as the Mac/iPad drag, Move dialog kept; compiled, CI checks green, drag not tried on a device |
 | Move dialog; copy page / section | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `MoveDialog.tsx`, `/pages/:id/move`, `/copy` |
 | Notebook shared vs private, share with people | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `PUT /notebooks/:id/shares`; Android (b4-tree): Make private / Share with workspace; no Share with people |
 | Delete to Trash (60 days) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
@@ -233,7 +233,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 |---|---|---|---|---|---|---|---|
 | Export workspace (.zip: Markdown, tasks, attachments, templates, backup) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | owners/admins, 6/hour; native (left14): Settings > Workspace > Backup and import, core `exportWorkspace`, share sheet or save panel; Windows (left16): Settings > Workspace > General > Workspace data, core `exportWorkspace` |
 | Import from export → new workspace | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | 100 MB, 3/hour; native (left14): same card, `fileImporter` for a .zip, core `importWorkspace`, then the new workspace opens; Windows (left16): same card, file picker for a .zip, core `importWorkspace`, then the new workspace opens |
-| Import from OneNote (Microsoft sign-in, pick notebooks, progress, cancel) | ◐ ✓ | ◐ | ◐ ✓ | ◐ ✓ | ◐ ✓ | ● | "start it from the web app": sign-in finishes in the browser; Apple (left18): Notes ribbon Import > "From OneNote…" opens the web workspace settings (the importer) in the browser, iPad and Mac; the iPhone has no ribbon, so no entry point there |
+| Import from OneNote (Microsoft sign-in, pick notebooks, progress, cancel) | ◐ ✓ | ◐ ✓ | ◐ ✓ | ◐ ✓ | ◐ ✓ | ● | "start it from the web app": sign-in finishes in the browser; Apple (left18): Notes ribbon Import > "From OneNote…" opens the web workspace settings (the importer) in the browser, iPad and Mac; the iPhone has no ribbon, so no entry point there; iPhone (2026-12-06, rewrite/iphone-gaps): "Import from OneNote…" in Settings > Workspace, the notebook menu and the page menu, opens the web importer in the browser; compiled, CI green, not tried on a device |
 | Import Markdown files (page menu; Notes ribbon Import) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ○ ✓ | ● | core `importMarkdownFile` per file, one new box under the others, the first file's `# Title` names an untitled page, toast "Imported <file>"; Windows (left19): file picker for .md, .markdown, .txt (several); Apple (left17/left18): page menu "Import Markdown…" (iPad, iPhone, Mac) and the Notes ribbon Import > "Markdown files…" (iPad, Mac: pick, new untitled page, open, import) |
 
 ## 14. Connected apps (AI connector)
