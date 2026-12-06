@@ -232,8 +232,8 @@ jobs:
   # (test-signed packages are produced by the `windows` job above; see its "test-signed" steps)
 
   # The Store-submission package, run by hand only (workflow_dispatch with store_package=true). The REAL Partner Center identity (-p:NvStoreBuild=true:
-  # DevonSwartzentruber.Notivelo / CN=47C1457D-..., WNS push on), no OID, NOT signed: Partner Center signs it. Upload the artifact's .msixupload files
-  # (or the .msix files) in the submission's Packages page. docs/audit/windows-store-setup.md.
+  # DevonSwartzentruber.Notivelo / CN=47C1457D-..., WNS push on), no OID, NOT signed: Partner Center signs it. Upload the artifact's two .msix files
+  # (x64, arm64; dotnet build makes no .msixupload) in the submission's Packages page. docs/audit/windows-store-setup.md.
   windows-store:
     name: windows Store-submission package (x64 + arm64, unsigned)
     if: ${{ inputs.store_package }}
