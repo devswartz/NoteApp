@@ -125,4 +125,85 @@ public class InkTests
         h.Chord(CONTROL, KEY_Y);
         WaitStatus(h, s => s.Strokes == 1, "the stroke redone");
     });
+
+    private static string Key(AppHost h, string key) =>
+        (Find(h, "ink-overlay").Properties.ItemStatus.ValueOrDefault ?? "").Split(';').Select(p => p.Split('=', 2)).Where(p => p.Length == 2 && p[0] == key).Select(p => p[1]).FirstOrDefault() ?? "";
+
+    /// <summary>The selection frame in page px (left, top, right, bottom).</summary>
+    private static int[] Frame(AppHost h) => Key(h, "frame").Split(',').Select(int.Parse).ToArray();
+
+    /// <summary>Draws a wave and selects it with a tap of the lasso; returns the wave's origin.</summary>
+    private static Point DrawAndSelect(AppHost h)
+    {
+        OpenPen(h);
+        var o = Origin(h);
+        Drag(Wave(o));
+        WaitStatus(h, s => s.Strokes == 1, "one stroke");
+        Click(h, "ink-tool-lasso");
+        Mouse.MoveTo(o);
+        Mouse.Click();
+        Thread.Sleep(300);
+        WaitStatus(h, s => s.Selected == 1, "the stroke selected");
+        return o;
+    }
+
+    /// <summary>A point in page px (overlay DIPs) as a screen pixel: the overlay's rectangle is in physical pixels, so the display scale comes in.</summary>
+    private static Point Screen(AppHost h, float x, float y)
+    {
+        var r = Find(h, "ink-overlay").BoundingRectangle;
+        var scale = double.Parse(Key(h, "scale"), System.Globalization.CultureInfo.InvariantCulture);
+        return new Point((int)(r.Left + x * scale), (int)(r.Top + y * scale));
+    }
+
+    /// <summary>Waits for a condition; a timeout says what the overlay read at the end.</summary>
+    private static void WaitOr(AppHost h, Func<bool> ok, string what)
+    {
+        try { AppHost.Wait(() => ok() ? "x" : null, what, 8000); }
+        catch (TimeoutException) { throw new TimeoutException(what + " [" + (Find(h, "ink-overlay").Properties.ItemStatus.ValueOrDefault ?? "") + "]"); }
+    }
+
+    private static float[] Pt(AppHost h, string key) => Key(h, key).Split(',').Select(float.Parse).ToArray();
+
+    [Fact]
+    public void Resize_handle_scales_the_selection() => AppHost.Run(nameof(Resize_handle_scales_the_selection), h =>
+    {
+        DrawAndSelect(h);
+        var f = Frame(h);
+        var br = Pt(h, "br");   // bottom right handle, where the app puts it
+        var from = Screen(h, br[0], br[1]);
+        Drag(new List<Point> { from, new(from.X + 90, from.Y + 90) });
+        WaitOr(h, () => Frame(h) is { } n && n[2] - n[0] > (f[2] - f[0]) + 20, "the frame wider after the resize");
+        WaitStatus(h, s => s.Strokes == 1 && s.Selected == 1, "still one selected stroke");
+    });
+
+    [Fact]
+    public void Rotate_handle_turns_the_selection() => AppHost.Run(nameof(Rotate_handle_turns_the_selection), h =>
+    {
+        DrawAndSelect(h);
+        var f = Frame(h);
+        float cx = (f[0] + f[2]) / 2f, cy = (f[1] + f[3]) / 2f;
+        var rot = Pt(h, "rot");   // the rotate handle above the top edge
+        var from = Screen(h, rot[0], rot[1]);
+        var to = Screen(h, cx + 90, cy);   // a quarter turn clockwise
+        Drag(new List<Point> { from, new(to.X, from.Y), to });
+        WaitOr(h, () => Frame(h) is { } n && n[3] - n[1] > (f[3] - f[1]) + 50, "the frame taller after the turn");
+    });
+
+    [Fact]
+    public void Selection_can_be_recoloured_and_duplicated() => AppHost.Run(nameof(Selection_can_be_recoloured_and_duplicated), h =>
+    {
+        DrawAndSelect(h);
+        Assert.Equal("1F2328", Key(h, "color"));
+        Click(h, "ink-selcolor-blue");
+        AppHost.Wait(() => Key(h, "color") == "1D4ED8" ? "x" : null, "the stroke blue", 8000);
+        WaitStatus(h, s => s.Strokes == 1 && s.Selected == 1, "still one selected stroke");
+        Click(h, "ink-duplicate");
+        WaitStatus(h, s => s.Strokes == 2 && s.Selected == 1, "a copy, and the copy selected");
+        Click(h, "ink-front");
+        WaitStatus(h, s => s.Strokes == 2 && s.Selected == 1, "brought to front, still selected");
+        Click(h, "ink-back");
+        WaitStatus(h, s => s.Strokes == 2 && s.Selected == 1, "sent to back, still selected");
+        h.Chord(CONTROL, KEY_Z);
+        WaitStatus(h, s => s.Strokes == 2, "the restack undone");
+    });
 }
