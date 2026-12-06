@@ -1,7 +1,7 @@
 name: Apple native
 # The native iPad/iPhone and Mac apps of the rewrite (apps/apple, XcodeGen). Every push to a rewrite branch that touches them runs
 # job `apple` only: the core, the iPad/iPhone simulator build and the Mac build, plus the TestFlight upload on request. No screenshot
-# or UI test runs by default. The built core (target/apple/NotiveloCore) is kept on the runner by a hash of crates/, Cargo.* and the
+# or UI test runs by default. The built core (target/apple/NotiveloCore) is cached by a hash of crates/, Cargo.* and the
 # toolchain, so a Swift-only change skips the Rust build; the Xcode build products are kept per branch for incremental builds.
 # The slow job `checks` (Mac screenshots, look side-by-sides, scroll test, iPad typing shots; about 90 min) runs only when
 #   - the head commit message contains [looks], or
@@ -73,48 +73,46 @@ jobs:
           sudo xcode-select -s "$(ls -d /Applications/Xcode_[0-9]*.app | grep -iv beta | sort -V | tail -1)"
           xcodebuild -version
 
-      # Xcode build products stay on the runner per branch, so the Swift builds are incremental (a cold directory = a full build).
-      - name: Build products directory
-        run: |
-          DD="$HOME/.cache/notivelo-dd/$(printf '%s' "$GITHUB_REF" | shasum | cut -c1-12)"
-          mkdir -p "$DD" && echo "DD=$DD" >> "$GITHUB_ENV"
-          find "$HOME/.cache/notivelo-dd" -mindepth 1 -maxdepth 1 -mtime +14 -exec rm -rf {} + || true
-
-      # The built core package, kept on the runner (not in GitHub's per-branch cache, so every branch shares it) by a hash of
-      # everything that goes into it. A hit skips the toolchain, the Rust cache and the whole Rust build (7-16 min).
+      # Runners are throw-away VMs, so caches go through GitHub's cache (readable by the same branch and main only).
+      # The built core package, keyed by everything that goes into it: a hit skips the toolchain, the Rust cache and the whole
+      # Rust build (5-16 min).
+      - name: Core cache key
+        run: echo "CORE_KEY=core-$( (git ls-tree -r HEAD crates Cargo.toml Cargo.lock; echo "$RUST_TOOLCHAIN") | shasum | cut -c1-20)" >> "$GITHUB_ENV"
       - name: Core cache
         id: core
-        run: |
-          KEY="$( (git ls-tree -r HEAD crates Cargo.toml Cargo.lock; echo "$RUST_TOOLCHAIN") | shasum | cut -c1-20)"
-          DIR="$HOME/.cache/notivelo-core/$KEY"
-          echo "dir=$DIR" >> "$GITHUB_OUTPUT"
-          if [ -f "$DIR/.complete" ]; then
-            mkdir -p target/apple && cp -R "$DIR/NotiveloCore" target/apple/
-            echo "hit=true" >> "$GITHUB_OUTPUT"
-            echo "::notice::Core restored from the runner cache ($KEY); no Rust build."
-          else
-            echo "hit=false" >> "$GITHUB_OUTPUT"
-            echo "::notice::Core cache miss ($KEY)."
-          fi
+        uses: actions/cache@v4
+        with:
+          path: target/apple/NotiveloCore
+          key: ${{ env.CORE_KEY }}
+      # Xcode build products of this branch, for incremental Swift builds.
+      - name: Build products cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/dd-ios
+          key: dd-ios-${{ github.ref_name }}-${{ github.sha }}
+          restore-keys: dd-ios-${{ github.ref_name }}-
+      - name: Mac build products cache
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/dd-mac
+          key: dd-mac-${{ github.ref_name }}-${{ github.sha }}
+          restore-keys: dd-mac-${{ github.ref_name }}-
 
       - uses: dtolnay/rust-toolchain@master
-        if: steps.core.outputs.hit != 'true'
+        if: steps.core.outputs.cache-hit != 'true'
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: aarch64-apple-ios, aarch64-apple-ios-sim, aarch64-apple-darwin
       - uses: Swatinem/rust-cache@v2
-        if: steps.core.outputs.hit != 'true'
+        if: steps.core.outputs.cache-hit != 'true'
         with:
           key: apple-native
 
       # The NotiveloCore Swift package (target/apple/NotiveloCore), linked by apps/apple/project.yml.
       - name: Build the core
-        if: steps.core.outputs.hit != 'true'
+        if: steps.core.outputs.cache-hit != 'true'
         run: |
           bash crates/nv-core/build-xcframework.sh
-          DIR="${{ steps.core.outputs.dir }}"
-          mkdir -p "$HOME/.cache/notivelo-core" && find "$HOME/.cache/notivelo-core" -mindepth 1 -maxdepth 1 -mtime +14 -exec rm -rf {} + || true
-          rm -rf "$DIR" && mkdir -p "$DIR" && cp -R target/apple/NotiveloCore "$DIR/" && touch "$DIR/.complete"
 
       - name: XcodeGen
         run: |
@@ -140,7 +138,7 @@ jobs:
         run: |
           xcodebuild -project Notivelo.xcodeproj -scheme Notivelo -configuration Debug \
             -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
-            -derivedDataPath "$DD/dd-ios" CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/ios-build.log" 2>&1             || { grep -E "error:" "$RUNNER_TEMP/ios-build.log" | sort -u | head -n 120; tail -n 30 "$RUNNER_TEMP/ios-build.log"; exit 1; }
+            -derivedDataPath "$RUNNER_TEMP/dd-ios" CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/ios-build.log" 2>&1             || { grep -E "error:" "$RUNNER_TEMP/ios-build.log" | sort -u | head -n 120; tail -n 30 "$RUNNER_TEMP/ios-build.log"; exit 1; }
           grep -E "warning:.*Sources/iOS" "$RUNNER_TEMP/ios-build.log" | sort -u | head -n 40 || true
           tail -n 5 "$RUNNER_TEMP/ios-build.log"
 
@@ -149,14 +147,14 @@ jobs:
         run: |
           xcodebuild -project Notivelo.xcodeproj -scheme NotiveloMac -configuration Debug \
             -destination 'generic/platform=macOS' \
-            -derivedDataPath "$DD/dd-mac" CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/mac-build.log" 2>&1             || { grep -E "error:" "$RUNNER_TEMP/mac-build.log" | sort -u | head -n 80; tail -n 30 "$RUNNER_TEMP/mac-build.log"; exit 1; }
+            -derivedDataPath "$RUNNER_TEMP/dd-mac" CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/mac-build.log" 2>&1             || { grep -E "error:" "$RUNNER_TEMP/mac-build.log" | sort -u | head -n 80; tail -n 30 "$RUNNER_TEMP/mac-build.log"; exit 1; }
           tail -n 5 "$RUNNER_TEMP/mac-build.log"
 
       # The unsigned Debug Mac app as a download (Apple silicon only; right-click > Open the first time, as it is not signed or
       # notarised). There is no Mac TestFlight for prototype builds (docs/rewrite/status/apple.md).
       - name: Zip the Mac app
         run: |
-          APP="$(ls -d "$DD"/dd-mac/Build/Products/Debug/*.app | head -1)"
+          APP="$(ls -d "$RUNNER_TEMP"/dd-mac/Build/Products/Debug/*.app | head -1)"
           echo "App: $APP"
           ditto -c -k --keepParent "$APP" "$RUNNER_TEMP/notivelo-mac.zip"
           ls -l "$RUNNER_TEMP/notivelo-mac.zip"
@@ -535,4 +533,3 @@ jobs:
           path: ${{ runner.temp }}/shots/
           if-no-files-found: ignore
           retention-days: 14
-# (cache check)
