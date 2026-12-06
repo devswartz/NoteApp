@@ -28,7 +28,7 @@
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
-            <!-- Deep links: notivelo://page/<id>, notivelo://w/<workspace>/p/<page>, and the web address of a page, list or settings. -->
+            <!-- Deep links: notivelo://page/<id>, notivelo://w/<workspace>/p/<page>, notivelo://invite/<token>, and the web address of a page, list, settings, invite (/invite/) or shared page (/shared/). App links need assetlinks.json on the domain (Devon). -->
             <intent-filter>
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
@@ -41,6 +41,8 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" android:host="app.notiveloapp.com" android:pathPrefix="/w/" />
                 <data android:scheme="https" android:host="app.notiveloapp.com" android:pathPrefix="/page/" />
+                <data android:scheme="https" android:host="app.notiveloapp.com" android:pathPrefix="/invite/" />
+                <data android:scheme="https" android:host="app.notiveloapp.com" android:pathPrefix="/shared/" />
             </intent-filter>
             <!-- Share target: text and links from other apps, Add as task or Save as note (system/ShareIntake.kt). -->
             <intent-filter>
