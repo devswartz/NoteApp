@@ -209,7 +209,7 @@ final class MacCanvasView: NSView {
         scroll.autohidesScrollers = true
         scroll.drawsBackground = false
         scroll.borderType = .noBorder
-        scroll.allowsMagnification = true
+        scroll.allowsMagnification = InkTool.shared.inking
         scroll.minMagnification = 0.5
         scroll.maxMagnification = 3
         scroll.documentView = surface
@@ -241,6 +241,7 @@ final class MacCanvasView: NSView {
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(clipBoundsChanged), name: NSView.boundsDidChangeNotification, object: scroll.contentView)
         center.addObserver(self, selector: #selector(magnified), name: NSScrollView.didEndLiveMagnifyNotification, object: scroll)
+        center.addObserver(self, selector: #selector(inkToolChanged), name: InkTool.changed, object: nil)
         center.addObserver(self, selector: #selector(revealRequested(_:)), name: CanvasNav.revealNote, object: nil)
         center.addObserver(self, selector: #selector(userScrolled), name: NSScrollView.willStartLiveScrollNotification, object: scroll)
         center.addObserver(self, selector: #selector(commentsChanged), name: CommentsModel.changed, object: nil)
@@ -296,11 +297,23 @@ final class MacCanvasView: NSView {
 
     /// View ▸ Zoom In / Out / Actual Size: the shell's zoom, applied about the middle of what is in view.
     func setZoom(_ z: Double) {
+        guard InkTool.shared.inking else { return }
         let m = CGFloat(z)
         guard abs(scroll.magnification - m) > 0.004 else { return }
         let vis = scroll.contentView.bounds
         scroll.setMagnification(m, centeredAt: CGPoint(x: vis.midX, y: vis.midY))
         updateToolbar()
+    }
+
+    /// Zoom belongs to ink mode: pinch and View ▸ Zoom work only with a pen tool chosen; typing keeps plain scroll and selection, and
+    /// leaving ink puts the page back at 100%.
+    @objc private func inkToolChanged() {
+        let inking = InkTool.shared.inking
+        scroll.allowsMagnification = inking
+        guard !inking, abs(scroll.magnification - 1) > 0.004 else { return }
+        let vis = scroll.contentView.bounds
+        scroll.setMagnification(1, centeredAt: CGPoint(x: vis.midX, y: vis.midY))
+        magnified()
     }
 
     /// A pinch ended: tell the shell (View ▸ Actual Size then goes back from here).

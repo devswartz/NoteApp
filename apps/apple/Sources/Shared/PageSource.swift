@@ -60,6 +60,21 @@ struct PageSnapshot {
         }
     }
 
+    /// True when the page has nothing on it: no text, task, ink, or non-text content (image, table, file...). An empty box the
+    /// person has just made still counts as empty; an old single-column page keeps its content in `default`, not in `info.boxes`,
+    /// so the box list alone is not a test.
+    var isBlank: Bool {
+        guard info.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, info.taskIds.isEmpty, !info.hasInk else { return false }
+        func plain(_ n: ContentNode) -> Bool {
+            switch n.kind {
+            case .paragraph, .text, .hardBreak:
+                return n.children.allSatisfy(plain) && n.runs.allSatisfy { $0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            default: return false
+            }
+        }
+        return info.content.allSatisfy { $0.nodes.allSatisfy(plain) }
+    }
+
     /// The page as Markdown, from the core (the Mac preview shows this).
     func markdown() -> String {
         guard let document else { return info.text }

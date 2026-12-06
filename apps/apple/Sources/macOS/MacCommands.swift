@@ -95,9 +95,9 @@ struct MacCommands: Commands {
             Button("Toggle Ribbon") { bridge.toggleRibbon() }.keyboardShortcut("r", modifiers: [.command, .option])
             Toggle("Full Width", isOn: Binding(get: { FullWidth.shared.on }, set: { FullWidth.shared.on = $0 }))
             Divider()
-            Button("Zoom In") { bridge.zoom(by: 1.1) }.keyboardShortcut("+", modifiers: .command)
-            Button("Zoom Out") { bridge.zoom(by: 1 / 1.1) }.keyboardShortcut("-", modifiers: .command)
-            Button("Actual Size") { bridge.zoomActual() }.keyboardShortcut("0", modifiers: .command)
+            Button("Zoom In") { bridge.zoom(by: 1.1) }.keyboardShortcut("+", modifiers: .command).disabled(!InkTool.shared.inking)
+            Button("Zoom Out") { bridge.zoom(by: 1 / 1.1) }.keyboardShortcut("-", modifiers: .command).disabled(!InkTool.shared.inking)
+            Button("Actual Size") { bridge.zoomActual() }.keyboardShortcut("0", modifiers: .command).disabled(!InkTool.shared.inking)
             Divider()
             Menu("Theme") {
                 ForEach(ThemeMode.allCases, id: \.self) { mode in
