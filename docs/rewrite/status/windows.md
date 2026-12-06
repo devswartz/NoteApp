@@ -13,6 +13,9 @@ Newest first. The overseeing session folds this into `docs/rewrite/STATUS.md`.
 
 - **Offline editing merged into `rewrite/native`** (branch `rewrite/offline-windows`, no conflicts). Local-first page editing (`OpenLivePage` plus stored copy), sync on launch / activation / network / every 45 s, "Sync now" and "Refresh everything" palette commands, queued tree writes, id remaps, pill with "N changes waiting". PARITY: "Opened pages editable offline" ticked for Windows. Compiled and tested in CI only (never on a real network drop or server). Notes: `notes/offline-windows.md`.
 
+## 2026-12-06: windows-gaps (branch `rewrite/windows-gaps`)
+- PARITY 236: Notes ribbon Import > "From OneNote…" now opens the web importer link (same as Settings), the web link-out being the design (Devon). PARITY 218, 220, 252 marked ✗ (not built, Devon's decision). Verified by CI only.
+
 ## 2026-12-01: left22: Share target retry, spellcheck, ribbon fit with the Table group (branch `rewrite/windows-left22`, from `rewrite/native` b919db1)
 - **Offline editing merged into `rewrite/native`** (branch `rewrite/offline-windows`, no conflicts). Local-first page editing (`OpenLivePage` plus stored copy), sync on launch / activation / network / every 45 s, "Sync now" and "Refresh everything" palette commands, queued tree writes, id remaps, pill with "N changes waiting". PARITY: "Opened pages editable offline" ticked for Windows. Compiled and tested in CI only (never on a real network drop or server). Notes: `notes/offline-windows.md`.
 

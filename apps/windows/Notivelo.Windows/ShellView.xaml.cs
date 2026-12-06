@@ -46,8 +46,11 @@ public sealed partial class ShellView : UserControl
     private static bool _toldHotkey;
     private static readonly bool ForceOffline = Environment.GetEnvironmentVariable("NOTIVELO_FORCE_OFFLINE") == "1";
 
+    private readonly string? _server;
+
     public ShellView(INotesSource source, Action? signOut = null, string? server = null)
     {
+        _server = server;
         _source = source;
         ThemeBrushes.ApplyAccent(AppSettings.Accent);
         InitializeComponent();
