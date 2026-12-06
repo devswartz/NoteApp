@@ -52,7 +52,7 @@ struct PhoneShell: View {
     private var showsFab: Bool {
         switch shell.route {
         case .page, .trashedPage, .settings: return false
-        default: return true
+        default: return !shell.searchOpen
         }
     }
 
@@ -128,8 +128,29 @@ struct PhoneShell: View {
         .overlay(alignment: .top) { Rectangle().fill(p.border.color).frame(height: 1) }
     }
 
+    /// The + follows the tab: Notes adds a page (to the open section; on a notebook's list, its first section; otherwise the first
+    /// section of the first notebook), Tasks adds a task, Calendar adds a task due today. The Search tab has no + (hidden).
+    private var fabAddsPage: Bool { !isTasks && !isCalendar }
+
+    private func fabTapped() {
+        guard fabAddsPage else {
+            shell.openQuickAdd(session, due: isCalendar ? SessionModel.todayString : nil)
+            return
+        }
+        guard let tree = session.shownTree else { return }
+        let index = TreeIndex(tree)
+        var target: String?
+        if case let .section(id) = shell.route { target = id }
+        if target == nil, let id = shell.phoneNotebook, let nb = index.notebooks.first(where: { $0.id == id }) {
+            target = index.sections(in: nb).first?.id
+        }
+        if target == nil { target = index.notebooks.lazy.compactMap { index.sections(in: $0).first?.id }.first }
+        guard let target else { shell.say("Add a section first, then a page."); return }
+        shell.newPage(in: target, session)
+    }
+
     private func fab(_ p: Palette) -> some View {
-        Button { shell.openQuickAdd(session) } label: {
+        Button { fabTapped() } label: {
             Icon("plus", 26, .white)
                 .frame(width: 56, height: 56)
                 .background(p.accentSolid.color, in: Circle())
@@ -139,7 +160,7 @@ struct PhoneShell: View {
         .shadowMd(p)
         .padding(.trailing, 16)
         .padding(.bottom, 16)
-        .accessibilityLabel("Add task")
+        .accessibilityLabel(fabAddsPage ? "Add page" : "Add task")
     }
 
     private func tab(_ label: String, _ icon: String, active: Bool, _ action: @escaping () -> Void) -> some View {

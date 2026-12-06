@@ -299,6 +299,19 @@ struct PageRowView: View {
     let theme = Theme.shared
 
     var body: some View {
+        #if os(iOS)
+        // On a phone: swipe left on a page to move it to the Trash (an Undo in the toast), as the menu's "Delete page" does.
+        SwipeRow(
+            right: nil,
+            left: .init(label: "Delete", icon: "trash") { shell.delete(.page, page.id, session) },
+            disabled: !phone || page.locked || session.preview || !session.canEditTree || shell.bulk.active
+        ) { rowBody }
+        #else
+        rowBody
+        #endif
+    }
+
+    @ViewBuilder private var rowBody: some View {
         let p = theme.chrome
         let active = shell.route == .page(page.id)
         let count = session.openTaskCount(page: page.id)

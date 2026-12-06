@@ -263,7 +263,7 @@ final class TemplatesModel {
             }
         case .claim:
             // Someone typed first: the pending template is dropped.
-            let empty = host.snapshot?.info.boxes.isEmpty ?? true
+            let empty = host.snapshot?.isBlank ?? true
             session.call({ try $0.claimPendingTemplate(pageId: pageId, discard: !empty) }) { r in
                 switch r {
                 case let .success(content):

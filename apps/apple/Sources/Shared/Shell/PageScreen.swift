@@ -146,9 +146,9 @@ struct PageScreen: View {
 
     /// "Start with a template": an empty page that can be edited (the look state shows it on the corpus's empty page).
     private func showsTemplatePicker(_ snapshot: PageSnapshot) -> Bool {
-        if LookData.state == "templates" { return snapshot.info.boxes.isEmpty }
+        if LookData.state == "templates" { return snapshot.isBlank }
         guard !session.preview, let live, meta != nil, session.canEditTree, live.savesBoxes, live.state == .live else { return false }
-        return snapshot.info.boxes.isEmpty
+        return snapshot.isBlank
     }
 
     private var editHost: PageEditHost? {

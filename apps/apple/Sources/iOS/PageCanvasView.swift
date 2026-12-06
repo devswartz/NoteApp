@@ -142,6 +142,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         minimumZoomScale = 0.25
         maximumZoomScale = 4
         bouncesZoom = true
+        syncZoomMode()
         alwaysBounceVertical = true
         keyboardDismissMode = .none
         backgroundColor = .clear
@@ -1266,7 +1267,16 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
 
     /// A pen tool was chosen: no box is being edited then, and the page takes the keyboard's and the three-finger undo
     /// (`PageUndoManager`, Cmd-Z below), which reach the ink through `EditorFocus`.
+    /// Zoom belongs to ink mode: with a pen tool chosen two fingers pinch the page (and a double tap zooms); typing keeps plain scroll and
+    /// text selection, and leaving ink puts the page back at 100%.
+    private func syncZoomMode() {
+        let inking = InkTool.shared.inking
+        pinchGestureRecognizer?.isEnabled = inking
+        if !inking, zoomScale != 1 { setZoomScale(1, animated: true) }
+    }
+
     @objc private func inkToolChanged() {
+        syncZoomMode()
         guard InkTool.shared.inking else { return }
         if editing != nil { stopEditing() }
         _ = becomeFirstResponder()
@@ -1382,6 +1392,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             PagePicks.addWord(box, at: o, in: box.pickText)
             return
         }
+        guard InkTool.shared.inking else { return }
         if zoomScale > 1.01 {
             setZoomScale(1, animated: true)
         } else {
