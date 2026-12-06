@@ -29,7 +29,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: windows-native-${{ github.ref }}
+  # The Store-submission run has its own group so it never cancels (or is cancelled by) the test builds of the same branch.
+  group: windows-native-${{ github.ref }}-${{ inputs.store_package && 'store' || 'test' }}
   cancel-in-progress: true
 
 env:
