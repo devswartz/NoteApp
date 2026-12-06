@@ -311,7 +311,7 @@ struct PageRowView: View {
         #endif
     }
 
-    private var rowBody: some View {
+    @ViewBuilder private var rowBody: some View {
         let p = theme.chrome
         let active = shell.route == .page(page.id)
         let count = session.openTaskCount(page: page.id)
