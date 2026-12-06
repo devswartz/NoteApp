@@ -530,7 +530,7 @@ jobs:
             if ($f.Name -like 'logo-*') { if ($w -ne $h -or $w -lt 300) { $bad += $f.Name } }
             elseif ($w -lt 1366 -or $h -lt 768) { $bad += $f.Name }
           }
-          $nShots = (Get-ChildItem store-shots -Filter '[0-9]*.png').Count
+          $nShots = (Get-ChildItem store-shots -Filter *.png | Where-Object { $_.Name -match '^[0-9]' }).Count
           "screenshots: $nShots"
           if ($bad) { throw "wrong size: $($bad -join ', ')" }
           if ($nShots -lt 4) { throw "only $nShots screenshots (need 4 or more)" }
