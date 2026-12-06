@@ -206,7 +206,9 @@ mod tests {
         );
         // The caret came along: Tab again nests it, Shift+Tab undoes that.
         assert!(ed.key("Tab"));
-        assert!(show(&ed).contains("<paragraph>one</paragraph><bulletList><listItem><paragraph>two"));
+        assert!(
+            show(&ed).contains("<paragraph>one</paragraph><bulletList><listItem><paragraph>two")
+        );
         assert!(ed.key("Shift+Tab"));
         assert!(!show(&ed).contains("<bulletList><listItem><paragraph>two"));
     }
