@@ -1,6 +1,7 @@
 # Windows stream status
 
 ## Now
+- **Windows push notifications (WNS) deferred by Devon decision 2026-12-06** (PARITY row "Push reminders with snooze actions": Windows `◐ ✗`). The WNS code is built and wired, but it needs the Microsoft PFN link and server credentials, so it is parked. No code changed.
 - **Ink transforms merged into `rewrite/native`** (branch `rewrite/ink-windows`, 2026-12-06, no conflicts). Selection move/resize/rotate through the ink model, handle drag takes its matrix from the release point; FlaUI ink tests (draw, lasso, eraser, undo, handles, recolour, order). PARITY row "Handwriting / ink" Windows `◐ ✓`. Real pen pressure/tilt/eraser end, touch and palm rejection are device-only and unticked. Details in `notes/ink-windows.md`.
 - **Offline editing merged into `rewrite/native`** (branch `rewrite/offline-windows`, no conflicts). Local-first page editing (`OpenLivePage` plus stored copy), sync on launch / activation / network / every 45 s, "Sync now" and "Refresh everything" palette commands, queued tree writes, id remaps, pill with "N changes waiting". PARITY: "Opened pages editable offline" ticked for Windows. Compiled and tested in CI only (never on a real network drop or server). Notes: `notes/offline-windows.md`.
 
