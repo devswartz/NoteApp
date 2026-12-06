@@ -1,0 +1,104 @@
+name: Microsoft Store
+# Talks to the Microsoft Store submission API (Partner Center) for Notivelo, Store ID 9P4N50QX0D51. Manual only.
+# Script: scripts/ms-store.py. Docs and the manual Partner Center steps: docs/audit/windows-store-connection.md.
+#
+#   status        read-only: auth, the app, current/pending submission (status, packages, listing languages), flights.
+#   list-flights  read-only: package flights with their submissions.
+#   prepare-draft creates (or updates, with reuse_pending) a DRAFT submission with the MSIX packages of a windows.yml run and,
+#                 for an app submission, listing text from docs/store/windows-listing.md. It NEVER commits/submits: the script
+#                 has no commit call and refuses any /commit URL. Submitting stays a manual step in Partner Center.
+#
+# Secrets: MS_STORE_TENANT_ID, MS_STORE_CLIENT_ID, MS_STORE_CLIENT_SECRET, MS_STORE_APP_ID. Never printed (masked).
+#   gh workflow run microsoft-store.yml --ref <branch> -f action=status
+on:
+  workflow_dispatch:
+    inputs:
+      action:
+        description: status and list-flights are read-only; prepare-draft makes an UNSUBMITTED draft
+        type: choice
+        options: [status, list-flights, prepare-draft]
+        default: status
+      run_id:
+        description: 'prepare-draft: id of a successful windows.yml run whose artifacts hold the Store MSIX/msixupload'
+        default: ''
+      artifacts:
+        description: 'prepare-draft: comma-separated artifact names of that run (empty = every artifact; only package files are used)'
+        default: ''
+      flight_id:
+        description: 'prepare-draft: package flight id for a flight draft (empty = app submission draft)'
+        default: ''
+      remove_old_packages:
+        description: 'prepare-draft: mark the packages already in the submission PendingDelete'
+        type: boolean
+        default: false
+      reuse_pending:
+        description: 'prepare-draft: update an existing PendingCommit draft instead of refusing'
+        type: boolean
+        default: false
+  # Only so GitHub registers this file from the branch (gh workflow run --ref) and so a commit whose message contains
+  # [store-status] runs the read-only status action. Any other push runs nothing.
+  push:
+    branches: ['rewrite/windows-store-api']
+    paths: ['.github/workflows/microsoft-store.yml', 'scripts/ms-store.py']
+
+permissions:
+  contents: read
+  actions: read # gh run download / view of the windows.yml run
+
+concurrency:
+  group: microsoft-store
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  store:
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[store-status]')
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ACTION: ${{ github.event_name == 'workflow_dispatch' && inputs.action || 'status' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download packages of the windows.yml run
+        if: env.ACTION == 'prepare-draft'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ inputs.run_id }}
+          ARTIFACTS: ${{ inputs.artifacts }}
+        run: |
+          [[ "$RUN_ID" =~ ^[0-9]+$ ]] || { echo "::error::run_id must be the numeric id of a windows.yml run"; exit 1; }
+          info=$(gh run view "$RUN_ID" --repo "$GITHUB_REPOSITORY" --json workflowName,conclusion,headBranch,headSha \
+                 -q '"\(.workflowName)|\(.conclusion)|\(.headBranch)|\(.headSha)"')
+          IFS='|' read -r wf concl branch sha <<<"$info"
+          echo "run $RUN_ID: workflow='$wf' conclusion=$concl branch=$branch sha=$sha"
+          [ "$wf" = "Windows native" ] || { echo "::error::run $RUN_ID is '$wf', not a windows.yml (Windows native) run"; exit 1; }
+          [ "$concl" = "success" ] || { echo "::error::run $RUN_ID did not succeed ($concl)"; exit 1; }
+          mkdir -p store-packages
+          if [ -z "$ARTIFACTS" ]; then
+            gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" -D store-packages
+          else
+            IFS=',' read -ra names <<<"$ARTIFACTS"
+            for n in "${names[@]}"; do
+              n=$(echo "$n" | xargs)
+              [ -n "$n" ] && gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" -n "$n" -D "store-packages/$n"
+            done
+          fi
+          find store-packages -type f \( -iname '*.msix' -o -iname '*.msixbundle' -o -iname '*.msixupload' \
+               -o -iname '*.appx' -o -iname '*.appxbundle' -o -iname '*.appxupload' \) -printf '%10s  %p\n'
+
+      - name: Microsoft Store API (${{ env.ACTION }})
+        env:
+          MS_STORE_TENANT_ID: ${{ secrets.MS_STORE_TENANT_ID }}
+          MS_STORE_CLIENT_ID: ${{ secrets.MS_STORE_CLIENT_ID }}
+          MS_STORE_CLIENT_SECRET: ${{ secrets.MS_STORE_CLIENT_SECRET }}
+          MS_STORE_APP_ID: ${{ secrets.MS_STORE_APP_ID }}
+          FLIGHT_ID: ${{ inputs.flight_id }}
+          REMOVE_OLD_PACKAGES: ${{ inputs.remove_old_packages }}
+          REUSE_PENDING: ${{ inputs.reuse_pending }}
+          PACKAGES_DIR: store-packages
+          LISTING_FILE: docs/store/windows-listing.md
+        run: python3 -I scripts/ms-store.py "$ACTION"
