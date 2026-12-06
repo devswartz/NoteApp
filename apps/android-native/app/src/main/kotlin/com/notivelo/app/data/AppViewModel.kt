@@ -51,8 +51,8 @@ class AppViewModel(
     private val store: SessionStore,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val media: MediaHooks = NoMediaHooks,
-    private val today: () -> LocalDate = { LocalDate.now() },
     private val updates: UpdateSource = NoUpdateSource,
+    private val today: () -> LocalDate = { LocalDate.now() },
 ) : ViewModel(), ShellActions {
     private val _state = MutableStateFlow(AppState(server = store.server))
     val state: StateFlow<AppState> = _state.asStateFlow()
