@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.21
+
+### Changed
+- Flow: the pencil next to a graph's title now edits its name and description. The description shows under the title and in the graph list, and agent changes appear live.
+
 ## v1.5.20
 
 ### Changed
