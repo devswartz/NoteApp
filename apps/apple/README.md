@@ -63,3 +63,5 @@ Batch 17 final run: build-only check green on a87311b; this commit starts the ch
 Prototype build 2026-12-05: rewrite/native with Apple ink (selection tools) and offline editing; TestFlight 1.99.x.
 
 Prototype build 2026-12-07: rewrite/native with everything merged (ink on every platform's app, offline editing, gaps batches, iPhone tree drag and OneNote entry, bugfix-1); TestFlight 1.99.x.
+
+Prototype build 2026-12-07 (offline-first): opens stored notes at once without the network, resumes the sign-in in the background, keeps rotated tokens at once, pages open from the stored copy and are prefetched; TestFlight 1.99.x.
