@@ -1,7 +1,7 @@
 // Tags, teams, "assigned by" and server-side saved views (track 1): the tester's four example views,
 // quick add with #tag and +team, and the Settings → Teams list.
 import { expect, test, type Page } from '@playwright/test';
-import { addFilter, api, createTask, createTeam, createUser, eventually, removeFilter, ribbon, signInContext, taskRow, tasksUrl } from './helpers.ts';
+import { addFilter, api, createTask, createTeam, createUser, eventually, pickTaskWorkspace, removeFilter, ribbon, signInContext, taskRow, tasksUrl } from './helpers.ts';
 
 /** Desktop: the ribbon's Views group (Save view; Saved views names the current one). */
 async function saveView(page: Page, name: string) {
@@ -143,6 +143,8 @@ test('quick add understands #tag and +team; task details show team, tags and ass
   await expect(page.getByRole('heading', { name: 'All tasks', level: 1 })).toBeVisible();
 
   await page.keyboard.press('q');
+  // A standalone task goes to the last-used (else the default) workspace: pick this one (unified workspaces).
+  await pickTaskWorkspace(page, 'Tags');
   await page.getByPlaceholder(/e\.g\./).fill('Call the printer #Waiting +staff @sam');
   await page.getByRole('dialog', { name: 'Quick add task' }).getByRole('button', { name: 'Add task' }).click();
   await eventually(

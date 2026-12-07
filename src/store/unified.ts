@@ -195,7 +195,9 @@ export async function loadAllTasks(): Promise<void> {
   const filter = ust().taskWorkspaceFilter;
   const key = `utasks:${filter.length ? [...filter].sort().join(',') : 'all'}`;
   const list = await cached<Task[]>(key, `/tasks${filter.length ? `?workspace=${filter.map(encodeURIComponent).join(',')}` : ''}`);
-  if (ust().taskWorkspaceFilter !== filter) return; // the filter changed meanwhile; that load wins
+  // The filter changed meanwhile: load for the new one (D: setTaskWorkspaceFilter only reloads a list that had loaded,
+  // so returning here left a first load that raced a filter change stuck on "Loading tasks…").
+  if (ust().taskWorkspaceFilter !== filter) return loadAllTasks();
   const tasks: Record<string, Task> = {};
   for (const t of list) tasks[t.id] = t;
   set({ tasks, tasksLoaded: true });
@@ -239,6 +241,9 @@ export function unifiedTaskDeleted(id: string) {
 /** Set (and remember) the task list's workspace filter; [] = all workspaces. Reloads the list if it was loaded. */
 export function setTaskWorkspaceFilter(workspaceIds: string[]) {
   const next = [...new Set(workspaceIds)];
+  const cur = ust().taskWorkspaceFilter;
+  // D: the same choice again (opening a saved view) changes nothing and doesn't reload.
+  if (next.length === cur.length && next.every((id) => cur.includes(id))) return;
   platform.kv.set(TASK_WS_FILTER_KEY, JSON.stringify(next));
   set({ taskWorkspaceFilter: next });
   if (ust().tasksLoaded) void loadAllTasks().catch(() => {});

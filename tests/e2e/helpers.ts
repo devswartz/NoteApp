@@ -246,3 +246,14 @@ export function isoDay(offsetDays = 0) {
   d.setUTCDate(d.getUTCDate() + offsetDays);
   return d.toISOString().slice(0, 10);
 }
+
+// ── D: tasks and search across workspaces (unified workspaces) ──
+
+/** Quick add: pick the workspace a standalone task goes to (the chip shows the workspace's name). */
+export async function pickTaskWorkspace(page: Page, name: string) {
+  await page.getByRole('dialog', { name: 'Quick add task' }).locator('.qa-ws').click();
+  await page.getByRole('menuitem', { name, exact: true }).click();
+}
+
+/** The task list's (or search's) workspace chips. */
+export const wsChips = (page: Page) => page.getByTestId('ws-chips');
