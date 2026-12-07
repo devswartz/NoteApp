@@ -51,7 +51,8 @@ test('Flow: grouped overview, regroup by dragging, selection, filters, editing a
   // The overview: links between groups are bundled (one line Interfaces → Core, one Core → Data), no labels.
   await expect(page.getByTestId('flow-bundle')).toHaveCount(2);
   await expect(page.getByTestId('flow-edge-label')).toHaveCount(0);
-  const labels = page.getByTestId('flow-edge-label');
+  // A label with no free place shows as a dot instead, so both count as "the edge is labelled".
+  const labels = page.locator('[data-testid="flow-edge-label"], [data-testid="flow-label-dot"]');
   const idOf = (name: string) => demo.nodes.find((n) => n.name === name)!.id;
 
   // The seeded groups (set like an agent would, no coordinates) are drawn as aligned clusters with a faint name each.
@@ -121,7 +122,7 @@ test('Flow: grouped overview, regroup by dragging, selection, filters, editing a
   await page.keyboard.press('Escape');
   await page.getByTestId('flow-filters').getByRole('button', { name: 'Reads', exact: true }).click();
   await page.getByTestId('flow-filters').getByRole('button', { name: 'Writes', exact: true }).click();
-  await expect(page.getByTestId('flow-edge-label')).toHaveCount(demo.edges.filter((e) => e.type === 'reads' || e.type === 'writes').length);
+  await expect(labels).toHaveCount(demo.edges.filter((e) => e.type === 'reads' || e.type === 'writes').length);
   await page.waitForTimeout(300);
   await shot(page, '06-filters-reads-writes');
   await page.getByRole('button', { name: 'Clear filters' }).click();
