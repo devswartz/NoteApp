@@ -31,6 +31,7 @@ export const FLOW_WRITE_TOOLS = [
   'flow_update_relationship',
   'flow_delete_relationship',
   'flow_batch',
+  'flow_arrange',
 ] as const;
 export const FLOW_READ_TOOLS = ['flow_list_graphs', 'flow_get_graph', 'flow_search', 'flow_node_relationships', 'flow_traverse'] as const;
 

@@ -271,7 +271,7 @@ export async function runAutoLayout() {
   const full = st().full;
   if (!full) return;
   if (full.groups.length) {
-    const remove = [...new Set([...full.layout.map((l) => l.nodeId), ...dirty.keys()])];
+    const remove = full.nodes.map((n) => n.id); // every position, including ones saved since the last reload
     dirty.clear();
     autoPlaced.clear();
     if (remove.length) {
