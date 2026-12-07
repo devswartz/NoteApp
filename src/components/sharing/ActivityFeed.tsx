@@ -1,4 +1,4 @@
-// Workspace activity feed screen (/w/:wsId/activity): who changed what,
+// Workspace activity feed screen (/w/:wsId/activity, reached from Settings → Workspaces → <ws>): who changed what,
 // newest first, grouped by day, live. Owner: Collaboration & Access.
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
@@ -9,6 +9,7 @@ import { get } from '../../api.ts';
 import { errorToast, ui, useStore } from '../../store.ts';
 import { Avatar } from '../ui.tsx';
 import type { ActivityItem } from '../../../shared/types.ts';
+import { WorkspaceContext } from '../../pages/settings/WorkspacesNav.tsx';
 import './inbox.css';
 
 /** Bumped by the live `activity` event (src/store/events.ts). */
@@ -24,6 +25,7 @@ function dayLabel(iso: string) {
 
 export function ActivityFeed() {
   const wsId = useStore((s) => s.wsId);
+  const ws = useStore((s) => s.workspaces.find((w) => w.id === s.wsId));
   const members = useStore((s) => s.members);
   const pages = useStore((s) => s.tree.pages);
   const tick = useActivityTick((s) => s.tick);
@@ -62,6 +64,7 @@ export function ActivityFeed() {
       <h1>
         <Activity size={20} /> Activity
       </h1>
+      {ws && <WorkspaceContext ws={ws} />}
       {loaded && !items.length && <p className="muted">Nothing yet. Changes to pages, tasks and members will show up here.</p>}
       <div className="activity-list">
         {items.map((i) => {
