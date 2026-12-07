@@ -158,7 +158,7 @@ test('quick add understands #tag and +team; task details show team, tags and ass
 
   // Settings → Teams lists the team for everyone; members can't manage it.
   await page.goto(`/w/${ws}/settings?s=teams`);
-  await expect(page.getByRole('heading', { name: 'Teams', level: 1 })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Teams', selected: true })).toBeVisible(); // (B) the old link opens Settings → Workspaces → Teams
   await expect(page.locator('.team-row[data-team="Staff"]')).toContainText('1 member');
   await page.goto(`/w/${ws}/settings?s=tags`);
   await expect(page.locator('[data-tag="Waiting"]')).toContainText('1 open task');
