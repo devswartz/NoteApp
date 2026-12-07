@@ -121,7 +121,9 @@ need no re-consent) and counted by the write rate limit. Implementations in `ser
 | `flow_create_node` / `flow_update_node` / `flow_delete_node` | `graph_id`, fields / `node_id`, patch / `node_id` | write (delete: `destructiveHint`) |
 | `flow_create_relationship` / `flow_update_relationship` / `flow_delete_relationship` | `graph_id, source_id, target_id, type, …` / `relationship_id`, patch / `relationship_id` | write |
 | `flow_batch` | `graph_id`, `ops` (same `FlowOp` shape, snake_case), `expected_version?` | write, atomic, temp refs `$name` |
-| `flow_arrange` | `graph_id`, one of `auto?{direction, same_layer, order, relative, centre, pin, spacing, layer_spacing}` / `positions?[{node_id, x, y}]` / `pattern?` (`row`\|`column`\|`grid`\|`circle`) + `node_ids?`, `centre_node_id?`, `radius?`, `origin?`, `spacing?`, `columns?` / `clear?`, `expected_version?` | write: layout only (§Layout); returns the saved positions, the quality report and (auto) `unmet` hints |
+| `flow_arrange` | `graph_id`, one of `auto?{direction, same_layer, order, relative, centre, pin, density, aspect_ratio, wrap, spacing, layer_spacing}` / `positions?[{node_id, x, y}]` / `pattern?` (`row`\|`column`\|`grid`\|`circle`) + `node_ids?`, `centre_node_id?`, `radius?`, `origin?`, `spacing?`, `columns?` / `clear?`, `expected_version?` | write: layout only (§Layout); returns the saved positions, the quality report, (auto) `unmet` hints and `undo_point` (the revision holding the layout before it) |
+| `flow_history` | `graph_id`, `limit?` (default 30) | read: revisions newest first (who, `by_agent`, when, summary) and what Undo would take back (§History) |
+| `flow_restore` | `graph_id`, `revision_id` | write (`destructiveHint`, idempotent): the graph as it was right after that revision, recorded as a new revision |
 
 `INSTRUCTIONS` gains one paragraph: Flow maps architecture; start with `flow_list_graphs` → `flow_get_graph`; prefer `flow_batch`
 for several changes; deletes of Flow nodes/relationships are allowed but name them and get the user's yes first; node names and
@@ -231,12 +233,17 @@ the sizes this client measured), the same engine an agent's `flow_arrange auto` 
   free channel between the cards, whichever crosses the least card area, is drawn instead. Labels show on hover.
 - Focus: selecting a node (or a relationship) shows its relationships with labels (in and out tinted differently) and
   dims the rest. Clicking empty canvas (or Escape) returns to the overview.
-- "Show all connections" draws every relationship with its label.
+- "Show all connections" draws every relationship with its label. It is a toggle (pressed look, `aria-pressed`) that
+  stays on until turned off and is remembered per graph on the device (`noteapp.flow.showAll.<graphId>`). While it is
+  on, a label with no free spot still shows as a label at the least crowded spot (fewest cards, then labels, covered)
+  instead of a dot. (Until v1.5.24 every such label became a dot ~90 ms after it was drawn, which on most graphs was
+  all of them: the toggle looked as if it flashed and switched itself off.)
 - Labels and placement are collision-aware: for each visible label the canvas tries points along the edge path
   (t = 0.5, 0.4, 0.6, 0.3, …), rejects a spot whose box (6 px padding) overlaps a card or a label placed before it
   (selected edge first, then by id), and takes the first free one; with none free the edge shows a small dot whose
-  hover tooltip shows the label above everything. Recomputed (throttled) when cards move and on zoom. Labels longer
-  than 24 characters are truncated; the full text is in the tooltip.
+  hover tooltip shows the label above everything. Recomputed (throttled) when cards move. Labels are drawn inside the
+  zoomed viewport, so their boxes are in flow units and don't depend on the zoom. Labels longer than 24 characters
+  are truncated; the full text is in the tooltip.
 
 **Cards.** The title and description wrap to at most two lines; width follows the text between 200 and 320 px; layout
 uses the real sizes. A selected card shows resize handles; a manual size is saved in `style` `{w, h}` (layout, bumps
@@ -259,7 +266,21 @@ estimated without a browser (average glyph widths; 200–320 wide). Snapped to t
 - `relative`: `{node, relation, other}` with `left_of | right_of | above | below | aligned_with`, best effort;
 - `centre`: a node placed in the middle of its layer;
 - `pin`: nodes that keep their saved position (400 if they have none);
-- `spacing` (in a layer, default 56) and `layerSpacing` (between layers, default 180).
+- `density`: `compact` (default; the web app's picker next to "Auto layout", remembered per graph), `normal` or
+  `roomy`. The gap between layers is what the relationship labels need (a label sits on its line where it clears
+  every card, so left to right needs about a label's width between layers, top to bottom a label's height): compact
+  leaves room for the median label (72–150 px), normal for the longest (120–210, about the old default), roomy more
+  (180–300); cards in a layer are 24 / 40 / 72 px apart;
+- `spacing` (in a layer) and `layerSpacing` (between layers) override the density (before v1.5.24: 56 and 180);
+- `aspectRatio` (default 1.6, a 16:10 screen) and `wrap` (default true): a long chain is cut between layers into bands
+  (rows left to right, columns top to bottom) in snake order (every other band runs back, so the line to the next
+  band is short), using the fewest bands that let the whole graph be seen at the largest zoom on a screen of that
+  shape (900 px high); only when that zoom is at least 1.2× what one strip allows, and never with `pin`.
+
+Measured on the seeded demo graph (16 nodes, 24 relationships, 4 layers; fit zoom on a 1380×640 canvas, at most 1.1):
+old defaults 1820×875 px, fit zoom 0.73; compact 1584×683, 0.87; normal 1822×779, 0.76; roomy 2062×971, 0.66.
+A 14-step chain: one 5140×76 strip (fit zoom 0.27) becomes three snake rows, 1432×444 (0.96), clean.
+Screenshots `16-auto-layout` (before) and `17-compact` (after).
 
 elkjs 0.10 ignores ELK's per-node layer/order constraint options in the layered algorithm (checked), so hints run in
 passes: (A) a plain layered run gives each node a layer (read back from where it sits on the main axis); (B) the
@@ -275,7 +296,8 @@ layout the app always used. Hints the final positions don't meet are returned as
 
 **Quality report** (`shared/flowQuality.ts`), returned by every arrange call (`quality`) and by `flow_get_graph` with
 `include_quality: true` (`layout_quality`): overlapping card pairs; edge crossings; relationships whose line runs more
-than 4 px under a card other than its own two; total, mean and longest line length; the bounding box; and a verdict
+than 4 px under a card other than its own two; total, mean and longest line length; the bounding box and its aspect
+ratio (`aspectRatio`, width:height); and a verdict
 ("clean", or e.g. "2 overlaps, 5 crossings, 1 edge through cards"). Up to 20 examples of each, by name in MCP. The
 geometry is the canvas's own: `shared/flowEdgeRoute.ts` (moved from `src/flow/edgeRoute.ts`, which re-exports it):
 the same sides, spread ends, stubs and curve choice, with the same lane offsets for parallel relationships, sampled
@@ -296,6 +318,43 @@ in positions, sizes and routes.
 **No new routes.** Auto layout is a mode of `PUT /flow/graphs/:gid/arrange` (member); the quality report and the
 snapshot are MCP-only reads that call the same service (`graphQuality`, `snapshot`).
 
+
+## History (v1.5.24 onwards; undo and redo for people and agents)
+
+An agent's `flow_arrange` once overwrote a graph's hand-made positions with no way back. Now every change is kept.
+
+**Revisions** (`server/flow/history.ts`, migration 030 `flow_revisions`). Every committed write to a graph records a
+revision in the same transaction: node and relationship edits, batches, layout saves (drags, card sizes, grid),
+arrange (positions, patterns, auto layout, clear), renames, and undo/redo/restore themselves. A revision holds the
+graph's whole state right after the change (name, description, grid, nodes, relationships and layout rows as stored,
+gzipped JSON: a few KB) plus who (`user_id`; `actor_kind` `user` or `agent`, with the AI app's name for changes made
+through the connector, set by `flowActor` (AsyncLocalStorage) around the `flow_*` tools), when, a summary (from the
+ops: 'Added card “X”', 'Edited card “Y” (status)', 'Auto layout of 16 cards (compact)', or a diff such as
+'3 cards moved') and the graph's version numbers. Snapshots rather than inverse operations: restoring one can't drift
+when people and agents edit at once, and a graph is small. A graph created before history existed records a `base`
+revision (its state before the first change) when it is first changed; a new graph starts with `created`.
+Kept per graph: the last 100 revisions, and any younger than 30 days, within 16 MB (never more than 1 000); the
+newest two always stay. Pruned on write. The table is new and created `IF NOT EXISTS`; nothing existing changes.
+
+**Restore, undo, redo.** Restoring writes a revision's state back (nodes and relationships made later are deleted,
+deleted ones come back with their ids, layout and grid replaced) and records a NEW revision (`restore`, `undo` or
+`redo`, with `target_id`): history is never rewound, so a restore can itself be undone. `version` is bumped when the
+graph's meaning changed, `layoutVersion` always; live events go out as for any write. The undo stack is derived from
+the revisions (`stackOf`): normal changes push, `undo` pops the change it took back onto a redo stack, `redo` pushes
+it back, any other change clears redo; the oldest revision kept is the floor. Undo restores the state before the
+latest change still in effect, whoever made it; the client passes the revision id it showed (`expectedRevisionId`),
+and if the history moved on since, nothing happens (409 `history_changed`).
+
+**REST** (viewer reads, member writes; in `tests/authz-audit.test.ts`): `GET /flow/graphs/:gid/history?limit=`
+(`{revisions, undo, redo, canRestore}`; `undo`/`redo` say which revision they'd take back, whose state they'd restore
+and whether it was the caller's own), `POST /flow/graphs/:gid/history/:rid/restore`, `POST /flow/graphs/:gid/undo`,
+`POST /flow/graphs/:gid/redo`. **MCP**: `flow_history`, `flow_restore`; `flow_arrange` returns `undo_point`.
+
+**Web app.** Undo and Redo buttons in the graph bar and Ctrl/Cmd+Z, Shift+Ctrl/Cmd+Z (and Ctrl+Y) outside text
+fields; a drag still waiting to be saved is saved first. Undoing or redoing a change made by someone else, or by an
+AI app, asks first and names them. A History panel (toggle in the bar) lists revisions newest first with who (a
+person, or "Claude (AI, for Devon)"), when and what; members can restore any version (the dialog says how many later
+changes it takes back and by whom). Screenshot `18-history`.
 
 ## Implementation plan
 

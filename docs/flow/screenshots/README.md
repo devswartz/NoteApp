@@ -6,3 +6,5 @@ Screenshots of Notivelo Flow from the `e2e-flow` job (tests/e2e/62-flow.spec.ts,
 `14` edge sides (a stacked column linking to a card on its right leaves by the right sides, ends spread along Rust core's left side; a card directly below is reached bottom to top by two relationships; a card on the left by the left side);
 `15` port order (two stacked sources entering one side of a target: the upper source enters higher, the same curve style for both, no crossing).
 `16` auto layout (the web "Auto layout" button on the seeded graph: the server's elkjs layout, the same engine and options as `flow_arrange` `auto`).
+`17` compact auto layout (v1.5.24: the default density, the gap between layers sized by the labels; compare `16`).
+`18` the History panel after Ctrl+Z took the auto layout back (every change, who made it, restore any version).
