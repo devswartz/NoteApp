@@ -68,7 +68,8 @@ function NewNotebookDialog() {
   const asked = useNewNotebook((s) => s.workspaceId);
   const unified = useUnified((s) => s.unified) === true;
   // Workspaces where the user may create notebooks (viewers can't).
-  const writable = useStore((s) => s.workspaces.filter((w) => w.role !== 'viewer'));
+  const workspaces = useStore((s) => s.workspaces);
+  const writable = workspaces.filter((w) => w.role !== 'viewer');
   const [wsId, setWsId] = useState<string>(() => {
     const ok = (id: string | null | undefined) => !!id && st().workspaces.some((w) => w.id === id && w.role !== 'viewer');
     if (ok(asked)) return asked!;
