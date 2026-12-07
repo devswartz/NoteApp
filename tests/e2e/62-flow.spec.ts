@@ -147,7 +147,7 @@ test('Flow: grouped overview, regroup by dragging, selection, filters, editing a
   await expect.poll(async () => (await api<{ layout: unknown[] }>(request, 'GET', `/flow/graphs/${gid}`, user.token)).layout.length).toBe(0);
 
   // Snap to grid (a graph setting every user sees): on, with 24px; the cards still group by proximity.
-  await page.getByTestId('flow-grid-btn').click();
+  await page.getByRole('button', { name: /^Grid/ }).click();
   await page.getByTestId('flow-snap-toggle').check();
   await page.getByRole('button', { name: '24', exact: true }).click();
   await expect.poll(async () => (await api<{ snapToGrid: boolean; gridSize: number }>(request, 'GET', `/flow/graphs/${gid}`, user.token)).gridSize).toBe(24);

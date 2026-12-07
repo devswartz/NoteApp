@@ -34,7 +34,7 @@ function GridControl({ snap, size }: { snap: boolean; size: number }) {
   }, [open]);
   return (
     <div className="flow-grid" ref={box}>
-      <Button size="sm" icon={<Grid3x3 size={15} />} aria-pressed={snap} aria-expanded={open} className={snap ? 'is-on' : ''} onClick={() => setOpen(!open)} title="Snap to grid" data-testid="flow-grid-btn">
+      <Button size="sm" icon={<Grid3x3 size={15} />} aria-pressed={snap} aria-expanded={open} className={snap ? 'is-on' : ''} onClick={() => setOpen(!open)} title="Snap to grid">
         {snap ? `Grid ${size}` : 'Grid'}
       </Button>
       {open && (
