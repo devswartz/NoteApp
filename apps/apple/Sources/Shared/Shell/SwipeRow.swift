@@ -177,9 +177,9 @@ private struct SwipeGesture: ViewModifier {
     func body(content: Content) -> some View {
         #if os(iOS)
         if #available(iOS 18.0, *) {
-            // Simultaneous: with `.gesture` the row's own Button / tap (a child gesture, which SwiftUI ranks higher) kept the pan
-            // from ever starting on the iPhone page list.
-            content.simultaneousGesture(HorizontalPan(changed: changed, ended: ended))
+            // (A UIKit recognizer can only be attached with `.gesture`, which ranks below the content's own gestures: so the content
+            // must not be a Button, whose press gesture lasts the whole drag; a tap gesture fails as soon as the finger moves.)
+            content.gesture(HorizontalPan(changed: changed, ended: ended))
         } else {
             drag(content)
         }
@@ -237,6 +237,7 @@ private struct HorizontalPan: UIGestureRecognizerRepresentable {
 
         /// Alongside the scroll view's pan (and the tree's long-press drag), never instead of it.
         func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRequireFailureOf other: UIGestureRecognizer) -> Bool { false }
     }
 }
 #endif
