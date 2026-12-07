@@ -61,8 +61,12 @@ test('create a workspace, notebook, section and page from the UI', async ({ page
   // Workspaces are made in Settings → Workspaces (there is no workspace switcher; unified workspaces).
   await page.getByRole('button', { name: 'Account and settings' }).click();
   await page.getByRole('menuitem', { name: 'Workspaces' }).click();
+  await expect(page).toHaveURL(/\/settings\?scope=workspaces$/);
   await page.getByRole('button', { name: 'New workspace' }).click();
-  await answer(/workspace/i, 'Rocket Team');
+  await answer('New workspace', 'Rocket Team');
+  // It opens the new workspace's People tab.
+  await expect(page.getByRole('heading', { name: 'Rocket Team', level: 1 })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'People', selected: true })).toBeVisible();
 
   // Its group in the notebook dropdown offers a new notebook there. A new notebook comes with a "General" section
   // and opens a fresh page.

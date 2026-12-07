@@ -175,3 +175,20 @@ test('an invite by email shows a pending row with the role', async ({ page, cont
   await expect(page.locator('.invite-link code')).toContainText('/invite/');
   await expect(page.locator('.member-row', { hasText: email })).toContainText('Invited');
 });
+
+test('the palette’s "Go to Workspace settings" opens this workspace in Settings → Workspaces', async ({ page, context, request }) => {
+  const owner = await createUser(request, 'Pia Palette');
+  const ws = await createTeam(request, owner, [], 'Palette Club');
+  const { pageId } = await createPage(request, owner, { wsId: ws, notebook: 'Club notes', page: 'Agenda' });
+  await signInContext(context, owner);
+  await page.goto(`/w/${ws}/p/${pageId}`);
+  await expect(page.locator('.page-title')).toHaveValue('Agenda');
+  await page.keyboard.press('ControlOrMeta+k');
+  const palette = page.getByRole('dialog', { name: 'Search' });
+  await palette.getByPlaceholder(/Search pages and tasks/).fill('workspace settings');
+  await expect(palette.locator('.palette-label', { hasText: 'Go to Workspace settings' })).toBeVisible();
+  await page.keyboard.press('Enter');
+  await expect(page).toHaveURL(new RegExp(`/w/${ws}/settings\\?scope=workspaces&ws=${ws}`));
+  await expect(page.getByRole('heading', { name: 'Palette Club', level: 1 })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'People', selected: true })).toBeVisible();
+});

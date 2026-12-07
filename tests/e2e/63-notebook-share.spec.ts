@@ -182,12 +182,11 @@ test('admins see other people’s notebooks as name and owner only, and take ove
   await expect(api(request, 'GET', `/notebooks/${secret.notebookId}/grants`, owner.token)).rejects.toThrow(/404/);
   await expect(api(request, 'POST', `/notebooks/${secret.notebookId}/take-over`, owner.token)).rejects.toThrow(/409/);
 
-  // The UI: "Other notebooks" in the notebook dropdown (chunk A) open the access dialog.
+  // The UI: "Other notebooks" in the notebook dropdown open the access dialog.
   const o = await signedIn(browser, owner);
   await o.page.goto(`/w/${ws}/notes`);
   const picker = await openNotebookPicker(o.page);
   const wsGroup = picker.locator(`.nb-ws-group[data-ws-id="${ws}"]`);
-  test.skip(!(await wsGroup.count()), 'The notebook dropdown grouped by workspace (chunk A) is not in this build yet');
   await wsGroup.getByText('Mia Journal').click();
   const dlg = o.page.getByRole('dialog', { name: 'Mia Journal' });
   await expect(dlg).toContainText('Mia Member');

@@ -9,7 +9,7 @@
 // after the workspace.
 import { useNavigate } from 'react-router-dom';
 import { BookPlus, ChevronDown, Eye, Lock } from 'lucide-react';
-import { toast, useStore } from '../../store.ts';
+import { useStore } from '../../store.ts';
 import { notebooksByWorkspace, useUnified, type WorkspaceGroup } from '../../store/unified.ts';
 import { MenuItem, MenuLabel } from '../ui.tsx';
 import type { OtherNotebook, TreeNotebook } from '../../../shared/types.ts';
@@ -17,32 +17,23 @@ import { sidebar, useSidebar } from './sidebarState.ts';
 import { dragProps, dropClass, dropProps, moveNotebook, useDnd } from './treeDnd.ts';
 import { notebookTarget } from './navState.ts';
 import { openNewNotebook } from './NewNotebookDialog.tsx';
+import { openNotebookAccess } from '../sharing/NotebookAccess.tsx';
 import './NotebookGroups.css';
 
 /** platform-kv-backed collapsed state (sidebarState `collapsed`) for a workspace group in the dropdown. */
 export const groupKey = (wsId: string) => `nbws:${wsId}`;
 
-/**
- * "New notebook" in a given workspace. Chunk C provides `openNewNotebook({ workspaceId })`; until it lands, open
- * that workspace first (its route), then today's dialog, which creates in the current workspace.
- */
-export function newNotebookIn(workspaceId: string, navigate: (to: string) => void) {
-  if (useStore.getState().wsId === workspaceId) return openNewNotebook();
-  navigate(`/w/${workspaceId}/notes`);
-  const unsub = useStore.subscribe((s) => {
-    if (s.wsId !== workspaceId) return;
-    unsub();
-    openNewNotebook();
-  });
-  setTimeout(unsub, 10_000); // never opened (offline, removed meanwhile): stop waiting
+/** "New notebook" in a given workspace (C's dialog creates it there, private, then opens its Share step). */
+export function newNotebookIn(workspaceId: string) {
+  openNewNotebook({ workspaceId });
 }
 
 /**
- * A notebook of the workspace the user has no grant on (owners/admins): chunk C's `openNotebookAccess(nb)` shows
- * its owner and access options. Until it lands, say whom to ask.
+ * A notebook of the workspace the user has no grant on (owners/admins): C's access dialog shows its owner,
+ * "Ask <owner> to share it with you", and Take over when nobody can manage it any more.
  */
 export function openOtherNotebook(nb: OtherNotebook & { workspaceId: string }) {
-  toast(`“${nb.name}” belongs to ${nb.createdByName ?? 'someone else'}. Ask them to share it with you.`);
+  openNotebookAccess(nb);
 }
 
 export function NotebookGroups({ currentNbId, canDrag }: { currentNbId: string | null; canDrag: boolean }) {
@@ -147,7 +138,7 @@ function WorkspaceNotebooks({ group, currentNbId, canDrag }: { group: WorkspaceG
           )}
           {canCreate && (
             <div className="nb-ws-new">
-              <MenuItem icon={<BookPlus size={15} />} onSelect={() => newNotebookIn(w.id, navigate)}>
+              <MenuItem icon={<BookPlus size={15} />} onSelect={() => newNotebookIn(w.id)}>
                 New notebook
               </MenuItem>
             </div>
