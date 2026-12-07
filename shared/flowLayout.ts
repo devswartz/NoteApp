@@ -12,6 +12,15 @@
 //      and ELK runs once more with that order fixed (INTERACTIVE crossing minimisation), only to place the cards.
 // `pin` is applied afterwards: pinned cards stay where they are, the rest is moved to line up with them and pushed
 // clear of them. Hints that could not be met are listed in `unmet`.
+//
+// Spacing (density): compact (the default), normal or roomy. The gap between layers is what the relationship labels
+// need: the canvas places a label on its line where it clears every card (src/flow/labelPlacement.tsx), so between
+// layers a left-to-right layout needs about one label width, a top-to-bottom one about one label height. Compact
+// leaves room for the typical (median) label, normal for the longest, roomy a little more; explicit spacing and
+// layer_spacing still win.
+// Wrapping: a long chain is cut between layers into bands (rows for left to right, columns for top to bottom) stacked
+// so the whole graph can be seen on a screen of shape `aspectRatio` (default 1.6, 16:10) at a larger zoom instead of
+// one very wide strip. Only when that zoom is clearly larger (a graph that fits stays as it is); never with pins.
 import ELK from 'elkjs/lib/elk.bundled.js';
 
 /** The card size used when nothing better is known: a card is 200–320 px wide and at least 76 high. */
@@ -89,9 +98,15 @@ export interface AutoLayoutHints {
   centre?: string;
   /** Nodes that stay exactly where they are (their current positions). */
   pin?: Positions;
-  /** Gap between cards in a layer (default 56) and between layers (default 180), px. */
+  /** Gap between cards in a layer and between layers, px (default: from `density`). */
   spacing?: number;
   layerSpacing?: number;
+  /** compact (default), normal or roomy: see the header. */
+  density?: Density;
+  /** Wrap a long chain to about this width:height (default 1.6). */
+  aspectRatio?: number;
+  /** false: never wrap (default true). */
+  wrap?: boolean;
   /** Snap the result to this grid (0 = off). */
   grid?: number;
 }
@@ -102,7 +117,38 @@ export interface AutoLayoutResult {
 }
 
 type LNode = { id: string };
-type LEdge = { id: string; sourceId: string; targetId: string };
+/** A relationship; its label (or type) sizes the gap between layers. */
+type LEdge = { id: string; sourceId: string; targetId: string; label?: string; type?: string; customType?: string | null };
+
+export type Density = 'compact' | 'normal' | 'roomy';
+export const DEFAULT_ASPECT = 1.6;
+/** The screen height (px) wrapping plans for: a laptop's canvas, about 1440 x 900 at 16:10. */
+const VIEW_H = 900;
+/** Labels show at most this many characters (src/flow/labelPlacement.tsx LABEL_MAX), about 6.6 px each plus 30 px. */
+const LABEL_CHARS = 24;
+const labelW = (e: LEdge) => Math.min(LABEL_CHARS, (e.label || (e.type === 'custom' && e.customType) || e.type || '').length) * 6.6 + 30;
+const LABEL_H = 24;
+const LABEL_PAD = 12; // 6 px clear of the cards on each side
+const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+
+/** The spacing a density gives this graph (see the header); explicit spacing / layerSpacing win. */
+export function spacingFor(edges: LEdge[], h: Pick<AutoLayoutHints, 'density' | 'direction' | 'spacing' | 'layerSpacing'>): { node: number; layer: number; edgeNode: number } {
+  const d = h.density ?? 'compact';
+  const down = h.direction === 'top_to_bottom';
+  const widths = edges.filter((e) => e.sourceId !== e.targetId).map(labelW).sort((a, b) => a - b);
+  const median = widths.length ? widths[Math.floor(widths.length / 2)]! : 0;
+  const longest = widths.length ? widths[widths.length - 1]! : 0;
+  const need = down
+    ? (widths.length ? LABEL_H + LABEL_PAD : 0)
+    : d === 'compact' ? median + LABEL_PAD : longest + LABEL_PAD;
+  const layer =
+    d === 'compact' ? (down ? clamp(need + 20, 56, 96) : clamp(need, 72, 150))
+    : d === 'normal' ? (down ? clamp(need + 50, 90, 140) : clamp(need, 120, 210))
+    : down ? clamp(need + 110, 150, 220) : clamp(need + 80, 180, 300);
+  const node = d === 'compact' ? 24 : d === 'normal' ? 40 : 72;
+  const edgeNode = d === 'compact' ? 20 : d === 'normal' ? 32 : 40;
+  return { node: h.spacing ?? node, layer: h.layerSpacing ?? layer, edgeNode };
+}
 type ElkNodeOut = { id: string; x?: number; y?: number; width?: number; height?: number };
 
 let elk: InstanceType<typeof ELK> | null = null;
@@ -115,7 +161,7 @@ interface Pass {
   separate: boolean;
 }
 
-async function runElk(ids: string[], edges: LEdge[], sizes: Sizes | undefined, h: AutoLayoutHints, pass: Pass): Promise<Positions> {
+async function runElk(ids: string[], edges: LEdge[], sizes: Sizes | undefined, h: AutoLayoutHints & { edgeNodeSpacing?: number }, pass: Pass): Promise<Positions> {
   elk ??= new ELK();
   const down = h.direction === 'top_to_bottom';
   const opts: Record<string, string> = {
@@ -123,12 +169,14 @@ async function runElk(ids: string[], edges: LEdge[], sizes: Sizes | undefined, h
     'elk.direction': down ? 'DOWN' : 'RIGHT',
     'elk.spacing.nodeNode': String(h.spacing ?? 56),
     'elk.layered.spacing.nodeNodeBetweenLayers': String(h.layerSpacing ?? 180),
-    'elk.layered.spacing.edgeNodeBetweenLayers': '40',
+    'elk.layered.spacing.edgeNodeBetweenLayers': String(h.edgeNodeSpacing ?? 40),
     'elk.layered.nodePlacement.strategy': 'NETWORK_SIMPLEX',
     'elk.layered.crossingMinimization.strategy': pass.order ? 'INTERACTIVE' : 'LAYER_SWEEP',
     'elk.edgeRouting': 'SPLINES',
     'elk.separateConnectedComponents': String(pass.separate),
-    'elk.spacing.componentComponent': '72',
+    'elk.spacing.componentComponent': String(Math.max(40, Math.round((h.layerSpacing ?? 180) * 0.5))),
+    // Unconnected parts are packed towards this shape too.
+    'elk.aspectRatio': String(h.aspectRatio ?? DEFAULT_ASPECT),
   };
   if (pass.layers) {
     opts['elk.layered.layering.strategy'] = 'INTERACTIVE';
@@ -309,6 +357,66 @@ function applyPins(pos: Positions, pin: Positions, sizes: Sizes | undefined, h: 
   return out;
 }
 
+/**
+ * Wrap a drawing too long to see whole on a screen of shape `target` (width:height): cut it between layers into
+ * bands of whole layers and stack them (rows below each other, or columns side by side), each band moved back to
+ * the start. The band count is the fewest that lets the whole drawing be seen at the largest zoom; nothing changes
+ * unless that zoom is at least 1.2x what one strip allows (a graph that already fits stays as it is).
+ */
+export function wrapLayers(pos: Positions, sizes: Sizes | undefined, down: boolean, target: number, gap: number): Positions {
+  const ids = Object.keys(pos);
+  if (ids.length < 4 || !(target > 0)) return pos;
+  const { layer } = readLayers(ids, pos, sizes, down);
+  const L = Math.max(...layer.values()) + 1;
+  if (L < 3) return pos;
+  const r = (id: string) => ({ x: pos[id]!.x, y: pos[id]!.y, w: sz(sizes, id).w, h: sz(sizes, id).h });
+  // Extent of each layer along the flow (main) and across it (cross).
+  const lay = Array.from({ length: L }, () => ({ m0: Infinity, m1: -Infinity, c0: Infinity, c1: -Infinity }));
+  for (const id of ids) {
+    const b = r(id);
+    const e = lay[layer.get(id)!]!;
+    const [m0, m1, c0, c1] = down ? [b.y, b.y + b.h, b.x, b.x + b.w] : [b.x, b.x + b.w, b.y, b.y + b.h];
+    e.m0 = Math.min(e.m0, m0);
+    e.m1 = Math.max(e.m1, m1);
+    e.c0 = Math.min(e.c0, c0);
+    e.c1 = Math.max(e.c1, c1);
+  }
+  // How far the drawing must be zoomed to fit a screen of `target` shape (VIEW_H px high), capped at 1: wrapping
+  // pays only when it lets the whole graph be seen at a clearly larger zoom.
+  const plan = (k: number) => {
+    const per = Math.ceil(L / k);
+    const bands: { from: number; to: number; m0: number; m1: number; c0: number; c1: number }[] = [];
+    for (let from = 0; from < L; from += per) {
+      const part = lay.slice(from, from + per);
+      bands.push({ from, to: Math.min(L, from + per), m0: Math.min(...part.map((p) => p.m0)), m1: Math.max(...part.map((p) => p.m1)), c0: Math.min(...part.map((p) => p.c0)), c1: Math.max(...part.map((p) => p.c1)) });
+    }
+    const along = Math.max(...bands.map((b) => b.m1 - b.m0));
+    const across = bands.reduce((t, b) => t + (b.c1 - b.c0), 0) + gap * (bands.length - 1);
+    const [w, h] = down ? [across, along] : [along, across];
+    return { bands, zoom: Math.min(1, (target * VIEW_H) / w, VIEW_H / h) };
+  };
+  const single = plan(1);
+  let best = single;
+  for (let k = 2; k <= L; k++) {
+    const p = plan(k);
+    if (p.bands.length === k && p.zoom > best.zoom + 0.005) best = p;
+  }
+  if (best.bands.length < 2 || best.zoom < single.zoom * 1.2) return pos;
+  const out: Positions = {};
+  let offset = best.bands[0]!.c0;
+  for (const b of best.bands) {
+    const dm = best.bands[0]!.m0 - b.m0;
+    const dc = offset - b.c0;
+    for (const id of ids) {
+      const l = layer.get(id)!;
+      if (l < b.from || l >= b.to) continue;
+      out[id] = down ? { x: pos[id]!.x + dc, y: pos[id]!.y + dm } : { x: pos[id]!.x + dm, y: pos[id]!.y + dc };
+    }
+    offset += b.c1 - b.c0 + gap;
+  }
+  return out;
+}
+
 /** Which hints the final positions don't meet (geometrically), in words naming the nodes. */
 export function unmetHints(pos: Positions, sizes: Sizes | undefined, h: AutoLayoutHints, name: (id: string) => string = (id) => id): string[] {
   const down = h.direction === 'top_to_bottom';
@@ -357,6 +465,9 @@ export async function autoLayout(nodes: LNode[], edges: LEdge[], sizes?: Sizes, 
   if (!nodes.length) return { positions: {}, unmet: [] };
   const ids = nodes.map((n) => n.id);
   const down = hints.direction === 'top_to_bottom';
+  const sp = spacingFor(edges, hints);
+  const given = hints;
+  hints = { ...hints, spacing: sp.node, layerSpacing: sp.layer, edgeNodeSpacing: sp.edgeNode } as AutoLayoutHints;
   const layerHints = !!(hints.sameLayer?.length || hints.relative?.some((r) => r.relation === 'aligned_with' || alongMain(r.relation, down)));
   const orderHints = !!(hints.order?.length || hints.centre || hints.relative?.some((r) => r.relation !== 'aligned_with' && !alongMain(r.relation, down)));
   let pos: Positions;
@@ -379,7 +490,9 @@ export async function autoLayout(nodes: LNode[], edges: LEdge[], sizes?: Sizes, 
       pos = await runElk(ids, edges, sizes, hints, { separate: false, layers: layer, order });
     }
   }
-  if (hints.pin && Object.keys(hints.pin).length) pos = applyPins(pos, hints.pin, sizes, hints);
+  const pinned = !!(hints.pin && Object.keys(hints.pin).length);
+  if (given.wrap !== false && !pinned) pos = wrapLayers(pos, sizes, down, given.aspectRatio ?? DEFAULT_ASPECT, Math.max(sp.layer, 64));
+  if (pinned) pos = applyPins(pos, hints.pin!, sizes, hints);
   const g = hints.grid ?? 0;
   if (g > 0) for (const id of ids) if (!hints.pin?.[id]) pos[id] = { x: snapTo(pos[id]!.x, g), y: snapTo(pos[id]!.y, g) };
   return { positions: pos, unmet: unmetHints(pos, sizes, hints) };
