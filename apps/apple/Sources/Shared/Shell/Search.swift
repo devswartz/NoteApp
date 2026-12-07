@@ -235,14 +235,15 @@ struct SearchLayer: View {
     @ViewBuilder
     private func swipeToDelete<Row: View>(_ hit: SearchHit, @ViewBuilder _ row: () -> Row) -> some View {
         #if os(iOS)
+        let built = row()
         if case let .page(id) = hit.kind, let page = session.shownTree?.pages.first(where: { $0.id == id }) {
             SwipeRow(
                 right: nil,
                 left: .init(label: "Delete", icon: "trash", destructive: true) { shell.delete(.page, id, session) },
                 disabled: page.locked || (!session.preview && !session.canEditTree)
-            ) { row() }
+            ) { built }
         } else {
-            row()
+            built
         }
         #else
         row()
