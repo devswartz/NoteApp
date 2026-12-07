@@ -1224,12 +1224,17 @@ DOWNLOAD = f"""
       <div class="card">
         <div class="ico">{I_WINDOWS}</div>
         <h3>Windows</h3>
-        <p>A standard installer for 64-bit Windows.</p>
-        <p><a class="btn btn-primary" href="/download/Notivelo-windows-setup.exe"
-              data-size="Notivelo-windows-setup.exe">Download for Windows</a></p>
-        <p class="muted-note">Prefer an MSI for deployment?
-           <a href="/download/Notivelo-windows.msi" data-size="Notivelo-windows.msi">Get the
-           .msi instead</a>.</p>
+        <p>A standard installer for Windows 11 and 10. It installs just for you, with no admin
+           password.</p>
+        <p><a class="btn btn-primary" href="/download/Notivelo-Setup-x64.exe"
+              data-size="Notivelo-Setup-x64.exe">Download for Windows</a></p>
+        <p class="muted-note">On an ARM PC (Surface Pro X, Copilot+ PC)?
+           <a href="/download/Notivelo-Setup-arm64.exe" data-size="Notivelo-Setup-arm64.exe">Get the
+           ARM installer</a>.</p>
+        <p class="muted-note"><strong>Windows may warn you the first time.</strong> The installer
+           isn't signed yet, so you may see &ldquo;Windows protected your PC&rdquo;. Click
+           <strong>More info</strong>, then <strong>Run anyway</strong>. If your browser blocks the
+           download, choose <strong>Keep</strong>.</p>
       </div>
 
       <div class="card">
