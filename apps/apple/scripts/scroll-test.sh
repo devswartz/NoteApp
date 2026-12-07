@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs the UI tests (UITests/: ScrollTests, TemplateOverlayTests, SwipeDeleteTests) on an iPhone and an iPad simulator; fails if any fails.
 # With no device of the named list, the first available one of the same family (iPhone / iPad) is used.
-#   bash apps/apple/scripts/scroll-test.sh <derived data dir>
+#   bash apps/apple/scripts/scroll-test.sh <derived data dir>   (CI: job checks, commits with [looks])
 set -uo pipefail
 DD="$1"
 cd "$(dirname "$0")/.."
