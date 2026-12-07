@@ -144,7 +144,10 @@ export async function refetch(gid: string) {
   const ids = new Set(full.nodes.map((n) => n.id));
   const prev = st().positions;
   const stored: Positions = {};
-  for (const id of ids) if (prev[id]) stored[id] = prev[id]; // placed here earlier
+  for (const id of ids) {
+    const p = prev[id];
+    if (p) stored[id] = p; // placed here earlier
+  }
   for (const l of full.layout) if (ids.has(l.nodeId)) stored[l.nodeId] = { x: l.x, y: l.y };
   for (const [id, p] of dirty) if (ids.has(id)) stored[id] = p;
   const hadAny = Object.keys(prev).length > 0;

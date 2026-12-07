@@ -5,9 +5,8 @@ import { ArrowRight, Plus, Trash2, X } from 'lucide-react';
 import type { FlowEdge, FlowEdgeType, FlowLink, FlowNode, FlowNodeType, FlowStatus } from '../../shared/flow.ts';
 import { Badge, Button, IconButton, Input } from '../components/ui.tsx';
 import { confirmDialog } from '../components/shell/dialogs.tsx';
-import { EDGE_COLOR, EDGE_TYPES, EDGE_TYPE_LABEL, NODE_TYPES, NODE_TYPE_LABEL, STATUSES, STATUS_LABEL, edgeTypeName, nodeTypeName } from './meta.ts';
+import { EDGE_COLOR, NODE_COLOR, EDGE_TYPES, EDGE_TYPE_LABEL, NODE_TYPES, NODE_TYPE_LABEL, STATUSES, STATUS_LABEL, edgeTypeName, nodeTypeName } from './meta.ts';
 import { NODE_ICON } from './nodes/FlowNodeCard.tsx';
-import { NODE_COLOR } from './meta.ts';
 import { removeEdge, removeNode, select, updateEdge, updateNode, useFlow } from './store.ts';
 
 // ───────────── Field helpers ─────────────
