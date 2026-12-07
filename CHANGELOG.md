@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.15
+
+### Added
+- **Notivelo Flow: architecture maps at flow.notiveloapp.com.** Draw systems as nodes and relationships on a canvas at `/flow` in the web app, with filters, a side panel and live updates. Backed by new tables (migration 025), a REST API under `/api/flow/*` and 13 `flow_*` tools in the AI connector. With `FLOW_HOST` set, requests to that host redirect to `/flow` on the app (#205).
+
 ## v1.5.14
 
 The first release of the new native Windows app's installer. The web, Mac, Android and App Store apps are unchanged.
