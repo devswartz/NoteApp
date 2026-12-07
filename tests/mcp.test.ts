@@ -438,9 +438,11 @@ test('create_task and update_task: on a page (live), standalone and as a subtask
   assert.equal(done.title, 'Call the plumber today');
   assert.equal(done.due_date, null);
   assert.match((await call(t, 'update_task', { task_id: onPage.id })).text, /Nothing to change/);
-  // No page, parent or workspace: the user's default workspace (unified workspaces), private to them.
+  // No page, parent or workspace: the user's default workspace (unified workspaces), seen by the whole workspace as
+  // before (the connector sends no audience: old-client default).
   const nowhere = await json(t, 'create_task', { title: 'nowhere' });
   assert.equal(nowhere.workspace_id, u.wsId);
+  assert.equal(((await app.call('GET', `/workspaces/${u.wsId}/tasks`, u.token)).data as { id: string; audience: string }[]).find((x) => x.id === nowhere.id)?.audience, 'workspace');
 
   const feed = (await app.call('GET', `/workspaces/${u.wsId}/activity`, u.token)).data as ActivityItem[];
   assert.ok(feed.some((a) => a.summary === 'added task “Standalone” via Claude'));
@@ -457,7 +459,7 @@ test('unified workspaces: list_sections, list_tasks and create_task work across 
   await app.call('POST', `/notebooks/${shared.id}/grants`, alice.token, { principalKind: 'user', principalId: bob.user.id, role: 'edit' });
   const secret = (await app.call('POST', `/workspaces/${work}/notebooks`, alice.token, { name: 'Uni Secret', visibility: 'private' })).data as { id: string; sectionId: string };
   await app.call('POST', `/workspaces/${work}/tasks`, alice.token, { title: 'Uni everyone', audience: 'workspace' });
-  await app.call('POST', `/workspaces/${work}/tasks`, alice.token, { title: 'Uni alice only' });
+  await app.call('POST', `/workspaces/${work}/tasks`, alice.token, { title: 'Uni alice only', audience: 'private' });
   await app.call('POST', `/workspaces/${alice.wsId}/tasks`, alice.token, { title: 'Uni alice personal', audience: 'workspace' });
   await app.call('POST', `/workspaces/${bob.wsId}/tasks`, bob.token, { title: 'Uni bob personal' });
 
@@ -482,12 +484,13 @@ test('unified workspaces: list_sections, list_tasks and create_task work across 
   assert.equal((await call(tb, 'list_tasks', { workspace_id: alice.wsId })).isError, true);
   assert.equal((await call(tb, 'list_sections', { workspace_id: alice.wsId })).isError, true);
 
-  // create_task without a workspace: bob's default one, private to him.
+  // create_task without a workspace: bob's default one, seen by that workspace as before (no private default for
+  // the connector, which never sends an audience).
   await app.call('PATCH', '/me', bob.token, { defaultWorkspaceId: work });
   const made = await json(tb, 'create_task', { title: 'Uni default' });
   assert.equal(made.workspace_id, work);
   const ta = tokenFor(alice);
-  assert.ok(!((await json(ta, 'list_tasks')).tasks as { title: string }[]).some((x) => x.title === 'Uni default'), 'private to its creator');
+  assert.ok(((await json(ta, 'list_tasks')).tasks as { title: string }[]).some((x) => x.title === 'Uni default'), 'workspace-wide, as before');
 });
 
 test('delete_task and turn_into_note: live in an open editor, notes kept, versioned, attributed', async () => {

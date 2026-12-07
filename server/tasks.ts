@@ -300,9 +300,11 @@ export function createTask(userId: string, workspaceId: string, input: TaskPatch
     if (!a || a.workspaceId !== workspaceId || !a.canEdit) throw new HttpError(400, 'Invalid page');
   }
   checkAssignee(input.assigneeId, workspaceId, pageId, member);
-  // Who sees a standalone task (migration 029; decision of 2026-12-07): its creator and assignee, unless the client
-  // asks for more. A task given a team (old clients' team field included) goes to that team. A subtask of a
-  // standalone task has its parent's audience. A task on a page follows the page ('workspace' is just the default).
+  // Who sees a standalone task (migration 029): whatever the client asks for. Without `audience` it is the whole
+  // workspace, as before 029: old clients (today's web app, older native builds, the MCP connector) never send it and
+  // must not make tasks silently private; a team on such a task stays a label, as it was. New clients send 'private'
+  // (creator + assignee, decision of 2026-12-07) or 'team'. A subtask of a standalone task has its parent's audience.
+  // A task on a page follows the page ('workspace' is just the default).
   let teamId = input.teamId ?? null;
   let audience: TaskAudience = 'workspace';
   if (!pageId) {
@@ -310,7 +312,7 @@ export function createTask(userId: string, workspaceId: string, input: TaskPatch
       const parent = getTask(parentId)!;
       audience = parent.audience ?? 'workspace';
       if (audience === 'team' && !teamId) teamId = parent.teamId;
-    } else audience = input.audience ?? (teamId ? 'team' : 'private');
+    } else audience = input.audience ?? 'workspace';
     if (audience === 'team' && !teamId) throw new HttpError(400, 'Pick a team for a task only that team can see');
   }
   const id = input.id ?? newId();

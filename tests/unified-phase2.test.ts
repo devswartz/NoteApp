@@ -122,11 +122,11 @@ test('GET /tasks: one list across workspaces, ?workspace= filter, audiences resp
   const ws = await workspace();
   const team = (await app.call('POST', `/workspaces/${ws}/teams`, owner.token, { name: 'Shop', memberIds: [member.user.id] })).data.id as string;
   const t = async (u: TestUser, wsId: string, body: Record<string, unknown>) => (await app.call('POST', `/workspaces/${wsId}/tasks`, u.token, body)).data.id as string;
-  const personal = await t(member, member.wsId, { title: 'Personal errand' });
+  const personal = await t(member, member.wsId, { title: 'Personal errand', audience: 'private' });
   const everyone = await t(owner, ws, { title: 'For everyone', audience: 'workspace' });
-  const ownerPrivate = await t(owner, ws, { title: 'Owner private' });
-  const teamTask = await t(owner, ws, { title: 'Team task', teamId: team });
-  const assigned = await t(owner, ws, { title: 'Assigned to member', assigneeId: member.user.id });
+  const ownerPrivate = await t(owner, ws, { title: 'Owner private', audience: 'private' });
+  const teamTask = await t(owner, ws, { title: 'Team task', teamId: team, audience: 'team' });
+  const assigned = await t(owner, ws, { title: 'Assigned to member', assigneeId: member.user.id, audience: 'private' });
   const priv = await notebook(ws, owner, 'private');
   const onPrivatePage = await t(owner, ws, { title: 'On private page', pageId: priv.page });
   const strangerTask = await t(stranger, stranger.wsId, { title: 'Stranger task', audience: 'workspace' });

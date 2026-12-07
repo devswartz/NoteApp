@@ -256,7 +256,7 @@ function buildServer(ctx: McpCtx, scopes: Set<Scope>, tokenKey: string): McpServ
     {
       title: 'Create a task',
       description:
-        'Create a task: on a page (it appears in the page, in box_id or the page’s main box), as a subtask of another task, or on its own in a workspace (default: the user’s default workspace). A task on its own is seen only by its creator and assignee; a task on a page by everyone who can open the page. assignee_id may be "me".',
+        'Create a task: on a page (it appears in the page, in box_id or the page’s main box), as a subtask of another task, or on its own in a workspace (default: the user’s default workspace). A task on its own is seen by everyone in its workspace; a task on a page by everyone who can open the page. assignee_id may be "me".',
       inputSchema: {
         title: z.string().min(1).max(1000),
         workspace_id: id('Workspace for a task that is not on a page (default: your default workspace, see list_workspaces)').optional(),

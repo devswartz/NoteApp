@@ -179,10 +179,16 @@ test('leaving a workspace takes your grants; a notebook whose last manager left 
   assert.equal(await treeHas(ws, admin, f.nb), false);
 });
 
-test('standalone tasks: creator and assignee only by default; a team widens it; the creator decides', async () => {
+test('standalone tasks: old clients (no audience) stay workspace-wide; private is creator + assignee; the creator decides', async () => {
   const ws = await workspace();
   const sees = async (u: TestUser, id: string) => ((await app.call('GET', `/workspaces/${ws}/tasks`, u.token)).data as { id: string }[]).some((t) => t.id === id);
-  const t = (await app.call('POST', `/workspaces/${ws}/tasks`, member.token, { title: 'Mine', assigneeId: other.user.id })).data;
+  // Old clients (web before the new UI, native 1.99.x, MCP) never send an audience: the whole workspace sees it, as before 029.
+  const old = (await app.call('POST', `/workspaces/${ws}/tasks`, member.token, { title: 'Old client', assigneeId: other.user.id })).data;
+  assert.equal(old.audience, 'workspace');
+  assert.equal(await sees(owner, old.id), true);
+  assert.equal(await sees(viewer, old.id), true);
+  assert.equal(db.prepare('SELECT private_owner_only FROM tasks WHERE id = ?').pluck().get(old.id), 0);
+  const t = (await app.call('POST', `/workspaces/${ws}/tasks`, member.token, { title: 'Mine', assigneeId: other.user.id, audience: 'private' })).data;
   assert.equal(t.audience, 'private');
   assert.equal(await sees(member, t.id), true);
   assert.equal(await sees(other, t.id), true, 'assignee');
@@ -191,8 +197,12 @@ test('standalone tasks: creator and assignee only by default; a team widens it; 
 
   const team = (await app.call('POST', `/workspaces/${ws}/teams`, owner.token, { name: 'Shop' })).data.id as string;
   await app.call('PUT', `/teams/${team}/members`, owner.token, { userIds: [admin.user.id] });
-  const tt = (await app.call('POST', `/workspaces/${ws}/tasks`, member.token, { title: 'Team task', teamId: team })).data;
-  assert.equal(tt.audience, 'team', 'a task given a team goes to that team');
+  // An old client's team field is a label only: still everyone's.
+  const label = (await app.call('POST', `/workspaces/${ws}/tasks`, member.token, { title: 'Team label', teamId: team })).data;
+  assert.equal(label.audience, 'workspace', 'a team without audience stays workspace-wide (old clients)');
+  assert.equal(await sees(owner, label.id), true);
+  const tt = (await app.call('POST', `/workspaces/${ws}/tasks`, member.token, { title: 'Team task', teamId: team, audience: 'team' })).data;
+  assert.equal(tt.audience, 'team', 'a task given a team audience goes to that team');
   assert.equal(await sees(admin, tt.id), true);
   assert.equal(await sees(owner, tt.id), false);
 

@@ -105,7 +105,7 @@ Manage (was creator); PATCH visibility stays creator-only (and Manage).
 | `PUT /notebooks/:id/shares {userIds}` | Newcomers get `edit` grants, removed people lose their personal grant; mirrored into `notebook_shares`. The caller is never removed. |
 | `notebook.visibility` in responses | **Stored flag, not derived** (see deviations): `'shared'` = has a workspace grant or was shared before 029. Old clients show exactly what they showed before. |
 | `/workspaces/:id/tree`, `/tasks`, `/search`, trash, activity, export, MCP tools | Unchanged shape; filtered by the grant predicates. Identical results right after migration (test above). |
-| `Task.audience` | New optional field in task JSON; old clients ignore it. `POST`/`PATCH /tasks` accept `audience`. |
+| `Task.audience` | New optional field in task JSON; old clients ignore it. `POST`/`PATCH /tasks` accept `audience`. **Omitted on create → `'workspace'`** (today's behaviour; a `teamId` alone stays a label). Only new clients send `'private'` or `'team'` (compat fix of 2026-12-07, see below). |
 | Teams endpoints | Unchanged (Teams keep their name everywhere). |
 
 Rollback safety: an older server reads `visibility`, `notebook_shares`, `private_owner_only`. New notebooks are stored
@@ -147,14 +147,15 @@ the workspace grant. Sharing paths call `assertNoLockedPages` as before; phase 2
 - **Flow** (decision 5): untouched, workspace-wide. To add per-graph grants later, either a `resource_kind` column on
   `notebook_grants` or a sibling `flow_graph_grants` with the same `GRANT_MATCHES` shape (it is a local helper in
   access.ts; export it then).
-- **MCP**: reads already go through the predicates; making `workspace_id` optional is phase 2. `create_task` without a
-  page now makes a private task (decision 2) — tell the AI connector docs.
+- **MCP**: reads already go through the predicates; making `workspace_id` optional is phase 2. `create_task` sends no
+  audience, so its standalone tasks stay workspace-wide (compat fix, below).
 
 ## Notes for the client phases (web, Rust core, native)
 
-- Old clients keep working; nothing they send changed meaning except: standalone tasks created without `audience`
-  are private to creator + assignee (decision 2), or go to the team when `teamId` is set. Old UIs that rely on
-  everyone seeing a new standalone task should send `audience: 'workspace'` until their redesign.
+- Old clients keep working; standalone tasks created without `audience` stay workspace-wide, as before (compat fix
+  of 2026-12-07: an earlier build of this branch made them private, which would have hidden tasks created by today's
+  web app, native 1.99.x and the MCP connector). Decision 2 (creator + assignee by default) is a **new-UI default**:
+  the new task dialog sends `audience: 'private'` unless the user widens it.
 - Members can no longer share pages or delete notebooks they don't manage: old UIs get a 403 with a message; new UIs
   should hide those actions unless `canShare` (page) / `Access.manage`.
 - New clients: create notebooks with `visibility: 'private'`, then share (grants API, phase 2).
@@ -271,7 +272,7 @@ apply time, notebooks that were deleted or now hold a locked page are skipped; a
 | `list_workspaces` | each workspace gains `default: boolean` |
 | `list_sections` | `workspace_id` optional; without it, every workspace the user is in. Response `workspace_id` is `null` then; each notebook gains `workspace_id`, `workspace_name` |
 | `list_tasks` | without `workspace_id` and `page_id`: tasks across all the user's workspaces (was a 400). Response `workspace_id` is `null` then; each task already names its `workspace_id` |
-| `create_task` | without `workspace_id`, `page_id` or `parent_task_id`: lands in the user's default workspace (was a 400). Standalone tasks are private to creator + assignee (decision 2, phase 1) — the description says so |
+| `create_task` | without `workspace_id`, `page_id` or `parent_task_id`: lands in the user's default workspace (was a 400). Sends no `audience`, so standalone tasks are workspace-wide as before (compat fix); the description says so |
 | `search_pages`, `flow_list_graphs`, `flow_search` | already optional `workspace_id` (unchanged) |
 | Server instructions | start with `list_sections` / `search_pages`; notebooks are open to the people they are shared with |
 
@@ -298,8 +299,9 @@ per-workspace behaviour (the Rust core loops `sync_workspace` over all workspace
 
 1. **Create notebooks with `visibility: 'private'`** (decision 1), then share through `PUT /notebooks/:id/grants`.
    Omitting `visibility` still means shared (old clients), so new clients must always send it.
-2. **Standalone tasks**: without `audience`, a new standalone task is private to creator + assignee (decision 2). To
-   widen it to a Team send `teamId` (+ `audience: 'team'`); `audience: 'workspace'` for everyone. On a page, tasks
+2. **Standalone tasks**: always send `audience`. Decision 2 is the new UI's default: `'private'` (creator +
+   assignee); a Team is `teamId` + `audience: 'team'`; `'workspace'` for everyone. Omitting it means `'workspace'`
+   (old clients) — a `teamId` without `audience` is only a label. On a page, tasks
    follow the page. Treat a missing `Task.audience` as `'workspace'`.
 3. **Notebook list**: use `GET /tree`; one header per `workspaces[i]` (collapsible), `notebooks` under it, an "only
    you" icon from `onlyMe`, and "New notebook" per group (POST to that workspace). For owners/admins,
@@ -337,3 +339,19 @@ Settings > Workspaces. TestFlight 1.99.x first.
 **Old clients** (web today, TestFlight 1.99.x, older Rust core) keep working unchanged: they never call the new routes,
 and the only additions to existing responses are optional fields (`isDefault` on `GET /workspaces` items, `workspaceId`
 on search page hits, `features` on `/api/health`, the `grants` event type, which they ignore).
+
+## Compat fix (2026-12-07, before phase 3)
+
+Phase 1 defaulted a standalone task created **without** `audience` to `'private'` (or `'team'` when `teamId` was set).
+Old clients never send `audience`, so tasks made in today's web app, native 1.99.x and the MCP `create_task` tool would
+have silently become invisible to the rest of the workspace. Now:
+
+| Create call | Audience |
+|---|---|
+| no `audience` (old clients, MCP) | `'workspace'`, as before 029; a `teamId` stays a label (as it was) |
+| `audience: 'private'` / `'team'` / `'workspace'` | as asked (new UI; `'team'` needs `teamId`) |
+| subtask of a standalone task | its parent's audience (unchanged) |
+| on a page | follows the page (unchanged) |
+
+Notebooks were already compatible: omitted `visibility` means shared (workspace grant). The MCP connector sends neither
+field. Tests: `tests/unified-permissions.test.ts` (standalone tasks), `tests/mcp.test.ts` (`create_task` default).
