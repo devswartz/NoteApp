@@ -363,3 +363,23 @@ test('Flow: Auto layout on the seeded graph', async ({ page, context, request, b
   await page.waitForTimeout(900);
   await shot(page, '16-auto-layout');
 });
+
+test('Flow: Reverse direction swaps the ends of a relationship via the API', async ({ page, context, request }) => {
+  const user = await createUser(request, 'Rev Erse');
+  await signInContext(context, user);
+  const graph = await api<{ id: string }>(request, 'POST', `/workspaces/${user.wsId}/flow/graphs`, user.token, { name: 'Reverse', description: '' });
+  const n = (ref: string, name: string) => ({ op: 'create_node', ref, node: { name, type: 'application', status: 'implemented', description: '' } });
+  const { refs } = await api<{ refs: Record<string, string> }>(request, 'POST', `/flow/graphs/${graph.id}/batch`, user.token, {
+    ops: [n('$a', 'Alpha'), n('$b', 'Beta'), { op: 'create_edge', edge: { sourceId: '$a', targetId: '$b', type: 'reads', label: 'keeps me', status: 'implemented' } }],
+  });
+  await page.goto(`/flow/g/${graph.id}`);
+  await page.locator('.react-flow__edge').first().click({ force: true });
+  await page.getByTestId('flow-panel').getByRole('button', { name: 'Reverse direction' }).click();
+  await expect
+    .poll(async () => {
+      const g = await api<{ edges: { sourceId: string; targetId: string; label: string; type: string }[] }>(request, 'GET', `/flow/graphs/${graph.id}`, user.token);
+      const e = g.edges[0]!;
+      return [e.sourceId === refs.$b, e.targetId === refs.$a, e.label, e.type].join();
+    })
+    .toBe('true,true,keeps me,reads');
+});
