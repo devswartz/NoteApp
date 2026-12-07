@@ -50,7 +50,7 @@ function RelEdgeImpl({ id, source, target, sourceX, sourceY, targetX, targetY, m
   } else {
     const ends = table.ports.get(id);
     if (!ends) return null;
-    // Lines between one pair run side by side: the middle run of an orthogonal route moves over a little for each.
+    // Lines between one pair run side by side: an S-curve's channel moves over a little for each.
     const rank = offset / 56;
     const along = ends.s.side === 'left' || ends.s.side === 'right' ? ends.t.y - ends.s.y : ends.t.x - ends.s.x;
     const lane = -rank * 10 * (along >= 0 ? 1 : -1);

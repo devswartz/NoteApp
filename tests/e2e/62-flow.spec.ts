@@ -159,6 +159,36 @@ test('Flow: overview, moving cards, selection, filters, editing, circle arrangem
   await node(page, 'Notes, tasks & workspaces').click();
   await page.waitForTimeout(500);
   await shot(page, '11-card-sizes');
+  // Resizing on a 16px grid snaps the width to whole grid steps (so card edges line up).
+  await page.getByRole('button', { name: /^Grid/ }).click();
+  await page.getByRole('button', { name: '16', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await node(page, 'Notes, tasks & workspaces').click();
+  // The right edge, near its top (the bottom corner can sit under the minimap).
+  const grip = page.locator('.react-flow__resize-control.line.right').first();
+  let edge = (await grip.boundingBox())!;
+  for (let i = 0; i < 20; i++) {
+    // Wait for the view to stop moving.
+    await page.waitForTimeout(250);
+    const next = (await grip.boundingBox())!;
+    const still = Math.abs(next.x - edge.x) < 0.5 && Math.abs(next.y - edge.y) < 0.5;
+    edge = next;
+    if (still) break;
+  }
+  const hx = edge.x + edge.width / 2;
+  const hy = edge.y + 10;
+  await page.mouse.move(hx, hy);
+  await page.mouse.down();
+  await page.mouse.move(hx + 20, hy, { steps: 4 });
+  await page.mouse.move(hx + 37, hy, { steps: 6 });
+  await page.mouse.up();
+  const resized = (await api<{ nodes: { id: string; name: string }[] }>(request, 'GET', `/flow/graphs/${gid}`, user.token)).nodes.find((x) => x.name === 'Notes, tasks & workspaces')!.id;
+  await expect
+    .poll(async () => {
+      const w = Number((await api<{ layout: { nodeId: string; style?: { w?: number } }[] }>(request, 'GET', `/flow/graphs/${gid}`, user.token)).layout.find((l) => l.nodeId === resized)?.style?.w);
+      return w > 0 && w % 16 === 0;
+    })
+    .toBe(true);
   await page.keyboard.press('Escape');
 
   // A circle arrangement made with the circle pattern (what flow_arrange does): API server in the middle.
@@ -279,6 +309,32 @@ test('Flow: edges leave by the side facing their target', async ({ page, context
   await page.getByRole('button', { name: 'Show all connections' }).click();
   await page.waitForTimeout(600);
   await shot(page, '14-edge-sides');
+});
+
+// Port order (edgeRoute.ts planPorts): two stacked sources entering one side of a target enter in the same order as
+// they sit (upper source, upper end), every line the same curve style, so the lines don't cross.
+test('Flow: lines into one side keep the order of their sources', async ({ page, context, request }) => {
+  const user = await createUser(request, 'Port Order');
+  await signInContext(context, user);
+  await context.addInitScript(() => {
+    if (!localStorage.getItem('noteapp.theme')) localStorage.setItem('noteapp.theme', 'light');
+  });
+  const graph = await api<{ id: string }>(request, 'POST', `/workspaces/${user.wsId}/flow/graphs`, user.token, { name: 'Port order', description: '' });
+  const n = (ref: string, name: string) => ({ op: 'create_node', ref, node: { name, type: 'service', status: 'implemented', description: '' } });
+  const e = (s: string, t: string, label: string) => ({ op: 'create_edge', edge: { sourceId: s, targetId: t, type: 'depends_on', label, status: 'implemented' } });
+  const { refs } = await api<{ refs: Record<string, string> }>(request, 'POST', `/flow/graphs/${graph.id}/batch`, user.token, {
+    ops: [n('$up', 'Upper source'), n('$low', 'Lower source'), n('$t', 'Target'), e('$low', '$t', 'from lower'), e('$up', '$t', 'from upper')],
+  });
+  const at = (ref: string, x: number, y: number) => ({ nodeId: refs[ref]!, x, y });
+  await api(request, 'PUT', `/flow/graphs/${graph.id}/arrange`, user.token, {
+    positions: [at('$up', 0, 0), at('$low', 0, 240), at('$t', 560, 300)],
+  });
+  await page.goto(`/flow/g/${graph.id}`);
+  await expect(page.locator('.react-flow__edge')).toHaveCount(2);
+  await page.waitForTimeout(800);
+  await page.getByRole('button', { name: 'Show all connections' }).click();
+  await page.waitForTimeout(600);
+  await shot(page, '15-port-order');
 });
 
 test('Flow: signing in returns to the requested /flow page', async ({ page, request }) => {
