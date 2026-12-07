@@ -1,49 +1,96 @@
 # Releasing NoteApp
 
-Images live at `ghcr.io/devswartz/noteapp` and are built by
-`.github/workflows/publish.yml`. The homelab pulls them itself (see `deploy/README.md`).
+Images live at `ghcr.io/devswartz/noteapp`. The homelab pulls them itself (see `deploy/README.md`).
 
-| Event | Tags pushed | Who runs it |
+| Event | Image tags | Who runs it |
 |---|---|---|
-| Merge to `main` | `:staging`, `:sha-<7-char sha>` | staging (auto, within ~5 min) |
-| Push tag `vX.Y.Z` | `:vX.Y.Z`, `:prod` | prod |
-| Push tag `vX.Y.Z-rc.N` | `:vX.Y.Z-rc.N` only (never `:prod`) | nobody, unless pinned |
+| Merge to `main` (CI `check` + `docker` pass) | `:staging`, `:sha-<7-char sha>` | staging (homelab timer) |
+| **Release** workflow (`scripts/release.sh`) | `:vX.Y.Z`, `:prod` = the same digest as `:sha-<sha>` | prod (homelab timer) |
+| Tag `vX.Y.Z` pushed by hand (fallback) | `:vX.Y.Z`, `:prod`, rebuilt by CI | prod |
+| Tag `vX.Y.Z-rc.N` pushed by hand | `:vX.Y.Z-rc.N` only (never `:prod`) | nobody, unless pinned |
 
 `GET /api/health` reports the git SHA the running image was built from.
 
-Images are published by the `publish` job in the **CI** workflow
-(`.github/workflows/ci.yml`, which calls `publish.yml`), and only after `check`,
-`docker` and `e2e` pass. To re-publish `:staging` by hand, run **Publish image**
-from the Actions tab on `main`. Note that this skips CI, and runs on any other
-branch do nothing.
+## How a release works
 
-A version tag `vX.Y.Z` also starts the **Desktop** workflow (macOS/Windows
-installers in a draft GitHub Release; see `docs/DESKTOP.md`) and the **Mobile**
-workflow (Android build, iOS build, TestFlight when its secrets exist; see
-`docs/MOBILE.md`). They run independently of the image and don't block it.
-Pre-release tags (`vX.Y.Z-rc.N`) start them too. `mobile-vX.Y.Z` builds only
-the mobile apps.
+One pull request per release, one command after it:
 
-## Staging
-Merge a PR into `main`. CI publishes `:staging`, and the homelab timer
-(`noteapp-update@staging.timer`) pulls it within about 5 minutes.
+```sh
+# 1. In the PR that ships the change (or the last of several already on main):
+node scripts/release-prep.mjs patch      # or minor / major / 1.6.0
+#    -> bumps package.json + package-lock.json, adds "## vX.Y.Z" to CHANGELOG.md (fill in its TODO,
+#       or name an existing "## Unreleased" section; that section becomes the release notes)
+#    App Store release too? Add "## vX.Y.Z" to docs/store/whats-new.md (docs/STORE_RELEASES.md).
+git commit -am "Release vX.Y.Z" && git push
+
+# 2. With the owner's OK to merge and release:
+scripts/release.sh <PR number>
+```
+
+`scripts/release.sh` waits for the PR's required checks (`check`, `docker`, `e2e`), merges it (a normal merge: the
+ruleset applies, never `--admin`), starts the **Release** workflow (`.github/workflows/release.yml`) for the merge commit
+and follows it. `scripts/release.sh` with no PR releases `main`'s HEAD; `--apps all|none` overrides the app selection.
+Without the script: merge, then `gh workflow run release.yml` (on `main`; optional `-f sha=<commit> -f apps=auto|all|none`).
+
+The Release workflow:
+1. **plan**: reads the version from `package.json` at the commit, refuses if `vX.Y.Z` already exists on another commit
+   or `CHANGELOG.md` has no finished `## vX.Y.Z` section, and works out which apps changed since the previous release
+   tag (`scripts/release-plan.mjs`, rules in its header). Web UI changes (`src/`, `shared/`, `public/`, ...) count for
+   the apps, because they bundle the web app; server, docs and CI changes don't. A version-only `package.json` change
+   doesn't.
+2. **promote**: waits for `main`'s CI to publish `:sha-<sha>` (so it can be started right after the merge), then
+   copies that tag to `:vX.Y.Z` and `:prod` in the registry (`crane tag`, same digest). Nothing is rebuilt or
+   re-tested: prod runs exactly the image staging ran.
+3. **tag and release**: pushes the annotated git tag and creates the GitHub release with the CHANGELOG section as notes.
+   - With a Desktop build: a **draft**; Desktop uploads the installers and `latest.json` into it. **Publish it** once
+     the builds are in (as before): publishing makes it *Latest*, which the desktop updater
+     (`releases/latest/download/latest.json`), the README links and the site's download mirror follow.
+   - Without: a published release that is **not** marked Latest, so the updater and downloads stay on the last app release.
+4. **start app builds**: runs Desktop, Mobile (TestFlight), Mac App Store and Store submit on the tag
+   (`workflow_dispatch --ref vX.Y.Z`), only those whose code changed. Store submit still submits only when
+   `docs/store/whats-new.md` has a section for the tag, and only for the platforms built.
+5. **verify prod**: polls `https://app.notiveloapp.com/api/health` until it reports the commit (informational; prod is
+   already released once `promote` is done).
+
+The tag is pushed with `GITHUB_TOKEN`, which starts **no** tag-triggered workflow: no second CI run, no
+duplicate app builds. App builds can be started later by hand on the tag:
+`gh workflow run desktop.yml --ref vX.Y.Z` (Mobile: `-f testflight=true`; Store submit: `-f tag=vX.Y.Z -f platforms=both`).
+If a release used `--apps none` while app code changed, the next `auto` release won't see that change (it compares with
+the previous tag): use `--apps all` then.
+
+Timing (measured on v1.5.15–v1.5.17, old flow): feature PR CI ~5 min, release PR CI ~5 min, main CI ~5 min, then the
+tag run waited for main's run (~5 min) before rebuilding, publishing and waiting for the homelab (1–5 min): **~21 min
+from merging the change to prod, ~25 min from opening its PR**, plus the human gaps between steps. New flow: PR CI
+~3 min, merge, main CI ~3.5 min (check + publish `:staging`), promote <1 min, homelab pickup ≤1 min with a 1-minute
+timer: **~5–6 min from merge to prod, ~10 min from opening the PR.**
+
+Re-running: the workflow can be run again for the same commit (an existing tag on that commit is fine; the image is
+re-promoted). A release whose `promote` failed left nothing behind.
+
+### Fallback: tag by hand
+The old way still works and is the fallback if the Release workflow can't run:
+```sh
+git fetch origin main
+git tag -a v1.2.3 -m "v1.2.3" <sha>    # usually origin/main
+git push origin v1.2.3
+```
+CI then rebuilds the image for the tag (`docker` -> `publish` -> `verify deploy`) and every app workflow runs, as before.
+
+### Staging
+Merge a PR into `main`. CI publishes `:staging`, and the homelab timer (`noteapp-update@staging.timer`) pulls it.
 Check: `curl -s https://staging.notiveloapp.com/api/health`.
 
-## Cut a production release
-1. Check that staging is healthy and the build you want is on it. `version` in `/api/health` should match the `main` commit.
-2. Tag that commit and push the tag:
-   ```sh
-   git fetch origin main
-   git tag -a v1.2.3 -m "v1.2.3" <sha>    # usually origin/main
-   git push origin v1.2.3
-   ```
-3. Wait for the **CI** run for the tag to finish (Actions tab): `check` → `docker` → `e2e` → `publish`. The `publish` job pushes `:v1.2.3` and moves `:prod`; if any check fails, nothing is published.
-4. Prod picks it up on the next timer run, or right away with:
-   `sudo systemctl start noteapp-update@prod.service`
-5. Check: `curl -s https://app.notiveloapp.com/api/health`.
+### Pull requests: what CI runs
+`check` ∥ `docker` ∥ `e2e` (four Playwright shards). A docs-only PR (only `docs/`, `site/`, `deploy/` or Markdown
+outside the app's folders) skips all three; skipped counts as passed for the required checks. Rust, Mobile and the
+site have their own path-filtered workflows.
 
-6. Desktop: check the **Desktop** run, review its draft release, and **publish** it. That's what ships the update to installed apps.
-7. App Store (iOS and macOS): if the tagged commit has a `## v1.2.3` section in `docs/store/whats-new.md`, **Store submit** submits both for review and they release automatically once Apple approves. No section, no store release. See `docs/STORE_RELEASES.md`.
+### After the release
+- Prod: `curl -s https://app.notiveloapp.com/api/health` (the Release run's **verify prod** job does this).
+  Faster than the timer: `sudo systemctl start noteapp-update@prod.service` on the homelab.
+- Desktop: review the draft release and **publish** it (only when the release built Desktop).
+- App Store (iOS and macOS): with a `## vX.Y.Z` section in `docs/store/whats-new.md`, **Store submit** submits the
+  built platforms for review; they release automatically once Apple approves. See `docs/STORE_RELEASES.md`.
 
 Versions follow semver: `vMAJOR.MINOR.PATCH`. Never re-push an existing tag.
 The first release, with every one-time setup step, is walked through in `docs/LAUNCH_CHECKLIST.md`.

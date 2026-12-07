@@ -69,11 +69,11 @@ Installs from unsigned builds have no updater. Replace them once by hand with th
 
 ## Releasing
 
-1. Bump `version` in `package.json` (optional: CI uses the tag's version anyway), then tag: `git tag v0.2.0 && git push origin v0.2.0`.
-2. **Desktop** workflow builds both platforms and creates a **draft** release `v0.2.0` with the installers (`.dmg`, `-setup.exe`, `.msi`), the update bundles + `.sig` files, and `latest.json`.
+1. Release as in `docs/RELEASING.md` (`scripts/release.sh <PR>`). The Release workflow starts **Desktop** on the tag only when desktop code or the web UI it bundles changed since the last release (or with `--apps all`); otherwise there is no desktop build and the previous release stays *Latest*. A tag pushed by hand always starts Desktop.
+2. **Desktop** builds both platforms (and the native Windows installers) into the **draft** release `v0.2.0` with the installers (`.dmg`, `-setup.exe`, `.msi`), the update bundles + `.sig` files, and `latest.json`.
 3. Check the draft, then **publish** it. Only published releases count as "latest", so publishing is what ships the update to existing installs.
 
-Manual run: Actions → Desktop → Run workflow. It builds the selected branch and keeps the installers as workflow artifacts. With "Upload to a draft release" ticked, it also makes a draft release `desktop-<run number>`. Tags also run the main CI workflow (image publish); the two are independent.
+Manual run: Actions → Desktop → Run workflow. It builds the selected branch and keeps the installers as workflow artifacts. With "Upload to a draft release" ticked, it also makes a draft release `desktop-<run number>`. The image release (Release workflow, or CI on a hand-pushed tag) is independent of it.
 
 ## Secrets to add (Settings → Secrets and variables → Actions)
 

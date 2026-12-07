@@ -9,7 +9,7 @@ here contains secrets.
 | `compose.yaml` | `/opt/noteapp/<env>/compose.yaml` | One environment. Same file for staging and prod. |
 | `.env.example` | `/opt/noteapp/<env>/.env` (mode 600) | Every contract variable plus `NOTEAPP_ENV`, `NOTEAPP_TAG`, `HOST_PORT`. |
 | `systemd/noteapp-update@.service` | `/etc/systemd/system/` | `docker compose pull && docker compose up -d` for `/opt/noteapp/<env>`. |
-| `systemd/noteapp-update@.timer` | `/etc/systemd/system/` | Runs the service every 5 minutes. |
+| `systemd/noteapp-update@.timer` | `/etc/systemd/system/` | Runs the service every minute. |
 
 ## Set up one environment
 
@@ -68,6 +68,17 @@ up to 20 minutes after each publish for the server to report the new build
 
 `docker compose up -d` only recreates the container when the pulled image is
 new, so an idle timer run does nothing.
+
+**Interval.** The timer runs every minute (since 2026-12-07; it was 5 minutes), so a release
+(`docs/RELEASING.md`) is live about a minute after the Release workflow moves `:prod`. An idle
+run is one manifest request to GHCR. On a box installed with the old 5-minute timer:
+
+```sh
+sudo cp <repo>/deploy/systemd/noteapp-update@.timer /etc/systemd/system/
+sudo systemctl daemon-reload
+sudo systemctl restart noteapp-update@staging.timer noteapp-update@prod.timer
+systemctl list-timers 'noteapp-update@*'    # NEXT should be under a minute away
+```
 
 ## Notes
 - **Cloudflare Tunnel** must allow WebSocket upgrade (`/collab/*`, `/api/events`) and **Access must be off**.
