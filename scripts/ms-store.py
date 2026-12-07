@@ -322,7 +322,7 @@ def collect_packages(folder):
 
 
 LIST_FIELDS = {"features", "keywords"}
-TEXT_FIELDS = {"description", "shortDescription", "releaseNotes", "copyrightAndTrademarkInfo", "websiteUrl",
+TEXT_FIELDS = {"title", "description", "shortDescription", "releaseNotes", "copyrightAndTrademarkInfo", "websiteUrl",
                "supportContact", "privacyPolicy"}
 LIMITS = {"description": 10000, "releaseNotes": 1500, "shortDescription": 1000}
 
@@ -429,6 +429,12 @@ def cmd_prepare_draft(token):
     if listing:
         current = sub.get("listings") or {}
         for lang, fields in listing.items():
+            if lang not in current:
+                # the API names the language by its short code (e.g. 'en' for English (United States))
+                cand = [k for k in current if k.lower() == lang.lower()] or [k for k in current if k.lower() == lang.split('-')[0].lower()]
+                if cand:
+                    print(f"  listing language {lang} -> submission language {cand[0]}")
+                    lang = cand[0]
             if lang not in current:
                 print(f"  ::warning::listing language {lang} is not in the submission; skipped (add the language in Partner Center first)")
                 continue
