@@ -118,8 +118,7 @@ export function setLegacyShares(notebookId: string, wanted: Set<string>, by: str
 
 /**
  * `userId` left workspace `workspaceId`: their personal grants there go, except on notebooks they created (inert while
- * they are not a member; rejoining gives them back, as before migration 029). Then every notebook that someone can
- * still open but no remaining member can manage is handed to the workspace's owners and admins (Manage).
+ * they are not a member; rejoining gives them back, as before migration 029). Then ensureManagers.
  */
 export function memberLeft(workspaceId: string, userId: string) {
   db.prepare(
@@ -129,7 +128,13 @@ export function memberLeft(workspaceId: string, userId: string) {
   ensureManagers(workspaceId);
 }
 
-/** See memberLeft. Returns the notebooks handed over. */
+/**
+ * A notebook keeps a Manage holder among the workspace's members. When the last one has left, the remaining members
+ * with a personal Edit grant get Manage: they already see its content. Owners and admins are not given it (decision 3:
+ * they see names, not content); a notebook left with no such person waits for an admin "take over" (phase 2).
+ * A notebook granted to the whole workspace always has one: its owners and admins manage it (access.ts).
+ * Returns the notebooks that got a new manager.
+ */
 export function ensureManagers(workspaceId: string): string[] {
   const orphans = (
     db
@@ -137,16 +142,21 @@ export function ensureManagers(workspaceId: string): string[] {
         `SELECT n.id FROM notebooks n WHERE n.workspace_id = @ws
            AND NOT EXISTS (SELECT 1 FROM notebook_grants g JOIN workspace_members m ON m.workspace_id = n.workspace_id AND m.user_id = g.principal_id
                            WHERE g.notebook_id = n.id AND g.principal_kind = 'user' AND g.role = 'manage')
-           AND EXISTS (SELECT 1 FROM notebook_grants g WHERE g.notebook_id = n.id AND (g.principal_kind != 'user'
-                       OR g.principal_id IN (SELECT user_id FROM workspace_members WHERE workspace_id = n.workspace_id)))`,
+           AND NOT EXISTS (SELECT 1 FROM notebook_grants g WHERE g.notebook_id = n.id AND g.principal_kind = 'workspace')`,
       )
       .all({ ws: workspaceId }) as { id: string }[]
   ).map((r) => r.id);
-  const admins = (db.prepare("SELECT user_id FROM workspace_members WHERE workspace_id = ? AND role IN ('owner','admin')").all(workspaceId) as { user_id: string }[]).map(
-    (r) => r.user_id,
-  );
-  for (const id of orphans) for (const a of admins) putGrant(id, 'user', a, 'manage', null);
-  return orphans;
+  const promoted: string[] = [];
+  for (const id of orphans) {
+    const r = db
+      .prepare(
+        `UPDATE notebook_grants SET role = 'manage' WHERE notebook_id = @id AND principal_kind = 'user' AND role = 'edit'
+           AND principal_id IN (SELECT user_id FROM workspace_members WHERE workspace_id = @ws AND role != 'viewer')`,
+      )
+      .run({ id, ws: workspaceId });
+    if (r.changes) promoted.push(id);
+  }
+  return promoted;
 }
 
 // ── Admins: names, not content ──
