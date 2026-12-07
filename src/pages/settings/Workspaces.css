@@ -32,7 +32,7 @@
 
 /* The list */
 .wsx-toolbar { display: flex; flex-wrap: wrap; gap: var(--space-2); margin-bottom: var(--space-4); }
-.wsx-list-card { padding: 0; overflow: hidden; }
+.card.wsx-list-card { padding: 0; overflow: hidden; }
 .wsx-list { display: grid; }
 .wsx-row {
   display: flex;
@@ -71,7 +71,7 @@
 .wsx-back { text-decoration: none; }
 .wsx-head { display: flex; align-items: center; gap: var(--space-3); margin-bottom: var(--space-5); flex-wrap: wrap; }
 .wsx-head-main { flex: 1; min-width: 0; }
-.wsx-head-main h1 { margin: 0; font-size: var(--text-xl); }
+.settings .wsx-head-main h1 { margin: 0 0 2px; font-size: var(--text-xl); }
 .wsx-head-links { display: flex; gap: var(--space-2); }
 .wsx-head-links .btn { display: inline-flex; align-items: center; gap: 6px; text-decoration: none; }
 .wsx-tabs { margin-bottom: var(--space-5); }
@@ -102,6 +102,9 @@
   .wsx-head-links { flex-basis: 100%; }
   .wsx-head-links .btn { flex: 1; justify-content: center; height: 36px; }
   .wsx-toolbar .btn { flex: 1; }
+  /* Five tabs fit a 390px phone: share the width instead of scrolling. */
+  .wsx-tabs { gap: 0; }
+  .wsx-tabs .tab-btn { flex: 1 1 auto; justify-content: center; padding: 0 6px; height: 44px; }
 }
 
 /* Activity and Trash: which workspace they belong to (WorkspaceContext) */

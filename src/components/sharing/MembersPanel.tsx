@@ -113,7 +113,7 @@ export function MembersPanel() {
           {unified && (teams.length > 0 || manageable.length > 0) && (
             <div className="row gap-8 wrap invite-extras">
               {teams.length > 0 && (
-                <Dropdown buttonClass="btn btn-secondary btn-sm" trigger={<><UsersRound size={14} /> {teamIds.length ? `Teams (${teamIds.length})` : 'Add to Teams'}</>} title="Teams to add them to">
+                <Dropdown buttonClass="btn btn-secondary btn-sm" trigger={<><UsersRound size={14} /> {teamIds.length ? `Teams (${teamIds.length})` : 'Add to Teams'}</>} title="Add to Teams">
                   <div className="menu" role="menu">
                     <MenuLabel>Add to Teams</MenuLabel>
                     {teams.map((t) => {
@@ -128,7 +128,7 @@ export function MembersPanel() {
                 </Dropdown>
               )}
               {manageable.length > 0 && (
-                <Dropdown buttonClass="btn btn-secondary btn-sm" trigger={<><BookOpen size={14} /> {give.length ? `Notebooks (${give.length})` : 'Give notebooks'}</>} title="Notebooks to give them">
+                <Dropdown buttonClass="btn btn-secondary btn-sm" trigger={<><BookOpen size={14} /> {give.length ? `Notebooks (${give.length})` : 'Give notebooks'}</>} title="Give notebooks">
                   <div className="menu" role="menu">
                     <MenuLabel>Notebooks you manage</MenuLabel>
                     {manageable.map((n) => {

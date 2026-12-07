@@ -95,7 +95,7 @@ function WorkspaceList() {
     return w ? w.notebooks.length : null;
   };
   const makeDefault = (id: string) => {
-    if (id === defaultId) return;
+    if (id === defaultId || savingDefault) return;
     setSavingDefault(id);
     setDefaultWorkspace(id)
       .then(() => loadWorkspaces())
@@ -116,7 +116,7 @@ function WorkspaceList() {
         <div className="wsx-list" role="list" aria-label="Your workspaces">
           {workspaces.map((w) => {
             const n = countOf(w.id);
-            const isDefault = w.id === defaultId;
+            const isDefault = w.id === (savingDefault ?? defaultId); // optimistic while saving
             return (
               <div key={w.id} role="listitem" className="wsx-row" data-ws-id={w.id} onClick={() => open(w.id)}>
                 <WsLogo name={w.name} />
@@ -127,7 +127,7 @@ function WorkspaceList() {
                   <div className="muted small wsx-row-meta">
                     {ROLE_LABEL[w.role]}
                     {n !== null && ` · ${n} notebook${n === 1 ? '' : 's'}`}
-                    {isDefault && unified !== false && <span className="wsx-badge">Default</span>}
+                    {isDefault && unified !== false && isMobile && <span className="wsx-badge">Default</span>}
                   </div>
                 </div>
                 {unified !== false && (
@@ -136,7 +136,6 @@ function WorkspaceList() {
                       type="radio"
                       name="default-workspace"
                       checked={isDefault}
-                      disabled={!!savingDefault}
                       aria-label={`Default workspace: ${w.name}`}
                       onChange={() => makeDefault(w.id)}
                     />
