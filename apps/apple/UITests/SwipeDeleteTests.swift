@@ -16,6 +16,11 @@ final class SwipeDeleteTests: XCTestCase {
 
         let id = pad ? "sidebar-page:corpus:sandbox" : "page-row:corpus:sandbox"
         let row = app.descendants(matching: .any).matching(identifier: id).firstMatch
+        // An iPad in portrait shows the sidebar folded to a rail: open it first.
+        if pad, !row.waitForExistence(timeout: 15) {
+            let open = app.buttons.matching(NSPredicate(format: "label == 'lucide-panel-left-open'")).firstMatch
+            if open.waitForExistence(timeout: 5) { open.tap() }
+        }
         XCTAssertTrue(row.waitForExistence(timeout: 30), "no page row \(id) to swipe. Screen: \(tree(app))")
         let before = row.frame
 
