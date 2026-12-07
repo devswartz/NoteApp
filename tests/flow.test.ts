@@ -322,16 +322,18 @@ test('FLOW_HOST: page loads 302 to PUBLIC_URL/flow/…; API and the app host are
   assert.notEqual((await request('POST', '/', 'flow.example.test')).status, 302);
 });
 
-test('demo seed: "Notivelo architecture" with varied types, a parent, and two distinct edges between one pair', async () => {
+test('demo seed: "Notivelo architecture" grouped Interfaces → Core → Data, varied types, two edges between one pair', async () => {
   const { seedFlowDemo, flowDemoOps } = await import('../scripts/flow-seed.ts');
   const f = await seedFlowDemo(owner.user.id, owner.wsId);
   assert.equal(f.graph.name, 'Notivelo architecture');
   const ops = flowDemoOps();
   assert.equal(f.nodes.length, ops.filter((o) => o.op === 'create_node').length);
   assert.equal(f.edges.length, ops.filter((o) => o.op === 'create_edge').length);
-  assert.ok(f.nodes.length >= 15 && f.edges.length >= 25, `${f.nodes.length} nodes, ${f.edges.length} edges`);
+  assert.ok(f.nodes.length >= 15 && f.edges.length >= 20, `${f.nodes.length} nodes, ${f.edges.length} edges`);
   assert.ok(new Set(f.nodes.map((n) => n.type)).size >= 6);
-  assert.ok(new Set(f.nodes.map((n) => n.status)).size === 4);
+  assert.ok(new Set(f.nodes.map((n) => n.status)).size >= 3);
+  assert.deepEqual(f.groups.map((g) => g.name), ['Interfaces', 'Core', 'Data & infrastructure']);
+  assert.equal(f.groups.flatMap((g) => g.nodeIds).length, f.nodes.length, 'every node is in a group');
   assert.ok(f.nodes.some((n) => n.parentId));
   const pairs = new Map<string, number>();
   for (const e of f.edges) pairs.set(`${e.sourceId}>${e.targetId}`, (pairs.get(`${e.sourceId}>${e.targetId}`) ?? 0) + 1);

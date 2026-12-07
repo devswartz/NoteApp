@@ -9,15 +9,17 @@ import type {
   FlowEdgeType,
   FlowGraph,
   FlowGraphFull,
+  FlowGroup,
   FlowNode,
   FlowNodeInput,
   FlowNodeType,
   FlowStatus,
 } from '../../shared/flow.ts';
 import * as api from './api.ts';
-import { autoLayout, placeMissing, type Positions } from './layout.ts';
+import { autoLayout, groupSlots, inferGroups, placeMissing, sameGroups, type Positions } from './layout.ts';
 
-export type Selection = { kind: 'node' | 'edge'; id: string } | null;
+/** A node, a relationship, or a bundle (the edges between two groups, drawn as one line in the overview; id = its key). */
+export type Selection = { kind: 'node' | 'edge' | 'bundle'; id: string } | null;
 export interface Filters {
   nodeTypes: FlowNodeType[];
   edgeTypes: FlowEdgeType[];
@@ -39,6 +41,8 @@ interface FlowState {
   filters: Filters;
   /** Bumped when the view should re-fit (after an auto layout or the first placement). */
   fitTick: number;
+  /** Draw every relationship with its label instead of the bundled overview. */
+  showAll: boolean;
 }
 
 export const useFlow = create<FlowState>(() => ({
@@ -53,6 +57,7 @@ export const useFlow = create<FlowState>(() => ({
   selection: null,
   filters: noFilters,
   fitTick: 0,
+  showAll: false,
 }));
 const set = useFlow.setState;
 const st = useFlow.getState;
@@ -112,6 +117,8 @@ let saveTimer: ReturnType<typeof setTimeout> | null = null;
 /** Highest layoutVersion we caused ourselves (the PUT answers with it): events at or below it are our own drags. */
 let ownLayoutVersion = 0;
 let loadSeq = 0;
+/** Nodes this client placed itself (auto layout of ungrouped nodes): they keep that place across reloads. */
+const autoPlaced = new Set<string>();
 
 export function closeGraph() {
   void flushLayout();
@@ -122,6 +129,7 @@ export function closeGraph() {
 export async function openGraph(gid: string) {
   if (st().full?.graph.id !== gid) {
     dirty.clear();
+    autoPlaced.clear();
     ownLayoutVersion = 0;
     set({ full: null, gone: false, loading: true, error: null, positions: {}, selection: null, filters: noFilters });
   }
@@ -141,12 +149,17 @@ export async function refetch(gid: string) {
     return;
   }
   if (seq !== loadSeq) return;
+  full.groups ??= [];
+  full.groupDirection ??= 'left_to_right';
   const ids = new Set(full.nodes.map((n) => n.id));
   const prev = st().positions;
+  // Where each node goes, strongest first: an unsaved drag here, a saved position (dragged, or pinned by an
+  // agent), its group's slot (groups side by side, members in order), where this client auto-placed it before.
   const stored: Positions = {};
+  const slots = groupSlots(full.groups, full.groupDirection, new Map(full.nodes.map((n) => [n.id, n.parentId])));
   for (const id of ids) {
-    const p = prev[id];
-    if (p) stored[id] = p; // placed here earlier
+    if (slots[id]) stored[id] = slots[id];
+    else if (autoPlaced.has(id) && prev[id]) stored[id] = prev[id];
   }
   for (const l of full.layout) if (ids.has(l.nodeId)) stored[l.nodeId] = { x: l.x, y: l.y };
   for (const [id, p] of dirty) if (ids.has(id)) stored[id] = p;
@@ -158,11 +171,12 @@ export async function refetch(gid: string) {
     loading: false,
     error: null,
     positions: stored,
-    selection: sel && (sel.kind === 'node' ? ids.has(sel.id) : full.edges.some((e) => e.id === sel.id)) ? sel : null,
+    selection: sel && (sel.kind === 'bundle' || (sel.kind === 'node' ? ids.has(sel.id) : full.edges.some((e) => e.id === sel.id))) ? sel : null,
   });
   if (full.nodes.some((n) => !stored[n.id])) {
     const placed = await placeMissing(full.nodes, full.edges, stored);
     if (seq !== loadSeq) return;
+    for (const n of full.nodes) if (!stored[n.id]) autoPlaced.add(n.id);
     set({ positions: { ...placed, ...Object.fromEntries(dirty) }, fitTick: hadAny ? st().fitTick : st().fitTick + 1 });
   } else if (!hadAny) set({ fitTick: st().fitTick + 1 });
 }
@@ -223,10 +237,59 @@ export async function flushLayout() {
   }
 }
 
-/** "Auto layout": lay out every node afresh and save it. */
+/**
+ * People group nodes by dropping them next to each other: after a drop, work out the groups from where the cards
+ * are (inferGroups) and save them if they changed, pinning the grouped cards where they are now so nothing jumps.
+ */
+export function dropNodes(moved: Positions) {
+  moveNodes(moved);
+  const full = st().full;
+  if (!full) return;
+  const pos = st().positions;
+  const cur = full.groups;
+  const next = inferGroups(full.nodes.map((n) => n.id), pos, cur, full.groupDirection, new Set(Object.keys(moved)));
+  if (sameGroups(cur, next)) return;
+  const pin = [...new Set([...cur, ...next].flatMap((g) => g.nodeIds))].filter((id) => pos[id]);
+  patchFull((f) => ({ ...f, groups: next }));
+  void guarded(async () => {
+    const r = await api.putGroups(full.graph.id, {
+      groups: next.map((g) => ({ ...(g.id ? { id: g.id } : {}), name: g.name, description: g.description, nodeIds: g.nodeIds })),
+      positions: pin.map((id) => ({ nodeId: id, x: pos[id]!.x, y: pos[id]!.y })),
+      keepManualPositions: true,
+    });
+    ownLayoutVersion = Math.max(ownLayoutVersion, r.layoutVersion);
+  });
+}
+
+/** Rename a group (its faint label on the canvas). An empty name makes it unnamed. */
+export async function renameGroup(id: string, name: string) {
+  patchFull((f) => ({ ...f, groups: f.groups.map((g: FlowGroup) => (g.id === id ? { ...g, name } : g)) }));
+  await guarded(() => api.patchGroup(id, { name }));
+}
+
+/**
+ * "Auto layout". With groups: forget every saved position so the groups sit side by side again (in their order)
+ * and the ungrouped nodes are placed beside them. Without: lay out every node afresh (elkjs) and save it.
+ */
 export async function runAutoLayout() {
   const full = st().full;
   if (!full) return;
+  if (full.groups.length) {
+    const remove = full.nodes.map((n) => n.id); // every position, including ones saved since the last reload
+    dirty.clear();
+    autoPlaced.clear();
+    if (remove.length) {
+      try {
+        const r = await api.removeLayout(full.graph.id, remove);
+        ownLayoutVersion = Math.max(ownLayoutVersion, r.layoutVersion);
+      } catch (e) {
+        errorToast(e);
+      }
+    }
+    set({ positions: {}, fitTick: st().fitTick + 1 });
+    await refetch(full.graph.id);
+    return;
+  }
   const pos = await autoLayout(full.nodes, full.edges);
   if (st().full?.graph.id !== full.graph.id) return;
   moveNodes(pos);
@@ -237,6 +300,7 @@ export async function runAutoLayout() {
 // ───────────── Selection and filters ─────────────
 
 export const select = (selection: Selection) => set({ selection });
+export const toggleShowAll = () => set({ showAll: !st().showAll });
 export const setFilters = (filters: Filters) => set({ filters });
 
 export function visibleIds(full: FlowGraphFull, f: Filters) {

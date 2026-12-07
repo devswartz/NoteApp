@@ -127,6 +127,13 @@
 .flow-node-status { position: absolute; top: 9px; right: 10px; display: inline-flex; }
 .flow-node-status i { width: 8px; height: 8px; border-radius: 50%; box-shadow: 0 0 0 2px var(--bg-elevated); }
 .flow-node.is-planned .flow-node-status i { background: transparent !important; border: 1.5px dashed var(--text-muted); box-shadow: none; }
+.flow-node.has-group::before { content: ''; position: absolute; left: 14px; right: 14px; top: -1px; height: 3px; border-radius: 0 0 3px 3px; background: var(--group-color); opacity: 0.85; pointer-events: none; }
+/* A group's name: faint, unboxed, above its cluster. */
+.flow-canvas .react-flow__node-glabel { cursor: default; }
+.flow-glabel { font-size: var(--text-xs); font-weight: 600; letter-spacing: 0.04em; text-transform: uppercase; color: color-mix(in srgb, var(--group-color) 70%, var(--text-muted)); opacity: 0.85; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; user-select: none; transition: opacity var(--dur); }
+.flow-glabel.is-unnamed { font-style: italic; text-transform: none; letter-spacing: 0; font-weight: 500; opacity: 0.45; }
+.flow-glabel.is-dim { opacity: 0.2; }
+.flow-glabel-input { font-size: var(--text-xs); font-weight: 600; padding: 1px 4px; border: 1px solid var(--accent); border-radius: var(--radius); background: var(--bg-elevated); color: var(--text); }
 .flow-node-parent { position: absolute; left: 6px; top: -18px; font-size: var(--text-2xs); color: var(--text-muted); max-width: 200px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .flow-canvas .flow-handle.react-flow__handle { width: 10px; height: 10px; background: var(--bg-elevated); border: 2px solid var(--node-color); opacity: 0; transition: opacity var(--dur-fast); }
 .flow-node:hover .flow-handle, .flow-canvas .react-flow__handle.connectingfrom, .flow-canvas .react-flow__handle.connectingto { opacity: 1; }
@@ -138,6 +145,16 @@
 .flow-canvas .flow-edge-path.is-dim { opacity: 0.12; }
 .flow-canvas .flow-edge-path.is-out, .flow-canvas .flow-edge-path.is-in, .flow-canvas .flow-edge-path.is-selected { stroke-width: 2.8; }
 .flow-canvas .react-flow__edge.selected .flow-edge-path { stroke-width: 3; }
+/* ── Overview: bundles between groups and the group sides they attach to ── */
+.flow-canvas .react-flow__edge-path.flow-bundle-path { stroke: color-mix(in srgb, var(--text-muted) 70%, transparent); stroke-linecap: round; transition: opacity var(--dur); }
+.flow-canvas .flow-bundle-path.is-dim { opacity: 0.12; }
+.flow-bundle-chip { position: absolute; z-index: 6; pointer-events: all; min-width: 22px; height: 22px; padding: 0 7px; border-radius: var(--radius-full); border: 1px solid var(--border-strong); background: var(--bg-elevated); color: var(--text-muted); font: inherit; font-size: var(--text-xs); font-weight: 600; cursor: pointer; box-shadow: var(--shadow-xs); transition: opacity var(--dur), border-color var(--dur-fast); }
+.flow-bundle-chip:hover { border-color: var(--accent); color: var(--text); }
+.flow-bundle-chip.is-dim { opacity: 0.2; }
+.flow-gport { border-radius: 2px; background: color-mix(in srgb, var(--group-color) 45%, transparent); transition: opacity var(--dur); }
+.flow-gport.is-dim { opacity: 0.25; }
+.flow-canvas .flow-gport-handle.react-flow__handle { opacity: 0; width: 6px; height: 6px; min-width: 0; min-height: 0; border: 0; pointer-events: none; }
+.flow-canvas .react-flow__node-gport, .flow-canvas .react-flow__node-glabel { cursor: default; }
 .flow-edge-label {
   position: absolute;
   z-index: 6;
