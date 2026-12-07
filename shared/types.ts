@@ -240,6 +240,11 @@ export interface Task {
   parentId: string | null;
   /** The task's team (independent of the assignee's teams). */
   teamId: string | null;
+  /**
+   * Who sees it while it is standalone (no page): the whole workspace, its team ('group', subteams included), or
+   * only its creator and assignee ('private'). A task on a page follows the page. Absent from older servers.
+   */
+  audience?: TaskAudience;
   /** Tag ids, in no particular order. */
   tagIds: string[];
   /** Who last set the assignee; null while unassigned. Set by the server. */
@@ -258,9 +263,12 @@ export interface Task {
   locked?: boolean;
 }
 
+export type TaskAudience = 'workspace' | 'group' | 'private';
+
 export type TaskPatch = Partial<
   Pick<
     Task,
+    | 'audience'
     | 'title'
     | 'description'
     | 'status'

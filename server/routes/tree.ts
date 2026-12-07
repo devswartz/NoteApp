@@ -4,6 +4,7 @@ import { db, newId, now, pickColor } from '../db.ts';
 import { NOTEBOOK_VISIBLE, NOTEBOOK_VISIBLE_ANY, accessChanged, atLeast, mustAccess, notebookAccess, requireRole, roleIn, sectionAccess } from '../access.ts';
 import { publish } from '../events.ts';
 import { dropForeignPageShares } from '../workspaces.ts';
+import { makePrivate, shareWithWorkspace } from '../grants.ts';
 import { trashNotebook, trashSection } from '../trash.ts';
 import {
   checkSectionParent,
@@ -78,6 +79,9 @@ treeRoutes.post(
     const wsId = param(req, 'id');
     requireRole(wsId, req.user.id, 'member');
     const id = newId();
+    // Access comes from grants (migration 029); the notebooks_initial_grants trigger gives the creator Manage, and a
+    // 'shared' notebook a grant to the whole workspace. Clients from before unified workspaces send 'shared' (or
+    // nothing, which meant shared to them); new clients send 'private' and then share with the people they pick.
     const visibility = req.body.visibility === 'private' ? 'private' : 'shared';
     db.prepare(
       `INSERT INTO notebooks (id, workspace_id, name, color, visibility, created_by, position, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
@@ -103,11 +107,14 @@ treeRoutes.patch(
     if (typeof b.position === 'number') db.prepare('UPDATE notebooks SET position = ? WHERE id = ?').run(b.position, id);
     let removedPageShares = 0;
     if (b.visibility !== undefined) {
-      if (!a.isNotebookOwner) throw new HttpError(403, 'Only the notebook creator can change its visibility');
+      // Old clients' toggle, mapped onto grants (server/grants.ts): 'shared' adds a grant to the whole workspace,
+      // 'private' leaves the creator and the old "shared with" list.
+      if (!a.isNotebookOwner || !a.manage) throw new HttpError(403, 'Only the notebook creator can change its visibility');
       if (!['shared', 'private'].includes(b.visibility)) throw new HttpError(400, 'Invalid visibility');
       if (b.visibility === 'shared') assertNoLockedPages(id); // locked pages stay in a space only their owner can see
       const was = (db.prepare('SELECT visibility FROM notebooks WHERE id = ?').get(id) as { visibility: string }).visibility;
-      db.prepare('UPDATE notebooks SET visibility = ? WHERE id = ?').run(b.visibility, id);
+      if (b.visibility === 'shared') shareWithWorkspace(id, req.user.id);
+      else makePrivate(id);
       // Made private: single-page shares someone else granted on its pages end (#98).
       if (was !== 'private' && b.visibility === 'private') removedPageShares = dropForeignPageShares(id);
       accessChanged(); // collaborators may have lost access
@@ -123,8 +130,9 @@ treeRoutes.delete(
   h((req) => {
     const id = param(req, 'id');
     const a = mustAccess(notebookAccess(id, req.user.id), true);
-    if (!a.isNotebookOwner && !['owner', 'admin'].includes(a.role))
-      throw new HttpError(403, 'Only the creator or a workspace admin can delete a notebook');
+    // Manage on the notebook (migration 029). Right after the migration that is its creator, and for a shared
+    // notebook also the workspace's owners and admins: the people who could delete it before.
+    if (!a.manage) throw new HttpError(403, 'Only people who can manage this notebook can delete it');
     // To the Trash, not gone: it can be restored for 60 days (server/trash.ts).
     const t = trashNotebook(id, a.workspaceId, req.user.id);
     return { ok: true, ...t };

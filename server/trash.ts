@@ -141,7 +141,7 @@ function canActOn(root: Root, userId: string): boolean {
   if (root.lockedBy && root.lockedBy !== userId) return false; // someone else's locked page doesn't exist for anyone else (server/locks.ts)
   const a = notebookAccessAny(root.notebookId, userId);
   if (!a || !a.canEdit) return false;
-  if (root.kind === 'notebook') return a.isNotebookOwner || atLeast(a.role, 'admin');
+  if (root.kind === 'notebook') return a.manage; // Manage on it (migration 029), as for deleting it
   return true;
 }
 

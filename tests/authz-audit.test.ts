@@ -166,6 +166,8 @@ interface Row {
 const READ: Expect = { viewer: 200, member: 200 };
 const WRITE: Expect = { viewer: 403, member: 200 };
 const ADMIN: Expect = { viewer: 403, member: 403 };
+/** Needs Manage on the notebook (migration 029): the owner has it, the member (Edit through the workspace grant) not. */
+const MANAGE: Expect = { viewer: 403, member: 403 };
 const inPrivate = (e: Expect, p = 404): Expect => ({ ...e, private: p });
 /**
  * For a page-scoped row: what the view-only page share (outside the workspace) gets, and what an
@@ -246,6 +248,8 @@ const ROWS: Row[] = [
   { method: 'POST', route: '/workspaces/:id/task-views', path: (f) => `/workspaces/${f.ws}/task-views`, body: () => ({ name: 'Mine', query: { filters: {}, sort: 'due', group: 'none' } }), expect: READ },
   { method: 'PATCH', route: '/task-views/:id', path: (f) => `/task-views/${f.view}`, body: () => ({ name: 'Renamed' }), expect: ADMIN },
   { method: 'DELETE', route: '/task-views/:id', path: (f) => `/task-views/${f.view}`, expect: ADMIN },
+  // Unified workspaces (migration 029): owners and admins list every notebook's name, creator and grants, never content.
+  { method: 'GET', route: '/workspaces/:id/notebooks/all', path: (f) => `/workspaces/${f.ws}/notebooks/all`, expect: ADMIN },
   { method: 'POST', route: '/workspaces/:id/notebooks', path: (f) => `/workspaces/${f.ws}/notebooks`, body: () => ({ name: 'New' }), expect: WRITE },
   // Notivelo Flow (server/flow/service.ts): workspace-wide graphs, viewers read, members write (details: tests/flow.test.ts).
   { method: 'GET', route: '/workspaces/:id/flow/graphs', path: (f) => `/workspaces/${f.ws}/flow/graphs`, expect: READ },
@@ -269,11 +273,11 @@ const ROWS: Row[] = [
 
   // ── Notebook-scoped (private: the member can't see the owner's private notebook → 404) ──
   { method: 'PATCH', route: '/notebooks/:id', path: (f) => `/notebooks/${f.nb}`, body: () => ({ name: 'Renamed' }), expect: inPrivate(WRITE) },
-  { method: 'DELETE', route: '/notebooks/:id', path: (f) => `/notebooks/${f.nb}`, expect: inPrivate(ADMIN) }, // creator or admin only
+  { method: 'DELETE', route: '/notebooks/:id', path: (f) => `/notebooks/${f.nb}`, expect: inPrivate(MANAGE) }, // Manage holders only (migration 029)
   { method: 'POST', route: '/notebooks/:id/move', path: (f) => `/notebooks/${f.nb}/move`, body: () => ({ index: 0 }), expect: inPrivate(WRITE) },
   { method: 'POST', route: '/notebooks/:id/sections', path: (f) => `/notebooks/${f.nb}/sections`, body: () => ({ name: 'S2' }), expect: inPrivate(WRITE) },
   { method: 'GET', route: '/notebooks/:id/shares', path: (f) => `/notebooks/${f.nb}/shares`, expect: inPrivate(READ) },
-  { method: 'PUT', route: '/notebooks/:id/shares', path: (f) => `/notebooks/${f.nb}/shares`, body: () => ({ userIds: [] }), expect: inPrivate(ADMIN) }, // creator only
+  { method: 'PUT', route: '/notebooks/:id/shares', path: (f) => `/notebooks/${f.nb}/shares`, body: () => ({ userIds: [] }), expect: inPrivate(MANAGE) }, // Manage holders only (migration 029)
   { method: 'PATCH', route: '/sections/:id', path: (f) => `/sections/${f.sec}`, body: () => ({ name: 'Renamed' }), expect: inPrivate(WRITE) },
   { method: 'DELETE', route: '/sections/:id', path: (f) => `/sections/${f.sec}`, expect: inPrivate(WRITE) },
   { method: 'POST', route: '/sections/:id/move', path: (f) => `/sections/${f.sec}/move`, body: () => ({ index: 0 }), expect: inPrivate(WRITE) },
@@ -344,18 +348,19 @@ const ROWS: Row[] = [
   // Section default template: editors of the notebook only. Claiming a page's pending template: editors with notebook access, never a page share.
   { method: 'PUT', route: '/sections/:id/default-template', path: (f) => `/sections/${f.sec}/default-template`, body: () => ({ templateId: null }), expect: inPrivate(WRITE) },
   { method: 'POST', route: '/pages/:id/pending-template', path: (f) => `/pages/${f.page}/pending-template`, expect: shared(inPrivate(WRITE), 403) },
-  // Sharing one page (#98). Managing shares needs edit access to the page's notebook (creator only for a private
-  // one); `target` holds a share on both fixture pages. /shared-pages is the caller's own list.
-  { method: 'GET', route: '/pages/:id/shares', path: (f) => `/pages/${f.page}/shares`, expect: shared(inPrivate(WRITE), 403) },
+  // Sharing one page (#98). Managing shares needs Manage on the page's notebook (migration 029; before it any member
+  // could in a shared notebook): the fixture's member only has Edit. `target` holds a share on both fixture pages.
+  // /shared-pages is the caller's own list.
+  { method: 'GET', route: '/pages/:id/shares', path: (f) => `/pages/${f.page}/shares`, expect: shared(inPrivate(MANAGE), 403) },
   // Members share with members (sharing outside the workspace is for admins: tests/page-shares.test.ts).
-  { method: 'POST', route: '/pages/:id/shares', path: (f) => `/pages/${f.page}/shares`, body: (f) => ({ userId: f.target, canEdit: false }), expect: shared(inPrivate(WRITE), 403) },
-  { method: 'PATCH', route: '/pages/:id/shares/:userId', path: (f) => `/pages/${f.page}/shares/${f.target}`, body: () => ({ canEdit: false }), expect: shared(inPrivate(WRITE), 403) },
-  { method: 'DELETE', route: '/pages/:id/shares/:userId', path: (f) => `/pages/${f.page}/shares/${f.target}`, expect: shared(inPrivate(WRITE), 403) },
+  { method: 'POST', route: '/pages/:id/shares', path: (f) => `/pages/${f.page}/shares`, body: (f) => ({ userId: f.target, canEdit: false }), expect: shared(inPrivate(MANAGE), 403) },
+  { method: 'PATCH', route: '/pages/:id/shares/:userId', path: (f) => `/pages/${f.page}/shares/${f.target}`, body: () => ({ canEdit: false }), expect: shared(inPrivate(MANAGE), 403) },
+  { method: 'DELETE', route: '/pages/:id/shares/:userId', path: (f) => `/pages/${f.page}/shares/${f.target}`, expect: shared(inPrivate(MANAGE), 403) },
   // Share links ("anyone with the link can view"): the same people who may share the page with others.
-  { method: 'GET', route: '/pages/:id/link', path: (f) => `/pages/${f.page}/link`, expect: shared(inPrivate(WRITE), 403) },
-  { method: 'PUT', route: '/pages/:id/link', path: (f) => `/pages/${f.page}/link`, expect: shared(inPrivate(WRITE), 403) },
-  { method: 'DELETE', route: '/pages/:id/link', path: (f) => `/pages/${f.page}/link`, expect: shared(inPrivate(WRITE), 403) },
-  { method: 'DELETE', route: '/pages/:id/invites/:email', path: (f) => `/pages/${f.page}/invites/${encodeURIComponent(f.email)}`, expect: shared(inPrivate(WRITE), 403) },
+  { method: 'GET', route: '/pages/:id/link', path: (f) => `/pages/${f.page}/link`, expect: shared(inPrivate(MANAGE), 403) },
+  { method: 'PUT', route: '/pages/:id/link', path: (f) => `/pages/${f.page}/link`, expect: shared(inPrivate(MANAGE), 403) },
+  { method: 'DELETE', route: '/pages/:id/link', path: (f) => `/pages/${f.page}/link`, expect: shared(inPrivate(MANAGE), 403) },
+  { method: 'DELETE', route: '/pages/:id/invites/:email', path: (f) => `/pages/${f.page}/invites/${encodeURIComponent(f.email)}`, expect: shared(inPrivate(MANAGE), 403) },
   { method: 'GET', route: '/pages/:id/tasks', path: (f) => `/pages/${f.page}/tasks`, expect: shared(inPrivate(READ), 200) },
   { method: 'GET', route: '/shared-pages', path: () => '/shared-pages', expect: { stranger: 200, ...READ, pageshare: 200 } },
   { method: 'GET', route: '/pages/:id/people', path: (f) => `/pages/${f.page}/people`, expect: shared(inPrivate(READ), 200) },

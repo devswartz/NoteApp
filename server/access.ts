@@ -47,19 +47,58 @@ export function requireRole(workspaceId: string, userId: string, min: Role): Rol
   return role;
 }
 
+// ── Notebook grants (migration 029, docs/design/unified-workspaces-server-notes.md) ──
+// A notebook is open to whoever holds a grant on it: to them ('user'), to a group they are in ('group', a team;
+// a grant to a team also covers its subteams' members) or to the whole workspace ('workspace'). The effective role
+// is the highest matching grant, capped by the workspace role (a viewer stays view-only). Workspace membership is
+// still required on top (callers check it, as before); no workspace role opens a notebook by itself.
+
+export type GrantRole = 'view' | 'edit' | 'manage';
+export const GRANT_RANK: Record<GrantRole, number> = { view: 1, edit: 2, manage: 3 };
+const RANK_GRANT: GrantRole[] = ['view', 'view', 'edit', 'manage'];
+
+/** SQL: ids of the teams in workspace `ws` that @userId is in, directly or through one of their subteams. */
+export const MY_GROUPS_SQL = (ws: string) =>
+  `(SELECT tg.id FROM teams tg WHERE tg.workspace_id = ${ws} AND EXISTS (SELECT 1 FROM team_members tgm JOIN teams tgs ON tgs.id = tgm.team_id
+     WHERE tgm.user_id = @userId AND (tgs.id = tg.id OR tgs.parent_id = tg.id)))`;
+
+/** SQL: grant row `g` applies to @userId, for a notebook in workspace `ws`. */
+const GRANT_MATCHES = (g: string, ws: string) =>
+  `((${g}.principal_kind = 'user' AND ${g}.principal_id = @userId)
+    OR (${g}.principal_kind = 'workspace' AND ${g}.principal_id = ${ws})
+    OR (${g}.principal_kind = 'group' AND ${g}.principal_id IN ${MY_GROUPS_SQL(ws)}))`;
+
 /**
- * SQL predicate: notebook `n` is visible to user `@userId` (workspace membership is checked separately).
- * Shared notebooks are visible to all members; private ones only to their creator and the
- * people it was shared with (notebook_shares).
+ * SQL expression: @userId's best grant on notebook `n` as a rank (1 view, 2 edit, 3 manage), NULL for none. Not capped
+ * by the workspace role. A grant to the whole workspace gives its owners and admins Manage: that is what a "shared"
+ * notebook meant before migration 029 (admins could delete any of them), and old clients still make them.
  */
-export const NOTEBOOK_VISIBLE_ANY = `(n.visibility = 'shared' OR n.created_by = @userId
-  OR EXISTS (SELECT 1 FROM notebook_shares nsh WHERE nsh.notebook_id = n.id AND nsh.user_id = @userId))`;
+export const NOTEBOOK_GRANT_RANK = `(SELECT MAX(CASE WHEN nbg.principal_kind = 'workspace' AND EXISTS (SELECT 1 FROM workspace_members nbw
+      WHERE nbw.workspace_id = n.workspace_id AND nbw.user_id = @userId AND nbw.role IN ('owner','admin')) THEN 3
+    WHEN nbg.role = 'manage' THEN 3 WHEN nbg.role = 'edit' THEN 2 ELSE 1 END)
+  FROM notebook_grants nbg WHERE nbg.notebook_id = n.id AND ${GRANT_MATCHES('nbg', 'n.workspace_id')})`;
+
+/**
+ * SQL predicate: notebook `n` is open to user `@userId` through a grant (workspace membership is checked separately).
+ */
+export const NOTEBOOK_VISIBLE_ANY = `EXISTS (SELECT 1 FROM notebook_grants nbv WHERE nbv.notebook_id = n.id AND ${GRANT_MATCHES('nbv', 'n.workspace_id')})`;
 /** The same, for notebooks that are not in Trash (everything outside the Trash view itself). */
 export const NOTEBOOK_VISIBLE = `(n.deleted_at IS NULL AND ${NOTEBOOK_VISIBLE_ANY})`;
 
-/** True if `userId` was given access to private notebook `notebookId`. */
+/** @userId's grant on a notebook, before the workspace-role cap. Null: none. */
+export function notebookGrant(notebookId: string, userId: string): GrantRole | null {
+  const r = db.prepare(`SELECT ${NOTEBOOK_GRANT_RANK} FROM notebooks n WHERE n.id = @notebookId`).pluck().get({ notebookId, userId }) as number | null | undefined;
+  return r ? RANK_GRANT[r]! : null;
+}
+
+/** The grant role a workspace role allows at most (viewers: view). */
+export function capGrant(grant: GrantRole, role: Role): GrantRole {
+  return role === 'viewer' ? 'view' : grant;
+}
+
+/** True if `userId` holds a personal grant on the notebook (what old clients call "shared with"). */
 export function isSharedWith(notebookId: string, userId: string): boolean {
-  return !!db.prepare('SELECT 1 FROM notebook_shares WHERE notebook_id = ? AND user_id = ?').get(notebookId, userId);
+  return !!db.prepare("SELECT 1 FROM notebook_grants WHERE notebook_id = ? AND principal_kind = 'user' AND principal_id = ?").get(notebookId, userId);
 }
 
 interface NotebookCtx {
@@ -97,6 +136,13 @@ export interface Access {
   canManage: boolean;
   /** Access comes only from a page share, not from the page's notebook. */
   viaPageShare: boolean;
+  /**
+   * The effective notebook grant (migration 029): the best grant, capped by the workspace role. Null when access
+   * comes only from a page share.
+   */
+  notebookRole: GrantRole | null;
+  /** Holds Manage on the notebook: may share it and its pages, change its grants, delete it. */
+  manage: boolean;
   /** The page is in Trash: readable by the people who could restore it, and nothing else (no editing, moving or sharing). */
   trashed?: boolean;
   /** The page is locked (by this user: nobody else gets an Access to it). See server/locks.ts. */
@@ -137,8 +183,10 @@ function accessFor(ctx: NotebookCtx | null, userId: string): Access | null {
   if (!ctx) return null;
   const role = roleIn(ctx.workspaceId, userId);
   if (!role) return null;
-  if (ctx.visibility === 'private' && ctx.createdBy !== userId && !isSharedWith(ctx.notebookId, userId)) return null;
-  const canEdit = atLeast(role, 'member');
+  const grant = notebookGrant(ctx.notebookId, userId);
+  if (!grant) return null;
+  const effective = capGrant(grant, role);
+  const canEdit = GRANT_RANK[effective] >= GRANT_RANK.edit;
   return {
     workspaceId: ctx.workspaceId,
     notebookId: ctx.notebookId,
@@ -148,6 +196,8 @@ function accessFor(ctx: NotebookCtx | null, userId: string): Access | null {
     member: true,
     canManage: canEdit,
     viaPageShare: false,
+    notebookRole: effective,
+    manage: effective === 'manage',
   };
 }
 
@@ -208,7 +258,7 @@ function pageAccessUnlocked(pageId: string, userId: string, row: { notebook_id: 
   if (row.deleted_at) {
     // In Trash: only the people who could restore it (members who can see its notebook) may look, and only look.
     const a = notebookAccessAny(row.notebook_id, userId);
-    return a && a.canEdit ? { ...a, canEdit: false, canManage: false, trashed: true } : null;
+    return a && a.canEdit ? { ...a, canEdit: false, canManage: false, manage: false, trashed: true } : null;
   }
   const nb = notebookAccess(row.notebook_id, userId);
   const share = pageShare(pageId, userId);
@@ -225,6 +275,8 @@ function pageAccessUnlocked(pageId: string, userId: string, row: { notebook_id: 
     member: !!role,
     canManage: false,
     viaPageShare: true,
+    notebookRole: null,
+    manage: false,
   };
 }
 
@@ -272,13 +324,12 @@ export function mustManage(a: Access | null): Access {
 }
 
 /**
- * May share the page with others: notebook-level edit access, and for a page in a private
- * notebook only that notebook's creator (the rule for sharing the notebook itself).
+ * May share the page with others (page shares, share links): Manage on its notebook (migration 029; before it, any
+ * member could in a shared notebook, only the creator in a private one).
  */
 export function canSharePage(a: Access): boolean {
   if (!a.canManage || a.locked) return false; // a locked page is its owner's alone
-  const nb = db.prepare('SELECT visibility FROM notebooks WHERE id = ?').get(a.notebookId) as { visibility: string } | undefined;
-  return nb?.visibility !== 'private' || a.isNotebookOwner;
+  return a.manage;
 }
 
 /** SQL predicate: @userId holds a page share on the page whose id is `pageIdExpr`. */
@@ -306,9 +357,10 @@ export function mustAccess<T extends Access | null>(a: T, edit = false): NonNull
 
 /**
  * SQL predicate for tasks visible to @userId, given alias `t`.
- * A task is visible to workspace members unless it lives in someone else's
- * private notebook, or left one (private_owner_only, migration 010) — but the
- * assignee and creator can always see it. Someone with a page share (migration
+ * A task on a page is visible to the members who can open its notebook (grants, migration 029). A standalone task
+ * is visible to its audience (tasks.audience, migration 029): the workspace, a group (its team, subteams included),
+ * or nobody else ('private', which is what private_owner_only, migration 010, became). The assignee and creator can
+ * always see it. Someone with a page share (migration
  * 013) also sees the tasks that live on that page, member or not, except
  * private_owner_only ones. Tasks on a page someone else locked (server/locks.ts) don't exist for anyone else,
  * assignee and creator included.
@@ -316,7 +368,7 @@ export function mustAccess<T extends Access | null>(a: T, edit = false): NonNull
 export const TASK_VISIBLE = `((
   (EXISTS (SELECT 1 FROM workspace_members wm WHERE wm.workspace_id = t.workspace_id AND wm.user_id = @userId)
   AND (
-    (t.page_id IS NULL AND t.private_owner_only = 0)
+    (t.page_id IS NULL AND (t.audience = 'workspace' OR (t.audience = 'group' AND t.team_id IN ${MY_GROUPS_SQL('t.workspace_id')})))
     OR t.assignee_id = @userId
     OR t.created_by = @userId
     OR EXISTS (

@@ -4,7 +4,7 @@ import { HttpError, TASK_VISIBLE, atLeast, pageAccess, pageShare, roleIn } from 
 import { publish } from './events.ts';
 import { recurrenceError } from '../shared/recurrence.ts';
 import { nextDueDate } from './reminders/recurring.ts';
-import type { Priority, Recurrence, Task, TaskPatch } from '../shared/types.ts';
+import type { Priority, Recurrence, Task, TaskAudience, TaskPatch } from '../shared/types.ts';
 
 interface TaskRow {
   id: string;
@@ -22,6 +22,7 @@ interface TaskRow {
   page_id: string | null;
   parent_id: string | null;
   team_id?: string | null;
+  audience?: TaskAudience;
   assigned_by?: string | null;
   checklist_done?: number | null;
   checklist_total?: number | null;
@@ -53,6 +54,7 @@ export function rowToTask(r: TaskRow, tagIds?: string[]): Task {
     pageId: r.page_id,
     parentId: r.parent_id ?? null,
     teamId: r.team_id ?? null,
+    audience: r.audience ?? 'workspace',
     tagIds: tagIds ?? taskTagIds(r.id),
     assignedBy: r.assigned_by ?? null,
     checklist: r.checklist_total ? { done: r.checklist_done ?? 0, total: r.checklist_total } : null,
@@ -124,6 +126,7 @@ function validate(p: TaskPatch, workspaceId: string) {
     if (typeof p.teamId !== 'string' || !db.prepare('SELECT 1 FROM teams WHERE id = ? AND workspace_id = ?').get(p.teamId, workspaceId))
       throw new HttpError(400, 'Invalid team');
   }
+  if (p.audience !== undefined && !['workspace', 'group', 'private'].includes(p.audience as string)) throw new HttpError(400, 'Invalid audience');
   if (p.tagIds !== undefined && (!Array.isArray(p.tagIds) || p.tagIds.length > 50 || p.tagIds.some((x) => typeof x !== 'string')))
     throw new HttpError(400, 'Invalid tags');
 }
@@ -173,7 +176,7 @@ function mustCreate(workspaceId: string, userId: string, input: TaskPatch): bool
   if (role) return true;
   // Outside the workspace (#98 follow-up): only on a page shared with them to edit (checked by the caller), never standalone.
   if (!input.pageId && !input.parentId) throw new HttpError(404, 'Workspace not found');
-  if (input.teamId || input.tagIds?.length) throw new HttpError(400, 'Teams and tags are for workspace members');
+  if (input.teamId || input.tagIds?.length || input.audience) throw new HttpError(400, 'Teams and tags are for workspace members');
   return false;
 }
 
@@ -267,13 +270,26 @@ export function createTask(userId: string, workspaceId: string, input: TaskPatch
     if (!a || a.workspaceId !== workspaceId || !a.canEdit) throw new HttpError(400, 'Invalid page');
   }
   checkAssignee(input.assigneeId, workspaceId, pageId, member);
+  // Who sees a standalone task (migration 029; decision of 2026-12-07): its creator and assignee, unless the client
+  // asks for more. A task given a team (old clients' team field included) goes to that team. A subtask of a
+  // standalone task has its parent's audience. A task on a page follows the page ('workspace' is just the default).
+  let teamId = input.teamId ?? null;
+  let audience: TaskAudience = 'workspace';
+  if (!pageId) {
+    if (parentId) {
+      const parent = getTask(parentId)!;
+      audience = parent.audience ?? 'workspace';
+      if (audience === 'group' && !teamId) teamId = parent.teamId;
+    } else audience = input.audience ?? (teamId ? 'group' : 'private');
+    if (audience === 'group' && !teamId) throw new HttpError(400, 'Pick a team for a task only that team can see');
+  }
   const id = input.id ?? newId();
   const ts = now();
   db.prepare(
     `INSERT INTO tasks (id, workspace_id, title, description, priority, due_date, due_time, recurrence, reminder_at,
-       assignee_id, assigned_by, team_id, created_by, page_id, parent_id, private_owner_only, created_at, updated_at)
+       assignee_id, assigned_by, team_id, created_by, page_id, parent_id, private_owner_only, audience, created_at, updated_at)
      VALUES (@id, @workspaceId, @title, @description, @priority, @dueDate, @dueTime, @recurrence, @reminderAt,
-       @assigneeId, @assignedBy, @teamId, @userId, @pageId, @parentId, @privateOnly, @ts, @ts)`,
+       @assigneeId, @assignedBy, @teamId, @userId, @pageId, @parentId, @privateOnly, @audience, @ts, @ts)`,
   ).run({
     id,
     workspaceId,
@@ -288,11 +304,12 @@ export function createTask(userId: string, workspaceId: string, input: TaskPatch
     reminderAt: input.reminderAt ?? null,
     assigneeId: input.assigneeId === undefined ? null : input.assigneeId,
     assignedBy: input.assigneeId ? userId : null,
-    teamId: input.teamId ?? null,
+    teamId,
     pageId,
     parentId,
-    // A subtask of a private standalone task is just as private.
-    privateOnly: parentId && !pageId ? privateOwnerOnly(parentId) : 0,
+    audience,
+    // Kept for older servers (rollback): anything narrower than the workspace is private to them.
+    privateOnly: audience === 'workspace' ? 0 : 1,
   });
   if (input.tagIds?.length) setTaskTags(id, workspaceId, input.tagIds);
   const task = getTask(id)!;
@@ -313,6 +330,7 @@ const COLUMNS: Record<keyof TaskPatch, string> = {
   pageId: 'page_id',
   parentId: 'parent_id',
   teamId: 'team_id',
+  audience: 'audience',
   tagIds: '', // task_tags, not a column
 };
 
@@ -380,12 +398,19 @@ export function updateTask(userId: string, id: string, input: TaskPatch): Task {
   const pageAfter = patch.pageId !== undefined ? patch.pageId : task.pageId;
   // Taking a task off its page makes it a workspace task: for members only.
   if (!member && !pageAfter) throw new HttpError(403, 'Only workspace members can take a task off its page');
+  if (patch.audience !== undefined) {
+    // Who sees a standalone task: its creator decides (or a workspace admin).
+    if (pageAfter) throw new HttpError(400, 'A task on a page is seen by whoever can open the page');
+    if (task.createdBy !== userId && !atLeast(roleIn(task.workspaceId, userId), 'admin')) throw new HttpError(403, 'Only the task’s creator can change who sees it');
+    if (patch.audience === 'group' && !(patch.teamId !== undefined ? patch.teamId : task.teamId)) throw new HttpError(400, 'Pick a team for a task only that team can see');
+  }
   if (patch.assigneeId !== undefined) checkAssignee(patch.assigneeId, task.workspaceId, pageAfter ?? null, member);
 
   const ts = now();
   const sets: string[] = [];
   if (patch.pageId) sets.push('private_owner_only = 0');
   else if (patch.parentId && privateOwnerOnly(patch.parentId)) sets.push('private_owner_only = 1');
+  else if (patch.audience !== undefined) sets.push(`private_owner_only = ${patch.audience === 'workspace' ? 0 : 1}`);
   const params: Record<string, unknown> = { id, ts };
   for (const [key, col] of Object.entries(COLUMNS) as [keyof TaskPatch, string][]) {
     if (patch[key] === undefined || key === 'tagIds') continue;
@@ -423,9 +448,9 @@ export function updateTask(userId: string, id: string, input: TaskPatch): Task {
       const occId = newId();
       db.prepare(
         `INSERT INTO tasks (id, workspace_id, title, description, status, priority, due_date, due_time, assignee_id, assigned_by, team_id,
-           created_by, page_id, private_owner_only, occurrence_of, completed_at, completed_by, created_at, updated_at)
+           created_by, page_id, private_owner_only, audience, occurrence_of, completed_at, completed_by, created_at, updated_at)
          SELECT @occId, workspace_id, title, description, 'done', priority, due_date, due_time, assignee_id, assigned_by, team_id,
-           created_by, page_id, private_owner_only, id, @ts, @userId, @ts, @ts FROM tasks WHERE id = @id`,
+           created_by, page_id, private_owner_only, audience, id, @ts, @userId, @ts, @ts FROM tasks WHERE id = @id`,
       ).run({ occId, id, ts, userId });
       db.prepare('INSERT INTO task_tags (task_id, tag_id) SELECT ?, tag_id FROM task_tags WHERE task_id = ?').run(occId, id);
       // Shift the reminder by the same offset relative to the due date.

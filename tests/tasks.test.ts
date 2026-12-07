@@ -119,7 +119,7 @@ test('completing a recurring task keeps it open, rolls it forward and records hi
 
 test('viewers can read tasks but not write them', async () => {
   const { owner, other: viewer, wsId } = await team('viewer');
-  const t = (await create(owner, wsId, { title: 'Owner task' })).data;
+  const t = (await create(owner, wsId, { title: 'Owner task', audience: 'workspace' })).data;
   assert.ok((await list(viewer, wsId)).data.some((x) => x.id === t.id));
   assert.equal((await create(viewer, wsId, { title: 'nope' })).status, 403);
   assert.equal((await app.call('PATCH', `/tasks/${t.id}`, viewer.token, { status: 'done' })).status, 403);
@@ -270,7 +270,7 @@ test('task changes are pushed live to other members; hidden tasks arrive as task
   const sock = listen(other.token);
   await sock.opened;
   try {
-    const t = (await create(owner, wsId, { title: 'Live' })).data;
+    const t = (await create(owner, wsId, { title: 'Live', audience: 'workspace' })).data;
     await sock.waitFor((e) => e.type === 'task' && e.task.id === t.id);
     await app.call('PATCH', `/tasks/${t.id}`, owner.token, { priority: 1 });
     await sock.waitFor((e) => e.type === 'task' && e.task.id === t.id && e.task.priority === 1);
