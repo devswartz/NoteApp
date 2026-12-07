@@ -67,3 +67,5 @@ Prototype build 2026-12-07: rewrite/native with everything merged (ink on every 
 Prototype build 2026-12-07 (offline-first): opens stored notes at once without the network, resumes the sign-in in the background, keeps rotated tokens at once, pages open from the stored copy and are prefetched; TestFlight 1.99.x.
 
 Prototype build 2026-12-07 (Mac fixes): task-line chips work on Mac, iPad and iPhone (flag, due date, assignee open the task sheet on their picker; Add checklist; open), View menu Toggle Sidebar / Ribbon / Full Width, sidebar resize and tree drags on the Mac; TestFlight 1.99.x.
+
+Prototype build 2026-12-07 (iPhone chips): task-line chips work with the keyboard up, answer taps in 44 pt and are drawn larger on iPhone; due date, priority and assignee open one bottom sheet on iPhone (quick choices, calendar, Clear and Done); TestFlight 1.99.x.
