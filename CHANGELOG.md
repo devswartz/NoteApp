@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.18
+
+### Changed
+- **Flow: connections leave from the side facing their target.** Edges leave the side of a card that faces their target, on separate points, with a short perpendicular stub (#211).
+
 ## v1.5.17
 
 ### Changed
