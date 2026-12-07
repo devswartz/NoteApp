@@ -2,6 +2,14 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.14
+
+The first release of the new native Windows app's installer. The web, Mac, Android and App Store apps are unchanged.
+
+### Added
+- **Native Windows installer.** Each release now also builds the new native Windows app (Notivelo-Setup-<version>-x64.exe and -arm64.exe), signed for the updater and listed in `latest.json` as `windows-native-x86_64` / `windows-native-aarch64`, next to the existing desktop app (#201).
+- **Server: Windows push reminders and app links.** The server serves `/.well-known/windows-app-web-link` and can send reminder toasts, with snooze, to the Windows app through WNS. Off until the WNS credentials are set (#198).
+
 ## v1.5.13
 
 ### Added
