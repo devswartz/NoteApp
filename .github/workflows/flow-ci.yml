@@ -1,0 +1,44 @@
+name: Flow CI
+
+# Notivelo Flow's working branch (docs/flow/DESIGN.md). ci.yml runs only on pull requests, main and tags, and its
+# publish job runs on any push, so feat/flow gets this separate workflow instead: the same checks as ci.yml's
+# `check` job, and NOTHING is published or deployed (no packages/deploy permissions, no publish/verify jobs).
+on:
+  push:
+    branches: [feat/flow]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flow-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Copied from ci.yml's `check` job: install, typecheck, unit/integration tests, build.
+  check:
+    name: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+
+      - run: npm run typecheck
+
+      - run: npm test
+
+      - run: npm run build
+
+  # ---------------------------------------------------------------------------
+  # E2E / screenshots (frontend): add the Flow Playwright job here, e.g. `e2e-flow`, modelled on ci.yml's
+  # `e2e-shards` job (Chromium install steps + `npx playwright test tests/e2e/*flow*`). The demo graph can be
+  # seeded over REST with seedFlowDemoViaApi(origin, token, workspaceId) from scripts/flow-seed.ts.
+  # ---------------------------------------------------------------------------

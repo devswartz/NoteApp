@@ -25,6 +25,7 @@ This is the fixed interface between the code in this repo and the homelab that r
 | `NODE_ENV` | yes | `production` |
 | `PUBLIC_URL` | yes | `https://app.notiveloapp.com` (staging: `https://staging.notiveloapp.com`) |
 | `REDIRECT_HOSTS` | no | Old host names of this server, comma-separated (no scheme). A browser page load (GET/HEAD of an app page) arriving on one gets a `301` to the same path on `PUBLIC_URL`; `/api`, the WebSockets, `/uploads`, `/mcp`, `/oauth`, `/.well-known` and static files keep working there, for app builds that still call the old host. Use after a domain move (`docs/DOMAIN_MOVE.md`). |
+| `FLOW_HOST` | no | Host name for Notivelo Flow (e.g. `flow.notiveloapp.com`; no scheme). A browser page load arriving on it gets a `302` to `PUBLIC_URL/flow/<path>` (Flow is the `/flow` route of the web app, so sign-in is shared); `/api`, the WebSockets, `/mcp` and static files keep working there. Unset = no redirect (`/flow` works on the app host regardless). Needs a tunnel ingress for the host pointing at the same service as the app host, Access off (`server/flowHost.ts`, `docs/flow/DESIGN.md` §8). |
 | `DATA_DIR` | no | default `/data` |
 | `JWT_SECRET` | yes | 64+ random bytes, different per environment |
 | `SMTP_HOST` | yes for email | `email-smtp.<region>.amazonaws.com` (AWS SES SMTP interface) |
@@ -52,6 +53,7 @@ If email or push settings are missing, the app still starts and logs a warning; 
 ## Hostnames
 - Production: `app.notiveloapp.com`
 - Staging: `staging.notiveloapp.com`
+- Flow (optional, `FLOW_HOST`): `flow.notiveloapp.com` (staging: `flow-staging.notiveloapp.com`), same container as the app host; it only redirects page loads to `/flow`.
 - Both go through a Cloudflare Tunnel. **The app's port must not be reachable any other way** (bind it to localhost or the Docker network, or publish it only to the cloudflared host behind a host firewall; never open to the LAN or internet), because rate limiting trusts `CF-Connecting-IP` when `TRUST_PROXY_HEADER=cf`.
 - **Cloudflare Access must be off**, because the desktop and mobile apps call the API directly; the app does its own auth.
 
