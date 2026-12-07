@@ -273,7 +273,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         if (IsLocalPage(id)) { _state = PageState.Offline; _stateMessage = OfflineRules.LocalPageText; Raise(); return; }
         var gen = ++_gen;
         var listener = new Listener(this, gen);
-        _pageOffline = false; _seeded = false; _wantSeed = false;
+        _pageOffline = false;
         try
         {
             // beside the call queue: opening does not wait on the network (the page connects by itself), so a sync or a slow call never holds it up
@@ -281,7 +281,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
             if (gen != _gen || _disposed) { CloseInBackground(live); return; }
             _live = live;
             StartPresence(live, gen);
-            if (_wantSeed) OpenOffline(live, gen);
+            ShowStored(live, gen);   // the stored copy at once (the core seeded the page with it)
             // Synced may have been heard before this hop (an empty page sends no change).
             if (_info is null && _state == PageState.Live) { _info = await Task.Run(() => live.Info()); Raise(); }
         }
@@ -313,8 +313,6 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
 
     /// <summary>The open page is not connected (it keeps reconnecting by itself); edits stay on this device until it is.</summary>
     private bool _pageOffline;
-    /// <summary>The stored copy was put into the page this time (offline open); wanted before the live page was handed back.</summary>
-    private bool _seeded, _wantSeed;
 
     private void Heard(N.LiveStatus status, int gen)
     {
@@ -333,8 +331,8 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
             {
                 var was = IsOffline;
                 _pageOffline = true;
-                // never in sync this time: show (and edit) the copy stored on this device
-                if (_state != PageState.Live) { if (_live is { } live) OpenOffline(live, gen); else _wantSeed = true; }
+                // never in sync this time: show (and edit) the copy stored on this device, or say there is none
+                if (_state != PageState.Live && _live is { } live) ShowStored(live, gen);   // before the open returned: StartOpen shows it
                 if (was != IsOffline) Raise();
                 break;
             }
@@ -350,18 +348,21 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         }
     }
 
-    /// <summary>Offline open: put the stored copy into the live page (nothing new for the server when it reconnects: it has those changes) and let it be edited.
-    /// A page never stored here and with no queued edits can't be shown.</summary>
-    private async void OpenOffline(N.LivePage live, int gen)
+    /// <summary>Show the page from the copy stored on this device at once (also offline), editable: the core starts the live page from that copy (not queued,
+    /// not sent as an edit) and keeps it saved as it changes, so the app only decides when to show it. Without a stored copy or queued edits the page waits for
+    /// its first sync; once the connection is known to be down (<see cref="_pageOffline"/>) it says the page isn't on this device.</summary>
+    private async void ShowStored(N.LivePage live, int gen)
     {
-        if (_seeded || _openId is not { } id) return;
-        _seeded = true;
+        if (_openId is not { } id || _state == PageState.Live) return;
         try
         {
-            var (doc, unsent) = await Task.Run(() => (_session.Core.CachedPageDocument(id), live.UnsentUpdates()));
+            var (stored, unsent) = await Task.Run(() => (_session.Core.CachedPageDocument(id) is not null, live.UnsentUpdates()));
             if (gen != _gen || _disposed || _state == PageState.Live) return;
-            if (doc is null && unsent == 0) { _state = PageState.Offline; _stateMessage = OfflineRules.NotOnDeviceText; Raise(); return; }
-            if (doc is not null) await Task.Run(() => live.ApplyUpdate(doc));
+            if (!stored && unsent == 0)
+            {
+                if (_pageOffline) { _state = PageState.Offline; _stateMessage = OfflineRules.NotOnDeviceText; Raise(); }
+                return;
+            }
             var info = await Task.Run(() => live.Info());
             if (gen != _gen || _disposed || _state == PageState.Live) return;
             _info = info; _state = PageState.Live; _stateMessage = null;
@@ -370,7 +371,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         catch (Exception e)
         {
             if (gen != _gen || _disposed || _state == PageState.Live) return;
-            _state = PageState.Offline; _stateMessage = ErrorText.Message(e); Raise();
+            if (_pageOffline) { _state = PageState.Offline; _stateMessage = ErrorText.Message(e); Raise(); }
         }
     }
 
@@ -384,7 +385,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
     {
         if (gen != _gen || _disposed) return;
         _info = page;
-        // Live comes with Synced (OpenLivePage reports it after the first sync) or, offline, once the stored copy is in (OpenOffline): a change heard
+        // Live comes with Synced (OpenLivePage reports it after the first sync) or once the stored copy is shown (ShowStored): a change heard
         // before either (queued edits put back at open) must not make the page editable without its stored copy
         Raise();
     }

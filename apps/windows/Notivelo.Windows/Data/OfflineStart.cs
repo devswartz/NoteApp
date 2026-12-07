@@ -38,6 +38,15 @@ internal static class OfflineStart
     /// <summary>The wait before the next try to restore the session: 5, 10, 20, 40 seconds, then a minute.</summary>
     public static TimeSpan RetryDelay(int attempt) => TimeSpan.FromSeconds(Math.Min(60, 5 * Math.Pow(2, Math.Clamp(attempt, 0, 6))));
 
+    /// <summary>The sign-in card's sentence when a kept sign-in could not be resumed and nothing is stored to open instead (the kept token stays; "Try again").</summary>
+    public static string ResumeProblem(N.ResumeOutcome outcome) => outcome switch
+    {
+        N.ResumeOutcome.Failed { Message.Length: > 0 } f => f.Message,
+        N.ResumeOutcome.Failed { Status: { } status } => $"The server answered {status}. Try again.",
+        N.ResumeOutcome.Failed => "Couldn't sign in. Try again.",
+        _ => "Can't reach the server. Check your connection and try again.",
+    };
+
     /// <summary>What a failed background try means: a rejected token (<c>ErrorText.TokenRejected</c>: the core's SignedOut only) ends the session (sign in again);
     /// anything else (still no network, a timeout, a server or proxy error) keeps the kept sign-in and tries again.</summary>
     public static bool GiveUp(bool tokenRejected) => tokenRejected;

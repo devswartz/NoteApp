@@ -20,7 +20,7 @@ internal sealed class AppSession
     private readonly DispatcherQueue _ui = DispatcherQueue.GetForCurrentThread();
     private readonly SemaphoreSlim _gate = new(1, 1);
     private N.Core _core;
-    private string? _savedToken;
+    private volatile string? _savedToken;
 
     public string ServerUrl { get; private set; }
     public bool ServerFixedByEnv { get; }
@@ -29,7 +29,8 @@ internal sealed class AppSession
     public bool Busy { get; private set; }
     /// <summary>A kept sign-in that could not be resumed (offline, say): the sign-in screen offers to try again.</summary>
     public bool CanRetryRestore { get; private set; }
-    /// <summary>The shell was opened from the data stored on this device because the server could not be reached: the session is not confirmed yet and is tried again in the background.</summary>
+    /// <summary>The shell was opened from the data stored on this device (<c>ResumeOffline</c>) and the server has not confirmed the session yet: it is checked in the
+    /// background (<see cref="KeepTryingAsync"/>).</summary>
     public bool Unconfirmed { get; private set; }
     public N.User? User { get; private set; }
     public CoreNotesSource? Source { get; private set; }
@@ -45,7 +46,11 @@ internal sealed class AppSession
         var env = Environment.GetEnvironmentVariable("NOTIVELO_SERVER")?.Trim().TrimEnd('/');
         ServerFixedByEnv = !string.IsNullOrEmpty(env);
         ServerUrl = ServerFixedByEnv ? env! : AppSettings.Staging ? Staging : Production;
-        _core = MakeCore(ServerUrl);
+        _core = NewCore(ServerUrl);
+        if (!preview)
+        {
+            try { global::Windows.Networking.Connectivity.NetworkInformation.NetworkStatusChanged += _ => Post(OnNetworkChanged); } catch (Exception) { }
+        }
     }
 
     public bool IsProduction => ServerUrl == Production;
@@ -64,14 +69,69 @@ internal sealed class AppSession
         catch { return new N.Core(url); }
     }
 
+    /// <summary>A core for <paramref name="url"/> that keeps every rotated refresh token in the Credential Locker the moment it rotates (<see cref="TokenKeeper"/>)
+    /// and knows whether the device has a network path.</summary>
+    private N.Core NewCore(string url)
+    {
+        var core = MakeCore(url);
+        if (Preview) return core;
+        var keeper = new TokenKeeper(this, url);
+        try { core.SetTokenListener(keeper); } catch (Exception) { }
+        keeper.Core = core;
+        try { core.SetNetworkReachable(Reachable()); } catch (Exception) { }
+        return core;
+    }
+
+    /// <summary>Hears every new refresh token (sign-in, restore, any refresh, also a live page's on its own thread) and writes it to the Credential Locker at once,
+    /// so a token the server has rotated is never lost if the app is closed or killed before the next call. Runs on the refreshing thread: only the locker,
+    /// never the core. Only for the session's current core (a core left behind by a sign-out or a server switch writes nothing).</summary>
+    private sealed class TokenKeeper : N.TokenListener
+    {
+        private readonly AppSession _session;
+        private readonly string _server;
+        public volatile N.Core? Core;
+        public TokenKeeper(AppSession session, string server) { _session = session; _server = server; }
+
+        public void OnTokenRotated(string refreshToken)
+        {
+            if (Core is not { } core || !ReferenceEquals(core, _session._core) || string.IsNullOrEmpty(refreshToken)) return;
+            CredentialStore.Write(_server, refreshToken);
+            _session._savedToken = refreshToken;
+        }
+    }
+
+    /// <summary>Whether Windows reports a connection that may reach the internet (none or local-only: no). A captive portal counts as reachable (the core's short
+    /// timeouts handle it).</summary>
+    private static bool Reachable()
+    {
+        try
+        {
+            var profile = global::Windows.Networking.Connectivity.NetworkInformation.GetInternetConnectionProfile();
+            var level = profile?.GetNetworkConnectivityLevel();
+            return level is global::Windows.Networking.Connectivity.NetworkConnectivityLevel.InternetAccess
+                or global::Windows.Networking.Connectivity.NetworkConnectivityLevel.ConstrainedInternetAccess;
+        }
+        catch (Exception) { return true; }
+    }
+
+    /// <summary>The device's network changed: tell the core (no path: one short try per request, page opens never wait on the server), and when it is back,
+    /// check the session at once.</summary>
+    private void OnNetworkChanged()
+    {
+        var reachable = Reachable();
+        var core = _core;
+        _ = Task.Run(() => { try { core.SetNetworkReachable(reachable); } catch (Exception) { } });
+        if (reachable) RetryRestoreNow();
+    }
+
     private void Raise() => Changed?.Invoke();
 
     // ---- sign-in ----------------------------------------------------------------------------------------------
 
-    /// <summary>Resume the sign-in kept for this server, if any. Local first: when this device holds the signed-in user (or stored workspaces), the shell opens
-    /// at once from the store and the session is restored in the background (<see cref="KeepTryingAsync"/>); the "Signing in…" card is shown only when nothing is
-    /// stored. Only <see cref="N.CoreException.SignedOut"/> (the server refused the refresh token) forgets the kept sign-in; a network error, a timeout or any other
-    /// status keeps it and tries again.</summary>
+    /// <summary>Resume the sign-in kept for this server, if any. Local first: when this device holds the signed-in user (or stored workspaces), the core takes the
+    /// kept token and user without the network (<c>ResumeOffline</c>) and the shell opens from the store AT ONCE; the server checks the session in the background
+    /// (<see cref="KeepTryingAsync"/>, <c>ResumeSession</c>). The "Signing in…" card shows only when nothing is stored. Only <c>ResumeOutcome.SignedOut</c> (the
+    /// server rejected the refresh token) forgets the kept sign-in; offline, a timeout, a 5xx or a proxy's 403 keep it and try again.</summary>
     public async void Restore()
     {
         var token = CredentialStore.Read(ServerUrl);
@@ -83,80 +143,68 @@ internal sealed class AppSession
         if (core != _core) return;
         if (OfflineStart.OpenFromStore(cached, OfflineStart.Decode(AppSettings.LastUser(ServerUrl))) is { } user)
         {
-            // the restore hands the kept token to the core before it goes to the network; started first, so the core holds the token (live pages then refresh
-            // it themselves, and offline they reconnect instead of ending as signed out) before the shell asks for anything
-            var first = Task.Run(() => core.RestoreSession(token));
-            for (var i = 0; i < 50 && !first.IsCompleted && core.RefreshToken() is null; i++) await Task.Delay(10);
+            try { await Task.Run(() => core.ResumeOffline(token, user)); } catch (Exception) { }
             if (core != _core) return;
+            _savedToken = token;
             User = user; CanRetryRestore = false; Unconfirmed = true;
             Phase = SessionPhase.SignedIn;
             Source = new CoreNotesSource(this, user);
             Raise();
             Source.Start();
-            _ = KeepTryingAsync(core, first);
+            _ = KeepTryingAsync(core);
             return;
         }
         Phase = SessionPhase.Restoring; Raise();
-        try
+        var outcome = await Task.Run(() => core.ResumeSession(token));
+        if (core != _core) return;
+        switch (outcome)
         {
-            var (signedIn, latest) = await RunAsync(core, c => (c.RestoreSession(token), c.RefreshToken()));
-            if (core != _core) return;
-            DidSignIn(signedIn.User, latest ?? signedIn.RefreshToken);
-        }
-        catch (Exception e)
-        {
-            if (core != _core) return;
-            Phase = SessionPhase.SignedOut;
-            if (ErrorText.TokenRejected(e))
-            {
+            case N.ResumeOutcome.Restored r:
+                DidSignIn(r.SignedIn.User, core.RefreshToken() ?? r.SignedIn.RefreshToken);
+                break;
+            case N.ResumeOutcome.SignedOut:
+                Phase = SessionPhase.SignedOut;
                 CredentialStore.Delete(ServerUrl); AppSettings.ClearLastUser(ServerUrl); CanRetryRestore = false; Error = "You were signed out. Sign in again.";
-            }
-            else { CanRetryRestore = true; Error = ErrorText.Message(e); }
-            Raise();
+                Raise();
+                break;
+            default:
+                Phase = SessionPhase.SignedOut; CanRetryRestore = true; Error = OfflineStart.ResumeProblem(outcome);
+                Raise();
+                break;
         }
     }
 
     private TaskCompletionSource _wake = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-    /// <summary>Try the background restore now (the network came back, the window came to the front, "Sync now"): wakes <see cref="KeepTryingAsync"/> from its wait.</summary>
+    /// <summary>Check the session now (the network came back, the window came to the front, "Sync now"): wakes <see cref="KeepTryingAsync"/> from its wait.</summary>
     public void RetryRestoreNow() { if (Unconfirmed) _wake.TrySetResult(); }
 
-    /// <summary>Opened from the store: restore the kept sign-in until it works (then the shell goes live) or the server rejects it (then back to the sign-in screen).
-    /// Runs beside the call queue (not on it), so stored pages open while a slow network stalls the restore. Each try uses the token the core holds now (a live
-    /// page may have rotated it meanwhile; the kept copy would then be a reused token), falling back to the kept one.</summary>
-    private async Task KeepTryingAsync(N.Core core, Task<N.SignedIn> first)
+    /// <summary>Opened from the store: check the kept sign-in with the server (<c>ResumeSession</c>, which never throws and uses the newest token the core holds)
+    /// until it is restored (the shell goes live) or rejected (<c>SignedOut</c>: back to the sign-in screen). Offline or any other answer: wait (5 s up to a minute,
+    /// or until <see cref="RetryRestoreNow"/>) and try again. Runs beside the call queue, so stored pages open while a slow network stalls it.</summary>
+    private async Task KeepTryingAsync(N.Core core)
     {
-        var attempt = first;
         for (var tries = 0; ; tries++)
         {
-            try
+            var token = core.RefreshToken() ?? CredentialStore.Read(ServerUrl);
+            if (token is null) { EndSession(null); return; }
+            _wake = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            var outcome = await Task.Run(() => core.ResumeSession(token));
+            if (core != _core || Phase != SessionPhase.SignedIn || !Unconfirmed) return;
+            if (outcome is N.ResumeOutcome.Restored r)
             {
-                var signedIn = await attempt;
-                if (core != _core || Phase != SessionPhase.SignedIn || !Unconfirmed) return;
-                var latest = await Task.Run(() => core.RefreshToken());
-                if (core != _core || !Unconfirmed) return;
                 Unconfirmed = false;
-                DidSignIn(signedIn.User, latest ?? signedIn.RefreshToken);
-                if (Source is not null && signedIn.User.EmailVerified)
+                DidSignIn(r.SignedIn.User, core.RefreshToken() ?? r.SignedIn.RefreshToken);
+                if (Source is not null && r.SignedIn.User.EmailVerified)
                 {
                     Source.GoLive();
                     _ = PushRegistration.RegisterAsync(this);
                 }
                 return;
             }
-            catch (Exception e)
-            {
-                if (core != _core || Phase != SessionPhase.SignedIn || !Unconfirmed) return;
-                if (OfflineStart.GiveUp(ErrorText.TokenRejected(e))) { CredentialStore.Delete(ServerUrl); AppSettings.ClearLastUser(ServerUrl); EndSession("You were signed out. Sign in again."); return; }
-                // still offline (or a server/proxy error): keep what the core holds now, so a rotation by a live page is not lost
-                Store(core.RefreshToken());
-            }
-            _wake = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            if (OfflineStart.GiveUp(outcome is N.ResumeOutcome.SignedOut)) { CredentialStore.Delete(ServerUrl); AppSettings.ClearLastUser(ServerUrl); EndSession("You were signed out. Sign in again."); return; }
             await Task.WhenAny(Task.Delay(OfflineStart.RetryDelay(tries)), _wake.Task);
             if (core != _core || Phase != SessionPhase.SignedIn || !Unconfirmed) return;
-            var token = core.RefreshToken() ?? CredentialStore.Read(ServerUrl);
-            if (token is null) { EndSession(null); return; }
-            attempt = Task.Run(() => core.RestoreSession(token));
         }
     }
 
@@ -274,7 +322,7 @@ internal sealed class AppSession
         var staging = IsProduction;
         AppSettings.Staging = staging;
         ServerUrl = staging ? Staging : Production;
-        _core = MakeCore(ServerUrl);
+        _core = NewCore(ServerUrl);
         Error = null;
         Restore();
         Raise();
@@ -299,7 +347,7 @@ internal sealed class AppSession
     {
         Source?.Dispose();
         Source = null; User = null; _savedToken = null; Busy = false; CanRetryRestore = false; Unconfirmed = false;
-        _core = MakeCore(ServerUrl);
+        _core = NewCore(ServerUrl);
         Error = message; Phase = SessionPhase.SignedOut;
         Raise();
     }
