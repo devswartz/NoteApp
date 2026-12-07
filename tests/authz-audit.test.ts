@@ -251,6 +251,20 @@ const ROWS: Row[] = [
   // Unified workspaces (migration 029): owners and admins list every notebook's name, creator and grants, never content.
   { method: 'GET', route: '/workspaces/:id/notebooks/all', path: (f) => `/workspaces/${f.ws}/notebooks/all`, expect: ADMIN },
   { method: 'POST', route: '/workspaces/:id/notebooks', path: (f) => `/workspaces/${f.ws}/notebooks`, body: () => ({ name: 'New' }), expect: WRITE },
+  // Unified workspaces, phase 2: account-wide calls. Everyone signed in gets their own (the content checks are in
+  // tests/unified-phase2.test.ts); a ?workspace= they are not in is a 404.
+  { method: 'GET', route: '/tree', path: () => '/tree', expect: { stranger: 200, ...READ } },
+  { method: 'GET', route: '/tasks', path: () => '/tasks', expect: { stranger: 200, ...READ } },
+  { method: 'GET', route: '/tasks/completed', path: () => '/tasks/completed', expect: { stranger: 200, ...READ } },
+  { method: 'GET', route: '/search', path: () => '/search?q=page', expect: { stranger: 200, ...READ } },
+  { method: 'GET', route: '/tasks', path: (f) => `/tasks?workspace=${f.ws}`, expect: READ }, // with a workspace filter
+  // Notebook grants: Manage only (the member edits the shared notebook through the workspace grant, without Manage).
+  { method: 'GET', route: '/notebooks/:id/grants', path: (f) => `/notebooks/${f.nb}/grants`, expect: inPrivate(MANAGE) },
+  { method: 'PUT', route: '/notebooks/:id/grants', path: (f) => `/notebooks/${f.nb}/grants`, body: () => ({ grants: [{ principalKind: 'user', principalId: member.user.id, role: 'manage' }] }), expect: inPrivate(MANAGE) },
+  { method: 'POST', route: '/notebooks/:id/grants', path: (f) => `/notebooks/${f.nb}/grants`, body: () => ({ principalKind: 'user', principalId: member.user.id, role: 'manage' }), expect: inPrivate(MANAGE) },
+  { method: 'DELETE', route: '/notebooks/:id/grants/:kind/:principalId', path: (f) => `/notebooks/${f.nb}/grants/user/${owner.user.id}`, expect: inPrivate(MANAGE) },
+  // Take-over: owners and admins, of a notebook nobody can manage (the fixture's have a manager: 409 even for them).
+  { method: 'POST', route: '/notebooks/:id/take-over', path: (f) => `/notebooks/${f.nb}/take-over`, expect: ADMIN },
   // Notivelo Flow (server/flow/service.ts): workspace-wide graphs, viewers read, members write (details: tests/flow.test.ts).
   { method: 'GET', route: '/workspaces/:id/flow/graphs', path: (f) => `/workspaces/${f.ws}/flow/graphs`, expect: READ },
   { method: 'POST', route: '/workspaces/:id/flow/graphs', path: (f) => `/workspaces/${f.ws}/flow/graphs`, body: () => ({ name: 'New graph' }), expect: WRITE },

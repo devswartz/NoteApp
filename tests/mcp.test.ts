@@ -438,12 +438,56 @@ test('create_task and update_task: on a page (live), standalone and as a subtask
   assert.equal(done.title, 'Call the plumber today');
   assert.equal(done.due_date, null);
   assert.match((await call(t, 'update_task', { task_id: onPage.id })).text, /Nothing to change/);
-  assert.equal((await call(t, 'create_task', { title: 'nowhere' })).isError, true);
+  // No page, parent or workspace: the user's default workspace (unified workspaces), private to them.
+  const nowhere = await json(t, 'create_task', { title: 'nowhere' });
+  assert.equal(nowhere.workspace_id, u.wsId);
 
   const feed = (await app.call('GET', `/workspaces/${u.wsId}/activity`, u.token)).data as ActivityItem[];
   assert.ok(feed.some((a) => a.summary === 'added task “Standalone” via Claude'));
   assert.ok(feed.some((a) => a.summary === 'completed “Call the plumber today” via Claude'));
   editor.destroy();
+});
+
+test('unified workspaces: list_sections, list_tasks and create_task work across workspaces; grants apply, nothing leaks', async () => {
+  const alice = await app.signUp('UniAlice');
+  const bob = await app.signUp('UniBob');
+  const work = (await app.call('POST', '/workspaces', alice.token, { name: 'Uni Work' })).data.id as string;
+  await app.call('POST', `/workspaces/${work}/members`, alice.token, { email: bob.user.email, role: 'member' });
+  const shared = (await app.call('POST', `/workspaces/${work}/notebooks`, alice.token, { name: 'Uni Shared', visibility: 'private' })).data as { id: string; sectionId: string };
+  await app.call('POST', `/notebooks/${shared.id}/grants`, alice.token, { principalKind: 'user', principalId: bob.user.id, role: 'edit' });
+  const secret = (await app.call('POST', `/workspaces/${work}/notebooks`, alice.token, { name: 'Uni Secret', visibility: 'private' })).data as { id: string; sectionId: string };
+  await app.call('POST', `/workspaces/${work}/tasks`, alice.token, { title: 'Uni everyone', audience: 'workspace' });
+  await app.call('POST', `/workspaces/${work}/tasks`, alice.token, { title: 'Uni alice only' });
+  await app.call('POST', `/workspaces/${alice.wsId}/tasks`, alice.token, { title: 'Uni alice personal', audience: 'workspace' });
+  await app.call('POST', `/workspaces/${bob.wsId}/tasks`, bob.token, { title: 'Uni bob personal' });
+
+  const tb = tokenFor(bob);
+  const ws = await json(tb, 'list_workspaces');
+  assert.deepEqual(ws.workspaces.filter((w: { default: boolean }) => w.default).map((w: { id: string }) => w.id), [bob.wsId]);
+  const secs = await json(tb, 'list_sections');
+  assert.equal(secs.workspace_id, null);
+  const nbs = secs.notebooks as { id: string; workspace_id: string; workspace_name: string }[];
+  assert.ok(nbs.some((n) => n.id === shared.id && n.workspace_id === work && n.workspace_name === 'Uni Work'), 'the notebook shared with bob, named with its workspace');
+  assert.ok(nbs.some((n) => n.workspace_id === bob.wsId), 'and his personal one');
+  assert.ok(!nbs.some((n) => n.id === secret.id), 'never alice’s private notebook');
+  assert.ok(!nbs.some((n) => n.workspace_id === alice.wsId), 'nothing from a workspace bob is not in');
+  assert.ok((await json(tb, 'list_sections', { workspace_id: work })).notebooks.every((n: { workspace_id: string }) => n.workspace_id === work));
+
+  const titles = async (args: Record<string, unknown> = {}) => ((await json(tb, 'list_tasks', args)).tasks as { title: string }[]).map((x) => x.title);
+  const all = await titles();
+  assert.ok(all.includes('Uni everyone') && all.includes('Uni bob personal'));
+  for (const x of ['Uni alice only', 'Uni alice personal']) assert.ok(!all.includes(x), `bob does not see ${x}`);
+  const inWork = await titles({ workspace_id: work });
+  assert.ok(inWork.includes('Uni everyone') && !inWork.includes('Uni bob personal') && !inWork.includes('Uni alice only'));
+  assert.equal((await call(tb, 'list_tasks', { workspace_id: alice.wsId })).isError, true);
+  assert.equal((await call(tb, 'list_sections', { workspace_id: alice.wsId })).isError, true);
+
+  // create_task without a workspace: bob's default one, private to him.
+  await app.call('PATCH', '/me', bob.token, { defaultWorkspaceId: work });
+  const made = await json(tb, 'create_task', { title: 'Uni default' });
+  assert.equal(made.workspace_id, work);
+  const ta = tokenFor(alice);
+  assert.ok(!((await json(ta, 'list_tasks')).tasks as { title: string }[]).some((x) => x.title === 'Uni default'), 'private to its creator');
 });
 
 test('delete_task and turn_into_note: live in an open editor, notes kept, versioned, attributed', async () => {

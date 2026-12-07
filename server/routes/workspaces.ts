@@ -5,7 +5,7 @@ import { FILES_DIR } from '../config.ts';
 import { db, now } from '../db.ts';
 import { NOTEBOOK_VISIBLE_ANY, TASK_VISIBLE, accessChanged, atLeast, canSharePage, mustAccess, mustManage, notebookAccess, pageAccess, pagePeople, requireRole, roleIn } from '../access.ts';
 import { assertNoLockedPages, assertWorkspaceMayGrow } from '../locks.ts';
-import { adminNotebookList, legacyShareIds, memberLeft, setLegacyShares } from '../grants.ts';
+import { adminNotebookList, applyInviteGrants, legacyShareIds, memberLeft, setLegacyShares } from '../grants.ts';
 import { refreshTasksForNotebook } from '../tree.ts';
 import { publish } from '../events.ts';
 import { rowToTask, unassignOutsiders } from '../tasks.ts';
@@ -36,15 +36,18 @@ const workspaceName = (id: string) => (db.prepare('SELECT name FROM workspaces W
 
 workspaceRoutes.get(
   '/workspaces',
-  h(
-    (req) =>
+  h((req) => {
+    // isDefault (unified workspaces): where new notebooks and standalone tasks land. Old clients ignore it.
+    const def = db.prepare('SELECT default_workspace_id FROM users WHERE id = ?').pluck().get(req.user.id) as string | null;
+    return (
       db
         .prepare(
           `SELECT w.id, w.name, m.role, w.created_at AS createdAt FROM workspaces w
            JOIN workspace_members m ON m.workspace_id = w.id WHERE m.user_id = ? ORDER BY w.created_at`,
         )
-        .all(req.user.id) as Workspace[],
-  ),
+        .all(req.user.id) as Workspace[]
+    ).map((w) => ({ ...w, isDefault: w.id === def }));
+  }),
 );
 
 workspaceRoutes.post(
@@ -120,6 +123,7 @@ workspaceRoutes.post(
     if (!EMAIL_RE.test(email)) throw new HttpError(400, 'Enter a valid email address');
     const role: Role = ROLES.includes(req.body.role) ? req.body.role : 'member';
     if (role === 'owner' && myRole !== 'owner') throw new HttpError(403, 'Only owners can add owners');
+    const grants = inviteGrants(wsId, req.user.id, req.body); // teams and notebooks to give on joining (unified workspaces)
     const base = publicUrl(req.get('origin'));
     const mail = { to: email, workspaceName: workspaceName(wsId), inviterName: userName(req.user.id), role };
     // An account that hasn't confirmed its email can't be added directly (its owner may not own the address):
@@ -127,14 +131,17 @@ workspaceRoutes.post(
     const user = db.prepare('SELECT id FROM users WHERE email = ? AND email_verified_at IS NOT NULL').get(email) as { id: string } | undefined;
     if (user) {
       if (roleIn(wsId, user.id)) throw new HttpError(409, 'That person is already a member');
-      db.prepare('INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)').run(wsId, user.id, role, now());
-      db.prepare('DELETE FROM workspace_invites WHERE workspace_id = ? AND email = ?').run(wsId, email);
+      db.transaction(() => {
+        db.prepare('INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)').run(wsId, user.id, role, now());
+        db.prepare('DELETE FROM workspace_invites WHERE workspace_id = ? AND email = ?').run(wsId, email);
+        applyInviteGrants(wsId, user.id, grants, req.user.id);
+      })();
       publish({ type: 'workspaces' }, { userIds: [user.id] });
       publish({ type: 'members', workspaceId: wsId });
       const r = await sendAddedEmail({ ...mail, link: `${base}/w/${wsId}` });
       return { status: 'added', emailed: r.sent };
     }
-    const token = upsertInvite(wsId, email, role, req.user.id);
+    const token = upsertInvite(wsId, email, role, req.user.id, grants);
     publish({ type: 'members', workspaceId: wsId });
     const inviteUrl = `${base}/invite/${token}`;
     const r = await sendInviteEmail({ ...mail, link: inviteUrl });
@@ -197,13 +204,18 @@ workspaceRoutes.post(
     if (req.user.email.toLowerCase() !== inv.email.toLowerCase())
       throw new HttpError(403, `This invite was sent to ${inv.email}. Sign in with that email address to accept it.`);
     db.transaction(() => {
-      if (!roleIn(inv.workspaceId, req.user.id))
+      if (!roleIn(inv.workspaceId, req.user.id)) {
         db.prepare('INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)').run(
           inv.workspaceId,
           req.user.id,
           inv.role,
           now(),
         );
+        const row = db.prepare('SELECT grants, invited_by FROM workspace_invites WHERE workspace_id = ? AND email = ?').get(inv.workspaceId, inv.email) as
+          | { grants: string | null; invited_by: string }
+          | undefined;
+        applyInviteGrants(inv.workspaceId, req.user.id, row?.grants ?? null, row?.invited_by ?? null); // teams and notebooks the invite named
+      }
       db.prepare('DELETE FROM workspace_invites WHERE workspace_id = ? AND email = ?').run(inv.workspaceId, inv.email);
     })();
     publish({ type: 'workspaces' }, { userIds: [req.user.id] });
@@ -211,6 +223,31 @@ workspaceRoutes.post(
     return { workspaceId: inv.workspaceId };
   }),
 );
+
+/**
+ * Unified workspaces: an invite (or a direct add) may name teams to join and notebooks to give, e.g. "join Work, in
+ * team Machine shop, with notebook Jobs". Body: `teamIds?: string[]`, `notebooks?: [{ id, role }]`. Teams must be the
+ * workspace's; each notebook must be one the inviter manages and that holds no locked page. Returns the JSON stored in
+ * workspace_invites.grants, or null when the body names nothing.
+ */
+function inviteGrants(wsId: string, userId: string, body: Record<string, unknown>): string | null {
+  const teamIds = body.teamIds ?? [];
+  const notebooks = body.notebooks ?? [];
+  if (!Array.isArray(teamIds) || teamIds.length > 100 || teamIds.some((t) => typeof t !== 'string')) throw new HttpError(400, 'teamIds must be a list of team ids');
+  if (!Array.isArray(notebooks) || notebooks.length > 200) throw new HttpError(400, 'notebooks must be a list of { id, role }');
+  for (const t of teamIds as string[])
+    if (!db.prepare('SELECT 1 FROM teams WHERE id = ? AND workspace_id = ?').get(t, wsId)) throw new HttpError(400, 'That team is not in this workspace');
+  const nbs = (notebooks as unknown[]).map((raw) => {
+    const n = raw as { id?: unknown; role?: unknown } | null;
+    if (!n || typeof n.id !== 'string' || !['view', 'edit', 'manage'].includes(n.role as string)) throw new HttpError(400, 'notebooks must be a list of { id, role }');
+    const a = notebookAccess(n.id, userId);
+    if (!a || a.workspaceId !== wsId) throw new HttpError(400, 'That notebook is not in this workspace');
+    if (!a.manage) throw new HttpError(403, 'You can only give notebooks you manage');
+    assertNoLockedPages(n.id);
+    return { id: n.id, role: n.role as 'view' | 'edit' | 'manage' };
+  });
+  return teamIds.length || nbs.length ? JSON.stringify({ teamIds, notebooks: nbs }) : null;
+}
 
 function ownerCount(wsId: string) {
   return (db.prepare("SELECT COUNT(*) AS n FROM workspace_members WHERE workspace_id = ? AND role = 'owner'").get(wsId) as { n: number }).n;

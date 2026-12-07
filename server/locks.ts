@@ -289,7 +289,7 @@ export function pagePrivateTo(pageId: string, userId: string): boolean {
 }
 
 /** Locked pages in a notebook (Trash included): who locked each. */
-function lockersIn(notebookId: string): string[] {
+export function lockersIn(notebookId: string): string[] {
   return (
     db
       .prepare('SELECT DISTINCT p.locked_by FROM pages p JOIN sections s ON s.id = p.section_id WHERE s.notebook_id = ? AND p.locked_by IS NOT NULL')

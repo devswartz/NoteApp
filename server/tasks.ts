@@ -105,6 +105,36 @@ export function listCompleted(workspaceId: string, userId: string, before: strin
   return rows.map((r) => rowToTask(r));
 }
 
+// ── Unified workspaces (phase 2): one task list across workspaces ──
+
+/** listTasks over several workspaces (callers pass only workspaces the user is a member of). */
+export function listTasksIn(workspaceIds: string[], userId: string): Task[] {
+  if (!workspaceIds.length) return [];
+  const rows = db
+    .prepare(
+      `SELECT * FROM tasks t WHERE t.workspace_id IN (SELECT value FROM json_each(@ws)) AND ${TASK_VISIBLE}
+       AND (t.status = 'open' OR t.completed_at > @since)
+       ORDER BY t.created_at`,
+    )
+    .all({ ws: JSON.stringify(workspaceIds), userId, since: new Date(Date.now() - 30 * 864e5).toISOString() }) as TaskRow[];
+  const tags = new Map<string, string[]>();
+  for (const w of workspaceIds) for (const [k, v] of workspaceTaskTags(w)) tags.set(k, v);
+  return rows.map((r) => rowToTask(r, tags.get(r.id) ?? []));
+}
+
+/** listCompleted over several workspaces. */
+export function listCompletedIn(workspaceIds: string[], userId: string, before: string | null, limit = 100): Task[] {
+  if (!workspaceIds.length) return [];
+  const rows = db
+    .prepare(
+      `SELECT * FROM tasks t WHERE t.workspace_id IN (SELECT value FROM json_each(@ws)) AND t.status = 'done' AND ${TASK_VISIBLE}
+       AND (@before IS NULL OR t.completed_at < @before)
+       ORDER BY t.completed_at DESC LIMIT @limit`,
+    )
+    .all({ ws: JSON.stringify(workspaceIds), userId, before, limit }) as TaskRow[];
+  return rows.map((r) => rowToTask(r));
+}
+
 function validate(p: TaskPatch, workspaceId: string) {
   if (p.title !== undefined && (typeof p.title !== 'string' || p.title.length > 1000)) throw new HttpError(400, 'Invalid title');
   if (p.description !== undefined && (typeof p.description !== 'string' || p.description.length > 50_000))
