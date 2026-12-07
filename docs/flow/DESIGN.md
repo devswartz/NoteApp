@@ -215,9 +215,16 @@ position > where this client auto-placed a node before > auto layout (elkjs) for
 saved position and card size, lays out all nodes with elkjs and saves it.
 
 **Overview and focus.**
-- Every real relationship is drawn, as a floating edge: each end sits on the side of its card that faces the other
-  card (computed from the live positions), so stacked cards connect top to bottom and moving a card re-routes the
-  edge. Several relationships between one pair fan out with a small offset. Labels show on hover.
+- Every real relationship is drawn, as a floating edge (src/flow/edgeRoute.ts, computed from the live positions, so
+  moving a card re-routes it). **Sides** come from the real gap between the card edges, not the angle between centres:
+  if the other card lies clearly beside (its near edge past this card's far edge, with room for both stubs, 32 px), the
+  line uses the facing left/right sides; top/bottom only when the cards overlap horizontally (stacked) or are only just
+  beside with one well above the other. **Ends** sit at the middle of the side, or spread along it (≤ 22 px apart,
+  ≥ 12 px from the corners, ordered by where the other card is so they don't cross) when several lines use one side;
+  several relationships between one pair get their own ends and run side by side. Each end leaves (and the arrowhead
+  enters) perpendicular to its side with a 16 px straight stub, then a smooth curve whose control points continue
+  straight out of the stubs. If that curve would run under another card, an orthogonal route with rounded corners
+  through the free space (the one crossing the fewest cards) is drawn instead. Labels show on hover.
 - Focus: selecting a node (or a relationship) shows its relationships with labels (in and out tinted differently) and
   dims the rest. Clicking empty canvas (or Escape) returns to the overview.
 - "Show all connections" draws every relationship with its label.

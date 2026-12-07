@@ -188,6 +188,99 @@ test('Flow: overview, moving cards, selection, filters, editing, circle arrangem
   await shot(page, '08-dark-overview');
 });
 
+// Edge sides (edgeRoute.ts): a stacked column linking to a card on the right leaves by the right sides (not the bottom
+// edges), a card directly below is reached top/bottom, a card to the left by the left side, and two relationships
+// between one pair get their own ends. Every end sits on a side away from the corners and leaves perpendicular to it.
+test('Flow: edges leave by the side facing their target', async ({ page, context, request }) => {
+  test.setTimeout(60_000);
+  const user = await createUser(request, 'Edge Sides');
+  await signInContext(context, user);
+  await context.addInitScript(() => {
+    if (!localStorage.getItem('noteapp.theme')) localStorage.setItem('noteapp.theme', 'light');
+  });
+  const graph = await api<{ id: string }>(request, 'POST', `/workspaces/${user.wsId}/flow/graphs`, user.token, { name: 'Edge sides', description: '' });
+  const n = (ref: string, name: string, type = 'application') => ({ op: 'create_node', ref, node: { name, type, status: 'implemented', description: '' } });
+  const e = (s: string, t: string, type: string, label: string) => ({ op: 'create_edge', edge: { sourceId: s, targetId: t, type, label, status: 'implemented' } });
+  const { refs } = await api<{ refs: Record<string, string> }>(request, 'POST', `/flow/graphs/${graph.id}/batch`, user.token, {
+    ops: [
+      n('$ios', 'iOS'), n('$mac', 'macOS'), n('$win', 'Windows'), n('$android', 'Android'),
+      n('$rust', 'Rust core', 'module'), n('$db', 'Local database', 'database'), n('$web', 'Web app'),
+      e('$ios', '$rust', 'depends_on', 'FFI'), e('$mac', '$rust', 'depends_on', 'FFI'), e('$win', '$rust', 'depends_on', 'FFI'), e('$android', '$rust', 'depends_on', 'FFI'),
+      e('$android', '$db', 'reads', 'reads'), e('$android', '$db', 'writes', 'writes'),
+      e('$mac', '$web', 'communicates_with', 'shares links'),
+    ],
+  });
+  const at = (ref: string, x: number, y: number) => ({ nodeId: refs[ref]!, x, y });
+  await api(request, 'PUT', `/flow/graphs/${graph.id}/arrange`, user.token, {
+    positions: [at('$ios', 0, 0), at('$mac', 0, 112), at('$win', 0, 224), at('$android', 0, 336), at('$rust', 420, 250), at('$db', 0, 560), at('$web', -460, 112)],
+  });
+  await page.goto(`/flow/g/${graph.id}`);
+  await expect(page.getByTestId('flow-node')).toHaveCount(7);
+  await expect(page.locator('.react-flow__edge')).toHaveCount(7);
+  await page.waitForTimeout(800); // the fit-to-view animation
+
+  // Each edge's two ends on screen: which card and side they sit on, how far from that side's corners, and whether
+  // the first/last few px run straight out of the side.
+  type End = { card: string; side: string; corner: number; perpendicular: boolean; x: number; y: number };
+  const ends = await page.evaluate(() => {
+    const cards = [...document.querySelectorAll<HTMLElement>('[data-testid="flow-node"]')].map((el) => ({ name: el.dataset.nodeName!, r: el.getBoundingClientRect() }));
+    const screen = (p: SVGGeometryElement, len: number) => {
+      const q = p.getPointAtLength(len);
+      const m = p.getScreenCTM()!;
+      return { x: m.a * q.x + m.c * q.y + m.e, y: m.b * q.x + m.d * q.y + m.f };
+    };
+    const endAt = (pt: { x: number; y: number }, next: { x: number; y: number }) => {
+      for (const { name, r } of cards) {
+        const d = { left: Math.abs(pt.x - r.left), right: Math.abs(pt.x - r.right), top: Math.abs(pt.y - r.top), bottom: Math.abs(pt.y - r.bottom) };
+        const inX = pt.x >= r.left - 2 && pt.x <= r.right + 2;
+        const inY = pt.y >= r.top - 2 && pt.y <= r.bottom + 2;
+        const side = d.left < 2 && inY ? 'left' : d.right < 2 && inY ? 'right' : d.top < 2 && inX ? 'top' : d.bottom < 2 && inX ? 'bottom' : null;
+        if (!side) continue;
+        const corner = side === 'left' || side === 'right' ? Math.min(pt.y - r.top, r.bottom - pt.y) : Math.min(pt.x - r.left, r.right - pt.x);
+        const dx = next.x - pt.x;
+        const dy = next.y - pt.y;
+        const perpendicular =
+          side === 'left' ? dx < 0 && Math.abs(dy) < 0.5 : side === 'right' ? dx > 0 && Math.abs(dy) < 0.5 : side === 'top' ? dy < 0 && Math.abs(dx) < 0.5 : dy > 0 && Math.abs(dx) < 0.5;
+        return { card: name, side, corner, perpendicular, x: pt.x, y: pt.y };
+      }
+      return null;
+    };
+    const out: Record<string, { s: End | null; t: End | null }> = {};
+    document.querySelectorAll<SVGGElement>('.react-flow__edge').forEach((g) => {
+      const p = g.querySelector<SVGGeometryElement>('path.react-flow__edge-path')!;
+      const len = p.getTotalLength();
+      out[g.dataset.id!] = { s: endAt(screen(p, 0), screen(p, 8)), t: endAt(screen(p, len), screen(p, len - 8)) };
+    });
+    return out;
+  });
+  const g = await api<{ edges: { id: string; sourceId: string; targetId: string; label: string }[] }>(request, 'GET', `/flow/graphs/${graph.id}`, user.token);
+  const name = Object.fromEntries(Object.entries(refs).map(([r, id]) => [id, { $ios: 'iOS', $mac: 'macOS', $win: 'Windows', $android: 'Android', $rust: 'Rust core', $db: 'Local database', $web: 'Web app' }[r]!]));
+  const sidesOf = (from: string, to: string) => g.edges.filter((x) => name[x.sourceId] === from && name[x.targetId] === to).map((x) => ends[x.id]!);
+  for (const x of g.edges) {
+    const { s, t } = ends[x.id]!;
+    expect(s?.card, `start of ${x.label}`).toBe(name[x.sourceId]);
+    expect(t?.card, `end of ${x.label}`).toBe(name[x.targetId]);
+    expect(s!.corner, `start of ${x.label} keeps off the corners`).toBeGreaterThan(8);
+    expect(t!.corner, `end of ${x.label} keeps off the corners`).toBeGreaterThan(8);
+    expect(s!.perpendicular && t!.perpendicular, `${x.label} leaves and enters square to the side`).toBe(true);
+  }
+  // The stacked column to the right (Rust core to the right and a little below): right side out, left side in, four separate points on Rust core.
+  const col = ['iOS', 'macOS', 'Windows', 'Android'].flatMap((c) => sidesOf(c, 'Rust core'));
+  expect(col.map((x) => `${x.s!.side}>${x.t!.side}`)).toEqual(Array(4).fill('right>left'));
+  expect(new Set(col.map((x) => Math.round(x.t!.y))).size).toBe(4);
+  // Directly below (two relationships): bottom out, top in, each with its own ends.
+  const down = sidesOf('Android', 'Local database');
+  expect(down.map((x) => `${x.s!.side}>${x.t!.side}`)).toEqual(['bottom>top', 'bottom>top']);
+  expect(Math.abs(down[0]!.s!.x - down[1]!.s!.x)).toBeGreaterThan(6);
+  expect(Math.abs(down[0]!.t!.x - down[1]!.t!.x)).toBeGreaterThan(6);
+  // To the left: left side out, right side in.
+  expect(sidesOf('macOS', 'Web app').map((x) => `${x.s!.side}>${x.t!.side}`)).toEqual(['left>right']);
+
+  await page.getByRole('button', { name: 'Show all connections' }).click();
+  await page.waitForTimeout(600);
+  await shot(page, '14-edge-sides');
+});
+
 test('Flow: signing in returns to the requested /flow page', async ({ page, request }) => {
   const user = await createUser(request, 'Ret Urn');
   await page.goto('/flow');
