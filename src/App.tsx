@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
-import { BrowserRouter, Navigate, Route, Routes, useParams } from 'react-router-dom';
+import { lazy, Suspense, useEffect, useState } from 'react';
+import { BrowserRouter, Navigate, Route, Routes, useLocation, useParams } from 'react-router-dom';
 import { bootstrap, errorToast, loadWorkspaces, markEmailUnverified, signOut, useStore } from './store.ts';
 import { fileUrl, post, setEmailUnverifiedHandler, setUnauthorizedHandler } from './api.ts';
 import { CheckEmail } from './pages/CheckEmail.tsx';
@@ -21,6 +21,11 @@ import { Button, useIsMobile } from './components/ui.tsx';
 import { DialogHost, promptDialog } from './components/shell/dialogs.tsx';
 import { platform } from './platform/index.ts';
 import { startLockWatch } from './lib/lockedNotes.ts';
+import { hasPendingInvite } from './components/sharing/InvitePage.tsx';
+import { hasPendingOAuth } from './pages/OAuthConsent.tsx';
+
+// Notivelo Flow (docs/flow/DESIGN.md) is its own chunk: React Flow and elkjs never load with the notes.
+const FlowApp = lazy(() => import('./flow/FlowApp.tsx'));
 
 export function App() {
   const [ready, setReady] = useState(false);
@@ -58,7 +63,7 @@ export function App() {
   return (
     <BrowserRouter>
       <Routes>
-        <Route path="/login" element={user ? <Navigate to="/" replace /> : <Login />} />
+        <Route path="/login" element={user ? <AfterLogin /> : <Login />} />
         <Route path="/invite/:token" element={<InvitePage />} />
         <Route path="/privacy" element={<LegalPage doc="privacy" />} />
         <Route path="/terms" element={<LegalPage doc="terms" />} />
@@ -70,6 +75,16 @@ export function App() {
           <>
             <Route path="/" element={<Home />} />
             <Route path="/shared/:pageId" element={<SharedPageRedirect />} />
+            <Route
+              path="/flow/*"
+              element={
+                <RouteBoundary>
+                  <Suspense fallback={<div className="splash" />}>
+                    <FlowApp />
+                  </Suspense>
+                </RouteBoundary>
+              }
+            />
             <Route path="/open-file/:name" element={<OpenFile />} />
             <Route path="/w/:wsId" element={<AppShell />}>
               <Route index element={<WorkspaceIndex />} />
@@ -81,7 +96,7 @@ export function App() {
             <Route path="*" element={<Navigate to="/" replace />} />
           </>
         ) : (
-          <Route path="*" element={<Navigate to="/login" replace />} />
+          <Route path="*" element={<ToLogin />} />
         )}
       </Routes>
       <Toasts />
@@ -90,6 +105,19 @@ export function App() {
       {user && <ShareDialogHost />}
     </BrowserRouter>
   );
+}
+
+/** Signed out on a page that needs an account (e.g. /flow): sign in, then come back to it. */
+function ToLogin() {
+  const loc = useLocation();
+  return <Navigate to="/login" replace state={{ from: `${loc.pathname}${loc.search}${loc.hash}` }} />;
+}
+
+/** The sign-in page once signed in: back to the page that asked for it (a plain in-app path), else home. */
+function AfterLogin() {
+  const from = (useLocation().state as { from?: unknown } | null)?.from;
+  const ok = typeof from === 'string' && /^\/(?!\/|login)/.test(from) && !hasPendingInvite() && !hasPendingOAuth();
+  return <Navigate to={ok ? (from as string) : '/'} replace />;
 }
 
 /** Signed in with no workspace (the only one was deleted): without a way to make one this is a dead end. */

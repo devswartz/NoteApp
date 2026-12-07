@@ -30,6 +30,13 @@ function debounce(key: string, fn: () => void, ms = 250) {
   debounced.set(key, setTimeout(fn, ms));
 }
 
+/** Notivelo Flow (src/flow/events.ts) listens here; Flow loads lazily, so nothing is imported for it. */
+type FlowEvent = Extract<ServerEvent, { type: 'flow' }>;
+let flowListener: ((ev: FlowEvent | { type: 'resync' }) => void) | null = null;
+export function setFlowListener(fn: typeof flowListener) {
+  flowListener = fn;
+}
+
 export function disconnectEvents() {
   wanted = false;
   if (retryTimer) clearTimeout(retryTimer);
@@ -103,6 +110,7 @@ function schedule() {
 
 /** Reload everything the event channel feeds (after a gap we can't replay). */
 function resync() {
+  flowListener?.({ type: 'resync' });
   void loadWorkspaces();
   void loadSharedPages();
   if (!st().wsId) return;
@@ -169,6 +177,9 @@ function handle(ev: ServerEvent) {
       break;
     case 'workspaces':
       debounce('ws', () => void loadWorkspaces());
+      break;
+    case 'flow':
+      flowListener?.(ev);
       break;
   }
 }
