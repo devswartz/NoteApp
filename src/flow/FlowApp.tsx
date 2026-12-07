@@ -1,7 +1,7 @@
 // Notivelo Flow: the /flow/* routes. Loaded lazily (src/App.tsx) so React Flow and elkjs stay out of the notes bundle.
 import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
-import { ChevronLeft, GitMerge, Grid3x3, LayoutGrid, Maximize2, Network, Pencil, Plus, Spline } from 'lucide-react';
+import { ChevronLeft, GitMerge, Grid3x3, History, LayoutGrid, Maximize2, Network, Pencil, Plus, Redo2, Spline, Undo2 } from 'lucide-react';
 import { selectWorkspace, useStore } from '../store.ts';
 import { platform } from '../platform/index.ts';
 import { Button, EmptyState, IconButton, Skeleton } from '../components/ui.tsx';
@@ -15,7 +15,9 @@ import { FilterBar } from './FilterBar.tsx';
 import { GraphEditDialog } from './GraphEditDialog.tsx';
 import { RelationshipDialog } from './RelationshipDialog.tsx';
 import { useFlowEvents, useFlowPoll } from './events.ts';
-import { addNode, closeGraph, openGraph, runAutoLayout, select, setGrid, toggleShowAll, useFlow } from './store.ts';
+import { HistoryPanel } from './HistoryPanel.tsx';
+import { actorName, addNode, closeGraph, openGraph, redoLast, runAutoLayout, select, setDensity, setGrid, toggleHistory, toggleShowAll, undoLast, useFlow } from './store.ts';
+import type { FlowDensity } from '../../shared/flow.ts';
 import './flow.css';
 
 /** A small popover from a grid icon: snap to grid on/off and the grid size (saved with the graph). */
@@ -118,10 +120,17 @@ function GraphView() {
   const error = useFlow((s) => s.error);
   const hasSelection = useFlow((s) => !!s.selection);
   const showAll = useFlow((s) => s.showAll);
+  const density = useFlow((s) => s.density);
+  const historyOpen = useFlow((s) => s.historyOpen);
+  const undoStep = useFlow((s) => s.history?.undo ?? null);
+  const redoStep = useFlow((s) => s.history?.redo ?? null);
+  const restoring = useFlow((s) => s.restoring);
   const canEdit = useCanEdit();
   const canvas = useRef<CanvasApi | null>(null);
   const [editOpen, setEditOpen] = useState(false);
   const [relOpen, setRelOpen] = useState<{ sourceId?: string } | null>(null);
+  const canEditRef = useRef(canEdit);
+  canEditRef.current = canEdit;
 
   useEffect(() => {
     void openGraph(graphId);
@@ -129,7 +138,17 @@ function GraphView() {
   }, [graphId]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) select(null);
+      const t = e.target as HTMLElement | null;
+      const typing = t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement || !!t?.isContentEditable;
+      if (e.key === 'Escape' && !typing) select(null);
+      // Undo / redo for the graph (Ctrl/Cmd+Z, Shift+Ctrl/Cmd+Z, Ctrl+Y). Text fields keep their own undo.
+      if (typing || !(e.ctrlKey || e.metaKey) || e.altKey || document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      const k = e.key.toLowerCase();
+      if (k === 'z' || (k === 'y' && e.ctrlKey && !e.metaKey)) {
+        if (!canEditRef.current) return;
+        e.preventDefault();
+        void (k === 'y' || e.shiftKey ? redoLast() : undoLast());
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
@@ -207,17 +226,68 @@ function GraphView() {
           >
             Show all connections
           </Button>
-          <Button size="sm" icon={<LayoutGrid size={15} />} disabled={!full.nodes.length} onClick={() => void runAutoLayout()}>
-            Auto layout
-          </Button>
+          {canEdit && (
+            <div className="flow-autolayout" role="group" aria-label="Auto layout">
+              <Button size="sm" icon={<LayoutGrid size={15} />} disabled={!full.nodes.length} onClick={() => void runAutoLayout()}>
+                Auto layout
+              </Button>
+              <select
+                className="input input-sm flow-density"
+                aria-label="Auto layout spacing"
+                title="How tightly Auto layout packs the cards (remembered for this graph)"
+                value={density}
+                data-testid="flow-density"
+                onChange={(e) => setDensity(e.target.value as FlowDensity)}
+              >
+                <option value="compact">Compact</option>
+                <option value="normal">Normal</option>
+                <option value="roomy">Roomy</option>
+              </select>
+            </div>
+          )}
           {canEdit && <GridControl snap={full.snapToGrid} size={full.gridSize} />}
+          {canEdit && (
+            <>
+              <IconButton
+                label={undoStep ? `Undo: ${undoStep.revision.summary}${undoStep.mine ? '' : ` (by ${actorName(undoStep.revision)})`}` : 'Nothing to undo'}
+                shortcut="Ctrl+Z"
+                size="sm"
+                disabled={!undoStep || restoring}
+                onClick={() => void undoLast()}
+                data-testid="flow-undo"
+              >
+                <Undo2 size={15} />
+              </IconButton>
+              <IconButton
+                label={redoStep ? `Redo: ${redoStep.revision.summary}` : 'Nothing to redo'}
+                shortcut="Shift+Ctrl+Z"
+                size="sm"
+                disabled={!redoStep || restoring}
+                onClick={() => void redoLast()}
+                data-testid="flow-redo"
+              >
+                <Redo2 size={15} />
+              </IconButton>
+            </>
+          )}
+          <Button
+            size="sm"
+            icon={<History size={15} />}
+            aria-pressed={historyOpen}
+            className={historyOpen ? 'is-on' : ''}
+            onClick={() => toggleHistory()}
+            data-testid="flow-history-toggle"
+            title="Every change to this graph, by people and AI apps; restore any version"
+          >
+            History
+          </Button>
           <IconButton label="Fit to screen" size="sm" onClick={() => canvas.current?.fit()}>
             <Maximize2 size={15} />
           </IconButton>
         </div>
       </div>
       <FilterBar />
-      <div className={`flow-stage ${hasSelection ? 'has-panel' : ''}`}>
+      <div className={`flow-stage ${hasSelection || historyOpen ? 'has-panel' : ''}`}>
         {full.nodes.length === 0 && (
           <div className="flow-empty">
             <EmptyState
@@ -235,7 +305,7 @@ function GraphView() {
           </div>
         )}
         <GraphCanvas apiRef={canvas} canEdit={canEdit} />
-        <SidePanel canEdit={canEdit} onAddRelationship={(sourceId) => setRelOpen({ sourceId })} />
+        {historyOpen ? <HistoryPanel /> : <SidePanel canEdit={canEdit} onAddRelationship={(sourceId) => setRelOpen({ sourceId })} />}
       </div>
       <GraphEditDialog open={editOpen} graph={full.graph} onClose={() => setEditOpen(false)} />
       <RelationshipDialog open={!!relOpen} sourceId={relOpen?.sourceId} onClose={() => setRelOpen(null)} />

@@ -358,10 +358,24 @@ test('Flow: Auto layout on the seeded graph', async ({ page, context, request, b
   const demo = await seedFlowDemoViaApi(baseURL!, user.token, user.wsId);
   await page.goto(`/flow/g/${demo.graph.id}`);
   await expect(page.getByTestId('flow-node')).toHaveCount(demo.nodes.length);
+  type Layout = { layout: { nodeId: string; x: number; y: number }[] };
+  const layoutNow = async () =>
+    JSON.stringify((await api<Layout>(request, 'GET', `/flow/graphs/${demo.graph.id}`, user.token)).layout.map((l) => [l.nodeId, l.x, l.y]).sort());
+  const seeded = await layoutNow();
+  // Auto layout, Compact by default (the density picker next to the button).
+  await expect(page.getByTestId('flow-density')).toHaveValue('compact');
   await page.getByRole('button', { name: 'Auto layout' }).click();
-  await expect.poll(async () => (await api<{ layout: unknown[] }>(request, 'GET', `/flow/graphs/${demo.graph.id}`, user.token)).layout.length).toBe(demo.nodes.length);
+  await expect.poll(layoutNow).not.toBe(seeded);
   await page.waitForTimeout(900);
-  await shot(page, '16-auto-layout');
+  await shot(page, '17-compact');
+  // Undo (Ctrl+Z) takes the auto layout back: the seeded positions return. History lists both.
+  await page.locator('.react-flow__pane').click({ position: { x: 24, y: 24 } });
+  await page.keyboard.press('Control+z');
+  await expect.poll(layoutNow).toBe(seeded);
+  await page.getByTestId('flow-history-toggle').click();
+  await expect(page.getByTestId('flow-history-item').first()).toContainText('Undo');
+  await expect(page.getByTestId('flow-history')).toContainText('Auto layout of');
+  await shot(page, '18-history');
 });
 
 test('Flow: Reverse direction swaps the ends of a relationship via the API', async ({ page, context, request }) => {

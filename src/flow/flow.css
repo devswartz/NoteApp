@@ -228,3 +228,21 @@
 /* -- Edge label with no free place: a dot, the text in a tooltip -- */
 .flow-label-dot { position: absolute; width: 10px; height: 10px; padding: 0; border-radius: 50%; border: 2px solid var(--bg-elevated); background: var(--edge-color, var(--text-muted)); cursor: pointer; pointer-events: all; z-index: 2; }
 .flow-label-tip { position: fixed; transform: translate(-50%, calc(-100% - 8px)); z-index: 10000; max-width: 360px; padding: 4px 8px; border-radius: var(--radius); background: var(--bg-elevated); color: var(--text); border: 1px solid var(--border-strong); box-shadow: var(--shadow); font-size: var(--text-xs); white-space: pre-line; pointer-events: none; }
+
+/* Auto layout + its density picker, side by side. */
+.flow-autolayout { display: inline-flex; align-items: center; gap: 4px; }
+.flow-density { width: auto; padding-right: var(--space-2); }
+
+/* History panel (HistoryPanel.tsx). */
+.flow-history-note { margin: 0; font-size: var(--text-xs); color: var(--text-2); }
+.flow-history-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: var(--space-2); }
+.flow-history-item { padding: var(--space-2) var(--space-3); border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-elevated); display: flex; flex-direction: column; gap: 4px; }
+.flow-history-item.is-current { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent-soft); }
+.flow-history-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px var(--space-2); font-size: var(--text-xs); color: var(--text-2); }
+.flow-history-kind { font-weight: 600; color: var(--text); }
+.flow-history-who { display: inline-flex; align-items: center; gap: 3px; }
+.flow-history-meta time { margin-left: auto; color: var(--text-muted); }
+.flow-history-summary { font-size: var(--text-sm); color: var(--text); overflow-wrap: anywhere; }
+.flow-history-actions { display: flex; align-items: center; justify-content: space-between; gap: var(--space-2); min-height: 26px; }
+.flow-history-current { font-size: var(--text-xs); font-weight: 600; color: var(--accent); }
+.flow-history-id { font-size: var(--text-xs); color: var(--text-muted); font-variant-numeric: tabular-nums; }

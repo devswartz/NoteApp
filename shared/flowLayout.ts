@@ -18,7 +18,8 @@
 // layers a left-to-right layout needs about one label width, a top-to-bottom one about one label height. Compact
 // leaves room for the typical (median) label, normal for the longest, roomy a little more; explicit spacing and
 // layer_spacing still win.
-// Wrapping: a long chain is cut between layers into bands (rows for left to right, columns for top to bottom) stacked
+// Wrapping: a long chain is cut between layers into bands (rows for left to right, columns for top to bottom; every
+// other band runs back the other way, like a snake, so the line from one band to the next is short) stacked
 // so the whole graph can be seen on a screen of shape `aspectRatio` (default 1.6, 16:10) at a larger zoom instead of
 // one very wide strip. Only when that zoom is clearly larger (a graph that fits stays as it is); never with pins.
 import ELK from 'elkjs/lib/elk.bundled.js';
@@ -359,8 +360,8 @@ function applyPins(pos: Positions, pin: Positions, sizes: Sizes | undefined, h: 
 
 /**
  * Wrap a drawing too long to see whole on a screen of shape `target` (width:height): cut it between layers into
- * bands of whole layers and stack them (rows below each other, or columns side by side), each band moved back to
- * the start. The band count is the fewest that lets the whole drawing be seen at the largest zoom; nothing changes
+ * bands of whole layers and stack them (rows below each other, or columns side by side) in snake order: every
+ * other band runs back the other way, so the line from one band's end to the next band's start is short. The band count is the fewest that lets the whole drawing be seen at the largest zoom; nothing changes
  * unless that zoom is at least 1.2x what one strip allows (a graph that already fits stays as it is).
  */
 export function wrapLayers(pos: Positions, sizes: Sizes | undefined, down: boolean, target: number, gap: number): Positions {
@@ -402,18 +403,25 @@ export function wrapLayers(pos: Positions, sizes: Sizes | undefined, down: boole
     if (p.bands.length === k && p.zoom > best.zoom + 0.005) best = p;
   }
   if (best.bands.length < 2 || best.zoom < single.zoom * 1.2) return pos;
+  // Snake order: every other band runs back the other way, so the relationship from the end of one band to the start
+  // of the next drops straight across the gap instead of running back under the whole band.
   const out: Positions = {};
+  const start = best.bands[0]!.m0;
+  const along = Math.max(...best.bands.map((b) => b.m1 - b.m0));
   let offset = best.bands[0]!.c0;
-  for (const b of best.bands) {
-    const dm = best.bands[0]!.m0 - b.m0;
+  best.bands.forEach((b, i) => {
+    const back = i % 2 === 1;
     const dc = offset - b.c0;
     for (const id of ids) {
       const l = layer.get(id)!;
       if (l < b.from || l >= b.to) continue;
-      out[id] = down ? { x: pos[id]!.x + dc, y: pos[id]!.y + dm } : { x: pos[id]!.x + dm, y: pos[id]!.y + dc };
+      const len = down ? sz(sizes, id).h : sz(sizes, id).w;
+      const m = (down ? pos[id]!.y : pos[id]!.x) - b.m0;
+      const main = start + (back ? along - m - len : m);
+      out[id] = down ? { x: pos[id]!.x + dc, y: main } : { x: main, y: pos[id]!.y + dc };
     }
     offset += b.c1 - b.c0 + gap;
-  }
+  });
   return out;
 }
 

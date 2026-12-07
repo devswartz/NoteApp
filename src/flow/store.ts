@@ -1,7 +1,8 @@
 // Flow's own zustand store: the graph list, the open graph (with positions), selection and filters.
 // Writes are optimistic (the local copy changes first, a failed call reloads the graph), like tasks.
 import { create } from 'zustand';
-import { errorToast } from '../store.ts';
+import { errorToast, toast, useStore } from '../store.ts';
+import { confirmDialog } from '../components/shell/dialogs.tsx';
 import { ApiError } from '../api.ts';
 import type {
   FlowEdge,
@@ -13,6 +14,10 @@ import type {
   FlowNodeInput,
   FlowNodeType,
   FlowStatus,
+  FlowDensity,
+  FlowHistory,
+  FlowRevision,
+  FlowUndoStep,
 } from '../../shared/flow.ts';
 import * as api from './api.ts';
 import { platform } from '../platform/index.ts';
@@ -45,6 +50,14 @@ interface FlowState {
   fitTick: number;
   /** Draw every relationship with its label instead of only on hover. A toggle, remembered per graph on this device. */
   showAll: boolean;
+  /** Auto layout density for this graph (remembered per graph on this device; default compact). */
+  density: FlowDensity;
+  /** The open graph's history (revisions, what Undo / Redo would do), reloaded after every change. */
+  history: FlowHistory | null;
+  /** The History panel is open. */
+  historyOpen: boolean;
+  /** An undo, redo or restore is running. */
+  restoring: boolean;
 }
 
 export const useFlow = create<FlowState>(() => ({
@@ -61,6 +74,10 @@ export const useFlow = create<FlowState>(() => ({
   filters: noFilters,
   fitTick: 0,
   showAll: false,
+  density: 'compact',
+  history: null,
+  historyOpen: false,
+  restoring: false,
 }));
 const set = useFlow.setState;
 const st = useFlow.getState;
@@ -147,7 +164,7 @@ const autoPlaced = new Set<string>();
 export function closeGraph() {
   void flushLayout();
   loadSeq++;
-  set({ full: null, gone: false, loading: false, error: null, positions: {}, selection: null, filters: noFilters });
+  set({ full: null, gone: false, loading: false, error: null, positions: {}, selection: null, filters: noFilters, history: null, historyOpen: false });
 }
 
 export async function openGraph(gid: string) {
@@ -156,7 +173,19 @@ export async function openGraph(gid: string) {
     autoPlaced.clear();
     set({ custom: {} });
     ownLayoutVersion = 0;
-    set({ full: null, gone: false, loading: true, error: null, positions: {}, selection: null, filters: noFilters, showAll: readPref(gid, 'showAll') === '1' });
+    const d = readPref(gid, 'density');
+    set({
+      full: null,
+      gone: false,
+      loading: true,
+      error: null,
+      positions: {},
+      selection: null,
+      filters: noFilters,
+      showAll: readPref(gid, 'showAll') === '1',
+      density: d === 'normal' || d === 'roomy' ? d : 'compact',
+      history: null,
+    });
   }
   await refetch(gid);
 }
@@ -174,6 +203,7 @@ export async function refetch(gid: string) {
     return;
   }
   if (seq !== loadSeq) return;
+  void loadHistory(gid);
   // An agent may have changed the name or description: keep the graph list in step.
   if (st().graphs.some((x) => x.id === gid)) set({ graphs: st().graphs.map((x) => (x.id === gid ? { ...x, name: full.graph.name, description: full.graph.description } : x)) });
   full.snapToGrid ??= false;
@@ -315,12 +345,120 @@ export async function runAutoLayout() {
   autoPlaced.clear();
   const sizes = sizesOf(full.nodes, {}, gridOf(full));
   await guarded(async () => {
-    const r = await api.arrange(full.graph.id, { auto: {}, resetSizes: true, sizes });
+    const r = await api.arrange(full.graph.id, { auto: { density: st().density }, resetSizes: true, sizes });
     ownLayoutVersion = Math.max(ownLayoutVersion, r.layoutVersion);
     if (st().full?.graph.id !== full.graph.id) return;
     set({ custom: {}, positions: Object.fromEntries(r.positions.map((p) => [p.nodeId, { x: p.x, y: p.y }])), fitTick: st().fitTick + 1 });
   });
 }
+
+/** Compact / Normal / Roomy for this graph's Auto layout (remembered on this device). */
+export function setDensity(density: FlowDensity) {
+  set({ density });
+  const gid = st().full?.graph.id;
+  if (gid) writePref(gid, 'density', density === 'compact' ? null : density);
+}
+
+// ───────────── History, undo and redo (server/flow/history.ts) ─────────────
+
+let historySeq = 0;
+export async function loadHistory(gid: string) {
+  const seq = ++historySeq;
+  try {
+    const history = await api.getHistory(gid);
+    if (seq === historySeq && st().full?.graph.id === gid) set({ history });
+  } catch {
+    // History is a convenience: the graph works without it (an older server has none).
+  }
+}
+
+export const toggleHistory = (open = !st().historyOpen) => set({ historyOpen: open, ...(open ? { selection: null } : {}) });
+
+/** "Sam", "Claude (AI, for Sam)", "you". */
+export function actorName(r: FlowRevision, mine?: boolean): string {
+  if (mine) return 'you';
+  const who = r.actor.name ?? (r.kind === 'base' ? 'before history' : 'a former member');
+  return r.actor.kind === 'agent' ? `${r.actor.client || 'an AI app'} (AI, for ${who})` : who;
+}
+
+/** Ask before undoing or redoing a change somebody else (or an AI app) made. */
+async function okToTake(step: FlowUndoStep, verb: 'Undo' | 'Redo'): Promise<boolean> {
+  if (step.mine) return true;
+  return confirmDialog({
+    title: `${verb} a change by ${actorName(step.revision)}?`,
+    message: `The last change ${verb === 'Undo' ? 'in effect' : 'undone'} was made by ${actorName(step.revision)}: “${step.revision.summary}”. ${verb} it anyway? (It is recorded in History and can be taken back.)`,
+    confirmLabel: verb,
+  });
+}
+
+/** After an undo/redo/restore: forget local layout state and load the graph as the server now has it. */
+async function afterRestore(gid: string, summary: string) {
+  dirty.clear();
+  autoPlaced.clear();
+  set({ positions: {}, custom: {} });
+  await refetch(gid);
+  toast(summary);
+}
+
+async function stepBack(kind: 'undo' | 'redo') {
+  const gid = st().full?.graph.id;
+  if (!gid || st().restoring) return;
+  set({ restoring: true });
+  try {
+    // A drag still waiting to be saved is a change too: save it first, so undo takes back what was last done.
+    await flushLayout();
+    await loadHistory(gid);
+    const step = st().history?.[kind];
+    if (!step) {
+      toast(kind === 'undo' ? 'Nothing to undo' : 'Nothing to redo');
+      return;
+    }
+    if (!(await okToTake(step, kind === 'undo' ? 'Undo' : 'Redo'))) return;
+    const r = await (kind === 'undo' ? api.undo : api.redo)(gid, step.revision.id);
+    ownLayoutVersion = Math.max(ownLayoutVersion, r.layoutVersion);
+    await afterRestore(gid, r.summary);
+  } catch (e) {
+    if (e instanceof ApiError && e.code === 'history_changed') toast('Someone else just changed the graph. Look at History and try again.');
+    else errorToast(e);
+    void loadHistory(gid);
+  } finally {
+    set({ restoring: false });
+  }
+}
+export const undoLast = () => stepBack('undo');
+export const redoLast = () => stepBack('redo');
+
+/** Put the graph back as it was right after revision `r` (a new revision; nothing is lost). */
+export async function restoreTo(r: FlowRevision) {
+  const gid = st().full?.graph.id;
+  if (!gid || st().restoring) return;
+  const later = (st().history?.revisions ?? []).filter((x) => x.id > r.id);
+  const others = [...new Set(later.filter((x) => x.actor.kind === 'agent' || x.actor.userId !== mineId()).map((x) => actorName(x)))];
+  const ok = await confirmDialog({
+    title: 'Restore this version?',
+    message:
+      `The graph goes back to how it was after “${r.summary}”${later.length ? `, taking back ${later.length} later change${later.length === 1 ? '' : 's'}` : ''}.` +
+      (others.length ? ` That includes changes by ${others.join(', ')}.` : '') +
+      ' The restore is recorded in History, so it can be undone.',
+    confirmLabel: 'Restore',
+  });
+  if (!ok) return;
+  set({ restoring: true });
+  try {
+    await flushLayout();
+    const res = await api.restoreRevision(gid, r.id);
+    ownLayoutVersion = Math.max(ownLayoutVersion, res.layoutVersion);
+    await afterRestore(gid, res.summary);
+  } catch (e) {
+    errorToast(e);
+    void loadHistory(gid);
+  } finally {
+    set({ restoring: false });
+  }
+}
+
+/** The signed-in user's id (to tell whose changes a restore takes back). */
+const mineId = () => useStore.getState().user?.id ?? null;
 
 // ───────────── Selection and filters ─────────────
 

@@ -112,10 +112,17 @@ test('auto layout: a long chain wraps into rows close to 16:10 (or columns top t
   const q = layoutQuality(rects(wrapped.positions), edges);
   assert.equal(q.overlaps.count, 0);
   assert.ok(q.aspectRatio > 0.8 && q.aspectRatio < 3.2, `wrapped close to 1.6 (${q.aspectRatio})`);
-  // Rows left to right: within a row the chain still flows left to right.
+  // Snake rows: the first row runs left to right, the next right to left, and so on; no line runs under a card.
   const p = wrapped.positions;
-  const rowOf = (id: string) => Math.round(p[id]!.y / 10);
-  for (let i = 1; i < ids.length; i++) if (rowOf(ids[i]!) === rowOf(ids[i - 1]!)) assert.ok(p[ids[i]!]!.x > p[ids[i - 1]!]!.x);
+  const rows = [...new Set(ids.map((id) => p[id]!.y))].sort((a, b) => a - b);
+  assert.ok(rows.length >= 2, 'wrapped into rows');
+  for (let i = 1; i < ids.length; i++) {
+    const [a, b] = [p[ids[i - 1]!]!, p[ids[i]!]!];
+    const row = rows.indexOf(a.y);
+    if (a.y === b.y) assert.ok(row % 2 === 0 ? b.x > a.x : b.x < a.x, `row ${row} runs ${row % 2 === 0 ? 'right' : 'left'}`);
+    else assert.equal(a.x, b.x, 'the next row starts straight below the end of the last');
+  }
+  assert.equal(q.edgesThroughCards.count, 0);
   const down = layoutQuality(rects((await autoLayout(nodes, edges, sz, { direction: 'top_to_bottom' })).positions), edges);
   assert.ok(down.aspectRatio > 0.5 && down.aspectRatio < 3.2, `top to bottom wraps into columns (${down.aspectRatio})`);
   const square = layoutQuality(rects((await autoLayout(nodes, edges, sz, { aspectRatio: 1 })).positions), edges);
