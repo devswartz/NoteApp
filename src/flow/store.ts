@@ -436,6 +436,13 @@ export async function updateEdge(id: string, patch: Partial<FlowEdgeInput>) {
   await guarded(() => api.patchEdge(id, patch));
 }
 
+/** Swaps source and target; label, type, description, metadata and status stay. */
+export async function reverseEdge(id: string) {
+  const e = st().full?.edges.find((x) => x.id === id);
+  if (!e) return;
+  await updateEdge(id, { sourceId: e.targetId, targetId: e.sourceId });
+}
+
 export async function removeEdge(id: string) {
   patchFull((f) => ({ ...f, edges: f.edges.filter((e) => e.id !== id) }));
   if (st().selection?.id === id) select(null);

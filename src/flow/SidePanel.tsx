@@ -1,13 +1,13 @@
 // The right-hand panel: inspect and edit the selected node or relationship. Text fields commit when they lose focus
 // (or on Enter), selects commit at once. Every field is a draft that follows the stored value when it changes.
 import { useEffect, useId, useState } from 'react';
-import { ArrowLeft, ArrowRight, Plus, Trash2, X } from 'lucide-react';
+import { ArrowLeft, ArrowLeftRight, ArrowRight, Plus, Trash2, X } from 'lucide-react';
 import type { FlowEdge, FlowEdgeType, FlowLink, FlowNode, FlowNodeType, FlowStatus } from '../../shared/flow.ts';
 import { Badge, Button, IconButton, Input } from '../components/ui.tsx';
 import { confirmDialog } from '../components/shell/dialogs.tsx';
 import { EDGE_COLOR, NODE_COLOR, EDGE_TYPES, EDGE_TYPE_LABEL, NODE_TYPES, NODE_TYPE_LABEL, STATUSES, STATUS_LABEL, edgeTypeName, nodeTypeName } from './meta.ts';
 import { NODE_ICON } from './nodes/FlowNodeCard.tsx';
-import { removeEdge, removeNode, select, updateEdge, updateNode, useFlow } from './store.ts';
+import { removeEdge, removeNode, reverseEdge, select, updateEdge, updateNode, useFlow } from './store.ts';
 
 // ───────────── Field helpers ─────────────
 
@@ -338,6 +338,11 @@ function EdgePanel({ edge, canEdit }: { edge: FlowEdge; canEdit: boolean }) {
         </div>
         {edge.type === 'custom' && (
           <TextField label="Custom type" value={edge.customType ?? ''} disabled={!canEdit} onCommit={(v) => v.trim() && set({ customType: v.trim() })} />
+        )}
+        {canEdit && (
+          <Button size="sm" variant="ghost" icon={<ArrowLeftRight size={14} />} onClick={() => void reverseEdge(edge.id)}>
+            Reverse direction
+          </Button>
         )}
         <TextField label="Label" value={edge.label} disabled={!canEdit} placeholder={edgeTypeName(edge.type, edge.customType)} onCommit={(v) => set({ label: v })} />
         <AreaField label="Description" value={edge.description} disabled={!canEdit} onCommit={(v) => set({ description: v })} />

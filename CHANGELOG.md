@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.23
+
+### Changed
+- **Flow: Reverse direction.** Select a relationship and press "Reverse direction" in its side panel, or right-click the line, to swap its source and target. Label, type, description, metadata and status stay.
+
 ## v1.5.22
 
 ### Changed

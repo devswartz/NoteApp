@@ -15,13 +15,15 @@ import {
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { useStore } from '../store.ts';
+import { MenuItem, useContextMenu } from '../components/ui.tsx';
+import { ArrowLeftRight } from 'lucide-react';
 import { useTheme } from '../store/ui.ts';
 import { FlowNodeCard, type CardMode, type CardNode } from './nodes/FlowNodeCard.tsx';
 import { RelEdge, type EdgeMode, type RelEdgeType } from './edges/RelEdge.tsx';
 import { EDGE_COLOR, IN_COLOR, NODE_COLOR, OUT_COLOR } from './meta.ts';
 import { NODE_H, NODE_W, sizesOf, snapResize } from './layout.ts';
 import { planLabels, setSpots, truncateLabel, type LabelReq } from './labelPlacement.tsx';
-import { addEdge, dropNodes, select, useFlow, visibleIds } from './store.ts';
+import { addEdge, dropNodes, reverseEdge, select, useFlow, visibleIds } from './store.ts';
 
 const nodeTypes = { card: FlowNodeCard };
 type AnyNode = CardNode;
@@ -204,6 +206,21 @@ function Inner({ apiRef, canEdit }: { apiRef: React.MutableRefObject<CanvasApi |
     void addEdge({ sourceId: c.source, targetId: c.target, type: 'depends_on' });
   };
 
+  const edgeMenuId = useRef<string | null>(null);
+  const edgeMenu = useContextMenu((close) => (
+    <div className="menu" role="menu" aria-label="Relationship">
+      <MenuItem
+        icon={<ArrowLeftRight size={15} />}
+        onSelect={() => {
+          if (edgeMenuId.current) void reverseEdge(edgeMenuId.current);
+          close();
+        }}
+      >
+        Reverse direction
+      </MenuItem>
+    </div>
+  ));
+
   return (
     <div className="flow-canvas" ref={wrap} data-testid="flow-canvas">
       <ReactFlow
@@ -214,6 +231,13 @@ function Inner({ apiRef, canEdit }: { apiRef: React.MutableRefObject<CanvasApi |
         onNodesChange={onNodesChange}
         onNodeClick={(_, n) => n.type === 'card' && select({ kind: 'node', id: n.id })}
         onEdgeClick={(_, e) => select({ kind: 'edge', id: e.id })}
+        onEdgeContextMenu={(ev, e) => {
+          ev.preventDefault();
+          select({ kind: 'edge', id: e.id });
+          if (!canEdit) return;
+          edgeMenuId.current = e.id;
+          edgeMenu.openAt(ev.clientX, ev.clientY);
+        }}
         onEdgeMouseEnter={(_, e) => setHoverEdge(e.id)}
         onEdgeMouseLeave={() => setHoverEdge(null)}
         onPaneClick={() => select(null)}
@@ -249,6 +273,7 @@ function Inner({ apiRef, canEdit }: { apiRef: React.MutableRefObject<CanvasApi |
           maskColor="transparent"
         />
       </ReactFlow>
+      {edgeMenu.menu}
       {selection && (
         <div className="flow-legend" aria-hidden="true">
           {selection.kind === 'node' ? (
