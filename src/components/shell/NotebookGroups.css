@@ -26,3 +26,5 @@
 .nb-ws-new .menu-item { color: var(--text-muted); }
 .nb-ws-new .menu-item:hover { color: var(--text); }
 .nb-menu .nb-shared-label { margin-top: 4px; border-top: 1px solid var(--border); padding-top: 10px; }
+/* Rows span the menu so hints (lock, View, owner) and the check line up on the right. */
+.nb-ws-body .menu-item { width: 100%; }

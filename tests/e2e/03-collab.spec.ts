@@ -1,6 +1,6 @@
 // Priority 3: two users in two browser contexts — invite, accept, co-edit, live task assignment.
 import { expect, test, type Browser } from '@playwright/test';
-import { PASSWORD, addInlineTask, api, createPage, createTeam, createUser, focusEnd, openPage, signInContext, taskRow, tasksUrl, uniqueEmail, type TestUser } from './helpers.ts';
+import { PASSWORD, addInlineTask, api, createPage, createTeam, createUser, expectWorkspaceInPicker, focusEnd, openPage, signInContext, taskRow, tasksUrl, uniqueEmail, type TestUser } from './helpers.ts';
 
 async function userPage(browser: Browser, user: TestUser) {
   const context = await browser.newContext();
@@ -30,9 +30,8 @@ test('invite by email → invitee signs up and lands in the team workspace', asy
   await b.getByLabel('Email').fill(inviteeEmail);
   await b.getByLabel('Password').fill(PASSWORD);
   await b.getByRole('button', { name: 'Create account' }).click();
-  await b.locator('.ws-switch').click();
-  await b.locator('.menu').getByRole('menuitem', { name: /Invite Team/ }).click();
-  await expect(b.locator('.ws-switch')).toContainText('Invite Team');
+  // The workspace joined is one more group in the notebook dropdown (no switching).
+  await expectWorkspaceInPicker(b, 'Invite Team');
 
   // The owner's member list turns the invite into a member, live.
   await expect(a.page.locator('.member-row', { hasText: 'Ivan Invitee' }).locator('select')).toHaveValue('member');

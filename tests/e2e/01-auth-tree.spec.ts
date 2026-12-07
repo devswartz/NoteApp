@@ -1,6 +1,6 @@
 // Priority 1: sign up / sign in, and create workspace → notebook → section → page through the UI.
 import { expect, test } from '@playwright/test';
-import { PASSWORD, createUser, openNotebookPicker, railTo, signInContext, uniqueEmail } from './helpers.ts';
+import { PASSWORD, createUser, expectWorkspaceInPicker, signInContext, uniqueEmail } from './helpers.ts';
 
 test('sign up, sign out and sign back in', async ({ page }) => {
   const email = uniqueEmail('signup');
@@ -12,12 +12,14 @@ test('sign up, sign out and sign back in', async ({ page }) => {
   await page.getByLabel('Password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Create account' }).click();
   await expect(page).toHaveURL(/\/w\/[^/]+/);
-  // New users get a personal workspace named after them.
-  await expect(page.locator('.ws-switch')).toContainText("Ada's Space");
+  // New users get a personal workspace named after them (its group in the notebook dropdown).
+  await expectWorkspaceInPicker(page, "Ada's Space");
+  await page.keyboard.press('Escape');
 
   // Session survives a reload (refresh token restored from storage).
   await page.reload();
-  await expect(page.locator('.ws-switch')).toContainText("Ada's Space");
+  await expectWorkspaceInPicker(page, "Ada's Space");
+  await page.keyboard.press('Escape');
 
   await page.getByRole('button', { name: 'Account and settings' }).click();
   await page.getByRole('menuitem', { name: 'Sign out' }).click();
@@ -30,7 +32,7 @@ test('sign up, sign out and sign back in', async ({ page }) => {
 
   await page.getByLabel('Password').fill(PASSWORD);
   await page.getByRole('button', { name: 'Sign in' }).click();
-  await expect(page.locator('.ws-switch')).toContainText("Ada's Space");
+  await expectWorkspaceInPicker(page, "Ada's Space");
 });
 
 test('sign-up validation: duplicate email and short password', async ({ page, request }) => {
@@ -56,15 +58,16 @@ test('create a workspace, notebook, section and page from the UI', async ({ page
   };
 
   await page.goto('/');
-  await page.locator('.ws-switch').click();
-  await page.getByRole('menuitem', { name: 'New workspace' }).click();
-  await answer('New team workspace', 'Rocket Team');
-  await expect(page.locator('.ws-switch')).toContainText('Rocket Team');
+  // Workspaces are made in Settings → Workspaces (there is no workspace switcher; unified workspaces).
+  await page.getByRole('button', { name: 'Account and settings' }).click();
+  await page.getByRole('menuitem', { name: 'Workspaces' }).click();
+  await page.getByRole('button', { name: 'New workspace' }).click();
+  await answer(/workspace/i, 'Rocket Team');
 
-  // A new notebook comes with a "General" section and opens a fresh page.
-  await railTo(page, 'Notes');
-  await openNotebookPicker(page);
-  await page.getByRole('menuitem', { name: 'New notebook' }).click();
+  // Its group in the notebook dropdown offers a new notebook there. A new notebook comes with a "General" section
+  // and opens a fresh page.
+  const group = await expectWorkspaceInPicker(page, 'Rocket Team');
+  await group.getByRole('menuitem', { name: 'New notebook' }).click();
   await answer('New notebook', 'Launch Plans');
   const sidebar = page.getByRole('navigation', { name: 'Sidebar' });
   await expect(sidebar.getByText('Launch Plans')).toBeVisible();

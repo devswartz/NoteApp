@@ -232,9 +232,23 @@ export async function railTo(page: Page, view: 'Notes' | 'Tasks' | 'Calendar') {
   await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: view, exact: true }).click();
 }
 
-/** Opens the Notes panel's notebook picker (my notebooks, then "Shared with me") and returns its menu. */
+/**
+ * Opens the Notes panel's notebook picker and returns its menu: every notebook grouped by workspace
+ * (`.nb-ws-group[data-ws-id]`, see workspaceGroup), then pages shared one by one. Goes to the Notes view first when
+ * the picker isn't on screen (desktop: the rail; phones: the Notes tab, then the drawer).
+ */
 export async function openNotebookPicker(page: Page) {
-  await page.locator('.nb-picker-btn').click();
+  const btn = page.locator('.nb-picker-btn');
+  await expect(page.locator('.rail, .tabbar').first()).toBeVisible(); // the app shell is up (desktop rail or phone tab bar)
+  if (await page.locator('.rail').isVisible()) {
+    if (!(await btn.isVisible())) await railTo(page, 'Notes');
+  } else if (!(await page.locator('.drawer-backdrop').isVisible())) {
+    // Phone: the picker is in the drawer, which shows the Notes panel once Notes is the current view.
+    if (!(await page.locator('.sb-panel[data-panel="notes"]').count())) await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Notes' }).click();
+    await page.getByRole('button', { name: 'Open menu' }).click();
+    await expect(page.locator('.drawer-backdrop')).toBeVisible();
+  }
+  await btn.click();
   const menu = page.locator('.nb-menu');
   await expect(menu).toBeVisible();
   return menu;
@@ -245,4 +259,24 @@ export function isoDay(offsetDays = 0) {
   const d = new Date();
   d.setUTCDate(d.getUTCDate() + offsetDays);
   return d.toISOString().slice(0, 10);
+}
+
+// ── A (unified workspaces: notebook navigation) ──
+
+/** The notebook dropdown's group for a workspace (its header button is named after the workspace). */
+export function workspaceGroup(page: Page, workspaceName: string) {
+  return page.locator('.nb-menu .nb-ws-group').filter({ has: page.getByRole('button', { name: workspaceName, exact: true }) });
+}
+
+/**
+ * Opens the notebook dropdown until it lists the workspace (live updates may take a moment) and returns its group.
+ * The dropdown stays open.
+ */
+export async function expectWorkspaceInPicker(page: Page, workspaceName: string) {
+  await expect(async () => {
+    if (await page.locator('.nb-menu').isVisible()) await page.keyboard.press('Escape'); // reopen: the app may have navigated meanwhile
+    await openNotebookPicker(page);
+    await expect(workspaceGroup(page, workspaceName)).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 15_000 });
+  return workspaceGroup(page, workspaceName);
 }

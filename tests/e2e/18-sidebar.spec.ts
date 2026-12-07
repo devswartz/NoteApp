@@ -21,8 +21,8 @@ test('context menu: favourite a page, rename it inline, duplicate it', async ({ 
   await expect(favHeading).toBeVisible();
   const favGroup = sidebar.locator('.sb-group').filter({ has: page.locator('.sb-heading-btn', { hasText: 'Favourites' }) });
   await expect(favGroup.getByText('Seed list')).toBeVisible();
-  // Favourites are a per-device preference saved (debounced) to local storage; wait for it before reloading.
-  await expect.poll(() => page.evaluate(([ws, id]) => JSON.parse(localStorage.getItem('noteapp.sidebar') ?? '{}').favorites?.[ws]?.includes(id), [user.wsId, pageId])).toBe(true);
+  // Favourites (one list across workspaces) are a per-device preference saved (debounced) to local storage; wait for it before reloading.
+  await expect.poll(() => page.evaluate((id) => JSON.parse(localStorage.getItem('noteapp.sidebar') ?? '{}').favs?.includes(id), pageId)).toBe(true);
   await page.reload();
   await expect(sidebar.getByRole('button', { name: /Favourites/ })).toBeVisible();
 
@@ -61,7 +61,7 @@ test('recently opened pages are listed under Recent', async ({ page, context, re
   await page.goto(`/w/${user.wsId}/p/${b.id}`);
   await expect(page.locator('.page-title')).toHaveValue('Visited second');
   // Recent leaves out the page you're on, so go somewhere else: the Notes overview.
-  await expect.poll(() => page.evaluate(([ws, id]) => JSON.parse(localStorage.getItem('noteapp.sidebar') ?? '{}').recent?.[ws]?.includes(id), [user.wsId, b.id])).toBe(true);
+  await expect.poll(() => page.evaluate((id) => JSON.parse(localStorage.getItem('noteapp.sidebar') ?? '{}').recents?.includes(id), b.id)).toBe(true);
   await page.goto(`/w/${user.wsId}/notes`);
 
   const sidebar = page.getByRole('navigation', { name: 'Sidebar' });
