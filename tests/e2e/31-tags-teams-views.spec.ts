@@ -39,7 +39,8 @@ test('the four example views can be built, saved on the server and reopened', as
   await createTask(request, owner, ws, { title: 'Shepherd visit', teamId: shepherds.id, assigneeId: scott.id });
   await createTask(request, owner, ws, { title: 'Scott elders task', teamId: elders.id, assigneeId: scott.id });
   await createTask(request, owner, ws, { title: 'Scott staff task', teamId: staff.id, assigneeId: scott.id });
-  await createTask(request, scott, ws, { title: 'Scott self-assigned', assigneeId: scott.id });
+  // A standalone task is its creator's and assignee's alone unless widened (unified workspaces, decision 2): this one is for everyone.
+  await createTask(request, scott, ws, { title: 'Scott self-assigned', assigneeId: scott.id, audience: 'workspace' });
   await createTask(request, owner, ws, { title: 'Owner own task', assigneeId: owner.id });
   const done = await createTask(request, owner, ws, { title: 'Elders finished', teamId: elders.id });
   await api(request, 'PATCH', `/tasks/${done.id}`, owner.token, { status: 'done' });
