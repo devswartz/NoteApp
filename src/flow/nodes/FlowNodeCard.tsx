@@ -19,18 +19,17 @@ export const NODE_ICON: Record<FlowNodeType, LucideIcon> = {
 
 /** How the card is drawn while something is selected. */
 export type CardMode = 'normal' | 'selected' | 'dim';
-/** groupColor: the soft accent of the node's group (a thin strip on the card), or null when ungrouped. */
-export type CardData = { node: FlowNode; mode: CardMode; parentName: string | null; groupColor?: string | null; canEdit?: boolean };
+export type CardData = { node: FlowNode; mode: CardMode; parentName: string | null; canEdit?: boolean };
 export type CardNode = Node<CardData, 'card'>;
 
 function FlowNodeCardImpl({ id, data, selected }: NodeProps<CardNode>) {
-  const { node, mode, parentName, groupColor, canEdit } = data;
+  const { node, mode, parentName, canEdit } = data;
   const Icon = NODE_ICON[node.type];
   const color = NODE_COLOR[node.type];
   return (
     <div
-      className={`flow-node is-${node.status} ${mode === 'selected' ? 'is-selected' : ''} ${mode === 'dim' ? 'is-dim' : ''} ${groupColor ? 'has-group' : ''}`}
-      style={{ ['--node-color' as string]: color, ...(groupColor ? { ['--group-color' as string]: groupColor } : {}) }}
+      className={`flow-node is-${node.status} ${mode === 'selected' ? 'is-selected' : ''} ${mode === 'dim' ? 'is-dim' : ''}`}
+      style={{ ['--node-color' as string]: color }}
       data-testid="flow-node"
       data-node-name={node.name}
     >

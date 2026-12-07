@@ -115,7 +115,7 @@ function GraphView() {
   const loading = useFlow((s) => s.loading);
   const gone = useFlow((s) => s.gone);
   const error = useFlow((s) => s.error);
-  const hasSelection = useFlow((s) => !!s.selection && s.selection.kind !== 'bundle');
+  const hasSelection = useFlow((s) => !!s.selection);
   const showAll = useFlow((s) => s.showAll);
   const canEdit = useCanEdit();
   const canvas = useRef<CanvasApi | null>(null);

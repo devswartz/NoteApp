@@ -322,7 +322,7 @@ test('FLOW_HOST: page loads 302 to PUBLIC_URL/flow/…; API and the app host are
   assert.notEqual((await request('POST', '/', 'flow.example.test')).status, 302);
 });
 
-test('demo seed: "Notivelo architecture" grouped Interfaces → Core → Data, varied types, two edges between one pair', async () => {
+test('demo seed: "Notivelo architecture" laid out in three columns, varied types, two edges between one pair', async () => {
   const { seedFlowDemo, flowDemoOps } = await import('../scripts/flow-seed.ts');
   const f = await seedFlowDemo(owner.user.id, owner.wsId);
   assert.equal(f.graph.name, 'Notivelo architecture');
@@ -332,8 +332,8 @@ test('demo seed: "Notivelo architecture" grouped Interfaces → Core → Data, v
   assert.ok(f.nodes.length >= 15 && f.edges.length >= 20, `${f.nodes.length} nodes, ${f.edges.length} edges`);
   assert.ok(new Set(f.nodes.map((n) => n.type)).size >= 6);
   assert.ok(new Set(f.nodes.map((n) => n.status)).size >= 3);
-  assert.deepEqual(f.groups.map((g) => g.name), ['Interfaces', 'Core', 'Data & infrastructure']);
-  assert.equal(f.groups.flatMap((g) => g.nodeIds).length, f.nodes.length, 'every node is in a group');
+  assert.equal(f.layout.length, f.nodes.length, 'every node has a position');
+  assert.equal(new Set(f.layout.map((l) => l.x)).size, 3, 'three columns');
   assert.ok(f.nodes.some((n) => n.parentId));
   const pairs = new Map<string, number>();
   for (const e of f.edges) pairs.set(`${e.sourceId}>${e.targetId}`, (pairs.get(`${e.sourceId}>${e.targetId}`) ?? 0) + 1);
@@ -348,15 +348,48 @@ test('grid setting is saved per graph with the layout (bumps layoutVersion only)
   const f0 = await full(g);
   assert.equal(f0.snapToGrid, false);
   assert.equal(f0.gridSize, 16);
-  const r = await app.call('PUT', `/flow/graphs/${g}/groups`, owner.token, { snapToGrid: true, gridSize: 24 });
+  const r = await app.call('PUT', `/flow/graphs/${g}/layout`, owner.token, { snapToGrid: true, gridSize: 24 });
   assert.equal(r.status, 200);
   const f1 = await full(g);
   assert.equal(f1.snapToGrid, true);
   assert.equal(f1.gridSize, 24);
   assert.equal(f1.graph.version, f0.graph.version);
   assert.equal(f1.graph.layoutVersion, f0.graph.layoutVersion + 1);
-  assert.equal((await app.call('PUT', `/flow/graphs/${g}/groups`, owner.token, { gridSize: 12 })).status, 400);
+  assert.equal((await app.call('PUT', `/flow/graphs/${g}/layout`, owner.token, { gridSize: 12 })).status, 400);
   await app.call('PUT', `/flow/graphs/${g}/layout`, owner.token, { positions: [{ nodeId: a.id, x: 0, y: 0, style: { w: 300, h: 100 } }] });
-  await app.call('PUT', `/flow/graphs/${g}/groups`, owner.token, { positions: [{ nodeId: a.id, x: 48, y: 48 }] });
+  await app.call('PUT', `/flow/graphs/${g}/arrange`, owner.token, { positions: [{ nodeId: a.id, x: 48, y: 48 }] });
   assert.deepEqual((await full(g)).layout[0]!.style, { w: 300, h: 100 });
+});
+
+test('arrange is layout only: positions, patterns (row, column, grid, circle), clear; groups are gone', async () => {
+  const g = (await newGraph()).id;
+  const ids: string[] = [];
+  for (const name of ['Core', 'A', 'B', 'C', 'D']) ids.push((await node(g, { name, type: 'service' })).id);
+  const before = (await full(g)).graph;
+  const at = async () => new Map((await full(g)).layout.map((l) => [l.nodeId, l]));
+  const r = await app.call('PUT', `/flow/graphs/${g}/arrange`, owner.token, { pattern: 'circle', centreNodeId: ids[0], nodeIds: ids.slice(1), radius: 300, origin: { x: 1000, y: 500 } });
+  assert.equal(r.status, 200);
+  assert.equal(r.data.version, before.version, 'layout does not bump version');
+  assert.equal(r.data.layoutVersion, before.layoutVersion + 1);
+  const m = await at();
+  assert.deepEqual([m.get(ids[0]!)!.x, m.get(ids[0]!)!.y], [1000 - 120, 500 - 50], 'the centre node sits at the origin');
+  for (const id of ids.slice(1)) {
+    const l = m.get(id)!;
+    const d = Math.hypot(l.x + 120 - 1000, l.y + 50 - 500);
+    assert.ok(Math.abs(d - 300) < 2, `${id} is on the ring (${d})`);
+  }
+  assert.equal(m.get(ids[1]!)!.x, 1000 - 120, 'the first ring node is straight above the centre');
+  await app.call('PUT', `/flow/graphs/${g}/arrange`, owner.token, { pattern: 'row', nodeIds: ids, origin: { x: 0, y: 0 }, spacing: 20 });
+  const row = await at();
+  assert.deepEqual(ids.map((id) => row.get(id)!.x), [0, 260, 520, 780, 1040]);
+  await app.call('PUT', `/flow/graphs/${g}/arrange`, owner.token, { pattern: 'grid', nodeIds: ids, columns: 2, origin: { x: 0, y: 0 } });
+  const grid = await at();
+  assert.deepEqual([grid.get(ids[2]!)!.x, grid.get(ids[2]!)!.y], [0, 140]);
+  await app.call('PUT', `/flow/graphs/${g}/arrange`, owner.token, { pattern: 'column', nodeIds: ids.slice(0, 2), origin: { x: 0, y: 0 } });
+  assert.equal((await at()).get(ids[1]!)!.y, 140);
+  // exactly one mode; unknown nodes are rejected; the old group routes are gone
+  assert.equal((await app.call('PUT', `/flow/graphs/${g}/arrange`, owner.token, { clear: true, positions: [] })).status, 400);
+  assert.equal((await app.call('PUT', `/flow/graphs/${g}/arrange`, owner.token, { pattern: 'row', nodeIds: ['nope'] })).status, 400);
+  assert.equal((await app.call('PUT', `/flow/graphs/${g}/arrange`, owner.token, { clear: true })).status, 200);
+  assert.equal((await full(g)).layout.length, 0);
 });

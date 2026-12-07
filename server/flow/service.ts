@@ -7,8 +7,8 @@
 //   Permissions: workspace roles (server/access.ts). Viewers read; members and up write. Graphs are
 //   workspace-wide. A graph/node/edge in a workspace you're not in is a 404, like everything else.
 //   Versions: each committed semantic write (a batch counts once) bumps flow_graphs.version; layout writes
-//   bump only layout_version, so agents polling `version` ignore drags. Groups (setGroups) are semantic and bump
-//   `version`; where they sit (flow_layout, group_direction) is layout. Writes may pass expectedVersion: a
+//   bump only layout_version, so agents polling `version` ignore drags. Where nodes sit (flow_layout, arrange,
+//   the grid settings) is layout. Writes may pass expectedVersion: a
 //   mismatch is a 409 (code version_conflict) and nothing changes.
 //   Events: after each commit, publish({type:'flow', …}) on /api/events (workspace members only).
 import { z } from 'zod';
@@ -20,11 +20,7 @@ import {
   FLOW_EDGE_TYPES,
   FLOW_NODE_TYPES,
   FLOW_STATUSES,
-  FLOW_GROUP_DIRECTIONS,
-  type FlowGroup,
   type FlowGridSize,
-  type FlowGroupDirection,
-  type FlowGroupsResult,
   type FlowBatchResult,
   type FlowEdge,
   type FlowEdgeType,
@@ -56,8 +52,6 @@ export const FLOW_LIMITS = {
   opsPerBatch: 500,
   maxDepth: 10,
   styleBytes: 4 * 1024,
-  groups: 100,
-  groupName: 100,
   coordinate: 1_000_000,
 } as const;
 
@@ -166,6 +160,9 @@ const layoutZ = z.object({
     .max(FLOW_LIMITS.nodesPerGraph)
     .default([]),
   remove: z.array(z.string().min(1).max(80)).max(FLOW_LIMITS.nodesPerGraph).optional(),
+  /** Layout settings shared by everyone who opens the graph. */
+  snapToGrid: z.boolean().optional(),
+  gridSize: z.union([z.literal(8), z.literal(16), z.literal(24), z.literal(32)]).optional(),
 });
 
 /** Parse with zod; a failure is a 400 naming the first bad field. */
@@ -203,7 +200,6 @@ interface NodeRow {
   metadata: string;
   links: string;
   parent_id: string | null;
-  group_id?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -258,7 +254,6 @@ const toNode = (r: NodeRow): FlowNode => ({
   metadata: json(r.metadata, {}),
   links: json<FlowLink[]>(r.links, []),
   parentId: r.parent_id,
-  groupId: r.group_id ?? null,
   createdAt: r.created_at,
   updatedAt: r.updated_at,
 });
@@ -409,8 +404,6 @@ export function getGraph(userId: string, graphId: string): FlowGraphFull {
         return { nodeId: r.node_id, x: r.x, y: r.y, ...(Object.keys(style).length ? { style } : {}) };
       },
     ),
-    groups: groupsOf(graphId),
-    groupDirection: directionOf(graphId),
     ...gridOf(graphId),
   }));
   return read();
@@ -779,7 +772,7 @@ export function batch(userId: string, graphId: string, rawOps: unknown, expected
   return { version: versionOf(graphId).version, refs: out.value.refs, results: out.value.results };
 }
 
-// ───────── Layout (positions people dragged; agents pin positions through setGroups) ─────────
+// ───────── Layout (positions people dragged; agents use arrange) ─────────
 
 /** Upserts positions (and removes `remove`); bumps only layoutVersion. Unknown node ids are a 400. */
 export function saveLayout(userId: string, graphId: string, input: unknown): { layoutVersion: number } {
@@ -798,202 +791,129 @@ export function saveLayout(userId: string, graphId: string, input: unknown): { l
     }
     const del = db.prepare('DELETE FROM flow_layout WHERE graph_id = ? AND node_id = ?');
     for (const id of data.remove ?? []) del.run(graphId, id);
+    if (data.snapToGrid !== undefined || data.gridSize !== undefined) {
+      const cur = db.prepare('SELECT snap_to_grid, grid_size FROM flow_graphs WHERE id = ?').get(graphId) as { snap_to_grid: number; grid_size: number };
+      const snap = data.snapToGrid === undefined ? cur.snap_to_grid : data.snapToGrid ? 1 : 0;
+      db.prepare('UPDATE flow_graphs SET snap_to_grid = ?, grid_size = ? WHERE id = ?').run(snap, data.gridSize ?? cur.grid_size, graphId);
+    }
     db.prepare('UPDATE flow_graphs SET layout_version = layout_version + 1 WHERE id = ?').run(graphId);
   })();
   announce(ctx);
   return { layoutVersion: versionOf(graphId).layoutVersion };
 }
 
-// ───────── Groups (semantic; docs/flow/DESIGN.md §Groups) ─────────
-
-const nodeIdZ = z.string().min(1).max(80);
-const coordZ = z.number().finite().min(-FLOW_LIMITS.coordinate).max(FLOW_LIMITS.coordinate);
-const groupNameZ = z.string().trim().max(FLOW_LIMITS.groupName, `group name is longer than ${FLOW_LIMITS.groupName} characters`);
-const groupsZ = z
-  .object({
-    groups: z
-      .array(
-        z
-          .object({
-            id: z.string().min(1).max(80).optional(),
-            name: groupNameZ.default(''),
-            description: descriptionZ.default(''),
-            nodeIds: z.array(nodeIdZ).max(FLOW_LIMITS.nodesPerGraph),
-          })
-          .strict(),
-      )
-      .max(FLOW_LIMITS.groups, `at most ${FLOW_LIMITS.groups} groups`)
-      .optional(),
-    direction: z.enum(FLOW_GROUP_DIRECTIONS as [FlowGroupDirection, ...FlowGroupDirection[]]).optional(),
-    snapToGrid: z.boolean().optional(),
-    gridSize: z.union([z.literal(8), z.literal(16), z.literal(24), z.literal(32)]).optional(),
-    positions: z.array(z.object({ nodeId: nodeIdZ, x: coordZ, y: coordZ }).strict()).max(FLOW_LIMITS.nodesPerGraph).default([]),
-    keepManualPositions: z.boolean().default(false),
-    expectedVersion: z.number().int().optional(),
-  })
-  .strict();
-const groupPatchZ = z.object({ name: groupNameZ.optional(), description: descriptionZ.optional(), expectedVersion: z.number().int().optional() }).strict();
-
-/** The graph's non-empty groups in reading order, members in order. */
-function groupsOf(graphId: string): FlowGroup[] {
-  const groups = db.prepare('SELECT id, name, description FROM flow_groups WHERE graph_id = ? ORDER BY position, created_at, id').all(graphId) as {
-    id: string;
-    name: string;
-    description: string;
-  }[];
-  const members = db
-    .prepare('SELECT id, group_id FROM flow_nodes WHERE graph_id = ? AND group_id IS NOT NULL ORDER BY group_pos, created_at, id')
-    .all(graphId) as { id: string; group_id: string }[];
-  const by = new Map<string, string[]>();
-  for (const m of members) by.set(m.group_id, [...(by.get(m.group_id) ?? []), m.id]);
-  return groups.filter((g) => by.has(g.id)).map((g) => ({ id: g.id, name: g.name, description: g.description, nodeIds: by.get(g.id)! }));
-}
-const directionOf = (graphId: string) =>
-  (db.prepare('SELECT group_direction FROM flow_graphs WHERE id = ?').get(graphId) as { group_direction: FlowGroupDirection }).group_direction;
 const gridOf = (graphId: string): { snapToGrid: boolean; gridSize: FlowGridSize } => {
   const r = db.prepare('SELECT snap_to_grid, grid_size FROM flow_graphs WHERE id = ?').get(graphId) as { snap_to_grid: number; grid_size: number };
   return { snapToGrid: !!r.snap_to_grid, gridSize: r.grid_size as FlowGridSize };
 };
-const sameGroups = (a: FlowGroup[], b: FlowGroup[]) => JSON.stringify(a) === JSON.stringify(b);
+
+// ───────── Arrange (layout only: exact positions or a pattern; docs/flow/DESIGN.md §Layout) ─────────
+
+const nodeIdZ = z.string().min(1).max(80);
+const coordZ = z.number().finite().min(-FLOW_LIMITS.coordinate).max(FLOW_LIMITS.coordinate);
+const pointZ = z.object({ x: coordZ, y: coordZ }).strict();
+const arrangeZ = z
+  .object({
+    /** Exact top-left positions. */
+    positions: z.array(z.object({ nodeId: nodeIdZ, x: coordZ, y: coordZ }).strict()).max(FLOW_LIMITS.nodesPerGraph).optional(),
+    pattern: z.enum(['row', 'column', 'grid', 'circle']).optional(),
+    nodeIds: z.array(nodeIdZ).max(FLOW_LIMITS.nodesPerGraph).optional(),
+    /** circle: the node in the middle (it is placed at `origin`, the ring is `nodeIds` in order). */
+    centreNodeId: nodeIdZ.optional(),
+    radius: z.number().finite().min(40).max(5_000).optional(),
+    /** Where the pattern starts (row/column/grid: the first card's top-left; circle: the centre point). */
+    origin: pointZ.optional(),
+    /** Gap in px between cards (row/column/grid), default 40. */
+    spacing: z.number().finite().min(0).max(1_000).optional(),
+    columns: z.number().int().min(1).max(100).optional(),
+    /** Forget every saved position and card size: the app lays the graph out afresh. */
+    clear: z.boolean().optional(),
+    expectedVersion: z.number().int().optional(),
+  })
+  .strict();
+
+/** Space a card is planned to take (the app's cards are 200–320 wide, 76+ high). */
+const CELL_W = 240;
+const CELL_H = 100;
+
+/** Positions (top-left) for a pattern. `have` are the stored positions, used for the default origin. */
+export function patternPositions(
+  data: { pattern: 'row' | 'column' | 'grid' | 'circle'; nodeIds: string[]; centreNodeId?: string; radius?: number; origin?: { x: number; y: number }; spacing?: number; columns?: number },
+  have: Map<string, { x: number; y: number }>,
+  snap: number,
+): { nodeId: string; x: number; y: number }[] {
+  const sp = data.spacing ?? 40;
+  const sn = (v: number) => (snap > 0 ? Math.round(v / snap) * snap : Math.round(v));
+  const out: { nodeId: string; x: number; y: number }[] = [];
+  if (data.pattern === 'circle') {
+    const ring = data.nodeIds.filter((id) => id !== data.centreNodeId);
+    const c = data.centreNodeId ? have.get(data.centreNodeId) : undefined;
+    const centre = data.origin ?? (c ? { x: c.x + CELL_W / 2, y: c.y + CELL_H / 2 } : { x: 0, y: 0 });
+    const r = data.radius ?? Math.max(260, Math.ceil((ring.length * (CELL_W + sp)) / (2 * Math.PI)));
+    if (data.centreNodeId) out.push({ nodeId: data.centreNodeId, x: sn(centre.x - CELL_W / 2), y: sn(centre.y - CELL_H / 2) });
+    ring.forEach((id, i) => {
+      const t = -Math.PI / 2 + (2 * Math.PI * i) / Math.max(1, ring.length);
+      out.push({ nodeId: id, x: sn(centre.x + r * Math.cos(t) - CELL_W / 2), y: sn(centre.y + r * Math.sin(t) - CELL_H / 2) });
+    });
+    return out;
+  }
+  const first = have.get(data.nodeIds[0] ?? '');
+  const o = data.origin ?? (first ? { x: first.x, y: first.y } : { x: 0, y: 0 });
+  const cols = data.pattern === 'row' ? data.nodeIds.length : data.pattern === 'column' ? 1 : (data.columns ?? Math.max(1, Math.ceil(Math.sqrt(data.nodeIds.length))));
+  data.nodeIds.forEach((id, i) => out.push({ nodeId: id, x: sn(o.x + (i % cols) * (CELL_W + sp)), y: sn(o.y + Math.floor(i / cols) * (CELL_H + sp)) }));
+  return out;
+}
 
 /**
- * Set the groups: the flow_arrange tool, PUT /flow/graphs/:gid/groups, and the web client after it infers groups
- * from where people dropped nodes. `groups` replaces them all, in order: an entry keeps an existing group when its
- * id (or, without an id, its name) matches; other existing groups go; nodes in no entry become ungrouped. Each node
- * id must be in the graph and in at most one entry; names are unique. Groups bump `version` (when they changed);
- * direction, positions and dropped manual positions bump `layoutVersion`.
+ * Arrange: layout only (flow_arrange tool and PUT /flow/graphs/:gid/arrange). Exact `positions`, or a `pattern`
+ * (row, column, grid, circle around `centreNodeId`) over `nodeIds` in order, or `clear`. Where cards sit says nothing
+ * about the graph, so this bumps only layoutVersion. Returns the positions it saved.
  */
-export function setGroups(userId: string, graphId: string, input: unknown): FlowGroupsResult {
+export function arrange(userId: string, graphId: string, input: unknown): { version: number; layoutVersion: number; positions: { nodeId: string; x: number; y: number }[]; cleared: boolean } {
   const ctx = graphAccess(graphId, userId, 'member');
-  const data = parse(groupsZ, input);
-  if (data.groups === undefined && data.direction === undefined && data.snapToGrid === undefined && data.gridSize === undefined && !data.positions.length)
-    throw new HttpError(400, 'Give groups, direction, snapToGrid, gridSize and/or positions', 'invalid');
-  const changed = db.transaction(() => {
+  const data = parse(arrangeZ, input);
+  const modes = [data.positions !== undefined, data.pattern !== undefined, !!data.clear].filter(Boolean).length;
+  if (modes !== 1) throw new HttpError(400, 'Give exactly one of positions, pattern (with node_ids) or clear', 'invalid');
+  if (data.pattern && !(data.nodeIds?.length || data.centreNodeId)) throw new HttpError(400, 'A pattern needs node_ids', 'invalid');
+  let placed: { nodeId: string; x: number; y: number }[] = [];
+  db.transaction(() => {
     checkExpected(graphId, data.expectedVersion);
     const ids = new Set((db.prepare('SELECT id FROM flow_nodes WHERE graph_id = ?').all(graphId) as { id: string }[]).map((n) => n.id));
     const known = (id: string, where: string) => {
       if (!ids.has(id)) throw new HttpError(400, `${where}: ${id} is not a node in this graph`, 'invalid');
     };
-    let semantic = false;
-    let layout = false;
-    const grouped = new Set<string>();
-    if (data.groups) {
-      const existing = db.prepare('SELECT id, name FROM flow_groups WHERE graph_id = ?').all(graphId) as { id: string; name: string }[];
-      const byId = new Set(existing.map((g) => g.id));
-      const byName = new Map(existing.filter((g) => g.name.trim()).map((g) => [g.name.trim().toLowerCase(), g.id]));
-      const where = new Map<string, string>();
-      const names = new Set<string>();
-      const used = new Set<string>();
-      const plan: { id: string | null; name: string; description: string; nodeIds: string[] }[] = [];
-      for (const [i, g] of data.groups.entries()) {
-        const label = `groups.${i}${g.name ? ` (${g.name})` : ''}`;
-        const key = g.name.toLowerCase();
-        if (key) {
-          if (names.has(key)) throw new HttpError(400, `${label}: there is already a group named "${g.name}"`, 'invalid');
-          names.add(key);
-        }
-        if (g.id !== undefined && !byId.has(g.id)) throw new HttpError(400, `${label}: ${g.id} is not a group in this graph`, 'invalid');
-        let keep = g.id ?? null;
-        if (!keep && key && byName.has(key) && !used.has(byName.get(key)!)) keep = byName.get(key)!;
-        if (keep) {
-          if (used.has(keep)) throw new HttpError(400, `${label}: group ${keep} is listed twice`, 'invalid');
-          used.add(keep);
-        }
-        for (const id of g.nodeIds) {
-          known(id, label);
-          const other = where.get(id);
-          if (other !== undefined) throw new HttpError(400, `${label}: node ${id} is already in ${other}`, 'invalid');
-          where.set(id, g.name ? `group "${g.name}"` : `groups.${i}`);
-          grouped.add(id);
-        }
-        plan.push({ id: keep, name: g.name, description: g.description, nodeIds: g.nodeIds });
+    if (data.clear) {
+      db.prepare('DELETE FROM flow_layout WHERE graph_id = ?').run(graphId);
+    } else {
+      if (data.positions) {
+        const seen = new Set<string>();
+        data.positions.forEach((p, i) => {
+          known(p.nodeId, `positions.${i}`);
+          if (seen.has(p.nodeId)) throw new HttpError(400, `positions.${i}: node ${p.nodeId} has more than one position`, 'invalid');
+          seen.add(p.nodeId);
+        });
+        placed = data.positions.map((p) => ({ nodeId: p.nodeId, x: Math.round(p.x), y: Math.round(p.y) }));
+      } else {
+        const list = [...new Set([...(data.centreNodeId ? [data.centreNodeId] : []), ...(data.nodeIds ?? [])])];
+        list.forEach((id) => known(id, 'node_ids'));
+        if (data.pattern === 'circle' && !data.centreNodeId && list.length < 1) throw new HttpError(400, 'circle needs node_ids', 'invalid');
+        const have = new Map(
+          (db.prepare('SELECT node_id, x, y FROM flow_layout WHERE graph_id = ?').all(graphId) as { node_id: string; x: number; y: number }[]).map((r) => [r.node_id, { x: r.x, y: r.y }]),
+        );
+        const g = gridOf(graphId);
+        placed = patternPositions({ ...data, pattern: data.pattern!, nodeIds: data.nodeIds ?? [] }, have, g.snapToGrid ? g.gridSize : 0);
+        if (placed.some((p) => Math.abs(p.x) > FLOW_LIMITS.coordinate || Math.abs(p.y) > FLOW_LIMITS.coordinate)) throw new HttpError(400, 'The pattern is too large (positions out of range)', 'invalid');
       }
-      const before = groupsOf(graphId);
-      const ts = now();
-      db.prepare('UPDATE flow_nodes SET group_id = NULL, group_pos = 0 WHERE graph_id = ?').run(graphId);
-      const del = db.prepare('DELETE FROM flow_groups WHERE id = ?');
-      for (const g of existing) if (!used.has(g.id)) del.run(g.id);
-      const ins = db.prepare('INSERT INTO flow_groups (id, graph_id, name, description, position, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)');
-      const upd = db.prepare('UPDATE flow_groups SET name = ?, description = ?, position = ?, updated_at = ? WHERE id = ?');
-      const member = db.prepare('UPDATE flow_nodes SET group_id = ?, group_pos = ? WHERE id = ?');
-      for (const [pos, g] of plan.entries()) {
-        const gid = g.id ?? newId();
-        if (g.id) upd.run(g.name, g.description, pos, ts, gid);
-        else ins.run(gid, graphId, g.name, g.description, pos, ts, ts);
-        g.nodeIds.forEach((nid, i) => member.run(gid, i, nid));
-      }
-      // A group with no members is not kept.
-      db.prepare('DELETE FROM flow_groups WHERE graph_id = ? AND id NOT IN (SELECT group_id FROM flow_nodes WHERE graph_id = ? AND group_id IS NOT NULL)').run(
-        graphId,
-        graphId,
+      const upsert = db.prepare(
+        `INSERT INTO flow_layout (graph_id, node_id, x, y, style) VALUES (?, ?, ?, ?, '{}')
+         ON CONFLICT (graph_id, node_id) DO UPDATE SET x = excluded.x, y = excluded.y`,
       );
-      semantic = !sameGroups(before, groupsOf(graphId));
-      if (semantic) bump(graphId);
+      for (const p of placed) upsert.run(graphId, p.nodeId, p.x, p.y);
     }
-    if (data.direction !== undefined && data.direction !== directionOf(graphId)) {
-      db.prepare('UPDATE flow_graphs SET group_direction = ? WHERE id = ?').run(data.direction, graphId);
-      layout = true;
-    }
-    if (data.snapToGrid !== undefined || data.gridSize !== undefined) {
-      const cur = db.prepare('SELECT snap_to_grid, grid_size FROM flow_graphs WHERE id = ?').get(graphId) as { snap_to_grid: number; grid_size: number };
-      const snap = data.snapToGrid === undefined ? cur.snap_to_grid : data.snapToGrid ? 1 : 0;
-      const size = data.gridSize ?? cur.grid_size;
-      if (snap !== cur.snap_to_grid || size !== cur.grid_size) {
-        db.prepare('UPDATE flow_graphs SET snap_to_grid = ?, grid_size = ? WHERE id = ?').run(snap, size, graphId);
-        layout = true;
-      }
-    }
-    const pinned = new Set<string>();
-    const upsert = db.prepare(
-      `INSERT INTO flow_layout (graph_id, node_id, x, y, style) VALUES (?, ?, ?, ?, '{}')
-       ON CONFLICT (graph_id, node_id) DO UPDATE SET x = excluded.x, y = excluded.y`,
-    );
-    for (const [i, p] of data.positions.entries()) {
-      known(p.nodeId, `positions.${i}`);
-      if (pinned.has(p.nodeId)) throw new HttpError(400, `positions.${i}: node ${p.nodeId} has more than one position`, 'invalid');
-      pinned.add(p.nodeId);
-      upsert.run(graphId, p.nodeId, Math.round(p.x), Math.round(p.y));
-      layout = true;
-    }
-    if (!data.keepManualPositions) {
-      const drop = db.prepare('DELETE FROM flow_layout WHERE graph_id = ? AND node_id = ?');
-      for (const id of grouped) if (!pinned.has(id) && drop.run(graphId, id).changes) layout = true;
-    }
-    if (layout) db.prepare('UPDATE flow_graphs SET layout_version = layout_version + 1 WHERE id = ?').run(graphId);
-    return semantic || layout;
+    db.prepare('UPDATE flow_graphs SET layout_version = layout_version + 1 WHERE id = ?').run(graphId);
   })();
-  if (changed) announce(ctx);
-  const groups = groupsOf(graphId);
-  const inGroup = new Set(groups.flatMap((g) => g.nodeIds));
-  const all = (db.prepare('SELECT id FROM flow_nodes WHERE graph_id = ? ORDER BY created_at, id').all(graphId) as { id: string }[]).map((n) => n.id);
-  return { ...versionOf(graphId), groups, ungroupedNodeIds: all.filter((id) => !inGroup.has(id)) };
-}
-
-/** Rename a group or change its description (PATCH /flow/groups/:id). An empty name means unnamed. */
-export function updateGroup(userId: string, groupId: string, input: unknown): FlowGroup {
-  const g = db.prepare('SELECT graph_id FROM flow_groups WHERE id = ?').get(groupId) as { graph_id: string } | undefined;
-  if (!g) throw new HttpError(404, 'Group not found');
-  let ctx: GraphCtx;
-  try {
-    ctx = graphAccess(g.graph_id, userId, 'member');
-  } catch (e) {
-    if (e instanceof HttpError && e.status === 404) throw new HttpError(404, 'Group not found');
-    throw e;
-  }
-  const data = parse(groupPatchZ, input);
-  write(userId, ctx, data.expectedVersion, (w) => {
-    if (data.name) {
-      const clash = db.prepare('SELECT 1 FROM flow_groups WHERE graph_id = ? AND id != ? AND lower(trim(name)) = lower(?)').get(g.graph_id, groupId, data.name);
-      if (clash) throw new HttpError(400, `There is already a group named "${data.name}"`, 'invalid');
-    }
-    if (data.name === undefined && data.description === undefined) return;
-    const cur = db.prepare('SELECT name, description FROM flow_groups WHERE id = ?').get(groupId) as { name: string; description: string };
-    db.prepare('UPDATE flow_groups SET name = ?, description = ?, updated_at = ? WHERE id = ?').run(data.name ?? cur.name, data.description ?? cur.description, now(), groupId);
-    bump(g.graph_id);
-    w.changed = true;
-  });
-  const row = db.prepare('SELECT name, description FROM flow_groups WHERE id = ?').get(groupId) as { name: string; description: string };
-  return { id: groupId, name: row.name, description: row.description, nodeIds: groupsOf(g.graph_id).find((x) => x.id === groupId)?.nodeIds ?? [] };
+  announce(ctx);
+  return { ...versionOf(graphId), positions: placed, cleared: !!data.clear };
 }
 
 // ───────── Search ─────────

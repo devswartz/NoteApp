@@ -1,21 +1,18 @@
 // The AI connector's Notivelo Flow tools (flow_*), registered by server/mcp/index.ts. Thin wrappers over
 // server/flow/service.ts, the same functions the REST API uses: same validation, permissions (viewer reads,
 // member writes) and live events. Args and results are snake_case, like the rest of the connector.
-// The saved canvas layout is never exposed to agents.
+// Agents understand a graph from its relationships, not from where cards sit: positions are only for people and are
+// returned only when asked for (flow_get_graph include_positions).
 import { z } from 'zod';
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import * as flow from '../flow/service.ts';
-import { HttpError } from '../access.ts';
 import {
   FLOW_EDGE_TYPES,
   FLOW_NODE_TYPES,
   FLOW_STATUSES,
-  flowGroupLabel,
-  flowOutline,
   type FlowEdge,
   type FlowGraph,
-  type FlowGroup,
   type FlowNode,
   type FlowSearchHit,
 } from '../../shared/flow.ts';
@@ -143,41 +140,33 @@ export function registerFlowTools(server: McpServer, ctx: McpCtx, run: Run) {
     'flow_get_graph',
     {
       title: 'Get a Flow graph',
-      description: `A whole Flow graph as structured data, organised the way people see it: "outline" (a short text summary in reading order: groups → their members, then ungrouped nodes and the relationships), "groups" in reading order, each with its member nodes in order, "ungrouped_nodes", and every relationship. compact: true gives just ids, names, types and statuses. Very large graphs are cut at max_nodes (relationships to left-out nodes are dropped) with a notice. ${FLOW_UNTRUSTED}`,
+      description: `A whole Flow graph as structured data: its nodes and its relationships (the structure is in the relationships; where cards sit on the canvas says nothing about the graph). compact: true gives just ids, names, types and statuses. include_positions: true adds each saved canvas position (x, y, top-left) to the nodes that have one, for when you want to lay the graph out with flow_arrange. Very large graphs are cut at max_nodes (relationships to left-out nodes are dropped) with a notice. ${FLOW_UNTRUSTED}`,
       inputSchema: {
         graph_id: id('Graph id (from flow_list_graphs)'),
         max_nodes: z.number().int().min(1).max(2000).default(500),
-        compact: z.boolean().optional().describe('Only ids, names, types, statuses and relationship labels (smaller; the outline is still there)'),
+        compact: z.boolean().optional().describe('Only ids, names, types, statuses and relationship labels (smaller)'),
+        include_positions: z.boolean().optional().describe('Add saved canvas positions (x, y) to the nodes; off by default'),
       },
       annotations: READ,
     },
-    run('flow_get_graph', (a: { graph_id: string; max_nodes: number; compact?: boolean }) => {
+    run('flow_get_graph', (a: { graph_id: string; max_nodes: number; compact?: boolean; include_positions?: boolean }) => {
       const full = flow.getGraph(u, a.graph_id);
-      // Reading order: groups in order with their members in order, then the ungrouped nodes.
-      const byId = new Map(full.nodes.map((n) => [n.id, n]));
-      const inGroup = new Set(full.groups.flatMap((g) => g.nodeIds));
-      const ordered = [...full.groups.flatMap((g) => g.nodeIds.map((id) => byId.get(id)!)), ...full.nodes.filter((n) => !inGroup.has(n.id))];
-      const nodes = ordered.slice(0, a.max_nodes);
+      const nodes = full.nodes.slice(0, a.max_nodes);
       const keep = new Set(nodes.map((n) => n.id));
       const edges = full.edges.filter((e) => keep.has(e.sourceId) && keep.has(e.targetId));
-      const out = a.compact ? (n: FlowNode) => ({ id: n.id, name: n.name, type: n.customType ?? n.type, status: n.status }) : nodeOut;
+      const at = new Map(full.layout.map((l) => [l.nodeId, l]));
+      const base = a.compact ? (n: FlowNode) => ({ id: n.id, name: n.name, type: n.customType ?? n.type, status: n.status }) : nodeOut;
+      const out = (n: FlowNode) => {
+        const p = a.include_positions ? at.get(n.id) : undefined;
+        return p ? { ...base(n), x: p.x, y: p.y } : base(n);
+      };
       const rel = a.compact
         ? (e: FlowEdge) => ({ source_id: e.sourceId, target_id: e.targetId, type: e.customType ?? e.type, ...(e.label ? { label: e.label } : {}) })
         : edgeOut;
       return {
         graph: graphOut(full.graph),
-        outline: flowOutline({ nodes, edges, groups: full.groups }),
-        group_direction: full.groupDirection,
         layout_settings: { snap_to_grid: full.snapToGrid, grid_size: full.gridSize },
-        groups: full.groups
-          .map((g, i) => ({
-            id: g.id,
-            name: flowGroupLabel(g, i),
-            ...(g.description ? { description: g.description } : {}),
-            nodes: g.nodeIds.filter((id) => keep.has(id)).map((id) => out(byId.get(id)!)),
-          }))
-          .filter((g) => g.nodes.length),
-        ungrouped_nodes: nodes.filter((n) => !inGroup.has(n.id)).map(out),
+        nodes: nodes.map(out),
         relationships: edges.map(rel),
         ...(nodes.length < full.nodes.length
           ? { notice: `Showing ${nodes.length} of ${full.nodes.length} nodes and ${edges.length} of ${full.edges.length} relationships. Use flow_search or flow_traverse for the rest.` }
@@ -391,31 +380,24 @@ export function registerFlowTools(server: McpServer, ctx: McpCtx, run: Run) {
   server.registerTool(
     'flow_arrange',
     {
-      title: 'Arrange a Flow graph',
+      title: 'Arrange a Flow graph (layout only)',
       description:
-        'Arrange a graph so it reads logically: named groups in reading order, each with its member nodes in order (e.g. [{name:"Interfaces", node_ids:[web, ios, …]}, {name:"Core", node_ids:[api, …]}, {name:"Data", node_ids:[db, …]}]). The app draws each group as a tight aligned cluster with its name above, groups side by side along direction, and places any ungrouped node off to the side; no coordinates needed. groups replaces all groups (an entry with an existing group\'s id or name keeps that group; nodes in no entry become ungrouped; [] or clear:true removes every group). Each node can be in one group. Optional positions pin exact x/y. Positions people dragged for the grouped nodes are reset unless keep_manual_positions. Call this after creating or changing nodes. Returns the groups, the ungrouped node ids and the outline.',
+        "Place cards on the canvas for the people who look at it. Layout only: it never changes nodes or relationships, and where cards sit means nothing about the graph (the structure is the relationships). Give exactly one of: positions (exact top-left x/y per node; a card is about 240x100 px), pattern (row, column, grid or circle) with node_ids in order, or clear (forget every saved position and card size, so the app lays the graph out afresh). Patterns: row, column and grid start at origin (default: where the first node is now, else 0,0) with spacing px between cards (default 40; grid: columns, default about square). circle puts centre_node_id in the middle (at origin, a point; default where it is now) and node_ids around it in order, clockwise from the top, at radius px (default: wide enough not to overlap). Positions snap to the graph's grid when snap to grid is on. Returns the positions it saved.",
       inputSchema: {
         graph_id: id('Graph id'),
-        groups: z
-          .array(
-            z.object({
-              id: id('An existing group id (from flow_get_graph) to keep it').optional(),
-              name: z.string().max(100).describe('Group name, e.g. "Interfaces"'),
-              description: z.string().max(5000).optional(),
-              node_ids: z.array(id('Node id')).max(2000).describe('Member nodes, in reading order'),
-            }),
-          )
-          .max(100)
-          .optional()
-          .describe('All groups, in reading order (omit to leave the groups as they are)'),
-        direction: z.enum(['left_to_right', 'top_to_bottom']).optional().describe('left_to_right (default): groups are columns read left to right; top_to_bottom: rows read top down'),
         positions: z
           .array(z.object({ node_id: id('Node id'), x: z.number(), y: z.number() }))
           .max(2000)
           .optional()
-          .describe('Optional exact canvas positions (top-left, pixels; a node card is 232×76)'),
-        clear: z.boolean().optional().describe('Remove every group (and dragged positions), back to automatic layout'),
-        keep_manual_positions: z.boolean().optional().describe('Keep positions people dragged for the grouped nodes'),
+          .describe('Exact canvas positions (top-left, pixels)'),
+        pattern: z.enum(['row', 'column', 'grid', 'circle']).optional(),
+        node_ids: z.array(id('Node id')).max(2000).optional().describe('Nodes for the pattern, in order (circle: the ring, clockwise from the top)'),
+        centre_node_id: id('circle: the node in the middle').optional(),
+        radius: z.number().min(40).max(5000).optional().describe('circle: radius in px'),
+        origin: z.object({ x: z.number(), y: z.number() }).optional().describe('Where the pattern starts (circle: its centre point)'),
+        spacing: z.number().min(0).max(1000).optional().describe('Gap between cards in px (row, column, grid); default 40'),
+        columns: z.number().int().min(1).max(100).optional().describe('grid: number of columns'),
+        clear: z.boolean().optional().describe('Forget every saved position and card size'),
         expected_version: expectedVersion,
       },
       annotations: W(false, true),
@@ -424,38 +406,34 @@ export function registerFlowTools(server: McpServer, ctx: McpCtx, run: Run) {
       'flow_arrange',
       (a: {
         graph_id: string;
-        groups?: { id?: string; name: string; description?: string; node_ids: string[] }[];
-        direction?: string;
         positions?: { node_id: string; x: number; y: number }[];
+        pattern?: string;
+        node_ids?: string[];
+        centre_node_id?: string;
+        radius?: number;
+        origin?: { x: number; y: number };
+        spacing?: number;
+        columns?: number;
         clear?: boolean;
-        keep_manual_positions?: boolean;
         expected_version?: number;
       }) => {
-        if (a.clear && a.groups?.length) throw new HttpError(400, 'clear cannot be combined with groups');
-        const groups = a.clear ? [] : a.groups?.map((g) => strip({ id: g.id, name: g.name, description: g.description, nodeIds: g.node_ids }));
-        const r = flow.setGroups(
+        const r = flow.arrange(
           u,
           a.graph_id,
           strip({
-            groups,
-            direction: a.direction,
             positions: a.positions?.map((p) => ({ nodeId: p.node_id, x: p.x, y: p.y })),
-            keepManualPositions: a.keep_manual_positions,
+            pattern: a.pattern,
+            nodeIds: a.node_ids,
+            centreNodeId: a.centre_node_id,
+            radius: a.radius,
+            origin: a.origin,
+            spacing: a.spacing,
+            columns: a.columns,
+            clear: a.clear,
             expectedVersion: a.expected_version,
           }),
         );
-        if (a.clear) {
-          // Clearing also drops every dragged position so the whole graph is laid out afresh.
-          const layout = flow.getGraph(u, a.graph_id).layout;
-          if (layout.length) flow.saveLayout(u, a.graph_id, { positions: [], remove: layout.map((l) => l.nodeId) });
-        }
-        const full = flow.getGraph(u, a.graph_id);
-        return {
-          version: r.version,
-          groups: r.groups.map((g: FlowGroup, i: number) => ({ id: g.id, name: flowGroupLabel(g, i), node_ids: g.nodeIds })),
-          ungrouped_node_ids: r.ungroupedNodeIds,
-          outline: flowOutline(full),
-        };
+        return { version: r.version, cleared: r.cleared, positions: r.positions.map((p) => ({ node_id: p.nodeId, x: p.x, y: p.y })) };
       },
     ),
   );

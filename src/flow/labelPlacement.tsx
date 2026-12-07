@@ -1,4 +1,4 @@
-// Collision-aware placement of edge labels and bundle count chips. After every move/zoom (throttled) the canvas tries
+// Collision-aware placement of edge labels. After every move/zoom (throttled) the canvas tries
 // points along each visible edge's path (t = 0.5, 0.4, 0.6, 0.3, ...) and takes the first where the label box clears
 // every card (6px padding) and every label placed before it. Labels are placed in a stable order (the selected
 // edge first, then by id). With no free spot the edge gets a small dot instead; hovering it shows the label in a

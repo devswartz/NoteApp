@@ -1,5 +1,5 @@
-Screenshots of Notivelo Flow from the `e2e-flow` job (run 47846765485; tests/e2e/62-flow.spec.ts, demo graph from scripts/flow-seed.ts), light and dark:
-graph list; the overview (groups Interfaces → Core → Data & infrastructure, links between groups bundled into one
-line each, labels hidden; Sync, Auth and MCP stacked under the API server they are part of); a node dragged out of its
-group; focus mode on a node (its real relationships with labels, the rest dimmed); focus on a bundle; a relationship
-selected with "Show all connections"; filters; dark theme.
+Screenshots of Notivelo Flow from the `e2e-flow` job (tests/e2e/62-flow.spec.ts, demo graph from scripts/flow-seed.ts, positions only: no groups), light and dark:
+`00` graph list; `01` the overview (every real relationship drawn, floating, labels on hover); `02` a card dragged elsewhere; `03` focus on a node;
+`05` a relationship selected with "Show all connections"; `06` filters; `07`/`08` dark theme; `09` snap to grid on (24 px);
+`10` floating edges (a card dropped straight below another, the edge runs straight down); `11` card sizes (long titles wrap, a selected card shows resize handles);
+`12` collision-aware label placement; `13` a circle arrangement made with the circle pattern (`flow_arrange`).

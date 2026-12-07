@@ -5,11 +5,7 @@ import type {
   FlowEdgeInput,
   FlowGraph,
   FlowGraphFull,
-  FlowGroup,
-  FlowGroupPatch,
-  FlowGroupsInput,
-  FlowGroupsResult,
-  FlowLayout,
+  FlowLayoutInput,
   FlowNode,
   FlowNodeInput,
 } from '../../shared/flow.ts';
@@ -29,9 +25,7 @@ export const createEdge = (gid: string, body: FlowEdgeInput) => post<FlowEdge>(`
 export const patchEdge = (id: string, body: Partial<FlowEdgeInput>) => patch<FlowEdge>(`/flow/edges/${id}`, body);
 export const deleteEdge = (id: string) => del<void>(`/flow/edges/${id}`);
 
-export const putLayout = (gid: string, positions: FlowLayout[]) =>
-  api<{ layoutVersion: number }>(`/flow/graphs/${gid}/layout`, { method: 'PUT', json: { positions } });
-export const putGroups = (gid: string, body: FlowGroupsInput) => api<FlowGroupsResult>(`/flow/graphs/${gid}/groups`, { method: 'PUT', json: body });
-export const patchGroup = (id: string, body: FlowGroupPatch) => patch<FlowGroup>(`/flow/groups/${id}`, body);
+export const putLayout = (gid: string, body: FlowLayoutInput) =>
+  api<{ layoutVersion: number }>(`/flow/graphs/${gid}/layout`, { method: 'PUT', json: body });
 export const removeLayout = (gid: string, remove: string[]) =>
   api<{ layoutVersion: number }>(`/flow/graphs/${gid}/layout`, { method: 'PUT', json: { positions: [], remove } });
