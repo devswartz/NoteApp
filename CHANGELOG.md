@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.17
+
+### Changed
+- **Flow: snap to grid, floating connections, cards fit their text, smarter labels; groups replaced by free layout (row/column/grid/circle).** Snap to grid with a grid size per graph (migration 027); edges attach where cards face each other; cards size to their text and can be resized; edge labels and bundle chips avoid cards and each other. Groups are gone: migration 028 keeps each grouped node where the group layout put it, `flow_arrange` now only lays nodes out, and `PUT /api/flow/graphs/:gid/groups` and `PATCH /api/flow/groups/:id` are removed (#209).
+
 ## v1.5.16
 
 ### Added
