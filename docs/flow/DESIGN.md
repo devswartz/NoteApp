@@ -210,7 +210,7 @@ renames. `flow_arrange` `clear: true` removes the groups and every dragged posit
 `Ungrouped: …`, then `Relationships: Web app → API server (communicates_with "REST /api"); …` (60 at most).
 `compact: true` trims nodes to id/name/type/status and relationships to source/target/type/label.
 
-**Drawing (no boxes).** Members of a group sit together, aligned (a column, or a row for `top_to_bottom`), 22 px apart;
+**Drawing (no boxes).** Members of a group sit together, aligned (a column, or a row for `top_to_bottom`), 36 px apart;
 groups are 150 px apart (110 px between rows). A faint, unboxed name sits above each cluster (an unnamed group shows
 a fainter "Group N"; double-click renames) and member cards get a thin accent strip in the group's colour. Positions:
 an unsaved drag > a saved position > the group slot (groups side by side in order, members in order, centred) > where
@@ -219,8 +219,8 @@ this client auto-placed an ungrouped node before > auto layout (elkjs) for the r
 
 **People group by proximity** (`inferGroups` in src/flow/layout.ts, run after every drop):
 1. Two cards *sit together* when they are aligned (centres within half a card across: a column or a row) and the gap
-   between them is at most 40 px. Clusters (connected through "sit together") of two or more cards are groups. 40 px is
-   more than the in-group gap (22) and less than every other gap the app leaves (auto layout 56, groups 110/150), so
+   between them is at most 48 px. Clusters (connected through "sit together") of two or more cards are groups. 48 px is
+   more than the in-group gap (36) and less than every other gap the app leaves (auto layout 56, groups 110/150), so
    only a deliberate drop next to a card groups it.
 2. A cluster keeps the existing group most of its members were in (id, name, description); otherwise it is a new,
    unnamed group. A card on its own is ungrouped, except a card nobody moved keeps its group (an agent's one-node

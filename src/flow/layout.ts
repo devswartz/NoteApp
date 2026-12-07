@@ -77,14 +77,14 @@ export function freeSpot(at: { x: number; y: number }, positions: Positions): { 
 // left to right, a row when they read top to bottom), with a clear gap to the next group. No boxes.
 
 /** Space between members of one group, and between groups. */
-export const GROUP_GAP_IN = 22;
+export const GROUP_GAP_IN = 36;
 export const GROUP_GAP_COL = 150;
 export const GROUP_GAP_ROW = 110;
 /**
  * Two cards belong together when they are aligned (overlapping by at least half a card across) and the gap between
  * them is at most this. Larger than GROUP_GAP_IN, smaller than every other gap the app leaves (auto layout: 56).
  */
-export const GROUP_NEAR = 40;
+export const GROUP_NEAR = 48;
 
 /** Where each group's members go when they have no stored position: groups side by side, members in order. */
 export function groupSlots(groups: FlowGroup[], direction: FlowGroupDirection): Positions {

@@ -72,7 +72,7 @@ test('Flow: grouped overview, regroup by dragging, selection, filters, editing a
   await expect(node(page, 'AI agents (MCP)')).not.toHaveClass(/has-group/);
   await page.waitForTimeout(400);
   await shot(page, '02-dragged-out-ungrouped');
-  await dragBelow(page, 'AI agents (MCP)', 'Flow', 76 + 22);
+  await dragBelow(page, 'AI agents (MCP)', 'Flow', 76 + 36);
   await expect.poll(async () => (await groupOf()).Interfaces?.at(-1)).toBe('AI agents (MCP)');
   await page.waitForTimeout(400);
 
