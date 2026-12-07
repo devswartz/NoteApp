@@ -11,6 +11,18 @@ export interface SavedView {
   shared: boolean;
   ownerId: string;
   position: number;
+  /**
+   * Unified workspaces: the workspace chips saved with the view ([] = all workspaces); undefined for views saved
+   * before (opening one leaves the chips as they are). Stored as query.filters.workspaces (the server keeps
+   * filters as given).
+   */
+  workspaces?: string[];
+}
+
+/** The saved workspace chips in a stored query's filters, if any. */
+export function workspacesOf(filters: unknown): string[] | undefined {
+  const w = filters && typeof filters === 'object' ? (filters as { workspaces?: unknown }).workspaces : undefined;
+  return Array.isArray(w) ? w.filter((x): x is string => typeof x === 'string') : undefined;
 }
 
 const SORTS: SortKey[] = ['due', 'priority', 'created', 'title'];

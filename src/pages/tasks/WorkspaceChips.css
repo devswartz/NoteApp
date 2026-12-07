@@ -96,3 +96,8 @@
     max-width: 110px;
   }
 }
+
+/* Search results: the workspace a page is in, when several are searched. */
+.palette-ws {
+  font-weight: 500;
+}

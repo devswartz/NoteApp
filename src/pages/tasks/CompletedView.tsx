@@ -1,8 +1,8 @@
 // Finished work for the Status filter (Completed, or All after the open tasks): newest completion
 // first, grouped by day, with paging. Used by every task view; each passes the filter that scopes it.
 import { useEffect, useMemo, useState } from 'react';
-import { useStore, useTasks } from '../../store.ts';
-import { get } from '../../api.ts';
+import { useStore, useTasks, useUnified } from '../../store.ts';
+import { get, unifiedApi } from '../../api.ts';
 import { RowList } from '../../components/TaskRow.tsx';
 import { addDays, toISODate, today } from '../../../shared/dates.ts';
 import type { Task } from '../../../shared/types.ts';
@@ -42,15 +42,27 @@ export function WithStatus({ scope, children }: { scope: StatusScope; children: 
 export function CompletedList({ filter, filtering, heading }: { filter: (list: Task[]) => Task[]; filtering: boolean; heading?: string }) {
   const wsId = useStore((s) => s.wsId);
   const live = useTasks();
+  // Unified workspaces: finished tasks across the workspaces the chips show.
+  const unified = useUnified((s) => s.unified === true);
+  const wsFilter = useUnified((s) => s.taskWorkspaceFilter);
+  const fetchPage = (before?: string) =>
+    unified
+      ? unifiedApi.completedTasks({ workspaceIds: wsFilter.length ? wsFilter : null, before: before ?? null, limit: 100 })
+      : get<Task[]>(`/workspaces/${wsId}/tasks/completed${before ? `?before=${encodeURIComponent(before)}` : ''}`);
   const [items, setItems] = useState<Task[] | null>(null);
   const [more, setMore] = useState(true);
   useEffect(() => {
     setItems(null);
-    get<Task[]>(`/workspaces/${wsId}/tasks/completed`).then((r) => {
+    let stale = false;
+    fetchPage().then((r) => {
+      if (stale) return;
       setItems(r);
       setMore(r.length === 100);
     });
-  }, [wsId]);
+    return () => {
+      stale = true;
+    };
+  }, [wsId, unified, wsFilter]); // eslint-disable-line react-hooks/exhaustive-deps
   // Merge with live store so un-completing / new completions reflect instantly.
   const merged = useMemo(() => {
     if (!items) return null;
@@ -79,7 +91,7 @@ export function CompletedList({ filter, filtering, heading }: { filter: (list: T
           className="btn btn-secondary"
           onClick={() => {
             const last = items![items!.length - 1];
-            get<Task[]>(`/workspaces/${wsId}/tasks/completed?before=${encodeURIComponent(last.completedAt!)}`).then((r) => {
+            fetchPage(last.completedAt!).then((r) => {
               setItems((x) => [...(x ?? []), ...r]);
               setMore(r.length === 100);
             });
