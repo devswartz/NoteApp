@@ -468,7 +468,7 @@ final class MacBoxView: NSTextView, EditorTarget {
         let p = convert(point, from: superview)
         var live = boxRect
         if chrome { live = live.union(CGRect(x: boxRect.minX, y: 0, width: boxRect.width, height: Self.gutterTop + 8)) }
-        if live.contains(p) || foldHits.contains(where: { $0.rect.contains(p) }) { return super.hitTest(point) }
+        if live.contains(p) || foldHits.contains(where: { $0.rect.contains(p) }) || taskChip(at: p) != nil { return super.hitTest(point) }
         return nil
     }
 
@@ -602,6 +602,20 @@ final class MacBoxView: NSTextView, EditorTarget {
         for t in rendering.taskTitles {
             guard let line = lineBox(t.offset) else { continue }
             if CGRect(x: textContainerInset.width + t.x, y: line.top + 11, width: max(t.width, 30), height: 34).contains(p) { return t.id }
+        }
+        return nil
+    }
+
+    /// The chip (flag, due date, assignee, Add checklist, checklist count, open) under `p` (view coordinates), and its task:
+    /// the row is one picture, so its chips are found here (BoxRender records where it drew them).
+    func taskChip(at p: CGPoint) -> (id: String, kind: BoxTaskChip.Kind, rect: CGRect)? {
+        for t in rendering.taskTitles {
+            guard !t.chips.isEmpty, let line = lineBox(t.offset) else { continue }
+            let left = textContainerInset.width + t.x - 26
+            for c in t.chips {
+                let r = CGRect(x: left + c.x, y: line.top + 11, width: c.width, height: 34)
+                if r.insetBy(dx: -2, dy: 0).contains(p) { return (t.id, c.kind, r) }
+            }
         }
         return nil
     }

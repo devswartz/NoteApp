@@ -321,6 +321,25 @@ impl Editor {
         self.focus = Focus::TaskTitle(id.to_string());
     }
 
+    /// The task line's "Add checklist" chip (TaskRef.tsx, taskChildren.ts `addChecklistToTask`):
+    /// an empty plain checklist at the top of the task's notes, caret in it. False when the
+    /// task is not in this box.
+    pub fn add_checklist_to_task(&mut self, id: &str) -> bool {
+        let Some(p) = task_pos(&self.doc, id) else {
+            return false;
+        };
+        let r = self.resolve(p);
+        let task = [r.path.clone(), vec![r.index]].concat();
+        let item = Node::el("taskItem", vec![Node::el("paragraph", vec![])]);
+        self.doc
+            .at_mut(&task)
+            .content
+            .insert(0, Node::el("taskList", vec![item]));
+        self.focus = Focus::Doc;
+        self.sel = Selection::caret(p + 4);
+        true
+    }
+
     /// Keys in the focused title (TaskRef.tsx onKeyDown).
     pub fn title_key(&mut self, chord: &str) -> bool {
         let Focus::TaskTitle(id) = self.focus.clone() else {

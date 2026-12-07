@@ -234,7 +234,8 @@ struct PageScreen: View {
             let onTaskToggle: ((String) -> Void)? = editHost?.savesBoxes == true && !session.preview && session.workspace?.role != "viewer" ? { toggleTask($0) } : nil
             PageCanvas(page: snapshot, host: editHost, title: title, subline: edited, palette: palette,
                        decor: decor, showAddIcon: phone || canEditIcon || ((LookData.state?.hasPrefix("edit") ?? false)), icon: meta?.icon,
-                       onIcon: onIcon, onRename: onRename, stacked: phone, notify: { shell.say($0) }, onTaskToggle: onTaskToggle)
+                       onIcon: onIcon, onRename: onRename, stacked: phone, notify: { shell.say($0) }, onTaskToggle: onTaskToggle,
+                       onTaskChip: session.preview ? nil : { id, kind in shell.openTask(id, pick: TaskPick(chip: kind)) })
                 .anchor("page-canvas", shell)
                 .overlay(alignment: .topLeading) {
                     if showsTemplatePicker(snapshot) { TemplatePickerView(pageId: pageId, host: editHost) }

@@ -114,6 +114,8 @@ final class Shell {
     var searchQuery = ""
     /// The task whose detail sheet is open.
     var taskDetailId: String?
+    /// The picker the task sheet opens on (a page task line's flag, due date or assignee chip); taken when the sheet appears.
+    var taskDetailPick: TaskPick?
     /// The Calendar: the day it is on (YYYY-MM-DD), month or week, whose tasks.
     var calCursor = SessionModel.todayString
     var calMonth = true
@@ -276,9 +278,10 @@ final class Shell {
         }
     }
 
-    func openTask(_ id: String) {
+    func openTask(_ id: String, pick: TaskPick? = nil) {
         menu = nil
         searchOpen = false
+        taskDetailPick = pick
         taskDetailId = id
     }
 
@@ -521,6 +524,8 @@ struct AppShell: View {
         }
         #else
         .modifier(MacAutoLock(session: session))
+        // The main menu's View commands reach this window's shell (MacCommands).
+        .focusedSceneValue(\.windowShell, shell)
         #endif
         .modifier(ShellRouting(shell: shell, session: session))
         // Local-first sync (M7): to the front and every 45 s while in front (`OfflineSync.swift`).

@@ -32,6 +32,16 @@ struct BoxTaskTitle {
     let id: String
     let x: CGFloat
     let width: CGFloat
+    /// The meta chips drawn on the row (x from the row's left, the circle's; the row is 34 pt tall from the line's top + 11).
+    var chips: [BoxTaskChip] = []
+}
+
+/// A chip on a task line (the row is one picture, so the box views hit-test these to make them buttons).
+struct BoxTaskChip {
+    enum Kind { case open, addChecklist, assignee, due, priority, checklist }
+    let kind: Kind
+    let x: CGFloat
+    let width: CGFloat
 }
 
 /// A block drawn behind its lines (from the first line at `from` to the line ending before `to`).
@@ -470,6 +480,7 @@ struct BoxTextRenderer {
         let avail = max(width - ctx.left - ctx.right, 60)
         let image: PlatformImage
         var titleWidth: CGFloat?
+        var chips: [BoxTaskChip] = []
         var done = false
         switch tasks[id] {
         case let .shown(title, isDone, due)?:
@@ -477,6 +488,7 @@ struct BoxTextRenderer {
             let row = taskRow(title: title, done: isDone, due: due, decor: decor[id], width: avail)
             image = row.image
             titleWidth = row.titleWidth
+            chips = row.chips
         default:
             image = missingTask(width: avail)
         }
@@ -485,7 +497,7 @@ struct BoxTextRenderer {
         if !c.content.isEmpty && tasks[id] != nil && tasks[id] != .hidden { lineCtx.marker = .fold(collapsed: folded, taskId: id) }
         // Task rows sat about 11 pt higher in their line than the web's (chips over the heading above).
         line(attachment(image, height: image.size.height, drop: titleWidth == nil ? 0 : 11), lineCtx, out, lineHeight: image.size.height, raise: false)
-        if let titleWidth, !ctx.hidden { out.taskTitles.append(BoxTaskTitle(offset: out.string.length - 1, id: id, x: ctx.left + 26, width: titleWidth)) }
+        if let titleWidth, !ctx.hidden { out.taskTitles.append(BoxTaskTitle(offset: out.string.length - 1, id: id, x: ctx.left + 26, width: titleWidth, chips: chips)) }
         guard !c.content.isEmpty else { return }
         var notes = ctx
         notes.marker = nil
@@ -628,23 +640,23 @@ struct BoxTextRenderer {
 
     // MARK: Task rows (TaskRef.tsx, LOOK.md 2.4)
 
-    private func taskRow(title: String, done: Bool, due: String?, decor d: TaskDecor?, width: CGFloat) -> (image: PlatformImage, titleWidth: CGFloat) {
+    private func taskRow(title: String, done: Bool, due: String?, decor d: TaskDecor?, width: CGFloat) -> (image: PlatformImage, titleWidth: CGFloat, chips: [BoxTaskChip]) {
         let p = palette
         let rowHeight: CGFloat = 34
         let chipFont = WebType.ui(11.5, 500)
         // Meta chips, right to left: open, Add checklist, assignee, due, priority, checklist count.
-        var items: [(width: CGFloat, draw: (CGFloat) -> Void)] = []
+        var items: [(width: CGFloat, kind: BoxTaskChip.Kind, draw: (CGFloat) -> Void)] = []
         let chipY: CGFloat = 6
         func chip(_ w: CGFloat, _ x: CGFloat) {
             p.bgHover.setFill()
             PlatformPath(roundedRect: CGRect(x: x, y: chipY, width: w, height: 22), cornerRadius: 6).fill()
         }
-        items.append((24, { x in PlatformImage.lucide("maximize-2", size: 13, color: p.text2)?.paint(at: CGPoint(x: x + 5.5, y: chipY + 4.5)) }))
+        items.append((24, .open, { x in PlatformImage.lucide("maximize-2", size: 13, color: p.text2)?.paint(at: CGPoint(x: x + 5.5, y: chipY + 4.5)) }))
         let phone = Self.phoneChips
         let add = NSAttributedString(string: phone ? "" : "Add checklist", attributes: [.font: chipFont, .foregroundColor: p.text2])
         let addTextWidth: CGFloat = add.size().width
         let addW: CGFloat = 25 + addTextWidth
-        items.append((addW, { x in
+        items.append((addW, .addChecklist, { x in
             PlatformImage.lucide("list-plus", size: 13, color: p.text2)?.paint(at: CGPoint(x: x + 4, y: chipY + 4.5))
             add.draw(at: CGPoint(x: x + 21, y: chipY + (22 - chipFont.lineHeight) / 2))
         }))
@@ -652,14 +664,14 @@ struct BoxTextRenderer {
             // no assignee on phones
         } else if let name = d?.assignee, let color = d?.assigneeColor {
             let ini = NSAttributedString(string: initials(name), attributes: [.font: WebType.ui(8.4, 600), .foregroundColor: color.initialsColor])
-            items.append((20, { x in
+            items.append((20, .assignee, { x in
                 color.setFill()
                 PlatformPath(ovalIn: CGRect(x: x, y: chipY + 1, width: 20, height: 20)).fill()
                 let s = ini.size()
                 ini.draw(at: CGPoint(x: x + (20 - s.width) / 2, y: chipY + 1 + (20 - s.height) / 2))
             }))
         } else {
-            items.append((20, { x in
+            items.append((20, .assignee, { x in
                 p.borderStrong.setStroke()
                 let path = PlatformPath(ovalIn: CGRect(x: x + 0.75, y: chipY + 1.75, width: 18.5, height: 18.5))
                 path.lineWidth = 1.5
@@ -670,14 +682,14 @@ struct BoxTextRenderer {
         let dueText = Due.words(due).map { NSAttributedString(string: $0, attributes: [.font: chipFont, .foregroundColor: Due.tone(due, p)]) }
         let dueTextWidth: CGFloat = dueText?.size().width ?? 0
         let dueW: CGFloat = dueText == nil ? 26 : 31 + dueTextWidth
-        items.append((dueW, { x in
+        items.append((dueW, .due, { x in
             chip(dueW, x)
             let tone = dueText == nil ? p.text2 : Due.tone(due, p)
             PlatformImage.lucide("calendar-days", size: 13, color: tone)?.paint(at: CGPoint(x: x + (dueText == nil ? 6.5 : 7), y: chipY + 4.5))
             dueText?.draw(at: CGPoint(x: x + 24, y: chipY + (22 - chipFont.lineHeight) / 2))
         }))
         let priority = d?.priority ?? 4
-        if !phone || priority < 4 { items.append((26, { x in
+        if !phone || priority < 4 { items.append((26, .priority, { x in
             chip(26, x)
             if priority < 4 {
                 PlatformImage.lucide("flag-filled", size: 13, color: priorityColor(priority, p))?.paint(at: CGPoint(x: x + 6.5, y: chipY + 4.5))
@@ -690,7 +702,7 @@ struct BoxTextRenderer {
             let t = NSAttributedString(string: "\(list.done)/\(list.total)", attributes: [.font: chipFont, .foregroundColor: complete ? p.success : p.text2])
             let tWidth: CGFloat = t.size().width
             let w: CGFloat = 30 + tWidth
-            items.append((w, { x in
+            items.append((w, .checklist, { x in
                 chip(w, x)
                 PlatformImage.lucide("square-check", size: 12, color: complete ? p.success : p.text2)?.paint(at: CGPoint(x: x + 7, y: chipY + 5))
                 t.draw(at: CGPoint(x: x + 23, y: chipY + (22 - chipFont.lineHeight) / 2))
@@ -702,6 +714,13 @@ struct BoxTextRenderer {
         let titleWidth: CGFloat = width - 14 - metaWidth - titleX
         // A box too narrow for the chips lets them run past its edge, 34 pt from the circle's left, as the web does.
         let rowStart = max(width - 6, 34 + metaWidth)
+        var chips: [BoxTaskChip] = []
+        var cx = rowStart
+        for item in items {
+            cx -= item.width
+            chips.append(BoxTaskChip(kind: item.kind, x: cx, width: item.width))
+            cx -= 4
+        }
         let image = Self.image(CGSize(width: rowStart + 6, height: rowHeight)) { _ in
             // The circle: 18, 1.6 ring; done: filled with a white check.
             let ring = priorityColor(priority, p)
@@ -735,7 +754,7 @@ struct BoxTextRenderer {
                 x -= 4
             }
         }
-        return (image, titleWidth)
+        return (image, titleWidth, chips)
     }
 
     private func missingTask(width: CGFloat) -> PlatformImage {

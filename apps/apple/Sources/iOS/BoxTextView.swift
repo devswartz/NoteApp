@@ -539,6 +539,20 @@ final class BoxTextView: UIView, UITextInput {
         return nil
     }
 
+    /// The chip (flag, due date, assignee, Add checklist, checklist count, open) under `p` (view coordinates), and its task:
+    /// the row is one picture, so its chips are found here (BoxRender records where it drew them).
+    func taskChip(at p: CGPoint) -> (id: String, kind: BoxTaskChip.Kind, rect: CGRect)? {
+        for t in rendering.taskTitles {
+            guard !t.chips.isEmpty, let line = lineBox(t.offset) else { continue }
+            let left = inset.left + t.x - 26
+            for c in t.chips {
+                let r = CGRect(x: left + c.x, y: line.top + 11, width: c.width, height: 34)
+                if r.insetBy(dx: -2, dy: 0).contains(p) { return (t.id, c.kind, r) }
+            }
+        }
+        return nil
+    }
+
     /// The task whose circle is under `p` (view coordinates): the circle left of the title.
     func taskCircle(at p: CGPoint) -> String? {
         for t in rendering.taskTitles {

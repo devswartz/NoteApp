@@ -7,6 +7,9 @@ import SwiftUI
 struct MacCommands: Commands {
     private var bridge: ShellBridge { .shared }
     private var focus: EditorFocus { .shared }
+    /// The key window's shell (AppShell publishes it); the bridge's last attached one when no window is key.
+    @FocusedValue(\.windowShell) private var windowShell: Shell?
+    private var viewShell: Shell? { windowShell ?? bridge.shell }
 
     private func undoRedo(redo: Bool) {
         let typing = !focus.active && NSApp.keyWindow?.firstResponder is NSText
@@ -89,10 +92,14 @@ struct MacCommands: Commands {
         }
 
         // View
-        CommandGroup(replacing: .sidebar) {
-            Button("Toggle Sidebar") { bridge.toggleSidebar() }.keyboardShortcut("s", modifiers: [.command, .control])
-            Button("Hide Sidebar") { bridge.toggleSidebar() }.keyboardShortcut("\\", modifiers: .command)
-            Button("Toggle Ribbon") { bridge.toggleRibbon() }.keyboardShortcut("r", modifiers: [.command, .option])
+        // Not in the `.sidebar` placement: SwiftUI ties that group to the system's sidebar (NavigationSplitView and the
+        // `toggleSidebar:` action), which this window has not got (its sidebar is the shell's own, `ResizableSidebar`), so the
+        // items there did nothing. Our own group in the View menu runs them.
+        CommandGroup(replacing: .sidebar) {}
+        CommandGroup(before: .toolbar) {
+            Button("Toggle Sidebar") { viewShell?.toggleSidebar() }.keyboardShortcut("s", modifiers: [.command, .control])
+            Button("Hide Sidebar") { viewShell?.toggleSidebar() }.keyboardShortcut("\\", modifiers: .command)
+            Button("Toggle Ribbon") { viewShell?.ribbonCollapsed.toggle() }.keyboardShortcut("r", modifiers: [.command, .option])
             Toggle("Full Width", isOn: Binding(get: { FullWidth.shared.on }, set: { FullWidth.shared.on = $0 }))
             Divider()
             Button("Zoom In") { bridge.zoom(by: 1.1) }.keyboardShortcut("+", modifiers: .command).disabled(!InkTool.shared.inking)
@@ -129,5 +136,17 @@ struct MacCommands: Commands {
             Button("Keyboard Shortcuts") { bridge.openSettings("shortcuts") }.keyboardShortcut("/", modifiers: .command)
             Button("Send Feedback…") { bridge.sendFeedback() }
         }
+    }
+}
+
+/// The window's shell, for the main menu (`focusedSceneValue` in AppShell).
+struct WindowShellKey: FocusedValueKey {
+    typealias Value = Shell
+}
+
+extension FocusedValues {
+    var windowShell: Shell? {
+        get { self[WindowShellKey.self] }
+        set { self[WindowShellKey.self] = newValue }
     }
 }

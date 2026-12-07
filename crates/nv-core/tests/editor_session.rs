@@ -202,6 +202,25 @@ fn add_checklist_is_offered_next_to_a_task() {
 }
 
 #[test]
+fn add_checklist_chip_puts_a_checklist_in_the_task() {
+    let (s, _) = open(page("canvas-boxes"), "box:a");
+    s.key("Mod+a".into());
+    s.insert_text("Pack".into());
+    assert!(s.key("Mod+Enter".into()));
+    let doc = s.state().doc_json;
+    let at = doc.find("\"taskId\":\"").expect("a task line") + 10;
+    let id = &doc[at..at + doc[at..].find('"').unwrap()];
+    assert!(!s
+        .command("addChecklist".into(), r#"{"id":"nope"}"#.into())
+        .unwrap());
+    assert!(s
+        .command("addChecklist".into(), format!(r#"{{"id":"{id}"}}"#))
+        .unwrap());
+    let doc = s.state().doc_json;
+    assert!(doc.contains("taskList"), "{doc}");
+}
+
+#[test]
 fn unknown_boxes_and_bad_bytes() {
     let t: Arc<dyn TaskCallbacks> = Arc::new(FakeTasks::default());
     assert_eq!(

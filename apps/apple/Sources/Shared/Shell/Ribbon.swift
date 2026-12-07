@@ -198,6 +198,7 @@ struct Ribbon: View {
             if case .page = shell.route, InkTool.shared.barOpen { InkBar(m: m) }
         }
         .frame(maxWidth: .infinity)
+        .windowDragBackground()
         .background(p.bgSidebar.color)
         .overlay(alignment: .bottom) { Rectangle().fill(p.border.color).frame(height: 1) }
         .padding(.bottom, 1)
@@ -236,11 +237,14 @@ struct CollapsedRibbon: View {
         .padding(.leading, 16 + WindowInsets.shared.leading).padding(.trailing, 10)
         .frame(height: 30)
         .frame(maxWidth: .infinity)
+        .windowDragBackground { shell.ribbonCollapsed = false }
         .background(p.bgSidebar.color)
         .overlay(alignment: .bottom) { Rectangle().fill(p.border.color).frame(height: 1) }
         .padding(.bottom, 1)
+        #if os(iOS)
         .contentShape(Rectangle())
         .onTapGesture { shell.ribbonCollapsed = false }
+        #endif
     }
 }
 
