@@ -77,13 +77,26 @@ jobs:
       # The built core package, keyed by everything that goes into it: a hit skips the toolchain, the Rust cache and the whole
       # Rust build (5-16 min).
       - name: Core cache key
-        run: echo "CORE_KEY=core-$( (git ls-tree -r HEAD crates Cargo.toml Cargo.lock; echo "$RUST_TOOLCHAIN") | shasum | cut -c1-20)" >> "$GITHUB_ENV"
+        run: echo "CORE_KEY=core2-$( (git ls-tree -r HEAD crates Cargo.toml Cargo.lock; echo "$RUST_TOOLCHAIN") | shasum | cut -c1-20)" >> "$GITHUB_ENV"
+      # Restore and save are separate steps: with the combined actions/cache, the save ran in the post-job phase, after
+      # Swatinem/rust-cache's post step had already cleaned target/, so a branch's first run saved an empty entry (935 B) and
+      # every later run "hit" it and failed on a missing Package.swift.
       - name: Core cache
-        id: core
-        uses: actions/cache@v4
+        id: corecache
+        uses: actions/cache/restore@v4
         with:
           path: target/apple/NotiveloCore
           key: ${{ env.CORE_KEY }}
+      # A hit only counts if the package is really there.
+      - name: Core cache check
+        id: core
+        run: |
+          if [ "${{ steps.corecache.outputs.cache-hit }}" = "true" ] && [ -f target/apple/NotiveloCore/Package.swift ] && [ -d target/apple/NotiveloCore/nv_coreFFI.xcframework ]; then
+            echo "cache-hit=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "cache-hit=false" >> "$GITHUB_OUTPUT"
+            echo "Core cache: miss or incomplete entry, building the core"
+          fi
       # (A DerivedData cache was measured: the Swift builds only went 2.0 -> 1.7 and 1.5 -> 1.1 min while restore + save cost
       # about 1.5 min, so there is none.)
       - uses: dtolnay/rust-toolchain@master
@@ -101,6 +114,13 @@ jobs:
         if: steps.core.outputs.cache-hit != 'true'
         run: |
           bash crates/nv-core/build-xcframework.sh
+          test -f target/apple/NotiveloCore/Package.swift
+      - name: Save the core cache
+        if: steps.core.outputs.cache-hit != 'true' && steps.corecache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: target/apple/NotiveloCore
+          key: ${{ env.CORE_KEY }}
 
       - name: XcodeGen
         run: |
