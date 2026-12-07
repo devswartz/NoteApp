@@ -5,7 +5,8 @@ This is the fixed interface between the code in this repo and the homelab that r
 ## Images
 - Registry: `ghcr.io/devswartz/noteapp`
 - `:staging` (and `:sha-<shortsha>`) is published by CI on every merge to `main`.
-- `:vX.Y.Z` and `:prod` are published by CI when a `vX.Y.Z` git tag is pushed.
+- `:vX.Y.Z` and `:prod` are published by the **Release** workflow, which copies the already-tested `:sha-<shortsha>` image (same digest as `:staging` at that commit; `docs/RELEASING.md`), or by CI when a `vX.Y.Z` git tag is pushed by hand. Either way `:prod` moves and `/api/health` reports the commit SHA, as before.
+- The homelab polls GHCR (`noteapp-update@<env>.timer`: every minute in the template since 2026-12-07, was 5 minutes; the homelab applies it, `deploy/README.md`). Nothing in GitHub calls into the homelab.
 - The package may be private; the homelab pulls using a GitHub token that has `read:packages`.
 - Single image, `linux/amd64`. One container runs everything: the API, the real-time collaboration server, the static web app and the reminder worker.
 

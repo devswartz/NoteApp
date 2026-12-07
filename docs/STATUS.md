@@ -1,5 +1,10 @@
 # NoteApp (Notivelo) — status
 
+> **2026-12-07, release pipeline:** releases now go through the **Release** workflow (`scripts/release.sh <PR>`,
+> `docs/RELEASING.md`): `:prod` is the tested `:sha-<sha>` image retagged, not a rebuild; no separate release PR; app
+> builds only when app code changed. Deploy contract note: the homelab update timer template is now 1 minute
+> (`deploy/systemd/noteapp-update@.timer`); the homelab owner has to apply it (`deploy/README.md`, Interval).
+
 ## ▶ CURRENT STATE (2026-11-06 13:25 UTC) — read this first
 - **Product name:** Notivelo (`APP_NAME`); internal ids (image, DB file, storage keys) stay `noteapp`.
 - **Prod:** app.notiveloapp.com runs `v0.1.2` (tag at 3d44a4b) with `SIGNUP_MODE=open`. **Staging** follows `main`.
