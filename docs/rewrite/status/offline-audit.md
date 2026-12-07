@@ -104,3 +104,22 @@ These end at the sign-in form even offline, because the keychain token is gone o
 | Server | Nothing needed for offline. #199 (feed) for efficiency and lock/remove signals; client-chosen ids on create | (existing PR) |
 
 Needs **PR #199 on production**: nothing above. Without it, sync does a full refetch every 45 s. That works, but it is heavy, and the `lockedPages` / `removedPages` summary signals are missing.
+
+## Status: fixed on rewrite/offline-first (2026-12-07)
+
+Core (uniffi, additive; `crates/nv-core/src/offline.rs`):
+
+- `TokenListener.onTokenRotated(refreshToken)` + `Core.setTokenListener` / `clearTokenListener`: told every new refresh token the moment it rotates (`nv-api Client::adopt`), on any thread, live pages included. (§3)
+- `Core.resumeOffline(refreshToken, user)`: take the kept sign-in without the network. `Core.resumeSession(refreshToken) -> ResumeOutcome { restored, signedOut, offline, failed }`: only `signedOut` (401 on /auth/refresh) ends a sign-in; captive portals (non-JSON), 5xx/408/429 and transport errors are `offline`. (§2)
+- `Core.setNetworkReachable(bool)`: while false, one try per request with an 8 s limit; no lock-knowledge fetch before opening a page. Always: 10 s resolve/connect, 15 s for /auth/refresh, no retry after a try that stalled over 5 s. (§2, §6)
+- Live pages start from the stored copy in the core (`live_parts`, applied before the live doc observes the document: not queued, not sent) and the stored copy is saved on every change (debounced 1 s, `PageSaver`). (§4 a, b)
+- `Core.prefetchPages(workspaceId, first, maxPages) -> PrefetchReport`: stores pages never opened on this device (first the given ids, then newest; ~48 MB a run; merges with a stored copy; skips locked, local and up-to-date pages). (§4 c)
+
+Apple (`SessionModel`, `PageSource`, `OfflineSync`):
+
+- Launch opens from the store at once when token + `lastUser` + cached workspaces exist; `resumeSession` runs in the background (also on path-up and every 30 s). Only `signedOut` / `CoreError.SignedOut` deletes the keychain token. Not reaching the server shows the offline pill. "Signing in…" only when nothing is stored.
+- `TokenKeeper` writes every rotation to the keychain at once (one serial queue; always the core's newest token).
+- `NWPathMonitor` → `setNetworkReachable`. Pages open on their own queue, not behind the serial core queue; the app-side `seedFromStore` is gone.
+- After a sync that reached the server: `prefetchPages` in the background (recents + favourites first, 200 a run, every 10 min).
+
+Windows: same core API; the app side is the Windows worker's.

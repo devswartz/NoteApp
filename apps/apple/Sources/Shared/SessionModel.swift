@@ -83,6 +83,16 @@ final class SessionModel {
     @ObservationIgnored private var savedToken: String?
     @ObservationIgnored private var pathMonitor: NWPathMonitor?
     @ObservationIgnored private let queue = DispatchQueue(label: "com.devswartz.notivelo.core", qos: .userInitiated)
+    /// Opening pages: never behind the serial queue's syncs and server reads (the core is safe from several threads, and opening a
+    /// page live answers at once from the store).
+    @ObservationIgnored private let pageQueue = DispatchQueue(label: "com.devswartz.notivelo.pages", qos: .userInitiated, attributes: .concurrent)
+    /// Resuming the kept sign-in in the background, also off the serial queue.
+    @ObservationIgnored private let authQueue = DispatchQueue(label: "com.devswartz.notivelo.auth", qos: .userInitiated)
+    /// Writes every new refresh token to the keychain the moment the core rotates it (`TokenListener`).
+    @ObservationIgnored private var tokenKeeper: TokenKeeper?
+    /// When the last page prefetch ran, per workspace.
+    @ObservationIgnored private var prefetchedAt: [String: Date] = [:]
+    @ObservationIgnored private var prefetching = false
 
     init() {
         let defaults = UserDefaults.standard
@@ -90,7 +100,10 @@ final class SessionModel {
         let url = defaults.bool(forKey: "useStaging") ? Self.staging : Self.production
         serverURL = url
         core = preview ? Core(serverUrl: url) : Self.makeCore(url)
-        if !preview { watchNetwork() }
+        if !preview {
+            keepTokens()
+            watchNetwork()
+        }
         if preview {
             user = User(id: "preview", email: "preview@notivelo", name: "Preview", color: "#3b82f6", emailVerified: true)
             phase = .signedIn
@@ -114,10 +127,12 @@ final class SessionModel {
                 guard let self else { return }
                 let now = path.status == .satisfied
                 self.pathSatisfied = now
+                // No path: the core tries each request once, briefly (and opening a page never waits on the server).
+                self.core.setNetworkReachable(reachable: now)
                 let wasOffline = !self.online
-                self.online = now && !self.offlineRestore
-                if now && wasOffline && self.phase == .signedIn {
-                    if self.offlineRestore { self.retryOfflineRestore() } else { self.reload() }
+                self.online = now
+                if now && self.phase == .signedIn {
+                    if self.offlineRestore { self.retryOfflineRestore() } else if wasOffline { self.reload() }
                 }
             }
         }
@@ -127,56 +142,60 @@ final class SessionModel {
     // MARK: Sign-in
 
     /// Resume the sign-in kept in the keychain for this server, if any.
+    ///
+    /// Offline first: when this device has the account's stored copy (the user last seen and their workspaces), the app opens
+    /// from it at once and the sign-in is checked in the background (`retryOfflineRestore`). The sign-in form only comes back when
+    /// the server really rejects the token (`ResumeOutcome.signedOut`): never for no network, a timeout or another error.
     func restore() {
         guard let token = Keychain.read(account: serverURL) else {
             phase = .signedOut
             canRetryRestore = false
             return
         }
-        phase = .restoring
         error = nil
+        if let stored = Self.storedUser(serverURL), core.cachedWorkspaces()?.isEmpty == false {
+            openOffline(stored, token: token)
+            return
+        }
+        // Nothing stored to show: wait for the server ("Signing in…").
+        phase = .restoring
         let core = self.core
-        queue.async {
-            let result = Result { try core.restoreSession(refreshToken: token) }
-            let latest = core.refreshToken()
+        authQueue.async {
+            let outcome = core.resumeSession(refreshToken: token)
             DispatchQueue.main.async {
                 guard core === self.core else { return }
-                switch result {
-                case let .success(s):
-                    self.didSignIn(s.user, token: latest ?? s.refreshToken)
-                case let .failure(e):
-                    // No connection at start, but this device has the account's stored copy: open from it (read-only until the
-                    // sign-in can be resumed) instead of the sign-in screen.
-                    if Self.isNetwork(e), let stored = Self.storedUser(self.serverURL), self.core.cachedWorkspaces()?.isEmpty == false {
-                        self.openOffline(stored, token: token)
-                        return
-                    }
+                switch outcome {
+                case let .restored(s):
+                    self.didSignIn(s.user, token: core.refreshToken() ?? s.refreshToken)
+                case .signedOut:
                     self.phase = .signedOut
-                    if Self.tokenRejected(e) {
-                        Keychain.delete(account: self.serverURL)
-                        self.canRetryRestore = false
-                        self.error = "You were signed out. Sign in again."
-                    } else {
-                        self.canRetryRestore = true
-                        self.error = CoreBridge.message(e)
-                    }
+                    self.forgetToken()
+                    self.canRetryRestore = false
+                    self.error = "You were signed out. Sign in again."
+                case .offline(let message), .failed(_, let message):
+                    // The token is kept: "Try again" (and the next launch) resumes it.
+                    self.phase = .signedOut
+                    self.canRetryRestore = true
+                    self.error = "Can’t reach the server. Check your connection and try again." + (message.isEmpty ? "" : " (\(message))")
                 }
             }
         }
     }
 
-    /// Open the app from the store with the offline indicator on.
+    /// Open the app from the store at once, with the kept sign-in handed to the core unchecked (`Core.resumeOffline`), and resume
+    /// it in the background. Until that works, calls that need the server wait (`offlineRestore`); local-first ones run.
     private func openOffline(_ stored: User, token: String) {
         offlineRestore = true
-        online = false
+        online = pathSatisfied
         savedToken = token
+        core.resumeOffline(refreshToken: token, user: stored)
         user = stored
         error = nil
         canRetryRestore = false
         phase = .signedIn
         listenToSync()
         loadWorkspaces()
-        scheduleOfflineRetry()
+        retryOfflineRestore()
     }
 
     private func scheduleOfflineRetry() {
@@ -186,42 +205,36 @@ final class SessionModel {
         }
     }
 
-    /// Resume the sign-in now that the network may be back: on success the lists are read from the server; if the server
-    /// refuses the token the sign-in screen comes back; otherwise it stays offline and tries again later.
+    /// Resume the sign-in (at launch, when the network comes back, every 30 s): on success the lists are read from the server; if
+    /// the server rejects the token the sign-in screen comes back; otherwise it stays offline (the pill) and tries again later.
     func retryOfflineRestore() {
         guard offlineRestore, !retryingRestore, let kept = savedToken ?? Keychain.read(account: serverURL) else { return }
         retryingRestore = true
         let core = self.core
-        queue.async {
-            // A live page or a queued change may already have refreshed the session (the token rotates): resume with the newest.
-            let token = core.refreshToken() ?? kept
-            let result = Result { try core.restoreSession(refreshToken: token) }
-            let latest = core.refreshToken()
+        authQueue.async {
+            // A live page or a queued change may already have refreshed the session: the core resumes with the newest token.
+            let outcome = core.resumeSession(refreshToken: kept)
             DispatchQueue.main.async {
                 guard core === self.core else { return }
                 self.retryingRestore = false
-                switch result {
-                case let .success(s):
+                guard self.offlineRestore else { return }
+                switch outcome {
+                case let .restored(s):
                     self.offlineRestore = false
+                    self.coreOffline = false
                     self.online = self.pathSatisfied
-                    self.didSignIn(s.user, token: latest ?? s.refreshToken)
+                    self.didSignIn(s.user, token: core.refreshToken() ?? s.refreshToken)
                     self.reload()
-                case let .failure(e):
-                    if Self.tokenRejected(e) {
-                        Keychain.delete(account: self.serverURL)
-                        self.offlineRestore = false
-                        self.endSession(message: "You were signed out. Sign in again.")
-                    } else {
-                        self.scheduleOfflineRetry()
-                    }
+                case .signedOut:
+                    self.forgetToken()
+                    self.offlineRestore = false
+                    self.endSession(message: "You were signed out. Sign in again.")
+                case .offline, .failed:
+                    self.coreOffline = true
+                    self.scheduleOfflineRetry()
                 }
             }
         }
-    }
-
-    private static func isNetwork(_ e: Error) -> Bool {
-        if case .Network? = e as? CoreError { return true }
-        return false
     }
 
     /// The signed-in person as last seen on this device (kept so the app can open offline).
@@ -327,7 +340,7 @@ final class SessionModel {
             try $0.deleteAccount(password: password)
         }) { result in
             if case .success = result {
-                Keychain.delete(account: self.serverURL)
+                self.forgetToken()
                 let defaults = UserDefaults.standard
                 for key in ["recentPages", "favouritePages", self.workspaceKey, "lastUser \(self.serverURL)"] { defaults.removeObject(forKey: key) }
                 MediaCache.shared.clearAll()
@@ -357,7 +370,7 @@ final class SessionModel {
                 if let pushToken { try? core.unregisterPushDevice(token: pushToken) }
                 core.signOut()
             }
-            Keychain.delete(account: serverURL)
+            forgetToken()
         }
         endSession(message: nil)
     }
@@ -396,7 +409,7 @@ final class SessionModel {
         let staging = !isStaging
         UserDefaults.standard.set(staging, forKey: "useStaging")
         serverURL = staging ? Self.staging : Self.production
-        core = Self.makeCore(serverURL)
+        replaceCore(Self.makeCore(serverURL))
         error = nil
         restore()
     }
@@ -418,7 +431,7 @@ final class SessionModel {
         pendingCount = 0
         syncing = false
         syncAgain = false
-        core = preview ? Core(serverUrl: serverURL) : Self.makeCore(serverURL)
+        replaceCore(preview ? Core(serverUrl: serverURL) : Self.makeCore(serverURL))
         savedToken = nil
         user = nil
         offlineRestore = false
@@ -461,18 +474,38 @@ final class SessionModel {
         return Core.withStore(serverUrl: url, dbPath: file.path)
     }
 
+    /// Keep the newest refresh token in the keychain. The keeper writes the core's current token (or this one), in order with the
+    /// rotations it hears, so an older token never overwrites a newer one.
     private func store(_ token: String?) {
         guard let token, token != savedToken else { return }
-        Keychain.write(token, account: serverURL)
+        tokenKeeper?.save(token)
         savedToken = token
     }
 
-    private static func tokenRejected(_ e: Error) -> Bool {
-        switch e as? CoreError {
-        case .SignedOut?: return true
-        case let .Server(status, _, _)?: return status == 401 || status == 403
-        default: return false
+    /// The server rejected the sign-in (`CoreError.SignedOut` / `ResumeOutcome.signedOut`, a 401 on the refresh): delete the kept
+    /// token. The only thing that does: no network, a timeout, or a 401/403 from some other call never do.
+    private func forgetToken() {
+        if let tokenKeeper { tokenKeeper.forget() } else { Keychain.delete(account: serverURL) }
+        savedToken = nil
+    }
+
+    /// Hear the core's token rotations (a live page refreshes on its own thread) and keep each in the keychain at once.
+    private func keepTokens() {
+        let keeper = TokenKeeper(account: serverURL, core: core)
+        tokenKeeper = keeper
+        core.setTokenListener(listener: keeper)
+    }
+
+    /// A new core (sign-out, the staging switch): it keeps its tokens too and knows the device's network.
+    private func replaceCore(_ new: Core) {
+        if !preview {
+            core.clearTokenListener()
+            tokenKeeper?.stop()
         }
+        core = new
+        guard !preview else { return }
+        keepTokens()
+        core.setNetworkReachable(reachable: pathSatisfied)
     }
 
     // MARK: Core calls
@@ -482,14 +515,17 @@ final class SessionModel {
     ///
     /// `localFirst`: also while the app opened offline (`offlineRestore`), for the calls that work from the on-device store and
     /// queue what they change (sync, `queue*` tree writes, opening a page live). The core still holds the kept refresh token then
-    /// (`restoreSession` keeps it when the network fails), so they wait for the network instead of failing.
-    func call<T>(localFirst: Bool = false, _ work: @escaping (Core) throws -> T, then done: @escaping (Result<T, Error>) -> Void) {
+    /// (`Core.resumeOffline`), so they wait for the network instead of failing.
+    ///
+    /// `aside`: on a queue of its own instead of the serial one, for opening pages (never behind a sync or a slow server read).
+    func call<T>(localFirst: Bool = false, aside: Bool = false, _ work: @escaping (Core) throws -> T,
+                 then done: @escaping (Result<T, Error>) -> Void) {
         guard !preview, phase == .signedIn, localFirst || !offlineRestore else {
             done(.failure(CancellationError()))
             return
         }
         let core = self.core
-        queue.async {
+        (aside ? pageQueue : queue).async {
             let result = Result { try work(core) }
             let latest = core.refreshToken()
             DispatchQueue.main.async {
@@ -499,7 +535,7 @@ final class SessionModel {
                 }
                 self.store(latest)
                 if case let .failure(e) = result, (e as? CoreError) == .SignedOut {
-                    Keychain.delete(account: self.serverURL)
+                    self.forgetToken()
                     self.endSession(message: CoreBridge.message(e))
                 }
                 done(result)
@@ -637,7 +673,10 @@ final class SessionModel {
                 self.tasks = tasks
                 self.loadError = nil
                 self.pendingCount = Int(pending.total)
-                if let summary { self.synced(summary, workspace: ws) }
+                if let summary {
+                    self.synced(summary, workspace: ws)
+                    if !summary.offline { self.prefetchPages(ws) }
+                }
                 self.loadLookups()
                 self.loadShared()
                 self.loadLockStatus()
@@ -678,6 +717,28 @@ final class SessionModel {
 
     /// A task just made, shown at once (the list is read again soon after).
     func appendTask(_ t: CoreTask) { if !tasks.contains(where: { $0.id == t.id }) { tasks.append(t) } }
+
+    /// After a sync that reached the server: store the documents of the workspace's pages (`Core.prefetchPages`), so they open
+    /// offline even if never opened on this device. Recent and favourite pages first; up to 200 a run, in the background (never on
+    /// the queues that sync or open pages). Again after 10 minutes, or at the next sync when a run was cut short.
+    func prefetchPages(_ ws: String) {
+        guard !preview, phase == .signedIn, !offlineRestore, pathSatisfied, !prefetching else { return }
+        if let last = prefetchedAt[ws], Date().timeIntervalSince(last) < 600 { return }
+        prefetching = true
+        let defaults = UserDefaults.standard
+        let favourites = (defaults.dictionary(forKey: "favouritePages") as? [String: [String]])?[ws] ?? []
+        let first = (defaults.stringArray(forKey: "recentPages") ?? []) + favourites
+        let core = self.core
+        flushQueue.async { [weak self] in
+            let report = try? core.prefetchPages(workspaceId: ws, first: first, maxPages: 200)
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.prefetching = false
+                guard core === self.core else { return }
+                if let report, !report.offline, report.remaining == 0 { self.prefetchedAt[ws] = Date() }
+            }
+        }
+    }
 
     func refreshTasks() {
         guard let ws = workspaceId else { return }
@@ -1020,5 +1081,47 @@ extension SessionModel {
         searchWork?.cancel()
         searchResults = nil
         searchedQuery = ""
+    }
+}
+
+/// The core's `TokenListener`: every new refresh token goes to the keychain at once (a live page may rotate it on its own thread,
+/// and the server revokes the sign-in when an old one is used later). Called on the core's threads, possibly while the session is
+/// being refreshed, so it only queues. One queue for every keeper keeps writes and deletes in order; each write takes the core's
+/// current token, so a late write can never put an older token back.
+final class TokenKeeper: TokenListener, @unchecked Sendable {
+    private static let queue = DispatchQueue(label: "com.devswartz.notivelo.keychain", qos: .userInitiated)
+    private let account: String
+    private weak var core: Core?
+    private var written: String?
+    private var stopped = false
+
+    init(account: String, core: Core) {
+        self.account = account
+        self.core = core
+    }
+
+    func onTokenRotated(refreshToken: String) { save(refreshToken) }
+
+    func save(_ token: String) {
+        Self.queue.async {
+            guard !self.stopped else { return }
+            let newest = self.core?.refreshToken() ?? token
+            guard newest != self.written else { return }
+            Keychain.write(newest, account: self.account)
+            self.written = newest
+        }
+    }
+
+    /// The server rejected the sign-in: delete the kept token.
+    func forget() {
+        Self.queue.async {
+            self.written = nil
+            Keychain.delete(account: self.account)
+        }
+    }
+
+    /// This core is being replaced: write nothing more.
+    func stop() {
+        Self.queue.async { self.stopped = true }
     }
 }

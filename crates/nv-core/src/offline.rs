@@ -44,7 +44,10 @@ pub enum ResumeOutcome {
     /// 5xx/408/429. Keep the token, work from the store, try again later.
     Offline { message: String },
     /// Some other answer (e.g. a 403 from a proxy or filter). Keep the token too.
-    Failed { status: Option<u16>, message: String },
+    Failed {
+        status: Option<u16>,
+        message: String,
+    },
 }
 
 /// What `prefetch_pages` did.
@@ -102,8 +105,14 @@ impl Core {
     /// held (a live page refreshed meanwhile) that one is used. Times out after about 15 s
     /// (8 s while the network is unreachable).
     pub fn resume_session(&self, refresh_token: String) -> ResumeOutcome {
-        let token = self.api.session_refresh_token().unwrap_or(refresh_token);
-        match self.api.restore(&token) {
+        // A token already held (`resume_offline`, or a live page refreshed meanwhile) is refreshed
+        // under the client's lock, so a rotation racing this one can't make it spend an old token.
+        let res = if self.api.session_refresh_token().is_some() {
+            self.api.refresh()
+        } else {
+            self.api.restore(&refresh_token)
+        };
+        match res {
             Ok(s) => ResumeOutcome::Restored {
                 signed_in: self.signed_in(s),
             },
@@ -316,7 +325,10 @@ impl PageSaver {
                         me.save_now();
                     });
                 if spawned.is_err() {
-                    self.state.lock().unwrap_or_else(|e| e.into_inner()).scheduled = false;
+                    self.state
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .scheduled = false;
                     self.save_now();
                 }
             }
