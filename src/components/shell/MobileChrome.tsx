@@ -10,6 +10,7 @@ import { NotificationBell } from '../sharing/NotificationBell.tsx';
 import { viewOf, viewTarget } from './navState.ts';
 import type { RailView } from './sidebarState.ts';
 import { useOpenedView } from '../../pages/tasks/savedViews.ts';
+import { useUnified } from '../../store/unified.ts';
 
 const VIEW_TITLES: Record<string, string> = {
   today: 'Today',
@@ -20,10 +21,27 @@ const VIEW_TITLES: Record<string, string> = {
   calendar: 'Calendar',
 };
 
-/** Title for the current screen: the view name, the page title, or the workspace. */
+/**
+ * The notebook of what is open (a page, or the Notes screens' ?nb= / ?sec=): with unified workspaces the top bar
+ * names it instead of the workspace (notebooks of every workspace are one list; nothing is "switched to").
+ */
+function useOpenNotebookName(): string | undefined {
+  const { pathname, search } = useLocation();
+  const pageId = pathname.match(/\/p\/([^/?#]+)/)?.[1];
+  const params = new URLSearchParams(search);
+  return useStore((s) => {
+    const page = pageId ? s.tree.pages.find((p) => p.id === pageId) : undefined;
+    const secId = page?.sectionId ?? (pathname.endsWith('/notes') ? params.get('sec') : null);
+    const nbId = s.tree.sections.find((x) => x.id === secId)?.notebookId ?? (pathname.endsWith('/notes') ? params.get('nb') : null);
+    return nbId ? s.tree.notebooks.find((n) => n.id === nbId)?.name : undefined;
+  });
+}
+
+/** Title for the current screen: the view name, the page title, or (older servers) the workspace. */
 function useScreenTitle(): string {
   const { pathname } = useLocation();
-  const ws = useStore((s) => s.workspaces.find((w) => w.id === s.wsId));
+  const unified = useUnified((s) => s.unified === true);
+  const ws = useStore((s) => (unified ? undefined : s.workspaces.find((w) => w.id === s.wsId)));
   const pageId = pathname.match(/\/p\/([^/?#]+)/)?.[1];
   const pageTitle = useStore((s) => (pageId ? s.tree.pages.find((p) => p.id === pageId)?.title : undefined));
   const view = pathname.match(/\/tasks\/([^/?#]+)/)?.[1];
@@ -85,7 +103,11 @@ function usePageBack(): string | null {
 
 export function MobileTopBar() {
   const title = useScreenTitle();
-  const ws = useStore((s) => s.workspaces.find((w) => w.id === s.wsId));
+  const unified = useUnified((s) => s.unified === true);
+  const wsName = useStore((s) => s.workspaces.find((w) => w.id === s.wsId)?.name);
+  const notebook = useOpenNotebookName();
+  // The bar's context line: the open notebook (unified workspaces) or the workspace (older servers).
+  const context = unified ? notebook : wsName;
   const headingVisible = useHeadingVisible();
   const { pathname } = useLocation();
   const lockedId = pathname.match(/\/p\/([^/?#]+)/)?.[1];
@@ -93,7 +115,7 @@ export function MobileTopBar() {
   const unlocked = useLockedNotes((s) => s.unlocked);
   // A locked page's lock screen: the bar names the page, with a lock (its heading is the lock screen's own).
   const lockScreen = pageLocked && !unlocked;
-  const showTitle = (lockScreen || !headingVisible) && ws && title !== ws.name;
+  const showTitle = (lockScreen || !headingVisible) && !!title && title !== context;
   const back = usePageBack();
   const navigate = useNavigate();
   return (
@@ -114,10 +136,10 @@ export function MobileTopBar() {
               {lockScreen && <Lock size={14} aria-label="Locked" className="mobile-title-lock" />}
               {title}
             </span>
-            <span className="mobile-subtitle truncate">{ws!.name}</span>
+            {context && <span className="mobile-subtitle truncate">{context}</span>}
           </>
         ) : (
-          <span className="truncate">{ws?.name}</span>
+          <span className="truncate">{context}</span>
         )}
       </div>
       <div className="mobile-top-actions">

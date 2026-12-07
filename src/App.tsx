@@ -20,6 +20,8 @@ import { RouteBoundary } from './components/ErrorBoundary.tsx';
 import { Button, useIsMobile } from './components/ui.tsx';
 import { DialogHost, promptDialog } from './components/shell/dialogs.tsx';
 import { platform } from './platform/index.ts';
+import { defaultWorkspaceId, useUnified } from './store/unified.ts';
+import { LAST_NOTEBOOK_WS_KEY } from './components/Sidebar.tsx';
 import { startLockWatch } from './lib/lockedNotes.ts';
 import { hasPendingInvite } from './components/sharing/InvitePage.tsx';
 import { hasPendingOAuth } from './pages/OAuthConsent.tsx';
@@ -145,12 +147,15 @@ function NoWorkspace() {
 
 function Home() {
   const workspaces = useStore((s) => s.workspaces);
+  const unified = useUnified((s) => s.unified) === true;
   const [connect] = useState(takePendingOAuth); // signed in to connect an AI app: back to its consent page
   const [invite] = useState(() => (connect ? null : takePendingInvite())); // signed in from an invite link: finish joining
   if (connect) return <Navigate to={connect} replace />;
   if (invite) return <Navigate to={invite} replace />;
-  const last = platform.kv.get('noteapp.lastWs');
-  const ws = workspaces.find((w) => w.id === last) ?? workspaces[0];
+  // Unified workspaces: the workspace of the notebook last opened, else the default workspace. Older servers: the
+  // workspace last switched to.
+  const last = platform.kv.get(unified ? LAST_NOTEBOOK_WS_KEY : 'noteapp.lastWs');
+  const ws = workspaces.find((w) => w.id === last) ?? (unified ? workspaces.find((w) => w.id === defaultWorkspaceId()) : undefined) ?? workspaces[0];
   if (!ws) return <NoWorkspace />;
   return <Navigate to={`/w/${ws.id}`} replace />;
 }

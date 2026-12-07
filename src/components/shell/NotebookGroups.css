@@ -1,0 +1,28 @@
+/* Notebook dropdown grouped by workspace (NotebookGroups.tsx; unified workspaces, chunk A). */
+.nb-menu .nb-ws-group + .nb-ws-group { margin-top: 4px; padding-top: 4px; border-top: 1px solid var(--border); }
+.nb-menu .nb-ws-group + .nb-ws-group .nb-ws-head { margin-top: 2px; }
+/* The header reads like the menu's section labels (.menu-label-row), but is a button: Enter/click folds the group. */
+.nb-menu .menu-item.nb-ws-head {
+  gap: 8px;
+  height: 30px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+.nb-menu .menu-item.nb-ws-head:hover { color: var(--text); }
+.nb-ws-head .ws-logo.sm { text-transform: none; letter-spacing: 0; }
+.nb-ws-name { flex: 1; min-width: 0; }
+.nb-ws-chev { flex: none; transition: transform 0.15s ease; }
+.nb-ws-chev.is-closed { transform: rotate(-90deg); }
+.nb-ws-empty { padding: 4px 10px 6px 38px; }
+.nb-ws-hints { display: inline-flex; align-items: center; gap: 6px; }
+.nb-ws-role { display: inline-flex; align-items: center; gap: 3px; font-size: 11.5px; }
+/* Other people's notebooks (owners/admins): names and owners only, greyed. */
+.nb-other .menu-item { color: var(--text-muted); }
+.nb-other .nb-icon { opacity: 0.45; }
+.nb-other-owner { max-width: 120px; display: inline-block; vertical-align: bottom; }
+.nb-ws-new .menu-item { color: var(--text-muted); }
+.nb-ws-new .menu-item:hover { color: var(--text); }
+.nb-menu .nb-shared-label { margin-top: 4px; border-top: 1px solid var(--border); padding-top: 10px; }

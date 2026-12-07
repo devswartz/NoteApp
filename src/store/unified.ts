@@ -163,6 +163,18 @@ export function workspaceOfPage(pageId: string | null | undefined): string | und
   return workspaceOfSection(unifiedPage(pageId)?.sectionId);
 }
 
+// A: the whole /tree as a per-workspace-shaped Tree (all notebooks, sections and pages the user can see), for
+// navigation rules (src/components/shell/navRules.ts) that work on a Tree. Memoised on the loaded tree.
+let flatFor: UnifiedTree | null = null;
+let flatTree: { notebooks: TreeNotebook[]; sections: Section[]; pages: PageMeta[] } = { notebooks: [], sections: [], pages: [] };
+export function unifiedFlatTree(tree: UnifiedTree | null = ust().tree) {
+  if (tree !== flatFor) {
+    flatFor = tree;
+    flatTree = tree ? { notebooks: tree.workspaces.flatMap((w) => w.notebooks), sections: tree.sections, pages: tree.pages } : { notebooks: [], sections: [], pages: [] };
+  }
+  return flatTree;
+}
+
 /** Every workspace the user belongs to (from /tree when loaded, else GET /workspaces). */
 export function allWorkspaceIds(): string[] {
   const t = ust().tree;

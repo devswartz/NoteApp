@@ -35,6 +35,7 @@ import { errorToast, toast, useStore } from '../../store.ts';
 import { IconButton, MenuItem, MenuSeparator, useContextMenu } from '../ui.tsx';
 import type { Notebook, PageMeta, Section } from '../../../shared/types.ts';
 import { sidebar, useSidebar } from './sidebarState.ts';
+import { useUnified } from '../../store/unified.ts';
 import { byPos, dragProps, dropClass, dropProps, movePage, moveSection, useDnd } from './treeDnd.ts';
 import { confirmDialog, promptDialog } from './dialogs.tsx';
 import { moveToTrash } from '../../lib/trash.ts';
@@ -119,8 +120,16 @@ export function RowMenuButton({ label, openAt }: { label: string; openAt: (x: nu
   );
 }
 
-/** The notebook options menu (right-click on the notebook picker, or its "⋯"). */
+/**
+ * The notebook options menu (right-click on the notebook picker, or its "⋯").
+ * Unified workspaces (`myRole` from GET /tree): "Share…" and "Delete notebook" only with Manage; the Share dialog's
+ * "Everyone in <workspace>" row replaces "Share with workspace / Make private". Older servers: by owner / admin.
+ */
 export function NotebookMenu({ nb, canEdit, isMine, isAdmin, onRename }: { nb: Notebook; canEdit: boolean; isMine: boolean; isAdmin: boolean; onRename: () => void }) {
+  const unified = useUnified((s) => s.unified === true);
+  const myRole = useUnified((s) => s.tree?.workspaces.find((w) => w.id === nb.workspaceId)?.notebooks.find((n) => n.id === nb.id)?.myRole);
+  const canManage = unified ? myRole === 'manage' : isMine;
+  const canDelete = unified ? myRole === 'manage' : isMine || isAdmin;
   const newSection = async () => {
     const name = await promptDialog({ title: `New section in ${nb.name}`, label: 'Name', confirmLabel: 'Create' });
     if (name) post(`/notebooks/${nb.id}/sections`, { name }).then(() => sidebar.toggleNode(nb.id, false)).catch(errorToast);
@@ -137,12 +146,12 @@ export function NotebookMenu({ nb, canEdit, isMine, isAdmin, onRename }: { nb: N
           Rename
         </MenuItem>
       )}
-      {isMine && (
+      {canManage && (
         <MenuItem icon={<UserPlus size={15} />} onSelect={() => openShareDialog(nb.id)}>
-          Share with people…
+          {unified ? 'Share…' : 'Share with people…'}
         </MenuItem>
       )}
-      {isMine && (
+      {isMine && !unified && (
         <MenuItem
           icon={nb.visibility === 'private' ? <Globe size={15} /> : <Lock size={15} />}
           onSelect={() =>
@@ -161,7 +170,7 @@ export function NotebookMenu({ nb, canEdit, isMine, isAdmin, onRename }: { nb: N
         Print…
       </MenuItem>
       {canEdit && <ColorRow value={nb.color} onPick={(color) => patch(`/notebooks/${nb.id}`, { color }).catch(errorToast)} />}
-      {(isMine || isAdmin) && (
+      {canDelete && (
         <>
           <MenuSeparator />
           <MenuItem
@@ -349,7 +358,7 @@ export function PageRow({ page, favorite, flat, draggable = true, indent, ...p }
     for (const t of Object.values(s.tasks)) if (t.pageId === page.id && t.status === 'open') n++;
     return n;
   });
-  const isFav = useSidebar((s) => (s.favorites[p.wsId] ?? []).includes(page.id));
+  const isFav = useSidebar((s) => s.favs.includes(page.id));
   // Only a page nobody else can see may be locked (the server decides; this hides the obvious no's): its own private
   // notebook, or a workspace with nobody else in it.
   const lockable = useStore((s) => {
@@ -362,7 +371,7 @@ export function PageRow({ page, favorite, flat, draggable = true, indent, ...p }
   const rowId = favorite ? `fav-${page.id}` : flat ? `recent-${page.id}` : page.id;
   const menu = useContextMenu(() => (
     <div className="menu" role="menu">
-      <MenuItem icon={isFav ? <StarOff size={15} /> : <Star size={15} />} onSelect={() => sidebar.toggleFavorite(p.wsId, page.id)}>
+      <MenuItem icon={isFav ? <StarOff size={15} /> : <Star size={15} />} onSelect={() => sidebar.toggleFavorite(page.id)}>
         {isFav ? 'Remove from favourites' : 'Add to favourites'}
       </MenuItem>
       <MenuItem
@@ -433,11 +442,10 @@ export function PageRow({ page, favorite, flat, draggable = true, indent, ...p }
               const drag = useDnd.getState().drag;
               if (!drag) return;
               if (favorite) {
-                const list = useSidebar.getState().favorites[p.wsId] ?? [];
-                if (drag.kind === 'page' && !list.includes(drag.id)) sidebar.toggleFavorite(p.wsId, drag.id);
-                const rest = (useSidebar.getState().favorites[p.wsId] ?? []).filter((x) => x !== drag.id);
+                if (drag.kind === 'page' && !sidebar.isFavorite(drag.id)) sidebar.toggleFavorite(drag.id);
+                const rest = useSidebar.getState().favs.filter((x) => x !== drag.id);
                 const i = rest.indexOf(page.id);
-                sidebar.moveFavorite(p.wsId, drag.id, where === 'after' ? i + 1 : i);
+                sidebar.moveFavorite(drag.id, where === 'after' ? i + 1 : i);
               } else if (drag.kind === 'page' || drag.kind === 'favorite') void movePage(drag.id, page.sectionId, page.id, where);
             }))}
       >

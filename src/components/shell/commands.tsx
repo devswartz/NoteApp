@@ -25,6 +25,7 @@ import {
 import { createPageIn } from '../../editor/defaultTemplates.ts';
 import { canEditWorkspace, errorToast, toast, ui, useStore } from '../../store.ts';
 import { cycleTheme } from '../../store/ui.ts';
+import { useUnified } from '../../store/unified.ts';
 import { useCommands, type Command } from '../../hooks/useShortcuts.ts';
 import { openNewNotebook } from './NewNotebookDialog.tsx';
 import { openFeedback } from './FeedbackDialog.tsx';
@@ -130,7 +131,11 @@ export function useShellCommands(wsId: string) {
         group: 'Navigation',
         keywords: 'members teams tags general invite',
         icon: <Settings size={16} />,
-        run: go('settings?scope=workspace'),
+        // Unified workspaces: Settings → Workspaces, opened on this workspace (chunk B's route).
+        run: () =>
+          useUnified.getState().unified === true
+            ? navigate(`/w/${wsId}/settings?scope=workspaces&ws=${encodeURIComponent(wsId)}`)
+            : navigate(`/w/${wsId}/settings?scope=workspace`),
       },
     ];
   }, [wsId, navigate]);

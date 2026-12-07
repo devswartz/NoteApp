@@ -5,8 +5,8 @@
 //   Tasks    → shell/TasksPanel.tsx
 //   Calendar → shell/CalendarPanel.tsx
 // Settings and Activity keep the panel of the last view. On phones this is the
-// drawer behind the top bar's menu button, with the workspace switcher and the
-// user menu (there is no rail there). Device-local state (widths, collapsed
+// drawer behind the top bar's menu button, with the user menu (there is no rail
+// there; on servers without unified workspaces also the workspace switcher). Device-local state (widths, collapsed
 // nodes, favourites, the Notes selection) is in shell/sidebarState.ts.
 import { useEffect, useState } from 'react';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
@@ -20,6 +20,11 @@ import { NotesPanel, PagesPanel } from './shell/NotesPanel.tsx';
 import { TasksPanel } from './shell/TasksPanel.tsx';
 import { CalendarPanel } from './shell/CalendarPanel.tsx';
 import { UserMenu, WorkspaceSwitcher } from './shell/Rail.tsx';
+import { unifiedNotebook, useUnified } from '../store/unified.ts';
+import { platform } from '../platform/index.ts';
+
+/** platform.kv: the workspace of the notebook last opened in Notes (the `/` home goes there; src/App.tsx). */
+export const LAST_NOTEBOOK_WS_KEY = 'noteapp.lastNbWs';
 import type { MoveItem, NodeProps } from './shell/notesRows.tsx';
 
 /**
@@ -31,7 +36,12 @@ export const FOLD_QUERY = '(max-width: 1199px)';
 export function Sidebar() {
   const { wsId } = useParams() as { wsId: string };
   const role = useStore((s) => s.workspaces.find((w) => w.id === s.wsId)?.role);
-  const canEdit = role !== undefined && role !== 'viewer';
+  const unified = useUnified((s) => s.unified);
+  useUnified((s) => s.tree); // re-render when the notebook roles change
+  const sel = useNotesSelection(wsId);
+  // Unified workspaces: rights come from the notebook's grant too (view-only notebooks hide editing).
+  const nbRole = unified ? unifiedNotebook(sel.notebookId)?.myRole : undefined;
+  const canEdit = role !== undefined && role !== 'viewer' && nbRole !== 'view';
   const isAdmin = role === 'owner' || role === 'admin';
   const collapsed = useSidebar((s) => s.collapsed);
   const [editing, setEditing] = useState<string | null>(null);
@@ -45,12 +55,11 @@ export function Sidebar() {
   const view = viewOf(location.pathname);
   const [lastView, setLastView] = useState<RailView>(view ?? 'tasks');
   const panel = view ?? lastView;
-  const sel = useNotesSelection(wsId);
 
   useEffect(() => {
     if (isMobile) ui.setSidebar(false); // close the drawer after navigating
     const pageId = location.pathname.match(/\/p\/([^/?#]+)/)?.[1];
-    if (pageId) sidebar.visit(wsId, pageId);
+    if (pageId) sidebar.visit(pageId);
     if (view) {
       setLastView(view);
       sidebar.rememberLocation(wsId, view, location.pathname + location.search);
@@ -59,7 +68,10 @@ export function Sidebar() {
 
   // Remember the Notes selection (and the last page of each section) for next time.
   useEffect(() => {
-    if (view === 'notes' && sel.notebookId) sidebar.selectNotes(wsId, sel.notebookId, sel.sectionId ?? undefined, sel.pageId ?? undefined);
+    if (view === 'notes' && sel.notebookId) {
+      sidebar.selectNotes(wsId, sel.notebookId, sel.sectionId ?? undefined, sel.pageId ?? undefined);
+      platform.kv.set(LAST_NOTEBOOK_WS_KEY, wsId);
+    }
   }, [view, wsId, sel.notebookId, sel.sectionId, sel.pageId]);
 
   // `template`: the section's default (New page), a chosen one (New page from template), or null for blank.
@@ -78,7 +90,7 @@ export function Sidebar() {
 
   return (
     <nav className={`sidebar view-${panel} ${twoPanels ? 'has-pages' : ''}`} aria-label="Sidebar">
-      {isMobile && (
+      {isMobile && unified !== true && (
         <div className="sb-top">
           <WorkspaceSwitcher />
         </div>

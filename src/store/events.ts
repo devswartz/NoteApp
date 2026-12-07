@@ -15,6 +15,7 @@ import { receiveNotification } from '../components/sharing/inbox.ts';
 import { activityChanged } from '../components/sharing/ActivityFeed.tsx';
 import { isSharedPage, loadSharedPages, sharedTaskDeleted, sharedTaskEvent } from '../components/sharing/sharedPages.ts';
 import { toast } from './toasts.ts';
+import { sidebar } from '../components/shell/sidebarState.ts';
 
 let socket: WebSocket | null = null;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
@@ -192,7 +193,13 @@ function handle(ev: ServerEvent) {
 }
 
 /**
- * Unified workspaces: events from every workspace the user is in keep the cross-workspace state current
+ * Unified workspaces: the socket carries events from every workspace the user is in. The handlers above apply the
+ * open workspace's (the workspace of what is open, src/components/AppShell.tsx); an event of another workspace never
+ * touches the open view (its notebooks, tree and members stay as they are), while the cross-workspace state below
+ * takes events from every workspace, so the notebook dropdown, favourites and recents update without a reload.
+ * Losing the open workspace (`workspaces` → loadWorkspaces) sends AppShell back to `/`, which opens the default one.
+ *
+ * Events from every workspace the user is in keep the cross-workspace state current
  * (src/store/unified.ts; each is a no-op until that state is loaded). Unknown event types stay ignored.
  */
 function unifiedEvent(ev: ServerEvent) {
@@ -210,6 +217,7 @@ function unifiedEvent(ev: ServerEvent) {
       break;
     case 'page-locked':
       unifiedTreeChanged(100);
+      sidebar.forgetRecent(ev.pageId); // recents span every workspace: a locked page leaves them wherever it is
       break;
   }
 }
