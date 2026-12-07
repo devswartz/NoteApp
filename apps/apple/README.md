@@ -65,3 +65,5 @@ Prototype build 2026-12-05: rewrite/native with Apple ink (selection tools) and 
 Prototype build 2026-12-07: rewrite/native with everything merged (ink on every platform's app, offline editing, gaps batches, iPhone tree drag and OneNote entry, bugfix-1); TestFlight 1.99.x.
 
 Prototype build 2026-12-07 (offline-first): opens stored notes at once without the network, resumes the sign-in in the background, keeps rotated tokens at once, pages open from the stored copy and are prefetched; TestFlight 1.99.x.
+
+Prototype build 2026-12-07 (Mac fixes): task-line chips work on Mac, iPad and iPhone (flag, due date, assignee open the task sheet on their picker; Add checklist; open), View menu Toggle Sidebar / Ribbon / Full Width, sidebar resize and tree drags on the Mac; TestFlight 1.99.x.
