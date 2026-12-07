@@ -9,19 +9,20 @@ import {
   ReactFlowProvider,
   applyNodeChanges,
   useReactFlow,
-  useStore as useRfStore,
   type Connection,
   type NodeChange,
 } from '@xyflow/react';
 import '@xyflow/react/dist/style.css';
 import { useStore } from '../store.ts';
+import { MenuItem, useContextMenu } from '../components/ui.tsx';
+import { ArrowLeftRight } from 'lucide-react';
 import { useTheme } from '../store/ui.ts';
 import { FlowNodeCard, type CardMode, type CardNode } from './nodes/FlowNodeCard.tsx';
 import { RelEdge, type EdgeMode, type RelEdgeType } from './edges/RelEdge.tsx';
 import { EDGE_COLOR, IN_COLOR, NODE_COLOR, OUT_COLOR } from './meta.ts';
-import { NODE_H, NODE_W, sizesOf } from './layout.ts';
+import { NODE_H, NODE_W, sizesOf, snapResize } from './layout.ts';
 import { planLabels, setSpots, truncateLabel, type LabelReq } from './labelPlacement.tsx';
-import { addEdge, dropNodes, select, useFlow, visibleIds } from './store.ts';
+import { addEdge, dropNodes, reverseEdge, select, useFlow, visibleIds } from './store.ts';
 
 const nodeTypes = { card: FlowNodeCard };
 type AnyNode = CardNode;
@@ -86,7 +87,7 @@ function Inner({ apiRef, canEdit }: { apiRef: React.MutableRefObject<CanvasApi |
     const vis = visibleIds(full, filters);
     const nameById = new Map(full.nodes.map((n) => [n.id, n.name]));
     const sel = selection;
-    const sizes = sizesOf(full.nodes, custom);
+    const sizes = sizesOf(full.nodes, custom, snap ? grid : 0);
 
     // ── Which relationships are drawn how (docs/flow/DESIGN.md §Overview) ──
     // Overview: every real relationship is drawn, floating from the facing sides of its cards; the label shows on
@@ -126,7 +127,8 @@ function Inner({ apiRef, canEdit }: { apiRef: React.MutableRefObject<CanvasApi |
         type: 'card',
         position: positions[n.id] ?? { x: 0, y: 0 },
         width: sizes[n.id]!.w,
-        ...(custom[n.id] ? { height: custom[n.id]!.h } : {}),
+        // On the grid every card gets its (rounded-up) height, so its bottom edge sits on a grid line too.
+        ...(custom[n.id] || snap ? { height: sizes[n.id]!.h } : {}),
         hidden: !vis.nodes.has(n.id) || !positions[n.id],
         selected: sel?.kind === 'node' && sel.id === n.id,
         data: { node: n, mode, parentName: n.parentId ? (nameById.get(n.parentId) ?? null) : null, canEdit },
@@ -150,7 +152,7 @@ function Inner({ apiRef, canEdit }: { apiRef: React.MutableRefObject<CanvasApi |
       };
     });
     return { nodes: cards as AnyNode[], edges };
-  }, [full, positions, custom, selection, filters, canEdit, showAll, hoverEdge]);
+  }, [full, positions, custom, selection, filters, canEdit, showAll, hoverEdge, snap, grid]);
 
   // The nodes React Flow draws keep their measured size and in-flight drag position across our updates.
   const [nodes, setNodes] = useState<AnyNode[]>([]);
@@ -163,8 +165,8 @@ function Inner({ apiRef, canEdit }: { apiRef: React.MutableRefObject<CanvasApi |
       });
     });
   }, [derived.nodes]);
-  // Label placement: re-plan (throttled) when cards move, edges change or the view zooms.
-  const zoom = useRfStore((st) => Math.round(st.transform[2] * 50) / 50);
+  // Label placement: re-plan (throttled) when cards move or edges change. Labels scale with the view, so zooming
+  // doesn't change where they fit.
   const planTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     if (planTimer.current) clearTimeout(planTimer.current);
@@ -173,7 +175,7 @@ function Inner({ apiRef, canEdit }: { apiRef: React.MutableRefObject<CanvasApi |
       if (!root) return;
       const reqs: LabelReq[] = [];
       for (const e of derived.edges) {
-        if (!e.data!.quiet) reqs.push({ id: e.id, chars: truncateLabel(e.data!.edge.label || e.data!.edge.type).length, first: e.selected });
+        if (!e.data!.quiet) reqs.push({ id: e.id, chars: truncateLabel(e.data!.edge.label || e.data!.edge.type).length, first: e.selected, force: showAll });
       }
       const paths = new Map<string, SVGGeometryElement>();
       root.querySelectorAll<SVGGElement>('.react-flow__edge').forEach((g) => {
@@ -188,19 +190,35 @@ function Inner({ apiRef, canEdit }: { apiRef: React.MutableRefObject<CanvasApi |
           const p = i?.internals.positionAbsolute ?? n.position;
           return { x0: p.x, y0: p.y, x1: p.x + (i?.measured.width ?? NODE_W), y1: p.y + (i?.measured.height ?? NODE_H) };
         });
-      setSpots(planLabels(reqs, paths, cards, rf.getZoom()));
+      setSpots(planLabels(reqs, paths, cards));
     }, 90);
     return () => {
       if (planTimer.current) clearTimeout(planTimer.current);
     };
-  }, [derived.edges, nodes, zoom, rf]);
+  }, [derived.edges, nodes, rf, showAll]);
 
-  const onNodesChange = (changes: NodeChange<AnyNode>[]) => setNodes((ns) => applyNodeChanges(changes, ns));
+  const onNodesChange = (changes: NodeChange<AnyNode>[]) =>
+    setNodes((ns) => applyNodeChanges(snap ? snapResizeChanges(changes, ns, grid) : changes, ns));
 
   const onConnect = (c: Connection) => {
     if (!c.source || !c.target) return;
     void addEdge({ sourceId: c.source, targetId: c.target, type: 'depends_on' });
   };
+
+  const edgeMenuId = useRef<string | null>(null);
+  const edgeMenu = useContextMenu((close) => (
+    <div className="menu" role="menu" aria-label="Relationship">
+      <MenuItem
+        icon={<ArrowLeftRight size={15} />}
+        onSelect={() => {
+          if (edgeMenuId.current) void reverseEdge(edgeMenuId.current);
+          close();
+        }}
+      >
+        Reverse direction
+      </MenuItem>
+    </div>
+  ));
 
   return (
     <div className="flow-canvas" ref={wrap} data-testid="flow-canvas">
@@ -212,6 +230,13 @@ function Inner({ apiRef, canEdit }: { apiRef: React.MutableRefObject<CanvasApi |
         onNodesChange={onNodesChange}
         onNodeClick={(_, n) => n.type === 'card' && select({ kind: 'node', id: n.id })}
         onEdgeClick={(_, e) => select({ kind: 'edge', id: e.id })}
+        onEdgeContextMenu={(ev, e) => {
+          ev.preventDefault();
+          select({ kind: 'edge', id: e.id });
+          if (!canEdit) return;
+          edgeMenuId.current = e.id;
+          edgeMenu.openAt(ev.clientX, ev.clientY);
+        }}
         onEdgeMouseEnter={(_, e) => setHoverEdge(e.id)}
         onEdgeMouseLeave={() => setHoverEdge(null)}
         onPaneClick={() => select(null)}
@@ -247,6 +272,7 @@ function Inner({ apiRef, canEdit }: { apiRef: React.MutableRefObject<CanvasApi |
           maskColor="transparent"
         />
       </ReactFlow>
+      {edgeMenu.menu}
       {selection && (
         <div className="flow-legend" aria-hidden="true">
           {selection.kind === 'node' ? (
@@ -259,6 +285,29 @@ function Inner({ apiRef, canEdit }: { apiRef: React.MutableRefObject<CanvasApi |
       )}
     </div>
   );
+}
+
+/**
+ * Snap to grid while a card is resized (NodeResizer only snaps the pointer, so sizes that started off the grid stay
+ * off it): width and height in whole grid steps, and a moved left/top edge on a grid line. store.resizeCard does the
+ * same for the size that is saved.
+ */
+function snapResizeChanges(changes: NodeChange<AnyNode>[], ns: AnyNode[], grid: number): NodeChange<AnyNode>[] {
+  if (!changes.some((c) => c.type === 'dimensions' && c.dimensions)) return changes;
+  const byId = new Map(ns.map((n) => [n.id, n]));
+  const out = [...changes];
+  out.forEach((c, i) => {
+    if (c.type !== 'dimensions' || !c.dimensions) return;
+    const n = byId.get(c.id);
+    // Only resizes (the resizer sets the size on the node); plain measurements of a card's content pass through.
+    if (!n || !(c.resizing || c.setAttributes)) return;
+    const pi = out.findIndex((p) => p.type === 'position' && p.id === c.id && !!p.position);
+    const pos = pi >= 0 && out[pi]!.type === 'position' ? out[pi]!.position! : n.position;
+    const s = snapResize({ x: pos.x, y: pos.y, w: c.dimensions.width, h: c.dimensions.height }, pos.x !== n.position.x, pos.y !== n.position.y, grid);
+    out[i] = { ...c, dimensions: { width: s.w, height: s.h } };
+    if (pi >= 0) out[pi] = { ...(out[pi] as Extract<NodeChange<AnyNode>, { type: 'position' }>), position: { x: s.x, y: s.y } };
+  });
+  return out;
 }
 
 /** The role that may edit: the workspace role of the open graph. */

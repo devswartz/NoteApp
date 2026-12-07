@@ -2,6 +2,44 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.24
+
+### Changed
+- **Flow: Undo, Redo and History, for people and AI apps.** Every change to a graph (cards, relationships, layout, card sizes, grid, auto layout) is kept as a version: Undo/Redo buttons and Ctrl/Cmd+Z, Shift+Ctrl/Cmd+Z, and a History panel showing who changed what and when, where any version can be restored (a restore can itself be undone). You're asked before undoing someone else's or an AI app's change. AI apps get `flow_history` and `flow_restore`, and `flow_arrange` reports how to undo it.
+- **Flow: tighter auto layout.** A Compact / Normal / Roomy choice next to Auto layout (Compact by default, remembered per graph); spacing follows what the relationship labels need, and long chains wrap into rows to fit the screen. `flow_arrange` auto takes `density`, `aspect_ratio` and `wrap`; the quality report includes the aspect ratio.
+- **Flow: "Show all connections" stays on.** It used to show the labels for a moment and then turn them into dots; now it's a real toggle that looks pressed, keeps every label visible, and is remembered per graph.
+
+## v1.5.23
+
+### Changed
+- **Flow: Reverse direction.** Select a relationship and press "Reverse direction" in its side panel, or right-click the line, to swap its source and target. Label, type, description, metadata and status stay.
+
+## v1.5.22
+
+### Changed
+- **Flow: agents lay graphs out by intent, see how good the result is, and can look at it.** `flow_arrange` gains an `auto` mode: the server runs the layered elkjs layout with crossing minimisation on the cards' real sizes, steered by hints (direction, same layer, order, left of / above, centre, pin, spacing). Every arrange call returns a quality report (overlapping cards, edge crossings, edges under cards, edge lengths, bounding box, verdict), also on `flow_get_graph` with `include_quality`. New read-only `flow_snapshot` returns a PNG of the graph as laid out. The web Auto layout button uses the same server layout.
+
+## v1.5.21
+
+### Changed
+- Flow: the pencil next to a graph's title now edits its name and description. The description shows under the title and in the graph list, and agent changes appear live.
+
+## v1.5.20
+
+### Changed
+- **Flow: resizing snaps to the grid so card edges line up.** With snap to grid on, resizing a card (from any side) gives whole grid steps and cards that size to their text round up to the grid.
+- Flow: lines entering the same side of a card keep the order of the cards they come from, so they no longer cross, and every relationship is drawn in the same curve style.
+
+## v1.5.19
+
+### Changed
+- AI connector: the server instructions now explain Notivelo Flow to every AI app (open graphs with flow_list_graphs / flow_get_graph, flow_batch is atomic, flow_arrange is layout only, structure comes from relationships). The ChatGPT directory package mentions Flow and has two Flow review cases.
+
+## v1.5.18
+
+### Changed
+- **Flow: connections leave from the side facing their target.** Edges leave the side of a card that faces their target, on separate points, with a short perpendicular stub (#211).
+
 ## v1.5.17
 
 ### Changed

@@ -75,3 +75,10 @@ flowRoutes.post('/flow/graphs/:gid/batch', h((req, res) => {
     throw e;
   }
 }));
+
+// ── History (server/flow/history.ts): viewers see it, members restore. A restore is a new revision. ──
+flowRoutes.get('/flow/graphs/:gid/history', h((req) => flow.getHistory(uid(req), param(req, 'gid'), { limit: q(req, 'limit') })));
+flowRoutes.post('/flow/graphs/:gid/history/:rid/restore', h((req) => flow.restoreRevision(uid(req), param(req, 'gid'), param(req, 'rid'))));
+// expectedRevisionId: the revision the client showed as the one to undo/redo (409 history_changed if it moved on).
+flowRoutes.post('/flow/graphs/:gid/undo', h((req) => flow.undo(uid(req), param(req, 'gid'), req.body?.expectedRevisionId)));
+flowRoutes.post('/flow/graphs/:gid/redo', h((req) => flow.redo(uid(req), param(req, 'gid'), req.body?.expectedRevisionId)));

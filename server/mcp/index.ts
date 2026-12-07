@@ -31,7 +31,7 @@ import { VERSION } from '../config.ts';
 import { MAX_WRITE_CHARS, READ_DEFAULT_CHARS, READ_MAX_CHARS } from './content.ts';
 import * as tools from './tools.ts';
 import type { McpCtx } from './tools.ts';
-import { FLOW_INSTRUCTIONS, FLOW_WRITE_TOOLS, registerFlowTools } from './flowTools.ts';
+import { FLOW_INSTRUCTIONS, FLOW_WRITE_TOOLS, RawResult, registerFlowTools } from './flowTools.ts';
 
 type Scope = 'notes:read' | 'notes:write';
 type Verifier = typeof verifyAccessToken;
@@ -81,7 +81,7 @@ function buildServer(ctx: McpCtx, scopes: Set<Scope>, tokenKey: string): McpServ
 
   /** Run a tool: scope check, write rate limit, errors as tool errors (never the stack). */
   const run =
-    <A>(name: string, fn: (args: A) => unknown) =>
+    <A>(name: string, fn: (args: A) => unknown | Promise<unknown>) =>
     async (args: A): Promise<CallToolResult> => {
       const write = WRITE_TOOLS.has(name);
       const need: Scope = write ? 'notes:write' : 'notes:read';
@@ -91,9 +91,10 @@ function buildServer(ctx: McpCtx, scopes: Set<Scope>, tokenKey: string): McpServ
         if (wait) return fail(`Too many changes in a short time. Try again in ${wait} seconds.`);
       }
       try {
-        const out = fn(args);
+        const out = await fn(args);
         log.info('mcp tool', { tool: name, userId: ctx.userId, clientId: ctx.clientId });
-        return ok(out);
+        // A tool that builds its own content (flow_snapshot: an image) returns it as is.
+        return out instanceof RawResult ? out.result : ok(out);
       } catch (err) {
         if (err instanceof HttpError) return fail(err.message);
         log.error('mcp tool failed', { tool: name, userId: ctx.userId, clientId: ctx.clientId, err });

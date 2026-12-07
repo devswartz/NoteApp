@@ -120,7 +120,7 @@ jobs:
           ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
 
       - name: Release APK skipped
-        if: env.HAS_KEYSTORE != 'true' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        if: env.HAS_KEYSTORE != 'true' && github.event_name != 'pull_request' && startsWith(github.ref, 'refs/tags/v')
         run: echo "::warning::The Android signing secrets are not set; skipped the signed release APK (see docs/ANDROID-SIGNING.md)."
 
       - uses: actions/upload-artifact@v4
@@ -136,7 +136,7 @@ jobs:
       # the same tag at about the same time, so create it here if it isn't there yet and retry:
       # whichever workflow gets there first wins, and both just upload their files.
       - name: Attach Notivelo.apk to the release
-        if: env.HAS_KEYSTORE == 'true' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        if: env.HAS_KEYSTORE == 'true' && github.event_name != 'pull_request' && startsWith(github.ref, 'refs/tags/v')
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}

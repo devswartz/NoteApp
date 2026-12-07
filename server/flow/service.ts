@@ -11,6 +11,8 @@
 //   the grid settings) is layout. Writes may pass expectedVersion: a
 //   mismatch is a 409 (code version_conflict) and nothing changes.
 //   Events: after each commit, publish({type:'flow', …}) on /api/events (workspace members only).
+//   History: every committed change records a revision (./history.ts): undo, redo and restore of any revision, by
+//   people and agents alike. A restore is a new revision; nothing is rewound.
 import { z } from 'zod';
 import { db, newId, now } from '../db.ts';
 import { HttpError, requireRole } from '../access.ts';
@@ -36,7 +38,15 @@ import {
   type FlowStatus,
   type FlowTraversal,
   type FlowVersion,
+  type FlowArrangeResult,
+  type FlowHistory,
+  type FlowRestoreResult,
+  type FlowRevision,
+  type FlowUndoStep,
 } from '../../shared/flow.ts';
+import { autoLayout, placeMissing, savedSize, sizesOf, snapTo, unmetHints, type AutoLayoutHints, type Positions, type Sizes } from '../../shared/flowLayout.ts';
+import { layoutQuality, type QualityReport } from '../../shared/flowQuality.ts';
+import * as history from './history.ts';
 
 // ───────── Limits ─────────
 
@@ -346,8 +356,11 @@ function announce(ctx: GraphCtx, deleted?: { version: number; layoutVersion: num
 function write<T>(userId: string, ctx: GraphCtx, expectedVersion: number | undefined, fn: (w: WriteCtx) => T): T {
   const out = db.transaction(() => {
     checkExpected(ctx.graphId, expectedVersion);
-    const w: WriteCtx = { ...ctx, userId, refs: new Map(), changed: false };
-    return { value: fn(w), changed: w.changed };
+    const before = history.beginChange(ctx.graphId);
+    const w: WriteCtx = { ...ctx, userId, refs: new Map(), changed: false, notes: [] };
+    const value = fn(w);
+    if (w.changed) history.recordChange(ctx.graphId, userId, 'graph', summaryOf(w), before);
+    return { value, changed: w.changed };
   });
   return finish(ctx, out());
 }
@@ -387,6 +400,7 @@ export function createGraph(userId: string, workspaceId: string, input: unknown)
     `INSERT INTO flow_graphs (id, workspace_id, name, description, created_by, created_at, updated_at, version, layout_version)
      VALUES (?, ?, ?, ?, ?, ?, ?, 1, 1)`,
   ).run(id, workspaceId, data.name, data.description ?? '', userId, ts, ts);
+  history.recordCreated(id, userId);
   announce({ graphId: id, workspaceId, role: 'member' });
   return toGraph(graphRow(id)!);
 }
@@ -423,6 +437,7 @@ export function updateGraph(userId: string, graphId: string, input: unknown): Fl
     if (data.name !== undefined || data.description !== undefined) {
       bump(graphId);
       w.changed = true;
+      w.notes.push(data.name !== undefined ? `renamed the graph to ${q(data.name)}` : 'edited the graph description');
     }
   });
   return toGraph(graphRow(graphId)!);
@@ -448,6 +463,19 @@ interface WriteCtx extends GraphCtx {
   refs: Map<string, string>;
   /** Set when something was written (the version is then bumped once). */
   changed: boolean;
+  /** What each op did, in words, for the history (e.g. 'added card "Billing"'). */
+  notes: string[];
+}
+
+const q = (s: string) => `“${s.length > 60 ? `${s.slice(0, 59)}…` : s}”`;
+const nodeName = (id: string) => (db.prepare('SELECT name FROM flow_nodes WHERE id = ?').get(id) as { name: string } | undefined)?.name ?? '?';
+const cap1 = (t: string) => t.charAt(0).toUpperCase() + t.slice(1);
+
+/** The history summary of a write: its op notes ("Added card “A”; …"), or what changed when there are none. */
+function summaryOf(w: WriteCtx): string | ((before: history.GraphState, after: history.GraphState) => string) {
+  if (!w.notes.length) return (b, a) => cap1(history.describeDiff(b, a));
+  if (w.notes.length <= 3) return cap1(w.notes.join('; '));
+  return `${w.notes.length} changes: ${w.notes.slice(0, 2).join('; ')} and ${w.notes.length - 2} more`;
 }
 
 /** An id that may be a "$ref" to something created earlier in this batch. */
@@ -528,6 +556,7 @@ function opCreateNode(w: WriteCtx, input: NodeCreate, ref?: string): string {
   );
   if (ref) w.refs.set(ref, id);
   w.changed = true;
+  w.notes.push(`added card ${q(input.name)}`);
   return id;
 }
 
@@ -558,15 +587,18 @@ function opUpdateNode(w: WriteCtx, rawId: string, patch: NodePatch): string {
     id,
   );
   w.changed = true;
+  const fields = Object.keys(patch).filter((k) => (patch as Record<string, unknown>)[k] !== undefined);
+  w.notes.push(`edited card ${q(patch.name ?? cur.name)}${fields.length ? ` (${fields.join(', ')})` : ''}`);
   return id;
 }
 
 /** Deletes the node; its edges and layout cascade, its children move up to no parent. */
 function opDeleteNode(w: WriteCtx, rawId: string): string {
   const id = resolve(w, rawId);
-  nodeInGraph(w, id, 'Node');
+  const n = nodeInGraph(w, id, 'Node');
   db.prepare('DELETE FROM flow_nodes WHERE id = ?').run(id);
   w.changed = true;
+  w.notes.push(`deleted card ${q(n.name)}`);
   return id;
 }
 
@@ -608,6 +640,7 @@ function opCreateEdge(w: WriteCtx, input: EdgeCreate, ref?: string): string {
   );
   if (ref) w.refs.set(ref, id);
   w.changed = true;
+  w.notes.push(`added relationship ${q(nodeName(sourceId))} → ${q(nodeName(targetId))} (${input.label || (customType ?? input.type)})`);
   return id;
 }
 
@@ -643,14 +676,18 @@ function opUpdateEdge(w: WriteCtx, rawId: string, patch: EdgePatch): string {
     id,
   );
   w.changed = true;
+  const fields = Object.keys(patch).filter((k) => (patch as Record<string, unknown>)[k] !== undefined);
+  const reversed = patch.sourceId !== undefined && sourceId === cur.target_id && targetId === cur.source_id;
+  w.notes.push(`${reversed ? 'reversed' : 'edited'} relationship ${q(nodeName(sourceId))} → ${q(nodeName(targetId))}${!reversed && fields.length ? ` (${fields.join(', ')})` : ''}`);
   return id;
 }
 
 function opDeleteEdge(w: WriteCtx, rawId: string): string {
   const id = resolve(w, rawId);
-  edgeInGraph(w, id);
+  const e = edgeInGraph(w, id);
   db.prepare('DELETE FROM flow_edges WHERE id = ?').run(id);
   w.changed = true;
+  w.notes.push(`deleted relationship ${q(nodeName(e.source_id))} → ${q(nodeName(e.target_id))}`);
   return id;
 }
 
@@ -676,9 +713,13 @@ function single(userId: string, ctx: GraphCtx, expectedVersion: unknown, fn: (w:
   const ev = parse(expectedVersionZ, expectedVersion);
   const out = db.transaction(() => {
     checkExpected(ctx.graphId, ev);
-    const w: WriteCtx = { ...ctx, userId, refs: new Map(), changed: false };
+    const before = history.beginChange(ctx.graphId);
+    const w: WriteCtx = { ...ctx, userId, refs: new Map(), changed: false, notes: [] };
     const id = fn(w);
-    if (w.changed) bump(ctx.graphId);
+    if (w.changed) {
+      bump(ctx.graphId);
+      history.recordChange(ctx.graphId, userId, 'edit', summaryOf(w), before);
+    }
     return { value: id, changed: w.changed };
   })();
   return finish(ctx, out);
@@ -755,7 +796,8 @@ export function batch(userId: string, graphId: string, rawOps: unknown, expected
   const ev = parse(expectedVersionZ, expectedVersion);
   const out = db.transaction(() => {
     checkExpected(graphId, ev);
-    const w: WriteCtx = { ...ctx, userId, refs: new Map(), changed: false };
+    const before = history.beginChange(graphId);
+    const w: WriteCtx = { ...ctx, userId, refs: new Map(), changed: false, notes: [] };
     const results: FlowBatchResult['results'] = [];
     ops.forEach((op, i) => {
       try {
@@ -765,7 +807,10 @@ export function batch(userId: string, graphId: string, rawOps: unknown, expected
         throw e;
       }
     });
-    if (w.changed) bump(graphId);
+    if (w.changed) {
+      bump(graphId);
+      history.recordChange(graphId, userId, ops.length > 1 ? 'batch' : 'edit', summaryOf(w), before);
+    }
     return { value: { results, refs: Object.fromEntries(w.refs) }, changed: w.changed };
   })();
   finish(ctx, out);
@@ -779,6 +824,7 @@ export function saveLayout(userId: string, graphId: string, input: unknown): { l
   const ctx = graphAccess(graphId, userId, 'member');
   const data = parse(layoutZ, input);
   db.transaction(() => {
+    const before = history.beginChange(graphId);
     const inGraph = db.prepare('SELECT 1 FROM flow_nodes WHERE id = ? AND graph_id = ?');
     const upsert = db.prepare(
       `INSERT INTO flow_layout (graph_id, node_id, x, y, style) VALUES (?, ?, ?, ?, ?)
@@ -797,6 +843,7 @@ export function saveLayout(userId: string, graphId: string, input: unknown): { l
       db.prepare('UPDATE flow_graphs SET snap_to_grid = ?, grid_size = ? WHERE id = ?').run(snap, data.gridSize ?? cur.grid_size, graphId);
     }
     db.prepare('UPDATE flow_graphs SET layout_version = layout_version + 1 WHERE id = ?').run(graphId);
+    history.recordChange(graphId, userId, 'layout', (b, a) => cap1(history.describeDiff(b, a)), before);
   })();
   announce(ctx);
   return { layoutVersion: versionOf(graphId).layoutVersion };
@@ -828,6 +875,30 @@ const arrangeZ = z
     columns: z.number().int().min(1).max(100).optional(),
     /** Forget every saved position and card size: the app lays the graph out afresh. */
     clear: z.boolean().optional(),
+    /** Auto layout (elkjs, layered) with hints: shared/flowLayout.ts. */
+    auto: z
+      .object({
+        direction: z.enum(['left_to_right', 'top_to_bottom']).optional(),
+        sameLayer: z.array(z.array(nodeIdZ).min(1).max(FLOW_LIMITS.nodesPerGraph)).max(100).optional(),
+        order: z.array(z.array(nodeIdZ).min(1).max(FLOW_LIMITS.nodesPerGraph)).max(100).optional(),
+        relative: z
+          .array(z.object({ node: nodeIdZ, relation: z.enum(['left_of', 'right_of', 'above', 'below', 'aligned_with']), other: nodeIdZ }).strict())
+          .max(500)
+          .optional(),
+        centre: nodeIdZ.optional(),
+        pin: z.array(nodeIdZ).max(FLOW_LIMITS.nodesPerGraph).optional(),
+        spacing: z.number().finite().min(8).max(1_000).optional(),
+        layerSpacing: z.number().finite().min(16).max(2_000).optional(),
+        density: z.enum(['compact', 'normal', 'roomy']).optional(),
+        aspectRatio: z.number().finite().min(0.25).max(8).optional(),
+        wrap: z.boolean().optional(),
+      })
+      .strict()
+      .optional(),
+    /** auto: card sizes the web app measured (saved hand-made sizes still win unless resetSizes). */
+    sizes: z.record(nodeIdZ, z.object({ w: z.number().finite().min(20).max(2_000), h: z.number().finite().min(20).max(2_000) }).strict()).optional(),
+    /** auto: forget hand-made card sizes (the web app's "Auto layout" button). */
+    resetSizes: z.boolean().optional(),
     expectedVersion: z.number().int().optional(),
   })
   .strict();
@@ -864,20 +935,112 @@ export function patternPositions(
   return out;
 }
 
+// ───────── Effective layout and quality (docs/flow/DESIGN.md §Quality report) ─────────
+
+const gridPx = (full: { snapToGrid: boolean; gridSize: number }) => (full.snapToGrid ? full.gridSize : 0);
+
+/** Hand-made card sizes saved with the layout. */
+function savedSizes(full: FlowGraphFull): Sizes {
+  const out: Sizes = {};
+  for (const l of full.layout) {
+    const s = savedSize(l.style);
+    if (s) out[l.nodeId] = s;
+  }
+  return out;
+}
+
 /**
- * Arrange: layout only (flow_arrange tool and PUT /flow/graphs/:gid/arrange). Exact `positions`, or a `pattern`
- * (row, column, grid, circle around `centreNodeId`) over `nodeIds` in order, or `clear`. Where cards sit says nothing
- * about the graph, so this bumps only layoutVersion. Returns the positions it saved.
+ * Where every card is and how big, as the app would draw it now: saved positions and sizes; a card without a saved
+ * size gets the size its text needs (estimated without a browser: average glyph widths); a node without a saved
+ * position is placed the way the app places it (`estimated` counts those).
  */
-export function arrange(userId: string, graphId: string, input: unknown): { version: number; layoutVersion: number; positions: { nodeId: string; x: number; y: number }[]; cleared: boolean } {
+export async function effectiveLayout(full: FlowGraphFull): Promise<{ positions: Positions; sizes: Sizes; estimated: number }> {
+  const grid = gridPx(full);
+  const sizes = sizesOf(full.nodes, savedSizes(full), grid);
+  const ids = new Set(full.nodes.map((n) => n.id));
+  const stored: Positions = {};
+  for (const l of full.layout) if (ids.has(l.nodeId)) stored[l.nodeId] = { x: l.x, y: l.y };
+  const missing = full.nodes.filter((n) => !stored[n.id]);
+  if (!missing.length) return { positions: stored, sizes, estimated: 0 };
+  const placed = await placeMissing(full.nodes, full.edges, stored, sizes);
+  if (grid) for (const n of missing) placed[n.id] = { x: snapTo(placed[n.id]!.x, grid), y: snapTo(placed[n.id]!.y, grid) };
+  return { positions: placed, sizes, estimated: missing.length };
+}
+
+/** The quality report for these positions and sizes. */
+export function qualityOf(full: FlowGraphFull, positions: Positions, sizes: Sizes): QualityReport {
+  const rects = new Map<string, { x: number; y: number; w: number; h: number }>();
+  for (const n of full.nodes) {
+    const p = positions[n.id];
+    if (p) rects.set(n.id, { x: p.x, y: p.y, w: sizes[n.id]!.w, h: sizes[n.id]!.h });
+  }
+  return layoutQuality(rects, full.edges);
+}
+
+/** The quality of the graph's layout as it is now (viewer). `estimatedPositions`: nodes without a saved position. */
+export async function graphQuality(userId: string, graphId: string): Promise<QualityReport & { estimatedPositions: number }> {
+  const full = getGraph(userId, graphId);
+  const eff = await effectiveLayout(full);
+  return { ...qualityOf(full, eff.positions, eff.sizes), estimatedPositions: eff.estimated };
+}
+
+/**
+ * Arrange: layout only (flow_arrange tool and PUT /flow/graphs/:gid/arrange). Exact `positions`, a `pattern` (row,
+ * column, grid, circle around `centreNodeId`) over `nodeIds` in order, `auto` (elkjs layered layout with hints,
+ * shared/flowLayout.ts), or `clear`. Where cards sit says nothing about the graph, so this bumps only layoutVersion.
+ * Returns the positions it saved and the quality report of the result.
+ */
+export async function arrange(userId: string, graphId: string, input: unknown): Promise<FlowArrangeResult> {
   const ctx = graphAccess(graphId, userId, 'member');
   const data = parse(arrangeZ, input);
-  const modes = [data.positions !== undefined, data.pattern !== undefined, !!data.clear].filter(Boolean).length;
-  if (modes !== 1) throw new HttpError(400, 'Give exactly one of positions, pattern (with node_ids) or clear', 'invalid');
+  const modes = [data.positions !== undefined, data.pattern !== undefined, data.auto !== undefined, !!data.clear].filter(Boolean).length;
+  if (modes !== 1) throw new HttpError(400, 'Give exactly one of positions, pattern (with node_ids), auto or clear', 'invalid');
   if (data.pattern && !(data.nodeIds?.length || data.centreNodeId)) throw new HttpError(400, 'A pattern needs node_ids', 'invalid');
+  if ((data.sizes || data.resetSizes) && !data.auto) throw new HttpError(400, 'sizes and resetSizes go with auto', 'invalid');
   let placed: { nodeId: string; x: number; y: number }[] = [];
+  let unmet: string[] | undefined;
+  if (data.auto) {
+    // Lay out before the write transaction (elkjs is asynchronous), then save what it gave.
+    const full = getGraph(userId, graphId);
+    checkExpected(graphId, data.expectedVersion);
+    const ids = new Set(full.nodes.map((n) => n.id));
+    const known = (id: string, where: string) => {
+      if (!ids.has(id)) throw new HttpError(400, `auto.${where}: ${id} is not a node in this graph`, 'invalid');
+    };
+    const a = data.auto;
+    a.sameLayer?.forEach((l, i) => l.forEach((id) => known(id, `same_layer.${i}`)));
+    a.order?.forEach((l, i) => l.forEach((id) => known(id, `order.${i}`)));
+    a.relative?.forEach((r, i) => {
+      known(r.node, `relative.${i}`);
+      known(r.other, `relative.${i}`);
+    });
+    if (a.centre) known(a.centre, 'centre');
+    const saved = new Map(full.layout.map((l) => [l.nodeId, l]));
+    const pin: Positions = {};
+    for (const id of a.pin ?? []) {
+      known(id, 'pin');
+      const l = saved.get(id);
+      if (!l) throw new HttpError(400, `auto.pin: ${id} has no saved position to keep`, 'invalid');
+      pin[id] = { x: l.x, y: l.y };
+    }
+    const grid = gridPx(full);
+    const custom = data.resetSizes ? {} : savedSizes(full);
+    const measured: Sizes = {};
+    for (const [id, sz] of Object.entries(data.sizes ?? {})) if (ids.has(id)) measured[id] = sz;
+    const sizes = sizesOf(full.nodes, { ...measured, ...custom }, grid);
+    const hints: AutoLayoutHints = { ...a, pin, grid };
+    const r = await autoLayout(full.nodes, full.edges, sizes, hints);
+    const nameOf = new Map(full.nodes.map((n) => [n.id, n.name]));
+    unmet = unmetHints(r.positions, sizes, hints, (id) => `"${nameOf.get(id) ?? id}"`);
+    placed = full.nodes.map((n) => ({ nodeId: n.id, x: Math.round(r.positions[n.id]!.x), y: Math.round(r.positions[n.id]!.y) }));
+    if (placed.some((p) => Math.abs(p.x) > FLOW_LIMITS.coordinate || Math.abs(p.y) > FLOW_LIMITS.coordinate)) throw new HttpError(400, 'The layout is too large (positions out of range)', 'invalid');
+  }
+  let revisionId = 0;
+  let undoRevisionId: number | null = null;
   db.transaction(() => {
     checkExpected(graphId, data.expectedVersion);
+    const before = history.beginChange(graphId);
+    undoRevisionId = history.headId(graphId);
     const ids = new Set((db.prepare('SELECT id FROM flow_nodes WHERE graph_id = ?').all(graphId) as { id: string }[]).map((n) => n.id));
     const known = (id: string, where: string) => {
       if (!ids.has(id)) throw new HttpError(400, `${where}: ${id} is not a node in this graph`, 'invalid');
@@ -893,7 +1056,7 @@ export function arrange(userId: string, graphId: string, input: unknown): { vers
           seen.add(p.nodeId);
         });
         placed = data.positions.map((p) => ({ nodeId: p.nodeId, x: Math.round(p.x), y: Math.round(p.y) }));
-      } else {
+      } else if (data.pattern) {
         const list = [...new Set([...(data.centreNodeId ? [data.centreNodeId] : []), ...(data.nodeIds ?? [])])];
         list.forEach((id) => known(id, 'node_ids'));
         if (data.pattern === 'circle' && !data.centreNodeId && list.length < 1) throw new HttpError(400, 'circle needs node_ids', 'invalid');
@@ -903,17 +1066,147 @@ export function arrange(userId: string, graphId: string, input: unknown): { vers
         const g = gridOf(graphId);
         placed = patternPositions({ ...data, pattern: data.pattern!, nodeIds: data.nodeIds ?? [] }, have, g.snapToGrid ? g.gridSize : 0);
         if (placed.some((p) => Math.abs(p.x) > FLOW_LIMITS.coordinate || Math.abs(p.y) > FLOW_LIMITS.coordinate)) throw new HttpError(400, 'The pattern is too large (positions out of range)', 'invalid');
+      } else {
+        // auto: a node deleted while the layout ran is skipped; one added meanwhile is placed by the app.
+        placed = placed.filter((p) => ids.has(p.nodeId));
       }
       const upsert = db.prepare(
         `INSERT INTO flow_layout (graph_id, node_id, x, y, style) VALUES (?, ?, ?, ?, '{}')
-         ON CONFLICT (graph_id, node_id) DO UPDATE SET x = excluded.x, y = excluded.y`,
+         ON CONFLICT (graph_id, node_id) DO UPDATE SET x = excluded.x, y = excluded.y${data.resetSizes ? ", style = '{}'" : ''}`,
       );
       for (const p of placed) upsert.run(graphId, p.nodeId, p.x, p.y);
     }
     db.prepare('UPDATE flow_graphs SET layout_version = layout_version + 1 WHERE id = ?').run(graphId);
+    const what = data.clear
+      ? 'Cleared every saved position and card size'
+      : data.auto
+        ? `Auto layout of ${placed.length} cards (${data.auto.density ?? 'compact'}${data.auto.direction === 'top_to_bottom' ? ', top to bottom' : ''}${data.auto.wrap === false ? ', no wrapping' : ''})`
+        : data.pattern
+          ? `Arranged ${placed.length} cards in a ${data.pattern}`
+          : `Placed ${placed.length} cards at exact positions`;
+    revisionId = history.recordChange(graphId, userId, 'arrange', what, before);
   })();
   announce(ctx);
-  return { ...versionOf(graphId), positions: placed, cleared: !!data.clear };
+  const full = getGraph(userId, graphId);
+  const eff = await effectiveLayout(full);
+  return {
+    ...versionOf(graphId),
+    positions: placed,
+    cleared: !!data.clear,
+    ...(unmet ? { unmet } : {}),
+    quality: qualityOf(full, eff.positions, eff.sizes),
+    revisionId,
+    undoRevisionId,
+  };
+}
+
+// ───────── History (./history.ts; docs/flow/DESIGN.md §History) ─────────
+
+const HISTORY_LIST_MAX = 200;
+
+function toRevision(r: history.RevisionRow, names: Map<string, string | null>, current: boolean): FlowRevision {
+  return {
+    id: r.id,
+    createdAt: r.created_at,
+    kind: r.kind,
+    summary: r.summary,
+    actor: { kind: r.actor_kind === 'agent' ? 'agent' : 'user', userId: r.user_id, name: r.user_id ? (names.get(r.user_id) ?? null) : null, client: r.client_name },
+    targetId: r.target_id,
+    version: r.version,
+    layoutVersion: r.layout_version,
+    current,
+  };
+}
+
+function userNames(rows: history.RevisionRow[]): Map<string, string | null> {
+  const ids = [...new Set(rows.map((r) => r.user_id).filter((x): x is string => !!x))];
+  const get = db.prepare('SELECT name FROM users WHERE id = ?');
+  return new Map(ids.map((id) => [id, (get.get(id) as { name: string } | undefined)?.name ?? null]));
+}
+
+/** What undo and redo would do now (who made the change they take back, and the revision whose state they restore). */
+function steps(rows: history.RevisionRow[], userId: string, names: Map<string, string | null>) {
+  const { applied, redo } = history.stackOf(rows);
+  const byId = new Map(rows.map((r) => [r.id, r]));
+  const head = rows[rows.length - 1]?.id;
+  const step = (revId: number, restoresId: number): FlowUndoStep => {
+    const r = byId.get(revId)!;
+    return { revision: toRevision(r, names, r.id === head), restoresId, mine: r.actor_kind !== 'agent' && r.user_id === userId };
+  };
+  return {
+    undo: applied.length > 1 ? step(applied[applied.length - 1]!, applied[applied.length - 2]!) : null,
+    redo: redo.length ? step(redo[redo.length - 1]!, redo[redo.length - 1]!) : null,
+  };
+}
+
+/** The graph's revisions, newest first (viewer), with what Undo and Redo would do now. */
+export function getHistory(userId: string, graphId: string, opts: { limit?: unknown } = {}): FlowHistory {
+  const ctx = graphAccess(graphId, userId, 'viewer');
+  const limit = parse(z.coerce.number().int().min(1).max(HISTORY_LIST_MAX).default(50), opts.limit);
+  const rows = history.revisionRows(graphId);
+  const names = userNames(rows);
+  const head = rows[rows.length - 1]?.id;
+  const s = steps(rows, userId, names);
+  return {
+    revisions: rows.slice(-limit).reverse().map((r) => toRevision(r, names, r.id === head)),
+    undo: s.undo,
+    redo: s.redo,
+    canRestore: ctx.role !== 'viewer',
+  };
+}
+
+/** Put revision `targetId`'s state back as a new revision (member). Shared by restore, undo and redo. */
+function restoreTo(userId: string, ctx: GraphCtx, kind: 'undo' | 'redo' | 'restore', targetId: number, restoresId: number, label: string): FlowRestoreResult {
+  const out = db.transaction(() => {
+    const before = history.beginChange(ctx.graphId);
+    const state = history.revisionState(restoresId);
+    const { semantic } = history.applyState(ctx.graphId, state);
+    if (semantic) bump(ctx.graphId);
+    else db.prepare('UPDATE flow_graphs SET updated_at = ? WHERE id = ?').run(now(), ctx.graphId);
+    db.prepare('UPDATE flow_graphs SET layout_version = layout_version + 1 WHERE id = ?').run(ctx.graphId);
+    let summary = '';
+    const id = history.recordChange(ctx.graphId, userId, kind, (b, a) => (summary = `${label}: ${history.describeDiff(b, a)}`), before, targetId);
+    return { id, summary };
+  })();
+  announce(ctx);
+  const row = history.revisionRow(out.id)!;
+  return { revision: toRevision(row, userNames([row]), true), ...versionOf(ctx.graphId), summary: out.summary };
+}
+
+const historyConflict = () => new HttpError(409, 'The history changed since you looked (someone else edited the graph). Look again and retry.', 'history_changed');
+
+/** Restore the graph to how it was right after revision `revisionId` (member). A new revision; nothing is lost. */
+export function restoreRevision(userId: string, graphId: string, revisionId: unknown): FlowRestoreResult {
+  const ctx = graphAccess(graphId, userId, 'member');
+  const id = parse(z.coerce.number().int().min(1), revisionId);
+  const row = history.revisionRow(id);
+  if (!row || row.graph_id !== graphId) throw new HttpError(404, 'Revision not found (it may be older than the history keeps)');
+  return restoreTo(userId, ctx, 'restore', id, id, `Restored revision #${id} (${row.summary.slice(0, 80)})`);
+}
+
+/**
+ * Undo the latest change still in effect, whoever made it (member). `expected`: the revision id the client showed as
+ * the one to undo; if the history moved on since, nothing happens (409), so nobody undoes a change they haven't seen.
+ */
+export function undo(userId: string, graphId: string, expected?: unknown): FlowRestoreResult {
+  const ctx = graphAccess(graphId, userId, 'member');
+  const want = parse(z.coerce.number().int().optional(), expected);
+  const rows = history.revisionRows(graphId);
+  const s = steps(rows, userId, new Map());
+  if (!s.undo) throw new HttpError(409, 'Nothing to undo', 'nothing_to_undo');
+  if (want !== undefined && want !== s.undo.revision.id) throw historyConflict();
+  return restoreTo(userId, ctx, 'undo', s.undo.revision.id, s.undo.restoresId, `Undid #${s.undo.revision.id} (${s.undo.revision.summary.slice(0, 80)})`);
+}
+
+/** Redo the change undone last, if nothing changed since (member). `expected` as for undo. */
+export function redo(userId: string, graphId: string, expected?: unknown): FlowRestoreResult {
+  const ctx = graphAccess(graphId, userId, 'member');
+  const want = parse(z.coerce.number().int().optional(), expected);
+  const rows = history.revisionRows(graphId);
+  const s = steps(rows, userId, new Map());
+  if (!s.redo) throw new HttpError(409, 'Nothing to redo', 'nothing_to_redo');
+  if (want !== undefined && want !== s.redo.revision.id) throw historyConflict();
+  return restoreTo(userId, ctx, 'redo', s.redo.revision.id, s.redo.restoresId, `Redid #${s.redo.revision.id} (${s.redo.revision.summary.slice(0, 80)})`);
 }
 
 // ───────── Search ─────────
@@ -1044,4 +1337,14 @@ export function traverse(userId: string, nodeId: string, opts: unknown = {}): Fl
     nodes: [...depthOf].map(([id, depth]) => ({ ...toNode(nodes.get(id)!), depth })),
     edges: [...followed.values()].map(toEdge),
   };
+}
+
+// ───────── Snapshot (flow_snapshot: a PNG of the graph as laid out; read-only) ─────────
+
+/** A PNG of the graph as the app would draw it now (viewer). The renderer (resvg-js) is loaded on first use only. */
+export async function snapshot(userId: string, graphId: string, opts: { labels?: boolean; maxPx?: number } = {}) {
+  const full = getGraph(userId, graphId);
+  const eff = await effectiveLayout(full);
+  const { snapshotPng } = await import('./snapshot.ts');
+  return { ...snapshotPng(full, eff.positions, eff.sizes, opts), estimatedPositions: eff.estimated };
 }

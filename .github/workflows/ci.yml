@@ -1,11 +1,15 @@
 name: CI
 
 # What runs when:
-#   pull_request   check ∥ docker ∥ e2e (2 shards in parallel) -> "e2e" summary. Nothing is published.
+#   pull_request   check ∥ docker ∥ e2e (4 shards in parallel) -> "e2e" summary. Nothing is published.
+#                  A docs-only pull request (docs/, site/, deploy/, Markdown outside the app; see `changes`) skips all
+#                  three; skipped jobs count as passed for the required checks.
 #   push to main   check ∥ docker -> publish :staging -> verify deploy. No e2e: the pull request that produced
 #                  the merge just ran it, so it would only repeat it.
 #   push of a tag  docker -> publish :prod -> verify deploy. No check and no e2e: a release tag points at a commit
 #                  main has already tested (and its docker build still has to pass before anything is published).
+#                  Only a tag pushed BY HAND gets here: release.yml (the normal way to release) promotes main's image
+#                  instead, and the tag it pushes with GITHUB_TOKEN starts no workflow.
 on:
   pull_request:
   push:
@@ -23,11 +27,38 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Does this pull request change anything but documentation? (Pushes: always "yes".) Docs-only = every changed file is
+  # under docs/, site/ (its own workflow), deploy/, or Markdown outside legal/ and the app's source folders (legal/*.md and
+  # any .md under src/ are bundled into the web app). A workflow change is never docs-only.
+  changes:
+    name: changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      pull-requests: read
+    outputs:
+      code: ${{ steps.files.outputs.code }}
+    steps:
+      - name: Changed files
+        id: files
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          set -euo pipefail
+          if [ -z "$PR" ]; then echo "code=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          files=$(gh api --paginate "repos/$GITHUB_REPOSITORY/pulls/$PR/files" -q '.[] | .filename, (.previous_filename // empty)')
+          # Anything outside docs/, site/ and deploy/ counts as code, except Markdown outside the app's folders.
+          code=$(printf '%s\n' "$files" | awk '/^(docs|site|deploy)\//{next} /^(legal|src|shared|server|public)\//{print;next} /\.md$/{next} NF{print}')
+          if [ -n "$code" ]; then echo "code=true"; else echo "code=false"; fi >> "$GITHUB_OUTPUT"
+          echo "Code changes:"; echo "${code:-  none: docs only, so check, docker and e2e are skipped}"
+
   # Require this job ("check") in branch protection for `main`.
-  # Skipped on tags: main already ran it for the same commit.
+  # Skipped on tags (main already ran it for the same commit) and on docs-only pull requests.
   check:
     name: check
-    if: github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/')
+    needs: changes
+    if: needs.changes.outputs.code == 'true' && (github.event_name != 'push' || !startsWith(github.ref, 'refs/tags/'))
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -48,9 +79,11 @@ jobs:
 
   # Builds the production image (no push) so Dockerfile breakage shows up on
   # the PR, not after merge. Layers are cached in the GitHub Actions cache.
-  # Runs on every event, tags included: publish waits for it.
+  # Runs on every event, tags included: publish waits for it. Skipped on docs-only pull requests.
   docker:
     name: docker
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
@@ -70,20 +103,22 @@ jobs:
           cache-to: type=gha,mode=max,scope=noteapp-ci
 
   # ---------------------------------------------------------------------------
-  # E2E — the Playwright suite (tests/e2e/), pull requests only, in two shards that run in
+  # E2E — the Playwright suite (tests/e2e/), pull requests only, in four shards that run in
   # parallel with `check` (it builds the app itself: playwright.config.ts' webServer runs
   # `npm run build && npm start`, so it doesn't wait for `check`). The "e2e" job below is the
-  # one status to require: it passes only if both shards did.
+  # one status to require: it passes only if every shard did. Four shards (two workers each) keep the slowest one near
+  # `check`'s length; with two, e2e was the PR's critical path (about 4 of its 5 minutes).
   # ---------------------------------------------------------------------------
   e2e-shards:
     name: e2e shard ${{ matrix.shard }}
-    if: github.event_name == 'pull_request'
+    needs: changes
+    if: github.event_name == 'pull_request' && needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 20
     strategy:
       fail-fast: false # let the other shard finish: a failure in one shouldn't hide the other's
       matrix:
-        shard: ['1/2', '2/2']
+        shard: ['1/4', '2/4', '3/4', '4/4']
     steps:
       - uses: actions/checkout@v4
 
@@ -141,16 +176,20 @@ jobs:
           path: playwright-report/
           retention-days: 7
 
-  # The single "e2e" status (what branch protection can require): green only if every shard passed.
+  # The single "e2e" status (what branch protection can require): green only if every shard passed, or if the shards
+  # were skipped because the pull request changes only documentation.
   e2e:
     name: e2e
-    needs: e2e-shards
+    needs: [changes, e2e-shards]
     if: always() && github.event_name == 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
       - name: All shards passed
         run: |
+          if [ "${{ needs.changes.outputs.code }}" = "false" ] && [ "${{ needs.e2e-shards.result }}" = "skipped" ]; then
+            echo "Docs-only pull request: e2e skipped"; exit 0
+          fi
           if [ "${{ needs.e2e-shards.result }}" != "success" ]; then
             echo "::error::e2e shards: ${{ needs.e2e-shards.result }}"
             exit 1
@@ -172,8 +211,8 @@ jobs:
       packages: write
     uses: ./.github/workflows/publish.yml
 
-  # After an image is published, the homelab's update timer (deploy/systemd) should pull it
-  # within about 5 minutes. Fail loudly if the server doesn't report the new build, so a
+  # After an image is published, the homelab's update timer (deploy/systemd, every minute) should pull it
+  # within a minute or two. Fail loudly if the server doesn't report the new build, so a
   # release can't quietly leave prod (or staging) behind the apps.
   verify-deploy:
     name: verify deploy

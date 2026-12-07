@@ -1,12 +1,13 @@
-# Runs noteapp-update@<env>.service every 5 minutes.
+# Runs noteapp-update@<env>.service every minute (was 5: a release reaches prod about 4 minutes sooner).
+# An idle run is one registry manifest check (`docker compose pull --quiet`); `up -d` only restarts on a new image.
 #   systemctl enable --now noteapp-update@staging.timer
 [Unit]
-Description=Update NoteApp (%i) every 5 minutes
+Description=Update NoteApp (%i) every minute
 
 [Timer]
 OnBootSec=2min
-OnUnitActiveSec=5min
-RandomizedDelaySec=30s
+OnUnitActiveSec=1min
+RandomizedDelaySec=5s
 Persistent=true
 
 [Install]

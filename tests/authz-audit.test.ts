@@ -63,6 +63,8 @@ interface Fx {
   node: string;
   node2: string;
   edge: string;
+  /** A revision in the graph's history (migration 030): the oldest one, "Created the graph". */
+  revision: string;
 }
 
 let seq = 0;
@@ -127,7 +129,7 @@ async function fixture(): Promise<{ shared: Fx; priv: Fx }> {
     const tag = (await app.call('POST', `/workspaces/${ws}/tags`, o, { name: `Tag ${visibility}` })).data?.id ?? 'no-tag';
     const team = (await app.call('POST', `/workspaces/${ws}/teams`, o, { name: `Team ${visibility}` })).data?.id ?? 'no-team';
     const view = (await app.call('POST', `/workspaces/${ws}/task-views`, o, { name: `View ${visibility}`, shared: true, query: { filters: {}, sort: 'due', group: 'none' } })).data?.id ?? 'no-view';
-    let graph = 'no-flow-route', node = 'no-flow-route', node2 = 'no-flow-route', edge = 'no-flow-route';
+    let graph = 'no-flow-route', node = 'no-flow-route', node2 = 'no-flow-route', edge = 'no-flow-route', revision = '0';
     if ((await registeredRoutes()).has('POST /workspaces/:id/flow/graphs')) {
       graph = (await app.call('POST', `/workspaces/${ws}/flow/graphs`, o, { name: `Graph ${visibility}` })).data.id;
       const refs = (
@@ -140,8 +142,10 @@ async function fixture(): Promise<{ shared: Fx; priv: Fx }> {
         })
       ).data.refs;
       [node, node2, edge] = [refs.$a, refs.$b, refs.$e];
+      const revs = (await app.call('GET', `/flow/graphs/${graph}/history`, o)).data?.revisions as { id: number }[] | undefined;
+      if (revs?.length) revision = String(revs[revs.length - 1]!.id);
     }
-    return { ws, nb, sec, page, task, file, thread, comment, template, reminder, version, target: target.user.id, email, invite, tag, team, view, graph, node, node2, edge };
+    return { ws, nb, sec, page, task, file, thread, comment, template, reminder, version, target: target.user.id, email, invite, tag, team, view, graph, node, node2, edge, revision };
   };
   return { shared: await make('shared'), priv: await make('private') };
 }
@@ -283,6 +287,12 @@ const ROWS: Row[] = [
   { method: 'DELETE', route: '/flow/edges/:eid', path: (f) => `/flow/edges/${f.edge}`, expect: { viewer: 403, member: 204 } },
   { method: 'PUT', route: '/flow/graphs/:gid/layout', path: (f) => `/flow/graphs/${f.graph}/layout`, body: (f) => ({ positions: [{ nodeId: f.node, x: 1, y: 2 }] }), expect: WRITE },
   { method: 'PUT', route: '/flow/graphs/:gid/arrange', path: (f) => `/flow/graphs/${f.graph}/arrange`, body: (f) => ({ positions: [{ nodeId: f.node, x: 1, y: 2 }] }), expect: WRITE },
+  // History (server/flow/history.ts): viewers see it, members restore / undo / redo (each a new revision).
+  { method: 'GET', route: '/flow/graphs/:gid/history', path: (f) => `/flow/graphs/${f.graph}/history`, expect: READ },
+  { method: 'POST', route: '/flow/graphs/:gid/history/:rid/restore', path: (f) => `/flow/graphs/${f.graph}/history/${f.revision}/restore`, expect: WRITE },
+  { method: 'POST', route: '/flow/graphs/:gid/undo', path: (f) => `/flow/graphs/${f.graph}/undo`, body: () => ({}), expect: WRITE },
+  // A fresh graph has nothing undone, so a member gets 409 nothing_to_redo (past the permission check).
+  { method: 'POST', route: '/flow/graphs/:gid/redo', path: (f) => `/flow/graphs/${f.graph}/redo`, body: () => ({}), expect: { viewer: 403, member: 409 } },
   { method: 'POST', route: '/flow/graphs/:gid/batch', path: (f) => `/flow/graphs/${f.graph}/batch`, body: () => ({ ops: [{ op: 'create_node', node: { name: 'N', type: 'process' } }] }), expect: WRITE },
 
   // ── Notebook-scoped (private: the member can't see the owner's private notebook → 404) ──

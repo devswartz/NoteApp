@@ -100,4 +100,5 @@ Store and README images are made by `scripts/store-assets/` (capture with Playwr
 | [docs/REMINDERS.md](docs/REMINDERS.md) | Recurrence rules, the reminder scheduler and delivery channels |
 | [docs/QA.md](docs/QA.md) | The end-to-end test suite and the bug list |
 | [CHANGELOG.md](CHANGELOG.md) | What changed, by release |
+| [docs/RELEASING.md](docs/RELEASING.md) | Releasing: one PR + `scripts/release.sh <PR>` promotes the tested staging image to prod; app builds only when app code changed |
 | [PLAN.md](PLAN.md) | Product scope, platforms and roadmap |
