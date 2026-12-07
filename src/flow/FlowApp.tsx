@@ -12,9 +12,10 @@ import { GraphList } from './GraphList.tsx';
 import { GraphCanvas, useCanEdit, type CanvasApi } from './GraphCanvas.tsx';
 import { SidePanel } from './SidePanel.tsx';
 import { FilterBar } from './FilterBar.tsx';
+import { GraphEditDialog } from './GraphEditDialog.tsx';
 import { RelationshipDialog } from './RelationshipDialog.tsx';
 import { useFlowEvents, useFlowPoll } from './events.ts';
-import { addNode, closeGraph, openGraph, renameGraph, runAutoLayout, select, setGrid, toggleShowAll, useFlow } from './store.ts';
+import { addNode, closeGraph, openGraph, runAutoLayout, select, setGrid, toggleShowAll, useFlow } from './store.ts';
 import './flow.css';
 
 /** A small popover from a grid icon: snap to grid on/off and the grid size (saved with the graph). */
@@ -119,6 +120,7 @@ function GraphView() {
   const showAll = useFlow((s) => s.showAll);
   const canEdit = useCanEdit();
   const canvas = useRef<CanvasApi | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
   const [relOpen, setRelOpen] = useState<{ sourceId?: string } | null>(null);
 
   useEffect(() => {
@@ -164,18 +166,18 @@ function GraphView() {
         <IconButton label="All graphs" size="sm" onClick={() => nav('/flow')}>
           <ChevronLeft size={17} />
         </IconButton>
-        <h1 className="flow-title" data-testid="flow-title">
-          {full.graph.name}
-        </h1>
+        <div className="flow-titleblock">
+          <h1 className="flow-title" data-testid="flow-title">
+            {full.graph.name}
+          </h1>
+          {full.graph.description && (
+            <p className="flow-subtitle" data-testid="flow-subtitle" title={full.graph.description}>
+              {full.graph.description}
+            </p>
+          )}
+        </div>
         {canEdit && (
-          <IconButton
-            label="Rename graph"
-            size="sm"
-            onClick={async () => {
-              const name = await promptDialog({ title: 'Rename graph', label: 'Name', initial: full.graph.name, confirmLabel: 'Rename' });
-              if (name) void renameGraph(full.graph, name);
-            }}
-          >
+          <IconButton label="Edit name and description" size="sm" onClick={() => setEditOpen(true)}>
             <Pencil size={14} />
           </IconButton>
         )}
@@ -234,6 +236,7 @@ function GraphView() {
         <GraphCanvas apiRef={canvas} canEdit={canEdit} />
         <SidePanel canEdit={canEdit} onAddRelationship={(sourceId) => setRelOpen({ sourceId })} />
       </div>
+      <GraphEditDialog open={editOpen} graph={full.graph} onClose={() => setEditOpen(false)} />
       <RelationshipDialog open={!!relOpen} sourceId={relOpen?.sourceId} onClose={() => setRelOpen(null)} />
     </div>
   );

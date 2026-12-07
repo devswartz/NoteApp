@@ -100,9 +100,9 @@ export async function removeGraph(g: FlowGraph) {
   }
 }
 
-export async function renameGraph(g: FlowGraph, name: string) {
+export async function editGraph(g: FlowGraph, patch: { name?: string; description?: string }) {
   try {
-    const next = await api.patchGraph(g.id, { name });
+    const next = await api.patchGraph(g.id, patch);
     const full = st().full;
     set({
       graphs: st().graphs.map((x) => (x.id === g.id ? { ...x, ...next } : x)),
@@ -154,6 +154,8 @@ export async function refetch(gid: string) {
     return;
   }
   if (seq !== loadSeq) return;
+  // An agent may have changed the name or description: keep the graph list in step.
+  if (st().graphs.some((x) => x.id === gid)) set({ graphs: st().graphs.map((x) => (x.id === gid ? { ...x, name: full.graph.name, description: full.graph.description } : x)) });
   full.snapToGrid ??= false;
   full.gridSize ??= 16;
   const custom: Sizes = {};
