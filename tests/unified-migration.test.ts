@@ -301,3 +301,28 @@ test('after migration 029, new rows keep grants and audiences in step (triggers)
   db.prepare("DELETE FROM notebooks WHERE id = 'p'").run();
   assert.equal(db.prepare("SELECT COUNT(*) FROM notebook_grants WHERE notebook_id = 'p'").pluck().get(), 0, 'grants go with their notebook');
 });
+
+// Prod shape at release time: 030 (Flow history, v1.5.24) and anything else main had were applied before 029 existed.
+// The runner applies every unapplied file by number (server/db.ts), so 029 must still run, once, with the same result.
+test('migration 029 runs on a database that already has later migrations (030+) applied, and stays equivalent', () => {
+  const all = loadMigrations();
+  assert.ok(all.some((m) => m.version > 29), 'a later migration exists (030-flow-history)');
+  const db = new Database(':memory:');
+  db.pragma('foreign_keys = ON');
+  migrate(db, all.filter((m) => m.version !== 29));
+  assert.ok((db.pragma('user_version', { simple: true }) as number) >= 30, 'user_version already past 029');
+  assert.equal(db.prepare('SELECT 1 FROM schema_migrations WHERE version = 29').get(), undefined);
+  const users = buildFixture(db);
+  const before = Object.fromEntries(users.map((u) => [u, snapshot(db, u, 'old')]));
+
+  migrate(db, all);
+  assert.equal(db.prepare('SELECT name FROM schema_migrations WHERE version = 29').pluck().get(), '029-unified-workspaces.sql');
+  assert.ok((db.prepare('SELECT COUNT(*) FROM notebook_grants').pluck().get() as number) > 0, 'backfill ran');
+  for (const u of users) assert.deepEqual(snapshot(db, u, 'new'), before[u], `user ${u}`);
+
+  const once = dump(db);
+  migrate(db, all);
+  assert.deepEqual(dump(db), once, 'a second start migrates nothing');
+  db.transaction(() => db.exec(BACKFILL))();
+  assert.deepEqual(dump(db), once, 'running the backfill again changes nothing');
+});

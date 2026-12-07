@@ -2,6 +2,14 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.25
+
+### Changed
+- **All your workspaces in one place.** No more workspace switcher: the notebook menu lists every workspace's notebooks, grouped by workspace, and tasks, Completed and search span all workspaces with workspace chips to narrow them down (#214).
+- **Notebook sharing with View / Edit / Manage.** Share a notebook with people, Teams or everyone in a workspace. New notebooks start private and open the Share step straight away. Owners and admins see other people's notebooks by name and owner and can take over orphaned ones (#214).
+- **Settings → Workspaces** replaces Workspace settings: People (invites can include Teams and notebooks), Teams, Tags, Notebooks, General, Activity and Trash per workspace, and a default workspace for new tasks and notebooks (#214).
+- Everyone keeps exactly the access they had: existing notebooks, pages and tasks are moved over to the new sharing as they were. AI apps: `list_sections` and `list_tasks` cover all workspaces, and `create_task` uses your default workspace (#214).
+
 ## v1.5.24
 
 ### Changed

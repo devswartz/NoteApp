@@ -186,7 +186,7 @@ test('the palette’s "Go to Workspace settings" opens this workspace in Setting
   await page.keyboard.press('ControlOrMeta+k');
   const palette = page.getByRole('dialog', { name: 'Search' });
   await palette.getByPlaceholder(/Search pages and tasks/).fill('workspace settings');
-  // Click it: search hits (the welcome task "Invite a teammate from Workspace settings") may rank first.
+  // Click it: search hits (the welcome task "Invite a teammate from Settings → Workspaces → People") may rank first.
   await palette.locator('.palette-label', { hasText: 'Go to Workspace settings' }).click();
   await expect(page).toHaveURL(new RegExp(`/w/${ws}/settings\\?scope=workspaces&ws=${ws}`));
   await expect(page.getByRole('heading', { name: 'Palette Club', level: 1 })).toBeVisible();
