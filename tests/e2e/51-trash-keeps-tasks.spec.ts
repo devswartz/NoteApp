@@ -49,7 +49,10 @@ test('deleting a page with open tasks asks; "Keep the open task" keeps it in the
   await expect(dialog).toContainText('1 open task');
   await dialog.getByRole('button', { name: 'Keep the 1 open task' }).click();
   await expect(page.locator('.toast')).toContainText('Moved to Trash');
-  await expect.poll(async () => (await listTasks(request, user)).find((t) => t.title === 'Outlives the page')?.pageId ?? 'gone').toBeNull();
+  await expect.poll(async () => {
+    const t = (await listTasks(request, user)).find((x) => x.title === 'Outlives the page');
+    return t ? t.pageId : 'gone';
+  }).toBeNull();
   await page.goto(tasksUrl(user.wsId, 'all'));
   await expect(taskRow(page, 'Outlives the page')).toBeVisible();
 });
