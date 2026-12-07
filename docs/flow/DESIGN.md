@@ -230,6 +230,19 @@ this client auto-placed an ungrouped node before > auto layout (elkjs) for the r
 If the result differs from the stored groups, the client saves it (`PUT …/groups` with `keepManualPositions`, pinning
 the grouped cards where they are, so nothing jumps). Agents then read the same grouping.
 
+**Overview and focus (presentation only; the data and flow_get_graph are unchanged).** About 25 labelled, crossing
+edges don't read at a glance, so by default:
+- Links between two groups (or a group and an ungrouped node) are drawn as ONE bundle, thicker with more links, with
+  a small count chip and no labels. It runs from the source group's side to the target group's side (a faint bar
+  along the cluster), or to/from the one node when all its links start or end there. A bundle of one is a plain edge.
+- Links inside a group and between ungrouped nodes are drawn singly. Their labels are hidden; hovering an edge shows
+  its label. An edge to a card in the same column goes round the right side of the cards, not through them.
+- "Part of" (`parent_id`) is shown by placement: a child is stacked just below its parent in the cluster, indented
+  28 px (and keeps the small "in …" caption). A `contains` link between a node and its parent isn't drawn.
+- Focus: selecting a node (or clicking a bundle's chip, or a relationship) draws its real relationships singly with
+  labels and dims everything unrelated. Clicking empty canvas (or Escape) returns to the overview.
+- "Show all connections" in the toolbar draws every relationship with its label (the detailed view).
+
 ## Implementation plan
 
 **Contract first:** `shared/flow.ts` (owned by backend, created in the first commit; frontend imports it read-only):

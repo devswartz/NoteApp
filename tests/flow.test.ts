@@ -329,7 +329,7 @@ test('demo seed: "Notivelo architecture" grouped Interfaces → Core → Data, v
   const ops = flowDemoOps();
   assert.equal(f.nodes.length, ops.filter((o) => o.op === 'create_node').length);
   assert.equal(f.edges.length, ops.filter((o) => o.op === 'create_edge').length);
-  assert.ok(f.nodes.length >= 15 && f.edges.length >= 25, `${f.nodes.length} nodes, ${f.edges.length} edges`);
+  assert.ok(f.nodes.length >= 15 && f.edges.length >= 20, `${f.nodes.length} nodes, ${f.edges.length} edges`);
   assert.ok(new Set(f.nodes.map((n) => n.type)).size >= 6);
   assert.ok(new Set(f.nodes.map((n) => n.status)).size >= 3);
   assert.deepEqual(f.groups.map((g) => g.name), ['Interfaces', 'Core', 'Data & infrastructure']);

@@ -18,7 +18,8 @@ import type {
 import * as api from './api.ts';
 import { autoLayout, groupSlots, inferGroups, placeMissing, sameGroups, type Positions } from './layout.ts';
 
-export type Selection = { kind: 'node' | 'edge'; id: string } | null;
+/** A node, a relationship, or a bundle (the edges between two groups, drawn as one line in the overview; id = its key). */
+export type Selection = { kind: 'node' | 'edge' | 'bundle'; id: string } | null;
 export interface Filters {
   nodeTypes: FlowNodeType[];
   edgeTypes: FlowEdgeType[];
@@ -40,6 +41,8 @@ interface FlowState {
   filters: Filters;
   /** Bumped when the view should re-fit (after an auto layout or the first placement). */
   fitTick: number;
+  /** Draw every relationship with its label instead of the bundled overview. */
+  showAll: boolean;
 }
 
 export const useFlow = create<FlowState>(() => ({
@@ -54,6 +57,7 @@ export const useFlow = create<FlowState>(() => ({
   selection: null,
   filters: noFilters,
   fitTick: 0,
+  showAll: false,
 }));
 const set = useFlow.setState;
 const st = useFlow.getState;
@@ -152,7 +156,7 @@ export async function refetch(gid: string) {
   // Where each node goes, strongest first: an unsaved drag here, a saved position (dragged, or pinned by an
   // agent), its group's slot (groups side by side, members in order), where this client auto-placed it before.
   const stored: Positions = {};
-  const slots = groupSlots(full.groups, full.groupDirection);
+  const slots = groupSlots(full.groups, full.groupDirection, new Map(full.nodes.map((n) => [n.id, n.parentId])));
   for (const id of ids) {
     if (slots[id]) stored[id] = slots[id];
     else if (autoPlaced.has(id) && prev[id]) stored[id] = prev[id];
@@ -167,7 +171,7 @@ export async function refetch(gid: string) {
     loading: false,
     error: null,
     positions: stored,
-    selection: sel && (sel.kind === 'node' ? ids.has(sel.id) : full.edges.some((e) => e.id === sel.id)) ? sel : null,
+    selection: sel && (sel.kind === 'bundle' || (sel.kind === 'node' ? ids.has(sel.id) : full.edges.some((e) => e.id === sel.id))) ? sel : null,
   });
   if (full.nodes.some((n) => !stored[n.id])) {
     const placed = await placeMissing(full.nodes, full.edges, stored);
@@ -296,6 +300,7 @@ export async function runAutoLayout() {
 // ───────────── Selection and filters ─────────────
 
 export const select = (selection: Selection) => set({ selection });
+export const toggleShowAll = () => set({ showAll: !st().showAll });
 export const setFilters = (filters: Filters) => set({ filters });
 
 export function visibleIds(full: FlowGraphFull, f: Filters) {

@@ -1,8 +1,9 @@
 // Demo content for Notivelo Flow: a graph "Notivelo architecture" that models Notivelo itself, arranged the way
 // Devon reads it: an Interfaces group (web, iOS/iPadOS, macOS, Windows, Android, Flow, AI agents) calling into the
 // Core (the server: API, sync, auth, MCP, notes/tasks/workspaces), with Data & infrastructure behind it.
-// 16 nodes, 26 relationships of varied types and statuses, custom types, two distinct relationships between one
-// pair, parent links and three groups. Used by docs screenshots, e2e and local demos.
+// Sync, Auth and the MCP connector are parts of the API server (parentId: drawn stacked under it). 16 nodes,
+// 24 relationships of varied types and statuses, custom types, two distinct relationships between one pair, three
+// groups. The overview draws it as Interfaces → Core → Data with two bundled lines. Used by docs screenshots, e2e and local demos.
 //
 // Three ways in:
 //   seedFlowDemo(userId, workspaceId)            in-process, through server/flow/service.ts (tests, this CLI)
@@ -33,7 +34,7 @@ export function flowDemoOps(): FlowOp[] {
     n('$agents', { name: 'AI agents (MCP)', type: 'custom', customType: 'external client', status: 'implemented', description: 'Claude, ChatGPT and other MCP clients the user connects.' }),
     // ── Core: the server ──
     n('$api', { name: 'API server', type: 'service', status: 'implemented', description: 'Node + Express REST API under /api.', metadata: { language: 'TypeScript', runtime: 'Node 22' } }),
-    n('$sync', { name: 'Sync', type: 'service', status: 'implemented', description: 'Yjs page editing and live workspace events over WebSockets.' }),
+    n('$sync', { name: 'Sync', type: 'service', status: 'implemented', description: 'Yjs page editing and live workspace events over WebSockets.', parentId: '$api' }),
     n('$auth', { name: 'Auth', type: 'service', status: 'implemented', description: 'Sessions, passwords, email verification and OAuth for connectors.', parentId: '$api' }),
     n('$mcp', { name: 'MCP connector', type: 'service', status: 'implemented', description: 'Stateless MCP server at /mcp for AI agents.', parentId: '$api' }),
     n('$notes', { name: 'Notes, tasks & workspaces', type: 'data_entity', status: 'implemented', description: 'Workspaces, notebooks, sections, pages (Yjs docs) and tasks.' }),
@@ -58,10 +59,8 @@ export function flowDemoOps(): FlowOp[] {
     e({ sourceId: '$agents', targetId: '$mcp', type: 'communicates_with', label: 'MCP over HTTPS', status: 'implemented' }),
     // ── Inside the core ──
     e({ sourceId: '$mcp', targetId: '$auth', type: 'depends_on', label: 'access tokens', status: 'implemented' }),
-    e({ sourceId: '$mcp', targetId: '$notes', type: 'reads', status: 'implemented' }),
     e({ sourceId: '$mcp', targetId: '$notes', type: 'writes', label: 'versioned edits', status: 'implemented' }),
-    e({ sourceId: '$api', targetId: '$notes', type: 'reads', status: 'implemented' }),
-    e({ sourceId: '$api', targetId: '$notes', type: 'writes', status: 'implemented' }),
+    e({ sourceId: '$api', targetId: '$notes', type: 'writes', label: 'reads and writes', status: 'implemented' }),
     e({ sourceId: '$sync', targetId: '$notes', type: 'writes', label: 'page docs', status: 'implemented' }),
     // ── Core onto data and infrastructure ──
     // Two distinct relationships between the same pair:

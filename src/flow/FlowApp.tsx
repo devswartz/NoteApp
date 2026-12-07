@@ -1,7 +1,7 @@
 // Notivelo Flow: the /flow/* routes. Loaded lazily (src/App.tsx) so React Flow and elkjs stay out of the notes bundle.
 import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
-import { ChevronLeft, LayoutGrid, Maximize2, Network, Pencil, Plus, Spline } from 'lucide-react';
+import { ChevronLeft, GitMerge, LayoutGrid, Maximize2, Network, Pencil, Plus, Spline } from 'lucide-react';
 import { selectWorkspace, useStore } from '../store.ts';
 import { platform } from '../platform/index.ts';
 import { Button, EmptyState, IconButton, Skeleton } from '../components/ui.tsx';
@@ -14,7 +14,7 @@ import { SidePanel } from './SidePanel.tsx';
 import { FilterBar } from './FilterBar.tsx';
 import { RelationshipDialog } from './RelationshipDialog.tsx';
 import { useFlowEvents, useFlowPoll } from './events.ts';
-import { addNode, closeGraph, openGraph, renameGraph, runAutoLayout, select, useFlow } from './store.ts';
+import { addNode, closeGraph, openGraph, renameGraph, runAutoLayout, select, toggleShowAll, useFlow } from './store.ts';
 import './flow.css';
 
 export default function FlowApp() {
@@ -75,7 +75,8 @@ function GraphView() {
   const loading = useFlow((s) => s.loading);
   const gone = useFlow((s) => s.gone);
   const error = useFlow((s) => s.error);
-  const hasSelection = useFlow((s) => !!s.selection);
+  const hasSelection = useFlow((s) => !!s.selection && s.selection.kind !== 'bundle');
+  const showAll = useFlow((s) => s.showAll);
   const canEdit = useCanEdit();
   const canvas = useRef<CanvasApi | null>(null);
   const [relOpen, setRelOpen] = useState<{ sourceId?: string } | null>(null);
@@ -152,6 +153,17 @@ function GraphView() {
               </Button>
             </>
           )}
+          <Button
+            size="sm"
+            icon={<GitMerge size={15} />}
+            aria-pressed={showAll}
+            className={showAll ? 'is-on' : ''}
+            disabled={!full.edges.length}
+            onClick={toggleShowAll}
+            title={showAll ? 'Back to the overview: links between groups drawn as one line each' : 'Draw every relationship with its label'}
+          >
+            {showAll ? 'Overview' : 'Show all connections'}
+          </Button>
           <Button size="sm" icon={<LayoutGrid size={15} />} disabled={!full.nodes.length} onClick={() => void runAutoLayout()}>
             Auto layout
           </Button>

@@ -18,14 +18,19 @@ import { useTheme } from '../store/ui.ts';
 import { FlowNodeCard, type CardMode, type CardNode } from './nodes/FlowNodeCard.tsx';
 import { RelEdge, type EdgeMode, type RelEdgeType } from './edges/RelEdge.tsx';
 import { GroupLabel, type GroupLabelNode } from './nodes/GroupLabel.tsx';
+import { GroupPort, type GroupPortNode } from './nodes/GroupPort.tsx';
+import { BundleEdge, type BundleEdgeType } from './edges/BundleEdge.tsx';
+import type { FlowEdge } from '../../shared/flow.ts';
 import { EDGE_COLOR, GROUP_COLORS, IN_COLOR, NODE_COLOR, OUT_COLOR } from './meta.ts';
 import { NODE_H, NODE_W } from './layout.ts';
 import { addEdge, dropNodes, select, useFlow, visibleIds } from './store.ts';
 import { flowGroupLabel } from '../../shared/flow.ts';
 
-const nodeTypes = { card: FlowNodeCard, glabel: GroupLabel };
-type AnyNode = CardNode | GroupLabelNode;
-const edgeTypes = { rel: RelEdge };
+const nodeTypes = { card: FlowNodeCard, glabel: GroupLabel, gport: GroupPort };
+type AnyNode = CardNode | GroupLabelNode | GroupPortNode;
+type AnyEdge = RelEdgeType | BundleEdgeType;
+const BUNDLE_COLOR = '#8a94a8';
+const edgeTypes = { rel: RelEdge, bundle: BundleEdge };
 
 export interface CanvasApi {
   /** Centre of what is on screen, as a flow position for a new node. */
@@ -47,6 +52,9 @@ function Inner({ apiRef, canEdit }: { apiRef: React.MutableRefObject<CanvasApi |
   const selection = useFlow((s) => s.selection);
   const filters = useFlow((s) => s.filters);
   const fitTick = useFlow((s) => s.fitTick);
+  const showAll = useFlow((s) => s.showAll);
+  // The relationship under the pointer shows its label in the overview.
+  const [hoverEdge, setHoverEdge] = useState<string | null>(null);
   const resolved = useTheme((s) => s.resolved);
   const rf = useReactFlow();
   const wrap = useRef<HTMLDivElement>(null);
@@ -75,45 +83,89 @@ function Inner({ apiRef, canEdit }: { apiRef: React.MutableRefObject<CanvasApi |
   }, [fitTick, full?.nodes.length, rf]);
 
   const derived = useMemo(() => {
-    if (!full) return { nodes: [] as AnyNode[], edges: [] as RelEdgeType[] };
+    if (!full) return { nodes: [] as AnyNode[], edges: [] as AnyEdge[] };
     const vis = visibleIds(full, filters);
     const nameById = new Map(full.nodes.map((n) => [n.id, n.name]));
+    const parentOf = new Map(full.nodes.map((n) => [n.id, n.parentId]));
     const sel = selection;
-    // Which nodes and edges stand out for the selection.
+    const fgroups = full.groups ?? [];
+    const rows = full.groupDirection === 'top_to_bottom';
+    const groupOf = new Map<string, string>();
+    fgroups.forEach((g) => g.nodeIds.forEach((id) => groupOf.set(id, g.id)));
+    const groupIdx = new Map(fgroups.map((g, i) => [g.id, i]));
+    const colorOfGroup = (gid: string) => GROUP_COLORS[(groupIdx.get(gid) ?? 0) % GROUP_COLORS.length]!;
+
+    // ── Which relationships are drawn how (docs/flow/DESIGN.md §Overview) ──
+    // Overview: links between two groups (or a group and an ungrouped node) become one bundle; links inside a group
+    // and between ungrouped nodes are drawn singly with no label (it shows on hover). A "contains" link between a
+    // node and its parent is shown by placement only. Focus (a node, a relationship or a bundle selected) draws its
+    // real relationships with labels and dims the rest. "Show all connections" draws everything with labels.
+    const cluster = (id: string) => (groupOf.has(id) ? `g:${groupOf.get(id)}` : `n:${id}`);
+    const crosses = (e: FlowEdge) => {
+      const a = cluster(e.sourceId);
+      const b = cluster(e.targetId);
+      return a !== b && !(a.startsWith('n:') && b.startsWith('n:'));
+    };
+    const bundleKey = (e: FlowEdge) => `${cluster(e.sourceId)}>${cluster(e.targetId)}`;
+    const partOf = (e: FlowEdge) => e.type === 'contains' && (parentOf.get(e.targetId) === e.sourceId || parentOf.get(e.sourceId) === e.targetId);
+    const visEdges = full.edges.filter((e) => vis.edges.has(e.id));
+    // `related`: what the selection is about; `focus`: drawn singly with a label (everything when showing all).
+    const related = new Set<string>();
+    if (sel?.kind === 'node') visEdges.forEach((e) => (e.sourceId === sel.id || e.targetId === sel.id) && related.add(e.id));
+    else if (sel?.kind === 'edge') related.add(sel.id);
+    else if (sel?.kind === 'bundle') visEdges.forEach((e) => crosses(e) && bundleKey(e) === sel.id && related.add(e.id));
+    const focus = showAll ? new Set(visEdges.map((e) => e.id)) : related;
+    const focusing = !!sel;
+
     const edgeMode = new Map<string, EdgeMode>();
     const keep = new Set<string>();
-    if (sel?.kind === 'node') {
-      keep.add(sel.id);
-      for (const e of full.edges) {
-        if (!vis.edges.has(e.id)) continue;
-        if (e.sourceId === sel.id) (edgeMode.set(e.id, 'out'), keep.add(e.targetId));
-        else if (e.targetId === sel.id) (edgeMode.set(e.id, 'in'), keep.add(e.sourceId));
-      }
-    } else if (sel?.kind === 'edge') {
-      const e = full.edges.find((x) => x.id === sel.id);
-      if (e) (edgeMode.set(e.id, 'selected'), keep.add(e.sourceId), keep.add(e.targetId));
+    for (const e of visEdges) {
+      if (!related.has(e.id)) continue;
+      if (sel?.kind === 'node') edgeMode.set(e.id, e.sourceId === sel.id ? 'out' : 'in');
+      else if (sel) edgeMode.set(e.id, 'selected');
+      keep.add(e.sourceId);
+      keep.add(e.targetId);
     }
+    if (sel?.kind === 'node') keep.add(sel.id);
+
+    const singles: FlowEdge[] = [];
+    const bundles = new Map<string, FlowEdge[]>();
+    for (const e of visEdges) {
+      if (focus.has(e.id)) singles.push(e);
+      else if (partOf(e)) continue;
+      else if (crosses(e)) bundles.set(bundleKey(e), [...(bundles.get(bundleKey(e)) ?? []), e]);
+      else singles.push(e);
+    }
+    const quietIds = new Set<string>();
+    for (const [key, list] of [...bundles]) {
+      if (list.length > 1) continue;
+      bundles.delete(key);
+      singles.push(list[0]!);
+    }
+    for (const e of singles) if (!focus.has(e.id) && e.id !== hoverEdge) quietIds.add(e.id);
+
     // Parallel edges between one pair fan out.
-    const groups = new Map<string, string[]>();
-    for (const e of full.edges) {
-      if (!vis.edges.has(e.id)) continue;
+    const pairs = new Map<string, string[]>();
+    for (const e of singles) {
       const key = e.sourceId < e.targetId ? `${e.sourceId}|${e.targetId}` : `${e.targetId}|${e.sourceId}`;
-      groups.set(key, [...(groups.get(key) ?? []), e.id]);
+      pairs.set(key, [...(pairs.get(key) ?? []), e.id]);
     }
     const slot = new Map<string, { i: number; n: number }>();
-    for (const ids of groups.values()) ids.sort().forEach((id, i) => slot.set(id, { i, n: ids.length }));
+    for (const ids of pairs.values()) ids.sort().forEach((id, i) => slot.set(id, { i, n: ids.length }));
 
     // Groups: a soft accent colour per group (in order) on its cards, and a faint name above each cluster.
-    const fgroups = full.groups ?? [];
     const groupColor = new Map<string, string>();
-    fgroups.forEach((g, i) => g.nodeIds.forEach((id) => groupColor.set(id, GROUP_COLORS[i % GROUP_COLORS.length]!)));
+    fgroups.forEach((g) => g.nodeIds.forEach((id) => groupColor.set(id, colorOfGroup(g.id))));
     const labels: GroupLabelNode[] = [];
+    const ports: GroupPortNode[] = [];
+    const bbox = new Map<string, { x0: number; y0: number; x1: number; y1: number }>();
     fgroups.forEach((g, i) => {
       const members = g.nodeIds.filter((id) => vis.nodes.has(id) && positions[id]);
       if (!members.length) return;
       const xs = members.map((id) => positions[id]!.x);
       const ys = members.map((id) => positions[id]!.y);
       const x = Math.min(...xs);
+      bbox.set(g.id, { x0: x, y0: Math.min(...ys), x1: Math.max(...xs) + NODE_W, y1: Math.max(...ys) + NODE_H });
       labels.push({
         id: `glabel:${g.id || i}`,
         type: 'glabel',
@@ -126,15 +178,35 @@ function Inner({ apiRef, canEdit }: { apiRef: React.MutableRefObject<CanvasApi |
           groupId: g.id,
           name: g.name,
           fallback: flowGroupLabel({ name: '' }, i),
-          color: GROUP_COLORS[i % GROUP_COLORS.length]!,
+          color: colorOfGroup(g.id),
           width: Math.max(...xs) + NODE_W - x - 8,
           canEdit: canEdit && !!g.id,
-          dim: !!sel && !members.some((id) => keep.has(id)),
+          dim: focusing && !members.some((id) => keep.has(id)),
         },
       });
     });
+    const port = (gid: string, side: 'in' | 'out'): string => {
+      const id = `gport:${side}:${gid}`;
+      if (ports.some((p) => p.id === id)) return id;
+      const b = bbox.get(gid)!;
+      const position = rows
+        ? { x: b.x0, y: side === 'in' ? b.y0 - 14 : b.y1 + 10 }
+        : { x: side === 'in' ? b.x0 - 14 : b.x1 + 10, y: b.y0 };
+      ports.push({
+        id,
+        type: 'gport',
+        position,
+        draggable: false,
+        selectable: false,
+        connectable: false,
+        focusable: false,
+        data: { side, rows, length: rows ? b.x1 - b.x0 : b.y1 - b.y0, color: colorOfGroup(gid), dim: focusing },
+      });
+      return id;
+    };
+
     const cards: CardNode[] = full.nodes.map((n) => {
-      const mode: CardMode = sel ? (sel.kind === 'node' && sel.id === n.id ? 'selected' : keep.has(n.id) ? 'normal' : 'dim') : 'normal';
+      const mode: CardMode = focusing ? (sel?.kind === 'node' && sel.id === n.id ? 'selected' : keep.has(n.id) ? 'normal' : 'dim') : 'normal';
       return {
         id: n.id,
         type: 'card',
@@ -144,9 +216,9 @@ function Inner({ apiRef, canEdit }: { apiRef: React.MutableRefObject<CanvasApi |
         data: { node: n, mode, parentName: n.parentId ? (nameById.get(n.parentId) ?? null) : null, groupColor: groupColor.get(n.id) ?? null },
       };
     });
-    const nodes: AnyNode[] = [...labels, ...cards];
-    const edges: RelEdgeType[] = full.edges.map((e) => {
-      const mode: EdgeMode = sel ? (edgeMode.get(e.id) ?? 'dim') : 'normal';
+
+    const edges: AnyEdge[] = singles.map((e): RelEdgeType => {
+      const mode: EdgeMode = focusing ? (edgeMode.get(e.id) ?? 'dim') : 'normal';
       const color = mode === 'out' ? OUT_COLOR : mode === 'in' ? IN_COLOR : EDGE_COLOR[e.type];
       const s = slot.get(e.id) ?? { i: 0, n: 1 };
       const offset = e.sourceId === e.targetId ? s.i * 40 : (s.i - (s.n - 1) / 2) * 56;
@@ -155,14 +227,33 @@ function Inner({ apiRef, canEdit }: { apiRef: React.MutableRefObject<CanvasApi |
         type: 'rel',
         source: e.sourceId,
         target: e.targetId,
-        hidden: !vis.edges.has(e.id),
         selected: sel?.kind === 'edge' && sel.id === e.id,
+        zIndex: focus.has(e.id) ? 2 : 0,
         markerEnd: { type: MarkerType.ArrowClosed, color, width: 18, height: 18 },
-        data: { edge: e, offset, flip: e.sourceId < e.targetId ? 1 : -1, mode, color },
+        data: { edge: e, offset, flip: e.sourceId < e.targetId ? 1 : -1, mode, color, quiet: quietIds.has(e.id) },
       };
     });
-    return { nodes, edges };
-  }, [full, positions, selection, filters, canEdit]);
+    for (const [key, list] of bundles) {
+      const sources = new Set(list.map((e) => e.sourceId));
+      const targets = new Set(list.map((e) => e.targetId));
+      const ga = groupOf.get(list[0]!.sourceId);
+      const gb = groupOf.get(list[0]!.targetId);
+      const source = sources.size === 1 || !ga ? list[0]!.sourceId : port(ga, 'out');
+      const target = targets.size === 1 || !gb ? list[0]!.targetId : port(gb, 'in');
+      const summary = list
+        .map((e) => `${nameById.get(e.sourceId)} → ${nameById.get(e.targetId)}${e.label ? ` (${e.label})` : ''}`)
+        .join('\n');
+      edges.push({
+        id: `bundle:${key}`,
+        type: 'bundle',
+        source,
+        target,
+        markerEnd: { type: MarkerType.ArrowClosed, color: BUNDLE_COLOR, width: 14, height: 14 },
+        data: { key, count: list.length, summary, dim: focusing },
+      } satisfies BundleEdgeType);
+    }
+    return { nodes: [...ports, ...labels, ...cards] as AnyNode[], edges };
+  }, [full, positions, selection, filters, canEdit, showAll, hoverEdge]);
 
   // The nodes React Flow draws keep their measured size and in-flight drag position across our updates.
   const [nodes, setNodes] = useState<AnyNode[]>([]);
@@ -191,7 +282,9 @@ function Inner({ apiRef, canEdit }: { apiRef: React.MutableRefObject<CanvasApi |
         edgeTypes={edgeTypes}
         onNodesChange={onNodesChange}
         onNodeClick={(_, n) => n.type === 'card' && select({ kind: 'node', id: n.id })}
-        onEdgeClick={(_, e) => select({ kind: 'edge', id: e.id })}
+        onEdgeClick={(_, e) => select(e.type === 'bundle' ? { kind: 'bundle', id: (e.data as { key: string }).key } : { kind: 'edge', id: e.id })}
+        onEdgeMouseEnter={(_, e) => e.type === 'rel' && setHoverEdge(e.id)}
+        onEdgeMouseLeave={() => setHoverEdge(null)}
         onPaneClick={() => select(null)}
         onNodeDragStop={(_, __, dragged) => {
           const moved: Record<string, { x: number; y: number }> = {};

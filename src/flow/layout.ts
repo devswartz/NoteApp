@@ -86,18 +86,50 @@ export const GROUP_GAP_ROW = 110;
  */
 export const GROUP_NEAR = 48;
 
-/** Where each group's members go when they have no stored position: groups side by side, members in order. */
-export function groupSlots(groups: FlowGroup[], direction: FlowGroupDirection): Positions {
+/** How far a "part of" child is indented under its parent in a column. */
+export const CHILD_INDENT = 28;
+
+/**
+ * A group's members in display order: each node's children in the same group ("part of", parentId) come right
+ * after it, deepest first-come; returns [id, depth] pairs. The stored member order is kept otherwise.
+ */
+export function displayOrder(nodeIds: string[], parentOf: Map<string, string | null>): [string, number][] {
+  const inGroup = new Set(nodeIds);
+  const kids = new Map<string, string[]>();
+  const roots: string[] = [];
+  for (const id of nodeIds) {
+    const p = parentOf.get(id);
+    if (p && inGroup.has(p) && p !== id) kids.set(p, [...(kids.get(p) ?? []), id]);
+    else roots.push(id);
+  }
+  const out: [string, number][] = [];
+  const seen = new Set<string>();
+  const walk = (id: string, depth: number) => {
+    if (seen.has(id)) return;
+    seen.add(id);
+    out.push([id, depth]);
+    for (const k of kids.get(id) ?? []) walk(k, Math.min(depth + 1, 3));
+  };
+  for (const r of roots) walk(r, 0);
+  for (const id of nodeIds) walk(id, 0); // cycles (not allowed, but be safe)
+  return out;
+}
+
+/**
+ * Where each group's members go when they have no stored position: groups side by side, members in order, and a
+ * "part of" child stacked just below its parent, indented (in columns).
+ */
+export function groupSlots(groups: FlowGroup[], direction: FlowGroupDirection, parentOf: Map<string, string | null> = new Map()): Positions {
   const pos: Positions = {};
   const longest = Math.max(0, ...groups.map((g) => g.nodeIds.length));
   groups.forEach((g, i) => {
-    g.nodeIds.forEach((id, j) => {
+    displayOrder(g.nodeIds, parentOf).forEach(([id, depth], j) => {
       if (direction === 'top_to_bottom') {
         const x0 = ((longest - g.nodeIds.length) * (NODE_W + GROUP_GAP_IN)) / 2;
-        pos[id] = { x: Math.round(x0 + j * (NODE_W + GROUP_GAP_IN)), y: i * (NODE_H + GROUP_GAP_ROW) };
+        pos[id] = { x: Math.round(x0 + j * (NODE_W + GROUP_GAP_IN)), y: i * (NODE_H + GROUP_GAP_ROW) + depth * 12 };
       } else {
         const y0 = ((longest - g.nodeIds.length) * (NODE_H + GROUP_GAP_IN)) / 2;
-        pos[id] = { x: i * (NODE_W + GROUP_GAP_COL), y: Math.round(y0 + j * (NODE_H + GROUP_GAP_IN)) };
+        pos[id] = { x: i * (NODE_W + GROUP_GAP_COL) + depth * CHILD_INDENT, y: Math.round(y0 + j * (NODE_H + GROUP_GAP_IN)) };
       }
     });
   });
