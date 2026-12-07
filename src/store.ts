@@ -25,3 +25,5 @@ export {
   type WorkspaceGroup,
   type TaskAudienceChoice,
 } from './store/unified.ts';
+// D: tasks across workspaces (the dashboard's list, wherever a task lives).
+export { useTasks, useTasksLoaded, useTask, useUnifiedTasks, useEnsureAllTasks, useSubtasks } from './store/tasks.ts';

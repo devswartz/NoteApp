@@ -9,6 +9,7 @@ import type { Priority, Recurrence, Task } from '../../shared/types.ts';
 import { Avatar, Dropdown, MenuItem, MenuLabel, MenuSeparator, useClosePopover } from './ui.tsx';
 import { describeDue, dueTone, formatTime, initials } from '../lib/format.ts';
 import { MiniCalendar } from './MiniCalendar.tsx';
+import { useWsPeople } from '../pages/tasks/wsPeople.ts';
 
 export const PRIORITY_COLORS: Record<number, string> = {
   1: 'var(--p1)',
@@ -78,14 +79,17 @@ type Person = { id: string; name: string; color: string; email: string; role?: s
  * from another workspace: the people who can open that page (GET /pages/:id/people), nobody else.
  */
 function useAssignable(task?: { pageId: string | null; workspaceId: string }, load = false): Person[] {
-  const members = useStore((s) => s.members);
   const wsId = useStore((s) => s.wsId);
+  // Unified workspaces: a task in another workspace I'm a member of (one task list across workspaces) is assigned
+  // among that workspace's members.
+  const memberOfTaskWs = useStore((s) => !!task && s.workspaces.some((w) => w.id === task.workspaceId));
+  const { members } = useWsPeople(task && memberOfTaskWs ? task.workspaceId : wsId);
   const pageId = task?.pageId ?? null;
   const people = useShared((s) => (pageId ? s.people[pageId] : undefined));
   useEffect(() => {
     if (load && pageId) void loadPagePeople(pageId, true);
   }, [load, pageId]);
-  if (task && task.workspaceId !== wsId)
+  if (task && task.workspaceId !== wsId && !memberOfTaskWs)
     return (people ?? []).filter((p) => p.canEdit || !p.member).map((p) => ({ ...p, email: '' }));
   const grantees = (people ?? []).filter((p) => !p.member).map((p) => ({ ...p, email: '', role: 'member' }));
   return [...members, ...grantees];
@@ -110,7 +114,8 @@ export function AssigneeMenu({
 }) {
   const members = useAssignable(task, true);
   const me = useStore((s) => s.user?.id);
-  const teams = useStore((s) => s.teams);
+  // The Teams of the task's own workspace (unified workspaces: it may not be the current one).
+  const teams = useWsPeople(task?.workspaceId).teams;
   const [q, setQ] = useState('');
   const pickable = members.filter((m) => m.role !== 'viewer' || m.id === value);
   const byId = new Map(pickable.map((m) => [m.id, m]));

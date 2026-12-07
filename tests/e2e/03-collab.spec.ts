@@ -1,6 +1,6 @@
 // Priority 3: two users in two browser contexts — invite, accept, co-edit, live task assignment.
 import { expect, test, type Browser } from '@playwright/test';
-import { PASSWORD, addInlineTask, api, createPage, createTeam, createUser, expectWorkspaceInPicker, focusEnd, openPage, signInContext, taskRow, tasksUrl, uniqueEmail, type TestUser } from './helpers.ts';
+import { PASSWORD, addInlineTask, api, createPage, createTeam, createUser, expectWorkspaceInPicker, focusEnd, openPage, pickTaskWorkspace, signInContext, taskRow, tasksUrl, uniqueEmail, type TestUser } from './helpers.ts';
 
 async function userPage(browser: Browser, user: TestUser) {
   const context = await browser.newContext();
@@ -98,6 +98,8 @@ test('a task assigned by A appears for B live, without a reload', async ({ brows
   await expect(a.page.getByRole('heading', { name: 'Today', level: 1 })).toBeVisible();
   await a.page.keyboard.press('q');
   const qa = a.page.getByRole('dialog', { name: 'Quick add task' });
+  // A standalone task goes to the last-used (else the default) workspace: pick the team's (unified workspaces, D).
+  await pickTaskWorkspace(a.page, 'E2E Team');
   await qa.locator('.qa-input').fill('Sign the contract today @bobby');
   await qa.getByRole('button', { name: 'Add task' }).click();
   await expect(taskRow(b.page, 'Sign the contract')).toBeVisible();

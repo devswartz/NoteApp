@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
-import { ui, updateTask, useStore } from '../../store.ts';
+import { ui, updateTask, useStore, useTasks } from '../../store.ts';
 import { isMine, sortTasks, teamScope } from '../../lib/taskViews.ts';
 import { useIsMobile } from '../../components/ui.tsx';
 import { addDays, parseISODate, toISODate, today } from '../../../shared/dates.ts';
@@ -11,6 +11,7 @@ import type { Task } from '../../../shared/types.ts';
 import { formatTime } from '../../lib/format.ts';
 import { Segmented, useOpen } from './common.tsx';
 import { taskView, useTaskView } from './taskViewState.ts';
+import { TaskWorkspaceChips } from './WorkspaceChips.tsx';
 
 export type Mode = 'month' | 'week';
 const DRAG_TYPE = 'application/x-task';
@@ -63,7 +64,7 @@ export const setCalendarMode = (p: URLSearchParams, m: Mode) => {
 
 export function CalendarView() {
   const open = useOpen();
-  const tasks = useStore((s) => s.tasks);
+  const tasks = useTasks();
   const me = useStore((s) => s.user!.id);
   const teams = useStore((s) => s.teams);
   const canEdit = useStore((s) => s.workspaces.find((w) => w.id === s.wsId)?.role !== 'viewer');
@@ -180,6 +181,7 @@ export function CalendarView() {
           )}
         </div>
       </header>
+      <TaskWorkspaceChips className="cal-ws-chips" />
       <div className="cal-body">
         <div className="cal-main">
           <div className="cal-grid cal-weekdays">

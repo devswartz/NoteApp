@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
 import { Bookmark, CalendarRange, Inbox, ListChecks, Plus, Sun, Users } from 'lucide-react';
-import { ui, useStore } from '../../store.ts';
+import { ui, useStore, useTasks } from '../../store.ts';
 import { Badge, Kbd } from '../ui.tsx';
 import { isMine } from '../../lib/taskViews.ts';
 import { today } from '../../../shared/dates.ts';
@@ -13,7 +13,7 @@ import { treeKeys } from './notesRows.tsx';
 
 export function TasksPanel({ wsId, canEdit }: { wsId: string; canEdit: boolean }) {
   const user = useStore((s) => s.user!);
-  const tasks = useStore((s) => s.tasks);
+  const tasks = useTasks();
   const views = useSavedViews(wsId);
   const { pathname, search } = useLocation();
   const params = new URLSearchParams(search);

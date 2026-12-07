@@ -202,15 +202,40 @@ export async function setDefaultWorkspace(workspaceId: string) {
 // ───────────── Tasks across workspaces ─────────────
 
 /** Load GET /tasks with the remembered workspace filter (cached for offline). No-op on older servers. */
+// D: live task events that arrive while a load is in flight are kept and laid over its result, so a change made
+// between the server's snapshot and its arrival isn't lost (a task created elsewhere right after opening Tasks).
+let tasksLoading = 0;
+let missedEvents: ({ task: Task } | { deleted: string })[] = [];
+
 export async function loadAllTasks(): Promise<void> {
   if (!(await detectUnified())) return;
   const filter = ust().taskWorkspaceFilter;
   const key = `utasks:${filter.length ? [...filter].sort().join(',') : 'all'}`;
-  const list = await cached<Task[]>(key, `/tasks${filter.length ? `?workspace=${filter.map(encodeURIComponent).join(',')}` : ''}`);
-  if (ust().taskWorkspaceFilter !== filter) return; // the filter changed meanwhile; that load wins
+  let list: Task[];
+  tasksLoading++;
+  try {
+    list = await cached<Task[]>(key, `/tasks${filter.length ? `?workspace=${filter.map(encodeURIComponent).join(',')}` : ''}`);
+  } finally {
+    tasksLoading--;
+  }
+  // The filter changed meanwhile: load for the new one (D: setTaskWorkspaceFilter only reloads a list that had loaded,
+  // so returning here left a first load that raced a filter change stuck on "Loading tasks…").
+  if (ust().taskWorkspaceFilter !== filter) return loadAllTasks();
   const tasks: Record<string, Task> = {};
   for (const t of list) tasks[t.id] = t;
   set({ tasks, tasksLoaded: true });
+  if (!tasksLoading && missedEvents.length) {
+    const missed = missedEvents;
+    missedEvents = [];
+    for (const e of missed) if ('task' in e) unifiedTaskChanged(e.task);
+    else unifiedTaskDeleted(e.deleted);
+  }
+}
+
+function keepWhileLoading(e: { task: Task } | { deleted: string }) {
+  if (!tasksLoading) return;
+  missedEvents.push(e);
+  if (missedEvents.length > 500) missedEvents.splice(0, missedEvents.length - 500);
 }
 
 /** Does a task belong in the filtered list? */
@@ -218,9 +243,19 @@ export function inTaskFilter(t: Pick<Task, 'workspaceId'>, filter = ust().taskWo
   return !filter.length || filter.includes(t.workspaceId);
 }
 
+// D: src/store/tasks.ts plugs in how live echoes meet local writes (deleted here stays deleted; edits still on
+// their way are laid over the server's copy), as upsertTask does for the current workspace's list.
+let taskEcho: ((t: Task) => Task | null) | null = null;
+export function setUnifiedTaskEcho(f: (t: Task) => Task | null) {
+  taskEcho = f;
+}
+
 /** Live task changes (events.ts): keep the cross-workspace list current while it is loaded. */
-export function unifiedTaskChanged(t: Task) {
+export function unifiedTaskChanged(incoming: Task) {
+  keepWhileLoading({ task: incoming });
   if (!ust().tasksLoaded) return;
+  const t = taskEcho ? taskEcho(incoming) : incoming;
+  if (!t) return;
   const prev = ust().tasks[t.id];
   if (prev && prev.updatedAt > t.updatedAt) return;
   if (!inTaskFilter(t)) {
@@ -231,6 +266,7 @@ export function unifiedTaskChanged(t: Task) {
 }
 
 export function unifiedTaskDeleted(id: string) {
+  keepWhileLoading({ deleted: id });
   if (!ust().tasks[id]) return;
   set((s) => {
     const tasks = { ...s.tasks };
@@ -242,6 +278,9 @@ export function unifiedTaskDeleted(id: string) {
 /** Set (and remember) the task list's workspace filter; [] = all workspaces. Reloads the list if it was loaded. */
 export function setTaskWorkspaceFilter(workspaceIds: string[]) {
   const next = [...new Set(workspaceIds)];
+  const cur = ust().taskWorkspaceFilter;
+  // D: the same choice again (opening a saved view) changes nothing and doesn't reload.
+  if (next.length === cur.length && next.every((id) => cur.includes(id))) return;
   platform.kv.set(TASK_WS_FILTER_KEY, JSON.stringify(next));
   set({ taskWorkspaceFilter: next });
   if (ust().tasksLoaded) void loadAllTasks().catch(() => {});

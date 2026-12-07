@@ -2,7 +2,7 @@
 import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import { CalendarDays, CheckCircle2, Flag, RotateCcw, Trash2, UserRound, X } from 'lucide-react';
-import { useStore } from '../../store.ts';
+import { useStore, useTasks } from '../../store.ts';
 import { bulkDelete, bulkUpdate } from '../../store/tasks.ts';
 import { Dropdown } from '../../components/ui.tsx';
 import { AssigneeMenu, DueMenu, PriorityMenu } from '../../components/TaskControls.tsx';
@@ -10,7 +10,7 @@ import { selection, useSelection } from './selection.ts';
 
 export function BulkBar() {
   const ids = useSelection((s) => s.ids);
-  const tasks = useStore((s) => s.tasks);
+  const tasks = useTasks();
   const canEdit = useStore((s) => s.workspaces.find((w) => w.id === s.wsId)?.role !== 'viewer');
   const location = useLocation();
 
