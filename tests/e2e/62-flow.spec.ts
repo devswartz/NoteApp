@@ -347,3 +347,19 @@ test('Flow: signing in returns to the requested /flow page', async ({ page, requ
   await expect(page).toHaveURL(/\/flow$/);
   await expect(page.getByTestId('flow-list')).toBeVisible();
 });
+
+// The web "Auto layout" button runs the server's auto layout (the same engine and options as flow_arrange auto).
+test('Flow: Auto layout on the seeded graph', async ({ page, context, request, baseURL }) => {
+  const user = await createUser(request, 'Auto Lay');
+  await signInContext(context, user);
+  await context.addInitScript(() => {
+    if (!localStorage.getItem('noteapp.theme')) localStorage.setItem('noteapp.theme', 'light');
+  });
+  const demo = await seedFlowDemoViaApi(baseURL!, user.token, user.wsId);
+  await page.goto(`/flow/g/${demo.graph.id}`);
+  await expect(page.getByTestId('flow-node')).toHaveCount(demo.nodes.length);
+  await page.getByRole('button', { name: 'Auto layout' }).click();
+  await expect.poll(async () => (await api<{ layout: unknown[] }>(request, 'GET', `/flow/graphs/${demo.graph.id}`, user.token)).layout.length).toBe(demo.nodes.length);
+  await page.waitForTimeout(900);
+  await shot(page, '16-auto-layout');
+});

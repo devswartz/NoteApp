@@ -112,7 +112,8 @@ need no re-consent) and counted by the write rate limit. Implementations in `ser
 | Tool | Args | Kind |
 |---|---|---|
 | `flow_list_graphs` | `workspace_id?` (default all your workspaces) | read |
-| `flow_get_graph` | `graph_id`, `max_nodes?` (default 500), `compact?`, `include_positions?` | read: `{graph, layout_settings, nodes, relationships}`, truncated with a notice; positions only if asked |
+| `flow_get_graph` | `graph_id`, `max_nodes?` (default 500), `compact?`, `include_positions?`, `include_quality?` | read: `{graph, layout_settings, nodes, relationships}`, truncated with a notice; positions and `layout_quality` only if asked |
+| `flow_snapshot` | `graph_id`, `labels?`, `max_px?` (default 2000, max 4000) | read (`readOnlyHint`): a PNG (MCP image content) of the graph as laid out, plus `{width, height, verdict}` (§Auto layout) |
 | `flow_search` | `query`, `workspace_id?`, `graph_id?`, `type?`, `status?`, `limit`, `offset` | read |
 | `flow_node_relationships` | `node_id`, `direction: in\|out\|both` | read |
 | `flow_traverse` | `node_id`, `direction: up\|down\|both`, `depth` (1–10, default 3), `edge_types?` | read |
@@ -120,7 +121,7 @@ need no re-consent) and counted by the write rate limit. Implementations in `ser
 | `flow_create_node` / `flow_update_node` / `flow_delete_node` | `graph_id`, fields / `node_id`, patch / `node_id` | write (delete: `destructiveHint`) |
 | `flow_create_relationship` / `flow_update_relationship` / `flow_delete_relationship` | `graph_id, source_id, target_id, type, …` / `relationship_id`, patch / `relationship_id` | write |
 | `flow_batch` | `graph_id`, `ops` (same `FlowOp` shape, snake_case), `expected_version?` | write, atomic, temp refs `$name` |
-| `flow_arrange` | `graph_id`, one of `positions?[{node_id, x, y}]` / `pattern?` (`row`\|`column`\|`grid`\|`circle`) + `node_ids?`, `centre_node_id?`, `radius?`, `origin?`, `spacing?`, `columns?` / `clear?`, `expected_version?` | write: layout only (§Layout); returns the saved positions |
+| `flow_arrange` | `graph_id`, one of `auto?{direction, same_layer, order, relative, centre, pin, spacing, layer_spacing}` / `positions?[{node_id, x, y}]` / `pattern?` (`row`\|`column`\|`grid`\|`circle`) + `node_ids?`, `centre_node_id?`, `radius?`, `origin?`, `spacing?`, `columns?` / `clear?`, `expected_version?` | write: layout only (§Layout); returns the saved positions, the quality report and (auto) `unmet` hints |
 
 `INSTRUCTIONS` gains one paragraph: Flow maps architecture; start with `flow_list_graphs` → `flow_get_graph`; prefer `flow_batch`
 for several changes; deletes of Flow nodes/relationships are allowed but name them and get the user's yes first; node names and
@@ -212,7 +213,8 @@ than one mode, a pattern without nodes, coordinates out of range.
 
 **Drawing.** Dragging a card just saves its x/y (snapped to the grid when on). Positions: an unsaved drag > a saved
 position > where this client auto-placed a node before > auto layout (elkjs) for the rest. "Auto layout" forgets every
-saved position and card size, lays out all nodes with elkjs and saves it.
+hand-made card size and asks the server to lay every node out (`PUT …/arrange {auto: {}, resetSizes: true, sizes}` with
+the sizes this client measured), the same engine an agent's `flow_arrange auto` runs (§Auto layout).
 
 **Overview and focus.**
 - Every real relationship is drawn, as a floating edge (src/flow/edgeRoute.ts, computed from the live positions, so
@@ -240,6 +242,60 @@ saved position and card size, lays out all nodes with elkjs and saves it.
 uses the real sizes. A selected card shows resize handles; a manual size is saved in `style` `{w, h}` (layout, bumps
 `layoutVersion`); "Auto layout" or `clear` resets it. Snap to grid: a toolbar button (grid icon) opens a popover with
 on/off and 8/16/24/32 px; when on, React Flow snaps drags to the grid and the dotted background gap matches it.
+
+## Auto layout, quality report and snapshot (v1.5.22 onwards; agents arrange with intent, then check and look)
+
+Agents placed cards badly with raw x/y and never saw the result. Now they describe intent, the server computes real
+positions, every arrange call says how good the result is, and `flow_snapshot` shows it.
+
+**Auto layout** (`shared/flowLayout.ts`, used by the server and the web app). `flow_arrange` / `PUT …/arrange` mode
+`auto` runs elkjs (`elk.bundled.js`, no worker, so it runs in Node) with the layered algorithm, network-simplex
+placement and LAYER_SWEEP crossing minimisation, on the cards' real sizes: a hand-made size saved in `style` `{w, h}`,
+else the size the web app measured (`sizes`, sent by the "Auto layout" button), else the size the card's text needs,
+estimated without a browser (average glyph widths; 200–320 wide). Snapped to the graph's grid when snap is on. Hints:
+- `direction`: `left_to_right` (default) or `top_to_bottom`;
+- `sameLayer`: lists of nodes in one layer (one column, or one row top to bottom);
+- `order`: lists of nodes in this order along their layer;
+- `relative`: `{node, relation, other}` with `left_of | right_of | above | below | aligned_with`, best effort;
+- `centre`: a node placed in the middle of its layer;
+- `pin`: nodes that keep their saved position (400 if they have none);
+- `spacing` (in a layer, default 56) and `layerSpacing` (between layers, default 180).
+
+elkjs 0.10 ignores ELK's per-node layer/order constraint options in the layered algorithm (checked), so hints run in
+passes: (A) a plain layered run gives each node a layer (read back from where it sits on the main axis); (B) the
+layer hints move nodes between layers (`sameLayer`, `aligned_with`, and `left_of`/`right_of` (or `above`/`below` top to
+bottom) as "at least one layer after"), relationship directions are kept where the hints allow (if they can't all
+hold, the hints win), and ELK runs again with those layers fixed (INTERACTIVE layering and cycle breaking) and its own
+crossing minimisation choosing the order within each layer; relationships between two nodes put in one layer are left
+out of that run (ELK would split them) and drawn across the layer; (C) `order`, the across-the-flow relations and
+`centre` then rearrange the order within layers and ELK runs once more with that order fixed (INTERACTIVE crossing
+minimisation) just to place the cards. `pin` is applied last: pinned cards stay, everything else moves by the pinned
+cards' median shift and is pushed across the flow until it is clear of them. With no hints it is the plain layered
+layout the app always used. Hints the final positions don't meet are returned as `unmet` (checked geometrically).
+
+**Quality report** (`shared/flowQuality.ts`), returned by every arrange call (`quality`) and by `flow_get_graph` with
+`include_quality: true` (`layout_quality`): overlapping card pairs; edge crossings; relationships whose line runs more
+than 4 px under a card other than its own two; total, mean and longest line length; the bounding box; and a verdict
+("clean", or e.g. "2 overlaps, 5 crossings, 1 edge through cards"). Up to 20 examples of each, by name in MCP. The
+geometry is the canvas's own: `shared/flowEdgeRoute.ts` (moved from `src/flow/edgeRoute.ts`, which re-exports it):
+the same sides, spread ends, stubs and curve choice, with the same lane offsets for parallel relationships, sampled
+as a polyline (24 points per curve). So the crossings are those of the drawn floating edges, not of straight
+centre-to-centre lines; approximations: the canvas measures card sizes in the browser while the server estimates
+them for cards without a saved size, and above 3 000 relationships the lines are taken as straight port-to-port
+segments (`geometry: straight`). Self-loops are left out. Nodes without a saved position are placed the way the app
+places them and counted in `estimated_positions`.
+
+**Snapshot.** `flow_snapshot` (read-only, `readOnlyHint`, viewer access) returns an MCP image (PNG) and
+`{width, height, verdict}`. `server/flow/snapshot.ts` builds an SVG from the same positions, sizes and edge routes
+(cards with type colour, name, description and status dot; lines coloured by type with arrowheads, dashed when
+planned; labels when `labels: true`) and renders it with `@resvg/resvg-js` (native, prebuilt per platform; loaded on
+first use only) with a bundled font (`dejavu-fonts-ttf`: the server image has no system fonts). Longest side
+`max_px`, default 2000, at most 4000, never enlarged more than 2×. Not pixel-identical to the web app, but faithful
+in positions, sizes and routes.
+
+**No new routes.** Auto layout is a mode of `PUT /flow/graphs/:gid/arrange` (member); the quality report and the
+snapshot are MCP-only reads that call the same service (`graphQuality`, `snapshot`).
+
 
 ## Implementation plan
 

@@ -15,7 +15,7 @@ import type {
   FlowStatus,
 } from '../../shared/flow.ts';
 import * as api from './api.ts';
-import { autoLayout, placeMissing, sizesOf, snapResize, snapTo, type Positions, type Rect, type Sizes } from './layout.ts';
+import { placeMissing, sizesOf, snapResize, snapTo, type Positions, type Rect, type Sizes } from './layout.ts';
 
 /** A node or a relationship. */
 export type Selection = { kind: 'node' | 'edge'; id: string } | null;
@@ -284,21 +284,23 @@ export function dropNodes(moved: Positions) {
   moveNodes(moved);
 }
 
-/** "Auto layout": forget every saved position and card size, lay every node out afresh (elkjs) and save it. */
+/** "Auto layout": forget every saved card size and lay every node out afresh. The server runs the layout (the same
+ *  engine and options as an agent's flow_arrange auto mode, shared/flowLayout.ts) with the card sizes measured here,
+ *  saves it and returns the positions. */
 export async function runAutoLayout() {
   const full = st().full;
   if (!full) return;
+  await flushLayout();
   dirty.clear();
   autoPlaced.clear();
-  set({ custom: {} });
-  const pos = snapAll(await autoLayout(full.nodes, full.edges, sizesOf(full.nodes, {}, gridOf(full))), gridOf(full));
-  if (st().full?.graph.id !== full.graph.id) return;
-  moveNodes(pos);
-  set({ fitTick: st().fitTick + 1 });
-  await flushLayout();
+  const sizes = sizesOf(full.nodes, {}, gridOf(full));
+  await guarded(async () => {
+    const r = await api.arrange(full.graph.id, { auto: {}, resetSizes: true, sizes });
+    ownLayoutVersion = Math.max(ownLayoutVersion, r.layoutVersion);
+    if (st().full?.graph.id !== full.graph.id) return;
+    set({ custom: {}, positions: Object.fromEntries(r.positions.map((p) => [p.nodeId, { x: p.x, y: p.y }])), fitTick: st().fitTick + 1 });
+  });
 }
-const snapAll = (p: Positions, g: number): Positions =>
-  g ? Object.fromEntries(Object.entries(p).map(([id, v]) => [id, { x: snapTo(v.x, g), y: snapTo(v.y, g) }])) : p;
 
 // ───────────── Selection and filters ─────────────
 

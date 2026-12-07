@@ -5,6 +5,8 @@ import type {
   FlowEdgeInput,
   FlowGraph,
   FlowGraphFull,
+  FlowArrangeInput,
+  FlowArrangeResult,
   FlowLayoutInput,
   FlowNode,
   FlowNodeInput,
@@ -29,3 +31,6 @@ export const putLayout = (gid: string, body: FlowLayoutInput) =>
   api<{ layoutVersion: number }>(`/flow/graphs/${gid}/layout`, { method: 'PUT', json: body });
 export const removeLayout = (gid: string, remove: string[]) =>
   api<{ layoutVersion: number }>(`/flow/graphs/${gid}/layout`, { method: 'PUT', json: { positions: [], remove } });
+/** Arrange (layout only), the same call as the flow_arrange tool: here the auto layout. */
+export const arrange = (gid: string, body: FlowArrangeInput) =>
+  api<FlowArrangeResult>(`/flow/graphs/${gid}/arrange`, { method: 'PUT', json: body });
