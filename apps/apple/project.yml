@@ -190,6 +190,19 @@ targets:
         PRODUCT_BUNDLE_IDENTIFIER: com.devswartz.notivelo.uitests
         TARGETED_DEVICE_FAMILY: "1,2"
 
+  # Unit tests of pure logic (no app host): the sources they test are compiled into the bundle. Run by scripts/scroll-test.sh in CI.
+  NotiveloUnitTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - path: UnitTests
+      - path: Sources/Shared/ZoomPolicy.swift
+    settings:
+      base:
+        GENERATE_INFOPLIST_FILE: YES
+        PRODUCT_BUNDLE_IDENTIFIER: com.devswartz.notivelo.unittests
+        TARGETED_DEVICE_FAMILY: "1,2"
+
   NotiveloMac:
     type: application
     platform: macOS
@@ -243,6 +256,7 @@ schemes:
       config: Debug
       targets:
         - NotiveloUITests
+        - NotiveloUnitTests
     archive:
       config: Release
   NotiveloMac:

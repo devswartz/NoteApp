@@ -184,6 +184,8 @@ final class Shell {
             case "bulk-select": route = .tasks(.my)
             case "empty-no-page", "notes-home", "empty-workspace-notes": route = .notes
             case "empty-section": route = .section("empty-section")
+            // UI tests: a section's page list (the iPhone's Notes drill-down), for the swipe-left Delete.
+            case "section-pages": route = .section("corpus")
             case "templates": route = .page(LookData.pageId("empty"))
             // The corpus page "blocks" has two headings (no strip); "canvas-boxes" has three, in three boxes, so the strip shows
             // ("document-page" keeps its headings in the legacy fragment, which the outline does not read).

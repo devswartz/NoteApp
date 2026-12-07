@@ -113,6 +113,9 @@ final class BoxTextView: UIView, UITextInput {
         isOpaque = false
         contentMode = .redraw
         accessibilityIdentifier = "box:\(boxId)"
+        // A box is one element for VoiceOver (and UI tests: TemplateOverlayTests taps it): "Text box", its text as the value.
+        isAccessibilityElement = true
+        accessibilityLabel = "Text box"
         container.lineFragmentPadding = 0
         layoutManager.textContainer = container
         contentStorage.addTextLayoutManager(layoutManager)
@@ -157,6 +160,11 @@ final class BoxTextView: UIView, UITextInput {
 
     /// The plain text drawn (to find a box by its words, CI).
     var shownText: String { rendering.string.string }
+
+    override var accessibilityValue: String? {
+        get { shownText }
+        set {}
+    }
 
     func tableState() -> TableState? { editor?.session.tableState() }
     func codeLanguage() -> String? { editor?.session.codeLanguage() }

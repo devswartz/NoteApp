@@ -183,8 +183,10 @@ struct SearchLayer: View {
                                     .padding(.horizontal, 10).padding(.bottom, 4).frame(height: 30, alignment: .bottom)
                             }
                             ForEach(g.hits) { hit in
-                                row(hit, active: flat.firstIndex(where: { $0.id == hit.id }) == index, p: p, rowWidth: w - 12 - 20 - 26)
-                                    .id(hit.id)
+                                swipeToDelete(hit) {
+                                    row(hit, active: flat.firstIndex(where: { $0.id == hit.id }) == index, p: p, rowWidth: w - 12 - 20 - 26)
+                                }
+                                .id(hit.id)
                             }
                         }
                     }
@@ -227,6 +229,25 @@ struct SearchLayer: View {
             }
             .keyboardShortcut(.return, modifiers: .command).opacity(0).accessibilityHidden(true)
         }
+    }
+
+    /// iPhone and iPad: a page result of this workspace's tree swipes left to a red Delete button, as the page lists do.
+    @ViewBuilder
+    private func swipeToDelete<Row: View>(_ hit: SearchHit, @ViewBuilder _ row: () -> Row) -> some View {
+        #if os(iOS)
+        let built = row()
+        if case let .page(id) = hit.kind, let page = session.shownTree?.pages.first(where: { $0.id == id }) {
+            SwipeRow(
+                right: nil,
+                left: .init(label: "Delete", icon: "trash", destructive: true) { shell.delete(.page, id, session) },
+                disabled: page.locked || (!session.preview && !session.canEditTree)
+            ) { built }
+        } else {
+            built
+        }
+        #else
+        row()
+        #endif
     }
 
     private func row(_ hit: SearchHit, active: Bool, p: Palette, rowWidth: CGFloat) -> some View {

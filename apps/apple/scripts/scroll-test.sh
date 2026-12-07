@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Runs the scroll UI test (UITests/ScrollTests.swift) on an iPhone and an iPad simulator; fails if either fails.
+# Runs the UI tests (UITests/: ScrollTests, TemplateOverlayTests, SwipeDeleteTests, ZoomTests) and the unit tests (UnitTests/) on an iPhone and an iPad simulator; fails if any fails.
 # With no device of the named list, the first available one of the same family (iPhone / iPad) is used.
-#   bash apps/apple/scripts/scroll-test.sh <derived data dir>
+#   bash apps/apple/scripts/scroll-test.sh <derived data dir>   (CI: job checks, commits with [looks])
 set -uo pipefail
 DD="$1"
 cd "$(dirname "$0")/.."
@@ -45,7 +45,7 @@ run() {
   echo "boot state of the $label simulator: $state"
   if [ "$state" != Booted ]; then echo "::error::the $label simulator did not boot ($state)"; fail=1; return; fi
   sleep 10
-  xcodebuild test -project Notivelo.xcodeproj -scheme Notivelo -destination "platform=iOS Simulator,id=$udid"       -only-testing:NotiveloUITests/ScrollTests -derivedDataPath "$DD" CODE_SIGNING_ALLOWED=NO > "$log" 2>&1 &
+  xcodebuild test -project Notivelo.xcodeproj -scheme Notivelo -destination "platform=iOS Simulator,id=$udid"       -only-testing:NotiveloUITests -only-testing:NotiveloUnitTests -derivedDataPath "$DD" CODE_SIGNING_ALLOWED=NO > "$log" 2>&1 &
   local pid=$! waited=0
   # Heartbeat every minute with the last line of the log, so a hang shows which sub-step stuck; give up after 20 minutes.
   while kill -0 "$pid" 2>/dev/null; do
@@ -61,13 +61,13 @@ run() {
     tail -n 80 "$log"
     fail=1
   elif ! wait "$pid"; then
-    echo "::error::the page does not scroll on the $label (or the test could not run)"
+    echo "::error::a UI test failed on the $label (or the tests could not run)"
     grep -E "error:|XCTAssert|failed|Test Case" "$log" | sort -u | head -n 30
     tail -n 80 "$log"
     fail=1
   else
     grep -E "Test Case.*(passed|failed)" "$log" | head
-    echo "scroll ok on the $label"
+    echo "UI tests ok on the $label"
   fi
   xcrun simctl shutdown "$udid" || true
 }

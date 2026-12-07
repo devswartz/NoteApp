@@ -144,11 +144,14 @@ struct PageScreen: View {
         return live?.snapshot
     }
 
-    /// "Start with a template": an empty page that can be edited (the look state shows it on the corpus's empty page).
+    /// "Start with a template": an empty page that can be edited (the look state shows it on the corpus's empty page). Empty means
+    /// nothing in any box, no ink, no task, as the box editors hold it now (`BoxFill`, set on every keystroke), not only the page as
+    /// last read: local typing doesn't come back as a page change, so the snapshot alone kept the picker over typed text.
     private func showsTemplatePicker(_ snapshot: PageSnapshot) -> Bool {
-        if LookData.state == "templates" { return snapshot.isBlank }
+        let typed = editHost?.fill.hasContent ?? [:]
+        if LookData.state == "templates" { return snapshot.isBlank(typed: typed) }
         guard !session.preview, let live, meta != nil, session.canEditTree, live.savesBoxes, live.state == .live else { return false }
-        return snapshot.isBlank
+        return snapshot.isBlank(typed: typed)
     }
 
     private var editHost: PageEditHost? {

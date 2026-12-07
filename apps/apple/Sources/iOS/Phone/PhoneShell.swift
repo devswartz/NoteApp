@@ -283,21 +283,31 @@ private func groupTitle(_ text: String, _ p: Palette) -> some View {
 }
 
 /// A drill row: 44 high, gap 12, hairline under it.
-private func drillRow<Leading: View, Trailing: View>(_ p: Palette, _ title: String, @ViewBuilder leading: () -> Leading, @ViewBuilder trailing: () -> Trailing,
-                                                     _ action: @escaping () -> Void) -> some View {
-    Button(action: action) {
-        HStack(spacing: 12) {
-            leading()
-            Text(title).font(.web(15)).foregroundStyle(p.text.color).lineLimit(1)
-            Spacer(minLength: 0)
-            trailing()
-        }
-        .padding(.leading, 12).padding(.trailing, 6)
-        .frame(minHeight: 44)
-        .overlay(alignment: .bottom) { Rectangle().fill(p.border.color).frame(height: 1) }
-        .contentShape(Rectangle())
+/// `swipeable`: the row sits in a SwipeRow, so it opens with a tap gesture instead of being a Button (a Button's press lasts the
+/// whole horizontal drag and keeps SwipeRow's pan from starting; SwipeDeleteTests). VoiceOver still sees a button.
+@ViewBuilder
+private func drillRow<Leading: View, Trailing: View>(_ p: Palette, _ title: String, swipeable: Bool = false, @ViewBuilder leading: () -> Leading,
+                                                     @ViewBuilder trailing: () -> Trailing, _ action: @escaping () -> Void) -> some View {
+    let label = HStack(spacing: 12) {
+        leading()
+        Text(title).font(.web(15)).foregroundStyle(p.text.color).lineLimit(1)
+        Spacer(minLength: 0)
+        trailing()
     }
-    .buttonStyle(.plain)
+    .padding(.leading, 12).padding(.trailing, 6)
+    .frame(minHeight: 44)
+    .overlay(alignment: .bottom) { Rectangle().fill(p.border.color).frame(height: 1) }
+    .contentShape(Rectangle())
+    if swipeable {
+        label
+            .onTapGesture(perform: action)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction(.default, action)
+    } else {
+        Button(action: action) { label }
+            .buttonStyle(.plain)
+    }
 }
 
 /// Notes on a phone: all notebooks, a notebook's sections, or a section's pages, by the shell's state.
@@ -393,12 +403,21 @@ struct PhoneSectionScreen: View {
                 }) { shell.route = .section(s.id) }
             }
             ForEach(pages, id: \.id) { page in
-                drillRow(p, page.title.isEmpty ? "Untitled" : page.title, leading: {
-                    if let icon = page.icon, !icon.isEmpty { Text(icon).font(.system(size: 15)) }
-                    else { Icon(page.locked ? "lock" : "file-text", 15, p.textMuted.color) }
-                }, trailing: {
-                    Text(Due.ago(page.updatedAt)).font(.web(12.5)).foregroundStyle(p.textMuted.color)
-                }) { shell.open(page: page.id) }
+                // Swipe left: a red Delete button (a long swipe deletes at once), the page to the Trash with an Undo in the toast,
+                // as the page menu's "Delete page" does. These rows are buttons in a ScrollView (not a List), so the swipe is SwipeRow's.
+                SwipeRow(
+                    right: nil,
+                    left: .init(label: "Delete", icon: "trash", destructive: true) { shell.delete(.page, page.id, session) },
+                    disabled: page.locked || (!session.preview && !session.canEditTree) || shell.bulk.active
+                ) {
+                    drillRow(p, page.title.isEmpty ? "Untitled" : page.title, swipeable: true, leading: {
+                        if let icon = page.icon, !icon.isEmpty { Text(icon).font(.system(size: 15)) }
+                        else { Icon(page.locked ? "lock" : "file-text", 15, p.textMuted.color) }
+                    }, trailing: {
+                        Text(Due.ago(page.updatedAt)).font(.web(12.5)).foregroundStyle(p.textMuted.color)
+                    }) { shell.open(page: page.id) }
+                    .accessibilityIdentifier("page-row:\(page.id)")
+                }
             }
             if pages.isEmpty {
                 Text("No pages in this section yet.").font(.web(15)).foregroundStyle(p.textMuted.color).padding(.top, 2)
