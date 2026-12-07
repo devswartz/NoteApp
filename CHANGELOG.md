@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.19
+
+### Changed
+- AI connector: the server instructions now explain Notivelo Flow to every AI app (open graphs with flow_list_graphs / flow_get_graph, flow_batch is atomic, flow_arrange is layout only, structure comes from relationships). The ChatGPT directory package mentions Flow and has two Flow review cases.
+
 ## v1.5.18
 
 ### Changed

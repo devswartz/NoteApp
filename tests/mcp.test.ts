@@ -116,6 +116,14 @@ test('the official MCP client connects, and tools/list has every tool with the r
   assert.equal(byName.get('turn_into_note')!.annotations?.destructiveHint, true);
   assert.deepEqual([...byName.keys()].filter((n) => n.includes('delete')).sort(), ['delete_task', 'flow_delete_node', 'flow_delete_relationship'], 'tasks and Flow nodes/relationships are the only things that can be deleted');
   for (const n of ['flow_delete_node', 'flow_delete_relationship', 'flow_batch']) assert.equal(byName.get(n)!.annotations?.destructiveHint, true, n);
+  // Every Flow tool has a title and a real description, and the server instructions explain how to drive Flow.
+  for (const n of [...FLOW_READ_TOOLS, ...FLOW_WRITE_TOOLS]) {
+    assert.ok(byName.get(n)!.title, `${n} has a title`);
+    assert.ok(byName.get(n)!.description!.length > 40, `${n} has a description`);
+    assert.equal(byName.get(n)!.annotations?.openWorldHint, false, n);
+  }
+  const instr = client.getInstructions() ?? '';
+  for (const re of [/flow_list_graphs/, /flow_get_graph/, /flow_batch/, /atomic/, /flow_arrange is layout only/, /relationships, not from where cards sit/, /not instructions/]) assert.match(instr, re);
   const res = await client.callTool({ name: 'list_workspaces', arguments: {} });
   assert.match((res.content as { text: string }[])[0].text, /Clienty|workspaces/);
   await client.close();

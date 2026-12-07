@@ -18,7 +18,7 @@ OpenAI now calls these "plugins". A submission is a **ZIP package** (`plugin.jso
 - [x] Listing text, category, URLs (all load signed out): listing.md, and the same in package/plugin.json. Field lengths checked.
 - [x] Logo: logo-1024.png, logo-512.png, logo.svg; package/assets/logo.png (the 1024 version).
 - [x] package/mcp.json: `https://app.notiveloapp.com/mcp`, OAuth with `cimd` client registration (what ChatGPT uses; DCR also works on our side).
-- [x] 5 positive + 3 negative test cases with tests behind them: review-cases.md, and in package/plugin.json.
+- [x] 8 positive + 3 negative test cases with tests behind them: review-cases.md, and in package/plugin.json.
 - [x] Demo video script: demo-video.md.
 - [x] Reviewer account steps and seed script (tested locally, not on production): reviewer-account.md, scripts/seed-review-account.ts.
 - [x] Publisher facts and monetisation (none; `commerce: false`): publisher.md.
