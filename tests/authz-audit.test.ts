@@ -63,8 +63,6 @@ interface Fx {
   node: string;
   node2: string;
   edge: string;
-  /** A Flow group holding `node`. */
-  group: string;
 }
 
 let seq = 0;
@@ -129,7 +127,7 @@ async function fixture(): Promise<{ shared: Fx; priv: Fx }> {
     const tag = (await app.call('POST', `/workspaces/${ws}/tags`, o, { name: `Tag ${visibility}` })).data?.id ?? 'no-tag';
     const team = (await app.call('POST', `/workspaces/${ws}/teams`, o, { name: `Team ${visibility}` })).data?.id ?? 'no-team';
     const view = (await app.call('POST', `/workspaces/${ws}/task-views`, o, { name: `View ${visibility}`, shared: true, query: { filters: {}, sort: 'due', group: 'none' } })).data?.id ?? 'no-view';
-    let graph = 'no-flow-route', node = 'no-flow-route', node2 = 'no-flow-route', edge = 'no-flow-route', group = 'no-flow-route';
+    let graph = 'no-flow-route', node = 'no-flow-route', node2 = 'no-flow-route', edge = 'no-flow-route';
     if ((await registeredRoutes()).has('POST /workspaces/:id/flow/graphs')) {
       graph = (await app.call('POST', `/workspaces/${ws}/flow/graphs`, o, { name: `Graph ${visibility}` })).data.id;
       const refs = (
@@ -142,9 +140,8 @@ async function fixture(): Promise<{ shared: Fx; priv: Fx }> {
         })
       ).data.refs;
       [node, node2, edge] = [refs.$a, refs.$b, refs.$e];
-      group = (await app.call('PUT', `/flow/graphs/${graph}/groups`, o, { groups: [{ name: 'G', nodeIds: [node] }] })).data.groups[0].id;
     }
-    return { ws, nb, sec, page, task, file, thread, comment, template, reminder, version, target: target.user.id, email, invite, tag, team, view, graph, node, node2, edge, group };
+    return { ws, nb, sec, page, task, file, thread, comment, template, reminder, version, target: target.user.id, email, invite, tag, team, view, graph, node, node2, edge };
   };
   return { shared: await make('shared'), priv: await make('private') };
 }
@@ -267,8 +264,7 @@ const ROWS: Row[] = [
   { method: 'PATCH', route: '/flow/edges/:eid', path: (f) => `/flow/edges/${f.edge}`, body: () => ({ label: 'L' }), expect: WRITE },
   { method: 'DELETE', route: '/flow/edges/:eid', path: (f) => `/flow/edges/${f.edge}`, expect: { viewer: 403, member: 204 } },
   { method: 'PUT', route: '/flow/graphs/:gid/layout', path: (f) => `/flow/graphs/${f.graph}/layout`, body: (f) => ({ positions: [{ nodeId: f.node, x: 1, y: 2 }] }), expect: WRITE },
-  { method: 'PUT', route: '/flow/graphs/:gid/groups', path: (f) => `/flow/graphs/${f.graph}/groups`, body: (f) => ({ groups: [{ name: 'G', nodeIds: [f.node] }], keepManualPositions: true }), expect: WRITE },
-  { method: 'PATCH', route: '/flow/groups/:grid', path: (f) => `/flow/groups/${f.group}`, body: () => ({ description: 'D' }), expect: WRITE },
+  { method: 'PUT', route: '/flow/graphs/:gid/arrange', path: (f) => `/flow/graphs/${f.graph}/arrange`, body: (f) => ({ positions: [{ nodeId: f.node, x: 1, y: 2 }] }), expect: WRITE },
   { method: 'POST', route: '/flow/graphs/:gid/batch', path: (f) => `/flow/graphs/${f.graph}/batch`, body: () => ({ ops: [{ op: 'create_node', node: { name: 'N', type: 'process' } }] }), expect: WRITE },
 
   // ── Notebook-scoped (private: the member can't see the owner's private notebook → 404) ──

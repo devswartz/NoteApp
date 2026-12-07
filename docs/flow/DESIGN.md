@@ -36,7 +36,7 @@ indexes: flow_graphs(workspace_id), flow_nodes(graph_id), flow_nodes(parent_id),
   pattern as tasks). Multiple edges between the same pair are allowed (no unique constraint).
 - `custom_type` is required when `type = 'custom'`, else NULL. `parent_id`, `source_id`, `target_id` must be in the same graph;
   `parent_id` may not form a cycle. Self-loops are allowed.
-- **Layout is separate from semantics.** Agents never read `flow_layout` (they can pin a position through `flow_arrange`; see §Groups). Nodes with no layout row are auto-placed by the client
+- **Layout is separate from semantics.** Agents don't need `flow_layout`: they read relationships, and can place cards with `flow_arrange` (§Layout). Nodes with no layout row are auto-placed by the client
   (elkjs) and the client saves positions only when a person drags. Semantic writes bump `version`; layout writes bump only
   `layout_version`, so agent polling ignores drags.
 - `version` is bumped once per write transaction (a batch counts once). Writes may send `expectedVersion`; a mismatch is a 409.
@@ -107,12 +107,12 @@ the desktop/mobile shells' startup.
 Same conventions as today: snake_case names, snake_case args, zod schemas with `.describe`, `run(name, fn)` wrapper, results via
 `ok(JSON)`, reads annotated `READ`, writes added to `WRITE_TOOLS` (needs `notes:write`; reuse the existing scopes so connected apps
 need no re-consent) and counted by the write rate limit. Implementations in `server/mcp/flowTools.ts` are thin wrappers over
-`server/flow/service.ts`. Dragged positions are never shown to agents; groups are (see §Groups).
+`server/flow/service.ts`. Positions are for humans: agents get them only when they ask (`include_positions`) and set them with `flow_arrange` (§Layout).
 
 | Tool | Args | Kind |
 |---|---|---|
 | `flow_list_graphs` | `workspace_id?` (default all your workspaces) | read |
-| `flow_get_graph` | `graph_id`, `max_nodes?` (default 500), `compact?` | read: `{graph, outline, group_direction, groups[{id, name, description?, nodes[]}], ungrouped_nodes, relationships}` in reading order, no positions, truncated with a notice |
+| `flow_get_graph` | `graph_id`, `max_nodes?` (default 500), `compact?`, `include_positions?` | read: `{graph, layout_settings, nodes, relationships}`, truncated with a notice; positions only if asked |
 | `flow_search` | `query`, `workspace_id?`, `graph_id?`, `type?`, `status?`, `limit`, `offset` | read |
 | `flow_node_relationships` | `node_id`, `direction: in\|out\|both` | read |
 | `flow_traverse` | `node_id`, `direction: up\|down\|both`, `depth` (1–10, default 3), `edge_types?` | read |
@@ -120,7 +120,7 @@ need no re-consent) and counted by the write rate limit. Implementations in `ser
 | `flow_create_node` / `flow_update_node` / `flow_delete_node` | `graph_id`, fields / `node_id`, patch / `node_id` | write (delete: `destructiveHint`) |
 | `flow_create_relationship` / `flow_update_relationship` / `flow_delete_relationship` | `graph_id, source_id, target_id, type, …` / `relationship_id`, patch / `relationship_id` | write |
 | `flow_batch` | `graph_id`, `ops` (same `FlowOp` shape, snake_case), `expected_version?` | write, atomic, temp refs `$name` |
-| `flow_arrange` | `graph_id`, `groups?[{id?, name, description?, node_ids}]`, `direction?`, `positions?[{node_id, x, y}]`, `clear?`, `keep_manual_positions?`, `expected_version?` | write: sets the groups (§Groups); returns groups, ungrouped ids, outline |
+| `flow_arrange` | `graph_id`, one of `positions?[{node_id, x, y}]` / `pattern?` (`row`\|`column`\|`grid`\|`circle`) + `node_ids?`, `centre_node_id?`, `radius?`, `origin?`, `spacing?`, `columns?` / `clear?`, `expected_version?` | write: layout only (§Layout); returns the saved positions |
 
 `INSTRUCTIONS` gains one paragraph: Flow maps architecture; start with `flow_list_graphs` → `flow_get_graph`; prefer `flow_batch`
 for several changes; deletes of Flow nodes/relationships are allowed but name them and get the user's yes first; node names and
@@ -143,7 +143,7 @@ make it return to the requested path (`state.from`) so `flow.notiveloapp.com` �
 - `/flow` → graph list grouped by workspace + "New graph"; `/flow/g/:graphId` → canvas.
 - `@xyflow/react` canvas, custom node component per `type` (lucide icon + name + status pill), edges labelled by `label || type`,
   dashed for `planned`, struck/faded for `deprecated`. `elkjs` (`layered`, direction RIGHT) places nodes without layout; drags
-  `PUT` layout (debounced). Parent nodes render as React Flow group nodes.
+  `PUT` layout (debounced). Parent nodes are drawn as ordinary cards with an "in …" caption.
 - Side panel to edit node/edge fields; multi-step edits go through `/batch`. Optimistic with rollback, like tasks.
 - Design language: import `src/styles.css` tokens only (`--font`, type scale, `--space-*`, `--radius*`, colours, `data-theme`
   light/dark/hybrid, `data-accent`); styles in `src/flow/flow.css`. Reuse `Button`, `IconButton`, `Input`, `Dialog`, `Badge`,
@@ -177,71 +177,60 @@ or after the release (unset `FLOW_HOST` = no redirect; `/flow` works on the app 
   `notes:write`.
 - Add every new route to `tests/authz-audit.test.ts` (it fails CI otherwise).
 
-## Groups (added after v1.5.15, branch feat/flow-arrange)
+## Layout (replaces "Groups", v1.5.16 onwards; branch feat/flow-grid)
 
-Devon doesn't want to tune an auto layout: agents (and people) arrange a graph so it reads logically, e.g. the
-interfaces (web, iOS, Mac, Windows, Android, Flow, MCP/agents) as inputs, the server core in the middle, data behind.
-Grouping carries meaning, so an agent reading a graph sees the grouping a person sees, whoever made it.
+**No groups.** v1.5.16 shipped named groups, inferred from where cards sit. Devon removed them: where cards sit is
+layout, nothing more ("sometimes items in a group may be positioned in a circle around a core"), so it is never drawn
+as a grouping and never inferred. There are no group labels, port bars, group columns or group bundles. Agents
+understand a graph from its **relationships**, not from positions; positions are for humans only.
 
-**Model.** A group is semantic graph data: `flow_groups (id, graph_id, name, description, position)` plus
-`flow_nodes.group_id` / `group_pos` (migration 026). Groups are flat and ordered (`position`); each node is in at most
-one group, members are ordered. Group changes bump `version`. Only the *placement* is layout: `flow_layout` (exact x/y)
-and `flow_graphs.group_direction` (`left_to_right`: groups are columns read left to right; `top_to_bottom`: rows), which
-bump only `layout_version`. Empty groups are deleted. `FlowGraphFull` gains `groups` (reading order, members in order)
-and `groupDirection`; `FlowNode` gains `groupId`.
+**Model.** Migration 028 converts any existing group arrangement into stored x/y (`flow_layout`: each grouped node
+without a saved position gets the slot the column layout gave it, so current graphs keep their look), bumps their
+`layout_version`, then forgets the groups. The tables/columns (`flow_groups`, `flow_nodes.group_id/group_pos`,
+`flow_graphs.group_direction`) stay because SQLite cannot drop a column with a foreign key, but nothing reads them.
+`FlowGraphFull` has `layout`, `snapToGrid`, `gridSize`; no `groups`/`groupDirection`; `FlowNode` has no `groupId`.
+Removed: `PUT /flow/graphs/:gid/groups`, `PATCH /flow/groups/:id`, `flowOutline`, `inferGroups`.
 
-**Parent vs group (decision).** Keep both, with separate jobs, rather than merge: `parent_id` stays what it was, a
-"part of" link between two nodes (MCP connector is part of the API server), shown as the small "in …" caption, nested,
-followed by `flow_traverse`. Groups are the one visual grouping: flat named clusters for reading order. Merging would
-mean either nested clusters on the canvas (hard to draw and to infer from proximity) or dropping `parent_id` from a
-shipped API. Neither is simpler. A parent is never drawn as a container.
+**Layout data.** `flow_layout (graph_id, node_id, x, y, style)`: `x,y` are the card's top-left; `style` holds a card's
+manual size `{w, h}`. Layout writes bump only `layout_version`. `PUT /flow/graphs/:gid/layout` takes `positions`
+(with optional `style`), `remove`, and the shared grid settings `snapToGrid` / `gridSize` (8, 16, 24 or 32; default 16,
+off), saved per graph (`flow_graphs.snap_to_grid/grid_size`, migration 027) so every user and device sees the same.
 
-**API.** `PUT /flow/graphs/:gid/groups` (`FlowGroupsInput`) and the `flow_arrange` tool call one function,
-`setGroups`: `groups` replaces all groups in order (an entry keeps an existing group by `id`, or by name when it has no
-id); nodes in no entry become ungrouped; `[]` removes all. Validation (400): unknown node or group ids, a node in two
-groups, a group listed twice, duplicate names (case-insensitive), more than 100 groups, `clear` with `groups`.
-`positions` pin exact x/y in `flow_layout`. Unless `keepManualPositions`, dragged positions of the grouped nodes are
-dropped so the client places the clusters (agents just send groups; no coordinates). `PATCH /flow/groups/:id`
-renames. `flow_arrange` `clear: true` removes the groups and every dragged position.
+**Arrange (agents).** `PUT /flow/graphs/:gid/arrange` and the `flow_arrange` tool call one function, `arrange`
+(layout only; never changes nodes or relationships; bumps `layoutVersion`). Exactly one of:
+- `positions: [{node_id, x, y}]` exact top-left positions;
+- `pattern` with `node_ids` in order: `row`, `column`, `grid` (`columns`, default about square) from `origin` (default:
+  where the first node is, else 0,0) with `spacing` px between cards (default 40; a card is planned as 320×100 (the widest)), or
+  `circle`: `centre_node_id` at `origin` (a centre point; default where it is now), `node_ids` clockwise from the top at
+  `radius` px (default wide enough not to overlap);
+- `clear: true`: forget every saved position and card size; the client lays the graph out afresh.
+Patterns snap to the grid when snap to grid is on. Validation (400): unknown node ids, a node twice in `positions`, more
+than one mode, a pattern without nodes, coordinates out of range.
 
-**Reading.** `flow_get_graph` returns `groups` (in order, members in order), `ungrouped_nodes` and `outline`
-(`flowOutline` in shared/flow.ts):
-`Interfaces: Web app, iOS & iPadOS app, … → Core: API server, … → Data & infrastructure: …`, then
-`Ungrouped: …`, then `Relationships: Web app → API server (communicates_with "REST /api"); …` (60 at most).
-`compact: true` trims nodes to id/name/type/status and relationships to source/target/type/label.
+**Reading.** `flow_get_graph` returns `{graph, layout_settings, nodes, relationships}`; `include_positions: true` adds
+`x`, `y` to nodes that have a saved position (off by default). No groups, no outline.
 
-**Drawing (no boxes).** Members of a group sit together, aligned (a column, or a row for `top_to_bottom`), 36 px apart;
-groups are 150 px apart (110 px between rows). A faint, unboxed name sits above each cluster (an unnamed group shows
-a fainter "Group N"; double-click renames) and member cards get a thin accent strip in the group's colour. Positions:
-an unsaved drag > a saved position > the group slot (groups side by side in order, members in order, centred) > where
-this client auto-placed an ungrouped node before > auto layout (elkjs) for the rest, placed to the right.
-"Auto layout" with groups drops all saved positions (back to the slots); without groups it is elkjs as before.
+**Drawing.** Dragging a card just saves its x/y (snapped to the grid when on). Positions: an unsaved drag > a saved
+position > where this client auto-placed a node before > auto layout (elkjs) for the rest. "Auto layout" forgets every
+saved position and card size, lays out all nodes with elkjs and saves it.
 
-**People group by proximity** (`inferGroups` in src/flow/layout.ts, run after every drop):
-1. Two cards *sit together* when they are aligned (centres within half a card across: a column or a row) and the gap
-   between them is at most 48 px. Clusters (connected through "sit together") of two or more cards are groups. 48 px is
-   more than the in-group gap (36) and less than every other gap the app leaves (auto layout 56, groups 110/150), so
-   only a deliberate drop next to a card groups it.
-2. A cluster keeps the existing group most of its members were in (id, name, description); otherwise it is a new,
-   unnamed group. A card on its own is ungrouped, except a card nobody moved keeps its group (an agent's one-node
-   group, or a pinned stray member, isn't lost by an unrelated drop). A gap splits a group; closing it merges back.
-3. Members are ordered top to bottom (columns) or left to right (rows); groups by their centre along the reading
-   direction.
-If the result differs from the stored groups, the client saves it (`PUT …/groups` with `keepManualPositions`, pinning
-the grouped cards where they are, so nothing jumps). Agents then read the same grouping.
+**Overview and focus.**
+- Every real relationship is drawn, as a floating edge: each end sits on the side of its card that faces the other
+  card (computed from the live positions), so stacked cards connect top to bottom and moving a card re-routes the
+  edge. Several relationships between one pair fan out with a small offset. Labels show on hover.
+- Focus: selecting a node (or a relationship) shows its relationships with labels (in and out tinted differently) and
+  dims the rest. Clicking empty canvas (or Escape) returns to the overview.
+- "Show all connections" draws every relationship with its label.
+- Labels and placement are collision-aware: for each visible label the canvas tries points along the edge path
+  (t = 0.5, 0.4, 0.6, 0.3, …), rejects a spot whose box (6 px padding) overlaps a card or a label placed before it
+  (selected edge first, then by id), and takes the first free one; with none free the edge shows a small dot whose
+  hover tooltip shows the label above everything. Recomputed (throttled) when cards move and on zoom. Labels longer
+  than 24 characters are truncated; the full text is in the tooltip.
 
-**Overview and focus (presentation only; the data and flow_get_graph are unchanged).** About 25 labelled, crossing
-edges don't read at a glance, so by default:
-- Links between two groups (or a group and an ungrouped node) are drawn as ONE bundle, thicker with more links, with
-  a small count chip and no labels. It runs from the source group's side to the target group's side (a faint bar
-  along the cluster), or to/from the one node when all its links start or end there. A bundle of one is a plain edge.
-- Links inside a group and between ungrouped nodes are drawn singly. Their labels are hidden; hovering an edge shows
-  its label. An edge to a card in the same column goes round the right side of the cards, not through them.
-- "Part of" (`parent_id`) is shown by placement: a child is stacked just below its parent in the cluster, indented
-  28 px (and keeps the small "in …" caption). A `contains` link between a node and its parent isn't drawn.
-- Focus: selecting a node (or clicking a bundle's chip, or a relationship) draws its real relationships singly with
-  labels and dims everything unrelated. Clicking empty canvas (or Escape) returns to the overview.
-- "Show all connections" in the toolbar draws every relationship with its label (the detailed view).
+**Cards.** The title and description wrap to at most two lines; width follows the text between 200 and 320 px; layout
+uses the real sizes. A selected card shows resize handles; a manual size is saved in `style` `{w, h}` (layout, bumps
+`layoutVersion`); "Auto layout" or `clear` resets it. Snap to grid: a toolbar button (grid icon) opens a popover with
+on/off and 8/16/24/32 px; when on, React Flow snaps drags to the grid and the dotted background gap matches it.
 
 ## Implementation plan
 

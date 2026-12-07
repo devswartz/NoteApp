@@ -1,5 +1,5 @@
-// Notivelo Flow (docs/flow/DESIGN.md): open the seeded, grouped architecture map (Interfaces → Core → Data), regroup a
-// node by dragging it, select nodes and relationships, filter, edit, and save screenshots of each state to
+// Notivelo Flow (docs/flow/DESIGN.md): open the seeded architecture map (three columns, positions only), move a card,
+// select nodes and relationships, filter, edit, arrange in a circle, and save screenshots of each state to
 // FLOW_SHOTS_DIR (default ./flow-screenshots; CI uploads the folder).
 import { expect, test, type Page } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
@@ -17,7 +17,7 @@ const node = (page: Page, name: string) => page.locator(`[data-testid="flow-node
 async function dragBelow(page: Page, name: string, anchor: string, flowDy: number) {
   const from = (await node(page, name).boundingBox())!;
   const to = (await node(page, anchor).boundingBox())!;
-  const zoom = to.height / 76;
+  const zoom = to.width / (await node(page, anchor).evaluate((e) => (e as HTMLElement).offsetWidth));
   const sx = from.x + from.width / 2;
   const sy = from.y + from.height / 2;
   await page.mouse.move(sx, sy);
@@ -27,7 +27,7 @@ async function dragBelow(page: Page, name: string, anchor: string, flowDy: numbe
   await page.mouse.up();
 }
 
-test('Flow: grouped overview, regroup by dragging, selection, filters, editing and dark theme', async ({ page, context, request, baseURL }) => {
+test('Flow: overview, moving cards, selection, filters, editing, circle arrangement and dark theme', async ({ page, context, request, baseURL }) => {
   test.setTimeout(120_000);
   const user = await createUser(request, 'Flo Wright');
   await signInContext(context, user);
@@ -48,14 +48,15 @@ test('Flow: grouped overview, regroup by dragging, selection, filters, editing a
   await page.getByText('Notivelo architecture').click();
   await expect(page).toHaveURL(new RegExp(`/flow/g/${gid}`));
   await expect(page.getByTestId('flow-node')).toHaveCount(N);
-  // The overview: links between groups are bundled (one line Interfaces → Core, one Core → Data), no labels.
-  await expect(page.getByTestId('flow-bundle')).toHaveCount(2);
+  // The overview draws every real relationship (floating from the facing sides of its cards), labels only on hover.
+  await expect(page.locator('.react-flow__edge')).toHaveCount(E);
   await expect(page.getByTestId('flow-edge-label')).toHaveCount(0);
-  const labels = page.getByTestId('flow-edge-label');
+  // A label with no free place shows as a dot instead, so both count as "the edge is labelled".
+  const labels = page.locator('[data-testid="flow-edge-label"], [data-testid="flow-label-dot"]');
   const idOf = (name: string) => demo.nodes.find((n) => n.name === name)!.id;
 
-  // The seeded groups (set like an agent would, no coordinates) are drawn as aligned clusters with a faint name each.
-  await expect(page.getByTestId('flow-group-label')).toHaveText(['Interfaces', 'Core', 'Data & infrastructure']);
+  // The seeded positions (three columns): no group names, boxes or ports are drawn.
+  await expect(page.locator('.react-flow__node-glabel, .react-flow__node-gport')).toHaveCount(0);
   const box = async (name: string) => (await node(page, name).boundingBox())!;
   expect(Math.abs((await box('Web app')).x - (await box('AI agents (MCP)')).x)).toBeLessThan(2); // one column
   expect((await box('API server')).x).toBeGreaterThan((await box('Web app')).x + 100); // Core to the right
@@ -63,21 +64,18 @@ test('Flow: grouped overview, regroup by dragging, selection, filters, editing a
   await page.waitForTimeout(700); // the fit-to-view animation
   await shot(page, '01-overview');
 
-  // People group by proximity: drag AI agents out of the Interfaces column (it becomes ungrouped), then drop it back
-  // under Flow, where it was (it rejoins Interfaces, last). The groups are saved for agents to read.
-  type G = { groups: { name: string; nodeIds: string[] }[] };
-  const groupOf = async () => {
-    const f = await api<G & { nodes: { id: string; name: string }[] }>(request, 'GET', `/flow/graphs/${gid}`, user.token);
-    const name = new Map(f.nodes.map((n) => [n.id, n.name]));
-    return Object.fromEntries(f.groups.map((g) => [g.name, g.nodeIds.map((id) => name.get(id))]));
+  // Dragging a card just saves its x/y; nothing is grouped or inferred from where it ends up.
+  const posOf = async (name: string) => {
+    const f = await api<{ nodes: { id: string; name: string }[]; layout: { nodeId: string; x: number; y: number }[] }>(request, 'GET', `/flow/graphs/${gid}`, user.token);
+    const id = f.nodes.find((n) => n.name === name)!.id;
+    return f.layout.find((l) => l.nodeId === id);
   };
   await dragBelow(page, 'AI agents (MCP)', 'Notes, tasks & workspaces', 76 + 70);
-  await expect.poll(async () => (await groupOf()).Interfaces?.includes('AI agents (MCP)')).toBe(false);
-  await expect(node(page, 'AI agents (MCP)')).not.toHaveClass(/has-group/);
+  await expect.poll(async () => (await posOf('AI agents (MCP)'))?.x).toBeGreaterThan(300);
   await page.waitForTimeout(400);
-  await shot(page, '02-dragged-out-ungrouped');
+  await shot(page, '02-dragged-card');
   await dragBelow(page, 'AI agents (MCP)', 'Flow', 76 + 36);
-  await expect.poll(async () => (await groupOf()).Interfaces?.at(-1)).toBe('AI agents (MCP)');
+  await expect.poll(async () => (await posOf('AI agents (MCP)'))?.x).toBeLessThan(100);
   await page.waitForTimeout(400);
 
   // Focus mode: select a node and its real relationships appear with labels (in and out tinted differently), the
@@ -93,19 +91,13 @@ test('Flow: grouped overview, regroup by dragging, selection, filters, editing a
   await expect(page.getByTestId('flow-panel')).toHaveCount(0);
   await expect(labels).toHaveCount(0);
 
-  // Focus on a bundle: its relationships, with labels.
-  await page.getByTestId('flow-bundle').filter({ hasText: '12' }).click();
-  await expect(labels).toHaveCount(12);
-  await page.waitForTimeout(400);
-  await shot(page, '04-focus-bundle');
-  await page.locator('.react-flow__pane').click({ position: { x: 24, y: 24 } });
-
   // "Show all connections": every relationship with its label.
   await page.getByRole('button', { name: 'Show all connections' }).click();
   await expect(labels).toHaveCount(E);
 
   // Select a relationship (by its label): one of two between the same pair of nodes.
-  await page.getByTestId('flow-edge-label').filter({ hasText: 'writes and migrations' }).click();
+  // (its label may be a dot in a crowded view, so select the edge itself)
+  await page.locator(`.react-flow__edge[data-id="${demo.edges.find((e) => e.label === 'writes and migrations')!.id}"]`).dispatchEvent('click');
   await expect(page.getByTestId('flow-panel').getByLabel('Label')).toHaveValue('writes and migrations');
   await page.waitForTimeout(400);
   await shot(page, '05-edge-selected');
@@ -114,14 +106,13 @@ test('Flow: grouped overview, regroup by dragging, selection, filters, editing a
   const label = page.getByTestId('flow-panel').getByLabel('Label');
   await label.fill('writes and runs migrations');
   await label.blur();
-  await expect(page.getByTestId('flow-edge-label').filter({ hasText: 'writes and runs migrations' })).toBeVisible();
   await expect.poll(async () => (await api<{ edges: { label: string }[] }>(request, 'GET', `/flow/graphs/${gid}`, user.token)).edges.some((e) => e.label === 'writes and runs migrations')).toBe(true);
 
   // Filters: only reads and writes between modules and the database.
   await page.keyboard.press('Escape');
   await page.getByTestId('flow-filters').getByRole('button', { name: 'Reads', exact: true }).click();
   await page.getByTestId('flow-filters').getByRole('button', { name: 'Writes', exact: true }).click();
-  await expect(page.getByTestId('flow-edge-label')).toHaveCount(demo.edges.filter((e) => e.type === 'reads' || e.type === 'writes').length);
+  await expect(labels).toHaveCount(demo.edges.filter((e) => e.type === 'reads' || e.type === 'writes').length);
   await page.waitForTimeout(300);
   await shot(page, '06-filters-reads-writes');
   await page.getByRole('button', { name: 'Clear filters' }).click();
@@ -140,11 +131,49 @@ test('Flow: grouped overview, regroup by dragging, selection, filters, editing a
   await expect(page.getByTestId('flow-panel').getByLabel('Name')).toHaveValue('Search index');
   await expect.poll(async () => (await api<{ nodes: { name: string }[] }>(request, 'GET', `/flow/graphs/${gid}`, user.token)).nodes.length).toBe(N + 1);
 
-  // Auto layout with groups: every saved position is dropped, the groups sit side by side again and the new
-  // ungrouped node goes off to the side.
+  // Auto layout: every card is laid out afresh and saved.
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Auto layout' }).click();
-  await expect.poll(async () => (await api<{ layout: unknown[] }>(request, 'GET', `/flow/graphs/${gid}`, user.token)).layout.length).toBe(0);
+  await expect.poll(async () => (await api<{ layout: unknown[] }>(request, 'GET', `/flow/graphs/${gid}`, user.token)).layout.length).toBe(N + 1);
+
+  // Snap to grid (a graph setting every user sees): on, with 24px; nothing is grouped.
+  await page.getByRole('button', { name: /^Grid/ }).click();
+  await page.getByTestId('flow-snap-toggle').check();
+  await page.getByRole('button', { name: '24', exact: true }).click();
+  await expect.poll(async () => (await api<{ snapToGrid: boolean; gridSize: number }>(request, 'GET', `/flow/graphs/${gid}`, user.token)).gridSize).toBe(24);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(500);
+  await shot(page, '09-snap-grid');
+
+  // Floating edges: AI agents dropped straight below MCP connector, the connection runs straight down.
+  await dragBelow(page, 'AI agents (MCP)', 'MCP connector', 76 + 36);
+  await page.getByRole('button', { name: 'Show all connections' }).click();
+  await page.waitForTimeout(600);
+  await shot(page, '10-floating-edges');
+  // Every label has its own free spot (or a dot): none sits on a card.
+  await page.waitForTimeout(400);
+  await shot(page, '12-label-placement');
+  await page.getByRole('button', { name: 'Overview' }).click();
+
+  // Cards fit their text (a long title wraps to two lines); a selected card shows resize handles.
+  await node(page, 'Notes, tasks & workspaces').click();
+  await page.waitForTimeout(500);
+  await shot(page, '11-card-sizes');
+  await page.keyboard.press('Escape');
+
+  // A circle arrangement made with the circle pattern (what flow_arrange does): API server in the middle.
+  const g0 = await api<{ nodes: { id: string; name: string }[] }>(request, 'GET', `/flow/graphs/${gid}`, user.token);
+  const nid = (n: string) => g0.nodes.find((x) => x.name === n)!.id;
+  await api(request, 'PUT', `/flow/graphs/${gid}/arrange`, user.token, {
+    pattern: 'circle',
+    centreNodeId: nid('API server'),
+    nodeIds: g0.nodes.filter((n) => n.name !== 'API server').map((n) => n.id),
+    origin: { x: 0, y: 0 },
+  });
+  await page.reload();
+  await expect(page.getByTestId('flow-node')).toHaveCount(N + 1);
+  await page.waitForTimeout(900);
+  await shot(page, '13-circle-arrangement');
 
   // Dark theme.
   await page.evaluate(() => localStorage.setItem('noteapp.theme', 'dark'));

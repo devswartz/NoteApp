@@ -1,8 +1,10 @@
 // The compact card for one node: type icon, name, one-line description and a small status indicator.
 import { memo } from 'react';
-import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
+import { Handle, NodeResizer, Position, type Node, type NodeProps } from '@xyflow/react';
 import { AppWindow, Database, Package, Server, Shapes, Table2, Workflow, type LucideIcon } from 'lucide-react';
 import type { FlowNode, FlowNodeType } from '../../../shared/flow.ts';
+import { resizeCard } from '../store.ts';
+import { CARD_MAX_W } from '../layout.ts';
 import { NODE_COLOR, STATUS_DOT, STATUS_LABEL, nodeTypeName } from '../meta.ts';
 
 export const NODE_ICON: Record<FlowNodeType, LucideIcon> = {
@@ -17,21 +19,28 @@ export const NODE_ICON: Record<FlowNodeType, LucideIcon> = {
 
 /** How the card is drawn while something is selected. */
 export type CardMode = 'normal' | 'selected' | 'dim';
-/** groupColor: the soft accent of the node's group (a thin strip on the card), or null when ungrouped. */
-export type CardData = { node: FlowNode; mode: CardMode; parentName: string | null; groupColor?: string | null };
+export type CardData = { node: FlowNode; mode: CardMode; parentName: string | null; canEdit?: boolean };
 export type CardNode = Node<CardData, 'card'>;
 
-function FlowNodeCardImpl({ data }: NodeProps<CardNode>) {
-  const { node, mode, parentName, groupColor } = data;
+function FlowNodeCardImpl({ id, data, selected }: NodeProps<CardNode>) {
+  const { node, mode, parentName, canEdit } = data;
   const Icon = NODE_ICON[node.type];
   const color = NODE_COLOR[node.type];
   return (
     <div
-      className={`flow-node is-${node.status} ${mode === 'selected' ? 'is-selected' : ''} ${mode === 'dim' ? 'is-dim' : ''} ${groupColor ? 'has-group' : ''}`}
-      style={{ ['--node-color' as string]: color, ...(groupColor ? { ['--group-color' as string]: groupColor } : {}) }}
+      className={`flow-node is-${node.status} ${mode === 'selected' ? 'is-selected' : ''} ${mode === 'dim' ? 'is-dim' : ''}`}
+      style={{ ['--node-color' as string]: color }}
       data-testid="flow-node"
       data-node-name={node.name}
     >
+      <NodeResizer
+        isVisible={!!selected && !!canEdit}
+        minWidth={160}
+        minHeight={60}
+        maxWidth={CARD_MAX_W * 2}
+        maxHeight={240}
+        onResizeEnd={(_, p) => resizeCard(id, { w: p.width, h: p.height })}
+      />
       <Handle type="target" position={Position.Left} className="flow-handle" />
       <span className="flow-node-icon" aria-hidden="true">
         <Icon size={17} strokeWidth={2} />

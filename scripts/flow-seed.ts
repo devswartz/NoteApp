@@ -75,14 +75,20 @@ export function flowDemoOps(): FlowOp[] {
   ];
 }
 
-/** The demo graph's groups, in reading order (refs → ids from the batch). Interfaces → Core → Data. */
-export function flowDemoGroups(refs: Record<string, string>): { name: string; description: string; nodeIds: string[] }[] {
-  const ids = (...r: string[]) => r.map((x) => refs[x]!);
-  return [
-    { name: 'Interfaces', description: 'What people and agents use.', nodeIds: ids('$web', '$ios', '$mac', '$win', '$android', '$flow', '$agents') },
-    { name: 'Core', description: 'The server.', nodeIds: ids('$api', '$sync', '$auth', '$mcp', '$notes') },
-    { name: 'Data & infrastructure', description: 'Where things are stored and run.', nodeIds: ids('$db', '$media', '$homelab', '$push') },
+/**
+ * Where the demo graph's cards sit: three columns read left to right (interfaces, the server, data and
+ * infrastructure). Positions are layout only; nothing in the graph says which column a node is in.
+ */
+export function flowDemoPositions(refs: Record<string, string>): { nodeId: string; x: number; y: number }[] {
+  const cols = [
+    ['$web', '$ios', '$mac', '$win', '$android', '$flow', '$agents'],
+    ['$api', '$sync', '$auth', '$mcp', '$notes'],
+    ['$db', '$media', '$homelab', '$push'],
   ];
+  const longest = Math.max(...cols.map((c) => c.length));
+  return cols.flatMap((c, i) =>
+    c.map((r, j) => ({ nodeId: refs[r]!, x: i * (232 + 150), y: Math.round(((longest - c.length) * (76 + 36)) / 2 + j * (76 + 36)) })),
+  );
 }
 
 /** In-process: creates the demo graph in `workspaceId` as `userId` (a member) through the Flow service. */
@@ -90,7 +96,7 @@ export async function seedFlowDemo(userId: string, workspaceId: string): Promise
   const flow = await import('../server/flow/service.ts');
   const graph = flow.createGraph(userId, workspaceId, FLOW_DEMO_GRAPH);
   const { refs } = flow.batch(userId, graph.id, flowDemoOps());
-  flow.setGroups(userId, graph.id, { groups: flowDemoGroups(refs), direction: 'left_to_right' });
+  flow.arrange(userId, graph.id, { positions: flowDemoPositions(refs) });
   return flow.getGraph(userId, graph.id);
 }
 
@@ -108,7 +114,7 @@ export async function seedFlowDemoViaApi(origin: string, token: string, workspac
   };
   const graph = await call('POST', `/workspaces/${workspaceId}/flow/graphs`, FLOW_DEMO_GRAPH);
   const { refs } = await call('POST', `/flow/graphs/${graph.id}/batch`, { ops: flowDemoOps() });
-  await call('PUT', `/flow/graphs/${graph.id}/groups`, { groups: flowDemoGroups(refs), direction: 'left_to_right' });
+  await call('PUT', `/flow/graphs/${graph.id}/arrange`, { positions: flowDemoPositions(refs) });
   return (await call('GET', `/flow/graphs/${graph.id}`)) as FlowGraphFull;
 }
 

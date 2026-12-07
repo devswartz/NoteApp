@@ -1,7 +1,7 @@
 // Notivelo Flow: the /flow/* routes. Loaded lazily (src/App.tsx) so React Flow and elkjs stay out of the notes bundle.
 import { useEffect, useRef, useState } from 'react';
 import { Link, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
-import { ChevronLeft, GitMerge, LayoutGrid, Maximize2, Network, Pencil, Plus, Spline } from 'lucide-react';
+import { ChevronLeft, GitMerge, Grid3x3, LayoutGrid, Maximize2, Network, Pencil, Plus, Spline } from 'lucide-react';
 import { selectWorkspace, useStore } from '../store.ts';
 import { platform } from '../platform/index.ts';
 import { Button, EmptyState, IconButton, Skeleton } from '../components/ui.tsx';
@@ -14,8 +14,48 @@ import { SidePanel } from './SidePanel.tsx';
 import { FilterBar } from './FilterBar.tsx';
 import { RelationshipDialog } from './RelationshipDialog.tsx';
 import { useFlowEvents, useFlowPoll } from './events.ts';
-import { addNode, closeGraph, openGraph, renameGraph, runAutoLayout, select, toggleShowAll, useFlow } from './store.ts';
+import { addNode, closeGraph, openGraph, renameGraph, runAutoLayout, select, setGrid, toggleShowAll, useFlow } from './store.ts';
 import './flow.css';
+
+/** A small popover from a grid icon: snap to grid on/off and the grid size (saved with the graph). */
+function GridControl({ snap, size }: { snap: boolean; size: number }) {
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!open) return;
+    const away = (e: MouseEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    const esc = (e: KeyboardEvent) => e.key === 'Escape' && setOpen(false);
+    document.addEventListener('mousedown', away);
+    document.addEventListener('keydown', esc);
+    return () => {
+      document.removeEventListener('mousedown', away);
+      document.removeEventListener('keydown', esc);
+    };
+  }, [open]);
+  return (
+    <div className="flow-grid" ref={box}>
+      <Button size="sm" icon={<Grid3x3 size={15} />} aria-pressed={snap} aria-expanded={open} className={snap ? 'is-on' : ''} onClick={() => setOpen(!open)} title="Snap to grid">
+        {snap ? `Grid ${size}` : 'Grid'}
+      </Button>
+      {open && (
+        <div className="flow-grid-pop" role="dialog" aria-label="Snap to grid">
+          <label className="flow-grid-row">
+            <input type="checkbox" checked={snap} onChange={(e) => setGrid({ snapToGrid: e.target.checked })} data-testid="flow-snap-toggle" />
+            Snap to grid
+          </label>
+          <div className="flow-grid-sizes" role="group" aria-label="Grid size">
+            {([8, 16, 24, 32] as const).map((n) => (
+              <button key={n} type="button" className={`flow-grid-size ${size === n ? 'is-on' : ''}`} aria-pressed={size === n} onClick={() => setGrid({ gridSize: n })}>
+                {n}
+              </button>
+            ))}
+            <span>px</span>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function FlowApp() {
   useFlowEvents();
@@ -75,7 +115,7 @@ function GraphView() {
   const loading = useFlow((s) => s.loading);
   const gone = useFlow((s) => s.gone);
   const error = useFlow((s) => s.error);
-  const hasSelection = useFlow((s) => !!s.selection && s.selection.kind !== 'bundle');
+  const hasSelection = useFlow((s) => !!s.selection);
   const showAll = useFlow((s) => s.showAll);
   const canEdit = useCanEdit();
   const canvas = useRef<CanvasApi | null>(null);
@@ -167,6 +207,7 @@ function GraphView() {
           <Button size="sm" icon={<LayoutGrid size={15} />} disabled={!full.nodes.length} onClick={() => void runAutoLayout()}>
             Auto layout
           </Button>
+          {canEdit && <GridControl snap={full.snapToGrid} size={full.gridSize} />}
           <IconButton label="Fit to screen" size="sm" onClick={() => canvas.current?.fit()}>
             <Maximize2 size={15} />
           </IconButton>
