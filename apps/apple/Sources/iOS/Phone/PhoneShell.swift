@@ -393,12 +393,21 @@ struct PhoneSectionScreen: View {
                 }) { shell.route = .section(s.id) }
             }
             ForEach(pages, id: \.id) { page in
-                drillRow(p, page.title.isEmpty ? "Untitled" : page.title, leading: {
-                    if let icon = page.icon, !icon.isEmpty { Text(icon).font(.system(size: 15)) }
-                    else { Icon(page.locked ? "lock" : "file-text", 15, p.textMuted.color) }
-                }, trailing: {
-                    Text(Due.ago(page.updatedAt)).font(.web(12.5)).foregroundStyle(p.textMuted.color)
-                }) { shell.open(page: page.id) }
+                // Swipe left: a red Delete button (a long swipe deletes at once), the page to the Trash with an Undo in the toast,
+                // as the page menu's "Delete page" does. These rows are buttons in a ScrollView (not a List), so the swipe is SwipeRow's.
+                SwipeRow(
+                    right: nil,
+                    left: .init(label: "Delete", icon: "trash", destructive: true) { shell.delete(.page, page.id, session) },
+                    disabled: page.locked || (!session.preview && !session.canEditTree) || shell.bulk.active
+                ) {
+                    drillRow(p, page.title.isEmpty ? "Untitled" : page.title, leading: {
+                        if let icon = page.icon, !icon.isEmpty { Text(icon).font(.system(size: 15)) }
+                        else { Icon(page.locked ? "lock" : "file-text", 15, p.textMuted.color) }
+                    }, trailing: {
+                        Text(Due.ago(page.updatedAt)).font(.web(12.5)).foregroundStyle(p.textMuted.color)
+                    }) { shell.open(page: page.id) }
+                    .accessibilityIdentifier("page-row:\(page.id)")
+                }
             }
             if pages.isEmpty {
                 Text("No pages in this section yet.").font(.web(15)).foregroundStyle(p.textMuted.color).padding(.top, 2)

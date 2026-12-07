@@ -300,11 +300,13 @@ struct PageRowView: View {
 
     var body: some View {
         #if os(iOS)
-        // On a phone: swipe left on a page to move it to the Trash (an Undo in the toast), as the menu's "Delete page" does.
+        // iPhone (the drawer) and iPad (the sidebar): swipe left on a page for a red Delete button (a long swipe deletes at once); it
+        // moves the page to the Trash with an Undo in the toast, as the menu's "Delete page" does. In the look preview the shell
+        // says it isn't there (no server), so the swipe itself can be tested.
         SwipeRow(
             right: nil,
-            left: .init(label: "Delete", icon: "trash") { shell.delete(.page, page.id, session) },
-            disabled: !phone || page.locked || session.preview || !session.canEditTree || shell.bulk.active
+            left: .init(label: "Delete", icon: "trash", destructive: true) { shell.delete(.page, page.id, session) },
+            disabled: page.locked || (!session.preview && !session.canEditTree) || shell.bulk.active || shell.renaming == "page:\(page.id)"
         ) { rowBody }
         #else
         rowBody

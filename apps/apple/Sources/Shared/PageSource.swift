@@ -63,8 +63,14 @@ struct PageSnapshot {
     /// True when the page has nothing on it: no text, task, ink, or non-text content (image, table, file...). An empty box the
     /// person has just made still counts as empty; an old single-column page keeps its content in `default`, not in `info.boxes`,
     /// so the box list alone is not a test.
-    var isBlank: Bool {
-        guard info.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, info.taskIds.isEmpty, !info.hasInk else { return false }
+    ///
+    /// `typed`: what the box editors hold now (`BoxFill`), box id (`default` for the single-column fragment) → has content. The
+    /// stored `info` is the page as last read and does not see local typing; a box in here is judged by its editor instead.
+    /// Boxes not on the page any more are ignored (a deleted box's editor said nothing about the page).
+    var isBlank: Bool { isBlank(typed: [:]) }
+
+    func isBlank(typed: [String: Bool]) -> Bool {
+        guard info.taskIds.isEmpty, !info.hasInk else { return false }
         func plain(_ n: ContentNode) -> Bool {
             switch n.kind {
             case .paragraph, .text, .hardBreak:
@@ -72,7 +78,18 @@ struct PageSnapshot {
             default: return false
             }
         }
-        return info.content.allSatisfy { $0.nodes.allSatisfy(plain) }
+        // The boxes on the page now (a box made a moment ago may have no content fragment yet), and the single-column fragment.
+        var onPage = Set(info.boxes.map(\.id))
+        for fragment in info.content { onPage.insert(fragment.boxId ?? "default") }
+        if info.kind == .document { onPage.insert("default") }
+        let judged = typed.filter { onPage.contains($0.key) }
+        if judged.values.contains(true) { return false }
+        let judgedByEditor = !judged.isEmpty
+        for fragment in info.content where judged[fragment.boxId ?? "default"] == nil {
+            if !fragment.nodes.allSatisfy(plain) { return false }
+        }
+        // The stored searchable text is a test only while no box is judged by its editor (it may hold text since deleted).
+        return judgedByEditor || info.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     /// The page as Markdown, from the core (the Mac preview shows this).
@@ -157,6 +174,9 @@ final class LivePageModel: PageSource {
     private(set) var tasksRevision = 0
     @ObservationIgnored var onRemoteChange: (() -> Void)?
     @ObservationIgnored var onSynced: (() -> Void)?
+    /// What the box editors hold now, ahead of `info`: local typing goes into the page without coming back as a change, so
+    /// `info` is the page as last read (on open, a box call, a remote change, a sync). Cleared whenever the page is read whole again.
+    @ObservationIgnored let fill = BoxFill()
 
     init(pageId: String, title: String, session: SessionModel) {
         self.pageId = pageId
@@ -254,6 +274,7 @@ final class LivePageModel: PageSource {
             DispatchQueue.main.async {
                 guard let self, !self.isClosed, self.live === live else { return }
                 self.info = page
+                self.fill.reset()
                 self.onRemoteChange?()
             }
         }
@@ -301,7 +322,10 @@ final class LivePageModel: PageSource {
             attempts = 0
             wasSynced = true
             state = .live
-            if let live { info = live.info() }
+            if let live {
+                info = live.info()
+                fill.reset()
+            }
             startPresence()
             onSynced?()
             session?.refreshPending()
@@ -369,6 +393,7 @@ final class LivePageModel: PageSource {
     fileprivate func changed(_ page: PageInfo, generation gen: Int) {
         guard gen == generation, !isClosed else { return }
         info = page
+        fill.reset()
         if state == .connecting { state = .live }
         onRemoteChange?()
     }
@@ -391,6 +416,7 @@ extension LivePageModel {
             case let .success((before, info)):
                 if let self, !self.isClosed, self.live === live {
                     self.info = info
+                    self.fill.reset()
                     self.onRemoteChange?()
                 }
                 done(.success(before))

@@ -527,7 +527,22 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         contentSize = CGSize(width: size.width * zoomScale, height: size.height * zoomScale)
         layoutHeader()
         applySelection()
+        contentMaxY = maxY
+        reportContentBottom()
     }
+
+    /// The bottom of the boxes (and "Add a text box") in the surface, from the last layout.
+    private var contentMaxY: CGFloat = 0
+
+    /// Tell the template picker where the content ends on screen (zoom and scroll applied), so it sits below it (`TemplateSpot`).
+    /// After the current SwiftUI update: this runs inside `updateUIView` too.
+    private func reportContentBottom() {
+        guard let id = shownID else { return }
+        let bottom = contentMaxY * zoomScale - contentOffset.y
+        DispatchQueue.main.async { TemplateSpot.shared.set(pageId: id, bottom: bottom) }
+    }
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) { reportContentBottom() }
 
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { surface }
 
