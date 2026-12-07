@@ -235,3 +235,7 @@
 .flow-grid-sizes { display: flex; align-items: center; gap: 4px; font-size: var(--text-xs); color: var(--text-muted); }
 .flow-grid-size { padding: 3px 9px; border: 1px solid var(--border-strong); border-radius: var(--radius); background: transparent; color: var(--text); font-size: var(--text-xs); cursor: pointer; }
 .flow-grid-size.is-on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); }
+
+/* -- Edge label with no free place: a dot, the text in a tooltip -- */
+.flow-label-dot { position: absolute; width: 10px; height: 10px; padding: 0; border-radius: 50%; border: 2px solid var(--bg-elevated); background: var(--edge-color, var(--text-muted)); cursor: pointer; pointer-events: all; z-index: 2; }
+.flow-label-tip { position: fixed; transform: translate(-50%, calc(-100% - 8px)); z-index: 10000; max-width: 360px; padding: 4px 8px; border-radius: var(--radius); background: var(--bg-elevated); color: var(--text); border: 1px solid var(--border-strong); box-shadow: var(--shadow); font-size: var(--text-xs); white-space: pre-line; pointer-events: none; }

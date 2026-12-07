@@ -160,6 +160,9 @@ test('Flow: grouped overview, regroup by dragging, selection, filters, editing a
   await page.getByRole('button', { name: 'Show all connections' }).click();
   await page.waitForTimeout(600);
   await shot(page, '10-floating-edges');
+  // Every label has its own free spot (or a dot): none sits on a card.
+  await page.waitForTimeout(400);
+  await shot(page, '12-label-placement');
   await page.getByRole('button', { name: 'Overview' }).click();
 
   // Cards fit their text (a long title wraps to two lines); a selected card shows resize handles.

@@ -8,6 +8,7 @@ import type { FlowEdge } from '../../../shared/flow.ts';
 import { edgeTypeName } from '../meta.ts';
 import { NODE_H, NODE_W } from '../layout.ts';
 import { select } from '../store.ts';
+import { LabelDot, truncateLabel, useLabelSpots } from '../labelPlacement.tsx';
 
 export type EdgeMode = 'normal' | 'selected' | 'dim' | 'out' | 'in';
 export type RelData = { edge: FlowEdge; offset: number; flip: 1 | -1; mode: EdgeMode; color: string; quiet?: boolean };
@@ -45,6 +46,7 @@ function borderPoint(r: Rect, to: { x: number; y: number }): { x: number; y: num
 }
 
 function RelEdgeImpl({ id, source, target, sourceX, sourceY, targetX, targetY, markerEnd, data }: EdgeProps<RelEdgeType>) {
+  const spot = useLabelSpots((st) => st.spots[id]);
   const sNode = useInternalNode(source);
   const tNode = useInternalNode(target);
   if (!data) return null;
@@ -100,18 +102,23 @@ function RelEdgeImpl({ id, source, target, sourceX, sourceY, targetX, targetY, m
         className={`flow-edge-path is-${mode} ${planned ? 'is-planned' : ''} ${deprecated ? 'is-deprecated' : ''}`}
         style={{ stroke: color }}
       />
-      {!quiet && (
+      {!quiet && spot?.dot && (
+        <EdgeLabelRenderer>
+          <LabelDot x={spot.x} y={spot.y} text={text} color={color} onClick={() => select({ kind: 'edge', id: edge.id })} />
+        </EdgeLabelRenderer>
+      )}
+      {!quiet && !spot?.dot && (
       <EdgeLabelRenderer>
         <button
           type="button"
           className={`flow-edge-label nodrag nopan is-${mode} ${deprecated ? 'is-deprecated' : ''}`}
-          style={{ transform: `translate(-50%, -50%) translate(${lx}px, ${ly}px)`, ['--edge-color' as string]: color }}
+          style={{ transform: `translate(-50%, -50%) translate(${spot?.x ?? lx}px, ${spot?.y ?? ly}px)`, ['--edge-color' as string]: color }}
           onClick={() => select({ kind: 'edge', id: edge.id })}
           data-testid="flow-edge-label"
-          title={edgeTypeName(edge.type, edge.customType)}
+          title={`${text} (${edgeTypeName(edge.type, edge.customType)})`}
         >
           <i />
-          {text}
+          {truncateLabel(text)}
         </button>
       </EdgeLabelRenderer>
       )}

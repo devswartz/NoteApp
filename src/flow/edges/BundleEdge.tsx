@@ -4,18 +4,25 @@
 import { memo } from 'react';
 import { BaseEdge, EdgeLabelRenderer, getBezierPath, type Edge, type EdgeProps } from '@xyflow/react';
 import { select } from '../store.ts';
+import { LabelDot, useLabelSpots } from '../labelPlacement.tsx';
 
 export type BundleData = { key: string; count: number; summary: string; dim: boolean };
 export type BundleEdgeType = Edge<BundleData, 'bundle'>;
 
 function BundleEdgeImpl({ id, sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition, markerEnd, data }: EdgeProps<BundleEdgeType>) {
+  const spot = useLabelSpots((st) => st.spots[id]);
   if (!data) return null;
-  const [path, lx, ly] = getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition });
+  const [path, mx, my] = getBezierPath({ sourceX, sourceY, targetX, targetY, sourcePosition, targetPosition });
+  const lx = spot?.x ?? mx;
+  const ly = spot?.y ?? my;
   const width = 2 + Math.min(5, data.count * 0.45);
   return (
     <>
       <BaseEdge id={id} path={path} markerEnd={markerEnd} interactionWidth={24} className={`flow-bundle-path ${data.dim ? 'is-dim' : ''}`} style={{ strokeWidth: width }} />
       <EdgeLabelRenderer>
+        {spot?.dot ? (
+          <LabelDot x={lx} y={ly} text={`${data.count} relationships\n${data.summary}`} onClick={() => select({ kind: 'bundle', id: data.key })} />
+        ) : (
         <button
           type="button"
           className={`flow-bundle-chip nodrag nopan ${data.dim ? 'is-dim' : ''}`}
@@ -30,6 +37,7 @@ function BundleEdgeImpl({ id, sourceX, sourceY, targetX, targetY, sourcePosition
         >
           {data.count}
         </button>
+        )}
       </EdgeLabelRenderer>
     </>
   );

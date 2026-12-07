@@ -9,6 +9,7 @@ import {
   ReactFlowProvider,
   applyNodeChanges,
   useReactFlow,
+  useStore as useRfStore,
   type Connection,
   type NodeChange,
 } from '@xyflow/react';
@@ -23,6 +24,7 @@ import { BundleEdge, type BundleEdgeType } from './edges/BundleEdge.tsx';
 import type { FlowEdge } from '../../shared/flow.ts';
 import { EDGE_COLOR, GROUP_COLORS, IN_COLOR, NODE_COLOR, OUT_COLOR } from './meta.ts';
 import { NODE_H, NODE_W, sizesOf } from './layout.ts';
+import { planLabels, setSpots, truncateLabel, type LabelReq } from './labelPlacement.tsx';
 import { addEdge, dropNodes, select, useFlow, visibleIds } from './store.ts';
 import { flowGroupLabel } from '../../shared/flow.ts';
 
@@ -244,8 +246,8 @@ function Inner({ apiRef, canEdit }: { apiRef: React.MutableRefObject<CanvasApi |
       const targets = new Set(list.map((e) => e.targetId));
       const ga = groupOf.get(list[0]!.sourceId);
       const gb = groupOf.get(list[0]!.targetId);
-      const source = sources.size === 1 || !ga ? list[0]!.sourceId : port(ga, 'out');
-      const target = targets.size === 1 || !gb ? list[0]!.targetId : port(gb, 'in');
+      const source = sources.size === 1 || !ga || !bbox.has(ga) ? list[0]!.sourceId : port(ga, 'out');
+      const target = targets.size === 1 || !gb || !bbox.has(gb) ? list[0]!.targetId : port(gb, 'in');
       const summary = list
         .map((e) => `${nameById.get(e.sourceId)} → ${nameById.get(e.targetId)}${e.label ? ` (${e.label})` : ''}`)
         .join('\n');
@@ -272,6 +274,39 @@ function Inner({ apiRef, canEdit }: { apiRef: React.MutableRefObject<CanvasApi |
       });
     });
   }, [derived.nodes]);
+  // Label placement: re-plan (throttled) when cards move, edges change or the view zooms.
+  const zoom = useRfStore((st) => Math.round(st.transform[2] * 50) / 50);
+  const planTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  useEffect(() => {
+    if (planTimer.current) clearTimeout(planTimer.current);
+    planTimer.current = setTimeout(() => {
+      const root = wrap.current;
+      if (!root) return;
+      const reqs: LabelReq[] = [];
+      for (const e of derived.edges) {
+        if (e.type === 'bundle') reqs.push({ id: e.id, chars: 0 });
+        else if (e.type === 'rel' && !e.data!.quiet) reqs.push({ id: e.id, chars: truncateLabel(e.data!.edge.label || e.data!.edge.type).length, first: e.selected });
+      }
+      const paths = new Map<string, SVGGeometryElement>();
+      root.querySelectorAll<SVGGElement>('.react-flow__edge').forEach((g) => {
+        const p = g.querySelector<SVGGeometryElement>('path.react-flow__edge-path');
+        if (g.dataset.id && p) paths.set(g.dataset.id, p);
+      });
+      const cards = rf
+        .getNodes()
+        .filter((n) => n.type === 'card' && !n.hidden)
+        .map((n) => {
+          const i = rf.getInternalNode(n.id);
+          const p = i?.internals.positionAbsolute ?? n.position;
+          return { x0: p.x, y0: p.y, x1: p.x + (i?.measured.width ?? NODE_W), y1: p.y + (i?.measured.height ?? NODE_H) };
+        });
+      setSpots(planLabels(reqs, paths, cards, rf.getZoom()));
+    }, 90);
+    return () => {
+      if (planTimer.current) clearTimeout(planTimer.current);
+    };
+  }, [derived.edges, nodes, zoom, rf]);
+
   const onNodesChange = (changes: NodeChange<AnyNode>[]) => setNodes((ns) => applyNodeChanges(changes, ns));
 
   const onConnect = (c: Connection) => {
