@@ -1,25 +1,245 @@
-// Notebook share dialog: shared with the whole workspace, or private to its
-// creator plus chosen people. Open it from anywhere with openShareDialog(id);
-// <ShareDialogHost /> is mounted once in App.tsx. Owner: Collaboration & Access.
+// Notebook share dialog. Open it from anywhere with openShareDialog(id); <ShareDialogHost /> is mounted once
+// in App.tsx. Owner: Collaboration & Access.
+//
+// Unified workspaces (servers whose /api/health lists 'unified'): who can open the notebook is a list of grants
+// (people, Teams, "Everyone in <workspace>"; View / Edit / Manage), GET/PUT /notebooks/:id/grants, Manage only.
+// A new notebook is private to its creator and this dialog opens right after creating it (decision 1), prefilled
+// with the last audience used in that workspace (kept per device under LAST_SHARE_KEY).
+// Older servers (unified === false, or not known yet): the previous dialog (shared with the workspace, or private
+// plus chosen people via /notebooks/:id/shares).
 import { useEffect, useMemo, useState } from 'react';
 import { Globe, Lock, Search } from 'lucide-react';
 import { create } from 'zustand';
-import { api, get, patch } from '../../api.ts';
-import { errorToast, loadTree, toast, useStore } from '../../store.ts';
-import { Avatar, Modal } from '../ui.tsx';
-import type { Visibility } from '../../../shared/types.ts';
+import { ApiError, api, get, patch, unifiedApi } from '../../api.ts';
+import { errorToast, loadTree, loadUnifiedTree, toast, useStore, useUnified } from '../../store.ts';
+import { st } from '../../store/state.ts';
+import { platform } from '../../platform/index.ts';
+import { Avatar, Button, Dialog, Modal } from '../ui.tsx';
+import { GrantsEditor, grantKey, sameGrants } from './GrantsEditor.tsx';
+import { NotebookAccessHost } from './NotebookAccess.tsx';
+export { openNotebookAccess, type NotebookAccessTarget } from './NotebookAccess.tsx';
+import type { Member, NotebookGrant, NotebookGrants, Team, Visibility } from '../../../shared/types.ts';
 import './sharing.css';
 
-const useShare = create<{ notebookId: string | null }>(() => ({ notebookId: null }));
-export const openShareDialog = (notebookId: string) => useShare.setState({ notebookId });
-const close = () => useShare.setState({ notebookId: null });
+interface ShareState {
+  notebookId: string | null;
+  /** Just created: say so, prefill the last audience, "Keep private" instead of Cancel. */
+  fresh: boolean;
+  /** Name to show before the trees know the notebook (a fresh one). */
+  name?: string;
+}
+const useShare = create<ShareState>(() => ({ notebookId: null, fresh: false }));
+export const openShareDialog = (notebookId: string, o: { fresh?: boolean; name?: string } = {}) =>
+  useShare.setState({ notebookId, fresh: !!o.fresh, name: o.name });
+const close = () => useShare.setState({ notebookId: null, fresh: false, name: undefined });
 
+/** The notebook Share dialog and the admins' notebook access dialog (NotebookAccess.tsx). */
 export function ShareDialogHost() {
-  const notebookId = useShare((s) => s.notebookId);
-  return notebookId ? <ShareDialog key={notebookId} notebookId={notebookId} /> : null;
+  const { notebookId, fresh, name } = useShare();
+  const unified = useUnified((s) => s.unified);
+  return (
+    <>
+      {notebookId &&
+        (unified ? (
+          <GrantsShareDialog key={notebookId} notebookId={notebookId} fresh={fresh} fallbackName={name} />
+        ) : (
+          <LegacyShareDialog key={notebookId} notebookId={notebookId} />
+        ))}
+      <NotebookAccessHost />
+    </>
+  );
 }
 
-function ShareDialog({ notebookId }: { notebookId: string }) {
+// ───────────── Last audience per workspace (device) ─────────────
+
+/** platform.kv: { [workspaceId]: NotebookGrant[] } — what the user last shared a notebook with (besides themselves). */
+export const LAST_SHARE_KEY = 'noteapp.lastNotebookShare';
+
+function lastShares(): Record<string, NotebookGrant[]> {
+  try {
+    const v = JSON.parse(platform.kv.get(LAST_SHARE_KEY) ?? '{}');
+    return v && typeof v === 'object' && !Array.isArray(v) ? (v as Record<string, NotebookGrant[]>) : {};
+  } catch {
+    return {};
+  }
+}
+
+function rememberShare(workspaceId: string, grants: NotebookGrant[], meId: string) {
+  const all = lastShares();
+  all[workspaceId] = grants
+    .filter((g) => !(g.principalKind === 'user' && g.principalId === meId))
+    .map(({ principalKind, principalId, role, name }) => ({ principalKind, principalId, role, name }));
+  platform.kv.set(LAST_SHARE_KEY, JSON.stringify(all));
+}
+
+// ───────────── Grants dialog ─────────────
+
+function useNotebookName(notebookId: string, fallback?: string) {
+  const local = useStore((s) => s.tree.notebooks.find((n) => n.id === notebookId)?.name);
+  const unified = useUnified((s) => {
+    for (const w of s.tree?.workspaces ?? []) {
+      const n = w.notebooks.find((x) => x.id === notebookId);
+      if (n) return n.name;
+    }
+    return undefined;
+  });
+  return local ?? unified ?? fallback ?? 'Notebook';
+}
+
+/** Members and Teams of a workspace: the store's when it is the open workspace, else fetched. */
+async function loadPeople(workspaceId: string): Promise<{ members: Member[]; teams: Team[] }> {
+  const s = st();
+  const current = s.wsId === workspaceId && s.members.length > 0;
+  const [members, teams] = await Promise.all([
+    current ? s.members : get<{ members: Member[] }>(`/workspaces/${workspaceId}/members`).then((r) => r.members),
+    s.wsId === workspaceId && s.teams.length ? s.teams : unifiedApi.teams(workspaceId).catch(() => [] as Team[]),
+  ]);
+  return { members, teams };
+}
+
+function describe(grants: NotebookGrant[], meId: string, wsName: string): string {
+  const people = grants.filter((g) => g.principalKind === 'user' && g.principalId !== meId).length;
+  const teams = grants.filter((g) => g.principalKind === 'team').length;
+  const everyone = grants.some((g) => g.principalKind === 'workspace');
+  const parts = [
+    people && `${people} ${people === 1 ? 'person' : 'people'}`,
+    teams && `${teams} ${teams === 1 ? 'Team' : 'Teams'}`,
+    everyone && `everyone in ${wsName}`,
+  ].filter(Boolean) as string[];
+  if (!parts.length) return 'only you';
+  return parts.length === 1 ? parts[0] : `${parts.slice(0, -1).join(', ')} and ${parts[parts.length - 1]}`;
+}
+
+function GrantsShareDialog({ notebookId, fresh, fallbackName }: { notebookId: string; fresh: boolean; fallbackName?: string }) {
+  const me = useStore((s) => s.user!);
+  const name = useNotebookName(notebookId, fallbackName);
+  const [loaded, setLoaded] = useState<{ nb: NotebookGrants; members: Member[]; teams: Team[] } | null>(null);
+  const [draft, setDraft] = useState<NotebookGrant[]>([]);
+  const [prefilled, setPrefilled] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  const wsName = useStore((s) => s.workspaces.find((w) => w.id === loaded?.nb.workspaceId)?.name) ?? 'the workspace';
+
+  useEffect(() => {
+    let alive = true;
+    (async () => {
+      const nb = await unifiedApi.grants(notebookId);
+      const people = await loadPeople(nb.workspaceId);
+      if (!alive) return;
+      let start = nb.grants;
+      if (fresh) {
+        // Prefill with the last audience used in this workspace (people and Teams that still exist).
+        const userIds = new Set(people.members.map((m) => m.id));
+        const teamIds = new Set(people.teams.map((t) => t.id));
+        const have = new Set(start.map(grantKey));
+        const extra = (lastShares()[nb.workspaceId] ?? []).filter(
+          (g) =>
+            !have.has(grantKey(g)) &&
+            ((g.principalKind === 'user' && userIds.has(g.principalId) && g.principalId !== me.id) ||
+              (g.principalKind === 'team' && teamIds.has(g.principalId)) ||
+              (g.principalKind === 'workspace' && g.principalId === nb.workspaceId)) &&
+            ['view', 'edit', 'manage'].includes(g.role),
+        );
+        if (extra.length) {
+          start = [...start, ...extra];
+          setPrefilled(true);
+        }
+      }
+      setLoaded({ nb, ...people });
+      setDraft(start);
+    })().catch((e) => {
+      if (!alive) return;
+      errorToast(e);
+      close();
+    });
+    return () => {
+      alive = false;
+    };
+  }, [notebookId, fresh, me.id]);
+
+  const changed = useMemo(() => !!loaded && !sameGrants(loaded.nb.grants, draft), [loaded, draft]);
+
+  const save = async () => {
+    if (!loaded) return;
+    if (!changed) return close();
+    setBusy(true);
+    setError(null);
+    try {
+      const r = await unifiedApi.putGrants(notebookId, draft);
+      rememberShare(r.workspaceId, r.grants, me.id);
+      toast(`${name} is open to ${describe(r.grants, me.id, wsName)}`);
+      close();
+      if (st().wsId === r.workspaceId) void loadTree().catch(() => {});
+      if (useUnified.getState().treeLoaded) void loadUnifiedTree().catch(() => {});
+    } catch (e) {
+      if (e instanceof ApiError && e.status === 400) setError(e.message);
+      else errorToast(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <Dialog
+      open
+      onClose={close}
+      title={`Share “${name}”`}
+      size="md"
+      description={
+        fresh ? (
+          <>
+            <Lock size={12} aria-hidden /> New notebooks are private to you. Share it now, or later from the notebook’s menu.
+          </>
+        ) : loaded ? (
+          <>In {wsName}. Only the people, Teams and everyone listed here can open it.</>
+        ) : undefined
+      }
+      footer={
+        <>
+          <Button variant="ghost" onClick={close}>
+            {fresh ? 'Keep private' : 'Cancel'}
+          </Button>
+          <Button variant="primary" onClick={() => void save()} disabled={!loaded} loading={busy}>
+            {changed ? (fresh ? 'Share' : 'Save') : 'Done'}
+          </Button>
+        </>
+      }
+    >
+      <div className="share-grants">
+        {!loaded ? (
+          <p className="muted small">Loading…</p>
+        ) : (
+          <>
+            {prefilled && <p className="muted small share-prefill">Suggested from the last notebook you shared in {wsName}. Remove anyone you don’t want.</p>}
+            <GrantsEditor
+              grants={draft}
+              onChange={(g) => {
+                setDraft(g);
+                setError(null);
+              }}
+              members={loaded.members}
+              teams={loaded.teams}
+              workspaceId={loaded.nb.workspaceId}
+              workspaceName={wsName}
+              meId={me.id}
+              createdBy={loaded.nb.createdBy}
+              disabled={busy}
+            />
+            {error && (
+              <p className="share-error" role="alert">
+                {error}
+              </p>
+            )}
+          </>
+        )}
+      </div>
+    </Dialog>
+  );
+}
+
+// ───────────── Older servers ─────────────
+
+function LegacyShareDialog({ notebookId }: { notebookId: string }) {
   const me = useStore((s) => s.user!);
   const nb = useStore((s) => s.tree.notebooks.find((n) => n.id === notebookId));
   const members = useStore((s) => s.members);

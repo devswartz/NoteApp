@@ -1,0 +1,50 @@
+/* Notebook Share dialog (GrantsEditor), notebook access for admins (NotebookAccess), new-notebook workspace pick.
+   Unified workspaces, chunk C. Owner: Collaboration & Access. */
+.share-grants { display: grid; gap: var(--space-2); }
+.share-prefill { margin: 0; }
+.share-error { margin: var(--space-1) 0 0; padding: 8px 10px; border-radius: 8px; background: var(--danger-soft, rgba(220, 38, 38, 0.1)); color: var(--danger, #b91c1c); font-size: var(--text-sm); }
+
+.grants { display: grid; gap: var(--space-2); }
+.grants-add { display: flex; flex-wrap: wrap; gap: var(--space-2); }
+.grants-search { position: relative; flex: 1 1 200px; min-width: 0; display: flex; align-items: center; }
+.grants-search > svg { position: absolute; left: 10px; pointer-events: none; }
+.grants-search .input { width: 100%; padding-left: 32px; }
+.grants-role { width: auto; flex: none; min-width: 92px; }
+.grants-suggestions { flex-basis: 100%; display: grid; gap: 2px; padding: 4px; border: 1px solid var(--border); border-radius: 10px; background: var(--bg-elevated); max-height: 240px; overflow: auto; }
+.grants-suggestion { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 40px; padding: 4px 8px; border: 0; border-radius: 8px; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.grants-suggestion.is-active, .grants-suggestion:hover { background: var(--bg-hover, rgba(127, 127, 127, 0.1)); }
+.grants-sub { display: block; line-height: 1.3; }
+.grants-empty { padding: 8px; }
+
+.grants-list { list-style: none; margin: var(--space-1) 0 0; padding: 0; display: grid; gap: 2px; max-height: min(360px, 45vh); overflow: auto; }
+.grants-row { display: flex; align-items: center; gap: 10px; min-height: 48px; padding: 4px 4px 4px 2px; border-radius: 8px; }
+.grants-row:hover { background: var(--bg-hover, rgba(127, 127, 127, 0.06)); }
+.grants-who { min-width: 0; line-height: 1.3; }
+.grants-icon { width: 30px; height: 30px; flex: none; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: var(--bg-hover, rgba(127, 127, 127, 0.14)); color: var(--text-2); }
+.grants-team-icon { border-radius: 8px; color: #fff; }
+.grants-everyone { margin-top: 4px; border-top: 1px solid var(--border); border-radius: 0 0 8px 8px; padding-top: 8px; }
+.grants-everyone.is-on .grants-icon { background: var(--accent-soft); color: var(--accent); }
+.grants-remove { flex: none; width: 30px; height: 30px; }
+.grants-remove-spacer { flex: none; width: 30px; }
+
+/* Phones: bigger touch targets; the role select sits under the search box when it doesn't fit. */
+@media (max-width: 760px), (pointer: coarse) {
+  .grants-search .input, .grants-role { height: 40px; }
+  .grants-remove, .grants-remove-spacer { width: 36px; height: 36px; }
+  .grants-list { max-height: 42vh; }
+  .grants-row .grants-role { min-width: 84px; }
+}
+
+/* Admins and notebooks they have no grant on: names and owner only (decision 3). */
+.nb-access-head { display: flex; align-items: center; gap: 10px; }
+.nb-access-dot { width: 14px; height: 14px; border-radius: 4px; flex: none; }
+.nb-access-owner { display: flex; align-items: center; gap: 10px; padding: 10px; border: 1px solid var(--border); border-radius: 10px; margin-top: var(--space-3); }
+.nb-access-note { margin: var(--space-3) 0 0; color: var(--text-2); }
+.nb-access-takeover { margin-top: var(--space-3); padding: 10px; border-radius: 10px; background: var(--bg-hover, rgba(127, 127, 127, 0.08)); display: grid; gap: var(--space-2); }
+
+/* New notebook: which workspace it goes to. */
+.nb-new-ws { display: grid; gap: var(--space-1_5); }
+.nb-new-ws select { width: 100%; }
+
+/* Page share dialog: who else gets the page through its notebook. */
+.page-share-notebook { margin: var(--space-3) 0 0; }
