@@ -202,9 +202,10 @@ function GraphView() {
             className={showAll ? 'is-on' : ''}
             disabled={!full.edges.length}
             onClick={toggleShowAll}
-            title={showAll ? 'Back to the overview: links between groups drawn as one line each' : 'Draw every relationship with its label'}
+            data-testid="flow-show-all"
+            title={showAll ? 'On: every relationship shows its label. Click to show labels only on hover again' : 'Show every relationship with its label (stays on until you turn it off)'}
           >
-            {showAll ? 'Overview' : 'Show all connections'}
+            Show all connections
           </Button>
           <Button size="sm" icon={<LayoutGrid size={15} />} disabled={!full.nodes.length} onClick={() => void runAutoLayout()}>
             Auto layout

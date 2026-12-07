@@ -9,7 +9,6 @@ import {
   ReactFlowProvider,
   applyNodeChanges,
   useReactFlow,
-  useStore as useRfStore,
   type Connection,
   type NodeChange,
 } from '@xyflow/react';
@@ -166,8 +165,8 @@ function Inner({ apiRef, canEdit }: { apiRef: React.MutableRefObject<CanvasApi |
       });
     });
   }, [derived.nodes]);
-  // Label placement: re-plan (throttled) when cards move, edges change or the view zooms.
-  const zoom = useRfStore((st) => Math.round(st.transform[2] * 50) / 50);
+  // Label placement: re-plan (throttled) when cards move or edges change. Labels scale with the view, so zooming
+  // doesn't change where they fit.
   const planTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => {
     if (planTimer.current) clearTimeout(planTimer.current);
@@ -176,7 +175,7 @@ function Inner({ apiRef, canEdit }: { apiRef: React.MutableRefObject<CanvasApi |
       if (!root) return;
       const reqs: LabelReq[] = [];
       for (const e of derived.edges) {
-        if (!e.data!.quiet) reqs.push({ id: e.id, chars: truncateLabel(e.data!.edge.label || e.data!.edge.type).length, first: e.selected });
+        if (!e.data!.quiet) reqs.push({ id: e.id, chars: truncateLabel(e.data!.edge.label || e.data!.edge.type).length, first: e.selected, force: showAll });
       }
       const paths = new Map<string, SVGGeometryElement>();
       root.querySelectorAll<SVGGElement>('.react-flow__edge').forEach((g) => {
@@ -191,12 +190,12 @@ function Inner({ apiRef, canEdit }: { apiRef: React.MutableRefObject<CanvasApi |
           const p = i?.internals.positionAbsolute ?? n.position;
           return { x0: p.x, y0: p.y, x1: p.x + (i?.measured.width ?? NODE_W), y1: p.y + (i?.measured.height ?? NODE_H) };
         });
-      setSpots(planLabels(reqs, paths, cards, rf.getZoom()));
+      setSpots(planLabels(reqs, paths, cards));
     }, 90);
     return () => {
       if (planTimer.current) clearTimeout(planTimer.current);
     };
-  }, [derived.edges, nodes, zoom, rf]);
+  }, [derived.edges, nodes, rf, showAll]);
 
   const onNodesChange = (changes: NodeChange<AnyNode>[]) =>
     setNodes((ns) => applyNodeChanges(snap ? snapResizeChanges(changes, ns, grid) : changes, ns));

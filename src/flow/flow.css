@@ -64,6 +64,8 @@
 .flow-chip:focus-visible { outline: none; box-shadow: var(--focus-ring); }
 .flow-chip i { width: 8px; height: 8px; border-radius: 50%; flex: none; }
 .flow-chip i.is-line { width: 12px; height: 3px; border-radius: 2px; }
+/* Toggle buttons in the graph bar (Show all connections, Grid, History) look pressed while on. */
+.flow-bar-actions .btn.is-on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
 .flow-chip.is-on { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 600; }
 .flow-chip.is-clear { border-style: dashed; color: var(--text-muted); }
 

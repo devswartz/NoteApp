@@ -120,7 +120,7 @@ test('Flow: overview, moving cards, selection, filters, editing, circle arrangem
   await expect(page.getByTestId('flow-node')).toHaveCount(demo.nodes.filter((n) => n.status === 'planned').length);
   await page.getByRole('button', { name: 'Clear filters' }).click();
   await expect(page.getByTestId('flow-node')).toHaveCount(N);
-  await page.getByRole('button', { name: 'Overview' }).click();
+  await page.getByRole('button', { name: 'Show all connections' }).click();
   await expect(labels).toHaveCount(0);
 
   // Add a node through the UI.
@@ -153,7 +153,7 @@ test('Flow: overview, moving cards, selection, filters, editing, circle arrangem
   // Every label has its own free spot (or a dot): none sits on a card.
   await page.waitForTimeout(400);
   await shot(page, '12-label-placement');
-  await page.getByRole('button', { name: 'Overview' }).click();
+  await page.getByRole('button', { name: 'Show all connections' }).click();
 
   // Cards fit their text (a long title wraps to two lines); a selected card shows resize handles.
   await node(page, 'Notes, tasks & workspaces').click();

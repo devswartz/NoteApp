@@ -15,6 +15,7 @@ import type {
   FlowStatus,
 } from '../../shared/flow.ts';
 import * as api from './api.ts';
+import { platform } from '../platform/index.ts';
 import { placeMissing, sizesOf, snapResize, snapTo, type Positions, type Rect, type Sizes } from './layout.ts';
 
 /** A node or a relationship. */
@@ -42,7 +43,7 @@ interface FlowState {
   filters: Filters;
   /** Bumped when the view should re-fit (after an auto layout or the first placement). */
   fitTick: number;
-  /** Draw every relationship with its label instead of only on hover. */
+  /** Draw every relationship with its label instead of only on hover. A toggle, remembered per graph on this device. */
   showAll: boolean;
 }
 
@@ -63,6 +64,25 @@ export const useFlow = create<FlowState>(() => ({
 }));
 const set = useFlow.setState;
 const st = useFlow.getState;
+
+// ───────────── View preferences (per graph, on this device) ─────────────
+
+const prefKey = (gid: string, name: string) => `noteapp.flow.${name}.${gid}`;
+export function readPref(gid: string, name: string): string | null {
+  try {
+    return platform.kv.get(prefKey(gid, name));
+  } catch {
+    return null;
+  }
+}
+export function writePref(gid: string, name: string, value: string | null) {
+  try {
+    if (value === null) platform.kv.remove(prefKey(gid, name));
+    else platform.kv.set(prefKey(gid, name), value);
+  } catch {
+    // storage full or blocked: the preference just isn't remembered
+  }
+}
 
 const gridOf = (f: FlowGraphFull | null) => (f?.snapToGrid ? f.gridSize : 0);
 
@@ -136,7 +156,7 @@ export async function openGraph(gid: string) {
     autoPlaced.clear();
     set({ custom: {} });
     ownLayoutVersion = 0;
-    set({ full: null, gone: false, loading: true, error: null, positions: {}, selection: null, filters: noFilters });
+    set({ full: null, gone: false, loading: true, error: null, positions: {}, selection: null, filters: noFilters, showAll: readPref(gid, 'showAll') === '1' });
   }
   await refetch(gid);
 }
@@ -305,7 +325,13 @@ export async function runAutoLayout() {
 // ───────────── Selection and filters ─────────────
 
 export const select = (selection: Selection) => set({ selection });
-export const toggleShowAll = () => set({ showAll: !st().showAll });
+/** "Show all connections" on/off: stays as set until turned off, and is remembered for this graph. */
+export function toggleShowAll() {
+  const showAll = !st().showAll;
+  set({ showAll });
+  const gid = st().full?.graph.id;
+  if (gid) writePref(gid, 'showAll', showAll ? '1' : null);
+}
 export const setFilters = (filters: Filters) => set({ filters });
 
 export function visibleIds(full: FlowGraphFull, f: Filters) {
