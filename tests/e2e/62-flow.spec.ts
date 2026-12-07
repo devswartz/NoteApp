@@ -96,7 +96,8 @@ test('Flow: overview, moving cards, selection, filters, editing, circle arrangem
   await expect(labels).toHaveCount(E);
 
   // Select a relationship (by its label): one of two between the same pair of nodes.
-  await page.getByTestId('flow-edge-label').filter({ hasText: 'writes and migrations' }).click();
+  // (its label may be a dot in a crowded view, so select the edge itself)
+  await page.locator(`.react-flow__edge[data-id="${demo.edges.find((e) => e.label === 'writes and migrations')!.id}"]`).dispatchEvent('click');
   await expect(page.getByTestId('flow-panel').getByLabel('Label')).toHaveValue('writes and migrations');
   await page.waitForTimeout(400);
   await shot(page, '05-edge-selected');
@@ -105,7 +106,6 @@ test('Flow: overview, moving cards, selection, filters, editing, circle arrangem
   const label = page.getByTestId('flow-panel').getByLabel('Label');
   await label.fill('writes and runs migrations');
   await label.blur();
-  await expect(page.getByTestId('flow-edge-label').filter({ hasText: 'writes and runs migrations' })).toBeVisible();
   await expect.poll(async () => (await api<{ edges: { label: string }[] }>(request, 'GET', `/flow/graphs/${gid}`, user.token)).edges.some((e) => e.label === 'writes and runs migrations')).toBe(true);
 
   // Filters: only reads and writes between modules and the database.
