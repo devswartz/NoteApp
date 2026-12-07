@@ -51,6 +51,8 @@
 .flow-graph { flex: 1; min-height: 0; display: flex; flex-direction: column; }
 .flow-bar { flex: none; display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2) var(--space-4); border-bottom: 1px solid var(--border); flex-wrap: wrap; }
 .flow-title { margin: 0; font-size: var(--text-lg); font-weight: 600; letter-spacing: var(--tracking-tight); }
+.flow-titleblock { min-width: 0; max-width: 40ch; display: flex; flex-direction: column; }
+.flow-subtitle { margin: 0; color: var(--text-muted); font-size: var(--text-xs); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; white-space: pre-line; }
 .flow-count { color: var(--text-muted); font-size: var(--text-sm); margin-left: var(--space-2); }
 .flow-bar-actions { margin-left: auto; display: flex; align-items: center; gap: var(--space-2); flex-wrap: wrap; }
 
