@@ -3,6 +3,9 @@
  * REST /api/.../flow/..., MCP flow_* tools) and the web client (src/flow/).
  * REST is camelCase; MCP is snake_case. See docs/flow/DESIGN.md.
  */
+import type { QualityReport } from './flowQuality.ts';
+export type { QualityReport } from './flowQuality.ts';
+
 export type FlowNodeType = 'application'|'database'|'service'|'module'|'process'|'data_entity'|'custom';
 export type FlowEdgeType = 'reads'|'writes'|'exports'|'imports'|'depends_on'|'contains'|'communicates_with'|'custom';
 export type FlowStatus = 'planned'|'in_development'|'implemented'|'deprecated';
@@ -47,9 +50,6 @@ export interface FlowTraversal { nodes: (FlowNode & { depth: number })[]; edges:
 // Where cards sit is for people only: it says nothing about the graph, and nothing is inferred from it.
 
 /** Grid sizes the toolbar offers (px). */
-import type { QualityReport } from './flowQuality.ts';
-export type { QualityReport } from './flowQuality.ts';
-
 export type FlowGridSize = 8 | 16 | 24 | 32;
 export const FLOW_GRID_SIZES: readonly FlowGridSize[] = [8, 16, 24, 32];
 export const FLOW_GRID_DEFAULT: FlowGridSize = 16;
