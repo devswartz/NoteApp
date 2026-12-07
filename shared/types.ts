@@ -465,7 +465,9 @@ export type ServerEvent =
   /** The server can't replay what was missed: reload tree, tasks and members. */
   | { type: 'resync' }
   /** A page was locked (server/locks.ts): drop every copy of it on this device (offline cache, open editor). */
-  | { type: 'page-locked'; workspaceId: string; pageId: string };
+  | { type: 'page-locked'; workspaceId: string; pageId: string }
+  /** A Flow graph changed (server/flow/service.ts): refetch it if open and `version`/`layoutVersion` is newer. */
+  | { type: 'flow'; workspaceId: string; graphId: string; version: number; layoutVersion: number; deleted?: true };
 
 /**
  * Envelope on the /api/events WebSocket. `seq` increases per server process;
