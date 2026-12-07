@@ -346,17 +346,18 @@ impl nv_sync::Outbox for StoreOutbox {
 }
 
 /// Put a page's stored copy (if any) into a new document.
-pub(crate) fn seed_from_store(
-    store: &Option<Arc<Store>>,
-    page_id: &str,
-    doc: &nv_model::yrs::Doc,
-) {
+pub(crate) fn seed_from_store(store: &Option<Arc<Store>>, page_id: &str, doc: &nv_model::yrs::Doc) {
     use nv_model::yrs::updates::decoder::Decode;
-    let Some(stored) = store.as_ref().and_then(|s| s.page_doc(page_id).ok().flatten()) else {
+    let Some(stored) = store
+        .as_ref()
+        .and_then(|s| s.page_doc(page_id).ok().flatten())
+    else {
         return;
     };
     if let Ok(u) = nv_model::yrs::Update::decode_v1(&stored.doc) {
-        let _ = doc.transact_mut_with(nv_sync::REMOTE_ORIGIN).apply_update(u);
+        let _ = doc
+            .transact_mut_with(nv_sync::REMOTE_ORIGIN)
+            .apply_update(u);
     }
 }
 

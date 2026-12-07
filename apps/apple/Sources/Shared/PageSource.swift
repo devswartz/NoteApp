@@ -161,8 +161,7 @@ final class LivePageModel: PageSource {
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var attempts = 0
     @ObservationIgnored private var isClosed = false
-    /// The stored copy went in (`seedFromStore`), and whether the page was in sync since it opened.
-    @ObservationIgnored private var seeded = false
+    /// Whether the page was in sync since it opened.
     @ObservationIgnored private var wasSynced = false
     /// Moves bytes between box editors and the live page, off the main thread: `LivePage` calls
     /// take the page's lock, which `close()` holds while it waits for the socket thread.
@@ -217,7 +216,7 @@ final class LivePageModel: PageSource {
 
     /// Open the page live, local first (M7): `Core.openLivePage` answers at once, also offline, and keeps reconnecting by itself.
     /// Edits made meanwhile are kept on the device and sent when the page is back in sync (even after a restart). Until the
-    /// server's copy arrives the page shows the copy this device stored last time (`seedFromStore`). A page made offline that the
+    /// server's copy arrives the page shows the copy this device stored last time (the core starts from it). A page made offline that the
     /// server doesn't have yet is not opened live (`.waiting`): it opens once the sync gave it the server's id.
     func open() {
         guard let session, live == nil, !isClosed else { return }
@@ -226,24 +225,31 @@ final class LivePageModel: PageSource {
         let listener = Listener(model: self, generation: gen)
         if case .offline = state {} else { state = .connecting }
         let pageId = self.pageId
-        session.call(localFirst: true, { core -> LivePage? in
+        // Aside: not behind a sync or a slow server read on the core's serial queue. The core starts the page from its stored copy
+        // (also offline), so what it reads at once is shown at once.
+        session.call(localFirst: true, aside: true, { core -> (LivePage, PageInfo?)? in
             if core.isLocalNode(nodeId: pageId) { return nil }
-            return try core.openLivePage(pageId: pageId, listener: listener)
+            let page = try core.openLivePage(pageId: pageId, listener: listener)
+            let stored = core.cachedPageDocument(pageId: pageId) != nil ? page.info() : nil
+            return (page, stored)
         }) { [weak self] result in
             guard let self, !self.isClosed, gen == self.generation else {
-                if case let .success(page?) = result { Self.closeInBackground(page) }
+                if case let .success((page, _)?) = result { Self.closeInBackground(page) }
                 return
             }
             switch result {
-            case let .success(page?):
+            case let .success((page, stored)?):
                 self.live = page
-                // Synced may have been heard before this hop (an empty page sends no change).
-                if self.info == nil, self.state == .live { self.info = page.info() }
-                if case .offline = self.state { self.seedFromStore() }
-                // A connection that neither works nor fails (a captive network): the stored copy after a few seconds.
-                DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in
-                    guard let self, gen == self.generation, self.state != .live else { return }
-                    self.seedFromStore()
+                if self.info == nil {
+                    if self.state == .live {
+                        // Synced may have been heard before this hop (an empty page sends no change).
+                        self.info = page.info()
+                    } else if let stored {
+                        // The copy this device stored: shown while the server's arrives (or the network is gone).
+                        self.info = stored
+                        self.fill.reset()
+                        self.onRemoteChange?()
+                    }
                 }
             case .success(nil):
                 self.state = .waiting
@@ -255,27 +261,6 @@ final class LivePageModel: PageSource {
                 }
                 self.state = .offline(CoreBridge.message(e))
                 self.retryLater()
-            }
-        }
-    }
-
-    /// Show the copy of the page this device stored when it was last in sync, while the server can't be reached. The live page
-    /// starts from an empty document plus the edits still queued, so the stored document goes in as one update (not undoable:
-    /// no tracked origin). It is kept with the queued edits and sent with them; the server already has all of it, so merging it
-    /// changes nothing there. Once per open, and never after the page was in sync.
-    private func seedFromStore() {
-        guard let live, let core = session?.local({ $0 }), !seeded, !wasSynced, !isClosed else { return }
-        seeded = true
-        let pageId = self.pageId
-        editQueue.async { [weak self] in
-            guard let doc = core.cachedPageDocument(pageId: pageId) else { return }
-            try? live.applyUpdate(update: doc)
-            let page = live.info()
-            DispatchQueue.main.async {
-                guard let self, !self.isClosed, self.live === live else { return }
-                self.info = page
-                self.fill.reset()
-                self.onRemoteChange?()
             }
         }
     }
@@ -356,7 +341,6 @@ final class LivePageModel: PageSource {
             onCursors?([])
         }
         state = .offline(reason ?? "")
-        seedFromStore()
     }
 
     /// Show this person to the others on the page, and read who is there every 3 seconds (on the edit queue: the core's page
