@@ -1,0 +1,270 @@
+# One-command production release (docs/RELEASING.md):
+#
+#   gh workflow run release.yml            # releases main's HEAD as v<package.json version>
+#
+# It promotes the image main's CI already built and tested (:sha-<short>, the same digest as :staging) to :vX.Y.Z and
+# :prod. Nothing is rebuilt and no check runs again. Then it tags the commit, writes the GitHub release from CHANGELOG.md,
+# and starts only the app builds whose code changed since the previous release (scripts/release-plan.mjs).
+#
+# Before: the pull request that is released carries the version bump and its CHANGELOG section
+# (`node scripts/release-prep.mjs patch`). Run this right after merging: it waits for main's CI to publish the image.
+#
+# The tag is pushed with GITHUB_TOKEN, so it starts NO tag-triggered workflow (ci.yml, desktop.yml, mobile.yml, ...).
+# The app workflows this release needs are started here with workflow_dispatch on the tag instead. Pushing a vX.Y.Z tag
+# by hand still works the old way (CI rebuilds :prod, every app workflow runs): that is the fallback, see RELEASING.md.
+name: Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      sha:
+        description: 'Commit on main to release (default: main HEAD). Its package.json version is the release version.'
+        type: string
+        default: ''
+      apps:
+        description: 'App builds: auto = only apps whose code changed since the last release; all; none'
+        type: choice
+        options: [auto, all, none]
+        default: auto
+
+permissions:
+  contents: read
+
+# One release at a time, never cancelled half way.
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+env:
+  IMAGE: ghcr.io/devswartz/noteapp
+
+jobs:
+  # Validate and decide. Writes nothing.
+  plan:
+    name: plan
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      sha: ${{ steps.v.outputs.sha }}
+      short: ${{ steps.v.outputs.short }}
+      version: ${{ steps.v.outputs.version }}
+      tag: ${{ steps.v.outputs.tag }}
+      prev: ${{ steps.v.outputs.prev }}
+      tag_exists: ${{ steps.v.outputs.tag_exists }}
+      desktop: ${{ steps.apps.outputs.desktop }}
+      mobile: ${{ steps.apps.outputs.mobile }}
+      mas: ${{ steps.apps.outputs.mas }}
+      store_platforms: ${{ steps.apps.outputs.store_platforms }}
+      any_apps: ${{ steps.apps.outputs.any_apps }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0 # tags and history for the diff since the last release
+
+      - name: Version, tag and changelog
+        id: v
+        env:
+          INPUT_SHA: ${{ inputs.sha }}
+        run: |
+          set -euo pipefail
+          sha=$(git rev-parse --verify "${INPUT_SHA:-origin/main}^{commit}")
+          if ! git merge-base --is-ancestor "$sha" origin/main; then echo "::error::$sha is not on main"; exit 1; fi
+          version=$(git show "$sha:package.json" | jq -r .version)
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error::package.json version '$version' is not X.Y.Z"; exit 1; fi
+          tag="v$version"
+          # Re-running a release that stopped half way is fine; reusing a version for another commit is not.
+          tag_exists=false
+          if git rev-parse -q --verify "refs/tags/$tag" >/dev/null; then
+            at=$(git rev-parse "$tag^{commit}")
+            if [ "$at" != "$sha" ]; then
+              echo "::error::$tag already exists (at ${at::7}). Bump the version in a pull request first: node scripts/release-prep.mjs patch"
+              exit 1
+            fi
+            tag_exists=true
+          fi
+          # Release notes: the CHANGELOG.md section of this version, which must exist and be finished.
+          git show "$sha:CHANGELOG.md" | awk -v h="## $tag" '$0==h{f=1;next} f&&/^## /{exit} f' > "$RUNNER_TEMP/notes.md"
+          if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then echo "::error::CHANGELOG.md has no '## $tag' section at ${sha::7}"; exit 1; fi
+          if grep -q 'TODO' "$RUNNER_TEMP/notes.md"; then echo "::error::The '## $tag' section of CHANGELOG.md still has a TODO"; exit 1; fi
+          prev=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude '*-*' --exclude "$tag" "$sha" 2>/dev/null || true)
+          { echo "sha=$sha"; echo "short=${sha::7}"; echo "version=$version"; echo "tag=$tag"; echo "prev=$prev"; echo "tag_exists=$tag_exists"; } >> "$GITHUB_OUTPUT"
+          echo "Releasing $tag = ${sha::7} (previous release: ${prev:-none})"
+
+      - name: Which apps to build
+        id: apps
+        env:
+          APPS: ${{ inputs.apps || 'auto' }}
+          NATIVE_REF: ${{ vars.NATIVE_WINDOWS_REF || 'rewrite/native' }}
+          SHA: ${{ steps.v.outputs.sha }}
+          PREV: ${{ steps.v.outputs.prev }}
+        run: |
+          set -euo pipefail
+          git fetch --quiet origin "$NATIVE_REF:refs/remotes/origin/$NATIVE_REF" || echo "::warning::could not fetch $NATIVE_REF"
+          node scripts/release-plan.mjs --base "$PREV" --head "$SHA" --apps "$APPS" --native-ref "$NATIVE_REF" 2> "$RUNNER_TEMP/plan.txt" >> "$GITHUB_OUTPUT"
+          cat "$RUNNER_TEMP/plan.txt"
+          {
+            echo "### Release ${{ steps.v.outputs.tag }} (${SHA::7})"
+            echo '```'
+            cat "$RUNNER_TEMP/plan.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}/notes.md
+          retention-days: 7
+
+  # Retag the image main's CI built for this commit. Same digest as :staging; no rebuild.
+  promote:
+    name: promote image
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      contents: read
+      packages: write
+      actions: read
+    steps:
+      # crane copies tags registry-side: :vX.Y.Z and :prod get exactly the digest of :sha-<short>.
+      - uses: imjasonh/setup-crane@v0.4
+
+      - name: Log in to GHCR
+        run: echo "${{ secrets.GITHUB_TOKEN }}" | crane auth login ghcr.io -u "${{ github.actor }}" --password-stdin
+
+      # Run right after a merge, main's CI may still be testing and publishing this commit: wait for it.
+      - name: Wait for main's CI to publish ${{ needs.plan.outputs.short }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SHA: ${{ needs.plan.outputs.sha }}
+          SRC: ${{ env.IMAGE }}:sha-${{ needs.plan.outputs.short }}
+        run: |
+          set -uo pipefail
+          for i in $(seq 1 80); do
+            if crane digest "$SRC" >/dev/null 2>&1; then echo "$SRC is published"; exit 0; fi
+            state=$(gh run list --workflow ci.yml --commit "$SHA" --event push --limit 1 --json status,conclusion -q '.[0] | "\(.status) \(.conclusion)"' || true)
+            case "$state" in
+              "completed success"|"") ;; # just published (the next check sees it), or CI not started yet
+              completed*) echo "::error::main's CI for ${SHA::7} ended '$state' without publishing $SRC; nothing to release"; exit 1 ;;
+            esac
+            echo "[$i] waiting for $SRC (CI: ${state:-not started})"
+            sleep 15
+          done
+          echo "::error::$SRC did not appear within 20 minutes"
+          exit 1
+
+      - name: Tag ${{ needs.plan.outputs.tag }} and prod
+        env:
+          SRC: ${{ env.IMAGE }}:sha-${{ needs.plan.outputs.short }}
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          set -euo pipefail
+          want=$(crane digest "$SRC")
+          crane tag "$SRC" "$TAG"
+          crane tag "$SRC" prod
+          for t in "$TAG" prod; do
+            got=$(crane digest "$IMAGE:$t")
+            if [ "$got" != "$want" ]; then echo "::error::$IMAGE:$t is $got, expected $want"; exit 1; fi
+          done
+          echo "### Promoted \`$SRC\` ($want) to \`:$TAG\` and \`:prod\`" >> "$GITHUB_STEP_SUMMARY"
+
+  # Git tag + GitHub release. The tag is pushed with GITHUB_TOKEN, so it starts no tag-triggered workflow.
+  tag:
+    name: tag and release
+    needs: [plan, promote]
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: release-notes
+          path: ${{ runner.temp }}
+
+      - name: Push ${{ needs.plan.outputs.tag }}
+        if: needs.plan.outputs.tag_exists != 'true'
+        env:
+          TAG: ${{ needs.plan.outputs.tag }}
+        run: |
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          git tag -a "$TAG" -m "$TAG"
+          git push origin "refs/tags/$TAG"
+
+      # App releases: a DRAFT that Desktop (and Mobile's APK) upload into; publishing it, by hand as before, makes it
+      # "Latest", which the desktop updater (releases/latest/download/latest.json), README and the site's download mirror
+      # follow. Releases without app builds: published but never "Latest", so those keep pointing at the last app release.
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ needs.plan.outputs.tag }}
+          SHA: ${{ needs.plan.outputs.sha }}
+          DESKTOP: ${{ needs.plan.outputs.desktop }}
+        run: |
+          set -euo pipefail
+          notes="$RUNNER_TEMP/notes.md"
+          if gh release view "$TAG" >/dev/null 2>&1; then echo "Release $TAG already exists"; exit 0; fi
+          if [ "$DESKTOP" = true ]; then
+            gh release create "$TAG" --draft --title "$TAG" --notes-file "$notes" --target "$SHA"
+            echo "Draft release $TAG created; Desktop uploads into it. Publish it once the builds are in." >> "$GITHUB_STEP_SUMMARY"
+          else
+            gh release create "$TAG" --title "$TAG" --notes-file "$notes" --target "$SHA" --latest=false
+            echo "Release $TAG published (server only, not marked Latest)." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+  # Starts the app workflows this release needs, on the tag (so github.ref is refs/tags/vX.Y.Z, as with a tag push).
+  apps:
+    name: start app builds
+    needs: [plan, tag]
+    if: needs.plan.outputs.any_apps == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      actions: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      TAG: ${{ needs.plan.outputs.tag }}
+    steps:
+      - name: Desktop
+        if: needs.plan.outputs.desktop == 'true'
+        run: gh workflow run desktop.yml --ref "$TAG"
+      - name: Mobile (TestFlight)
+        if: needs.plan.outputs.mobile == 'true'
+        run: gh workflow run mobile.yml --ref "$TAG" -f testflight=true
+      - name: Mac App Store
+        if: needs.plan.outputs.mas == 'true'
+        run: gh workflow run mac-app-store.yml --ref "$TAG" -f upload=true
+      # Submits only if docs/store/whats-new.md has a section for the tag (store-submit.yml), and only for the
+      # platforms built above: it waits for those builds in App Store Connect.
+      - name: Store submit
+        if: needs.plan.outputs.store_platforms != ''
+        run: gh workflow run store-submit.yml --ref "$TAG" -f tag="$TAG" -f platforms="${{ needs.plan.outputs.store_platforms }}"
+
+  # Prod pulls :prod itself (homelab noteapp-update@prod.timer). Informational: the release is done once promoted.
+  verify:
+    name: verify prod
+    needs: [plan, promote]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - name: Wait for prod to run ${{ needs.plan.outputs.short }}
+        env:
+          URL: https://app.notiveloapp.com
+          WANT: ${{ needs.plan.outputs.short }}
+        run: |
+          for i in $(seq 1 120); do
+            got=$(curl -fsS -m 10 "$URL/api/health" | sed -n 's/.*"version":"\([^"]*\)".*/\1/p' || true)
+            if [ "${got::7}" = "$WANT" ]; then echo "$URL runs $WANT after ~$((i * 10))s"; echo "### Prod runs $WANT" >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
+            echo "[$i] $URL runs '${got:-unreachable}', waiting for $WANT"
+            sleep 10
+          done
+          echo "::error::$URL still runs '${got:-unreachable}' 20 minutes after :prod moved to $WANT. Check noteapp-update@prod.timer on the homelab (deploy/README.md)."
+          exit 1

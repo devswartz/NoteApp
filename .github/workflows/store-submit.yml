@@ -58,8 +58,8 @@ jobs:
         id: text
         env:
           PLATFORMS: ${{ inputs.platforms }}
-          # Tag pushes use only docs/store/whats-new.md; a manual run may fall back to CHANGELOG.md / generic text.
-          SECTION_ONLY: ${{ github.event_name == 'push' && '--section-only' || '' }}
+          # Tag pushes and runs on a tag (release.yml) use only docs/store/whats-new.md; a manual run on a branch may fall back to CHANGELOG.md / generic text.
+          SECTION_ONLY: ${{ (github.event_name == 'push' || github.ref_type == 'tag') && '--section-only' || '' }}
         run: |
           if ! [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error::'$TAG' is not a release tag like v1.2.3"; exit 1; fi
           echo "version=${TAG#v}" >> "$GITHUB_OUTPUT"
