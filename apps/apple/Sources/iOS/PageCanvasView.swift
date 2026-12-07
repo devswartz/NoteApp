@@ -31,6 +31,8 @@ struct PageCanvasView: UIViewRepresentable {
     var notify: ((String) -> Void)?
     /// A tap on a task's circle on a page line (task id); nil: the page's tasks can't be ticked here.
     var onTaskToggle: ((String) -> Void)?
+    /// A tap on a task line's chip (flag, due date, assignee, checklist count, open): the task sheet.
+    var onTaskChip: ((String, BoxTaskChip.Kind) -> Void)?
 
     func makeUIView(context: Context) -> PageScrollView {
         PageScrollView()
@@ -40,6 +42,7 @@ struct PageCanvasView: UIViewRepresentable {
         view.stacked = stacked
         view.notify = notify
         view.onTaskToggle = onTaskToggle
+        view.onTaskChip = onTaskChip
         BoxTextRenderer.phoneChips = stacked
         view.onIcon = onIcon
         view.onRename = onRename
@@ -116,6 +119,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     private let linkEditor = LinkEditorView()
     var notify: ((String) -> Void)?
     var onTaskToggle: ((String) -> Void)?
+    var onTaskChip: ((String, BoxTaskChip.Kind) -> Void)?
     private var geometry: BoxGeometryStore = LocalBoxGeometry()
     private var needsGeometry = true
     private var lastPage: PageSnapshot?
@@ -589,6 +593,13 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
                 }
             }
         }
+        // A chip on a task line: the row is one picture, so its buttons are found by where BoxRender drew them.
+        for view in boxViews.values {
+            if let chip = view.taskChip(at: view.convert(p, from: surface)) {
+                taskChipTapped(view, chip.id, chip.kind)
+                return
+            }
+        }
         if linkEditor.isShown { hideLinkEditor(refocus: false) }
         // The top bar of a box that is not being edited selects the whole box.
         if host != nil, !stacked, let id = barHit(p) {
@@ -627,6 +638,22 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         // Text with a comment: its thread opens in the comments panel (the editing carries on).
         if let thread = box.commentThread(at: tap.location(in: box)) { CommentsModel.shared.focus(thread) }
         beginEditing(box, at: tap.location(in: box))
+    }
+
+    /// "Add checklist" puts an empty checklist at the top of the task's notes (the core's `addChecklist`), editing the box;
+    /// the other chips open the task sheet (on their picker).
+    private func taskChipTapped(_ box: BoxTextView, _ id: String, _ kind: BoxTaskChip.Kind) {
+        guard kind == .addChecklist else {
+            onTaskChip?(id, kind)
+            return
+        }
+        // Editing tasks is allowed where ticking them is (a page that saves, not a viewer).
+        guard host != nil, onTaskToggle != nil else { return }
+        if BoxTextRenderer.collapsedTasks.contains(id) { BoxTextRenderer.toggleCollapsed(id) }
+        beginEditing(box, at: nil) { [weak box] in
+            guard let box else { return }
+            if !box.command("addChecklist", "{\"id\":\"\(id)\"}") { box.rerender() }
+        }
     }
 
     // MARK: Select lines

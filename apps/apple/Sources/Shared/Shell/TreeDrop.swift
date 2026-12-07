@@ -65,6 +65,7 @@ struct TreeDnD: ViewModifier {
     let target: DropTarget?
     @Environment(Shell.self) private var shell
     @Environment(SessionModel.self) private var session
+    @State private var targeted = false
 
     func body(content: Content) -> some View {
         #if os(macOS)
@@ -76,8 +77,18 @@ struct TreeDnD: ViewModifier {
             }
         }
         .dropDestination(for: String.self) { items, _ in
+            targeted = false
             guard let target else { return false }
             return shell.dropped(items, on: target, session)
+        } isTargeted: { on in
+            targeted = on && target != nil
+        }
+        // The row a drop would land on (the iPad's `dropRing` follows its own touch drag).
+        .overlay {
+            if targeted {
+                RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(Theme.shared.chrome.accent.color, lineWidth: 2)
+                    .allowsHitTesting(false)
+            }
         }
         #else
         content
@@ -113,7 +124,9 @@ struct TreeRowPress: ViewModifier {
             content.modifier(TouchTreeDrag(drag: drag, label: label, menu: menu))
         }
         #else
-        content.onLongPressGesture(minimumDuration: 0.5) { menu() }
+        // The Mac: the row's menu is a right-click (`onSecondaryClick`); a long press here held the mouse while `draggable`
+        // waited for it, so a drag was hard to start.
+        content
         #endif
     }
 }

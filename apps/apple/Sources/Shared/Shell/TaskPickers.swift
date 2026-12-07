@@ -3,7 +3,19 @@ import SwiftUI
 
 /// The pickers of the task detail sheet (TaskControls.tsx, Labels.tsx, notifications/RecurrencePicker.tsx and
 /// ReminderPicker.tsx): each opens as a menu card under its row, in the web's menu style (LOOK.md 4.9).
-enum TaskPick: Hashable { case assignee, team, tags, due, priority, repeatRule, reminder }
+enum TaskPick: Hashable {
+    case assignee, team, tags, due, priority, repeatRule, reminder
+
+    /// The picker a chip on a page's task line opens (nil: the sheet alone).
+    init?(chip: BoxTaskChip.Kind) {
+        switch chip {
+        case .assignee: self = .assignee
+        case .due: self = .due
+        case .priority: self = .priority
+        case .open, .addChecklist, .checklist: return nil
+        }
+    }
+}
 
 struct PickFrameKey: PreferenceKey {
     static let defaultValue: [TaskPick: CGRect] = [:]

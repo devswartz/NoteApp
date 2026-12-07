@@ -32,6 +32,8 @@ struct MacCanvas: NSViewRepresentable {
     var notify: ((String) -> Void)?
     /// A click on a task's circle on a page line (task id); nil: the page's tasks can't be ticked here.
     var onTaskToggle: ((String) -> Void)?
+    /// A click on a task line's chip (flag, due date, assignee, checklist count, open): the task sheet.
+    var onTaskChip: ((String, BoxTaskChip.Kind) -> Void)?
 
     func makeNSView(context: Context) -> MacCanvasView {
         MacCanvasView()
@@ -40,6 +42,7 @@ struct MacCanvas: NSViewRepresentable {
     func updateNSView(_ view: MacCanvasView, context: Context) {
         view.notify = notify
         view.onTaskToggle = onTaskToggle
+        view.onTaskChip = onTaskChip
         view.onZoom = onZoom
         view.onIcon = onIcon
         view.onRename = onRename
@@ -137,6 +140,8 @@ final class MacCanvasView: NSView {
     var onZoom: ((Double) -> Void)?
     /// Ticks or unticks the task whose circle was clicked (nil: circles are not clickable).
     var onTaskToggle: ((String) -> Void)?
+    /// Opens the task sheet for a chip on a task line (Add checklist is the canvas's own).
+    var onTaskChip: ((String, BoxTaskChip.Kind) -> Void)?
     private var shownID: String?
     private var shownTasks: [String: TaskLine] = [:]
     private var shownTitles: [String: String] = [:]
@@ -757,6 +762,11 @@ final class MacCanvasView: NSView {
             onTaskToggle(id)
             return true
         }
+        // A chip on a task line: the row is one picture, so its buttons are found by where BoxRender drew them.
+        if let chip = box.taskChip(at: local) {
+            taskChipClicked(box, chip.id, chip.kind)
+            return true
+        }
         if linkEditorShown { hideLinkEditor(refocus: false) }
         let p = surface.convert(event.locationInWindow, from: nil)
         if let hit = moveHit(p) {
@@ -787,6 +797,22 @@ final class MacCanvasView: NSView {
         if let thread = box.commentThread(at: local) { CommentsModel.shared.focus(thread) }
         // A click on a task line's title edits the title.
         return box.beginTitleEdit(at: local)
+    }
+
+    /// "Add checklist" puts an empty checklist at the top of the task's notes (the core's `addChecklist`), editing the box;
+    /// the other chips open the task sheet (on their picker).
+    private func taskChipClicked(_ box: MacBoxView, _ id: String, _ kind: BoxTaskChip.Kind) {
+        guard kind == .addChecklist else {
+            onTaskChip?(id, kind)
+            return
+        }
+        // Editing tasks is allowed where ticking them is (a page that saves, not a viewer).
+        guard host != nil, onTaskToggle != nil else { return }
+        if BoxTextRenderer.collapsedTasks.contains(id) { BoxTextRenderer.toggleCollapsed(id) }
+        beginEditing(box, at: nil) { [weak box] in
+            guard let box else { return }
+            if !box.command("addChecklist", "{\"id\":\"\(id)\"}") { box.rerender() }
+        }
     }
 
     // MARK: Ink

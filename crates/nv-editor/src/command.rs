@@ -174,6 +174,8 @@ impl Editor {
                 None => false,
             },
             "hardBreak" => self.hard_break(),
+            // A task line's "Add checklist" chip: `{id}` of the task.
+            "addChecklist" => self.add_checklist_to_task(s(a, "id")),
             "focusTitle" => {
                 self.focus_title(s(a, "id"));
                 true

@@ -96,9 +96,22 @@ struct TaskSheet: View {
             if phone { Rectangle().fill(p.border.color).frame(height: 1) } else { Rectangle().fill(p.border.color).frame(width: 1) }
         }
         .shadowLg(p)
-        .onAppear { session.loadDetail(task.id) }
+        .onAppear {
+            session.loadDetail(task.id)
+            // Opened from a chip on a page's task line: on that chip's picker.
+            if let pick = shell.taskDetailPick {
+                shell.taskDetailPick = nil
+                open(pick)
+            }
+        }
         .onDisappear { commitDesc() }
         .onChange(of: task.id) { picker = nil }
+        .onChange(of: shell.taskDetailPick) { _, pick in
+            guard let pick else { return }
+            shell.taskDetailPick = nil
+            picker = nil
+            open(pick)
+        }
     }
 
     // MARK: Pickers
