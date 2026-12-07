@@ -12,7 +12,7 @@ public class Left6RulesTests
     [Fact]
     public void An_install_that_signed_in_before_has_no_kept_user_and_opens_with_a_placeholder()
     {
-        var user = OfflineStart.Decide(new CoreException.Network("down"), 2, null);
+        var user = OfflineStart.OpenFromStore(2, null);
         Assert.NotNull(user);
         Assert.False(OfflineStart.IsKnown(user));
         Assert.Equal("", user!.Id);
@@ -20,19 +20,17 @@ public class Left6RulesTests
     }
 
     [Fact]
-    public void The_placeholder_still_needs_stored_data_and_a_network_failure()
+    public void The_placeholder_still_needs_stored_data()
     {
-        Assert.Null(OfflineStart.Decide(new CoreException.Network("down"), 0, null));
-        Assert.Null(OfflineStart.Decide(new CoreException.SignedOut(), 3, null));
-        Assert.Null(OfflineStart.Decide(new InvalidOperationException(), 3, null));
+        Assert.Null(OfflineStart.OpenFromStore(0, null));
     }
 
     [Fact]
     public void A_kept_user_wins_over_the_placeholder_and_an_unverified_one_does_not_open_the_shell()
     {
         var kept = new OfflineStart.Kept("u1", "demo@example.com", "Demo User", "#6366f1");
-        Assert.True(OfflineStart.IsKnown(OfflineStart.Decide(new CoreException.Network("down"), 1, kept)));
-        Assert.Null(OfflineStart.Decide(new CoreException.Network("down"), 1, kept with { EmailVerified = false }));
+        Assert.True(OfflineStart.IsKnown(OfflineStart.OpenFromStore(1, kept)));
+        Assert.Null(OfflineStart.OpenFromStore(1, kept with { EmailVerified = false }));
         Assert.False(OfflineStart.IsKnown(null));
         Assert.True(OfflineStart.IsKnown(new User("u1", "demo@example.com", "Demo User", "#6366f1", true)));
     }

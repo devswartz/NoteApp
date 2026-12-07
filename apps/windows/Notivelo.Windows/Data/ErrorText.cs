@@ -32,10 +32,7 @@ internal static class ErrorText
         _ => Message(e),
     };
 
-    public static bool TokenRejected(Exception e) => e switch
-    {
-        N.CoreException.SignedOut => true,
-        N.CoreException.Server s => s.status is 401 or 403,
-        _ => false,
-    };
+    /// <summary>The server rejected the kept refresh token: only the core's SignedOut (its refresh maps a 401 from /auth/refresh to it). A 401 or 403 from anything
+    /// else (a proxy, a network filter, a challenge page, another endpoint) is not a sign-out and must never cost the kept sign-in.</summary>
+    public static bool TokenRejected(Exception e) => e is N.CoreException.SignedOut;
 }

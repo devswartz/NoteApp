@@ -60,7 +60,9 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
 
     // ---- loading ----------------------------------------------------------------------------------------------
 
-    /// <summary>Workspaces (the stored copy first), then the chosen workspace's tree and tasks.</summary>
+    /// <summary>Workspaces (the stored copy first), then the chosen workspace's tree and tasks. Opened from the store while the session is restored in the
+    /// background (<see cref="AppSession.Unconfirmed"/>): the stored copy only, no network (<see cref="GoLive"/> loads from the server once it is back).
+    /// Offline with a stored copy: the copy stays and the offline pill shows, not an error.</summary>
     public async void Start()
     {
         StartSync();
@@ -71,6 +73,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
                 var cached = await Task.Run(() => _session.Core.CachedWorkspaces());
                 if (cached is { Length: > 0 } && !_disposed) { _workspaces = cached; PickWorkspace(); }
             }
+            if (_session.Unconfirmed || _disposed) { Raise(); return; }
             var list = await _session.CallAsync(c => c.Workspaces());
             _workspaces = list;
             LoadError = list.Length == 0 ? "No workspaces yet. Create one in the web app." : null;
@@ -80,6 +83,11 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
             _ = LoadPageToolsAsync();
         }
         catch (OperationCanceledException) { }
+        catch (Exception e) when (e is N.CoreException.Network && _workspaces.Length > 0)
+        {
+            NoteNetwork(e);   // the stored list stays; the offline pill says why
+            Raise();
+        }
         catch (Exception e)
         {
             Loading = false;
@@ -120,16 +128,26 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
                 var (t, ts) = await Task.Run(() => (_session.Core.CachedTree(id), _session.Core.CachedTasks(id)));
                 if (id == _wsId && _tree is null && t is not null) { _tree = t; _tasks = ts ?? Array.Empty<N.Task>(); Rebuild(); Raise(); }
             }
+            if (id != _wsId) return;
+            // opened from the store, the session not restored yet: the stored copy only (GoLive syncs once the session is back)
+            if (_session.Unconfirmed)
+            {
+                if (_tree is not null) { Loading = false; LoadError = null; }
+                Raise();
+                _ = RefreshPending();
+                return;
+            }
             // M7: push the queue and pull the change feed into the store, then draw from the store (offline: the stored copy stays)
-            if (await SyncOnce(id, false) is null && id == _wsId && _tree is not null)
+            var syncError = await SyncOnce(id, false);
+            if (id != _wsId) return;
+            if (_tree is not null && (syncError is null || _netDown || _coreOffline))
             {
                 Loading = false; LoadError = null;
                 Raise();
                 _ = RefreshPending();
-                _ = LoadMembersAsync(id);
+                if (syncError is null && !_coreOffline) _ = LoadMembersAsync(id);
                 return;
             }
-            if (id != _wsId) return;
             var (tree, tasks) = await _session.CallAsync(c => (c.Tree(id), c.Tasks(id)));
             if (id != _wsId) return;
             _tree = tree; _tasks = tasks; _tasksVersion++; LoadError = null; Loading = false; _netDown = false;
@@ -141,7 +159,9 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         catch (Exception e)
         {
             if (id != _wsId) return;
-            Loading = false; LoadError = ErrorText.Message(e); NoteNetwork(e);
+            Loading = false; NoteNetwork(e);
+            // offline over a stored tree: keep showing it (the offline pill says why), not an error
+            LoadError = e is N.CoreException.Network && _tree is not null ? null : ErrorText.Message(e);
             Raise();
         }
     }
@@ -256,7 +276,8 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         _pageOffline = false; _seeded = false; _wantSeed = false;
         try
         {
-            var live = await _session.CallAsync(c => c.OpenLivePage(id, listener));
+            // beside the call queue: opening does not wait on the network (the page connects by itself), so a sync or a slow call never holds it up
+            var live = await _session.CallBesideAsync(c => c.OpenLivePage(id, listener));
             if (gen != _gen || _disposed) { CloseInBackground(live); return; }
             _live = live;
             StartPresence(live, gen);

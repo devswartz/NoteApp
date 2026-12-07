@@ -53,7 +53,7 @@ internal sealed partial class CoreNotesSource
     public async Task<string?> SyncNow(bool everything)
     {
         if (_disposed || _wsId is not { } ws) return null;
-        if (_session.Unconfirmed) return OfflineRules.SyncResult(true, _pendingTotal, null);   // not signed in yet: the background restore goes first
+        if (_session.Unconfirmed) { _session.RetryRestoreNow(); return OfflineRules.SyncResult(true, _pendingTotal, null); }   // not signed in yet: the background restore goes first (now: the network may be back)
         if (_syncing) { _syncAgain = true; return null; }
         _syncing = true;
         string? error = null;
