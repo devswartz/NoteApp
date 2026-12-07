@@ -36,7 +36,10 @@ import {
   type FlowStatus,
   type FlowTraversal,
   type FlowVersion,
+  type FlowArrangeResult,
 } from '../../shared/flow.ts';
+import { autoLayout, placeMissing, savedSize, sizesOf, snapTo, unmetHints, type AutoLayoutHints, type Positions, type Sizes } from '../../shared/flowLayout.ts';
+import { layoutQuality, type QualityReport } from '../../shared/flowQuality.ts';
 
 // ───────── Limits ─────────
 
@@ -828,6 +831,27 @@ const arrangeZ = z
     columns: z.number().int().min(1).max(100).optional(),
     /** Forget every saved position and card size: the app lays the graph out afresh. */
     clear: z.boolean().optional(),
+    /** Auto layout (elkjs, layered) with hints: shared/flowLayout.ts. */
+    auto: z
+      .object({
+        direction: z.enum(['left_to_right', 'top_to_bottom']).optional(),
+        sameLayer: z.array(z.array(nodeIdZ).min(1).max(FLOW_LIMITS.nodesPerGraph)).max(100).optional(),
+        order: z.array(z.array(nodeIdZ).min(1).max(FLOW_LIMITS.nodesPerGraph)).max(100).optional(),
+        relative: z
+          .array(z.object({ node: nodeIdZ, relation: z.enum(['left_of', 'right_of', 'above', 'below', 'aligned_with']), other: nodeIdZ }).strict())
+          .max(500)
+          .optional(),
+        centre: nodeIdZ.optional(),
+        pin: z.array(nodeIdZ).max(FLOW_LIMITS.nodesPerGraph).optional(),
+        spacing: z.number().finite().min(8).max(1_000).optional(),
+        layerSpacing: z.number().finite().min(16).max(2_000).optional(),
+      })
+      .strict()
+      .optional(),
+    /** auto: card sizes the web app measured (saved hand-made sizes still win unless resetSizes). */
+    sizes: z.record(nodeIdZ, z.object({ w: z.number().finite().min(20).max(2_000), h: z.number().finite().min(20).max(2_000) }).strict()).optional(),
+    /** auto: forget hand-made card sizes (the web app's "Auto layout" button). */
+    resetSizes: z.boolean().optional(),
     expectedVersion: z.number().int().optional(),
   })
   .strict();
@@ -864,18 +888,106 @@ export function patternPositions(
   return out;
 }
 
+// ───────── Effective layout and quality (docs/flow/DESIGN.md §Quality report) ─────────
+
+const gridPx = (full: { snapToGrid: boolean; gridSize: number }) => (full.snapToGrid ? full.gridSize : 0);
+
+/** Hand-made card sizes saved with the layout. */
+function savedSizes(full: FlowGraphFull): Sizes {
+  const out: Sizes = {};
+  for (const l of full.layout) {
+    const s = savedSize(l.style);
+    if (s) out[l.nodeId] = s;
+  }
+  return out;
+}
+
 /**
- * Arrange: layout only (flow_arrange tool and PUT /flow/graphs/:gid/arrange). Exact `positions`, or a `pattern`
- * (row, column, grid, circle around `centreNodeId`) over `nodeIds` in order, or `clear`. Where cards sit says nothing
- * about the graph, so this bumps only layoutVersion. Returns the positions it saved.
+ * Where every card is and how big, as the app would draw it now: saved positions and sizes; a card without a saved
+ * size gets the size its text needs (estimated without a browser: average glyph widths); a node without a saved
+ * position is placed the way the app places it (`estimated` counts those).
  */
-export function arrange(userId: string, graphId: string, input: unknown): { version: number; layoutVersion: number; positions: { nodeId: string; x: number; y: number }[]; cleared: boolean } {
+export async function effectiveLayout(full: FlowGraphFull): Promise<{ positions: Positions; sizes: Sizes; estimated: number }> {
+  const grid = gridPx(full);
+  const sizes = sizesOf(full.nodes, savedSizes(full), grid);
+  const ids = new Set(full.nodes.map((n) => n.id));
+  const stored: Positions = {};
+  for (const l of full.layout) if (ids.has(l.nodeId)) stored[l.nodeId] = { x: l.x, y: l.y };
+  const missing = full.nodes.filter((n) => !stored[n.id]);
+  if (!missing.length) return { positions: stored, sizes, estimated: 0 };
+  const placed = await placeMissing(full.nodes, full.edges, stored, sizes);
+  if (grid) for (const n of missing) placed[n.id] = { x: snapTo(placed[n.id]!.x, grid), y: snapTo(placed[n.id]!.y, grid) };
+  return { positions: placed, sizes, estimated: missing.length };
+}
+
+/** The quality report for these positions and sizes. */
+export function qualityOf(full: FlowGraphFull, positions: Positions, sizes: Sizes): QualityReport {
+  const rects = new Map<string, { x: number; y: number; w: number; h: number }>();
+  for (const n of full.nodes) {
+    const p = positions[n.id];
+    if (p) rects.set(n.id, { x: p.x, y: p.y, w: sizes[n.id]!.w, h: sizes[n.id]!.h });
+  }
+  return layoutQuality(rects, full.edges);
+}
+
+/** The quality of the graph's layout as it is now (viewer). `estimatedPositions`: nodes without a saved position. */
+export async function graphQuality(userId: string, graphId: string): Promise<QualityReport & { estimatedPositions: number }> {
+  const full = getGraph(userId, graphId);
+  const eff = await effectiveLayout(full);
+  return { ...qualityOf(full, eff.positions, eff.sizes), estimatedPositions: eff.estimated };
+}
+
+/**
+ * Arrange: layout only (flow_arrange tool and PUT /flow/graphs/:gid/arrange). Exact `positions`, a `pattern` (row,
+ * column, grid, circle around `centreNodeId`) over `nodeIds` in order, `auto` (elkjs layered layout with hints,
+ * shared/flowLayout.ts), or `clear`. Where cards sit says nothing about the graph, so this bumps only layoutVersion.
+ * Returns the positions it saved and the quality report of the result.
+ */
+export async function arrange(userId: string, graphId: string, input: unknown): Promise<FlowArrangeResult> {
   const ctx = graphAccess(graphId, userId, 'member');
   const data = parse(arrangeZ, input);
-  const modes = [data.positions !== undefined, data.pattern !== undefined, !!data.clear].filter(Boolean).length;
-  if (modes !== 1) throw new HttpError(400, 'Give exactly one of positions, pattern (with node_ids) or clear', 'invalid');
+  const modes = [data.positions !== undefined, data.pattern !== undefined, data.auto !== undefined, !!data.clear].filter(Boolean).length;
+  if (modes !== 1) throw new HttpError(400, 'Give exactly one of positions, pattern (with node_ids), auto or clear', 'invalid');
   if (data.pattern && !(data.nodeIds?.length || data.centreNodeId)) throw new HttpError(400, 'A pattern needs node_ids', 'invalid');
+  if ((data.sizes || data.resetSizes) && !data.auto) throw new HttpError(400, 'sizes and resetSizes go with auto', 'invalid');
   let placed: { nodeId: string; x: number; y: number }[] = [];
+  let unmet: string[] | undefined;
+  if (data.auto) {
+    // Lay out before the write transaction (elkjs is asynchronous), then save what it gave.
+    const full = getGraph(userId, graphId);
+    checkExpected(graphId, data.expectedVersion);
+    const ids = new Set(full.nodes.map((n) => n.id));
+    const known = (id: string, where: string) => {
+      if (!ids.has(id)) throw new HttpError(400, `auto.${where}: ${id} is not a node in this graph`, 'invalid');
+    };
+    const a = data.auto;
+    a.sameLayer?.forEach((l, i) => l.forEach((id) => known(id, `same_layer.${i}`)));
+    a.order?.forEach((l, i) => l.forEach((id) => known(id, `order.${i}`)));
+    a.relative?.forEach((r, i) => {
+      known(r.node, `relative.${i}`);
+      known(r.other, `relative.${i}`);
+    });
+    if (a.centre) known(a.centre, 'centre');
+    const saved = new Map(full.layout.map((l) => [l.nodeId, l]));
+    const pin: Positions = {};
+    for (const id of a.pin ?? []) {
+      known(id, 'pin');
+      const l = saved.get(id);
+      if (!l) throw new HttpError(400, `auto.pin: ${id} has no saved position to keep`, 'invalid');
+      pin[id] = { x: l.x, y: l.y };
+    }
+    const grid = gridPx(full);
+    const custom = data.resetSizes ? {} : savedSizes(full);
+    const measured: Sizes = {};
+    for (const [id, sz] of Object.entries(data.sizes ?? {})) if (ids.has(id)) measured[id] = sz;
+    const sizes = sizesOf(full.nodes, { ...measured, ...custom }, grid);
+    const hints: AutoLayoutHints = { ...a, pin, grid };
+    const r = await autoLayout(full.nodes, full.edges, sizes, hints);
+    const nameOf = new Map(full.nodes.map((n) => [n.id, n.name]));
+    unmet = unmetHints(r.positions, sizes, hints, (id) => `"${nameOf.get(id) ?? id}"`);
+    placed = full.nodes.map((n) => ({ nodeId: n.id, x: Math.round(r.positions[n.id]!.x), y: Math.round(r.positions[n.id]!.y) }));
+    if (placed.some((p) => Math.abs(p.x) > FLOW_LIMITS.coordinate || Math.abs(p.y) > FLOW_LIMITS.coordinate)) throw new HttpError(400, 'The layout is too large (positions out of range)', 'invalid');
+  }
   db.transaction(() => {
     checkExpected(graphId, data.expectedVersion);
     const ids = new Set((db.prepare('SELECT id FROM flow_nodes WHERE graph_id = ?').all(graphId) as { id: string }[]).map((n) => n.id));
@@ -893,7 +1005,7 @@ export function arrange(userId: string, graphId: string, input: unknown): { vers
           seen.add(p.nodeId);
         });
         placed = data.positions.map((p) => ({ nodeId: p.nodeId, x: Math.round(p.x), y: Math.round(p.y) }));
-      } else {
+      } else if (data.pattern) {
         const list = [...new Set([...(data.centreNodeId ? [data.centreNodeId] : []), ...(data.nodeIds ?? [])])];
         list.forEach((id) => known(id, 'node_ids'));
         if (data.pattern === 'circle' && !data.centreNodeId && list.length < 1) throw new HttpError(400, 'circle needs node_ids', 'invalid');
@@ -903,17 +1015,22 @@ export function arrange(userId: string, graphId: string, input: unknown): { vers
         const g = gridOf(graphId);
         placed = patternPositions({ ...data, pattern: data.pattern!, nodeIds: data.nodeIds ?? [] }, have, g.snapToGrid ? g.gridSize : 0);
         if (placed.some((p) => Math.abs(p.x) > FLOW_LIMITS.coordinate || Math.abs(p.y) > FLOW_LIMITS.coordinate)) throw new HttpError(400, 'The pattern is too large (positions out of range)', 'invalid');
+      } else {
+        // auto: a node deleted while the layout ran is skipped; one added meanwhile is placed by the app.
+        placed = placed.filter((p) => ids.has(p.nodeId));
       }
       const upsert = db.prepare(
         `INSERT INTO flow_layout (graph_id, node_id, x, y, style) VALUES (?, ?, ?, ?, '{}')
-         ON CONFLICT (graph_id, node_id) DO UPDATE SET x = excluded.x, y = excluded.y`,
+         ON CONFLICT (graph_id, node_id) DO UPDATE SET x = excluded.x, y = excluded.y${data.resetSizes ? ", style = '{}'" : ''}`,
       );
       for (const p of placed) upsert.run(graphId, p.nodeId, p.x, p.y);
     }
     db.prepare('UPDATE flow_graphs SET layout_version = layout_version + 1 WHERE id = ?').run(graphId);
   })();
   announce(ctx);
-  return { ...versionOf(graphId), positions: placed, cleared: !!data.clear };
+  const full = getGraph(userId, graphId);
+  const eff = await effectiveLayout(full);
+  return { ...versionOf(graphId), positions: placed, cleared: !!data.clear, ...(unmet ? { unmet } : {}), quality: qualityOf(full, eff.positions, eff.sizes) };
 }
 
 // ───────── Search ─────────
@@ -1044,4 +1161,14 @@ export function traverse(userId: string, nodeId: string, opts: unknown = {}): Fl
     nodes: [...depthOf].map(([id, depth]) => ({ ...toNode(nodes.get(id)!), depth })),
     edges: [...followed.values()].map(toEdge),
   };
+}
+
+// ───────── Snapshot (flow_snapshot: a PNG of the graph as laid out; read-only) ─────────
+
+/** A PNG of the graph as the app would draw it now (viewer). The renderer (resvg-js) is loaded on first use only. */
+export async function snapshot(userId: string, graphId: string, opts: { labels?: boolean; maxPx?: number } = {}) {
+  const full = getGraph(userId, graphId);
+  const eff = await effectiveLayout(full);
+  const { snapshotPng } = await import('./snapshot.ts');
+  return { ...snapshotPng(full, eff.positions, eff.sizes, opts), estimatedPositions: eff.estimated };
 }

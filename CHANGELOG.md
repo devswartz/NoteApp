@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.22
+
+### Changed
+- **Flow: agents lay graphs out by intent, see how good the result is, and can look at it.** `flow_arrange` gains an `auto` mode: the server runs the layered elkjs layout with crossing minimisation on the cards' real sizes, steered by hints (direction, same layer, order, left of / above, centre, pin, spacing). Every arrange call returns a quality report (overlapping cards, edge crossings, edges under cards, edge lengths, bounding box, verdict), also on `flow_get_graph` with `include_quality`. New read-only `flow_snapshot` returns a PNG of the graph as laid out. The web Auto layout button uses the same server layout.
+
 ## v1.5.21
 
 ### Changed

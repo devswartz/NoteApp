@@ -47,12 +47,29 @@ export interface FlowTraversal { nodes: (FlowNode & { depth: number })[]; edges:
 // Where cards sit is for people only: it says nothing about the graph, and nothing is inferred from it.
 
 /** Grid sizes the toolbar offers (px). */
+import type { QualityReport } from './flowQuality.ts';
+export type { QualityReport } from './flowQuality.ts';
+
 export type FlowGridSize = 8 | 16 | 24 | 32;
 export const FLOW_GRID_SIZES: readonly FlowGridSize[] = [8, 16, 24, 32];
 export const FLOW_GRID_DEFAULT: FlowGridSize = 16;
-/** PUT /flow/graphs/:gid/arrange (the flow_arrange tool): exactly one of positions, pattern or clear. */
+/** Auto layout hints (shared/flowLayout.ts): `pin` lists nodes that keep their saved position. */
+export interface FlowAutoLayoutInput {
+  direction?: 'left_to_right' | 'top_to_bottom';
+  sameLayer?: string[][];
+  order?: string[][];
+  relative?: { node: string; relation: 'left_of' | 'right_of' | 'above' | 'below' | 'aligned_with'; other: string }[];
+  centre?: string;
+  pin?: string[];
+  spacing?: number;
+  layerSpacing?: number;
+}
+/** PUT /flow/graphs/:gid/arrange (the flow_arrange tool): exactly one of positions, pattern, auto or clear. `sizes`
+ *  (card sizes measured by the web app) and `resetSizes` (forget hand-made card sizes) go with auto. */
 export interface FlowArrangeInput { positions?: { nodeId: string; x: number; y: number }[]; pattern?: 'row' | 'column' | 'grid' | 'circle';
-  nodeIds?: string[]; centreNodeId?: string; radius?: number; origin?: { x: number; y: number }; spacing?: number; columns?: number; clear?: boolean; expectedVersion?: number }
-export interface FlowArrangeResult { version: number; layoutVersion: number; positions: { nodeId: string; x: number; y: number }[]; cleared: boolean }
+  nodeIds?: string[]; centreNodeId?: string; radius?: number; origin?: { x: number; y: number }; spacing?: number; columns?: number; clear?: boolean;
+  auto?: FlowAutoLayoutInput; sizes?: Record<string, { w: number; h: number }>; resetSizes?: boolean; expectedVersion?: number }
+export interface FlowArrangeResult { version: number; layoutVersion: number; positions: { nodeId: string; x: number; y: number }[]; cleared: boolean;
+  /** Auto hints the result doesn't meet. */ unmet?: string[]; quality: QualityReport }
 /** PUT /flow/graphs/:gid/layout: positions (with optional card size style) and the shared grid settings. */
 export interface FlowLayoutInput { positions?: FlowLayout[]; remove?: string[]; snapToGrid?: boolean; gridSize?: FlowGridSize }

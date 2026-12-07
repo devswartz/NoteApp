@@ -393,3 +393,33 @@ test('arrange is layout only: positions, patterns (row, column, grid, circle), c
   assert.equal((await app.call('PUT', `/flow/graphs/${g}/arrange`, owner.token, { clear: true })).status, 200);
   assert.equal((await full(g)).layout.length, 0);
 });
+
+test('arrange auto (the web Auto layout button): measured sizes, hand-made sizes reset, snapped to the grid, quality back', async () => {
+  const g = (await newGraph()).id;
+  const a = await node(g, { name: 'Web', type: 'application' });
+  const b = await node(g, { name: 'API', type: 'service' });
+  const c = await node(g, { name: 'DB', type: 'database' });
+  await edge(g, { sourceId: a.id, targetId: b.id, type: 'communicates_with' });
+  await edge(g, { sourceId: b.id, targetId: c.id, type: 'writes' });
+  await app.call('PUT', `/flow/graphs/${g}/layout`, owner.token, { snapToGrid: true, gridSize: 16, positions: [{ nodeId: a.id, x: 5, y: 5, style: { w: 480, h: 160 } }] });
+  const before = (await full(g)).graph;
+  const sizes = { [a.id]: { w: 210, h: 80 }, [b.id]: { w: 210, h: 80 }, [c.id]: { w: 210, h: 80 } };
+  const r = await app.call('PUT', `/flow/graphs/${g}/arrange`, owner.token, { auto: {}, resetSizes: true, sizes });
+  assert.equal(r.status, 200, JSON.stringify(r.data));
+  assert.equal(r.data.version, before.version, 'layout only');
+  assert.equal(r.data.positions.length, 3);
+  const p = new Map((r.data.positions as { nodeId: string; x: number; y: number }[]).map((q) => [q.nodeId, q]));
+  assert.ok(p.get(a.id)!.x < p.get(b.id)!.x && p.get(b.id)!.x < p.get(c.id)!.x, 'left to right along the relationships');
+  for (const q of p.values()) assert.ok(q.x % 16 === 0 && q.y % 16 === 0, 'on the grid');
+  assert.equal(r.data.quality.verdict, 'clean');
+  assert.equal(r.data.quality.overlaps.count, 0);
+  assert.equal((await full(g)).layout.find((l) => l.nodeId === a.id)!.style, undefined, 'the hand-made size is gone');
+  // Hints are checked: unknown nodes, pins without a position, sizes without auto.
+  assert.equal((await app.call('PUT', `/flow/graphs/${g}/arrange`, owner.token, { auto: { sameLayer: [[a.id, 'nope']] } })).status, 400);
+  await app.call('PUT', `/flow/graphs/${g}/arrange`, owner.token, { clear: true });
+  assert.equal((await app.call('PUT', `/flow/graphs/${g}/arrange`, owner.token, { auto: { pin: [a.id] } })).status, 400);
+  assert.equal((await app.call('PUT', `/flow/graphs/${g}/arrange`, owner.token, { pattern: 'row', nodeIds: [a.id], sizes })).status, 400);
+  // A viewer can't arrange.
+  const v = await app.call('PUT', `/flow/graphs/${g}/arrange`, viewer.token, { auto: {} });
+  assert.equal(v.status, 403);
+});
