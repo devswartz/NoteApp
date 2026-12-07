@@ -19,7 +19,8 @@ final class SwipeDeleteTests: XCTestCase {
             row = phoneRow
             distance = 110
         } else {
-            row = app.staticTexts["Sandbox"].firstMatch
+            // The sidebar row (its swipe actions make it one element labelled with its title, not a separate static text).
+            row = app.descendants(matching: .any).matching(NSPredicate(format: "label == 'Sandbox'")).firstMatch
             XCTAssertTrue(row.waitForExistence(timeout: 10), "no page row to swipe (neither the iPhone list nor the iPad sidebar)")
             distance = 80
         }
@@ -29,7 +30,7 @@ final class SwipeDeleteTests: XCTestCase {
         let to = from.withOffset(CGVector(dx: -distance, dy: 0))
         from.press(forDuration: 0.05, thenDragTo: to, withVelocity: .slow, thenHoldForDuration: 0.05)
 
-        let delete = app.buttons["swipe-delete"]
+        let delete = app.descendants(matching: .any).matching(identifier: "swipe-delete").firstMatch
         XCTAssertTrue(delete.waitForExistence(timeout: 5), "swiping left on a page row did not show a Delete button")
         XCTAssertTrue(delete.isHittable, "the Delete button shows but can't be tapped")
         delete.tap()

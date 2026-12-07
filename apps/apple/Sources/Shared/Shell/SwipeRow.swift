@@ -1,4 +1,7 @@
 import SwiftUI
+#if os(iOS)
+import UIKit
+#endif
 
 /// Swipe actions for a list row on a touch screen (src/components/shell/SwipeRow.tsx): `right` is revealed by swiping right,
 /// `left` by swiping left. Past a third of the row's width, letting go does the action; a vertical swipe is the list's own
@@ -86,37 +89,39 @@ struct SwipeRow<Content: View>: View {
                     .onAppear { width = max(g.size.width, 1) }
                     .onChange(of: g.size.width) { _, w in width = max(w, 1) }
             })
-            .simultaneousGesture(
-                DragGesture(minimumDistance: 12)
-                    .onChanged { v in
-                        if settling { return }
-                        if horizontal == nil { horizontal = abs(v.translation.width) > abs(v.translation.height) * 1.2 }
-                        guard horizontal == true else { return }
-                        var next = v.translation.width + (revealed ? -revealWidth : 0)
-                        if next > 0 && right == nil { next = 0 }
-                        if next < 0 && left == nil { next = 0 }
-                        dx = max(-width * maximum, min(width * maximum, next))
-                    }
-                    .onEnded { _ in
-                        let swiped = horizontal == true
-                        horizontal = nil
-                        guard swiped, !settling else { return }
-                        if dx < 0, revealing {
-                            if abs(dx) > width * fullSwipe {
-                                fire(left)
-                            } else if abs(dx) > revealAt {
-                                revealed = true
-                                withAnimation(.easeOut(duration: 0.2)) { dx = -revealWidth }
-                            } else {
-                                close()
-                            }
-                        } else if abs(dx) > width * threshold, let action = dx > 0 ? right : left {
-                            fire(action)
-                        } else {
-                            close()
-                        }
-                    }
-            )
+            .modifier(SwipeGesture(changed: dragged, ended: dragEnded))
+        }
+    }
+
+    /// A horizontal drag moved by `t` (points; vertical drags never get here on iOS 18+, see `SwipeGesture`).
+    /// `known`: the recognizer already decided it is horizontal (the UIKit pan).
+    private func dragged(_ t: CGSize, known: Bool) {
+        if settling { return }
+        if horizontal == nil { horizontal = known || abs(t.width) > abs(t.height) * 1.2 }
+        guard horizontal == true else { return }
+        var next = t.width + (revealed ? -revealWidth : 0)
+        if next > 0 && right == nil { next = 0 }
+        if next < 0 && left == nil { next = 0 }
+        dx = max(-width * maximum, min(width * maximum, next))
+    }
+
+    private func dragEnded() {
+        let swiped = horizontal == true
+        horizontal = nil
+        guard swiped, !settling else { return }
+        if dx < 0, revealing {
+            if abs(dx) > width * fullSwipe {
+                fire(left)
+            } else if abs(dx) > revealAt {
+                revealed = true
+                withAnimation(.easeOut(duration: 0.2)) { dx = -revealWidth }
+            } else {
+                close()
+            }
+        } else if abs(dx) > width * threshold, let action = dx > 0 ? right : left {
+            fire(action)
+        } else {
+            close()
         }
     }
 
@@ -160,3 +165,73 @@ struct SwipeRow<Content: View>: View {
         withAnimation(.easeOut(duration: 0.2)) { dx = 0 }
     }
 }
+
+/// The row's horizontal drag. On iOS 18 and later a UIKit pan that begins only for a mostly horizontal movement and runs
+/// alongside the list's scroll: a SwiftUI `DragGesture` on a row inside a ScrollView is cancelled by the scroll view's own pan
+/// there, so the row never moved (the swipe-to-delete of bugfix 1b did nothing on the device; caught by SwipeDeleteTests).
+/// iOS 17 and the Mac: the SwiftUI drag as before.
+private struct SwipeGesture: ViewModifier {
+    let changed: (CGSize, Bool) -> Void
+    let ended: () -> Void
+
+    func body(content: Content) -> some View {
+        #if os(iOS)
+        if #available(iOS 18.0, *) {
+            content.gesture(HorizontalPan(changed: changed, ended: ended))
+        } else {
+            drag(content)
+        }
+        #else
+        drag(content)
+        #endif
+    }
+
+    private func drag(_ content: Content) -> some View {
+        content.simultaneousGesture(
+            DragGesture(minimumDistance: 12)
+                .onChanged { changed($0.translation, false) }
+                .onEnded { _ in ended() }
+        )
+    }
+}
+
+#if os(iOS)
+@available(iOS 18.0, *)
+private struct HorizontalPan: UIGestureRecognizerRepresentable {
+    let changed: (CGSize, Bool) -> Void
+    let ended: () -> Void
+
+    func makeCoordinator(converter: CoordinateSpaceConverter) -> Coordinator { Coordinator() }
+
+    func makeUIGestureRecognizer(context: Context) -> UIPanGestureRecognizer {
+        let pan = UIPanGestureRecognizer()
+        pan.delegate = context.coordinator
+        pan.maximumNumberOfTouches = 1
+        return pan
+    }
+
+    func handleUIGestureRecognizerAction(_ pan: UIPanGestureRecognizer, context: Context) {
+        switch pan.state {
+        case .began, .changed:
+            let t = pan.translation(in: pan.view)
+            changed(CGSize(width: t.x, height: t.y), true)
+        case .ended, .cancelled, .failed:
+            ended()
+        default:
+            break
+        }
+    }
+
+    final class Coordinator: NSObject, UIGestureRecognizerDelegate {
+        /// Only a mostly horizontal movement starts the swipe; a vertical one is left to the scroll view.
+        func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
+            guard let pan = g as? UIPanGestureRecognizer else { return true }
+            let v = pan.velocity(in: pan.view)
+            return abs(v.x) > abs(v.y) * 1.2
+        }
+
+        /// Alongside the scroll view's pan (and the tree's long-press drag), never instead of it.
+        func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool { true }
+    }
+}
+#endif
