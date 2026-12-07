@@ -6,6 +6,7 @@ import { set, st } from './state.ts';
 import { errorToast, toast } from './toasts.ts';
 import type { Task, TaskPatch } from '../../shared/types.ts';
 import { TaskWrites } from './taskWrites.ts';
+import { unifiedTaskChanged, unifiedTaskDeleted } from './unified.ts';
 
 /** Orders each task's create / update / delete requests (see taskWrites.ts, BUG-6). */
 const writes = new TaskWrites<Task, TaskPatch>();
@@ -73,13 +74,20 @@ export function newTaskId(): string {
   return crypto.randomUUID();
 }
 
-export async function createTask(input: TaskPatch & { title: string; id?: string }): Promise<Task | null> {
+/**
+ * Create a task, optimistically. `opts.workspaceId` (unified workspaces) creates it in another workspace than the
+ * current one: it then shows only in the cross-workspace list (src/store/unified.ts), not in this workspace's.
+ * New UIs send `input.audience` for standalone tasks (decision 2); without it the server makes them workspace-wide.
+ */
+export async function createTask(input: TaskPatch & { title: string; id?: string }, opts: { workspaceId?: string } = {}): Promise<Task | null> {
   const { wsId: current, user } = st();
-  if (!current || !user) return null;
+  if (!user || (!current && !opts.workspaceId)) return null;
   // On a page shared from another workspace, the task belongs to that workspace (#98).
   const other = input.pageId ? foreign?.workspaceOfPage(input.pageId) : undefined;
-  const wsId = other ?? current;
-  const own = !other;
+  const wsId = other ?? opts.workspaceId ?? current!;
+  // Elsewhere: in a workspace that isn't the current one and isn't a shared page's: only the unified list has it.
+  const elsewhere = !other && wsId !== current;
+  const own = !other && !elsewhere;
   const id = input.id ?? newTaskId();
   const ts = new Date().toISOString();
   const optimistic: Task = {
@@ -98,6 +106,7 @@ export async function createTask(input: TaskPatch & { title: string; id?: string
     pageId: input.pageId ?? null,
     parentId: input.parentId ?? null,
     teamId: input.teamId ?? null,
+    ...(input.audience ? { audience: input.audience } : {}),
     tagIds: input.tagIds ?? [],
     assignedBy: input.assigneeId ? user.id : null,
     completedAt: null,
@@ -105,16 +114,19 @@ export async function createTask(input: TaskPatch & { title: string; id?: string
     createdAt: ts,
     updatedAt: '', // so the server's copy always wins
   };
-  store(optimistic, own);
+  if (elsewhere) unifiedTaskChanged(optimistic);
+  else store(optimistic, own);
   try {
     const t = await writes.create(id, () => post<Task>(`/workspaces/${wsId}/tasks`, { ...input, id }));
     if (writes.isDeleted(id)) return null; // deleted while the create was in flight; the DELETE follows
-    if (own) upsertTask(t);
+    if (elsewhere) unifiedTaskChanged(t);
+    else if (own) upsertTask(t);
     else foreign?.put(t);
     return t;
   } catch (e) {
     if (writes.isDeleted(id)) return null;
-    if (own) removeTaskLocal(id);
+    if (elsewhere) unifiedTaskDeleted(id);
+    else if (own) removeTaskLocal(id);
     else foreign?.remove(id);
     errorToast(e);
     return null;

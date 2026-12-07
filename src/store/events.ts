@@ -7,6 +7,7 @@ import { set, st } from './state.ts';
 import { loadMembers, loadTags, loadTeams, loadTree, loadWorkspaces } from './workspace.ts';
 import { savedViewsChanged } from '../pages/tasks/savedViews.ts';
 import { loadTasks, removeTaskLocal, upsertTask } from './tasks.ts';
+import { unifiedResync, unifiedTaskChanged, unifiedTaskDeleted, unifiedTreeChanged } from './unified.ts';
 import type { EventMessage, ServerEvent } from '../../shared/types.ts';
 import { commentsChanged } from '../editor/collabComments.ts';
 import { loadUserTemplates } from '../editor/userTemplates.ts';
@@ -111,6 +112,7 @@ function schedule() {
 /** Reload everything the event channel feeds (after a gap we can't replay). */
 function resync() {
   flowListener?.({ type: 'resync' });
+  unifiedResync(); // the cross-workspace tree and task list, when in use (src/store/unified.ts)
   void loadWorkspaces();
   void loadSharedPages();
   if (!st().wsId) return;
@@ -125,6 +127,7 @@ function resync() {
 
 function handle(ev: ServerEvent) {
   const { wsId } = st();
+  unifiedEvent(ev);
   switch (ev.type) {
     case 'resync':
       resync();
@@ -180,6 +183,33 @@ function handle(ev: ServerEvent) {
       break;
     case 'flow':
       flowListener?.(ev);
+      break;
+    case 'grants':
+      // My access to a notebook changed (unified workspaces): the per-workspace tree too.
+      if (ev.workspaceId === wsId) debounce('tree', () => void loadTree(), 400);
+      break;
+  }
+}
+
+/**
+ * Unified workspaces: events from every workspace the user is in keep the cross-workspace state current
+ * (src/store/unified.ts; each is a no-op until that state is loaded). Unknown event types stay ignored.
+ */
+function unifiedEvent(ev: ServerEvent) {
+  switch (ev.type) {
+    case 'task':
+      unifiedTaskChanged(ev.task);
+      break;
+    case 'task-deleted':
+      unifiedTaskDeleted(ev.id);
+      break;
+    case 'tree':
+    case 'grants':
+    case 'workspaces':
+      unifiedTreeChanged();
+      break;
+    case 'page-locked':
+      unifiedTreeChanged(100);
       break;
   }
 }

@@ -135,6 +135,33 @@ export interface UnifiedTree {
   trashedPages: { id: string; title: string }[];
 }
 
+/** GET /workspaces/:id/notebooks/all (owners/admins): every notebook, its owner and grants; never content (decision 3). */
+export interface AdminNotebook {
+  id: string;
+  name: string;
+  color: string;
+  createdBy: string;
+  /** The caller has a grant (can open it). */
+  mine: boolean;
+  inTrash: boolean;
+  grants: NotebookGrant[];
+}
+
+/** POST /workspaces/:id/members: who to add, plus Teams and notebooks to give on joining (unified workspaces). */
+export interface WorkspaceInviteInput {
+  email: string;
+  role?: Role;
+  teamIds?: string[];
+  notebooks?: { id: string; role: GrantRole }[];
+}
+
+/** POST /workspaces/:id/members result. */
+export interface WorkspaceInviteResult {
+  status: 'added' | 'invited';
+  emailed: boolean;
+  inviteUrl?: string;
+}
+
 /** GET /api/health. `features` lists optional server capabilities ("unified": the account-wide calls). */
 export interface Health {
   ok: boolean;
