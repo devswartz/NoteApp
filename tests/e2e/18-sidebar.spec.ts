@@ -86,6 +86,7 @@ test('New notebook dialog: "Team project" template creates its sections and page
   await dialog.getByRole('button', { name: 'Create' }).click();
   await expect(dialog).toHaveCount(0);
   await expect(page).toHaveURL(/\/p\/[^/]+$/);
+  await page.getByRole('dialog', { name: 'Share “Apollo”' }).getByRole('button', { name: 'Keep private' }).click(); // C: Share step first
 
   const sidebar = page.getByRole('navigation', { name: 'Sidebar' });
   await expect(sidebar.locator('.nb-picker')).toContainText('Apollo');

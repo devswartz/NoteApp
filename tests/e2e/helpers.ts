@@ -280,3 +280,43 @@ export async function expectWorkspaceInPicker(page: Page, workspaceName: string)
   }).toPass({ timeout: 15_000 });
   return workspaceGroup(page, workspaceName);
 }
+
+// ── C: notebook sharing (unified workspaces) ──
+
+export type GrantRole = 'view' | 'edit' | 'manage';
+export interface Grant {
+  principalKind: 'user' | 'team' | 'workspace';
+  principalId: string;
+  role: GrantRole;
+  name?: string | null;
+}
+
+/** GET /notebooks/:id/grants (Manage only). */
+export const getGrants = (request: APIRequestContext, user: TestUser, notebookId: string) =>
+  api<{ grants: Grant[]; workspaceId: string; createdBy: string }>(request, 'GET', `/notebooks/${notebookId}/grants`, user.token);
+
+/** PUT /notebooks/:id/grants: replace every grant (keep a Manage holder). */
+export const putGrants = (request: APIRequestContext, user: TestUser, notebookId: string, grants: Grant[]) =>
+  api(request, 'PUT', `/notebooks/${notebookId}/grants`, user.token, { grants: grants.map(({ principalKind, principalId, role }) => ({ principalKind, principalId, role })) });
+
+/** A Team in a workspace with the given members (Teams API). */
+export const createWsTeam = (request: APIRequestContext, user: TestUser, wsId: string, name: string, memberIds: string[]) =>
+  api<{ id: string }>(request, 'POST', `/workspaces/${wsId}/teams`, user.token, { name, memberIds });
+
+/** Notebook ids `user` can see across workspaces (GET /tree). */
+export async function treeNotebookIds(request: APIRequestContext, user: TestUser) {
+  const t = await api<{ workspaces: { notebooks: { id: string }[] }[] }>(request, 'GET', '/tree', user.token);
+  return t.workspaces.flatMap((w) => w.notebooks.map((n) => n.id));
+}
+
+/**
+ * Opens the Share dialog of the notebook shown in the Notes panel (open one of its pages first) from its options menu
+ * ("Share…", formerly "Share with people…").
+ */
+export async function openNotebookShare(page: Page) {
+  await page.locator('.nb-picker').getByRole('button', { name: 'Notebook options' }).click();
+  await page.getByRole('menuitem', { name: /^Share( with people)?…$/ }).click();
+  const dialog = page.getByRole('dialog', { name: /^Share “/ });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}

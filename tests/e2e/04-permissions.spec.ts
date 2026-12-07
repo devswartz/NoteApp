@@ -1,6 +1,6 @@
 // Priority 4: permissions — viewers can't edit; private notebooks are hidden from other members.
 import { expect, test } from '@playwright/test';
-import { api, createPage, createTask, createTeam, createUser, openNotebookPicker, openPage, signInContext, taskRow, tasksUrl } from './helpers.ts';
+import { api, createPage, createTask, createTeam, createUser, openNotebookPicker, openNotebookShare, openPage, signInContext, taskRow, tasksUrl } from './helpers.ts';
 
 test('a viewer can read but not edit pages or tasks', async ({ page, context, request }) => {
   const owner = await createUser(request, 'Owen Owner');
@@ -86,14 +86,14 @@ test('a private notebook is hidden from other members', async ({ browser, reques
   await expect(b.locator('.ProseMirror')).toHaveCount(0);
   await expect(b.getByText('Dear diary')).toHaveCount(0);
 
-  // Alice shares it → it appears for Bob live.
+  // Alice shares it with everyone in the workspace (Share dialog) → it appears for Bob live.
   await b.goto(`/w/${teamId}/notes`);
   picker = await openNotebookPicker(b);
   await expect(picker.getByText('Team Wiki')).toBeVisible();
-  const nbRow = a.locator('.sb-row', { hasText: 'Alice Diary' });
-  // Right-click opens the same menu as the hover-revealed ⋯ button, without depending on hover.
-  await nbRow.locator('.sb-label').click({ button: 'right' });
-  await a.getByRole('menuitem', { name: 'Share with workspace' }).click();
+  const share = await openNotebookShare(a);
+  await share.getByLabel(/^Access for everyone in /).selectOption('edit');
+  await share.getByRole('button', { name: 'Save' }).click();
+  await expect(share).toHaveCount(0);
   await expect(picker.getByText('Alice Diary')).toBeVisible();
   await ac.close();
   await bc.close();
