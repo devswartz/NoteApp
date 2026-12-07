@@ -1,6 +1,6 @@
 // Shared bits for the task dashboard views.
 import { useMemo } from 'react';
-import { useStore } from '../../store.ts';
+import { useStore, useTasks } from '../../store.ts';
 import { useShared } from '../../components/sharing/sharedPages.ts';
 import { activeFilterKeys, applyFilters, visibleOpen } from '../../lib/taskViews.ts';
 import type { Task } from '../../../shared/types.ts';
@@ -11,7 +11,7 @@ import { useTaskView } from './taskViewState.ts';
  * with me from workspaces I'm not working in (#98 follow-up), which show under their page.
  */
 export function useOpen() {
-  const own = useStore((s) => s.tasks);
+  const own = useTasks();
   const shared = useShared((s) => s.tasks);
   const me = useStore((s) => s.user?.id);
   const wsId = useStore((s) => s.wsId);

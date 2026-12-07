@@ -4,8 +4,7 @@ import { Bell, CalendarDays, Clock, CornerDownRight, FileText, Flag, ListChecks,
 import { LabelDot, TagChip, TagMenu, TeamMenu } from './Labels.tsx';
 import { teamLabel } from '../lib/taskViews.ts';
 import { deleteTasksWithUndo } from '../store/tasks.ts';
-import { createTask, errorToast, memberById, toggleTask, ui, updateTask, useStore } from '../store.ts';
-import { subtaskIndex } from '../lib/taskViews.ts';
+import { createTask, errorToast, memberById, toggleTask, ui, updateTask, useStore, useTask, useSubtasks } from '../store.ts';
 import { parseQuickAdd } from '../../shared/quickadd.ts';
 import { resolveMember } from './TaskRow.tsx';
 import type { Task } from '../../shared/types.ts';
@@ -21,7 +20,7 @@ import { describeRecurrence, firstOccurrence } from '../../shared/recurrence.ts'
 /** Side sheet (desktop) / bottom sheet (mobile) for viewing and editing one task. */
 export function TaskDetail() {
   const id = useStore((s) => s.taskDetailId);
-  const task = useStore((s) => (id ? s.tasks[id] : undefined));
+  const task = useTask(id);
   const wsId = useStore((s) => s.wsId);
   const livePage = useStore((s) => (task?.pageId ? s.tree.pages.find((p) => p.id === task.pageId) : undefined));
   const trashedPage = useStore((s) => (task?.pageId && !livePage ? s.tree.trashedPages?.find((p) => p.id === task.pageId) : undefined));
@@ -259,7 +258,7 @@ function Prop({ icon, label, children }: { icon: React.ReactNode; label: string;
 }
 
 function ParentCrumb({ parentId }: { parentId: string }) {
-  const parent = useStore((s) => s.tasks[parentId]);
+  const parent = useTask(parentId);
   return (
     <button className="chip chip-link" onClick={() => ui.openTask(parentId)} title="Open the parent task">
       <CornerDownRight size={13} /> <span className="truncate">Subtask of {parent?.title || 'a task'}</span>
@@ -313,7 +312,7 @@ function NoteNotes({ task }: { task: Task }) {
 
 /** One level of subtasks with progress; the input understands quick-add syntax. */
 function Subtasks({ task, canEdit }: { task: Task; canEdit: boolean }) {
-  const subs = useStore((s) => subtaskIndex(s.tasks).get(task.id)) ?? [];
+  const subs = useSubtasks(task.id) ?? [];
   const members = useStore((s) => s.members);
   const me = useStore((s) => s.user!.id);
   const [value, setValue] = useState('');

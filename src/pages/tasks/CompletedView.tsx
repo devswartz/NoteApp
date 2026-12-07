@@ -1,7 +1,7 @@
 // Finished work for the Status filter (Completed, or All after the open tasks): newest completion
 // first, grouped by day, with paging. Used by every task view; each passes the filter that scopes it.
 import { useEffect, useMemo, useState } from 'react';
-import { useStore } from '../../store.ts';
+import { useStore, useTasks } from '../../store.ts';
 import { get } from '../../api.ts';
 import { RowList } from '../../components/TaskRow.tsx';
 import { addDays, toISODate, today } from '../../../shared/dates.ts';
@@ -41,7 +41,7 @@ export function WithStatus({ scope, children }: { scope: StatusScope; children: 
 
 export function CompletedList({ filter, filtering, heading }: { filter: (list: Task[]) => Task[]; filtering: boolean; heading?: string }) {
   const wsId = useStore((s) => s.wsId);
-  const live = useStore((s) => s.tasks);
+  const live = useTasks();
   const [items, setItems] = useState<Task[] | null>(null);
   const [more, setMore] = useState(true);
   useEffect(() => {

@@ -4,7 +4,7 @@
 import { useDeferredValue, useEffect, useMemo, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Bookmark, BookmarkPlus, MoreHorizontal, Users } from 'lucide-react';
-import { useStore } from '../../store.ts';
+import { useStore, useTasksLoaded } from '../../store.ts';
 import { TaskGroups } from '../../components/TaskRow.tsx';
 import { Dropdown, MenuItem, MenuSeparator, useIsMobile } from '../../components/ui.tsx';
 import { confirmDialog, promptDialog } from '../../components/shell/dialogs.tsx';
@@ -91,7 +91,7 @@ export function AllView() {
   const tree = useStore((s) => s.tree);
   const members = useStore((s) => s.members);
   const teams = useStore((s) => s.teams);
-  const loaded = useStore((s) => s.tasksLoaded);
+  const loaded = useTasksLoaded();
   const wsId = useStore((s) => s.wsId!);
   const isAdmin = useIsWsAdmin();
   const isMobile = useIsMobile();

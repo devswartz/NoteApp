@@ -3,7 +3,7 @@
 // to "is not" (it matches none of them): "Assignee is Alice, Bob" or "Assignee is not Mike".
 import { useState, type ReactNode } from 'react';
 import { Check, ChevronLeft, Minus, Plus, Search, X } from 'lucide-react';
-import { useStore } from '../../store.ts';
+import { useStore, useTasks } from '../../store.ts';
 import { Avatar, Dropdown, MenuItem, MenuLabel, MenuSeparator } from '../../components/ui.tsx';
 import { groupAssignees, tickState, toggleGroup } from '../../lib/assigneeGroups.ts';
 import { DEFAULT_FILTERS, NO_PICK, PICK_KEYS, activeFilterKeys, orderedTeams, teamLabel, type Filters, type PickKey } from '../../lib/taskViews.ts';
@@ -52,7 +52,7 @@ function useOptions(kind: Kind): Option[] {
   const teams = useStore((s) => s.teams);
   const tags = useStore((s) => s.tags);
   const tree = useStore((s) => s.tree);
-  const tasks = useStore((s) => s.tasks);
+  const tasks = useTasks();
   const people = members.filter((m) => m.id !== me).map((m) => ({ value: m.id, label: m.name, icon: <Avatar user={m} size={16} /> }));
   switch (kind) {
     case 'status':

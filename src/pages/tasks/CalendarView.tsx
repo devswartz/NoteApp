@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
-import { ui, updateTask, useStore } from '../../store.ts';
+import { ui, updateTask, useStore, useTasks } from '../../store.ts';
 import { isMine, sortTasks, teamScope } from '../../lib/taskViews.ts';
 import { useIsMobile } from '../../components/ui.tsx';
 import { addDays, parseISODate, toISODate, today } from '../../../shared/dates.ts';
@@ -63,7 +63,7 @@ export const setCalendarMode = (p: URLSearchParams, m: Mode) => {
 
 export function CalendarView() {
   const open = useOpen();
-  const tasks = useStore((s) => s.tasks);
+  const tasks = useTasks();
   const me = useStore((s) => s.user!.id);
   const teams = useStore((s) => s.teams);
   const canEdit = useStore((s) => s.workspaces.find((w) => w.id === s.wsId)?.role !== 'viewer');

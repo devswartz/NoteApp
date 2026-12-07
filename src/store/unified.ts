@@ -206,9 +206,18 @@ export function inTaskFilter(t: Pick<Task, 'workspaceId'>, filter = ust().taskWo
   return !filter.length || filter.includes(t.workspaceId);
 }
 
+// D: src/store/tasks.ts plugs in how live echoes meet local writes (deleted here stays deleted; edits still on
+// their way are laid over the server's copy), as upsertTask does for the current workspace's list.
+let taskEcho: ((t: Task) => Task | null) | null = null;
+export function setUnifiedTaskEcho(f: (t: Task) => Task | null) {
+  taskEcho = f;
+}
+
 /** Live task changes (events.ts): keep the cross-workspace list current while it is loaded. */
-export function unifiedTaskChanged(t: Task) {
+export function unifiedTaskChanged(incoming: Task) {
   if (!ust().tasksLoaded) return;
+  const t = taskEcho ? taskEcho(incoming) : incoming;
+  if (!t) return;
   const prev = ust().tasks[t.id];
   if (prev && prev.updatedAt > t.updatedAt) return;
   if (!inTaskFilter(t)) {

@@ -3,12 +3,12 @@ import { Link, useParams } from 'react-router-dom';
 import { FileText, AlignLeft, CalendarClock, Check, CornerDownRight, ListChecks, Plus, RotateCcw, SquareCheck } from 'lucide-react';
 import { SwipeRow } from './shell/SwipeRow.tsx';
 import { TaskIndicators } from './notifications/TaskIndicators.tsx';
-import { createTask, toast, toggleTask, ui, updateTask, useStore } from '../store.ts';
+import { createTask, toast, toggleTask, ui, updateTask, useStore, useTask, useSubtasks } from '../store.ts';
 import { addDays, today } from '../../shared/dates.ts';
 import type { PageMeta, Task } from '../../shared/types.ts';
 import { AssigneeChip, DueChip, PriorityChip, TaskCheckbox } from './TaskControls.tsx';
 import { TaskLabels } from './Labels.tsx';
-import { subtaskIndex, type Group } from '../lib/taskViews.ts';
+import type { Group } from '../lib/taskViews.ts';
 import { parseQuickAdd } from '../../shared/quickadd.ts';
 import { selection, useSelection } from '../pages/tasks/selection.ts';
 import { RENAME_EVENT } from '../pages/tasks/commands.tsx';
@@ -53,9 +53,9 @@ export const TaskRow = memo(function TaskRow({
   const clickTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const rowRef = useRef<HTMLDivElement>(null);
   const selected = useSelection((s) => s.ids.has(task.id));
-  const subs = useStore((s) => subtaskIndex(s.tasks).get(task.id));
+  const subs = useSubtasks(task.id);
   const subsDone = subs?.filter((x) => x.status === 'done').length ?? 0;
-  const parent = useStore((s) => (task.parentId ? s.tasks[task.parentId] : undefined));
+  const parent = useTask(task.parentId);
   const done = task.status === 'done';
   // The R shortcut (pages/tasks/commands.tsx) asks the focused row to rename itself.
   useEffect(() => {
