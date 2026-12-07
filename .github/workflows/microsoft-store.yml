@@ -5,7 +5,7 @@ name: Microsoft Store
 #   status        read-only: auth, the app, current/pending submission (status, packages, listing languages), flights.
 #   list-flights  read-only: package flights with their submissions.
 #   prepare-draft creates (or updates, with reuse_pending) a DRAFT submission with the MSIX packages of a windows.yml run and,
-#                 for an app submission, listing text from docs/store/windows-listing.md. It NEVER commits/submits: the script
+#                 for an app submission, listing text from docs/store/windows-listing-api.md. It NEVER commits/submits: the script
 #                 has no commit call and refuses any /commit URL. Submitting stays a manual step in Partner Center.
 #
 # Secrets: MS_STORE_TENANT_ID, MS_STORE_CLIENT_ID, MS_STORE_CLIENT_SECRET, MS_STORE_APP_ID. Never printed (masked).
@@ -100,5 +100,5 @@ jobs:
           REMOVE_OLD_PACKAGES: ${{ inputs.remove_old_packages }}
           REUSE_PENDING: ${{ inputs.reuse_pending }}
           PACKAGES_DIR: store-packages
-          LISTING_FILE: docs/store/windows-listing.md
+          LISTING_FILE: docs/store/windows-listing-api.md
         run: python3 -I scripts/ms-store.py "$ACTION"

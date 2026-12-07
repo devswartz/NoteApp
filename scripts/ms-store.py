@@ -414,9 +414,7 @@ def cmd_prepare_draft(token):
         mask(sub.get("fileUploadUrl"))
         print(f"Created draft submission {sub.get('id')} of the {what} (status {sub.get('status')}); it is NOT committed")
 
-    upload_url = sub.get("fileUploadUrl")
-    if not upload_url:
-        fail("the submission has no fileUploadUrl")
+    upload_url = sub.get("fileUploadUrl")  # a draft made in the website may not carry it; fetched below if so
 
     new_names = {f.name for f in files}
     pkgs = [p for p in (sub.get(pkg_key) or []) if p.get("fileName") not in new_names]
@@ -448,6 +446,11 @@ def cmd_prepare_draft(token):
         explain_api_error(e, f"updating draft submission {sub['id']}")
         sys.exit(1)
     print(f"Draft submission {sub['id']} updated")
+    upload_url = upload_url or updated.get("fileUploadUrl")
+    if not upload_url:
+        upload_url = get(token, f"{base}/submissions/{sub['id']}").get("fileUploadUrl")
+    if not upload_url:
+        fail("the submission has no fileUploadUrl (not on get, nor after the update)")
 
     with tempfile.TemporaryDirectory() as tmp:
         zpath = pathlib.Path(tmp) / "upload.zip"
