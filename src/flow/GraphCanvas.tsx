@@ -124,7 +124,6 @@ function Inner({ apiRef, canEdit }: { apiRef: React.MutableRefObject<CanvasApi |
         hidden: !vis.edges.has(e.id),
         selected: sel?.kind === 'edge' && sel.id === e.id,
         markerEnd: { type: MarkerType.ArrowClosed, color, width: 18, height: 18 },
-        zIndex: mode === 'dim' ? 0 : 5,
         data: { edge: e, offset, flip: e.sourceId < e.targetId ? 1 : -1, mode, color },
       };
     });
