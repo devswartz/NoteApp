@@ -1,0 +1,56 @@
+// The compact card for one node: type icon, name, one-line description and a small status indicator.
+import { memo } from 'react';
+import { Handle, Position, type Node, type NodeProps } from '@xyflow/react';
+import { AppWindow, Database, Package, Server, Shapes, Table2, Workflow, type LucideIcon } from 'lucide-react';
+import type { FlowNode, FlowNodeType } from '../../../shared/flow.ts';
+import { NODE_COLOR, STATUS_DOT, STATUS_LABEL, nodeTypeName } from '../meta.ts';
+
+export const NODE_ICON: Record<FlowNodeType, LucideIcon> = {
+  application: AppWindow,
+  service: Server,
+  module: Package,
+  database: Database,
+  data_entity: Table2,
+  process: Workflow,
+  custom: Shapes,
+};
+
+/** How the card is drawn while something is selected. */
+export type CardMode = 'normal' | 'selected' | 'dim';
+export type CardData = { node: FlowNode; mode: CardMode; parentName: string | null };
+export type CardNode = Node<CardData, 'card'>;
+
+function FlowNodeCardImpl({ data }: NodeProps<CardNode>) {
+  const { node, mode, parentName } = data;
+  const Icon = NODE_ICON[node.type];
+  const color = NODE_COLOR[node.type];
+  return (
+    <div
+      className={`flow-node is-${node.status} ${mode === 'selected' ? 'is-selected' : ''} ${mode === 'dim' ? 'is-dim' : ''}`}
+      style={{ ['--node-color' as string]: color }}
+      data-testid="flow-node"
+      data-node-name={node.name}
+    >
+      <Handle type="target" position={Position.Left} className="flow-handle" />
+      <span className="flow-node-icon" aria-hidden="true">
+        <Icon size={17} strokeWidth={2} />
+      </span>
+      <div className="flow-node-body">
+        <div className="flow-node-title" title={node.name}>
+          {node.name}
+        </div>
+        <div className="flow-node-desc" title={node.description}>
+          {node.description || <span className="flow-node-type">{nodeTypeName(node.type, node.customType)}</span>}
+        </div>
+      </div>
+      <span className="flow-node-status" title={STATUS_LABEL[node.status]}>
+        <i style={{ background: STATUS_DOT[node.status] }} />
+        <span className="flow-sr">{STATUS_LABEL[node.status]}</span>
+      </span>
+      {parentName && <span className="flow-node-parent" title={`In ${parentName}`}>in {parentName}</span>}
+      <Handle type="source" position={Position.Right} className="flow-handle" />
+    </div>
+  );
+}
+
+export const FlowNodeCard = memo(FlowNodeCardImpl);
