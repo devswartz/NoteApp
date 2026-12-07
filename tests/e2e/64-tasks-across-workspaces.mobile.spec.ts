@@ -2,7 +2,7 @@
 // sideways without widening the page, one-line workspace labels on rows, quick add's workspace and audience.
 // With SCREENS=1 it also saves docs/design/screens/task-filter-mobile.png.
 import { expect, test } from '@playwright/test';
-import { api, createTask, createTeam, createUser, isoDay, signInContext, taskRow, tasksUrl, wsChips } from './helpers.ts';
+import { api, createTask, createTeam, createUser, isoDay, signInContext, taskRow, tasksUrl, wsChips, SHOT } from './helpers.ts';
 
 test('mobile: workspace chips scroll sideways and narrow the one task list; quick add picks the workspace', async ({ page, context, request }) => {
   const owner = await createUser(request, 'Mona Mobile');
@@ -32,7 +32,7 @@ test('mobile: workspace chips scroll sideways and narrow the one task list; quic
   await expect(label).toHaveText('Harbour Maintenance Crew');
   const box = await label.boundingBox();
   expect(box!.height).toBeLessThan(24);
-  if (process.env.SCREENS) await page.screenshot({ path: 'docs/design/screens/task-filter-mobile.png' });
+  if (process.env.SCREENS) await page.screenshot({ path: 'docs/design/screens/task-filter-mobile.png', ...SHOT });
 
   // Narrow to the choir (scrolled into view by the tap).
   await chips.getByRole('button', { name: 'Saturday Choir Committee' }).tap();

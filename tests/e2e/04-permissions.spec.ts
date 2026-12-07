@@ -68,7 +68,7 @@ test('a private notebook is hidden from other members', async ({ browser, reques
   await a.goto(`/w/${teamId}/p/${priv.pageId}`);
   const aSidebar = a.getByRole('navigation', { name: 'Sidebar' });
   await expect(aSidebar.getByText('Alice Diary')).toBeVisible();
-  await expect(aSidebar.getByLabel('Private notebook')).toBeVisible();
+  await expect(aSidebar.getByLabel('Only you')).toBeVisible(); // unified workspaces: the lock says who can open it
 
   const bc = await browser.newContext();
   await signInContext(bc, bob);

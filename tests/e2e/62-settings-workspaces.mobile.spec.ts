@@ -1,7 +1,7 @@
 // Settings → Workspaces on a phone: Settings list → Workspaces → one workspace → back, one screen at a time.
 // SHOTS=1 also saves docs/design/screens/settings-workspaces-mobile*.png.
 import { expect, test } from '@playwright/test';
-import { api, createTeam, createUser, signInContext } from './helpers.ts';
+import { api, createTeam, createUser, signInContext, SHOT } from './helpers.ts';
 
 const SHOTS = !!process.env.SHOTS;
 
@@ -20,7 +20,7 @@ test('mobile: Settings → Workspaces → a workspace and back; New workspace; t
   // Rows are comfortable tap targets and nothing scrolls sideways.
   expect((await row.boundingBox())!.height).toBeGreaterThanOrEqual(44);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
-  if (SHOTS) await page.screenshot({ path: 'docs/design/screens/settings-workspaces-mobile.png' });
+  if (SHOTS) await page.screenshot({ path: 'docs/design/screens/settings-workspaces-mobile.png', ...SHOT });
 
   // Open it: People with the members, tabs reachable.
   await row.click();
@@ -28,7 +28,7 @@ test('mobile: Settings → Workspaces → a workspace and back; New workspace; t
   await expect(page.locator('.member-row', { hasText: 'Mo Member' })).toBeVisible();
   for (const t of ['People', 'Teams', 'Tags', 'General']) await expect(page.getByRole('tab', { name: t })).toBeAttached();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 1)).toBe(true);
-  if (SHOTS) await page.screenshot({ path: 'docs/design/screens/settings-workspace-detail-mobile.png' });
+  if (SHOTS) await page.screenshot({ path: 'docs/design/screens/settings-workspace-detail-mobile.png', ...SHOT });
   await page.getByRole('tab', { name: 'Teams' }).click();
   await expect(page.getByRole('button', { name: 'New team' })).toBeVisible();
 

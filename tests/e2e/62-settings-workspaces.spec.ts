@@ -3,7 +3,7 @@
 // workspace's Activity and Trash — without the workspace button (.ws-switch).
 // SHOTS=1 also saves docs/design/screens/settings-workspaces*.png.
 import { expect, test, type Page } from '@playwright/test';
-import { api, createPage, createTeam, createUser, signInContext, uniqueEmail } from './helpers.ts';
+import { api, createPage, createTeam, createUser, signInContext, uniqueEmail, SHOT } from './helpers.ts';
 
 const SHOTS = !!process.env.SHOTS;
 const listUrl = (ws: string) => `/w/${ws}/settings?scope=workspaces`;
@@ -77,7 +77,7 @@ test('People: invite with a role and a Team, change a role; Teams tab lists the 
   if (SHOTS) {
     await page.locator('.toast').first().waitFor({ state: 'detached', timeout: 10_000 }).catch(() => {});
     await page.mouse.move(0, 0);
-    await page.screenshot({ path: 'docs/design/screens/settings-workspace-detail.png' });
+    await page.screenshot({ path: 'docs/design/screens/settings-workspace-detail.png', ...SHOT });
   }
 
   // Teams tab: the team, with its new member; a new team can be created.
@@ -113,7 +113,7 @@ test('default workspace, Activity and Trash links, and leaving a workspace', asy
   if (SHOTS) {
     await page.locator('.toast').first().waitFor({ state: 'detached', timeout: 10_000 }).catch(() => {});
     await page.mouse.move(0, 0);
-    await page.screenshot({ path: 'docs/design/screens/settings-workspaces.png' });
+    await page.screenshot({ path: 'docs/design/screens/settings-workspaces.png', ...SHOT });
   }
 
   // Open it: Activity and Trash are that workspace's.
@@ -186,8 +186,8 @@ test('the palette’s "Go to Workspace settings" opens this workspace in Setting
   await page.keyboard.press('ControlOrMeta+k');
   const palette = page.getByRole('dialog', { name: 'Search' });
   await palette.getByPlaceholder(/Search pages and tasks/).fill('workspace settings');
-  await expect(palette.locator('.palette-label', { hasText: 'Go to Workspace settings' })).toBeVisible();
-  await page.keyboard.press('Enter');
+  // Click it: search hits (the welcome task "Invite a teammate from Workspace settings") may rank first.
+  await palette.locator('.palette-label', { hasText: 'Go to Workspace settings' }).click();
   await expect(page).toHaveURL(new RegExp(`/w/${ws}/settings\\?scope=workspaces&ws=${ws}`));
   await expect(page.getByRole('heading', { name: 'Palette Club', level: 1 })).toBeVisible();
   await expect(page.getByRole('tab', { name: 'People', selected: true })).toBeVisible();

@@ -37,7 +37,8 @@ show that workspace's members, Teams and tags (AppShell loads them for the URL's
 
 ## How you get there
 
-Avatar menu → **Settings** → **Workspaces** (second item under Account). On phones: Settings list → Workspaces →
+Avatar menu → **Workspaces** (straight to the list), or Avatar menu → **Settings** → **Workspaces** (second item
+under Account). Command palette: "Go to Workspace settings" opens the workspace of what is open. On phones: Settings list → Workspaces →
 a workspace → tabs; "‹ Workspaces" and "‹ Settings" go back.
 
 Screens: `docs/design/screens/settings-workspaces.png`, `settings-workspace-detail.png`,

@@ -2,7 +2,7 @@
 // can see, grouped by workspace; picking one in another workspace opens it there; favourites span workspaces; access
 // changes in any workspace show up live. Plan: docs/design/unified-workspaces-web-plan.md §3 A.
 import { expect, test } from '@playwright/test';
-import { api, createPage, createTeam, createUser, expectWorkspaceInPicker, openNotebookPicker, openPage, signInContext, workspaceGroup } from './helpers.ts';
+import { api, createPage, createTeam, createUser, expectWorkspaceInPicker, openNotebookPicker, openPage, signInContext, workspaceGroup, SHOT } from './helpers.ts';
 
 test('the notebook dropdown groups every workspace; a notebook in another workspace opens there', async ({ page, context, request }) => {
   const user = await createUser(request, 'Wren Unified');
@@ -24,7 +24,7 @@ test('the notebook dropdown groups every workspace; a notebook in another worksp
   await expect(mine.getByRole('menuitem', { name: /Journal/ }).locator('.menu-check')).toBeVisible();
   await expect(crew.getByRole('menuitem', { name: /Roadmap/ })).toBeVisible();
   await expect(crew.getByRole('menuitem', { name: 'New notebook' })).toBeVisible();
-  await page.screenshot({ path: 'docs/design/screens/unified-dropdown.png' });
+  await page.screenshot({ path: 'docs/design/screens/unified-dropdown.png', ...SHOT });
 
   // A group folds away and stays folded (per device).
   await crew.getByRole('button', { name: 'Work Crew', exact: true }).click();

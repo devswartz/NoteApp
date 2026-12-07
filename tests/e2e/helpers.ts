@@ -331,3 +331,8 @@ export async function pickTaskWorkspace(page: Page, name: string) {
 
 /** The task list's (or search's) workspace chips. */
 export const wsChips = (page: Page) => page.getByTestId('ws-chips');
+
+// ── Integration (unified workspaces phase 3) ──
+
+/** Screenshot options for docs/design/screens: menus and dialogs fully faded in, no toasts on top. */
+export const SHOT = { animations: 'disabled', style: '.toast, .toasts { display: none !important; }' } as const;

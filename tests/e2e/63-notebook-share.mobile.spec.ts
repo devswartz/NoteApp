@@ -1,7 +1,7 @@
 // Notebook Share dialog on a phone (390×844): reachable from the drawer's notebook menu, fits the screen, and shares
 // with a Team and "Everyone in <workspace>".
 import { expect, test } from '@playwright/test';
-import { createPage, createTeam, createUser, createWsTeam, getGrants, openNotebookShare, signInContext, treeNotebookIds } from './helpers.ts';
+import { createPage, createTeam, createUser, createWsTeam, getGrants, openNotebookShare, signInContext, treeNotebookIds, SHOT } from './helpers.ts';
 
 test('share a notebook with a Team and everyone from a phone', async ({ page, context, request }) => {
   const alice = await createUser(request, 'Alice Phone');
@@ -28,6 +28,8 @@ test('share a notebook with a Team and everyone from a phone', async ({ page, co
   await dlg.getByRole('option', { name: /^Field Team/ }).click();
   await dlg.getByLabel('Access for Field').selectOption('view');
   await dlg.getByLabel('Access for everyone in Phone Co').selectOption('edit');
+  if (process.env.SHOTS) await dlg.getByRole('heading').first().click(); // close the people suggestions
+  if (process.env.SHOTS) await page.screenshot({ path: 'docs/design/screens/share-dialog-mobile.png', ...SHOT });
   await dlg.getByRole('button', { name: 'Save' }).click();
   await expect(dlg).toHaveCount(0);
 

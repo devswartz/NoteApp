@@ -3,10 +3,10 @@
 // workspace, search across workspaces with the same chips, and live updates from any workspace.
 // With SCREENS=1 it also saves docs/design/screens/task-filter.png and search-filter.png.
 import { expect, test, type Page } from '@playwright/test';
-import { addInlineTask, api, createPage, createTask, createTeam, createUser, eventually, openPage, pickTaskWorkspace, signInContext, taskRow, tasksUrl, wsChips } from './helpers.ts';
+import { addInlineTask, api, createPage, createTask, createTeam, createUser, eventually, openPage, pickTaskWorkspace, signInContext, taskRow, tasksUrl, wsChips, SHOT } from './helpers.ts';
 
 const shot = async (page: Page, name: string) => {
-  if (process.env.SCREENS) await page.screenshot({ path: `docs/design/screens/${name}.png` });
+  if (process.env.SCREENS) await page.screenshot({ path: `docs/design/screens/${name}.png`, ...SHOT });
 };
 
 type ApiTask = { id: string; title: string; workspaceId: string; audience?: string; pageId: string | null };

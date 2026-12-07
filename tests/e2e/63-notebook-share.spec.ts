@@ -18,6 +18,7 @@ import {
   signInContext,
   treeNotebookIds,
   type TestUser,
+  SHOT,
 } from './helpers.ts';
 
 async function signedIn(browser: Browser, user: TestUser) {
@@ -226,4 +227,41 @@ test('the page share dialog lists who also has access through the notebook (mana
   await expect(b.page.locator('.page-share-btn')).toHaveCount(0);
   await a.context.close();
   await b.context.close();
+});
+
+// SHOTS=1: docs/design/screens/share-dialog.png and notebook-access-admin.png from the integrated app.
+test('screenshots: Share dialog and an admin’s view of someone else’s notebook', async ({ browser, request }) => {
+  test.skip(!process.env.SHOTS, 'SHOTS=1 only');
+  const alice = await createUser(request, 'Alice Morgan');
+  const bob = await createUser(request, 'Bob Lindqvist');
+  const carol = await createUser(request, 'Carol Diaz');
+  const ws = await createTeam(request, alice, [
+    { user: bob, role: 'member' },
+    { user: carol, role: 'member' },
+  ], 'Acme Studio');
+  const team = await createWsTeam(request, alice, ws, 'Design', [bob.id, carol.id]);
+  const { notebookId, pageId } = await createPage(request, alice, { wsId: ws, notebook: 'Product Roadmap', page: 'Q1 plan', visibility: 'private' });
+  await putGrants(request, alice, notebookId, [
+    { principalKind: 'user', principalId: alice.id, role: 'manage' },
+    { principalKind: 'user', principalId: bob.id, role: 'edit' },
+    { principalKind: 'team', principalId: team.id, role: 'edit' },
+    { principalKind: 'workspace', principalId: ws, role: 'view' },
+  ]);
+  await createPage(request, bob, { wsId: ws, notebook: 'Bob’s 1:1 notes', page: 'Week 1', visibility: 'private' });
+
+  const a = await signedIn(browser, alice);
+  await openPage(a.page, ws, pageId);
+  const dlg = await openNotebookShare(a.page);
+  await expect(dlg.getByLabel('Access for Design')).toHaveValue('edit');
+  await a.page.mouse.move(0, 0);
+  await a.page.screenshot({ path: 'docs/design/screens/share-dialog.png', ...SHOT });
+  await dlg.getByRole('button', { name: 'Cancel' }).click();
+
+  await (await openNotebookPicker(a.page)).locator(`.nb-ws-group[data-ws-id="${ws}"]`).getByText('Bob’s 1:1 notes').click();
+  const acc = a.page.getByRole('dialog', { name: 'Bob’s 1:1 notes' });
+  await expect(acc).toContainText('Ask Bob Lindqvist to share it with you');
+  await a.page.locator('body').press('Tab'); // focus off the Close button so its tooltip doesn't cover the dialog
+  await a.page.mouse.move(0, 0);
+  await a.page.screenshot({ path: 'docs/design/screens/notebook-access-admin.png', ...SHOT });
+  await a.context.close();
 });
