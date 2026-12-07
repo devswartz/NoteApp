@@ -68,3 +68,6 @@ export const STATUS_DOT: Record<FlowStatus, string> = {
 
 export const nodeTypeName = (t: FlowNodeType, custom: string | null) => (t === 'custom' && custom ? custom : NODE_TYPE_LABEL[t]);
 export const edgeTypeName = (t: FlowEdgeType, custom: string | null) => (t === 'custom' && custom ? custom : EDGE_TYPE_LABEL[t]);
+
+/** Soft accents for groups, in group order (a thin strip on member cards and the colour of the group's name). */
+export const GROUP_COLORS = ['#6366f1', '#0ea5e9', '#14b8a6', '#f59e0b', '#ec4899', '#8b5cf6', '#22c55e', '#f97316'];
