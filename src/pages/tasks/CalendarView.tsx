@@ -11,6 +11,7 @@ import type { Task } from '../../../shared/types.ts';
 import { formatTime } from '../../lib/format.ts';
 import { Segmented, useOpen } from './common.tsx';
 import { taskView, useTaskView } from './taskViewState.ts';
+import { TaskWorkspaceChips } from './WorkspaceChips.tsx';
 
 export type Mode = 'month' | 'week';
 const DRAG_TYPE = 'application/x-task';
@@ -180,6 +181,7 @@ export function CalendarView() {
           )}
         </div>
       </header>
+      <TaskWorkspaceChips className="cal-ws-chips" />
       <div className="cal-body">
         <div className="cal-main">
           <div className="cal-grid cal-weekdays">

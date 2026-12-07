@@ -12,6 +12,7 @@ import { useOpenedView } from './tasks/savedViews.ts';
 import { ViewFilterBar } from './tasks/ViewFilterBar.tsx';
 import { BulkBar } from './tasks/BulkBar.tsx';
 import { useTaskListCommands } from './tasks/commands.tsx';
+import { TaskWorkspaceChips } from './tasks/WorkspaceChips.tsx';
 
 export function TasksView() {
   const { view: viewParam, wsId } = useParams() as { view: string; wsId: string };
@@ -43,6 +44,7 @@ export function TasksView() {
             <h1>{label}</h1>
             {saved ? <p className="muted">Saved view of All tasks.</p> : <ViewSubtitle view={view} />}
           </header>
+          <TaskWorkspaceChips />
           {view !== 'all' && <ViewFilterBar />}
           {view === 'today' && <TodayView />}
           {view === 'my' && <MyView />}

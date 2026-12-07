@@ -3,7 +3,8 @@ import { Link, useParams } from 'react-router-dom';
 import { FileText, AlignLeft, CalendarClock, Check, CornerDownRight, ListChecks, Plus, RotateCcw, SquareCheck } from 'lucide-react';
 import { SwipeRow } from './shell/SwipeRow.tsx';
 import { TaskIndicators } from './notifications/TaskIndicators.tsx';
-import { createTask, toast, toggleTask, ui, updateTask, useStore, useTask, useSubtasks } from '../store.ts';
+import { createTask, toast, toggleTask, ui, updateTask, useStore, useTask, useSubtasks, useUnified } from '../store.ts';
+import { TaskWorkspaceLabel } from '../pages/tasks/WorkspaceChips.tsx';
 import { addDays, today } from '../../shared/dates.ts';
 import type { PageMeta, Task } from '../../shared/types.ts';
 import { AssigneeChip, DueChip, PriorityChip, TaskCheckbox } from './TaskControls.tsx';
@@ -33,13 +34,16 @@ export const TaskRow = memo(function TaskRow({
   draggable?: boolean;
 }) {
   const { wsId } = useParams();
-  const treePage = useStore((s) => (task.pageId ? pageIndex(s.tree.pages).get(task.pageId) : undefined));
+  const localPage = useStore((s) => (task.pageId && s.wsId === task.workspaceId ? pageIndex(s.tree.pages).get(task.pageId) : undefined));
+  // Unified workspaces: a task on a page in another workspace (one task list across workspaces) finds it in /tree.
+  const otherWsPage = useUnified((s) => (task.pageId && !localPage && s.tree ? pageIndex(s.tree.pages).get(task.pageId) : undefined));
+  const treePage = localPage ?? otherWsPage;
   // A page shared with me one by one (#98): not in the tree, but its tasks show under it.
   const sharedPage = useShared((s) => (task.pageId ? s.pages.find((p) => p.id === task.pageId) : undefined));
   // A page in the Trash: its tasks stay, and say so; the chip opens the page read-only with its Restore button.
   const trashedPage = useStore((s) => (task.pageId && !treePage ? s.tree.trashedPages?.find((p) => p.id === task.pageId) : undefined));
   const page = treePage ?? sharedPage ?? (trashedPage ? { ...trashedPage, title: `${trashedPage.title || 'Untitled'} · in Trash` } : undefined);
-  const pageHref = treePage ? `/w/${wsId}/p/${treePage.id}` : sharedPage ? sharedPagePath(sharedPage.workspaceId, sharedPage.id) : trashedPage ? `/w/${wsId}/p/${trashedPage.id}` : '';
+  const pageHref = treePage ? `/w/${otherWsPage ? task.workspaceId : wsId}/p/${treePage.id}` : sharedPage ? sharedPagePath(sharedPage.workspaceId, sharedPage.id) : trashedPage ? `/w/${wsId}/p/${trashedPage.id}` : '';
   // A member (not a viewer) of the task's own workspace, or anyone who may edit the page it lives
   // on through a page share (#98 follow-up).
   const memberCanEdit = useStore((s) => {
@@ -171,6 +175,7 @@ export const TaskRow = memo(function TaskRow({
             )}
             {task.description && <AlignLeft size={13} className="muted" aria-label="Has description" />}
             <TaskIndicators task={task} />
+            <TaskWorkspaceLabel wsId={task.workspaceId} />
             {showSource && page && (
               <Link
                 to={`${pageHref}?task=${task.id}`}

@@ -8,7 +8,7 @@ import { errorToast, toast } from './toasts.ts';
 import type { Task, TaskPatch } from '../../shared/types.ts';
 import { TaskWrites } from './taskWrites.ts';
 import { subtaskIndex } from '../lib/taskViews.ts';
-import { detectUnified, inTaskFilter, loadAllTasks, setUnifiedTaskEcho, unifiedTaskDeleted, useUnified } from './unified.ts';
+import { detectUnified, inTaskFilter, loadAllTasks, loadUnifiedTree, setUnifiedTaskEcho, unifiedTaskDeleted, useUnified } from './unified.ts';
 
 /** Orders each task's create / update / delete requests (see taskWrites.ts, BUG-6). */
 const writes = new TaskWrites<Task, TaskPatch>();
@@ -113,7 +113,12 @@ export function useEnsureAllTasks() {
   useEffect(() => {
     if (loaded || unified === false) return;
     void detectUnified()
-      .then((yes) => (yes && !useUnified.getState().tasksLoaded ? loadAllTasks() : undefined))
+      .then((yes) => {
+        if (!yes) return;
+        // Rows name pages in other workspaces from /tree.
+        if (!useUnified.getState().treeLoaded) void loadUnifiedTree().catch(() => {});
+        if (!useUnified.getState().tasksLoaded) return loadAllTasks();
+      })
       .catch(() => {});
   }, [unified, loaded]);
 }

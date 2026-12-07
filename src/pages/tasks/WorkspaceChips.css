@@ -1,0 +1,61 @@
+/* Workspace chips (task list and search) and the per-row workspace label. Unified workspaces, chunk D. */
+.ws-chips {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin: 0 0 12px;
+  overflow-x: auto;
+  scrollbar-width: none;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior-x: contain;
+}
+.ws-chips::-webkit-scrollbar { display: none; }
+.ws-chips .ws-chip {
+  flex: 0 0 auto;
+  height: 26px;
+  padding: 0 10px;
+  border: 1px solid var(--border);
+  background: var(--bg);
+  gap: 4px;
+  white-space: nowrap;
+}
+.ws-chips .ws-chip.chip-active { border-color: transparent; background: var(--accent-soft); color: var(--accent); }
+.ws-chip-name { max-width: 180px; overflow: hidden; text-overflow: ellipsis; }
+
+/* In the search palette: a slim row under the input. */
+.ws-chips.palette-ws-chips { margin: 0; padding: 6px 12px; border-bottom: 1px solid var(--border); }
+
+/* In the Tasks side panel: tighter. */
+.ws-chips.panel-ws-chips { margin: 4px 8px 8px; gap: 4px; }
+.ws-chips.panel-ws-chips .ws-chip { height: 22px; padding: 0 8px; font-size: 12px; }
+
+/* The workspace a row's task belongs to (only when several workspaces are listed). */
+.task-meta .chip.ws-label,
+.chip.ws-label {
+  max-width: 140px;
+  height: 18px;
+  padding: 0 6px;
+  border-radius: 4px;
+  background: var(--bg-active);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 500;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  display: inline-block;
+  line-height: 18px;
+}
+
+/* New task: where it goes and who sees it. */
+.qa-chips .chip.qa-ws,
+.qa-chips .chip.qa-audience { max-width: 220px; }
+.qa-chips .chip.qa-ws span,
+.qa-chips .chip.qa-audience span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+@media (max-width: 760px) {
+  .ws-chips { margin-left: -2px; margin-right: -2px; padding: 0 2px; }
+  .ws-chips .ws-chip { height: 30px; }
+  .ws-chip-name { max-width: 140px; }
+  .task-meta .chip.ws-label { max-width: 110px; }
+}
