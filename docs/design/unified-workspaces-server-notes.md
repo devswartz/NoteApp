@@ -1,6 +1,8 @@
-# Unified workspaces: server phase 1 notes
+# Unified workspaces: server notes (phases 1 and 2)
 
-Branch `feat/unified-workspaces-server` (from `origin/main` + `design/unified-workspaces` 87f46314), built 2026-12-07.
+Branch `feat/unified-workspaces-server` (from `origin/main` + `design/unified-workspaces` 87f46314), built 2026-12-07
+(phase 1) and 2026-12-07 (phase 2, [below](#phase-2-account-wide-calls-and-the-grants-api)). Draft PR #214 (CI only, not
+for merging).
 Design: [unified-workspaces.md](unified-workspaces.md). Devon's decisions of 2026-12-07 override the design where they
 differ (listed at the end). Phase 1 is invisible to users: everyone keeps what they could see and edit, and old
 clients (web app, TestFlight 1.99.x, Rust core) work unchanged.
@@ -175,3 +177,163 @@ the workspace grant. Sharing paths call `assertNoLockedPages` as before; phase 2
 7. Admin notebook list endpoint built in phase 1 (design: phase 2).
 8. `notebook_shares` is still written (mirror) by PUT shares, for rollback; design said read-only.
 9. Teams keep their name (decision 4): grants use `principal_kind = 'team'` and the task audience is `'team'` (the design said groups).
+
+
+---
+
+# Phase 2: account-wide calls and the grants API
+
+All additive: no existing route changed its response shape (two optional fields were added, see the end). New routes
+live in `server/routes/unified.ts` (registered before `taskRoutes`, so `GET /tasks/completed` is not taken for a task id);
+helpers in `server/grants.ts`, `server/tasks.ts` (`listTasksIn`, `listCompletedIn`) and `server/routes/search.ts`
+(`searchIn`). Types in `shared/types.ts` (`UnifiedTree`, `TreeNotebook`, `OtherNotebook`, `NotebookGrant(s)`,
+`GrantRole`, `GrantPrincipalKind`, `Health`, event `grants`).
+
+## Routes
+
+| Route | Who | Returns |
+|---|---|---|
+| `GET /api/health` | anyone | `{ ok, version, features: ['unified'] }` (new `features`) |
+| `GET /tree` | signed in | `UnifiedTree` (below) |
+| `GET /tasks?workspace=a,b` | signed in | `Task[]`, same shape and rules as `GET /workspaces/:id/tasks` (open + done in the last 30 days, locked-page redaction) |
+| `GET /tasks/completed?workspace=&before=&limit=` | signed in | `Task[]`, done, newest first, `before` = `completedAt` cursor, `limit` 1–200 (default 100) |
+| `GET /search?q=&workspace=&limit=` | signed in | `SearchResult`; page hits gain `workspaceId` |
+| `GET /notebooks/:id/grants` | Manage | `NotebookGrants` |
+| `PUT /notebooks/:id/grants {grants: NotebookGrant[]}` | Manage | `NotebookGrants` after replacing all grants |
+| `POST /notebooks/:id/grants {principalKind, principalId, role}` | Manage | add or change one grant |
+| `DELETE /notebooks/:id/grants/:kind/:principalId` | Manage | remove one (404 if there is no such grant) |
+| `POST /notebooks/:id/take-over` | owner/admin | gives the caller Manage on a notebook nobody can manage any more |
+| `PATCH /me {defaultWorkspaceId}` | signed in | one of your workspaces (404 otherwise): where new notebooks/standalone tasks land |
+| `POST /workspaces/:id/members {…, teamIds?, notebooks?: [{id, role}]}` | admin (as before) | invite/add with Teams and notebooks |
+
+`?workspace=` is a comma-separated list; empty means every workspace the caller is a member of. Any id the caller is
+not a member of is a 404 (as the per-workspace routes). Account-wide lists cover member workspaces only: tasks and
+pages reachable only through a page share in someone else's workspace stay in `GET /shared-pages`, as before.
+
+### `GET /tree`
+
+```ts
+{
+  defaultWorkspaceId: string | null,
+  workspaces: [{                       // GET /workspaces order (created_at)
+    id, name, role, createdAt, isDefault,
+    notebooks: [{ id, workspaceId, name, color, visibility, createdBy, position,
+                  myRole: 'view'|'edit'|'manage',   // effective: best grant, capped by the workspace role
+                  onlyMe: boolean }],               // nobody else in the workspace can open it (lock-style icon)
+    otherNotebooks?: [{ id, name, color, createdBy, createdByName }]  // owners/admins only (decision 3): names, no content
+  }],
+  sections: Section[],                 // every visible notebook's, as in /workspaces/:id/tree
+  pages: PageMeta[],
+  trashedPages: { id, title }[],       // workspaces where the caller is member or above
+}
+```
+
+Same SQL predicates as `GET /workspaces/:id/tree`, so a notebook is in `/tree` iff it is in the per-workspace tree.
+`otherNotebooks` never has sections or pages, and the notebooks in it still 404 on every content route.
+
+### Grants
+
+`NotebookGrants = { notebookId, workspaceId, createdBy, visibility, grants: [{ principalKind: 'user'|'team'|'workspace',
+principalId, role: 'view'|'edit'|'manage', name }] }`.
+
+Rules (`applyGrants` in `routes/unified.ts`, `replaceGrants` in `grants.ts`):
+
+- **Manage** required for every grants route; no access is a 404 (admins included: they don't learn the notebook
+  exists through this route), access without Manage a 403 `not_manager`.
+- Principals must belong to the notebook's workspace: a member (`user`), one of its Teams (`team`; covers subteams'
+  members), or the workspace itself (`workspace`). Anything else, including unknown users, is the same 400: no account
+  probing, no cross-workspace grants. At most 500 grants.
+- **Last manager**: the result must keep a personal Manage grant of a non-viewer member, else 400 `last_manager`. A
+  workspace or team grant alone doesn't count (consistent with `ensureManagers`).
+- **Locked pages**: a notebook holding a locked page can't have its grants changed (400 `has_locked_page`).
+- **Visibility flag** (old clients): `syncVisibility` sets `'shared'` iff a workspace grant exists, or the notebook was
+  `'shared'` and still has grants besides its creator's, unless this change removed the workspace grant (that is
+  old clients' "Make private"). Personal grants are not mirrored into `notebook_shares`; removing a user grant also
+  removes their `notebook_shares` row.
+- After a change: `accessChanged()` when anything was removed or lowered, `tree` event to the workspace, `grants`
+  event `{type:'grants', workspaceId, notebookId}` **only to the members whose effective access changed**,
+  `refreshTasksForNotebook`, and an Activity entry (private, tied to the notebook: only its holders see it).
+- Page shares are untouched by grant changes (a page share is its own grant, as before).
+
+**Take-over**: allowed only when nobody can manage the notebook (no workspace grant, no non-viewer member with a
+personal Manage grant), else 409 `has_manager`. Logged in Activity (`took-over`), visible to the notebook's holders.
+
+**Invite grants**: `teamIds` must be the workspace's Teams; each notebook must be one the inviter **manages** (not
+visible to them → 400, visible without Manage → 403) and holds no locked page. Stored as JSON in
+`workspace_invites.grants` (`{teamIds, notebooks:[{id, role}]}`); applied when an existing user is added directly, on
+`POST /invites/:token/accept`, and on email verification (`acceptPendingInvites`). Resending an invite keeps them. At
+apply time, notebooks that were deleted or now hold a locked page are skipped; an existing higher grant is not lowered.
+
+## MCP (AI connector) changes
+
+| Tool | Change |
+|---|---|
+| `list_workspaces` | each workspace gains `default: boolean` |
+| `list_sections` | `workspace_id` optional; without it, every workspace the user is in. Response `workspace_id` is `null` then; each notebook gains `workspace_id`, `workspace_name` |
+| `list_tasks` | without `workspace_id` and `page_id`: tasks across all the user's workspaces (was a 400). Response `workspace_id` is `null` then; each task already names its `workspace_id` |
+| `create_task` | without `workspace_id`, `page_id` or `parent_task_id`: lands in the user's default workspace (was a 400). Standalone tasks are private to creator + assignee (decision 2, phase 1) — the description says so |
+| `search_pages`, `flow_list_graphs`, `flow_search` | already optional `workspace_id` (unchanged) |
+| Server instructions | start with `list_sections` / `search_pages`; notebooks are open to the people they are shared with |
+
+No grant-management tools were added to the connector (sharing stays a deliberate in-app action). Flow tools are
+unchanged (decision 5: graphs stay workspace-wide). `plugins/notivelo/skills/notivelo/SKILL.md` updated; it says
+"Teams".
+
+## Not built in phase 2 (and why)
+
+- **Account-wide change feed `GET /changes?since=`**: depends on the M7 change feed (PR #199), which is unmerged and
+  whose migration 025 collides with `025-flow`. When #199 is renumbered and merged, add the account-wide variant there.
+- **Notebook create with grants in one call**: clients create with `visibility:'private'` and then `PUT …/grants`.
+- **Workspace order** (design §4 "workspace order you set"): not stored yet; `/tree` uses `created_at` like
+  `GET /workspaces`.
+- **`GET /workspaces/:id/notebooks/all`** (phase 1) stays the Settings > Workspaces > Notebooks admin list (with grants).
+- Activity, Trash and quiet hours are still per workspace.
+
+## Client phases: what the clients must do
+
+Detect support with `GET /api/health` → `features?.includes('unified')`. Without it (older server), keep today's
+per-workspace behaviour (the Rust core loops `sync_workspace` over all workspaces).
+
+**Both web and native**
+
+1. **Create notebooks with `visibility: 'private'`** (decision 1), then share through `PUT /notebooks/:id/grants`.
+   Omitting `visibility` still means shared (old clients), so new clients must always send it.
+2. **Standalone tasks**: without `audience`, a new standalone task is private to creator + assignee (decision 2). To
+   widen it to a Team send `teamId` (+ `audience: 'team'`); `audience: 'workspace'` for everyone. On a page, tasks
+   follow the page. Treat a missing `Task.audience` as `'workspace'`.
+3. **Notebook list**: use `GET /tree`; one header per `workspaces[i]` (collapsible), `notebooks` under it, an "only
+   you" icon from `onlyMe`, and "New notebook" per group (POST to that workspace). For owners/admins,
+   `otherNotebooks` may be shown greyed ("Owned by X — ask them to share"), never openable.
+4. **Rights in the UI** from `myRole` (tree) / `canShare` (page): hide Share, Delete notebook and page sharing unless
+   Manage (members get 403 there since phase 1); hide editing for `view`.
+5. **Share dialog** (Manage only): `GET /notebooks/:id/grants`; people from `GET /workspaces/:id/members`, Teams from
+   `GET /workspaces/:id/teams`, plus an "Everyone in <workspace>" row (`principalKind:'workspace'`, `principalId` = the
+   workspace id). Save with `PUT` (whole list) or `POST`/`DELETE` per row. Show `last_manager` / `has_locked_page`
+   errors as messages. Keep the word **Teams** (decision 4).
+6. **Tasks**: one list from `GET /tasks` (+ `/tasks/completed`), workspace chips → `?workspace=`; show a small
+   workspace label per task when several are selected. Standalone task creation goes to the single selected
+   workspace, else `defaultWorkspaceId`.
+7. **Search**: `GET /search` with the same chips; page hits carry `workspaceId`.
+8. **Default workspace** in Settings: `PATCH /me {defaultWorkspaceId}`; read it from `/tree` or `isDefault` on
+   `GET /workspaces`.
+9. **Invites**: Settings > Workspaces > People can send `teamIds` and `notebooks: [{id, role}]` (only notebooks the
+   inviter manages).
+10. **Admins**: Settings > Workspaces > Notebooks uses `GET /workspaces/:id/notebooks/all`; "Take over" button calls
+    `POST /notebooks/:id/take-over` for notebooks no one manages (409 otherwise).
+11. **Events**: on `grants` (and `tree`, `workspaces`) refetch `/tree`. Stop dropping events whose `workspaceId` isn't
+    the current one (web: `src/store/events.ts`); unknown event types must keep being ignored.
+
+**Web client (phase 3)**: replace `st().wsId`-scoped loads (`src/store/workspace.ts`, `tasks.ts`, `events.ts`) with
+`/tree` and `/tasks`; remove the bottom-left `WorkspaceSwitcher` (Rail/Sidebar) and move its actions to Settings >
+Workspaces. Flow keeps its own workspace picker (decision 5).
+
+**Rust core + native (phases 4–5)**: add `tree_all()` / `tasks_all(filter)` / `search_all()` and grants calls in the
+core (UniFFI); `sync_all()` can use `/tree` + `/tasks` per pull until an account-wide change feed exists (see "Not
+built"). Store schema: keep rows per workspace, add an account-level cursor later. Apple `PhoneShell.swift`, Windows
+`RailView`/`ShellView*`/`SettingsView.Workspace`/`TasksView.Filters`, Android `AppViewModel`/`PhoneDrawer`: drop the
+current-workspace switcher, group the notebook list by workspace, add workspace chips to Tasks, Share dialog,
+Settings > Workspaces. TestFlight 1.99.x first.
+
+**Old clients** (web today, TestFlight 1.99.x, older Rust core) keep working unchanged: they never call the new routes,
+and the only additions to existing responses are optional fields (`isDefault` on `GET /workspaces` items, `workspaceId`
+on search page hits, `features` on `/api/health`, the `grants` event type, which they ignore).

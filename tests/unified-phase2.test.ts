@@ -350,3 +350,28 @@ test('invites can give Teams and notebooks; only notebooks the inviter manages',
   await app.call('POST', `/workspaces/${ws}/invites/${encodeURIComponent(email2)}/resend`, owner.token);
   assert.ok(db.prepare('SELECT grants FROM workspace_invites WHERE workspace_id = ? AND email = ?').pluck().get(ws, email2));
 });
+
+// ───────────── The grants event ─────────────
+
+test('a grants change sends a "grants" event to the people whose access changed, and nobody else', async () => {
+  const { WebSocket } = await import('ws');
+  const ws = await workspace();
+  const f = await notebook(ws, owner, 'private');
+  const listen = async (u: TestUser) => {
+    const sock = new WebSocket(`${app.wsOrigin}/api/events`, ['noteapp.v1', `bearer.${u.token}`]);
+    const got: { type: string; notebookId?: string }[] = [];
+    sock.on('message', (d) => got.push(JSON.parse(String(d))));
+    await new Promise((r) => sock.once('open', r));
+    return { sock, got };
+  };
+  const m = await listen(member);
+  const o = await listen(other);
+  await app.call('POST', `/notebooks/${f.nb}/grants`, owner.token, grant(member, 'view'));
+  const deadline = Date.now() + 3000;
+  while (!m.got.some((e) => e.type === 'grants') && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
+  assert.ok(m.got.some((e) => e.type === 'grants' && e.notebookId === f.nb), 'the new holder is told');
+  await new Promise((r) => setTimeout(r, 100));
+  assert.ok(!o.got.some((e) => e.type === 'grants'), 'someone whose access did not change is not');
+  m.sock.close();
+  o.sock.close();
+});
