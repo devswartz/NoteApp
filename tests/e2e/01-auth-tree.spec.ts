@@ -66,6 +66,7 @@ test('create a workspace, notebook, section and page from the UI', async ({ page
   await openNotebookPicker(page);
   await page.getByRole('menuitem', { name: 'New notebook' }).click();
   await answer('New notebook', 'Launch Plans');
+  await page.getByRole('dialog', { name: 'Share “Launch Plans”' }).getByRole('button', { name: 'Keep private' }).click(); // C: new notebooks are private, Share step first
   const sidebar = page.getByRole('navigation', { name: 'Sidebar' });
   await expect(sidebar.getByText('Launch Plans')).toBeVisible();
   await expect(page).toHaveURL(/\/p\/[^/]+$/);
