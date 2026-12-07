@@ -72,3 +72,30 @@ export function taskRefsDeletedBy(tr: { steps: { getMap(): { forEach(f: (oldStar
   });
   return out;
 }
+
+/** Where a task's line is in an editor's document, as the server takes it with a delete (server/taskTrash.ts ClientAnchor). */
+export interface TaskLineAnchor {
+  /** The page fragment the editor edits ('default' or 'box:<id>'). */
+  box: string;
+  /** Child indexes from the document down to the line. */
+  path: number[];
+  /** The task whose notes the line is in, if any. */
+  parentTaskId: string | null;
+  /** The line with its notes, as ProseMirror JSON. */
+  node: Record<string, unknown>;
+}
+
+/** The anchor of task `id`'s line in `doc` (the document before the line was deleted), or null if it isn't there. */
+export function taskLineAnchor(doc: PMNode, id: string, box: string): TaskLineAnchor | null {
+  const walk = (node: PMNode, path: number[], parentTaskId: string | null): TaskLineAnchor | null => {
+    if (node.isTextblock) return null;
+    for (let i = 0; i < node.childCount; i++) {
+      const child = node.child(i);
+      if (child.type.name === 'taskRef' && child.attrs.taskId === id) return { box, path: [...path, i], parentTaskId, node: child.toJSON() as Record<string, unknown> };
+      const hit = walk(child, [...path, i], child.type.name === 'taskRef' && child.attrs.taskId ? (child.attrs.taskId as string) : parentTaskId);
+      if (hit) return hit;
+    }
+    return null;
+  };
+  return walk(doc, [], null);
+}

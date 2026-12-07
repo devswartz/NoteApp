@@ -286,7 +286,7 @@ function guardPageTasks(room: Room, before: Set<string>) {
   const after = extractPage(room.doc).taskIds;
   const removed = [...before].filter((id) => !after.has(id));
   if (!removed.length) return;
-  const onPage = db.prepare('SELECT 1 FROM tasks WHERE id = ? AND page_id = ? AND parent_id IS NULL AND occurrence_of IS NULL');
+  const onPage = db.prepare('SELECT 1 FROM tasks WHERE id = ? AND page_id = ? AND parent_id IS NULL AND occurrence_of IS NULL AND deleted_at IS NULL');
   const hold = removed.filter((id) => onPage.get(id, room.pageId));
   if (!hold.length) return;
   const pageId = room.pageId;

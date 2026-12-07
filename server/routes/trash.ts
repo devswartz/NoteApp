@@ -7,7 +7,7 @@ import { emptyTrash, listTrash, purgeItem, restoreItem, type TrashKind } from '.
 export const trashRoutes = Router();
 
 const kindOf = (v: string): TrashKind => {
-  if (v !== 'page' && v !== 'section' && v !== 'notebook') throw new HttpError(404, 'Not found');
+  if (v !== 'page' && v !== 'section' && v !== 'notebook' && v !== 'task') throw new HttpError(404, 'Not found');
   return v;
 };
 
@@ -23,7 +23,8 @@ trashRoutes.get(
 
 trashRoutes.post(
   '/trash/:kind/:id/restore',
-  h((req) => restoreItem(kindOf(param(req, 'kind')), param(req, 'id'), req.user.id)),
+  // { placeLine: false } for a task: its line is already back (the editor's own undo put it there).
+  h((req) => restoreItem(kindOf(param(req, 'kind')), param(req, 'id'), req.user.id, { placeLine: req.body?.placeLine !== false })),
 );
 
 trashRoutes.delete(

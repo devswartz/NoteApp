@@ -307,7 +307,7 @@ export function createTemplate(opts: {
     if (tasks.length >= MAX_TEMPLATE_TASKS || tasks.length + subtotal >= MAX_TEMPLATE_TASKS_TOTAL)
       throw new HttpError(413, `A template can include up to ${MAX_TEMPLATE_TASKS} tasks (${MAX_TEMPLATE_TASKS_TOTAL} with subtasks)`);
     const subs = (
-      db.prepare('SELECT id, title, description, priority FROM tasks WHERE parent_id = ? ORDER BY created_at LIMIT ?').all(id, MAX_SUBTASKS_PER_TASK) as {
+      db.prepare('SELECT id, title, description, priority FROM tasks WHERE parent_id = ? AND deleted_at IS NULL ORDER BY created_at LIMIT ?').all(id, MAX_SUBTASKS_PER_TASK) as {
         id: string;
         title: string;
         description: string;

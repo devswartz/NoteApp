@@ -219,7 +219,7 @@ export function usePageEditor(session: CollabSession, { pageId, workspaceId, use
         ...documentExtensions(pageId),
         BlockMove, // Alt+Shift+↑/↓ moves blocks
         BlockExit, // Backspace/Enter on an empty last line leaves a toggle, callout or quote
-        UndoTasks, // undoing a convert-to-task removes the task it created
+        UndoTasks.configure({ field }), // undoing a convert-to-task removes the task it created; a deleted line's place goes with its delete
         SlashCommand,
         ...(long ? [LongPage] : []), // long pages: render-skipping CSS away from the cursor
         ...collabExtensions(session, user, field, undoManager),

@@ -117,7 +117,7 @@ export function copyPage(pageId: string, sectionId: string, userId: string, opts
       // left in place, where the copy's next save would claim that task. The notes under it stay.
       const row =
         typeof oldId === 'string'
-          ? (db.prepare('SELECT * FROM tasks WHERE id = ? AND page_id = ? AND occurrence_of IS NULL').get(oldId, pageId) as Record<string, unknown> | undefined)
+          ? (db.prepare('SELECT * FROM tasks WHERE id = ? AND page_id = ? AND occurrence_of IS NULL AND deleted_at IS NULL').get(oldId, pageId) as Record<string, unknown> | undefined)
           : undefined;
       if (!row) {
         drop.push(el);
@@ -125,7 +125,7 @@ export function copyPage(pageId: string, sectionId: string, userId: string, opts
       }
       // A subtask in its task's notes is a subtask of that task's copy (or of nothing, when that wasn't copied).
       const parent = typeof row.parent_id === 'string' ? (copied.get(row.parent_id) ?? null) : null;
-      const copy: Record<string, unknown> = { ...row, id: newId(), page_id: id, parent_id: parent, occurrence_of: null, created_by: userId, created_at: ts, updated_at: ts };
+      const copy: Record<string, unknown> = { ...row, id: newId(), page_id: id, parent_id: parent, occurrence_of: null, trash_id: null, trash_anchor: null, created_by: userId, created_at: ts, updated_at: ts };
       copied.set(oldId as string, copy.id as string);
       const cols = Object.keys(copy);
       db.prepare(`INSERT INTO tasks (${cols.join(', ')}) VALUES (${cols.map((c) => '@' + c).join(', ')})`).run(copy);

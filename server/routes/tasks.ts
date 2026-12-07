@@ -2,7 +2,8 @@
 import { Router } from 'express';
 import * as Y from 'yjs';
 import { pageAccess, requireRole, taskVisible } from '../access.ts';
-import { createTask, deleteTask, getTask, listCompleted, listTasks, updateTask } from '../tasks.ts';
+import { createTask, getTask, isTrashed, listCompleted, listTasks, updateTask } from '../tasks.ts';
+import { restoreTask, taskTrashRoot, trashTask } from '../taskTrash.ts';
 import { pageDocState } from '../collab.ts';
 import { findTaskElement, notesMarkdown } from '../taskNotes.ts';
 import { HttpError, h, param } from '../http.ts';
@@ -32,6 +33,10 @@ taskRoutes.post(
   h((req) => {
     const title = req.body.title ?? '';
     if (typeof title !== 'string' || title.length > 1000) throw new HttpError(400, 'Invalid title');
+    // An older client's Undo of a delete creates the task again with the same id: it is in Trash now, so it comes back
+    // from there (with its creator, reminders and history, and its line on its page) instead of failing as a duplicate.
+    const id = req.body.id;
+    if (typeof id === 'string' && isTrashed(id) && taskTrashRoot(id)?.workspaceId === param(req, 'id')) return viewTask(restoreTask(req.user.id, id).task, req.user.id);
     return viewTask(createTask(req.user.id, param(req, 'id'), { ...req.body, title }), req.user.id);
   }),
 );
@@ -63,10 +68,13 @@ taskRoutes.get(
   }),
 );
 
+// Deleting a task moves it to Trash (server/taskTrash.ts), from wherever it's deleted, old clients included. The editor
+// sends `anchor` (where the line was, and the line) when it has already taken the task's line out of the page.
+// Undo / restore: POST /trash/task/:id/restore.
 taskRoutes.delete(
   '/tasks/:id',
   h((req) => {
-    deleteTask(req.user.id, param(req, 'id'));
-    return { ok: true };
+    const r = trashTask(req.user.id, param(req, 'id'), { clientAnchor: req.body?.anchor });
+    return { ok: true, ...r };
   }),
 );

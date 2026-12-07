@@ -12,6 +12,8 @@ interface ConfirmOpts {
   confirmLabel?: string;
   cancelLabel?: string;
   danger?: boolean;
+  /** A third button, between Cancel and the confirm button (threeWayDialog: resolves 'alt'). */
+  altLabel?: string;
 }
 
 interface PromptOpts {
@@ -27,7 +29,7 @@ interface PromptOpts {
 }
 
 type Pending =
-  | { type: 'confirm'; opts: ConfirmOpts; resolve: (v: boolean | null) => void }
+  | { type: 'confirm'; opts: ConfirmOpts; resolve: (v: boolean | 'alt' | null) => void }
   | { type: 'prompt'; opts: PromptOpts; resolve: (v: string | null) => void };
 
 const useDialogs = create<{ current: Pending | null }>(() => ({ current: null }));
@@ -41,7 +43,10 @@ function open(p: Pending) {
 
 export const confirmDialog = (opts: ConfirmOpts) => new Promise<boolean>((resolve) => open({ type: 'confirm', opts, resolve: (v) => resolve(!!v) }));
 /** A choice of two: true (the confirm button), false (the cancel button) or null (dismissed). */
-export const chooseDialog = (opts: ConfirmOpts) => new Promise<boolean | null>((resolve) => open({ type: 'confirm', opts, resolve }));
+export const chooseDialog = (opts: ConfirmOpts) => new Promise<boolean | null>((resolve) => open({ type: 'confirm', opts, resolve: (v) => resolve(v === 'alt' ? null : v) }));
+/** Confirm, the alternative (`altLabel`) or neither: 'confirm' | 'alt' | null (cancelled or dismissed). */
+export const threeWayDialog = (opts: ConfirmOpts & { altLabel: string }) =>
+  new Promise<'confirm' | 'alt' | null>((resolve) => open({ type: 'confirm', opts, resolve: (v) => resolve(v === true ? 'confirm' : v === 'alt' ? 'alt' : null) }));
 export const promptDialog = (opts: PromptOpts) => new Promise<string | null>((resolve) => open({ type: 'prompt', opts, resolve }));
 
 export function DialogHost() {
@@ -53,10 +58,10 @@ export function DialogHost() {
   const setValue = (v: string) => setTyped({ for: current, value: v });
   if (!current) return null;
 
-  const finish = (v: boolean | null) => {
+  const finish = (v: boolean | 'alt' | null) => {
     useDialogs.setState({ current: null });
     if (current.type === 'confirm') current.resolve(v);
-    else current.resolve(v && value.trim() ? (current.opts.password ? value : value.trim()) : null);
+    else current.resolve(v === true && value.trim() ? (current.opts.password ? value : value.trim()) : null);
   };
 
   if (current.type === 'confirm') {
@@ -73,6 +78,11 @@ export function DialogHost() {
             <Button variant="ghost" onClick={() => finish(false)}>
               {o.cancelLabel ?? 'Cancel'}
             </Button>
+            {o.altLabel && (
+              <Button variant="secondary" onClick={() => finish('alt')}>
+                {o.altLabel}
+              </Button>
+            )}
             <Button variant={o.danger ? 'danger' : 'primary'} onClick={() => finish(true)} autoFocus>
               {o.confirmLabel ?? 'OK'}
             </Button>

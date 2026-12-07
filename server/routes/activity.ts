@@ -12,7 +12,7 @@
 // tasks the reader can't see.
 import { Router, type Request, type RequestHandler } from 'express';
 import { db, now } from '../db.ts';
-import { NOTEBOOK_VISIBLE, TASK_VISIBLE, lockOpen, pageLockedBy, pageSharedSql, requireRole } from '../access.ts';
+import { NOTEBOOK_VISIBLE, TASK_VISIBLE_ANY, lockOpen, pageLockedBy, pageSharedSql, requireRole } from '../access.ts';
 import { publish } from '../events.ts';
 import { onPageSaved } from '../collab.ts';
 import { h, param } from '../http.ts';
@@ -474,7 +474,7 @@ activityRoutes.get(
                OR (a.target_type = 'page' AND a.verb IN ('edited', 'renamed') AND ${pageSharedSql('a.target_id')})
                OR (a.private = 0 AND NOT EXISTS (SELECT 1 FROM notebooks n2 WHERE n2.id = a.notebook_id)))
              AND (a.task_id IS NULL
-               OR EXISTS (SELECT 1 FROM tasks t WHERE t.id = a.task_id AND ${TASK_VISIBLE})
+               OR EXISTS (SELECT 1 FROM tasks t WHERE t.id = a.task_id AND ${TASK_VISIBLE_ANY}) -- in Trash too: what happened to it stays in the feed
                OR (a.private = 0 AND NOT EXISTS (SELECT 1 FROM tasks t2 WHERE t2.id = a.task_id)))
            ))
            -- Nothing about a page someone else locked (server/locks.ts): not its edits, renames or comments.
