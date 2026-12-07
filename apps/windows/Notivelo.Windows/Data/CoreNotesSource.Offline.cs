@@ -53,7 +53,7 @@ internal sealed partial class CoreNotesSource
     public async Task<string?> SyncNow(bool everything)
     {
         if (_disposed || _wsId is not { } ws) return null;
-        if (_session.Unconfirmed) return OfflineRules.SyncResult(true, _pendingTotal, null);   // not signed in yet: the background restore goes first
+        if (_session.Unconfirmed) { _session.RetryRestoreNow(); return OfflineRules.SyncResult(true, _pendingTotal, null); }   // not signed in yet: the background restore goes first (now: the network may be back)
         if (_syncing) { _syncAgain = true; return null; }
         _syncing = true;
         string? error = null;
@@ -108,6 +108,7 @@ internal sealed partial class CoreNotesSource
         }
         if (OfflineRules.RefusedNotice(s.Refused.ToList()) is { } refused) Notice?.Invoke(refused);
         foreach (var p in s.QueuedPages) if (p != _openId) FlushInBackground(p);
+        if (!s.Offline) PrefetchInBackground(ws);
         Raise();
     }
 
@@ -137,6 +138,29 @@ internal sealed partial class CoreNotesSource
     }
 
     private async Task ReloadAfterRemap(string ws) { await ReloadStored(ws, true); Raise(); }
+
+    private bool _prefetching;
+    private DateTime? _prefetchedAt;
+
+    /// <summary>Store the documents of the workspace's pages never opened here (or changed since), so they open offline too (core <c>PrefetchPages</c>): after an
+    /// online sync, beside the call queue (it blocks on downloads; page opens never wait for it), one run at a time, recent pages first, 40 pages a run, and
+    /// again at most every 5 minutes unless the last run left pages for later.</summary>
+    private void PrefetchInBackground(string ws)
+    {
+        if (_prefetching || _disposed || _session.Unconfirmed) return;
+        if (_prefetchedAt is { } at && DateTime.UtcNow - at < TimeSpan.FromMinutes(5)) return;
+        _prefetching = true;
+        var core = _session.Core;
+        var first = RecentPages(10).Select(r => r.Page.Id).Where(id => !IsLocalPage(id)).ToArray();
+        _ = Task.Run<N.PrefetchReport?>(() => { try { return core.PrefetchPages(ws, first, 40u); } catch (Exception) { return null; } })
+            .ContinueWith(t => _session.Post(() =>
+            {
+                _prefetching = false;
+                var r = t.Result;
+                // pages left (cap reached): go on after the next sync; the network went: try again after the next sync too
+                _prefetchedAt = r is { Remaining: 0, Offline: false } ? DateTime.UtcNow : null;
+            }));
+    }
 
     /// <summary>Send a page's queued offline edits when it isn't open (m7-uniffi.md item 6); blocks up to 15 s, so off the call queue.</summary>
     private void FlushInBackground(string pageId)

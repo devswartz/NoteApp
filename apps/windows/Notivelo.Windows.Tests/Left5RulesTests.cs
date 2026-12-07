@@ -129,21 +129,21 @@ public class Left5RulesTests
     private static readonly OfflineStart.Kept Me = new("u1", "demo@example.com", "Demo User", "#6366f1");
 
     [Fact]
-    public void A_network_failure_with_stored_data_and_a_known_user_opens_the_shell()
+    public void A_kept_user_opens_the_shell_from_the_store_at_once()
     {
-        var user = OfflineStart.Decide(new CoreException.Network("down"), 2, Me);
+        var user = OfflineStart.OpenFromStore(2, Me);
         Assert.NotNull(user);
         Assert.Equal("u1", user!.Id);
         Assert.Equal("Demo User", user.Name);
         Assert.True(user.EmailVerified);
+        Assert.NotNull(OfflineStart.OpenFromStore(0, Me));                                     // signed in here before: never the sign-in form, even with nothing stored yet
     }
 
     [Fact]
-    public void Anything_else_keeps_the_sign_in_screen()
+    public void Nothing_kept_and_nothing_stored_restores_first()
     {
-        Assert.Null(OfflineStart.Decide(new CoreException.Network("down"), 0, Me));          // nothing stored yet
-        Assert.Null(OfflineStart.Decide(new CoreException.SignedOut(), 2, Me));     // the token was refused
-        Assert.Null(OfflineStart.Decide(new InvalidOperationException(), 2, Me));
+        Assert.Null(OfflineStart.OpenFromStore(0, null));
+        Assert.Null(OfflineStart.OpenFromStore(2, Me with { EmailVerified = false }));       // the check-email screen needs the server
     }
 
     [Fact]

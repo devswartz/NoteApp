@@ -18,14 +18,14 @@ internal static class OfflineStart
         try { return JsonSerializer.Deserialize<Kept>(json) is { Id.Length: > 0 } k ? k : null; } catch { return null; }
     }
 
-    /// <summary>The user to open the shell as, or null to keep the old behaviour (the sign-in screen with "Try again"): only when the failure was the network and the device
-    /// holds a stored workspace list. The core has no call that names the user of a kept sign-in before the server has answered (<c>User()</c> reads the live session only and
-    /// <c>CachedWorkspaces</c> carries no owner), so without a kept record (an install that signed in before this build) the shell opens with a placeholder identity
-    /// (<see cref="Unknown"/>, an empty id); the real user is filled in when the session comes back.</summary>
-    public static N.User? Decide(Exception failure, int cachedWorkspaces, Kept? kept)
+    /// <summary>Launch with a kept sign-in: the user to open the shell as AT ONCE from the store (the session is restored in the background), or null to restore first
+    /// behind the "Signing in…" card (nothing on this device to show). Opens from the store when the device knows the signed-in user, or holds a stored workspace list.
+    /// An address not confirmed yet needs the server (the check-email screen), so it restores first. The core has no call that names the user of a kept sign-in before
+    /// the server has answered (<c>User()</c> reads the live session only and <c>CachedWorkspaces</c> carries no owner), so without a kept record (an install that signed
+    /// in before this build) the shell opens with a placeholder identity (<see cref="Unknown"/>, an empty id); the real user is filled in when the session comes back.</summary>
+    public static N.User? OpenFromStore(int cachedWorkspaces, Kept? kept)
     {
-        if (failure is not N.CoreException.Network || cachedWorkspaces <= 0) return null;
-        if (kept is null) return Unknown;
+        if (kept is null) return cachedWorkspaces > 0 ? Unknown : null;
         return kept.EmailVerified ? new N.User(kept.Id, kept.Email, kept.Name, kept.Color, true) : null;
     }
 
@@ -38,6 +38,16 @@ internal static class OfflineStart
     /// <summary>The wait before the next try to restore the session: 5, 10, 20, 40 seconds, then a minute.</summary>
     public static TimeSpan RetryDelay(int attempt) => TimeSpan.FromSeconds(Math.Min(60, 5 * Math.Pow(2, Math.Clamp(attempt, 0, 6))));
 
-    /// <summary>What a failed background try means: a rejected token ends the session (sign in again), anything else (still no network, a server error) tries again.</summary>
+    /// <summary>The sign-in card's sentence when a kept sign-in could not be resumed and nothing is stored to open instead (the kept token stays; "Try again").</summary>
+    public static string ResumeProblem(N.ResumeOutcome outcome) => outcome switch
+    {
+        N.ResumeOutcome.Failed { Message.Length: > 0 } f => f.Message,
+        N.ResumeOutcome.Failed { Status: { } status } => $"The server answered {status}. Try again.",
+        N.ResumeOutcome.Failed => "Couldn't sign in. Try again.",
+        _ => "Can't reach the server. Check your connection and try again.",
+    };
+
+    /// <summary>What a failed background try means: a rejected token (<c>ErrorText.TokenRejected</c>: the core's SignedOut only) ends the session (sign in again);
+    /// anything else (still no network, a timeout, a server or proxy error) keeps the kept sign-in and tries again.</summary>
     public static bool GiveUp(bool tokenRejected) => tokenRejected;
 }
