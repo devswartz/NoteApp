@@ -17,7 +17,7 @@ const node = (page: Page, name: string) => page.locator(`[data-testid="flow-node
 async function dragBelow(page: Page, name: string, anchor: string, flowDy: number) {
   const from = (await node(page, name).boundingBox())!;
   const to = (await node(page, anchor).boundingBox())!;
-  const zoom = to.height / 76;
+  const zoom = to.width / (await node(page, anchor).evaluate((e) => (e as HTMLElement).offsetWidth));
   const sx = from.x + from.width / 2;
   const sy = from.y + from.height / 2;
   await page.mouse.move(sx, sy);
@@ -145,6 +145,28 @@ test('Flow: grouped overview, regroup by dragging, selection, filters, editing a
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Auto layout' }).click();
   await expect.poll(async () => (await api<{ layout: unknown[] }>(request, 'GET', `/flow/graphs/${gid}`, user.token)).layout.length).toBe(0);
+
+  // Snap to grid (a graph setting every user sees): on, with 24px; the cards still group by proximity.
+  await page.getByTestId('flow-grid-btn').click();
+  await page.getByTestId('flow-snap-toggle').check();
+  await page.getByRole('button', { name: '24', exact: true }).click();
+  await expect.poll(async () => (await api<{ snapToGrid: boolean; gridSize: number }>(request, 'GET', `/flow/graphs/${gid}`, user.token)).gridSize).toBe(24);
+  await page.keyboard.press('Escape');
+  await page.waitForTimeout(500);
+  await shot(page, '09-snap-grid');
+
+  // Floating edges: AI agents dropped straight below MCP connector, the connection runs straight down.
+  await dragBelow(page, 'AI agents (MCP)', 'MCP connector', 76 + 36);
+  await page.getByRole('button', { name: 'Show all connections' }).click();
+  await page.waitForTimeout(600);
+  await shot(page, '10-floating-edges');
+  await page.getByRole('button', { name: 'Overview' }).click();
+
+  // Cards fit their text (a long title wraps to two lines); a selected card shows resize handles.
+  await node(page, 'Notes, tasks & workspaces').click();
+  await page.waitForTimeout(500);
+  await shot(page, '11-card-sizes');
+  await page.keyboard.press('Escape');
 
   // Dark theme.
   await page.evaluate(() => localStorage.setItem('noteapp.theme', 'dark'));
