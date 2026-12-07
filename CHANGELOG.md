@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.16
+
+### Added
+- **Flow: groups agents can arrange, bundled overview, focus mode.** Nodes can be grouped (migration 026, `PUT /api/flow/graphs/:gid/groups`, `PATCH /api/flow/groups/:id`); the new `flow_arrange` connector tool lets agents arrange them, and `flow_get_graph` returns nodes by group with a reading-order outline. On the canvas groups draw as aligned clusters you can regroup by dragging, the overview bundles links between groups, and focus mode shows a node's or bundle's relationships with labels and dims the rest (#207).
+
 ## v1.5.15
 
 ### Added
