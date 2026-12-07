@@ -17,6 +17,7 @@
 //   emailed to the address, so using it proves the mailbox.
 // - Accounts that stay unverified for UNVERIFIED_ACCOUNT_DAYS (default 7) are deleted by
 //   pruneUnverifiedAccounts, called from the housekeeping in server/index.ts.
+import { applyInviteGrants } from './grants.ts';
 import crypto from 'node:crypto';
 import { db, now, DELETED_USER_ID } from './db.ts';
 import { escapeHtml, mailConfigured, sendMail } from './mail.ts';
@@ -84,14 +85,18 @@ export async function sendVerificationEmail(user: { id: string; email: string; n
 /** Add the account to every workspace it has a live invite for, and consume those invites. Call inside a transaction. */
 export function acceptPendingInvites(userId: string, email: string, ts = now()) {
   const live = '(expires_at IS NULL OR expires_at > ?)';
-  const invites = db.prepare(`SELECT workspace_id, role FROM workspace_invites WHERE email = ? AND ${live}`).all(email, ts) as {
+  const invites = db.prepare(`SELECT workspace_id, role, grants, invited_by FROM workspace_invites WHERE email = ? AND ${live}`).all(email, ts) as {
     workspace_id: string;
     role: Role;
+    grants: string | null;
+    invited_by: string;
   }[];
   for (const inv of invites) {
-    db.prepare('INSERT OR IGNORE INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)').run(
+    const r = db.prepare('INSERT OR IGNORE INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)').run(
       inv.workspace_id, userId, inv.role, ts,
     );
+    if (r.changes) applyInviteGrants(inv.workspace_id, userId, inv.grants, inv.invited_by); // teams and notebooks the invite named
+
     publish({ type: 'members', workspaceId: inv.workspace_id });
   }
   db.prepare(`DELETE FROM workspace_invites WHERE email = ? AND ${live}`).run(email, ts);

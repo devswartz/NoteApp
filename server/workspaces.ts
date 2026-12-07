@@ -50,16 +50,17 @@ export function publicUrl(origin?: string | null): string {
 }
 
 /** Create or refresh the invite for `email` with a new token. Returns the raw token (for the link). */
-export function upsertInvite(workspaceId: string, email: string, role: Role, invitedBy: string): string {
+export function upsertInvite(workspaceId: string, email: string, role: Role, invitedBy: string, grants?: string | null): string {
   const token = crypto.randomBytes(24).toString('base64url');
   const ts = now();
   const expires = new Date(Date.now() + INVITE_TTL_DAYS * 86_400_000).toISOString();
   db.prepare(
-    `INSERT INTO workspace_invites (workspace_id, email, role, invited_by, created_at, token_hash, expires_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)
+    `INSERT INTO workspace_invites (workspace_id, email, role, invited_by, created_at, token_hash, expires_at, grants)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
      ON CONFLICT (workspace_id, email) DO UPDATE SET role = excluded.role, invited_by = excluded.invited_by,
-       created_at = excluded.created_at, token_hash = excluded.token_hash, expires_at = excluded.expires_at`,
-  ).run(workspaceId, email, role, invitedBy, ts, hashInviteToken(token), expires);
+       created_at = excluded.created_at, token_hash = excluded.token_hash, expires_at = excluded.expires_at,
+       grants = CASE WHEN ? THEN excluded.grants ELSE workspace_invites.grants END`,
+  ).run(workspaceId, email, role, invitedBy, ts, hashInviteToken(token), expires, grants ?? null, grants !== undefined ? 1 : 0);
   return token;
 }
 

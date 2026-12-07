@@ -6,25 +6,26 @@
 //
 // Other areas plug panels in here as components:
 //   Notifications → Recurrence & Reminders (NotificationSettingsPanel)
-//   Members       → Collaboration & Access (MembersPanel)
+//   Workspaces    → Settings → Workspaces (pages/settings/Workspaces.tsx: members, Teams, tags, notebooks, general)
+//
+// There is one settings page (unified workspaces): the old per-workspace page (?scope=workspace, ?s=workspace|
+// members|teams|tags) redirects into Settings → Workspaces → that workspace.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
-import { Bell, Download, Lock, ChevronLeft, ChevronRight, Info, Keyboard, LogOut, Palette, Plug, Tag, Trash2, User, Users, UsersRound, Building2 } from 'lucide-react';
-import { TagsPanel, TeamsPanel } from '../components/TeamsSettings.tsx';
-import { del, get, patch } from '../api.ts';
-import { errorToast, loadWorkspaces, signOut, toast, useStore } from '../store.ts';
+import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
+import { Bell, Download, Lock, ChevronLeft, ChevronRight, Info, Keyboard, LogOut, Palette, Plug, User, Building2 } from 'lucide-react';
+import { get, patch } from '../api.ts';
+import { errorToast, signOut, toast, useStore } from '../store.ts';
 import { Avatar, Button, Input, useIsMobile } from '../components/ui.tsx';
-import { promptDialog } from '../components/shell/dialogs.tsx';
 import { AppearanceSettings } from '../components/shell/AppearanceSettings.tsx';
 import { NotificationSettingsPanel } from '../components/notifications/index.ts';
 import { AppLockSettings, hasAppLock } from '../components/shell/AppLockSettings.tsx';
 import { ShortcutList } from '../components/Overlays.tsx';
-import { MembersPanel, ROLE_HELP } from '../components/sharing/MembersPanel.tsx';
 import { platform, detectPlatform } from '../platform/index.ts';
 import { APP_NAME, APP_DESCRIPTION } from '../../shared/config.ts';
 import { AvatarColorPicker, ChangePasswordForm } from '../components/AccountSettings.tsx';
-import { ExportMyData, WorkspaceData } from '../components/WorkspaceData.tsx';
-import { OneNoteImport, useOneNoteEnabled } from '../components/OneNoteImport.tsx';
+import { ExportMyData } from '../components/WorkspaceData.tsx';
+import { WorkspacesSettings } from './settings/Workspaces.tsx';
+import { oldWorkspaceLink } from './settings/WorkspacesNav.tsx';
 import { DeleteAccountCard } from '../components/DeleteAccount.tsx';
 import { ConnectedApps } from '../components/ConnectedApps.tsx';
 import { LockedNotesSettings } from '../components/LockedNotes.tsx';
@@ -37,7 +38,7 @@ interface SectionDef {
   /** One line under the section title. */
   description?: string;
   icon: ReactNode;
-  group: 'Account' | 'Workspace' | 'App';
+  group: 'Account' | 'App';
   render: () => ReactNode;
   /** Show the section only when this returns true (checked at render, after platform init). */
   when?: () => boolean;
@@ -45,6 +46,7 @@ interface SectionDef {
 
 const SECTIONS: SectionDef[] = [
   { id: 'profile', title: 'Profile', description: 'How you appear to your team, and how you sign in.', icon: <User size={16} />, group: 'Account', render: () => <ProfileSection /> },
+  { id: 'workspaces', title: 'Workspaces', description: 'Every workspace you’re in: people, Teams, tags, notebooks, and which one is your default.', icon: <Building2 size={16} />, group: 'Account', render: () => <WorkspacesSettings /> },
   { id: 'appearance', title: 'Appearance', description: 'How the app looks on this device.', icon: <Palette size={16} />, group: 'Account', render: () => <Card><AppearanceSettings /></Card> },
   { id: 'security', title: 'Security', description: 'Locked notes, and locking the app on this device.', icon: <Lock size={16} />, group: 'Account', render: () => (
       <>
@@ -61,37 +63,21 @@ const SECTIONS: SectionDef[] = [
     ),
   },
   { id: 'connected-apps', title: 'Connected apps', description: 'AI assistants and other apps you’ve allowed to use your notes.', icon: <Plug size={16} />, group: 'Account', render: () => <ConnectedApps /> },
-  { id: 'workspace', title: 'General', description: 'Name, backups and imports for this workspace.', icon: <Building2 size={16} />, group: 'Workspace', render: () => <WorkspaceSection /> },
-  { id: 'members', title: 'Members', description: 'Who can open this workspace, and what they can do.', icon: <Users size={16} />, group: 'Workspace', render: () => <MembersPanel /> },
-  { id: 'teams', title: 'Teams', description: 'Groups of people that tasks can belong to, with subteams.', icon: <UsersRound size={16} />, group: 'Workspace', render: () => <TeamsPanel /> },
-  { id: 'tags', title: 'Tags', description: 'Labels for tasks, shared across the workspace.', icon: <Tag size={16} />, group: 'Workspace', render: () => <TagsPanel /> },
   // The browser only: the desktop and mobile apps are already an app.
   { id: 'apps', title: 'Get the apps', description: 'Notivelo for Mac, Windows, iPhone, iPad and Android.', icon: <Download size={16} />, group: 'App', when: () => platform.kind === 'web', render: () => <GetTheApps /> },
   { id: 'shortcuts', title: 'Keyboard shortcuts', description: 'Press ? anywhere to see these.', icon: <Keyboard size={16} />, group: 'App', render: () => <Card><ShortcutList columns={false} /></Card> },
   { id: 'about', title: 'About', icon: <Info size={16} />, group: 'App', render: () => <AboutSection /> },
 ];
 
-/** Two settings pages: the workspace's (General, Members, Teams, Tags) and yours (Account and App sections). */
-export type SettingsScope = 'workspace' | 'personal';
-const scopeOf = (x: SectionDef): SettingsScope => (x.group === 'Workspace' ? 'workspace' : 'personal');
-
-/**
- * Which page a settings link opens: a section names its own page (so an old ?s=members link still opens the
- * workspace page), else ?scope=, else your own settings.
- */
-export function settingsScope(params: URLSearchParams): SettingsScope {
-  const named = SECTIONS.find((x) => x.id === params.get('s'));
-  if (named) return scopeOf(named);
-  return params.get('scope') === 'workspace' ? 'workspace' : 'personal';
-}
+/** Settings → Workspaces is linked as ?scope=workspaces (the contract other screens use), not ?s=workspaces. */
+const sectionParam = (params: URLSearchParams) => (params.get('scope') === 'workspaces' ? 'workspaces' : params.get('s'));
 
 export function Settings() {
   const [params, setParams] = useSearchParams();
-  const scope = settingsScope(params);
-  const sections = SECTIONS.filter((x) => scopeOf(x) === scope && (!x.when || x.when()));
+  const sections = SECTIONS.filter((x) => !x.when || x.when());
   const ws = useStore((s) => s.workspaces.find((w) => w.id === s.wsId));
   const isMobile = useIsMobile();
-  const requested = sections.find((x) => x.id === params.get('s'));
+  const requested = sections.find((x) => x.id === sectionParam(params));
   const scroller = useRef<HTMLDivElement>(null);
   // Desktop always shows a section: the requested one, else the first.
   const current = requested ?? (isMobile ? undefined : sections[0]);
@@ -102,17 +88,22 @@ export function Settings() {
   }, [current?.id]);
 
   if (!ws) return null;
-  const groups = scope === 'workspace' ? (['Workspace'] as const) : (['Account', 'App'] as const);
-  const pageTitle = scope === 'workspace' ? `${ws.name} settings` : 'Settings';
+  const old = oldWorkspaceLink(params, ws.id);
+  if (old) return <Navigate to={old} replace />;
+  const groups = ['Account', 'App'] as const;
+  const pageTitle = 'Settings';
   // Mobile pushes a history entry per section (Back returns to the list); desktop replaces it.
-  const select = (id: string | null) => setParams(id ? { scope, s: id } : { scope }, { replace: !isMobile });
+  const select = (id: string | null) =>
+    setParams(id === 'workspaces' ? { scope: 'workspaces' } : id ? { scope: 'personal', s: id } : { scope: 'personal' }, { replace: !isMobile });
   const active = current?.id;
+  // One workspace's page (Settings → Workspaces → <ws>) brings its own heading and back link.
+  const ownHead = current?.id === 'workspaces' && !!params.get('ws');
 
   const nav = (
     <nav className="settings-nav" aria-label="Settings sections">
       {groups.map((g) => (
         <div key={g} className="settings-nav-group">
-          {scope === 'personal' && <div className="settings-nav-heading">{g}</div>}
+          <div className="settings-nav-heading">{g}</div>
           {sections.filter((x) => x.group === g).map((x) => (
             <button
               key={x.id}
@@ -149,15 +140,17 @@ export function Settings() {
         </aside>
       )}
       <section className="settings-content settings-section" key={section.id} id={`settings-${section.id}`} aria-labelledby="settings-title">
-        {isMobile && (
+        {isMobile && !ownHead && (
           <button type="button" className="settings-back" onClick={() => select(null)}>
             <ChevronLeft size={18} /> {pageTitle}
           </button>
         )}
-        <header className="settings-head">
-          <h1 id="settings-title">{section.title}</h1>
-          {section.description && <p className="muted">{section.description}</p>}
-        </header>
+        {!ownHead && (
+          <header className="settings-head">
+            <h1 id="settings-title">{section.title}</h1>
+            {section.description && <p className="muted">{section.description}</p>}
+          </header>
+        )}
         {section.render()}
       </section>
     </div>
@@ -263,82 +256,6 @@ function DeviceNotifications() {
         )}
       </div>
     </Card>
-  );
-}
-
-function WorkspaceSection() {
-  const ws = useStore((s) => s.workspaces.find((w) => w.id === s.wsId))!;
-  const navigate = useNavigate();
-  const [wsName, setWsName] = useState(ws.name);
-  useEffect(() => setWsName(ws.name), [ws.name]);
-  const isAdmin = ws.role === 'owner' || ws.role === 'admin';
-  const oneNote = useOneNoteEnabled();
-  return (
-    <>
-      <Card>
-        <form
-          className="row gap-10 align-end"
-          onSubmit={(e) => {
-            e.preventDefault();
-            patch(`/workspaces/${ws.id}`, { name: wsName.trim() })
-              .then(() => loadWorkspaces())
-              .then(() => toast('Workspace renamed'))
-              .catch(errorToast);
-          }}
-        >
-          <span className="ws-logo lg">{ws.name[0]?.toUpperCase()}</span>
-          <div className="grow">
-            <Input label="Workspace name" value={wsName} disabled={!isAdmin} onChange={(e) => setWsName(e.target.value)} />
-          </div>
-          {isAdmin && (
-            <Button type="submit" disabled={!wsName.trim() || wsName === ws.name}>
-              Rename
-            </Button>
-          )}
-        </form>
-        <p className="muted small">
-          Your role: <strong>{ws.role}</strong> — {ROLE_HELP[ws.role]}
-        </p>
-      </Card>
-      <Card
-        title="Backup and import"
-        description={
-          isAdmin
-            ? 'Export downloads a .zip with every page as Markdown, all tasks, attachments and a full backup. Import creates a new workspace from such a .zip.'
-            : 'Import creates a new workspace from an exported .zip.'
-        }
-      >
-        <WorkspaceData wsId={ws.id} canExport={isAdmin} />
-      </Card>
-      {oneNote && ws.role !== 'viewer' && (
-        <Card title="Import from OneNote" description="Sign in with Microsoft, pick notebooks, and they are imported into this workspace as private notebooks with their sections, pages, images, attachments and to-dos (as tasks).">
-          <OneNoteImport wsId={ws.id} />
-        </Card>
-      )}
-      {ws.role === 'owner' && (
-        <Card title="Danger zone" tone="danger" description="Deleting a workspace removes every notebook, page and task in it for everyone. This can’t be undone.">
-          <Button
-            variant="danger"
-            icon={<Trash2 size={15} />}
-            onClick={async () => {
-              const typed = await promptDialog({
-                title: 'Delete this workspace?',
-                message: `This deletes every notebook, page and task in it, for everyone. It can’t be undone. Type the workspace name (“${ws.name}”) to confirm.`,
-                label: 'Workspace name',
-                confirmLabel: 'Delete workspace',
-              });
-              if (typed !== ws.name) return;
-              void del(`/workspaces/${ws.id}`)
-                .then(() => loadWorkspaces())
-                .then(() => navigate('/'))
-                .catch(errorToast);
-            }}
-          >
-            Delete workspace
-          </Button>
-        </Card>
-      )}
-    </>
   );
 }
 

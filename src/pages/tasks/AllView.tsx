@@ -4,7 +4,7 @@
 import { useDeferredValue, useEffect, useMemo, useRef } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Bookmark, BookmarkPlus, MoreHorizontal, Users } from 'lucide-react';
-import { useStore } from '../../store.ts';
+import { useStore, useTasksLoaded } from '../../store.ts';
 import { TaskGroups } from '../../components/TaskRow.tsx';
 import { Dropdown, MenuItem, MenuSeparator, useIsMobile } from '../../components/ui.tsx';
 import { confirmDialog, promptDialog } from '../../components/shell/dialogs.tsx';
@@ -29,6 +29,8 @@ export async function saveCurrentView(wsId: string, setParams: SetParams) {
 
 /** Update / rename / share / delete a saved view (its menu in the page's tabs and in the ribbon). */
 export function SavedViewActions({ v, wsId, isCurrent, isAdmin }: { v: SavedView; wsId: string; isCurrent: boolean; isAdmin: boolean }) {
+  // Saved views belong to one workspace: "shared" means everyone in that workspace sees it.
+  const wsName = useStore((s) => s.workspaces.find((w) => w.id === wsId)?.name);
   return (
     <>
       {!isCurrent && (
@@ -51,7 +53,7 @@ export function SavedViewActions({ v, wsId, isCurrent, isAdmin }: { v: SavedView
       </MenuItem>
       {isAdmin && (
         <MenuItem checked={v.shared} onSelect={() => void updateSavedView(wsId, v.id, { shared: !v.shared })}>
-          Shared with workspace
+          {wsName ? `Shared with everyone in ${wsName}` : 'Shared with everyone in this workspace'}
         </MenuItem>
       )}
       <MenuSeparator />
@@ -91,7 +93,7 @@ export function AllView() {
   const tree = useStore((s) => s.tree);
   const members = useStore((s) => s.members);
   const teams = useStore((s) => s.teams);
-  const loaded = useStore((s) => s.tasksLoaded);
+  const loaded = useTasksLoaded();
   const wsId = useStore((s) => s.wsId!);
   const isAdmin = useIsWsAdmin();
   const isMobile = useIsMobile();
@@ -147,7 +149,7 @@ export function AllView() {
         <div className="saved-views" role="tablist" aria-label="Saved views">
           {views.map((v) => (
             <span key={v.id} className={`chip saved-view ${current?.id === v.id ? 'chip-active' : ''}`}>
-              <button role="tab" aria-selected={current?.id === v.id} onClick={() => select(v)} title={v.shared ? 'Shared with everyone in the workspace' : 'Only you see this view'}>
+              <button role="tab" aria-selected={current?.id === v.id} onClick={() => select(v)} title={v.shared ? 'Shared with everyone in this workspace' : 'Only you see this view'}>
                 {v.shared ? <Users size={12} /> : <Bookmark size={12} />} {v.name}
               </button>
               {(v.ownerId === me || isAdmin) && (

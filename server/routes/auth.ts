@@ -257,6 +257,14 @@ authRoutes.patch(
     if (req.body.name !== undefined) db.prepare('UPDATE users SET name = ? WHERE id = ?').run(str(req.body.name, 'Name', 100), req.user.id);
     if (req.body.color !== undefined && /^#[0-9a-f]{6}$/i.test(req.body.color))
       db.prepare('UPDATE users SET color = ? WHERE id = ?').run(req.body.color, req.user.id);
+    // Unified workspaces: where new notebooks and standalone tasks land (one of the user's workspaces).
+    if (req.body.defaultWorkspaceId !== undefined) {
+      const ws = req.body.defaultWorkspaceId;
+      if (typeof ws !== 'string' || !db.prepare('SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ?').get(ws, req.user.id))
+        throw new HttpError(404, 'Workspace not found');
+      db.prepare('UPDATE users SET default_workspace_id = ? WHERE id = ?').run(ws, req.user.id);
+      publish({ type: 'workspaces' }, { userIds: [req.user.id] });
+    }
     const wss = db.prepare('SELECT workspace_id FROM workspace_members WHERE user_id = ?').all(req.user.id) as { workspace_id: string }[];
     for (const w of wss) publish({ type: 'members', workspaceId: w.workspace_id });
     return getUser(req.user.id);

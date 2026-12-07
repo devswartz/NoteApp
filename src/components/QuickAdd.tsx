@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { CalendarDays, Flag, Repeat, Tag as TagIcon, UserRound, Users, FileText } from 'lucide-react';
-import { createTask, ui, useStore } from '../store.ts';
+import { createTask, newTaskAudience, ui, useStore, useUnified } from '../store.ts';
 import { parseQuickAdd } from '../../shared/quickadd.ts';
 import { describeRecurrence } from '../../shared/dates.ts';
 import { Avatar, Dropdown, Kbd, Modal } from './ui.tsx';
@@ -11,6 +11,10 @@ import { AssigneeMenu, DueMenu, PRIORITY_COLORS, PriorityMenu } from './TaskCont
 import { describeDue, formatTime } from '../lib/format.ts';
 import type { Priority } from '../../shared/types.ts';
 import '../styles/tasks.css'; // .qa-keys (hidden on phones), quick-add touch targets
+import { AudiencePicker, WorkspacePicker } from '../pages/tasks/AudiencePicker.tsx';
+import { useShowWorkspaces } from '../pages/tasks/WorkspaceChips.tsx';
+import { defaultPlacement, placeStandalone, type Placement } from '../pages/tasks/newTask.ts';
+import { useWsPeople } from '../pages/tasks/wsPeople.ts';
 
 /** Global quick-add (Q). Parses natural language as you type. */
 export function QuickAdd() {
@@ -21,8 +25,18 @@ export function QuickAdd() {
 
 function QuickAddInner() {
   const defaults = useStore((s) => s.quickAdd)!;
-  const members = useStore((s) => s.members);
   const me = useStore((s) => s.user!.id);
+  const currentWs = useStore((s) => s.wsId);
+  // Unified workspaces: a standalone task goes to the last-used workspace (changeable here) and is seen by its
+  // creator and assignee unless widened; a task on a page goes to the page's workspace and follows the page.
+  const unified = useUnified((s) => s.unified === true);
+  const showWs = useShowWorkspaces();
+  const standalone = !defaults.pageId;
+  const [placement, setPlacement] = useState<Placement | null>(() => (standalone ? defaultPlacement() : null));
+  const taskWs = (standalone && unified && placement?.workspaceId) || currentWs || '';
+  const elsewhere = taskWs !== currentWs;
+  const people = useWsPeople(taskWs);
+  const members = people.members;
   const page = useStore((s) => (defaults.pageId ? s.tree.pages.find((p) => p.id === defaults.pageId) : undefined));
   const [text, setText] = useState(defaults.text ?? '');
   const [desc, setDesc] = useState('');
@@ -32,8 +46,8 @@ function QuickAddInner() {
   const [priority, setPriority] = useState<Priority | undefined>();
   const [team, setTeam] = useState<string | null | undefined>();
   const [pickedTags, setPickedTags] = useState<string[]>([]);
-  const teams = useStore((s) => s.teams);
-  const tags = useStore((s) => s.tags);
+  const teams = people.teams;
+  const tags = people.tags;
   const parsed = useMemo(() => parseQuickAdd(text), [text]);
   const parsedAssignee = parsed.assignee ? resolveMember(parsed.assignee, members, me) : undefined;
   const parsedTeam = parsed.team ? resolveTeam(parsed.team, teams) : undefined;
@@ -53,10 +67,12 @@ function QuickAddInner() {
     let title = parsedAssignee || !parsed.assignee ? parsed.title : parsed.title + ' @' + parsed.assignee;
     if (parsed.team && !parsedTeam) title += ' +' + parsed.team;
     if (!title.trim()) return;
-    const typed = parsed.tags.length ? await resolveTags(parsed.tags, ensureTag) : [];
-    void createTask({
+    // Tags are made in the current workspace; in another one, typed #tags stay in the title.
+    if (elsewhere && parsed.tags.length) title += ' ' + parsed.tags.map((t) => '#' + t).join(' ');
+    const typed = parsed.tags.length && !elsewhere ? await resolveTags(parsed.tags, ensureTag) : [];
+    const input = {
       teamId,
-      tagIds: [...new Set([...pickedTags, ...typed])],
+      tagIds: elsewhere ? [] : [...new Set([...pickedTags, ...typed])],
       title: title.trim(),
       description: desc,
       dueDate: final.dueDate,
@@ -65,7 +81,9 @@ function QuickAddInner() {
       recurrence: parsed.recurrence,
       assigneeId: final.assigneeId,
       pageId: defaults.pageId ?? null,
-    });
+    };
+    const [placed, opts] = standalone ? placeStandalone(input, placement) : [input, {}];
+    void createTask(placed, opts);
     if (keepOpen) {
       setText('');
       setDesc('');
@@ -129,23 +147,43 @@ function QuickAddInner() {
           <Dropdown buttonClass={`chip chip-btn ${final.priority < 4 ? 'chip-active' : ''}`} trigger={<><Flag size={13} color={PRIORITY_COLORS[final.priority]} />{final.priority < 4 ? `P${final.priority}` : 'Priority'}</>}>
             <PriorityMenu value={final.priority as Priority} onChange={setPriority} />
           </Dropdown>
+          {standalone && unified && showWs && placement && (
+            <WorkspacePicker
+              value={placement.workspaceId}
+              onChange={(ws) => {
+                if (ws === placement.workspaceId) return;
+                // Teams, tags and people are per workspace: start those over.
+                setPlacement({ workspaceId: ws, audience: newTaskAudience(ws) });
+                setTeam(undefined);
+                setPickedTags([]);
+                if (assignee && assignee !== me) setAssignee(undefined);
+              }}
+            />
+          )}
           <Dropdown buttonClass="chip chip-btn" trigger={assigneeMember ? <><Avatar user={assigneeMember} size={14} />{assigneeMember.id === me ? 'Me' : assigneeMember.name}</> : <><UserRound size={13} />Unassigned</>}>
-            <AssigneeMenu value={final.assigneeId} teamId={teamId} onChange={setAssignee} />
+            <AssigneeMenu value={final.assigneeId} teamId={teamId} onChange={setAssignee} task={{ pageId: defaults.pageId ?? null, workspaceId: taskWs }} />
           </Dropdown>
-          <Dropdown buttonClass={`chip chip-btn ${teamObj ? 'chip-active' : ''}`} trigger={teamObj ? <><LabelDot color={teamObj.color} />{teamLabel(teamObj, teams)}</> : <><Users size={13} />Team</>}>
-            <TeamMenu value={teamId} onChange={setTeam} />
-          </Dropdown>
-          <Dropdown
-            buttonClass={`chip chip-btn ${pickedTags.length || typedTags.length ? 'chip-active' : ''}`}
-            trigger={
-              <>
-                <TagIcon size={13} />
-                {[...typedTags.map((t) => t.name), ...pickedTags.map((id) => tags.find((t) => t.id === id)?.name).filter(Boolean)].join(', ') || 'Tags'}
-              </>
-            }
-          >
-            <TagMenu value={pickedTags} onChange={setPickedTags} />
-          </Dropdown>
+          {standalone && unified && placement && (
+            <AudiencePicker workspaceId={placement.workspaceId} value={placement.audience} onChange={(audience) => setPlacement({ ...placement, audience })} />
+          )}
+          {!elsewhere && (
+            <Dropdown buttonClass={`chip chip-btn ${teamObj ? 'chip-active' : ''}`} trigger={teamObj ? <><LabelDot color={teamObj.color} />{teamLabel(teamObj, teams)}</> : <><Users size={13} />Team</>}>
+              <TeamMenu value={teamId} onChange={setTeam} />
+            </Dropdown>
+          )}
+          {!elsewhere && (
+            <Dropdown
+              buttonClass={`chip chip-btn ${pickedTags.length || typedTags.length ? 'chip-active' : ''}`}
+              trigger={
+                <>
+                  <TagIcon size={13} />
+                  {[...typedTags.map((t) => t.name), ...pickedTags.map((id) => tags.find((t) => t.id === id)?.name).filter(Boolean)].join(', ') || 'Tags'}
+                </>
+              }
+            >
+              <TagMenu value={pickedTags} onChange={setPickedTags} />
+            </Dropdown>
+          )}
           {parsed.recurrence && (
             <span className="chip chip-active">
               <Repeat size={13} />

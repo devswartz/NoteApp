@@ -10,6 +10,8 @@ import { useLocation, useNavigate } from 'react-router-dom';
 import { ArrowDownUp, BookPlus, ChevronDown, Clock, FilePlus, Lock, Plus } from 'lucide-react';
 import { patch, post } from '../../api.ts';
 import { errorToast, useStore } from '../../store.ts';
+import { unifiedNotebook, unifiedSection, useUnified, workspaceOfPage } from '../../store/unified.ts';
+import { NotebookGroups } from './NotebookGroups.tsx';
 import { Dropdown, IconButton, MenuItem, MenuLabel, MenuSeparator, useContextMenu } from '../ui.tsx';
 import type { Notebook, PageMeta } from '../../../shared/types.ts';
 import { sidebar, useSidebar, type PageSort } from './sidebarState.ts';
@@ -21,17 +23,26 @@ import { useShared } from '../sharing/sharedPages.ts';
 import { childSections, notebookTarget, splitNotebooks, type NotesSelection } from './navState.ts';
 import { NotebookMenu, PageRow, RenameInput, RowMenuButton, SectionNode, treeKeys, type NodeProps } from './notesRows.tsx';
 
-const NONE: string[] = [];
 
 export function NotesPanel({ sel, folded, isAdmin, ...p }: NodeProps & { sel: NotesSelection; folded: boolean; isAdmin: boolean }) {
   const tree = useStore((s) => s.tree);
   const treeLoaded = useStore((s) => s.treeLoaded);
   const me = useStore((s) => s.user!.id);
-  const favorites = useSidebar((s) => s.favorites[p.wsId] ?? NONE);
-  const recent = useSidebar((s) => s.recent[p.wsId] ?? NONE);
+  // Favourites and recent pages span every workspace (unified workspaces): pages of other workspaces come from /tree.
+  const favorites = useSidebar((s) => s.favs);
+  const recent = useSidebar((s) => s.recents);
+  const utree = useUnified((s) => s.tree);
   const location = useLocation();
   const nb = tree.notebooks.find((n) => n.id === sel.notebookId);
-  const pageById = new Map(tree.pages.map((pg) => [pg.id, pg]));
+  const pageById = new Map([...(utree?.pages ?? []), ...tree.pages].map((pg) => [pg.id, pg]));
+  /** Props for a favourite / recent row: a page of another workspace opens there, editable by its notebook's role. */
+  const rowProps = (pg: PageMeta): NodeProps => {
+    if (tree.pages.some((x) => x.id === pg.id)) return p;
+    const ws = workspaceOfPage(pg.id) ?? p.wsId;
+    const role = unifiedNotebook(unifiedSection(pg.sectionId)?.notebookId)?.myRole;
+    const wsRole = useStore.getState().workspaces.find((w) => w.id === ws)?.role;
+    return { ...p, wsId: ws, canEdit: wsRole !== undefined && wsRole !== 'viewer' && role !== undefined && role !== 'view' };
+  };
   const favPages = favorites.map((id) => pageById.get(id)).filter((pg): pg is PageMeta => !!pg);
   const recentPages = recent
     .map((id) => pageById.get(id))
@@ -54,17 +65,17 @@ export function NotesPanel({ sel, folded, isAdmin, ...p }: NodeProps & { sel: No
         )}
       </div>
       <div className="sb-scroll" onKeyDown={treeKeys}>
-        <Group id={`fav:${p.wsId}`} title="Favourites" dropTarget hidden={!favPages.length}>
+        <Group id="fav:all" title="Favourites" dropTarget hidden={!favPages.length}>
           {favPages.map((pg) => (
-            <PageRow key={pg.id} page={pg} {...p} favorite />
+            <PageRow key={pg.id} page={pg} {...rowProps(pg)} favorite />
           ))}
           {!favPages.length && <div className="sb-empty muted small">Drop a page here to pin it</div>}
         </Group>
 
         {recentPages.length > 0 && (
-          <Group id={`recent:${p.wsId}`} title="Recent" icon={<Clock size={12} />} defaultClosed>
+          <Group id="recent:all" title="Recent" icon={<Clock size={12} />} defaultClosed>
             {recentPages.map((pg) => (
-              <PageRow key={pg.id} page={pg} {...p} flat />
+              <PageRow key={pg.id} page={pg} {...rowProps(pg)} flat />
             ))}
           </Group>
         )}
@@ -114,11 +125,16 @@ export function NotesPanel({ sel, folded, isAdmin, ...p }: NodeProps & { sel: No
   );
 }
 
-/** The notebook dropdown: my notebooks, then "Shared with me" (others' notebooks and single shared pages). */
+/**
+ * The notebook dropdown. Unified workspaces: every notebook the user can see, grouped by workspace
+ * (NotebookGroups.tsx), then pages shared one by one. Older servers: my notebooks, then "Shared with me" (others'
+ * notebooks and single shared pages) of the current workspace.
+ */
 function NotebookPicker({ nb, isMine, isAdmin, ...p }: NodeProps & { nb: Notebook | null; isMine: boolean; isAdmin: boolean }) {
   const tree = useStore((s) => s.tree);
   const me = useStore((s) => s.user!.id);
   const sharedPages = useShared((s) => s.pages.length);
+  const unified = useUnified((s) => s.unified === true && s.treeLoaded);
   const navigate = useNavigate();
   const drop = useDnd((s) => s.drop);
   const { mine, shared } = splitNotebooks(tree.notebooks, me);
@@ -177,24 +193,40 @@ function NotebookPicker({ nb, isMine, isAdmin, ...p }: NodeProps & { nb: Noteboo
                 <BookPlus size={16} className="muted" />
               )}
               <span className="truncate sb-label">{nb?.name ?? 'Notebooks'}</span>
-              {nb?.visibility === 'private' && <Lock size={12} className="muted" aria-label="Private notebook" />}
+              {(unified ? !!unifiedNotebook(nb?.id)?.onlyMe : nb?.visibility === 'private') && (
+                <Lock size={12} className="muted" aria-label={unified ? 'Only you' : 'Private notebook'} />
+              )}
               <ChevronDown size={14} className="muted nb-picker-chev" />
             </>
           }
         >
           {(close) => (
             <div className="menu nb-menu" role="menu">
-              {mine.length > 0 && <MenuLabel>My notebooks</MenuLabel>}
-              {mine.map(item)}
-              {(shared.length > 0 || sharedPages > 0) && <MenuLabel>Shared with me</MenuLabel>}
-              {shared.map(item)}
-              <SharedWithMe wsId={p.wsId} heading={false} onOpen={close} />
-              {p.canEdit && (
+              {unified ? (
                 <>
-                  <MenuSeparator />
-                  <MenuItem icon={<BookPlus size={15} />} onSelect={openNewNotebook}>
-                    New notebook
-                  </MenuItem>
+                  <NotebookGroups currentNbId={nb?.id ?? null} canDrag={p.canEdit} />
+                  {sharedPages > 0 && (
+                    <div className="nb-shared-label">
+                      <MenuLabel>Shared with me</MenuLabel>
+                    </div>
+                  )}
+                  <SharedWithMe wsId={p.wsId} heading={false} onOpen={close} />
+                </>
+              ) : (
+                <>
+                  {mine.length > 0 && <MenuLabel>My notebooks</MenuLabel>}
+                  {mine.map(item)}
+                  {(shared.length > 0 || sharedPages > 0) && <MenuLabel>Shared with me</MenuLabel>}
+                  {shared.map(item)}
+                  <SharedWithMe wsId={p.wsId} heading={false} onOpen={close} />
+                  {p.canEdit && (
+                    <>
+                      <MenuSeparator />
+                      <MenuItem icon={<BookPlus size={15} />} onSelect={openNewNotebook}>
+                        New notebook
+                      </MenuItem>
+                    </>
+                  )}
                 </>
               )}
             </div>
@@ -292,9 +324,8 @@ export function Group({ id, title, icon, action, children, dropTarget, hidden, d
   const closed = useSidebar((s) => s.collapsed[id] ?? !!defaultClosed);
   const drop = useDnd((s) => s.drop);
   const drag = useDnd((s) => s.drag);
-  const wsId = id.split(':')[1];
   if (hidden && !drag) return null;
-  const dp = dropTarget ? dropProps('favorites', id, () => drag && sidebar.toggleFavorite(wsId, drag.id)) : {};
+  const dp = dropTarget ? dropProps('favorites', id, () => drag && sidebar.toggleFavorite(drag.id)) : {};
   return (
     <div className="sb-group">
       <div className={`sb-heading ${dropClass(id, drop)}`} {...dp}>

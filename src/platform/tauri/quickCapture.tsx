@@ -6,7 +6,8 @@ import { createRoot } from 'react-dom/client';
 import { invoke } from '@tauri-apps/api/core';
 import { emitTo } from '@tauri-apps/api/event';
 import { getCurrentWindow } from '@tauri-apps/api/window';
-import { get, getAccessToken, post, refreshSession } from '../../api.ts';
+import { get, getAccessToken, post, refreshSession, unifiedApi } from '../../api.ts';
+import { LAST_TASK_WS_KEY, TASK_WS_FILTER_KEY, newTaskAudience, rememberTaskWorkspace } from '../../store/unified.ts';
 import { parseQuickAdd } from '../../../shared/quickadd.ts';
 import { describeDue } from '../../lib/format.ts';
 import { resolveMember, resolveTags, resolveTeam } from '../../components/TaskRow.tsx';
@@ -30,6 +31,43 @@ async function workspaceId(): Promise<string | null> {
   const last = platform.kv.get('noteapp.lastWs');
   const list = await get<Workspace[]>('/workspaces');
   return list.find((w) => w.id === last)?.id ?? list[0]?.id ?? null;
+}
+
+/**
+ * Where a captured task goes (unified workspaces, chunk D), as the app's new-task dialog decides it
+ * (newTaskWorkspace): the one workspace the task list is filtered to, else the last one a standalone task went to,
+ * else the default workspace. `unified` false on older servers (then the old rule, and no audience is sent).
+ */
+async function taskWorkspace(): Promise<{ ws: string | null; unified: boolean }> {
+  const unified = await unifiedApi
+    .health()
+    .then((h) => !!h.features?.includes('unified'))
+    .catch(() => false);
+  if (!unified) return { ws: await workspaceId(), unified };
+  const list = (await get<Workspace[]>('/workspaces')).filter((w) => w.role !== 'viewer');
+  const mine = (id: string | null | undefined) => (id ? list.find((w) => w.id === id)?.id : undefined);
+  let filter: string[] = [];
+  try {
+    const v = JSON.parse(platform.kv.get(TASK_WS_FILTER_KEY) ?? '[]');
+    if (Array.isArray(v)) filter = v.filter((x): x is string => typeof x === 'string' && !!mine(x));
+  } catch {
+    // ignore a bad stored filter
+  }
+  const ws =
+    (filter.length === 1 ? filter[0] : undefined) ??
+    mine(platform.kv.get(LAST_TASK_WS_KEY)) ??
+    list.find((w) => w.isDefault)?.id ??
+    mine(platform.kv.get('noteapp.lastWs')) ??
+    list[0]?.id ??
+    null;
+  return { ws, unified };
+}
+
+/** The audience for a captured standalone task: the last one used in the workspace (a Team only with its id). */
+function audienceFor(ws: string, typedTeam: string | null): { audience: 'workspace' | 'team' | 'private'; teamId?: string } {
+  const a = newTaskAudience(ws);
+  if (a.audience === 'team' && a.teamId) return { audience: 'team', teamId: typedTeam ?? a.teamId };
+  return { audience: a.audience === 'team' ? 'private' : a.audience };
 }
 
 const hide = () => void invoke('hide_quick_capture').catch(() => getCurrentWindow().hide());
@@ -76,7 +114,8 @@ function QuickCapture() {
     try {
       const me = await session();
       if (!me) throw new SignedOut();
-      const ws = await workspaceId();
+      const place = mode === 'task' ? await taskWorkspace() : { ws: await workspaceId(), unified: false };
+      const ws = place.ws;
       if (!ws) throw new Error('Create a workspace in the app first.');
       if (mode === 'task') {
         let assigneeId: string | null = null;
@@ -104,7 +143,10 @@ function QuickCapture() {
           assigneeId: assigneeId ?? me,
           teamId,
           tagIds,
+          // Unified workspaces: always say who sees it (the last choice in that workspace; only you + assignee by default).
+          ...(place.unified ? audienceFor(ws, teamId) : {}),
         });
+        if (place.unified) rememberTaskWorkspace(ws);
       } else {
         const tree = await get<Tree>(`/workspaces/${ws}/tree`);
         const section = tree.sections[0];

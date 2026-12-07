@@ -79,6 +79,94 @@ export interface Workspace {
   name: string;
   role: Role;
   createdAt: string;
+  /** Where new notebooks and standalone tasks land by default (servers with the "unified" feature). */
+  isDefault?: boolean;
+}
+
+// ── Unified workspaces (docs/design/unified-workspaces.md, phase 2) ──
+
+/** A notebook grant role (migration 029): view < edit < manage. */
+export type GrantRole = 'view' | 'edit' | 'manage';
+/** Who a notebook grant is for: a person, a team (and its subteams' members), or everyone in the workspace. */
+export type GrantPrincipalKind = 'user' | 'team' | 'workspace';
+
+export interface NotebookGrant {
+  principalKind: GrantPrincipalKind;
+  principalId: string;
+  role: GrantRole;
+  /** The person's, team's or workspace's name (GET responses only). */
+  name?: string | null;
+}
+
+/** GET/PUT/POST/DELETE /notebooks/:id/grants. */
+export interface NotebookGrants {
+  notebookId: string;
+  workspaceId: string;
+  createdBy: string;
+  /** The stored compatibility flag old clients read. */
+  visibility: Visibility;
+  grants: NotebookGrant[];
+}
+
+/** A notebook in GET /tree: a Notebook plus the caller's effective role and whether anyone else can see it. */
+export interface TreeNotebook extends Notebook {
+  myRole: GrantRole;
+  /** Nobody else in the workspace can open it (the "only you" icon). */
+  onlyMe: boolean;
+}
+
+/** Owners and admins only: a notebook of the workspace they have no grant on. Name and owner, never content (decision 3). */
+export interface OtherNotebook {
+  id: string;
+  name: string;
+  color: string;
+  createdBy: string;
+  createdByName: string | null;
+}
+
+/** GET /tree: everything the user can see, across all their workspaces, grouped by workspace. */
+export interface UnifiedTree {
+  defaultWorkspaceId: string | null;
+  /** In the order of GET /workspaces. */
+  workspaces: (Workspace & { notebooks: TreeNotebook[]; otherNotebooks?: OtherNotebook[] })[];
+  /** Sections and pages of every notebook above (each carries its notebookId / sectionId). */
+  sections: Section[];
+  pages: PageMeta[];
+  trashedPages: { id: string; title: string }[];
+}
+
+/** GET /workspaces/:id/notebooks/all (owners/admins): every notebook, its owner and grants; never content (decision 3). */
+export interface AdminNotebook {
+  id: string;
+  name: string;
+  color: string;
+  createdBy: string;
+  /** The caller has a grant (can open it). */
+  mine: boolean;
+  inTrash: boolean;
+  grants: NotebookGrant[];
+}
+
+/** POST /workspaces/:id/members: who to add, plus Teams and notebooks to give on joining (unified workspaces). */
+export interface WorkspaceInviteInput {
+  email: string;
+  role?: Role;
+  teamIds?: string[];
+  notebooks?: { id: string; role: GrantRole }[];
+}
+
+/** POST /workspaces/:id/members result. */
+export interface WorkspaceInviteResult {
+  status: 'added' | 'invited';
+  emailed: boolean;
+  inviteUrl?: string;
+}
+
+/** GET /api/health. `features` lists optional server capabilities ("unified": the account-wide calls). */
+export interface Health {
+  ok: boolean;
+  version: string;
+  features?: string[];
 }
 
 /** A workspace member as other members see them (verification status is private to the account). */
@@ -240,6 +328,11 @@ export interface Task {
   parentId: string | null;
   /** The task's team (independent of the assignee's teams). */
   teamId: string | null;
+  /**
+   * Who sees it while it is standalone (no page): the whole workspace, its team ('team', subteams included), or
+   * only its creator and assignee ('private'). A task on a page follows the page. Absent from older servers.
+   */
+  audience?: TaskAudience;
   /** Tag ids, in no particular order. */
   tagIds: string[];
   /** Who last set the assignee; null while unassigned. Set by the server. */
@@ -258,9 +351,12 @@ export interface Task {
   locked?: boolean;
 }
 
+export type TaskAudience = 'workspace' | 'team' | 'private';
+
 export type TaskPatch = Partial<
   Pick<
     Task,
+    | 'audience'
     | 'title'
     | 'description'
     | 'status'
@@ -333,6 +429,8 @@ export interface SearchResult {
     sectionName: string;
     /** Full location, e.g. "Notebook › Section › Subsection". */
     path: string;
+    /** The page's workspace (servers with the "unified" feature; absent before). */
+    workspaceId?: string;
   }[];
   tasks: (Task & { snippet?: string })[];
 }
@@ -467,7 +565,9 @@ export type ServerEvent =
   /** A page was locked (server/locks.ts): drop every copy of it on this device (offline cache, open editor). */
   | { type: 'page-locked'; workspaceId: string; pageId: string }
   /** A Flow graph changed (server/flow/service.ts): refetch it if open and `version`/`layoutVersion` is newer. */
-  | { type: 'flow'; workspaceId: string; graphId: string; version: number; layoutVersion: number; deleted?: true };
+  | { type: 'flow'; workspaceId: string; graphId: string; version: number; layoutVersion: number; deleted?: true }
+  /** Someone's access to a notebook changed (grants API): refetch the tree. Sent only to the people affected. */
+  | { type: 'grants'; workspaceId: string; notebookId: string };
 
 /**
  * Envelope on the /api/events WebSocket. `seq` increases per server process;

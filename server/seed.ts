@@ -71,7 +71,7 @@ export function seedWorkspace(workspaceId: string, userId: string, personal: boo
     dueDate: addDays(today(), 1),
   });
   const t3 = createTask(userId, workspaceId, {
-    title: 'Invite a teammate from Workspace settings',
+    title: 'Invite a teammate from Settings → Workspaces → People',
     pageId,
     dueDate: addDays(today(), 3),
     priority: 3,

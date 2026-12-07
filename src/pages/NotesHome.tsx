@@ -14,6 +14,7 @@ import { childSections, parentOf, splitNotebooks } from '../components/shell/nav
 import { byPos } from '../components/shell/treePosition.ts';
 import { sortPages } from '../components/shell/NotesPanel.tsx';
 import { useSidebar } from '../components/shell/sidebarState.ts';
+import { notebooksByWorkspace, useUnified, workspaceOfPage } from '../store/unified.ts';
 import { SharedWithMe } from '../components/sharing/SharedWithMe.tsx';
 import { PageKindIcon } from '../components/PageKindIcon.tsx';
 
@@ -71,17 +72,41 @@ const nbIcon = (n: Notebook) => (
 function NotebooksScreen({ wsId }: { wsId: string }) {
   const tree = useStore((s) => s.tree);
   const me = useStore((s) => s.user!.id);
-  const favorites = useSidebar((s) => s.favorites[wsId]);
+  // Favourites span every workspace (unified workspaces); so does the notebook list, grouped by workspace.
+  const favorites = useSidebar((s) => s.favs);
+  const utree = useUnified((s) => (s.unified === true && s.treeLoaded ? s.tree : null));
   const { mine, shared } = splitNotebooks(tree.notebooks, me);
-  const favPages = (favorites ?? []).map((id) => tree.pages.find((p) => p.id === id)).filter((p): p is PageMeta => !!p);
-  const row = (n: Notebook) => (
-    <Link key={n.id} to={`/w/${wsId}/notes?nb=${n.id}`} className="drill-row">
+  const allPages = utree ? [...tree.pages, ...utree.pages] : tree.pages;
+  const favPages = favorites.map((id) => allPages.find((p) => p.id === id)).filter((p): p is PageMeta => !!p);
+  const row = (n: Notebook, onlyMe = n.visibility === 'private') => (
+    <Link key={n.id} to={`/w/${n.workspaceId ?? wsId}/notes?nb=${n.id}`} className="drill-row">
       {nbIcon(n)}
       <span className="truncate grow">{n.name}</span>
-      {n.visibility === 'private' && <Lock size={13} className="muted" aria-label="Private notebook" />}
+      {onlyMe && <Lock size={13} className="muted" aria-label={utree ? 'Only you' : 'Private notebook'} />}
       <ChevronRight size={17} className="muted" />
     </Link>
   );
+  if (utree)
+    return (
+      <Screen title="Notes">
+        {favPages.length > 0 && (
+          <section className="task-group">
+            <h3 className="group-title">Favourites</h3>
+            {favPages.map((p) => (
+              <PageLink key={p.id} wsId={workspaceOfPage(p.id) ?? wsId} page={p} icon={<Star size={15} className="muted" />} />
+            ))}
+          </section>
+        )}
+        {notebooksByWorkspace(utree).map(({ workspace: w, notebooks }) => (
+          <section key={w.id} className="task-group drill-ws-group" data-ws-id={w.id}>
+            <h3 className="group-title">{w.name}</h3>
+            {notebooks.map((n) => row(n, n.onlyMe))}
+            {!notebooks.length && <p className="muted small">No notebooks you can open.</p>}
+          </section>
+        ))}
+        <SharedWithMe wsId={wsId} />
+      </Screen>
+    );
   return (
     <Screen title="Notes">
       {favPages.length > 0 && (
@@ -95,13 +120,13 @@ function NotebooksScreen({ wsId }: { wsId: string }) {
       {mine.length > 0 && (
         <section className="task-group">
           <h3 className="group-title">My notebooks</h3>
-          {mine.map(row)}
+          {mine.map((n) => row(n))}
         </section>
       )}
       {shared.length > 0 && (
         <section className="task-group">
           <h3 className="group-title">Shared with me</h3>
-          {shared.map(row)}
+          {shared.map((n) => row(n))}
         </section>
       )}
       <SharedWithMe wsId={wsId} />

@@ -256,18 +256,27 @@ export function consumeResetCode(userId: string, code: unknown): boolean {
 
 export const NOT_PRIVATE = 'Only pages only you can see can be locked. Move it to a private notebook first.';
 
+/** Grants on a notebook other than `userId`'s own (migration 029). */
+function otherGrants(notebookId: string, userId: string): { kind: string }[] {
+  return db
+    .prepare("SELECT principal_kind AS kind FROM notebook_grants WHERE notebook_id = ? AND NOT (principal_kind = 'user' AND principal_id = ?)")
+    .all(notebookId, userId) as { kind: string }[];
+}
+
 /**
- * Is notebook `notebookId` a space only `userId` can access? Their own private notebook shared with nobody, or any
- * notebook of a workspace they are the only member of.
+ * Is notebook `notebookId` a space only `userId` can access? One where only they hold a grant; or, in a workspace
+ * they are the only member of, one granted to them and the workspace (old clients' "shared" notebooks). The second
+ * kind is why assertWorkspaceMayGrow exists.
  */
 export function notebookPrivateTo(notebookId: string, userId: string): boolean {
-  const nb = db.prepare('SELECT workspace_id, visibility, created_by FROM notebooks WHERE id = ?').get(notebookId) as
-    | { workspace_id: string; visibility: string; created_by: string }
-    | undefined;
+  const nb = db.prepare('SELECT workspace_id FROM notebooks WHERE id = ?').get(notebookId) as { workspace_id: string } | undefined;
   if (!nb) return false;
-  const others = db.prepare('SELECT COUNT(*) FROM workspace_members WHERE workspace_id = ? AND user_id != ?').pluck().get(nb.workspace_id, userId) as number;
-  if (!others && db.prepare('SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ?').get(nb.workspace_id, userId)) return true;
-  return nb.visibility === 'private' && nb.created_by === userId && !db.prepare('SELECT 1 FROM notebook_shares WHERE notebook_id = ?').get(notebookId);
+  if (!db.prepare("SELECT 1 FROM notebook_grants WHERE notebook_id = ? AND principal_kind = 'user' AND principal_id = ?").get(notebookId, userId)) return false;
+  const others = otherGrants(notebookId, userId);
+  if (!others.length) return true;
+  if (others.some((g) => g.kind !== 'workspace')) return false;
+  const members = db.prepare('SELECT COUNT(*) FROM workspace_members WHERE workspace_id = ? AND user_id != ?').pluck().get(nb.workspace_id, userId) as number;
+  return !members && !!db.prepare('SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ?').get(nb.workspace_id, userId);
 }
 
 /** Can nobody but `userId` see this page? In a space only they can access, and not shared one by one with anyone. */
@@ -280,7 +289,7 @@ export function pagePrivateTo(pageId: string, userId: string): boolean {
 }
 
 /** Locked pages in a notebook (Trash included): who locked each. */
-function lockersIn(notebookId: string): string[] {
+export function lockersIn(notebookId: string): string[] {
   return (
     db
       .prepare('SELECT DISTINCT p.locked_by FROM pages p JOIN sections s ON s.id = p.section_id WHERE s.notebook_id = ? AND p.locked_by IS NOT NULL')
@@ -293,13 +302,15 @@ export function assertNoLockedPages(notebookId: string) {
   if (lockersIn(notebookId).length) throw new HttpError(400, 'This notebook has a locked page. Remove its lock, or move it out, before sharing the notebook.', 'has_locked_page');
 }
 
-/** Refuse adding people to a workspace whose locked pages would become visible to them (a single-member space). */
+/**
+ * Refuse adding people to a workspace whose locked pages would become visible to them: a locked page in a notebook
+ * granted to the whole workspace (possible only while its locker is the workspace's only member).
+ */
 export function assertWorkspaceMayGrow(workspaceId: string) {
   const nbs = db.prepare('SELECT id FROM notebooks WHERE workspace_id = ?').all(workspaceId) as { id: string }[];
   for (const { id } of nbs) {
-    const nb = db.prepare('SELECT visibility, created_by FROM notebooks WHERE id = ?').get(id) as { visibility: string; created_by: string };
     for (const locker of lockersIn(id))
-      if (nb.visibility !== 'private' || nb.created_by !== locker)
+      if (otherGrants(id, locker).length)
         throw new HttpError(400, 'This workspace has a locked page outside a private notebook. Move it to a private notebook, or remove its lock, before adding people.', 'has_locked_page');
   }
 }
