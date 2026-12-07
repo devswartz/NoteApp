@@ -4,7 +4,10 @@ import { Bell, CalendarDays, Clock, CornerDownRight, FileText, Flag, ListChecks,
 import { LabelDot, TagChip, TagMenu, TeamMenu } from './Labels.tsx';
 import { teamLabel } from '../lib/taskViews.ts';
 import { deleteTasksWithUndo } from '../store/tasks.ts';
-import { createTask, errorToast, memberById, toggleTask, ui, updateTask, useStore, useTask, useSubtasks } from '../store.ts';
+import { createTask, errorToast, toggleTask, ui, updateTask, useStore, useTask, useSubtasks, useUnified } from '../store.ts';
+import { useWsPeople } from '../pages/tasks/wsPeople.ts';
+import { AudienceMenu, useAudienceText } from '../pages/tasks/AudiencePicker.tsx';
+import { Eye } from 'lucide-react';
 import { parseQuickAdd } from '../../shared/quickadd.ts';
 import { resolveMember } from './TaskRow.tsx';
 import type { Task } from '../../shared/types.ts';
@@ -21,14 +24,25 @@ import { describeRecurrence, firstOccurrence } from '../../shared/recurrence.ts'
 export function TaskDetail() {
   const id = useStore((s) => s.taskDetailId);
   const task = useTask(id);
-  const wsId = useStore((s) => s.wsId);
-  const livePage = useStore((s) => (task?.pageId ? s.tree.pages.find((p) => p.id === task.pageId) : undefined));
-  const trashedPage = useStore((s) => (task?.pageId && !livePage ? s.tree.trashedPages?.find((p) => p.id === task.pageId) : undefined));
+  const currentWs = useStore((s) => s.wsId);
+  // Unified workspaces: the task may be in another workspace I'm a member of (one task list across workspaces);
+  // its people, Teams, tags and pages are that workspace's.
+  const role = useStore((s) => s.workspaces.find((w) => w.id === (task?.workspaceId ?? s.wsId))?.role);
+  const memberOfTaskWs = role !== undefined;
+  const wsId = task && memberOfTaskWs ? task.workspaceId : currentWs;
+  const elsewhere = wsId !== currentWs;
+  const localPage = useStore((s) => (task?.pageId && !elsewhere ? s.tree.pages.find((p) => p.id === task.pageId) : undefined));
+  const otherPage = useUnified((s) => (task?.pageId && elsewhere ? s.tree?.pages.find((p) => p.id === task.pageId) : undefined));
+  const livePage = localPage ?? otherPage;
+  const trashedPage = useStore((s) => (task?.pageId && !livePage && !elsewhere ? s.tree.trashedPages?.find((p) => p.id === task.pageId) : undefined));
   const page = livePage ?? (trashedPage ? { ...trashedPage, title: `${trashedPage.title || 'Untitled'} · in Trash` } : undefined);
-  const canEdit = useStore((s) => s.workspaces.find((w) => w.id === s.wsId)?.role !== 'viewer');
-  const members = useStore((s) => s.members);
-  const teams = useStore((s) => s.teams);
-  const tags = useStore((s) => s.tags);
+  const currentRole = useStore((s) => s.workspaces.find((w) => w.id === s.wsId)?.role);
+  const canEdit = (memberOfTaskWs ? role : currentRole) !== 'viewer';
+  const isAdmin = role === 'owner' || role === 'admin';
+  const me = useStore((s) => s.user?.id);
+  const unified = useUnified((s) => s.unified === true);
+  const { members, teams, tags } = useWsPeople(wsId);
+  const audienceText = useAudienceText({ workspaceId: wsId ?? '', audience: task?.audience, teamId: task?.teamId ?? null });
   const [title, setTitle] = useState('');
   const [desc, setDesc] = useState('');
   const titleRef = useRef<HTMLTextAreaElement>(null);
@@ -49,10 +63,14 @@ export function TaskDetail() {
   const close = () => ui.openTask(null);
   const commitTitle = () => title.trim() !== task.title && title.trim() && void updateTask(task.id, { title: title.trim() });
   const commitDesc = () => desc !== task.description && void updateTask(task.id, { description: desc });
+  const memberById = (id: string | null | undefined) => (id ? members.find((m) => m.id === id) : undefined);
   const creator = members.find((m) => m.id === task.createdBy);
   const completer = memberById(task.completedBy);
   const assignee = memberById(task.assigneeId);
   const assigner = memberById(task.assignedBy);
+  // Who sees a standalone task (unified workspaces): shown to everyone, changed by its creator or a workspace admin.
+  const showAudience = unified && !task.pageId && !task.parentId && memberOfTaskWs;
+  const canSetAudience = canEdit && (task.createdBy === me || isAdmin);
 
   return (
     <Modal open onClose={close} className="sheet" label="Task details">
@@ -122,12 +140,23 @@ export function TaskDetail() {
               <div className="muted small assigned-by">Assigned by {assigner?.name ?? 'a former member'}</div>
             )}
           </Prop>
+          {showAudience && (
+            <Prop icon={<Eye size={15} />} label="Who sees it">
+              <Dropdown disabled={!canSetAudience} buttonClass="prop-btn prop-audience" trigger={<span data-testid="task-audience">{audienceText}</span>}>
+                <AudienceMenu
+                  workspaceId={task.workspaceId}
+                  value={{ audience: task.audience ?? 'workspace', teamId: task.teamId }}
+                  onChange={(a) => void updateTask(task.id, a.audience === 'team' ? { audience: 'team', teamId: a.teamId ?? null } : { audience: a.audience })}
+                />
+              </Dropdown>
+            </Prop>
+          )}
           <Prop icon={<Users size={15} />} label="Team">
             {(() => {
               const team = teams.find((t) => t.id === task.teamId);
               return (
                 <Dropdown
-                  disabled={!canEdit}
+                  disabled={!canEdit || elsewhere}
                   buttonClass="prop-btn"
                   trigger={team ? <><LabelDot color={team.color} /> {teamLabel(team, teams)}</> : <span className="muted">No team</span>}
                 >
@@ -141,7 +170,7 @@ export function TaskDetail() {
               const own = (task.tagIds ?? []).map((id) => tags.find((t) => t.id === id)).filter((t) => !!t);
               return (
                 <Dropdown
-                  disabled={!canEdit}
+                  disabled={!canEdit || elsewhere}
                   buttonClass="prop-btn prop-tags"
                   trigger={own.length ? <span className="prop-tag-list">{own.map((t) => <TagChip key={t!.id} tag={t!} />)}</span> : <span className="muted">No tags</span>}
                 >

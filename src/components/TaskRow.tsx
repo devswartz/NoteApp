@@ -5,6 +5,7 @@ import { SwipeRow } from './shell/SwipeRow.tsx';
 import { TaskIndicators } from './notifications/TaskIndicators.tsx';
 import { createTask, toast, toggleTask, ui, updateTask, useStore, useTask, useSubtasks, useUnified } from '../store.ts';
 import { TaskWorkspaceLabel } from '../pages/tasks/WorkspaceChips.tsx';
+import { defaultPlacement, placeStandalone } from '../pages/tasks/newTask.ts';
 import { addDays, today } from '../../shared/dates.ts';
 import type { PageMeta, Task } from '../../shared/types.ts';
 import { AssigneeChip, DueChip, PriorityChip, TaskCheckbox } from './TaskControls.tsx';
@@ -248,6 +249,7 @@ export function InlineAdd({ group, defaults }: { group?: Group; defaults?: { pag
   const [value, setValue] = useState('');
   const members = useStore((s) => s.members);
   const me = useStore((s) => s.user!.id);
+  const wsId = useStore((s) => s.wsId);
   const canEdit = useStore((s) => s.workspaces.find((w) => w.id === s.wsId)?.role !== 'viewer');
   if (!canEdit) return null;
   if (!open)
@@ -261,7 +263,7 @@ export function InlineAdd({ group, defaults }: { group?: Group; defaults?: { pag
     if (!raw) return setOpen(false);
     const p = parseQuickAdd(raw);
     const assignee = p.assignee ? resolveMember(p.assignee, members, me) : undefined;
-    void createTask({
+    const input = {
       title: p.title || raw,
       dueDate: p.dueDate ?? group?.dueDate ?? null,
       dueTime: p.dueTime,
@@ -270,7 +272,16 @@ export function InlineAdd({ group, defaults }: { group?: Group; defaults?: { pag
       assigneeId: assignee ?? (group && 'assigneeId' in group ? group.assigneeId : defaults?.assigneeId ?? me),
       pageId: defaults?.pageId ?? null,
       ...(group?.teamId ? { teamId: group.teamId } : {}),
-    });
+    };
+    // A standalone task (unified workspaces) goes where new standalone tasks go (the last-used workspace), for the
+    // audience last used there. The @mention and the group's assignee and Team are this workspace's people: in
+    // another workspace only "me" (or nobody) carries over.
+    const placed = defaults?.pageId ? null : defaultPlacement();
+    if (placed && placed.workspaceId !== wsId && useUnified.getState().unified) {
+      if (input.assigneeId && input.assigneeId !== me) input.assigneeId = me;
+      delete (input as { teamId?: string | null }).teamId;
+    }
+    void createTask(...placeStandalone(input, placed));
     setValue('');
   };
   return (

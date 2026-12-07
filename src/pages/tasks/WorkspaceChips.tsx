@@ -60,14 +60,27 @@ export function WorkspaceChips({
   };
   return (
     <div className={`ws-chips ${className}`} role="group" aria-label={label} data-testid="ws-chips">
-      <button type="button" className={`chip chip-btn ws-chip ${picked.length ? '' : 'chip-active'}`} aria-pressed={!picked.length} onClick={() => onChange([])}>
+      <button
+        type="button"
+        className={`chip chip-btn ws-chip ${picked.length ? '' : 'chip-active'}`}
+        aria-pressed={!picked.length}
+        onClick={() => onChange([])}
+      >
         {!picked.length && <Check size={12} aria-hidden />}
         All workspaces
       </button>
       {workspaces.map((w) => {
         const on = picked.includes(w.id);
         return (
-          <button key={w.id} type="button" className={`chip chip-btn ws-chip ${on ? 'chip-active' : ''}`} aria-pressed={on} data-ws-id={w.id} onClick={() => toggle(w.id)} title={w.name}>
+          <button
+            key={w.id}
+            type="button"
+            className={`chip chip-btn ws-chip ${on ? 'chip-active' : ''}`}
+            aria-pressed={on}
+            data-ws-id={w.id}
+            onClick={() => toggle(w.id)}
+            title={w.name}
+          >
             {on && <Check size={12} aria-hidden />}
             <span className="ws-chip-name">{w.name}</span>
           </button>

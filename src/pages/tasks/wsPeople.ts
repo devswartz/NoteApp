@@ -24,7 +24,9 @@ export function loadWsPeople(wsId: string, force = false): Promise<void> {
   if (!force && (loading.has(wsId) || useWsPeopleStore.getState()[wsId])) return Promise.resolve();
   loading.add(wsId);
   return Promise.all([
-    cached<{ members: Member[] }>(`members:${wsId}`, `/workspaces/${wsId}/members`).then((r) => r.members).catch(() => [] as Member[]),
+    cached<{ members: Member[] }>(`members:${wsId}`, `/workspaces/${wsId}/members`)
+      .then((r) => r.members)
+      .catch(() => [] as Member[]),
     cached<Team[]>(`teams:${wsId}`, `/workspaces/${wsId}/teams`).catch(() => [] as Team[]),
     cached<Tag[]>(`tags:${wsId}`, `/workspaces/${wsId}/tags`).catch(() => [] as Tag[]),
   ])
