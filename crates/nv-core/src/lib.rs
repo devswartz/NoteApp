@@ -29,6 +29,7 @@ pub mod ink;
 pub mod ink_model;
 mod locked;
 mod markdown_import;
+mod offline;
 mod page_undo;
 mod quickadd;
 mod recurrence;
@@ -58,6 +59,7 @@ pub use ink::{
 pub use ink_model::*;
 pub use locked::*;
 pub use markdown_import::*;
+pub use offline::{PrefetchReport, ResumeOutcome, TokenListener};
 pub use quickadd::{QuickAddKind, QuickAddResult, QuickAddToken};
 pub use repeat_api::{preview_occurrences, step_after};
 pub use saved_views::*;

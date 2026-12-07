@@ -45,6 +45,7 @@ extension SessionModel {
                 self.showStored(tree: tree, tasks: tasks, workspace: ws)
                 if summary.tasksChanged && unlocked { self.refreshTasks() }
                 self.synced(summary, workspace: ws)
+                if !summary.offline { self.prefetchPages(ws) }
             case .failure:
                 // Signed out ends the session in `call`; a store failure is in `Core.syncError()` and the next sync tries again.
                 break

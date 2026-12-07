@@ -324,6 +324,8 @@ struct StoreOutbox {
     page_id: String,
     /// Access ended (4403): keep nothing more.
     forbidden: Arc<AtomicBool>,
+    /// The page's stored copy follows local edits too.
+    saver: Arc<crate::offline::PageSaver>,
 }
 
 impl nv_sync::Outbox for StoreOutbox {
@@ -331,6 +333,8 @@ impl nv_sync::Outbox for StoreOutbox {
         if self.forbidden.load(Ordering::SeqCst) {
             return vec![None; updates.len()];
         }
+        // Called on the page's thread (or at close), outside any transaction on the document.
+        self.saver.touch();
         match self.store.queue_updates(&self.page_id, updates) {
             Ok(Some(keys)) => keys.into_iter().map(Some).collect(),
             _ => vec![None; updates.len()],
@@ -338,6 +342,22 @@ impl nv_sync::Outbox for StoreOutbox {
     }
     fn confirmed(&self, keys: &[i64]) {
         let _ = self.store.unqueue(&self.page_id, keys);
+    }
+}
+
+/// Put a page's stored copy (if any) into a new document.
+pub(crate) fn seed_from_store(store: &Option<Arc<Store>>, page_id: &str, doc: &nv_model::yrs::Doc) {
+    use nv_model::yrs::updates::decoder::Decode;
+    let Some(stored) = store
+        .as_ref()
+        .and_then(|s| s.page_doc(page_id).ok().flatten())
+    else {
+        return;
+    };
+    if let Ok(u) = nv_model::yrs::Update::decode_v1(&stored.doc) {
+        let _ = doc
+            .transact_mut_with(nv_sync::REMOTE_ORIGIN)
+            .apply_update(u);
     }
 }
 
@@ -407,7 +427,14 @@ impl Core {
         nv_sync::Options,
     ) {
         let doc = nv_model::new_doc();
+        // Start from the stored copy, so the page shows at once (also offline). Applied before
+        // the live doc observes the document: it is not a local edit and is not queued or sent
+        // as one (the first sync exchanges only what the server lacks).
+        seed_from_store(&self.store, page_id, &doc);
         let forbidden = Arc::new(AtomicBool::new(false));
+        let saver = self.store.clone().map(|store| {
+            crate::offline::PageSaver::new(page_id, doc.clone(), store, forbidden.clone())
+        });
         let relay = Arc::new(Relay {
             page_id: page_id.to_string(),
             doc: doc.clone(),
@@ -418,14 +445,16 @@ impl Core {
                 .store
                 .as_ref()
                 .is_some_and(|s| crate::feed::is_local_in(s, page_id)),
+            saver: saver.clone(),
         });
         let options = nv_sync::Options {
             backoff: self.backoff.lock().unwrap().clone(),
-            outbox: self.store.clone().map(|store| {
+            outbox: self.store.clone().zip(saver).map(|(store, saver)| {
                 Arc::new(StoreOutbox {
                     store,
                     page_id: page_id.to_string(),
                     forbidden: forbidden.clone(),
+                    saver,
                 }) as Arc<dyn nv_sync::Outbox>
             }),
             restored: self
@@ -718,8 +747,9 @@ impl Core {
     /// has them: in the store (unless the page is locked or not in a stored tree), so ones made
     /// offline are sent the next time the page opens, even after a restart; opening a page with
     /// such edits applies them to the document first. Close it when the page leaves the screen.
-    /// With a store, the document is saved on this device each time it is in sync and when it
-    /// closes, unless the page is locked.
+    /// With a store, the document starts from the stored copy (shown at once, also offline; not
+    /// queued or sent as an edit) and is saved on this device as it changes (at most once a
+    /// second, and when it is in sync and when it closes), unless the page is locked.
     ///
     /// A page made offline (`is_local_node`) never connects under its local id: the server
     /// doesn't know it (it would answer 4403). It reports `Reconnecting` (code none, reason
@@ -858,6 +888,8 @@ struct Relay {
     sink: Sink,
     /// The page was made offline (its id local) when it was opened: a 4403 keeps its edits.
     local: bool,
+    /// Saves the document as it changes (none without a store).
+    saver: Option<Arc<crate::offline::PageSaver>>,
 }
 
 fn live_status(s: Status) -> LiveStatus {
@@ -942,6 +974,11 @@ impl nv_sync::Listener for Relay {
         }
     }
     fn on_doc_changed(&self) {
+        // Someone's edit (or the first sync): keep the stored copy current, so it is never
+        // older than the screen if the app is killed. (A no-op once access ended.)
+        if let Some(saver) = &self.saver {
+            saver.touch();
+        }
         let l: &dyn Fn(PageInfo) = match &self.sink {
             Sink::Live(l) => &|p| l.on_change(p),
             Sink::Sync(l) => &|p| l.on_change(p),
@@ -1276,6 +1313,7 @@ mod tests {
             forbidden: forbidden.clone(),
             sink: Sink::Sync(Arc::new(Quiet)),
             local: false,
+            saver: None,
         };
         let live = LivePage {
             page_id: page_id.into(),
