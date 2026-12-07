@@ -50,6 +50,8 @@ interface Fx {
   sec: string;
   page: string;
   task: string;
+  /** A task on `page` the owner deleted: in Trash (migration 031). */
+  trashedTask: string;
   file: string;
   target: string;
   email: string;
@@ -92,6 +94,8 @@ async function fixture(): Promise<{ shared: Fx; priv: Fx }> {
     const sec = (await app.call('POST', `/notebooks/${nb}/sections`, o, { name: 'Sec' })).data.id;
     const page = (await app.call('POST', `/sections/${sec}/pages`, o, { title: 'Page' })).data.id;
     const task = (await app.call('POST', `/workspaces/${ws}/tasks`, o, { title: 'Task', pageId: page })).data.id;
+    const trashedTask = (await app.call('POST', `/workspaces/${ws}/tasks`, o, { title: 'Trashed task', pageId: page })).data.id;
+    await app.call('DELETE', `/tasks/${trashedTask}`, o);
     const file = (await upload(o, ws, page)).data.id;
     let thread = 'no-comments-route';
     let comment = 'no-comments-route';
@@ -145,7 +149,7 @@ async function fixture(): Promise<{ shared: Fx; priv: Fx }> {
       const revs = (await app.call('GET', `/flow/graphs/${graph}/history`, o)).data?.revisions as { id: number }[] | undefined;
       if (revs?.length) revision = String(revs[revs.length - 1]!.id);
     }
-    return { ws, nb, sec, page, task, file, thread, comment, template, reminder, version, target: target.user.id, email, invite, tag, team, view, graph, node, node2, edge, revision };
+    return { ws, nb, sec, page, task, trashedTask, file, thread, comment, template, reminder, version, target: target.user.id, email, invite, tag, team, view, graph, node, node2, edge, revision };
   };
   return { shared: await make('shared'), priv: await make('private') };
 }
@@ -231,6 +235,10 @@ const ROWS: Row[] = [
   { method: 'GET', route: '/workspaces/:id/trash', path: (f) => `/workspaces/${f.ws}/trash`, expect: READ },
   { method: 'POST', route: '/trash/:kind/:id/restore', path: (f) => `/trash/page/${f.page}/restore`, expect: { viewer: 404, member: 404 } },
   { method: 'DELETE', route: '/trash/:kind/:id', path: (f) => `/trash/page/${f.page}`, expect: { viewer: 404, member: 404 } },
+  // A task in Trash (server/taskTrash.ts): whoever could change it before it went may restore it or delete it forever:
+  // members (not viewers) where they can see it, and an edit page share on its page; nobody else learns it exists.
+  { method: 'POST', route: '/trash/:kind/:id/restore', path: (f) => `/trash/task/${f.trashedTask}/restore`, expect: shared(inPrivate({ viewer: 404, member: 200 }), 404, 200) },
+  { method: 'DELETE', route: '/trash/:kind/:id', path: (f) => `/trash/task/${f.trashedTask}`, expect: shared(inPrivate({ viewer: 404, member: 200 }), 404, 200) },
   { method: 'DELETE', route: '/workspaces/:id/trash', path: (f) => `/workspaces/${f.ws}/trash`, expect: ADMIN },
   { method: 'GET', route: '/workspaces/:id/search', path: (f) => `/workspaces/${f.ws}/search?q=page`, expect: READ },
   { method: 'GET', route: '/workspaces/:id/tasks', path: (f) => `/workspaces/${f.ws}/tasks`, expect: READ },

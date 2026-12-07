@@ -12,26 +12,27 @@ test('delete a page, undo from the toast, then delete again and restore it from 
   await openPage(page, user.wsId, pageId);
   await page.getByRole('button', { name: 'Page options', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Delete page' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Move all to Trash' }).click();
   const toast = page.locator('.toast');
-  await expect(toast).toContainText('Moved to Trash.');
-  await expect(toast).toContainText('Its 1 task stays in your task list.');
+  await expect(toast).toContainText('Moved to Trash with its 1 task.');
   await toast.getByRole('button', { name: 'Undo' }).click();
   await expect(page.locator('.toast').last()).toContainText('Restored');
   await expect(sidebar.getByText('Fragile page')).toBeVisible();
   await openPage(page, user.wsId, pageId);
 
-  // Delete again; it is in the Trash screen, and its task stays in the task list, its page shown as "in Trash".
+  // Delete again; it is in the Trash screen with its task, which has left the task list meanwhile.
   await page.getByRole('button', { name: 'Page options', exact: true }).click();
   await page.getByRole('menuitem', { name: 'Delete page' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Move all to Trash' }).click();
   await expect(sidebar.getByText('Fragile page')).toHaveCount(0);
   await page.goto(tasksUrl(user.wsId, 'my'));
-  await expect(taskRow(page, 'Rides along')).toBeVisible();
-  await expect(taskRow(page, 'Rides along').getByRole('link', { name: /Fragile page · in Trash/ })).toBeVisible();
+  await expect(taskRow(page, 'Rides along')).toHaveCount(0);
 
   await page.goto(`/w/${user.wsId}/trash`);
   const row = page.getByTestId('trash-row').filter({ hasText: 'Fragile page' });
   await expect(row).toContainText('Trash Notebook');
   await expect(row).toContainText('removed in 60 days');
+  await expect(row).toContainText('1 task');
   // Open it from the Trash: read-only, with a Restore button.
   await row.getByRole('link', { name: 'Fragile page' }).click();
   await expect(page.locator('.trash-banner')).toContainText('in the Trash');

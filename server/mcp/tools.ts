@@ -726,7 +726,7 @@ export function restoreTaskTool(ctx: McpCtx, taskId: string) {
   const root = taskTrashRoot(taskId);
   // Never a task on a locked page (this connector doesn't see them), and only what the user could restore in the app.
   const locked = !!db.prepare('SELECT 1 FROM tasks t JOIN pages p ON p.id = t.page_id WHERE t.id = ? AND p.locked_by IS NOT NULL').get(taskId);
-  if (!root || locked) throw new HttpError(404, 'That task is not in the Trash (only a task deleted on its own can be restored here; a task deleted with its page comes back when the page is restored in the app)');
+  if (!root || locked) throw new HttpError(404, 'Task not found in the Trash (only a task deleted on its own can be restored here; a task deleted with its page comes back when the page is restored in the app)');
   const r = restoreTask(ctx.userId, taskId);
   recordVia(ctx, taskActivityCtx(taskId), 'restored', 'task', taskId, `restored task ${q(r.task.title)}`);
   return {
