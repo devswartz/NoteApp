@@ -139,9 +139,6 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     override init(frame: CGRect) {
         super.init(frame: frame)
         delegate = self
-        minimumZoomScale = 0.25
-        maximumZoomScale = 4
-        bouncesZoom = true
         syncZoomMode()
         alwaysBounceVertical = true
         keyboardDismissMode = .none
@@ -368,6 +365,8 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             lookDone = false
             zoomScale = 1
             contentOffset = .zero
+            // Setting the zoom scale makes UIScrollView re-check zooming (it turns its pinch back on): lock the range again.
+            syncZoomMode()
         }
         if self.host !== host {
             self.host = host
@@ -545,6 +544,12 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     func scrollViewDidScroll(_ scrollView: UIScrollView) { reportContentBottom() }
 
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { surface }
+
+    /// Typing mode: whatever started a zoom (a recognizer UIKit turned back on), the page stays at 100%.
+    func scrollViewDidZoom(_ scrollView: UIScrollView) {
+        guard !ZoomPolicy.allowsZoom(inking: InkTool.shared.inking), abs(zoomScale - 1) > 0.001 else { return }
+        zoomScale = 1
+    }
 
     func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) { updateToolbar() }
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { CanvasNav.shared.userMoved() }
@@ -1284,10 +1289,21 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     /// (`PageUndoManager`, Cmd-Z below), which reach the ink through `EditorFocus`.
     /// Zoom belongs to ink mode: with a pen tool chosen two fingers pinch the page (and a double tap zooms); typing keeps plain scroll and
     /// text selection, and leaving ink puts the page back at 100%.
+    ///
+    /// Bugfix 1 only set `pinchGestureRecognizer.isEnabled = false`, once, at init. UIScrollView owns that recognizer and turns it
+    /// back on itself whenever it re-evaluates zooming (e.g. `zoomScale = 1` when a page is shown, a new zoom range), so pinch kept
+    /// zooming while typing. The range is the lock now: 1…1 while typing (UIKit does not zoom when min == max), set here on every
+    /// mode change and after every page change.
     private func syncZoomMode() {
         let inking = InkTool.shared.inking
+        let range = ZoomPolicy.range(inking: inking)
+        let scale = ZoomPolicy.scale(zoomScale, inking: inking)
+        // Back to 100% first (not animated: the range is locked right after), then the range.
+        if abs(zoomScale - scale) > 0.001 { setZoomScale(scale, animated: false) }
+        minimumZoomScale = range.lowerBound
+        maximumZoomScale = range.upperBound
+        bouncesZoom = inking
         pinchGestureRecognizer?.isEnabled = inking
-        if !inking, zoomScale != 1 { setZoomScale(1, animated: true) }
     }
 
     @objc private func inkToolChanged() {
@@ -1407,7 +1423,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             PagePicks.addWord(box, at: o, in: box.pickText)
             return
         }
-        guard InkTool.shared.inking else { return }
+        guard ZoomPolicy.allowsZoom(inking: InkTool.shared.inking) else { return }
         if zoomScale > 1.01 {
             setZoomScale(1, animated: true)
         } else {
