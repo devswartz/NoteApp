@@ -540,17 +540,30 @@ final class BoxTextView: UIView, UITextInput {
     }
 
     /// The chip (flag, due date, assignee, Add checklist, checklist count, open) under `p` (view coordinates), and its task:
-    /// the row is one picture, so its chips are found here (BoxRender records where it drew them).
+    /// the row is one picture, so its chips are found here (BoxRender records where it drew them). Each chip answers taps
+    /// in at least 44 x 44 pt around where it is drawn (Apple's touch minimum); where two targets overlap the nearer chip wins.
     func taskChip(at p: CGPoint) -> (id: String, kind: BoxTaskChip.Kind, rect: CGRect)? {
+        var best: (id: String, kind: BoxTaskChip.Kind, rect: CGRect, distance: CGFloat)?
         for t in rendering.taskTitles {
             guard !t.chips.isEmpty, let line = lineBox(t.offset) else { continue }
             let left = inset.left + t.x - 26
             for c in t.chips {
                 let r = CGRect(x: left + c.x, y: line.top + 11, width: c.width, height: 34)
-                if r.insetBy(dx: -2, dy: 0).contains(p) { return (t.id, c.kind, r) }
+                let target = r.insetBy(dx: -max(2, (44 - r.width) / 2), dy: -max(0, (44 - r.height) / 2))
+                guard target.contains(p) else { continue }
+                let d = abs(p.x - r.midX) + abs(p.y - r.midY)
+                if best == nil || d < best!.distance { best = (t.id, c.kind, r, d) }
             }
         }
-        return nil
+        return best.map { ($0.id, $0.kind, $0.rect) }
+    }
+
+    /// A tap on a task chip is the page's, never the text's: while the box is edited the text view's own recognizers
+    /// (caret placement, selection) took the touch and the chip did nothing. Touches on a chip pass through to the canvas,
+    /// whose tap handles chips (PageCanvasView.tapped); everything else is the text's as before.
+    override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
+        if event?.type == .touches, isUserInteractionEnabled, !isHidden, taskChip(at: point) != nil { return nil }
+        return super.hitTest(point, with: event)
     }
 
     /// The task whose circle is under `p` (view coordinates): the circle left of the title.
