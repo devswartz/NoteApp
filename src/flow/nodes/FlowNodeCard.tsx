@@ -4,7 +4,7 @@ import { Handle, NodeResizer, Position, type Node, type NodeProps } from '@xyflo
 import { AppWindow, Database, Package, Server, Shapes, Table2, Workflow, type LucideIcon } from 'lucide-react';
 import type { FlowNode, FlowNodeType } from '../../../shared/flow.ts';
 import { resizeCard } from '../store.ts';
-import { CARD_MAX_W } from '../layout.ts';
+import { RESIZE } from '../layout.ts';
 import { NODE_COLOR, STATUS_DOT, STATUS_LABEL, nodeTypeName } from '../meta.ts';
 
 export const NODE_ICON: Record<FlowNodeType, LucideIcon> = {
@@ -35,11 +35,11 @@ function FlowNodeCardImpl({ id, data, selected }: NodeProps<CardNode>) {
     >
       <NodeResizer
         isVisible={!!selected && !!canEdit}
-        minWidth={160}
-        minHeight={60}
-        maxWidth={CARD_MAX_W * 2}
-        maxHeight={240}
-        onResizeEnd={(_, p) => resizeCard(id, { w: p.width, h: p.height })}
+        minWidth={RESIZE.minW}
+        minHeight={RESIZE.minH}
+        maxWidth={RESIZE.maxW}
+        maxHeight={RESIZE.maxH}
+        onResizeEnd={(_, p) => resizeCard(id, { x: p.x, y: p.y, w: p.width, h: p.height })}
       />
       <Handle type="target" position={Position.Left} className="flow-handle" />
       <span className="flow-node-icon" aria-hidden="true">

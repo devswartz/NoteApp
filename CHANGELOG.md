@@ -2,6 +2,12 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.20
+
+### Changed
+- **Flow: resizing snaps to the grid so card edges line up.** With snap to grid on, resizing a card (from any side) gives whole grid steps and cards that size to their text round up to the grid.
+- Flow: lines entering the same side of a card keep the order of the cards they come from, so they no longer cross, and every relationship is drawn in the same curve style.
+
 ## v1.5.19
 
 ### Changed

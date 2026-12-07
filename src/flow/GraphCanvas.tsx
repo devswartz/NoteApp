@@ -19,7 +19,7 @@ import { useTheme } from '../store/ui.ts';
 import { FlowNodeCard, type CardMode, type CardNode } from './nodes/FlowNodeCard.tsx';
 import { RelEdge, type EdgeMode, type RelEdgeType } from './edges/RelEdge.tsx';
 import { EDGE_COLOR, IN_COLOR, NODE_COLOR, OUT_COLOR } from './meta.ts';
-import { NODE_H, NODE_W, sizesOf } from './layout.ts';
+import { NODE_H, NODE_W, sizesOf, snapResize } from './layout.ts';
 import { planLabels, setSpots, truncateLabel, type LabelReq } from './labelPlacement.tsx';
 import { addEdge, dropNodes, select, useFlow, visibleIds } from './store.ts';
 
@@ -86,7 +86,7 @@ function Inner({ apiRef, canEdit }: { apiRef: React.MutableRefObject<CanvasApi |
     const vis = visibleIds(full, filters);
     const nameById = new Map(full.nodes.map((n) => [n.id, n.name]));
     const sel = selection;
-    const sizes = sizesOf(full.nodes, custom);
+    const sizes = sizesOf(full.nodes, custom, snap ? grid : 0);
 
     // ── Which relationships are drawn how (docs/flow/DESIGN.md §Overview) ──
     // Overview: every real relationship is drawn, floating from the facing sides of its cards; the label shows on
@@ -126,7 +126,8 @@ function Inner({ apiRef, canEdit }: { apiRef: React.MutableRefObject<CanvasApi |
         type: 'card',
         position: positions[n.id] ?? { x: 0, y: 0 },
         width: sizes[n.id]!.w,
-        ...(custom[n.id] ? { height: custom[n.id]!.h } : {}),
+        // On the grid every card gets its (rounded-up) height, so its bottom edge sits on a grid line too.
+        ...(custom[n.id] || snap ? { height: sizes[n.id]!.h } : {}),
         hidden: !vis.nodes.has(n.id) || !positions[n.id],
         selected: sel?.kind === 'node' && sel.id === n.id,
         data: { node: n, mode, parentName: n.parentId ? (nameById.get(n.parentId) ?? null) : null, canEdit },
@@ -150,7 +151,7 @@ function Inner({ apiRef, canEdit }: { apiRef: React.MutableRefObject<CanvasApi |
       };
     });
     return { nodes: cards as AnyNode[], edges };
-  }, [full, positions, custom, selection, filters, canEdit, showAll, hoverEdge]);
+  }, [full, positions, custom, selection, filters, canEdit, showAll, hoverEdge, snap, grid]);
 
   // The nodes React Flow draws keep their measured size and in-flight drag position across our updates.
   const [nodes, setNodes] = useState<AnyNode[]>([]);
@@ -195,7 +196,8 @@ function Inner({ apiRef, canEdit }: { apiRef: React.MutableRefObject<CanvasApi |
     };
   }, [derived.edges, nodes, zoom, rf]);
 
-  const onNodesChange = (changes: NodeChange<AnyNode>[]) => setNodes((ns) => applyNodeChanges(changes, ns));
+  const onNodesChange = (changes: NodeChange<AnyNode>[]) =>
+    setNodes((ns) => applyNodeChanges(snap ? snapResizeChanges(changes, ns, grid) : changes, ns));
 
   const onConnect = (c: Connection) => {
     if (!c.source || !c.target) return;
@@ -259,6 +261,29 @@ function Inner({ apiRef, canEdit }: { apiRef: React.MutableRefObject<CanvasApi |
       )}
     </div>
   );
+}
+
+/**
+ * Snap to grid while a card is resized (NodeResizer only snaps the pointer, so sizes that started off the grid stay
+ * off it): width and height in whole grid steps, and a moved left/top edge on a grid line. store.resizeCard does the
+ * same for the size that is saved.
+ */
+function snapResizeChanges(changes: NodeChange<AnyNode>[], ns: AnyNode[], grid: number): NodeChange<AnyNode>[] {
+  if (!changes.some((c) => c.type === 'dimensions' && c.dimensions)) return changes;
+  const byId = new Map(ns.map((n) => [n.id, n]));
+  const out = [...changes];
+  out.forEach((c, i) => {
+    if (c.type !== 'dimensions' || !c.dimensions) return;
+    const n = byId.get(c.id);
+    // Only resizes (the resizer sets the size on the node); plain measurements of a card's content pass through.
+    if (!n || !(c.resizing || c.setAttributes)) return;
+    const pi = out.findIndex((p) => p.type === 'position' && p.id === c.id && !!p.position);
+    const pos = pi >= 0 && out[pi]!.type === 'position' ? out[pi]!.position! : n.position;
+    const s = snapResize({ x: pos.x, y: pos.y, w: c.dimensions.width, h: c.dimensions.height }, pos.x !== n.position.x, pos.y !== n.position.y, grid);
+    out[i] = { ...c, dimensions: { width: s.w, height: s.h } };
+    if (pi >= 0) out[pi] = { ...(out[pi] as Extract<NodeChange<AnyNode>, { type: 'position' }>), position: { x: s.x, y: s.y } };
+  });
+  return out;
 }
 
 /** The role that may edit: the workspace role of the open graph. */

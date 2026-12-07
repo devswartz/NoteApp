@@ -15,7 +15,7 @@ import type {
   FlowStatus,
 } from '../../shared/flow.ts';
 import * as api from './api.ts';
-import { autoLayout, placeMissing, sizesOf, snapTo, type Positions, type Size, type Sizes } from './layout.ts';
+import { autoLayout, placeMissing, sizesOf, snapResize, snapTo, type Positions, type Rect, type Sizes } from './layout.ts';
 
 /** A node or a relationship. */
 export type Selection = { kind: 'node' | 'edge'; id: string } | null;
@@ -162,7 +162,7 @@ export async function refetch(gid: string) {
     const h = Number(l.style?.h);
     if (w > 0 && h > 0) custom[l.nodeId] = { w, h };
   }
-  const sizes = sizesOf(full.nodes, custom);
+  const sizes = sizesOf(full.nodes, custom, gridOf(full));
   const ids = new Set(full.nodes.map((n) => n.id));
   const prev = st().positions;
   // Where each node goes, strongest first: an unsaved drag here, a saved position (dragged, or set by an agent),
@@ -235,12 +235,14 @@ const styleOf = (id: string): Record<string, unknown> => {
   return c ? { w: Math.round(c.w), h: Math.round(c.h) } : {};
 };
 
-/** A card was resized by hand: remember the size and save it with the layout. */
-export function resizeCard(id: string, size: Size) {
+/** A card was resized by hand (`r`: where its resizer left it): remember the size, on the grid when snap is on, and
+ *  save it with the layout. Resizing from the left or top moves the card too. */
+export function resizeCard(id: string, r: Rect) {
   const p = st().positions[id];
   if (!p) return;
-  set({ custom: { ...st().custom, [id]: { w: Math.round(size.w), h: Math.round(size.h) } } });
-  moveNodes({ [id]: p });
+  const s = snapResize(r, r.x !== p.x, r.y !== p.y, gridOf(st().full));
+  set({ custom: { ...st().custom, [id]: { w: Math.round(s.w), h: Math.round(s.h) } } });
+  moveNodes({ [id]: { x: Math.round(s.x), y: Math.round(s.y) } });
 }
 
 /** Snap to grid on/off and the grid size: shared by everyone (saved with the layout). */
@@ -287,7 +289,7 @@ export async function runAutoLayout() {
   dirty.clear();
   autoPlaced.clear();
   set({ custom: {} });
-  const pos = snapAll(await autoLayout(full.nodes, full.edges, sizesOf(full.nodes)), gridOf(full));
+  const pos = snapAll(await autoLayout(full.nodes, full.edges, sizesOf(full.nodes, {}, gridOf(full))), gridOf(full));
   if (st().full?.graph.id !== full.graph.id) return;
   moveNodes(pos);
   set({ fitTick: st().fitTick + 1 });

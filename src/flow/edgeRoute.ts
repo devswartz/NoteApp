@@ -6,8 +6,8 @@
 // side, or spread evenly along it when several lines use the same side (ordered by where their other end is, so
 // they don't cross), never near a corner. Each end leaves/enters perpendicular to its side with a short straight
 // stub, so it's obvious which card a line belongs to and the arrowhead enters square. The line between the stubs is
-// a smooth curve; if that runs under another card an orthogonal route with rounded corners through the free space
-// is used instead (the one crossing the fewest cards).
+// a smooth curve, for every relationship (one style, so lines sharing a side never mix curves and right angles); if
+// it runs under another card, a flatter or rounder curve, or an S-curve through the free space, that crosses less.
 
 export type Side = 'top' | 'right' | 'bottom' | 'left';
 export type Rect = { x: number; y: number; w: number; h: number };
@@ -47,45 +47,58 @@ export type EdgeEnds = { id: string; source: string; target: string };
 
 /**
  * The two ends of every edge (self-loops are left out: they keep their own drawing). Several ends on one side of a
- * card are spread along it, ordered by the position of the card at the other end (then by edge id, so the lines of
- * one pair of cards keep the same order at both ends and run side by side).
+ * card are spread along it, ordered by where each edge's other end is (by y on the left and right sides, by x on top
+ * and bottom), so lines fanning into one side don't cross. The other end's position is first taken as its card's
+ * centre, then refined once with the spread-out end itself. Ties (lines of one pair of cards) go by edge id, so they
+ * keep the same order at both ends and run side by side.
  */
 export function planPorts(rects: Map<string, Rect>, edges: EdgeEnds[]): Map<string, { s: Port; t: Port }> {
   type End = { edge: string; end: 's' | 't'; other: Pt };
-  const bySide = new Map<string, End[]>();
   const sides = new Map<string, [Side, Side]>();
+  const live: EdgeEnds[] = [];
   for (const e of edges) {
     if (e.source === e.target) continue;
     const a = rects.get(e.source);
     const b = rects.get(e.target);
     if (!a || !b) continue;
-    const [ss, ts] = chooseSides(a, b);
-    sides.set(e.id, [ss, ts]);
+    sides.set(e.id, chooseSides(a, b));
+    live.push(e);
+  }
+  const place = (otherOf: (e: EdgeEnds, end: 's' | 't') => Pt): Map<string, Pt> => {
+    const bySide = new Map<string, End[]>();
     const push = (node: string, side: Side, end: End) => {
       const k = `${node}|${side}`;
       bySide.set(k, [...(bySide.get(k) ?? []), end]);
     };
-    push(e.source, ss, { edge: e.id, end: 's', other: centre(b) });
-    push(e.target, ts, { edge: e.id, end: 't', other: centre(a) });
-  }
-  const at = new Map<string, Pt>();
-  for (const [k, ends] of bySide) {
-    const bar = k.lastIndexOf('|');
-    const r = rects.get(k.slice(0, bar))!;
-    const side = k.slice(bar + 1) as Side;
-    const along = horizontal(side) ? 'y' : 'x';
-    ends.sort((p, q) => p.other[along] - q.other[along] || (p.edge < q.edge ? -1 : p.edge > q.edge ? 1 : 0));
-    const len = horizontal(side) ? r.h : r.w;
-    const start = horizontal(side) ? r.y : r.x;
-    const room = Math.max(0, len - 2 * Math.min(CORNER, len / 4));
-    const n = ends.length;
-    const step = n > 1 ? Math.min(SPREAD, room / (n - 1)) : 0;
-    ends.forEach((end, i) => {
-      const v = start + len / 2 + (i - (n - 1) / 2) * step;
-      const fixed = side === 'left' ? r.x : side === 'right' ? right(r) : side === 'top' ? r.y : bottom(r);
-      at.set(`${end.edge}|${end.end}`, horizontal(side) ? { x: fixed, y: v } : { x: v, y: fixed });
-    });
-  }
+    for (const e of live) {
+      const [ss, ts] = sides.get(e.id)!;
+      push(e.source, ss, { edge: e.id, end: 's', other: otherOf(e, 's') });
+      push(e.target, ts, { edge: e.id, end: 't', other: otherOf(e, 't') });
+    }
+    const at = new Map<string, Pt>();
+    for (const [k, ends] of bySide) {
+      const bar = k.lastIndexOf('|');
+      const r = rects.get(k.slice(0, bar))!;
+      const side = k.slice(bar + 1) as Side;
+      const along = horizontal(side) ? 'y' : 'x';
+      ends.sort((p, q) => p.other[along] - q.other[along] || (p.edge < q.edge ? -1 : p.edge > q.edge ? 1 : 0));
+      const len = horizontal(side) ? r.h : r.w;
+      const start = horizontal(side) ? r.y : r.x;
+      const room = Math.max(0, len - 2 * Math.min(CORNER, len / 4));
+      const n = ends.length;
+      const step = n > 1 ? Math.min(SPREAD, room / (n - 1)) : 0;
+      ends.forEach((end, i) => {
+        const v = start + len / 2 + (i - (n - 1) / 2) * step;
+        const fixed = side === 'left' ? r.x : side === 'right' ? right(r) : side === 'top' ? r.y : bottom(r);
+        at.set(`${end.edge}|${end.end}`, horizontal(side) ? { x: fixed, y: v } : { x: v, y: fixed });
+      });
+    }
+    return at;
+  };
+  // Pass 1: the other card's centre. Pass 2: the other end as pass 1 placed it (cards of different sizes, or ends
+  // spread along the other card, can order differently from the centres).
+  const first = place((e, end) => centre(rects.get(end === 's' ? e.target : e.source)!));
+  const at = place((e, end) => first.get(`${e.id}|${end === 's' ? 't' : 's'}`)!);
   const out = new Map<string, { s: Port; t: Port }>();
   for (const [id, [ss, ts]] of sides) {
     const s = at.get(`${id}|s`)!;
@@ -123,100 +136,59 @@ function blocked(pts: Pt[], obstacles: Rect[], pad = 6): number {
   return hit;
 }
 
-/** An orthogonal polyline drawn with rounded corners. */
-function roundedPath(pts: Pt[], radius = 10): string {
-  // Drop repeated and collinear points first.
-  const p: Pt[] = [];
-  for (const q of pts) {
-    const last = p[p.length - 1];
-    if (last && Math.abs(last.x - q.x) < 0.01 && Math.abs(last.y - q.y) < 0.01) continue;
-    const prev = p[p.length - 2];
-    if (last && prev && ((Math.abs(prev.x - last.x) < 0.01 && Math.abs(last.x - q.x) < 0.01) || (Math.abs(prev.y - last.y) < 0.01 && Math.abs(last.y - q.y) < 0.01))) p.pop();
-    p.push(q);
-  }
-  let d = `M ${p[0]!.x} ${p[0]!.y}`;
-  for (let i = 1; i < p.length - 1; i++) {
-    const a = p[i - 1]!;
-    const b = p[i]!;
-    const c = p[i + 1]!;
-    const r = Math.min(radius, Math.hypot(b.x - a.x, b.y - a.y) / 2, Math.hypot(c.x - b.x, c.y - b.y) / 2);
-    const u1 = { x: Math.sign(b.x - a.x), y: Math.sign(b.y - a.y) };
-    const u2 = { x: Math.sign(c.x - b.x), y: Math.sign(c.y - b.y) };
-    d += ` L ${b.x - u1.x * r} ${b.y - u1.y * r} Q ${b.x} ${b.y} ${b.x + u2.x * r} ${b.y + u2.y * r}`;
-  }
-  const z = p[p.length - 1]!;
-  return `${d} L ${z.x} ${z.y}`;
-}
-
-function midOf(pts: Pt[]): Pt {
-  let total = 0;
-  for (let i = 1; i < pts.length; i++) total += Math.hypot(pts[i]!.x - pts[i - 1]!.x, pts[i]!.y - pts[i - 1]!.y);
-  let left = total / 2;
-  for (let i = 1; i < pts.length; i++) {
-    const a = pts[i - 1]!;
-    const b = pts[i]!;
-    const l = Math.hypot(b.x - a.x, b.y - a.y);
-    if (l >= left && l > 0) return { x: a.x + ((b.x - a.x) * left) / l, y: a.y + ((b.y - a.y) * left) / l };
-    left -= l;
-  }
-  return pts[0]!;
-}
-
 /**
- * The line from `s` to `t`: straight stubs out of both sides, a smooth curve between them, or (if the curve runs
- * under one of `obstacles`) the orthogonal route through the free space that crosses the fewest cards. `lane` moves
- * the middle run of an orthogonal route a little, so parallel lines of one pair don't draw on top of each other.
+ * The line from `s` to `t`: straight stubs out of both sides and a smooth curve between them. Every relationship is
+ * drawn in this one style (never a mix of curves and right-angle routes, which cross each other where they share a
+ * side). If the curve runs under one of `obstacles`, flatter and rounder versions are tried, then an S-curve through
+ * a free channel between the cards (where a right-angle route would have turned), and the one crossing the least card
+ * area is drawn. `lane` moves that channel a little, so lines of one pair don't draw on top of each other.
  */
 export function routeEdge(s: Port, t: Port, obstacles: Rect[] = [], lane = 0): Route {
   const a = stubEnd(s);
   const b = stubEnd(t);
-  // Curve: control points continue straight out of the stubs, further the further apart the ends are along the
-  // direction they leave in. (Using that distance only, lines fanning into one side from cards stacked beside it share
-  // their control lengths and so never cross.)
+  // Control points continue straight out of the stubs, further the further apart the ends are along the direction
+  // they leave in. (Using that distance only, lines fanning into one side from cards stacked beside it share their
+  // control lengths and so never cross.)
   const hs = horizontal(s.side);
   const ht = horizontal(t.side);
   const span = hs && ht ? Math.abs(b.x - a.x) : !hs && !ht ? Math.abs(b.y - a.y) : Math.hypot(b.x - a.x, b.y - a.y) * 0.8;
-  const k = Math.max(24, Math.min(160, span * 0.5));
-  const c1 = stubEnd(s, STUB + k);
-  const c2 = stubEnd(t, STUB + k);
-  const curvePts: Pt[] = [s, a];
-  for (let i = 1; i <= 24; i++) curvePts.push(cubicAt(a, c1, c2, b, i / 24));
-  curvePts.push(t);
-  const curveHit = blocked(curvePts.slice(1, -1), obstacles);
-  const mid = cubicAt(a, c1, c2, b, 0.5);
-  const curve: Route = { path: `M ${s.x} ${s.y} L ${a.x} ${a.y} C ${c1.x} ${c1.y}, ${c2.x} ${c2.y}, ${b.x} ${b.y} L ${t.x} ${t.y}`, x: mid.x, y: mid.y, s, t };
-  if (curveHit === 0) return curve;
-
-  // Orthogonal candidates: one turn channel between the stubs (vertical run for left/right sides, horizontal run for
-  // top/bottom), tried at several places; for sides that don't face, an L-shaped route.
-  const cands: Pt[][] = [];
+  const k0 = Math.max(24, Math.min(160, span * 0.5));
+  type Seg = [Pt, Pt, Pt, Pt];
+  const cands: Seg[][] = [];
+  for (const f of [1, 0.5, 1.8, 0.25, 2.6]) cands.push([[a, stubEnd(s, STUB + k0 * f), stubEnd(t, STUB + k0 * f), b]]);
   if (hs && ht) {
     const lo = Math.min(a.x, b.x);
     const hi = Math.max(a.x, b.x);
     for (const f of [0.5, 0.25, 0.75, 0, 1]) {
       const x = lo + (hi - lo) * f + lane;
-      cands.push([s, a, { x, y: a.y }, { x, y: b.y }, b, t]);
+      const m = { x, y: (a.y + b.y) / 2 };
+      cands.push([[a, { x, y: a.y }, { x, y: a.y }, m], [m, { x, y: b.y }, { x, y: b.y }, b]]);
     }
   } else if (!hs && !ht) {
     const lo = Math.min(a.y, b.y);
     const hi = Math.max(a.y, b.y);
     for (const f of [0.5, 0.25, 0.75, 0, 1]) {
       const y = lo + (hi - lo) * f + lane;
-      cands.push([s, a, { x: a.x, y }, { x: b.x, y }, b, t]);
+      const m = { x: (a.x + b.x) / 2, y };
+      cands.push([[a, { x: a.x, y }, { x: a.x, y }, m], [m, { x: b.x, y }, { x: b.x, y }, b]]);
     }
   } else {
-    cands.push(hs ? [s, a, { x: b.x, y: a.y }, b, t] : [s, a, { x: a.x, y: b.y }, b, t]);
+    const corner = hs ? { x: b.x, y: a.y } : { x: a.x, y: b.y };
+    cands.push([[a, corner, corner, b]]);
   }
-  let best: Route = curve;
-  let bestHit = curveHit;
-  for (const pts of cands) {
-    const h = blocked(pts.slice(1, -1), obstacles);
-    if (h < bestHit - 1) {
-      const m = midOf(pts);
-      best = { path: roundedPath(pts), x: m.x, y: m.y, s, t };
-      bestHit = h;
-      if (h === 0) break;
+  let best: Route | null = null;
+  let bestHit = Infinity;
+  for (const segs of cands) {
+    const pts: Pt[] = [a];
+    for (const [p0, c1, c2, p3] of segs) for (let i = 1; i <= 24; i++) pts.push(cubicAt(p0, c1, c2, p3, i / 24));
+    const hit = blocked(pts, obstacles);
+    if (hit < bestHit - 1) {
+      const mid = pts[Math.floor(pts.length / 2)]!;
+      const curve = segs.map(([, c1, c2, p3]) => `C ${c1.x} ${c1.y}, ${c2.x} ${c2.y}, ${p3.x} ${p3.y}`).join(' ');
+      best = { path: `M ${s.x} ${s.y} L ${a.x} ${a.y} ${curve} L ${t.x} ${t.y}`, x: mid.x, y: mid.y, s, t };
+      bestHit = hit;
+      if (hit === 0) break;
     }
   }
-  return best;
+  return best!;
 }

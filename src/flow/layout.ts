@@ -23,25 +23,52 @@ function textW(text: string, font: string): number {
   ctx.font = font;
   return ctx.measureText(text).width;
 }
-/** What a card needs for its text (the CSS in flow.css wraps to the same two lines). */
-export function cardSize(n: { name: string; description: string }, over?: Size): Size {
+/** What a card needs for its text (the CSS in flow.css wraps to the same two lines), rounded up to whole grid steps
+ *  when the grid is on so card edges line up. */
+export function cardSize(n: { name: string; description: string }, over?: Size, grid = 0): Size {
   const title = textW(n.name, '600 14px system-ui, sans-serif');
   const desc = n.description ? textW(n.description, '400 12px system-ui, sans-serif') : 0;
-  const w = over?.w ?? Math.round(Math.min(CARD_MAX_W, Math.max(CARD_MIN_W, Math.max(title, desc) + CHROME_W)));
+  const w = over?.w ?? snapUp(Math.round(Math.min(CARD_MAX_W, Math.max(CARD_MIN_W, Math.max(title, desc) + CHROME_W))), grid);
   const avail = Math.max(60, w - CHROME_W);
   const tl = Math.min(2, Math.max(1, Math.ceil(title / avail)));
   const dl = n.description ? Math.min(2, Math.max(1, Math.ceil(desc / avail))) : 1;
-  const h = over?.h ?? Math.max(NODE_H, Math.ceil(26 + 18 * tl + 3 + 15 * dl));
+  const h = over?.h ?? snapUp(Math.max(NODE_H, Math.ceil(26 + 18 * tl + 3 + 15 * dl)), grid);
   return { w, h };
 }
 /** Sizes for every node; `custom` holds the ones people resized. */
-export function sizesOf(nodes: { id: string; name: string; description: string }[], custom: Sizes = {}): Sizes {
+export function sizesOf(nodes: { id: string; name: string; description: string }[], custom: Sizes = {}, grid = 0): Sizes {
   const out: Sizes = {};
-  for (const n of nodes) out[n.id] = cardSize(n, custom[n.id]);
+  for (const n of nodes) out[n.id] = cardSize(n, custom[n.id], grid);
   return out;
 }
 /** `v` on the grid (0 = no grid). */
 export const snapTo = (v: number, grid: number) => (grid > 0 ? Math.round(v / grid) * grid : v);
+/** `v` rounded up to the next grid line (0 = no grid). */
+export const snapUp = (v: number, grid: number) => (grid > 0 ? Math.ceil(v / grid) * grid : v);
+
+/** The resize limits of a card (FlowNodeCard's NodeResizer). */
+export const RESIZE = { minW: 160, maxW: CARD_MAX_W * 2, minH: 60, maxH: 240 };
+export type Rect = { x: number; y: number; w: number; h: number };
+/**
+ * A card being resized, on the grid: width and height in whole grid steps (within the limits). When the left or top
+ * edge is the one moving (`movedX` / `movedY`) the opposite edge stays put and the moving edge lands on a grid line,
+ * so a card's edges line up with its neighbours'. Without a grid only the limits apply.
+ */
+export function snapResize(r: Rect, movedX: boolean, movedY: boolean, grid: number): Rect {
+  const fit = (v: number, min: number, max: number) => {
+    const lo = snapUp(min, grid);
+    const hi = grid > 0 ? Math.floor(max / grid) * grid : max;
+    return Math.min(hi, Math.max(lo, snapTo(v, grid)));
+  };
+  const w = fit(r.w, RESIZE.minW, RESIZE.maxW);
+  const h = fit(r.h, RESIZE.minH, RESIZE.maxH);
+  return {
+    x: movedX ? snapTo(r.x + r.w - w, grid) : r.x,
+    y: movedY ? snapTo(r.y + r.h - h, grid) : r.y,
+    w,
+    h,
+  };
+}
 
 let elk: InstanceType<typeof ELK> | null = null;
 
