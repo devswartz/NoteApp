@@ -567,10 +567,11 @@ test('flow: tools go through the same service as REST (batch with $refs, reads, 
   assert.equal(b.version, 2);
   const full = await json(t, 'flow_get_graph', { graph_id: g.id });
   assert.equal(full.graph.version, 2);
-  assert.equal(full.nodes.length, 3);
+  assert.equal(full.ungrouped_nodes.length, 3);
+  assert.deepEqual(full.groups, []);
   assert.equal(full.relationships.length, 2);
-  assert.equal(full.nodes.find((n: { name: string }) => n.name === 'DB').custom_type, 'ledger');
-  assert.equal(full.nodes.find((n: { name: string }) => n.name === 'Mod').parent_id, b.refs.$api);
+  assert.equal(full.ungrouped_nodes.find((n: { name: string }) => n.name === 'DB').custom_type, 'ledger');
+  assert.equal(full.ungrouped_nodes.find((n: { name: string }) => n.name === 'Mod').parent_id, b.refs.$api);
   assert.equal('layout' in full, false, 'layout is never shown to agents');
   // REST sees the same graph (one service).
   assert.equal((await app.call('GET', `/flow/graphs/${g.id}`, u.token)).data.edges.length, 2);
@@ -584,7 +585,26 @@ test('flow: tools go through the same service as REST (batch with $refs, reads, 
   const bad = await call(t, 'flow_batch', { graph_id: g.id, ops: [{ op: 'create_node', node: { name: 'X', type: 'module' } }, { op: 'delete_node', id: '$nope' }] });
   assert.equal(bad.isError, true);
   assert.match(bad.text, /op 1/);
-  assert.equal((await json(t, 'flow_get_graph', { graph_id: g.id })).nodes.length, 3);
+  assert.equal((await json(t, 'flow_get_graph', { graph_id: g.id })).ungrouped_nodes.length, 3);
+  // flow_arrange: groups in order are graph data, read back by group with an outline; bad input changes nothing.
+  const arr = await json(t, 'flow_arrange', { graph_id: g.id, groups: [{ name: 'Core', node_ids: [b.refs.$api, b.refs.$mod] }, { name: 'Data', node_ids: [b.refs.$db] }] });
+  assert.equal(arr.version, 3, 'groups are semantic: version bumps');
+  assert.deepEqual(arr.ungrouped_node_ids, []);
+  assert.match(arr.outline, /^Core: API, Mod → Data: DB/);
+  const grouped = await json(t, 'flow_get_graph', { graph_id: g.id, compact: true });
+  assert.deepEqual(grouped.groups.map((x: { name: string; nodes: { name: string }[] }) => `${x.name}:${x.nodes.map((n) => n.name)}`), ['Core:API,Mod', 'Data:DB']);
+  assert.equal(grouped.groups[0].id, arr.groups[0].id);
+  for (const [groups, re] of [
+    [[{ name: 'A', node_ids: ['nope'] }], /not a node in this graph/],
+    [[{ name: 'A', node_ids: [b.refs.$db] }, { name: 'B', node_ids: [b.refs.$db] }], /already in/],
+    [[{ name: 'A', node_ids: [b.refs.$db] }, { name: 'a', node_ids: [b.refs.$api] }], /already a group named/],
+  ] as const) {
+    const res = await call(t, 'flow_arrange', { graph_id: g.id, groups });
+    assert.equal(res.isError, true);
+    assert.match(res.text, re);
+  }
+  assert.equal((await json(t, 'flow_arrange', { graph_id: g.id, clear: true })).groups.length, 0);
+  assert.equal((await json(t, 'flow_get_graph', { graph_id: g.id })).ungrouped_nodes.length, 3);
   // A viewer of the workspace reads but can't write; a read-only token is refused before anything runs.
   const v = await app.signUp('Flowviewer');
   await app.call('POST', `/workspaces/${u.wsId}/members`, u.token, { email: v.user.email, role: 'viewer' });
@@ -596,7 +616,7 @@ test('flow: tools go through the same service as REST (batch with $refs, reads, 
   const ro = tokenFor(u, ['notes:read']);
   const r = await post(ro, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'flow_batch', arguments: { graph_id: g.id, ops: [{ op: 'delete_node', id: b.refs.$db }] } } });
   assert.equal(r.status, 403);
-  assert.equal((await json(ro, 'flow_get_graph', { graph_id: g.id })).nodes.length, 3);
+  assert.equal((await json(ro, 'flow_get_graph', { graph_id: g.id })).ungrouped_nodes.length, 3);
   // A stranger can't see it at all.
   const s = await app.signUp('Flowstranger');
   const st = await call(tokenFor(s), 'flow_get_graph', { graph_id: g.id });
