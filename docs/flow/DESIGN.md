@@ -200,7 +200,7 @@ off), saved per graph (`flow_graphs.snap_to_grid/grid_size`, migration 027) so e
 (layout only; never changes nodes or relationships; bumps `layoutVersion`). Exactly one of:
 - `positions: [{node_id, x, y}]` exact top-left positions;
 - `pattern` with `node_ids` in order: `row`, `column`, `grid` (`columns`, default about square) from `origin` (default:
-  where the first node is, else 0,0) with `spacing` px between cards (default 40; a card is planned as 240×100), or
+  where the first node is, else 0,0) with `spacing` px between cards (default 40; a card is planned as 320×100 (the widest)), or
   `circle`: `centre_node_id` at `origin` (a centre point; default where it is now), `node_ids` clockwise from the top at
   `radius` px (default wide enough not to overlap);
 - `clear: true`: forget every saved position and card size; the client lays the graph out afresh.

@@ -592,7 +592,7 @@ test('flow: tools go through the same service as REST (batch with $refs, reads, 
   assert.equal(arr.version, 2, 'layout is not semantic: version unchanged');
   assert.equal(arr.positions.length, 3);
   const placed = await json(t, 'flow_get_graph', { graph_id: g.id, compact: true, include_positions: true });
-  assert.deepEqual(placed.nodes.find((n: { name: string }) => n.name === 'API') && [placed.nodes.find((n: { name: string }) => n.name === 'API').x, placed.nodes.find((n: { name: string }) => n.name === 'API').y], [480, 350]);
+  assert.deepEqual(placed.nodes.find((n: { name: string }) => n.name === 'API') && [placed.nodes.find((n: { name: string }) => n.name === 'API').x, placed.nodes.find((n: { name: string }) => n.name === 'API').y], [440, 350]);
   assert.equal('x' in (await json(t, 'flow_get_graph', { graph_id: g.id, compact: true })).nodes[0], false);
   for (const [args, re] of [
     [{ pattern: 'row', node_ids: ['nope'] }, /not a node in this graph/],

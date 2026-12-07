@@ -832,8 +832,8 @@ const arrangeZ = z
   })
   .strict();
 
-/** Space a card is planned to take (the app's cards are 200–320 wide, 76+ high). */
-const CELL_W = 240;
+/** Space a card is planned to take (the app's cards are 200–320 wide, 76+ high): the widest, so none overlap. */
+const CELL_W = 320;
 const CELL_H = 100;
 
 /** Positions (top-left) for a pattern. `have` are the stored positions, used for the default origin. */

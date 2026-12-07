@@ -372,16 +372,16 @@ test('arrange is layout only: positions, patterns (row, column, grid, circle), c
   assert.equal(r.data.version, before.version, 'layout does not bump version');
   assert.equal(r.data.layoutVersion, before.layoutVersion + 1);
   const m = await at();
-  assert.deepEqual([m.get(ids[0]!)!.x, m.get(ids[0]!)!.y], [1000 - 120, 500 - 50], 'the centre node sits at the origin');
+  assert.deepEqual([m.get(ids[0]!)!.x, m.get(ids[0]!)!.y], [1000 - 160, 500 - 50], 'the centre node sits at the origin');
   for (const id of ids.slice(1)) {
     const l = m.get(id)!;
-    const d = Math.hypot(l.x + 120 - 1000, l.y + 50 - 500);
+    const d = Math.hypot(l.x + 160 - 1000, l.y + 50 - 500);
     assert.ok(Math.abs(d - 300) < 2, `${id} is on the ring (${d})`);
   }
-  assert.equal(m.get(ids[1]!)!.x, 1000 - 120, 'the first ring node is straight above the centre');
+  assert.equal(m.get(ids[1]!)!.x, 1000 - 160, 'the first ring node is straight above the centre');
   await app.call('PUT', `/flow/graphs/${g}/arrange`, owner.token, { pattern: 'row', nodeIds: ids, origin: { x: 0, y: 0 }, spacing: 20 });
   const row = await at();
-  assert.deepEqual(ids.map((id) => row.get(id)!.x), [0, 260, 520, 780, 1040]);
+  assert.deepEqual(ids.map((id) => row.get(id)!.x), [0, 340, 680, 1020, 1360]);
   await app.call('PUT', `/flow/graphs/${g}/arrange`, owner.token, { pattern: 'grid', nodeIds: ids, columns: 2, origin: { x: 0, y: 0 } });
   const grid = await at();
   assert.deepEqual([grid.get(ids[2]!)!.x, grid.get(ids[2]!)!.y], [0, 140]);
