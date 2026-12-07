@@ -12,7 +12,7 @@ import { useOpenedView } from './tasks/savedViews.ts';
 import { ViewFilterBar } from './tasks/ViewFilterBar.tsx';
 import { BulkBar } from './tasks/BulkBar.tsx';
 import { useTaskListCommands } from './tasks/commands.tsx';
-import { TaskWorkspaceChips } from './tasks/WorkspaceChips.tsx';
+import { TaskWorkspaceChips, useShowWorkspaces } from './tasks/WorkspaceChips.tsx';
 
 export function TasksView() {
   const { view: viewParam, wsId } = useParams() as { view: string; wsId: string };
@@ -71,12 +71,14 @@ function CompletedRedirect() {
 }
 
 function ViewSubtitle({ view }: { view: ViewId }) {
+  // Unified workspaces: the list spans every workspace the chips show.
+  const across = useShowWorkspaces();
   const text: Partial<Record<ViewId, string>> = {
     today: 'Due today and overdue, assigned to you.',
     my: 'Everything assigned to you — from every page.',
     upcoming: 'What’s coming up over the next two weeks.',
-    team: 'Who’s working on what across the workspace.',
-    all: 'Every task in the workspace. Filter by status, sort and group.',
+    team: across ? 'Who’s working on what across your workspaces.' : 'Who’s working on what across the workspace.',
+    all: across ? 'Every task in your workspaces. Filter by status, sort and group.' : 'Every task in the workspace. Filter by status, sort and group.',
   };
   return <p className="muted">{text[view]}</p>;
 }

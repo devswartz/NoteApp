@@ -190,17 +190,40 @@ export async function setDefaultWorkspace(workspaceId: string) {
 // ───────────── Tasks across workspaces ─────────────
 
 /** Load GET /tasks with the remembered workspace filter (cached for offline). No-op on older servers. */
+// D: live task events that arrive while a load is in flight are kept and laid over its result, so a change made
+// between the server's snapshot and its arrival isn't lost (a task created elsewhere right after opening Tasks).
+let tasksLoading = 0;
+let missedEvents: ({ task: Task } | { deleted: string })[] = [];
+
 export async function loadAllTasks(): Promise<void> {
   if (!(await detectUnified())) return;
   const filter = ust().taskWorkspaceFilter;
   const key = `utasks:${filter.length ? [...filter].sort().join(',') : 'all'}`;
-  const list = await cached<Task[]>(key, `/tasks${filter.length ? `?workspace=${filter.map(encodeURIComponent).join(',')}` : ''}`);
+  let list: Task[];
+  tasksLoading++;
+  try {
+    list = await cached<Task[]>(key, `/tasks${filter.length ? `?workspace=${filter.map(encodeURIComponent).join(',')}` : ''}`);
+  } finally {
+    tasksLoading--;
+  }
   // The filter changed meanwhile: load for the new one (D: setTaskWorkspaceFilter only reloads a list that had loaded,
   // so returning here left a first load that raced a filter change stuck on "Loading tasks…").
   if (ust().taskWorkspaceFilter !== filter) return loadAllTasks();
   const tasks: Record<string, Task> = {};
   for (const t of list) tasks[t.id] = t;
   set({ tasks, tasksLoaded: true });
+  if (!tasksLoading && missedEvents.length) {
+    const missed = missedEvents;
+    missedEvents = [];
+    for (const e of missed) if ('task' in e) unifiedTaskChanged(e.task);
+    else unifiedTaskDeleted(e.deleted);
+  }
+}
+
+function keepWhileLoading(e: { task: Task } | { deleted: string }) {
+  if (!tasksLoading) return;
+  missedEvents.push(e);
+  if (missedEvents.length > 500) missedEvents.splice(0, missedEvents.length - 500);
 }
 
 /** Does a task belong in the filtered list? */
@@ -217,6 +240,7 @@ export function setUnifiedTaskEcho(f: (t: Task) => Task | null) {
 
 /** Live task changes (events.ts): keep the cross-workspace list current while it is loaded. */
 export function unifiedTaskChanged(incoming: Task) {
+  keepWhileLoading({ task: incoming });
   if (!ust().tasksLoaded) return;
   const t = taskEcho ? taskEcho(incoming) : incoming;
   if (!t) return;
@@ -230,6 +254,7 @@ export function unifiedTaskChanged(incoming: Task) {
 }
 
 export function unifiedTaskDeleted(id: string) {
+  keepWhileLoading({ deleted: id });
   if (!ust().tasks[id]) return;
   set((s) => {
     const tasks = { ...s.tasks };
