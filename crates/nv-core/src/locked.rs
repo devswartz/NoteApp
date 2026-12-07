@@ -140,7 +140,8 @@ impl Core {
     /// While the sign-in may be unlocked, fetch the tree of `workspace` again and store it, so
     /// that a page locked elsewhere is known to be locked before anything of it is stored.
     pub(crate) fn refresh_lock_knowledge(&self, workspace: Option<String>) {
-        if self.maybe_unlocked() && self.store.is_some() {
+        // Not while the device has no network: opening a page must not wait on the server.
+        if self.maybe_unlocked() && self.store.is_some() && self.api.is_reachable() {
             self.refresh_tree(workspace);
         }
     }
