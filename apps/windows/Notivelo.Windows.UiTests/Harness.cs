@@ -144,7 +144,7 @@ internal sealed class AppHost : IDisposable
         if (width is { } ww && height is { } hh)
         {
             try { w.Patterns.Window.Pattern.SetWindowVisualState(WindowVisualState.Normal); } catch { }
-            try { w.Patterns.Transform.Pattern.Move(0, 0); w.Patterns.Transform.Pattern.Resize(ww, hh); } catch { }
+            try { w.Patterns.Transform.Pattern.Move(int.TryParse(env?.GetValueOrDefault("NV_SHOT_X"), out var px) ? px : 0, 0); w.Patterns.Transform.Pattern.Resize(ww, hh); } catch { }
             Thread.Sleep(600);
         }
         else
