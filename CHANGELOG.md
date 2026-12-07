@@ -2,6 +2,13 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.24
+
+### Changed
+- **Flow: Undo, Redo and History, for people and AI apps.** Every change to a graph (cards, relationships, layout, card sizes, grid, auto layout) is kept as a version: Undo/Redo buttons and Ctrl/Cmd+Z, Shift+Ctrl/Cmd+Z, and a History panel showing who changed what and when, where any version can be restored (a restore can itself be undone). You're asked before undoing someone else's or an AI app's change. AI apps get `flow_history` and `flow_restore`, and `flow_arrange` reports how to undo it.
+- **Flow: tighter auto layout.** A Compact / Normal / Roomy choice next to Auto layout (Compact by default, remembered per graph); spacing follows what the relationship labels need, and long chains wrap into rows to fit the screen. `flow_arrange` auto takes `density`, `aspect_ratio` and `wrap`; the quality report includes the aspect ratio.
+- **Flow: "Show all connections" stays on.** It used to show the labels for a moment and then turn them into dots; now it's a real toggle that looks pressed, keeps every label visible, and is remembered per graph.
+
 ## v1.5.23
 
 ### Changed

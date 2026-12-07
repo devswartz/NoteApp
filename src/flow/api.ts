@@ -10,6 +10,8 @@ import type {
   FlowLayoutInput,
   FlowNode,
   FlowNodeInput,
+  FlowHistory,
+  FlowRestoreResult,
 } from '../../shared/flow.ts';
 
 export const listGraphs = (wsId: string) => get<FlowGraph[]>(`/workspaces/${wsId}/flow/graphs`);
@@ -34,3 +36,9 @@ export const removeLayout = (gid: string, remove: string[]) =>
 /** Arrange (layout only), the same call as the flow_arrange tool: here the auto layout. */
 export const arrange = (gid: string, body: FlowArrangeInput) =>
   api<FlowArrangeResult>(`/flow/graphs/${gid}/arrange`, { method: 'PUT', json: body });
+
+// History (server/flow/history.ts): every change is a revision; undo, redo and restore record a new one.
+export const getHistory = (gid: string, limit = 100) => get<FlowHistory>(`/flow/graphs/${gid}/history?limit=${limit}`);
+export const undo = (gid: string, expectedRevisionId?: number) => post<FlowRestoreResult>(`/flow/graphs/${gid}/undo`, { expectedRevisionId });
+export const redo = (gid: string, expectedRevisionId?: number) => post<FlowRestoreResult>(`/flow/graphs/${gid}/redo`, { expectedRevisionId });
+export const restoreRevision = (gid: string, revisionId: number) => post<FlowRestoreResult>(`/flow/graphs/${gid}/history/${revisionId}/restore`, {});

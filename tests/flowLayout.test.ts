@@ -2,7 +2,7 @@
 // docs/flow/DESIGN.md §Auto layout, §Quality report.
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { autoLayout, type Positions, type Sizes } from '../shared/flowLayout.ts';
+import { autoLayout, spacingFor, type Positions, type Sizes } from '../shared/flowLayout.ts';
 import { layoutQuality } from '../shared/flowQuality.ts';
 
 type R = { x: number; y: number; w: number; h: number };
@@ -60,7 +60,7 @@ const sizes: Sizes = Object.fromEntries(N.map((n) => [n.id, { w: 240, h: 80 }]))
 const rectsOf = (p: Positions) => new Map(Object.entries(p).map(([id, v]) => [id, { ...v, ...sizes[id]! }]));
 
 test('auto layout: plain run flows left to right with no overlaps', async () => {
-  const r = await autoLayout(N, EDGES, sizes);
+  const r = await autoLayout(N, EDGES, sizes, { wrap: false });
   assert.equal(Object.keys(r.positions).length, N.length);
   assert.ok(r.positions.ui!.x < r.positions.api!.x && r.positions.api!.x < r.positions.db!.x);
   assert.equal(layoutQuality(rectsOf(r.positions), EDGES).overlaps.count, 0);
@@ -98,4 +98,47 @@ test('auto layout: relative hints, centre, pin and grid', async () => {
   // A hint that can't hold is reported, not silently dropped.
   const bad = await autoLayout(N, EDGES, sizes, { sameLayer: [['ui', 'api']], relative: [{ node: 'api', relation: 'left_of', other: 'ui' }] });
   assert.ok(bad.unmet.length > 0);
+});
+
+test('auto layout: a long chain wraps into rows close to 16:10 (or columns top to bottom); wrap: false keeps one strip', async () => {
+  const ids = Array.from({ length: 12 }, (_, i) => `n${i}`);
+  const nodes = ids.map((id) => ({ id }));
+  const edges = E(ids.slice(1).map((id, i) => [ids[i]!, id] as [string, string]));
+  const sz: Sizes = Object.fromEntries(ids.map((id) => [id, { w: 240, h: 80 }]));
+  const rects = (p: Positions) => new Map(Object.entries(p).map(([id, v]) => [id, { ...v, ...sz[id]! }]));
+  const strip = layoutQuality(rects((await autoLayout(nodes, edges, sz, { wrap: false })).positions), edges);
+  assert.ok(strip.aspectRatio > 10, `one strip is very wide (${strip.aspectRatio})`);
+  const wrapped = await autoLayout(nodes, edges, sz);
+  const q = layoutQuality(rects(wrapped.positions), edges);
+  assert.equal(q.overlaps.count, 0);
+  assert.ok(q.aspectRatio > 0.8 && q.aspectRatio < 3.2, `wrapped close to 1.6 (${q.aspectRatio})`);
+  // Snake rows: the first row runs left to right, the next right to left, and so on; no line runs under a card.
+  const p = wrapped.positions;
+  const rows = [...new Set(ids.map((id) => p[id]!.y))].sort((a, b) => a - b);
+  assert.ok(rows.length >= 2, 'wrapped into rows');
+  for (let i = 1; i < ids.length; i++) {
+    const [a, b] = [p[ids[i - 1]!]!, p[ids[i]!]!];
+    const row = rows.indexOf(a.y);
+    if (a.y === b.y) assert.ok(row % 2 === 0 ? b.x > a.x : b.x < a.x, `row ${row} runs ${row % 2 === 0 ? 'right' : 'left'}`);
+    else assert.equal(a.x, b.x, 'the next row starts straight below the end of the last');
+  }
+  assert.equal(q.edgesThroughCards.count, 0);
+  const down = layoutQuality(rects((await autoLayout(nodes, edges, sz, { direction: 'top_to_bottom' })).positions), edges);
+  assert.ok(down.aspectRatio > 0.5 && down.aspectRatio < 3.2, `top to bottom wraps into columns (${down.aspectRatio})`);
+  const square = layoutQuality(rects((await autoLayout(nodes, edges, sz, { aspectRatio: 1 })).positions), edges);
+  assert.ok(square.aspectRatio < q.aspectRatio, 'aspect_ratio steers the wrapping');
+});
+
+test('auto layout: density compact < normal < roomy, sized by the labels; explicit spacing wins', async () => {
+  const labelled = EDGES.map((e) => ({ ...e, label: 'reads and writes rows' }));
+  const area = async (density: 'compact' | 'normal' | 'roomy') => {
+    const q = layoutQuality(rectsOf((await autoLayout(N, labelled, sizes, { density, wrap: false })).positions), labelled);
+    assert.equal(q.overlaps.count, 0, density);
+    return q.bounds.w * q.bounds.h;
+  };
+  const [c, n, r] = [await area('compact'), await area('normal'), await area('roomy')];
+  assert.ok(c < n && n < r, `${c} < ${n} < ${r}`);
+  assert.deepEqual(spacingFor([], { spacing: 10, layerSpacing: 30 }), { node: 10, layer: 30, edgeNode: 20 });
+  // Short labels need less room between layers than long ones.
+  assert.ok(spacingFor(E([['a', 'b']]), {}).layer < spacingFor([{ id: 'x', sourceId: 'a', targetId: 'b', label: 'a long relationship label' }], { density: 'normal' }).layer);
 });

@@ -690,3 +690,38 @@ test('flow: auto layout with hints returns positions and a quality report; flow_
   const st = await call(tokenFor(s), 'flow_snapshot', { graph_id: g.id });
   assert.equal(st.isError, true);
 });
+
+test('flow: an agent arrange is recorded as the agent and can be undone with flow_history + flow_restore', async () => {
+  const u = await app.signUp('Flowhistory');
+  const t = tokenFor(u);
+  const g = await json(t, 'flow_create_graph', { workspace_id: u.wsId, name: 'History graph' });
+  const b = await json(t, 'flow_batch', {
+    graph_id: g.id,
+    ops: [
+      { op: 'create_node', ref: '$a', node: { name: 'A', type: 'service' } },
+      { op: 'create_node', ref: '$b', node: { name: 'B', type: 'database' } },
+      { op: 'create_edge', edge: { source_id: '$a', target_id: '$b', type: 'reads' } },
+    ],
+  });
+  const hand = [{ node_id: b.refs.$a, x: 500, y: 300 }, { node_id: b.refs.$b, x: 0, y: 0 }];
+  await json(t, 'flow_arrange', { graph_id: g.id, positions: hand });
+  const arr = await json(t, 'flow_arrange', { graph_id: g.id, auto: { density: 'roomy', wrap: false } });
+  assert.ok(arr.undo_point?.revision_id, 'arrange names its undo point');
+  assert.match(arr.undo_point.note, /flow_restore/);
+  assert.equal(typeof arr.quality.aspect_ratio, 'number');
+  const h = await json(t, 'flow_history', { graph_id: g.id });
+  assert.equal(h.revisions[0].kind, 'arrange');
+  assert.equal(h.revisions[0].by_agent, true);
+  assert.match(h.revisions[0].by, /\(AI, for Flowhistory\)/);
+  assert.equal(h.undo_would.restore_revision, arr.undo_point.revision_id);
+  const r = await json(t, 'flow_restore', { graph_id: g.id, revision_id: arr.undo_point.revision_id });
+  assert.equal(r.new_revision.kind, 'restore');
+  const pos = await json(t, 'flow_get_graph', { graph_id: g.id, include_positions: true });
+  const at = (id: string) => pos.nodes.find((n: { id: string }) => n.id === id);
+  assert.deepEqual([at(b.refs.$a).x, at(b.refs.$a).y, at(b.refs.$b).x], [500, 300, 0]);
+  // A viewer may read the history but not restore.
+  const v = await app.signUp('Flowhistviewer');
+  await app.call('POST', `/workspaces/${u.wsId}/members`, u.token, { email: v.user.email, role: 'viewer' });
+  assert.equal((await call(tokenFor(v), 'flow_history', { graph_id: g.id })).isError, false);
+  assert.equal((await call(tokenFor(v), 'flow_restore', { graph_id: g.id, revision_id: arr.undo_point.revision_id })).isError, true);
+});

@@ -29,6 +29,8 @@ export interface QualityReport {
   edgesThroughCards: { count: number; items: { edge: string; node: string }[] };
   edgeLength: { total: number; longest: number; longestEdge: string | null; mean: number };
   bounds: { x: number; y: number; w: number; h: number };
+  /** Width : height of the bounding box (2 decimals; 1.6 is a 16:10 screen), 0 when empty. */
+  aspectRatio: number;
   geometry: 'routed' | 'straight';
 }
 
@@ -230,6 +232,7 @@ export function layoutQuality(rects: Map<string, Rect>, edges: QualityEdge[], pr
     edgesThroughCards: { count: throughCount, items: through },
     edgeLength: { total: Math.round(total), longest: Math.round(longest), longestEdge, mean: lines.length ? Math.round(total / lines.length) : 0 },
     bounds,
+    aspectRatio: bounds.h > 0 ? Math.round((bounds.w / bounds.h) * 100) / 100 : 0,
     geometry,
   };
 }
