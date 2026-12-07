@@ -195,7 +195,8 @@
 .flow-rel-row i { width: 10px; height: 3px; border-radius: 2px; flex: none; }
 .flow-rel-row svg { flex: none; color: var(--text-muted); }
 .flow-rel-type { color: var(--text-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; }
-.flow-rel-peer { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 1 1 0; min-width: 0; }
+.flow-rel-peer { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex: 0 1 auto; min-width: 0; }
+.flow-panel .field > .btn-ghost, .flow-rel-head .btn-ghost { align-self: flex-start; }
 .flow-rel-row.is-in { flex-direction: row; }
 .flow-edge-ends { display: flex; align-items: center; gap: var(--space-2); padding: var(--space-2); background: var(--bg-subtle); border: 1px solid var(--border); border-radius: var(--radius); }
 .flow-edge-ends .flow-rel-row { font-weight: 600; flex: 1; justify-content: center; }

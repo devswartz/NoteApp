@@ -1,7 +1,7 @@
 // The right-hand panel: inspect and edit the selected node or relationship. Text fields commit when they lose focus
 // (or on Enter), selects commit at once. Every field is a draft that follows the stored value when it changes.
 import { useEffect, useId, useState } from 'react';
-import { ArrowRight, Plus, Trash2, X } from 'lucide-react';
+import { ArrowLeft, ArrowRight, Plus, Trash2, X } from 'lucide-react';
 import type { FlowEdge, FlowEdgeType, FlowLink, FlowNode, FlowNodeType, FlowStatus } from '../../shared/flow.ts';
 import { Badge, Button, IconButton, Input } from '../components/ui.tsx';
 import { confirmDialog } from '../components/shell/dialogs.tsx';
@@ -274,9 +274,9 @@ function NodePanel({ node, canEdit, onAddRelationship }: { node: FlowNode; canEd
           {incoming.map((e) => (
             <button key={e.id} type="button" className="flow-rel-row is-in" onClick={() => select({ kind: 'edge', id: e.id })}>
               <i style={{ background: EDGE_COLOR[e.type] }} />
-              <span className="flow-rel-peer">{nameOf(e.sourceId)}</span>
-              <ArrowRight size={13} />
               <span className="flow-rel-type">{e.label || edgeTypeName(e.type, e.customType)}</span>
+              <ArrowLeft size={13} />
+              <span className="flow-rel-peer">{nameOf(e.sourceId)}</span>
             </button>
           ))}
         </div>

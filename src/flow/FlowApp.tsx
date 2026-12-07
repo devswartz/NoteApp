@@ -7,6 +7,7 @@ import { platform } from '../platform/index.ts';
 import { Button, EmptyState, IconButton, Skeleton } from '../components/ui.tsx';
 import { DialogHost, promptDialog } from '../components/shell/dialogs.tsx';
 import { APP_NAME } from '../../shared/config.ts';
+import { freeSpot } from './layout.ts';
 import { GraphList } from './GraphList.tsx';
 import { GraphCanvas, useCanEdit, type CanvasApi } from './GraphCanvas.tsx';
 import { SidePanel } from './SidePanel.tsx';
@@ -112,7 +113,7 @@ function GraphView() {
   const addNew = async () => {
     const name = await promptDialog({ title: 'New node', label: 'Name', placeholder: 'e.g. Billing service', confirmLabel: 'Add node' });
     if (!name) return;
-    const at = canvas.current?.centre() ?? { x: 0, y: 0 };
+    const at = freeSpot(canvas.current?.centre() ?? { x: 0, y: 0 }, useFlow.getState().positions);
     await addNode({ name, type: 'service' }, at);
   };
 

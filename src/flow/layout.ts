@@ -19,8 +19,8 @@ export async function autoLayout(nodes: FlowNode[], edges: FlowEdge[]): Promise<
     layoutOptions: {
       'elk.algorithm': 'layered',
       'elk.direction': 'RIGHT',
-      'elk.spacing.nodeNode': '48',
-      'elk.layered.spacing.nodeNodeBetweenLayers': '140',
+      'elk.spacing.nodeNode': '56',
+      'elk.layered.spacing.nodeNodeBetweenLayers': '180',
       'elk.layered.spacing.edgeNodeBetweenLayers': '40',
       'elk.layered.nodePlacement.strategy': 'NETWORK_SIMPLEX',
       'elk.layered.crossingMinimization.strategy': 'LAYER_SWEEP',
@@ -58,4 +58,15 @@ export async function placeMissing(nodes: FlowNode[], edges: FlowEdge[], stored:
   const next: Positions = { ...stored };
   for (const n of missing) next[n.id] = { x: maxX + 120 + fresh[n.id]!.x - fx, y: minY + fresh[n.id]!.y - fy };
   return next;
+}
+
+/** The nearest free place at or below `at`, so a new node doesn't land on top of another. */
+export function freeSpot(at: { x: number; y: number }, positions: Positions): { x: number; y: number } {
+  const taken = Object.values(positions);
+  const p = { ...at };
+  for (let i = 0; i < 80; i++) {
+    if (!taken.some((q) => Math.abs(q.x - p.x) < NODE_W + 24 && Math.abs(q.y - p.y) < NODE_H + 24)) break;
+    p.y += NODE_H + 28;
+  }
+  return p;
 }
