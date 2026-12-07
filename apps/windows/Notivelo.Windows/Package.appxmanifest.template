@@ -5,14 +5,15 @@
   xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
   xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
   xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
   IgnorableNamespaces="uap uap3 rescap">
 
-  <!-- Template: the build (Notivelo.Windows.csproj, target NvGenerateManifest) writes obj/generated/Package.appxmanifest from this file, filling the @@...@@ tokens from
-       apps/windows/Notivelo.Identity.props. Edit the identity there, nowhere else. -->
-  <Identity Name="@@IDENTITY_NAME@@" Publisher="@@PUBLISHER@@" Version="0.0.1.0" />
+  <!-- Template: the build (Notivelo.Windows.csproj, target NvGenerateManifest) writes obj/generated/Package.appxmanifest from this file, filling the tokens (names between double at-signs) from
+       apps/windows/Notivelo.Identity.props (the Store identity with -p:NvStoreBuild=true, else the test identity). Edit the identity there, nowhere else. -->
+  <Identity Name="@@IDENTITY_NAME@@" Publisher="@@PUBLISHER@@" Version="@@VERSION@@" />
 
   <Properties>
-    <DisplayName>Notivelo</DisplayName>
+    <DisplayName>@@DISPLAY_NAME@@</DisplayName>
     <PublisherDisplayName>@@PUBLISHER_DISPLAY_NAME@@</PublisherDisplayName>
     <Logo>Assets\StoreLogo.png</Logo>
   </Properties>
@@ -29,7 +30,7 @@
   <Applications>
     <Application Id="App" Executable="$targetnametoken$.exe" EntryPoint="$targetentrypoint$">
       <uap:VisualElements
-        DisplayName="Notivelo"
+        DisplayName="@@DISPLAY_NAME@@"
         Description="Notivelo"
         BackgroundColor="transparent"
         Square150x150Logo="Assets\Square150x150Logo.png"
@@ -60,12 +61,20 @@
             <uap3:Host Name="staging.notiveloapp.com" />
           </uap3:AppUriHandler>
         </uap3:Extension>
-        <!-- WNS push (Windows App SDK): the COM class Windows activates for a push. Id is the Entra APPLICATION (client) id of the app registration
-             (docs/rewrite/status/notes/windows-store-identity.md, section 5); the id here is a random placeholder until it exists: replace it with the real id before a build that uses push. -->
+        <!-- App notifications (Windows App SDK, packaged app): the COM class Windows activates when a toast or one of its buttons is clicked (reminder toasts,
+             ReminderToasts.RegisterActivation; the server's push toasts). Our own random GUID, different for the Store and the test identity (Notivelo.Identity.props). -->
+        <desktop:Extension Category="windows.toastNotificationActivation">
+          <desktop:ToastNotificationActivation ToastActivatorCLSID="@@TOAST_CLSID@@" />
+        </desktop:Extension>
         <com:Extension Category="windows.comServer">
           <com:ComServer>
-            <com:ExeServer Executable="Notivelo.exe" Arguments="----WindowsAppRuntimeAutoInitialize" DisplayName="Notivelo push">
-              <com:Class Id="5b1d0c1e-7a47-4c43-9f55-3d0e6c9a2b18" DisplayName="Notivelo push" />
+            <com:ExeServer Executable="Notivelo.exe" Arguments="----AppNotificationActivated:" DisplayName="Notivelo notifications">
+              <com:Class Id="@@TOAST_CLSID@@" DisplayName="Notivelo notifications" />
+            </com:ExeServer>
+            <!-- WNS push (Windows App SDK push quickstart): the COM class Windows activates for a push. For the Store package its Id MUST be the Entra APPLICATION (client) id
+                 (6ec00bbb-..., NvWnsEntraAppId); the test identity gets a random GUID (it cannot receive push). docs/audit/windows-store-setup.md. -->
+            <com:ExeServer Executable="Notivelo.exe" Arguments="----WindowsAppRuntimePushServer:" DisplayName="Notivelo push">
+              <com:Class Id="@@PUSH_CLSID@@" DisplayName="Notivelo push" />
             </com:ExeServer>
           </com:ComServer>
         </com:Extension>

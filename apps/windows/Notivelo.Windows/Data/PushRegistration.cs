@@ -10,7 +10,7 @@ namespace Notivelo.Windows.Data;
 /// identity, none of this runs. The server's toasts are shown by Windows itself; their buttons come back as app notification activations (see <see cref="Snooze"/> and ShellView).</summary>
 internal static class PushRegistration
 {
-    /// <summary>The Entra object id (the service principal's, not the application id): the MSBuild property <c>WnsEntraObjectId</c> (Notivelo.Windows.csproj, empty by default) or, for a trial, the
+    /// <summary>The Entra object id (the service principal's, not the application id): the MSBuild property <c>WnsEntraObjectId</c> (Notivelo.Identity.props: set for the Store build, -p:NvStoreBuild=true, empty for test builds) or, for a trial, the
     /// environment variable <c>NOTIVELO_WNS_OBJECT_ID</c>.</summary>
     public static string ConfiguredObjectId
     {
