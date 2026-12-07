@@ -8,6 +8,7 @@ import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/
 import { startTestApp, type TestApp, type TestUser } from './helpers/app.ts';
 import { collabClient, synced, waitFor } from './helpers/collab.ts';
 import type { ActivityItem } from '../shared/types.ts';
+import { FLOW_READ_TOOLS, FLOW_WRITE_TOOLS } from '../server/mcp/flowTools.ts';
 
 type Scope = 'notes:read' | 'notes:write';
 let app: TestApp;
@@ -100,8 +101,8 @@ test('the official MCP client connects, and tools/list has every tool with the r
   await client.connect(new StreamableHTTPClientTransport(new URL(`${app.origin}/mcp`), { requestInit: { headers: { authorization: `Bearer ${t}` } } }));
   const { tools } = await client.listTools();
   const byName = new Map(tools.map((x) => [x.name, x]));
-  const read = ['list_workspaces', 'list_sections', 'list_pages', 'search_pages', 'read_page', 'list_tasks', 'get_task'];
-  const write = ['create_page', 'append_box', 'replace_box_content', 'create_task', 'update_task', 'delete_task', 'turn_into_note'];
+  const read = ['list_workspaces', 'list_sections', 'list_pages', 'search_pages', 'read_page', 'list_tasks', 'get_task', ...FLOW_READ_TOOLS];
+  const write = ['create_page', 'append_box', 'replace_box_content', 'create_task', 'update_task', 'delete_task', 'turn_into_note', ...FLOW_WRITE_TOOLS];
   assert.deepEqual([...byName.keys()].sort(), [...read, ...write].sort());
   for (const n of read) {
     assert.equal(byName.get(n)!.annotations?.readOnlyHint, true, n);
@@ -113,7 +114,8 @@ test('the official MCP client connects, and tools/list has every tool with the r
   assert.equal(byName.get('append_box')!.annotations?.destructiveHint, false);
   assert.equal(byName.get('delete_task')!.annotations?.destructiveHint, true);
   assert.equal(byName.get('turn_into_note')!.annotations?.destructiveHint, true);
-  assert.deepEqual([...byName.keys()].filter((n) => n.includes('delete')), ['delete_task'], 'tasks are the only thing that can be deleted');
+  assert.deepEqual([...byName.keys()].filter((n) => n.includes('delete')).sort(), ['delete_task', 'flow_delete_node', 'flow_delete_relationship'], 'tasks and Flow nodes/relationships are the only things that can be deleted');
+  for (const n of ['flow_delete_node', 'flow_delete_relationship', 'flow_batch']) assert.equal(byName.get(n)!.annotations?.destructiveHint, true, n);
   const res = await client.callTool({ name: 'list_workspaces', arguments: {} });
   assert.match((res.content as { text: string }[])[0].text, /Clienty|workspaces/);
   await client.close();
@@ -544,4 +546,60 @@ test('rate limits: per user and per token, plus a write budget', async () => {
   for (let i = 0; i < LIMITS.mcpToken.capacity; i++) assert.equal(takeMcp('rl-user', 'rl-token'), 0);
   assert.ok(takeMcp('rl-user', 'rl-token') > 0, 'token budget spent');
   assert.equal(takeMcp('rl-user', 'rl-token-2'), 0, 'another token of the same user still has its own budget');
+});
+
+test('flow: tools go through the same service as REST (batch with $refs, reads, viewer refused, write needs notes:write)', async () => {
+  const u = await app.signUp('Flowagent');
+  const t = tokenFor(u);
+  const g = await json(t, 'flow_create_graph', { workspace_id: u.wsId, name: 'Agent graph' });
+  assert.equal(g.version, 1);
+  const b = await json(t, 'flow_batch', {
+    graph_id: g.id,
+    expected_version: 1,
+    ops: [
+      { op: 'create_node', ref: '$api', node: { name: 'API', type: 'service', status: 'implemented' } },
+      { op: 'create_node', ref: '$db', node: { name: 'DB', type: 'custom', custom_type: 'ledger' } },
+      { op: 'create_node', ref: '$mod', node: { name: 'Mod', type: 'module', parent_id: '$api' } },
+      { op: 'create_edge', edge: { source_id: '$api', target_id: '$db', type: 'reads' } },
+      { op: 'create_edge', edge: { source_id: '$api', target_id: '$db', type: 'writes', label: 'ledger rows' } },
+    ],
+  });
+  assert.equal(b.version, 2);
+  const full = await json(t, 'flow_get_graph', { graph_id: g.id });
+  assert.equal(full.graph.version, 2);
+  assert.equal(full.nodes.length, 3);
+  assert.equal(full.relationships.length, 2);
+  assert.equal(full.nodes.find((n: { name: string }) => n.name === 'DB').custom_type, 'ledger');
+  assert.equal(full.nodes.find((n: { name: string }) => n.name === 'Mod').parent_id, b.refs.$api);
+  assert.equal('layout' in full, false, 'layout is never shown to agents');
+  // REST sees the same graph (one service).
+  assert.equal((await app.call('GET', `/flow/graphs/${g.id}`, u.token)).data.edges.length, 2);
+  const trav = await json(t, 'flow_traverse', { node_id: b.refs.$db, direction: 'up', depth: 1 });
+  assert.deepEqual(trav.nodes.map((n: { name: string; depth: number }) => `${n.name}:${n.depth}`).sort(), ['API:1', 'DB:0']);
+  const rel = await json(t, 'flow_node_relationships', { node_id: b.refs.$api, direction: 'out' });
+  assert.equal(rel.outgoing.length, 2);
+  assert.equal(rel.outgoing[0].peer.name, 'DB');
+  assert.equal((await json(t, 'flow_search', { query: 'ledger', workspace_id: u.wsId })).results.length, 2);
+  // An atomic failure names the op and changes nothing.
+  const bad = await call(t, 'flow_batch', { graph_id: g.id, ops: [{ op: 'create_node', node: { name: 'X', type: 'module' } }, { op: 'delete_node', id: '$nope' }] });
+  assert.equal(bad.isError, true);
+  assert.match(bad.text, /op 1/);
+  assert.equal((await json(t, 'flow_get_graph', { graph_id: g.id })).nodes.length, 3);
+  // A viewer of the workspace reads but can't write; a read-only token is refused before anything runs.
+  const v = await app.signUp('Flowviewer');
+  await app.call('POST', `/workspaces/${u.wsId}/members`, u.token, { email: v.user.email, role: 'viewer' });
+  const vt = tokenFor(v);
+  assert.equal((await json(vt, 'flow_list_graphs', { workspace_id: u.wsId })).graphs.length, 1);
+  const denied = await call(vt, 'flow_create_node', { graph_id: g.id, name: 'No', type: 'module' });
+  assert.equal(denied.isError, true);
+  assert.match(denied.text, /permission/);
+  const ro = tokenFor(u, ['notes:read']);
+  const r = await post(ro, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'flow_batch', arguments: { graph_id: g.id, ops: [{ op: 'delete_node', id: b.refs.$db }] } } });
+  assert.equal(r.status, 403);
+  assert.equal((await json(ro, 'flow_get_graph', { graph_id: g.id })).nodes.length, 3);
+  // A stranger can't see it at all.
+  const s = await app.signUp('Flowstranger');
+  const st = await call(tokenFor(s), 'flow_get_graph', { graph_id: g.id });
+  assert.equal(st.isError, true);
+  assert.match(st.text, /not found/);
 });

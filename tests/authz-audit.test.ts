@@ -58,6 +58,11 @@ interface Fx {
   tag: string;
   team: string;
   view: string;
+  /** Notivelo Flow (migration 025): a graph made by the owner, two nodes and an edge between them. Graphs are workspace-wide. */
+  graph: string;
+  node: string;
+  node2: string;
+  edge: string;
 }
 
 let seq = 0;
@@ -122,7 +127,21 @@ async function fixture(): Promise<{ shared: Fx; priv: Fx }> {
     const tag = (await app.call('POST', `/workspaces/${ws}/tags`, o, { name: `Tag ${visibility}` })).data?.id ?? 'no-tag';
     const team = (await app.call('POST', `/workspaces/${ws}/teams`, o, { name: `Team ${visibility}` })).data?.id ?? 'no-team';
     const view = (await app.call('POST', `/workspaces/${ws}/task-views`, o, { name: `View ${visibility}`, shared: true, query: { filters: {}, sort: 'due', group: 'none' } })).data?.id ?? 'no-view';
-    return { ws, nb, sec, page, task, file, thread, comment, template, reminder, version, target: target.user.id, email, invite, tag, team, view };
+    let graph = 'no-flow-route', node = 'no-flow-route', node2 = 'no-flow-route', edge = 'no-flow-route';
+    if ((await registeredRoutes()).has('POST /workspaces/:id/flow/graphs')) {
+      graph = (await app.call('POST', `/workspaces/${ws}/flow/graphs`, o, { name: `Graph ${visibility}` })).data.id;
+      const refs = (
+        await app.call('POST', `/flow/graphs/${graph}/batch`, o, {
+          ops: [
+            { op: 'create_node', ref: '$a', node: { name: 'A', type: 'service' } },
+            { op: 'create_node', ref: '$b', node: { name: 'B', type: 'database' } },
+            { op: 'create_edge', ref: '$e', edge: { sourceId: '$a', targetId: '$b', type: 'reads' } },
+          ],
+        })
+      ).data.refs;
+      [node, node2, edge] = [refs.$a, refs.$b, refs.$e];
+    }
+    return { ws, nb, sec, page, task, file, thread, comment, template, reminder, version, target: target.user.id, email, invite, tag, team, view, graph, node, node2, edge };
   };
   return { shared: await make('shared'), priv: await make('private') };
 }
@@ -228,6 +247,24 @@ const ROWS: Row[] = [
   { method: 'PATCH', route: '/task-views/:id', path: (f) => `/task-views/${f.view}`, body: () => ({ name: 'Renamed' }), expect: ADMIN },
   { method: 'DELETE', route: '/task-views/:id', path: (f) => `/task-views/${f.view}`, expect: ADMIN },
   { method: 'POST', route: '/workspaces/:id/notebooks', path: (f) => `/workspaces/${f.ws}/notebooks`, body: () => ({ name: 'New' }), expect: WRITE },
+  // Notivelo Flow (server/flow/service.ts): workspace-wide graphs, viewers read, members write (details: tests/flow.test.ts).
+  { method: 'GET', route: '/workspaces/:id/flow/graphs', path: (f) => `/workspaces/${f.ws}/flow/graphs`, expect: READ },
+  { method: 'POST', route: '/workspaces/:id/flow/graphs', path: (f) => `/workspaces/${f.ws}/flow/graphs`, body: () => ({ name: 'New graph' }), expect: WRITE },
+  { method: 'GET', route: '/workspaces/:id/flow/search', path: (f) => `/workspaces/${f.ws}/flow/search?q=A`, expect: READ },
+  { method: 'GET', route: '/flow/graphs/:gid', path: (f) => `/flow/graphs/${f.graph}`, expect: READ },
+  { method: 'GET', route: '/flow/graphs/:gid/version', path: (f) => `/flow/graphs/${f.graph}/version`, expect: READ },
+  { method: 'PATCH', route: '/flow/graphs/:gid', path: (f) => `/flow/graphs/${f.graph}`, body: () => ({ name: 'Renamed' }), expect: WRITE },
+  { method: 'DELETE', route: '/flow/graphs/:gid', path: (f) => `/flow/graphs/${f.graph}`, expect: { viewer: 403, member: 204 } },
+  { method: 'POST', route: '/flow/graphs/:gid/nodes', path: (f) => `/flow/graphs/${f.graph}/nodes`, body: () => ({ name: 'N', type: 'module' }), expect: WRITE },
+  { method: 'PATCH', route: '/flow/nodes/:nid', path: (f) => `/flow/nodes/${f.node}`, body: () => ({ status: 'implemented' }), expect: WRITE },
+  { method: 'DELETE', route: '/flow/nodes/:nid', path: (f) => `/flow/nodes/${f.node}`, expect: { viewer: 403, member: 204 } },
+  { method: 'GET', route: '/flow/nodes/:nid/relationships', path: (f) => `/flow/nodes/${f.node}/relationships`, expect: READ },
+  { method: 'GET', route: '/flow/nodes/:nid/traverse', path: (f) => `/flow/nodes/${f.node}/traverse?direction=both`, expect: READ },
+  { method: 'POST', route: '/flow/graphs/:gid/edges', path: (f) => `/flow/graphs/${f.graph}/edges`, body: (f) => ({ sourceId: f.node, targetId: f.node2, type: 'writes' }), expect: WRITE },
+  { method: 'PATCH', route: '/flow/edges/:eid', path: (f) => `/flow/edges/${f.edge}`, body: () => ({ label: 'L' }), expect: WRITE },
+  { method: 'DELETE', route: '/flow/edges/:eid', path: (f) => `/flow/edges/${f.edge}`, expect: { viewer: 403, member: 204 } },
+  { method: 'PUT', route: '/flow/graphs/:gid/layout', path: (f) => `/flow/graphs/${f.graph}/layout`, body: (f) => ({ positions: [{ nodeId: f.node, x: 1, y: 2 }] }), expect: WRITE },
+  { method: 'POST', route: '/flow/graphs/:gid/batch', path: (f) => `/flow/graphs/${f.graph}/batch`, body: () => ({ ops: [{ op: 'create_node', node: { name: 'N', type: 'process' } }] }), expect: WRITE },
 
   // ── Notebook-scoped (private: the member can't see the owner's private notebook → 404) ──
   { method: 'PATCH', route: '/notebooks/:id', path: (f) => `/notebooks/${f.nb}`, body: () => ({ name: 'Renamed' }), expect: inPrivate(WRITE) },
@@ -520,12 +557,12 @@ test('authz: nothing is mounted outside the audited /api router except uploads, 
   // OAuth server (register, authorize, token, revoke): only a code the user approved through /api yields a token
   // (tests/oauth.test.ts). /mcp takes only OAuth access tokens, refuses unverified users and checks every tool
   // through server/access.ts (tests/mcp.test.ts). /s/<token> serves only a page whose share link is live and whose
-  // link creator can still open it, read-only and with no scripts (tests/page-links.test.ts). redirectOldHosts only 301s page loads on REDIRECT_HOSTS (tests/redirect-hosts.test.ts).
+  // link creator can still open it, read-only and with no scripts (tests/page-links.test.ts). redirectOldHosts only 301s page loads on REDIRECT_HOSTS (tests/redirect-hosts.test.ts); flowHostRedirect only 302s page loads on FLOW_HOST to PUBLIC_URL/flow (tests/flow.test.ts).
   const { createServer } = await import('../server/app.ts');
   const { app: express, server } = createServer({ serveWeb: false });
   try {
     const names = (express as unknown as { router: { stack: { name: string }[] } }).router.stack.map((l) => l.name);
-    assert.deepEqual(names, ['securityHeaders', 'redirectOldHosts', 'requestLog', '<anonymous>', 'router', 'router', 'requestLog', 'router', 'errorHandler', 'serveUploads', 'requestLog', 'router', 'requestLog', 'router']);
+    assert.deepEqual(names, ['securityHeaders', 'redirectOldHosts', 'flowHostRedirect', 'requestLog', '<anonymous>', 'router', 'router', 'requestLog', 'router', 'errorHandler', 'serveUploads', 'requestLog', 'router', 'requestLog', 'router']);
   } finally {
     server.close();
   }

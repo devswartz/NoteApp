@@ -1,0 +1,187 @@
+// Notivelo Flow: the /flow/* routes. Loaded lazily (src/App.tsx) so React Flow and elkjs stay out of the notes bundle.
+import { useEffect, useRef, useState } from 'react';
+import { Link, Navigate, Route, Routes, useNavigate, useParams } from 'react-router-dom';
+import { ChevronLeft, LayoutGrid, Maximize2, Network, Pencil, Plus, Spline } from 'lucide-react';
+import { selectWorkspace, useStore } from '../store.ts';
+import { platform } from '../platform/index.ts';
+import { Button, EmptyState, IconButton, Skeleton } from '../components/ui.tsx';
+import { DialogHost, promptDialog } from '../components/shell/dialogs.tsx';
+import { APP_NAME } from '../../shared/config.ts';
+import { freeSpot } from './layout.ts';
+import { GraphList } from './GraphList.tsx';
+import { GraphCanvas, useCanEdit, type CanvasApi } from './GraphCanvas.tsx';
+import { SidePanel } from './SidePanel.tsx';
+import { FilterBar } from './FilterBar.tsx';
+import { RelationshipDialog } from './RelationshipDialog.tsx';
+import { useFlowEvents, useFlowPoll } from './events.ts';
+import { addNode, closeGraph, openGraph, renameGraph, runAutoLayout, select, useFlow } from './store.ts';
+import './flow.css';
+
+export default function FlowApp() {
+  useFlowEvents();
+  useFlowPoll();
+  const wsId = useStore((s) => s.wsId);
+  const workspaces = useStore((s) => s.workspaces);
+  // Flow follows the app's current workspace; with none picked yet, the last one used (or the first).
+  useEffect(() => {
+    if (wsId || !workspaces.length) return;
+    const last = platform.kv.get('noteapp.lastWs');
+    void selectWorkspace((workspaces.find((w) => w.id === last) ?? workspaces[0]!).id);
+  }, [wsId, workspaces]);
+  return (
+    <div className="flow-app">
+      <header className="flow-top">
+        <Link to="/" className="flow-brand" aria-label={`${APP_NAME} home`}>
+          <img src="/icon.svg" alt="" width={22} height={22} />
+          <span>{APP_NAME}</span>
+          <b>Flow</b>
+        </Link>
+        <div className="flow-top-right">
+          {workspaces.length > 1 && (
+            <select
+              className="input input-sm flow-ws"
+              aria-label="Workspace"
+              value={wsId ?? ''}
+              onChange={(e) => void selectWorkspace(e.target.value)}
+            >
+              {workspaces.map((w) => (
+                <option key={w.id} value={w.id}>
+                  {w.name}
+                </option>
+              ))}
+            </select>
+          )}
+          <Link to="/" className="btn-ghost flow-back">
+            <ChevronLeft size={15} /> Notes
+          </Link>
+        </div>
+      </header>
+      <main className="flow-main">
+        <Routes>
+          <Route index element={<GraphList />} />
+          <Route path="g/:graphId" element={<GraphView />} />
+          <Route path="*" element={<Navigate to="/flow" replace />} />
+        </Routes>
+      </main>
+      <DialogHost />
+    </div>
+  );
+}
+
+function GraphView() {
+  const { graphId = '' } = useParams();
+  const nav = useNavigate();
+  const full = useFlow((s) => s.full);
+  const loading = useFlow((s) => s.loading);
+  const gone = useFlow((s) => s.gone);
+  const error = useFlow((s) => s.error);
+  const hasSelection = useFlow((s) => !!s.selection);
+  const canEdit = useCanEdit();
+  const canvas = useRef<CanvasApi | null>(null);
+  const [relOpen, setRelOpen] = useState<{ sourceId?: string } | null>(null);
+
+  useEffect(() => {
+    void openGraph(graphId);
+    return closeGraph;
+  }, [graphId]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !(e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement)) select(null);
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  if (gone)
+    return (
+      <EmptyState
+        icon={<Network size={22} />}
+        title="This graph isn’t available"
+        description="It was deleted, or you don’t have access to it."
+        action={<Button onClick={() => nav('/flow')}>Back to graphs</Button>}
+      />
+    );
+  if (!full)
+    return error ? (
+      <EmptyState title="Couldn’t load this graph" description={error} action={<Button onClick={() => void openGraph(graphId)}>Try again</Button>} />
+    ) : (
+      <div className="flow-loading" aria-busy={loading}>
+        <Skeleton width={240} height={22} />
+      </div>
+    );
+
+  const addNew = async () => {
+    const name = await promptDialog({ title: 'New node', label: 'Name', placeholder: 'e.g. Billing service', confirmLabel: 'Add node' });
+    if (!name) return;
+    const at = freeSpot(canvas.current?.centre() ?? { x: 0, y: 0 }, useFlow.getState().positions);
+    await addNode({ name, type: 'service' }, at);
+  };
+
+  return (
+    <div className="flow-graph">
+      <div className="flow-bar">
+        <IconButton label="All graphs" size="sm" onClick={() => nav('/flow')}>
+          <ChevronLeft size={17} />
+        </IconButton>
+        <h1 className="flow-title" data-testid="flow-title">
+          {full.graph.name}
+        </h1>
+        {canEdit && (
+          <IconButton
+            label="Rename graph"
+            size="sm"
+            onClick={async () => {
+              const name = await promptDialog({ title: 'Rename graph', label: 'Name', initial: full.graph.name, confirmLabel: 'Rename' });
+              if (name) void renameGraph(full.graph, name);
+            }}
+          >
+            <Pencil size={14} />
+          </IconButton>
+        )}
+        <span className="flow-count">
+          {full.nodes.length} nodes · {full.edges.length} relationships
+        </span>
+        <div className="flow-bar-actions">
+          {canEdit && (
+            <>
+              <Button size="sm" icon={<Plus size={15} />} onClick={() => void addNew()}>
+                Add node
+              </Button>
+              <Button size="sm" icon={<Spline size={15} />} disabled={full.nodes.length < 1} onClick={() => setRelOpen({})}>
+                Add relationship
+              </Button>
+            </>
+          )}
+          <Button size="sm" icon={<LayoutGrid size={15} />} disabled={!full.nodes.length} onClick={() => void runAutoLayout()}>
+            Auto layout
+          </Button>
+          <IconButton label="Fit to screen" size="sm" onClick={() => canvas.current?.fit()}>
+            <Maximize2 size={15} />
+          </IconButton>
+        </div>
+      </div>
+      <FilterBar />
+      <div className={`flow-stage ${hasSelection ? 'has-panel' : ''}`}>
+        {full.nodes.length === 0 && (
+          <div className="flow-empty">
+            <EmptyState
+              icon={<Network size={22} />}
+              title="An empty map"
+              description="Add the first node, or ask your AI assistant to build this graph from your notes."
+              action={
+                canEdit && (
+                  <Button variant="primary" icon={<Plus size={16} />} onClick={() => void addNew()}>
+                    Add node
+                  </Button>
+                )
+              }
+            />
+          </div>
+        )}
+        <GraphCanvas apiRef={canvas} canEdit={canEdit} />
+        <SidePanel canEdit={canEdit} onAddRelationship={(sourceId) => setRelOpen({ sourceId })} />
+      </div>
+      <RelationshipDialog open={!!relOpen} sourceId={relOpen?.sourceId} onClose={() => setRelOpen(null)} />
+    </div>
+  );
+}

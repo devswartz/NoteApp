@@ -15,6 +15,7 @@ import { trashRoutes } from './trash.ts';
 import { lockRoutes } from './locks.ts';
 import { taskRoutes } from './tasks.ts';
 import { teamRoutes } from './teams.ts';
+import { flowRoutes } from './flow.ts';
 import { searchRoutes } from './search.ts';
 import { fileRoutes } from './files.ts';
 import { publicReminderRoutes, reminderRoutes } from './reminders.ts';
@@ -63,6 +64,7 @@ api.use(lockRoutes); // locked pages: password, unlock/relock, lock a page (serv
 api.use(trashRoutes);
 api.use(taskRoutes);
 api.use(teamRoutes); // tags, teams, saved task views
+api.use(flowRoutes); // Notivelo Flow: architecture graphs (server/flow/service.ts, docs/flow/DESIGN.md)
 api.use(searchRoutes);
 api.use(fileRoutes);
 api.use(reminderRoutes);

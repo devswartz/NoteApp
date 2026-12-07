@@ -1,0 +1,113 @@
+name: Flow CI
+
+# Notivelo Flow's working branch (docs/flow/DESIGN.md). ci.yml runs only on pull requests, main and tags, and its
+# publish job runs on any push, so feat/flow gets this separate workflow instead: the same checks as ci.yml's
+# `check` job, and NOTHING is published or deployed (no packages/deploy permissions, no publish/verify jobs).
+on:
+  push:
+    branches: [feat/flow]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: flow-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # Copied from ci.yml's `check` job: install, typecheck, unit/integration tests, build.
+  check:
+    name: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+
+      - run: npm run typecheck
+
+      - run: npm test
+
+      - run: npm run build
+
+  # ---------------------------------------------------------------------------
+  # E2E / screenshots: the Flow Playwright spec (tests/e2e/62-flow.spec.ts) against the production build, seeded
+  # with the demo graph (scripts/flow-seed.ts). Its screenshots are uploaded as the `flow-screenshots` artifact.
+  # Same Chromium steps as ci.yml's `e2e-shards`.
+  # ---------------------------------------------------------------------------
+  e2e-flow:
+    name: e2e-flow
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci --no-audit --no-fund
+
+      - name: Playwright version
+        id: pw
+        run: echo "version=$(npx playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright browser
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.pw.outputs.version }}-chromium
+
+      - name: Install Chromium (browser only)
+        timeout-minutes: 10
+        run: |
+          for attempt in 1 2 3; do
+            if timeout 180 npx playwright install chromium; then exit 0; fi
+            echo "::warning::Chromium download attempt $attempt failed or timed out; retrying"
+            sleep 5
+          done
+          exit 1
+
+      - name: Check Chromium launches (install system packages only if needed)
+        timeout-minutes: 12
+        run: |
+          probe='require("@playwright/test").chromium.launch().then(b => b.close())'
+          if node -e "$probe"; then exit 0; fi
+          echo "::warning::Chromium needs system packages on this runner; installing them"
+          for attempt in 1 2; do
+            if timeout 300 npx playwright install-deps chromium; then node -e "$probe" && exit 0; fi
+            echo "::warning::install-deps attempt $attempt failed or timed out"
+          done
+          exit 1
+
+      - name: Flow e2e
+        run: npx playwright test tests/e2e/62-flow.spec.ts --project=chromium
+        env:
+          FLOW_SHOTS_DIR: ${{ github.workspace }}/flow-screenshots
+
+      - name: Upload screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flow-screenshots
+          path: flow-screenshots/
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Upload Playwright report
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-flow
+          path: |
+            playwright-report/
+            test-results/
+          retention-days: 7
