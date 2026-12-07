@@ -7,12 +7,12 @@
 
 -- ── Schema ──
 
--- Who may open a notebook. principal_kind 'user' → users.id, 'group' → teams.id (covers its subteams' members),
+-- Who may open a notebook. principal_kind 'user' → users.id, 'team' → teams.id (covers its subteams' members),
 -- 'workspace' → workspaces.id (everyone in the notebook's workspace; only made by old clients' "Share with
 -- workspace" or explicitly). No foreign key on principal_id (it points at three tables): triggers below clean up.
 CREATE TABLE IF NOT EXISTS notebook_grants (
   notebook_id TEXT NOT NULL REFERENCES notebooks(id) ON DELETE CASCADE,
-  principal_kind TEXT NOT NULL CHECK (principal_kind IN ('user','group','workspace')),
+  principal_kind TEXT NOT NULL CHECK (principal_kind IN ('user','team','workspace')),
   principal_id TEXT NOT NULL,
   role TEXT NOT NULL CHECK (role IN ('view','edit','manage')),
   created_by TEXT,
@@ -21,8 +21,8 @@ CREATE TABLE IF NOT EXISTS notebook_grants (
 );
 CREATE INDEX IF NOT EXISTS notebook_grants_principal ON notebook_grants(principal_kind, principal_id);
 
--- Who sees a standalone task (no page): the workspace, a group (tasks.team_id), or creator + assignee only.
-ALTER TABLE tasks ADD COLUMN audience TEXT NOT NULL DEFAULT 'workspace' CHECK (audience IN ('workspace','group','private'));
+-- Who sees a standalone task (no page): the workspace, its team (tasks.team_id), or creator + assignee only.
+ALTER TABLE tasks ADD COLUMN audience TEXT NOT NULL DEFAULT 'workspace' CHECK (audience IN ('workspace','team','private'));
 -- Invites that also hand out groups and notebooks on accept (JSON; used from phase 2).
 ALTER TABLE workspace_invites ADD COLUMN grants TEXT;
 -- Where new standalone tasks and notebooks land when the client doesn't say (used from phase 2).
@@ -43,7 +43,7 @@ CREATE TRIGGER IF NOT EXISTS users_drop_grants AFTER DELETE ON users BEGIN
   DELETE FROM notebook_grants WHERE principal_kind = 'user' AND principal_id = OLD.id;
 END;
 CREATE TRIGGER IF NOT EXISTS teams_drop_grants AFTER DELETE ON teams BEGIN
-  DELETE FROM notebook_grants WHERE principal_kind = 'group' AND principal_id = OLD.id;
+  DELETE FROM notebook_grants WHERE principal_kind = 'team' AND principal_id = OLD.id;
 END;
 
 -- Code from before this migration only knows private_owner_only. Keep audience in step with it:

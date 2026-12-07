@@ -10,7 +10,7 @@
 import { db, now } from './db.ts';
 import type { GrantRole } from './access.ts';
 
-export type PrincipalKind = 'user' | 'group' | 'workspace';
+export type PrincipalKind = 'user' | 'team' | 'workspace';
 
 export interface GrantRow {
   principalKind: PrincipalKind;
@@ -54,7 +54,7 @@ export function shareWithWorkspace(notebookId: string, by: string) {
 
 /**
  * Old clients' "Make private": as before migration 029, only the creator and the people on its "shared with" list
- * (notebook_shares) keep it. Workspace and group grants go, and so do the personal grants migration 029 gave every
+ * (notebook_shares) keep it. Workspace and team grants go, and so do the personal grants migration 029 gave every
  * member of a shared notebook. The creator keeps (or gets back) Manage.
  */
 export function makePrivate(notebookId: string) {

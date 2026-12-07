@@ -48,7 +48,7 @@ export function requireRole(workspaceId: string, userId: string, min: Role): Rol
 }
 
 // ── Notebook grants (migration 029, docs/design/unified-workspaces-server-notes.md) ──
-// A notebook is open to whoever holds a grant on it: to them ('user'), to a group they are in ('group', a team;
+// A notebook is open to whoever holds a grant on it: to them ('user'), to a team they are in ('team';
 // a grant to a team also covers its subteams' members) or to the whole workspace ('workspace'). The effective role
 // is the highest matching grant, capped by the workspace role (a viewer stays view-only). Workspace membership is
 // still required on top (callers check it, as before); no workspace role opens a notebook by itself.
@@ -66,7 +66,7 @@ export const MY_GROUPS_SQL = (ws: string) =>
 const GRANT_MATCHES = (g: string, ws: string) =>
   `((${g}.principal_kind = 'user' AND ${g}.principal_id = @userId)
     OR (${g}.principal_kind = 'workspace' AND ${g}.principal_id = ${ws})
-    OR (${g}.principal_kind = 'group' AND ${g}.principal_id IN ${MY_GROUPS_SQL(ws)}))`;
+    OR (${g}.principal_kind = 'team' AND ${g}.principal_id IN ${MY_GROUPS_SQL(ws)}))`;
 
 /**
  * SQL expression: @userId's best grant on notebook `n` as a rank (1 view, 2 edit, 3 manage), NULL for none. Not capped
@@ -358,7 +358,7 @@ export function mustAccess<T extends Access | null>(a: T, edit = false): NonNull
 /**
  * SQL predicate for tasks visible to @userId, given alias `t`.
  * A task on a page is visible to the members who can open its notebook (grants, migration 029). A standalone task
- * is visible to its audience (tasks.audience, migration 029): the workspace, a group (its team, subteams included),
+ * is visible to its audience (tasks.audience, migration 029): the workspace, its team ('team', subteams included),
  * or nobody else ('private', which is what private_owner_only, migration 010, became). The assignee and creator can
  * always see it. Someone with a page share (migration
  * 013) also sees the tasks that live on that page, member or not, except
@@ -368,7 +368,7 @@ export function mustAccess<T extends Access | null>(a: T, edit = false): NonNull
 export const TASK_VISIBLE = `((
   (EXISTS (SELECT 1 FROM workspace_members wm WHERE wm.workspace_id = t.workspace_id AND wm.user_id = @userId)
   AND (
-    (t.page_id IS NULL AND (t.audience = 'workspace' OR (t.audience = 'group' AND t.team_id IN ${MY_GROUPS_SQL('t.workspace_id')})))
+    (t.page_id IS NULL AND (t.audience = 'workspace' OR (t.audience = 'team' AND t.team_id IN ${MY_GROUPS_SQL('t.workspace_id')})))
     OR t.assignee_id = @userId
     OR t.created_by = @userId
     OR EXISTS (

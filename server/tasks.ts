@@ -126,7 +126,7 @@ function validate(p: TaskPatch, workspaceId: string) {
     if (typeof p.teamId !== 'string' || !db.prepare('SELECT 1 FROM teams WHERE id = ? AND workspace_id = ?').get(p.teamId, workspaceId))
       throw new HttpError(400, 'Invalid team');
   }
-  if (p.audience !== undefined && !['workspace', 'group', 'private'].includes(p.audience as string)) throw new HttpError(400, 'Invalid audience');
+  if (p.audience !== undefined && !['workspace', 'team', 'private'].includes(p.audience as string)) throw new HttpError(400, 'Invalid audience');
   if (p.tagIds !== undefined && (!Array.isArray(p.tagIds) || p.tagIds.length > 50 || p.tagIds.some((x) => typeof x !== 'string')))
     throw new HttpError(400, 'Invalid tags');
 }
@@ -279,9 +279,9 @@ export function createTask(userId: string, workspaceId: string, input: TaskPatch
     if (parentId) {
       const parent = getTask(parentId)!;
       audience = parent.audience ?? 'workspace';
-      if (audience === 'group' && !teamId) teamId = parent.teamId;
-    } else audience = input.audience ?? (teamId ? 'group' : 'private');
-    if (audience === 'group' && !teamId) throw new HttpError(400, 'Pick a team for a task only that team can see');
+      if (audience === 'team' && !teamId) teamId = parent.teamId;
+    } else audience = input.audience ?? (teamId ? 'team' : 'private');
+    if (audience === 'team' && !teamId) throw new HttpError(400, 'Pick a team for a task only that team can see');
   }
   const id = input.id ?? newId();
   const ts = now();
@@ -402,7 +402,7 @@ export function updateTask(userId: string, id: string, input: TaskPatch): Task {
     // Who sees a standalone task: its creator decides (or a workspace admin).
     if (pageAfter) throw new HttpError(400, 'A task on a page is seen by whoever can open the page');
     if (task.createdBy !== userId && !atLeast(roleIn(task.workspaceId, userId), 'admin')) throw new HttpError(403, 'Only the task’s creator can change who sees it');
-    if (patch.audience === 'group' && !(patch.teamId !== undefined ? patch.teamId : task.teamId)) throw new HttpError(400, 'Pick a team for a task only that team can see');
+    if (patch.audience === 'team' && !(patch.teamId !== undefined ? patch.teamId : task.teamId)) throw new HttpError(400, 'Pick a team for a task only that team can see');
   }
   if (patch.assigneeId !== undefined) checkAssignee(patch.assigneeId, task.workspaceId, pageAfter ?? null, member);
 

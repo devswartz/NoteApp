@@ -95,7 +95,7 @@ test('a grant to a team covers its members and its subteams’ members, and nobo
   await app.call('PUT', `/teams/${team}/members`, owner.token, { userIds: [member.user.id] });
   await app.call('PUT', `/teams/${sub}/members`, owner.token, { userIds: [other.user.id] });
   const f = await notebook(ws, owner, 'private');
-  grants.putGrant(f.nb, 'group', team, 'edit', owner.user.id);
+  grants.putGrant(f.nb, 'team', team, 'edit', owner.user.id);
   assert.equal(await status('GET', `/pages/${f.page}`, member), 200);
   assert.equal(await status('GET', `/pages/${f.page}`, other), 200, 'subteam member');
   assert.equal(await status('POST', `/notebooks/${f.nb}/sections`, other, { name: 'S' }), 200);
@@ -103,14 +103,14 @@ test('a grant to a team covers its members and its subteams’ members, and nobo
   assert.equal(await status('GET', `/pages/${f.page}`, outsider), 404);
   // A grant to the subteam doesn't reach the parent team's members.
   const g = await notebook(ws, owner, 'private');
-  grants.putGrant(g.nb, 'group', sub, 'view', owner.user.id);
+  grants.putGrant(g.nb, 'team', sub, 'view', owner.user.id);
   assert.equal(await status('GET', `/pages/${g.page}`, other), 200);
   assert.equal(await status('GET', `/pages/${g.page}`, member), 404);
   // Off the team: access goes; team deleted: its grants go.
   await app.call('PUT', `/teams/${sub}/members`, owner.token, { userIds: [] });
   assert.equal(await status('GET', `/pages/${f.page}`, other), 404);
   await app.call('DELETE', `/teams/${team}`, owner.token);
-  assert.equal(grants.grantsOf(f.nb).filter((x) => x.principalKind === 'group').length, 0);
+  assert.equal(grants.grantsOf(f.nb).filter((x) => x.principalKind === 'team').length, 0);
   assert.equal(await status('GET', `/pages/${f.page}`, member), 404);
 });
 
@@ -192,12 +192,12 @@ test('standalone tasks: creator and assignee only by default; a team widens it; 
   const team = (await app.call('POST', `/workspaces/${ws}/teams`, owner.token, { name: 'Shop' })).data.id as string;
   await app.call('PUT', `/teams/${team}/members`, owner.token, { userIds: [admin.user.id] });
   const tt = (await app.call('POST', `/workspaces/${ws}/tasks`, member.token, { title: 'Team task', teamId: team })).data;
-  assert.equal(tt.audience, 'group', 'a task given a team goes to that team');
+  assert.equal(tt.audience, 'team', 'a task given a team goes to that team');
   assert.equal(await sees(admin, tt.id), true);
   assert.equal(await sees(owner, tt.id), false);
 
   assert.equal(await status('PATCH', `/tasks/${t.id}`, other, { audience: 'workspace' }), 403, 'the assignee can’t widen it');
-  assert.equal(await status('PATCH', `/tasks/${t.id}`, member, { audience: 'group' }), 400, 'group needs a team');
+  assert.equal(await status('PATCH', `/tasks/${t.id}`, member, { audience: 'team' }), 400, 'group needs a team');
   assert.equal(await status('PATCH', `/tasks/${t.id}`, member, { audience: 'workspace' }), 200);
   assert.equal(await sees(owner, t.id), true);
   assert.equal(await sees(viewer, t.id), true);
