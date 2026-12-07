@@ -643,22 +643,27 @@ struct BoxTextRenderer {
     private func taskRow(title: String, done: Bool, due: String?, decor d: TaskDecor?, width: CGFloat) -> (image: PlatformImage, titleWidth: CGFloat, chips: [BoxTaskChip]) {
         let p = palette
         let rowHeight: CGFloat = 34
-        let chipFont = WebType.ui(11.5, 500)
+        let phone = Self.phoneChips
+        // Phones draw the chips a little larger (28 pt, not 22) so they are easier to hit; Mac and iPad stay as the web.
+        let k: CGFloat = phone ? 28.0 / 22.0 : 1
+        let ch: CGFloat = 22 * k
+        let icon: CGFloat = 13 * k
+        let chipFont = WebType.ui(phone ? 12.5 : 11.5, 500)
         // Meta chips, right to left: open, Add checklist, assignee, due, priority, checklist count.
         var items: [(width: CGFloat, kind: BoxTaskChip.Kind, draw: (CGFloat) -> Void)] = []
-        let chipY: CGFloat = 6
+        let chipY: CGFloat = (rowHeight - ch) / 2
+        let iconY: CGFloat = chipY + 4.5 * k
         func chip(_ w: CGFloat, _ x: CGFloat) {
             p.bgHover.setFill()
-            PlatformPath(roundedRect: CGRect(x: x, y: chipY, width: w, height: 22), cornerRadius: 6).fill()
+            PlatformPath(roundedRect: CGRect(x: x, y: chipY, width: w, height: ch), cornerRadius: 6).fill()
         }
-        items.append((24, .open, { x in PlatformImage.lucide("maximize-2", size: 13, color: p.text2)?.paint(at: CGPoint(x: x + 5.5, y: chipY + 4.5)) }))
-        let phone = Self.phoneChips
+        items.append((24 * k, .open, { x in PlatformImage.lucide("maximize-2", size: icon, color: p.text2)?.paint(at: CGPoint(x: x + 5.5 * k, y: iconY)) }))
         let add = NSAttributedString(string: phone ? "" : "Add checklist", attributes: [.font: chipFont, .foregroundColor: p.text2])
         let addTextWidth: CGFloat = add.size().width
-        let addW: CGFloat = 25 + addTextWidth
+        let addW: CGFloat = 25 * k + addTextWidth
         items.append((addW, .addChecklist, { x in
-            PlatformImage.lucide("list-plus", size: 13, color: p.text2)?.paint(at: CGPoint(x: x + 4, y: chipY + 4.5))
-            add.draw(at: CGPoint(x: x + 21, y: chipY + (22 - chipFont.lineHeight) / 2))
+            PlatformImage.lucide("list-plus", size: icon, color: p.text2)?.paint(at: CGPoint(x: x + 4 * k, y: iconY))
+            add.draw(at: CGPoint(x: x + 21, y: chipY + (ch - chipFont.lineHeight) / 2))
         }))
         if phone {
             // no assignee on phones
@@ -681,31 +686,31 @@ struct BoxTextRenderer {
         }
         let dueText = Due.words(due).map { NSAttributedString(string: $0, attributes: [.font: chipFont, .foregroundColor: Due.tone(due, p)]) }
         let dueTextWidth: CGFloat = dueText?.size().width ?? 0
-        let dueW: CGFloat = dueText == nil ? 26 : 31 + dueTextWidth
+        let dueW: CGFloat = dueText == nil ? 26 * k : 31 * k + dueTextWidth
         items.append((dueW, .due, { x in
             chip(dueW, x)
             let tone = dueText == nil ? p.text2 : Due.tone(due, p)
-            PlatformImage.lucide("calendar-days", size: 13, color: tone)?.paint(at: CGPoint(x: x + (dueText == nil ? 6.5 : 7), y: chipY + 4.5))
-            dueText?.draw(at: CGPoint(x: x + 24, y: chipY + (22 - chipFont.lineHeight) / 2))
+            PlatformImage.lucide("calendar-days", size: icon, color: tone)?.paint(at: CGPoint(x: x + (dueText == nil ? 6.5 : 7) * k, y: iconY))
+            dueText?.draw(at: CGPoint(x: x + 24 * k, y: chipY + (ch - chipFont.lineHeight) / 2))
         }))
         let priority = d?.priority ?? 4
-        if !phone || priority < 4 { items.append((26, .priority, { x in
-            chip(26, x)
+        if !phone || priority < 4 { items.append((26 * k, .priority, { x in
+            chip(26 * k, x)
             if priority < 4 {
-                PlatformImage.lucide("flag-filled", size: 13, color: priorityColor(priority, p))?.paint(at: CGPoint(x: x + 6.5, y: chipY + 4.5))
+                PlatformImage.lucide("flag-filled", size: icon, color: priorityColor(priority, p))?.paint(at: CGPoint(x: x + 6.5 * k, y: iconY))
             } else {
-                PlatformImage.lucide("flag", size: 13, color: p.text2)?.paint(at: CGPoint(x: x + 6.5, y: chipY + 4.5))
+                PlatformImage.lucide("flag", size: icon, color: p.text2)?.paint(at: CGPoint(x: x + 6.5 * k, y: iconY))
             }
         })) }
         if let list = d?.checklist {
             let complete = list.done >= list.total
             let t = NSAttributedString(string: "\(list.done)/\(list.total)", attributes: [.font: chipFont, .foregroundColor: complete ? p.success : p.text2])
             let tWidth: CGFloat = t.size().width
-            let w: CGFloat = 30 + tWidth
+            let w: CGFloat = 30 * k + tWidth
             items.append((w, .checklist, { x in
                 chip(w, x)
-                PlatformImage.lucide("square-check", size: 12, color: complete ? p.success : p.text2)?.paint(at: CGPoint(x: x + 7, y: chipY + 5))
-                t.draw(at: CGPoint(x: x + 23, y: chipY + (22 - chipFont.lineHeight) / 2))
+                PlatformImage.lucide("square-check", size: 12 * k, color: complete ? p.success : p.text2)?.paint(at: CGPoint(x: x + 7 * k, y: chipY + 5 * k))
+                t.draw(at: CGPoint(x: x + 23 * k, y: chipY + (ch - chipFont.lineHeight) / 2))
             }))
         }
         var metaWidth: CGFloat = CGFloat(items.count - 1) * 4

@@ -1436,6 +1436,8 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         if g === singleTap || g === doubleTap, toolbar.covers(g.location(in: self)) { return false }
         if g === singleTap || g === doubleTap, linkEditor.covers(g.location(in: self)) { return false }
         if g === singleTap || g === doubleTap, menu.covers(g.location(in: self)) { return false }
+        // A task chip in the edited box is the page's tap, not the text's: BoxTextView passes those touches through (its hitTest).
+        if g === singleTap, let box = editing, box.taskChip(at: g.location(in: box)) != nil { return true }
         if g === singleTap || g === doubleTap, let box = editing, box.bounds.contains(g.location(in: box)) { return false }
         // A double tap on an image opens it (the box's own recognizer); it doesn't zoom the page.
         if g === doubleTap, let hit = box(at: g.location(in: surface)), hit.mediaItem(at: g.location(in: hit))?.kind == .image { return false }
