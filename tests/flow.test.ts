@@ -341,3 +341,22 @@ test('demo seed: "Notivelo architecture" grouped Interfaces → Core → Data, v
   // Viewers see it in the list.
   assert.ok(((await app.call('GET', `/workspaces/${owner.wsId}/flow/graphs`, viewer.token)).data as FlowGraph[]).some((g) => g.id === f.graph.id && g.nodeCount === f.nodes.length));
 });
+
+test('grid setting is saved per graph with the layout (bumps layoutVersion only), resize style survives a move', async () => {
+  const g = (await newGraph()).id;
+  const a = await node(g, { name: 'A', type: 'service' });
+  const f0 = await full(g);
+  assert.equal(f0.snapToGrid, false);
+  assert.equal(f0.gridSize, 16);
+  const r = await app.call('PUT', `/flow/graphs/${g}/groups`, owner.token, { snapToGrid: true, gridSize: 24 });
+  assert.equal(r.status, 200);
+  const f1 = await full(g);
+  assert.equal(f1.snapToGrid, true);
+  assert.equal(f1.gridSize, 24);
+  assert.equal(f1.graph.version, f0.graph.version);
+  assert.equal(f1.graph.layoutVersion, f0.graph.layoutVersion + 1);
+  assert.equal((await app.call('PUT', `/flow/graphs/${g}/groups`, owner.token, { gridSize: 12 })).status, 400);
+  await app.call('PUT', `/flow/graphs/${g}/layout`, owner.token, { positions: [{ nodeId: a.id, x: 0, y: 0, style: { w: 300, h: 100 } }] });
+  await app.call('PUT', `/flow/graphs/${g}/groups`, owner.token, { positions: [{ nodeId: a.id, x: 48, y: 48 }] });
+  assert.deepEqual((await full(g)).layout[0]!.style, { w: 300, h: 100 });
+});

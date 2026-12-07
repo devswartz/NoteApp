@@ -22,6 +22,7 @@ import {
   FLOW_STATUSES,
   FLOW_GROUP_DIRECTIONS,
   type FlowGroup,
+  type FlowGridSize,
   type FlowGroupDirection,
   type FlowGroupsResult,
   type FlowBatchResult,
@@ -410,6 +411,7 @@ export function getGraph(userId: string, graphId: string): FlowGraphFull {
     ),
     groups: groupsOf(graphId),
     groupDirection: directionOf(graphId),
+    ...gridOf(graphId),
   }));
   return read();
 }
@@ -787,11 +789,12 @@ export function saveLayout(userId: string, graphId: string, input: unknown): { l
     const inGraph = db.prepare('SELECT 1 FROM flow_nodes WHERE id = ? AND graph_id = ?');
     const upsert = db.prepare(
       `INSERT INTO flow_layout (graph_id, node_id, x, y, style) VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT (graph_id, node_id) DO UPDATE SET x = excluded.x, y = excluded.y, style = excluded.style`,
+       ON CONFLICT (graph_id, node_id) DO UPDATE SET x = excluded.x, y = excluded.y, style = COALESCE(?, style)`,
     );
     for (const p of data.positions) {
       if (!inGraph.get(p.nodeId, graphId)) throw new HttpError(400, `Node ${p.nodeId} is not in this graph`);
-      upsert.run(graphId, p.nodeId, p.x, p.y, JSON.stringify(p.style ?? {}));
+      const style = p.style === undefined ? null : JSON.stringify(p.style);
+      upsert.run(graphId, p.nodeId, p.x, p.y, style ?? '{}', style);
     }
     const del = db.prepare('DELETE FROM flow_layout WHERE graph_id = ? AND node_id = ?');
     for (const id of data.remove ?? []) del.run(graphId, id);
@@ -822,6 +825,8 @@ const groupsZ = z
       .max(FLOW_LIMITS.groups, `at most ${FLOW_LIMITS.groups} groups`)
       .optional(),
     direction: z.enum(FLOW_GROUP_DIRECTIONS as [FlowGroupDirection, ...FlowGroupDirection[]]).optional(),
+    snapToGrid: z.boolean().optional(),
+    gridSize: z.union([z.literal(8), z.literal(16), z.literal(24), z.literal(32)]).optional(),
     positions: z.array(z.object({ nodeId: nodeIdZ, x: coordZ, y: coordZ }).strict()).max(FLOW_LIMITS.nodesPerGraph).default([]),
     keepManualPositions: z.boolean().default(false),
     expectedVersion: z.number().int().optional(),
@@ -845,6 +850,10 @@ function groupsOf(graphId: string): FlowGroup[] {
 }
 const directionOf = (graphId: string) =>
   (db.prepare('SELECT group_direction FROM flow_graphs WHERE id = ?').get(graphId) as { group_direction: FlowGroupDirection }).group_direction;
+const gridOf = (graphId: string): { snapToGrid: boolean; gridSize: FlowGridSize } => {
+  const r = db.prepare('SELECT snap_to_grid, grid_size FROM flow_graphs WHERE id = ?').get(graphId) as { snap_to_grid: number; grid_size: number };
+  return { snapToGrid: !!r.snap_to_grid, gridSize: r.grid_size as FlowGridSize };
+};
 const sameGroups = (a: FlowGroup[], b: FlowGroup[]) => JSON.stringify(a) === JSON.stringify(b);
 
 /**
@@ -857,8 +866,8 @@ const sameGroups = (a: FlowGroup[], b: FlowGroup[]) => JSON.stringify(a) === JSO
 export function setGroups(userId: string, graphId: string, input: unknown): FlowGroupsResult {
   const ctx = graphAccess(graphId, userId, 'member');
   const data = parse(groupsZ, input);
-  if (data.groups === undefined && data.direction === undefined && !data.positions.length)
-    throw new HttpError(400, 'Give groups, direction and/or positions', 'invalid');
+  if (data.groups === undefined && data.direction === undefined && data.snapToGrid === undefined && data.gridSize === undefined && !data.positions.length)
+    throw new HttpError(400, 'Give groups, direction, snapToGrid, gridSize and/or positions', 'invalid');
   const changed = db.transaction(() => {
     checkExpected(graphId, data.expectedVersion);
     const ids = new Set((db.prepare('SELECT id FROM flow_nodes WHERE graph_id = ?').all(graphId) as { id: string }[]).map((n) => n.id));
@@ -924,6 +933,15 @@ export function setGroups(userId: string, graphId: string, input: unknown): Flow
     if (data.direction !== undefined && data.direction !== directionOf(graphId)) {
       db.prepare('UPDATE flow_graphs SET group_direction = ? WHERE id = ?').run(data.direction, graphId);
       layout = true;
+    }
+    if (data.snapToGrid !== undefined || data.gridSize !== undefined) {
+      const cur = db.prepare('SELECT snap_to_grid, grid_size FROM flow_graphs WHERE id = ?').get(graphId) as { snap_to_grid: number; grid_size: number };
+      const snap = data.snapToGrid === undefined ? cur.snap_to_grid : data.snapToGrid ? 1 : 0;
+      const size = data.gridSize ?? cur.grid_size;
+      if (snap !== cur.snap_to_grid || size !== cur.grid_size) {
+        db.prepare('UPDATE flow_graphs SET snap_to_grid = ?, grid_size = ? WHERE id = ?').run(snap, size, graphId);
+        layout = true;
+      }
     }
     const pinned = new Set<string>();
     const upsert = db.prepare(

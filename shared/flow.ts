@@ -18,7 +18,8 @@ export interface FlowEdge { id: string; graphId: string; sourceId: string; targe
 export interface FlowLayout { nodeId: string; x: number; y: number; style?: Record<string, unknown> }
 export interface FlowGraphFull { graph: FlowGraph; nodes: FlowNode[]; edges: FlowEdge[]; layout: FlowLayout[];
   /** Groups in reading order, each with its members in order (see FlowGroup). Empty groups are left out. */
-  groups: FlowGroup[]; groupDirection: FlowGroupDirection }
+  groups: FlowGroup[]; groupDirection: FlowGroupDirection;
+  /** Layout setting shared by everyone: snap dragged cards to a grid of `gridSize` px. */ snapToGrid: boolean; gridSize: FlowGridSize }
 export type FlowNodeInput = Partial<Omit<FlowNode, 'graphId'|'createdAt'|'updatedAt'>> & { name: string; type: FlowNodeType };
 export type FlowEdgeInput = Partial<Omit<FlowEdge, 'graphId'|'createdAt'|'updatedAt'>> & { sourceId: string; targetId: string; type: FlowEdgeType };
 export type FlowOp =
@@ -54,6 +55,10 @@ export interface FlowTraversal { nodes: (FlowNode & { depth: number })[]; edges:
 export interface FlowGroup { id: string; name: string; description: string; nodeIds: string[] }
 /** The way the groups read: left_to_right = groups are columns (members top to bottom); top_to_bottom = rows. */
 export type FlowGroupDirection = 'left_to_right' | 'top_to_bottom';
+/** Grid sizes the toolbar offers (px). */
+export type FlowGridSize = 8 | 16 | 24 | 32;
+export const FLOW_GRID_SIZES: readonly FlowGridSize[] = [8, 16, 24, 32];
+export const FLOW_GRID_DEFAULT: FlowGridSize = 16;
 export const FLOW_GROUP_DIRECTIONS: readonly FlowGroupDirection[] = ['left_to_right', 'top_to_bottom'];
 /**
  * PUT /flow/graphs/:gid/groups: set the groups. `groups` (when given) replaces them all, in order; an entry with an
@@ -62,7 +67,7 @@ export const FLOW_GROUP_DIRECTIONS: readonly FlowGroupDirection[] = ['left_to_ri
  * dragged for the grouped nodes are dropped so the client places the clusters.
  */
 export interface FlowGroupsInput { groups?: { id?: string; name?: string; description?: string; nodeIds: string[] }[];
-  direction?: FlowGroupDirection; positions?: { nodeId: string; x: number; y: number }[]; keepManualPositions?: boolean; expectedVersion?: number }
+  direction?: FlowGroupDirection; snapToGrid?: boolean; gridSize?: FlowGridSize; positions?: { nodeId: string; x: number; y: number }[]; keepManualPositions?: boolean; expectedVersion?: number }
 export interface FlowGroupsResult { version: number; layoutVersion: number; groups: FlowGroup[]; ungroupedNodeIds: string[] }
 /** PATCH /flow/groups/:id */
 export interface FlowGroupPatch { name?: string; description?: string; expectedVersion?: number }

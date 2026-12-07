@@ -22,7 +22,7 @@ import { GroupPort, type GroupPortNode } from './nodes/GroupPort.tsx';
 import { BundleEdge, type BundleEdgeType } from './edges/BundleEdge.tsx';
 import type { FlowEdge } from '../../shared/flow.ts';
 import { EDGE_COLOR, GROUP_COLORS, IN_COLOR, NODE_COLOR, OUT_COLOR } from './meta.ts';
-import { NODE_H, NODE_W } from './layout.ts';
+import { NODE_H, NODE_W, sizesOf } from './layout.ts';
 import { addEdge, dropNodes, select, useFlow, visibleIds } from './store.ts';
 import { flowGroupLabel } from '../../shared/flow.ts';
 
@@ -49,10 +49,13 @@ export function GraphCanvas({ apiRef, canEdit }: { apiRef: React.MutableRefObjec
 function Inner({ apiRef, canEdit }: { apiRef: React.MutableRefObject<CanvasApi | null>; canEdit: boolean }) {
   const full = useFlow((s) => s.full);
   const positions = useFlow((s) => s.positions);
+  const custom = useFlow((s) => s.custom);
   const selection = useFlow((s) => s.selection);
   const filters = useFlow((s) => s.filters);
   const fitTick = useFlow((s) => s.fitTick);
   const showAll = useFlow((s) => s.showAll);
+  const snap = useFlow((s) => !!s.full?.snapToGrid);
+  const grid = useFlow((s) => s.full?.gridSize ?? 16);
   // The relationship under the pointer shows its label in the overview.
   const [hoverEdge, setHoverEdge] = useState<string | null>(null);
   const resolved = useTheme((s) => s.resolved);
@@ -88,6 +91,7 @@ function Inner({ apiRef, canEdit }: { apiRef: React.MutableRefObject<CanvasApi |
     const nameById = new Map(full.nodes.map((n) => [n.id, n.name]));
     const parentOf = new Map(full.nodes.map((n) => [n.id, n.parentId]));
     const sel = selection;
+    const sizes = sizesOf(full.nodes, custom);
     const fgroups = full.groups ?? [];
     const rows = full.groupDirection === 'top_to_bottom';
     const groupOf = new Map<string, string>();
@@ -165,7 +169,7 @@ function Inner({ apiRef, canEdit }: { apiRef: React.MutableRefObject<CanvasApi |
       const xs = members.map((id) => positions[id]!.x);
       const ys = members.map((id) => positions[id]!.y);
       const x = Math.min(...xs);
-      bbox.set(g.id, { x0: x, y0: Math.min(...ys), x1: Math.max(...xs) + NODE_W, y1: Math.max(...ys) + NODE_H });
+      bbox.set(g.id, { x0: x, y0: Math.min(...ys), x1: Math.max(...members.map((id) => positions[id]!.x + sizes[id]!.w)), y1: Math.max(...members.map((id) => positions[id]!.y + sizes[id]!.h)) });
       labels.push({
         id: `glabel:${g.id || i}`,
         type: 'glabel',
@@ -179,7 +183,7 @@ function Inner({ apiRef, canEdit }: { apiRef: React.MutableRefObject<CanvasApi |
           name: g.name,
           fallback: flowGroupLabel({ name: '' }, i),
           color: colorOfGroup(g.id),
-          width: Math.max(...xs) + NODE_W - x - 8,
+          width: Math.max(...members.map((id) => positions[id]!.x + sizes[id]!.w)) - x - 8,
           canEdit: canEdit && !!g.id,
           dim: focusing && !members.some((id) => keep.has(id)),
         },
@@ -211,9 +215,11 @@ function Inner({ apiRef, canEdit }: { apiRef: React.MutableRefObject<CanvasApi |
         id: n.id,
         type: 'card',
         position: positions[n.id] ?? { x: 0, y: 0 },
+        width: sizes[n.id]!.w,
+        ...(custom[n.id] ? { height: custom[n.id]!.h } : {}),
         hidden: !vis.nodes.has(n.id) || !positions[n.id],
         selected: sel?.kind === 'node' && sel.id === n.id,
-        data: { node: n, mode, parentName: n.parentId ? (nameById.get(n.parentId) ?? null) : null, groupColor: groupColor.get(n.id) ?? null },
+        data: { node: n, mode, parentName: n.parentId ? (nameById.get(n.parentId) ?? null) : null, groupColor: groupColor.get(n.id) ?? null, canEdit },
       };
     });
 
@@ -253,7 +259,7 @@ function Inner({ apiRef, canEdit }: { apiRef: React.MutableRefObject<CanvasApi |
       } satisfies BundleEdgeType);
     }
     return { nodes: [...ports, ...labels, ...cards] as AnyNode[], edges };
-  }, [full, positions, selection, filters, canEdit, showAll, hoverEdge]);
+  }, [full, positions, custom, selection, filters, canEdit, showAll, hoverEdge]);
 
   // The nodes React Flow draws keep their measured size and in-flight drag position across our updates.
   const [nodes, setNodes] = useState<AnyNode[]>([]);
@@ -262,7 +268,7 @@ function Inner({ apiRef, canEdit }: { apiRef: React.MutableRefObject<CanvasApi |
       const byId = new Map(prev.map((n) => [n.id, n]));
       return derived.nodes.map((d) => {
         const p = byId.get(d.id);
-        return (p ? { ...p, position: p.dragging ? p.position : d.position, data: d.data, hidden: d.hidden, selected: d.selected } : d) as AnyNode;
+        return (p ? { ...p, position: p.dragging ? p.position : d.position, data: d.data, hidden: d.hidden, selected: d.selected, ...(p.resizing ? {} : { width: d.width, height: d.height }) } : d) as AnyNode;
       });
     });
   }, [derived.nodes]);
@@ -293,6 +299,8 @@ function Inner({ apiRef, canEdit }: { apiRef: React.MutableRefObject<CanvasApi |
           if (Object.keys(moved).length) dropNodes(moved);
         }}
         onConnect={onConnect}
+        snapToGrid={snap}
+        snapGrid={[grid, grid]}
         nodesDraggable={canEdit}
         nodesConnectable={canEdit}
         edgesFocusable
@@ -305,7 +313,7 @@ function Inner({ apiRef, canEdit }: { apiRef: React.MutableRefObject<CanvasApi |
         colorMode={resolved === 'light' ? 'light' : 'dark'}
         proOptions={{ hideAttribution: true }}
       >
-        <Background gap={22} size={1.4} className="flow-bg" />
+        <Background gap={snap ? grid : 22} size={1.4} className="flow-bg" />
         <Controls showInteractive={false} position="bottom-left" />
         <MiniMap
           position="bottom-right"

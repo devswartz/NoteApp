@@ -6,11 +6,47 @@ export const NODE_W = 232;
 export const NODE_H = 76;
 
 export type Positions = Record<string, { x: number; y: number }>;
+export type Size = { w: number; h: number };
+/** The size of each card (by node id): measured from its text, or the width/height somebody dragged it to. */
+export type Sizes = Record<string, Size>;
+const DEF: Size = { w: NODE_W, h: NODE_H };
+const sz = (sizes: Sizes | undefined, id: string): Size => sizes?.[id] ?? DEF;
+
+/** Card width range (px) and the text clamp: a title and a description wrap to at most two lines each. */
+export const CARD_MIN_W = 200;
+export const CARD_MAX_W = 320;
+const CHROME_W = 88; // icon, paddings and the status dot beside the text
+let ctx: CanvasRenderingContext2D | null | undefined;
+function textW(text: string, font: string): number {
+  if (ctx === undefined) ctx = typeof document === 'undefined' ? null : document.createElement('canvas').getContext('2d');
+  if (!ctx) return text.length * (font.startsWith('600') ? 7.6 : 6.4);
+  ctx.font = font;
+  return ctx.measureText(text).width;
+}
+/** What a card needs for its text (the CSS in flow.css wraps to the same two lines). */
+export function cardSize(n: { name: string; description: string }, over?: Size): Size {
+  const title = textW(n.name, '600 14px system-ui, sans-serif');
+  const desc = n.description ? textW(n.description, '400 12px system-ui, sans-serif') : 0;
+  const w = over?.w ?? Math.round(Math.min(CARD_MAX_W, Math.max(CARD_MIN_W, Math.max(title, desc) + CHROME_W)));
+  const avail = Math.max(60, w - CHROME_W);
+  const tl = Math.min(2, Math.max(1, Math.ceil(title / avail)));
+  const dl = n.description ? Math.min(2, Math.max(1, Math.ceil(desc / avail))) : 1;
+  const h = over?.h ?? Math.max(NODE_H, Math.ceil(26 + 18 * tl + 3 + 15 * dl));
+  return { w, h };
+}
+/** Sizes for every node; `custom` holds the ones people resized. */
+export function sizesOf(nodes: { id: string; name: string; description: string }[], custom: Sizes = {}): Sizes {
+  const out: Sizes = {};
+  for (const n of nodes) out[n.id] = cardSize(n, custom[n.id]);
+  return out;
+}
+/** `v` on the grid (0 = no grid). */
+export const snapTo = (v: number, grid: number) => (grid > 0 ? Math.round(v / grid) * grid : v);
 
 let elk: InstanceType<typeof ELK> | null = null;
 
 /** Positions (top-left) for every node. Relationship direction decides the layers. */
-export async function autoLayout(nodes: FlowNode[], edges: FlowEdge[]): Promise<Positions> {
+export async function autoLayout(nodes: FlowNode[], edges: FlowEdge[], sizes?: Sizes): Promise<Positions> {
   if (!nodes.length) return {};
   elk ??= new ELK();
   const ids = new Set(nodes.map((n) => n.id));
@@ -28,7 +64,7 @@ export async function autoLayout(nodes: FlowNode[], edges: FlowEdge[]): Promise<
       'elk.separateConnectedComponents': 'true',
       'elk.spacing.componentComponent': '72',
     },
-    children: nodes.map((n) => ({ id: n.id, width: NODE_W, height: NODE_H })),
+    children: nodes.map((n) => ({ id: n.id, width: sz(sizes, n.id).w, height: sz(sizes, n.id).h })),
     edges: edges
       .filter((e) => e.sourceId !== e.targetId && ids.has(e.sourceId) && ids.has(e.targetId))
       .map((e) => ({ id: e.id, sources: [e.sourceId], targets: [e.targetId] })),
@@ -43,15 +79,14 @@ export async function autoLayout(nodes: FlowNode[], edges: FlowEdge[]): Promise<
  * Fill in positions for nodes that have none. With nothing stored the whole graph is laid out; otherwise the new nodes
  * are laid out among themselves and placed in a column to the right of what is already there.
  */
-export async function placeMissing(nodes: FlowNode[], edges: FlowEdge[], stored: Positions): Promise<Positions> {
+export async function placeMissing(nodes: FlowNode[], edges: FlowEdge[], stored: Positions, sizes?: Sizes): Promise<Positions> {
   const missing = nodes.filter((n) => !stored[n.id]);
   if (!missing.length) return stored;
   const have = nodes.filter((n) => stored[n.id]);
-  if (!have.length) return autoLayout(nodes, edges);
-  const fresh = await autoLayout(missing, edges);
-  const xs = have.map((n) => stored[n.id]!.x);
+  if (!have.length) return autoLayout(nodes, edges, sizes);
+  const fresh = await autoLayout(missing, edges, sizes);
   const ys = have.map((n) => stored[n.id]!.y);
-  const maxX = Math.max(...xs) + NODE_W;
+  const maxX = Math.max(...have.map((n) => stored[n.id]!.x + sz(sizes, n.id).w));
   const minY = Math.min(...ys);
   const fx = Math.min(...missing.map((n) => fresh[n.id]!.x));
   const fy = Math.min(...missing.map((n) => fresh[n.id]!.y));
@@ -119,41 +154,63 @@ export function displayOrder(nodeIds: string[], parentOf: Map<string, string | n
  * Where each group's members go when they have no stored position: groups side by side, members in order, and a
  * "part of" child stacked just below its parent, indented (in columns).
  */
-export function groupSlots(groups: FlowGroup[], direction: FlowGroupDirection, parentOf: Map<string, string | null> = new Map()): Positions {
+export function groupSlots(
+  groups: FlowGroup[],
+  direction: FlowGroupDirection,
+  parentOf: Map<string, string | null> = new Map(),
+  sizes?: Sizes,
+  grid = 0,
+): Positions {
   const pos: Positions = {};
-  const longest = Math.max(0, ...groups.map((g) => g.nodeIds.length));
-  groups.forEach((g, i) => {
-    displayOrder(g.nodeIds, parentOf).forEach(([id, depth], j) => {
-      if (direction === 'top_to_bottom') {
-        const x0 = ((longest - g.nodeIds.length) * (NODE_W + GROUP_GAP_IN)) / 2;
-        pos[id] = { x: Math.round(x0 + j * (NODE_W + GROUP_GAP_IN)), y: i * (NODE_H + GROUP_GAP_ROW) + depth * 12 };
-      } else {
-        const y0 = ((longest - g.nodeIds.length) * (NODE_H + GROUP_GAP_IN)) / 2;
-        pos[id] = { x: i * (NODE_W + GROUP_GAP_COL) + depth * CHILD_INDENT, y: Math.round(y0 + j * (NODE_H + GROUP_GAP_IN)) };
-      }
+  const rows = direction === 'top_to_bottom';
+  // Extent of each group along and across its members (columns: heights stack, widest card sets the width).
+  const ext = groups.map((g) => {
+    const list = displayOrder(g.nodeIds, parentOf);
+    const along = list.reduce((t, [id]) => t + (rows ? sz(sizes, id).w : sz(sizes, id).h) + GROUP_GAP_IN, -GROUP_GAP_IN);
+    const across = Math.max(0, ...list.map(([id, d]) => (rows ? sz(sizes, id).h : sz(sizes, id).w) + d * (rows ? 12 : CHILD_INDENT)));
+    return { list, along, across };
+  });
+  const longest = Math.max(0, ...ext.map((e) => e.along));
+  let at = 0;
+  groups.forEach((_, i) => {
+    const e = ext[i]!;
+    const start = snapTo((longest - e.along) / 2, grid);
+    // Members stack with a gap of at most GROUP_GAP_IN even after rounding down to the grid, so they stay a group.
+    let cur = start;
+    e.list.forEach(([id, depth]) => {
+      const size = sz(sizes, id);
+      const base = snapTo(at, grid);
+      if (rows) pos[id] = { x: Math.round(cur), y: snapTo(base + depth * 12, grid) };
+      else pos[id] = { x: snapTo(base + depth * CHILD_INDENT, grid), y: Math.round(cur) };
+      const next = cur + (rows ? size.w : size.h) + GROUP_GAP_IN;
+      cur = grid > 0 ? Math.floor(next / grid) * grid : next;
     });
+    at += e.across + (rows ? GROUP_GAP_ROW : GROUP_GAP_COL);
   });
   return pos;
 }
 
 /** True when two cards (top-left positions) sit together: aligned in a column or a row, at most GROUP_NEAR apart. */
-export function near(a: { x: number; y: number }, b: { x: number; y: number }): boolean {
-  const dx = Math.abs(a.x - b.x);
-  const dy = Math.abs(a.y - b.y);
-  if (dx <= NODE_W / 2 && dy - NODE_H <= GROUP_NEAR) return true;
-  if (dy <= NODE_H / 2 && dx - NODE_W <= GROUP_NEAR) return true;
+export function near(a: { x: number; y: number }, b: { x: number; y: number }, sa: Size = DEF, sb: Size = DEF): boolean {
+  const overX = Math.min(a.x + sa.w, b.x + sb.w) - Math.max(a.x, b.x);
+  const overY = Math.min(a.y + sa.h, b.y + sb.h) - Math.max(a.y, b.y);
+  const gapY = Math.max(a.y, b.y) - (a.y <= b.y ? a.y + sa.h : b.y + sb.h);
+  const gapX = Math.max(a.x, b.x) - (a.x <= b.x ? a.x + sa.w : b.x + sb.w);
+  if (overX >= Math.min(sa.w, sb.w) / 2 && gapY <= GROUP_NEAR) return true;
+  if (overY >= Math.min(sa.h, sb.h) / 2 && gapX <= GROUP_NEAR) return true;
   return false;
 }
 
 /** Clusters of two or more cards that sit together (connected through `near`). */
-export function clusters(ids: string[], positions: Positions): string[][] {
+export function clusters(ids: string[], positions: Positions, sizes?: Sizes): string[][] {
   const parent = new Map(ids.map((id) => [id, id]));
   const find = (x: string): string => {
     while (parent.get(x) !== x) x = parent.get(x)!;
     return x;
   };
   for (let i = 0; i < ids.length; i++)
-    for (let j = i + 1; j < ids.length; j++) if (near(positions[ids[i]!]!, positions[ids[j]!]!)) parent.set(find(ids[i]!), find(ids[j]!));
+    for (let j = i + 1; j < ids.length; j++)
+      if (near(positions[ids[i]!]!, positions[ids[j]!]!, sz(sizes, ids[i]!), sz(sizes, ids[j]!))) parent.set(find(ids[i]!), find(ids[j]!));
   const by = new Map<string, string[]>();
   for (const id of ids) by.set(find(id), [...(by.get(find(id)) ?? []), id]);
   return [...by.values()].filter((c) => c.length > 1);
@@ -173,12 +230,13 @@ export function inferGroups(
   current: FlowGroup[],
   direction: FlowGroupDirection,
   moved: Set<string>,
+  sizes?: Sizes,
 ): FlowGroup[] {
   const placed = nodeIds.filter((id) => positions[id]);
   const was = new Map<string, string>();
   for (const g of current) for (const id of g.nodeIds) was.set(id, g.id);
   const byId = new Map(current.map((g) => [g.id, g]));
-  const found = clusters(placed, positions).sort((a, b) => b.length - a.length);
+  const found = clusters(placed, positions, sizes).sort((a, b) => b.length - a.length);
   const used = new Set<string>();
   const out: FlowGroup[] = [];
   for (const c of found) {

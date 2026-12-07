@@ -168,6 +168,7 @@ export function registerFlowTools(server: McpServer, ctx: McpCtx, run: Run) {
         graph: graphOut(full.graph),
         outline: flowOutline({ nodes, edges, groups: full.groups }),
         group_direction: full.groupDirection,
+        layout_settings: { snap_to_grid: full.snapToGrid, grid_size: full.gridSize },
         groups: full.groups
           .map((g, i) => ({
             id: g.id,

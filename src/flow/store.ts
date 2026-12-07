@@ -16,7 +16,7 @@ import type {
   FlowStatus,
 } from '../../shared/flow.ts';
 import * as api from './api.ts';
-import { autoLayout, groupSlots, inferGroups, placeMissing, sameGroups, type Positions } from './layout.ts';
+import { autoLayout, groupSlots, inferGroups, placeMissing, sameGroups, sizesOf, snapTo, type Positions, type Size, type Sizes } from './layout.ts';
 
 /** A node, a relationship, or a bundle (the edges between two groups, drawn as one line in the overview; id = its key). */
 export type Selection = { kind: 'node' | 'edge' | 'bundle'; id: string } | null;
@@ -37,6 +37,8 @@ interface FlowState {
   loading: boolean;
   error: string | null;
   positions: Positions;
+  /** Card sizes people set by resizing (per node, saved in the layout); the others size to their text. */
+  custom: Sizes;
   selection: Selection;
   filters: Filters;
   /** Bumped when the view should re-fit (after an auto layout or the first placement). */
@@ -54,6 +56,7 @@ export const useFlow = create<FlowState>(() => ({
   loading: false,
   error: null,
   positions: {},
+  custom: {},
   selection: null,
   filters: noFilters,
   fitTick: 0,
@@ -61,6 +64,10 @@ export const useFlow = create<FlowState>(() => ({
 }));
 const set = useFlow.setState;
 const st = useFlow.getState;
+
+/** Effective card sizes of the open graph (resized or measured from the text). */
+const curSizes = (): Sizes => sizesOf(st().full?.nodes ?? [], st().custom);
+const gridOf = (f: FlowGraphFull | null) => (f?.snapToGrid ? f.gridSize : 0);
 
 const msg = (e: unknown) => (e instanceof Error ? e.message : 'Something went wrong');
 
@@ -130,6 +137,7 @@ export async function openGraph(gid: string) {
   if (st().full?.graph.id !== gid) {
     dirty.clear();
     autoPlaced.clear();
+    set({ custom: {} });
     ownLayoutVersion = 0;
     set({ full: null, gone: false, loading: true, error: null, positions: {}, selection: null, filters: noFilters });
   }
@@ -151,12 +159,21 @@ export async function refetch(gid: string) {
   if (seq !== loadSeq) return;
   full.groups ??= [];
   full.groupDirection ??= 'left_to_right';
+  full.snapToGrid ??= false;
+  full.gridSize ??= 16;
+  const custom: Sizes = {};
+  for (const l of full.layout) {
+    const w = Number(l.style?.w);
+    const h = Number(l.style?.h);
+    if (w > 0 && h > 0) custom[l.nodeId] = { w, h };
+  }
+  const sizes = sizesOf(full.nodes, custom);
   const ids = new Set(full.nodes.map((n) => n.id));
   const prev = st().positions;
   // Where each node goes, strongest first: an unsaved drag here, a saved position (dragged, or pinned by an
   // agent), its group's slot (groups side by side, members in order), where this client auto-placed it before.
   const stored: Positions = {};
-  const slots = groupSlots(full.groups, full.groupDirection, new Map(full.nodes.map((n) => [n.id, n.parentId])));
+  const slots = groupSlots(full.groups, full.groupDirection, new Map(full.nodes.map((n) => [n.id, n.parentId])), sizes, gridOf(full));
   for (const id of ids) {
     if (slots[id]) stored[id] = slots[id];
     else if (autoPlaced.has(id) && prev[id]) stored[id] = prev[id];
@@ -171,11 +188,14 @@ export async function refetch(gid: string) {
     loading: false,
     error: null,
     positions: stored,
+    custom,
     selection: sel && (sel.kind === 'bundle' || (sel.kind === 'node' ? ids.has(sel.id) : full.edges.some((e) => e.id === sel.id))) ? sel : null,
   });
   if (full.nodes.some((n) => !stored[n.id])) {
-    const placed = await placeMissing(full.nodes, full.edges, stored);
+    const placed = await placeMissing(full.nodes, full.edges, stored, sizes);
     if (seq !== loadSeq) return;
+    const g = gridOf(full);
+    if (g) for (const n of full.nodes) if (!stored[n.id] && placed[n.id]) placed[n.id] = { x: snapTo(placed[n.id]!.x, g), y: snapTo(placed[n.id]!.y, g) };
     for (const n of full.nodes) if (!stored[n.id]) autoPlaced.add(n.id);
     set({ positions: { ...placed, ...Object.fromEntries(dirty) }, fitTick: hadAny ? st().fitTick : st().fitTick + 1 });
   } else if (!hadAny) set({ fitTick: st().fitTick + 1 });
@@ -216,6 +236,31 @@ export function moveNodes(moved: Positions) {
   saveTimer = setTimeout(() => void flushLayout(), 700);
 }
 
+/** The saved style of a card: its size when somebody resized it (an empty style clears it). */
+const styleOf = (id: string): Record<string, unknown> => {
+  const c = st().custom[id];
+  return c ? { w: Math.round(c.w), h: Math.round(c.h) } : {};
+};
+
+/** A card was resized by hand: remember the size and save it with the layout. */
+export function resizeCard(id: string, size: Size) {
+  const p = st().positions[id];
+  if (!p) return;
+  set({ custom: { ...st().custom, [id]: { w: Math.round(size.w), h: Math.round(size.h) } } });
+  moveNodes({ [id]: p });
+}
+
+/** Snap to grid on/off and the grid size: shared by everyone (saved with the layout). */
+export function setGrid(patch: { snapToGrid?: boolean; gridSize?: 8 | 16 | 24 | 32 }) {
+  const full = st().full;
+  if (!full) return;
+  patchFull((f) => ({ ...f, ...patch }));
+  void guarded(async () => {
+    const r = await api.putGroups(full.graph.id, patch);
+    ownLayoutVersion = Math.max(ownLayoutVersion, r.layoutVersion);
+  });
+}
+
 export async function flushLayout() {
   if (saveTimer) clearTimeout(saveTimer);
   saveTimer = null;
@@ -225,7 +270,7 @@ export async function flushLayout() {
   try {
     const r = await api.putLayout(
       gid,
-      batch.map(([nodeId, p]) => ({ nodeId, x: p.x, y: p.y })),
+      batch.map(([nodeId, p]) => ({ nodeId, x: p.x, y: p.y, style: styleOf(nodeId) })),
     );
     ownLayoutVersion = Math.max(ownLayoutVersion, r.layoutVersion);
     for (const [id, p] of batch) {
@@ -247,7 +292,7 @@ export function dropNodes(moved: Positions) {
   if (!full) return;
   const pos = st().positions;
   const cur = full.groups;
-  const next = inferGroups(full.nodes.map((n) => n.id), pos, cur, full.groupDirection, new Set(Object.keys(moved)));
+  const next = inferGroups(full.nodes.map((n) => n.id), pos, cur, full.groupDirection, new Set(Object.keys(moved)), curSizes());
   if (sameGroups(cur, next)) return;
   const pin = [...new Set([...cur, ...next].flatMap((g) => g.nodeIds))].filter((id) => pos[id]);
   patchFull((f) => ({ ...f, groups: next }));
@@ -290,7 +335,8 @@ export async function runAutoLayout() {
     await refetch(full.graph.id);
     return;
   }
-  const pos = await autoLayout(full.nodes, full.edges);
+  set({ custom: {} });
+  const pos = await autoLayout(full.nodes, full.edges, sizesOf(full.nodes));
   if (st().full?.graph.id !== full.graph.id) return;
   moveNodes(pos);
   set({ fitTick: st().fitTick + 1 });
