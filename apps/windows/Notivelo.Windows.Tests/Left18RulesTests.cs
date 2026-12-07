@@ -192,7 +192,7 @@ public class Left18RulesTests
         Assert.Equal(InstallerKind.Msix, UpdateRules.KindOf("https://x.test/Notivelo.msixbundle"));
         Assert.Equal("Notivelo-1.6.0.exe", UpdateRules.FileName("1.6.0", InstallerKind.Exe));
         Assert.Equal("Notivelo-1.6.0..-evil.msi", UpdateRules.FileName("1.6.0/..\\-evil", InstallerKind.Msi));
-        Assert.Equal(("C:\\t\\a.exe", "/P /R", false), UpdateRules.InstallCommand("C:\\t\\a.exe", InstallerKind.Exe));
+        Assert.Equal(("C:\\t\\a.exe", "/SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /RELAUNCH", false), UpdateRules.InstallCommand("C:\\t\\a.exe", InstallerKind.Exe));
         Assert.EndsWith("msiexec.exe", UpdateRules.InstallCommand("C:\\t\\a.msi", InstallerKind.Msi).File);
         Assert.True(UpdateRules.InstallCommand("C:\\t\\a.msix", InstallerKind.Msix).Shell);
         Assert.Equal("aarch64", UpdateRules.Arch(System.Runtime.InteropServices.Architecture.Arm64));

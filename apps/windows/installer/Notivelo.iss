@@ -1,5 +1,5 @@
 ; Inno Setup script for the direct-download Notivelo installer (unpackaged, self-contained app, per-user, no admin).
-; Built by .github/workflows/windows.yml (job `windows`, "Installer" steps) with:
+; Built by .github/workflows/windows.yml (job `windows`, "Installer" steps) and the release workflow on main (desktop.yml, job windows-native) with:
 ;   ISCC /DAppVersion=1.2.3.4 /DArch=x64|arm64 /DSourceDir=<publish dir> /DOutDir=<dir> Notivelo.iss
 ; The AppId below must never change: it is how a newer setup finds and upgrades the installed copy.
 
@@ -65,3 +65,17 @@ Name: "{autodesktop}\Notivelo"; Filename: "{app}\Notivelo.exe"; Tasks: desktopic
 
 [Run]
 Filename: "{app}\Notivelo.exe"; Description: "Start Notivelo"; Flags: nowait postinstall skipifsilent
+; A silent update from the app's own updater (UpdateRules.InstallCommand passes /SILENT ... /RELAUNCH) starts the app again when done.
+; Other silent installs (/VERYSILENT in CI's smoke test, admins) do not start it.
+Filename: "{app}\Notivelo.exe"; Flags: nowait; Check: RelaunchRequested
+
+[Code]
+function RelaunchRequested: Boolean;
+var
+  I: Integer;
+begin
+  Result := False;
+  if not WizardSilent then Exit;
+  for I := 1 to ParamCount do
+    if CompareText(ParamStr(I), '/RELAUNCH') = 0 then Result := True;
+end;
