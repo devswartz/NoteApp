@@ -115,10 +115,11 @@ internal static class UpdateRules
         return $"Notivelo-{safe}" + kind switch { InstallerKind.Exe => ".exe", InstallerKind.Msi => ".msi", _ => ".msix" };
     }
 
-    /// <summary>The command to run the downloaded installer: file name, arguments and whether the shell opens it (the NSIS setup the Tauri updater runs with /P /R: progress only, relaunch; msiexec passive; an MSIX opens in App Installer).</summary>
+    /// <summary>The command to run the downloaded installer: file name, arguments and whether the shell opens it. An .exe is the Inno Setup installer (installer/Notivelo.iss): silent with a progress window,
+    /// no prompts, no reboot, closes a running Notivelo, and /RELAUNCH (our own switch, read by the script's [Run] entry) starts the app again when done. msiexec passive; an MSIX opens in App Installer.</summary>
     public static (string File, string Args, bool Shell) InstallCommand(string path, InstallerKind kind) => kind switch
     {
-        InstallerKind.Exe => (path, "/P /R", false),
+        InstallerKind.Exe => (path, "/SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /RELAUNCH", false),
         InstallerKind.Msi => (Path.Combine(Environment.SystemDirectory, "msiexec.exe"), $"/i \"{path}\" /passive /norestart", false),
         _ => (path, "", true),
     };

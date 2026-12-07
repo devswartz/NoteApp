@@ -156,7 +156,7 @@ Not merged; pushed. Unit-tested locally for the XAML-free rules (updater, push, 
 
 **Built**
 
-- Self-updater and new-version prompt (PARITY 66, 258), not shown in the Store package (`Package.SignatureKind == Store`), in test modes or for dev versions (0.0.x, 1.0.0). `Data/UpdateRules.cs` (pure), `UpdateService.cs`, `ShellView.Left18.cs`. 25 s after the shell shows it reads `https://github.com/devswartz/NoteApp/releases/latest/download/latest.json` once per launch, picks a NATIVE entry (`windows-native-x86_64` / `windows-native-aarch64`, or `windows-<arch>` carrying `"app": "native"`; the Tauri `windows-x86_64` entry is that app's installer and is ignored), asks ("Update and restart"), downloads into memory (https, 400 MB cap, 10 min), verifies the minisign signature, then writes the installer to a fresh temp folder and runs it (NSIS `.exe` with `/P /R` as Tauri's updater does; `.msi` through `%SystemRoot%\System32\msiexec.exe /passive`; `.msix` opened in App Installer) and quits.
+- Self-updater and new-version prompt (PARITY 66, 258), not shown in the Store package (`Package.SignatureKind == Store`), in test modes or for dev versions (0.0.x, 1.0.0). `Data/UpdateRules.cs` (pure), `UpdateService.cs`, `ShellView.Left18.cs`. 25 s after the shell shows it reads `https://github.com/devswartz/NoteApp/releases/latest/download/latest.json` once per launch, picks a NATIVE entry (`windows-native-x86_64` / `windows-native-aarch64`, or `windows-<arch>` carrying `"app": "native"`; the Tauri `windows-x86_64` entry is that app's installer and is ignored), asks ("Update and restart"), downloads into memory (https, 400 MB cap, 10 min), verifies the minisign signature, then writes the installer to a fresh temp folder and runs it (the Inno `.exe` with `/SILENT /SUPPRESSMSGBOXES /NORESTART /CLOSEAPPLICATIONS /RELAUNCH`, the installer starting the app again; `.msi` through `%SystemRoot%\System32\msiexec.exe /passive`; `.msix` opened in App Installer) and quits.
 
   - Signature: Tauri's `signature` is base64 of the minisign `.sig` file; the public key (the repo variable `TAURI_UPDATER_PUBKEY`, a public key) is embedded. Both minisign forms verify (legacy `Ed` and prehashed `ED` = BLAKE2b-512), key id is checked, and the signed trusted comment (which carries the installer file name) must contain the offered version, so an old signed installer cannot pass as a new version. NuGet package added: `BouncyCastle.Cryptography` 2.4.0 (app and tests).
 
@@ -174,7 +174,7 @@ Not merged; pushed. Unit-tested locally for the XAML-free rules (updater, push, 
 
 **Risks**
 
-- The updater does nothing until main's feed carries a native entry (see "What main must publish"). Nothing was run against a real feed or installer; the NSIS arguments `/P /R` assume the native installer is built like Tauri's.
+- The updater does nothing until main's feed carries a native entry (see "What main must publish"). Nothing was run against a real feed or installer; the installer arguments are Inno Setup's (installer/Notivelo.iss).
 
 - Push, the COM activator and the cold-start snooze path are written from Microsoft's quickstart and not run on a device; a placeholder COM class (random GUID) could be rejected by a package build that is installed (the CI MSIX is only built).
 
