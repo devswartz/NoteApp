@@ -62,8 +62,11 @@ flowRoutes.delete('/flow/edges/:eid', h((req, res) => {
   noContent(res);
 }));
 
-// ── Layout (people only) and batch ──
+// ── Layout, groups and batch ──
 flowRoutes.put('/flow/graphs/:gid/layout', h((req) => flow.saveLayout(uid(req), param(req, 'gid'), req.body)));
+// Groups (semantic) + optional exact positions: the same function as the flow_arrange tool.
+flowRoutes.put('/flow/graphs/:gid/groups', h((req) => flow.setGroups(uid(req), param(req, 'gid'), req.body)));
+flowRoutes.patch('/flow/groups/:grid', h((req) => flow.updateGroup(uid(req), param(req, 'grid'), req.body)));
 flowRoutes.post('/flow/graphs/:gid/batch', h((req, res) => {
   try {
     return flow.batch(uid(req), param(req, 'gid'), req.body?.ops, req.body?.expectedVersion);
