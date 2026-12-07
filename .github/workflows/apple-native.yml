@@ -6,6 +6,8 @@ name: Apple native
 # The slow job `checks` (Mac screenshots, look side-by-sides, scroll test, iPad typing shots; about 90 min) runs only when
 #   - the head commit message contains [looks], or
 #   - it is run by hand with "looks" ticked.
+# A commit with [uitests] runs the same job with only the UI and unit tests (scripts/scroll-test.sh; about 30 min): no Mac build,
+# Mac screenshots, look side-by-sides or typing shots.
 # It runs in parallel, is never a dependency of `apple`, and TestFlight never waits for it.
 # The old [checks] tag no longer starts it: it now means the same as a plain push (job `apple`; the build always runs).
 # Uploads the iPad/iPhone build to TestFlight as 1.99.x (prototype builds, docs/rewrite/PLAN.md) when:
@@ -377,11 +379,13 @@ jobs:
   # machine. Only for commits with [looks], or by hand with looks=true.
   checks:
     name: checks (look, scroll test, typing and Mac screenshots)
-    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.looks) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[looks]')) }}
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.looks) || (github.event_name == 'push' && (contains(github.event.head_commit.message, '[looks]') || contains(github.event.head_commit.message, '[uitests]'))) }}
     runs-on: xcode-27
     timeout-minutes: 150 # the slow image takes ~115 min for these steps
     env:
       CHECKS: 'true'
+      # 'false' for a [uitests] commit (without [looks]): the Mac build and the screenshot steps are skipped.
+      SHOTS: ${{ (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[looks]')) && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -417,6 +421,7 @@ jobs:
           tail -n 5 "$RUNNER_TEMP/ios-build.log"
 
       - name: Mac build
+        if: env.SHOTS == 'true'
         working-directory: apps/apple
         run: |
           xcodebuild -project Notivelo.xcodeproj -scheme NotiveloMac -configuration Debug \
@@ -427,7 +432,7 @@ jobs:
       # The Mac app, launched for real in corpus mode (-previewSignedIn YES, as iOS), and screenshots of the screen with
       # screencapture. Artifact "mac-shots": the PNGs and the app's stderr.
       - name: Mac screenshots
-        if: env.CHECKS == 'true'
+        if: env.SHOTS == 'true'
         continue-on-error: true
         timeout-minutes: 20
         run: |
@@ -478,7 +483,7 @@ jobs:
       # viewports (iPad 820×1180 pt portrait and landscape, iPhone 390×844 pt), and side-by-side pictures (reference | native).
       # Artifacts "look-side-by-side" and "look-native". Corpus mode only: no network, no credentials.
       - name: Look (native screenshots, side-by-sides)
-        if: env.CHECKS == 'true'
+        if: env.SHOTS == 'true'
         continue-on-error: true
         timeout-minutes: 50
         run: bash apps/apple/scripts/look-shots.sh "$RUNNER_TEMP/dd-ios/Build/Products/Debug-iphonesimulator/Notivelo.app" "$RUNNER_TEMP/look"
@@ -503,11 +508,18 @@ jobs:
         if: env.CHECKS == 'true'
         timeout-minutes: 35
         run: bash apps/apple/scripts/scroll-test.sh "$RUNNER_TEMP/dd-uitest"
+      - uses: actions/upload-artifact@v4
+        if: always() && env.CHECKS == 'true'
+        with:
+          name: ui-test-logs
+          path: ${{ runner.temp }}/dd-uitest-scroll-*.log
+          if-no-files-found: ignore
+          retention-days: 14
 
       # Typing evidence: -demoEdit focuses the first box and types through the same UITextInput calls as the keyboard
       # (a "- " list rule, Return, and an open IME composition), on a corpus page edited locally (nothing is sent).
       - name: iPad typing screenshots
-        if: env.CHECKS == 'true'
+        if: env.SHOTS == 'true'
         continue-on-error: true
         timeout-minutes: 12
         run: |

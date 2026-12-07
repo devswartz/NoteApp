@@ -307,7 +307,10 @@ struct PageRowView: View {
             right: nil,
             left: .init(label: "Delete", icon: "trash", destructive: true) { shell.delete(.page, page.id, session) },
             disabled: page.locked || (!session.preview && !session.canEditTree) || shell.bulk.active || shell.renaming == "page:\(page.id)"
-        ) { rowBody }
+        ) {
+            // Inside the SwipeRow, so it doesn't replace the Delete button's own identifier (UI tests: SwipeDeleteTests).
+            rowBody.accessibilityIdentifier("sidebar-page:\(page.id)")
+        }
         #else
         rowBody
         #endif
