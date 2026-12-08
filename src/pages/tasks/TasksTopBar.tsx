@@ -1,0 +1,105 @@
+// Phones (docs/design/tasks-page.md §6): the Tasks views' top bar. ☰ · the view's name ▾ (built-in views, saved
+// views, "Save this view") · search · ⋯ (Group, Sort, Completed, Reset, Print). Phones have no ribbon.
+import { useNavigate } from 'react-router-dom';
+import { Bookmark, ChevronDown, Menu, MoreHorizontal, Search, Users } from 'lucide-react';
+import { ui, useStore } from '../../store.ts';
+import { Dropdown, MenuItem, MenuLabel, MenuSeparator } from '../../components/ui.tsx';
+import { NotificationBell } from '../../components/sharing/NotificationBell.tsx';
+import { savedViewPath, useSavedViews } from './savedViews.ts';
+import { currentSetup, taskView, useTaskView } from './taskViewState.ts';
+import { BASES, BASE_LABELS, sameSetup } from './viewSetup.ts';
+import { GROUP_OPTIONS, SORT_OPTIONS, saveOpenView, saveViewAs, useCanSaveOver } from './ViewActions.tsx';
+import { openMobileSearch } from './FilterBar.tsx';
+
+export function TasksTopBar({ wsId }: { wsId: string }) {
+  const navigate = useNavigate();
+  const views = useSavedViews(wsId);
+  const state = useTaskView();
+  const saved = state.savedId ? views.find((v) => v.id === state.savedId) : undefined;
+  const canSave = useCanSaveOver(saved);
+  const dirty = !sameSetup(currentSetup(state), state.opened);
+  const canEdit = useStore((s) => s.workspaces.find((w) => w.id === s.wsId)?.role !== 'viewer');
+  const title = saved?.name ?? BASE_LABELS[state.base];
+  return (
+    <header className="mobile-top tasks-top">
+      <button className="btn-ghost icon-btn touch" onClick={() => ui.setSidebar(true)} aria-label="Open menu">
+        <Menu size={21} />
+      </button>
+      <Dropdown buttonClass="tasks-top-title" title={`${title}: switch view`} placement="bottom-start" trigger={<><span className="truncate">{title}</span><ChevronDown size={18} /></>}>
+        {(close) => (
+          <div className="menu">
+            {BASES.map((b) => (
+              <MenuItem
+                key={b}
+                checked={!saved && state.base === b}
+                onSelect={() => {
+                  close();
+                  navigate(`/w/${wsId}/tasks/${b}`);
+                }}
+              >
+                {BASE_LABELS[b]}
+              </MenuItem>
+            ))}
+            {views.length > 0 && (
+              <>
+                <MenuSeparator />
+                <MenuLabel>Views</MenuLabel>
+                {views.map((v) => (
+                  <MenuItem
+                    key={v.id}
+                    icon={v.shared ? <Users size={15} /> : <Bookmark size={15} />}
+                    checked={saved?.id === v.id}
+                    onSelect={() => {
+                      close();
+                      navigate(savedViewPath(wsId, v));
+                    }}
+                  >
+                    {v.name}
+                  </MenuItem>
+                ))}
+              </>
+            )}
+            {canEdit && (
+              <>
+                <MenuSeparator />
+                {saved && dirty && canSave && <MenuItem onSelect={() => (close(), void saveOpenView(wsId, saved))}>Save “{saved.name}”</MenuItem>}
+                <MenuItem onSelect={() => (close(), void saveViewAs(wsId, navigate))}>Save this view…</MenuItem>
+              </>
+            )}
+          </div>
+        )}
+      </Dropdown>
+      <div className="mobile-top-actions">
+        <NotificationBell size={20} />
+        <button className="btn-ghost icon-btn touch" onClick={openMobileSearch} aria-label="Search tasks">
+          <Search size={20} />
+        </button>
+        <Dropdown buttonClass="btn-ghost icon-btn touch" title="View options" placement="bottom-end" trigger={<MoreHorizontal size={20} />}>
+          <div className="menu">
+            <MenuLabel>Group by</MenuLabel>
+            {GROUP_OPTIONS.map(([g, l]) => (
+              <MenuItem key={g} keepOpen checked={state.group === g} onSelect={() => taskView.setGroup(g)}>
+                {l}
+              </MenuItem>
+            ))}
+            <MenuSeparator />
+            <MenuLabel>Sort</MenuLabel>
+            {SORT_OPTIONS.map(([k, l]) => (
+              <MenuItem key={k} keepOpen checked={state.sort === k} onSelect={() => taskView.setSort(k)}>
+                {l}
+              </MenuItem>
+            ))}
+            <MenuSeparator />
+            <MenuItem checked={state.showCompleted} onSelect={() => taskView.setShowCompleted(!state.showCompleted)}>
+              Completed
+            </MenuItem>
+            <MenuItem disabled={!dirty} onSelect={taskView.reset}>
+              Reset view
+            </MenuItem>
+            <MenuItem onSelect={() => void import('../../print/print.ts').then((m) => m.printView())}>Print</MenuItem>
+          </div>
+        </Dropdown>
+      </div>
+    </header>
+  );
+}

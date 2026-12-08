@@ -24,6 +24,9 @@ export interface Group {
   assigneeId?: string | null;
   /** Team the group represents (group by team): new tasks added inside it get this team. */
   teamId?: string | null;
+  /** A short line of numbers after the count (Group by assignee or team: open, overdue, done this week). */
+  note?: string;
+  noteDanger?: boolean;
   tasks: Task[];
 }
 

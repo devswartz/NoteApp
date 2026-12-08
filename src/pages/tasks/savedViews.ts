@@ -9,40 +9,33 @@
 //   useSavedViews(wsId) → SavedView[]   (each has id, name, shared, …)
 //   savedViewPath(wsId, viewId) → the URL that opens the view in All Tasks
 import { useEffect } from 'react';
-import { useSearchParams } from 'react-router-dom';
 import { create } from 'zustand';
-import { useStore, useUnified } from '../../store.ts';
+import { useStore } from '../../store.ts';
 import { useTaskView } from './taskViewState.ts';
 import { del, patch, post } from '../../api.ts';
 import { platform } from '../../platform/index.ts';
 import { cached } from '../../store/cache.ts';
 import { positionAt } from '../../components/shell/treePosition.ts';
 import { errorToast } from '../../store/toasts.ts';
-import { migrateFilters, type Filters, type GroupKey, type SortKey } from '../../lib/taskViews.ts';
-import { groupOf, openedView, parseSavedViews, sortOf, workspacesOf, type SavedView } from './savedViewsCore.ts';
+import { parseSavedViews, workspacesOf, type SavedView } from './savedViewsCore.ts';
+import { queryOf, setupFromQuery, type BaseId, type ViewSetup } from './viewSetup.ts';
 import type { TaskView } from '../../../shared/types.ts';
 
 const deviceKey = (wsId: string) => `noteapp.taskViews.${wsId}`;
 
-export { openedView, parseSavedViews, sameView, savedViewPath, type SavedView } from './savedViewsCore.ts';
+export { openedView, parseSavedViews, sameView, savedViewPath, setupOf, type SavedView } from './savedViewsCore.ts';
 function fromServer(v: TaskView): SavedView {
+  const { base, setup } = setupFromQuery(v.query);
   return {
     id: v.id,
     name: v.name,
-    filters: migrateFilters(v.query?.filters, (v.query as { view?: unknown } | undefined)?.view),
-    sort: sortOf(v.query?.sort),
-    group: groupOf(v.query?.group),
+    ...setup,
+    base,
     shared: v.shared,
     ownerId: v.ownerId,
     position: v.position,
     workspaces: workspacesOf(v.query?.filters),
   };
-}
-
-/** A view's stored filters: with unified workspaces, the task list's workspace chips go with them. */
-function storedFilters(filters: Filters): Filters & { workspaces?: string[] } {
-  const u = useUnified.getState();
-  return u.unified ? { ...filters, workspaces: u.taskWorkspaceFilter } : filters;
 }
 
 const useViews = create<{ byWs: Record<string, SavedView[] | undefined> }>(() => ({ byWs: {} }));
@@ -54,7 +47,7 @@ async function uploadDeviceViews(wsId: string) {
   if (!local.length) return false;
   for (const v of local) {
     try {
-      await post(`/workspaces/${wsId}/task-views`, { id: v.id, name: v.name, query: { filters: v.filters, sort: v.sort, group: v.group } });
+      await post(`/workspaces/${wsId}/task-views`, { id: v.id, name: v.name, query: queryOf('all', v) });
     } catch (e) {
       // 409: that id is someone else's (another account on this device): skip it. Anything else: try again next time.
       if ((e as { status?: number }).status !== 409) return false;
@@ -100,25 +93,24 @@ export function useSavedViews(wsId: string): SavedView[] {
   return views ?? EMPTY;
 }
 
-/** The saved view All Tasks is showing right now (for its heading and the phone top bar), if any. */
+/** The saved view that is open right now (for the heading, the panel and the phone top bar), if any. */
 export function useOpenedView(): SavedView | undefined {
   const wsId = useStore((s) => s.wsId) ?? '';
   const views = useSavedViews(wsId);
-  const [params] = useSearchParams();
-  const filters = useTaskView((s) => s.filters);
-  const sort = useTaskView((s) => s.sort);
-  const group = useTaskView((s) => s.group);
-  return openedView(views, params.get('view'), filters, sort, group);
+  const id = useTaskView((s) => s.savedId);
+  return id ? views.find((v) => v.id === id) : undefined;
 }
 
 const setLocal =(wsId: string, fn: (list: SavedView[]) => SavedView[]) =>
   useViews.setState((s) => ({ byWs: { ...s.byWs, [wsId]: fn(s.byWs[wsId] ?? []) } }));
 
-export async function createSavedView(wsId: string, v: { name: string; filters: Filters; sort: SortKey; group: GroupKey; shared?: boolean }): Promise<SavedView | null> {
+/** Save a view: its base and setup, and (when `workspaces` is given) the workspace chips it remembers. */
+export async function createSavedView(
+  wsId: string,
+  v: { name: string; base: BaseId; setup: ViewSetup; workspaces?: string[]; shared?: boolean },
+): Promise<SavedView | null> {
   try {
-    const created = fromServer(
-      await post<TaskView>(`/workspaces/${wsId}/task-views`, { name: v.name, shared: !!v.shared, query: { filters: storedFilters(v.filters), sort: v.sort, group: v.group } }),
-    );
+    const created = fromServer(await post<TaskView>(`/workspaces/${wsId}/task-views`, { name: v.name, shared: !!v.shared, query: queryOf(v.base, v.setup, v.workspaces) }));
     setLocal(wsId, (list) => [...list.filter((x) => x.id !== created.id), created]);
     return created;
   } catch (e) {
@@ -130,18 +122,20 @@ export async function createSavedView(wsId: string, v: { name: string; filters: 
 export async function updateSavedView(
   wsId: string,
   id: string,
-  p: Partial<{ name: string; shared: boolean; position: number; filters: Filters; sort: SortKey; group: GroupKey }>,
-) {
+  p: Partial<{ name: string; shared: boolean; position: number }> & { query?: { base: BaseId; setup: ViewSetup; workspaces?: string[] } },
+): Promise<boolean> {
   const body: Record<string, unknown> = {};
   if (p.name !== undefined) body.name = p.name;
   if (p.shared !== undefined) body.shared = p.shared;
   if (p.position !== undefined) body.position = p.position;
-  if (p.filters && p.sort && p.group) body.query = { filters: storedFilters(p.filters), sort: p.sort, group: p.group };
+  if (p.query) body.query = queryOf(p.query.base, p.query.setup, p.query.workspaces);
   try {
     const updated = fromServer(await patch<TaskView>(`/task-views/${id}`, body));
     setLocal(wsId, (list) => list.map((x) => (x.id === id ? updated : x)).sort((a, b) => a.position - b.position));
+    return true;
   } catch (e) {
     errorToast(e);
+    return false;
   }
 }
 

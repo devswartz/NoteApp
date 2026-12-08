@@ -1,7 +1,7 @@
 // Tester batch 5: deleting a task from its side panel (to Trash, with Undo, and off the page it is on), printing the Tasks view, and
 // "Page" (not "Note") in the task views and menus.
 import { expect, test, type Page } from '@playwright/test';
-import { addInlineTask, api, createPage, createTask, createUser, listTasks, openPage, ribbon, signInContext, taskRow, tasksUrl } from './helpers.ts';
+import { addInlineTask, api, createPage, createTask, createUser, listTasks, openPage, ribbon, signInContext, taskRow, tasksUrl, openFilterKind } from './helpers.ts';
 
 async function stubPrint(page: Page) {
   await page.addInitScript(() => {
@@ -111,7 +111,6 @@ test('task views say "Page", not "Note": group by Page, the source filter and th
   await expect(page.getByRole('menuitem', { name: 'Note', exact: true })).toHaveCount(0);
   await page.keyboard.press('Escape');
   await expect(taskRow(page, 'On a page').getByTitle('Open page')).toBeVisible();
-  await ribbon(page).getByRole('button', { name: 'More filters' }).click();
-  await page.getByRole('menuitem', { name: 'Source', exact: true }).click();
+  await openFilterKind(page, 'Source');
   await expect(page.getByRole('menuitemcheckbox', { name: 'On pages' })).toBeVisible();
 });
