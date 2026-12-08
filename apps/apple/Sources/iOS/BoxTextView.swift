@@ -254,11 +254,13 @@ final class BoxTextView: UIView, UITextInput {
         guard let ctx = UIGraphicsGetCurrentContext() else { return }
         let inset = self.inset
         let p = palette
-        if emptyOnPhone(rendering) {
+        // Drawing mode keeps the page clean: no "Type '/' for commands…".
+        let drawing = InkTool.shared.barOpen
+        if emptyOnPhone(rendering), !drawing {
             let f = renderer.font(16.5)
             NSAttributedString(string: "Type '/' for commands…", attributes: [.font: f, .foregroundColor: p.textPlaceholder])
                 .draw(at: CGPoint(x: Self.pad.left, y: Self.pad.top + (28 - f.lineHeight) / 2))
-        } else if rendering.blank, let line = lineBox(0) {
+        } else if rendering.blank, !drawing, let line = lineBox(0) {
             // iPad boxes, and a box being edited: the lone empty line shows it too (LOOK.md 2.3), on the line's baseline.
             let f = renderer.font(renderer.bodySize)
             NSAttributedString(string: "Type '/' for commands…", attributes: [.font: f, .foregroundColor: p.textPlaceholder])

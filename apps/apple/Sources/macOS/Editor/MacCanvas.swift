@@ -310,10 +310,41 @@ final class MacCanvasView: NSView {
 
     /// Zoom belongs to ink mode: pinch and View ▸ Zoom work only with a pen tool chosen; typing keeps plain scroll and selection, and
     /// leaving ink puts the page back at 100%.
+    /// Leaving ink snaps back on its own: an animated return to 100% and the page left-aligned, about the part that was in view.
     @objc private func inkToolChanged() {
-        let reset = applyZoomMode()
-        if reset { magnified() }
+        let drawing = InkTool.shared.barOpen
+        if drawing != shownDrawing {
+            shownDrawing = drawing
+            // Drawing mode keeps the page clean: the empty boxes' "Type '/' for commands…" goes and comes back with typing.
+            for view in boxViews.values { view.needsDisplay = true }
+        }
+        let inking = InkTool.shared.inking
+        let target = ZoomPolicy.scale(scroll.magnification, inking: inking, mac: true)
+        guard !inking, abs(scroll.magnification - target) > 0.004 else {
+            if applyZoomMode() { magnified() }
+            return
+        }
+        // No pinch from here on; the 1…1 range is set once the animation has ended (it would clamp it at once).
+        scroll.allowsMagnification = false
+        let midY = scroll.contentView.bounds.midY
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = 0.25
+            ctx.allowsImplicitAnimation = true
+            scroll.animator().magnification = target
+        }, completionHandler: { [weak self] in
+            guard let self else { return }
+            self.applyZoomMode()
+            let clip = self.scroll.contentView
+            let docH = self.scroll.documentView?.frame.height ?? 0
+            let y = min(max(0, midY - clip.bounds.height / 2), max(0, docH - clip.bounds.height))
+            clip.scroll(to: NSPoint(x: 0, y: y))
+            self.scroll.reflectScrolledClipView(clip)
+            self.magnified()
+        })
     }
+
+    /// Drawing mode as the box views were last drawn for.
+    private var shownDrawing = false
 
     /// The mode's zoom (`ZoomPolicy`): magnification allowed and 0.5…3 in ink mode; while typing not allowed and locked to 1…1
     /// (trackpad pinch, smart zoom and View ▸ Zoom then do nothing). Back to 100% first when leaving ink. True when it reset the zoom.

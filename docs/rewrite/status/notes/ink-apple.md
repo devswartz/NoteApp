@@ -12,6 +12,11 @@ device. Last green run: the selection-handles commit `3e8878dd` (run 47331488760
 - Input: Apple Pencil by default, with coalesced and predicted touches into core's `InkStrokeBuilder`; a finger draws when
   "Draw with a finger" is on (a second finger cancels the stroke and scrolls/zooms). Mac: mouse or trackpad, pressure 0.5.
 - Tools (`InkBar`): pen, highlighter, whole-stroke and partial eraser, Select (lasso, tap), colours, widths.
+- Drawing mode (2026-12-07, `rewrite/ink-mode-clean`): the pen tools replace the text tools in the ribbon's one row (no
+  second row); "Done" (`DrawDoneButton`, where the Draw button was) leaves. The page is clean meanwhile: no template
+  picker, no "Type '/' for commands…"; both come back if the page is still empty. Leaving snaps back by itself: animated
+  to 100%, page left-aligned, the middle of the view kept; the 1…1 zoom lock is set when the animation ends (iPad
+  `PageScrollView.snapBack`, Mac `MacCanvasView.inkToolChanged`). iPhone has no drawing mode (read-only ink).
 - Select: move, resize and rotate handles (`inkHandleAt` / `inkDragMatrix`, previewed as a view transform, one
   `transform` + `commitInkEdit` on lift), recolour and width (`restyle`), duplicate, delete, bring to front, send to back,
   all through `LivePage.inkModel()` and `commitInkEdit`.
