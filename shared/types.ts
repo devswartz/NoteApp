@@ -450,6 +450,8 @@ export interface TaskViewQuery {
   layout?: string;
   /** Finished tasks are listed too. */
   showCompleted?: boolean;
+  /** The manual order (sort "manual"): top-level task ids, at most 1500. */
+  order?: string[];
 }
 
 /** A saved task view (GET /workspaces/:id/task-views): the caller's own plus shared ones. */

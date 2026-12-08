@@ -1,6 +1,9 @@
-import { Fragment, memo, useEffect, useRef, useState } from 'react';
+import { Fragment, createContext, memo, useContext, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { FileText, AlignLeft, PanelRightOpen, CalendarClock, Check, ChevronDown, ChevronRight, CornerDownRight, ListChecks, Plus, RotateCcw, SquareCheck } from 'lucide-react';
+import { FileText, AlignLeft, ArrowDown, ArrowUp, PanelRightOpen, CalendarClock, Check, ChevronDown, ChevronRight, CornerDownRight, GripVertical, ListChecks, Plus, RotateCcw, SquareCheck } from 'lucide-react';
+import { MenuItem, isMac, keyLabel, useContextMenu } from './ui.tsx';
+import { useListReorder, type ListReorder } from './shell/useListReorder.tsx';
+import { moveToGap } from '../lib/listOrder.ts';
 import { SwipeRow } from './shell/SwipeRow.tsx';
 import { TaskIndicators } from './notifications/TaskIndicators.tsx';
 import { createTask, toast, toggleTask, ui, updateTask, useStore, useTask, useSubtasks, useUnified } from '../store.ts';
@@ -15,7 +18,7 @@ import { subtaskFold, useSubtasksOpen } from '../pages/tasks/taskViewState.ts';
 import { useIsCut } from '../store/taskClipboard.ts';
 import { parseQuickAdd } from '../../shared/quickadd.ts';
 import { selection, useSelection } from '../pages/tasks/selection.ts';
-import { RENAME_EVENT } from '../pages/tasks/commands.tsx';
+import { MOVE_TASK_EVENT, RENAME_EVENT } from '../pages/tasks/commands.tsx';
 import { sharedPagePath, useShared } from './sharing/sharedPages.ts';
 import { t } from '../i18n/index.ts';
 import '../styles/tasks.css'; // row touch sizing applies wherever a TaskRow renders
@@ -68,6 +71,8 @@ export const TaskRow = memo(function TaskRow({
   const selected = useSelection((s) => s.ids.has(task.id));
   // Selecting ("Select tasks" mode, or rows already picked): a click anywhere on the row toggles it.
   const selecting = useSelection((s) => !!selectable && (s.mode || s.ids.size > 0));
+  // In a list whose rows can be moved by hand (the task views): this row has a grip on its left.
+  const reorderable = useContext(ReorderableCtx) && !nested;
   const subs = useSubtasks(task.id);
   const subsDone = subs?.filter((x) => x.status === 'done').length ?? 0;
   const parent = useTask(task.parentId);
@@ -92,9 +97,14 @@ export const TaskRow = memo(function TaskRow({
       <div
         ref={rowRef}
         data-task-id={task.id}
+        data-reorder-id={reorderable ? task.id : undefined}
         className={`task-row ${selecting ? 'is-selecting' : ''} ${done ? 'is-done' : ''} ${lingering ? 'is-lingering' : ''} ${selected ? 'is-selected' : ''} ${cut ? 'is-cut' : ''} ${nested ? 'is-subtask-row' : ''}`}
         onMouseDown={(e) => {
-          if (e.shiftKey && canEdit) e.preventDefault(); // no text selection on Shift-click
+          // No text selection on Shift-click, nor (no caret, no focus jump) while selecting rows.
+          if ((e.shiftKey || selecting) && canEdit && !(e.target as HTMLElement).closest('.popover')) e.preventDefault();
+        }}
+        onDoubleClickCapture={(e) => {
+          if (selecting) e.stopPropagation(); // no renaming while selecting
         }}
         // Phones: a long press selects the row and starts selection mode (tasks-page.md §6); taps then toggle rows.
         onPointerDown={(e) => {
@@ -123,10 +133,20 @@ export const TaskRow = memo(function TaskRow({
         onClickCapture={(e) => {
           // The click that ends a long press already selected the row: it mustn't also reach the tick (the selection
           // box appearing shifts the row under the finger) or open the task.
-          if (!press.current.fired) return;
-          press.current.fired = false;
+          if (press.current.fired) {
+            press.current.fired = false;
+            e.preventDefault();
+            e.stopPropagation();
+            return;
+          }
+          // Selecting: anywhere on the row (title, tick, chips) toggles it; Shift-click adds a range.
+          const el = e.target as HTMLElement;
+          if (!selecting || el.closest('.task-select, .popover, .task-reorder-grip')) return;
           e.preventDefault();
           e.stopPropagation();
+          selection.setFocus(task.id);
+          if (e.shiftKey) selection.extendTo(task.id);
+          else selection.toggle(task.id);
         }}
         onFocus={() => selection.setFocus(task.id)}
         onClick={(e) => {
@@ -159,6 +179,7 @@ export const TaskRow = memo(function TaskRow({
           e.dataTransfer.effectAllowed = 'move';
         }}
       >
+        {reorderable && <ReorderGrip id={task.id} label={task.title || 'Untitled task'} />}
         {selectable && canEdit && (
           <button
             type="button"
@@ -472,6 +493,7 @@ export function TaskGroups({
   hideEmptyGroups,
   selectable,
   collapseKey,
+  onReorder,
 }: {
   groups: Group[];
   emptyText: string;
@@ -482,6 +504,8 @@ export function TaskGroups({
   selectable?: boolean;
   /** Group (and workspace) headers collapse, remembered on this device under this name. */
   collapseKey?: string;
+  /** Rows can be moved up and down inside their group (a grip, Alt+↑/↓): a group's ids before and after a move. */
+  onReorder?: (before: string[], after: string[]) => void;
 }) {
   const total = groups.reduce((n, g) => n + g.tasks.length, 0);
   const shown = hideEmptyGroups ? groups.filter((g) => g.tasks.length || g.key === 'today') : groups;
@@ -543,7 +567,7 @@ export function TaskGroups({
                     {g.note && <span className={`group-note ${g.noteDanger ? 'has-overdue' : ''}`}>{g.note}</span>}
                   </h3>
                 )}
-                {!folded && <RowList tasks={g.tasks} showSource={showSource} selectable={selectable} />}
+                {!folded && <RowList tasks={g.tasks} showSource={showSource} selectable={selectable} onReorder={onReorder} />}
                 {!folded && addable && g.key !== 'overdue' && g.key !== '!overdue' && <InlineAdd group={g} />}
               </section>
             )}
@@ -561,19 +585,128 @@ const PAGE = 150;
  * Renders task rows a page at a time, so views with thousands of tasks stay
  * fast. The rest appear behind a "Show more" button (keyboard reachable).
  */
-export function RowList({ tasks, showSource, selectable }: { tasks: Task[]; showSource?: boolean; selectable?: boolean }) {
+export function RowList({
+  tasks,
+  showSource,
+  selectable,
+  onReorder,
+}: {
+  tasks: Task[];
+  showSource?: boolean;
+  selectable?: boolean;
+  onReorder?: (before: string[], after: string[]) => void;
+}) {
   const [limit, setLimit] = useState(PAGE);
   const shown = tasks.length > limit ? tasks.slice(0, limit) : tasks;
+  const box = useRef<HTMLDivElement>(null);
+  const all = tasks.map((t) => t.id);
+  const ids = shown.map((t) => t.id);
+  // The rows on screen were rearranged: the group's new order is those, then the ones behind "Show more".
+  const move = (next: string[]) => onReorder?.(all, [...next, ...all.slice(next.length)]);
+  const reorder = useListReorder(box, ids, move);
+  const step = (id: string, dir: -1 | 1) => {
+    const i = ids.indexOf(id);
+    if (i < 0 || i + dir < 0 || i + dir >= ids.length) return;
+    const next = moveToGap(ids, id, dir < 0 ? i - 1 : i + 2);
+    if (next) move(next);
+  };
+  const stepRef = useRef(step);
+  stepRef.current = step;
+  // Alt+↑/↓ on a focused row (pages/tasks/commands.tsx) asks its list to move it.
+  useEffect(() => {
+    const el = box.current;
+    if (!el || !onReorder) return;
+    const onMove = (e: Event) => {
+      const { id, dir } = (e as CustomEvent<{ id: string; dir: -1 | 1 }>).detail;
+      stepRef.current(id, dir);
+    };
+    el.addEventListener(MOVE_TASK_EVENT, onMove);
+    return () => el.removeEventListener(MOVE_TASK_EVENT, onMove);
+  }, [onReorder]);
+  const [menuFor, setMenuFor] = useState<string | null>(null);
+  const menu = useContextMenu((close) => {
+    const i = menuFor ? ids.indexOf(menuFor) : -1;
+    const alt = isMac ? '⌥' : 'Alt';
+    return (
+      <div className="menu" role="menu">
+        <MenuItem icon={<ArrowUp size={15} />} hint={keyLabel(alt, '↑')} disabled={i <= 0} onSelect={() => (close(), menuFor && step(menuFor, -1))}>
+          Move up
+        </MenuItem>
+        <MenuItem icon={<ArrowDown size={15} />} hint={keyLabel(alt, '↓')} disabled={i < 0 || i >= ids.length - 1} onSelect={() => (close(), menuFor && step(menuFor, 1))}>
+          Move down
+        </MenuItem>
+      </div>
+    );
+  });
+  const rows = shown.map((t) => <TaskRow key={t.id} task={t} showSource={showSource} selectable={selectable} />);
   return (
     <>
-      {shown.map((t) => (
-        <TaskRow key={t.id} task={t} showSource={showSource} selectable={selectable} />
-      ))}
+      {onReorder ? (
+        <div className="task-rows" ref={box}>
+          <ReorderableCtx.Provider value={true}>
+            <GripCtx.Provider value={{ reorder, openMenu: (id, x, y) => (setMenuFor(id), menu.openAt(x, y)) }}>{rows}</GripCtx.Provider>
+          </ReorderableCtx.Provider>
+          {reorder.indicator}
+          {menu.menu}
+        </div>
+      ) : (
+        rows
+      )}
       {tasks.length > limit && (
         <button className="inline-add show-more" onClick={() => setLimit((n) => n + PAGE * 2)}>
           Show {Math.min(PAGE * 2, tasks.length - limit)} more of {tasks.length - limit}
         </button>
       )}
     </>
+  );
+}
+
+/** The rows of this list can be moved by hand (stable: rows read it without re-rendering on every drag move). */
+const ReorderableCtx = createContext(false);
+/** The list's drag state and its Move up / Move down menu, for the rows' grips. */
+const GripCtx = createContext<{ reorder: ListReorder; openMenu: (id: string, x: number, y: number) => void } | null>(null);
+
+/**
+ * A row's grip: drag it up or down (docs/design/drag-drop-rules.md, as for workspaces: useListReorder.tsx), Alt+↑/↓
+ * on it, or click it for Move up / Move down. The view's sort becomes Manual (pages/tasks/viewOrder.ts).
+ */
+function ReorderGrip({ id, label }: { id: string; label: string }) {
+  const ctx = useContext(GripCtx);
+  const start = useRef({ x: 0, y: 0 });
+  if (!ctx) return null;
+  const props = ctx.reorder.gripProps(id, label) as Record<string, unknown> & {
+    onPointerDown: (e: React.PointerEvent) => void;
+    onKeyDown: (e: React.KeyboardEvent) => void;
+  };
+  const open = (el: HTMLElement) => {
+    const r = el.getBoundingClientRect();
+    ctx.openMenu(id, r.left, r.bottom + 2);
+  };
+  return (
+    <span
+      {...props}
+      className="list-reorder-grip task-reorder-grip"
+      title="Drag to reorder, or click for Move up / Move down (Alt+↑/↓)"
+      onPointerDown={(e) => {
+        start.current = { x: e.clientX, y: e.clientY };
+        props.onPointerDown(e);
+      }}
+      onClick={(e) => {
+        e.preventDefault();
+        e.stopPropagation();
+        // The click that ends a drag doesn't open the menu.
+        if (e.detail > 0 && Math.hypot(e.clientX - start.current.x, e.clientY - start.current.y) >= 6) return;
+        open(e.currentTarget);
+      }}
+      onKeyDown={(e) => {
+        props.onKeyDown(e);
+        if (e.defaultPrevented || (e.key !== 'Enter' && e.key !== ' ')) return;
+        e.preventDefault();
+        e.stopPropagation();
+        open(e.currentTarget);
+      }}
+    >
+      <GripVertical size={14} />
+    </span>
   );
 }

@@ -558,8 +558,11 @@
 
 /* Selection mode ("Select tasks" in the Task menu, a long-press on a phone): every line has its select box; a click or
    tap anywhere on the line toggles it (its title, tick and chips don't take the press: TaskRef.tsx). */
-.task-ref.is-select-mode > .task-ref-inner, .task-ref.is-select-mode > .task-ref-inner .task-ref-title { cursor: pointer; }
-.task-ref.is-select-mode > .task-ref-inner .task-ref-title { user-select: none; -webkit-user-select: none; caret-color: transparent; }
+/* Anywhere on the line (title, tick, chips, empty space): the pointer, never an I-beam; no text can be selected. */
+.task-ref.is-select-mode > .task-ref-inner, .task-ref.is-select-mode > .task-ref-inner * { cursor: pointer !important; }
+.task-ref.is-select-mode > .task-ref-inner, .task-ref.is-select-mode > .task-ref-inner * { user-select: none; -webkit-user-select: none; }
+.task-ref.is-select-mode > .task-ref-inner .task-ref-title { caret-color: transparent; }
+.task-ref.is-select-mode > .task-ref-inner .task-ref-title::selection { background: transparent; }
 @media (hover: none), (max-width: 760px) {
   .task-ref.is-select-mode > .task-ref-inner { min-height: 44px; -webkit-tap-highlight-color: transparent; }
 }

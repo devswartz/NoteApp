@@ -35,21 +35,25 @@ export interface Group {
 /** Assigned to me, or unassigned tasks I created (personal to-dos). */
 export const isMine = (t: Task, me: string) => t.assigneeId === me || (!t.assigneeId && t.createdBy === me);
 
+const cmpDue = (a: Task, b: Task) =>
+  (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') ||
+  (a.dueTime ?? '99').localeCompare(b.dueTime ?? '99') ||
+  a.priority - b.priority ||
+  a.createdAt.localeCompare(b.createdAt);
+
 export function sortTasks(list: Task[], by: SortKey = 'due'): Task[] {
   const cmp: Record<SortKey, (a: Task, b: Task) => number> = {
-    due: (a, b) =>
-      (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') ||
-      (a.dueTime ?? '99').localeCompare(b.dueTime ?? '99') ||
-      a.priority - b.priority ||
-      a.createdAt.localeCompare(b.createdAt),
+    due: (a, b) => cmpDue(a, b),
     priority: (a, b) => a.priority - b.priority || (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999'),
     created: (a, b) => b.createdAt.localeCompare(a.createdAt),
     title: (a, b) => a.title.localeCompare(b.title),
+    // The user's own order is applied per view (pages/tasks/manualOrder.ts); tasks not in it keep due order.
+    manual: (a, b) => cmpDue(a, b),
   };
   return [...list].sort(cmp[by]);
 }
 
-export type SortKey = 'due' | 'priority' | 'created' | 'title';
+export type SortKey = 'due' | 'priority' | 'created' | 'title' | 'manual';
 export type GroupKey = 'none' | 'due' | 'assignee' | 'note' | 'priority' | 'team' | 'place';
 
 /** Open tasks, plus ones completed a moment ago (so the check animation is visible). */

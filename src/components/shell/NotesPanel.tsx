@@ -7,7 +7,8 @@
 // section's pages under it in the tree instead.
 import type { ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { ArrowDownUp, BookPlus, ChevronDown, ChevronRight, Clock, FilePlus, Lock, Plus } from 'lucide-react';
+import { ArrowDownUp, BookPlus, Building2, ChevronDown, ChevronRight, Clock, FilePlus, Lock, Plus } from 'lucide-react';
+import { workspacesUrl } from '../../pages/settings/WorkspacesNav.tsx';
 import { patch, post } from '../../api.ts';
 import { errorToast, useStore } from '../../store.ts';
 import { unifiedNotebook, unifiedSection, useUnified, workspaceOfPage } from '../../store/unified.ts';
@@ -206,6 +207,11 @@ function NotebookPicker({ nb, isMine, isAdmin, ...p }: NodeProps & { nb: Noteboo
                     </div>
                   )}
                   <SharedWithMe wsId={p.wsId} heading={false} onOpen={close} />
+                  {/* Workspaces are easy to find from here: Settings → Workspaces (the list). */}
+                  <MenuSeparator />
+                  <MenuItem icon={<Building2 size={15} />} onSelect={() => navigate(workspacesUrl(p.wsId))}>
+                    Manage workspaces…
+                  </MenuItem>
                 </>
               ) : (
                 <>
