@@ -189,6 +189,34 @@ jobs:
             e2e-results.json
           retention-days: 7
 
+  # TEMPORARY (flaky-test fix PR, removed before merge): the specs that were flaky, 10 times each, no retries.
+  e2e-repeat:
+    name: e2e repeat ${{ matrix.part }}
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: a
+            specs: tests/e2e/37-stacked-filters.spec.ts tests/e2e/24-feedback.verify.spec.ts tests/e2e/25-page-panel.mobile.spec.ts tests/e2e/55-status-filter.spec.ts
+          - part: b
+            specs: tests/e2e/31-tags-teams-views.spec.ts tests/e2e/56-settings-scopes.spec.ts tests/e2e/63-notebook-share.spec.ts
+          - part: c
+            specs: tests/e2e/30-page-panel-live.spec.ts tests/e2e/24-editor-outline.spec.ts tests/e2e/03-collab.spec.ts tests/e2e/12-bulk-tasks.spec.ts
+          - part: d
+            specs: tests/e2e/62-flow.spec.ts tests/e2e/48-tester-batch-5.spec.ts
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: timeout 300 npx playwright install chromium
+      - run: npx playwright test ${{ matrix.specs }} --repeat-each=10 --retries=0
+
   # The single "e2e" status (what branch protection can require): green only if every shard passed, or if the shards
   # were skipped because the pull request changes only documentation.
   e2e:
