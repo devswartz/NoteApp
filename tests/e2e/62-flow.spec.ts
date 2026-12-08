@@ -387,8 +387,14 @@ test('Flow: Reverse direction swaps the ends of a relationship via the API', asy
     ops: [n('$a', 'Alpha'), n('$b', 'Beta'), { op: 'create_edge', edge: { sourceId: '$a', targetId: '$b', type: 'reads', label: 'keeps me', status: 'implemented' } }],
   });
   await page.goto(`/flow/g/${graph.id}`);
-  await page.locator('.react-flow__edge').first().click({ force: true });
-  await page.getByTestId('flow-panel').getByRole('button', { name: 'Reverse direction' }).click();
+  // The edge is drawn before the cards settle their sizes and positions, so a first click can miss it: click until
+  // the relationship's panel opens.
+  const reverse = page.getByTestId('flow-panel').getByRole('button', { name: 'Reverse direction' });
+  await expect(async () => {
+    await page.locator('.react-flow__edge').first().click({ force: true });
+    await expect(reverse).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 10_000 });
+  await reverse.click();
   await expect
     .poll(async () => {
       const g = await api<{ edges: { sourceId: string; targetId: string; label: string; type: string }[] }>(request, 'GET', `/flow/graphs/${graph.id}`, user.token);

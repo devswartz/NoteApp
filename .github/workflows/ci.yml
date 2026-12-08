@@ -165,15 +165,28 @@ jobs:
           done
           exit 1
 
-      - run: npx playwright test --shard=${{ matrix.shard }}
+      # The config's CI reporters (list, html, github) plus JSON, for the flaky-test summary below.
+      - id: e2e
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: e2e-results.json
+        run: npx playwright test --shard=${{ matrix.shard }} --reporter=list,html,github,json
+
+      # A test that failed and then passed on its retry (retries: 1 in CI) is "flaky": the shard stays green, but it is
+      # named in the job summary and as a warning, and its report (with the failed try's trace) is kept, so it gets fixed.
+      - name: Flaky tests
+        id: flaky
+        if: always() && steps.e2e.outcome != 'skipped'
+        run: node tests/e2e/flaky-summary.mjs e2e-results.json
 
       - name: Upload Playwright report
-        if: failure()
+        if: failure() || steps.flaky.outputs.flaky == 'true'
         uses: actions/upload-artifact@v4
         with:
           # Artifact names can't contain "/": one report per shard.
           name: playwright-report-shard-${{ strategy.job-index }}
-          path: playwright-report/
+          path: |
+            playwright-report/
+            e2e-results.json
           retention-days: 7
 
   # The single "e2e" status (what branch protection can require): green only if every shard passed, or if the shards
