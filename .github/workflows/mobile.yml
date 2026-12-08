@@ -157,6 +157,7 @@ jobs:
     if: ${{ !startsWith(github.ref, 'refs/tags/') }}
     runs-on: macos-15
     timeout-minutes: 45
+    # The Capacitor iOS app is retired: no signing, no certificates, no TestFlight. The native app ships via apple-native.yml / apple-release.yml.
     steps:
       - uses: actions/checkout@v4
 
