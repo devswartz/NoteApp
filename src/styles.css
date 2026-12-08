@@ -1883,7 +1883,9 @@ body.is-resizing .sidebar { transition: none; }
   /* Phones: the line keeps the due date and the counts; priority, assignee and the rest are in the task panel. */
   .task-ref-wide { display: none; }
   .task-ref-inner > .task-ref-fold { left: -22px; top: 6px; }
-  .drag-handle { display: none; }
+  /* A task's grip stays (touch dragging, lineDrop.ts) in the page margin; below the fold arrow when it has notes. */
+  .task-ref-inner > .drag-handle { left: -19px; top: 8px; opacity: 0.45; touch-action: none; }
+  .task-ref.has-notes > .task-ref-inner > .drag-handle { left: -19px; top: 30px; }
   .task-ref-open { opacity: 1; }
   .chip-empty, .avatar-btn-empty { opacity: 1; }
 
