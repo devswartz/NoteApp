@@ -21,13 +21,10 @@ import {
   FilterX,
   Flag,
   FolderPlus,
-  Inbox,
   Layers,
-  ListChecks,
   Plus,
   Printer,
   SlidersHorizontal,
-  Sun,
   Tag,
   Upload,
   User,
@@ -79,13 +76,6 @@ const end = <span className="tb-spacer" />;
 
 // ───────────── Tasks ─────────────
 
-const SHOW: { id: ViewId; label: string; text: string; icon: ReactNode }[] = [
-  { id: 'today', label: 'Today', text: 'Today', icon: <Sun /> },
-  { id: 'upcoming', label: 'Upcoming', text: 'Upcoming', icon: <CalendarRange /> },
-  { id: 'my', label: 'My Tasks', text: 'My Tasks', icon: <Inbox /> },
-  { id: 'all', label: 'All tasks', text: 'All tasks', icon: <ListChecks /> },
-];
-
 const MY_GROUPS: MyGroup[] = ['due', 'note', 'priority'];
 
 /** Why Group by / Sort don't apply to a view (undefined: they do). */
@@ -119,7 +109,6 @@ function TasksRibbon({ wsId, view }: { wsId: string; view: ViewId }) {
   const managed = current ?? selected;
   const off = organiseOff(view);
   const active = activeKinds(filters);
-  const go = (id: ViewId) => navigate(`/w/${wsId}/tasks/${id}`);
   const openView = (v: SavedView) => {
     taskView.apply(v);
     navigate(`/w/${wsId}/tasks/all?view=${encodeURIComponent(v.id)}`);
@@ -142,15 +131,9 @@ function TasksRibbon({ wsId, view }: { wsId: string; view: ViewId }) {
   const moreCount = active.filter((k) => more.some((m) => m.key === k)).length;
 
   return (
-    <RibbonFrame strip="New · Show · Organise · Filter · Views · Print" section>
+    <RibbonFrame strip="New · Organise · Filter · Views · Print" section>
       <Group label="New">
         <RibbonButton label="New task" text="New task" title="New task (Q)" icon={<Plus />} disabled={!canEdit && VIEWER} onClick={() => ui.openQuickAdd({})} />
-      </Group>
-      <Sep />
-      <Group label="Show">
-        {SHOW.map((s) => (
-          <RibbonButton key={s.id} label={s.label} text={s.text} icon={s.icon} active={view === s.id} onClick={() => go(s.id)} />
-        ))}
       </Group>
       <Sep />
       <Group label="Organise">

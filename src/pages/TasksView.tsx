@@ -1,8 +1,8 @@
 // Task dashboard: one route (/w/:wsId/tasks/:view), one component per view in ./tasks/.
 import { useEffect, useLayoutEffect, useRef } from 'react';
-import { Navigate, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Navigate, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 
-import { taskView } from './tasks/taskViewState.ts';
+import { taskView, useTaskView } from './tasks/taskViewState.ts';
 import { VIEWS, type ViewId } from '../lib/taskViews.ts';
 import { MyView, TeamView, TodayView, UpcomingView } from './tasks/ListViews.tsx';
 import { AllView } from './tasks/AllView.tsx';
@@ -28,6 +28,13 @@ export function TasksView() {
     lastView.current = view;
     if (from !== null && from !== view && from !== 'completed' && viewParam !== 'completed') taskView.setFilters((f) => (f.status === 'open' ? f : { ...f, status: 'open' }));
   }, [view]);
+  // Leaving a saved view (to a built-in view, or to plain All tasks) clears its filters; built-in views start from their own defaults.
+  const [params] = useSearchParams();
+  const savedParam = view === 'all' ? params.get('view') : null;
+  const newParam = view === 'all' ? params.get('new') : null;
+  useLayoutEffect(() => {
+    if (!savedParam && !newParam && viewParam !== 'completed' && useTaskView.getState().savedActive) taskView.leaveSavedView();
+  }, [view, savedParam, newParam, viewParam]);
   const opened = useOpenedView();
   // The old Completed view (and its deep links) is All tasks with Status Completed.
   if (viewParam === 'completed') return <CompletedRedirect />;

@@ -2,6 +2,13 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.30
+### Changed
+- **Leaving a saved view clears its filters.** Opening My Tasks, Today, Upcoming, Team or plain All tasks from a saved view starts from that view's own defaults, and the workspace chips the saved view set go back to what you had.
+- **Upcoming only lists days that have tasks.** No more empty day headers; Overdue and Later still show when they have tasks.
+- **The Tasks ribbon no longer repeats the Tasks panel.** The Show group (Today, Upcoming, My Tasks, All tasks) is gone; those switches are in the panel.
+- **Saved views can be reordered.** Drag a view in the Tasks panel, or use Move up / Move down in its menu (the ⋯ button, right-click or long-press). The order is kept with the view, so for a shared view it is the same for everyone.
+
 ## v1.5.29
 
 ### Changed

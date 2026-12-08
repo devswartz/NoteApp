@@ -2,14 +2,16 @@
 // saved views (Track 1 serves them from the server behind useSavedViews).
 import type { ReactNode } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Bookmark, CalendarRange, Inbox, ListChecks, Plus, Sun, Users } from 'lucide-react';
+import { Bookmark, CalendarRange, ChevronDown, ChevronUp, Inbox, ListChecks, Plus, Sun, Users } from 'lucide-react';
 import { ui, useStore, useTasks } from '../../store.ts';
-import { Badge, Kbd } from '../ui.tsx';
+import { Badge, Kbd, MenuItem, MenuSeparator, useContextMenu } from '../ui.tsx';
 import { isMine } from '../../lib/taskViews.ts';
 import { today } from '../../../shared/dates.ts';
-import { savedViewPath, useSavedViews } from '../../pages/tasks/savedViews.ts';
+import { moveSavedView, savedViewPath, useSavedViews, type SavedView } from '../../pages/tasks/savedViews.ts';
+import { SavedViewActions, useIsWsAdmin } from '../../pages/tasks/AllView.tsx';
 import { Group } from './NotesPanel.tsx';
-import { treeKeys } from './notesRows.tsx';
+import { RowMenuButton, treeKeys } from './notesRows.tsx';
+import { dragProps, dropClass, dropProps, useDnd } from './treeDnd.ts';
 
 export function TasksPanel({ wsId, canEdit }: { wsId: string; canEdit: boolean }) {
   const user = useStore((s) => s.user!);
@@ -49,8 +51,8 @@ export function TasksPanel({ wsId, canEdit }: { wsId: string; canEdit: boolean }
         </div>
         <Group id={`views:${wsId}`} title="Views">
           <div className="sb-section">
-            {views.map((v) => (
-              <NavItem key={v.id} to={savedViewPath(wsId, v.id)} active={viewParam === v.id} icon={<Bookmark size={15} />} label={v.name} />
+            {views.map((v, i) => (
+              <SavedViewItem key={v.id} v={v} wsId={wsId} active={viewParam === v.id} first={i === 0} last={i === views.length - 1} />
             ))}
             <Link to={`/w/${wsId}/tasks/all?new=1`} className="sb-item sb-new-view muted">
               <Plus size={15} /> <span>New view</span>
@@ -58,6 +60,51 @@ export function TasksPanel({ wsId, canEdit }: { wsId: string; canEdit: boolean }
           </div>
         </Group>
       </div>
+    </>
+  );
+}
+
+/** A saved view in the panel: drag to reorder, or Move up / Move down in its menu (⋯, right-click, long-press). */
+function SavedViewItem({ v, wsId, active, first, last }: { v: SavedView; wsId: string; active: boolean; first: boolean; last: boolean }) {
+  const me = useStore((s) => s.user!.id);
+  const isAdmin = useIsWsAdmin();
+  const drop = useDnd((s) => s.drop);
+  const mine = v.ownerId === me || isAdmin;
+  const menu = useContextMenu((close) => (
+    <div className="menu" role="menu">
+      <MenuItem icon={<ChevronUp size={15} />} disabled={first} onSelect={() => void moveSavedView(wsId, v.id, -1)}>
+        Move up
+      </MenuItem>
+      <MenuItem icon={<ChevronDown size={15} />} disabled={last} onSelect={() => void moveSavedView(wsId, v.id, 1)}>
+        Move down
+      </MenuItem>
+      <MenuSeparator />
+      <SavedViewActions v={v} wsId={wsId} isCurrent={true} isAdmin={isAdmin} />
+    </div>
+  ));
+  return (
+    <>
+      <Link
+        to={savedViewPath(wsId, v.id)}
+        className={`sb-item ${active ? 'is-active' : ''} ${dropClass(`view-${v.id}`, drop)}`}
+        aria-current={active ? 'page' : undefined}
+        data-view-id={v.id}
+        {...(mine ? menu.bind : {})}
+        {...dragProps('view', v.id, mine)}
+        {...dropProps('view', `view-${v.id}`, (where) => {
+          const d = useDnd.getState().drag;
+          if (d?.kind === 'view' && where !== 'inside') void moveSavedView(wsId, d.id, v.id, where);
+        })}
+      >
+        {v.shared ? <Users size={15} /> : <Bookmark size={15} />}
+        <span className="truncate">{v.name}</span>
+        {mine && (
+          <div className="sb-row-actions" onClick={(e) => (e.preventDefault(), e.stopPropagation())}>
+            <RowMenuButton label={`Options for ${v.name}`} openAt={menu.openAt} />
+          </div>
+        )}
+      </Link>
+      {mine && menu.menu}
     </>
   );
 }

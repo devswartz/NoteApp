@@ -81,8 +81,9 @@ test('the ribbon is contextual: Tasks, Calendar, Notes and Settings each get the
     for (const name of names) await expect(ribbon.getByRole('group', { name, exact: true })).toBeVisible();
   };
   await page.goto(tasksUrl(user.wsId, 'today'));
-  await groups(['New', 'Show', 'Organise', 'Filter', 'Views']);
-  await expect(ribbon.getByRole('button', { name: 'Today', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await groups(['New', 'Organise', 'Filter', 'Views']);
+  // The view switches live in the Tasks panel only, not duplicated in the ribbon.
+  await expect(ribbon.getByRole('button', { name: 'Today', exact: true })).toHaveCount(0);
   await page.goto(tasksUrl(user.wsId, 'calendar'));
   await groups(['New', 'Navigate', 'View', 'Filter']);
   await page.goto(`/w/${user.wsId}/settings`);
@@ -98,7 +99,7 @@ test('collapsed stays collapsed across sections', async ({ page, context, reques
   await page.goto(tasksUrl(user.wsId, 'all'));
   const ribbon = page.getByRole('toolbar', { name: 'Ribbon' });
   await ribbon.getByRole('button', { name: 'Collapse the ribbon' }).click();
-  await expect(ribbon).toContainText('New · Show · Organise · Filter · Views');
+  await expect(ribbon).toContainText('New · Organise · Filter · Views');
   await page.goto(tasksUrl(user.wsId, 'calendar'));
   await expect(ribbon.getByRole('button', { name: 'Show the ribbon' })).toBeVisible();
   await expect(ribbon.getByRole('button', { name: 'Next month' })).toHaveCount(0);
