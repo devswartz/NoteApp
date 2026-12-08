@@ -93,9 +93,24 @@ pub(crate) fn new_task(task: NewTaskInput, audience: Option<String>) -> nv_api::
     }
 }
 
-/// A new task id: a random UUID (version 4), lower case, as `crypto.randomUUID()` makes them.
+/// A new id for anything the core mints offline (tasks, comment threads): a UUIDv7 (RFC 9562),
+/// lower case, as the server's `newId` and the web's `uuidv7` (shared/uuid.ts) make them: 48 bits
+/// of Unix milliseconds, then random bits, so ids sort by creation time. Ids made before are
+/// UUIDv4 and stay valid; nothing may assume an id's version.
 #[uniffi::export]
 pub fn new_task_id() -> String {
+    let ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    uuid_v7_at(ms)
+}
+
+/// The last millisecond and counter used, so ids made in the same millisecond (or after the clock
+/// steps back) still sort in order (RFC 9562, method 1: a counter in the 12-bit `rand_a` field).
+static V7_STATE: Mutex<(u64, u16)> = Mutex::new((0, 0));
+
+pub(crate) fn uuid_v7_at(now_ms: u64) -> String {
     let mut b = [0u8; 16];
     if getrandom::getrandom(&mut b).is_err() {
         // No system randomness (never seen): the standard library's randomly keyed hasher.
@@ -109,7 +124,27 @@ pub fn new_task_id() -> String {
             chunk.copy_from_slice(&h.to_le_bytes());
         }
     }
-    b[6] = (b[6] & 0x0f) | 0x40;
+    let (ms, seq) = {
+        let mut st = V7_STATE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ms = now_ms.max(st.0);
+        let seq = if ms == st.0 {
+            let next = st.1 + 1;
+            if next > 0x0fff {
+                ms += 1;
+                u16::from(b[6] & 0x07)
+            } else {
+                next
+            }
+        } else {
+            // Start in the lower half so there is room to count up.
+            (u16::from(b[6] & 0x07) << 8) | u16::from(b[7])
+        };
+        *st = (ms, seq);
+        (ms, seq)
+    };
+    b[..6].copy_from_slice(&ms.to_be_bytes()[2..]);
+    b[6] = 0x70 | ((seq >> 8) as u8 & 0x0f);
+    b[7] = seq as u8;
     b[8] = (b[8] & 0x3f) | 0x80;
     let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
     format!(
@@ -120,6 +155,29 @@ pub fn new_task_id() -> String {
         &hex[16..20],
         &hex[20..32]
     )
+}
+
+#[cfg(test)]
+mod uuid_v7_tests {
+    use super::*;
+
+    #[test]
+    fn v7_layout_time_and_order() {
+        let at = 1_796_731_200_000u64; // 2026-12-08T12:00:00Z
+        let id = uuid_v7_at(at);
+        assert_eq!(id.len(), 36);
+        assert_eq!(&id[14..15], "7");
+        assert!("89ab".contains(&id[19..20]));
+        let ms = u64::from_str_radix(&id.replace('-', "")[..12], 16).unwrap();
+        assert!(ms >= at);
+        let ids: Vec<String> = (0..5000).map(|_| uuid_v7_at(at + 1)).collect();
+        let mut sorted = ids.clone();
+        sorted.sort();
+        assert_eq!(sorted, ids, "same-millisecond ids still sort in order");
+        sorted.dedup();
+        assert_eq!(sorted.len(), ids.len());
+        assert_eq!(&new_task_id()[14..15], "7");
+    }
 }
 
 /// The Core's task-write state.

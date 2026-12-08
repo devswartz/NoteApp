@@ -1,0 +1,12 @@
+{
+  "about.thirdParty": "Third-party notices",
+  "about.thirdPartyDescription": "{appName} is built with open-source software. These are the licences and attributions of the packages it ships with.",
+  "about.thirdPartyShow": "Show notices",
+  "about.thirdPartyHide": "Hide notices",
+  "about.thirdPartyLoading": "Loading notices…",
+  "about.thirdPartyUnavailable": "The notices couldn’t be loaded. They are generated when the app is built.",
+  "about.thirdPartyCount": "{count} packages",
+  "about.thirdPartyFilter": "Filter packages",
+  "about.thirdPartyNoText": "No licence file in the package; licence: {licence}.",
+  "about.thirdPartyBy": "by {author}"
+}
