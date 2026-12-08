@@ -48,8 +48,44 @@ final class MacBoxView: NSTextView, EditorTarget {
     var onContextMenu: ((MacBoxView, NSEvent) -> NSMenu?)?
     override func menu(for event: NSEvent) -> NSMenu? {
         if !chrome, let menu = onContextMenu?(self, event) { return menu }
-        return super.menu(for: event)
+        guard let menu = super.menu(for: event) else { return nil }
+        if editor != nil, isEditable { routeLinkItems(menu) }
+        return menu
     }
+
+    /// AppKit's own "Make Link" / "Add Link…" / "Edit Link…" items work on the text view's storage (which the engine owns and
+    /// redraws over), so they did nothing. They open the app's link editor instead, as Cmd+K and the web's link editor do:
+    /// with text selected it links the selection; with none it inserts a new link at the caret.
+    private func routeLinkItems(_ menu: NSMenu) {
+        var found = false
+        func walk(_ m: NSMenu) {
+            for item in m.items {
+                if let sub = item.submenu { walk(sub) }
+                let action = item.action.map(NSStringFromSelector) ?? ""
+                let title = item.title.lowercased()
+                let isLinkItem = ["make link", "add link", "edit link"].contains { title.hasPrefix($0) }
+                    || action.contains("akeLink") || action.contains("LinkPanel")
+                guard isLinkItem, !action.hasPrefix("_nvLink") else { continue }
+                item.title = caretInLink ? "Edit Link…" : "Make Link…"
+                item.action = #selector(_nvLinkFromMenu(_:))
+                item.target = self
+                item.isEnabled = true
+                found = true
+            }
+        }
+        walk(menu)
+        if !found {
+            let item = NSMenuItem(title: caretInLink ? "Edit Link…" : "Make Link…", action: #selector(_nvLinkFromMenu(_:)), keyEquivalent: "")
+            item.target = self
+            let at = menu.items.firstIndex { $0.action == #selector(NSText.paste(_:)) }.map { $0 + 1 } ?? menu.items.count
+            menu.insertItem(item, at: at)
+        }
+    }
+
+    @objc private func _nvLinkFromMenu(_ sender: Any?) { EditorFocus.shared.openLinkEditor() }
+
+    /// Edit ▸ Add Link (and anything else sending the link panel action): the app's link editor.
+    override func orderFrontLinkPanel(_ sender: Any?) { EditorFocus.shared.openLinkEditor() }
     /// The box is being edited: opaque `--bg`, `--border-strong` border, move bar and width handle.
     var chrome = false {
         didSet {
@@ -226,6 +262,7 @@ final class MacBoxView: NSTextView, EditorTarget {
         syncing = false
         textContainerInset = NSSize(width: Self.gutterLeft + Self.padX, height: Self.gutterTop + Self.padY + r.topMargin)
         if let lm = textLayoutManager { lm.ensureLayout(for: lm.documentRange) }
+        syncFolds()
         let used = textLayoutManager?.usageBoundsForTextContainer.height ?? 0
         let h = max(ceil(used) + Self.padY + r.topMargin + Self.padY + r.bottomMargin, 41.2)
         needsDisplay = true
@@ -280,18 +317,11 @@ final class MacBoxView: NSTextView, EditorTarget {
         drawPicks()
         drawRemoteTint()
         super.draw(dirtyRect)
-        foldHits = []
         for m in rendering.markers {
+            // Fold arrows are the overlay's (`syncFolds`): TextKit 2 draws the text in views over this one.
+            if case .fold = m.kind { continue }
             guard let line = lineBox(m.offset) else { continue }
-            if case let .fold(collapsed, id) = m.kind {
-                // The fold arrow of a task with notes sits in the gutter left of the task's circle.
-                let x = inset.width + m.x - 21
-                PlatformImage.lucide(collapsed ? "chevron-right" : "chevron-down", size: 14, color: p.textMuted)?
-                    .paint(at: CGPoint(x: x, y: line.top + 21))
-                foldHits.append((CGRect(x: x - 6, y: line.top + 11, width: 20, height: 34), id))
-            } else {
-                painter.marker(m.kind, x: inset.width + m.x, line: line)
-            }
+            painter.marker(m.kind, x: inset.width + m.x, line: line)
         }
         if chrome, let m = selectedMedia, let r = mediaRect(m) { painter.mediaSelection(m, rect: r) }
         drawRemoteCarets()
@@ -459,6 +489,31 @@ final class MacBoxView: NSTextView, EditorTarget {
     // MARK: Hit tests
 
     private var foldHits: [(rect: CGRect, id: String)] = []
+    private let foldOverlay = FoldArrowsView()
+
+    /// The fold arrows of task lines with notes or subtasks, in the gutter left of each task's circle: right when folded,
+    /// down when open. Worked out after every layout (not in `draw`, which TextKit 2 may skip for the gutter) and drawn by
+    /// an overlay view on top of the text, so they always show and their click targets are always current.
+    private func syncFolds() {
+        var arrows: [(point: CGPoint, collapsed: Bool)] = []
+        foldHits = []
+        let left = textContainerInset.width
+        for m in rendering.markers {
+            guard case let .fold(collapsed, id) = m.kind, let line = lineBox(m.offset) else { continue }
+            let x = left + m.x - 21
+            arrows.append((CGPoint(x: x, y: line.top + 21), collapsed))
+            foldHits.append((CGRect(x: x - 6, y: line.top + 11, width: 20, height: 34), id))
+        }
+        if foldOverlay.superview !== self || subviews.last !== foldOverlay {
+            foldOverlay.removeFromSuperview()
+            addSubview(foldOverlay)
+        }
+        foldOverlay.frame = bounds
+        foldOverlay.autoresizingMask = [.width, .height]
+        foldOverlay.color = palette.textMuted
+        foldOverlay.arrows = arrows
+        foldOverlay.needsDisplay = true
+    }
 
     /// The task whose fold arrow is at `p` (view coordinates).
     func foldTask(at p: CGPoint) -> String? { foldHits.first { $0.rect.contains(p) }?.id }
@@ -698,6 +753,12 @@ final class MacBoxView: NSTextView, EditorTarget {
         titleKey("Backspace", id)
     }
 
+    fileprivate func titleTab(outdent: Bool) {
+        guard let id = titleTask else { return }
+        flushTitle()
+        titleKey(outdent ? "Shift+Tab" : "Tab", id)
+    }
+
     fileprivate func titleDidEnd() { flushTitle() }
 
     /// Send a pending title change to the server now.
@@ -712,6 +773,12 @@ final class MacBoxView: NSTextView, EditorTarget {
     /// A key in the focused title (Enter: the next task or a note line; Backspace in an empty title: a plain line).
     private func titleKey(_ chord: String, _ id: String) {
         guard let editor else { return }
+        // Enter adds the new task after a folded task's subtree, or as the first subtask of an open one: the engine
+        // needs to know which task lines are folded (that is kept on this device, not in the page).
+        if chord == "Enter", let ids = try? JSONSerialization.data(withJSONObject: ["ids": Array(BoxTextRenderer.collapsedTasks)]),
+           let json = String(data: ids, encoding: .utf8) {
+            _ = try? editor.session.command(name: "setFoldedTasks", argsJson: json)
+        }
         _ = engine(edits: false) { $0.key(chord: chord) }
         editor.edited()
         if editor.session.state().focusTaskId == nil { refocus() }
@@ -1318,7 +1385,31 @@ private final class TitleDelegate: NSObject, NSTextFieldDelegate {
             box?.titleEmptyBackspace()
             return true
         }
+        // Tab: a subtask of the task above; Shift+Tab: a task of its own again (the engine sets parent_id).
+        if commandSelector == #selector(NSResponder.insertTab(_:)) {
+            box?.titleTab(outdent: false)
+            return true
+        }
+        if commandSelector == #selector(NSResponder.insertBacktab(_:)) {
+            box?.titleTab(outdent: true)
+            return true
+        }
         return false
     }
 }
 extension MacBoxView: PickBox {}
+
+/// Draws the task fold arrows over the box's text (`MacBoxView.syncFolds`); never takes the mouse (the box answers it).
+private final class FoldArrowsView: NSView {
+    var arrows: [(point: CGPoint, collapsed: Bool)] = []
+    var color: NSColor = .secondaryLabelColor
+
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        for a in arrows {
+            PlatformImage.lucide(a.collapsed ? "chevron-right" : "chevron-down", size: 14, color: color)?.paint(at: a.point)
+        }
+    }
+}

@@ -176,6 +176,19 @@ impl Editor {
             "hardBreak" => self.hard_break(),
             // A task line's "Add checklist" chip: `{id}` of the task.
             "addChecklist" => self.add_checklist_to_task(s(a, "id")),
+            "setFoldedTasks" => {
+                // The task lines the view shows folded (their notes and subtasks hidden): Enter
+                // at the end of one adds the new task after its whole subtree.
+                self.folded_tasks = a["ids"]
+                    .as_array()
+                    .map(|v| {
+                        v.iter()
+                            .filter_map(|x| x.as_str().map(str::to_string))
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                true
+            }
             "focusTitle" => {
                 self.focus_title(s(a, "id"));
                 true

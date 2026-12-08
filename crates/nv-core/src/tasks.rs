@@ -668,6 +668,36 @@ enum Job {
         id: String,
         title: String,
     },
+    /// The task line moved into another task's notes (`Some`) or out of them (`None`).
+    Parent {
+        id: String,
+        parent: Option<String>,
+    },
+}
+
+/// The live `PageTasks` by page id, so an editor session on that page can send nesting changes
+/// (`set_parent`) through the same ordered queue as its creates, without a new method on the
+/// apps' `TaskCallbacks` (the apps wrap the core's store in their own).
+static BY_PAGE: Mutex<Vec<(String, std::sync::Weak<PageTasks>)>> = Mutex::new(Vec::new());
+
+/// Tell the page's task store (`Core::page_tasks` for `page_id`) that a task line's parent task
+/// changed: Tab made it a subtask of `parent`, Shift+Tab (`None`) a task of its own. Queued in
+/// order after the page's creates; sent as the task's `parent_id`. Nothing without such a store.
+pub(crate) fn set_parent_on_page(page_id: &str, id: &str, parent: Option<&str>) {
+    let tasks = {
+        let mut list = BY_PAGE.lock().unwrap_or_else(|e| e.into_inner());
+        list.retain(|(_, w)| w.strong_count() > 0);
+        list.iter()
+            .rev()
+            .find(|(p, _)| p == page_id)
+            .and_then(|(_, w)| w.upgrade())
+    };
+    if let Some(t) = tasks {
+        t.send(Job::Parent {
+            id: id.to_string(),
+            parent: parent.map(str::to_string),
+        });
+    }
 }
 
 type Local = Arc<Mutex<HashMap<String, Option<String>>>>;
@@ -697,6 +727,7 @@ struct PageTasks {
 impl PageTasks {
     fn start(core: Arc<Core>, workspace_id: String, page_id: Option<String>) -> Arc<PageTasks> {
         let (tx, rx) = channel::<Job>();
+        let page = page_id.clone();
         let worker = core.clone();
         let local: Local = Arc::default();
         let mine = local.clone();
@@ -742,6 +773,17 @@ impl PageTasks {
                             let r = core.delete_task(id.clone());
                             (id, None, "delete", r)
                         }
+                        Job::Parent { id, parent } => {
+                            let changes = crate::task_detail::TaskChanges {
+                                clear_parent: parent.is_none(),
+                                parent_id: parent,
+                                ..Default::default()
+                            };
+                            let r = core.update_task(id.clone(), changes).map(|_| ());
+                            // Not a title change: leave this page's titles alone.
+                            fail(&core, format!("move task {id}"), r);
+                            continue;
+                        }
                         Job::Restore { id, title } => {
                             let r = match core.restore_task(id.clone()) {
                                 Ok(true) => Ok(()),
@@ -759,12 +801,19 @@ impl PageTasks {
         if let Err(e) = spawned {
             eprintln!("[nv-core] no task thread: {e}");
         }
-        Arc::new(PageTasks {
+        let tasks = Arc::new(PageTasks {
             core,
             jobs: Mutex::new(tx),
             local,
             deleted: Mutex::default(),
-        })
+        });
+        if let Some(page) = page {
+            BY_PAGE
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push((page, Arc::downgrade(&tasks)));
+        }
+        tasks
     }
 
     fn send(&self, job: Job) {

@@ -20,6 +20,9 @@ pub trait TaskHost: Send {
     /// The task's title, if the task exists.
     fn title(&self, id: &str) -> Option<String>;
     fn set_title(&mut self, id: &str, title: &str);
+    /// The task line now sits in another task's notes (`Some(parent)`: Tab made it a subtask),
+    /// or in none (`None`: Shift+Tab took it out). The store sets the task's `parent_id`.
+    fn set_parent(&mut self, _id: &str, _parent: Option<&str>) {}
 }
 
 /// A task store that does nothing: for boxes that can't hold tasks, and tests.
@@ -62,6 +65,30 @@ fn task_node(id: &str, notes: Vec<Node>) -> Node {
     let mut a = Attrs::new();
     a.insert("taskId".into(), json!(id));
     Node::new(TASK, a, notes)
+}
+
+/// Each task line's parent task (the nearest task whose notes hold it), by task id.
+pub fn task_parents(doc: &Node) -> std::collections::HashMap<String, Option<String>> {
+    fn walk(
+        n: &Node,
+        parent: Option<&str>,
+        out: &mut std::collections::HashMap<String, Option<String>>,
+    ) {
+        for c in &n.content {
+            if c.is(TASK) {
+                if let Some(id) = c.attr("taskId").as_str() {
+                    out.entry(id.to_string())
+                        .or_insert(parent.map(str::to_string));
+                    walk(c, Some(id), out);
+                    continue;
+                }
+            }
+            walk(c, parent, out);
+        }
+    }
+    let mut out = std::collections::HashMap::new();
+    walk(doc, None, &mut out);
+    out
 }
 
 /// The position before the node at a child path.
@@ -355,16 +382,21 @@ impl Editor {
                 if title.trim().is_empty() {
                     return self.make_plain_line(p);
                 }
-                if !node.content.is_empty() {
-                    // A task with notes: a new first note line.
-                    let r = self.resolve(p + 1);
-                    let path = r.path.clone();
+                // Enter always makes a new task line. A task showing notes or subtasks gets it as
+                // its first subtask, right under its line; a folded one (or one without notes)
+                // gets it after its whole subtree.
+                if !node.content.is_empty() && !self.folded_tasks.contains(&id) {
+                    let new_id = self.tasks.new_id();
+                    self.tasks.create(&new_id, "", false);
+                    self.known_tasks.push(new_id.clone());
+                    let r = self.resolve(p);
+                    let mut path = r.path.clone();
+                    path.push(r.index);
                     self.doc
                         .at_mut(&path)
                         .content
-                        .insert(0, Node::el("paragraph", vec![]));
-                    self.focus = Focus::Doc;
-                    self.sel = Selection::caret(p + 2);
+                        .insert(0, task_node(&new_id, vec![]));
+                    self.focus = Focus::TaskTitle(new_id);
                     return true;
                 }
                 let new_id = self.tasks.new_id();
@@ -388,29 +420,64 @@ impl Editor {
                 self.tasks.set_title(&id, &t);
                 true
             }
-            "Tab" | "Shift+Tab" => {
-                let r = self.resolve(p);
-                let parent = r.path.clone();
-                let i = r.index;
-                if chord == "Tab" {
-                    if i == 0 || !self.doc.at(&parent).content[i - 1].is(TASK) {
-                        return true;
-                    }
-                    let kids = &mut self.doc.at_mut(&parent).content;
-                    let me = kids.remove(i);
-                    kids[i - 1].content.push(me);
-                } else {
-                    if r.depth() == 0 || !self.doc.at(&parent).is(TASK) {
-                        return true;
-                    }
-                    let mut path = parent.clone();
-                    path.push(i);
-                    self.move_child_out(&path, 0);
-                }
+            "Tab" => {
+                self.nest_task_line(p, true);
+                true
+            }
+            "Shift+Tab" => {
+                self.nest_task_line(p, false);
                 true
             }
             _ => false,
         }
+    }
+
+    /// Tab on a task line (its title, or the line selected): into the notes of the task line just
+    /// above, as a subtask. Shift+Tab: out of its parent's notes, just after the parent. The
+    /// parent's id goes to the task store at the next `sync_tasks`. False when there is no task
+    /// above (or no parent). A selected line stays selected.
+    pub fn nest_task_line(&mut self, p: usize, indent: bool) -> bool {
+        let Some(id) = crate::editor::node_after(&self.doc, p)
+            .and_then(|n| n.attr("taskId").as_str().map(str::to_string))
+        else {
+            return false;
+        };
+        let r = self.resolve(p);
+        let parent = r.path.clone();
+        let i = r.index;
+        if indent {
+            if i == 0 || !self.doc.at(&parent).content[i - 1].is(TASK) {
+                return false;
+            }
+            let kids = &mut self.doc.at_mut(&parent).content;
+            let me = kids.remove(i);
+            kids[i - 1].content.push(me);
+        } else {
+            if r.depth() == 0 || !self.doc.at(&parent).is(TASK) {
+                return false;
+            }
+            let mut path = parent.clone();
+            path.push(i);
+            self.move_child_out(&path, 0);
+        }
+        if matches!(self.sel, Selection::Node { .. }) {
+            if let Some(np) = task_pos(&self.doc, &id) {
+                self.sel = Selection::Node { pos: np };
+            }
+        }
+        true
+    }
+
+    /// Tab / Shift+Tab with a task line selected as a node (`nest_task_line`).
+    pub fn nest_selected_task(&mut self, indent: bool) -> bool {
+        let Selection::Node { pos } = self.sel else {
+            return false;
+        };
+        if !crate::editor::node_after(&self.doc, pos).is_some_and(|n| n.is(TASK)) {
+            return false;
+        }
+        self.nest_task_line(pos, indent);
+        true
     }
 
     /// An empty task's line becomes an ordinary empty line in its place; its notes stay under it.
@@ -430,6 +497,21 @@ impl Editor {
     /// After every change: a task line gone from the box deletes its task; one back (undo) restores it.
     pub fn sync_tasks(&mut self) {
         let now = task_ids(&self.doc);
+        // Nesting first (before a deleted parent takes its subtasks with it on the server): a
+        // task line whose parent task changed (Tab, Shift+Tab, a move, undo) tells the store.
+        let parents = task_parents(&self.doc);
+        for id in &now {
+            let restoring = !self.known_tasks.contains(id) && self.tasks.title(id).is_none();
+            let parent = parents.get(id).cloned().flatten();
+            let changed = match self.known_parents.get(id) {
+                Some(before) => *before != parent,
+                None => parent.is_some(),
+            };
+            if changed && !restoring {
+                self.tasks.set_parent(id, parent.as_deref());
+            }
+        }
+        self.known_parents = parents;
         for id in &self.known_tasks {
             if !now.contains(id) {
                 self.tasks.delete(id);
@@ -452,4 +534,128 @@ pub fn exit_empty_last_child(ed: &mut Editor) -> bool {
 /// Backspace at the start of a task's first note line (TaskRef.tsx): the caret goes to the title.
 pub fn backspace_at_note_start(_ed: &mut Editor) -> bool {
     false
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::notation::parse;
+    use std::sync::{Arc, Mutex};
+
+    /// Titles for every task, and the `set_parent` calls made.
+    #[derive(Clone, Default)]
+    struct Rec(Arc<Mutex<Calls>>);
+    type Calls = Vec<(String, Option<String>)>;
+
+    impl TaskHost for Rec {
+        fn new_id(&mut self) -> String {
+            "new".into()
+        }
+        fn create(&mut self, _: &str, _: &str, _: bool) {}
+        fn delete(&mut self, _: &str) {}
+        fn restore(&mut self, _: &str) -> bool {
+            false
+        }
+        fn title(&self, id: &str) -> Option<String> {
+            Some(id.into())
+        }
+        fn set_title(&mut self, _: &str, _: &str) {}
+        fn set_parent(&mut self, id: &str, parent: Option<&str>) {
+            self.0
+                .lock()
+                .unwrap()
+                .push((id.into(), parent.map(str::to_string)));
+        }
+    }
+
+    fn editor(src: &str) -> (Editor, Rec) {
+        let (doc, _) = parse(src).unwrap();
+        let mut ed = Editor::new(doc, Selection::caret(0));
+        let rec = Rec::default();
+        ed.tasks = Box::new(rec.clone());
+        (ed, rec)
+    }
+
+    #[test]
+    fn tab_in_a_title_makes_a_subtask_and_shift_tab_clears_it() {
+        let (mut ed, rec) = editor("<taskRef taskId=\"a\"/><taskRef taskId=\"b\"/><paragraph/>");
+        assert!(rec.0.lock().unwrap().is_empty(), "opening sends nothing");
+        ed.focus = Focus::TaskTitle("b".into());
+        assert!(ed.key("Tab"));
+        assert_eq!(task_parents(&ed.doc)["b"].as_deref(), Some("a"));
+        assert_eq!(
+            rec.0.lock().unwrap().clone(),
+            vec![("b".to_string(), Some("a".to_string()))]
+        );
+        assert!(ed.key("Shift+Tab"));
+        assert_eq!(task_parents(&ed.doc)["b"], None);
+        assert_eq!(rec.0.lock().unwrap().last().unwrap().1, None);
+        // Nothing above to nest under: no change, no call.
+        ed.focus = Focus::TaskTitle("a".into());
+        let n = rec.0.lock().unwrap().len();
+        ed.key("Tab");
+        assert_eq!(rec.0.lock().unwrap().len(), n);
+    }
+
+    #[test]
+    fn tab_on_a_selected_task_line_nests_it() {
+        let (mut ed, rec) = editor("<taskRef taskId=\"a\"/><taskRef taskId=\"b\"/><paragraph/>");
+        let pos = task_pos(&ed.doc, "b").unwrap();
+        ed.sel = Selection::Node { pos };
+        assert!(ed.key("Tab"));
+        assert_eq!(task_parents(&ed.doc)["b"].as_deref(), Some("a"));
+        assert_eq!(rec.0.lock().unwrap().len(), 1);
+        assert!(
+            matches!(ed.sel, Selection::Node { pos } if pos == task_pos(&ed.doc, "b").unwrap())
+        );
+    }
+
+    #[test]
+    fn tab_on_a_text_line_still_indents_into_the_notes_without_a_parent_call() {
+        let (doc, _) = parse("<taskRef taskId=\"a\"/><paragraph>note</paragraph>").unwrap();
+        let mut ed = Editor::new(doc, Selection::caret(0));
+        let rec = Rec::default();
+        ed.tasks = Box::new(rec.clone());
+        let p = task_pos(&ed.doc, "a").unwrap() + 2 + 1;
+        ed.sel = Selection::caret(p);
+        assert!(ed.key("Tab"));
+        assert!(ed.doc.content[0]
+            .content
+            .first()
+            .is_some_and(|n| n.is("paragraph")));
+        assert!(rec.0.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn enter_on_a_task_with_notes_makes_a_first_subtask_or_a_sibling_when_folded() {
+        let src = "<taskRef taskId=\"a\"><taskList><taskItem><paragraph>c</paragraph></taskItem></taskList></taskRef><paragraph/>";
+        let (mut ed, rec) = editor(src);
+        ed.focus = Focus::TaskTitle("a".into());
+        assert!(ed.key("Enter"));
+        let a = &ed.doc.content[0];
+        assert!(
+            a.content[0].is(TASK),
+            "the new line is a task, first in a's notes"
+        );
+        assert_eq!(ed.focus, Focus::TaskTitle("new".into()));
+        assert_eq!(
+            rec.0.lock().unwrap().clone(),
+            vec![("new".to_string(), Some("a".to_string()))]
+        );
+        // Shift+Tab takes it out again; Tab puts it back under a.
+        assert!(ed.key("Shift+Tab"));
+        assert_eq!(task_parents(&ed.doc)["new"], None);
+        assert!(ed.key("Tab"));
+        assert_eq!(task_parents(&ed.doc)["new"].as_deref(), Some("a"));
+
+        let (mut ed, _) = editor(src);
+        ed.folded_tasks = vec!["a".into()];
+        ed.focus = Focus::TaskTitle("a".into());
+        assert!(ed.key("Enter"));
+        assert!(
+            ed.doc.content[1].is(TASK),
+            "folded: a sibling after the subtree"
+        );
+        assert_eq!(task_parents(&ed.doc)["new"], None);
+    }
 }

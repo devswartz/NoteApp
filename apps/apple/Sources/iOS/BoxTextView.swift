@@ -608,6 +608,12 @@ final class BoxTextView: UIView, UITextInput {
                 self.flushTitle()
                 self.titleKey("Backspace", id)
             }
+            // Tab / Shift+Tab (a hardware keyboard): a subtask of the task above, or a task of its own again.
+            field.onTab = { [weak self] outdent in
+                guard let self, let id = self.titleTask else { return }
+                self.flushTitle()
+                self.titleKey(outdent ? "Shift+Tab" : "Tab", id)
+            }
             addSubview(field)
             titleField = field
         }
@@ -657,6 +663,12 @@ final class BoxTextView: UIView, UITextInput {
     /// A key in the focused title (Enter: the next task or a note line; Backspace in an empty title: a plain line).
     fileprivate func titleKey(_ chord: String, _ id: String) {
         guard let editor else { return }
+        // Enter adds the new task after a folded task's subtree, or as the first subtask of an open one: the engine
+        // needs to know which task lines are folded (that is kept on this device, not in the page).
+        if chord == "Enter", let ids = try? JSONSerialization.data(withJSONObject: ["ids": Array(BoxTextRenderer.collapsedTasks)]),
+           let json = String(data: ids, encoding: .utf8) {
+            _ = try? editor.session.command(name: "setFoldedTasks", argsJson: json)
+        }
         _ = engine(fromProtocol: false, edits: false) { $0.key(chord: chord) }
         editor.edited()
         if editor.session.state().focusTaskId == nil {
@@ -1564,6 +1576,18 @@ final class BoxTextView: UIView, UITextInput {
 /// A task line's title field: Backspace in an empty one is the engine's (it turns the line plain).
 final class TaskTitleField: UITextField {
     var onEmptyBackspace: (() -> Void)?
+    /// Tab (false) or Shift+Tab (true) from a hardware keyboard.
+    var onTab: ((Bool) -> Void)?
+
+    override var keyCommands: [UIKeyCommand]? {
+        let tab = UIKeyCommand(input: "\t", modifierFlags: [], action: #selector(tabKey))
+        let back = UIKeyCommand(input: "\t", modifierFlags: .shift, action: #selector(backtabKey))
+        for c in [tab, back] { c.wantsPriorityOverSystemBehavior = true }
+        return [tab, back] + (super.keyCommands ?? [])
+    }
+
+    @objc private func tabKey() { onTab?(false) }
+    @objc private func backtabKey() { onTab?(true) }
 
     override func deleteBackward() {
         if (text ?? "").isEmpty { onEmptyBackspace?() } else { super.deleteBackward() }
