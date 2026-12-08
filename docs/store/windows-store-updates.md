@@ -2,6 +2,12 @@
 
 Notivelo in the Microsoft Store: Store ID **9P4N50QX0D51**, package family name `DevonSwartzentruber.Notivelo_1vp57cdxtr902`.
 
+> **Since 2026-12-08:** only **store releases** (`scripts/release.sh <PR> --store`, `release.yml` with `store=true`) build the
+> Store package, and they **commit** the submission automatically (no approval step; followed to PreProcessing, failures in
+> the release's results). What's new combines every CHANGELOG section since the last Store submission (`store_since`).
+> Ordinary releases build no Store package. See `docs/STORE_RELEASES.md`. The steps below describe the package and the
+> draft; the review/approve/commit steps only apply to prepare-only drafts made by hand.
+
 ## What happens on a release
 
 When a release rebuilds the Windows app (`release.yml` starts `desktop.yml` on the tag), `desktop.yml` also:
@@ -72,10 +78,11 @@ gh workflow run desktop.yml --ref main -f native_only=true -f store=true -f vers
 This builds the installers as workflow artifacts only (no GitHub release, because `release` is false), builds the Store package 1.5.31.0 and
 prepares the Store submission with What's new from CHANGELOG.md `## v1.5.31`. If that section is missing, a generic line is used.
 
-## Submitting automatically (later)
+## Submitting automatically (store releases, since 2026-12-08)
 
-Release runs pass `commit: false`, so a person approves every Store update. To let releases submit straight away, change
-`commit: false` to `true` in the `microsoft-store` job of `desktop.yml`.
+Store releases pass `store_commit=true` to `desktop.yml`, which passes `commit: true` here: the submission is prepared and
+committed in one go and followed to PreProcessing, with no approval step (Devon decided 2026-12-08: the `--store` flag is the
+approval). The review/approve steps above apply only to a prepare-only draft made by hand.
 
 ## Credentials
 

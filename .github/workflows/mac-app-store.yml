@@ -5,17 +5,14 @@
 #
 # Without the APPLE_MAS_* secrets (or APPLE_TEAM_ID) every step is skipped with a notice, so tag
 # releases stay green until the store build is set up.
+#
+# RETIRED from releases (2026-12-08): the Mac App Store now gets the NATIVE Mac app (apps/apple on rewrite/native, same
+# record com.devswartz.notivelo, .github/workflows/apple-release.yml). This workflow no longer runs on tags and never
+# uploads: a manual run only builds the old Tauri .pkg as a workflow artifact (mac-app-store-pkg), for comparison.
 name: Mac App Store
 
 on:
-  push:
-    tags: ['v*.*.*']
   workflow_dispatch:
-    inputs:
-      upload:
-        description: 'Upload the .pkg to App Store Connect (otherwise only a workflow artifact)'
-        type: boolean
-        default: true
 
 permissions:
   contents: read
@@ -44,7 +41,7 @@ jobs:
     env:
       HAS_MAS: ${{ secrets.APPLE_MAS_APP_CERTIFICATE != '' && secrets.APPLE_MAS_INSTALLER_CERTIFICATE != '' && secrets.APPLE_MAS_PROVISION_PROFILE != '' && secrets.APPLE_TEAM_ID != '' }}
       HAS_ASC: ${{ secrets.ASC_KEY_P8 != '' && secrets.ASC_KEY_ID != '' && secrets.ASC_ISSUER_ID != '' }}
-      UPLOAD: ${{ github.event_name == 'push' || inputs.upload }}
+      UPLOAD: 'false' # retired: never uploads (see the top)
     steps:
       - name: Mac App Store build skipped
         if: env.HAS_MAS != 'true'

@@ -11,7 +11,11 @@ name: Microsoft Store
 #                 approves. Do NOT press Submit in Partner Center: the uploaded packages are only processed by the API commit.
 #
 # Releases: desktop.yml calls this (workflow_call) after its windows-store job built the Store MSIX of the release
-# (version X.Y.Z -> X.Y.Z.0), with commit=false. By hand, with the packages of a windows.yml store_package run or a desktop.yml run:
+# (version X.Y.Z -> X.Y.Z.0). Only STORE releases build it, and they pass commit=true: the submission is committed and
+# followed to PreProcessing; a failure fails the job and is written to the run summary (release.yml's summary shows it).
+# notes_since makes "What's new" combine every CHANGELOG section since the last Store submission.
+#
+# By hand, with the packages of a windows.yml store_package run or a desktop.yml run:
 #   gh workflow run microsoft-store.yml -f action=status
 #   gh workflow run microsoft-store.yml -f action=prepare-draft -f run_id=<run> -f notes_version=v1.5.30 -f reuse_pending=true
 #   gh workflow run microsoft-store.yml -f action=commit        (after Devon approves the draft)
@@ -57,6 +61,10 @@ on:
         required: true
       notes_version:
         description: CHANGELOG.md version for "What's new" (vX.Y.Z)
+        type: string
+        default: ''
+      notes_since:
+        description: '"What''s new" combines the CHANGELOG sections after this version (the last Store submission)'
         type: string
         default: ''
       reuse_pending:
@@ -133,9 +141,12 @@ jobs:
         if: env.ACTION == 'prepare-draft' && inputs.notes_version != ''
         env:
           NOTES_VERSION: ${{ inputs.notes_version }}
+          NOTES_SINCE: ${{ inputs.notes_since }}
         run: |
           [[ "$NOTES_VERSION" =~ ^v?[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::notes_version must be vX.Y.Z"; exit 1; }
-          node scripts/store-whats-new.mjs "$NOTES_VERSION" --limit 1500 > "$RUNNER_TEMP/release-notes.txt"
+          [ -z "$NOTES_SINCE" ] || [[ "$NOTES_SINCE" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::notes_since must be vX.Y.Z"; exit 1; }
+          node scripts/store-whats-new.mjs "$NOTES_VERSION" --limit 1500 ${NOTES_SINCE:+--since "$NOTES_SINCE"} > "$RUNNER_TEMP/release-notes.txt"
+          { echo "### Microsoft Store: What's new (${NOTES_VERSION}${NOTES_SINCE:+, since $NOTES_SINCE})"; echo '```text'; cat "$RUNNER_TEMP/release-notes.txt"; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
           echo "RELEASE_NOTES_FILE=$RUNNER_TEMP/release-notes.txt" >> "$GITHUB_ENV"
 
       - name: Microsoft Store API (${{ env.ACTION }})
@@ -151,3 +162,11 @@ jobs:
           COMMIT: ${{ inputs.commit }}
           PACKAGES_DIR: store-packages
         run: python3 -I scripts/ms-store.py "$ACTION"
+
+      - name: Report a failed submission
+        if: failure() && env.ACTION == 'prepare-draft'
+        env:
+          COMMIT: ${{ inputs.commit }}
+        run: |
+          echo "### Microsoft Store: FAILED ($([ "$COMMIT" = true ] && echo 'prepare + commit' || echo 'prepare-only'))" >> "$GITHUB_STEP_SUMMARY"
+          echo "See the log of step 'Microsoft Store API'. Retry: docs/store/windows-store-updates.md (Retrying)." >> "$GITHUB_STEP_SUMMARY"

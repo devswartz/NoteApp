@@ -2,6 +2,9 @@
 // live tree updates for another member, and the theme preference.
 import { expect, test } from '@playwright/test';
 import { api, createPage, createTeam, createUser, eventually, focusEnd, isoDay, listTasks, openNotebookPicker, openPage, railTo, signInContext, taskRow, tasksUrl } from './helpers.ts';
+// page.route() can't see requests from a page a service worker controls (Chromium sends them through the worker),
+// and the app's worker takes control a moment after the first load: block it so the mocked responses always apply.
+test.use({ serviceWorkers: 'block' });
 
 test('⌘/Ctrl+Enter turns the current line into a task', async ({ page, context, request }) => {
   const user = await createUser(request, 'Cora Convert');

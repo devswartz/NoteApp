@@ -54,6 +54,7 @@ import { LinkEditorView, openLinkEditor } from './LinkEditor.tsx';
 import { PageLink, PageLinkMenuView } from './PageLink.tsx';
 import { MentionNode } from './collabMentions.ts';
 import { collabExtensions, useCollab, usePresenceRole, type CollabSession, type PresenceUser, type SaveState, type SyncStatus } from './collab.ts';
+import { canInsertPrintout, insertPrintouts, isPdf } from '../printout/insert.ts';
 import { uploadFile } from './upload.ts';
 import { safeLinkUrl } from './urls.ts';
 import { errorToast, toast } from '../store.ts';
@@ -293,7 +294,7 @@ export function useSlashFilePickers(pageId: string, workspaceId: string) {
   useEffect(() => {
     const pick = async (ed: Editor, accept?: string) => {
       const files = await platform.pickFiles({ accept, multiple: true });
-      if (files.length) void insertFiles(ed, files, ed.state.selection.from, target.current);
+      if (files.length) void insertFiles(ed, files, ed.state.selection.from, target.current, false);
     };
     slashHooks.pickImage = (ed) => void pick(ed, 'image/*');
     slashHooks.pickFile = (ed) => void pick(ed);
@@ -326,7 +327,13 @@ export function EditorMenus() {
 }
 
 /** Upload files and insert each as an image or a file card at `pos`. */
-export async function insertFiles(editor: Editor, files: File[], pos: number, at: { pageId: string; workspaceId: string }) {
+export async function insertFiles(editor: Editor, files: File[], pos: number, at: { pageId: string; workspaceId: string }, printPdfs = true) {
+  // A PDF dropped or pasted on a canvas page is printed onto it (src/printout/insert.ts), like OneNote's File Printout.
+  // ("File attachment" attaches it as a file instead.)
+  if (printPdfs && files.some(isPdf) && canInsertPrintout(at.pageId)) {
+    void insertPrintouts(files.filter(isPdf), at.pageId);
+    files = files.filter((f) => !isPdf(f));
+  }
   for (const file of files) {
     try {
       if (file.size > 1024 * 1024) toast(`Uploading ${file.name}…`);

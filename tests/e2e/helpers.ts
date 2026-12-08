@@ -139,10 +139,31 @@ export async function settleCaret(page: Page) {
 /** Puts the caret at the end of the first text box. */
 export async function focusEnd(page: Page) {
   const editor = firstEditor(page);
-  await editor.click();
-  await page.keyboard.press('ControlOrMeta+End');
+  // Wait for the caret, not for time: the editor has focus and the selection is at the very end of its text
+  // (on a slow machine a click can land before the editor takes it, and Ctrl+End then goes nowhere).
+  await expect(async () => {
+    await editor.click();
+    await expect(editor).toBeFocused({ timeout: 1_000 });
+    await page.keyboard.press('ControlOrMeta+End');
+    await expect.poll(() => editor.evaluate(caretAtEnd), { timeout: 1_000 }).toBe(true);
+  }).toPass({ timeout: 10_000 });
   await settleCaret(page);
   return editor;
+}
+
+/**
+ * Is the (collapsed) selection inside `el` with no text after it? Widgets that aren't text (another person's cursor
+ * and its name label, contenteditable=false) don't count. (Runs in the page.)
+ */
+function caretAtEnd(el: Element): boolean {
+  const s = getSelection();
+  if (!s || !s.rangeCount || !s.isCollapsed || !el.contains(s.focusNode)) return false;
+  const rest = document.createRange();
+  rest.selectNodeContents(el);
+  rest.setStart(s.focusNode!, s.focusOffset);
+  const after = rest.cloneContents();
+  after.querySelectorAll('[contenteditable="false"], .ProseMirror-widget, .collaboration-carets__caret').forEach((w) => w.remove());
+  return (after.textContent ?? '').length === 0;
 }
 
 /** Inserts a task with /task at the end of the note, titles and commits it, and leaves task mode. Returns the task-ref locator. */

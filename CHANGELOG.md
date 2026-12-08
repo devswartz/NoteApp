@@ -7,6 +7,22 @@ All notable changes, by release. Pull request numbers refer to github.com/devswa
 ### Added
 - **Request access.** When you meet a notebook you can't open (a link to one of its pages, or, for owners and admins, a notebook you see by name only), ask for it. Its owner and everyone who manages it get a notification (and an email if email notifications are on) and can approve with View, Edit or Manage, or decline; you are told either way. Asking twice keeps one request, and requests are rate limited.
 - **Your workspace order is kept with your account**, so every device shows the same order (it was kept per device).
+- **Workspace icons.** Give each workspace an icon (home, briefcase, church, school, team, heart, star, folder, or any emoji) and a colour, when you create it or in Settings → Workspaces → General. Notebooks now look like notebooks (a binder in the notebook's colour), so a workspace is never mistaken for one.
+
+## v1.5.39
+
+### Added
+- **Insert a PDF as a printout, to sign it or fill it in** (like OneNote's File Printout). Insert → *Insert PDF* on the ribbon, `/PDF printout`, or drop or paste a PDF onto a page: the PDF is attached and each of its pages is placed on the page at its real size, stacked and locked in place, with a chip above it that opens the original. Write on it with the pen (pages with a printout always show the pen tools) or click anywhere on it to type in a text box. **Export as PDF…** (page ⋯ menu) then gives you the original pages, at their original size, with your ink and text on them, ready to send. Unlock a printout from its chip to move or remove it. Up to 50 pages and 25 MB per PDF. No database migration.
+
+## v1.5.38
+
+### Fixed
+- **Task lists that show more than one workspace no longer flood the server.** The reminder bells on task rows kept reloading, one workspace after the other, thousands of times a second, which could make the Tasks page slow and saved views or filters seem not to apply. Each workspace's reminders now load once; the first task list of a session also makes one request where it made one per row.
+
+## v1.5.37
+
+### Changed
+- **A new Task menu in notes.** The arrow beside the ribbon's Task button now holds everything for tasks on the page, in groups: Make task (Ctrl/Cmd+Enter) and New task (Plain checkbox stays here); **Select tasks** (a selection mode: a box beside every task line, a click or tap on a line picks it, the bulk bar offers Complete, Due, Assign, Priority, Move, Cut, Copy and Delete; Done or Esc ends it) and Select all tasks on page (Ctrl/Cmd+Shift+A); Add subtask and Add checklist (Make checklist item for a subtask); Cut, Copy, Paste task and Copy link (Ctrl/Cmd+X/C/V), for the selected lines or the task you're in, greyed out when there's nothing to act on; Break free from page and Move to page…; **Show completed tasks** (turn it off to hide this page's finished tasks; remembered per page on this device); and **Open in Tasks** (All tasks filtered to this page, with a new Page filter). On phones the same items are at the top of the page's ⋯ menu.
 
 ## v1.5.36
 

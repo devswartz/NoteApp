@@ -25,6 +25,8 @@
 // router hands pen and mouse input (a finger only with finger drawing on) to the ink layer
 // (src/ink/InkSurface.tsx); strokes sit above the boxes, highlighters under them, and undo takes
 // back strokes and erases with the box changes. Ink isn't shown in the stacked phone layout.
+// PDF printouts (src/printout/, docs/design/pdf-printout.md): pages of a PDF as images under the
+// boxes and ink. A page with a printout gets the pen toolbar even with the ink flag off (signing).
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from 'react';
 import { EditorContent, type Editor } from '@tiptap/react';
 import { Extension, type JSONContent } from '@tiptap/core';
@@ -86,6 +88,9 @@ import { flag } from '../lib/flags.ts';
 import { InkSurface, type InkHandle } from '../ink/InkSurface.tsx';
 import { InkToolbar } from '../ink/InkToolbar.tsx';
 import { useInkTool } from '../ink/inkTool.ts';
+import { PrintoutLayer, usePrintouts } from '../printout/PrintoutLayer.tsx';
+import { insertPrintouts, isPdf, registerPrintoutTarget } from '../printout/insert.ts';
+import { printoutExtent } from '../../shared/printout.ts';
 
 /** Read once: the flag changes with a reload (src/lib/flags.ts). */
 const INK_FLAG = flag('ink');
@@ -258,7 +263,8 @@ export function CanvasEditor({ pageId, workspaceId, user, canEdit, onStatus, onP
   // Ink needs the placed layout: none in the stacked phone layout.
   const inkTool = useInkTool((s) => s.tool);
   const fingerDrawing = useInkTool((s) => s.fingerDrawing);
-  const inkOn = INK_FLAG && canEdit && !isMobile;
+  const printouts = usePrintouts(doc);
+  const inkOn = (INK_FLAG || printouts.length > 0) && canEdit && !isMobile;
   const canvasTool: CanvasTool = inkOn && inkTool !== 'select' ? 'ink' : 'select';
   const inkRef = useRef<InkHandle>(null);
   const [penNear, setPenNear] = useState(false);
@@ -376,7 +382,7 @@ export function CanvasEditor({ pageId, workspaceId, user, canEdit, onStatus, onP
 
   // A blank page: its first box, offered for typing but not stored until something is typed.
   // (Shown read-only to viewers too, so a blank page looks the same to everyone.)
-  const ready = session.synced && boxes.length === 0;
+  const ready = session.synced && boxes.length === 0 && printouts.length === 0;
   const readyFocused = useRef(false);
   const autoFocusRef = useRef(autoFocus && !isMobile);
   useEffect(() => {
@@ -484,9 +490,27 @@ export function CanvasEditor({ pageId, workspaceId, user, canEdit, onStatus, onP
         }
       },
       boxElement: (id: string) => elements.current.get(id) ?? null,
+      placedSurface: () => (surfaceRef.current?.closest('.is-stacked') ? null : surfaceRef.current),
     });
     return () => onCanvas(null);
   }, [doc, pageId, onCanvas, undo, mount]);
+
+  // Insert → PDF printout (src/printout/insert.ts): pages go under everything on the page.
+  const placeRef = useRef(() => ({ x: 0, y: 0 }));
+  placeRef.current = () => {
+    let bottom = 0;
+    for (const b of boxesRef.current) bottom = Math.max(bottom, b.y + (heightsRef.current[b.id] ?? UNMEASURED_H));
+    bottom = Math.max(bottom, printoutExtent(printoutsRef.current).h, inkExtentRef.current.h);
+    return { x: 0, y: bottom ? Math.round(bottom + 24) : 0 };
+  };
+  const printoutsRef = useRef(printouts);
+  printoutsRef.current = printouts;
+  const inkExtentRef = useRef(inkExtent);
+  inkExtentRef.current = inkExtent;
+  useEffect(() => {
+    if (!canEdit) return;
+    return registerPrintoutTarget({ pageId, workspaceId, doc, placeAt: () => placeRef.current(), stopCapturing: () => undo.stopCapturing() });
+  }, [canEdit, pageId, workspaceId, doc, undo]);
 
   // Ctrl+Z / Ctrl+Shift+Z (Ctrl+Y) outside a box's text: the page's undo / redo (in a box's text, PageUndoKeys).
   useEffect(() => {
@@ -697,6 +721,12 @@ export function CanvasEditor({ pageId, workspaceId, user, canEdit, onStatus, onP
     const onPaste = (e: ClipboardEvent) => {
       if (e.defaultPrevented || !canEdit) return;
       if ((e.target as HTMLElement | null)?.closest?.('.ProseMirror, input, textarea, select, [contenteditable="true"], [role="dialog"]')) return;
+      const pdfs = [...(e.clipboardData?.files ?? [])].filter(isPdf);
+      if (pdfs.length) {
+        e.preventDefault();
+        void insertPrintouts(pdfs, pageId);
+        return;
+      }
       const tasks = readClipboardEvent(e.clipboardData);
       if (tasks) {
         e.preventDefault();
@@ -721,7 +751,7 @@ export function CanvasEditor({ pageId, workspaceId, user, canEdit, onStatus, onP
       window.removeEventListener('keydown', onKey, true);
       document.removeEventListener('paste', onPaste);
     };
-  }, [canEdit, isMobile]);
+  }, [canEdit, isMobile, pageId]);
 
   // Right-click a box's top edge: its options. Right-click empty canvas: paste here.
   const menuBox = useRef<string | null>(null);
@@ -981,7 +1011,11 @@ export function CanvasEditor({ pageId, workspaceId, user, canEdit, onStatus, onP
   // Empty canvas around the picker still takes a click to start a box there.
   const firstH = heights[FIRST_BOX_ID] ?? UNMEASURED_H;
   const boxSize = surfaceSize(drawn, heights, pageView.w, ready ? Math.max(firstH + BLANK_SLOT_H, pageView.h - BLANK_TRIM) : pageView.h);
-  const size = { w: Math.max(boxSize.w, inkExtent.w ? inkExtent.w + SURFACE_PAD_X : 0), h: Math.max(boxSize.h, inkExtent.h ? inkExtent.h + SURFACE_PAD_Y : 0) };
+  const printed = printoutExtent(printouts);
+  const size = {
+    w: Math.max(boxSize.w, inkExtent.w ? inkExtent.w + SURFACE_PAD_X : 0, printed.w ? printed.w + SURFACE_PAD_X : 0),
+    h: Math.max(boxSize.h, inkExtent.h ? inkExtent.h + SURFACE_PAD_Y : 0, printed.h ? printed.h + SURFACE_PAD_Y : 0),
+  };
   const stacked = isMobile;
   const list = stacked ? readingOrder(drawn) : drawn;
   const single = stacked && list.length === 1;
@@ -1005,8 +1039,18 @@ export function CanvasEditor({ pageId, workspaceId, user, canEdit, onStatus, onP
               linePicks.clear(pageId);
             }
           }}
+          onDragOver={(e) => {
+            if (canEdit && [...e.dataTransfer.items].some((i) => i.kind === 'file')) e.preventDefault();
+          }}
+          onDrop={(e) => {
+            const pdfs = [...e.dataTransfer.files].filter(isPdf);
+            if (!canEdit || !pdfs.length || e.defaultPrevented) return;
+            e.preventDefault();
+            void insertPrintouts(pdfs, pageId);
+          }}
           data-testid="canvas-surface"
         >
+          {!stacked && <PrintoutLayer doc={doc} pageId={pageId} pages={printouts} canEdit={canEdit} stacked={false} undo={undo} />}
           {list.map((b) => (
             <CanvasBox
               key={b.id}
@@ -1035,6 +1079,7 @@ export function CanvasEditor({ pageId, workspaceId, user, canEdit, onStatus, onP
               onHandleMenu={onHandleMenu}
             />
           ))}
+          {stacked && <PrintoutLayer doc={doc} pageId={pageId} pages={printouts} canEdit={canEdit} stacked undo={undo} />}
           {!stacked && <InkSurface ref={inkRef} doc={doc} surface={surfaceRef} wanted={canvasTool === 'ink'} onWrite={() => undo.stopCapturing()} onExtent={setInkExtent} />}
           {ready && blankSlot && !stacked && (
             <div className="canvas-blank-slot" style={{ top: firstH + 4 }}>

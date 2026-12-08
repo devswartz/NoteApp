@@ -3,6 +3,8 @@
 // request with one Undo: Complete/Reopen, Due, Assign, Priority, Move to page…, Cut, Copy, Delete (to Trash), and in ⋯
 // Copy link and Break free from page. Keys while lines are picked: Esc clears, Delete/Backspace deletes, Ctrl/Cmd+X/C
 // cut and copy them, Ctrl/Cmd+Shift+A picks every task line in the box you're in (again: the whole page).
+// In selection mode from the Task menu's "Select tasks" the bar shows with nothing picked yet ("Tap tasks to select"),
+// and Done (or Esc) ends the mode.
 import { useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { CalendarDays, CheckCircle2, Copy, Flag, FolderInput, Link2, Link2Off, MoreHorizontal, RotateCcw, Scissors, Trash2, UserRound, X } from 'lucide-react';
@@ -21,6 +23,7 @@ const inField = (t: EventTarget | null) => !!(t as HTMLElement | null)?.closest?
 export function NoteBulkBar({ pageId, canEdit }: { pageId: string; canEdit: boolean }) {
   const ids = useNoteSelection((s) => (s.pageId === pageId ? s.ids : null));
   const mode = useNoteSelection((s) => s.pageId === pageId && s.mode);
+  const sticky = useNoteSelection((s) => s.pageId === pageId && s.mode && s.sticky);
   const tasks = useStore((s) => s.tasks);
   const isMobile = useIsMobile();
 
@@ -43,12 +46,14 @@ export function NoteBulkBar({ pageId, canEdit }: { pageId: string; canEdit: bool
         return;
       }
       const s = useNoteSelection.getState();
-      if (s.pageId !== pageId || !s.ids.size || e.defaultPrevented) return;
+      if (s.pageId !== pageId || !(s.ids.size || s.mode) || e.defaultPrevented) return;
       const list = noteSelection.ordered();
       if (e.key === 'Escape') {
+        if (document.querySelector('[role="dialog"], .popover')) return; // Esc closes that first
         noteSelection.clear();
         return;
       }
+      if (!s.ids.size) return;
       if (inField(e.target)) return;
       // The caret in the note's text: its keys are the editor's, except copy and cut with no text selected.
       if ((e.target as HTMLElement | null)?.closest?.('.ProseMirror') && !(mod && ['c', 'x'].includes(e.key.toLowerCase()) && window.getSelection()?.isCollapsed)) return;
@@ -70,19 +75,34 @@ export function NoteBulkBar({ pageId, canEdit }: { pageId: string; canEdit: bool
     return () => window.removeEventListener('keydown', onKey);
   }, [pageId, canEdit]);
 
-  if (!ids?.size) return null;
-  const list = [...ids];
+  if (!ids?.size && !sticky) return null;
+  const list = [...(ids ?? [])];
+  if (!list.length)
+    return createPortal(
+      <div className={`bulk-bar note-bulk-bar is-empty ${isMobile ? 'is-phone' : ''}`} role="toolbar" aria-label="Selected tasks">
+        <span className="bulk-count">{isMobile ? 'Tap tasks to select' : 'Click tasks to select them'}</span>
+        <button type="button" className="btn-ghost btn-sm note-bulk-all" onClick={() => noteSelection.selectAll(pageId)}>
+          Select all
+        </button>
+        <button type="button" className="btn btn-primary btn-sm note-bulk-done" title="End selecting (Esc)" onClick={() => noteSelection.clear()}>
+          Done
+        </button>
+      </div>,
+      document.body,
+    );
   const allDone = list.every((id) => lookupTask(id)?.status === 'done');
   const clear = () => noteSelection.clear();
+  // After an action the lines are let go; "Select tasks" mode stays on for the next pick (Done or Esc ends it).
   const after = (fn: () => void) => () => {
     fn();
-    clear();
+    if (sticky) noteSelection.set(pageId, []);
+    else clear();
   };
   // On the page's own layer its colours would follow the page colour: the bar sits on the app's.
   return createPortal(
     <div className={`bulk-bar note-bulk-bar ${isMobile ? 'is-phone' : ''}`} role="toolbar" aria-label="Selected tasks">
       <span className="bulk-count">
-        {ids.size} task{ids.size === 1 ? '' : 's'}
+        {list.length} task{list.length === 1 ? '' : 's'}
         {mode && (
           <button type="button" className="btn-ghost btn-sm note-bulk-all" onClick={() => noteSelection.selectAll(pageId)}>
             All
@@ -159,9 +179,15 @@ export function NoteBulkBar({ pageId, canEdit }: { pageId: string; canEdit: bool
           <Trash2 size={15} /> <span className="bulk-label">Delete</span>
         </button>
       )}
-      <button className="btn-ghost icon-btn" title="Clear selection (Esc)" aria-label="Clear selection" onClick={clear}>
-        <X size={16} />
-      </button>
+      {sticky ? (
+        <button type="button" className="btn btn-primary btn-sm note-bulk-done" title="End selecting (Esc)" onClick={clear}>
+          Done
+        </button>
+      ) : (
+        <button className="btn-ghost icon-btn" title="Clear selection (Esc)" aria-label="Clear selection" onClick={clear}>
+          <X size={16} />
+        </button>
+      )}
     </div>,
     document.body,
   );
