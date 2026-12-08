@@ -36,9 +36,9 @@ Connect any more.
 - **Signing**: as apple-native.yml's TestFlight uploads (docs/audit/certificate-creation.md): the App Store Connect API key,
   automatic signing, the one imported development certificate **N7HU9J9R49** for the archive, and the team's cloud-managed
   **Apple Distribution** certificate for the export (Xcode cloud signing: no distribution certificate or profile is stored or
-  created by us). The run fails if `APPLE_DEV_CERTIFICATE` is missing instead of letting Xcode create a certificate; the
-  revoke step only revokes a certificate this run provably created (normally none). No certificate was created or revoked
-  for this change.
+  created by us). The run stops before the archive if `APPLE_DEV_CERTIFICATE` is missing or the allow-listed certificate is
+  no longer in the account, instead of letting Xcode create one. **apple-release.yml has no revoke step**: its only certificate
+  API call is a read-only list. No certificate was revoked by this change.
 
 ## Pre-flight checklist for the first native submission
 
@@ -102,18 +102,23 @@ Pre-merge test: see the pull request ("Test runs").
 "The allow-listed certificate … is not in the account"), although the repository variable still names it. The imported copy
 still looked valid in the runner's keychain, so Xcode created a new development certificate for the archive (`Apple
 Development: Created via API`, serial `1BCA7BFE40092198681FBEA0C115C43B`), and the proof-based revoke step left it alone (fail
-closed). Nothing was revoked by hand. apple-native.yml `[testflight]` runs will do the same on every run until it is replaced.
+closed: the log says "nothing is revoked"). The earlier run 48065929704 also revoked nothing ("No signing certificate extracted
+from this run's archive … nothing is revoked"). Nothing was revoked by hand. apple-native.yml `[testflight]` runs will create
+one on every run until a replacement exists.
+
+Later the same day the manager reported that the team has **no** development certificates left: N7HU9J9R49, 68KYHBPJTB,
+LV7AD7JG99 and the test run's 1BCA7BFE… are all gone, not revoked by Casa; the cause is being investigated. Until then the
+revoke step was removed from `apple-release.yml` altogether, and Apple test runs are paused.
 `apple-release.yml` now checks before the archive that the allow-listed certificate is still in the account and **stops**
 otherwise, so a release never mints a certificate.
 
 ### What Devon must do before the next release with Apple
 
-1. Find out what revoked N7HU9J9R49 (on 2026-12-05 it was Casa's `cert-cleanup.mjs`; see `docs/audit/certificate-creation.md`).
+1. Wait for the investigation into the disappearing development certificates (on 2026-12-05 it was Casa's `cert-cleanup.mjs`;
+   see `docs/audit/certificate-creation.md`).
 2. Make the one replacement development certificate with `apple-dev-cert.yml` exactly as in `docs/audit/certificate-creation.md`
    ("One-time setup" and "Replacement certificate"): remove the stale `APPLE_DEV_CERTIFICATE`, `APPLE_DEV_CERTIFICATE_PASSWORD`
    secrets and the `APPLE_DEV_CERTIFICATE_SERIAL` variable first (the workflow's guard refuses otherwise), run it, set the two
    secrets and the variable from the decrypted bundle.
-3. Optionally revoke the leftover `1BCA7BFE…` certificate from the test run in the developer portal (it is this repository's;
-   nothing else uses it).
 
 Until then, releases skip nothing silently: the Apple row of the release results shows the failure, and the other targets ship.

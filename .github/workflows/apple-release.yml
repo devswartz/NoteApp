@@ -13,8 +13,9 @@
 # Signing (unchanged from apple-native.yml's TestFlight uploads, docs/audit/certificate-creation.md): Xcode automatic signing
 # with the App Store Connect API key; the archive is signed with the ONE imported development certificate (secrets
 # APPLE_DEV_CERTIFICATE*, N7HU9J9R49), so Xcode creates none; the app-store-connect export re-signs with the team's
-# cloud-managed Apple Distribution certificate. The revoke step only revokes a certificate this run provably created
-# (scripts/ios-revoke-ci-certs.mjs from the native source). No certificate or profile is created on purpose here.
+# cloud-managed Apple Distribution certificate. Nothing here revokes or deletes a certificate or profile: the only Apple
+# certificate call is the read-only list (`ios-revoke-ci-certs.mjs snapshot`), and the run stops before the archive when the
+# reusable certificate is no longer in the account, so Xcode never gets to create one.
 #
 # Compiled with SWIFT_ACTIVE_COMPILATION_CONDITIONS=APP_STORE: the store build has no "Native preview" footer, no hidden server
 # switch and no Mac self-updater (apps/apple, docs/store/apple-native-cutover.md).
@@ -347,26 +348,9 @@ jobs:
             echo "::notice::Uploaded Notivelo macOS $MARKETING_VERSION ($BUILD_NUMBER) to App Store Connect."
           fi
 
-      # Revokes only a certificate that is new on this run AND signs its archives (normally none: the imported one is used).
-      - name: Revoke the development certificate this run created
-        if: always() && env.HAS_ASC == 'true'
-        env:
-          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
-          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
-          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-          APPLE_DEV_CERTIFICATE_SERIAL: ${{ vars.APPLE_DEV_CERTIFICATE_SERIAL }}
-        run: |
-          [ -f "$RUNNER_TEMP/certs-before.json" ] || { echo "No snapshot; nothing done."; exit 0; }
-          DIR="$RUNNER_TEMP/archive-certs"
-          rm -rf "$DIR" && mkdir -p "$DIR"
-          for ARCHIVE in "$RUNNER_TEMP/Notivelo.xcarchive" "$RUNNER_TEMP/NotiveloMac.xcarchive"; do
-            for APP in "$ARCHIVE"/Products/Applications/*.app; do
-              [ -d "$APP" ] || continue
-              codesign -d --extract-certificates="$DIR/$(basename "$ARCHIVE" .xcarchive)-" "$APP" >/dev/null 2>&1 || true
-            done
-          done
-          node scripts/ios-revoke-ci-certs.mjs revoke "$RUNNER_TEMP/certs-before.json" "$DIR"
-
+      # NO revoke step (2026-12-08): every development certificate of the team disappeared and the cause is being investigated.
+      # This workflow never revokes or deletes certificates or profiles; it only reads the list (snapshot) and stops before
+      # the archive when the reusable certificate is missing (above).
       - name: Remove the development certificate keychain
         if: always() && env.DEV_KEYCHAIN != ''
         run: security delete-keychain "$DEV_KEYCHAIN" || true
