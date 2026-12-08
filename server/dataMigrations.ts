@@ -3,6 +3,7 @@
 // Each step must be idempotent (safe to run on every start): it finds what still needs doing
 // and does only that, in small batches so a large database is never held in memory at once.
 import * as Y from 'yjs';
+import type Database from 'better-sqlite3';
 import { db } from './db.ts';
 import { clearPositionMigrations, newBoxId } from './collab.ts';
 import { snapshot } from './versions.ts';
@@ -91,8 +92,8 @@ export function clearStoredPositionMigrations(batch = BATCH): number {
 }
 
 /** Has the data step `name` finished (data_migrations, migration 032)? */
-const stepDone = (name: string) => !!db.prepare('SELECT 1 FROM data_migrations WHERE name = ?').get(name);
-const markDone = (name: string) => db.prepare('INSERT OR IGNORE INTO data_migrations (name, done_at) VALUES (?, ?)').run(name, new Date().toISOString());
+const stepDone = (database: Database.Database, name: string) => !!database.prepare('SELECT 1 FROM data_migrations WHERE name = ?').get(name);
+const markDone = (database: Database.Database, name: string) => database.prepare('INSERT OR IGNORE INTO data_migrations (name, done_at) VALUES (?, ?)').run(name, new Date().toISOString());
 
 export const TASK_BOXES_STEP = '032-task-boxes';
 
@@ -102,15 +103,15 @@ export const TASK_BOXES_STEP = '032-task-boxes';
  * written, and no other column changes, so every page and every task list stays exactly as it was. Subtask parents are
  * deliberately NOT re-derived from nesting here (that would change some users' task lists); see the design notes in
  * server/taskPlacement.ts. Each page is its own transaction and the step is recorded as done only at the end, so an
- * interrupted run just runs again (re-running computes the same values). `stopAfter` (tests) throws after that many
+ * interrupted run just runs again (re-running computes the same values). `database` is for tests (default: the server's); `stopAfter` (tests) throws after that many
  * pages, like a crash. Returns how many tasks it changed.
  */
-export function backfillTaskBoxes(batch = BATCH, stopAfter = Infinity): number {
-  if (stepDone(TASK_BOXES_STEP)) return 0;
-  const next = db.prepare('SELECT DISTINCT page_id AS id FROM tasks WHERE page_id IS NOT NULL AND page_id > ? ORDER BY page_id LIMIT ?');
-  const read = db.prepare('SELECT ydoc FROM pages WHERE id = ?');
-  const rows = db.prepare('SELECT id, box_id AS b FROM tasks WHERE page_id = ?');
-  const write = db.prepare('UPDATE tasks SET box_id = ? WHERE id = ? AND page_id = ?');
+export function backfillTaskBoxes(database: Database.Database = db, batch = BATCH, stopAfter = Infinity): number {
+  if (stepDone(database, TASK_BOXES_STEP)) return 0;
+  const next = database.prepare('SELECT DISTINCT page_id AS id FROM tasks WHERE page_id IS NOT NULL AND page_id > ? ORDER BY page_id LIMIT ?');
+  const read = database.prepare('SELECT ydoc FROM pages WHERE id = ?');
+  const rows = database.prepare('SELECT id, box_id AS b FROM tasks WHERE page_id = ?');
+  const write = database.prepare('UPDATE tasks SET box_id = ? WHERE id = ? AND page_id = ?');
   let changed = 0;
   let pages = 0;
   let after = '';
@@ -126,7 +127,7 @@ export function backfillTaskBoxes(batch = BATCH, stopAfter = Infinity): number {
         if (!row?.ydoc?.length) continue;
         Y.applyUpdate(doc, new Uint8Array(row.ydoc));
         const box = new Map(taskPlaces(doc).map((p) => [p.id, p.box]));
-        db.transaction(() => {
+        database.transaction(() => {
           for (const t of rows.all(id) as { id: string; b: string | null }[]) {
             if (!box.has(t.id)) continue; // no line on its page: nothing to cache
             const b = box.get(t.id) ?? null;
@@ -140,7 +141,7 @@ export function backfillTaskBoxes(batch = BATCH, stopAfter = Infinity): number {
       }
     }
   }
-  markDone(TASK_BOXES_STEP);
+  markDone(database, TASK_BOXES_STEP);
   return changed;
 }
 

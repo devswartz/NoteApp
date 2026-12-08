@@ -26,6 +26,8 @@ import { toMarkdown, type TaskLookup } from './markdown.ts';
 import { SAFE_TYPES } from './routes/files.ts';
 import { readZip, writeZip, type ZipEntry } from './zip.ts';
 import { sanitizeYDoc } from './sanitizeDoc.ts';
+import { cleanNotes } from './taskPlacement.ts';
+import type { PmJson } from './taskTrash.ts';
 import {
   MAX_SUBTASKS_PER_TASK,
   MAX_TEMPLATE_CONTENT_BYTES,
@@ -368,6 +370,18 @@ export async function importWorkspace(zip: Buffer, userId: string): Promise<{ wo
           person(t.assignee_id), userId, pageOf(t.page_id), done ? isoOr(t.completed_at, ts) : null, done ? userId : null, isoOr(t.created_at, ts), ts,
           t.private_owner_only ? 1 : 0, teamOf(t.team_id), person(t.assignee_id) ? person(t.assigned_by) : null,
         );
+      }
+      // Notes of tasks that weren't on a page (migration 032): cleaned like page content, task lines renamed to the
+      // imported tasks (lines of tasks not in the file are unwrapped to their notes).
+      for (const t of tasks) {
+        if (typeof t.notes !== 'string' || !t.notes || t.notes.length > 256 * 1024 || pageOf(t.page_id)) continue;
+        try {
+          const id = map.get(String(t.id))!;
+          const notes = cleanNotes(id, JSON.parse(t.notes) as PmJson[], (rid) => (taskIds.has(rid) ? (map.get(rid) ?? null) : null));
+          if (notes.length) db.prepare('UPDATE tasks SET notes = ? WHERE id = ?').run(JSON.stringify(notes), id);
+        } catch {
+          /* damaged notes are left out; the task itself is kept */
+        }
       }
       const tagTask = db.prepare('INSERT OR IGNORE INTO task_tags (task_id, tag_id) VALUES (?, ?)');
       for (const x of taskTags) {

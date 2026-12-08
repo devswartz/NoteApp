@@ -296,14 +296,17 @@ const removed = (t: Y.AbstractType<unknown>) => {
   return false;
 };
 
-/** Take the lines of `ids` out of a page. */
+/** Take the lines of `ids` out of a page (every one of them: an old client may have pasted a second). */
 function removeLines(doc: Y.Doc, ids: Iterable<string>) {
   for (const id of ids) {
-    const el = findTaskElement(doc, id);
-    const parent = el?.parent as Y.XmlElement | Y.XmlFragment | null | undefined;
-    if (!el || !parent) continue;
-    const i = parent.toArray().indexOf(el);
-    if (i >= 0) parent.delete(i, 1);
+    for (let guard = 0; guard < 100; guard++) {
+      const el = findTaskElement(doc, id);
+      const parent = el?.parent as Y.XmlElement | Y.XmlFragment | null | undefined;
+      if (!el || !parent) break;
+      const i = parent.toArray().indexOf(el);
+      if (i < 0) break;
+      parent.delete(i, 1);
+    }
   }
 }
 
@@ -874,45 +877,26 @@ export function readTaskNotes(userId: string, task: Task): TaskNotes {
 }
 
 /**
- * Replace the notes of a task that has no line on a page (they live on the row; a placed task's notes are edited in
- * its page). Checked like the page's content: node and attribute names, nesting, safe links and images, a size cap.
+ * Replace the notes of a task that isn't on a page (they live on the row, or in its standalone parent's notes; a task
+ * on a page has its notes edited in the page). Checked like the page's content: node and attribute names, nesting, safe links and images, a size cap.
  * Task lines in them may only be this task's own subtasks (each once); anything else is unwrapped to its notes.
  */
 export function writeTaskNotes(userId: string, id: string, input: unknown): TaskNotes {
   const task = getTask(id);
   if (!task || !taskVisible(id, userId)) throw new HttpError(404, 'Task not found');
   mustEditTask(task, userId);
+  // On a page (with its line there, or about to get it: clients create a task before inserting its line), its notes
+  // belong in the page.
+  if (task.pageId) throw new HttpError(409, 'This task is on a page: edit its notes there');
   if (!Array.isArray(input) || input.length > 2000) throw new HttpError(400, 'notes must be a list of nodes');
   if (JSON.stringify(input).length > MAX_NOTES_BYTES) throw new HttpError(413, 'Those notes are too long');
   const docs = new Docs();
   let notes: PmJson[];
   try {
     const line = currentLine(task, docs);
-    if (line.from && 'pageId' in line.from) throw new HttpError(409, 'This task is on a page: edit its notes there');
     // Only its own subtasks may have lines in its notes, once each.
     const own = new Set(childIds(id));
-    const seen = new Set<string>();
-    const keep = (nodes: PmJson[]): PmJson[] =>
-      nodes.flatMap((n) => {
-        if (!n || typeof n !== 'object') return [];
-        if (n.type === 'taskRef') {
-          const rid = refId(n);
-          if (!rid || !own.has(rid) || seen.has(rid)) return keep(n.content ?? []);
-          seen.add(rid);
-        }
-        return [n.content ? { ...n, content: keep(n.content) } : n];
-      });
-    const cleaned = keep(input as PmJson[]);
-    // Through Yjs and back: the same names, depth and value rules as the page, then the page's safety rules.
-    const doc = new Y.Doc();
-    try {
-      const frag = doc.getXmlFragment(DEFAULT_FIELD);
-      frag.insert(0, [pmToY({ type: 'taskRef', attrs: { taskId: id }, content: cleaned })]);
-      sanitizeYDoc(doc, {}, DEFAULT_FIELD);
-      notes = yToPm(frag.get(0) as Y.XmlElement).content ?? [];
-    } finally {
-      doc.destroy();
-    }
+    notes = cleanNotes(id, input as PmJson[], (rid) => (own.has(rid) ? rid : null));
     const c = checklistCols(notes);
     db.transaction(() => {
       if (line.from && 'parentNotes' in line.from) {
@@ -926,6 +910,38 @@ export function writeTaskNotes(userId: string, id: string, input: unknown): Task
   }
   publishTasks([id]);
   return { markdown: jsonMarkdown(id, notes), notes, placed: false };
+}
+
+/**
+ * Notes from outside (a client, an import), cleaned as page content is: through Yjs and back (the same node and
+ * attribute name rules, nesting and value checks as the page), then the page's safety rules (links, images, colours).
+ * `keepRef` says what a task line inside may stay as: its (possibly renamed) id, or null to unwrap it to its notes.
+ * A task line kept twice is unwrapped the second time. Throws 400 on malformed input.
+ */
+export function cleanNotes(taskId: string, input: PmJson[], keepRef: (id: string) => string | null): PmJson[] {
+  const seen = new Set<string>();
+  const keep = (nodes: PmJson[]): PmJson[] =>
+    nodes.flatMap((n) => {
+      if (!n || typeof n !== 'object') return [];
+      if (n.type === 'taskRef') {
+        const rid = refId(n);
+        const to = rid ? keepRef(rid) : null;
+        if (!to || seen.has(to)) return keep(Array.isArray(n.content) ? n.content : []);
+        seen.add(to);
+        return [{ ...n, attrs: { ...n.attrs, taskId: to }, ...(Array.isArray(n.content) ? { content: keep(n.content) } : {}) }];
+      }
+      return [Array.isArray(n.content) ? { ...n, content: keep(n.content) } : n];
+    });
+  const cleaned = keep(input);
+  const doc = new Y.Doc();
+  try {
+    const frag = doc.getXmlFragment(DEFAULT_FIELD);
+    frag.insert(0, [pmToY({ type: 'taskRef', attrs: { taskId }, content: cleaned })]);
+    sanitizeYDoc(doc, {}, DEFAULT_FIELD);
+    return yToPm(frag.get(0) as Y.XmlElement).content ?? [];
+  } finally {
+    doc.destroy();
+  }
 }
 
 /** Ids of task lines in a task's stored notes (tests, the connector). */

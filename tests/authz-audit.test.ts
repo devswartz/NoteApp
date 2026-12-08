@@ -330,6 +330,19 @@ const ROWS: Row[] = [
   { method: 'PATCH', route: '/tasks/:id', path: (f) => `/tasks/${f.task}`, body: () => ({ title: 'Renamed' }), expect: shared(inPrivate(WRITE), 403, 200) },
   { method: 'DELETE', route: '/tasks/:id', path: (f) => `/tasks/${f.task}`, expect: shared(inPrivate(WRITE), 403, 200) },
   { method: 'GET', route: '/tasks/:id/notes', path: (f) => `/tasks/${f.task}/notes`, expect: shared(inPrivate(READ), 200) }, // the notes under it in its (shared) page
+  // Task placement (server/taskPlacement.ts, migration 032). Notes on the row are only for tasks off any page: `task` is on
+  // `page`, so even its editors get 409 (the check after the permission checks).
+  { method: 'PUT', route: '/tasks/:id/notes', path: (f) => `/tasks/${f.task}/notes`, body: () => ({ notes: [] }), expect: shared(inPrivate({ viewer: 403, member: 409 }), 403, 409) },
+  // Moving / detaching are for workspace members who can edit where the task is and where it goes; page shares from
+  // outside never move tasks (as canMoveTask). Here: `task` to the end of its own page.
+  { method: 'POST', route: '/tasks/move', path: () => '/tasks/move', body: (f) => ({ ids: [f.task], to: { pageId: f.page } }), expect: shared(inPrivate(WRITE), 403) },
+  { method: 'POST', route: '/tasks/attach', path: () => '/tasks/attach', body: (f) => ({ ids: [f.task], to: { pageId: f.page } }), expect: shared(inPrivate(WRITE), 403) },
+  { method: 'POST', route: '/tasks/detach', path: () => '/tasks/detach', body: (f) => ({ ids: [f.task] }), expect: shared(inPrivate(WRITE), 403) },
+  // A copy needs to see the source and be a member who can edit where the copy goes (next to it, on `page`).
+  { method: 'POST', route: '/tasks/duplicate', path: () => '/tasks/duplicate', body: (f) => ({ ids: [f.task] }), expect: shared(inPrivate(WRITE), 403) },
+  // Bulk field changes follow PATCH /tasks/:id (an edit page share may tick tasks on its page); all or nothing.
+  { method: 'POST', route: '/tasks/batch', path: () => '/tasks/batch', body: (f) => ({ ids: [f.task], action: 'complete' }), expect: shared(inPrivate(WRITE), 403, 200) },
+  { method: 'POST', route: '/tasks/batch', path: () => '/tasks/batch', body: (f) => ({ ids: [f.task], action: 'delete' }), expect: shared(inPrivate(WRITE), 403, 200) },
   { method: 'POST', route: '/workspaces/:id/files', path: (f) => `/workspaces/${f.ws}/files?pageId=${f.page}`, raw: true, expect: shared(inPrivate(WRITE), 403, 200) },
   // ── Reminders & notification settings (#4). Reminders and settings are personal. ──
   { method: 'POST', route: '/reminders/snooze', path: () => '/reminders/snooze', body: () => ({ token: 'not-a-token', option: '1h' }), expect: { anon: 404, stranger: 404, viewer: 404, member: 404, private: 404 } }, // public: the token is the credential
