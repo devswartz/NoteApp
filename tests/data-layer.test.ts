@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import Database from 'better-sqlite3';
 import type { Generated } from 'kysely';
-import { createDb, inTx, sql } from '../server/platform/db/index.ts';
+import { createDb, createScopes, inTx, sql, type ScopeEvent } from '../server/platform/db/index.ts';
 
 interface T {
   t: { id: Generated<number>; v: string; flag: number | null };
@@ -157,4 +157,23 @@ test('insert returns the affected row count and the new rowid', async () => {
   assert.equal(r.insertId, 1n);
   const u = await db.updateTable('t').set({ v: 'r2' }).where('v', '=', 'nope').executeTakeFirst();
   assert.equal(u.numUpdatedRows, 0n);
+});
+
+test('scopes: on SQLite each hands over the root handle unchanged, reports itself, and needs its ids or reason', async () => {
+  const { db } = setup();
+  const seen: ScopeEvent[] = [];
+  const s = createScopes<T>({ root: () => db, onScope: (e) => seen.push(e) });
+  await s.withOrgScope('ws1', (x) => x.insertInto('t').values({ v: 'org' }).execute());
+  await s.withTwoOrgScope('ws1', 'ws2', (x) => inTx(x, (tx) => tx.insertInto('t').values({ v: 'two' }).execute()));
+  await s.withAccountScope('u1', async (x) => assert.equal(x as unknown, db));
+  assert.equal(await s.withSystemScope('health check', async () => 42), 42);
+  assert.deepEqual(seen, [
+    { kind: 'org', ids: ['ws1'] },
+    { kind: 'two-org', ids: ['ws1', 'ws2'] },
+    { kind: 'account', ids: ['u1'] },
+    { kind: 'system', ids: [], reason: 'health check' },
+  ]);
+  assert.throws(() => s.withSystemScope('', async () => 0), /needs a reason/);
+  assert.throws(() => s.withOrgScope('', async () => 0), /needs ids/);
+  assert.equal((await db.selectFrom('t').select('v').execute()).length, 2);
 });

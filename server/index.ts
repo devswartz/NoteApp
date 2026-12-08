@@ -21,9 +21,9 @@ if (SEED_DEMO) seedDemoIfEmpty();
 // Housekeeping: expired refresh tokens, expired email-confirmation tokens, and accounts never confirmed within
 // UNVERIFIED_ACCOUNT_DAYS, Trash items older than TRASH_DAYS, and change-feed rows only cursors older than
 // RETENTION_DAYS could need (all idempotent, so they simply run on every 6-hourly pass).
-const housekeeping = () => {
-  pruneRefreshTokens();
-  pruneEmailVerifications();
+const housekeeping = async () => {
+  await pruneRefreshTokens();
+  await pruneEmailVerifications();
   try {
     pruneOAuth();
     pruneClients();
@@ -43,13 +43,13 @@ const housekeeping = () => {
     console.error('change feed cleanup crashed', e);
   }
   try {
-    pruneUnverifiedAccounts();
+    await pruneUnverifiedAccounts();
   } catch (e) {
     console.error('unverified account cleanup crashed', e);
   }
 };
-housekeeping();
-setInterval(housekeeping, 6 * 3600_000).unref();
+void housekeeping();
+setInterval(() => void housekeeping(), 6 * 3600_000).unref();
 
 const { server } = createServer();
 const stopReminders = startReminderScheduler();
