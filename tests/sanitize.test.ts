@@ -183,7 +183,8 @@ test('F10: a stored bad doc is cleaned when its room loads', async () => {
   pushChain(frag, 500);
   (frag.get(0) as Y.XmlElement).insert(1, [new Y.Array() as unknown as Y.XmlElement]);
   const { db } = await import('../server/db.ts');
-  db.prepare('UPDATE pages SET ydoc = ? WHERE id = ?').run(Buffer.from(Y.encodeStateAsUpdate(doc)), pageId);
+  // A classic page: on a canvas page the room would also move `default` text into a box (adoptDefaultContent).
+  db.prepare("UPDATE pages SET ydoc = ?, kind = 'document' WHERE id = ?").run(Buffer.from(Y.encodeStateAsUpdate(doc)), pageId);
   const c = collabClient(app, pageId, u.token);
   await synced(c);
   const f = c.doc.getXmlFragment('default');
