@@ -33,8 +33,16 @@ data class TaskModelState(
     /** The note's selection of task lines: its page and the picked lines, in the order picked. */
     val pickPage: String? = null,
     val picked: List<String> = emptyList(),
+    /**
+     * The Task menu's "Select tasks" (docs/design/notes-task-dropdown.md): selection mode that stays on until Done or Esc. Every task line
+     * shows a select box, a tap on a line picks it, the bar shows with nothing picked, a bar action lets the lines go but keeps the mode.
+     */
+    val sticky: Boolean = false,
 ) {
     fun picks(page: String?): List<String> = if (page != null && pickPage == page) picked else emptyList()
+
+    /** Selection mode is on for this page. */
+    fun selectMode(page: String?): Boolean = sticky && page != null && pickPage == page
 }
 
 /** The task model's actions (the line menu, the note bar, the task list's bar, the clipboard keys). No-ops by default. */
@@ -72,6 +80,12 @@ interface TaskModelActions {
     fun pick(id: String, page: String) {}
     fun pickAll(ids: List<String>, page: String) {}
     fun clearPicks() {}
+
+    /** The Task menu's "Select tasks": the mode starts with nothing picked. */
+    fun startSelectMode(page: String) {}
+
+    /** After a bar or menu action on the picked lines: they are let go; the selection mode stays on. */
+    fun afterAction() = clearPicks()
 }
 
 object NoTaskModelActions : TaskModelActions
@@ -267,5 +281,9 @@ class TaskModelController(
 
     override fun pickAll(ids: List<String>, page: String) = set { it.copy(pickPage = page, picked = ids) }
 
-    override fun clearPicks() = set { it.copy(pickPage = null, picked = emptyList()) }
+    override fun clearPicks() = set { it.copy(pickPage = null, picked = emptyList(), sticky = false) }
+
+    override fun startSelectMode(page: String) = set { it.copy(pickPage = page, picked = if (it.pickPage == page) it.picked else emptyList(), sticky = true) }
+
+    override fun afterAction() = set { if (it.sticky) it.copy(picked = emptyList()) else it.copy(pickPage = null, picked = emptyList()) }
 }

@@ -395,7 +395,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
      * Ctrl+V of a task clipboard: the text around the tasks goes in at the caret, then the server moves (a cut) or copies the tasks there
      * and the live page brings their lines; "Copy link" pastes chips. False: not a task clipboard.
      */
-    private fun pasteTaskClip(): Boolean {
+    internal fun pasteTaskClip(): Boolean {
         val tm = taskModel ?: return false
         if (!env.taskModel) return false
         val clip = tm.readClip() ?: return false
@@ -1255,9 +1255,20 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         if (menuShown != null && !ctrl && !event.isAltPressed && !event.isShiftPressed) {
             if (menuKeyDown(code)) return true
         }
-        if (code == KeyEvent.KEYCODE_ESCAPE && env.cut.isNotEmpty() && taskModel != null) {
-            taskModel?.cancelCut()
+        if (code == KeyEvent.KEYCODE_ESCAPE && (env.cut.isNotEmpty() || env.selecting || env.picked.isNotEmpty()) && taskModel != null) {
+            // a pending cut is off; the picked lines are let go and the Task menu's selection mode ends
+            if (env.cut.isNotEmpty()) taskModel?.cancelCut()
+            if (env.selecting || env.picked.isNotEmpty()) taskModel?.clearPicks()
             return true
+        }
+        // Ctrl+Shift+A: every task line on the page (the Task menu's "Select all tasks on page")
+        if (code == KeyEvent.KEYCODE_A && ctrl && event.isShiftPressed && taskModel != null && env.pageId != null) {
+            val page = env.pageId
+            val all = env.tasks.values.filter { it.pageId == page && !it.locked }.map { it.id }
+            if (all.isNotEmpty()) {
+                taskModel?.pickAll(all, page)
+                return true
+            }
         }
         val chord = BoxInput.chordFor(code, event.metaState)
         val arrow = code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT || code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN

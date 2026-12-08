@@ -246,8 +246,14 @@ private fun BlockTypeMenu(m: RibbonMetrics, a: ViewActive?, onDismiss: () -> Uni
  * to format"); [active] the marks and block at its selection; [onMedia] opens the system picker (true: a file).
  */
 @Composable
-fun NoteEditGroups(m: RibbonMetrics, editing: Boolean, active: ViewActive?, onMedia: (Boolean) -> Unit) {
-    NoteEditGroupsWith(m, editing, active, EditorFocus.table, EditorFocus.codeLanguage, EditorFocus.codeLanguages, onMedia)
+fun NoteEditGroups(
+    m: RibbonMetrics,
+    editing: Boolean,
+    active: ViewActive?,
+    taskMenu: (@Composable ColumnScope.(close: () -> Unit) -> Unit)? = null,
+    onMedia: (Boolean) -> Unit,
+) {
+    NoteEditGroupsWith(m, editing, active, EditorFocus.table, EditorFocus.codeLanguage, EditorFocus.codeLanguages, onMedia, taskMenu)
 }
 
 /** [NoteEditGroups] with the table and code language given (the shots); then the contextual Table group and the code language button. */
@@ -260,6 +266,8 @@ fun NoteEditGroupsWith(
     codeLanguage: String?,
     languages: List<CodeLanguage>,
     onMedia: (Boolean) -> Unit,
+    /** The note's Task menu (ui/page/TaskMenu.kt) under the Task arrow; it works without a box being edited. Null: the old two-item menu. */
+    taskMenu: (@Composable ColumnScope.(close: () -> Unit) -> Unit)? = null,
 ) {
     val p = pal()
     var menu by remember { mutableStateOf<String?>(null) }
@@ -326,18 +334,22 @@ fun NoteEditGroupsWith(
     EdRibbonButton(Ic.listIndentDecrease, m, on, false, false, null, "rb-outdent") { menu = null; EditorFocus.run("outdent") }
     EdRibbonButton(Ic.listIndentIncrease, m, on, false, false, null, "rb-indent") { menu = null; EditorFocus.run("indent") }
     Box {
-        Row(Modifier.height(m.height).alpha(if (on) 1f else 0.4f), verticalAlignment = Alignment.CenterVertically) {
+        val arrow = on || taskMenu != null
+        Row(Modifier.height(m.height), verticalAlignment = Alignment.CenterVertically) {
             Box(
-                Modifier.height(m.height).then(if (on) Modifier.tappable { menu = null; EditorFocus.run("convertToTask") } else Modifier)
+                Modifier.height(m.height).alpha(if (on) 1f else 0.4f).then(if (on) Modifier.tappable { menu = null; EditorFocus.run("convertToTask") } else Modifier)
                     .padding(start = m.pad, end = 4.dp).testTag("rb-task"),
                 contentAlignment = Alignment.Center,
             ) { LIcon(Ic.circleCheck, m.icon, p.text2) }
             Box(
-                Modifier.height(m.height).width(18.dp).then(if (on) Modifier.tappable { toggle("task") } else Modifier).testTag("rb-task-menu"),
+                Modifier.height(m.height).width(18.dp).alpha(if (arrow) 1f else 0.4f)
+                    .then(if (arrow) Modifier.tappable { toggle("task") } else Modifier).testTag("rb-task-menu"),
                 contentAlignment = Alignment.Center,
             ) { LIcon(Ic.chevronDown, 14.dp, p.text2) }
         }
-        if (on && menu == "task") {
+        if (taskMenu != null && menu == "task") {
+            RibbonPop(m, 288.dp, { menu = null }) { taskMenu { menu = null } }
+        } else if (on && menu == "task") {
             RibbonPop(m, 200.dp, { menu = null }) {
                 RibbonMenuItem("Task", Ic.circleCheck, p, tag = "rb-task-task") { menu = null; EditorFocus.run("convertToTask") }
                 RibbonMenuItem("Plain checkbox", Ic.listChecks, p, current = RibbonEdit.listPressed("checklist", a), tag = "rb-task-checklist") {

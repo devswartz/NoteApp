@@ -55,6 +55,7 @@ fun FilterKind.icon(): Int = when (this) {
     FilterKind.Source -> Ic.fileText
     FilterKind.Notebook -> Ic.bookOpen
     FilterKind.Section -> Ic.listTree
+    FilterKind.Page -> Ic.fileText
 }
 
 /** The values a filter menu offers (value, label), as the web's `FilterChips` menus. */
@@ -72,6 +73,8 @@ fun filterOptions(kind: FilterKind, state: AppState): List<Pair<String, String>>
         FilterKind.Source -> listOf("notes" to "On pages", "standalone" to "Standalone")
         FilterKind.Notebook -> state.tree?.notebooks?.sortedBy { it.position }?.map { it.id to it.name }.orEmpty()
         FilterKind.Section -> state.tree?.sections?.sortedBy { it.position }?.map { it.id to it.name }.orEmpty()
+        // only the note's Task menu sets it; its chip offers the page it has
+        FilterKind.Page -> state.taskView.pages.map { id -> id to (state.tree?.pages?.firstOrNull { it.id == id }?.title?.ifEmpty { "Untitled" } ?: "Page") }
     }
 }
 
@@ -221,7 +224,7 @@ fun TaskFilterBar(state: AppState, actions: ShellActions, modifier: Modifier = M
             Menu(adding, close) {
                 val k = kind
                 if (k == null) {
-                    for (m in kinds) MenuRow(m.label, v.isOn(m), icon = m.icon()) { kind = m }
+                    for (m in kinds.filter { it != FilterKind.Page }) MenuRow(m.label, v.isOn(m), icon = m.icon()) { kind = m }
                 } else {
                     FilterMenuRows(k, state, actions, close) { kind = null }
                 }
