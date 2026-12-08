@@ -8,6 +8,13 @@ import type { Filters, GroupKey, SortKey } from '../../lib/taskViews.ts';
 import { setTaskWorkspaceFilter, useUnified } from '../../store/unified.ts';
 import { platform } from '../../platform/index.ts';
 import { viewDefaults, type BaseId, type ViewSetup } from './viewSetup.ts';
+import { manualOrder, orderKey } from './manualOrder.ts';
+
+/** How a built-in view opens: its defaults, sorted Manual once the user ordered it by hand (./manualOrder.ts). */
+function builtIn(wsId: string | null, base: BaseId): ViewSetup {
+  const d = viewDefaults(base);
+  return wsId && manualOrder.isOn(orderKey(wsId, base, null)) ? { ...d, sort: 'manual' } : d;
+}
 
 interface TaskViewState extends ViewSetup {
   wsId: string | null;
@@ -46,7 +53,7 @@ export const taskView = {
   },
   /** Open a view: a built-in one clean, or a saved one as stored (with its workspace chips, when it remembers them). */
   open(base: BaseId, saved?: { id: string; setup: ViewSetup; workspaces?: string[] }) {
-    const setup = saved?.setup ?? viewDefaults(base);
+    const setup = saved?.setup ?? builtIn(useTaskView.getState().wsId, base);
     if (saved?.workspaces) {
       const s = useTaskView.getState();
       // Remember the user's own chips once, so leaving the view puts them back.
@@ -57,7 +64,16 @@ export const taskView = {
   },
   setFilters: (f: Filters | ((f: Filters) => Filters)) => useTaskView.setState((s) => ({ filters: typeof f === 'function' ? f(s.filters) : f })),
   setQuery: (q: string) => useTaskView.setState((s) => ({ filters: { ...s.filters, q } })),
-  setSort: (sort: SortKey) => useTaskView.setState({ sort }),
+  setSort(sort: SortKey) {
+    const s = useTaskView.getState();
+    // A built-in view keeps Manual (it opens sorted Manual) until another sort is picked; its order stays either way.
+    if (!s.savedId && s.wsId) {
+      manualOrder.setOn(orderKey(s.wsId, s.base, null), sort === 'manual');
+      if (sort === 'manual') useTaskView.setState({ opened: { ...s.opened, sort } });
+      else if (s.opened.sort === 'manual') useTaskView.setState({ opened: { ...s.opened, sort: viewDefaults(s.base).sort } });
+    }
+    useTaskView.setState({ sort });
+  },
   setGroup: (group: GroupKey) => useTaskView.setState({ group }),
   setShowCompleted: (showCompleted: boolean) => useTaskView.setState({ showCompleted }),
   /** The Me toggle: "Assignee: me" on or off (other people picked in the Assignee filter are dropped with it). */

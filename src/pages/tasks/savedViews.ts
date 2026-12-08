@@ -19,6 +19,7 @@ import { positionAt } from '../../components/shell/treePosition.ts';
 import { errorToast } from '../../store/toasts.ts';
 import { parseSavedViews, workspacesOf, type SavedView } from './savedViewsCore.ts';
 import { queryOf, setupFromQuery, type BaseId, type ViewSetup } from './viewSetup.ts';
+import { orderOf } from './manualOrder.ts';
 import type { TaskView } from '../../../shared/types.ts';
 
 const deviceKey = (wsId: string) => `noteapp.taskViews.${wsId}`;
@@ -35,6 +36,7 @@ function fromServer(v: TaskView): SavedView {
     ownerId: v.ownerId,
     position: v.position,
     workspaces: workspacesOf(v.query?.filters),
+    order: orderOf(v.query),
   };
 }
 
@@ -84,6 +86,9 @@ export function savedViewsChanged(wsId: string | null) {
 
 const EMPTY: SavedView[] = [];
 
+/** A workspace's saved views as loaded (no loading). */
+export const savedViewsOf = (wsId: string): SavedView[] => useViews.getState().byWs[wsId] ?? EMPTY;
+
 /** The signed-in user's saved views in a workspace (their own and shared ones), in order. Loads on first use. */
 export function useSavedViews(wsId: string): SavedView[] {
   const views = useViews((s) => s.byWs[wsId]);
@@ -107,10 +112,10 @@ const setLocal =(wsId: string, fn: (list: SavedView[]) => SavedView[]) =>
 /** Save a view: its base and setup, and (when `workspaces` is given) the workspace chips it remembers. */
 export async function createSavedView(
   wsId: string,
-  v: { name: string; base: BaseId; setup: ViewSetup; workspaces?: string[]; shared?: boolean },
+  v: { name: string; base: BaseId; setup: ViewSetup; workspaces?: string[]; shared?: boolean; order?: string[] },
 ): Promise<SavedView | null> {
   try {
-    const created = fromServer(await post<TaskView>(`/workspaces/${wsId}/task-views`, { name: v.name, shared: !!v.shared, query: queryOf(v.base, v.setup, v.workspaces) }));
+    const created = fromServer(await post<TaskView>(`/workspaces/${wsId}/task-views`, { name: v.name, shared: !!v.shared, query: queryOf(v.base, v.setup, v.workspaces, v.order) }));
     setLocal(wsId, (list) => [...list.filter((x) => x.id !== created.id), created]);
     return created;
   } catch (e) {
@@ -122,19 +127,20 @@ export async function createSavedView(
 export async function updateSavedView(
   wsId: string,
   id: string,
-  p: Partial<{ name: string; shared: boolean; position: number }> & { query?: { base: BaseId; setup: ViewSetup; workspaces?: string[] } },
+  p: Partial<{ name: string; shared: boolean; position: number }> & { query?: { base: BaseId; setup: ViewSetup; workspaces?: string[]; order?: string[] } },
+  opts: { quiet?: boolean } = {},
 ): Promise<boolean> {
   const body: Record<string, unknown> = {};
   if (p.name !== undefined) body.name = p.name;
   if (p.shared !== undefined) body.shared = p.shared;
   if (p.position !== undefined) body.position = p.position;
-  if (p.query) body.query = queryOf(p.query.base, p.query.setup, p.query.workspaces);
+  if (p.query) body.query = queryOf(p.query.base, p.query.setup, p.query.workspaces, p.query.order);
   try {
     const updated = fromServer(await patch<TaskView>(`/task-views/${id}`, body));
     setLocal(wsId, (list) => list.map((x) => (x.id === id ? updated : x)).sort((a, b) => a.position - b.position));
     return true;
   } catch (e) {
-    errorToast(e);
+    if (!opts.quiet) errorToast(e);
     return false;
   }
 }

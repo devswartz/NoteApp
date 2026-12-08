@@ -418,3 +418,14 @@ button.cal-more:hover { color: var(--accent); }
 .week-day-num { font-size: 13px; font-weight: 600; }
 .week-day-count { font-size: 11px; font-weight: 650; color: var(--accent); min-height: 14px; }
 @media (max-width: 760px) { .week-strip { grid-template-columns: repeat(7, minmax(0, 1fr)); } }
+
+/* Selecting rows (something is selected): a click anywhere on a row toggles it, so the whole row shows the pointer and
+   none of its text can be selected (TaskRow.tsx). */
+.task-groups.is-selecting .task-row, .task-groups.is-selecting .task-row * { cursor: pointer !important; user-select: none; -webkit-user-select: none; }
+
+/* Manual order (TaskRow.tsx ReorderGrip): the grip at the row's left, shown on hover (always on touch screens); the rows'
+   list holds the drop indicator (listReorder.css). */
+.task-rows { position: relative; }
+.task-reorder-grip { margin: 0 -6px 0 -10px; align-self: flex-start; }
+.task-row:hover .task-reorder-grip, .task-row:focus-within .task-reorder-grip { opacity: 1; }
+.task-row[data-reorder-id]:has(.task-reorder-grip[data-dragging='true']) { opacity: 0.55; }

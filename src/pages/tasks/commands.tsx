@@ -9,6 +9,12 @@ import { copyLinks, deleteTasks, indentUnderAbove, moveSelectedToPage, promoteSe
 
 const GROUP = 'Task lists';
 export const RENAME_EVENT = 'noteapp:rename-task';
+/** Alt+↑/↓: the focused row asks its list (TaskRow.tsx RowList) to move it one place (the view's manual order). */
+export const MOVE_TASK_EVENT = 'noteapp:move-task';
+const moveFocused = (dir: -1 | 1) => {
+  const row = focusedRow();
+  if (row?.dataset.reorderId) row.dispatchEvent(new CustomEvent(MOVE_TASK_EVENT, { bubbles: true, detail: { id: row.dataset.reorderId, dir } }));
+};
 
 const rows = () => [...document.querySelectorAll<HTMLElement>('.tasks-page .task-row[data-task-id]')];
 /** The task row that has keyboard focus, if any. */
@@ -73,6 +79,8 @@ export function useTaskListCommands() {
       { id: 'tasks.list.prev', title: 'Previous task', group: GROUP, keys: 'k', palette: false, when: () => rows().length > 0, run: () => move(-1) },
       onRow({ id: 'tasks.list.down', title: 'Next task', keys: 'down', help: false, run: () => move(1) }),
       onRow({ id: 'tasks.list.up', title: 'Previous task', keys: 'up', help: false, run: () => move(-1) }),
+      onRow({ id: 'tasks.list.moveUp', title: 'Move task up (manual order)', keys: 'alt+up', run: () => moveFocused(-1) }),
+      onRow({ id: 'tasks.list.moveDown', title: 'Move task down (manual order)', keys: 'alt+down', run: () => moveFocused(1) }),
       onRow({ id: 'tasks.list.complete', title: 'Complete task', keys: ['x', 'space'], edit: true, run: () => toggleTask(focusedId()!) }),
       onRow({ id: 'tasks.list.date', title: 'Set due date', keys: 'd', edit: true, run: () => focusedRow()?.querySelector<HTMLButtonElement>('.task-meta .chip-due')?.click() }),
       onRow({ id: 'tasks.list.assign', title: 'Assign', keys: 'a', edit: true, run: () => focusedRow()?.querySelector<HTMLButtonElement>('.task-side .avatar-btn')?.click() }),
@@ -105,6 +113,7 @@ export function useTaskListCommands() {
       help('delete', 'Move to Trash', 'delete'),
       help('open', 'Open task details', 'enter'),
       help('selectAll', 'Select all tasks', 'mod+a'),
+      help('reorder', 'Move task up / down (manual order)', ['alt+up', 'alt+down']),
       help('clear', 'Clear selection', 'esc'),
       {
         id: 'tasks.list.selectAll',

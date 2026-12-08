@@ -269,7 +269,8 @@ export function listViews(wsId: string, userId: string): TaskView[] {
 
 /**
  * The view's query: { filters: object, sort: string, group: string } plus, since the Tasks page redesign, the view it
- * starts from (base), its layout and the Completed toggle (showCompleted); at most 8 KB. The client validates field values.
+ * starts from (base), its layout and the Completed toggle (showCompleted); at most 8 KB. The client validates field
+ * values. Optional `order`: the view's manual order, up to 1500 task ids.
  */
 function viewQuery(v: unknown): string {
   if (!v || typeof v !== 'object' || Array.isArray(v)) throw new HttpError(400, 'Invalid view');
@@ -285,7 +286,11 @@ function viewQuery(v: unknown): string {
     ...(typeof q.showCompleted === 'boolean' ? { showCompleted: q.showCompleted } : {}),
   });
   if (json.length > 8192) throw new HttpError(400, 'That view is too large');
-  return json;
+  // The view's manual order ("Manual" sort): top-level task ids, on top of the 8 KB above.
+  if (q.order === undefined) return json;
+  if (!Array.isArray(q.order) || q.order.length > 1500 || !q.order.every((id) => typeof id === 'string' && id.length > 0 && id.length <= 64))
+    throw new HttpError(400, 'Invalid view order');
+  return JSON.stringify({ ...JSON.parse(json), order: [...new Set(q.order as string[])] });
 }
 
 /** Notify whoever can see the view: everyone for a shared one, else only its owner. */

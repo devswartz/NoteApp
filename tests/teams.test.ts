@@ -96,6 +96,25 @@ test('assigned by is set by the server when the assignee changes and cleared whe
   assert.equal(t.assignedBy, null);
 });
 
+test('a saved view keeps its manual order (query.order), validated', async () => {
+  const query = { filters: { status: 'open' }, sort: 'manual', group: 'none', order: ['t1', 't2', 't1'] };
+  const v = await app.call('POST', `/workspaces/${ws}/task-views`, member.token, { name: 'Ordered', query });
+  assert.equal(v.status, 200);
+  assert.deepEqual(v.data.query.order, ['t1', 't2']);
+  assert.equal(v.data.query.sort, 'manual');
+  const p = await app.call('PATCH', `/task-views/${v.data.id}`, member.token, { query: { ...query, order: ['t2', 't1', 't3'] } });
+  assert.deepEqual(p.data.query.order, ['t2', 't1', 't3']);
+  assert.equal((await app.call('PATCH', `/task-views/${v.data.id}`, member.token, { query: { ...query, order: 'nope' } })).status, 400);
+  assert.equal((await app.call('PATCH', `/task-views/${v.data.id}`, member.token, { query: { ...query, order: [1, 2] } })).status, 400);
+  const big = Array.from({ length: 1500 }, (_, i) => `0193a1b2-c3d4-7e5f-8a9b-${String(i).padStart(12, '0')}`);
+  assert.equal((await app.call('PATCH', `/task-views/${v.data.id}`, member.token, { query: { ...query, order: big } })).status, 200);
+  assert.equal((await app.call('PATCH', `/task-views/${v.data.id}`, member.token, { query: { ...query, order: [...big, 'one-more'] } })).status, 400);
+  // Without an order, none is kept.
+  const q2 = await app.call('PATCH', `/task-views/${v.data.id}`, member.token, { query: { filters: {}, sort: 'due', group: 'none' } });
+  assert.equal(q2.data.query.order, undefined);
+  await app.call('DELETE', `/task-views/${v.data.id}`, member.token);
+});
+
 test('saved views are personal unless an owner or admin shares them', async () => {
   const query = { filters: { status: 'open' }, sort: 'due', group: 'none' };
   const mine = await app.call('POST', `/workspaces/${ws}/task-views`, member.token, { name: 'Mine', query });
