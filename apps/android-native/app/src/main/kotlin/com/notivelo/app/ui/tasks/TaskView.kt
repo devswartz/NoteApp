@@ -24,7 +24,10 @@ enum class TaskDueFilter(val key: String, val label: String) {
     Any("any", "Any"), Overdue("overdue", "Overdue"), Today("today", "Today or earlier"), Week("week", "Next 7 days"), None("none", "No date"),
 }
 
-enum class TaskSort(val key: String, val label: String) { Due("due", "Due date"), Priority("priority", "Priority"), Created("created", "Newest"), Title("title", "Name") }
+/** Manual (last): the rows follow the view's order (ManualOrder.kt); tasks not in it come after, by due date. */
+enum class TaskSort(val key: String, val label: String) {
+    Due("due", "Due date"), Priority("priority", "Priority"), Created("created", "Newest"), Title("title", "Name"), Manual("manual", "Manual"),
+}
 
 enum class TaskGrouping(val key: String, val label: String) {
     None("none", "None"), Due("due", "Due date"), Assignee("assignee", "Assignee"), Team("team", "Team"), Note("note", "Page"), Priority("priority", "Priority"),
@@ -80,6 +83,8 @@ data class TaskView(
     val group: TaskGrouping = TaskGrouping.None,
     /** My Tasks: by date (the day groups), page or priority. */
     val myGroup: TaskGrouping = TaskGrouping.Due,
+    /** A saved view's manual order (its query's `order`: top-level task ids), used when [sort] is Manual. */
+    val order: List<String> = emptyList(),
 ) {
     fun isOn(kind: FilterKind): Boolean = when (kind) {
         FilterKind.Status -> status != TaskStatusFilter.Open
@@ -262,7 +267,8 @@ data class TaskView(
     }
 
     companion object {
-        fun sorted(list: List<Task>, by: TaskSort): List<Task> = when (by) {
+        fun sorted(list: List<Task>, by: TaskSort, order: List<String> = emptyList()): List<Task> = when (by) {
+            TaskSort.Manual -> ManualOrder.apply(list, order)
             TaskSort.Due -> list.sortedWith(compareBy<Task>({ it.dueDate ?: "9999" }, { it.dueTime ?: "99" }, { it.priority.toInt() }, { it.createdAt }))
             TaskSort.Priority -> list.sortedWith(compareBy<Task>({ it.priority.toInt() }, { it.dueDate ?: "9999" }))
             TaskSort.Created -> list.sortedByDescending { it.createdAt }
@@ -282,8 +288,8 @@ data class TaskView(
         }
 
         /** [list] sorted, then grouped as the web's `groupBy`: Overdue first; No date, Unassigned, No team, Not on a page last. */
-        fun grouped(list: List<Task>, by: TaskGrouping, sort: TaskSort, ctx: TaskContext): List<TaskBlock> {
-            val items = sorted(list, sort)
+        fun grouped(list: List<Task>, by: TaskGrouping, sort: TaskSort, ctx: TaskContext, order: List<String> = emptyList()): List<TaskBlock> {
+            val items = sorted(list, sort, order)
             if (by == TaskGrouping.None) return listOf(TaskBlock("all", "", false, null, false, items))
             val order = mutableListOf<String>()
             val heads = HashMap<String, TaskBlock>()

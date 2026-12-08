@@ -820,6 +820,28 @@ class AppViewModel(
         }
     }
 
+    override fun saveViewOrder(id: String, order: List<String>) {
+        val v = _state.value.savedViews.firstOrNull { it.id == id } ?: return
+        val kept = order.take(com.notivelo.app.ui.tasks.ManualOrder.MAX)
+        // The stored query with sort "manual" and the order; every other field (base, layout, showCompleted, unknown ones) kept.
+        val query = com.notivelo.app.ui.tasks.ViewQuery.withOrder(v.queryJson, kept) ?: return
+        _state.update { st ->
+            st.copy(
+                savedViews = st.savedViews.map { if (it.id == id) it.copy(queryJson = query) else it },
+                openViewId = id,
+                taskView = st.taskView.copy(sort = com.notivelo.app.ui.tasks.TaskSort.Manual, order = kept),
+            )
+        }
+        viewModelScope.launch {
+            try {
+                val saved = blocking { backend.updateTaskViewQuery(id, query) }
+                _state.update { st -> st.copy(savedViews = st.savedViews.map { if (it.id == id) saved else it }) }
+            } catch (e: BackendError) {
+                _state.update { it.copy(notice = "Could not save the order.") }
+            }
+        }
+    }
+
     override fun deleteSavedView(id: String) {
         val before = _state.value.savedViews
         if (before.none { it.id == id }) return

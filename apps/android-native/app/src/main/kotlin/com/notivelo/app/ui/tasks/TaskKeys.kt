@@ -13,6 +13,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
@@ -108,6 +109,11 @@ fun Modifier.taskListKeys(ids: List<String>, state: AppState, actions: ShellActi
             if (e.key == Key.Escape && state.taskModel.cut.isNotEmpty()) {
                 actions.taskModel.cancelCut()
                 return@onPreviewKeyEvent true
+            }
+            // Alt+Up / Alt+Down: the focused row moves within its group (manual order, ManualOrder.kt).
+            if (e.isAltPressed && (e.key == Key.DirectionUp || e.key == Key.DirectionDown)) {
+                val id = TaskFocus.id?.takeIf { it in ids } ?: return@onPreviewKeyEvent false
+                return@onPreviewKeyEvent TaskOrderKeys.move?.invoke(id, if (e.key == Key.DirectionUp) -1 else 1) ?: false
             }
             if (e.isMetaPressed) return@onPreviewKeyEvent false
             val name = TaskKeys.nameOf(e.key) ?: return@onPreviewKeyEvent false
