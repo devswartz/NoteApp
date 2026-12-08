@@ -28,6 +28,7 @@ import { snapshot } from '../versions.ts';
 import { publish } from '../events.ts';
 import { createTask, getTask, updateTask } from '../tasks.ts';
 import { restoreTask, taskTrashRoot, trashTask } from '../taskTrash.ts';
+import { batchTasks, detachTasks, duplicateTasks, moveTasks, type PlaceTo } from '../taskPlacement.ts';
 import { findTaskElement, unwrapTaskElement } from '../taskNotes.ts';
 import { ftsQuery } from '../routes/search.ts';
 import { nextPos, sectionPathNames } from '../tree.ts';
@@ -288,6 +289,8 @@ interface TaskOut {
   /** The page the task lives on, when the user can open it; `in_trash` when that page is in Trash. */
   page: { id: string; title: string } | { in_trash: true } | null;
   parent_task_id: string | null;
+  /** The box of its page its line is in (read_page lists box ids); null without a line. */
+  box_id: string | null;
   workspace_id: string;
 }
 
@@ -309,6 +312,7 @@ function taskOut(t: Task, userId: string): TaskOut {
     assignee: t.assigneeId ? { id: t.assigneeId, name: userName(t.assigneeId) } : null,
     page,
     parent_task_id: t.parentId,
+    box_id: page && 'id' in page ? (t.boxId ?? null) : null,
     workspace_id: t.workspaceId,
   };
 }
@@ -790,4 +794,127 @@ export function turnIntoNote(ctx: McpCtx, taskId: string) {
   afterEdit(ctx, t.pageId, page, `edited ${q(pageTitle(t.pageId))}`);
   recordVia(ctx, activity, 'deleted', 'task', taskId, `turned task ${q(t.title)} into a note`);
   return { page_id: t.pageId, parent_task_id: t.parentId, text: t.title, was_done: t.status === 'done' };
+}
+
+// ───────── Where tasks are: move, detach, duplicate, bulk (server/taskPlacement.ts) ─────────
+// The same operations as the app. Pages they touch keep a version from before (Version history), as page edits here do.
+
+export interface TaskPlaceArgs {
+  pageId?: string;
+  boxId?: string;
+  parentTaskId?: string;
+  afterTaskId?: string;
+  position?: 'start' | 'end';
+}
+
+/** A task the connector may see (never one on a locked page). */
+function seenTask(ctx: McpCtx, taskId: string): Task {
+  const t = taskVisible(taskId, ctx.userId) ? getTask(taskId) : null;
+  if (!t) throw new HttpError(404, 'Task not found');
+  return t;
+}
+
+/** The PlaceTo for a tool's arguments, checking the page / parent as the connector sees them. Returns the target page. */
+function placeArgs(ctx: McpCtx, a: TaskPlaceArgs): { to: PlaceTo; pageId: string | null } {
+  if (!!a.pageId === !!a.parentTaskId) throw new HttpError(400, 'Give either page_id or parent_task_id');
+  const index = a.position === 'start' ? 0 : undefined;
+  if (a.parentTaskId) {
+    const parent = seenTask(ctx, a.parentTaskId);
+    if (parent.pageId) editablePage(parent.pageId, ctx.userId);
+    return { to: { parentTaskId: a.parentTaskId, index, afterTaskId: a.afterTaskId }, pageId: parent.pageId };
+  }
+  editablePage(a.pageId!, ctx.userId);
+  return { to: { pageId: a.pageId, boxId: a.boxId, index, afterTaskId: a.afterTaskId }, pageId: a.pageId! };
+}
+
+/** Keep a version of each page before a change (once each), and mark them edited after. */
+function aroundPages<T>(ctx: McpCtx, pageIds: (string | null | undefined)[], fn: () => T): T {
+  const pages = [...new Set(pageIds.filter((p): p is string => !!p))];
+  for (const p of pages) beforeEdit(p);
+  const out = fn();
+  for (const p of pages) {
+    const a = pageAccess(p, ctx.userId);
+    if (a) afterEdit(ctx, p, a, `edited ${q(pageTitle(p))}`);
+  }
+  return out;
+}
+
+export function moveTaskTool(ctx: McpCtx, taskId: string, a: TaskPlaceArgs) {
+  const t = seenTask(ctx, taskId);
+  if (t.pageId) editablePage(t.pageId, ctx.userId);
+  const { to, pageId } = placeArgs(ctx, a);
+  const r = aroundPages(ctx, [t.pageId, pageId], () => moveTasks(ctx.userId, [taskId], to));
+  const moved = r.tasks[0];
+  recordVia(ctx, taskActivityCtx(taskId), 'moved', 'task', taskId, `moved task ${q(moved.title)}`);
+  return {
+    ...taskOut(moved, ctx.userId),
+    ...(r.changes.length ? { changed_for_new_workspace: r.changes } : {}),
+    note: 'The task moved with its notes and subtasks; it is in one place only.',
+  };
+}
+
+export function detachTaskTool(ctx: McpCtx, taskId: string) {
+  const t = seenTask(ctx, taskId);
+  if (!t.pageId && !t.parentId) throw new HttpError(400, 'This task is not on a page');
+  if (t.pageId) editablePage(t.pageId, ctx.userId);
+  const [after] = aroundPages(ctx, [t.pageId], () => detachTasks(ctx.userId, [taskId]));
+  recordVia(ctx, taskActivityCtx(taskId), 'moved', 'task', taskId, `took task ${q(after.title)} off its page`);
+  return {
+    ...taskOut(after, ctx.userId),
+    seen_by: after.audience === 'private' ? 'its creator and assignee only (its page was not open to the whole workspace)' : 'everyone in its workspace',
+    note: 'Its line left the page; its notes and subtasks stay with the task. move_task puts it back on a page.',
+  };
+}
+
+export function duplicateTaskTool(ctx: McpCtx, taskId: string, a: TaskPlaceArgs & { includeSubtasks?: boolean }) {
+  const t = seenTask(ctx, taskId);
+  const placed = a.pageId || a.parentTaskId ? placeArgs(ctx, a) : null;
+  if (!placed && t.pageId) editablePage(t.pageId, ctx.userId);
+  const target = placed ? placed.pageId : t.pageId;
+  const r = aroundPages(ctx, [target], () => duplicateTasks(ctx.userId, [taskId], { subtasks: a.includeSubtasks !== false, to: placed?.to }));
+  const copy = r.tasks[0];
+  recordVia(ctx, taskActivityCtx(copy.id), 'created', 'task', copy.id, `duplicated task ${q(t.title)}`);
+  return { ...taskOut(copy, ctx.userId), copied_from: taskId, ...(r.changes.length ? { changed_for_new_workspace: r.changes } : {}) };
+}
+
+export interface BulkChange {
+  done?: boolean;
+  priority?: Priority;
+  dueDate?: string | null;
+  dueTime?: string | null;
+  assigneeId?: string | null;
+  pageId?: string;
+  boxId?: string;
+  parentTaskId?: string;
+  detach?: boolean;
+}
+
+/** Several tasks at once, all or nothing: change fields, or move them (one page / parent task), or detach them. */
+export function updateTasksTool(ctx: McpCtx, taskIds: string[], c: BulkChange) {
+  const tasks = [...new Set(taskIds)].map((id) => seenTask(ctx, id));
+  const where = c.detach ? 1 : 0;
+  const move = c.pageId || c.parentTaskId ? 1 : 0;
+  const patch: TaskPatch = {};
+  if (c.done !== undefined) patch.status = c.done ? 'done' : 'open';
+  if (c.priority !== undefined) patch.priority = c.priority;
+  if (c.dueDate !== undefined) patch.dueDate = c.dueDate;
+  if (c.dueTime !== undefined) patch.dueTime = c.dueTime;
+  if (c.assigneeId !== undefined) patch.assigneeId = c.assigneeId === 'me' ? ctx.userId : c.assigneeId;
+  const fields = Object.keys(patch).length ? 1 : 0;
+  if (where + move + fields !== 1) throw new HttpError(400, 'Do one thing per call: change fields, or move (page_id / parent_task_id), or detach');
+  let out: Task[];
+  let changes: string[] = [];
+  if (fields) out = batchTasks(ctx.userId, { action: 'set', ids: tasks.map((t) => t.id), patch }).tasks;
+  else if (c.detach) {
+    for (const t of tasks) if (t.pageId) editablePage(t.pageId, ctx.userId);
+    out = aroundPages(ctx, tasks.map((t) => t.pageId), () => detachTasks(ctx.userId, tasks.map((t) => t.id)));
+  } else {
+    for (const t of tasks) if (t.pageId) editablePage(t.pageId, ctx.userId);
+    const { to, pageId } = placeArgs(ctx, { pageId: c.pageId, boxId: c.boxId, parentTaskId: c.parentTaskId });
+    const r = aroundPages(ctx, [...tasks.map((t) => t.pageId), pageId], () => moveTasks(ctx.userId, tasks.map((t) => t.id), to));
+    out = r.tasks;
+    changes = r.changes;
+  }
+  for (const t of out) recordVia(ctx, taskActivityCtx(t.id), fields ? 'updated' : 'moved', 'task', t.id, `${fields ? 'updated' : 'moved'} task ${q(t.title)}`);
+  return { tasks: out.map((t) => taskOut(t, ctx.userId)), ...(changes.length ? { changed_for_new_workspace: changes } : {}) };
 }

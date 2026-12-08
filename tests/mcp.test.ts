@@ -102,7 +102,7 @@ test('the official MCP client connects, and tools/list has every tool with the r
   const { tools } = await client.listTools();
   const byName = new Map(tools.map((x) => [x.name, x]));
   const read = ['list_workspaces', 'list_sections', 'list_pages', 'search_pages', 'read_page', 'list_tasks', 'get_task', ...FLOW_READ_TOOLS];
-  const write = ['create_page', 'append_box', 'replace_box_content', 'create_task', 'update_task', 'delete_task', 'restore_task', 'turn_into_note', ...FLOW_WRITE_TOOLS];
+  const write = ['create_page', 'append_box', 'replace_box_content', 'create_task', 'update_task', 'delete_task', 'restore_task', 'turn_into_note', 'move_task', 'detach_task', 'duplicate_task', 'update_tasks', ...FLOW_WRITE_TOOLS];
   assert.deepEqual([...byName.keys()].sort(), [...read, ...write].sort());
   for (const n of read) {
     assert.equal(byName.get(n)!.annotations?.readOnlyHint, true, n);
@@ -115,6 +115,9 @@ test('the official MCP client connects, and tools/list has every tool with the r
   assert.equal(byName.get('delete_task')!.annotations?.destructiveHint, true);
   assert.equal(byName.get('turn_into_note')!.annotations?.destructiveHint, true);
   assert.equal(byName.get('restore_task')!.annotations?.destructiveHint, false);
+  for (const n of ['move_task', 'detach_task', 'duplicate_task']) assert.equal(byName.get(n)!.annotations?.destructiveHint, false, n);
+  assert.equal(byName.get('update_tasks')!.annotations?.destructiveHint, true);
+  for (const re of [/move_task/, /detach_task/, /duplicate_task/, /one place/]) assert.match(client.getInstructions() ?? '', re);
   assert.deepEqual([...byName.keys()].filter((n) => n.includes('delete')).sort(), ['delete_task', 'flow_delete_node', 'flow_delete_relationship'], 'tasks and Flow nodes/relationships are the only things that can be deleted');
   for (const n of ['flow_delete_node', 'flow_delete_relationship', 'flow_batch']) assert.equal(byName.get(n)!.annotations?.destructiveHint, true, n);
   // Every Flow tool has a title and a real description, and the server instructions explain how to drive Flow.

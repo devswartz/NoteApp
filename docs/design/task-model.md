@@ -1,6 +1,6 @@
 # Task model: design
 
-Status: **draft for Devon's approval. Nothing is built.** Written 2026-12-07 from `origin/main` (server, web, MCP),
+Status: **approved by Devon 2026-12-08 (decisions below). Phase 1 shipped in v1.5.26; phase 2 (server) is built: see §11.** Written 2026-12-07 from `origin/main` (server, web, MCP),
 `origin/rewrite/native` (Rust core, native apps) and `docs/design/unified-workspaces.md` (PR #214).
 
 ## The idea in one paragraph
@@ -214,3 +214,84 @@ schema bump and one UniFFI change.
 5. **A dated subtask in the Tasks view: also under its parent?** *Recommend:* yes, in both places: its own row in
    its date group with "↳ Parent", and in the parent's list with a date chip. Filters and sort use its own fields,
    and counts include it once.
+
+---
+
+## 11. Phase 2 as built (server only, 2026-12-08)
+
+**Devon's decisions (2026-12-08):** one placement per task; copy → paste makes a duplicate and "Copy link" is a separate
+chip; cut is a pending move (faded on the client) that becomes a server move on paste; completing a parent completes
+all its open subtasks **silently** (Q4: no prompt); trashing a page takes its tasks along with a "Keep the open tasks"
+option (phase 1); subtasks are rows, checklist items are lines in the notes; a dated subtask shows under its parent
+and in its date group, an undated one only under its parent.
+
+### Schema: `032-task-placement.sql` (031 became phase 1's task Trash)
+
+`tasks.box_id` (placement cache), `tasks.notes` (notes of a task without a line, ProseMirror JSON: the taskRef's
+children), `tasks.copied_from`, and `data_migrations(name, done_at)`. Additive only. The data step `backfillTaskBoxes`
+(`server/dataMigrations.ts`) reads every page with tasks and fills `box_id`; it never writes a page and changes no other
+column. Each page is its own transaction and the step is marked done at the end, so a crash just reruns it.
+
+**Deliberate deviation from §7:** the backfill does **not** re-derive `parent_id` from page nesting. Native
+Tab-nested tasks (a nested line, `parent_id` NULL) would become subtasks and leave some users' task lists, which the
+brief forbids. Pages already set parents on their next edit (`placePageTasks`), as before.
+
+Evidence: `tests/task-placement-migration.test.ts` builds a 031 database (canvas boxes, a legacy page, nested lines with
+and without `parent_id`, a task written twice, missing lines, an empty and a damaged page, Trash, a locked page,
+private/team/assigned tasks, two workspaces) and checks that every user's task list (live and Trash) and every page
+(byte for byte) are identical after 032 + backfill, that every pre-existing task column is unchanged, that the boxes
+are right, that a rerun is a no-op, that an interrupted run finishes the same, and that a failing 032 leaves nothing.
+
+### API (all additive; `features` in `/api/health` gains `"tasks2"`)
+
+| Call | What |
+|---|---|
+| `POST /tasks/move {ids, to}` | `to` = `{pageId, boxId?, index? \| afterTaskId?}` or `{parentTaskId, index? \| afterTaskId?}`. The line moves with its notes, checklists and subtask lines; rows follow (subtasks, recurring history). `index` counts as the box was before the move. Returns `{tasks, changes}` |
+| `POST /tasks/attach {ids, to}` | Same as move, for a task without a line: its row notes go into the page |
+| `POST /tasks/detach {ids}` | The line leaves; notes go onto the row; a subtask detached on its own becomes top-level |
+| `POST /tasks/duplicate {ids, subtasks?, to?}` | New ids, same fields, open, notes copied with subtask lines renamed; default: right after the original. Returns `{tasks, ids: {orig: copy}, changes}` |
+| `POST /tasks/batch {ids, action, patch?, to?, subtasks?}` | `complete`, `reopen`, `set` (status, priority, dueDate, dueTime, assigneeId, tagIds, teamId, reminderAt), `move`, `detach`, `delete`, `duplicate`. All or nothing: every task is checked first; field changes run in one transaction with events held until it commits. `delete` makes **one Trash entry per workspace**; one `POST /trash/task/:trashId/restore` puts every task and line back |
+| `GET /tasks/:id/notes` | Now also `notes` (JSON) and `placed`; works for tasks without a line |
+| `PUT /tasks/:id/notes {notes}` | Notes of a task with no page (409 for a task on a page). Cleaned like page content; task lines only for its own subtasks |
+| `PATCH /tasks/:id` | Completing a parent also completes its open subtasks (recurring subtasks are left alone) |
+| Task JSON | gains `boxId`, `hasNotes`, `copiedFrom` |
+
+**Permissions** (unified grants): move/detach need a workspace **member** who can edit the task where it is (its page,
+or the task when standalone) and, for a move, edit the target page or parent task (and its page). Across workspaces:
+member with edit rights on both sides. Page shares from outside never move tasks (as before). Duplicate needs to see
+the source and edit rights where the copy goes. Covered in `tests/authz-audit.test.ts`.
+
+**Audience:** placing a task on a page sets `audience = 'workspace'` (the page decides who sees it). Into a standalone
+parent's notes: the parent's audience. **Detach never widens visibility:** `workspace` only if the page's notebook has a
+whole-workspace grant, otherwise `private` (creator + assignee). Note: someone else who detaches a task from a
+team-only notebook stops seeing it unless they created it or are its assignee. **Across workspaces** the task, its
+subtasks and history take the target workspace; a non-member assignee is cleared, the team dropped, tags matched by
+name (else dropped); `changes` lists this for the toast.
+
+**Realtime:** `task` events for every row that changed (moves, detaches, copies, cascades); a move to another workspace
+also sends `task-deleted` to the old workspace; `tree` for touched workspaces. Page edits go through `editPageDoc`, so
+open editors get the line changes live.
+
+**MCP:** `move_task`, `detach_task`, `duplicate_task`, `update_tasks` (bulk: fields, or move, or detach; no bulk
+delete). `task` output gains `box_id`. SKILL.md and the server instructions explain one placement.
+
+**Old clients** (today's web, native TestFlight 1.99.x): nothing they send changes meaning, except that ticking a parent
+now ticks its open subtasks. They ignore the new fields. They never meet a new node type: the once-only **rewrite of a
+second line into a `taskLink` chip is deferred to phase 3**, when clients know the chip; until then the first line
+counts (as today) and the new operations never write a second line (a move removes every copy of the line).
+
+**Checklist items** stay client-side (lines in notes; the server counts them on save and on `PUT notes`). "Make
+subtask" / "Make checklist item" are client edits plus `POST /workspaces/:id/tasks {parentId}` / `DELETE /tasks/:id`.
+
+### Notes for phase 3 (web) and phase 4/5 (native)
+
+- Cut → paste: `POST /tasks/move` with the cursor's box/index (or `afterTaskId`); the editor must **not** also insert
+  the line itself (the server does, via the room). Copy → paste: `POST /tasks/duplicate {to}`. Drag = move.
+- Detach/attach UI: `/tasks/detach`, `/tasks/attach`; a task without a line edits its notes through
+  `GET`/`PUT /tasks/:id/notes` (only when `pageId` is null).
+- Bulk bar: one `POST /tasks/batch`; Undo of `delete` = restore the returned `trashId`; Undo of `complete` = `batch set`
+  with each task's previous status (subtasks cascaded silently: remember them client-side).
+- Tasks view "where": `pageId` + `boxId`. Gate on `features.includes('tasks2')`.
+- Native should subscribe to `/api/events` (or at least resync after its own moves): moves change `pageId`,
+  `workspaceId` and `parentId` server-side.
+- Phase 3 adds the `taskLink` node; then the server can rewrite second lines into chips on save.

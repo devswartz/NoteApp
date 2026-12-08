@@ -8,8 +8,10 @@ export const healthRoutes = Router();
 /**
  * Optional capabilities clients can rely on. "unified": unified workspaces (docs/design/unified-workspaces.md) —
  * notebook grants and the account-wide calls GET /tree, /tasks, /tasks/completed, /search, the grants API.
+ * "tasks2": the task model (docs/design/task-model.md, phase 2) — POST /tasks/move, /tasks/attach, /tasks/detach,
+ * /tasks/duplicate, /tasks/batch, PUT /tasks/:id/notes, Task.boxId, and completing a parent completes its subtasks.
  */
-export const FEATURES = ['unified'];
+export const FEATURES = ['unified', 'tasks2'];
 
 healthRoutes.get('/health', (_req, res) => {
   try {

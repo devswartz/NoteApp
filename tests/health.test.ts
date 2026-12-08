@@ -13,7 +13,7 @@ after(() => app.close());
 test('GET /api/health reports ok and the build version without auth', async () => {
   const r = await app.call('GET', '/health');
   assert.equal(r.status, 200);
-  assert.deepEqual(r.data, { ok: true, version: 'abc1234', features: ['unified'] });
+  assert.deepEqual(r.data, { ok: true, version: 'abc1234', features: ['unified', 'tasks2'] });
 });
 
 function nextMessage(ws: WebSocket): Promise<unknown> {

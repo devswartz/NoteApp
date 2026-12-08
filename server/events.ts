@@ -183,6 +183,10 @@ function membersOf(workspaceId: string): string[] {
  * sequence number for catch-up after a reconnect.
  */
 export function publish(ev: ServerEvent, opts: { userIds?: string[] } = {}) {
+  if (held) {
+    held.push([ev, opts]);
+    return;
+  }
   const entry: Entry = { seq: ++seq, ev, userIds: opts.userIds };
   buffer.push(entry);
   if (buffer.length > BUFFER_MAX) buffer.splice(0, buffer.length - BUFFER_MAX);
@@ -211,6 +215,27 @@ export function publish(ev: ServerEvent, opts: { userIds?: string[] } = {}) {
       }
     }
   }
+}
+
+/** Events published while holdEvents runs: sent when it succeeds, dropped when it throws. */
+let held: [ServerEvent, { userIds?: string[] }][] | null = null;
+
+/**
+ * Run `fn` (typically inside one database transaction) holding back every event it publishes: they go out, in order,
+ * only if it returns, and are dropped if it throws (its changes were rolled back, so they never happened). Nests.
+ */
+export function holdEvents<T>(fn: () => T): T {
+  if (held) return fn();
+  const mine: [ServerEvent, { userIds?: string[] }][] = [];
+  held = mine;
+  let out: T;
+  try {
+    out = fn();
+  } finally {
+    held = null;
+  }
+  for (const [ev, opts] of mine) publish(ev, opts);
+  return out;
 }
 
 /** For /api/admin/stats. */

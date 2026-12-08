@@ -635,6 +635,8 @@ export function editPageDoc(pageId: string, fn: (doc: Y.Doc) => void, opts: { no
       db.prepare('DELETE FROM pages_fts WHERE page_id = ?').run(pageId);
       db.prepare('INSERT INTO pages_fts (page_id, title, text) VALUES (?, ?, ?)').run(pageId, row.title, searchableText(pageId, text));
     })();
+    // The placement cache (box) and checklist counts, as a live room's save would (persistNow).
+    setChecklistCounts(pageId, taskPlaces(doc));
   } finally {
     doc.destroy();
   }
