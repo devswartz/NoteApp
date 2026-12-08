@@ -40,6 +40,7 @@ import com.notivelo.core.CodeLanguage
 import com.notivelo.core.TableState
 
 /** The view asks for the code language menu: the block's language, the list, and where (px in the text view). */
+class EmojiMenuRequest(val current: String, val x: Int, val y: Int)
 class CodeMenuRequest(val current: String, val languages: List<CodeLanguage>, val x: Int, val y: Int)
 
 /** One table command: [id] the engine command, the menu's words, the icon; [enabled] and [pressed] from the table's state. */
@@ -113,6 +114,34 @@ object CodeLang {
 
     /** The engine call for a pick. */
     fun command(id: String): Pair<String, String> = "setCodeLanguage" to "{\"language\":${Suggestions.jsonString(id)}}"
+}
+
+/** Callout icons (the same set Apple's icon picker offers). */
+val CALLOUT_EMOJI = listOf(
+    "💡", "📝", "📌", "⚠️", "❗", "❓", "✅", "🔥", "⭐", "❤️", "🎯", "🚀", "🔒", "🔑", "🛠️", "🐛",
+    "💻", "🧪", "📊", "💰", "📎", "🗓️", "⏰", "🧠", "📖", "🌱", "🌟", "🧭", "🏁", "💬", "📣", "🎉",
+)
+
+/** The callout emoji picker (the web's icon picker): a grid of [CALLOUT_EMOJI], the current one tinted. */
+@Composable
+fun EmojiMenu(current: String, p: Palette, onPick: (String) -> Unit) {
+    EdMenuCard("Callout icon", 248.dp, p, 280.dp) {
+        for (row in CALLOUT_EMOJI.chunked(6)) {
+            Row {
+                for (e in row) {
+                    Box(
+                        Modifier
+                            .width(36.dp)
+                            .height(36.dp)
+                            .background(if (e == current) p.bgHover else androidx.compose.ui.graphics.Color.Transparent, RoundedCornerShape(6.dp))
+                            .tappable { onPick(e) }
+                            .testTag("callout-emoji-$e"),
+                        contentAlignment = Alignment.Center,
+                    ) { WText(e, 20f, p.text) }
+                }
+            }
+        }
+    }
 }
 
 /** A menu card of [width] (LOOK.md 4.9): padding 6, `--bg-elevated`, 1 dp border, radius 12, `--shadow-lg`, a 12/500 muted label first. */

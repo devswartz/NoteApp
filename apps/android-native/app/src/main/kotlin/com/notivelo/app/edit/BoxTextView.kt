@@ -141,7 +141,6 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     private var builtRevision: ULong? = null
     private var builtWidth = -1
     private var builtEnv: PageEnv? = null
-    private var builtCodeLang: String? = null
 
     private val fill = Paint(Paint.ANTI_ALIAS_FLAG)
     private val stroke = Paint(Paint.ANTI_ALIAS_FLAG).apply { style = Paint.Style.STROKE }
@@ -220,9 +219,8 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     private fun ensureGeometry(contentWidth: Int): BoxGeometry {
         val r = input.render
         val g = geometry
-        if (g != null && builtRevision == r.textRevision && builtWidth == contentWidth && builtEnv === env && builtCodeLang == caretCodeLanguage) return g
-        val built = BoxLayoutBuilder.build(r, env, d, contentWidth) { first -> codeLanguageAt(first) }
-        builtCodeLang = caretCodeLanguage
+        if (g != null && builtRevision == r.textRevision && builtWidth == contentWidth && builtEnv === env) return g
+        val built = BoxLayoutBuilder.build(r, env, d, contentWidth)
         geometry = built
         builtRevision = r.textRevision
         builtWidth = contentWidth
@@ -333,7 +331,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
                     val cx = 13f * d + 14f * d
                     val cy = b.top + 13f * d + 14f * d
                     textPaint.textAlign = Paint.Align.CENTER
-                    c.drawText("💡", cx, cy - (textPaint.ascent() + textPaint.descent()) / 2f, textPaint)
+                    c.drawText(calloutEmojiOf(b, g), cx, cy - (textPaint.ascent() + textPaint.descent()) / 2f, textPaint)
                 } else if (b.kind == BlockKind.Code) {
                     textPaint.textSize = 12f * d
                     textPaint.color = px(p.text2)
@@ -664,8 +662,6 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         return true
     }
 
-    /** The code language the engine reports for the caret's code block (read after each change), and the language list. */
-    private var caretCodeLanguage: String? = null
 
     // Picked lines (LinePicks) and the block grip (BlockDrag) -----------------------------------------------------------------
 
@@ -777,29 +773,38 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         return done
     }
 
-    /** The caret's code block's language when [first] is that block's first line (the engine names only the caret's block). */
-    private fun codeLanguageAt(first: Int): String? {
-        val lang = caretCodeLanguage?.takeIf { it.isNotEmpty() } ?: return null
-        val view = input.render.view
-        val lines = view.lines
-        val head = view.selection.head.toInt()
-        var k = lines.indexOfLast { it.offset.toInt() <= head }
-        if (k < 0 || lines[k].kind != "codeBlock") return null
-        while (k > 0 && lines[k - 1].kind == "codeBlock" && lines[k - 1].containers == lines[k].containers) k--
-        return if (lines[k].offset.toInt() == first) lang else null
-    }
     private var codeLanguages: List<com.notivelo.core.CodeLanguage> = emptyList()
 
-    /** The code block header's words: the caret's block shows its language from the engine; others "Plain text" (no per-block field yet). */
+    /** The code block header's words: the language the core reports on the block's first line. */
     private fun codeHeaderLabel(b: BlockBox, g: BoxGeometry): String {
-        val lang = caretCodeLanguage ?: return "Plain text"
-        val head = input.render.view.selection.head.toInt()
-        val first = g.lines.getOrNull(b.firstLine) ?: return "Plain text"
-        val last = g.lines.getOrNull(b.lastLine) ?: return "Plain text"
-        if (head < first.start || head > last.end) return "Plain text"
-        if (lang.isEmpty()) return "Plain text"
+        val lang = g.lines.getOrNull(b.firstLine)?.line?.codeLanguage
+        if (lang.isNullOrEmpty()) return "Plain text"
         if (codeLanguages.isEmpty()) codeLanguages = input.engine.codeLanguages()
         return CodeLang.name(lang, codeLanguages)
+    }
+
+    private fun calloutEmojiOf(b: BlockBox, g: BoxGeometry): String = g.lines.getOrNull(b.firstLine)?.line?.calloutEmoji ?: "💡"
+
+    /** The emoji picker was asked for (a tap on a callout's emoji): the host shows it at ([x], [y]) px in this view; null closes it. */
+    var onEmojiMenu: ((EmojiMenuRequest?) -> Unit)? = null
+
+    private fun calloutEmojiTapAt(x: Float, y: Float): Boolean {
+        val cb = onEmojiMenu ?: return false
+        val g = geo()
+        val bx = x - padX
+        val by = y - padY
+        val b = g.blocks.firstOrNull { it.kind == BlockKind.Callout && by >= it.top && by <= it.top + 52f * d && bx <= 52f * d } ?: return false
+        val first = g.lines.getOrNull(b.firstLine) ?: return false
+        input.setSelection(first.start, first.start)
+        val cur = first.line.calloutEmoji ?: "💡"
+        cb(EmojiMenuRequest(cur, (padX + 8f * d).roundToInt(), (b.top + padY + 44f * d).roundToInt()))
+        return true
+    }
+
+    /** The picker's choice: `setCalloutEmoji` on the caret's callout. */
+    fun pickCalloutEmoji(e: String) {
+        onEmojiMenu?.invoke(null)
+        runFormat("setCalloutEmoji", "{\"emoji\":${Suggestions.jsonString(e)}}")
     }
 
     /** The code language menu was asked for (a tap on a code block's header): the host shows it at ([x], [y]) px in this view; null closes it. */
@@ -831,6 +836,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         stopActionMode()
         if (!isFocused) requestFocus()
         if (codeHeaderAt(x, y)) return
+        if (calloutEmojiTapAt(x, y)) return
         if (taskTapAt(x, y)) return
         placeCaretAt(x, y)
         commentAt(input.selStart)?.let { id -> onOpenComment?.invoke(id) }
@@ -1322,7 +1328,6 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     }
 
     private fun changed(prev: ViewRender, next: ViewRender, fromIme: Boolean) {
-        caretCodeLanguage = if (next.active.inCode) input.engine.codeLanguage() else null
         val relayout = next.textRevision != prev.textRevision
         if (relayout) onEdited?.invoke()
         if (relayout) {
