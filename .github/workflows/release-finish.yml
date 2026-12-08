@@ -1,0 +1,50 @@
+# Second half of a release (docs/RELEASING.md), started by release.yml's last job with the plan as JSON (input state). It
+# follows the builds the release started, publishes the GitHub release once its installers are in (the website's downloads
+# follow the Latest release), records what each target shipped (tags native-<target>-vX.Y.Z / store-<target>-vX.Y.Z), and
+# writes the results: one row per target (scripts/release-finish.sh). Its run summary is the release's result.
+#
+# By hand (e.g. after re-running a failed build): copy the state JSON from the Release run's "hand over" step log, or write it:
+#   gh workflow run release-finish.yml -f state='{"tag":"v1.5.36","native_sha":"<sha>","windows":"true","run_desktop":"<id>"}'
+# Add "dry_run":"1" to only read (no publishing, no tags).
+name: Release results
+run-name: Release ${{ fromJSON(inputs.state).tag }} results
+
+on:
+  workflow_dispatch:
+    inputs:
+      state:
+        description: 'The release plan and run ids as JSON (written by release.yml)'
+        required: true
+
+permissions:
+  contents: write # publish the release, create the native-*/store-* tags
+  actions: read
+
+concurrency:
+  group: release-finish-${{ fromJSON(inputs.state).tag }}
+  cancel-in-progress: true
+
+jobs:
+  finish:
+    name: Follow, publish, record (${{ fromJSON(inputs.state).tag }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 320
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+      - name: Follow the builds, publish, record
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          STATE: ${{ inputs.state }}
+        run: |
+          get() { jq -r --arg k "$1" '.[$k] // ""' <<<"$STATE"; }
+          export TAG=$(get tag) NATIVE_SHA=$(get native_sha) PLAN_WINDOWS=$(get windows) PLAN_APPLE=$(get apple) \
+                 PLAN_ANDROID=$(get android) STORE=$(get store) STORE_WINDOWS=$(get store_windows) STORE_APPLE=$(get store_apple) \
+                 RUN_DESKTOP=$(get run_desktop) RUN_APPLE=$(get run_apple) RUN_MOBILE=$(get run_mobile) \
+                 RUN_RELEASE=$(get run_release) PREV_LATEST=$(get prev_latest) DRY_RUN=$(get dry_run)
+          [[ "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::state.tag '$TAG' is not vX.Y.Z"; exit 1; }
+          [ -z "$NATIVE_SHA" ] || [[ "$NATIVE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::state.native_sha is not a commit"; exit 1; }
+          for v in RUN_DESKTOP RUN_APPLE RUN_MOBILE RUN_RELEASE; do [[ "${!v}" =~ ^[0-9]*$ ]] || { echo "::error::$v is not a run id"; exit 1; }; done
+          bash scripts/release-finish.sh

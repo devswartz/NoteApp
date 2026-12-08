@@ -1,51 +1,89 @@
-# Store releases (iOS and Mac App Store)
+# Store releases (App Store iOS + Mac, Microsoft Store)
 
-A tag goes to App Review on both platforms when its release notes say so. Workflow: `.github/workflows/store-submit.yml` (scripts `scripts/store-submit.mjs` and `scripts/store-whats-new.mjs`). There is no approval step in GitHub: the owner authorises each release in chat, and the tag is that authorisation.
+Since 2026-12-08 store submissions are bundled: **only a STORE release submits**, and it submits to every store whose app
+changed since that store's last submission. Ordinary releases ship the web, the Windows installers (website and
+auto-update), Android, and a native **TestFlight** build (iOS + Mac): TestFlight is the fast lane, the stores follow every
+few days. The App Store gets the **native** apps (`apps/apple`); the old Capacitor iPhone app and Tauri Mac app are no
+longer uploaded (`docs/store/apple-native-cutover.md`).
 
-## The flow
+## How to make a store release
 
-1. **The owner says in chat** that a release goes to the App Store.
-2. **Claude writes the section** `## vX.Y.Z` in `docs/store/whats-new.md` in the release commit (format at the top of that file).
-3. **Tag.** `vX.Y.Z` starts the usual builds: `mobile.yml` uploads the iOS build to TestFlight, `mac-app-store.yml` uploads the macOS `.pkg`. It also starts **Store submit**, whose first job shows the What's New text in the run summary.
-4. **Submitted automatically.** Each submit job (iOS, macOS) waits for its build of that version to finish processing in App Store Connect (state VALID; up to 90 minutes). Then it reuses the platform's editable version (renamed to the new version number) or creates one, attaches the build, sets What's New, sets **release automatically after approval**, and submits for review. Description, keywords and screenshots stay as they are.
-5. **Released automatically** when Apple approves.
+```sh
+scripts/release.sh <PR number> --store       # or: gh workflow run release.yml -f store=true
+```
 
-**No section, no store release.** A tag whose commit has no section for it still builds for TestFlight; Store submit succeeds, its summary says "No What's New section for vX.Y.Z; not submitted to the App Store", and the submit jobs are skipped. On tag pushes there is no fallback to the CHANGELOG.
+The owner (or the manager, with the owner's standing OK from 2026-12-08) decides which release is a store release. No other
+approval is needed: the store submissions start by themselves. Details of the Release workflow: `docs/RELEASING.md`.
 
-**A version still in review is replaced.** If the platform has a version Waiting for Review or In Review (last week's tag, say), its review submission is cancelled, that version goes back to Developer Rejected, and it is renamed and resubmitted with the new build. The run log says so in a warning. It never replaces a newer version with an older one, and never touches a version that is Pending Developer Release or already live (the run stops with an error instead).
+## What happens
 
-**One submission per platform at a time.** A newer tag's submit job queues behind a running one (concurrency group `store-submit-ios` / `store-submit-macos`, never cancelled in progress). GitHub keeps one queued job per group, so if a third tag arrives meanwhile, the middle one is dropped and the newest goes next.
+1. **Plan** (`scripts/release-plan.mjs --store true`): for the App Store (target apple) and the Microsoft Store (target
+   windows), each store target that changed in this release, or since its last store submission (tag
+   `store-<target>-vX.Y.Z`), is built and submitted. Unchanged since its last submission: skipped, said so in the plan.
+2. **App Store**: `apple-release.yml` builds the native iPhone/iPad and Mac apps from the release's native commit at the release
+   version, uploads both to App Store Connect, then calls **Store submit** (`store-submit.yml`, `scripts/store-submit.mjs`)
+   for iOS and macOS. Each submit job waits for its build to finish processing (state VALID; up to 90 minutes), reuses the
+   platform's editable version (renamed) or creates one, attaches the build, sets What's New, checks that the App Review sign-in
+   is filled in, sets **release automatically after approval**, and submits for review. Description, keywords, screenshots and
+   the review information stay as they are.
+3. **Microsoft Store**: `desktop.yml` builds the Store MSIX and `microsoft-store.yml` makes the submission with What's New and
+   **commits** it, following it to PreProcessing (`docs/store/windows-store-updates.md`).
+4. **Recorded**: when a store's submission succeeded, the **Release results** run (`release-finish.yml`) creates `store-apple-vX.Y.Z` /
+   `store-windows-vX.Y.Z` (at the native commit), which the next store release compares against and takes its What's New from.
+5. **Results** are in the Release results run's summary: one row per store (and per platform for the App Store).
 
-The build is found by version (`CFBundleShortVersionString` = the tag without `v`), and the newest build number of that version is used. Build numbers (`CFBundleVersion`) are each workflow's run number, so iOS and macOS numbers differ; that's fine.
+**A version still in review is replaced.** If a platform has a version Waiting for Review or In Review (the last store
+release, say), its review submission is cancelled and it is resubmitted with the new build and number. It never replaces a
+newer version with an older one, and never touches a version that is Pending Developer Release or already live (the run stops
+with an error instead).
 
-Secrets: the existing repository secrets `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8` (Admin key). No environment or other setup.
+**One submission per platform at a time** (concurrency groups `store-submit-ios` / `store-submit-macos`, `microsoft-store`).
 
-## Skipping a tag
+The App Store build is found by version (`CFBundleShortVersionString` = the release version); the highest build number of that
+version is used. Native build numbers are dotted (`512.279.1`) and compared part by part.
 
-Don't add a `whats-new.md` section for it. To stop a run that's already waiting for its build, cancel it in Actions before it submits.
-
-## Submitting an older tag, or retrying
-
-Actions → **Store submit** → **Run workflow** on `main`, with `tag` = e.g. `v0.5.4`, platforms both / ios / macos. Its builds must already be in App Store Connect. **dry_run** only reads App Store Connect and logs what it would change. It reads What's New from `main`: the tag's section if there is one, otherwise (with a warning) the version's `CHANGELOG.md` entry or a generic line. This is also how to submit a tag whose section was forgotten: add the section on `main` and run it by hand.
-
-Re-running is safe: a version that's already submitted with the same build, approved or live is left alone.
+Secrets: `ASC_KEY_ID`, `ASC_ISSUER_ID`, `ASC_KEY_P8` (Admin key), `APPLE_TEAM_ID`, `APPLE_DEV_CERTIFICATE(_PASSWORD)` and the
+variable `APPLE_DEV_CERTIFICATE_SERIAL` (Apple); `MS_STORE_*` (Microsoft).
 
 ## What's New
 
-From the version's section in `docs/store/whats-new.md` (format at the top of that file), the same text on both platforms, at most 4000 characters. Only for a manual run without a section is it made from the version's `CHANGELOG.md` entry, keeping only bullets that read as user-facing, or, if most of the entry is developer notes, a generic "Bug fixes and improvements…" line, with a warning. Check it locally:
+Every CHANGELOG.md section since the store's last submission, newest first, combined: the same headings ("Changed", "Fixed")
+merged, repeated lines dropped, developer-facing bullets left out (`scripts/store-whats-new.mjs`), and cut to the store's limit
+(App Store 4000, Microsoft Store 1500 characters) with "…and more improvements." A **`## vX.Y.Z` section in
+`docs/store/whats-new.md` wins** when the release has one: write one when the combined changelog would read badly (the first
+native App Store release, a big feature). Check locally:
 
 ```bash
-node scripts/store-whats-new.mjs v0.5.4 --section-only   # what a tag push uses (exit 3: no section)
-node scripts/store-whats-new.mjs v0.5.4 --explain        # manual-run fallback, showing kept/dropped bullets
+node scripts/store-whats-new.mjs v1.5.40 --since v1.5.36 --explain              # App Store text
+node scripts/store-whats-new.mjs v1.5.40 --since v1.5.36 --limit 1500            # Microsoft Store text
 ```
+
+The first store release per store has no `store-*` tag yet: its text is that release's own section (write a whats-new.md section).
+
+## Retrying, or submitting by hand
+
+- **App Store**: Actions → **Store submit** → Run workflow on `main` with `tag` = e.g. `v1.5.40`, platforms both / ios / macos,
+  `since` = the last App Store version (optional), **dry_run** to only read and log. The builds must already be in App Store
+  Connect (re-run `apple-release.yml` on the tag if not). Re-running is safe: a version already submitted with the same build,
+  approved or live is left alone.
+- **Microsoft Store**: `docs/store/windows-store-updates.md` ("Retrying").
+- A by-hand submission doesn't create the `store-*` tag; create it if the next store release should start its What's New there:
+  `gh api -X POST repos/{owner}/{repo}/git/refs -f ref=refs/tags/store-apple-v1.5.40 -f sha=<native commit>`.
+
+## Skipping
+
+Don't pass `--store`. To stop a store submission that is still waiting for its build, cancel the Apple release run (or its
+App Store submit jobs) in Actions before it submits.
 
 ## Still needs a person
 
-- **Screenshots** when the UI changes noticeably (`docs/store/app-store-listing.md` says how they're made). Upload them in App Store Connect before tagging; the job doesn't touch them.
-- **Description, keywords, promotional text, privacy answers, age rating**: edited in App Store Connect when needed.
-- **App Review**: questions in Resolution Center, rejections (fix, tag a new version with a What's New section), and the review account staying valid.
-- **The first macOS version** has no What's New (Apple doesn't allow it); the job notes that and submits anyway.
-- **A version Pending Developer Release** (only if someone switched it to manual release) must be released or rejected by hand before the next submission.
-- **A failed submit** (missing metadata, a new required screenshot size, an export compliance question) stops with an `::error::` naming the problem: fix it in App Store Connect and run Store submit again for the tag.
+- **Screenshots** when the UI changes noticeably (`docs/store/app-store-listing.md`). The job doesn't touch them.
+- **Description, keywords, promotional text, privacy answers, age rating**: in App Store Connect / Partner Center.
+- **App Review**: questions in Resolution Center, rejections (fix, make a new store release), and the review account staying
+  valid (Store submit checks that its sign-in is filled in, not that the password works).
+- **A version Pending Developer Release** (only if someone switched to manual release) must be released or rejected by hand.
+- **A failed submit** (missing metadata, a new required screenshot size, an export compliance question) stops with an
+  `::error::` naming the problem: fix it in App Store Connect and run Store submit again for the tag.
 
-Export compliance: `ITSAppUsesNonExemptEncryption = false` is in the iOS app's `Info.plist` and the Mac app's `Info.plist` (Apple reads it from the main app only, not the share extension or widget), so builds don't ask. For a build without it, the job answers "no non-exempt encryption" (HTTPS only) before attaching it.
+Export compliance: `ITSAppUsesNonExemptEncryption = false` is in the native iOS and Mac apps' Info.plist (`apps/apple/project.yml`),
+so builds don't ask. For a build without it, the job answers "no non-exempt encryption" (HTTPS only) before attaching it.

@@ -1,16 +1,17 @@
 name: Mobile
 
-# iPhone + Android builds of the Capacitor shell (apps/mobile). Separate from
+# Android (release builds) and iPhone (compile check only) of the Capacitor shell (apps/mobile). Separate from
 # ci.yml so the main PR check stays fast: PRs run this only when they touch the
 # mobile project. Secrets are optional and documented in docs/MOBILE.md; steps
 # that need a missing secret are skipped, never failed.
+#
+# iOS is RETIRED from releases (2026-12-08): the App Store now gets the native app (apps/apple on rewrite/native,
+# .github/workflows/apple-release.yml). The ios job here only compiles the old Capacitor shell for pull requests and
+# manual branch runs; it never archives, signs or uploads anything, so the old app can never reach TestFlight or the
+# App Store again (a Capacitor build with the release version would otherwise compete with the native build).
 on:
   workflow_dispatch:
     inputs:
-      testflight:
-        description: Upload the iOS build to TestFlight (needs the App Store Connect secrets)
-        type: boolean
-        default: false
       allow_server_switch:
         description: Internal build (e.g. TestFlight for staging) with a hidden "Change server…" command. Release builds always use https://app.notiveloapp.com.
         type: boolean
@@ -150,8 +151,10 @@ jobs:
           echo "::error::Could not attach Notivelo.apk to release $TAG"
           exit 1
 
+  # Compile check of the retired Capacitor iOS shell (see the top). Never on tags: releases build Android only here.
   ios:
     name: ios (simulator build only; retired from releases)
+    if: ${{ !startsWith(github.ref, 'refs/tags/') }}
     runs-on: macos-15
     timeout-minutes: 45
     # The Capacitor iOS app is retired: no signing, no certificates, no TestFlight. The native app ships via apple-native.yml / apple-release.yml.
