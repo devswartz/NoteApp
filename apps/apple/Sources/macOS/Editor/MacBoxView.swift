@@ -702,6 +702,17 @@ final class MacBoxView: NSTextView, EditorTarget {
         return nil
     }
 
+    /// The checklist item whose box is under `p` (view coordinates): its line's offset in the view text (for
+    /// `EditorSession.toggleChecked`). The box is drawn, not a control (BoxPainter.marker), so it is found here.
+    func checkbox(at p: CGPoint) -> Int? {
+        for m in rendering.markers {
+            guard case .checkbox = m.kind, let line = lineBox(m.offset), line.height > 1 else { continue }
+            let r = CGRect(x: textContainerInset.width + m.x - 8 - 15, y: line.top + (line.height - 15) / 2, width: 15, height: 15)
+            if r.insetBy(dx: -3, dy: -3).contains(p) { return m.offset }
+        }
+        return nil
+    }
+
     /// A click on a task line's title edits the title (its own field, as on the web). Not in selection mode (a click picks the line).
     @discardableResult
     func beginTitleEdit(at p: CGPoint) -> Bool {

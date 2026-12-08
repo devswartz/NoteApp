@@ -560,11 +560,26 @@ final class BoxTextView: UIView, UITextInput {
         return best.map { ($0.id, $0.kind, $0.rect) }
     }
 
+    /// The checklist item whose box is under `p` (view coordinates): its line's offset in the view text (for
+    /// `EditorSession.toggleChecked`). The box is drawn, not a control (`draw`), so it is found here. It answers taps a
+    /// little wider than drawn and 44 pt tall (Apple's touch minimum), stopping short of the text 8 pt to its right.
+    func checkbox(at p: CGPoint) -> Int? {
+        for m in rendering.markers {
+            guard case .checkbox = m.kind, let line = lineBox(m.offset), line.height > 1 else { continue }
+            let r = CGRect(x: inset.left + m.x - 8 - 15, y: line.top + (line.height - 15) / 2, width: 15, height: 15)
+            let target = CGRect(x: r.minX - 12, y: r.midY - 22, width: r.width + 12 + 5, height: 44)
+            if target.contains(p) { return m.offset }
+        }
+        return nil
+    }
+
     /// A tap on a task chip is the page's, never the text's: while the box is edited the text view's own recognizers
     /// (caret placement, selection) took the touch and the chip did nothing. Touches on a chip pass through to the canvas,
     /// whose tap handles chips (PageCanvasView.tapped); everything else is the text's as before.
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         if event?.type == .touches, isUserInteractionEnabled, !isHidden, taskChip(at: point) != nil { return nil }
+        // So is a checklist item's box: the canvas's tap ticks it (the text would only place the caret beside it).
+        if event?.type == .touches, isUserInteractionEnabled, !isHidden, checkbox(at: point) != nil { return nil }
         // A link (address or page pill) is the page's too: a tap shows its Open / Copy link / Edit link bubble and a long press
         // the same as a menu, instead of placing the caret in it. A tap beside the glyphs still reaches the text.
         if event?.type == .touches, isUserInteractionEnabled, !isHidden, linkTarget(at: point) != nil { return nil }

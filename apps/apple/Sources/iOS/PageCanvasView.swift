@@ -650,6 +650,17 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
                 }
             }
         }
+        // A checklist item's box (drawn, not a control): ticks or unticks the item, as the web's checkbox does. The caret
+        // doesn't move, the keyboard doesn't come up, and a box being edited stays so. Only where the page can be edited.
+        for view in boxViews.values {
+            if let offset = view.checkbox(at: view.convert(p, from: surface)) {
+                guard host != nil, onTaskToggle != nil else { return }
+                withEngine(view) { box in
+                    if box.taskCall({ $0.toggleChecked(offset: UInt32(offset)) }) == true { Haptics.tap() }
+                }
+                return
+            }
+        }
         // A chip on a task line: the row is one picture, so its buttons are found by where BoxRender drew them.
         for view in boxViews.values {
             if let chip = view.taskChip(at: view.convert(p, from: surface)) {
@@ -1347,6 +1358,27 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         }
     }
 
+    /// Run `work` with `box` open in the engine, without editing it (no caret, no keyboard; the box being edited stays so): a
+    /// checklist tick on any box. Opens the box in the engine the first time.
+    private func withEngine(_ box: BoxTextView, _ work: @escaping (BoxTextView) -> Void) {
+        if box.editor != nil {
+            work(box)
+            return
+        }
+        guard let host else { return }
+        let id = box.boxId
+        BoxEditor.open(boxId: id, host: host) { [weak self, weak box] result in
+            guard let self, let box, self.boxViews[id] === box else { return }
+            // Opened meanwhile (a second quick tap): the work goes to that engine.
+            if box.editor == nil {
+                guard case let .success(editor) = result else { return }
+                self.editors[id] = editor
+                box.attach(editor)
+            }
+            work(box)
+        }
+    }
+
     private func stopEditing(drop: Bool = true) {
         guard let box = editing else { return }
         host?.clearLocalCursor()
@@ -1653,6 +1685,8 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         if g === singleTap || g === doubleTap, menu.covers(g.location(in: self)) { return false }
         // A task chip in the edited box is the page's tap, not the text's: BoxTextView passes those touches through (its hitTest).
         if g === singleTap, let box = editing, box.taskChip(at: g.location(in: box)) != nil { return true }
+        // So is a checklist item's box (BoxTextView's hitTest passes those touches through too): the tick.
+        if g === singleTap, let box = editing, box.checkbox(at: g.location(in: box)) != nil { return true }
         // So is a link in it (BoxTextView's hitTest passes them through too): the link bubble.
         if g === singleTap, !InkTool.shared.inking, let box = editing, box.linkTarget(at: g.location(in: box)) != nil { return true }
         if g === singleTap || g === doubleTap, let box = editing, box.bounds.contains(g.location(in: box)) { return false }

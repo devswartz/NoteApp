@@ -220,6 +220,85 @@ fn add_checklist_chip_puts_a_checklist_in_the_task() {
     assert!(doc.contains("taskList"), "{doc}");
 }
 
+/// The view lines that are checklist items' first lines: (offset, checked).
+fn ticks(s: &EditorSession) -> Vec<(u32, bool)> {
+    s.view_state()
+        .lines
+        .iter()
+        .filter_map(|l| l.checked.map(|c| (l.offset, c)))
+        .collect()
+}
+
+#[test]
+fn ticking_a_checklist_item_saves_it_in_the_page() {
+    let (s, _) = open(page("canvas-boxes"), "box:a");
+    s.key("Mod+a".into());
+    s.insert_text("Milk".into());
+    assert!(s.command("toggleChecklist".into(), "".into()).unwrap());
+    assert!(s.key("Enter".into()));
+    s.insert_text("Eggs".into());
+    let lines = ticks(&s);
+    assert_eq!(
+        lines.iter().map(|l| l.1).collect::<Vec<_>>(),
+        vec![false, false]
+    );
+    let caret = s.view_state().selection.head;
+    // The second item's box: only that item is ticked, the caret stays.
+    assert!(s.toggle_checked(lines[1].0));
+    assert_eq!(
+        ticks(&s).iter().map(|l| l.1).collect::<Vec<_>>(),
+        vec![false, true]
+    );
+    assert_eq!(s.view_state().selection.head, caret);
+    // The tick is in the page document (what is saved and synced): a new session sees it.
+    let (again, _) = open(s.encode_update_since(Vec::new()).unwrap(), "box:a");
+    assert_eq!(
+        ticks(&again).iter().map(|l| l.1).collect::<Vec<_>>(),
+        vec![false, true]
+    );
+    // Again: unticked. A line that is no checklist item: nothing.
+    assert!(s.toggle_checked(lines[1].0));
+    assert_eq!(
+        ticks(&s).iter().map(|l| l.1).collect::<Vec<_>>(),
+        vec![false, false]
+    );
+    assert!(s
+        .command("toggleChecked".into(), r#"{"checked":true}"#.into())
+        .unwrap());
+    assert_eq!(
+        ticks(&s).iter().map(|l| l.1).collect::<Vec<_>>(),
+        vec![false, true]
+    );
+    s.key("Mod+a".into());
+    s.insert_text("plain".into());
+    assert!(!s.toggle_checked(0));
+}
+
+#[test]
+fn ticking_a_checklist_item_in_a_tasks_notes() {
+    let (s, _) = open(page("canvas-boxes"), "box:a");
+    s.key("Mod+a".into());
+    s.insert_text("Pack".into());
+    assert!(s.key("Mod+Enter".into()));
+    let doc = s.state().doc_json;
+    let at = doc.find("\"taskId\":\"").expect("a task line") + 10;
+    let id = doc[at..at + doc[at..].find('"').unwrap()].to_string();
+    assert!(s
+        .command("addChecklist".into(), format!(r#"{{"id":"{id}"}}"#))
+        .unwrap());
+    s.insert_text("Socks".into());
+    let lines = ticks(&s);
+    assert_eq!(lines.len(), 1);
+    assert!(s.toggle_checked(lines[0].0));
+    assert!(ticks(&s)[0].1);
+    let doc = s.state().doc_json;
+    assert!(doc.contains("\"checked\":true"), "{doc}");
+    assert!(
+        doc.contains(&format!("\"taskId\":\"{id}\"")),
+        "the task stays: {doc}"
+    );
+}
+
 #[test]
 fn unknown_boxes_and_bad_bytes() {
     let t: Arc<dyn TaskCallbacks> = Arc::new(FakeTasks::default());
