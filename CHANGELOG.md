@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.27
+
+### Changed
+- **A section shows its subsections' pages.** In the pages column (and on phones), a section lists its own pages first, then each subsection's pages under a header with its name and colour, nested levels too. A header folds away (remembered), and its name opens the subsection. "No pages in this section yet" only shows when there are none anywhere under it.
+
 ## v1.5.26
 
 ### Changed
