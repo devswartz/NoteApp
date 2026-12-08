@@ -26,7 +26,12 @@ internal sealed partial class PageView
 
     private void OnNoteTasksChanged()
     {
-        foreach (var v in _views.Values) v.OnPageChanged(true);
+        var selecting = NoteTasks.SelectMode(PageId);
+        foreach (var v in _views.Values)
+        {
+            v.OnPageChanged(true);
+            if (selecting) v.SuspendTaskLines();   // selection mode: no selection or caret stays on a task line
+        }
         UpdateNoteBulkBar();
     }
 
