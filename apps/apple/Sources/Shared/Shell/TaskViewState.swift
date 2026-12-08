@@ -25,13 +25,15 @@ enum TaskDueFilter: String, CaseIterable {
 }
 
 enum TaskSort: String, CaseIterable {
-    case due, priority, created, title
+    /// `manual`: the order the rows were dragged into (TaskOrder.swift); listed last, as on the web.
+    case due, priority, created, title, manual
     var label: String {
         switch self {
         case .due: return "Due date"
         case .priority: return "Priority"
         case .created: return "Newest"
         case .title: return "Name"
+        case .manual: return "Manual"
         }
     }
 }
@@ -130,6 +132,8 @@ final class TaskViewState {
     var filterQuery = ""
     var q = ""
     var sort: TaskSort = .due
+    /// The open saved view's manual order (top-level task ids; its query's `order`).
+    var order: [String] = []
     var group: TaskGrouping = .none
     var myGroup: TaskGrouping = .due
     var upcomingEveryone = false
@@ -191,6 +195,7 @@ final class TaskViewState {
         status = .open
         q = ""
         sort = .due
+        order = []
         group = .none
         myGroup = .due
         upcomingEveryone = false
@@ -290,10 +295,11 @@ final class TaskViewState {
 
     // MARK: Sorting and grouping
 
-    static func sorted(_ list: [CoreTask], by key: TaskSort) -> [CoreTask] {
-        list.sorted { a, b in
+    static func sorted(_ list: [CoreTask], by key: TaskSort, order: [String] = []) -> [CoreTask] {
+        if key == .manual { return TaskOrder.arrange(list, order) }
+        return list.sorted { a, b in
             switch key {
-            case .due:
+            case .due, .manual:
                 return (a.dueDate ?? "9999", a.dueTime ?? "99", a.priority, a.createdAt) < (b.dueDate ?? "9999", b.dueTime ?? "99", b.priority, b.createdAt)
             case .priority:
                 return (a.priority, a.dueDate ?? "9999") < (b.priority, b.dueDate ?? "9999")
@@ -317,8 +323,8 @@ final class TaskViewState {
     }
 
     /// `list` sorted, then grouped as the web's `groupBy`: Overdue first, "No date", "Unassigned", "No team" and "Not on a page" last.
-    static func grouped(_ list: [CoreTask], by key: TaskGrouping, sort: TaskSort, session: SessionModel) -> [TaskBlock] {
-        let items = sorted(list, by: sort)
+    static func grouped(_ list: [CoreTask], by key: TaskGrouping, sort: TaskSort, order: [String] = [], session: SessionModel) -> [TaskBlock] {
+        let items = sorted(list, by: sort, order: order)
         if key == .none { return [TaskBlock(key: "all", title: "", tasks: items)] }
         var order: [String] = []
         var blocks: [String: TaskBlock] = [:]

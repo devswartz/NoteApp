@@ -362,9 +362,9 @@ struct TasksRibbon: View {
         RibbonButton(icon: "inbox", m: m, pressed: list == .my) { shell.route = .tasks(.my) }
         RibbonButton(icon: "list-checks", m: m, pressed: list == .all) { shell.route = .tasks(.all) }
         RibbonSeparator(m: m)
-        // Group by and Sort don't apply to Today, Upcoming and Team (their grouping is fixed); My Tasks groups but sorts by date.
+        // Group by doesn't apply to Today, Upcoming and Team (their grouping is fixed); their Sort is the day order or Manual.
         RibbonButton(icon: "layers", m: m, enabled: list == .my || list == .all, caret: true, anchor: "rb-taskGroup") { shell.menu = .taskGroup }
-        RibbonButton(icon: "arrow-up-down", m: m, enabled: list == .all, caret: true, anchor: "rb-taskSort") { shell.menu = .taskSort }
+        RibbonButton(icon: "arrow-up-down", m: m, enabled: true, caret: true, anchor: "rb-taskSort") { shell.menu = .taskSort }
         RibbonSeparator(m: m)
         }
         Group {

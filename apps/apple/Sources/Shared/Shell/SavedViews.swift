@@ -24,6 +24,8 @@ struct ViewQuery: Equatable {
     var negated: Set<TaskFilterKind> = []
     var q = ""
     var sort: TaskSort = .due
+    /// The manual order (top-level task ids, at most `TaskOrder.limit`); kept when another sort is picked.
+    var order: [String] = []
     var group: TaskGrouping = .none
 
     init() {}
@@ -57,6 +59,7 @@ struct ViewQuery: Equatable {
         negated = tv.negated.filter { tv.isOn($0) }
         q = tv.q.trimmingCharacters(in: .whitespaces)
         sort = tv.sort
+        order = tv.order
         group = tv.group
     }
 
@@ -86,6 +89,7 @@ struct ViewQuery: Equatable {
         if let s = f["status"] as? String, let d = TaskStatusFilter(rawValue: s) { status = d }
         if let s = root["sort"] as? String, let d = TaskSort(rawValue: s) { sort = d }
         if let s = root["group"] as? String, let d = TaskGrouping(rawValue: s) { group = d }
+        if let o = root["order"] as? [String] { order = Array(o.prefix(TaskOrder.limit)) }
     }
 
     var json: String {
@@ -98,7 +102,8 @@ struct ViewQuery: Equatable {
             "teamId": pick(Array(teams), .team), "includeSubteams": includeSubteams, "tagsAny": tags.sorted(), "tagsNone": noTags.sorted(),
             "status": status.rawValue,
         ]
-        let root: [String: Any] = ["filters": filters, "sort": sort.rawValue, "group": group.rawValue]
+        var root: [String: Any] = ["filters": filters, "sort": sort.rawValue, "group": group.rawValue]
+        if !order.isEmpty { root["order"] = Array(order.prefix(TaskOrder.limit)) }
         guard let data = try? JSONSerialization.data(withJSONObject: root, options: [.sortedKeys]) else { return "{}" }
         return String(data: data, encoding: .utf8) ?? "{}"
     }
@@ -120,6 +125,7 @@ struct ViewQuery: Equatable {
         tv.negated = negated
         tv.q = q
         tv.sort = sort
+        tv.order = order
         tv.group = group
     }
 
@@ -188,6 +194,11 @@ final class SavedViewsModel {
 
     func open(_ v: TaskViewInfo, _ shell: Shell, _ session: SessionModel) {
         ViewQuery(json: v.queryJson).apply(to: shell.tv)
+        // A view this person can't change keeps their manual order on this device.
+        if !canManage(v, session), let mine = TaskOrder.shared.deviceView(v.id) {
+            shell.tv.order = mine.order
+            if mine.on { shell.tv.sort = .manual }
+        }
         if !shell.tv.teams.isEmpty || shell.tv.group == .team { session.loadAllDetails() }
         openedId = v.id
         shell.menu = nil
@@ -201,7 +212,8 @@ final class SavedViewsModel {
     }
 
     func create(name: String, shared: Bool = false, _ shell: Shell, _ session: SessionModel) {
-        let query = ViewQuery(shell.tv)
+        var query = ViewQuery(shell.tv)
+        if query.sort == .manual, query.order.isEmpty { query.order = Array(TaskOrder.shared.order(for: .all, shell, session).prefix(TaskOrder.limit)) }
         if session.preview {
             let v = TaskViewInfo(id: UUID().uuidString, workspaceId: "look", ownerId: session.shownUser?.id ?? "", shared: shared, name: name,
                                  queryJson: query.json, position: Double(views.count + 1), createdAt: "")
@@ -230,6 +242,21 @@ final class SavedViewsModel {
             case let .failure(e): self.fail(e, shell)
             }
         }
+    }
+
+    /// A drop (or Move up / down) in an opened view: its stored query with sort "manual" and the new order, saved at once
+    /// (fields this app doesn't know are kept). Views this person can't change keep the order on this device.
+    func saveOrder(_ v: TaskViewInfo, _ order: [String], _ shell: Shell, _ session: SessionModel) {
+        let clipped = Array(order.prefix(TaskOrder.limit))
+        guard canManage(v, session), !session.preview else {
+            TaskOrder.shared.setDeviceView(v.id, order: clipped, on: true)
+            return
+        }
+        var root = (v.queryJson.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]) ?? [:]
+        root["sort"] = TaskSort.manual.rawValue
+        root["order"] = clipped
+        guard let data = try? JSONSerialization.data(withJSONObject: root, options: [.sortedKeys]), let json = String(data: data, encoding: .utf8) else { return }
+        update(v.id, queryJson: json, shell, session)
     }
 
     func rename(_ v: TaskViewInfo, to name: String, _ shell: Shell, _ session: SessionModel) {
