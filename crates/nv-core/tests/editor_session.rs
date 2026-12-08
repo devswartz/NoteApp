@@ -1685,3 +1685,33 @@ fn a_default_session_opened_empty_shows_the_text_that_arrives() {
     assert_eq!(live.info().kind, PageKind::Document);
     live.close();
 }
+
+#[test]
+fn a_line_dropped_mid_list_goes_under_the_line_above() {
+    let (s, _) = open(page("canvas-boxes"), "box:a");
+    s.set_view_selection(0, s.text_for_view().encode_utf16().count() as u32);
+    s.paste(
+        "<ul><li><p>a</p></li><li><p>b</p></li></ul><p>moved</p>".into(),
+        String::new(),
+    );
+    let find = |s: &EditorSession, t: &str| lines(s).iter().position(|l| l == t).unwrap();
+    let from = line_offset(&s, find(&s, "moved"));
+    let rows = s.line_drop_rows(from);
+    // a, b and the trailing paragraph (if any): "moved" itself is left out.
+    assert!(rows.len() >= 2);
+    assert_eq!(rows[0].containers, ["bulletList", "listItem"]);
+    // Between "a" and "b": only under "a" (a paragraph is not a list item).
+    let spots = s.line_drop_spots(from, Some(0), Some(1));
+    assert_eq!(spots.len(), 1);
+    assert_eq!(spots[0].hint.as_deref(), Some("Under “a”"));
+    assert!(s.line_drop(from, Some(0), Some(1), 0));
+    assert_eq!(&lines(&s)[..3], ["a", "moved", "b"]);
+    let v = s.view_state();
+    assert_eq!(v.lines[1].containers, ["bulletList", "listItem"]);
+    assert!(s.undo());
+    assert_eq!(&lines(&s)[..3], ["a", "b", "moved"]);
+    // The pointer's height picks the gap; x snaps among the levels.
+    let g = line_drop_gap(vec![0.0, 20.0], vec![18.0, 38.0], 15.0).unwrap();
+    assert_eq!((g.gap, g.hovered), (1, 0));
+    assert_eq!(line_drop_pick(vec![25.6, 0.0], 25.6, -100.0), Some(1));
+}

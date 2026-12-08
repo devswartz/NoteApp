@@ -114,6 +114,9 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     private let pickBar = PickBarView()
     private let blockHandle = UIImageView()
     private let dropLine = UIView()
+    /// The line drag's indicator extras: the ring at the line's start and the hint at its end (`LineDrop`).
+    private let dropRing = UIView()
+    private let dropHint = UILabel()
     /// The offset of the block being dragged by its handle (nil: no drag).
     private var blockFrom: Int?
     private let linkEditor = LinkEditorView()
@@ -957,9 +960,15 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             isScrollEnabled = false
             blockHandle.alpha = 0.6
         case .changed:
-            guard blockFrom != nil else { return }
+            guard let from = blockFrom else { return }
             // The box under the finger: a block can be dropped in another box too.
             let target = self.box(at: p) ?? box
+            // In its own box (gutter included) the line drops by the shared rules: height picks the gap, x snaps the level.
+            if target === box, !PagePicks.active(box), let t = box.lineDropTarget(from: from, at: surface.convert(p, to: box)) {
+                showLineDrop(box, t)
+                return
+            }
+            hideLineDropExtras()
             let t = blockTarget(target, surface.convert(p, to: target))
             dropLine.backgroundColor = UIColor(cgColor: palette.accent.cgColor)
             let y = surface.convert(CGPoint(x: 0, y: t.after ? t.rect.maxY : t.rect.minY), from: target).y
@@ -969,8 +978,15 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         case .ended:
             if let from = blockFrom {
                 let target = self.box(at: p) ?? box
-                let t = blockTarget(target, surface.convert(p, to: target))
-                dropBlock(from: box, at: from, onto: target, t.offset, t.after)
+                if target === box, !PagePicks.active(box), let lt = box.lineDropTarget(from: from, at: surface.convert(p, to: box)) {
+                    if box.lineDrop(lt) {
+                        PageHistory.shared.refresh()
+                        notify?("Block moved")
+                    }
+                } else {
+                    let t = blockTarget(target, surface.convert(p, to: target))
+                    dropBlock(from: box, at: from, onto: target, t.offset, t.after)
+                }
             }
             endBlockDrag()
         default:
@@ -988,11 +1004,58 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         surface.bringSubviewToFront(dropLine)
     }
 
+    /// The line drag's indicator (the web's .line-drop-indicator): a 2 pt accent line from where the line's text will start to the
+    /// box's right edge, a ring at its start, and the hint ("Subtask of …", "Under …") above its right end.
+    private func showLineDrop(_ box: BoxTextView, _ t: LineDropTarget) {
+        if dropRing.superview == nil {
+            dropRing.isUserInteractionEnabled = false
+            dropHint.isUserInteractionEnabled = false
+            surface.addSubview(dropRing)
+            surface.addSubview(dropHint)
+        }
+        let start = surface.convert(CGPoint(x: t.x, y: t.y), from: box)
+        let accent = UIColor(cgColor: palette.accent.cgColor)
+        dropLine.backgroundColor = accent
+        dropLine.layer.cornerRadius = 1
+        dropLine.frame = CGRect(x: start.x, y: start.y - 1, width: max(24, box.frame.maxX - start.x), height: 2)
+        dropLine.isHidden = false
+        surface.bringSubviewToFront(dropLine)
+        dropRing.layer.cornerRadius = 4
+        dropRing.layer.borderWidth = 2
+        dropRing.layer.borderColor = palette.accent.cgColor
+        dropRing.backgroundColor = UIColor(cgColor: palette.bgElevated.cgColor)
+        dropRing.frame = CGRect(x: start.x - 4, y: start.y - 4, width: 8, height: 8)
+        dropRing.isHidden = false
+        surface.bringSubviewToFront(dropRing)
+        guard let hint = t.hint else {
+            dropHint.isHidden = true
+            return
+        }
+        dropHint.text = hint
+        dropHint.font = .systemFont(ofSize: 12)
+        dropHint.textColor = .white
+        dropHint.textAlignment = .center
+        dropHint.lineBreakMode = .byTruncatingTail
+        dropHint.backgroundColor = accent
+        dropHint.layer.cornerRadius = 9
+        dropHint.clipsToBounds = true
+        let w = min(dropHint.intrinsicContentSize.width + 14, max(60, dropLine.frame.width))
+        dropHint.frame = CGRect(x: dropLine.frame.maxX - w, y: start.y - 1 - 5 - 18, width: w, height: 18)
+        dropHint.isHidden = false
+        surface.bringSubviewToFront(dropHint)
+    }
+
+    private func hideLineDropExtras() {
+        dropRing.isHidden = true
+        dropHint.isHidden = true
+    }
+
     private func endBlockDrag() {
         blockFrom = nil
         isScrollEnabled = true
         blockHandle.alpha = 1
         dropLine.isHidden = true
+        hideLineDropExtras()
         updateBlockHandle()
     }
 

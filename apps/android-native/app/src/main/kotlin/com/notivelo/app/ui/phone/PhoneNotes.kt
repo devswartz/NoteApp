@@ -9,6 +9,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -31,6 +32,7 @@ import com.notivelo.app.ui.InitialTile
 import com.notivelo.app.ui.LocalNow
 import com.notivelo.app.ui.SecondaryButton
 import com.notivelo.app.ui.hairline
+import com.notivelo.app.ui.palette.LocalShellUi
 import com.notivelo.app.ui.relativeTime
 import com.notivelo.app.ui.tappable
 import com.notivelo.core.Notebook
@@ -209,7 +211,44 @@ private fun SectionScreen(index: TreeIndex, section: Section, state: AppState, a
             Column(Modifier.fillMaxWidth().hairline(p.border, top = true).verticalScroll(rememberScrollState())) {
                 for (child in children) SectionRow(child, index, 0) { actions.openSection(it.id) }
                 for (page in pages) PageListRow(page, state.taskCounts[page.id] ?: 0, relativeTime(page.updatedAt, now)) { actions.openPage(page.id) }
+                // Web v1.5.27 (NotesHome SubsectionPageLinks): then each subsection with pages under it, as a collapsible header and its pages,
+                // so a section that only holds subsections still lists pages.
+                for (child in children.filter { index.subtreeHasPages(it) }) SubsectionPages(index, section.id, child, 0, state, actions)
+                if (pages.isEmpty() && !index.subtreeHasPages(section)) {
+                    WText("No pages in this section yet.", 15f, p.textMuted, Modifier.padding(top = 12.dp), lineHeight = 1.5f)
+                }
             }
+        }
+    }
+}
+
+/**
+ * A subsection's pages on its parent's screen (the web's SubsectionPageLinks, `.sub-pages` in the phone drill): a header (the chevron folds
+ * it, remembered per parent section on this device; colour bar; the name opens the subsection), then its pages, then its own subsections the
+ * same way, each level indented 12.
+ */
+@Composable
+private fun SubsectionPages(index: TreeIndex, rootId: String, section: Section, depth: Int, state: AppState, actions: ShellActions) {
+    val p = pal()
+    val ui = LocalShellUi.current
+    val now = LocalNow.current
+    val key = "subpages:$rootId:${section.id}"
+    val closed = key in ui.collapsedSubPages
+    Column(Modifier.fillMaxWidth().padding(top = 6.dp)) {
+        Row(
+            Modifier.fillMaxWidth().heightIn(min = 40.dp).padding(start = (12 * depth).dp, end = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Box(Modifier.size(32.dp).tappable { ui.toggleSubPages(key) }, contentAlignment = Alignment.Center) {
+                LIcon(if (closed) Ic.chevronRight else Ic.chevronDown, 15.dp, p.textMuted)
+            }
+            Box(Modifier.size(width = 4.dp, height = 14.dp).background(parseHex(section.color), RoundedCornerShape(2.dp)))
+            WText(section.name, 13f, p.text2, Modifier.weight(1f, fill = false).tappable { actions.openSection(section.id) }, weight = 600)
+        }
+        if (!closed) {
+            for (page in index.pages(section)) PageListRow(page, state.taskCounts[page.id] ?: 0, relativeTime(page.updatedAt, now)) { actions.openPage(page.id) }
+            for (child in index.sections(section).filter { index.subtreeHasPages(it) }) SubsectionPages(index, rootId, child, depth + 1, state, actions)
         }
     }
 }

@@ -349,7 +349,81 @@ struct PhoneNotes: View {
     }
 }
 
-/// A section on a phone: sub-sections and pages as rows; "No pages in this section yet." when empty.
+/// A page row on a section's phone screen.
+private struct PhonePageRow: View {
+    let page: PageMeta
+    @Environment(SessionModel.self) private var session
+    @Environment(Shell.self) private var shell
+    let theme = Theme.shared
+
+    var body: some View {
+        let p = theme.chrome
+        // Swipe left: a red Delete button (a long swipe deletes at once), the page to the Trash with an Undo in the toast,
+        // as the page menu's "Delete page" does. These rows are buttons in a ScrollView (not a List), so the swipe is SwipeRow's.
+        SwipeRow(
+            right: nil,
+            left: .init(label: "Delete", icon: "trash", destructive: true) { shell.delete(.page, page.id, session) },
+            disabled: page.locked || (!session.preview && !session.canEditTree) || shell.bulk.active
+        ) {
+            drillRow(p, page.title.isEmpty ? "Untitled" : page.title, swipeable: true, leading: {
+                if let icon = page.icon, !icon.isEmpty { Text(icon).font(.system(size: 15)) }
+                else { Icon(page.locked ? "lock" : "file-text", 15, p.textMuted.color) }
+            }, trailing: {
+                Text(Due.ago(page.updatedAt)).font(.web(12.5)).foregroundStyle(p.textMuted.color)
+            }) { shell.open(page: page.id) }
+            .accessibilityIdentifier("page-row:\(page.id)")
+        }
+    }
+}
+
+/// A subsection's pages on its parent's phone screen (web NotesHome SubsectionPageLinks, .sub-pages in the phone drill): a header
+/// (chevron folds it, remembered per parent section on this device; colour bar; the name opens the subsection), then its pages,
+/// then its own subsections the same way, each level indented 12.
+private struct PhoneSubsectionPages: View {
+    let rootId: String
+    let section: CoreSection
+    let index: TreeIndex
+    let depth: Int
+    @Environment(Shell.self) private var shell
+    let theme = Theme.shared
+
+    var body: some View {
+        let p = theme.chrome
+        let key = "subpages:\(rootId):\(section.id)"
+        let closed = shell.collapsedSubPages.contains(key)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Button {
+                    if closed { shell.collapsedSubPages.remove(key) } else { shell.collapsedSubPages.insert(key) }
+                } label: {
+                    Icon(closed ? "chevron-right" : "chevron-down", 15, p.textMuted.color).frame(width: 32, height: 32).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(closed ? "Show \(section.name)" : "Hide \(section.name)")
+                RoundedRectangle(cornerRadius: 2).fill(UIColor(css: section.color).color).frame(width: 4, height: 14)
+                Button { shell.route = .section(section.id) } label: {
+                    Text(section.name).font(.web(13, 600)).foregroundStyle(p.text2.color).lineLimit(1)
+                }
+                .buttonStyle(.plain)
+                Spacer(minLength: 0)
+            }
+            .padding(.leading, 12 * CGFloat(depth)).padding(.trailing, 8)
+            .frame(minHeight: 40)
+            if !closed {
+                ForEach(index.pages(in: section), id: \.id) { page in
+                    PhonePageRow(page: page)
+                }
+                ForEach(index.sections(in: section).filter { index.subtreeHasPages($0) }, id: \.id) { s in
+                    PhoneSubsectionPages(rootId: rootId, section: s, index: index, depth: depth + 1)
+                }
+            }
+        }
+        .padding(.top, 6)
+    }
+}
+
+/// A section on a phone: sub-sections and pages as rows, then each subsection's pages under a header; "No pages in this
+/// section yet." when nothing is under it.
 struct PhoneSectionScreen: View {
     let sectionId: String
     @Environment(SessionModel.self) private var session
@@ -387,23 +461,16 @@ struct PhoneSectionScreen: View {
                 }) { shell.route = .section(s.id) }
             }
             ForEach(pages, id: \.id) { page in
-                // Swipe left: a red Delete button (a long swipe deletes at once), the page to the Trash with an Undo in the toast,
-                // as the page menu's "Delete page" does. These rows are buttons in a ScrollView (not a List), so the swipe is SwipeRow's.
-                SwipeRow(
-                    right: nil,
-                    left: .init(label: "Delete", icon: "trash", destructive: true) { shell.delete(.page, page.id, session) },
-                    disabled: page.locked || (!session.preview && !session.canEditTree) || shell.bulk.active
-                ) {
-                    drillRow(p, page.title.isEmpty ? "Untitled" : page.title, swipeable: true, leading: {
-                        if let icon = page.icon, !icon.isEmpty { Text(icon).font(.system(size: 15)) }
-                        else { Icon(page.locked ? "lock" : "file-text", 15, p.textMuted.color) }
-                    }, trailing: {
-                        Text(Due.ago(page.updatedAt)).font(.web(12.5)).foregroundStyle(p.textMuted.color)
-                    }) { shell.open(page: page.id) }
-                    .accessibilityIdentifier("page-row:\(page.id)")
+                PhonePageRow(page: page)
+            }
+            // Web v1.5.27 (NotesHome SubsectionPageLinks): then each subsection with pages under it, as a collapsible header and
+            // its pages, so a section that only holds subsections isn't an empty screen.
+            if let index, let section {
+                ForEach(subs.filter { index.subtreeHasPages($0) }, id: \.id) { s in
+                    PhoneSubsectionPages(rootId: section.id, section: s, index: index, depth: 0)
                 }
             }
-            if pages.isEmpty {
+            if pages.isEmpty && !(section.flatMap { s in index?.subtreeHasPages(s) } ?? false) {
                 Text("No pages in this section yet.").font(.web(15)).foregroundStyle(p.textMuted.color).padding(.top, 2)
             }
         }

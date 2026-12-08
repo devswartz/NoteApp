@@ -10,6 +10,7 @@ pub mod editor;
 pub mod input;
 pub mod insert;
 pub mod keymap;
+pub mod line_drop;
 pub mod link;
 pub mod markdown;
 pub mod media;

@@ -180,6 +180,9 @@ final class MacCanvasView: NSView {
     private let ink = MacInkController()
     private let blockHandle = MacBlockHandle()
     private let dropLine = NSView()
+    /// The line drag's indicator extras: the ring at the line's start and the hint at its end (`LineDrop`).
+    private let dropRing = NSView()
+    private let dropHint = NSTextField(labelWithString: "")
     /// The offset of the block being dragged by its handle (nil: no drag).
     private var blockFrom: Int?
     private var inkNeeded = true
@@ -1371,8 +1374,14 @@ final class MacCanvasView: NSView {
     }
 
     private func blockMoved(to p: CGPoint) {
-        guard let box = editing, blockFrom != nil else { return }
+        guard let box = editing, let from = blockFrom else { return }
         let target = boxUnder(p) ?? box
+        // In its own box (gutter included) the line drops by the shared rules: height picks the gap, x snaps the level.
+        if target === box, !PagePicks.active(box), let t = box.lineDropTarget(from: from, at: surface.convert(p, to: box)) {
+            showLineDrop(box, t)
+            return
+        }
+        hideLineDropExtras()
         let t = blockTarget(target, surface.convert(p, to: target))
         dropLine.layer?.backgroundColor = palette.accent.cgColor
         let y = surface.convert(CGPoint(x: 0, y: t.after ? t.rect.maxY : t.rect.minY), from: target).y
@@ -1385,13 +1394,63 @@ final class MacCanvasView: NSView {
     private func blockEnded(at p: CGPoint) {
         if let box = editing, let from = blockFrom {
             let target = boxUnder(p) ?? box
-            let t = blockTarget(target, surface.convert(p, to: target))
-            dropBlock(from: box, at: from, onto: target, t.offset, t.after)
+            if target === box, !PagePicks.active(box), let lt = box.lineDropTarget(from: from, at: surface.convert(p, to: box)) {
+                if box.lineDrop(lt) {
+                    PageHistory.shared.refresh()
+                    notify?("Block moved")
+                }
+            } else {
+                let t = blockTarget(target, surface.convert(p, to: target))
+                dropBlock(from: box, at: from, onto: target, t.offset, t.after)
+            }
         }
         blockFrom = nil
         blockHandle.alphaValue = 1
         dropLine.isHidden = true
+        hideLineDropExtras()
         updateBlockHandle()
+    }
+
+    /// The line drag's indicator (the web's .line-drop-indicator): a 2 pt accent line from where the line's text will start to the
+    /// box's right edge, a ring at its start, and the hint ("Subtask of …", "Under …") above its right end.
+    private func showLineDrop(_ box: MacBoxView, _ t: LineDropTarget) {
+        let r = surface.convert(box.boxRect, from: box)
+        let start = surface.convert(CGPoint(x: t.x, y: t.y), from: box)
+        dropLine.layer?.backgroundColor = palette.accent.cgColor
+        dropLine.layer?.cornerRadius = 1
+        dropLine.frame = CGRect(x: start.x, y: start.y - 1, width: max(24, r.maxX - start.x), height: 2)
+        dropLine.isHidden = false
+        surface.addSubview(dropLine, positioned: .above, relativeTo: nil)
+        dropRing.wantsLayer = true
+        dropRing.layer?.cornerRadius = 4
+        dropRing.layer?.borderWidth = 2
+        dropRing.layer?.borderColor = palette.accent.cgColor
+        dropRing.layer?.backgroundColor = palette.bgElevated.cgColor
+        dropRing.frame = CGRect(x: start.x - 4, y: start.y - 4, width: 8, height: 8)
+        dropRing.isHidden = false
+        surface.addSubview(dropRing, positioned: .above, relativeTo: nil)
+        guard let hint = t.hint else {
+            dropHint.isHidden = true
+            return
+        }
+        dropHint.stringValue = hint
+        dropHint.font = .systemFont(ofSize: 12)
+        dropHint.textColor = .white
+        dropHint.alignment = .center
+        dropHint.lineBreakMode = .byTruncatingTail
+        dropHint.drawsBackground = false
+        dropHint.wantsLayer = true
+        dropHint.layer?.backgroundColor = palette.accent.cgColor
+        dropHint.layer?.cornerRadius = 9
+        let w = min(dropHint.intrinsicContentSize.width + 14, max(60, dropLine.frame.width))
+        dropHint.frame = CGRect(x: dropLine.frame.maxX - w, y: start.y - 1 - 5 - 18, width: w, height: 18)
+        dropHint.isHidden = false
+        surface.addSubview(dropHint, positioned: .above, relativeTo: nil)
+    }
+
+    private func hideLineDropExtras() {
+        dropRing.isHidden = true
+        dropHint.isHidden = true
     }
 
     /// Drop the block the handle holds (or the picked lines, while any are picked) before or after the block at `to` of `target`.

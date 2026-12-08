@@ -551,6 +551,64 @@ pub enum PickHit {
     Selection,
 }
 
+/// A row a dragged line can drop next to (`EditorSession::line_drop_rows`): its own line as
+/// view offsets (`offset..end`: a list line's first paragraph, a task's title line, any other
+/// block whole) and the containers that line sits in (as `ViewLine::containers`; the app
+/// indents it the same way, to know where its text starts).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct LineDropRow {
+    pub offset: u32,
+    pub end: u32,
+    pub containers: Vec<String>,
+}
+
+/// A place a dragged line can go at a gap (`EditorSession::line_drop_spots`): the containers
+/// its text would sit in (the app measures where that starts, as for a view line with these
+/// containers), whether it gets a new list of its own there, and the hint to show beside the
+/// indicator (`Subtask of “…”`, `Note of “…”`, `Under “…”`), if any.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct LineDropSpot {
+    pub containers: Vec<String>,
+    pub new_list: bool,
+    pub hint: Option<String>,
+}
+
+/// Which gap the pointer's height picks (`line_drop_gap`): `gap` lies between rows `gap - 1`
+/// and `gap` (0: above the first row; the row count: below the last); `hovered` is the row at
+/// the pointer's height (or the nearest one).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct LineDropGap {
+    pub gap: u32,
+    pub hovered: u32,
+}
+
+/// Line drag, the pointer's height (docs/design/drag-drop-rules.md 2): the rows' own lines on
+/// screen (`tops`, `bottoms`, in row order, any unit), the pointer's `y`. Its x plays no part.
+/// None without rows.
+#[uniffi::export]
+pub fn line_drop_gap(tops: Vec<f64>, bottoms: Vec<f64>, y: f64) -> Option<LineDropGap> {
+    nv_editor::line_drop::drop_gap(&tops, &bottoms, y).map(|(g, h)| LineDropGap {
+        gap: g as u32,
+        hovered: h as u32,
+    })
+}
+
+/// Line drag, the pointer's x (drag-drop-rules.md 4): `xs` is where each spot's text would start
+/// on screen (points), `hovered_x` where the hovered row's text starts, `x` the pointer. Starts
+/// at the spot nearest the hovered row's level; 24 pt past a deeper level's text goes there,
+/// more than 48 pt left goes one level out and one more each further 24 pt. Never outside the
+/// spots. The index of the spot to drop at; None without spots.
+#[uniffi::export]
+pub fn line_drop_pick(xs: Vec<f64>, hovered_x: f64, x: f64) -> Option<u32> {
+    nv_editor::line_drop::drop_pick(&xs, hovered_x, x).map(|i| i as u32)
+}
+
+/// How far left of a box its gutter counts as the box for a line drag (points).
+#[uniffi::export]
+pub fn line_drop_gutter() -> f64 {
+    nv_editor::line_drop::GUTTER
+}
+
 /// Join slices taken from several boxes (`take_picks` in each, in reading order) into one, to
 /// put in the target with a single `insert_block_at`. The blocks keep their order; lists of
 /// different boxes stay separate lists. `InvalidArgs` when a slice's JSON isn't a slice.
@@ -853,6 +911,92 @@ impl EditorSession {
             (v.to_pos(from as usize), v.to_pos(to as usize))
         });
         self.edit(|ed| ed.move_block_to(f, t, after))
+    }
+
+    // ───────────── Dragging a line (docs/design/drag-drop-rules.md) ─────────────
+    //
+    // The same rules on every app and the web (`lineDropCore.ts`): the dragged line is the row
+    // holding view offset `from` (a list line, a task's own line, a note's paragraph, any other
+    // block). The app measures the rows (`line_drop_rows`), lets the pointer's height pick a gap
+    // (`line_drop_gap`), measures the spots there (`line_drop_spots`), lets the pointer's x pick
+    // one (`line_drop_pick`), shows one indicator line at that indent with the spot's hint, and on
+    // drop calls `line_drop`. A task dropped mid-list goes under the list line above (the list
+    // stays one); dropped in a task's notes it becomes that task's subtask, its parent going to
+    // the task store as for Tab.
+
+    /// The rows the line dragged from `from` can drop between, top to bottom (its own rows left
+    /// out). Empty when there is nothing to drag there.
+    pub fn line_drop_rows(&self, from: u32) -> Vec<LineDropRow> {
+        let f = self.pos_of(from);
+        self.read(|i| {
+            let Some(src) = i.ed.line_source(f) else {
+                return Vec::new();
+            };
+            let rows = i.ed.line_drop_rows(&src);
+            let v = i.view();
+            rows.iter()
+                .filter_map(|r| {
+                    let first = v.lines.iter().find(|l| l.pos >= r.pos)?;
+                    let last = v
+                        .lines
+                        .iter()
+                        .rev()
+                        .find(|l| l.pos < r.line_end.max(r.pos + 1))?;
+                    Some(LineDropRow {
+                        offset: pos(first.offset),
+                        end: pos((last.offset + last.len).max(first.offset)),
+                        containers: r.containers.clone(),
+                    })
+                })
+                .collect()
+        })
+    }
+
+    /// The spots at the gap between rows `above` and `below` (indices into `line_drop_rows`;
+    /// None: the top or the bottom of the box), deepest first.
+    pub fn line_drop_spots(
+        &self,
+        from: u32,
+        above: Option<u32>,
+        below: Option<u32>,
+    ) -> Vec<LineDropSpot> {
+        let f = self.pos_of(from);
+        self.read(|i| {
+            let Some(src) = i.ed.line_source(f) else {
+                return Vec::new();
+            };
+            let rows = i.ed.line_drop_rows(&src);
+            let a = above.and_then(|k| rows.get(k as usize));
+            let b = below.and_then(|k| rows.get(k as usize));
+            i.ed.line_drop_spots(&src, a, b)
+                .into_iter()
+                .map(|s| LineDropSpot {
+                    containers: s.containers,
+                    new_list: s.wrap.is_some(),
+                    hint: s.hint,
+                })
+                .collect()
+        })
+    }
+
+    /// Drop the line dragged from `from` at spot `spot` of the gap between rows `above` and
+    /// `below` (as `line_drop_spots` gave them). One undo step; the caret lands in the moved
+    /// line. False when nothing moved (dropped where it is, or a stale index).
+    pub fn line_drop(&self, from: u32, above: Option<u32>, below: Option<u32>, spot: u32) -> bool {
+        let f = self.pos_of(from);
+        self.edit(|ed| {
+            let Some(src) = ed.line_source(f) else {
+                return false;
+            };
+            let rows = ed.line_drop_rows(&src);
+            let a = above.and_then(|k| rows.get(k as usize));
+            let b = below.and_then(|k| rows.get(k as usize));
+            let spots = ed.line_drop_spots(&src, a, b);
+            match spots.get(spot as usize) {
+                Some(s) => ed.line_drop(&src, s),
+                None => false,
+            }
+        })
     }
 
     // ───────────── Picked lines (Word-style multi-selection) ─────────────
