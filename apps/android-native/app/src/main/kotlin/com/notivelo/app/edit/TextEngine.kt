@@ -110,6 +110,9 @@ interface TextEngine {
     /** "Make checklist item": the task line becomes a checklist line; its task goes to Trash. */
     fun taskToChecklistItem(taskId: String, checked: Boolean): Boolean = false
 
+    /** A checklist item's box tapped: tick or untick the item whose line holds view offset [offset]; the caret stays. */
+    fun toggleChecked(offset: Int): Boolean = false
+
     /** "Add subtask": an empty subtask line at the end of the task's notes, its title focused. */
     fun addSubtask(parentTaskId: String): String? = null
 
@@ -202,6 +205,7 @@ class CoreTextEngine(val session: EditorSession) : TextEngine {
     override fun pasteFragmentJson(json: String): Boolean = safe(false) { session.pasteFragmentJson(json) }
     override fun insertTaskLinks(ids: List<String>): Boolean = safe(false) { session.insertTaskLinks(ids) }
     override fun taskToChecklistItem(taskId: String, checked: Boolean): Boolean = safe(false) { session.taskToChecklistItem(taskId, checked) }
+    override fun toggleChecked(offset: Int): Boolean = safe(false) { session.toggleChecked(offset.toUInt()) }
     override fun addSubtask(parentTaskId: String): String? = safe(null) { session.addSubtask(parentTaskId) }
     override fun dropTaskLines(ids: List<String>): Boolean = safe(false) { session.dropTaskLines(ids) }
 

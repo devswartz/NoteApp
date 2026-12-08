@@ -564,13 +564,16 @@ final class BoxTextView: UIView, UITextInput {
     /// `EditorSession.toggleChecked`). The box is drawn, not a control (`draw`), so it is found here. It answers taps a
     /// little wider than drawn and 44 pt tall (Apple's touch minimum), stopping short of the text 8 pt to its right.
     func checkbox(at p: CGPoint) -> Int? {
+        // Items sit closer than 44 pt, so the targets overlap: the nearest box answers.
+        var best: (offset: Int, dy: CGFloat)?
         for m in rendering.markers {
             guard case .checkbox = m.kind, let line = lineBox(m.offset), line.height > 1 else { continue }
             let r = CGRect(x: inset.left + m.x - 8 - 15, y: line.top + (line.height - 15) / 2, width: 15, height: 15)
             let target = CGRect(x: r.minX - 12, y: r.midY - 22, width: r.width + 12 + 5, height: 44)
-            if target.contains(p) { return m.offset }
+            let dy = abs(p.y - r.midY)
+            if target.contains(p), dy < (best?.dy ?? .greatestFiniteMagnitude) { best = (m.offset, dy) }
         }
-        return nil
+        return best?.offset
     }
 
     /// A tap on a task chip is the page's, never the text's: while the box is edited the text view's own recognizers
