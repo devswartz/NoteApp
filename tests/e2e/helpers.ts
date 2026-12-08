@@ -151,14 +151,19 @@ export async function focusEnd(page: Page) {
   return editor;
 }
 
-/** Is the (collapsed) selection inside `el` with no text after it? (runs in the page) */
+/**
+ * Is the (collapsed) selection inside `el` with no text after it? Widgets that aren't text (another person's cursor
+ * and its name label, contenteditable=false) don't count. (Runs in the page.)
+ */
 function caretAtEnd(el: Element): boolean {
   const s = getSelection();
   if (!s || !s.rangeCount || !s.isCollapsed || !el.contains(s.focusNode)) return false;
   const rest = document.createRange();
   rest.selectNodeContents(el);
   rest.setStart(s.focusNode!, s.focusOffset);
-  return rest.toString().length === 0;
+  const after = rest.cloneContents();
+  after.querySelectorAll('[contenteditable="false"], .ProseMirror-widget, .collaboration-carets__caret').forEach((w) => w.remove());
+  return (after.textContent ?? '').length === 0;
 }
 
 /** Inserts a task with /task at the end of the note, titles and commits it, and leaves task mode. Returns the task-ref locator. */
