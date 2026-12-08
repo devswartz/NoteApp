@@ -578,16 +578,25 @@ def commit_submission(token, base, sid):
         explain_api_error(e, f"committing submission {sid}")
         sys.exit(1)
     print(f"Submission {sid} committed. Status:")
-    for _ in range(30):
+    status = "CommitStarted"
+    for _ in range(45):  # up to 15 minutes: the commit processes the uploaded packages, then PreProcessing starts
         st = get(token, f"{base}/submissions/{sid}/status")
-        print(f"  {st.get('status')}")
-        if st.get("status") != "CommitStarted":
+        status = st.get("status")
+        print(f"  {status}")
+        if status != "CommitStarted":
             for item in (st.get("statusDetails") or {}).get("errors") or []:
                 print(f"  error: {item.get('code')}: {item.get('details')}")
-            if st.get("status") == "CommitFailed":
-                fail("the commit failed; see the errors above and the submission in Partner Center")
             break
         time.sleep(20)
+    summary = os.environ.get("GITHUB_STEP_SUMMARY")
+    if summary:
+        with open(summary, "a", encoding="utf-8") as f:
+            f.write(f"Microsoft Store submission {sid}: **{status}**"
+                    f"{' (failed: see the errors in the log)' if status == 'CommitFailed' else ''}\n")
+    if status == "CommitFailed":
+        fail("the commit failed; see the errors above and the submission in Partner Center")
+    if status == "CommitStarted":
+        print(f"::warning::submission {sid} is still CommitStarted after 15 minutes; follow it in Partner Center")
 
 
 def cmd_commit(token):
