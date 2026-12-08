@@ -591,10 +591,13 @@ final class SessionModel {
     }
 
     /// A new workspace list: the default and the open workspace kept when still there.
-    private func setWorkspaces(_ list: [Workspace]) {
+    private func setWorkspaces(_ list: [Workspace], defaultId: String? = nil) {
         workspaces = list
         let ids = Set(list.map(\.id))
-        let savedDefault = UserDefaults.standard.string(forKey: UnifiedAPI.defaultWorkspaceKey(serverURL))
+        if let defaultId, ids.contains(defaultId) {
+            UserDefaults.standard.set(defaultId, forKey: UnifiedAPI.defaultWorkspaceKey(serverURL))
+        }
+        let savedDefault = defaultId ?? UserDefaults.standard.string(forKey: UnifiedAPI.defaultWorkspaceKey(serverURL))
         defaultWorkspaceId = savedDefault.flatMap { ids.contains($0) ? $0 : nil } ?? list.first?.id
         if workspaceId == nil || !ids.contains(workspaceId ?? "") {
             let saved = UserDefaults.standard.string(forKey: workspaceKey)
@@ -607,9 +610,19 @@ final class SessionModel {
     /// The stored trees and tasks of every workspace, shown at once (before the sync answers).
     private func showCachedLists() {
         guard !preview, tree == nil else { return }
-        let trees = core.uwCachedTrees(workspaces)
-        if !trees.isEmpty { setTrees(trees) }
+        if let a = core.uwCachedAccount(), !a.trees.isEmpty {
+            showAccount(a)
+        } else {
+            let trees = core.uwCachedTrees(workspaces)
+            if !trees.isEmpty { setTrees(trees) }
+        }
         if let list = core.uwCachedAccountTasks(workspaces.map(\.id)) { tasks = list }
+    }
+
+    /// The combined tree (stored or synced): its workspace list, default workspace and trees.
+    func showAccount(_ a: UWAccount) {
+        if !a.workspaces.isEmpty { setWorkspaces(a.workspaces, defaultId: a.defaultWorkspaceId) }
+        setTrees(a.trees)
     }
 
     /// Show these workspaces' trees: one combined tree, notebooks in workspace order.
@@ -692,10 +705,19 @@ final class SessionModel {
     /// Older name of `focusWorkspace` (links and invites open things in a workspace).
     func selectWorkspace(_ id: String) { focusWorkspace(id) }
 
-    /// The default workspace (Settings > Workspaces): kept on this device until the core's `set_default_workspace` lands.
+    /// The default workspace (Settings > Workspaces): shown at once, then saved on the server (`set_default_workspace`).
     func setDefaultWorkspace(_ id: String) {
+        let before = defaultWorkspaceId
         defaultWorkspaceId = id
-        if !preview { UserDefaults.standard.set(id, forKey: UnifiedAPI.defaultWorkspaceKey(serverURL)) }
+        guard !preview else { return }
+        UserDefaults.standard.set(id, forKey: UnifiedAPI.defaultWorkspaceKey(serverURL))
+        call({ try $0.uwSetDefaultWorkspace(id) }) { result in
+            if case let .failure(e) = result, !(e is CancellationError) {
+                self.defaultWorkspaceId = before
+                if let before { UserDefaults.standard.set(before, forKey: UnifiedAPI.defaultWorkspaceKey(self.serverURL)) }
+                ShellBridge.shared.shell?.say(SessionModel.plainMessage(e))
+            }
+        }
     }
 
     /// An invite was accepted: the workspace list again (its notebooks join the list), opening that workspace.
@@ -784,14 +806,21 @@ final class SessionModel {
 
     /// What a sync of every workspace brought: the lists, then each workspace's summary (gone pages, refusals, remaps).
     func showSynced(_ r: UWSyncResult) {
+        if let list = r.workspaces, !list.isEmpty { setWorkspaces(list, defaultId: r.defaultWorkspaceId) }
         if !r.trees.isEmpty || workspaces.isEmpty { setTrees(r.trees) }
         tasks = r.tasks
+        for d in r.details { details[d.id] = d }
         loadError = nil
         pendingCount = Int(r.pending.total)
-        for (ws, summary) in r.summaries {
-            synced(summary, workspace: ws)
+        for ws in r.forgotten where workspaces.contains(where: { $0.id == ws }) || workspaceTrees.contains(where: { $0.workspace.id == ws }) {
+            let name = workspaces.first { $0.id == ws }?.name
+            ShellBridge.shared.shell?.say(name.map { "The workspace “\($0)” is no longer available." } ?? "A workspace is no longer available.")
+            forgetWorkspace(ws)
         }
-        if let ws = workspaceId, let s = r.summaries[ws], !s.offline { prefetchPages(ws) }
+        if let s = r.summary {
+            synced(s)
+            if !s.offline, let ws = workspaceId { prefetchPages(ws) }
+        }
     }
 
     @MainActor

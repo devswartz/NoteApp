@@ -2,14 +2,9 @@ import Foundation
 import NotiveloCore
 
 // Unified workspaces (phase 5): the app's one doorway to the account-wide calls of the core
-// (docs/design/unified-workspaces-native-api.md on rewrite/unified-workspaces). Every screen calls these `uw*` methods and
-// reads the `UW*` records below, never the core's new calls directly, so switching from the fallback to the core's own
-// calls happens in this file only.
-//
-// Today the bodies are the fallback the core itself uses against a server without "unified": the per-workspace calls,
-// looped over every workspace and merged. When the core's account-wide calls land (sync_all, account_tree, account_tasks,
-// search_all, notebook_grants, share_candidates, create_task_with_audience, set_default_workspace, admin_notebooks,
-// take_over_notebook), each body here becomes a one-line call plus a record mapping.
+// (docs/design/unified-workspaces-native-api.md). Screens call these `uw*` methods and read the `UW*` records below; the
+// core's own records (AccountTree, NotebookGrants, TaskAudience, …) are mapped here only. Against a server without
+// "unified" the core itself falls back to the per-workspace endpoints.
 
 /// A notebook role: View (read only), Edit, Manage (share, rename, delete).
 enum UWRole: String, CaseIterable, Equatable {
@@ -81,10 +76,17 @@ struct UWSearchResults {
 
 /// What a sync of every workspace brought.
 struct UWSyncResult {
+    /// The workspace list the sync stored (nil: unchanged / not known).
+    var workspaces: [Workspace]?
+    var defaultWorkspaceId: String?
     var trees: [UWWorkspaceTree]
     var tasks: [CoreTask]
-    /// Per workspace, the core's summary (nil when that workspace's sync failed and the stored copy is shown).
-    var summaries: [String: SyncSummary]
+    /// The same tasks with every field (team, recurrence, …).
+    var details: [TaskDetail]
+    /// The core's summary merged over every workspace (nil: the sync itself failed and the stored copy is shown).
+    var summary: SyncSummary?
+    /// Workspaces the account left or that were deleted: their stored data is gone.
+    var forgotten: [String]
     var pending: PendingChanges
 }
 
@@ -98,29 +100,128 @@ struct UWAdminNotebook: Identifiable {
     var grants: [UWGrant]
 }
 
+/// The combined tree split back into workspaces.
+struct UWAccount {
+    var workspaces: [Workspace]
+    var defaultWorkspaceId: String?
+    var trees: [UWWorkspaceTree]
+}
+
 enum UnifiedAPI {
-    /// The account's default workspace, kept on this device until the core's `set_default_workspace` lands.
+    /// The default workspace as last chosen on this device (used until the server's answer is known).
     static func defaultWorkspaceKey(_ server: String) -> String { "defaultWorkspace \(server)" }
 
-    static func refused(_ message: String, code: String) -> CoreError {
-        CoreError.Server(status: 400, message: message, code: code)
-    }
-
-    /// Fallback roles: viewer → View; shared notebook: owner/admin → Manage, member → Edit; private notebook (the old server
-    /// only shows it to its creator and the people it was shared with): Manage for owners/admins, else Edit.
+    /// Roles for a tree not yet seen by a unified sync: viewer → View; shared: owner/admin → Manage, member → Edit;
+    /// private (only its creator and the people it was shared with see it): Manage.
     static func derivedRole(_ nb: Notebook, workspaceRole: String) -> UWRole {
         if workspaceRole == "viewer" { return .view }
         if ["owner", "admin"].contains(workspaceRole) { return .manage }
         return nb.visibility == "private" ? .manage : .edit
+    }
+
+    static func role(_ r: GrantRole) -> UWRole {
+        switch r {
+        case .view: return .view
+        case .edit: return .edit
+        case .manage: return .manage
+        }
+    }
+
+    static func grantRole(_ r: UWRole) -> GrantRole {
+        switch r {
+        case .view: return .view
+        case .edit: return .edit
+        case .manage: return .manage
+        }
+    }
+
+    static func kind(_ k: GrantPrincipalKind) -> UWPrincipal {
+        switch k {
+        case .user: return .user
+        case .team: return .team
+        case .workspace: return .workspace
+        }
+    }
+
+    static func principalKind(_ k: UWPrincipal) -> GrantPrincipalKind {
+        switch k {
+        case .user: return .user
+        case .team: return .team
+        case .workspace: return .workspace
+        }
+    }
+
+    static func audience(_ a: UWAudience) -> TaskAudience {
+        switch a {
+        case .private: return .private
+        case .team: return .team
+        case .workspace: return .workspace
+        }
+    }
+
+    static func audience(_ a: TaskAudience) -> UWAudience {
+        switch a {
+        case .private: return .private
+        case .team: return .team
+        case .workspace: return .workspace
+        }
+    }
+
+    static func grant(_ g: NotebookGrant) -> UWGrant {
+        UWGrant(kind: kind(g.principalKind), principalId: g.principalId, role: role(g.role), name: g.name)
+    }
+
+    static func grants(_ g: NotebookGrants) -> UWGrants {
+        UWGrants(notebookId: g.notebookId, workspaceId: g.workspaceId, createdBy: g.createdBy, grants: g.grants.map(grant))
+    }
+
+    /// A task with every field as the lists' record.
+    static func listTask(_ d: TaskDetail) -> CoreTask {
+        CoreTask(id: d.id, workspaceId: d.workspaceId, title: d.title, description: d.description, done: d.done,
+                 priority: d.priority, dueDate: d.dueDate, dueTime: d.dueTime, assigneeId: d.assigneeId, pageId: d.pageId,
+                 parentId: d.parentId, tagIds: d.tagIds, checklistDone: d.checklistDone, checklistTotal: d.checklistTotal,
+                 completedAt: d.completedAt, createdAt: d.createdAt, updatedAt: d.updatedAt, locked: d.locked,
+                 assignedBy: d.assignedBy)
+    }
+
+    /// The combined tree split per workspace, with roles and "only me".
+    static func account(_ t: AccountTree) -> UWAccount {
+        var sectionsBy: [String: [CoreSection]] = [:]
+        for s in t.sections { sectionsBy[s.notebookId, default: []].append(s) }
+        var pagesBy: [String: [PageMeta]] = [:]
+        for p in t.pages { pagesBy[p.sectionId, default: []].append(p) }
+        var workspaces: [Workspace] = []
+        var trees: [UWWorkspaceTree] = []
+        for w in t.workspaces {
+            let ws = Workspace(id: w.id, name: w.name, role: w.role, createdAt: w.createdAt)
+            workspaces.append(ws)
+            var roles: [String: UWRole] = [:]
+            var only: Set<String> = []
+            var notebooks: [Notebook] = []
+            var sections: [CoreSection] = []
+            var pages: [PageMeta] = []
+            for nb in w.notebooks {
+                notebooks.append(Notebook(id: nb.id, name: nb.name, color: nb.color, visibility: nb.visibility, position: nb.position))
+                roles[nb.id] = role(nb.myRole)
+                if nb.onlyMe { only.insert(nb.id) }
+                let secs = sectionsBy[nb.id] ?? []
+                sections += secs
+                for s in secs { pages += pagesBy[s.id] ?? [] }
+            }
+            trees.append(UWWorkspaceTree(workspace: ws, tree: Tree(notebooks: notebooks, sections: sections, pages: pages),
+                                         roles: roles, onlyMe: only))
+        }
+        let def = t.defaultWorkspaceId ?? t.workspaces.first(where: { $0.isDefault })?.id
+        return UWAccount(workspaces: workspaces, defaultWorkspaceId: def, trees: trees)
     }
 }
 
 extension Core {
     // MARK: Tree and sync
 
-    /// One workspace's tree with its roles, from the store (or the server when nothing is stored).
+    /// One workspace's tree from its own stored copy (or the server), roles derived: only when no combined tree is stored.
     func uwWorkspaceTree(_ ws: Workspace, fetch: Bool) -> UWWorkspaceTree? {
-        let tree = cachedTree(workspaceId: ws.id) ?? (fetch ? try? self.tree(workspaceId: ws.id) : nil)
+        let tree = cachedTree(workspaceId: ws.id) ?? (fetch ? (try? self.tree(workspaceId: ws.id)) : nil)
         guard let tree else { return nil }
         var roles: [String: UWRole] = [:]
         var only: Set<String> = []
@@ -131,179 +232,139 @@ extension Core {
         return UWWorkspaceTree(workspace: ws, tree: tree, roles: roles, onlyMe: only)
     }
 
-    /// Every workspace's tree, from the store (local, instant).
-    func uwCachedTrees(_ workspaces: [Workspace]) -> [UWWorkspaceTree] {
-        workspaces.compactMap { uwWorkspaceTree($0, fetch: false) }
+    /// The combined tree as stored on this device (local, instant).
+    func uwCachedAccount() -> UWAccount? {
+        cachedAccountTree().map(UnifiedAPI.account)
     }
 
-    /// `sync_all`: send what is queued and bring every workspace's tree and tasks up to date, then read them back.
-    /// `full`: refetch everything (`resync_all`). A workspace whose sync fails shows its stored copy.
+    /// Every workspace's tree, from the store (local, instant).
+    func uwCachedTrees(_ workspaces: [Workspace]) -> [UWWorkspaceTree] {
+        if let a = uwCachedAccount(), !a.trees.isEmpty { return a.trees }
+        return workspaces.compactMap { uwWorkspaceTree($0, fetch: false) }
+    }
+
+    /// After a write: the stored combined tree, or (no store) the server's.
+    func uwCurrentAccount(_ workspaces: [Workspace]) -> UWAccount? {
+        if let a = uwCachedAccount(), !a.trees.isEmpty { return a }
+        if let t = try? accountTree() { return UnifiedAPI.account(t) }
+        return nil
+    }
+
+    /// `sync_all` / `resync_all`: send what is queued and bring every workspace's tree and tasks up to date, then read them
+    /// back from the store. `unlocked`: the locked pages are open, so the tasks come from the server (the store has them
+    /// redacted).
     func uwSyncAll(_ workspaces: [Workspace], full: Bool = false, unlocked: Bool = false) throws -> UWSyncResult {
-        var trees: [UWWorkspaceTree] = []
-        var tasks: [CoreTask] = []
-        var summaries: [String: SyncSummary] = [:]
-        for ws in workspaces {
-            var summary: SyncSummary?
-            do {
-                summary = full ? try resyncWorkspace(workspaceId: ws.id) : try syncWorkspace(workspaceId: ws.id)
-            } catch let e as CoreError where e == .SignedOut {
-                throw e
-            } catch {}
-            if let summary { summaries[ws.id] = summary }
-            if let t = uwWorkspaceTree(ws, fetch: summary == nil) { trees.append(t) }
-            let offline = summary?.offline == true
-            // Unlocked locked pages: the store has their tasks redacted, so the list comes from the server then.
-            let list = (offline || (!unlocked && summary != nil) ? cachedTasks(workspaceId: ws.id) : nil) ?? (try? self.tasks(workspaceId: ws.id))
-                ?? cachedTasks(workspaceId: ws.id) ?? []
-            tasks += list
-        }
-        return UWSyncResult(trees: trees, tasks: tasks, summaries: summaries, pending: pendingChanges())
+        var summary: AccountSyncSummary?
+        do {
+            summary = full ? try resyncAll() : try syncAll()
+        } catch let e as CoreError where e == .SignedOut {
+            throw e
+        } catch {}
+        let account = uwCurrentAccount(workspaces)
+        let ids = account?.workspaces.map(\.id) ?? workspaces.map(\.id)
+        let offline = summary?.summary.offline == true
+        var list: [AccountTask]?
+        if unlocked && !offline { list = try? accountTasks(workspaceIds: ids) }
+        if list == nil { list = cachedAccountTasks(workspaceIds: ids) }
+        if list == nil && !offline { list = try? accountTasks(workspaceIds: ids) }
+        let details = (list ?? []).map(\.task)
+        return UWSyncResult(workspaces: account?.workspaces, defaultWorkspaceId: account?.defaultWorkspaceId,
+                            trees: account?.trees ?? workspaces.compactMap { uwWorkspaceTree($0, fetch: false) },
+                            tasks: details.map(UnifiedAPI.listTask), details: details,
+                            summary: summary?.summary, forgotten: summary?.forgottenWorkspaceIds ?? [], pending: pendingChanges())
     }
 
     // MARK: Tasks
 
-    /// `account_tasks`: one task list over these workspaces (from the server; offline the stored copies).
+    /// `account_tasks`: one task list over these workspaces (offline: the stored copies).
     func uwAccountTasks(_ workspaceIds: [String]) -> [CoreTask] {
-        var out: [CoreTask] = []
-        for ws in workspaceIds {
-            out += (try? tasks(workspaceId: ws)) ?? cachedTasks(workspaceId: ws) ?? []
-        }
-        return out
+        let list = (try? accountTasks(workspaceIds: workspaceIds)) ?? cachedAccountTasks(workspaceIds: workspaceIds) ?? []
+        return list.map { UnifiedAPI.listTask($0.task) }
     }
 
     /// `cached_account_tasks`.
     func uwCachedAccountTasks(_ workspaceIds: [String]) -> [CoreTask]? {
-        var any = false
-        var out: [CoreTask] = []
-        for ws in workspaceIds {
-            if let list = cachedTasks(workspaceId: ws) {
-                any = true
-                out += list
-            }
-        }
-        return any ? out : nil
+        cachedAccountTasks(workspaceIds: workspaceIds)?.map { UnifiedAPI.listTask($0.task) }
     }
 
     /// Every task with all its fields, over these workspaces.
     func uwAccountTaskDetails(_ workspaceIds: [String]) throws -> [TaskDetail] {
-        var out: [TaskDetail] = []
-        var failure: Error?
-        for ws in workspaceIds {
-            do { out += try taskDetails(workspaceId: ws) } catch {
-                if (error as? CoreError) == .SignedOut { throw error }
-                failure = error
-            }
-        }
-        if out.isEmpty, let failure { throw failure }
-        return out
+        try accountTasks(workspaceIds: workspaceIds).map(\.task)
     }
 
     func uwCachedTaskDetails(_ workspaceIds: [String]) -> [TaskDetail] {
-        workspaceIds.flatMap { cachedTaskDetails(workspaceId: $0) ?? [] }
+        cachedAccountTasks(workspaceIds: workspaceIds)?.map(\.task) ?? []
     }
 
-    /// `create_task_with_audience`. Fallback: the old servers have no audience, so the task is seen as today (the
-    /// workspace; a Team task keeps its team).
+    /// `create_task_with_audience` (the audience matters for standalone tasks only).
     func uwCreateTask(_ workspaceId: String, _ input: NewTaskInput, audience: UWAudience) throws -> CoreTask {
-        try createTaskWith(workspaceId: workspaceId, task: input)
+        try createTaskWithAudience(workspaceId: workspaceId, task: input, audience: UnifiedAPI.audience(audience))
+    }
+
+    /// `set_task_audience`.
+    func uwSetTaskAudience(_ taskId: String, _ audience: UWAudience, teamId: String?) throws -> TaskDetail {
+        try setTaskAudience(taskId: taskId, audience: UnifiedAPI.audience(audience), teamId: teamId)
+    }
+
+    /// `cached_task_audience`.
+    func uwTaskAudience(_ taskId: String) -> UWAudience? {
+        cachedTaskAudience(taskId: taskId).map { UnifiedAPI.audience($0) }
     }
 
     // MARK: Search
 
     /// `search_all`: page and task matches over these workspaces, in workspace order.
     func uwSearchAll(_ query: String, _ workspaces: [Workspace], limit: UInt32? = nil) throws -> UWSearchResults {
-        var pages: [UWPageHit] = []
-        var tasks: [TaskSearchHit] = []
-        var failure: Error?
-        var answered = false
-        for ws in workspaces {
-            do {
-                let r = try search(workspaceId: ws.id, query: query, limit: limit)
-                answered = true
-                pages += r.pages.map { UWPageHit(hit: $0, workspaceId: ws.id, workspaceName: ws.name) }
-                tasks += r.tasks
-            } catch {
-                if (error as? CoreError) == .SignedOut { throw error }
-                failure = error
-            }
-        }
-        if !answered, let failure { throw failure }
-        return UWSearchResults(pages: pages, tasks: tasks)
+        let r = try searchAll(query: query, workspaceIds: workspaces.map(\.id), limit: limit)
+        return UWSearchResults(pages: r.pages.map { UWPageHit(hit: $0.hit, workspaceId: $0.workspaceId, workspaceName: $0.workspaceName) },
+                               tasks: r.tasks)
     }
 
     // MARK: Grants (the Share dialog)
 
-    /// `notebook_grants`. Fallback: the creator Manage, each shared person Edit, and "Everyone" (Edit) when the notebook is
-    /// shared with the workspace.
     func uwNotebookGrants(_ notebookId: String, workspaceId: String) throws -> UWGrants {
-        let s = try notebookShares(notebookId: notebookId)
-        let people = (try? members(workspaceId: workspaceId)) ?? []
-        func name(_ id: String) -> String? { people.first { $0.id == id }?.name }
-        var grants: [UWGrant] = []
-        if !s.createdBy.isEmpty { grants.append(UWGrant(kind: .user, principalId: s.createdBy, role: .manage, name: name(s.createdBy))) }
-        for id in s.userIds where id != s.createdBy {
-            grants.append(UWGrant(kind: .user, principalId: id, role: .edit, name: name(id)))
-        }
-        if s.visibility != "private" {
-            grants.append(UWGrant(kind: .workspace, principalId: workspaceId, role: .edit, name: nil))
-        }
-        return UWGrants(notebookId: notebookId, workspaceId: workspaceId, createdBy: s.createdBy, grants: grants)
+        UnifiedAPI.grants(try notebookGrants(notebookId: notebookId))
     }
 
-    /// `set_notebook_grants`: replace the whole list. Fallback: "Everyone" ⇔ shared, people ⇔ the share list (everyone Edit);
-    /// Team grants need a newer server.
     func uwSetNotebookGrants(_ notebookId: String, workspaceId: String, _ grants: [UWGrant]) throws -> UWGrants {
-        if grants.contains(where: { $0.kind == .team }) {
-            throw UnifiedAPI.refused("Sharing with a Team needs the newer Notivelo server.", code: "unified_required")
+        let list = grants.map {
+            NotebookGrant(principalKind: UnifiedAPI.principalKind($0.kind), principalId: $0.principalId,
+                          role: UnifiedAPI.grantRole($0.role), name: $0.name)
         }
-        let current = try notebookShares(notebookId: notebookId)
-        let everyone = grants.contains { $0.kind == .workspace }
-        let wanted = everyone ? "shared" : "private"
-        if wanted != current.visibility {
-            try setNotebookVisibility(notebookId: notebookId, visibility: wanted)
-        }
-        let ids = grants.filter { $0.kind == .user && $0.principalId != current.createdBy }.map(\.principalId)
-        if Set(ids) != Set(current.userIds) {
-            _ = try setNotebookShares(notebookId: notebookId, userIds: ids)
-        }
-        return try uwNotebookGrants(notebookId, workspaceId: workspaceId)
+        return UnifiedAPI.grants(try setNotebookGrants(notebookId: notebookId, grants: list))
     }
 
-    /// `add_notebook_grant`: add one, or change its role.
     func uwAddGrant(_ notebookId: String, workspaceId: String, _ grant: UWGrant) throws -> UWGrants {
-        var list = try uwNotebookGrants(notebookId, workspaceId: workspaceId).grants
-        if let i = list.firstIndex(where: { $0.id == grant.id }) { list[i].role = grant.role } else { list.append(grant) }
-        return try uwSetNotebookGrants(notebookId, workspaceId: workspaceId, list)
+        UnifiedAPI.grants(try addNotebookGrant(notebookId: notebookId, principalKind: UnifiedAPI.principalKind(grant.kind),
+                                               principalId: grant.principalId, role: UnifiedAPI.grantRole(grant.role)))
     }
 
-    /// `remove_notebook_grant`.
     func uwRemoveGrant(_ notebookId: String, workspaceId: String, kind: UWPrincipal, principalId: String) throws -> UWGrants {
-        let current = try uwNotebookGrants(notebookId, workspaceId: workspaceId)
-        let list = current.grants.filter { !($0.kind == kind && $0.principalId == principalId) }
-        if !list.contains(where: { $0.role == .manage }) {
-            throw UnifiedAPI.refused("Someone must keep Manage on this notebook.", code: "last_manager")
-        }
-        return try uwSetNotebookGrants(notebookId, workspaceId: workspaceId, list)
+        UnifiedAPI.grants(try removeNotebookGrant(notebookId: notebookId, principalKind: UnifiedAPI.principalKind(kind),
+                                                  principalId: principalId))
     }
 
     /// `share_candidates`: the workspace's people and Teams.
     func uwShareCandidates(_ ws: Workspace) throws -> UWCandidates {
-        UWCandidates(workspaceId: ws.id, workspaceName: ws.name, people: try members(workspaceId: ws.id),
-                     teams: (try? teams(workspaceId: ws.id)) ?? [])
+        let c = try shareCandidates(workspaceId: ws.id)
+        return UWCandidates(workspaceId: c.workspaceId, workspaceName: c.workspaceName, people: c.people, teams: c.teams)
     }
 
-    /// `admin_notebooks`. Fallback: the notebooks this account can see (the old server has no admin list).
+    /// `admin_notebooks` (owners/admins).
     func uwAdminNotebooks(_ ws: Workspace, me: String?) throws -> [UWAdminNotebook] {
-        let tree = try self.tree(workspaceId: ws.id)
-        return try tree.notebooks.map { nb in
-            let g = try uwNotebookGrants(nb.id, workspaceId: ws.id)
-            return UWAdminNotebook(id: nb.id, name: nb.name, color: nb.color, createdBy: g.createdBy, mine: g.createdBy == me,
-                                   grants: g.grants)
+        try adminNotebooks(workspaceId: ws.id).filter { !$0.inTrash }.map {
+            UWAdminNotebook(id: $0.id, name: $0.name, color: $0.color, createdBy: $0.createdBy, mine: $0.mine,
+                            grants: $0.grants.map(UnifiedAPI.grant))
         }
     }
 
-    /// `take_over_notebook` (unified servers only).
+    /// `take_over_notebook`.
     func uwTakeOver(_ notebookId: String) throws {
-        throw UnifiedAPI.refused("Taking over a notebook needs the newer Notivelo server.", code: "unified_required")
+        _ = try takeOverNotebook(notebookId: notebookId)
+    }
+
+    /// `set_default_workspace`.
+    func uwSetDefaultWorkspace(_ workspaceId: String) throws {
+        try setDefaultWorkspace(workspaceId: workspaceId)
     }
 }

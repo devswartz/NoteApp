@@ -21,14 +21,13 @@ extension SessionModel {
         }
         // A write may touch any workspace's tree (a move, a delete): every stored tree is read back afterwards.
         let list = workspaces
-        call(localFirst: true, { core -> (T, [UWWorkspaceTree], PendingChanges) in
+        call(localFirst: true, { core -> (T, UWAccount?, PendingChanges) in
             let value = try work(core, ws)
-            let trees = list.compactMap { core.uwWorkspaceTree($0, fetch: $0.id == ws) }
-            return (value, trees, core.pendingChanges())
+            return (value, core.uwCurrentAccount(list), core.pendingChanges())
         }) { result in
             switch result {
-            case let .success((value, trees, pending)):
-                if !trees.isEmpty { self.setTrees(trees) }
+            case let .success((value, account, pending)):
+                if let account, !account.trees.isEmpty { self.showAccount(account) }
                 self.pendingCount = Int(pending.total)
                 done(.success(value))
             case let .failure(e):

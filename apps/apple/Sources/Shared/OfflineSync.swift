@@ -64,15 +64,9 @@ extension SessionModel {
     }
 
     /// What a sync found, besides the lists: ids, gone pages and workspaces, refusals, pages whose edits wait.
-    func synced(_ s: SyncSummary, workspace ws: String) {
+    func synced(_ s: SyncSummary) {
         coreOffline = s.offline
         if !s.remapped.isEmpty { idsRemapped(s.remapped) }
-        if s.forgotten {
-            let name = workspaces.first { $0.id == ws }?.name
-            ShellBridge.shared.shell?.say(name.map { "The workspace “\($0)” is no longer available." } ?? "A workspace is no longer available.")
-            forgetWorkspace(ws)
-            return
-        }
         if !s.lockedPages.isEmpty || !s.removedPages.isEmpty {
             ShellBridge.shared.shell?.pagesGone(locked: s.lockedPages, removed: s.removedPages, self)
         }
