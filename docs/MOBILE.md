@@ -1,5 +1,10 @@
 # Mobile apps (iPhone + Android)
 
+> **iOS retired from releases (2026-12-08).** The App Store and TestFlight now get the native iPhone/iPad app (`apps/apple`,
+> `.github/workflows/apple-release.yml`, `docs/store/apple-native-cutover.md`). `mobile.yml`'s `ios` job only compiles the
+> Capacitor shell for pull requests and manual branch runs; it never signs or uploads. The TestFlight and Store submit parts
+> below are history. Android is unchanged.
+
 The mobile apps are a **Capacitor 8** shell around the same React build as the web app. The project lives in `apps/mobile/`. The native side of the platform adapter is `src/platform/capacitor.ts`. Owner: Mobile (agent 10).
 
 ```

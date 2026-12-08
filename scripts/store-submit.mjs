@@ -261,6 +261,23 @@ async function setWhatsNew(versionId, text, hasLive) {
   }
 }
 
+/** App Review needs the sign-in of the review account (docs/store/app-store-listing.md "Review account"). Reads it, prints
+ *  only whether it is there (never the password), and stops before submitting when it is missing. */
+async function checkReviewDetail(versionId) {
+  let d = null;
+  try {
+    d = (await api('GET', `/v1/appStoreVersions/${versionId}/appStoreReviewDetail`)).data;
+  } catch (e) {
+    if (!(e instanceof ApiError) || e.status !== 404) throw e;
+  }
+  if (DRY && versionId === 'dry-run') return;
+  if (!d) fail(`${NAME} ${VERSION} has no App Review information (sign-in, contact, notes). Fill it in App Store Connect (docs/store/app-store-listing.md "Review account"), then run Store submit again.`);
+  const a = d.attributes;
+  const signIn = !a.demoAccountRequired || (a.demoAccountName && a.demoAccountPassword);
+  console.log(`App Review information: sign-in ${a.demoAccountRequired ? (signIn ? 'set' : 'MISSING') : 'not required'}, contact ${a.contactEmail ? 'set' : 'missing'}, notes ${a.notes ? `${a.notes.length} characters` : 'none'}.`);
+  if (!signIn) fail(`${NAME} ${VERSION}: App Review needs the review account's sign-in, and it is missing. Enter it in App Store Connect (App Review Information), then run Store submit again.`);
+}
+
 async function submit(app, versionId) {
   // Reuse a draft submission for this platform (App Store Connect allows one), else create one.
   const drafts = await all(`/v1/reviewSubmissions?filter[app]=${app.id}&filter[platform]=${PLATFORM}&filter[state]=READY_FOR_REVIEW&limit=50`);
@@ -348,6 +365,7 @@ async function main() {
   }
 
   await setWhatsNew(versionId, whatsNew, live.length > 0);
+  await checkReviewDetail(versionId);
   await submit(app, versionId);
 }
 

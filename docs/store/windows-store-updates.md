@@ -2,6 +2,12 @@
 
 Notivelo in the Microsoft Store: Store ID **9P4N50QX0D51**, package family name `DevonSwartzentruber.Notivelo_1vp57cdxtr902`.
 
+> **Since 2026-12-08:** only **store releases** (`scripts/release.sh <PR> --store`, `release.yml` with `store=true`) build the
+> Store package, and they **commit** the submission automatically (no approval step; followed to PreProcessing, failures in
+> the Release run's summary). What's new combines every CHANGELOG section since the last Store submission (`store_since`).
+> Ordinary releases build no Store package. See `docs/STORE_RELEASES.md`. The steps below describe the package and the
+> draft; the manual review/commit steps only apply to prepare-only runs made by hand.
+
 ## What happens on a release
 
 When a release rebuilds the Windows app (`release.yml` starts `desktop.yml` on the tag), `desktop.yml` also:

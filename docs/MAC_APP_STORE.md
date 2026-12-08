@@ -1,5 +1,9 @@
 # Mac App Store build
 
+> **Retired (2026-12-08).** The Mac App Store now gets the native Mac app (`apps/apple`, target `NotiveloMac`, same record
+> `com.devswartz.notivelo`), built and submitted by `.github/workflows/apple-release.yml` (`docs/store/apple-native-cutover.md`).
+> `mac-app-store.yml` no longer runs on tags and never uploads; this page describes the old Tauri `.pkg`.
+
 The desktop app ships two ways on macOS:
 
 | Build | Workflow | Signing | Updates |

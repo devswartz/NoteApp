@@ -1,8 +1,6 @@
 # What's New (App Store release notes)
 
-The text App Store Connect shows under "What's New in This Version", for iOS and macOS alike. **A section here is what makes a tag a store release:** when a `vX.Y.Z` tag is pushed, `.github/workflows/store-submit.yml` submits both App Store versions for review only if this file, in the tagged commit, has a section for that tag. No section: the builds go to TestFlight as usual and nothing is submitted. See `docs/STORE_RELEASES.md`.
-
-How a store release happens: the owner says in chat that the release goes to the App Store → Claude writes the section in the release commit → tag → submitted automatically → released automatically once Apple approves.
+Hand-written "What's New" text for a store release, for the App Store (iOS and macOS) and the Microsoft Store. **Since 2026-12-08 a section here no longer decides whether a release goes to the stores**: a release is a store release when it is run with `--store` (`docs/STORE_RELEASES.md`). Without a section, What's New is made from every CHANGELOG.md section since that store's last submission. With a section for the release's version, this text is used instead (on both stores; at most 1500 characters if the Microsoft Store gets it too).
 
 Format:
 
