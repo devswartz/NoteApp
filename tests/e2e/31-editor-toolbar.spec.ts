@@ -152,8 +152,8 @@ test('turn a line into a task from the ribbon and from the hover ✓', async ({ 
   await bar.getByRole('button', { name: 'Task', exact: true }).click();
   await expect(taskRef(page, 'Book the venue')).toBeVisible();
   await typeLine(page, 'Pack a lunch');
-  await bar.getByRole('button', { name: 'More list options' }).click();
-  await bar.getByRole('button', { name: /Plain checkbox/ }).click();
+  await bar.getByRole('button', { name: 'Task menu' }).click();
+  await bar.getByRole('menuitem', { name: /Plain checkbox/ }).click();
   await expect(editor.locator('ul[data-type="taskList"] li', { hasText: 'Pack a lunch' })).toBeVisible();
 
   // Leave the checkbox list (Enter on its new empty item), so the hover ✓ acts on a plain line,

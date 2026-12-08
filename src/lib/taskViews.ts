@@ -142,8 +142,8 @@ export interface Pick {
 }
 
 /** The conditions that take a Pick. */
-export type PickKey = 'assignee' | 'assignedBy' | 'priority' | 'source' | 'notebookId' | 'sectionId' | 'teamId';
-export const PICK_KEYS: PickKey[] = ['assignee', 'assignedBy', 'priority', 'source', 'notebookId', 'sectionId', 'teamId'];
+export type PickKey = 'assignee' | 'assignedBy' | 'priority' | 'source' | 'notebookId' | 'sectionId' | 'pageId' | 'teamId';
+export const PICK_KEYS: PickKey[] = ['assignee', 'assignedBy', 'priority', 'source', 'notebookId', 'sectionId', 'pageId', 'teamId'];
 
 export interface Filters {
   q: string;
@@ -159,6 +159,8 @@ export interface Filters {
   notebookId: Pick;
   /** A section (and, once sections nest, its subsections). */
   sectionId: Pick;
+  /** The page a task is on (a note's Task menu: "Open in Tasks"). */
+  pageId: Pick;
   /** The task's own team ('none' = no team); with includeSubteams, a parent team also matches its subteams' tasks. */
   teamId: Pick;
   includeSubteams: boolean;
@@ -180,6 +182,7 @@ export const DEFAULT_FILTERS: Filters = {
   source: NO_PICK,
   notebookId: NO_PICK,
   sectionId: NO_PICK,
+  pageId: NO_PICK,
   teamId: NO_PICK,
   includeSubteams: true,
   tagsAny: [],
@@ -305,6 +308,7 @@ export function applyFilters(list: Task[], f: Filters, me: string, tree: Tree, t
     const section = x.pageId ? pageSection.get(x.pageId) : undefined;
     if (!matches(f.notebookId, (v) => !!section && sectionNotebook.get(section) === v)) return false;
     if (!matches(f.sectionId, (v) => !!section && !!sectionSets.get(v)?.has(section))) return false;
+    if (!matches(f.pageId, (v) => x.pageId === v)) return false;
     if (!matches(f.teamId, (v) => (v === 'none' ? !x.teamId : !!x.teamId && !!teamSets.get(v)?.has(x.teamId)))) return false;
     const tags = x.tagIds ?? [];
     if (f.tagsAny.length && !f.tagsAny.some((id) => tags.includes(id))) return false;

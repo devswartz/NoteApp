@@ -10,7 +10,7 @@ import { DEFAULT_FILTERS, NO_PICK, PICK_KEYS, activeFilterKeys, orderedTeams, te
 import { LabelDot } from '../../components/Labels.tsx';
 import { sectionPathLabel, sectionsInOrder } from '../../../shared/sections.ts';
 
-export type Kind = 'status' | 'teamId' | 'assignee' | 'assignedBy' | 'tagsAny' | 'tagsNone' | 'due' | 'priority' | 'source' | 'notebookId' | 'sectionId';
+export type Kind = 'status' | 'teamId' | 'assignee' | 'assignedBy' | 'tagsAny' | 'tagsNone' | 'due' | 'priority' | 'source' | 'notebookId' | 'sectionId' | 'pageId';
 export const KINDS: { key: Kind; label: string }[] = [
   { key: 'status', label: 'Status' },
   { key: 'teamId', label: 'Team' },
@@ -23,6 +23,7 @@ export const KINDS: { key: Kind; label: string }[] = [
   { key: 'source', label: 'Source' },
   { key: 'notebookId', label: 'Notebook' },
   { key: 'sectionId', label: 'Section' },
+  { key: 'pageId', label: 'Page' },
 ];
 
 interface Option {
@@ -125,6 +126,13 @@ function useOptions(kind: Kind): Option[] {
       ];
     case 'notebookId':
       return tree.notebooks.map((n) => ({ value: n.id, label: n.name }));
+    case 'pageId': {
+      // Pages with tasks first (by title), then the rest: the menu has a search box.
+      const withTasks = new Set(Object.values(tasks).map((t) => t.pageId).filter(Boolean));
+      const byTitle = (a: Option, b: Option) => a.label.localeCompare(b.label);
+      const all = tree.pages.map((p) => ({ value: p.id, label: p.title || 'Untitled' }));
+      return [...all.filter((o) => withTasks.has(o.value)).sort(byTitle), ...all.filter((o) => !withTasks.has(o.value)).sort(byTitle)];
+    }
     case 'sectionId':
       // Each notebook is a caption over its sections, nested the way they are in the tree.
       return [...tree.notebooks]

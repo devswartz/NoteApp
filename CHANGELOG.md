@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.37
+
+### Changed
+- **A new Task menu in notes.** The arrow beside the ribbon's Task button now holds everything for tasks on the page, in groups: Make task (Ctrl/Cmd+Enter) and New task (Plain checkbox stays here); **Select tasks** (a selection mode: a box beside every task line, a click or tap on a line picks it, the bulk bar offers Complete, Due, Assign, Priority, Move, Cut, Copy and Delete; Done or Esc ends it) and Select all tasks on page (Ctrl/Cmd+Shift+A); Add subtask and Add checklist (Make checklist item for a subtask); Cut, Copy, Paste task and Copy link (Ctrl/Cmd+X/C/V), for the selected lines or the task you're in, greyed out when there's nothing to act on; Break free from page and Move to page…; **Show completed tasks** (turn it off to hide this page's finished tasks; remembered per page on this device); and **Open in Tasks** (All tasks filtered to this page, with a new Page filter). On phones the same items are at the top of the page's ⋯ menu.
+
 ## v1.5.36
 
 ### Changed

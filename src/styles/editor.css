@@ -553,4 +553,17 @@
 
 /* The note's bulk bar: one line on desktop; on a phone it sits above the tab bar and drops the words. */
 .note-bulk-all { margin-left: 6px; }
+.note-bulk-done { margin-left: 6px; }
+.note-bulk-bar.is-empty .bulk-count { font-weight: 500; color: var(--text-2); }
+
+/* Selection mode ("Select tasks" in the Task menu, a long-press on a phone): every line has its select box; a click or
+   tap anywhere on the line toggles it (its title, tick and chips don't take the press: TaskRef.tsx). */
+.task-ref.is-select-mode > .task-ref-inner, .task-ref.is-select-mode > .task-ref-inner .task-ref-title { cursor: pointer; }
+.task-ref.is-select-mode > .task-ref-inner .task-ref-title { user-select: none; -webkit-user-select: none; caret-color: transparent; }
+@media (hover: none), (max-width: 760px) {
+  .task-ref.is-select-mode > .task-ref-inner { min-height: 44px; -webkit-tap-highlight-color: transparent; }
+}
+
+/* "Show completed tasks" off for this page (the Task menu): completed lines (and their notes) are hidden. */
+.hide-done-tasks .ProseMirror .task-ref.is-done { display: none; }
 /* Phones: the Tasks page's bar (src/styles/tasks.css): Complete · Due · Assign · Move · More, icons over words. */
