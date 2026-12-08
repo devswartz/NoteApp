@@ -1262,8 +1262,9 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
             return true
         }
         // Ctrl+Shift+A: every task line on the page (the Task menu's "Select all tasks on page")
-        if (code == KeyEvent.KEYCODE_A && ctrl && event.isShiftPressed && taskModel != null && env.pageId != null) {
-            val page = env.pageId
+        val pickPage = env.pageId
+        if (code == KeyEvent.KEYCODE_A && ctrl && event.isShiftPressed && taskModel != null && pickPage != null) {
+            val page: String = pickPage
             val all = env.tasks.values.filter { it.pageId == page && !it.locked }.map { it.id }
             if (all.isNotEmpty()) {
                 taskModel?.pickAll(all, page)
