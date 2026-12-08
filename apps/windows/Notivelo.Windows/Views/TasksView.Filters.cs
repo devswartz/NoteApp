@@ -131,6 +131,7 @@ internal sealed partial class TasksView
         _byId = new Dictionary<string, TaskItem>();
         foreach (var t in groups.SelectMany(g => g.Tasks)) _byId.TryAdd(t.Id, t);
         _rows.Clear();
+        _groupOf.Clear();
         _sel.Prune(_order);
         if (team is not null && _sel.Active) _sel.Clear();
         UpdateBulkBar();
@@ -164,7 +165,7 @@ internal sealed partial class TasksView
         var facts = _source.TaskFacts();
         var open = TaskViewLogic.Base(View, facts, ctx, s.UpcomingEveryone);
         var shown = View == TaskViewKind.All && s.Status == TaskStatusFilter.Done ? Array.Empty<TaskFact>() : TaskViewLogic.Filter(open, s, ctx);
-        var groups = TaskViewLogic.Grouped(shown, s.Group, s.Sort, ctx, perDay: View == TaskViewKind.Upcoming).ToList();
+        var groups = TaskViewLogic.Grouped(shown, s.Group, s.Sort, ctx, perDay: View == TaskViewKind.Upcoming, order: s.Sort == TaskSort.Manual ? CurrentOrder() : null).ToList();
         if (View == TaskViewKind.All && s.Status != TaskStatusFilter.Open)
         {
             var done = TaskViewLogic.Filter(facts.Where(t => t.Done), s, ctx).OrderByDescending(t => t.CompletedAt, StringComparer.Ordinal).Select(t => t.Item).ToList();

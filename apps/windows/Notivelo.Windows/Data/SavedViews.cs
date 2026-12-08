@@ -26,7 +26,7 @@ public static class SavedViewRules
 
     private static string StatusKey(TaskStatusFilter s) => s switch { TaskStatusFilter.Done => "done", TaskStatusFilter.Any => "any", _ => "open" };
     private static string DueKey(TaskDueFilter d) => d switch { TaskDueFilter.Overdue => "overdue", TaskDueFilter.Today => "today", TaskDueFilter.Week => "week", TaskDueFilter.None => "none", _ => "any" };
-    private static string SortKey(TaskSort s) => s switch { TaskSort.Priority => "priority", TaskSort.Created => "created", TaskSort.Title => "title", _ => "due" };
+    private static string SortKey(TaskSort s) => s switch { TaskSort.Priority => "priority", TaskSort.Created => "created", TaskSort.Title => "title", TaskSort.Manual => "manual", _ => "due" };
     private static string GroupKey(TaskGrouping g) => g switch
     {
         TaskGrouping.Due => "due", TaskGrouping.Assignee => "assignee", TaskGrouping.Team => "team", TaskGrouping.Page => "note", TaskGrouping.Priority => "priority", _ => "none",
@@ -111,7 +111,7 @@ public static class SavedViewRules
                     s.Status = st.GetString() switch { "done" => TaskStatusFilter.Done, "any" => TaskStatusFilter.Any, _ => TaskStatusFilter.Open };
             }
             if (root.TryGetProperty("sort", out var so) && so.ValueKind == JsonValueKind.String)
-                s.Sort = so.GetString() switch { "priority" => TaskSort.Priority, "created" => TaskSort.Created, "title" => TaskSort.Title, _ => TaskSort.Due };
+                s.Sort = so.GetString() switch { "priority" => TaskSort.Priority, "created" => TaskSort.Created, "title" => TaskSort.Title, "manual" => TaskSort.Manual, _ => TaskSort.Due };
             if (root.TryGetProperty("group", out var g) && g.ValueKind == JsonValueKind.String)
                 s.Group = g.GetString() switch
                 {
@@ -142,6 +142,50 @@ public static class SavedViewRules
         if (now == plain) return null;
         return views.FirstOrDefault(v => ToQueryJson(FromQueryJson(v.QueryJson)) == now);
     }
+
+    /// <summary>The saved view the list shows once its sort was switched to Manual on a view the person may not change (its order is then kept on this device):
+    /// the conditions are the same as the view's apart from the sort.</summary>
+    public static SavedView? MatchingButSort(IEnumerable<SavedView> views, TaskViewState state)
+    {
+        var plain = ToQueryJson(new TaskViewState { Group = TaskGrouping.None });
+        string Unsorted(TaskViewState s) { var was = s.Sort; s.Sort = TaskSort.Due; var j = ToQueryJson(s); s.Sort = was; return j; }
+        var now = Unsorted(state);
+        if (now == plain) return null;
+        return views.FirstOrDefault(v => Unsorted(FromQueryJson(v.QueryJson)) == now);
+    }
+
+    /// <summary>Most task ids a view's manual order holds (the server's limit).</summary>
+    public const int OrderMax = 1500;
+
+    /// <summary>The manual order kept in a saved query (<c>order</c>: task ids); null when it has none.</summary>
+    public static List<string>? OrderOf(string? queryJson)
+    {
+        if (string.IsNullOrWhiteSpace(queryJson)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(queryJson);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("order", out var o) || o.ValueKind != JsonValueKind.Array) return null;
+            return o.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).Distinct().Take(OrderMax).ToList();
+        }
+        catch (JsonException) { return null; }
+    }
+
+    /// <summary>The stored query with sort "manual" and the new <c>order</c> (at most <see cref="OrderMax"/> ids). Every other field is kept as it is, also the
+    /// ones this app doesn't know (filters, base, layout, showCompleted ...).</summary>
+    public static string WithManualOrder(string? queryJson, IEnumerable<string> order)
+    {
+        System.Text.Json.Nodes.JsonObject root;
+        try { root = System.Text.Json.Nodes.JsonNode.Parse(string.IsNullOrWhiteSpace(queryJson) ? "{}" : queryJson) as System.Text.Json.Nodes.JsonObject ?? new(); }
+        catch (JsonException) { root = new(); }
+        root["sort"] = "manual";
+        var arr = new System.Text.Json.Nodes.JsonArray();
+        foreach (var id in order.Distinct().Take(OrderMax)) arr.Add(id);
+        root["order"] = arr;
+        return root.ToJsonString();
+    }
+
+    /// <summary>The person may change the view: their own, or a shared one when they are a workspace owner or admin.</summary>
+    public static bool CanChange(SavedView v, string? me, string? role) => v.OwnerId == me || v.Shared && role is "owner" or "admin";
 
     /// <summary>The views in the order the menus list them: the person's own, then shared ones, each by position then name.</summary>
     public static IReadOnlyList<SavedView> Ordered(IEnumerable<SavedView> views, string? me) =>
