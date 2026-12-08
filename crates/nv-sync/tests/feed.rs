@@ -297,6 +297,30 @@ impl FeedServer for Fake {
                 self.remove("task", id);
                 Ok(SentTask::Deleted)
             }
+            // A duplicate: the server names the copies.
+            TaskOp::Duplicate { copies, .. } => {
+                let made: Vec<_> = copies
+                    .iter()
+                    .map(|(o, l)| (l.clone(), format!("s-{o}")))
+                    .collect();
+                let tasks = made
+                    .iter()
+                    .map(|(_, s)| task(s, "copy", None))
+                    .collect::<Vec<_>>();
+                for t in &tasks {
+                    self.task(t.clone());
+                }
+                Ok(SentTask::Placed {
+                    tasks,
+                    gone: copies.iter().map(|(_, l)| l.clone()).collect(),
+                    remap: made,
+                })
+            }
+            _ => Ok(SentTask::Placed {
+                tasks: vec![],
+                gone: vec![],
+                remap: vec![],
+            }),
         }
     }
 
@@ -737,4 +761,44 @@ fn queued_page_edits_are_reported() {
         .unwrap();
     let r = sync.sync(WS).unwrap();
     assert_eq!(r.queued_pages, ["p2"]);
+}
+
+#[test]
+fn queued_duplicate_is_renamed_to_the_servers_ids() {
+    let (fake, sync) = seeded();
+    sync.sync(WS).unwrap();
+    let store = sync.store();
+    // Copied offline: the copy exists under a local id, and a later change names it.
+    let mut copy = store.task("t1").unwrap().unwrap();
+    copy.id = "local-c".into();
+    store.put_task(&copy).unwrap();
+    store
+        .queue_task_op(
+            WS,
+            "t1",
+            None,
+            &TaskOp::Duplicate {
+                ids: vec!["t1".into()],
+                subtasks: true,
+                to: None,
+                copies: vec![("t1".into(), "local-c".into())],
+            },
+        )
+        .unwrap();
+    store
+        .queue_task_op(
+            WS,
+            "local-c",
+            None,
+            &TaskOp::Update {
+                patch: json!({"title": "Renamed copy"}),
+            },
+        )
+        .unwrap();
+    let r = sync.push().unwrap();
+    assert!(r.refused.is_empty(), "{:?}", r.refused);
+    assert!(store.task("local-c").unwrap().is_none());
+    assert!(store.task("s-t1").unwrap().is_some());
+    assert!(store.task_ops().unwrap().is_empty());
+    assert_eq!(fake.db().tasks["s-t1"].title, "Renamed copy");
 }

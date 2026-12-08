@@ -3,8 +3,9 @@ import Observation
 import SwiftUI
 
 // Selecting several tasks (src/pages/tasks/BulkBar.tsx, selection.ts): a long-press on a task row on touch screens (and Cmd- or
-// Shift-click on the Mac), a bar at the bottom with Complete, Date, Assign, Priority, Tomorrow and Delete. The server has
-// no bulk route (the web loops over single updates), so this does too; the toast has Undo as the web's has.
+// Shift-click on the Mac), a bar at the bottom with Complete, Date, Assign, Priority, Tomorrow and Delete; on task-model
+// servers also Move…, Break free, Cut and Copy, with Complete and Delete as one request each (`Core.bulkTasks`,
+// `Core.trashTasks`). Field changes still go one task at a time; the toast has Undo as the web's has.
 
 @Observable
 final class BulkSelection {
@@ -47,6 +48,7 @@ struct BulkBar: View {
     @Environment(Shell.self) private var shell
     @Environment(SessionModel.self) private var session
     @State private var confirmDelete = false
+    @State private var moving = false
 
     private var picked: [CoreTask] { session.shownTasks.filter { shell.bulk.ids.contains($0.id) } }
 
@@ -81,7 +83,26 @@ struct BulkBar: View {
                 } label: { barLabel(p, "flag", "Priority") }
                     .disabled(n == 0).opacity(n == 0 ? 0.4 : 1)
                 barButton(p, "calendar-clock", "Tomorrow", enabled: n > 0) { reschedule(list, Self.day(1), "Moved to tomorrow") }
-                barButton(p, "trash", "Delete", enabled: n > 0, danger: true) { confirmDelete = true }
+                // Task model (TaskModel.swift): where tasks are, and the clipboard.
+                if NoteTasks.shared.supported {
+                    barButton(p, "folder-input", "Move…", enabled: n > 0) { moving = true }
+                    barButton(p, "link-2-off", "Break free", enabled: list.contains { $0.pageId != nil }) {
+                        session.detachTasks(list.filter { $0.pageId != nil }.map(\.id), shell: shell)
+                        shell.bulk.clear()
+                    }
+                    barButton(p, "scissors", "Cut", enabled: n > 0) {
+                        session.clipTasks(.cut, list.map(\.id), fromPage: nil)
+                        shell.bulk.clear()
+                    }
+                    barButton(p, "copy", "Copy", enabled: n > 0) {
+                        session.clipTasks(.copy, list.map(\.id), fromPage: nil)
+                        shell.bulk.clear()
+                    }
+                }
+                // To Trash with Undo on task-model servers (no question); older servers ask first.
+                barButton(p, "trash", "Delete", enabled: n > 0, danger: true) {
+                    if NoteTasks.shared.supported { delete(list) } else { confirmDelete = true }
+                }
                 barButton(p, "x", "Done", enabled: true) { shell.bulk.clear() }
             }
             .padding(.horizontal, 8)
@@ -92,6 +113,15 @@ struct BulkBar: View {
         .shadowLg(p)
         .frame(maxWidth: phone ? .infinity : 640)
         .padding(.horizontal, phone ? 10 : 0).padding(.bottom, 12)
+        .sheet(isPresented: $moving) {
+            TaskMovePicker(palette: p, exclude: nil) { page in
+                moving = false
+                if let page {
+                    session.moveTasks(list.map(\.id), toPage: page, shell: shell)
+                    shell.bulk.clear()
+                }
+            }
+        }
         .alert("Delete \(n) task\(n == 1 ? "" : "s")?", isPresented: $confirmDelete) {
             Button("Delete", role: .destructive) { delete(list) }
             Button("Cancel", role: .cancel) {}
@@ -127,6 +157,12 @@ struct BulkBar: View {
     }
 
     private func complete(_ list: [CoreTask], _ done: Bool) {
+        // One request and one Undo (that also reopens the subtasks a completed parent ticked).
+        if NoteTasks.shared.supported {
+            session.bulkTasks(list.map(\.id), done ? .complete : .reopen, done ? "Completed" : "Reopened", shell: shell)
+            shell.bulk.clear()
+            return
+        }
         let was = list.map { ($0, session.isDone($0)) }
         for t in list { session.setDone(t, done) }
         finish(done ? "Completed" : "Reopened", list.count) { for (t, d) in was { session.setDone(t, d) } }

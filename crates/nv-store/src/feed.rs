@@ -634,8 +634,9 @@ impl Store {
             )?;
             tx.execute(
                 "UPDATE task_ops SET page_id = CASE WHEN page_id = ?1 THEN ?2 ELSE page_id END,
+                     task_id = CASE WHEN task_id = ?1 THEN ?2 ELSE task_id END,
                      op = replace(op, ?1, ?2)
-                 WHERE page_id = ?1 OR instr(op, ?1) > 0",
+                 WHERE page_id = ?1 OR task_id = ?1 OR instr(op, ?1) > 0",
                 p,
             )?;
             tx.execute(

@@ -7,9 +7,16 @@ struct TaskDecor: Equatable {
     var assignee: String?
     var assigneeColor: PlatformColor?
     var checklist: (done: UInt32, total: UInt32)?
+    /// Cut (Excel-style): drawn faded with a dashed outline until pasted (task model, `NoteTasks.cut`).
+    var cut = false
+    /// Picked for the note's bulk bar.
+    var picked = false
+    /// A subtask: no "Add subtask" chip (subtasks are one level deep).
+    var subtask = false
 
     static func == (a: TaskDecor, b: TaskDecor) -> Bool {
         a.priority == b.priority && a.assignee == b.assignee && a.checklist?.done == b.checklist?.done && a.checklist?.total == b.checklist?.total
+            && a.cut == b.cut && a.picked == b.picked && a.subtask == b.subtask
     }
 }
 
@@ -50,6 +57,11 @@ struct PageScreen: View {
         .onAppear {
             MediaHub.shared.configure(session: session, shell: shell, pageId: pageId)
             openPage()
+            session.checkTaskModel()
+        }
+        // The note's bulk bar while task lines are picked (task model, TaskModel.swift).
+        .overlay(alignment: .bottom) {
+            if !NoteTasks.shared.picks(on: pageId).isEmpty { NoteBulkBar(palette: theme.chrome, pageId: pageId) }
         }
         .onChange(of: pageId) { _, id in MediaHub.shared.pageId = id }
         // Following someone who left the page ends.
@@ -203,6 +215,8 @@ struct PageScreen: View {
     private var decor: [String: TaskDecor] {
         var out: [String: TaskDecor] = [:]
         let me = session.shownUser
+        let nt = NoteTasks.shared
+        let picks = Set(nt.picks(on: pageId))
         for t in session.shownTasks {
             var d = TaskDecor(priority: t.priority)
             if session.preview || (t.assigneeId != nil && t.assigneeId == me?.id) {
@@ -210,6 +224,9 @@ struct PageScreen: View {
                 d.assigneeColor = me.map { PlatformColor(css: $0.color) }
             }
             if let total = t.checklistTotal, total > 0 { d.checklist = (t.checklistDone ?? 0, total) }
+            d.cut = nt.cut.contains(t.id)
+            d.picked = picks.contains(t.id)
+            d.subtask = t.parentId != nil
             out[t.id] = d
         }
         if session.preview {
@@ -237,7 +254,11 @@ struct PageScreen: View {
             PageCanvas(page: snapshot, host: editHost, title: title, subline: edited, palette: palette,
                        decor: decor, showAddIcon: phone || canEditIcon || ((LookData.state?.hasPrefix("edit") ?? false)), icon: meta?.icon,
                        onIcon: onIcon, onRename: onRename, stacked: phone, notify: { shell.say($0) }, onTaskToggle: onTaskToggle,
-                       onTaskChip: session.preview ? nil : { id, kind in shell.openTask(id, pick: TaskPick(chip: kind)) })
+                       onTaskChip: session.preview ? nil : { id, kind in shell.openTask(id, pick: TaskPick(chip: kind)) },
+                       onTaskMenu: session.preview ? nil : { (id: String, rect: CGRect) in
+                           shell.frames["task-line-menu"] = rect
+                           shell.menu = .taskLine(id, pageId)
+                       })
                 .anchor("page-canvas", shell)
                 .overlay(alignment: .topLeading) {
                     if showsTemplatePicker(snapshot) { TemplatePickerView(pageId: pageId, host: editHost) }

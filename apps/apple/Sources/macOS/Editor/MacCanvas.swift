@@ -34,6 +34,8 @@ struct MacCanvas: NSViewRepresentable {
     var onTaskToggle: ((String) -> Void)?
     /// A click on a task line's chip (flag, due date, assignee, checklist count, open): the task sheet.
     var onTaskChip: ((String, BoxTaskChip.Kind) -> Void)?
+    /// The ⋯ chip of a task line: its menu, at the chip (window coordinates, top-left origin).
+    var onTaskMenu: ((String, CGRect) -> Void)?
 
     func makeNSView(context: Context) -> MacCanvasView {
         MacCanvasView()
@@ -43,6 +45,7 @@ struct MacCanvas: NSViewRepresentable {
         view.notify = notify
         view.onTaskToggle = onTaskToggle
         view.onTaskChip = onTaskChip
+        view.onTaskMenu = onTaskMenu
         view.onZoom = onZoom
         view.onIcon = onIcon
         view.onRename = onRename
@@ -142,6 +145,8 @@ final class MacCanvasView: NSView {
     var onTaskToggle: ((String) -> Void)?
     /// Opens the task sheet for a chip on a task line (Add checklist is the canvas's own).
     var onTaskChip: ((String, BoxTaskChip.Kind) -> Void)?
+    /// The ⋯ chip of a task line: its menu, at the chip (window coordinates, top-left origin).
+    var onTaskMenu: ((String, CGRect) -> Void)?
     private var shownID: String?
     private var shownTasks: [String: TaskLine] = [:]
     private var shownTitles: [String: String] = [:]
@@ -212,6 +217,9 @@ final class MacCanvasView: NSView {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
+        // The line menu and the note bulk bar reach the boxes through here (TaskModel.swift).
+        TaskLineHub.edit = { [weak self] id, work in self?.editTask(id, work) }
+        TaskLineHub.pageTaskIds = { [weak self] in self?.boxViews.values.sorted { $0.frame.minY > $1.frame.minY }.flatMap { $0.taskIds() } ?? [] }
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = true
         scroll.autohidesScrollers = true
@@ -794,11 +802,22 @@ final class MacCanvasView: NSView {
         }
         // A task's circle: ticks or unticks it.
         if let onTaskToggle, let id = box.taskCircle(at: local) {
+            // Cmd- or Shift-click on the circle picks the line for the bulk bar (the web's tick-box gutter).
+            if !event.modifierFlags.intersection([.command, .shift]).isEmpty, let page = MediaHub.shared.pageId {
+                NoteTasks.shared.toggle(id, page: page)
+                return true
+            }
             onTaskToggle(id)
             return true
         }
         // A chip on a task line: the row is one picture, so its buttons are found by where BoxRender drew them.
         if let chip = box.taskChip(at: local) {
+            if chip.kind == .more {
+                let r = box.convert(chip.rect, to: nil)
+                let h = window?.contentView?.bounds.height ?? 0
+                onTaskMenu?(chip.id, CGRect(x: r.minX, y: h - r.maxY, width: r.width, height: r.height))
+                return true
+            }
             taskChipClicked(box, chip.id, chip.kind)
             return true
         }
@@ -838,6 +857,16 @@ final class MacCanvasView: NSView {
     /// "Add checklist" puts an empty checklist at the top of the task's notes (the core's `addChecklist`), editing the box;
     /// the other chips open the task sheet (on their picker).
     private func taskChipClicked(_ box: MacBoxView, _ id: String, _ kind: BoxTaskChip.Kind) {
+        if kind == .addSubtask {
+            // A new empty subtask line at the end of the task's notes, its title focused (the web's ListTree button).
+            guard host != nil, onTaskToggle != nil else { return }
+            if BoxTextRenderer.collapsedTasks.contains(id) { BoxTextRenderer.toggleCollapsed(id) }
+            beginEditing(box, at: nil) { [weak box] in
+                guard let box else { return }
+                if box.taskCall({ $0.addSubtask(parentTaskId: id) }) == nil { box.rerender() }
+            }
+            return
+        }
         guard kind == .addChecklist else {
             onTaskChip?(id, kind)
             return
@@ -848,6 +877,17 @@ final class MacCanvasView: NSView {
         beginEditing(box, at: nil) { [weak box] in
             guard let box else { return }
             if !box.command("addChecklist", "{\"id\":\"\(id)\"}") { box.rerender() }
+        }
+    }
+
+    // MARK: Task lines (TaskModel.swift)
+
+    /// Run `work` on the session of the box holding task `id`, editing that box.
+    private func editTask(_ id: String, _ work: @escaping (EditorSession) -> Void) {
+        guard host != nil, let box = boxViews.values.first(where: { $0.taskIds().contains(id) }) else { return }
+        beginEditing(box, at: nil) { [weak box] in
+            guard let box else { return }
+            _ = box.taskCall { work($0) }
         }
     }
 

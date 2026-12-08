@@ -1552,17 +1552,57 @@ final class BoxTextView: UIView, UITextInput {
         }
     }
 
+    // MARK: Task model (TaskModel.swift)
+
+    /// A task-model call on the engine (add subtask, make checklist item, link chips), sent like any edit.
+    @discardableResult
+    func taskCall<T>(_ work: (EditorSession) -> T) -> T? { engine(fromProtocol: false, work) }
+
+    /// The task lines drawn in this box, in order.
+    func taskIds() -> [String] { rendering.taskTitles.map(\.id) }
+
+    /// Cmd+X / Cmd+C over task lines on a task-model server: the task clipboard. A cut leaves the lines where they are,
+    /// faded, until a paste moves them (Excel-style); a copy pastes as new tasks. False: the plain text clipboard.
+    private func clipTaskLines(cut: Bool) -> Bool {
+        guard NoteTasks.shared.supported, !PagePicks.active(self), let s = editor?.session, let session = MediaHub.shared.session else { return false }
+        let ids = s.selectedTaskIds()
+        guard !ids.isEmpty else { return false }
+        return session.clipTasks(cut ? .cut : .copy, ids, fromPage: MediaHub.shared.pageId, fragment: s.selectionJson()) != nil
+    }
+
+    /// Cmd+V of a task clipboard: the text around the tasks goes in at the caret, then the server moves (a cut) or copies the
+    /// tasks there and the live page brings their lines; "Copy link" pastes chips. False: not a task clipboard.
+    private func pasteTaskClip() -> Bool {
+        guard NoteTasks.shared.supported, let editor, let session = MediaHub.shared.session, let shell = MediaHub.shared.shell,
+              let clip = TaskPasteboard.read() else { return false }
+        if clip.op != .link, !clip.fragmentWithoutTasks.isEmpty {
+            _ = engine(fromProtocol: false) { $0.pasteFragmentJson(json: clip.fragmentWithoutTasks) }
+        }
+        var to = editor.session.taskPlace()
+        if to.parentTaskId == nil {
+            if to.pageId == nil { to.pageId = MediaHub.shared.pageId }
+            if to.boxId == nil, editor.boxId != "default" { to.boxId = editor.boxId }
+        }
+        session.pasteTasks(clip, to: to, shell: shell) { [weak self] ids in
+            _ = self?.engine(fromProtocol: false) { $0.insertTaskLinks(taskIds: ids) }
+        }
+        return true
+    }
+
     override func copy(_ sender: Any?) {
+        if clipTaskLines(cut: false) { return }
         guard let c = PagePicks.copy(self) ?? editor?.session.copy() else { return }
         Self.put(c)
     }
 
     override func cut(_ sender: Any?) {
+        if clipTaskLines(cut: true) { return }
         guard let c = PagePicks.cut(self) ?? engine(fromProtocol: false, { $0.cut() }) else { return }
         Self.put(c)
     }
 
     override func paste(_ sender: Any?) {
+        if pasteTaskClip() { return }
         let board = UIPasteboard.general
         let html = board.data(forPasteboardType: "public.html").flatMap { String(data: $0, encoding: .utf8) } ?? ""
         let plain = board.string ?? ""

@@ -195,40 +195,52 @@ fn create_with_the_clients_id_rename_delete_and_restore() {
         ]
     );
 
-    // Delete: the subtask goes too, and both can come back with the same ids.
-    s.reply(200, json!({ "ok": true }));
+    // Delete: the subtask goes too, and both come back from the server's Trash.
+    s.reply(200, json!({ "ok": true, "trashId": A, "ids": [A, B] }));
     core.delete_task(A.into()).unwrap();
     assert!(titles(&core).is_empty());
     assert!(core.can_restore_task(A.into()));
-    s.reply(200, task(A, "Call Bo", "open", None))
+    s.reply(200, json!({ "movedTo": "" }));
+    s.seen.lock().unwrap().clear();
+    assert!(core.restore_task(A.into()).unwrap());
+    assert_eq!(s.bodies()[0], Some(json!({ "placeLine": true })));
+    assert_eq!(s.take(), [format!("POST /api/trash/task/{A}/restore")]);
+    assert_eq!(titles(&core).len(), 2, "back in the store at once");
+
+    // A server without task Trash (404): made again with the same ids and fields.
+    s.reply(200, json!({ "ok": true }));
+    core.delete_task(A.into()).unwrap();
+    s.reply(404, json!({ "error": "Not found" }))
+        .reply(200, task(A, "Call Bo", "open", None))
         .reply(200, task(B, "Sub", "open", Some(A)))
         .reply(200, task(B, "Sub", "done", Some(A)));
     s.seen.lock().unwrap().clear();
     assert!(core.restore_task(A.into()).unwrap());
     let bodies = s.bodies();
-    assert_eq!(bodies[0].as_ref().unwrap()["id"], A);
-    assert_eq!(bodies[0].as_ref().unwrap()["title"], "Call Bo");
-    assert_eq!(bodies[0].as_ref().unwrap()["tagIds"], json!(["g1"]));
-    assert_eq!(bodies[1].as_ref().unwrap()["parentId"], A);
-    assert_eq!(bodies[2], Some(json!({ "status": "done" })));
+    assert_eq!(bodies[1].as_ref().unwrap()["id"], A);
+    assert_eq!(bodies[1].as_ref().unwrap()["title"], "Call Bo");
+    assert_eq!(bodies[1].as_ref().unwrap()["tagIds"], json!(["g1"]));
+    assert_eq!(bodies[2].as_ref().unwrap()["parentId"], A);
+    assert_eq!(bodies[3], Some(json!({ "status": "done" })));
     assert_eq!(
         s.take(),
         [
+            format!("POST /api/trash/task/{A}/restore"),
             "POST /api/workspaces/w1/tasks".into(),
             "POST /api/workspaces/w1/tasks".into(),
             format!("PATCH /api/tasks/{B}"),
         ]
     );
     assert_eq!(titles(&core).len(), 2);
+    s.reply(404, json!({ "error": "Not found" }));
     assert!(!core.restore_task(A.into()).unwrap(), "only once");
+    s.take();
 
     // Deleting a task that is already gone counts as deleted.
     s.reply(404, json!({ "error": "Task not found" }));
     core.delete_task(A.into()).unwrap();
     // A refusal puts the stored task back.
-    s.reply(200, task(A, "Call Bo", "open", None))
-        .reply(200, task(B, "Sub", "open", Some(A)))
-        .reply(200, task(B, "Sub", "done", Some(A)));
+    s.reply(200, json!({ "movedTo": "" }));
     assert!(core.restore_task(A.into()).unwrap());
     s.reply(
         403,
@@ -420,9 +432,9 @@ fn page_tasks_answers_at_once_and_writes_in_order_behind() {
         (Some(id.as_str()), Some("p1"))
     );
 
-    // Deleted, then brought back by undo: same id, same title.
-    s.reply(200, json!({ "ok": true }))
-        .reply(200, task(&id, "Plan", "open", None));
+    // Deleted, then brought back by undo: from Trash, the line already back in the note.
+    s.reply(200, json!({ "ok": true, "trashId": id }))
+        .reply(200, json!({ "movedTo": "" }));
     cb.delete(id.clone());
     assert_eq!(cb.title(id.clone()), None);
     assert!(cb.restore(id.clone()));
@@ -432,9 +444,14 @@ fn page_tasks_answers_at_once_and_writes_in_order_behind() {
     wait_for("delete and restore", || {
         s.done() && core.cached_task(id.clone()).is_some()
     });
+    let last_body = s.bodies().last().cloned().flatten();
     let calls = s.take();
     assert_eq!(calls[calls.len() - 2], format!("DELETE /api/tasks/{id}"));
-    assert_eq!(calls[calls.len() - 1], "POST /api/workspaces/w1/tasks");
+    assert_eq!(
+        calls[calls.len() - 1],
+        format!("POST /api/trash/task/{id}/restore")
+    );
+    assert_eq!(last_body, Some(json!({ "placeLine": false })));
     assert_eq!(core.task_error(), None);
 
     // A refused write is noted on the Core.

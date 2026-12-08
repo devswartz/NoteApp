@@ -522,22 +522,38 @@ struct TaskBlocksView: View {
     @Environment(SessionModel.self) private var session
     @Environment(Shell.self) private var shell
     @FocusState private var focusedRow: String?
+    /// Parents whose subtasks are shown under them (collapsed by default).
+    @State private var openSubs: Set<String> = []
+
+    /// Task model: an undated subtask whose parent is in the list shows only under its parent; a dated one also has its own
+    /// row in its group, with a "↳ Parent" link (docs/design/task-model.md §2).
+    private func visible(_ g: TaskBlock, _ shown: Set<String>) -> [CoreTask] {
+        g.tasks.filter { t in !(t.dueDate == nil && (t.parentId.map { shown.contains($0) } ?? false)) }
+    }
 
     var body: some View {
         let p = palette
+        let shown = Set(blocks.flatMap { $0.tasks.map(\.id) })
         VStack(alignment: .leading, spacing: 22) {
             ForEach(Array(blocks.enumerated()), id: \.offset) { _, g in
+                let rows = visible(g, shown)
                 VStack(alignment: .leading, spacing: 0) {
                     if !g.title.isEmpty {
                         HStack(spacing: 8) {
                             Text(g.title).font(.web(13.5, 650)).foregroundStyle(g.overdue ? p.danger.color : p.text.color)
-                            Text("\(g.tasks.count)").font(.web(12, 500)).foregroundStyle(p.textMuted.color)
+                            Text("\(rows.count)").font(.web(12, 500)).foregroundStyle(p.textMuted.color)
                         }
                         .padding(.top, 8).padding(.bottom, 6)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .overlay(alignment: .bottom) { Rectangle().fill(p.border.color).frame(height: 1) }
                     }
-                    ForEach(g.tasks, id: \.id) { t in TaskRowView(task: t) }
+                    ForEach(rows, id: \.id) { t in
+                        TaskRowView(task: t)
+                        if let pid = t.parentId, let parent = session.shownTasks.first(where: { $0.id == pid }) {
+                            parentLink(parent, p)
+                        }
+                        subtasks(of: t, p)
+                    }
                     if g.canAdd {
                         Button { shell.openQuickAdd(session, due: g.dueDate) } label: {
                             HStack(spacing: 8) {
@@ -552,9 +568,48 @@ struct TaskBlocksView: View {
                 }
             }
         }
-        .environment(\.taskRowNav, TaskRowNav(ids: blocks.flatMap { $0.tasks.map(\.id) }, focus: $focusedRow))
+        .environment(\.taskRowNav, TaskRowNav(ids: blocks.flatMap { visible($0, shown).map(\.id) }, focus: $focusedRow))
         .onAppear { shell.registerPrintable(blocks) }
         .onChange(of: blocks.map { $0.key + $0.tasks.map(\.id).joined() }) { shell.registerPrintable(blocks) }
+    }
+}
+
+extension TaskBlocksView {
+    /// "↳ Parent task" under a subtask's own row: opens the parent.
+    func parentLink(_ parent: CoreTask, _ p: Palette) -> some View {
+        Button { shell.openTask(parent.id) } label: {
+            HStack(spacing: 4) {
+                Icon("corner-down-right", 12, p.textMuted.color)
+                Text(parent.title.isEmpty ? "Untitled task" : parent.title).font(.web(12)).foregroundStyle(p.textMuted.color).lineLimit(1)
+            }
+            .padding(.leading, 34).padding(.bottom, 6)
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel("Subtask of \(parent.title)")
+    }
+
+    /// A parent's open subtasks: "▸ 3 subtasks", and their rows (with their date chips) when opened.
+    @ViewBuilder
+    func subtasks(of t: CoreTask, _ p: Palette) -> some View {
+        let subs = session.shownTasks.filter { $0.parentId == t.id && !session.isDone($0) }
+        if !subs.isEmpty {
+            let open = openSubs.contains(t.id)
+            Button {
+                if open { openSubs.remove(t.id) } else { openSubs.insert(t.id) }
+            } label: {
+                HStack(spacing: 4) {
+                    Icon(open ? "chevron-down" : "chevron-right", 12, p.textMuted.color)
+                    Text("\(subs.count) subtask\(subs.count == 1 ? "" : "s")").font(.web(12, 500)).foregroundStyle(p.textMuted.color)
+                }
+                .padding(.leading, 34).padding(.vertical, 4)
+                .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            if open {
+                ForEach(subs, id: \.id) { s in TaskRowView(task: s).padding(.leading, 28) }
+            }
+        }
     }
 }
 

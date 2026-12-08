@@ -82,6 +82,8 @@ final class Shell {
         case savedViews
         /// The Notes ribbon's Import menu (From OneNote…, Markdown files…).
         case notesImport
+        /// A task line's ⋯ menu in a note (task id, page id): cut, copy, link, select, break free … (TaskModel.swift).
+        case taskLine(String, String)
     }
 
     var route: Route

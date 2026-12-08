@@ -102,6 +102,9 @@ fn task(id: &str, locked: bool) -> Task {
         created_at: "2026-11-01".into(),
         updated_at: "2026-11-02".into(),
         locked,
+        box_id: None,
+        has_notes: false,
+        copied_from: None,
     }
 }
 
@@ -869,4 +872,50 @@ fn workspace_extras_are_kept_and_go_with_their_workspace() {
     s.put_workspace_extras("w3", &Default::default()).unwrap();
     s.clear().unwrap();
     assert_eq!(s.workspace_extras("w3").unwrap(), None);
+}
+
+#[test]
+fn placement_ops_queue_round_trip_and_cancel() {
+    let s = Store::open_in_memory().unwrap();
+    let mv = TaskOp::Move {
+        ids: vec!["a".into(), "b".into()],
+        to: nv_api::PlaceTo {
+            page_id: Some("p9".into()),
+            ..Default::default()
+        },
+        attach: false,
+    };
+    let dup = TaskOp::Duplicate {
+        ids: vec!["a".into()],
+        subtasks: true,
+        to: None,
+        copies: vec![("a".into(), "la".into())],
+    };
+    let del = TaskOp::Batch {
+        ids: vec!["a".into()],
+        action: nv_api::BatchAction::Delete,
+        patch: None,
+        trash_ref: Some("trash-1".into()),
+    };
+    let restore = TaskOp::Restore {
+        trash_id: "trash-1".into(),
+        place_line: true,
+        tasks: vec![task("a", false)],
+    };
+    for op in [&mv, &dup, &del, &restore] {
+        s.queue_task_op("w1", "a", None, op).unwrap();
+    }
+    let ops = s.task_ops().unwrap();
+    assert_eq!(
+        ops.iter().map(|q| &q.op).collect::<Vec<_>>(),
+        [&mv, &dup, &del, &restore]
+    );
+    assert_eq!(mv.ids(), vec!["a", "b"]);
+    // The server's Trash id replaces the local one in the queued restore.
+    s.remap_id("trash-1", "a").unwrap();
+    let ops = s.task_ops().unwrap();
+    assert!(matches!(&ops[3].op, TaskOp::Restore { trash_id, .. } if trash_id == "a"));
+    assert!(s.cancel_task_op(ops[3].seq).unwrap());
+    assert!(!s.cancel_task_op(ops[3].seq).unwrap());
+    assert_eq!(s.task_ops().unwrap().len(), 3);
 }

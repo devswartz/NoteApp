@@ -24,6 +24,7 @@ pub mod schema;
 pub mod selection;
 pub mod suggest;
 pub mod table;
+pub mod task_model;
 pub mod tasks;
 
 pub use editor::{Editor, Focus};

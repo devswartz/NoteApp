@@ -33,6 +33,8 @@ struct PageCanvasView: UIViewRepresentable {
     var onTaskToggle: ((String) -> Void)?
     /// A tap on a task line's chip (flag, due date, assignee, checklist count, open): the task sheet.
     var onTaskChip: ((String, BoxTaskChip.Kind) -> Void)?
+    /// The ⋯ chip of a task line: its menu, at the chip (window coordinates).
+    var onTaskMenu: ((String, CGRect) -> Void)?
 
     func makeUIView(context: Context) -> PageScrollView {
         PageScrollView()
@@ -43,6 +45,7 @@ struct PageCanvasView: UIViewRepresentable {
         view.notify = notify
         view.onTaskToggle = onTaskToggle
         view.onTaskChip = onTaskChip
+        view.onTaskMenu = onTaskMenu
         BoxTextRenderer.phoneChips = stacked
         view.onIcon = onIcon
         view.onRename = onRename
@@ -123,6 +126,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     var notify: ((String) -> Void)?
     var onTaskToggle: ((String) -> Void)?
     var onTaskChip: ((String, BoxTaskChip.Kind) -> Void)?
+    var onTaskMenu: ((String, CGRect) -> Void)?
     private var geometry: BoxGeometryStore = LocalBoxGeometry()
     private var needsGeometry = true
     private var lastPage: PageSnapshot?
@@ -156,6 +160,9 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         surface.backgroundColor = .clear
         addSubview(surface)
         ink = InkController(scroll: self, surface: surface)
+        // The line menu and the note bulk bar reach the boxes through here (TaskModel.swift).
+        TaskLineHub.edit = { [weak self] id, work in self?.editTask(id, work) }
+        TaskLineHub.pageTaskIds = { [weak self] in self?.boxViews.values.sorted { $0.frame.minY < $1.frame.minY }.flatMap { $0.taskIds() } ?? [] }
         ink.notify = { [weak self] in self?.notify?($0) }
         ink.session.pasteImage = { [weak self] p in self?.pasteImageFromInk(at: p) }
         PageHistory.shared.notify = { [weak self] in self?.notify?($0) }
@@ -593,6 +600,11 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         if let onTaskToggle {
             for view in boxViews.values {
                 if let id = view.taskCircle(at: view.convert(p, from: surface)) {
+                    // Selection mode (a phone's "Select"): the circle picks the line instead of ticking it.
+                    if NoteTasks.shared.selecting, let page = MediaHub.shared.pageId {
+                        NoteTasks.shared.toggle(id, page: page)
+                        return
+                    }
                     onTaskToggle(id)
                     return
                 }
@@ -601,6 +613,10 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         // A chip on a task line: the row is one picture, so its buttons are found by where BoxRender drew them.
         for view in boxViews.values {
             if let chip = view.taskChip(at: view.convert(p, from: surface)) {
+                if chip.kind == .more {
+                    onTaskMenu?(chip.id, view.convert(chip.rect, to: nil))
+                    return
+                }
                 taskChipTapped(view, chip.id, chip.kind)
                 return
             }
@@ -648,6 +664,16 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     /// "Add checklist" puts an empty checklist at the top of the task's notes (the core's `addChecklist`), editing the box;
     /// the other chips open the task sheet (on their picker).
     private func taskChipTapped(_ box: BoxTextView, _ id: String, _ kind: BoxTaskChip.Kind) {
+        if kind == .addSubtask {
+            // A new empty subtask line at the end of the task's notes, its title focused (the web's ListTree button).
+            guard host != nil, onTaskToggle != nil else { return }
+            if BoxTextRenderer.collapsedTasks.contains(id) { BoxTextRenderer.toggleCollapsed(id) }
+            beginEditing(box, at: nil) { [weak box] in
+                guard let box else { return }
+                if box.taskCall({ $0.addSubtask(parentTaskId: id) }) == nil { box.rerender() }
+            }
+            return
+        }
         guard kind == .addChecklist else {
             onTaskChip?(id, kind)
             return
@@ -658,6 +684,17 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         beginEditing(box, at: nil) { [weak box] in
             guard let box else { return }
             if !box.command("addChecklist", "{\"id\":\"\(id)\"}") { box.rerender() }
+        }
+    }
+
+    // MARK: Task lines (TaskModel.swift)
+
+    /// Run `work` on the session of the box holding task `id`, editing that box.
+    private func editTask(_ id: String, _ work: @escaping (EditorSession) -> Void) {
+        guard host != nil, let box = boxViews.values.first(where: { $0.taskIds().contains(id) }) else { return }
+        beginEditing(box, at: nil) { [weak box] in
+            guard let box else { return }
+            _ = box.taskCall { work($0) }
         }
     }
 

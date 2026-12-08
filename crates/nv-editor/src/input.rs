@@ -157,6 +157,7 @@ fn atom_label(n: &Node) -> String {
     match n.kind.as_str() {
         "mention" => first(&["label"]),
         "pageLink" => first(&["title", "pageId"]),
+        "taskLink" => first(&["taskId"]),
         "image" => first(&["alt"]),
         _ => None,
     }
