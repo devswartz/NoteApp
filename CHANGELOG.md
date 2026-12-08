@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.53
+
+### Changed
+- **Postgres groundwork, part 5.** Notebooks, sections, the sidebar tree, new-workspace onboarding content and the staging demo seed go through the new data layer (still the same SQLite database). Nothing changes for users. No database migration.
+
 ## v1.5.51
 
 ### Changed

@@ -8,7 +8,9 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import crypto from 'node:crypto';
-import { db, newId, now } from './db.ts';
+import { newId, now } from './db.ts';
+import { first, run } from './platform/db/index.ts';
+import type { Db } from './data/db.ts';
 import { seedPageDoc } from './collab.ts';
 import { createTask } from './tasks.ts';
 import { FILES_DIR } from './config.ts';
@@ -74,35 +76,35 @@ const table = (rows: string[][]) => el('table', {}, rows.map((r, i) => el('table
 
 // ───────── Tree, files and versions ─────────
 
-function notebook(ws: string, userId: string, name: string, color: string, position: number, visibility: 'shared' | 'private' = 'shared') {
+async function notebook(db: Db, ws: string, userId: string, name: string, color: string, position: number, visibility: 'shared' | 'private' = 'shared') {
   const id = newId();
-  db.prepare(
-    'INSERT INTO notebooks (id, workspace_id, name, color, visibility, created_by, position, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
-  ).run(id, ws, name, color, visibility, userId, position, now());
+  await run(db, 'INSERT INTO notebooks (id, workspace_id, name, color, visibility, created_by, position, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)', [
+    id, ws, name, color, visibility, userId, position, now(),
+  ]);
   return id;
 }
-function section(notebookId: string, name: string, color: string, position: number) {
+async function section(db: Db, notebookId: string, name: string, color: string, position: number) {
   const id = newId();
-  db.prepare('INSERT INTO sections (id, notebook_id, name, color, position, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
-    id, notebookId, name, color, position, now(),
-  );
+  await run(db, 'INSERT INTO sections (id, notebook_id, name, color, position, created_at) VALUES (?, ?, ?, ?, ?, ?)', [id, notebookId, name, color, position, now()]);
   return id;
 }
-function page(sectionId: string, userId: string, title: string, icon: string | null, position: number) {
+async function page(db: Db, sectionId: string, userId: string, title: string, icon: string | null, position: number) {
   const id = newId();
   const ts = now();
-  db.prepare(
-    'INSERT INTO pages (id, section_id, title, icon, position, created_by, created_at, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-  ).run(id, sectionId, title, icon, position, userId, ts, ts, userId);
-  db.prepare('INSERT INTO pages_fts (page_id, title, text) VALUES (?, ?, ?)').run(id, title, '');
+  await run(db, 'INSERT INTO pages (id, section_id, title, icon, position, created_by, created_at, updated_at, updated_by) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', [
+    id, sectionId, title, icon, position, userId, ts, ts, userId,
+  ]);
+  // pg: FTS5 table (domain 5 / plan §10).
+  await run(db, 'INSERT INTO pages_fts (page_id, title, text) VALUES (?, ?, ?)', [id, title, '']);
   return id;
 }
 function fill(pageId: string, blocks: Block[]) {
+  // sync-in-tx: collab.ts seedPageDoc (domain 5) is not ported yet; it runs inside the seed transaction.
   seedPageDoc(pageId, (frag) => frag.insert(0, blocks));
 }
 
 /** A simple bar-chart PNG (no image library needed), stored like an upload. */
-function chartPng(ws: string, pageId: string, userId: string) {
+function chartPng(db: Db, ws: string, pageId: string, userId: string) {
   const w = 480;
   const hgt = 240;
   const bars = [0.35, 0.55, 0.7, 0.9];
@@ -154,62 +156,63 @@ function chartPng(ws: string, pageId: string, userId: string) {
     chunk('IDAT', zlib.deflateSync(raw)),
     chunk('IEND', Buffer.alloc(0)),
   ]);
-  return storeFile(ws, pageId, userId, 'quarterly-signups.png', 'image/png', '.png', png);
+  return storeFile(db, ws, pageId, userId, 'quarterly-signups.png', 'image/png', '.png', png);
 }
 
-function storeFile(ws: string, pageId: string, userId: string, name: string, mime: string, ext: string, bytes: Buffer) {
+async function storeFile(db: Db, ws: string, pageId: string, userId: string, name: string, mime: string, ext: string, bytes: Buffer) {
   const id = crypto.randomBytes(16).toString('hex');
   fs.mkdirSync(FILES_DIR, { recursive: true });
   fs.writeFileSync(path.join(FILES_DIR, id + ext), bytes);
-  db.prepare('INSERT INTO files (id, workspace_id, page_id, name, ext, mime, size, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
+  await run(db, 'INSERT INTO files (id, workspace_id, page_id, name, ext, mime, size, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)', [
     id, ws, pageId, name, ext, mime, bytes.length, userId, now(),
-  );
+  ]);
   return { url: `/uploads/${id}${ext}`, name, size: bytes.length, mime };
 }
 
 /** Record the page's current content as a past version (for the version history demo). */
-function snapshotAs(pageId: string, authorId: string, minutesAgo: number) {
-  const row = db.prepare('SELECT ydoc, title FROM pages WHERE id = ?').get(pageId) as { ydoc: Buffer; title: string };
+async function snapshotAs(db: Db, pageId: string, authorId: string, minutesAgo: number) {
+  const row = (await first<{ ydoc: Buffer; title: string }>(db, 'SELECT ydoc, title FROM pages WHERE id = ?', [pageId]))!;
   const at = new Date(Date.now() - minutesAgo * 60_000).toISOString();
-  db.prepare(
-    "INSERT INTO page_versions (id, page_id, ydoc, title, author_id, reason, page_updated_at, created_at) VALUES (?, ?, ?, ?, ?, 'auto', ?, ?)",
-  ).run(newId(), pageId, row.ydoc, row.title, authorId, at, at);
+  await run(db, "INSERT INTO page_versions (id, page_id, ydoc, title, author_id, reason, page_updated_at, created_at) VALUES (?, ?, ?, ?, ?, 'auto', ?, ?)", [
+    newId(), pageId, row.ydoc, row.title, authorId, at, at,
+  ]);
 }
 
-function commentThread(ws: string, pageId: string, threadId: string, quoteText: string, messages: [string, string, number][]) {
+async function commentThread(db: Db, ws: string, pageId: string, threadId: string, quoteText: string, messages: [string, string, number][]) {
   const first = messages[0];
   const created = new Date(Date.now() - first[2] * 60_000).toISOString();
-  db.prepare('INSERT INTO comment_threads (id, workspace_id, page_id, quote, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
+  await run(db, 'INSERT INTO comment_threads (id, workspace_id, page_id, quote, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)', [
     threadId, ws, pageId, quoteText, first[0], created,
-  );
+  ]);
   for (const [author, body, minutesAgo] of messages) {
-    db.prepare('INSERT INTO comments (id, thread_id, author_id, body, created_at) VALUES (?, ?, ?, ?, ?)').run(
+    await run(db, 'INSERT INTO comments (id, thread_id, author_id, body, created_at) VALUES (?, ?, ?, ?, ?)', [
       newId(), threadId, author, body, new Date(Date.now() - minutesAgo * 60_000).toISOString(),
-    );
+    ]);
   }
 }
 
 // ───────── The showcase ─────────
 
-export function seedDemoContent(team: string, demo: string, sam: string) {
+/** Call inside the seed transaction. createTask (domain 6) and the page fills (domain 5) still run synchronously in it. */
+export async function seedDemoContent(db: Db, team: string, demo: string, sam: string) {
   const t = today();
   const fmt = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
 
-  const product = notebook(team, demo, 'Product', '#6366f1', 10);
-  const roadmapSec = section(product, 'Roadmap', '#6366f1', 1);
-  const meetingsSec = section(product, 'Meetings', '#0ea5e9', 2);
-  const engineering = notebook(team, demo, 'Engineering', '#10b981', 11);
-  const specsSec = section(engineering, 'Specs', '#10b981', 1);
-  const marketing = notebook(team, demo, 'Marketing', '#f59e0b', 12);
-  const launchSec = section(marketing, 'Launch', '#f59e0b', 1);
-  const personal = notebook(team, demo, 'Personal (private)', '#8b5cf6', 13, 'private');
-  const personalSec = section(personal, 'Ideas', '#8b5cf6', 1);
+  const product = await notebook(db, team, demo, 'Product', '#6366f1', 10);
+  const roadmapSec = await section(db, product, 'Roadmap', '#6366f1', 1);
+  const meetingsSec = await section(db, product, 'Meetings', '#0ea5e9', 2);
+  const engineering = await notebook(db, team, demo, 'Engineering', '#10b981', 11);
+  const specsSec = await section(db, engineering, 'Specs', '#10b981', 1);
+  const marketing = await notebook(db, team, demo, 'Marketing', '#f59e0b', 12);
+  const launchSec = await section(db, marketing, 'Launch', '#f59e0b', 1);
+  const personal = await notebook(db, team, demo, 'Personal (private)', '#8b5cf6', 13, 'private');
+  const personalSec = await section(db, personal, 'Ideas', '#8b5cf6', 1);
 
-  const roadmap = page(roadmapSec, demo, 'Q4 roadmap', '🗺️', 1);
-  const meeting = page(meetingsSec, demo, `Weekly sync · ${fmt(t)}`, '🤝', 1);
-  const spec = page(specsSec, sam, 'Search architecture', '💻', 1);
-  const launch = page(launchSec, demo, 'Launch plan', '🚀', 1);
-  const ideas = page(personalSec, demo, 'Private ideas', '🔒', 1);
+  const roadmap = await page(db, roadmapSec, demo, 'Q4 roadmap', '🗺️', 1);
+  const meeting = await page(db, meetingsSec, demo, `Weekly sync · ${fmt(t)}`, '🤝', 1);
+  const spec = await page(db, specsSec, sam, 'Search architecture', '💻', 1);
+  const launch = await page(db, launchSec, demo, 'Launch plan', '🚀', 1);
+  const ideas = await page(db, personalSec, demo, 'Private ideas', '🔒', 1);
 
   // Tasks embedded in the meeting notes: assigned, due, priority, recurring, and a task with subtasks.
   const notes = createTask(demo, team, { title: 'Send the meeting notes to the team', pageId: meeting, assigneeId: demo, dueDate: t, priority: 2 });
@@ -253,7 +256,7 @@ export function seedDemoContent(team: string, demo: string, sam: string) {
     numbered(['Roadmap check-in'], ['Launch pricing'], ['Search performance']),
   ];
   fill(meeting, draft);
-  snapshotAs(meeting, demo, 95); // an earlier version: just the agenda
+  await snapshotAs(db, meeting, demo, 95); // an earlier version: just the agenda
   fill(meeting, [
     ...[
       p(bold('Date: '), fmt(t)),
@@ -273,15 +276,15 @@ export function seedDemoContent(team: string, demo: string, sam: string) {
     taskRef(standup.id),
     callout('✅', p('Action items are real tasks: they show up on everyone’s dashboard, and ', bold('Finalise launch pricing'), ' has subtasks.')),
   ]);
-  snapshotAs(meeting, sam, 30); // a second version, after the notes were added
-  commentThread(team, meeting, thread, 'Search feels slow on very long pages', [
+  await snapshotAs(db, meeting, sam, 30); // a second version, after the notes were added
+  await commentThread(db, team, meeting, thread, 'Search feels slow on very long pages', [
     [sam, 'Is this with code blocks? I saw it on the long spec page.', 40],
     [demo, 'Yes, mostly the spec. I linked it from the roadmap.', 35],
   ]);
 
   // Spec: code, image, file card, quote.
-  const chart = chartPng(team, spec, sam);
-  const notesFile = storeFile(
+  const chart = await chartPng(db, team, spec, sam);
+  const notesFile = await storeFile(db, 
     team,
     spec,
     sam,

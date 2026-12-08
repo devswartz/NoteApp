@@ -174,22 +174,28 @@ real ordering constraints.
 
 ## Domains
 
-| # | Domain | Status | PR | Release | Notes |
-|---|---|---|---|---|---|
-| 1 | Foundation (Kysely, dialect, guards), health | Shipped | #246 | v1.5.46 | `GET /api/health` uses the repository (a system scope since domain 2) |
-| 2 | Users, auth, sessions, email verification | Shipped | #249 | v1.5.48 | `server/auth.ts`, `routes/auth.ts`, `verification.ts` behind `data/{users,sessions,verification}`; small pieces of `data/{workspaces,locks,oauth}`. Both sockets hold messages during the async user lookup. Adds the ADR-068 scopes |
-| 3a | Raw SQL helpers, async access twins, teams/tags/task views | In review | | | `server/platform/db/raw.ts`, `server/data/access/`, `server/data/teams/`, `routes/teams.ts` |
-| 3b | Workspaces, members, invites, access requests, grants, page shares | In review | | | `routes/workspaces.ts`, `routes/accessRequests.ts`, the grants API in `routes/unified.ts`, invites and page shares in `workspaces.ts`, behind `data/{workspaces,grants,accessRequests}`. `grants.ts` keeps sync `grantsOf`/`putGrant`/`shareWithWorkspace`/`makePrivate` for tests and `routes/tree.ts` |
-| 4 | Tree: notebooks, sections, page metadata, seed | Not started | | | |
-| 5 | Pages / collab storage, search | Not started | | | |
-| 6 | Tasks, placement, task trash | Not started | | | |
-| 7 | Trash, versions | Not started | | | |
-| 8 | Feed | Not started | | | |
-| 9 | Flow | Not started | | | |
-| 10 | Uploads metadata | Not started | | | |
-| 11 | Reminders | Not started | | | |
-| 12 | OAuth | Not started | | | |
-| 13 | Misc (locks, shares, templates, comments, notifications, activity, export, accounts, MCP, OneNote) | Not started | | | |
+Owner: who is porting it (the worker's casa id); claim a row before starting so nobody duplicates work.
+
+| # | Domain | Owner | Status | PR | Release | Notes |
+|---|---|---|---|---|---|---|
+| 1 | Foundation (Kysely, dialect, guards), health | 403aa97b | Shipped | #246 | v1.5.46 | `GET /api/health` uses the repository (a system scope since domain 2) |
+| 2 | Users, auth, sessions, email verification | 403aa97b | Shipped | #249 | v1.5.48 | `server/auth.ts`, `routes/auth.ts`, `verification.ts` behind `data/{users,sessions,verification}`; small pieces of `data/{workspaces,locks,oauth}`. Both sockets hold messages during the async user lookup. Adds the ADR-068 scopes |
+| 3a | Raw SQL helpers, async access twins, teams/tags/task views | 403aa97b | Shipped | #250 | v1.5.50 | `server/platform/db/raw.ts`, `server/data/access/`, `server/data/teams/`, `routes/teams.ts` |
+| 3b | Workspaces, members, invites, access requests, grants, page shares | 403aa97b | In review | #252 | v1.5.51 | `routes/workspaces.ts`, `routes/accessRequests.ts`, the grants API in `routes/unified.ts`, invites and page shares in `workspaces.ts`, behind `data/{workspaces,grants,accessRequests}`. `grants.ts` keeps sync `grantsOf`/`putGrant` for tests |
+| 4 | Tree: notebooks, sections, page metadata, `/tree`, seed, demo | 403aa97b | In review | | | `routes/tree.ts`, `GET /tree` and the `?workspace=` filter in `routes/unified.ts`, `seed.ts`, `demo.ts`, `demoContent.ts`, `createWorkspace`, behind `data/tree`. Sync copies kept in `tree.ts` (`nextPos`, `positionAt`, `sectionSubtree`, `sectionPathNames`, `nextSectionPos`, `copyPage`, `detachPagesTasks`) and `accountTree.ts` (feed) for unported callers |
+| 5 | Pages / collab storage, search, links, public pages, versions | – | Not started | | | |
+| 6 | Tasks, placement, task notes, task trash | 403aa97b (next) | Not started | | | |
+| 7 | Trash | 403aa97b (after 4, 5, 6) | Not started | | | |
+| 8 | Feed | – | Not started | | | |
+| 9 | Flow | – | Not started | | | |
+| 10 | Uploads metadata | – | Not started | | | |
+| 11 | Reminders, notifications | – | Not started | | | |
+| 12 | OAuth | – | Not started | | | |
+| 13a | Locks | – | Not started | | | |
+| 13b | Templates | – | Not started | | | |
+| 13c | Comments, activity | – | Not started | | | |
+| 13d | Export, user export, account deletion | – | Not started | | | Last |
+| 13e | MCP tools, OneNote import, admin, data migrations, events | – | Not started | | | After 4–6 |
 
 ## For the Postgres phase
 
@@ -201,9 +207,13 @@ Things found while porting that the Postgres lane must handle. Each names the re
 - `users.unverifiedBefore` breaks ties on `rowid` (insertion order). Postgres: order by id (UUIDv7) or `created_at` only.
 - `workspaces.addMemberIfAbsent` uses `ON CONFLICT DO NOTHING` where the old SQL had `INSERT OR IGNORE`. Same result
   for duplicates; a CHECK failure on `role` would now throw instead of being skipped (roles come from validated invites).
-- `sync-in-tx` calls still to port before the flip: `/auth/register` and `POST /workspaces` → `workspaces.createWorkspace`
-  (and the seed content, domain 4); `DELETE /workspaces/:id` → `templates.templateFilePaths` (13b);
-  `POST /notebooks/:id/take-over` → `locks.lockersIn` (13a).
+- `sync-in-tx` calls still to port before the flip: `DELETE /workspaces/:id` → `templates.templateFilePaths` (13b);
+  `POST /notebooks/:id/take-over` → `locks.lockersIn` (13a); `seed.seedWorkspace`, `demo.seedDemoIfEmpty`,
+  `demoContent` → `tasks.createTask` (6) and `collab.seedPageDoc` (5); section moves → `locks.lockersInSections`,
+  `assertLockedMayMoveTo` (13a).
+- SQLite-only SQL kept in raw queries: `json_each(@ws)` / `json_each(@ids)` in `tree.treeNotebooks/Sections/Pages`,
+  `trashedPagesIn` (Postgres: `= ANY($1)`), `WITH RECURSIVE` in `tree.sectionSubtree/sectionHeight` (portable),
+  `pages_fts` inserts in `demoContent` (FTS, plan §10).
 - `COLLATE NOCASE` in queries: `workspaces.membersOf`, `routes/workspaces` team view, `teams.listTags` (and `tags.name` is a
   NOCASE column: `teams.tagByName`, `tagNameTaken`). Postgres: `lower()` ordering / `citext`.
 - `teams.replaceTeamMembers`, `grants.setLegacyShares`, `grants.applyInviteGrants`, `workspaces.acceptPendingPageInvites`
@@ -215,6 +225,10 @@ Things found while porting that the Postgres lane must handle. Each names the re
   `LOWER(email) NOT IN (NULL)` for an empty list, which is never true. The port keeps this exactly
   (`users.unverifiedBefore` returns nothing for an empty list). Fixing it is a separate, deliberate change: it would
   start deleting week-old unconfirmed accounts in production.
+- Domain 4: notebook and section creation, notebook and section moves (position + update) are one transaction each
+  (one uninterrupted run before). `PATCH /sections/:id` still saves name and colour one by one before the move, and
+  copying a section is still not one transaction (each page copy is its own), as before. `createWorkspace` and the
+  seed are async and run in the caller's transaction. `index.ts` awaits the demo seed (top-level await).
 - Domain 3: check-then-write runs that were one synchronous run are one transaction each (tag by name, team/view
   caps and positions, last-owner checks on role change and removal, page-share cap, take-over). Publishing after a
   page share now happens after its transaction commits (it used to happen inside the same synchronous run).
