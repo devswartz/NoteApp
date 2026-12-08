@@ -1,0 +1,477 @@
+//! Sign-in with the Universal Core: OIDC authorization code + PKCE as a public native client
+//! (docs/design/core-auth-migration.md §6, on the server branch `feat/core-auth`).
+//!
+//! The server advertises the core in `GET /api/auth/config` (`oidc: { name, issuer, clientId, scopes }`);
+//! without it the apps show only the password form, as today. The flow:
+//!
+//! 1. `oidc_begin(redirect_uri)`: discovery at the issuer, a fresh PKCE verifier (S256), `state` and
+//!    `nonce`; answers the authorize URL. The app opens it in the system browser
+//!    (ASWebAuthenticationSession, WebAuthenticationBroker or a loopback listener, Custom Tabs).
+//! 2. `oidc_complete(callback_url)`: the app hands back the URL the browser was sent to. The state must
+//!    match (single use), `iss` (when present) must be the issuer; the code is exchanged at the core's
+//!    token endpoint (no secret), and the account is linked on our server (`POST /api/auth/oidc/link` with
+//!    the access token and the ID token, which the server validates against the core's keys).
+//! 3. From then on the core's access token (15 min) is the bearer for our API and sockets, and its
+//!    refresh token (60 d sliding, 90 d absolute; `offline_access`) refreshes at the core.
+//!
+//! Tokens are stored like today: the app keeps `Client::session_refresh_token()` in the keychain. For a
+//! core sign-in that string is `oidc1.<core refresh token>`, so `restore` and refreshes know where to go
+//! and no app storage changes.
+
+use std::collections::HashMap;
+use std::time::Duration;
+
+use ring::digest;
+use ring::rand::{SecureRandom, SystemRandom};
+use serde::Deserialize;
+use serde_json::{json, Value};
+
+use crate::{encode_component, ApiError, AuthSession, Client, Request, Response, User};
+
+/// Marks a stored refresh token as the core's (see the module docs).
+pub const OIDC_PREFIX: &str = "oidc1.";
+
+/// What the server says about signing in (`GET /api/auth/config`).
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AuthConfig {
+    #[serde(default)]
+    pub signup_open: bool,
+    /// The Universal Core, when the server offers it.
+    #[serde(default)]
+    pub oidc: Option<OidcInfo>,
+    /// False when passwords are off (AUTH_MODE=oidc); absent from servers without the core.
+    #[serde(default)]
+    pub local_passwords: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct OidcInfo {
+    /// For the button: "Sign in with <name>".
+    pub name: String,
+    pub issuer: String,
+    /// The native apps' public client id (none: the server isn't set up for native sign-in).
+    #[serde(default)]
+    pub client_id: Option<String>,
+    #[serde(default = "default_scopes")]
+    pub scopes: String,
+}
+
+fn default_scopes() -> String {
+    "openid email profile offline_access".into()
+}
+
+impl AuthConfig {
+    /// Whether the app should show "Sign in with …".
+    pub fn native_oidc(&self) -> Option<&OidcInfo> {
+        self.oidc.as_ref().filter(|o| o.client_id.is_some())
+    }
+}
+
+/// Step 1's answer: open `authorize_url` in the system browser.
+#[derive(Debug, Clone, PartialEq)]
+pub struct OidcStart {
+    pub authorize_url: String,
+    pub state: String,
+}
+
+#[derive(Debug, Clone, Deserialize)]
+struct Discovery {
+    issuer: String,
+    authorization_endpoint: String,
+    token_endpoint: String,
+    #[serde(default)]
+    revocation_endpoint: Option<String>,
+}
+
+/// Where the core is, once known (sign-in, or the first refresh after a restore).
+#[derive(Debug, Clone)]
+pub(crate) struct Endpoints {
+    issuer: String,
+    client_id: String,
+    token_endpoint: String,
+    revocation_endpoint: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+struct Pending {
+    state: String,
+    verifier: String,
+    redirect_uri: String,
+    endpoints: Endpoints,
+}
+
+#[derive(Default)]
+pub(crate) struct OidcState {
+    pending: std::sync::Mutex<Option<Pending>>,
+    endpoints: std::sync::Mutex<Option<Endpoints>>,
+}
+
+#[derive(Deserialize)]
+struct TokenSet {
+    access_token: String,
+    #[serde(default)]
+    expires_in: Option<u64>,
+    #[serde(default)]
+    refresh_token: Option<String>,
+    #[serde(default)]
+    id_token: Option<String>,
+}
+
+const CORE_TIMEOUT: Duration = Duration::from_secs(15);
+
+fn random_b64(bytes: usize) -> Result<String, ApiError> {
+    let mut buf = vec![0u8; bytes];
+    SystemRandom::new()
+        .fill(&mut buf)
+        .map_err(|_| ApiError::Decode("no randomness".into()))?;
+    Ok(b64url(&buf))
+}
+
+fn b64url(b: &[u8]) -> String {
+    use base64::Engine;
+    base64::engine::general_purpose::URL_SAFE_NO_PAD.encode(b)
+}
+
+/// RFC 7636 S256: BASE64URL(SHA256(verifier)).
+pub fn pkce_challenge(verifier: &str) -> String {
+    b64url(digest::digest(&digest::SHA256, verifier.as_bytes()).as_ref())
+}
+
+fn percent_decode(s: &str) -> String {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        let hex = (b[i] == b'%' && i + 2 < b.len())
+            .then(|| {
+                std::str::from_utf8(&b[i + 1..i + 3])
+                    .ok()
+                    .and_then(|h| u8::from_str_radix(h, 16).ok())
+            })
+            .flatten();
+        match (b[i], hex) {
+            (b'%', Some(v)) => {
+                out.push(v);
+                i += 3;
+            }
+            (b'+', _) => {
+                out.push(b' ');
+                i += 1;
+            }
+            (c, _) => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// The query parameters of a callback URL (first value of each).
+pub fn callback_params(url: &str) -> HashMap<String, String> {
+    let q = url.split_once('?').map(|(_, q)| q).unwrap_or("");
+    let q = q.split('#').next().unwrap_or("");
+    let mut m = HashMap::new();
+    for pair in q.split('&').filter(|p| !p.is_empty()) {
+        let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
+        m.entry(percent_decode(k))
+            .or_insert_with(|| percent_decode(v));
+    }
+    m
+}
+
+fn form(pairs: &[(&str, &str)]) -> String {
+    pairs
+        .iter()
+        .map(|(k, v)| format!("{}={}", encode_component(k), encode_component(v)))
+        .collect::<Vec<_>>()
+        .join("&")
+}
+
+fn http_error(status: u16, message: &str, code: Option<&str>) -> ApiError {
+    ApiError::Http {
+        status,
+        message: message.to_string(),
+        code: code.map(String::from),
+        request_id: None,
+    }
+}
+
+impl Client {
+    /// `GET /api/auth/config`: whether to show "Sign in with …" (and the password form).
+    pub fn auth_config(&self) -> Result<AuthConfig, ApiError> {
+        Self::decode(self.send("GET", "/auth/config", None, None)?)
+    }
+
+    fn core_get(&self, url: &str) -> Result<Response, ApiError> {
+        let req = Request {
+            method: "GET",
+            url: url.to_string(),
+            bearer: None,
+            body: None,
+        };
+        self.transport
+            .send_within(&req, Some(CORE_TIMEOUT))
+            .map_err(ApiError::Network)
+    }
+
+    fn core_form(&self, url: &str, body: &str) -> Result<Response, ApiError> {
+        self.transport
+            .send_form(url, body)
+            .map_err(ApiError::Network)
+    }
+
+    fn discover(&self, info: &OidcInfo) -> Result<Endpoints, ApiError> {
+        let client_id = info.client_id.clone().ok_or_else(|| {
+            http_error(
+                404,
+                "This server doesn't offer organisation sign-in in the apps",
+                Some("oidc_unavailable"),
+            )
+        })?;
+        let url = format!(
+            "{}/.well-known/openid-configuration",
+            info.issuer.trim_end_matches('/')
+        );
+        let d: Discovery = Self::decode(self.core_get(&url)?)?;
+        if d.issuer != info.issuer {
+            return Err(ApiError::Decode(
+                "the sign-in provider's issuer doesn't match".into(),
+            ));
+        }
+        Ok(Endpoints {
+            issuer: d.issuer,
+            client_id,
+            token_endpoint: d.token_endpoint,
+            revocation_endpoint: d.revocation_endpoint,
+        })
+    }
+
+    /// Step 1: the URL to open in the system browser. `redirect_uri` is the app's registered one
+    /// (`com.devswartz.notivelo:/oauth/callback`, `notivelo://oauth/callback` or
+    /// `http://127.0.0.1:<port>/oauth/callback`). A new call replaces an unfinished sign-in.
+    pub fn oidc_begin(&self, redirect_uri: &str) -> Result<OidcStart, ApiError> {
+        let cfg = self.auth_config()?;
+        let info = cfg.native_oidc().cloned().ok_or_else(|| {
+            http_error(
+                404,
+                "This server doesn't offer organisation sign-in",
+                Some("oidc_unavailable"),
+            )
+        })?;
+        let url = format!(
+            "{}/.well-known/openid-configuration",
+            info.issuer.trim_end_matches('/')
+        );
+        let d: Discovery = Self::decode(self.core_get(&url)?)?;
+        if d.issuer != info.issuer {
+            return Err(ApiError::Decode(
+                "the sign-in provider's issuer doesn't match".into(),
+            ));
+        }
+        let endpoints = Endpoints {
+            issuer: d.issuer.clone(),
+            client_id: info.client_id.clone().unwrap_or_default(),
+            token_endpoint: d.token_endpoint.clone(),
+            revocation_endpoint: d.revocation_endpoint.clone(),
+        };
+        let verifier = random_b64(48)?;
+        let state = random_b64(24)?;
+        let nonce = random_b64(24)?;
+        let mut params = vec![
+            ("response_type", "code".to_string()),
+            ("client_id", endpoints.client_id.clone()),
+            ("redirect_uri", redirect_uri.to_string()),
+            ("scope", info.scopes.clone()),
+            ("state", state.clone()),
+            ("nonce", nonce),
+            ("code_challenge", pkce_challenge(&verifier)),
+            ("code_challenge_method", "S256".to_string()),
+        ];
+        // The core issues refresh tokens (offline_access) only with explicit consent.
+        if info
+            .scopes
+            .split_whitespace()
+            .any(|s| s == "offline_access")
+        {
+            params.push(("prompt", "consent".to_string()));
+        }
+        let query = params
+            .iter()
+            .map(|(k, v)| format!("{k}={}", encode_component(v)))
+            .collect::<Vec<_>>()
+            .join("&");
+        let sep = if d.authorization_endpoint.contains('?') {
+            '&'
+        } else {
+            '?'
+        };
+        *self.oidc.pending.lock().unwrap() = Some(Pending {
+            state: state.clone(),
+            verifier,
+            redirect_uri: redirect_uri.to_string(),
+            endpoints,
+        });
+        Ok(OidcStart {
+            authorize_url: format!("{}{sep}{query}", d.authorization_endpoint),
+            state,
+        })
+    }
+
+    /// Step 2: finish with the URL the browser came back to. Signs in (and links or creates the
+    /// account on our server). The pending sign-in is used up whatever happens.
+    pub fn oidc_complete(&self, callback_url: &str) -> Result<AuthSession, ApiError> {
+        let p = callback_params(callback_url);
+        let pending = self.oidc.pending.lock().unwrap().take().ok_or_else(|| {
+            http_error(
+                400,
+                "No sign-in is in progress. Start again.",
+                Some("oidc_no_pending"),
+            )
+        })?;
+        if p.get("state") != Some(&pending.state) {
+            return Err(http_error(
+                400,
+                "That sign-in didn't come from this app. Start again.",
+                Some("oidc_state"),
+            ));
+        }
+        if let Some(e) = p.get("error") {
+            let msg = if e == "access_denied" {
+                "Sign-in was cancelled."
+            } else {
+                "Sign-in didn't work. Try again."
+            };
+            return Err(http_error(401, msg, Some(e)));
+        }
+        if let Some(iss) = p.get("iss") {
+            if iss != &pending.endpoints.issuer {
+                return Err(http_error(
+                    400,
+                    "The sign-in answer came from the wrong provider.",
+                    Some("oidc_issuer"),
+                ));
+            }
+        }
+        let code = p.get("code").ok_or_else(|| {
+            http_error(400, "The sign-in answer had no code.", Some("oidc_no_code"))
+        })?;
+        let res = self.core_form(
+            &pending.endpoints.token_endpoint,
+            &form(&[
+                ("grant_type", "authorization_code"),
+                ("code", code),
+                ("redirect_uri", &pending.redirect_uri),
+                ("client_id", &pending.endpoints.client_id),
+                ("code_verifier", &pending.verifier),
+            ]),
+        )?;
+        let t = Self::token_answer(res)?;
+        let id_token = t
+            .id_token
+            .clone()
+            .ok_or_else(|| ApiError::Decode("the sign-in provider sent no ID token".into()))?;
+        // Link (or create) the account on our server; it checks the ID token against the core's keys.
+        let linked: Value = Self::decode(self.send(
+            "POST",
+            "/auth/oidc/link",
+            Some(t.access_token.clone()),
+            Some(&json!({ "idToken": id_token })),
+        )?)?;
+        let user: User = serde_json::from_value(linked["user"].clone())
+            .map_err(|e| ApiError::Decode(e.to_string()))?;
+        let refresh = t.refresh_token.clone().ok_or_else(|| {
+            ApiError::Decode("the sign-in provider sent no refresh token (offline_access)".into())
+        })?;
+        *self.oidc.endpoints.lock().unwrap() = Some(pending.endpoints);
+        let s = AuthSession {
+            access_token: t.access_token,
+            expires_in: t.expires_in.unwrap_or(900),
+            refresh_token: format!("{OIDC_PREFIX}{refresh}"),
+            user,
+        };
+        self.adopt(&s);
+        Ok(s)
+    }
+
+    fn token_answer(res: Response) -> Result<TokenSet, ApiError> {
+        if !(200..300).contains(&res.status) {
+            let data: Value = serde_json::from_str(&res.body).unwrap_or(Value::Null);
+            return Err(http_error(
+                res.status,
+                data["error_description"]
+                    .as_str()
+                    .unwrap_or("The sign-in provider refused the request"),
+                data["error"].as_str(),
+            ));
+        }
+        serde_json::from_str(&res.body).map_err(|e| ApiError::Decode(e.to_string()))
+    }
+
+    /// The core's endpoints: as of the sign-in, or found again (after a restore) through our server.
+    fn core_endpoints(&self) -> Result<Endpoints, ApiError> {
+        if let Some(e) = self.oidc.endpoints.lock().unwrap().clone() {
+            return Ok(e);
+        }
+        let cfg = self.auth_config()?;
+        // A server that stopped advertising the core still honours existing sign-ins; the issuer
+        // is needed to refresh, so without it the session can't continue.
+        let info = cfg.native_oidc().cloned().ok_or(ApiError::SignedOut)?;
+        let e = self.discover(&info)?;
+        *self.oidc.endpoints.lock().unwrap() = Some(e.clone());
+        Ok(e)
+    }
+
+    /// A refresh of a core session (`stored` is `oidc1.<token>`), with `refreshing` held.
+    pub(crate) fn oidc_refresh_locked(&self, stored: &str) -> Result<AuthSession, ApiError> {
+        let rt = &stored[OIDC_PREFIX.len()..];
+        let e = self.core_endpoints()?;
+        let res = self.core_form(
+            &e.token_endpoint,
+            &form(&[
+                ("grant_type", "refresh_token"),
+                ("refresh_token", rt),
+                ("client_id", &e.client_id),
+            ]),
+        )?;
+        if res.status == 400 || res.status == 401 {
+            // invalid_grant: revoked, expired (60 d idle / 90 d absolute) or replayed. Signed out.
+            self.forget_if_current(stored);
+            return Err(ApiError::SignedOut);
+        }
+        let t = Self::token_answer(res)?;
+        let refresh = t.refresh_token.clone().unwrap_or_else(|| rt.to_string());
+        let user = match self.user() {
+            Some(u) => u,
+            None => Self::decode(self.send("GET", "/me", Some(t.access_token.clone()), None)?)?,
+        };
+        let s = AuthSession {
+            access_token: t.access_token,
+            expires_in: t.expires_in.unwrap_or(900),
+            refresh_token: format!("{OIDC_PREFIX}{refresh}"),
+            user,
+        };
+        self.adopt(&s);
+        Ok(s)
+    }
+
+    /// Sign-out of a core session: revoke its refresh token at the core (best effort).
+    pub(crate) fn oidc_logout(&self, stored: &str) {
+        let rt = &stored[OIDC_PREFIX.len()..];
+        if let Ok(e) = self.core_endpoints() {
+            if let Some(url) = &e.revocation_endpoint {
+                let _ = self.core_form(
+                    url,
+                    &form(&[
+                        ("token", rt),
+                        ("token_type_hint", "refresh_token"),
+                        ("client_id", &e.client_id),
+                    ]),
+                );
+            }
+        }
+        *self.oidc.endpoints.lock().unwrap() = None;
+    }
+}

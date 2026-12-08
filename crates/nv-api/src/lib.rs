@@ -12,6 +12,7 @@ mod admin;
 mod files;
 mod inbox;
 mod locks;
+pub mod oidc;
 mod placement;
 mod saved_views;
 mod share;
@@ -32,6 +33,7 @@ use serde_json::{json, Value};
 
 pub use admin::*;
 pub use files::{sign_file_name, sign_upload_path, MAX_UPLOAD_BYTES};
+pub use oidc::{callback_params, pkce_challenge, AuthConfig, OidcInfo, OidcStart, OIDC_PREFIX};
 pub use placement::*;
 pub use types::*;
 pub use unified::*;
@@ -201,6 +203,12 @@ pub trait Transport: Send + Sync {
         Err("this transport cannot upload files".into())
     }
 
+    /// POST `application/x-www-form-urlencoded` to an absolute URL (the Universal Core's token and
+    /// revocation endpoints, `oidc.rs`). Err only when no response arrived.
+    fn send_form(&self, _url: &str, _form: &str) -> Result<Response, String> {
+        Err("this transport cannot post forms".into())
+    }
+
     /// GET bytes. Err only when no response arrived.
     fn download(&self, _req: &DownloadRequest) -> Result<BinaryResponse, String> {
         Err("this transport cannot download files".into())
@@ -311,6 +319,15 @@ impl Transport for UreqTransport {
             }
         };
         finish(res)
+    }
+
+    fn send_form(&self, url: &str, form: &str) -> Result<Response, String> {
+        finish(
+            within(self.agent.post(url), Some(REFRESH_TIMEOUT))
+                .header("Content-Type", "application/x-www-form-urlencoded")
+                .header("Accept", "application/json")
+                .send(form),
+        )
     }
 
     fn upload(&self, req: &UploadRequest<'_>) -> Result<Response, String> {
@@ -430,6 +447,8 @@ pub struct Client {
     on_rotated: Mutex<Option<OnRotated>>,
     /// The device says it has a network path (`set_reachable`). False: one short try per request.
     reachable: AtomicBool,
+    /// Universal Core sign-in in progress, and the core's endpoints (`oidc.rs`).
+    oidc: oidc::OidcState,
 }
 
 const RETRYABLE: [u16; 3] = [502, 503, 504];
@@ -453,6 +472,7 @@ impl Client {
             file_keys: Default::default(),
             on_rotated: Mutex::new(None),
             reachable: AtomicBool::new(true),
+            oidc: Default::default(),
         }
     }
 
@@ -643,6 +663,10 @@ impl Client {
         let Some(token) = self.tokens.lock().unwrap().refresh.clone() else {
             return Err(ApiError::SignedOut);
         };
+        // A Universal Core sign-in refreshes at the core (oidc.rs).
+        if token.starts_with(OIDC_PREFIX) {
+            return self.oidc_refresh_locked(&token);
+        }
         let res = self.send(
             "POST",
             "/auth/refresh",
@@ -650,19 +674,24 @@ impl Client {
             Some(&json!({ "refreshToken": token })),
         )?;
         if res.status == 401 {
-            let mut t = self.tokens.lock().unwrap();
-            if t.refresh.as_deref() == Some(&token) {
-                *t = Tokens {
-                    access: None,
-                    refresh: None,
-                    user: None,
-                };
-            }
+            self.forget_if_current(&token);
             return Err(ApiError::SignedOut);
         }
         let s: AuthSession = Self::decode(res)?;
         self.adopt(&s);
         Ok(s)
+    }
+
+    /// Drop the session if `token` is still its refresh token (another thread may have rotated it).
+    pub(crate) fn forget_if_current(&self, token: &str) {
+        let mut t = self.tokens.lock().unwrap();
+        if t.refresh.as_deref() == Some(token) {
+            *t = Tokens {
+                access: None,
+                refresh: None,
+                user: None,
+            };
+        }
     }
 
     /// Forget the session and revoke it on the server (best effort).
@@ -678,6 +707,10 @@ impl Client {
             r
         };
         *self.file_keys.lock().unwrap() = Default::default();
+        if let Some(r) = refresh.as_deref().filter(|r| r.starts_with(OIDC_PREFIX)) {
+            self.oidc_logout(r);
+            return;
+        }
         if let Some(r) = refresh {
             let _ = self.send(
                 "POST",
