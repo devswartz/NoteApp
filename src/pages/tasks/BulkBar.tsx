@@ -92,7 +92,7 @@ export function BulkBar() {
           <Scissors size={15} /> Cut
         </button>
       )}
-      <Dropdown buttonClass="btn-ghost btn-sm icon-btn bulk-more" trigger={<MoreHorizontal size={16} />} title="More actions" placement="top-start">
+      <Dropdown buttonClass={`btn-ghost btn-sm bulk-more ${isMobile ? "" : "icon-btn"}`} trigger={<><MoreHorizontal size={16} />{isMobile && "More"}</>} title="More actions" placement="top-start">
         {(close) => (
           <div className="menu" role="menu" aria-label="More actions">
             {isMobile && (

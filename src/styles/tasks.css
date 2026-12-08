@@ -391,4 +391,10 @@ button.cal-more:hover { color: var(--accent); }
 .chip-subtasks[aria-expanded='true'] { background: var(--bg-active, var(--bg-hover)); }
 @media (max-width: 760px) {
   .task-subrows { margin-left: 22px; }
+  /* Selection mode (tasks-page.md §6): the bar spans the screen above the tab bar, icon over a short label; the
+     add button steps aside while it shows. */
+  .bulk-bar { left: 8px; right: 8px; transform: none; max-width: none; justify-content: space-between; gap: 0; padding: 4px; overflow: visible; }
+  .bulk-bar .bulk-count { padding: 0 6px; font-size: 12px; }
+  .bulk-bar > .btn-sm, .bulk-bar > .bulk-more { flex: 1 1 0; flex-direction: column; gap: 2px; font-size: 11px; height: auto; padding: 6px 2px; min-width: 0; }
+  body:has(.bulk-bar) .fab { display: none; }
 }

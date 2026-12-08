@@ -157,16 +157,15 @@ function TasksRibbon({ wsId }: { wsId: string }) {
         {canEdit && (
           <RibbonButton
             label="Paste"
-            text="Paste"
             icon={<ClipboardPaste />}
             disabled={!canPaste && 'Cut or copy tasks first'}
             title="Paste (Ctrl+V): a cut task is taken off its page, a copy is a new task"
             onClick={pasteIntoList}
           />
         )}
-        {canEdit && <RibbonButton label="Cut" text="Cut" icon={<Scissors />} disabled={noTargets} title="Cut (Ctrl+X): paste to move" onClick={() => cutSelected(targets)} />}
-        <RibbonButton label="Copy" text="Copy" icon={<Copy />} disabled={noTargets} title="Copy (Ctrl+C): paste makes a copy" onClick={() => copySelected(targets)} />
-        <RibbonButton label="Copy link" text="Copy link" icon={<Link2 />} disabled={noTargets} title="Copy link (Ctrl+Shift+C): paste into a note as a link" onClick={() => copyLinks(targets)} />
+        {canEdit && <RibbonButton label="Cut" icon={<Scissors />} disabled={noTargets} title="Cut (Ctrl+X): paste to move" onClick={() => cutSelected(targets)} />}
+        <RibbonButton label="Copy" icon={<Copy />} disabled={noTargets} title="Copy (Ctrl+C): paste makes a copy" onClick={() => copySelected(targets)} />
+        <RibbonButton label="Copy link" icon={<Link2 />} disabled={noTargets} title="Copy link (Ctrl+Shift+C): paste into a note as a link" onClick={() => copyLinks(targets)} />
       </Group>
       {canEdit && (
         <>
@@ -174,7 +173,6 @@ function TasksRibbon({ wsId }: { wsId: string }) {
           <Group label="Task">
             <RibbonButton
               label={allDone ? 'Reopen' : 'Complete'}
-              text={allDone ? 'Reopen' : 'Complete'}
               icon={allDone ? <RotateCcw /> : <CircleCheck />}
               disabled={noTargets}
               title={allDone ? 'Reopen (X)' : 'Complete (X)'}
@@ -192,21 +190,20 @@ function TasksRibbon({ wsId }: { wsId: string }) {
             <RibbonMenu label="Tags" text="Tags" compact icon={<Tag />} disabled={noTargets} bare>
               <TagMenu value={tags} onChange={(next) => setTags(targets, tags, next)} />
             </RibbonMenu>
-            <RibbonButton label="Delete" text="Delete" icon={<Trash2 />} disabled={noTargets} title="Move to Trash (Delete)" onClick={() => deleteTasks(targets)} />
+            <RibbonButton label="Delete" icon={<Trash2 />} disabled={noTargets} title="Move to Trash (Delete)" onClick={() => deleteTasks(targets)} />
           </Group>
           <Sep />
           <Group label="Place">
-            <RibbonButton label="Move to page" text="Move to page…" icon={<FolderInput />} disabled={noTargets} title="Move to page… (M)" onClick={() => moveSelectedToPage(targets)} />
+            <RibbonButton label="Move to page" icon={<FolderInput />} disabled={noTargets} title="Move to page… (M)" onClick={() => moveSelectedToPage(targets)} />
             <RibbonButton
               label="Detach"
-              text="Detach"
               icon={<Link2Off />}
               disabled={noTargets || (!anyPlaced(targets) && 'Only tasks on a page can be taken off it')}
               title="Break free from the page: the task keeps its notes"
               onClick={() => detachSelected(targets)}
             />
             {editableWs.length > 1 && (
-              <RibbonMenu label="Workspace" text="Workspace" compact icon={<Building2 />} disabled={noTargets}>
+              <RibbonMenu label="Workspace" compact icon={<Building2 />} disabled={noTargets}>
                 <MenuLabel>Move to workspace</MenuLabel>
                 {editableWs.map((w) => (
                   <MenuItem key={w.id} checked={targets.length > 0 && targets.every((id) => lookupTask(id)?.workspaceId === w.id)} onSelect={() => moveSelectedToWorkspace(targets, w.id)}>
@@ -215,10 +212,9 @@ function TasksRibbon({ wsId }: { wsId: string }) {
                 ))}
               </RibbonMenu>
             )}
-            <RibbonButton label="Make subtask of" text="Make subtask of…" icon={<ListIndentIncrease />} disabled={noTargets} title="Make subtask of… (Tab: of the task above)" onClick={() => makeSubtaskOf(targets)} />
+            <RibbonButton label="Make subtask of" icon={<ListIndentIncrease />} disabled={noTargets} title="Make subtask of… (Tab: of the task above)" onClick={() => makeSubtaskOf(targets)} />
             <RibbonButton
               label="Promote"
-              text="Promote"
               icon={<ListIndentDecrease />}
               disabled={noTargets || (!anySubtask(targets) && 'Only subtasks can be promoted')}
               title="Promote to a task of its own (Shift+Tab)"
@@ -245,7 +241,6 @@ function TasksRibbon({ wsId }: { wsId: string }) {
         </RibbonMenu>
         <RibbonButton
           label="Completed"
-          text="Completed"
           icon={<Eye />}
           active={showCompleted}
           title={showCompleted ? 'Hide completed tasks' : 'Show completed tasks at the bottom of the list'}
@@ -253,7 +248,6 @@ function TasksRibbon({ wsId }: { wsId: string }) {
         />
         <RibbonButton
           label="Expand subtasks"
-          text="Subtasks"
           icon={<ListTree />}
           active={subsAll}
           title={subsAll ? 'Fold every task’s subtasks' : 'List every task’s subtasks under it'}
@@ -261,7 +255,6 @@ function TasksRibbon({ wsId }: { wsId: string }) {
         />
         <RibbonButton
           label="Compact"
-          text="Compact"
           icon={<Rows3 />}
           active={density === 'compact'}
           title="Compact rows: one line per task"
@@ -282,11 +275,11 @@ function TasksRibbon({ wsId }: { wsId: string }) {
           title="Only tasks assigned to me"
           onClick={taskView.toggleMe}
         />
-        <RibbonButton label="Reset" text="Reset" icon={<FilterX />} disabled={!dirty && 'Nothing to reset: this is how the view opens'} title="Back to how this view opens" onClick={taskView.reset} />
+        <RibbonButton label="Reset" icon={<FilterX />} disabled={!dirty && 'Nothing to reset: this is how the view opens'} title="Back to how this view opens" onClick={taskView.reset} />
       </Group>
       <Sep />
       <Group label="Views">
-        <RibbonMenu label={saved ? `Saved views: ${saved.name}` : 'Saved views'} text="Saved views" icon={<Bookmark />} count={saved ? 1 : 0}>
+        <RibbonMenu label={saved ? `Saved views: ${saved.name}` : 'Saved views'} text="Views" icon={<Bookmark />} count={saved ? 1 : 0}>
           {views.length ? (
             views.map((v) => (
               <MenuItem key={v.id} icon={v.shared ? <Users size={15} /> : <Bookmark size={15} />} checked={saved?.id === v.id} onSelect={() => openView(v)}>
@@ -315,7 +308,7 @@ function TasksRibbon({ wsId }: { wsId: string }) {
             </>
           )}
         </RibbonMenu>
-        <RibbonButton label="Print" text="Print" title="Print this view (Ctrl+P)" icon={<Printer />} onClick={() => void import('../../print/print.ts').then((m) => m.printView())} />
+        <RibbonButton label="Print" title="Print this view (Ctrl+P)" icon={<Printer />} onClick={() => void import('../../print/print.ts').then((m) => m.printView())} />
       </Group>
       {end}
     </RibbonFrame>

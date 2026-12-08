@@ -65,6 +65,7 @@ export const TaskRow = memo(function TaskRow({
   // A click on the title waits briefly so a double-click can start renaming instead of opening the sheet.
   const clickTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const rowRef = useRef<HTMLDivElement>(null);
+  const press = useRef<{ start: { x: number; y: number } | null; fired: boolean; timer?: ReturnType<typeof setTimeout> }>({ start: null, fired: false });
   const selected = useSelection((s) => s.ids.has(task.id));
   const subs = useSubtasks(task.id);
   const subsDone = subs?.filter((x) => x.status === 'done').length ?? 0;
@@ -93,6 +94,38 @@ export const TaskRow = memo(function TaskRow({
         className={`task-row ${done ? 'is-done' : ''} ${lingering ? 'is-lingering' : ''} ${selected ? 'is-selected' : ''} ${cut ? 'is-cut' : ''} ${nested ? 'is-subtask-row' : ''}`}
         onMouseDown={(e) => {
           if (e.shiftKey && canEdit) e.preventDefault(); // no text selection on Shift-click
+        }}
+        // Phones: a long press selects the row and starts selection mode (tasks-page.md §6); taps then toggle rows.
+        onPointerDown={(e) => {
+          if (!selectable || !canEdit || e.pointerType !== 'touch') return;
+          const start = { x: e.clientX, y: e.clientY };
+          clearTimeout(press.current.timer);
+          press.current = {
+            start,
+            fired: false,
+            timer: setTimeout(() => {
+              press.current.fired = true;
+              if (!useSelection.getState().ids.has(task.id)) selection.toggle(task.id);
+              navigator.vibrate?.(10);
+            }, 500),
+          };
+        }}
+        onPointerMove={(e) => {
+          const p = press.current;
+          if (p.start && Math.hypot(e.clientX - p.start.x, e.clientY - p.start.y) > 8) clearTimeout(p.timer);
+        }}
+        onPointerUp={() => clearTimeout(press.current.timer)}
+        onPointerCancel={() => clearTimeout(press.current.timer)}
+        onContextMenu={(e) => {
+          if (press.current.fired) e.preventDefault();
+        }}
+        onClickCapture={(e) => {
+          // The click that ends a long press already selected the row: it mustn't also reach the tick (the selection
+          // box appearing shifts the row under the finger) or open the task.
+          if (!press.current.fired) return;
+          press.current.fired = false;
+          e.preventDefault();
+          e.stopPropagation();
         }}
         onFocus={() => selection.setFocus(task.id)}
         onClick={(e) => {
