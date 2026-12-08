@@ -316,9 +316,9 @@ public static class TaskViewLogic
 
     /// <summary>The tasks sorted, then grouped: Overdue first, then the others in order, with "No date", "Unassigned", "No team" and "Not on a page" last. Due-date groups
     /// are Overdue, Today, Later, No date (the lists' own look); <paramref name="perDay"/> makes one group per day (Upcoming).</summary>
-    public static IReadOnlyList<TaskGroup> Grouped(IEnumerable<TaskFact> list, TaskGrouping key, TaskSort sort, TaskContext ctx, bool perDay = false, IReadOnlyList<string>? order = null)
+    public static IReadOnlyList<TaskGroup> Grouped(IEnumerable<TaskFact> list, TaskGrouping key, TaskSort sort, TaskContext ctx, bool perDay = false, IReadOnlyList<string>? manualOrder = null)
     {
-        var items = Sorted(list, sort, order);
+        var items = Sorted(list, sort, manualOrder);
         if (key == TaskGrouping.None) return items.Count == 0 ? Array.Empty<TaskGroup>() : new[] { new TaskGroup("", items.Count, false, items.Select(t => t.Item).ToList()) };
         var order = new List<string>();
         var blocks = new Dictionary<string, (string Title, bool Overdue, List<TaskItem> Tasks)>();
