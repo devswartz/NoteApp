@@ -161,7 +161,7 @@ struct Ribbon: View {
 
     /// A table is under the caret on a page: the ribbon shows the Table group and tightens.
     private var hasTableContext: Bool {
-        guard case .page = shell.route else { return false }
+        guard case .page = shell.route, !InkTool.shared.barOpen else { return false }
         return EditorFocus.shared.active && (EditorFocus.shared.table != nil || EditorFocus.shared.codeLanguage != nil)
     }
 
@@ -174,7 +174,8 @@ struct Ribbon: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: m.gap) {
                         switch shell.route {
-                        case .page: NoteRibbon(m: m)
+                        // Drawing mode: the pen tools replace the text tools in this row.
+                        case .page: if InkTool.shared.barOpen { InkBar(m: m) } else { NoteRibbon(m: m) }
                         case let .tasks(list): TasksRibbon(m: m, list: list)
                         case .notes, .section, .trashedPage: NotesRibbon(m: m)
                         case .calendar: CalendarRibbon(m: m)
@@ -184,7 +185,9 @@ struct Ribbon: View {
                 }
                 .defaultScrollAnchor(.leading)
                 .scrollBounceBehavior(.basedOnSize)
-                if case .page = shell.route { DrawToggle(m: m) }
+                if case .page = shell.route {
+                    if InkTool.shared.barOpen { DrawDoneButton(m: m) } else { DrawToggle(m: m) }
+                }
                 if case .page = shell.route { HistoryGroup(m: m) }
                 Button { shell.ribbonCollapsed = true } label: {
                     Icon("chevron-up", 16, p.text2.color).padding(.horizontal, 5).frame(minWidth: 28).frame(height: 28)
@@ -195,7 +198,6 @@ struct Ribbon: View {
             .padding(.leading, m.padLeft + WindowInsets.shared.leading)
             .padding(.trailing, m.padRight)
             .padding(.vertical, 5)
-            if case .page = shell.route, InkTool.shared.barOpen { InkBar(m: m) }
         }
         .frame(maxWidth: .infinity)
         .windowDragBackground()
@@ -214,7 +216,7 @@ struct CollapsedRibbon: View {
         let p = theme.chrome
         let names: String = {
             switch shell.route {
-            case .page: return "Text · Lists · Insert · Page · View · History"
+            case .page: return InkTool.shared.barOpen ? "Draw · Colour · Width · History" : "Text · Lists · Insert · Page · View · History"
             case .tasks: return "New · Show · Organise · Filter · Views · Print"
             case .calendar: return "New · Navigate · View · Filter"
             case .settings: return ""

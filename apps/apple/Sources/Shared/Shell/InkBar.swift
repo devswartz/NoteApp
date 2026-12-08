@@ -1,5 +1,29 @@
 import SwiftUI
 
+/// Leaves drawing mode (in place of the Draw button while drawing): a check and the word, so the way back to typing is plain.
+struct DrawDoneButton: View {
+    let m: RibbonMetrics
+    private let ink = InkTool.shared
+    let theme = Theme.shared
+
+    var body: some View {
+        let p = theme.chrome
+        Button { ink.toggleBar() } label: {
+            HStack(spacing: 5) {
+                Icon("check", m.icon, p.accent.color)
+                Text("Done").font(.web(13, 500)).foregroundStyle(p.accent.color).lineLimit(1)
+            }
+            .padding(.horizontal, m.small ? 6 : 10)
+            .frame(height: m.height)
+            .background(p.accentSoft.color, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+        }
+        .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
+        .help("Stop drawing")
+        .accessibilityLabel("Stop drawing")
+        .accessibilityIdentifier("ink-done")
+    }
+}
+
 /// The Draw button at the right of the page ribbon (iPad and Mac): opens and closes the ink bar.
 struct DrawToggle: View {
     let m: RibbonMetrics
@@ -12,10 +36,11 @@ struct DrawToggle: View {
     }
 }
 
-/// The pen toolbar (src/ink/InkToolbar.tsx) as a second ribbon row on the iPad: select, pen, highlighter, stroke eraser,
-/// partial eraser, lasso; for the pen and highlighter the web's colours and three widths; on the iPad the web's "Draw with
-/// a finger" (a hand, off by default: only the Pencil draws and a finger scrolls and zooms; on: a finger draws and two
-/// fingers scroll and zoom). On the Mac the mouse and trackpad draw.
+/// The pen tools (src/ink/InkToolbar.tsx). In drawing mode they replace the note ribbon's text tools in the ribbon's one row
+/// (no second row): select, pen, highlighter, stroke eraser, partial eraser, lasso; for the pen and highlighter the web's
+/// colours and three widths; on the iPad the web's "Draw with a finger" (a hand, off by default: only the Pencil draws and a
+/// finger scrolls and zooms; on: a finger draws and two fingers scroll and zoom). On the Mac the mouse and trackpad draw.
+/// "Done" (`DrawDoneButton`, right of the ribbon) leaves drawing mode and brings the text tools back.
 struct InkBar: View {
     let m: RibbonMetrics
     private let ink = InkTool.shared
@@ -25,7 +50,7 @@ struct InkBar: View {
         let p = theme.chrome
         let hl = ink.kind == .highlighter
         let drawing = ink.kind == .pen || hl
-        HStack(spacing: m.gap) {
+        Group {
             tool("mouse-pointer-2", .select, "Select and type")
             tool("pen", .pen, "Pen")
             tool("highlighter", .highlighter, "Highlighter")
@@ -70,14 +95,7 @@ struct InkBar: View {
             if ink.kind == .lasso && ink.selectionCount > 0 {
                 selectionControls(p)
             }
-            Spacer(minLength: 0)
-            RibbonButton(icon: "x", m: m) { ink.toggleBar() }
-                .accessibilityLabel("Close pen tools")
         }
-        .padding(.leading, m.padLeft).padding(.trailing, m.padRight)
-        .padding(.vertical, 3)
-        .frame(maxWidth: .infinity)
-        .overlay(alignment: .top) { Rectangle().fill(p.border.color).frame(height: 1) }
     }
 
     /// What the lasso's selection takes: a colour and a width (the palette of its tool), duplicate, front and back, delete.

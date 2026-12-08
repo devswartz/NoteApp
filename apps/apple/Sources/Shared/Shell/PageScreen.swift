@@ -148,6 +148,8 @@ struct PageScreen: View {
     /// nothing in any box, no ink, no task, as the box editors hold it now (`BoxFill`, set on every keystroke), not only the page as
     /// last read: local typing doesn't come back as a page change, so the snapshot alone kept the picker over typed text.
     private func showsTemplatePicker(_ snapshot: PageSnapshot) -> Bool {
+        // Drawing mode keeps the page clean; the picker comes back after it if the page is still empty.
+        if InkTool.shared.barOpen { return false }
         let typed = editHost?.fill.hasContent ?? [:]
         if LookData.state == "templates" { return snapshot.isBlank(typed: typed) }
         guard !session.preview, let live, meta != nil, session.canEditTree, live.savesBoxes, live.state == .live else { return false }

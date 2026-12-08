@@ -1334,10 +1334,39 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     }
 
     @objc private func inkToolChanged() {
-        syncZoomMode()
+        let drawing = InkTool.shared.barOpen
+        if drawing != shownDrawing {
+            shownDrawing = drawing
+            // Drawing mode keeps the page clean: the empty boxes' "Type '/' for commands…" goes and comes back with typing.
+            for view in boxViews.values { view.setNeedsDisplay() }
+        }
+        if !InkTool.shared.inking, abs(zoomScale - 1) > 0.001 { snapBack() } else { syncZoomMode() }
         guard InkTool.shared.inking else { return }
         if editing != nil { stopEditing() }
         _ = becomeFirstResponder()
+    }
+
+    /// Drawing mode as the box views were last drawn for.
+    private var shownDrawing = false
+
+    /// Leaving ink snaps back on its own: an animated return to 100% with the page left-aligned again, the part that was in the
+    /// middle of the screen staying about there. Pinch is off at once; the 1…1 range lock (`syncZoomMode`) follows when the
+    /// animation ends, also if it is cut short, so UIKit's pinch can't come back on while typing.
+    private func snapBack() {
+        pinchGestureRecognizer?.isEnabled = false
+        bouncesZoom = false
+        let midY = (contentOffset.y + bounds.height / 2) / zoomScale
+        UIView.animate(withDuration: 0.3, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState, .allowUserInteraction]) {
+            self.zoomScale = 1
+            let inset = self.adjustedContentInset
+            let height = self.surface.bounds.height
+            let maxY = max(-inset.top, height - self.bounds.height + inset.bottom)
+            self.contentOffset = CGPoint(x: -inset.left, y: min(max(-inset.top, midY - self.bounds.height / 2), maxY))
+        } completion: { _ in
+            self.syncZoomMode()
+            self.updateToolbar()
+            self.reportContentBottom()
+        }
     }
 
     override var canBecomeFirstResponder: Bool { true }
