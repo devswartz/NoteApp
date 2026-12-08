@@ -1,6 +1,8 @@
 // "What's New" text for an App Store version (iOS and macOS get the same text). Used by .github/workflows/store-submit.yml.
 //
-//   node scripts/store-whats-new.mjs v0.5.4 [--whats-new docs/store/whats-new.md] [--changelog CHANGELOG.md] [--explain] [--section-only]
+//   node scripts/store-whats-new.mjs v0.5.4 [--whats-new docs/store/whats-new.md] [--changelog CHANGELOG.md] [--explain] [--section-only] [--limit 4000]
+//
+// --limit: the store's maximum length (App Store 4000, the default; Microsoft Store 1500, microsoft-store.yml).
 //
 // Prints the text on stdout; warnings go to stderr as GitHub `::warning::` lines. Sources, in order:
 //   1. The `## v0.5.4` section of docs/store/whats-new.md (format documented at the top of that file). Used as written,
@@ -72,7 +74,7 @@ function shorten(text, max = 280) {
 }
 
 /** User-facing text from a CHANGELOG entry: { text, kept, dropped, devFacing }. */
-export function fromChangelog(body) {
+export function fromChangelog(body, limit = LIMIT) {
   const groups = []; // { title, bullets: [] }
   const kept = [];
   const dropped = [];
@@ -111,7 +113,7 @@ export function fromChangelog(body) {
     const pieces = [block, ...lines.slice(1)];
     for (const [i, piece] of pieces.entries()) {
       const sep = i === 0 ? (parts.length ? '\n\n' : '') : '\n';
-      if (length + sep.length + piece.length + more.length + 1 > LIMIT) {
+      if (length + sep.length + piece.length + more.length + 1 > limit) {
         truncated = true;
         break;
       }
@@ -125,14 +127,14 @@ export function fromChangelog(body) {
 }
 
 /** { text, source, warnings } for a version. */
-export function whatsNew(version, { whatsNewPath = 'docs/store/whats-new.md', changelogPath = 'CHANGELOG.md', sectionOnly = false } = {}) {
+export function whatsNew(version, { whatsNewPath = 'docs/store/whats-new.md', changelogPath = 'CHANGELOG.md', sectionOnly = false, limit = LIMIT } = {}) {
   const warnings = [];
   if (existsSync(whatsNewPath)) {
     const body = section(readFileSync(whatsNewPath, 'utf8').replace(/<!--[\s\S]*?-->/g, ''), version);
     if (body !== null) {
       const text = plain(body);
       if (!text) throw new Error(`${whatsNewPath}: the section for v${norm(version)} is empty`);
-      if (text.length > LIMIT) throw new Error(`${whatsNewPath}: the text for v${norm(version)} is ${text.length} characters; App Store Connect allows ${LIMIT}`);
+      if (text.length > limit) throw new Error(`${whatsNewPath}: the text for v${norm(version)} is ${text.length} characters; the store allows ${limit}`);
       return { text, source: whatsNewPath, warnings };
     }
   }
@@ -140,13 +142,13 @@ export function whatsNew(version, { whatsNewPath = 'docs/store/whats-new.md', ch
   if (existsSync(changelogPath)) {
     const body = section(readFileSync(changelogPath, 'utf8'), version);
     if (body !== null) {
-      const r = fromChangelog(body);
+      const r = fromChangelog(body, limit);
       if (r.devFacing) {
         warnings.push(`${changelogPath} v${norm(version)} reads as developer notes (${r.dropped.length} of ${r.kept.length + r.dropped.length} bullets are internal); using the generic What's New line. Add a "## v${norm(version)}" section to ${whatsNewPath} for real release notes.`);
         return { text: GENERIC, source: 'generic', warnings, detail: r };
       }
       if (r.dropped.length) warnings.push(`What's New for v${norm(version)} comes from ${changelogPath} with ${r.dropped.length} developer-facing bullet(s) left out. Check the text, or write it in ${whatsNewPath}.`);
-      if (r.truncated) warnings.push(`What's New for v${norm(version)} was cut to fit ${LIMIT} characters.`);
+      if (r.truncated) warnings.push(`What's New for v${norm(version)} was cut to fit ${limit} characters.`);
       return { text: r.text, source: changelogPath, warnings, detail: r };
     }
   }
@@ -157,13 +159,13 @@ export function whatsNew(version, { whatsNewPath = 'docs/store/whats-new.md', ch
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const args = process.argv.slice(2);
   const opt = (name, dflt) => (args.includes(name) ? args[args.indexOf(name) + 1] : dflt);
-  const version = args.find((a, i) => !a.startsWith('--') && !['--whats-new', '--changelog'].includes(args[i - 1]));
+  const version = args.find((a, i) => !a.startsWith('--') && !['--whats-new', '--changelog', '--limit'].includes(args[i - 1]));
   if (!version || !/^v?\d+\.\d+\.\d+$/.test(version)) {
-    console.error('::error::usage: node scripts/store-whats-new.mjs vX.Y.Z [--whats-new file] [--changelog file] [--explain] [--section-only]');
+    console.error('::error::usage: node scripts/store-whats-new.mjs vX.Y.Z [--whats-new file] [--changelog file] [--explain] [--section-only] [--limit N]');
     process.exit(2);
   }
   try {
-    const r = whatsNew(version, { whatsNewPath: opt('--whats-new', 'docs/store/whats-new.md'), changelogPath: opt('--changelog', 'CHANGELOG.md'), sectionOnly: args.includes('--section-only') });
+    const r = whatsNew(version, { whatsNewPath: opt('--whats-new', 'docs/store/whats-new.md'), changelogPath: opt('--changelog', 'CHANGELOG.md'), sectionOnly: args.includes('--section-only'), limit: Number(opt('--limit', LIMIT)) || LIMIT });
     if (!r) {
       console.error(`No What's New section for v${version.replace(/^v/, '')} in ${opt('--whats-new', 'docs/store/whats-new.md')}.`);
       process.exit(3);
