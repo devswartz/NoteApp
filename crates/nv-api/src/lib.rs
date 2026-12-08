@@ -17,6 +17,7 @@ mod share;
 mod templates;
 mod tree;
 pub mod types;
+mod unified;
 mod versions;
 mod workspace_admin;
 
@@ -31,6 +32,7 @@ use serde_json::{json, Value};
 pub use admin::*;
 pub use files::{sign_file_name, sign_upload_path, MAX_UPLOAD_BYTES};
 pub use types::*;
+pub use unified::*;
 
 /// Why a request failed.
 #[derive(Debug, Clone, PartialEq)]

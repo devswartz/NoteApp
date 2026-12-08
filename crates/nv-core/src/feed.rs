@@ -343,6 +343,8 @@ pub(crate) struct FeedState {
     offline: AtomicBool,
     listener: Mutex<Option<Arc<dyn SyncListener>>>,
     error: Mutex<Option<String>>,
+    /// Whether the server has unified workspaces (`unified.rs`); none until known.
+    pub(crate) unified: Mutex<Option<bool>>,
 }
 
 impl FeedState {
@@ -352,7 +354,7 @@ impl FeedState {
     }
 }
 
-fn core_error(e: FeedError) -> CoreError {
+pub(crate) fn core_error(e: FeedError) -> CoreError {
     match e {
         FeedError::Offline(message) | FeedError::Other(message) => CoreError::Network { message },
         FeedError::SignedOut => CoreError::SignedOut,
@@ -427,7 +429,7 @@ impl Core {
             .clone()
     }
 
-    fn set_offline(&self, offline: bool) {
+    pub(crate) fn set_offline(&self, offline: bool) {
         if self.feed.offline.swap(offline, Ordering::SeqCst) != offline {
             if let Some(l) = self.listener() {
                 l.on_offline_changed(offline);
@@ -435,7 +437,7 @@ impl Core {
         }
     }
 
-    fn set_sync_error(&self, msg: String) {
+    pub(crate) fn set_sync_error(&self, msg: String) {
         eprintln!("[nv-core] sync: {msg}");
         *self.feed.error.lock().unwrap_or_else(|e| e.into_inner()) = Some(msg);
     }
@@ -507,7 +509,7 @@ impl Core {
             })
     }
 
-    fn summary(&self, push: PushReport, r: Option<SyncReport>) -> SyncSummary {
+    pub(crate) fn summary(&self, push: PushReport, r: Option<SyncReport>) -> SyncSummary {
         let r = r.unwrap_or_default();
         let tree_changed = r.tree_changed() || !push.remapped.is_empty() || push.sent > 0;
         let tasks_changed = r.tasks_changed() || push.sent > 0;
@@ -542,7 +544,7 @@ impl Core {
 
     /// After a full refetch while task changes still wait (push stopped offline), lay them over
     /// the stored tasks again.
-    fn overlay_after(&self, workspace_id: &str, r: &SyncReport) {
+    pub(crate) fn overlay_after(&self, workspace_id: &str, r: &SyncReport) {
         if r.resynced {
             self.overlay_queued(workspace_id);
         }
@@ -797,6 +799,7 @@ impl Core {
         if let Some(f) = self.feed_sync() {
             f.recheck_features();
         }
+        *self.feed.unified.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 
     /// Send a page's queued offline edits when it is not open: opens it live in the
