@@ -1,6 +1,10 @@
 # Tasks page: redesign
 
-Status: **draft for Devon's approval. Nothing is built.** Written 2026-12-08 from `origin/main` (`ac2974d0`):
+Status: **approved 2026-12-08 (every recommended answer in §9). Phases A and B built in v1.5.31**; screenshots of
+the build: [`tasks-page-built.png`](screens/tasks-page-built.png), [`tasks-page-built-today.png`](screens/tasks-page-built-today.png),
+[`tasks-page-built-mobile.png`](screens/tasks-page-built-mobile.png). Where the build differs from the mockup: the ribbon
+stays today's one row of buttons (no stacked small buttons), rows keep today's layout (due date in the chip line, not
+at the right), group headers keep today's style, and the panel's "New view" saves the view on screen. Originally Written 2026-12-08 from `origin/main` (`ac2974d0`):
 `src/pages/TasksView.tsx`, `src/pages/tasks/*`, `src/components/shell/SectionRibbons.tsx` (Tasks and Calendar
 ribbons), `src/components/shell/TasksPanel.tsx`, plus `docs/design/task-model.md` and
 `docs/design/unified-workspaces.md`. Native look rules: `docs/rewrite/LOOK.md` on `rewrite/native`.

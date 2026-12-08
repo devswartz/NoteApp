@@ -231,3 +231,29 @@ test('quick add: #tags and +team', () => {
   assert.equal(plain.team, null);
   assert.equal(plain.title, 'C++ and a+b stay as they are');
 });
+
+test('view setups: built-in defaults, saved queries old and new, modified', async () => {
+  const { viewDefaults, setupFromQuery, queryOf, sameSetup, narrows, lockedMe } = await import('../src/pages/tasks/viewSetup.ts');
+  assert.deepEqual(viewDefaults('upcoming').filters.assignee, { values: ['me'], not: false }, 'Upcoming starts with a removable Me');
+  assert.deepEqual(viewDefaults('my').filters.assignee, { values: [], not: false });
+  assert.equal(viewDefaults('team').group, 'assignee', 'Team is All tasks grouped by assignee');
+  assert.equal(viewDefaults('all').group, 'none');
+  assert.ok(lockedMe('today') && lockedMe('my') && !lockedMe('upcoming'));
+  // A view saved before bases: All tasks; its Status "All" is the Completed toggle now.
+  const old = setupFromQuery({ filters: { status: 'any', priority: pk('1') }, sort: 'priority', group: 'note' });
+  assert.equal(old.base, 'all');
+  assert.equal(old.setup.showCompleted, true);
+  assert.equal(old.setup.filters.status, 'open');
+  assert.equal(old.setup.sort, 'priority');
+  // A new one round-trips.
+  const setup = { ...viewDefaults('upcoming'), filters: { ...viewDefaults('upcoming').filters, q: 'drawings' }, showCompleted: true };
+  const back = setupFromQuery(JSON.parse(JSON.stringify(queryOf('upcoming', setup, ['w1']))));
+  assert.equal(back.base, 'upcoming');
+  assert.ok(sameSetup(back.setup, setup));
+  // Modified vs narrowed: a new sort changes the view but doesn't narrow it; search does.
+  const opened = viewDefaults('my');
+  assert.ok(!sameSetup({ ...opened, sort: 'title' }, opened));
+  assert.ok(!narrows({ ...opened, sort: 'title' }, opened));
+  assert.ok(narrows({ ...opened, filters: { ...opened.filters, q: 'x' } }, opened));
+  assert.ok(!narrows({ ...opened, filters: { ...opened.filters, q: '  ' } }, opened), 'blank search is no search');
+});
