@@ -210,7 +210,11 @@ class AppViewModel(
     }
 
     override fun openSettingsSection(section: SettingsSection?) {
-        _state.update { s -> s.settings?.let { s.copy(settings = it.copy(section = section)) } ?: s }
+        _state.update { s -> s.settings?.let { s.copy(settings = it.copy(section = section, notices = false)) } ?: s }
+    }
+
+    override fun showThirdPartyNotices(show: Boolean) {
+        setSettings { it.copy(notices = show) }
     }
 
     override fun openCalendarFeed() {
@@ -226,6 +230,7 @@ class AppViewModel(
         _state.update { s ->
             val open = s.settings ?: return@update s
             if (open.trashedPage != null) return@update s.copy(settings = open.copy(trashedPage = null))
+            if (open.notices) return@update s.copy(settings = open.copy(notices = false))
             s.copy(settings = if (open.section != null) open.copy(section = null) else null)
         }
     }

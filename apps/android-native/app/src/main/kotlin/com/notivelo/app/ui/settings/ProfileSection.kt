@@ -107,6 +107,7 @@ internal fun AboutSection(state: AppState, actions: ShellActions) {
             SettingsButton("Send feedback", actions.account::openFeedback, icon = Ic.send)
         }
     }
+    ThirdPartyNoticesCard(actions)
 }
 
 /** The web's Privacy, Terms and Support pages, under the server's address. */
