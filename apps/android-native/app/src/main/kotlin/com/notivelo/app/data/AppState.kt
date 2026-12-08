@@ -60,7 +60,7 @@ data class QuickAddState(val dueDate: String? = null, /** What the dialog starts
 
 /** The search palette: what is typed and what the core found for it (the last answer stays up while the next one loads). */
 @Immutable
-data class SearchState(val query: String = "", val results: SearchResults? = null, val busy: Boolean = false)
+data class SearchState(val query: String = "", val results: SearchResults? = null, val busy: Boolean = false, /** Page id → its workspace id (the hit's workspace label). */ val pageWorkspace: Map<String, String> = emptyMap())
 
 /** Everything the screens show, in one value; [AppViewModel] is the only writer. */
 @Immutable
@@ -71,8 +71,29 @@ data class AppState(
     val error: String? = null,
     val user: User? = null,
     val workspaces: List<Workspace> = emptyList(),
+    /**
+     * The focused workspace: the one of the notebook, page or Settings workspace in hand (unified workspaces, data/Unified.kt). Not a
+     * switcher: every workspace's notebooks and tasks show together; this only says where per-workspace things come from right now.
+     */
     val workspaceId: String? = null,
+    /** Every workspace's notebooks, sections and pages in one tree (built from [workspaceTrees]). */
     val tree: Tree? = null,
+    /** Each workspace's tree with its notebook roles, in workspace order (the notebook list's groups). */
+    val workspaceTrees: List<WsTree> = emptyList(),
+    /** Notebook id → its workspace id. */
+    val notebookWs: Map<String, String> = emptyMap(),
+    /** Where new standalone tasks and notebooks land when nothing else decides. */
+    val defaultWorkspaceId: String? = null,
+    /** The task views' workspace chips (empty: all workspaces). */
+    val taskWorkspaces: Set<String> = emptySet(),
+    /** The search palette's workspace chips (empty: all workspaces). */
+    val searchWorkspaces: Set<String> = emptySet(),
+    /** Each task's workspace name and audience. */
+    val taskInfo: Map<String, TaskInfo> = emptyMap(),
+    /** Members, teams and tags of every workspace (by workspace id); [members], [teams] and [tags] are all of them together. */
+    val membersBy: Map<String, List<WorkspaceMember>> = emptyMap(),
+    val teamsBy: Map<String, List<TaskTeam>> = emptyMap(),
+    val tagsBy: Map<String, List<TaskTag>> = emptyMap(),
     val treeLoading: Boolean = false,
     /** Open tasks per page id. */
     val taskCounts: Map<String, Int> = emptyMap(),
@@ -144,13 +165,59 @@ data class AppState(
     val waiting: Int = 0,
     /** Tree editing: the open menu / dialog (ui/pages). */
     val pages: com.notivelo.app.ui.pages.PagesState = com.notivelo.app.ui.pages.PagesState(),
+    /** The notebook Share dialog and Settings > Workspaces (ui/workspace/Unified*.kt). */
+    val unified: com.notivelo.app.ui.workspace.UnifiedState = com.notivelo.app.ui.workspace.UnifiedState(),
 ) {
     val workspace: Workspace? get() = workspaces.firstOrNull { it.id == workspaceId }
+
+    fun workspaceNamed(id: String?): Workspace? = id?.let { w -> workspaces.firstOrNull { it.id == w } }
+    fun workspaceOfNotebook(id: String?): String? = id?.let { notebookWs[it] }
+    fun workspaceOfSection(id: String?): String? = id?.let { s -> tree?.sections?.firstOrNull { it.id == s } }?.let { notebookWs[it.notebookId] }
+    fun workspaceOfPage(id: String?): String? = id?.let { p -> tree?.pages?.firstOrNull { it.id == p } }?.let { workspaceOfSection(it.sectionId) }
+
+    /** Your role on a notebook (View, Edit, Manage); Edit when not known (the look scenes: Manage). */
+    fun role(notebookId: String?): com.notivelo.core.GrantRole {
+        if (preview) return com.notivelo.core.GrantRole.MANAGE
+        val ws = workspaceOfNotebook(notebookId) ?: return com.notivelo.core.GrantRole.EDIT
+        return workspaceTrees.firstOrNull { it.workspace.id == ws }?.roles?.get(notebookId) ?: com.notivelo.core.GrantRole.EDIT
+    }
+    fun canManage(notebookId: String?): Boolean = role(notebookId) == com.notivelo.core.GrantRole.MANAGE
+    fun canEdit(notebookId: String?): Boolean = role(notebookId) != com.notivelo.core.GrantRole.VIEW
+
+    /** Only you can open the notebook (the lock icon). */
+    fun onlyMe(notebookId: String): Boolean {
+        val ws = workspaceOfNotebook(notebookId)
+        val t = workspaceTrees.firstOrNull { it.workspace.id == ws } ?: return tree?.notebooks?.firstOrNull { it.id == notebookId }?.visibility == "private"
+        return notebookId in t.onlyMe
+    }
+
+    /** Where a new standalone task goes: the single workspace chip that is on, else the default workspace, else the focused one. */
+    val newTaskWorkspaceId: String?
+        get() = taskWorkspaces.singleOrNull()?.takeIf { w -> workspaces.any { it.id == w } }
+            ?: defaultWorkspaceId?.takeIf { w -> workspaces.any { it.id == w } } ?: workspaceId ?: workspaces.firstOrNull()?.id
+
+    /** Teams, tags and people of one workspace (pickers of a task offer its workspace's only). */
+    fun teamsIn(ws: String?): List<TaskTeam> = ws?.let { teamsBy[it] } ?: teams
+    fun tagsIn(ws: String?): List<TaskTag> = ws?.let { tagsBy[it] } ?: tags
+    fun membersIn(ws: String?): List<WorkspaceMember> = ws?.let { membersBy[it] } ?: members
+
+    /** The task views show the workspace chip on rows when more than one workspace is shown. */
+    val showTaskWorkspace: Boolean get() = workspaces.size > 1 && taskWorkspaces.size != 1
 }
 
 /** What the shell can ask for. The look scenes use [NoActions]. */
 interface ShellActions {
+    /** Focus a workspace (links, invites, Settings > Workspaces): no switching, every workspace shows at once. */
     fun selectWorkspace(id: String) {}
+
+    /** Unified workspaces: the task views' and the search's workspace chips (empty: all), the default workspace, a task's audience. */
+    fun setTaskWorkspaces(ids: Set<String>) {}
+    fun setSearchWorkspaces(ids: Set<String>) {}
+    fun setDefaultWorkspace(id: String) {}
+    fun setTaskAudience(taskId: String, audience: com.notivelo.core.TaskAudience, teamId: String?) {}
+
+    /** Notebook Share dialog and Settings > Workspaces (see [com.notivelo.app.ui.workspace.UnifiedActions]). */
+    val unified: com.notivelo.app.ui.workspace.UnifiedActions get() = com.notivelo.app.ui.workspace.NoUnifiedActions
 
     /** The sidebar's notebook picker. */
     fun selectNotebook(id: String) {}

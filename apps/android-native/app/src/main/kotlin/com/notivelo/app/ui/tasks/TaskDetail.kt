@@ -63,7 +63,7 @@ import com.notivelo.app.ui.tappable
 import com.notivelo.core.TaskChanges
 
 /** What a property row opens. */
-private enum class Picking { Assignee, Team, Tags, Due, Time, Priority, Repeat, RepeatCustom, Reminder }
+private enum class Picking { Assignee, Team, Tags, Due, Time, Priority, Repeat, RepeatCustom, Reminder, Audience }
 
 /**
  * A task's detail (the web's task sheet): the head with the page it is on, Delete and Close, the title with its circle, the
@@ -144,6 +144,39 @@ fun TaskDetailContent(state: AppState, actions: ShellActions, phone: Boolean, mo
                     WText(TaskEdit.teamLabel(team, state.teams), fs, p.text, lineHeight = 1.3f)
                 } else {
                     WText("No team", fs, p.textMuted, lineHeight = 1.3f)
+                }
+            }
+            // Unified workspaces: a standalone task's workspace and who sees it (a task on a page follows the page).
+            if (state.workspaces.size > 1) {
+                Prop(Ic.buildingComplex, "Workspace", phone, null) {
+                    WText(state.taskInfo[task.id]?.workspaceName?.takeIf { it.isNotEmpty() } ?: state.workspaceNamed(task.workspaceId)?.name ?: "", fs, p.text, lineHeight = 1.3f)
+                }
+            }
+            if (task.pageId == null) {
+                val audience = state.taskInfo[task.id]?.audience ?: com.notivelo.core.TaskAudience.WORKSPACE
+                Box {
+                    Prop(Ic.eye, "Who sees it", phone, { picking = Picking.Audience }) {
+                        val label = when (audience) {
+                            com.notivelo.core.TaskAudience.PRIVATE -> "Only creator and assignee"
+                            com.notivelo.core.TaskAudience.TEAM -> team?.let { "Team: " + it.name } ?: "A Team"
+                            com.notivelo.core.TaskAudience.WORKSPACE -> "Everyone in " + (state.workspaceNamed(task.workspaceId)?.name ?: "the workspace")
+                        }
+                        WText(label, fs, p.text, lineHeight = 1.3f)
+                    }
+                    com.notivelo.app.ui.tablet.Menu(picking == Picking.Audience, { picking = null }) {
+                        com.notivelo.app.ui.tablet.MenuRow("Only creator and assignee", audience == com.notivelo.core.TaskAudience.PRIVATE) {
+                            picking = null
+                            actions.setTaskAudience(task.id, com.notivelo.core.TaskAudience.PRIVATE, null)
+                        }
+                        if (team != null) com.notivelo.app.ui.tablet.MenuRow("Team: " + team.name, audience == com.notivelo.core.TaskAudience.TEAM) {
+                            picking = null
+                            actions.setTaskAudience(task.id, com.notivelo.core.TaskAudience.TEAM, team.id)
+                        }
+                        com.notivelo.app.ui.tablet.MenuRow("Everyone in " + (state.workspaceNamed(task.workspaceId)?.name ?: "the workspace"), audience == com.notivelo.core.TaskAudience.WORKSPACE) {
+                            picking = null
+                            actions.setTaskAudience(task.id, com.notivelo.core.TaskAudience.WORKSPACE, null)
+                        }
+                    }
                 }
             }
             Prop(Ic.tag, "Tags", phone, { picking = Picking.Tags }) {
@@ -244,9 +277,9 @@ fun TaskDetailContent(state: AppState, actions: ShellActions, phone: Boolean, mo
         }
     }
     when (picking) {
-        Picking.Assignee -> AssigneePicker(state, task.assigneeId, { id -> edit(if (id == null) TaskChanges(clearAssignee = true) else TaskChanges(assigneeId = id)) }, { picking = null })
-        Picking.Team -> TeamPicker(state.teams, detail?.teamId, { id -> edit(if (id == null) TaskChanges(clearTeam = true) else TaskChanges(teamId = id)) }, { picking = null })
-        Picking.Tags -> TagPicker(state, task.tagIds, { ids -> actions.updateTask(task.id, TaskChanges(tagIds = ids)) }, { picking = null }) { name -> actions.createTag(task.id, name) }
+        Picking.Assignee -> AssigneePicker(state, task.assigneeId, { id -> edit(if (id == null) TaskChanges(clearAssignee = true) else TaskChanges(assigneeId = id)) }, { picking = null }, task.workspaceId)
+        Picking.Team -> TeamPicker(state.teamsIn(task.workspaceId), detail?.teamId, { id -> edit(if (id == null) TaskChanges(clearTeam = true) else TaskChanges(teamId = id)) }, { picking = null })
+        Picking.Tags -> TagPicker(state, task.tagIds, { ids -> actions.updateTask(task.id, TaskChanges(tagIds = ids)) }, { picking = null }, { name -> actions.createTag(task.id, name) }, task.workspaceId)
         Picking.Reminder -> ReminderPicker(task.dueDate != null, { minutes ->
             picking = null
             actions.addReminder(task.id, minutes)
@@ -260,6 +293,7 @@ fun TaskDetailContent(state: AppState, actions: ShellActions, phone: Boolean, mo
             { rule, start -> runCatching { com.notivelo.core.previewOccurrences(rule, start, 4u) }.getOrDefault(emptyList()) },
             { rule -> edit(TaskChanges(recurrence = rule)) }, { picking = null },
         )
+        Picking.Audience -> {}
         null -> {}
     }
     if (confirmDelete) {

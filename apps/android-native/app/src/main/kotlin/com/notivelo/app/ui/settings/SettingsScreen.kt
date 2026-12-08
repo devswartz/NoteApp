@@ -30,6 +30,7 @@ import com.notivelo.app.data.SettingsSection
 import com.notivelo.app.data.ShellActions
 import com.notivelo.app.look.Ic
 import com.notivelo.app.look.LIcon
+import com.notivelo.app.look.LocalPhone
 import com.notivelo.app.look.WText
 import com.notivelo.app.look.pal
 import com.notivelo.app.ui.hairline
@@ -38,6 +39,7 @@ import com.notivelo.app.ui.tappable
 private val SettingsSection.icon: Int
     get() = when (this) {
         SettingsSection.Profile -> Ic.user
+        SettingsSection.Workspaces -> Ic.layers
         SettingsSection.Appearance -> Ic.palette
         SettingsSection.Security -> Ic.lock
         SettingsSection.Notifications -> Ic.bell
@@ -89,7 +91,7 @@ private fun TabletSettings(state: AppState, section: SettingsSection, actions: S
             }
         }
         Column(Modifier.weight(1f).widthIn(max = 680.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = 96.dp)) {
-            SectionHead(section)
+            if (!workspaceOpen(section, state)) SectionHead(section)
             SectionBody(section, state, actions)
         }
     }
@@ -125,6 +127,7 @@ private fun SectionHead(section: SettingsSection) {
 private fun SectionBody(section: SettingsSection, state: AppState, actions: ShellActions) {
     when (section) {
         SettingsSection.Profile -> ProfileSection(state, actions)
+        SettingsSection.Workspaces -> com.notivelo.app.ui.workspace.SettingsWorkspacesSection(state, actions, LocalPhone.current)
         SettingsSection.Appearance -> AppearanceSection(state, actions)
         SettingsSection.Security -> SecuritySection(state, actions)
         SettingsSection.Notifications -> NotificationsSection(state, actions)
@@ -148,7 +151,9 @@ private fun PhoneSettings(state: AppState, section: SettingsSection?, actions: S
     Column(modifier.fillMaxSize().background(p.bg)) {
         Box(Modifier.fillMaxWidth().hairline(p.border).statusBarsPadding()) {
             Row(Modifier.fillMaxWidth().height(48.dp).padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                Box(Modifier.size(44.dp).tappable(actions::settingsBack), contentAlignment = Alignment.Center) {
+                // A workspace open in Settings > Workspaces goes back to the list of workspaces first.
+                val back: () -> Unit = if (workspaceOpen(section, state)) ({ actions.unified.closeWorkspace() }) else ({ actions.settingsBack() })
+                Box(Modifier.size(44.dp).tappable(back), contentAlignment = Alignment.Center) {
                     LIcon(Ic.chevronLeft, 22.dp, p.text2)
                 }
                 WText(settingsTitle(state), 15f, p.text, Modifier.weight(1f), weight = 600, align = androidx.compose.ui.text.style.TextAlign.Center)
@@ -163,7 +168,7 @@ private fun PhoneSettings(state: AppState, section: SettingsSection?, actions: S
                     for (g in SettingsSection.groups(state.settings?.workspace == true, state.account.adminStats.admin)) SectionGroup(g) { actions.openSettingsSection(it) }
                 }
             } else {
-                SectionHead(section)
+                if (!workspaceOpen(section, state)) SectionHead(section)
                 SectionBody(section, state, actions)
             }
         }
@@ -191,6 +196,10 @@ private fun SectionGroup(group: String, onPick: (SettingsSection) -> Unit) {
         }
     }
 }
+
+/** Settings > Workspaces with one workspace open (it draws its own header and "‹ Workspaces" back). */
+private fun workspaceOpen(section: SettingsSection?, state: AppState): Boolean =
+    section == SettingsSection.Workspaces && state.unified.settingsWs != null
 
 /** "Settings", or "<workspace> settings" on the workspace's own page. */
 internal fun settingsTitle(state: AppState): String =

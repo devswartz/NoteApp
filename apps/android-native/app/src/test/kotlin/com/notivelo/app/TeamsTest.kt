@@ -69,7 +69,8 @@ class TeamsTest {
     @Before
     fun setUp() {
         Dispatchers.setMain(dispatcher)
-        backend = TeamsBackend()
+        // One workspace: the fake answers the same teams for every workspace id.
+        backend = TeamsBackend(FakeBackend().apply { workspaces = listOf(workspace("w1", "First")) })
     }
 
     @After

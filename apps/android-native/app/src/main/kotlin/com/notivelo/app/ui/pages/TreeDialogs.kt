@@ -48,12 +48,17 @@ import com.notivelo.app.ui.tappable
 @Composable
 fun TreeHost(state: AppState, actions: ShellActions) {
     ExportHost(state, actions.pages)
+    if (state.unified.share != null) com.notivelo.app.ui.share.NotebookShareDialog(state, actions)
     val dialog = state.pages.dialog ?: return
     val tree = state.tree ?: return
     val index = remember(tree) { TreeIndex(tree) }
     val pages = actions.pages
     when (dialog) {
-        is TreeDialog.Menu -> TreeMenu(dialog, index, pages, state.pageId, dialog.id in (state.workspaceId?.let { state.pages.favourites[it] }.orEmpty()))
+        is TreeDialog.Menu -> TreeMenu(
+            dialog, index, pages, state.pageId, dialog.id in (state.workspaceId?.let { state.pages.favourites[it] }.orEmpty()),
+            canManage = dialog.kind != NodeKind.Notebook || state.canManage(dialog.id),
+            onShareNotebook = { id -> pages.close(); actions.unified.openShare(id) },
+        )
         is TreeDialog.Create -> NameDialog(
             title = when (dialog.kind) {
                 NodeKind.Notebook -> "New notebook"
@@ -205,27 +210,42 @@ internal fun MenuDivider() {
 
 /** "Notebook options" / "Section options" / "Page options" (LOOK.md 4.9). */
 @Composable
-private fun TreeMenu(menu: TreeDialog.Menu, index: TreeIndex, pages: PagesActions, openPageId: String?, favourite: Boolean) {
+private fun TreeMenu(
+    menu: TreeDialog.Menu,
+    index: TreeIndex,
+    pages: PagesActions,
+    openPageId: String?,
+    favourite: Boolean,
+    canManage: Boolean,
+    onShareNotebook: (String) -> Unit,
+) {
     val name = TreeRules.nameOf(index, menu.kind, menu.id) ?: return
-    MenuSurface(name, onClose = { pages.close() }) { TreeMenuItems(menu, index, pages, openPageId, favourite) }
+    MenuSurface(name, onClose = { pages.close() }) { TreeMenuItems(menu, index, pages, openPageId, favourite, canManage, onShareNotebook) }
 }
 
-/** The rows of a tree row's options menu. */
+/** The rows of a tree row's options menu ([canManage]: you manage the notebook, so Rename, Share and Delete show; [onShareNotebook] opens its Share dialog). */
 @Composable
-internal fun TreeMenuItems(menu: TreeDialog.Menu, index: TreeIndex, pages: PagesActions, openPageId: String?, favourite: Boolean) {
+internal fun TreeMenuItems(
+    menu: TreeDialog.Menu,
+    index: TreeIndex,
+    pages: PagesActions,
+    openPageId: String?,
+    favourite: Boolean,
+    canManage: Boolean = true,
+    onShareNotebook: (String) -> Unit = {},
+) {
     run {
         when (menu.kind) {
             NodeKind.Notebook -> {
                 MenuItem("New section", Ic.folderPlus, "menu-new-section") { pages.open(TreeDialog.Create(NodeKind.Section, menu.id, null)) }
-                MenuItem("Rename", Ic.pen, "menu-rename") { pages.open(TreeDialog.Rename(NodeKind.Notebook, menu.id)) }
+                if (canManage) MenuItem("Rename", Ic.pen, "menu-rename") { pages.open(TreeDialog.Rename(NodeKind.Notebook, menu.id)) }
+                if (canManage) MenuItem("Share…", Ic.userPlus, "menu-share-notebook") { onShareNotebook(menu.id) }
                 MenuItem("Print…", Ic.printer, "menu-print") { pages.open(TreeDialog.Print(NodeKind.Notebook, menu.id)) }
-                val isPrivate = index.notebook(menu.id)?.visibility == "private"
-                MenuItem(if (isPrivate) "Share with workspace" else "Make private", if (isPrivate) Ic.users else Ic.lock, "menu-visibility") {
-                    pages.setNotebookVisibility(menu.id, if (isPrivate) "shared" else "private")
-                }
                 ColorRow(index.notebook(menu.id)?.color.orEmpty()) { pages.setColor(NodeKind.Notebook, menu.id, it) }
-                MenuDivider()
-                MenuItem("Delete notebook", Ic.trash, "menu-delete", danger = true) { pages.open(TreeDialog.Delete(NodeKind.Notebook, menu.id)) }
+                if (canManage) {
+                    MenuDivider()
+                    MenuItem("Delete notebook", Ic.trash, "menu-delete", danger = true) { pages.open(TreeDialog.Delete(NodeKind.Notebook, menu.id)) }
+                }
             }
             NodeKind.Section -> {
                 val section = index.section(menu.id)

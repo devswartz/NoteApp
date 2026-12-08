@@ -39,8 +39,8 @@ import com.notivelo.app.ui.tappable
 @Composable
 fun taskContext(state: AppState): TaskContext {
     val today = LocalToday.current
-    return remember(state.user, today, state.details, state.teams, state.tree, state.members, state.tags) {
-        TaskContext(state.user?.id, today, state.details, state.teams, state.tree, state.members, state.tags)
+    return remember(state.user, today, state.details, state.teams, state.tree, state.members, state.tags, state.taskWorkspaces) {
+        TaskContext(state.user?.id, today, state.details, state.teams, state.tree, state.members, state.tags, state.taskWorkspaces)
     }
 }
 

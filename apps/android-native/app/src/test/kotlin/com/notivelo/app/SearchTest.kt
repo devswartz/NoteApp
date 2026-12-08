@@ -57,7 +57,8 @@ class SearchTest {
     @Before
     fun setUp() {
         Dispatchers.setMain(dispatcher)
-        fake = FakeBackend().apply { trees = mapOf("w1" to tree) }
+        // One workspace: search runs once per query (with several, the per-workspace fallback asks each).
+        fake = FakeBackend().apply { trees = mapOf("w1" to tree); workspaces = listOf(workspace("w1", "First")) }
         backend = SearchBackend(fake)
     }
 

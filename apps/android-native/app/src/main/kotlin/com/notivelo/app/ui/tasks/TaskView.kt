@@ -47,6 +47,8 @@ class TaskContext(
     val tree: Tree? = null,
     val members: List<WorkspaceMember> = emptyList(),
     val tags: List<TaskTag> = emptyList(),
+    /** The workspace chips that are on (empty: every workspace). */
+    val workspaces: Set<String> = emptySet(),
 )
 
 @Immutable
@@ -151,7 +153,8 @@ data class TaskView(
     fun clearedAll(): TaskView = FilterKind.entries.fold(this) { v, k -> v.cleared(k) }
 
     /** [list] with the conditions applied (not Status: the caller picks open or done tasks first). */
-    fun filter(list: List<Task>, ctx: TaskContext, includeSearch: Boolean = false): List<Task> {
+    fun filter(all: List<Task>, ctx: TaskContext, includeSearch: Boolean = false): List<Task> {
+        val list = if (ctx.workspaces.isEmpty()) all else all.filter { it.workspaceId in ctx.workspaces }
         val me = ctx.me
         val today = ctx.today.toString()
         val weekEnd = ctx.today.plusDays(7).toString()

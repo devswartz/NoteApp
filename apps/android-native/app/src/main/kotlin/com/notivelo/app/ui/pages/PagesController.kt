@@ -33,6 +33,8 @@ class PagesController(
     onRestored: () -> Unit,
     private val useTemplate: (String) -> Unit = {},
     private val reloadPage: suspend (String) -> Unit = {},
+    /** A notebook was made online (its id): the notebook Share dialog opens on it. */
+    private val onNotebookCreated: (String) -> Unit = {},
 ) : PagesActions {
     private val calls = com.notivelo.app.ui.share.Calls(scope, io, onSignedOut)
     override val share: com.notivelo.app.ui.share.ShareActions = com.notivelo.app.ui.share.ShareController(backend, calls) { f -> pages(f) }
@@ -58,9 +60,9 @@ class PagesController(
 
     private fun index(): TreeIndex? = state.value.tree?.let(::TreeIndex)
 
-    /** Runs [call], reads the tree again, then [done] with the answer; closes the dialog on success. */
-    private fun <T> write(what: String, call: (workspaceId: String) -> T, done: (T) -> Unit = {}) {
-        val ws = state.value.workspaceId ?: return
+    /** Runs [call] (in [workspace], else the focused one), reads the tree again, then [done] with the answer; closes the dialog on success. */
+    private fun <T> write(what: String, call: (workspaceId: String) -> T, workspace: String? = null, done: (T) -> Unit = {}) {
+        val ws = workspace ?: state.value.workspaceId ?: return
         if (state.value.pages.busy) return
         pages { it.copy(busy = true, error = null) }
         scope.launch {
@@ -98,9 +100,18 @@ class PagesController(
         if (!TreeRules.nameOk(kind, name)) return
         val title = name.trim()
         when (kind) {
-            NodeKind.Notebook -> write("Could not create the notebook.", { ws -> backend.createNotebook(ws, title, null, null) }) { nb ->
-                // Made offline: its "General" section arrives with the next sync.
-                if (nb.sectionId.isNotEmpty()) openSection(nb.sectionId) else state.update { it.copy(notebookId = nb.id, sectionId = null, pageId = null) }
+            NodeKind.Notebook -> {
+                // New notebooks start private (only you); the Share dialog then opens to add people, Teams or everyone.
+                val target = (state.value.pages.dialog as? TreeDialog.Create)?.workspaceId
+                write("Could not create the notebook.", { ws -> backend.createNotebook(ws, title, null, "private") }, workspace = target) { nb ->
+                    // Made offline: its "General" section arrives with the next sync (and it can't be shared until then).
+                    if (nb.sectionId.isNotEmpty()) {
+                        openSection(nb.sectionId)
+                        onNotebookCreated(nb.id)
+                    } else {
+                        state.update { it.copy(notebookId = nb.id, sectionId = null, pageId = null) }
+                    }
+                }
             }
             NodeKind.Section -> {
                 val nb = notebookId ?: return

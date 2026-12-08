@@ -336,6 +336,50 @@ interface Backend {
 
     /** Ids of nodes made offline switch to the server's ([onRemapped], local → server); the connection drops or comes back. Called on a core thread. */
     fun setSyncListener(onRemapped: (Map<String, String>) -> Unit, onOffline: (Boolean) -> Unit) {}
+
+    // Unified workspaces (phase 5, data/Unified.kt). The defaults loop the per-workspace calls (what the core itself does against a server
+    // without "unified"); [CoreBackend] uses the core's account-wide calls.
+
+    // The account-wide calls. null: not available here; the view model then loops the per-workspace calls ([UnifiedFallback]), as the
+    // core itself does against a server without "unified". [known] is the app's workspace list.
+
+    /** The combined tree as stored on this device (local, instant). */
+    fun cachedAccount(known: List<Workspace>): AccountView? = null
+
+    /** The combined tree from the server (stored). */
+    fun account(known: List<Workspace>): AccountView? = null
+
+    /** Send what is queued, then bring every workspace up to date ([full]: refetch everything). Offline is not an error. */
+    fun syncAll(full: Boolean, known: List<Workspace>): AccountSync? = null
+
+    /** One task list over [workspaceIds] (empty: all): the stored copy (local) or the server's. */
+    fun cachedAccountTasks(workspaceIds: List<String>, known: List<Workspace>): List<AccountTaskRow>? = null
+    fun accountTasks(workspaceIds: List<String>, known: List<Workspace>): List<AccountTaskRow>? = null
+
+    /** Search over [workspaceIds] (empty: all). Online only. */
+    fun searchAll(query: String, workspaceIds: List<String>, limit: Int, known: List<Workspace>): AccountSearch? = null
+
+    /** Notebook grants (the Share dialog). */
+    fun notebookGrants(notebookId: String): com.notivelo.core.NotebookGrants = throw BackendError.Other("Sharing notebooks is not available.")
+    fun addNotebookGrant(notebookId: String, kind: com.notivelo.core.GrantPrincipalKind, principalId: String, role: com.notivelo.core.GrantRole): com.notivelo.core.NotebookGrants =
+        throw BackendError.Other("Sharing notebooks is not available.")
+    fun removeNotebookGrant(notebookId: String, kind: com.notivelo.core.GrantPrincipalKind, principalId: String): com.notivelo.core.NotebookGrants =
+        throw BackendError.Other("Sharing notebooks is not available.")
+    fun shareCandidates(workspaceId: String): com.notivelo.core.ShareCandidates = throw BackendError.Other("Sharing notebooks is not available.")
+
+    /** Owners/admins: every notebook of the workspace (names, owners, grants; never content), and taking over one nobody manages. */
+    fun adminNotebooks(workspaceId: String): List<com.notivelo.core.AdminNotebook> = throw BackendError.Other("The notebook list is not available.")
+    fun takeOverNotebook(notebookId: String): com.notivelo.core.NotebookGrants = throw BackendError.Other("Taking over is not available.")
+
+    /** Where new standalone tasks and notebooks land when nothing else decides (Settings > Workspaces, "Default"). */
+    fun setDefaultWorkspace(workspaceId: String) {}
+
+    /** Quick add with who sees a standalone task ([teamId] with Team). Tasks on a page follow the page. */
+    fun quickAddFor(workspaceId: String, text: String, today: String, meId: String, dueDate: String?, pageId: String?, audience: com.notivelo.core.TaskAudience, teamId: String?): Task =
+        quickAdd(workspaceId, text, today, meId, dueDate, pageId)
+
+    /** Change a standalone task's audience. */
+    fun setTaskAudience(taskId: String, audience: com.notivelo.core.TaskAudience, teamId: String?): TaskDetail = throw BackendError.Other("Changing who sees a task is not available.")
 }
 
 /** What a sync did (the core's `SyncSummary`, in the app's terms). */
@@ -481,7 +525,16 @@ class CoreBackend(private val storePath: String) : Backend {
     private fun map(e: CoreException): BackendError = when (e) {
         is CoreException.SignedOut -> BackendError.SignedOut
         is CoreException.Network -> BackendError.Offline(e.message ?: "Network error")
-        is CoreException.Server -> BackendError.Other(e.details)
+        is CoreException.Server -> BackendError.Other(
+            when (e.code) {
+                "last_manager" -> "Someone must keep Manage on this notebook."
+                "not_manager" -> "Only people who can manage this notebook can change who has access."
+                "has_locked_page" -> "This notebook has a locked page, so it can't be shared."
+                "unified_required" -> "This server can't share notebooks with Teams yet."
+                "has_manager" -> "Someone can still manage this notebook."
+                else -> e.details
+            },
+        )
         else -> BackendError.Other(e.message ?: "Something went wrong")
     }
 
@@ -531,7 +584,14 @@ class CoreBackend(private val storePath: String) : Backend {
         current().createTaskWith(workspaceId, NewTaskInput(title = title, pageId = pageId, parentId = parentId))
     }
 
-    override fun quickAdd(workspaceId: String, text: String, today: String, meId: String, dueDate: String?, pageId: String?): Task = call {
+    override fun quickAdd(workspaceId: String, text: String, today: String, meId: String, dueDate: String?, pageId: String?): Task =
+        quickAddWith(workspaceId, text, today, meId, dueDate, pageId, null, null)
+
+    override fun quickAddFor(workspaceId: String, text: String, today: String, meId: String, dueDate: String?, pageId: String?, audience: com.notivelo.core.TaskAudience, teamId: String?): Task =
+        quickAddWith(workspaceId, text, today, meId, dueDate, pageId, audience, teamId)
+
+    /** [audience] null: today's create (no audience sent, the server takes Workspace). */
+    private fun quickAddWith(workspaceId: String, text: String, today: String, meId: String, dueDate: String?, pageId: String?, audience: com.notivelo.core.TaskAudience?, pickedTeam: String?): Task = call {
         val core = current()
         val r = parseQuickAdd(text, today)
         val people = try { core.members(workspaceId) } catch (e: CoreException) { emptyList() }
@@ -544,14 +604,12 @@ class CoreBackend(private val storePath: String) : Backend {
         val teamId = r.team?.let { resolveTeam(it, teams) }
         if (r.team != null && teamId == null) title += " +" + r.team
         val tagIds = r.tags.map { name -> known.firstOrNull { it.name.equals(name, ignoreCase = true) }?.id ?: core.createTag(workspaceId, name, "#6b7280").id }
-        core.createTaskWith(
-            workspaceId,
-            NewTaskInput(
-                title = title.trim(), pageId = pageId, dueDate = r.dueDate ?: dueDate, dueTime = r.dueTime,
-                priority = (r.priority ?: 4.toUByte()), recurrence = r.recurrence,
-                assigneeId = mentioned ?: meId, teamId = teamId, tagIds = tagIds.ifEmpty { null },
-            ),
+        val input = NewTaskInput(
+            title = title.trim(), pageId = pageId, dueDate = r.dueDate ?: dueDate, dueTime = r.dueTime,
+            priority = (r.priority ?: 4.toUByte()), recurrence = r.recurrence,
+            assigneeId = mentioned ?: meId, teamId = teamId ?: pickedTeam, tagIds = tagIds.ifEmpty { null },
         )
+        if (audience == null) core.createTaskWith(workspaceId, input) else core.createTaskWithAudience(workspaceId, input, audience)
     }
 
     override fun renamePage(pageId: String, title: String) = call { current().queueRenamePage(pageId, title) }
@@ -739,6 +797,30 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun isLocalNode(nodeId: String): Boolean = core?.isLocalNode(nodeId) ?: false
     override fun flushPageEdits(pageId: String): Boolean = call { current().flushPageEdits(pageId, 15_000u) }
     override fun treeAfterWrite(workspaceId: String): Tree = core?.cachedTree(workspaceId) ?: tree(workspaceId)
+
+    // Unified workspaces: the core's account-wide calls (it falls back to the per-workspace endpoints itself on older servers).
+    override fun cachedAccount(known: List<Workspace>): AccountView? = core?.cachedAccountTree()?.let(Unified::fromAccount)
+    override fun account(known: List<Workspace>): AccountView? = call { Unified.fromAccount(current().accountTree()) }
+    override fun syncAll(full: Boolean, known: List<Workspace>): AccountSync? = call {
+        val a = if (full) current().resyncAll() else current().syncAll()
+        AccountSync(a.summary.toResult(), a.forgottenWorkspaceIds)
+    }
+    override fun cachedAccountTasks(workspaceIds: List<String>, known: List<Workspace>): List<AccountTaskRow>? = core?.cachedAccountTasks(workspaceIds)?.map(Unified::row)
+    override fun accountTasks(workspaceIds: List<String>, known: List<Workspace>): List<AccountTaskRow>? = call { current().accountTasks(workspaceIds).map(Unified::row) }
+    override fun searchAll(query: String, workspaceIds: List<String>, limit: Int, known: List<Workspace>): AccountSearch? = call {
+        val r = current().searchAll(query, workspaceIds, limit.toUInt())
+        AccountSearch(SearchResults(r.pages.map { it.hit }, r.tasks), r.pages.associate { it.hit.pageId to it.workspaceId })
+    }
+    override fun notebookGrants(notebookId: String) = call { current().notebookGrants(notebookId) }
+    override fun addNotebookGrant(notebookId: String, kind: com.notivelo.core.GrantPrincipalKind, principalId: String, role: com.notivelo.core.GrantRole) =
+        call { current().addNotebookGrant(notebookId, kind, principalId, role) }
+    override fun removeNotebookGrant(notebookId: String, kind: com.notivelo.core.GrantPrincipalKind, principalId: String) =
+        call { current().removeNotebookGrant(notebookId, kind, principalId) }
+    override fun shareCandidates(workspaceId: String) = call { current().shareCandidates(workspaceId) }
+    override fun adminNotebooks(workspaceId: String) = call { current().adminNotebooks(workspaceId) }
+    override fun takeOverNotebook(notebookId: String) = call { current().takeOverNotebook(notebookId) }
+    override fun setDefaultWorkspace(workspaceId: String) = call { current().setDefaultWorkspace(workspaceId) }
+    override fun setTaskAudience(taskId: String, audience: com.notivelo.core.TaskAudience, teamId: String?) = call { current().setTaskAudience(taskId, audience, teamId) }
 
     override fun setSyncListener(onRemapped: (Map<String, String>) -> Unit, onOffline: (Boolean) -> Unit) {
         current().setSyncListener(object : com.notivelo.core.SyncListener {

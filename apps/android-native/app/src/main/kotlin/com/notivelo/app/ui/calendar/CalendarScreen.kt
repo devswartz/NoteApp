@@ -68,8 +68,9 @@ import java.time.LocalDate
 @Composable
 fun rememberCalendarTasks(state: AppState): CalendarTasks {
     val me = state.user?.id
-    return remember(state.tasks, state.details, state.teams, state.calendar, me) {
-        CalendarGrid.visible(state.tasks, state.calendar, me, state.details, state.teams)
+    return remember(state.tasks, state.details, state.teams, state.calendar, me, state.taskWorkspaces) {
+        val chips = state.taskWorkspaces
+        CalendarGrid.visible(if (chips.isEmpty()) state.tasks else state.tasks.filter { it.workspaceId in chips }, state.calendar, me, state.details, state.teams)
     }
 }
 
