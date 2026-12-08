@@ -126,7 +126,8 @@ internal sealed partial class TasksView
         else if (s.IsDefault) groups = _source.GetTaskGroups(View);
         else groups = Computed();
         var total = groups.Sum(g => g.Count);
-        _order = groups.SelectMany(g => g.Tasks).Select(t => t.Id).ToList();
+        _listed = groups.SelectMany(g => g.Tasks).Select(t => t.Id).ToHashSet();
+        _order = groups.SelectMany(g => g.Tasks).Where(t => !NoteTaskPicks.HiddenUnderParent(t.ParentId, t.Dated, _listed)).Select(t => t.Id).Distinct().ToList();
         _byId = new Dictionary<string, TaskItem>();
         foreach (var t in groups.SelectMany(g => g.Tasks)) _byId.TryAdd(t.Id, t);
         _rows.Clear();

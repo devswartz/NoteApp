@@ -49,6 +49,7 @@ internal sealed partial class PageView
         if (e.Handled || PageId is null || BoxTextView.Focused is not null || e.OriginalSource is Microsoft.UI.Xaml.Controls.TextBox) return;
         var ctrl = Down(global::Windows.System.VirtualKey.Control);
         var shift = Down(global::Windows.System.VirtualKey.Shift);
+        if (e.Key == global::Windows.System.VirtualKey.Escape && NoteTasksEscape()) { e.Handled = true; return; }   // a task cut or picks (task model)
         if (_nudgePending is not null && e.Key is not (global::Windows.System.VirtualKey.Left or global::Windows.System.VirtualKey.Right or global::Windows.System.VirtualKey.Up or global::Windows.System.VirtualKey.Down)) FlushNudge();
         // the context-menu key or Shift+F10 opens the selected box's menu at its frame's top left
         if (_selectedBox is { } sb && (e.Key == global::Windows.System.VirtualKey.Application || (shift && e.Key == global::Windows.System.VirtualKey.F10))

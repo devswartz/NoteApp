@@ -512,6 +512,17 @@ internal sealed partial class BoxTextView : UserControl
                     d.Emoji = Get("emoji");
                     cw = TextWidth(d.Label, m.Size, d.Missing ? 400 : 500) + 6 + (d.Emoji is { Length: > 0 } ? TextWidth(d.Emoji, m.Size * 0.95, 400) + 3 : 0);
                 }
+                else if (a.Kind == "taskLink")
+                {
+                    // "Copy link" chip (task model): the task's tick and title, no placement (the web's TaskLink.tsx)
+                    var tid = Get("taskId") ?? a.Label;
+                    var task = _source.FindTask(tid);
+                    d.PageId = tid;
+                    d.Missing = task is null;
+                    d.Me = task?.Done ?? false;
+                    d.Label = (d.Me ? "☑ " : "☐ ") + (task is null ? "Task" : task.Title.Length == 0 ? "Untitled task" : task.Title);
+                    cw = TextWidth(d.Label, m.Size * 0.95, 400) + 12;
+                }
                 else
                 {
                     d.Label = string.IsNullOrEmpty(a.Label) ? a.Kind : a.Label;
@@ -654,7 +665,8 @@ internal sealed partial class BoxTextView : UserControl
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(circle, "task-line-circle-" + taskId);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(circle, wasDone ? "Mark not done" : "Mark done");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(circle, wasDone ? "done=1" : "done=0");
-        circle.Click += (_, _) => _source.UpdateTask(taskId, new TaskPatch(Done: !wasDone));
+        // Ctrl-click on the circle, or any click while task lines are picked on this page, picks the line for the bulk bar (task model)
+        circle.Click += (_, _) => { if (TaskPickClick(taskId)) return; _source.UpdateTask(taskId, new TaskPatch(Done: !wasDone)); };
         g.Children.Add(circle);
         var title = Ui.Text(t.Title.Length == 0 ? "Untitled task" : t.Title, 16, t.Done ? B("TextMuted") : B("Text"), lineHeight: 24);
         title.TextWrapping = TextWrapping.Wrap;
@@ -676,14 +688,28 @@ internal sealed partial class BoxTextView : UserControl
             meta.Children.Add(Chip(TaskParts.IconText("calendar-days", 13, due, 11.5, TaskParts.ToneBrush(B, t.Tone), TaskParts.ToneBrush(B, t.Tone), 400)));
         if (t.Assignee is { } who) meta.Children.Add(Ui.Avatar(who, 20));
         meta.Children.Add(new Icon("list-plus", 13, B("Text2")) { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 0, 0) });
+        // the line menu (cut, copy, link, select, break free …), as the web's TaskRef ⋯
+        var more = Ui.IconButton("ellipsis", 13, 24, 24, "Task actions", 6);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(more, "task-line-more-" + taskId);
+        more.Click += (_, _) => Notivelo.Windows.Views.PageView.Current?.ShowTaskLineMenu(this, taskId, more, null);
+        meta.Children.Add(more);
         var open = Ui.IconButton("maximize-2", 13, 24, 24, "Open task details", 6);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(open, "task-line-open-" + taskId);
         open.Click += (_, _) => TaskOpened?.Invoke(taskId);
         meta.Children.Add(open);
-        title.Tapped += (_, _) => TaskOpened?.Invoke(taskId);
+        // "Add subtask" on top-level tasks (subtasks are one level deep): a new empty subtask line at the end of the task's notes
+        if (t.ParentId is null && t.Editable && !ReadOnly)
+        {
+            var addSub = Ui.IconButton("list-tree", 13, 24, 24, "Add subtask", 6);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(addSub, "task-line-add-subtask-" + taskId);
+            addSub.Click += (_, _) => AddSubtaskLine(taskId);
+            meta.Children.Add(addSub);
+        }
+        title.Tapped += (_, _) => { if (!TaskPickClick(taskId, always: false)) TaskOpened?.Invoke(taskId); };
         Grid.SetColumn(meta, 2);
         g.Children.Add(meta);
-        return g;
+        g.RightTapped += (_, e) => { e.Handled = true; Notivelo.Windows.Views.PageView.Current?.ShowTaskLineMenu(this, taskId, g, e.GetPosition(g)); };
+        return DecorateTaskRow(g, taskId, B);
     }
 
     /// <summary>A table as a unit: equal columns, a row as tall as its tallest cell, header row shaded. A merged cell (colspan, rowspan) covers its slots.</summary>
@@ -987,6 +1013,18 @@ internal sealed partial class BoxTextView : UserControl
                 }
                 using (var l = new CanvasTextLayout(ds, a.Label, fmt, 1000, 100)) ds.DrawTextLayout(l, (float)x, (float)b.Y + (float)a.Rect.Y, a.Missing ? C("TextMuted") : C("Text"));
                 ds.FillRectangle(new Rect(rc.X, b.Y + a.Rect.Y + a.Rect.Height - 5, rc.Width, 1), C("BorderStrong"));
+                break;
+            }
+            case "taskLink":
+            {
+                ds.FillRoundedRectangle(rc, 4, 4, C("BgSubtle"));
+                using var tf = new CanvasTextFormat
+                {
+                    FontFamily = "Segoe UI", FontSize = (float)(size * 0.95), FontWeight = new FontWeight(400), WordWrapping = CanvasWordWrapping.NoWrap,
+                    LineSpacingMode = CanvasLineSpacingMode.Uniform, LineSpacing = (float)b.M.Pitch, LineSpacingBaseline = (float)Baseline(b.M.Pitch, size, false),
+                };
+                using var l = new CanvasTextLayout(ds, a.Label, tf, 1000, 100);
+                ds.DrawTextLayout(l, (float)(rc.X + 6), (float)b.Y + (float)a.Rect.Y, a.Me || a.Missing ? C("TextMuted") : C("Text"));
                 break;
             }
             default:

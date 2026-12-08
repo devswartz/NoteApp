@@ -218,6 +218,11 @@ internal sealed partial class BoxTextView
                 {
                     if (a.PageId is { Length: > 0 } pid) { PageLinkOpened?.Invoke(pid); return true; }
                 }
+                else if (a.Kind == "taskLink" && !a.Missing && a.PageId is { Length: > 0 } tid && new Rect(_boxes[li].X + a.Rect.X, _boxes[li].Y + a.Rect.Y, a.Rect.Width, a.Rect.Height).Contains(p))
+                {
+                    TaskOpened?.Invoke(tid);
+                    return true;
+                }
         if (!ctrl && wasFocused) return false;
         var href = HrefAt(offset);
         if (href is null || !LinkHit(p, offset)) return false;
