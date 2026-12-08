@@ -16,5 +16,9 @@
   "about.thirdPartyCount": "{count} packages",
   "about.thirdPartyFilter": "Filter packages",
   "about.thirdPartyNoText": "No licence file in the package; licence: {licence}.",
-  "about.thirdPartyBy": "by {author}"
+  "about.thirdPartyBy": "by {author}",
+  "mentions.catchUpOne": "You were mentioned in “{page}”",
+  "mentions.catchUpMany": "{count} new mentions · newest in “{page}”",
+  "mentions.catchUpCount": "{count} new mentions",
+  "mentions.open": "Open"
 }

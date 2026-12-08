@@ -2,6 +2,17 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.49
+
+### Added
+- **Push notifications for @mentions.** Being @mentioned on a page or in a comment now also sends a push (browser push, iPhone/iPad, Android, Windows) wherever push is set up, with a short preview; tapping it opens the page or the comment thread. Same rules as the bell: only people who can see the page, no repeat when a mention is re-added, rate-limited. Replies stay in the bell only.
+- **Missed-mention notice.** When the app opens or comes back to the front, unread mentions you haven’t seen on this device show a small notice (“You were mentioned in …” / “N new mentions”) that opens them; the bell keeps its unread badge until they’re read, on every device.
+
+### Fixed
+- A mention no longer breaks the line in a page’s search text and plain-text export.
+
+No database migration.
+
 ## v1.5.48
 
 ### Changed

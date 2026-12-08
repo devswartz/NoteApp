@@ -360,7 +360,8 @@ export function extractDoc(fragment: Y.XmlFragment): { text: string; taskIds: Se
       }
     }
     for (const child of node.toArray()) walk(child as Y.XmlElement | Y.XmlText);
-    if (node instanceof Y.XmlElement) parts.push('\n');
+    // A mention sits inside a line: it must not end the line (search text, mention previews, export).
+    if (node instanceof Y.XmlElement && node.nodeName !== 'mention') parts.push('\n');
   };
   walk(fragment);
   return { text: parts.join('').replace(/\n{3,}/g, '\n\n').trim(), taskIds, mentionIds };
