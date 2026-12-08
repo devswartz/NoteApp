@@ -4,6 +4,7 @@ import { FileText, AlignLeft, ArrowDown, ArrowUp, CalendarClock, Check, ChevronD
 import { MenuItem, isMac, keyLabel, useContextMenu } from './ui.tsx';
 import { useListReorder, type ListReorder } from './shell/useListReorder.tsx';
 import { moveToGap } from '../lib/listOrder.ts';
+import { t } from '../i18n/index.ts';
 import { SwipeRow } from './shell/SwipeRow.tsx';
 import { TaskIndicators } from './notifications/TaskIndicators.tsx';
 import { createTask, toast, toggleTask, ui, updateTask, useStore, useTask, useSubtasks, useUnified } from '../store.ts';
@@ -619,10 +620,10 @@ export function RowList({
     return (
       <div className="menu" role="menu">
         <MenuItem icon={<ArrowUp size={15} />} hint={keyLabel(alt, '↑')} disabled={i <= 0} onSelect={() => (close(), menuFor && step(menuFor, -1))}>
-          Move up
+          {t('tasks.moveUp')}
         </MenuItem>
         <MenuItem icon={<ArrowDown size={15} />} hint={keyLabel(alt, '↓')} disabled={i < 0 || i >= ids.length - 1} onSelect={() => (close(), menuFor && step(menuFor, 1))}>
-          Move down
+          {t('tasks.moveDown')}
         </MenuItem>
       </div>
     );
@@ -675,7 +676,7 @@ function ReorderGrip({ id, label }: { id: string; label: string }) {
     <span
       {...props}
       className="list-reorder-grip task-reorder-grip"
-      title="Drag to reorder, or click for Move up / Move down (Alt+↑/↓)"
+      title={t('tasks.reorderGrip')}
       onPointerDown={(e) => {
         start.current = { x: e.clientX, y: e.clientY };
         props.onPointerDown(e);

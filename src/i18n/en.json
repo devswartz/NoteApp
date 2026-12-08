@@ -20,5 +20,9 @@
   "mentions.catchUpOne": "You were mentioned in “{page}”",
   "mentions.catchUpMany": "{count} new mentions · newest in “{page}”",
   "mentions.catchUpCount": "{count} new mentions",
-  "mentions.open": "Open"
+  "mentions.open": "Open",
+  "notebooks.manageWorkspaces": "Manage workspaces…",
+  "tasks.moveUp": "Move up",
+  "tasks.moveDown": "Move down",
+  "tasks.reorderGrip": "Drag to reorder, or click for Move up / Move down (Alt+↑/↓)"
 }
