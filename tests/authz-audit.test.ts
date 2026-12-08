@@ -269,6 +269,9 @@ const ROWS: Row[] = [
   { method: 'GET', route: '/tasks', path: () => '/tasks', expect: { stranger: 200, ...READ } },
   { method: 'GET', route: '/tasks/completed', path: () => '/tasks/completed', expect: { stranger: 200, ...READ } },
   { method: 'GET', route: '/search', path: () => '/search?q=page', expect: { stranger: 200, ...READ } },
+  // The account-wide change feed (migration 034): everyone signed in reads their own; what it carries is checked in
+  // 'authz: GET /changes only carries what each user may read' below and in tests/feed.test.ts.
+  { method: 'GET', route: '/changes', path: () => '/changes?since=head', expect: { stranger: 200, pageshare: 200, pageedit: 200, ...READ } },
   { method: 'GET', route: '/tasks', path: (f) => `/tasks?workspace=${f.ws}`, expect: READ }, // with a workspace filter
   // Notebook grants: Manage only (the member edits the shared notebook through the workspace grant, without Manage).
   { method: 'GET', route: '/notebooks/:id/grants', path: (f) => `/notebooks/${f.nb}/grants`, expect: inPrivate(MANAGE) },
@@ -681,6 +684,50 @@ test('authz: /api/events socket only delivers what each user may see', async () 
   assert.ok(sawTask('pageshare', priv.task), 'task on the shared page reaches its page share holder');
   assert.deepEqual(by.pageshare.filter((m) => m.type !== 'hello' && !(m.type === 'task' && m.task?.id === priv.task)), [], 'pageshare gets nothing else');
   for (const l of listeners) l.ws.terminate();
+});
+
+test('authz: GET /changes only carries what each user may read', async () => {
+  const heads = Object.fromEntries(
+    await Promise.all(WHO.filter((w) => w !== 'anon').map(async (w) => [w, (await app.call('GET', '/changes?since=head', tokenOf(w))).data.cursor as string])),
+  );
+  const { shared, priv } = await fixture();
+  await app.call('PATCH', `/tasks/${priv.task}`, owner.token, { title: 'Private edit' });
+  await app.call('PATCH', `/pages/${priv.page}`, owner.token, { title: 'Private page renamed' });
+  await app.call('DELETE', `/pages/${shared.page}`, owner.token);
+  await app.call('POST', `/trash/page/${shared.page}/restore`, owner.token);
+  for (const who of WHO.filter((w) => w !== 'anon' && w !== 'private')) {
+    const token = tokenOf(who);
+    const entries: { kind: string; id: string; op: string; workspaceId: string; data?: Record<string, unknown> }[] = [];
+    let cursor = heads[who];
+    for (;;) {
+      const r = await app.call('GET', `/changes?since=${encodeURIComponent(cursor)}&limit=7`, token);
+      assert.equal(r.status, 200, `feed as ${who}`);
+      entries.push(...r.data.changes);
+      cursor = r.data.cursor;
+      if (!r.data.hasMore) break;
+    }
+    // Every record it hands out is one GET /tree or GET /tasks hands this user too, field for field.
+    const tree = (await app.call('GET', '/tree', token)).data;
+    const tasks = (await app.call('GET', '/tasks', token)).data as { id: string }[];
+    const readable = new Map<string, unknown>([
+      ...tree.workspaces.map((w: { id: string; notebooks: unknown; otherNotebooks?: unknown }) => {
+        const { notebooks: _n, otherNotebooks: _o, ...head } = w;
+        return [`workspace:${w.id}`, head] as [string, unknown];
+      }),
+      ...tree.workspaces.flatMap((w: { notebooks: { id: string }[] }) => w.notebooks.map((n) => [`notebook:${n.id}`, n] as [string, unknown])),
+      ...tree.sections.map((x: { id: string }) => [`section:${x.id}`, x] as [string, unknown]),
+      ...tree.pages.map((x: { id: string }) => [`page:${x.id}`, x] as [string, unknown]),
+      ...tasks.map((x) => [`task:${x.id}`, x] as [string, unknown]),
+    ]);
+    const last = new Map(entries.map((e) => [`${e.kind}:${e.id}`, e]));
+    for (const [key, e] of last) if (e.op === 'upsert') assert.deepEqual(e.data, readable.get(key), `${who}: ${key} as the feed has it`);
+    const text = JSON.stringify(entries);
+    if (who === 'stranger' || who === 'pageshare' || who === 'pageedit') assert.ok(!text.includes(shared.ws), `${who} hears nothing of a workspace they are not in`);
+    if (who !== 'pageshare' && who !== 'pageedit') {
+      for (const id of [priv.nb, priv.sec]) assert.ok(!text.includes(id), `${who}: nothing of the private notebook`);
+      assert.ok(!text.includes('Private page renamed') && !text.includes('Private edit'), `${who}: no private titles`);
+    }
+  }
 });
 
 test('authz: a member with a view-only page share cannot change, delete or take over tasks on that page', async () => {
