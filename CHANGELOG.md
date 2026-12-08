@@ -2,6 +2,17 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.47
+
+### Added
+- **Settings → About → Third-party notices**: the licences and attributions of the open-source packages the app ships with, generated from the dependency tree at build time (loaded only when you open it).
+
+### Changed
+- **Open-source licence check in CI.** Shipped npm packages are checked against the open-source policy (`docs/licences.md`); a banned licence (GPL, AGPL, LGPL-3, source-available) fails the build. elkjs (EPL-2.0) and the DejaVu fonts are recorded as approved named exceptions.
+- **New ids are UUIDv7** (time-ordered) on the server and for tasks made in the web app; existing ids stay valid.
+- **String catalog**: new user-facing text in the web app goes through `t()` and `src/i18n/en.json`; CI fails on new hard-coded strings (`docs/i18n.md`). Settings → About uses it.
+- **The product name is one config value** (`APP_NAME`, default Notivelo): emails, the AI connector's name and texts, page titles. Nothing changes for users. No database migration.
+
 ## v1.5.46
 
 ### Changed
