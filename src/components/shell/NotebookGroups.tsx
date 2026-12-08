@@ -7,8 +7,9 @@
 //
 // Selector contract for other chunks' specs: `.nb-menu .nb-ws-group[data-ws-id]`, with a header button named
 // after the workspace.
+import { useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { BookPlus, ChevronDown, Eye, Lock } from 'lucide-react';
+import { BookPlus, ChevronDown, Eye, GripVertical, Lock } from 'lucide-react';
 import { useStore } from '../../store.ts';
 import { notebooksByWorkspace, useUnified, type WorkspaceGroup } from '../../store/unified.ts';
 import { MenuItem, MenuLabel } from '../ui.tsx';
@@ -18,6 +19,8 @@ import { dragProps, dropClass, dropProps, moveNotebook, useDnd } from './treeDnd
 import { notebookTarget } from './navState.ts';
 import { openNewNotebook } from './NewNotebookDialog.tsx';
 import { openNotebookAccess } from '../sharing/NotebookAccess.tsx';
+import { setWorkspaceOrder, useWorkspaceOrder } from '../../store/workspaceOrder.ts';
+import { useListReorder, type ListReorder } from './useListReorder.tsx';
 import './NotebookGroups.css';
 
 /** platform-kv-backed collapsed state (sidebarState `collapsed`) for a workspace group in the dropdown. */
@@ -38,17 +41,36 @@ export function openOtherNotebook(nb: OtherNotebook & { workspaceId: string }) {
 
 export function NotebookGroups({ currentNbId, canDrag }: { currentNbId: string | null; canDrag: boolean }) {
   const tree = useUnified((s) => s.tree);
-  const groups = notebooksByWorkspace(tree);
+  const order = useWorkspaceOrder((s) => s.order);
+  const groups = notebooksByWorkspace(tree, order);
+  const box = useRef<HTMLDivElement>(null);
+  // Workspaces are dragged into the user's own order by the grip in their header (saved per user).
+  const reorder = useListReorder(
+    box,
+    groups.map((g) => g.workspace.id),
+    setWorkspaceOrder,
+  );
   return (
-    <>
+    <div className="nb-ws-groups" ref={box}>
       {groups.map((g) => (
-        <WorkspaceNotebooks key={g.workspace.id} group={g} currentNbId={currentNbId} canDrag={canDrag} />
+        <WorkspaceNotebooks key={g.workspace.id} group={g} currentNbId={currentNbId} canDrag={canDrag} reorder={groups.length > 1 ? reorder : null} />
       ))}
-    </>
+      {reorder.indicator}
+    </div>
   );
 }
 
-function WorkspaceNotebooks({ group, currentNbId, canDrag }: { group: WorkspaceGroup; currentNbId: string | null; canDrag: boolean }) {
+function WorkspaceNotebooks({
+  group,
+  currentNbId,
+  canDrag,
+  reorder,
+}: {
+  group: WorkspaceGroup;
+  currentNbId: string | null;
+  canDrag: boolean;
+  reorder: ListReorder | null;
+}) {
   const { workspace: w, notebooks, otherNotebooks } = group;
   const closed = useSidebar((s) => !!s.collapsed[groupKey(w.id)]);
   const wsId = useStore((s) => s.wsId);
@@ -95,23 +117,36 @@ function WorkspaceNotebooks({ group, currentNbId, canDrag }: { group: WorkspaceG
     </div>
   );
   return (
-    <div className={`nb-ws-group ${closed ? 'is-closed' : ''}`} data-ws-id={w.id} role="group" aria-label={w.name}>
-      <button
-        type="button"
-        className="menu-item nb-ws-head"
-        aria-expanded={!closed}
-        title={closed ? `Show ${w.name}` : `Hide ${w.name}`}
-        onClick={(e) => {
-          e.stopPropagation();
-          sidebar.toggleNode(groupKey(w.id), !closed);
-        }}
-      >
-        <span className="ws-logo sm" aria-hidden="true">
-          {w.name[0]?.toUpperCase()}
-        </span>
-        <span className="truncate nb-ws-name">{w.name}</span>
-        <ChevronDown size={13} aria-hidden="true" className={`nb-ws-chev ${closed ? 'is-closed' : ''}`} />
-      </button>
+    <div
+      className={`nb-ws-group ${closed ? 'is-closed' : ''} ${reorder?.dragging === w.id ? 'is-reordering' : ''}`}
+      data-ws-id={w.id}
+      data-reorder-id={w.id}
+      role="group"
+      aria-label={w.name}
+    >
+      <div className="nb-ws-headrow">
+        {reorder && (
+          <span {...reorder.gripProps(w.id, w.name)}>
+            <GripVertical size={13} aria-hidden="true" />
+          </span>
+        )}
+        <button
+          type="button"
+          className="menu-item nb-ws-head"
+          aria-expanded={!closed}
+          title={closed ? `Show ${w.name}` : `Hide ${w.name}`}
+          onClick={(e) => {
+            e.stopPropagation();
+            sidebar.toggleNode(groupKey(w.id), !closed);
+          }}
+        >
+          <span className="ws-logo sm" aria-hidden="true">
+            {w.name[0]?.toUpperCase()}
+          </span>
+          <span className="truncate nb-ws-name">{w.name}</span>
+          <ChevronDown size={13} aria-hidden="true" className={`nb-ws-chev ${closed ? 'is-closed' : ''}`} />
+        </button>
+      </div>
       {!closed && (
         <div className="nb-ws-body">
           {notebooks.map(item)}

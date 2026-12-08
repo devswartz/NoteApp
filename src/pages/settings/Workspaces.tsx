@@ -7,9 +7,9 @@
 //
 // A workspace's page always lives under its own /w/<id>/ (AppShell then loads its members, tags and Teams, which the
 // existing panels read), so a link to ?ws=<other> from another workspace's URL is redirected there.
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, Navigate, useNavigate, useParams, useSearchParams } from 'react-router-dom';
-import { Activity, BookOpen, ChevronLeft, ChevronRight, LogOut, MoreHorizontal, Plus, Settings as SettingsIcon, Tag, Trash2, Users, UsersRound } from 'lucide-react';
+import { Activity, ArrowDown, ArrowUp, BookOpen, ChevronLeft, ChevronRight, GripVertical, LogOut, MoreHorizontal, Plus, Settings as SettingsIcon, Tag, Trash2, Users, UsersRound } from 'lucide-react';
 import { del, patch, unifiedApi } from '../../api.ts';
 import { errorToast, loadUnifiedTree, loadWorkspaces, setDefaultWorkspace, toast, useStore, useUnified } from '../../store.ts';
 import { Button, Dropdown, EmptyState, Input, MenuItem, MenuSeparator, SkeletonList, Tabs, useIsMobile } from '../../components/ui.tsx';
@@ -20,6 +20,8 @@ import { ImportWorkspaceButton, WorkspaceData } from '../../components/Workspace
 import { OneNoteImport, useOneNoteEnabled } from '../../components/OneNoteImport.tsx';
 import type { AdminNotebook, NotebookGrant, Role, Workspace } from '../../../shared/types.ts';
 import { leaveWorkspace, newWorkspace, workspacesUrl, type WorkspaceTab } from './WorkspacesNav.tsx';
+import { moveToGap, setWorkspaceOrder, useSortedWorkspaces } from '../../store/workspaceOrder.ts';
+import { useListReorder } from '../../components/shell/useListReorder.tsx';
 import './Workspaces.css';
 
 const TABS: WorkspaceTab[] = ['people', 'teams', 'tags', 'notebooks', 'general'];
@@ -81,7 +83,17 @@ export function WorkspacesSettings() {
 }
 
 function WorkspaceList() {
-  const workspaces = useStore((s) => s.workspaces);
+  // In the user's own order: drag a row's grip (or use Move up / Move down in its menu) to change it.
+  const workspaces = useSortedWorkspaces(useStore((s) => s.workspaces));
+  const listRef = useRef<HTMLDivElement>(null);
+  const ids = workspaces.map((w) => w.id);
+  const reorder = useListReorder(listRef, ids, setWorkspaceOrder);
+  const canReorder = workspaces.length > 1;
+  const moveBy = (id: string, delta: -1 | 1) => {
+    const i = ids.indexOf(id);
+    const next = moveToGap(ids, id, delta < 0 ? i - 1 : i + 2);
+    if (next) setWorkspaceOrder(next);
+  };
   const user = useStore((s) => s.user!);
   const unified = useUnified((s) => s.unified);
   const tree = useUnified((s) => s.tree);
@@ -113,12 +125,24 @@ function WorkspaceList() {
         <ImportWorkspaceButton />
       </div>
       <section className="card wsx-list-card">
-        <div className="wsx-list" role="list" aria-label="Your workspaces">
-          {workspaces.map((w) => {
+        <div className="wsx-list" role="list" aria-label="Your workspaces" ref={listRef}>
+          {workspaces.map((w, i) => {
             const n = countOf(w.id);
             const isDefault = w.id === (savingDefault ?? defaultId); // optimistic while saving
             return (
-              <div key={w.id} role="listitem" className="wsx-row" data-ws-id={w.id} onClick={() => open(w.id)}>
+              <div
+                key={w.id}
+                role="listitem"
+                className={`wsx-row ${reorder.dragging === w.id ? 'is-reordering' : ''}`}
+                data-ws-id={w.id}
+                data-reorder-id={w.id}
+                onClick={() => open(w.id)}
+              >
+                {canReorder && (
+                  <span {...reorder.gripProps(w.id, w.name)}>
+                    <GripVertical size={15} aria-hidden="true" />
+                  </span>
+                )}
                 <WsLogo name={w.name} />
                 <div className="wsx-row-main">
                   <button type="button" className="wsx-row-name truncate" onClick={(e) => (e.stopPropagation(), open(w.id))}>
@@ -154,6 +178,21 @@ function WorkspaceList() {
                       <MenuItem icon={<Trash2 size={15} />} onSelect={() => navigate(`/w/${w.id}/trash`)}>
                         Trash
                       </MenuItem>
+                      {canReorder && (
+                        <>
+                          <MenuSeparator />
+                          {i > 0 && (
+                            <MenuItem icon={<ArrowUp size={15} />} onSelect={() => moveBy(w.id, -1)}>
+                              Move up
+                            </MenuItem>
+                          )}
+                          {i < workspaces.length - 1 && (
+                            <MenuItem icon={<ArrowDown size={15} />} onSelect={() => moveBy(w.id, 1)}>
+                              Move down
+                            </MenuItem>
+                          )}
+                        </>
+                      )}
                       <MenuSeparator />
                       <MenuItem danger icon={<LogOut size={15} />} onSelect={() => void leaveWorkspace(w, user.id, navigate)}>
                         Leave workspace
@@ -165,6 +204,7 @@ function WorkspaceList() {
               </div>
             );
           })}
+          {reorder.indicator}
         </div>
       </section>
       {unified !== false && (

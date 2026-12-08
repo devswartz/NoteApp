@@ -111,3 +111,8 @@
 .wsx-context { display: flex; align-items: center; gap: 6px; margin: -8px 0 12px; font-size: var(--text-sm); color: var(--text-muted); }
 .wsx-context a { color: var(--text-2); font-weight: 500; }
 .wsx-context a:hover { color: var(--accent); text-decoration: underline; }
+/* Reordering workspaces (useListReorder.tsx): a grip at the row's start, shown on hover (always on touch). */
+.wsx-list { position: relative; }
+.wsx-row .list-reorder-grip { margin: 0 -6px 0 -10px; }
+.wsx-row:hover .list-reorder-grip { opacity: 1; }
+.wsx-row.is-reordering { opacity: 0.55; }
