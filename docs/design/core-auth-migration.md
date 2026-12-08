@@ -270,6 +270,33 @@ Two rules make every switch safe (§9):
 
 Startup refuses `AUTH_MODE=oidc|both` without `OIDC_ISSUER` and `OIDC_CLIENT_ID` in production.
 
+**The issuer is configuration only.** Nothing in the server, the web app or the native apps hard-codes a core
+host: the server reads `OIDC_ISSUER`, and the apps learn the issuer from `GET /api/auth/config`
+(`oidc.issuer`) and run discovery there. Core-preprod (Devon, 2026-12-08) is
+**`https://id-preprod.devswartz.com`**. It is temporary; the production hostname is still to be decided.
+
+Example for staging against core-preprod (`/opt/noteapp/staging/.env`; secrets come from the core team, and the
+client ids are the contract's §10 names). `deploy/.env.example` should get the same block; that file belongs to
+the deploy owner:
+
+```
+# ===== Universal Core sign-in (docs/design/core-auth-migration.md) =====
+# AUTH_MODE stays local until Phase 2; the runtime flag (/data/auth-mode) switches it without a restart.
+AUTH_MODE=local
+# core-preprod (temporary hostname; production TBD). Bare origin, no path.
+OIDC_ISSUER=https://id-preprod.devswartz.com
+OIDC_CLIENT_ID=notivelo-web-staging
+OIDC_CLIENT_SECRET=
+OIDC_NATIVE_CLIENT_ID=notivelo-native
+OIDC_PROVIDER_NAME=Church Platform
+# Absolute URIs (RFC 8707). These are the defaults for PUBLIC_URL=https://staging.notiveloapp.com:
+# OIDC_AUDIENCE=https://staging.notiveloapp.com/api
+# MCP_RESOURCE=https://staging.notiveloapp.com/mcp
+# The core's app API; default <OIDC_ISSUER>/v1:
+# CORE_API_URL=https://id-preprod.devswartz.com/v1
+CORE_WEBHOOK_SECRET=
+```
+
 ### 5.2 Identity layer (`server/identity/`), as built
 
 | Module | Role |
@@ -507,6 +534,10 @@ How the design guarantees it:
    `GET /api/health`, sign in with a password on web/iOS/Android/Windows, open a page (collab socket),
    watch the events socket reconnect normally, connect an AI app via `/oauth`.
 2. Ship native builds whose "Sign in with …" button is hidden unless `/api/auth/config` advertises `oidc`.
+   **Native rollout order (Devon, 2026-12-08): Windows first, then iOS and Mac, then Android.** Each platform's
+   build with the core sign-in ships, and is checked against core-preprod on staging, before the next one starts.
+   The server needs nothing per platform: the button follows `/api/auth/config`, so a platform whose build
+   isn't out yet simply keeps the password form (in `local` and `both`).
 
 ### Phase 1: configure, still local
 
@@ -516,7 +547,8 @@ How the design guarantees it:
    (rolling, as in step 1). Mode is still `local`: nothing is advertised; startup warms the JWKS cache.
 4. Import the core's `sub` ↔ user-id map (`users.external_sub`) for imported users, and map orgs to
    workspaces (`org_workspaces`). Pure data, no user impact; re-runnable.
-5. Staging first: do phases 2–3 on `https://staging.notiveloapp.com` against core-preprod and run the e2e
+5. Staging first: do phases 2–3 on `https://staging.notiveloapp.com` against core-preprod
+   (`OIDC_ISSUER=https://id-preprod.devswartz.com`, §5.1) and run the e2e
    checklist (web login, link by email, native login, socket re-auth, back-channel logout, MCP connect via
    the core, rollback flips).
 
@@ -524,7 +556,8 @@ How the design guarantees it:
 
 6. Flip: `PUT /api/admin/auth-mode {"mode":"both"}` (or `echo both > /data/auth-mode`). Effective within 1 s,
    no restart, sockets stay up. Check `GET /api/admin/auth-mode` → `{"mode":"both"}`.
-7. Verify: `/api/auth/config` shows `oidc`; web "Sign in with …" round trip; a password login still
+7. Verify: `/api/auth/config` shows `oidc`; web "Sign in with …" round trip; native "Sign in with …" in the
+   rollout order (Windows loopback, then iOS and Mac, then Android); a password login still
    works; an existing session (web and native) is untouched; `/.well-known/oauth-protected-resource/mcp`
    lists the core first and our origin second; an existing AI connection (`nvo_` token) still works and a new
    one can connect through the core.
