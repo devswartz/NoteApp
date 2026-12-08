@@ -235,6 +235,12 @@ impl<S: FeedServer> FeedSync<S> {
         *self.has_feed.lock().unwrap_or_else(|e| e.into_inner()) = None;
     }
 
+    /// Whether the server has the change feed (asked once, then remembered until
+    /// `recheck_features`).
+    pub fn uses_feed(&self) -> Result<bool, FeedError> {
+        self.feed_available()
+    }
+
     fn feed_available(&self) -> Result<bool, FeedError> {
         let mut known = self.has_feed.lock().unwrap_or_else(|e| e.into_inner());
         if let Some(k) = *known {

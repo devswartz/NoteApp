@@ -72,6 +72,26 @@ pub struct NewTaskInput {
     pub tag_ids: Option<Vec<String>>,
 }
 
+/// The server's body for a new task (`audience`: none leaves it to the server: workspace).
+pub(crate) fn new_task(task: NewTaskInput, audience: Option<String>) -> nv_api::NewTask {
+    nv_api::NewTask {
+        id: Some(task.id.unwrap_or_else(new_task_id)),
+        title: task.title,
+        page_id: task.page_id,
+        parent_id: task.parent_id,
+        description: task.description,
+        priority: task.priority,
+        due_date: task.due_date,
+        due_time: task.due_time,
+        recurrence: task.recurrence.as_ref().map(nv_api::Recurrence::from),
+        reminder_at: task.reminder_at,
+        assignee_id: task.assignee_id,
+        team_id: task.team_id,
+        tag_ids: task.tag_ids,
+        audience,
+    }
+}
+
 /// A new task id: a random UUID (version 4), lower case, as `crypto.randomUUID()` makes them.
 #[uniffi::export]
 pub fn new_task_id() -> String {
@@ -167,6 +187,7 @@ fn optimistic(workspace_id: &str, new: &nv_api::NewTask, user_id: &str) -> Optio
         "assignedBy": new.assignee_id.as_ref().map(|_| user_id),
         "createdBy": user_id, "pageId": new.page_id, "parentId": new.parent_id, "teamId": new.team_id,
         "tagIds": new.tag_ids.clone().unwrap_or_default(), "completedAt": null,
+        "audience": new.audience,
         "createdAt": now_iso(), "updatedAt": "",
     }))
     .ok()
@@ -432,7 +453,7 @@ impl Core {
         }
     }
 
-    fn create(
+    pub(crate) fn create(
         &self,
         workspace_id: &str,
         new: nv_api::NewTask,
@@ -478,23 +499,10 @@ impl Core {
         workspace_id: String,
         task: NewTaskInput,
     ) -> Result<Task, CoreError> {
-        let new = nv_api::NewTask {
-            id: Some(task.id.unwrap_or_else(new_task_id)),
-            title: task.title,
-            page_id: task.page_id,
-            parent_id: task.parent_id,
-            description: task.description,
-            priority: task.priority,
-            due_date: task.due_date,
-            due_time: task.due_time,
-            recurrence: task.recurrence.as_ref().map(nv_api::Recurrence::from),
-            reminder_at: task.reminder_at,
-            assignee_id: task.assignee_id,
-            team_id: task.team_id,
-            tag_ids: task.tag_ids,
-        };
+        let done = task.done;
+        let new = new_task(task, None);
         crate::task_detail::validate_new(&new)?;
-        self.create(&workspace_id, new, task.done)
+        self.create(&workspace_id, new, done)
             .map(crate::client::task)
     }
 
@@ -588,6 +596,8 @@ impl Core {
                 assignee_id: t.assignee_id.clone(),
                 team_id: t.team_id.clone(),
                 tag_ids: Some(t.tag_ids.clone()),
+                // A restored standalone task keeps who could see it.
+                audience: t.audience.clone(),
             };
             self.create(&t.workspace_id, new, t.status == "done")?;
         }
