@@ -235,3 +235,8 @@ export function replacePrintouts(target: Y.Doc, source: Y.Doc) {
 export function printoutSummary(doc: Y.Doc): string[] {
   return printoutSets(readPrintouts(doc)).map((s) => `📄 ${s[0]!.name} (printout, ${s.length} page${s.length === 1 ? '' : 's'})`);
 }
+
+/** Does a rectangle (page px) overlap any printed page? A box on a page is part of the printout (filled-in text). */
+export function overPrintout(r: { x: number; y: number; w: number; h: number }, pages: Pick<PrintoutPage, 'x' | 'y' | 'w' | 'h'>[]): boolean {
+  return pages.some((p) => r.x < p.x + p.w && r.x + r.w > p.x && r.y < p.y + p.h && r.y + r.h > p.y);
+}

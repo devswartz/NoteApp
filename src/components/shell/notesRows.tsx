@@ -13,6 +13,7 @@ import {
   CircleCheck,
   Copy,
   FileCog,
+  FileUp,
   FolderInput,
   FolderPlus,
   LayoutDashboard,
@@ -39,6 +40,7 @@ import { useUnified } from '../../store/unified.ts';
 import { byPos, dragProps, dropClass, dropProps, movePage, moveSection, useDnd } from './treeDnd.ts';
 import { confirmDialog, promptDialog } from './dialogs.tsx';
 import { moveToTrash } from '../../lib/trash.ts';
+import { importPdfAsPage } from '../../printout/importPdf.ts';
 import { lockPageFlow, removeLockFlow } from '../LockedNotes.tsx';
 
 const NOT_PRIVATE_HINT = 'Only pages only you can see can be locked. Move it to a private notebook first.';
@@ -235,6 +237,9 @@ export function SectionNode({ section, selectedId, folded, depth = 0, ...p }: No
       </MenuItem>
       <MenuItem icon={<LayoutTemplate size={15} />} onSelect={() => setView('from-template')} keepOpen hint={<ChevronRight size={13} />}>
         New page from template
+      </MenuItem>
+      <MenuItem icon={<FileUp size={15} />} onSelect={() => void importPdfAsPage(section.id, (id) => navigate(`/w/${p.wsId}/p/${id}`))}>
+        Import PDF…
       </MenuItem>
       <MenuItem icon={<FileCog size={15} />} onSelect={() => setView('default')} keepOpen>
         Default template…
