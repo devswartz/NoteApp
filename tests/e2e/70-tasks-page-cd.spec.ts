@@ -15,6 +15,9 @@ test('subtasks: undated ones fold under their parent; a dated one also gets its 
   await signInContext(context, user);
   await page.goto(tasksUrl(user.wsId, 'my'));
   await expect(taskRow(page, 'Plan the offsite')).toBeVisible();
+  // My Tasks opens grouped by workspace & page (v1.5.43); this is about date groups, so group by due date.
+  await ribbon(page).getByRole('button', { name: 'Group by' }).click();
+  await page.getByRole('menuitem', { name: 'Due date', exact: true }).click();
   // The dated subtask: its own row in its date group, with a link to its parent.
   const own = taskRow(page, 'Book the caterer');
   await expect(own).toHaveCount(1);
