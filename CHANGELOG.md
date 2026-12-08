@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.38
+
+### Fixed
+- **Task lists that show more than one workspace no longer flood the server.** The reminder bells on task rows kept reloading, one workspace after the other, thousands of times a second, which could make the Tasks page slow and saved views or filters seem not to apply. Each workspace's reminders now load once; the first task list of a session also makes one request where it made one per row.
+
 ## v1.5.37
 
 ### Changed
