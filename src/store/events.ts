@@ -15,6 +15,8 @@ import { receiveNotification } from '../components/sharing/inbox.ts';
 import { activityChanged } from '../components/sharing/ActivityFeed.tsx';
 import { isSharedPage, loadSharedPages, sharedTaskDeleted, sharedTaskEvent } from '../components/sharing/sharedPages.ts';
 import { toast } from './toasts.ts';
+import { accessRequestEvent } from './accessRequests.ts';
+import { applyServerWorkspaceOrder } from './workspaceOrder.ts';
 import { sidebar } from '../components/shell/sidebarState.ts';
 
 let socket: WebSocket | null = null;
@@ -167,7 +169,7 @@ function handle(ev: ServerEvent) {
       break;
     case 'notification':
       receiveNotification(ev.notification);
-      if (ev.notification.kind === 'mention' || ev.notification.kind === 'shared' || ev.notification.kind === 'assigned')
+      if (ev.notification.kind === 'mention' || ev.notification.kind === 'shared' || ev.notification.kind === 'assigned' || ev.notification.kind === 'access_request')
         toast(ev.notification.title);
       break;
     case 'page-locked':
@@ -188,6 +190,12 @@ function handle(ev: ServerEvent) {
     case 'grants':
       // My access to a notebook changed (unified workspaces): the per-workspace tree too.
       if (ev.workspaceId === wsId) debounce('tree', () => void loadTree(), 400);
+      break;
+    case 'access-request':
+      accessRequestEvent(ev.id);
+      break;
+    case 'workspace-order':
+      applyServerWorkspaceOrder(ev.order);
       break;
   }
 }

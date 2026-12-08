@@ -5,6 +5,7 @@
 import { useState, type ReactNode } from 'react';
 import { create } from 'zustand';
 import { Button, Dialog, Input } from '../ui.tsx';
+import { WorkspaceIconPicker } from '../WorkspaceIcon.tsx';
 
 interface ConfirmOpts {
   title: string;
@@ -30,9 +31,17 @@ interface PromptOpts {
   check?: { label: string; initial?: boolean; hint?: string };
 }
 
+/** New workspace: its name, icon and colour (docs/design/workspace-icons.md). */
+export interface WorkspaceDraft {
+  name: string;
+  icon: string | null;
+  iconColor: string | null;
+}
+
 type Pending =
   | { type: 'confirm'; opts: ConfirmOpts; resolve: (v: boolean | 'alt' | null) => void }
-  | { type: 'prompt'; opts: PromptOpts; resolve: (v: string | null, checked?: boolean) => void };
+  | { type: 'prompt'; opts: PromptOpts; resolve: (v: string | null, checked?: boolean) => void }
+  | { type: 'workspace'; opts: { title: string; confirmLabel?: string }; resolve: (v: WorkspaceDraft | null) => void };
 
 const useDialogs = create<{ current: Pending | null }>(() => ({ current: null }));
 
@@ -54,6 +63,10 @@ export const promptDialog = (opts: PromptOpts) => new Promise<string | null>((re
 export const promptWithCheck = (opts: PromptOpts & { check: NonNullable<PromptOpts['check']> }) =>
   new Promise<{ value: string; checked: boolean } | null>((resolve) => open({ type: 'prompt', opts, resolve: (v, checked) => resolve(v === null ? null : { value: v, checked: !!checked }) }));
 
+/** Name a new workspace and pick its icon and colour; null when cancelled. */
+export const workspaceDialog = (opts: { title: string; confirmLabel?: string }) =>
+  new Promise<WorkspaceDraft | null>((resolve) => open({ type: 'workspace', opts, resolve }));
+
 export function DialogHost() {
   const current = useDialogs((s) => s.current);
   // The typed value belongs to one dialog: a new one starts from its `initial`. (Resetting it in an effect raced with
@@ -63,7 +76,41 @@ export function DialogHost() {
   const setValue = (v: string) => setTyped({ for: current, value: v });
   const [ticked, setTicked] = useState<{ for: Pending | null; on: boolean }>({ for: null, on: false });
   const checked = ticked.for === current ? ticked.on : current?.type === 'prompt' ? !!current.opts.check?.initial : false;
+  const [look, setLook] = useState<{ for: Pending | null; icon: string | null; iconColor: string | null }>({ for: null, icon: null, iconColor: null });
   if (!current) return null;
+
+  if (current.type === 'workspace') {
+    const icon = look.for === current ? look : { icon: null, iconColor: null };
+    const done = (ok: boolean) => {
+      useDialogs.setState({ current: null });
+      current.resolve(ok && value.trim() ? { name: value.trim(), icon: icon.icon, iconColor: icon.iconColor } : null);
+    };
+    return (
+      <Dialog open size="sm" onClose={() => done(false)} title={current.opts.title}>
+        <form
+          className="dialog-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            done(true);
+          }}
+        >
+          <Input label="Name" value={value} onChange={(e) => setValue(e.target.value)} autoFocus />
+          <div className="field">
+            <span className="field-label">Icon</span>
+            <WorkspaceIconPicker icon={icon.icon} iconColor={icon.iconColor} onChange={(v) => setLook({ for: current, ...v })} />
+          </div>
+          <div className="dialog-foot flush">
+            <Button variant="ghost" onClick={() => done(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" disabled={!value.trim()}>
+              {current.opts.confirmLabel ?? 'Create'}
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+    );
+  }
 
   const finish = (v: boolean | 'alt' | null) => {
     useDialogs.setState({ current: null });

@@ -24,6 +24,7 @@ import {
   upsertInvite,
 } from '../workspaces.ts';
 import { HttpError, ROLES, h, param, str } from '../http.ts';
+import { isIconColor, isWorkspaceIcon } from '../../shared/workspaceIcons.ts';
 import type { InviteInfo, Member, PageShare, PageShares, PendingInvite, Role, SharedPage, TeamMember, Workspace } from '../../shared/types.ts';
 
 export const workspaceRoutes = Router();
@@ -42,7 +43,7 @@ workspaceRoutes.get(
     return (
       db
         .prepare(
-          `SELECT w.id, w.name, m.role, w.created_at AS createdAt FROM workspaces w
+          `SELECT w.id, w.name, m.role, w.created_at AS createdAt, w.icon, w.icon_color AS iconColor FROM workspaces w
            JOIN workspace_members m ON m.workspace_id = w.id WHERE m.user_id = ? ORDER BY w.created_at`,
         )
         .all(req.user.id) as Workspace[]
@@ -50,10 +51,38 @@ workspaceRoutes.get(
   }),
 );
 
+/**
+ * The icon fields of a create/update body (docs/design/workspace-icons.md): `icon` (a preset id or "emoji:<emoji>";
+ * null = the default folder) and `iconColor` ("#rrggbb"; null = no colour). Absent fields are left out.
+ */
+function iconFields(body: Record<string, unknown>): { icon?: string | null; icon_color?: string | null } {
+  const out: { icon?: string | null; icon_color?: string | null } = {};
+  if (body.icon !== undefined) {
+    if (body.icon !== null && !isWorkspaceIcon(body.icon)) throw new HttpError(400, 'Icon must be one of the preset icons or a single emoji');
+    out.icon = body.icon;
+  }
+  if (body.iconColor !== undefined) {
+    if (body.iconColor !== null && !isIconColor(body.iconColor)) throw new HttpError(400, 'Icon colour must be a #rrggbb colour');
+    out.icon_color = body.iconColor === null ? null : (body.iconColor as string).toLowerCase();
+  }
+  return out;
+}
+
+function setIconFields(wsId: string, f: { icon?: string | null; icon_color?: string | null }) {
+  const cols = Object.keys(f);
+  if (cols.length) db.prepare(`UPDATE workspaces SET ${cols.map((c) => `${c} = @${c}`).join(', ')} WHERE id = @id`).run({ ...f, id: wsId });
+}
+
 workspaceRoutes.post(
   '/workspaces',
   h((req) => {
-    const id = db.transaction(() => createWorkspace(req.user.id, str(req.body.name, 'Name', 100), false))();
+    const name = str(req.body.name, 'Name', 100);
+    const icon = iconFields(req.body ?? {});
+    const id = db.transaction(() => {
+      const id = createWorkspace(req.user.id, name, false);
+      setIconFields(id, icon);
+      return id;
+    })();
     return { id };
   }),
 );
@@ -62,8 +91,14 @@ workspaceRoutes.patch(
   '/workspaces/:id',
   h((req) => {
     const wsId = param(req, 'id');
-    requireRole(wsId, req.user.id, 'admin');
-    db.prepare('UPDATE workspaces SET name = ? WHERE id = ?').run(str(req.body.name, 'Name', 100), wsId);
+    requireRole(wsId, req.user.id, 'admin'); // owners and admins only (name, icon and colour alike)
+    const body = (req.body ?? {}) as Record<string, unknown>;
+    const icon = iconFields(body);
+    const name = body.name !== undefined || !Object.keys(icon).length ? str(body.name, 'Name', 100) : undefined;
+    db.transaction(() => {
+      if (name !== undefined) db.prepare('UPDATE workspaces SET name = ? WHERE id = ?').run(name, wsId);
+      setIconFields(wsId, icon);
+    })();
     publish({ type: 'workspaces' }, { userIds: memberIds(wsId) });
     return { ok: true };
   }),

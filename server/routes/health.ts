@@ -13,7 +13,7 @@ export const healthRoutes = Router();
  * /tasks/duplicate, /tasks/batch, PUT /tasks/:id/notes, Task.boxId, and completing a parent completes its subtasks.
  * "feed": the account-wide change feed, GET /changes (docs/design/account-feed.md); off with CHANGE_FEED=0.
  */
-export const FEATURES = ['unified', 'tasks2'];
+export const FEATURES = ['unified', 'tasks2', 'access-requests', 'workspace-order'];
 const features = () => (feedEnabled() ? [...FEATURES, 'feed'] : FEATURES);
 
 healthRoutes.get('/health', (_req, res) => {

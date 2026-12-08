@@ -24,7 +24,7 @@ import { TemplatePicker } from '../editor/TemplatePicker.tsx';
 import { saveAsTemplate } from '../editor/userTemplates.ts';
 import { fillPendingTemplate } from '../editor/defaultTemplates.ts';
 import { VersionHistory } from '../editor/VersionHistory.tsx';
-import { exportMarkdown, importMarkdown, importMarkdownFiles, printPage, printSelectionOnly, takePendingImport } from '../editor/exportPage.ts';
+import { exportMarkdown, exportPdf, importMarkdown, importMarkdownFiles, printPage, printSelectionOnly, takePendingImport } from '../editor/exportPage.ts';
 import { usePrintSelection } from '../editor/boxSelection.ts';
 import { Outline } from '../editor/Outline.tsx';
 import { installPrintHandlers, printPageColour, setPrintPageColour } from '../print/print.ts';
@@ -39,6 +39,7 @@ import { setPagePanel, syncPagePanel, usePagePanel, type PagePanel } from '../st
 import { PageShareDialogHost, openPageShareDialog } from '../components/sharing/PageShareDialog.tsx';
 import { loadSharedPageTasks, patchSharedPage, useShared } from '../components/sharing/sharedPages.ts';
 import type { PageMeta } from '../../shared/types.ts';
+import { RequestAccessButton } from '../components/sharing/RequestAccess.tsx';
 import { sectionPathLabel, sectionsInOrder } from '../../shared/sections.ts';
 import { TemplateDialogHost, templateDialog } from '../editor/TemplateDialog.tsx';
 import { setTasksAllowed } from '../editor/taskGate.ts';
@@ -276,9 +277,13 @@ export function PageView() {
       <div className="empty-page">
         <h2>Page not found</h2>
         <p className="muted">It may have been deleted, moved to a private notebook, or you don't have access.</p>
-        <button className="btn btn-secondary" onClick={() => navigate(`/w/${wsId}/tasks/today`)}>
-          Go to Today
-        </button>
+        <div className="empty-page-actions">
+          {/* A page in a notebook of your workspace that isn't shared with you: ask its managers (404 for anything else). */}
+          {kicked !== pageId && <RequestAccessButton pageId={pageId} variant="primary" />}
+          <button className="btn btn-secondary" onClick={() => navigate(`/w/${wsId}/tasks/today`)}>
+            Go to Today
+          </button>
+        </div>
       </div>
     );
   }
@@ -789,7 +794,7 @@ function PageMenuItems({ pageId, wsId, onHistory, canManage, canShare, canEdit, 
           <MenuItem icon={<FileDown size={15} />} onSelect={() => source && void exportMarkdown(source, pageId).catch(errorToast)}>
             Export as Markdown
           </MenuItem>
-          <MenuItem icon={<FileDown size={15} />} onSelect={() => printPage()}>
+          <MenuItem icon={<FileDown size={15} />} onSelect={() => void exportPdf(canvas, pageId).catch(errorToast)}>
             Export as PDF…
           </MenuItem>
           <MenuItem icon={<Printer size={15} />} hint={keyLabel(MOD, 'P')} onSelect={() => printPage()}>

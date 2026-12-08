@@ -37,6 +37,8 @@ export interface CanvasHandle {
   revealHeading: (boxId: string, index: number) => void;
   /** A box's element on the page (null if it isn't shown). */
   boxElement: (boxId: string) => HTMLElement | null;
+  /** The canvas surface when its boxes are placed on screen (null in the stacked phone layout): the printout export reads text positions from it. */
+  placedSurface?: () => HTMLElement | null;
 }
 
 /** A box as a template stores it: geometry plus its blocks. */

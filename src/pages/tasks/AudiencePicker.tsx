@@ -1,13 +1,14 @@
 // Pickers for a new standalone task: which workspace it goes to, and who sees it (unified workspaces, chunk D).
-import { Briefcase, Lock, Users } from 'lucide-react';
+import { Lock, Users } from 'lucide-react';
 import { useStore } from '../../store.ts';
 import { Dropdown, MenuItem, MenuLabel, MenuSeparator } from '../../components/ui.tsx';
 import { LabelDot } from '../../components/Labels.tsx';
 import { orderedTeams, teamLabel } from '../../lib/taskViews.ts';
 import type { TaskAudienceChoice } from '../../store.ts';
-import { useMyWorkspaces, useWorkspaceName } from './WorkspaceChips.tsx';
+import { useMyWorkspaces, useWorkspaceLook, useWorkspaceName } from './WorkspaceChips.tsx';
 import { useWsPeople } from './wsPeople.ts';
 import { audienceChipLabel, audienceLabel } from './newTask.ts';
+import { WorkspaceIcon } from '../../components/WorkspaceIcon.tsx';
 import './WorkspaceChips.css';
 
 /** Workspaces a task can be created in (not where I'm a viewer). */
@@ -20,13 +21,14 @@ function useWritableWorkspaces() {
 export function WorkspacePicker({ value, onChange }: { value: string; onChange: (id: string) => void }) {
   const list = useWritableWorkspaces();
   const name = useWorkspaceName(value);
+  const look = useWorkspaceLook(value);
   return (
     <Dropdown
       buttonClass="chip chip-btn qa-ws"
       title="Workspace"
       trigger={
         <>
-          <Briefcase size={13} />
+          <WorkspaceIcon ws={look} size={15} />
           <span data-testid="qa-ws-name">{name ?? 'Workspace'}</span>
         </>
       }
@@ -34,7 +36,7 @@ export function WorkspacePicker({ value, onChange }: { value: string; onChange: 
       <div className="menu" aria-label="Workspace">
         <MenuLabel>Add to workspace</MenuLabel>
         {list.map((w) => (
-          <MenuItem key={w.id} checked={w.id === value} onSelect={() => onChange(w.id)}>
+          <MenuItem key={w.id} icon={<WorkspaceIcon ws={w} size={18} />} checked={w.id === value} onSelect={() => onChange(w.id)}>
             {w.name}
           </MenuItem>
         ))}

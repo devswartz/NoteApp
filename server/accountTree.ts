@@ -16,7 +16,7 @@ export function myWorkspaces(userId: string): MyWorkspace[] {
   return (
     db
       .prepare(
-        `SELECT w.id, w.name, m.role, w.created_at AS createdAt FROM workspaces w
+        `SELECT w.id, w.name, m.role, w.created_at AS createdAt, w.icon, w.icon_color AS iconColor FROM workspaces w
          JOIN workspace_members m ON m.workspace_id = w.id WHERE m.user_id = ? ORDER BY w.created_at`,
       )
       .all(userId) as Workspace[]

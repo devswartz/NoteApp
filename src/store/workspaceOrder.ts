@@ -45,6 +45,16 @@ export function applyServerWorkspaceOrder(order: unknown) {
   if (userId) platform.kv.set(KEY(userId), JSON.stringify(ids));
 }
 
+/**
+ * After GET /tree: the account's order wins; when the account has none yet but this device has one, it is saved to
+ * the account (once the server keeps it), so the first device's order carries over.
+ */
+export function syncWorkspaceOrder(serverOrder: unknown) {
+  if (Array.isArray(serverOrder) && serverOrder.length) return applyServerWorkspaceOrder(serverOrder);
+  const { order } = useWorkspaceOrder.getState();
+  if (order.length && saveRemote) void saveRemote(order).catch(() => {});
+}
+
 /** Optional hook a newer server build plugs in to save the order on the account (set by the store). */
 let saveRemote: ((ids: string[]) => Promise<unknown>) | null = null;
 export function setWorkspaceOrderSaver(fn: typeof saveRemote) {

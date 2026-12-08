@@ -18,7 +18,7 @@ import { ResetPassword } from './pages/ResetPassword.tsx';
 import { OAuthConsent, takePendingOAuth } from './pages/OAuthConsent.tsx';
 import { RouteBoundary } from './components/ErrorBoundary.tsx';
 import { Button, useIsMobile } from './components/ui.tsx';
-import { DialogHost, promptDialog } from './components/shell/dialogs.tsx';
+import { DialogHost, workspaceDialog } from './components/shell/dialogs.tsx';
 import { platform } from './platform/index.ts';
 import { defaultWorkspaceId, useUnified } from './store/unified.ts';
 import { LAST_NOTEBOOK_WS_KEY } from './components/Sidebar.tsx';
@@ -125,10 +125,10 @@ function AfterLogin() {
 /** Signed in with no workspace (the only one was deleted): without a way to make one this is a dead end. */
 function NoWorkspace() {
   const create = async () => {
-    const name = await promptDialog({ title: 'New workspace', label: 'Name', confirmLabel: 'Create' });
-    if (!name) return;
+    const draft = await workspaceDialog({ title: 'New workspace', confirmLabel: 'Create' });
+    if (!draft) return;
     try {
-      await post<{ id: string }>('/workspaces', { name });
+      await post<{ id: string }>('/workspaces', draft);
       await loadWorkspaces(); // Home then redirects into it
     } catch (e) {
       errorToast(e);

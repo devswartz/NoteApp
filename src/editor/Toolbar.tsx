@@ -25,6 +25,7 @@ import {
   Pilcrow,
   Quote,
   FileSymlink,
+  FileText,
   Grid3x3,
   Highlighter,
   ImagePlus,
@@ -60,6 +61,7 @@ import { useActiveEditor } from './activeEditor.ts';
 import { pageUndoOf, type PageUndo } from './pageUndo.ts';
 import { openLinkEditor } from './LinkEditor.tsx';
 import { slashHooks } from './SlashMenu.tsx';
+import { pickPrintout } from '../printout/insert.ts';
 import { printPage, printSelectionOnly } from './exportPage.ts';
 import { usePrintSelection } from './boxSelection.ts';
 import { applyColor, COLOR_LABELS, COLOR_NAMES, currentColor, type ColorKind, type ColorName } from './colors.ts';
@@ -756,6 +758,7 @@ export function Ribbon() {
         {!table && btn('Table', <Table />, () => chain().insertTable({ rows: 3, cols: 3, withHeaderRow: true }).run(), { text: 'Table' })}
         {btn('Image', <ImagePlus />, () => slashHooks.pickImage(editor!))}
         {btn('File attachment', <Paperclip />, () => slashHooks.pickFile(editor!))}
+        {btn('PDF: put each page of a PDF on this page, to sign or fill in (a printout)', <FileText />, () => void pickPrintout(page?.pageId), { label: 'Insert PDF' })}
         {btn(`Link (${keyLabel(MOD, 'K')})`, <Link2 />, () => insertLink(editor!), { active: s?.link })}
         {btn('Link to page', <FileSymlink />, () => chain().insertContent('[[').run())}
         {btn('Divider', <Minus />, () => chain().setHorizontalRule().run())}

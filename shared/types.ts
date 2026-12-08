@@ -81,6 +81,13 @@ export interface Workspace {
   createdAt: string;
   /** Where new notebooks and standalone tasks land by default (servers with the "unified" feature). */
   isDefault?: boolean;
+  /**
+   * The workspace's icon (migration 033, shared/workspaceIcons.ts): a preset id ("folder", "home", "briefcase",
+   * "church", "school", "team", "heart", "star") or "emoji:<emoji>". null or absent (older servers) = "folder".
+   */
+  icon?: string | null;
+  /** The icon's colour, "#rrggbb"; null or absent = neutral (no colour). */
+  iconColor?: string | null;
 }
 
 // ── Unified workspaces (docs/design/unified-workspaces.md, phase 2) ──
@@ -127,6 +134,8 @@ export interface OtherNotebook {
 /** GET /tree: everything the user can see, across all their workspaces, grouped by workspace. */
 export interface UnifiedTree {
   defaultWorkspaceId: string | null;
+  /** The user's own order of their workspaces (ids; null = never set: clients keep the device's order). Migration 033. */
+  workspaceOrder?: string[] | null;
   /** In the order of GET /workspaces. */
   workspaces: (Workspace & { notebooks: TreeNotebook[]; otherNotebooks?: OtherNotebook[] })[];
   /** Sections and pages of every notebook above (each carries its notebookId / sectionId). */
@@ -550,7 +559,37 @@ export interface CommentThread {
   comments: Comment[];
 }
 
-export type NotificationKind = 'mention' | 'assigned' | 'shared' | 'comment' | 'reminder' | 'invite' | 'other';
+export type NotificationKind = 'mention' | 'assigned' | 'shared' | 'comment' | 'reminder' | 'invite' | 'access_request' | 'other';
+
+export type AccessRequestStatus = 'pending' | 'approved' | 'declined' | 'cancelled';
+
+/** A request to open a notebook (POST /access-requests; migration 033). */
+export interface AccessRequest {
+  id: string;
+  notebookId: string;
+  notebookName: string;
+  notebookColor: string | null;
+  workspaceId: string;
+  workspaceName: string;
+  requesterId: string;
+  requesterName: string;
+  /** For the people deciding (not sent back to the requester). */
+  requesterEmail?: string;
+  /** The role asked for (optional), then the role given on approval. */
+  role: 'view' | 'edit' | 'manage' | null;
+  message: string;
+  status: AccessRequestStatus;
+  decidedBy: string | null;
+  decidedByName: string | null;
+  createdAt: string;
+  decidedAt: string | null;
+  /** The caller can approve or decline it now (pending, and they hold Manage). */
+  canDecide: boolean;
+  /** The caller asked for it. */
+  mine: boolean;
+  /** POST /access-requests: an open request already existed and was returned (nobody notified again). */
+  deduped?: boolean;
+}
 
 /** An in-app notification (the bell inbox). */
 export interface AppNotification {
@@ -608,7 +647,11 @@ export type ServerEvent =
   /** A Flow graph changed (server/flow/service.ts): refetch it if open and `version`/`layoutVersion` is newer. */
   | { type: 'flow'; workspaceId: string; graphId: string; version: number; layoutVersion: number; deleted?: true }
   /** Someone's access to a notebook changed (grants API): refetch the tree. Sent only to the people affected. */
-  | { type: 'grants'; workspaceId: string; notebookId: string };
+  | { type: 'grants'; workspaceId: string; notebookId: string }
+  /** An access request (migration 033) was approved, declined or withdrawn. Sent to its requester and deciders only. */
+  | { type: 'access-request'; id: string; status: AccessRequestStatus }
+  /** The user's own workspace order changed on another device (PUT /me/workspace-order). Sent to that user only. */
+  | { type: 'workspace-order'; order: string[] };
 
 /**
  * Envelope on the /api/events WebSocket. `seq` increases per server process;

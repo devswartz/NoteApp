@@ -11,6 +11,7 @@ import { ENTER, Kbd, MOD, Modal, keyLabel } from './ui.tsx';
 import type { SearchResult, Task } from '../../shared/types.ts';
 import { describeDue } from '../lib/format.ts';
 import { sectionPathLabel } from '../../shared/sections.ts';
+import { WorkspaceIcon } from './WorkspaceIcon.tsx';
 
 interface Item {
   key: string;
@@ -75,6 +76,7 @@ function PaletteInner() {
     };
   }, [across, utree, localTree, wsFilter, wsId]);
   const wsNames = useMemo(() => new Map(myWs.map((w) => [w.id, w.name])), [myWs]);
+  const wsById = useMemo(() => new Map(myWs.map((w) => [w.id, w])), [myWs]);
   const nameWs = across && myWs.length > 1 && wsFilter.length !== 1;
   const tasks = useMemo(
     () => (across && wsFilter.length ? Object.fromEntries(Object.entries(allTasks).filter(([, t]) => wsFilter.includes(t.workspaceId))) : allTasks),
@@ -117,7 +119,10 @@ function PaletteInner() {
         label: p.title || 'Untitled',
         sub: nameWs && wsNames.get(ws) ? (
           <>
-            <span className="palette-ws">{wsNames.get(ws)}</span> · {sub}
+            <span className="palette-ws">
+              <WorkspaceIcon ws={wsById.get(ws)} size={13} /> {wsNames.get(ws)}
+            </span>{' '}
+            · {sub}
           </>
         ) : (
           sub
@@ -191,7 +196,7 @@ function PaletteInner() {
         ],
       },
     ].filter((g) => g.items.length);
-  }, [q, tree, tasks, remote, wsId, commands, pageWs, nameWs, wsNames]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [q, tree, tasks, remote, wsId, commands, pageWs, nameWs, wsNames, wsById]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const flat = items.flatMap((g) => g.items);
   useEffect(() => setIndex(0), [q]);

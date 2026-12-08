@@ -21,6 +21,7 @@ import { openNewNotebook } from './NewNotebookDialog.tsx';
 import { openNotebookAccess } from '../sharing/NotebookAccess.tsx';
 import { setWorkspaceOrder, useWorkspaceOrder } from '../../store/workspaceOrder.ts';
 import { useListReorder, type ListReorder } from './useListReorder.tsx';
+import { NotebookGlyph, WorkspaceIcon } from '../WorkspaceIcon.tsx';
 import './NotebookGroups.css';
 
 /** platform-kv-backed collapsed state (sidebarState `collapsed`) for a workspace group in the dropdown. */
@@ -92,11 +93,7 @@ function WorkspaceNotebooks({
         : {})}
     >
       <MenuItem
-        icon={
-          <span className="nb-icon" aria-hidden="true" style={{ background: n.color }}>
-            {n.name[0]?.toUpperCase()}
-          </span>
-        }
+        icon={<NotebookGlyph color={n.color} name={n.name} />}
         checked={n.id === currentNbId}
         hint={
           n.onlyMe || n.myRole === 'view' ? (
@@ -140,9 +137,7 @@ function WorkspaceNotebooks({
             sidebar.toggleNode(groupKey(w.id), !closed);
           }}
         >
-          <span className="ws-logo sm" aria-hidden="true">
-            {w.name[0]?.toUpperCase()}
-          </span>
+          <WorkspaceIcon ws={w} size={20} />
           <span className="truncate nb-ws-name">{w.name}</span>
           <ChevronDown size={13} aria-hidden="true" className={`nb-ws-chev ${closed ? 'is-closed' : ''}`} />
         </button>
@@ -157,11 +152,7 @@ function WorkspaceNotebooks({
               {otherNotebooks.map((o) => (
                 <div key={o.id} className="nb-other">
                   <MenuItem
-                    icon={
-                      <span className="nb-icon" aria-hidden="true" style={{ background: o.color }}>
-                        {o.name[0]?.toUpperCase()}
-                      </span>
-                    }
+                    icon={<NotebookGlyph color={o.color} name={o.name} className="is-other" />}
                     hint={<span className="truncate nb-other-owner">{o.createdByName ?? 'Unknown'}</span>}
                     onSelect={() => openOtherNotebook({ ...o, workspaceId: w.id })}
                   >

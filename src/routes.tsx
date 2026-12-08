@@ -7,6 +7,7 @@ import { Settings } from './pages/Settings.tsx';
 import { NotesHome } from './pages/NotesHome.tsx';
 import { TrashView } from './pages/TrashView.tsx';
 import { ActivityFeed } from './components/sharing/ActivityFeed.tsx';
+import { AccessRequestPage } from './pages/AccessRequestPage.tsx';
 
 export interface AppRoute {
   /** Path relative to /w/:wsId. */
@@ -21,4 +22,5 @@ export const workspaceRoutes: AppRoute[] = [
   { path: 'settings', element: <Settings /> }, // UI shell / Collaboration
   { path: 'trash', element: <TrashView /> }, // Editor & Notes
   { path: 'activity', element: <ActivityFeed /> }, // Collaboration
+  { path: 'requests/:requestId', element: <AccessRequestPage /> }, // Collaboration: request access to a notebook
 ];

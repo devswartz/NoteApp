@@ -97,7 +97,8 @@ CREATE VIEW IF NOT EXISTS feed_notebook_readers AS
 
 -- ── Workspaces and membership ──
 
-CREATE TRIGGER IF NOT EXISTS feed_workspaces_rename AFTER UPDATE OF name ON workspaces WHEN OLD.name IS NOT NEW.name BEGIN
+CREATE TRIGGER IF NOT EXISTS feed_workspaces_rename AFTER UPDATE OF name, icon, icon_color ON workspaces
+  WHEN OLD.name IS NOT NEW.name OR OLD.icon IS NOT NEW.icon OR OLD.icon_color IS NOT NEW.icon_color BEGIN
   UPDATE feed_meta SET seq = seq + 1 WHERE id = 1;
   INSERT INTO feed_changes (kind, entity_id, workspace_id, seq, changed_at)
     SELECT 'workspace', NEW.id, NEW.id, m.seq, strftime('%Y-%m-%dT%H:%M:%fZ', 'now') FROM feed_meta m WHERE m.id = 1
