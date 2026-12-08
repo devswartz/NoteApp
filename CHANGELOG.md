@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.43
+
+### Changed
+- **Today, Upcoming and My Tasks now each show their own tasks.** Today is what's overdue or due today. Upcoming is your tasks due from tomorrow through the next two weeks, a section per day with a strip of the 14 days on top (click a day to jump to it); it no longer repeats Overdue or Today. My Tasks is everything assigned to you, dated or not, grouped by workspace and then by notebook and page (tasks on no page under Standalone), with collapsible groups and the due date on each task. All three only show your tasks (the Me chip is locked), and the counts in the Tasks panel match what each view lists. No database migration.
+
 ## v1.5.41
 
 ### Added
