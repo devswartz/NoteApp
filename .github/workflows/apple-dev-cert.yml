@@ -77,14 +77,9 @@ jobs:
           if [ "${DONE:-0}" != "0" ]; then
             echo "::error::An earlier run of this workflow already succeeded (one certificate was approved). If its artifact was lost, revoke that certificate first and delete the run."; exit 1
           fi
-          for wf in apple-native.yml mobile.yml; do
-            for st in in_progress queued; do
-              N="$(gh run list -R "$GITHUB_REPOSITORY" --workflow "$wf" --status "$st" --limit 1 --json databaseId -q 'length')"
-              if [ "${N:-0}" != "0" ]; then
-                echo "::error::$wf has a run $st; its revoke step could delete the new certificate. Try again when it is done."; exit 1
-              fi
-            done
-          done
+          # (2026-12-08) No longer waits for apple-native.yml / mobile.yml runs: main's mobile.yml has no revoke step any more
+          # (PR #235), and apple-native.yml's proof-based revoke revokes nothing while vars.APPLE_DEV_CERTIFICATE_SERIAL is unset,
+          # which the guard above requires, and never a certificate that doesn't sign its own archive.
           echo "Guards passed."
 
       - name: Check the recipient public key
