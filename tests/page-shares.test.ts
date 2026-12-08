@@ -8,6 +8,7 @@ import assert from 'node:assert/strict';
 import crypto from 'node:crypto';
 import WS from 'ws';
 import * as Y from 'yjs';
+import { pageFragments } from '../shared/pageDoc.ts';
 import { startTestApp, type TestApp, type TestUser } from './helpers/app.ts';
 import { collabClient, synced, waitFor } from './helpers/collab.ts';
 
@@ -208,10 +209,10 @@ const taskRef = (taskId: string) => {
   return el;
 };
 /** Task ids referenced from the `default` fragment of a client's doc. */
+/** Task references at the top level of every content fragment (the server moves `default` text into a box). */
 const refIds = (doc: Y.Doc) =>
-  doc
-    .getXmlFragment('default')
-    .toArray()
+  pageFragments(doc)
+    .flatMap((f) => f.toArray())
     .filter((n): n is Y.XmlElement => n instanceof Y.XmlElement && n.nodeName === 'taskRef')
     .map((n) => n.getAttribute('taskId'));
 
