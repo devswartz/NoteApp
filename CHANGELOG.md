@@ -2,6 +2,13 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.26
+
+### Changed
+- **Deleted tasks go to the Trash.** Every way of deleting a task (Backspace in a note, the task panel, the Tasks view, bulk delete, AI apps) moves it, its subtasks and its notes to the workspace's Trash for 60 days. Undo or Restore puts the task and its line back where it was on its page (#221).
+- **A page's tasks go to the Trash with it** and come back when it is restored; deleting a page with open tasks offers to keep them in your task list instead. The Trash (Settings → Workspaces → Trash) lists tasks next to pages, sections and notebooks, and only the tasks you can see (#221).
+- AI apps: `delete_task` moves the task to the Trash, and the new `restore_task` brings it back (#221).
+
 ## v1.5.25
 
 ### Changed
