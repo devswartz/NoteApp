@@ -204,6 +204,9 @@ internal sealed class SidebarView : ThemedControl
                 if (_source.CanEditTree && g.Role != "viewer")
                     items.Add(new MenuEntry("New notebook", "book-plus", () => Host?.Tree.NewNotebook(wsId), Id: groups.Count > 1 ? "new-notebook-" + PopupMenu.Slug(g.Name) : "new-notebook"));
             }
+            // the web's dropdown ends with "Manage workspaces…": Settings › Workspaces (the workspace list)
+            if (items.Count > 0) items.Add(MenuEntry.Sep());
+            items.Add(new MenuEntry("Manage workspaces…", "building-complex", () => Host?.OpenSettingsAt("workspaces"), Id: "menu-manage-workspaces"));
             PopupMenu.Show(Host.Overlay, items, picker, id: "menu-notebook-picker", width: 272);
         };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(picker, "notebook-picker");
