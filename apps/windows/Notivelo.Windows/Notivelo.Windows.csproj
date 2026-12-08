@@ -38,6 +38,14 @@
   <PropertyGroup Condition="Exists('$(NvCoreDir)generated\nv_core.cs')">
     <NvLeft4 Condition="$([System.IO.File]::ReadAllText('$(NvCoreDir)generated\nv_core.cs').Contains('TaskViewInfo CreateTaskView'))">true</NvLeft4>
   </PropertyGroup>
+  <!-- unified workspaces (phase 5): the account-wide core calls (sync_all, cached_account_tree, grants, search_all, create_task_with_audience) are compiled in once the
+       bindings have them (the core of rewrite/unified-workspaces); without them the same screens run on the per-workspace calls. -->
+  <PropertyGroup Condition="Exists('$(NvCoreDir)generated\nv_core.cs')">
+    <NvUnified Condition="$([System.IO.File]::ReadAllText('$(NvCoreDir)generated\nv_core.cs').Contains('AccountSyncSummary SyncAll('))">true</NvUnified>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(NvUnified)' == 'true'">
+    <DefineConstants>$(DefineConstants);NV_UNIFIED</DefineConstants>
+  </PropertyGroup>
   <PropertyGroup Condition="'$(NvLeft4)' == 'true'">
     <DefineConstants>$(DefineConstants);NV_LEFT4</DefineConstants>
   </PropertyGroup>

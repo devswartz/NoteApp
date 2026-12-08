@@ -5,7 +5,9 @@ namespace Notivelo.Windows.Data;
 
 public sealed record Workspace(string Name, string Initial, string UserInitials, string UserName, string UserEmail);
 
-public sealed record Notebook(string Id, string Name, string Initial, string ColorHex, bool IsPrivate, IReadOnlyList<Section> Sections);
+/// <summary>A notebook of the tree. <see cref="Role"/> is your effective grant (View: read only; Manage: share, delete); <see cref="OnlyMe"/>: nobody else in the workspace can open it.</summary>
+public sealed record Notebook(string Id, string Name, string Initial, string ColorHex, bool IsPrivate, IReadOnlyList<Section> Sections,
+    GrantLevel Role = GrantLevel.Manage, bool OnlyMe = false, string? WorkspaceId = null);
 
 public sealed record Section(string Id, string Name, string ColorHex, IReadOnlyList<PageSummary> Pages, IReadOnlyList<Section> Children);
 
@@ -44,7 +46,7 @@ public enum DueTone { None, Overdue, Today, Soon, Later }
 
 public sealed record TaskItem(
     string Id, string Title, bool Done, int Priority, string? DueLabel, DueTone Tone, bool Recurring,
-    string? PageTitle, string? Team, string? Assignee, IReadOnlyList<string> Tags, int ChecklistDone, int ChecklistTotal);
+    string? PageTitle, string? Team, string? Assignee, IReadOnlyList<string> Tags, int ChecklistDone, int ChecklistTotal, string? WorkspaceName = null);
 
 public sealed record TaskGroup(string Title, int Count, bool IsOverdue, IReadOnlyList<TaskItem> Tasks);
 
@@ -70,8 +72,8 @@ public sealed record TrashItem(TreeKind Kind, string Id, string Name, string Pat
 public sealed record TrashList(IReadOnlyList<TrashItem> Items, string? Error = null);
 
 /// <summary>Search results (the core's content search): pages with a snippet (runs, Matched true where a term matched) and tasks.</summary>
-public sealed record SearchPageHit(string PageId, string Title, string Path, IReadOnlyList<(string Text, bool Matched)> Snippet);
-public sealed record SearchTaskHit(string TaskId, string Title, string? DueLabel, DueTone Tone, bool Done);
+public sealed record SearchPageHit(string PageId, string Title, string Path, IReadOnlyList<(string Text, bool Matched)> Snippet, string? WorkspaceName = null);
+public sealed record SearchTaskHit(string TaskId, string Title, string? DueLabel, DueTone Tone, bool Done, string? WorkspaceName = null);
 public sealed record SearchOutcome(IReadOnlyList<SearchPageHit> Pages, IReadOnlyList<SearchTaskHit> Tasks);
 
 /// <summary>A task as the detail sheet shows it. Priority 1 urgent .. 4 none (0 = none too). DueDate is yyyy-MM-dd.</summary>
@@ -109,7 +111,8 @@ public sealed record TaskPatch(
 /// <see cref="AssigneeMention"/> (@name) and <see cref="TeamText"/> (+team) and finds or makes the tags.</summary>
 public sealed record NewTask(
     string Title, string Description, byte Priority, string? DueDate, string? DueTime, Notivelo.Native.TaskRecurrence? Recurrence,
-    string? AssigneeMention, string? TeamText, IReadOnlyList<string> Tags, string? PageId, string? AssigneeId = null, string? TeamId = null);
+    string? AssigneeMention, string? TeamText, IReadOnlyList<string> Tags, string? PageId, string? AssigneeId = null, string? TeamId = null,
+    TaskAudienceKind Audience = TaskAudienceKind.Private, string? WorkspaceId = null);
 
 /// <summary>An open task with a due date (yyyy-MM-dd) for the Calendar's month grid; a task without one is listed in its "No date" tray.</summary>
 public sealed record CalendarTask(string? Due, TaskItem Task, string? DueTime = null);

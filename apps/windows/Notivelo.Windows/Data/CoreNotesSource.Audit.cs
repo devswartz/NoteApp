@@ -13,22 +13,7 @@ internal sealed partial class CoreNotesSource
             t.TagIds, t.PageId, t.CreatedAt, t.CompletedAt, t.Description, t.AssignedBy)).ToList();
     }
 
-    public async void LoadTaskTeams()
-    {
-        var ws = _wsId;
-        if (ws is null) return;
-        try
-        {
-            var r = await _session.CallAsync(c => (All: Try(() => c.TaskDetails(ws)), Teams: Try(() => c.Teams(ws)), Tags: Try(() => c.Tags(ws))));
-            if (ws != _wsId || _disposed) return;
-            if (r.All is not null) foreach (var d in r.All) _details[d.Id] = d;
-            if (r.Teams is not null) _teams = r.Teams;
-            if (r.Tags is not null) _tags = r.Tags;
-            _tasksVersion++;
-            Raise();
-        }
-        catch (Exception) { }
-    }
+    public void LoadTaskTeams() => _ = LoadAllTeamsAndTags();
 
     // ---- inbox ----
 
