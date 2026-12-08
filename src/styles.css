@@ -1565,6 +1565,10 @@ body.is-resizing .sidebar { transition: none; }
 .card { border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 20px; margin-bottom: 16px; background: var(--bg-elevated); }
 .card h2, .card-title { font-size: 15px; margin: 0 0 14px; }
 .setting-row { display: flex; align-items: center; gap: var(--space-4); flex-wrap: wrap; }
+.radio-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.radio-list .check-label { align-items: baseline; font-size: 13.5px; color: var(--text); }
+.radio-list .check-label input { flex: none; transform: translateY(2px); }
+.dialog-check { margin-top: 4px; }
 .setting-title { font-weight: 500; }
 .card > .setting-row + .setting-row, .card > .setting-row + .theme-previews, .card > .theme-previews + .setting-row { margin-top: var(--space-5); }
 
