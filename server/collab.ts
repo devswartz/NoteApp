@@ -625,13 +625,9 @@ export function closeUserCollab(userId: string) {
  * (the AI connector records its own, attributed to the app; it flushes pending edits first).
  */
 export function editPageDoc(pageId: string, fn: (doc: Y.Doc) => void, opts: { notifySaved?: boolean } = {}) {
-  const canvas = isCanvasPage(pageId);
   const room = rooms.get(pageId);
   if (room) {
-    room.doc.transact(() => {
-      fn(room.doc);
-      if (canvas) adoptDefaultContent(room.doc, newBoxId);
-    });
+    room.doc.transact(() => fn(room.doc));
     if (room.saveTimer) clearTimeout(room.saveTimer);
     persist(room, opts.notifySaved ?? true);
     return;
@@ -642,7 +638,6 @@ export function editPageDoc(pageId: string, fn: (doc: Y.Doc) => void, opts: { no
     if (!row) return;
     if (row.ydoc) Y.applyUpdate(doc, new Uint8Array(row.ydoc));
     fn(doc);
-    if (canvas) adoptDefaultContent(doc, newBoxId); // a write never leaves text where native apps can't see it
     const { text } = extractPage(doc);
     db.transaction(() => {
       db.prepare('UPDATE pages SET ydoc = ?, text = ? WHERE id = ?').run(Buffer.from(Y.encodeStateAsUpdate(doc)), text, pageId);
@@ -679,7 +674,7 @@ export function tidyDefaultText(pageId: string): boolean {
   }
   flushAll();
   snapshot(pageId, 'manual');
-  editPageDoc(pageId, () => {}, { notifySaved: false }); // editPageDoc moves it
+  editPageDoc(pageId, (doc) => adoptDefaultContent(doc, newBoxId), { notifySaved: false });
   log.info('moved default text into a box', { pageId });
   return true;
 }
