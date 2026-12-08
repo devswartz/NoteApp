@@ -80,3 +80,4 @@ Prototype build 2026-12-08 (train 2): ink mode clean page with the pen tools in 
 
 <!-- TestFlight train 2026-12-08: Task menu (ribbon/toolbar) + PDF printouts. -->
 - TestFlight: tap right of a line end keeps the caret on that line; tick checklist boxes.
+
