@@ -997,6 +997,16 @@ extension SessionModel {
         }
     }
 
+    /// A task call failed: shown where the list shows errors (not for a cancelled call).
+    func reportTaskError(_ e: Error) {
+        if !(e is CancellationError) { loadError = CoreBridge.message(e) }
+    }
+
+    /// Tasks leave the list at once (a delete to Trash, a move away), before the server's list comes back.
+    func dropFromList(_ ids: [String]) {
+        tasks.removeAll { ids.contains($0.id) || ($0.parentId.map { ids.contains($0) } ?? false) }
+    }
+
     /// Delete a task (its subtasks go with it): gone from the list at once, then `Core.deleteTask`.
     func delete(taskId id: String) {
         tasks.removeAll { $0.id == id || $0.parentId == id }

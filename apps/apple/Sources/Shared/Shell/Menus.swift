@@ -179,7 +179,7 @@ struct MenuLayer: View {
     private func isSheet(_ menu: Shell.Menu) -> Bool {
         guard phone else { return false }
         switch menu {
-        case .inbox, .notebookOptions, .section, .pageRow, .pageIcon, .tableMenu, .codeLanguage, .savedViews: return true
+        case .inbox, .notebookOptions, .section, .pageRow, .pageIcon, .tableMenu, .codeLanguage, .savedViews, .taskLine: return true
         case .taskGroup, .taskSort, .taskKinds, .taskStatus, .taskAssignee, .taskAssignedBy, .taskTags, .taskNoTags, .taskNotebook, .taskSection, .taskTeam, .taskPriority, .taskMore: return true
         default: return false
         }
@@ -315,6 +315,14 @@ struct MenuLayer: View {
         case .calPeople:
             let f = anchorFrame("rb-cal-people")
             at(CGPoint(x: f.minX, y: f.maxY + 6), .topLeading, calPeopleMenu(p))
+        case let .taskLine(id, page):
+            // On the page's palette (Hybrid: light), as the web's line menu sits in the note.
+            if phone {
+                sheet(TaskLineMenu(palette: theme.page, taskId: id, pageId: page))
+            } else {
+                let f = anchorFrame("task-line-menu")
+                at(CGPoint(x: f.maxX, y: f.maxY + 4), .topTrailing, TaskLineMenu(palette: theme.page, taskId: id, pageId: page))
+            }
         case .notesImport:
             let f = anchorFrame("rb-notes-import")
             at(CGPoint(x: f.minX, y: f.maxY + 6), .topLeading, notesImportMenu(p))

@@ -491,6 +491,15 @@ struct TaskRowView: View {
             return .handled
         }
         .modifier(TaskRowKeys(handle: rowKey))
+        .modifier(TaskListClipboard(ids: { shell.bulk.ids.isEmpty ? [task.id] : Array(shell.bulk.ids) }, canEdit: canEditTask,
+                                    session: session, shell: shell))
+        // A pending cut (task model): faded, dashed, until pasted.
+        .opacity(NoteTasks.shared.cut.contains(task.id) ? 0.45 : 1)
+        .overlay {
+            if NoteTasks.shared.cut.contains(task.id) {
+                RoundedRectangle(cornerRadius: 6).strokeBorder(p.textMuted.color, style: StrokeStyle(lineWidth: 1.5, dash: [4, 3]))
+            }
+        }
         .modifier(TaskRowFocus(id: task.id, nav: nav))
         .modifier(TaskRowPickers(task: task, date: $pickDate, assign: $pickAssignee))
         .onTapGesture {
@@ -522,6 +531,11 @@ struct TaskRowView: View {
             guard !renaming, !shell.bulk.ids.isEmpty else { return .ignored }
             shell.bulk.clear()
             return .handled
+        }
+        // Cut, Copy, Paste of tasks (task model): the selected rows, or this one.
+        if press.modifiers == .command, [KeyEquivalent("x"), KeyEquivalent("c"), KeyEquivalent("v")].contains(key), !renaming {
+            let ids = shell.bulk.ids.isEmpty ? [task.id] : Array(shell.bulk.ids)
+            return TaskListClipboard.key(key, ids: ids, canEdit: canEditTask, session: session, shell: shell) ? .handled : .ignored
         }
         if key == KeyEquivalent("a"), press.modifiers == .command {
             guard canEditTask, !renaming, let nav else { return .ignored }

@@ -84,8 +84,8 @@ pub struct TaskWas {
 /// How to take a task change back (`undo_tasks`): the toast's Undo and Cmd/Ctrl+Z.
 #[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
 pub enum TaskUndo {
-    /// Nothing to take back.
-    None,
+    /// Nothing to take back (`Nothing`, not `None`: Swift's optionals own that name).
+    Nothing,
     /// Restore these Trash entries.
     Restore { trash_ids: Vec<String> },
     /// Put these fields back (complete, reopen, set).
@@ -1124,7 +1124,7 @@ impl Core {
     /// or places back, or delete copies. Queued offline like the change was.
     pub fn undo_tasks(&self, undo: TaskUndo) -> Result<(), CoreError> {
         match undo {
-            TaskUndo::None => Ok(()),
+            TaskUndo::Nothing => Ok(()),
             TaskUndo::Restore { trash_ids } => {
                 for t in self.resolve_trash(&trash_ids) {
                     self.restore_task_from_trash(&t, true)?;
@@ -1253,7 +1253,7 @@ impl Core {
                     tasks: vec![],
                     changes: vec![],
                     queued: false,
-                    undo: TaskUndo::None,
+                    undo: TaskUndo::Nothing,
                 },
             }),
             (TaskClipOp::Cut, Some(to)) => match self.move_tasks(ids.clone(), to.clone()) {

@@ -38,7 +38,7 @@ struct BoxTaskTitle {
 
 /// A chip on a task line (the row is one picture, so the box views hit-test these to make them buttons).
 struct BoxTaskChip {
-    enum Kind { case open, addChecklist, assignee, due, priority, checklist }
+    enum Kind { case open, addChecklist, assignee, due, priority, checklist, more, addSubtask }
     let kind: Kind
     let x: CGFloat
     let width: CGFloat
@@ -659,7 +659,12 @@ struct BoxTextRenderer {
             p.bgHover.setFill()
             PlatformPath(roundedRect: CGRect(x: x, y: chipY, width: w, height: ch), cornerRadius: 6).fill()
         }
+        // The line menu (cut, copy, link, select, break free …) and "Add subtask" (top-level tasks), as the web's TaskRef.
+        items.append((24 * k, .more, { x in PlatformImage.lucide("ellipsis", size: icon, color: p.text2)?.paint(at: CGPoint(x: x + 5.5 * k, y: iconY)) }))
         items.append((24 * k, .open, { x in PlatformImage.lucide("maximize-2", size: icon, color: p.text2)?.paint(at: CGPoint(x: x + 5.5 * k, y: iconY)) }))
+        if !(d?.subtask ?? false) {
+            items.append((24 * k, .addSubtask, { x in PlatformImage.lucide("list-tree", size: icon, color: p.text2)?.paint(at: CGPoint(x: x + 5.5 * k, y: iconY)) }))
+        }
         let add = NSAttributedString(string: phone ? "" : "Add checklist", attributes: [.font: chipFont, .foregroundColor: p.text2])
         let addTextWidth: CGFloat = add.size().width
         let addW: CGFloat = 25 * k + addTextWidth
@@ -728,7 +733,24 @@ struct BoxTextRenderer {
             chips.append(BoxTaskChip(kind: item.kind, x: cx, width: item.width))
             cx -= 4
         }
-        let image = Self.image(CGSize(width: rowStart + 6, height: rowHeight)) { _ in
+        let cut = d?.cut ?? false, picked = d?.picked ?? false
+        let image = Self.image(CGSize(width: rowStart + 6, height: rowHeight)) { ctx in
+            // Picked for the bulk bar: the accent wash and a 3 pt bar on the left (`.task-ref.is-picked`).
+            if picked {
+                p.accentSoft.setFill()
+                PlatformPath(roundedRect: CGRect(x: 0, y: 1, width: rowStart + 6, height: rowHeight - 2), cornerRadius: 6).fill()
+                p.accent.setFill()
+                PlatformPath(rect: CGRect(x: 0, y: 1, width: 3, height: rowHeight - 2)).fill()
+            }
+            // Cut: faded with a dashed outline until pasted (`.task-ref.is-cut`).
+            if cut {
+                p.textMuted.setStroke()
+                let outline = PlatformPath(roundedRect: CGRect(x: 0.75, y: 1.75, width: rowStart + 4.5, height: rowHeight - 3.5), cornerRadius: 6)
+                outline.lineWidth = 1.5
+                outline.dash(4, 3)
+                outline.stroke()
+                ctx.setAlpha(0.45)
+            }
             // The circle: 18, 1.6 ring; done: filled with a white check.
             let ring = priorityColor(priority, p)
             let circle = CGRect(x: 0.8, y: 8.8, width: 16.4, height: 16.4)
