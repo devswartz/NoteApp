@@ -28,6 +28,20 @@ DRY="${DRY_RUN:-}"
 started=$(date +%s)
 
 declare -A RUN=([desktop]="${RUN_DESKTOP:-}" [apple]="${RUN_APPLE:-}" [mobile]="${RUN_MOBILE:-}" [release]="${RUN_RELEASE:-}")
+
+# A build the release started but whose run id it couldn't find in time (GitHub can take minutes to list a queued run):
+# look it up here by workflow and tag.
+find_run() { # find_run <workflow file>
+  # Filtered here, not with --branch: GitHub's branch filter misses runs still queued for a concurrency group.
+  gh run list --repo "$GH_REPO" --workflow "$1" --event workflow_dispatch --limit 30 --json databaseId,headBranch     -q "[.[] | select(.headBranch == \"$TAG\")][0].databaseId // empty" 2>/dev/null
+}
+for pair in "desktop:desktop.yml:${PLAN_WINDOWS:-false}" "apple:apple-release.yml:${PLAN_APPLE:-false}" "mobile:mobile.yml:${PLAN_ANDROID:-false}"; do
+  IFS=: read -r k wf planned <<<"$pair"
+  if [ "$planned" = true ] && [ -z "${RUN[$k]}" ]; then
+    for _ in 1 2 3 4 5 6 7 8 9 10; do RUN[$k]=$(find_run "$wf"); [ -n "${RUN[$k]}" ] && break; sleep 30; done
+    echo "Looked up the $wf run of $TAG: ${RUN[$k]:-not found}"
+  fi
+done
 declare -A JOBS STATUS URL
 
 refresh() { # refresh <key>: STATUS[key]=status/conclusion, JOBS[key]=lines "name|conclusion" (steps as "name > step|conclusion")

@@ -127,12 +127,10 @@ mobile.yml (2 steps) … would revoke the reusable certificate"). Evidence from 
 
 This change removes both steps (the `ios` job no longer signs, uploads or revokes), so `main` has no revoke step left.
 
-### What Devon must do before the next release with Apple
+### Replacement certificate (done 2026-12-08)
 
-1. Merge this change first (it removes the cause, below), and don't release from `main` before that.
-2. Make the one replacement development certificate with `apple-dev-cert.yml` exactly as in `docs/audit/certificate-creation.md`
-   ("One-time setup" and "Replacement certificate"): remove the stale `APPLE_DEV_CERTIFICATE`, `APPLE_DEV_CERTIFICATE_PASSWORD`
-   secrets and the `APPLE_DEV_CERTIFICATE_SERIAL` variable first (the workflow's guard refuses otherwise), run it, set the two
-   secrets and the variable from the decrypted bundle.
-
-Until then, releases skip nothing silently: the Apple row of the release results shows the failure, and the other targets ship.
+After PR #235 removed main's name-based revoke, the stale secrets and variable were deleted and `apple-dev-cert.yml` (run
+48092252598, branch `rewrite/ci-dev-cert-again`) created the replacement **`89KGPNJL39`** (serial
+`6DE56E429816B3967BFBF7C45E9E3C30`). `APPLE_DEV_CERTIFICATE`, `APPLE_DEV_CERTIFICATE_PASSWORD` and
+`APPLE_DEV_CERTIFICATE_SERIAL` are set again, so `apple-release.yml` and `apple-native.yml` reuse it. Details:
+`docs/audit/certificate-creation.md` on `rewrite/native`.
