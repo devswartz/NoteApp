@@ -16,32 +16,48 @@ When a release rebuilds the Windows app (`release.yml` starts `desktop.yml` on t
    - sets **What's new** for every listing language from the release's CHANGELOG.md section. It is the same text as the App Store's
      (`scripts/store-whats-new.mjs`): a `## vX.Y.Z` section in `docs/store/whats-new.md` wins if there is one; otherwise the
      user-facing bullets of CHANGELOG.md are used, cut to the Store's limit of 1500 characters.
-   - **does not submit it.** The submission waits in Partner Center until you press Submit.
+   - uploads the two packages (a ZIP) to the submission's upload slot;
+   - **does not submit it.** The draft waits for Devon's review and approval.
 
 Before it creates anything, the script checks that the new version is higher than every published package. If not, the job stops and nothing changes.
 
 Pre-release tags (`v1.2.3-beta.1`) do not make a Store package.
 
-## What Devon clicks
+## Review, approve, submit
 
-1. Open [Partner Center](https://partner.microsoft.com/dashboard) > Apps and games > Notivelo.
-   The app shows an **update submission in progress**.
-2. Open it and check:
-   - **Packages**: two packages, `Notivelo.Windows_<version>_x64.msix` and `_arm64.msix`, with the new version. The old packages are gone.
-   - **Store listings > English**: *What's new in this version* holds the release notes. Edit them here if you like.
-3. Press **Submit to the Store**. Certification usually takes a few hours to 3 days. The update reaches users when it is published.
+The release only **prepares** the draft. The API must also **commit** it: only the commit reads the uploaded ZIP, processes the
+new packages and removes the old ones. Until then Partner Center keeps showing the old packages (e.g. 1.0.1.0).
 
-To skip a release in the Store, delete the submission there (**Delete** at the bottom of its overview). The next release makes a new one.
+**Do not press Submit in Partner Center** for an API-prepared draft: that submits it without the uploaded packages (the old
+version again).
+
+1. **Devon reviews.** Open [Partner Center](https://partner.microsoft.com/dashboard) > Apps and games > Notivelo. The app shows an
+   **update submission in progress**. Check *Store listings > English > What's new in this version* (edits here are fine), pricing
+   and availability. The Packages page still lists the old packages; that is expected. To see what the API holds, run
+   `gh workflow run microsoft-store.yml -f action=status`: the pending submission lists the new packages as `PendingUpload` and the old
+   ones as `PendingDelete`.
+2. **Devon approves**, either by saying so in chat (an agent then runs step 3), or by running step 3 directly.
+3. **The API commits:**
+   ```
+   gh workflow run microsoft-store.yml -f action=commit
+   ```
+   It commits the pending draft as it is (nothing is uploaded again) and follows the status: `CommitStarted`, then `PreProcessing`,
+   then `Certification`. If the commit fails, the run prints the errors (`CommitFailed`). The same can be done in one go with
+   `-f action=prepare-draft ... -f reuse_pending=true -f commit=true`, which uploads the packages again first.
+
+Certification usually takes a few hours to 3 days. The update reaches users when it is published.
+
+To skip a release in the Store, delete the draft in Partner Center (**Delete** at the bottom of its overview). The next release makes a new one.
 
 ## Retrying
 
-All runs are in GitHub > Actions. Nothing here ever submits unless `commit` is true.
+All runs are in GitHub > Actions. Nothing here ever submits except the `commit` action or `commit=true`.
 
 | Situation | What to do |
 |---|---|
 | `windows-store` failed (build) | Re-run the failed jobs of that Desktop run. |
 | `microsoft-store` failed, the package was built | Re-run just that job, or run **Microsoft Store** by hand: `gh workflow run microsoft-store.yml -f action=prepare-draft -f run_id=<Desktop run id> -f notes_version=v1.5.31 -f reuse_pending=true` |
-| "already has a pending submission" | An earlier submission was never submitted. Release runs update that draft themselves (`reuse_pending`). A manual run needs `-f reuse_pending=true`, or delete the draft in Partner Center first. |
+| "already has a pending submission" | An earlier draft was never committed. Release runs update that draft themselves (`reuse_pending`). A manual run needs `-f reuse_pending=true`, or delete the draft in Partner Center first. |
 | "has status CommitStarted / PreProcessing / Certification" | The last submission is already being processed. Wait until it is published (or cancel it in Partner Center), then run the manual command above. |
 | "is not higher than the published" | That version is already in the Store. Make a new release, or build a Store package with a higher version (below). |
 | Upload failed half way | Run the manual command with `-f reuse_pending=true`: the same draft gets the packages again. |
@@ -56,11 +72,10 @@ gh workflow run desktop.yml --ref main -f native_only=true -f store=true -f vers
 This builds the installers as workflow artifacts only (no GitHub release, because `release` is false), builds the Store package 1.5.31.0 and
 prepares the Store submission with What's new from CHANGELOG.md `## v1.5.31`. If that section is missing, a generic line is used.
 
-## Submitting from CI (later)
+## Submitting automatically (later)
 
-`microsoft-store.yml` has a `commit` input (default **false**). With `-f commit=true` the prepared submission is also sent for
-certification, so nobody has to press Submit. Release runs pass `commit: false`. To switch releases over, change `commit: false` in
-the `microsoft-store` job of `desktop.yml`.
+Release runs pass `commit: false`, so a person approves every Store update. To let releases submit straight away, change
+`commit: false` to `true` in the `microsoft-store` job of `desktop.yml`.
 
 ## Credentials
 
