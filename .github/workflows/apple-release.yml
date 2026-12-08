@@ -16,6 +16,9 @@
 # cloud-managed Apple Distribution certificate. The revoke step only revokes a certificate this run provably created
 # (scripts/ios-revoke-ci-certs.mjs from the native source). No certificate or profile is created on purpose here.
 #
+# Compiled with SWIFT_ACTIVE_COMPILATION_CONDITIONS=APP_STORE: the store build has no "Native preview" footer, no hidden server
+# switch and no Mac self-updater (apps/apple, docs/store/apple-native-cutover.md).
+#
 # Build number: scripts/apple-build-number.mjs, the highest build number in App Store Connect with its third part bumped
 # (512.279 -> 512.279.1), the same for iOS and macOS. Higher than every earlier upload, lower than apple-native.yml's next.
 #
@@ -108,6 +111,8 @@ jobs:
         run: |
           if [ -z "$INPUT_REF" ] && [ -f run-commit/apps/apple/project.yml ]; then ref="$GITHUB_SHA"
           else ref="${INPUT_REF:-${VAR_REF:-rewrite/native}}"; fi
+          # TEMPORARY pre-merge test: the App Store pre-flight branch (removed with the push trigger).
+          if [ "$GITHUB_EVENT_NAME" = push ]; then ref=rewrite/apple-store-preflight; fi
           if [ "$GITHUB_EVENT_NAME" = push ]; then ver=1.5.99
           elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then ver="${GITHUB_REF_NAME#v}"
           else ver="$INPUT_VERSION"; fi
@@ -268,7 +273,7 @@ jobs:
           xcodebuild -project Notivelo.xcodeproj -scheme Notivelo -configuration Release \
             -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Notivelo.xcarchive" \
             "${AUTH[@]}" DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic \
-            MARKETING_VERSION="$MARKETING_VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" archive | tail -n 60
+            MARKETING_VERSION="$MARKETING_VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \n            SWIFT_ACTIVE_COMPILATION_CONDITIONS=APP_STORE archive | tail -n 60
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Notivelo.xcarchive" \
             -exportOptionsPlist "$RUNNER_TEMP/ExportOptions-export.plist" -exportPath "$RUNNER_TEMP/export" "${AUTH[@]}" | tail -n 40
           rm -rf "$RUNNER_TEMP/ipa" && mkdir "$RUNNER_TEMP/ipa" && unzip -q "$RUNNER_TEMP"/export/*.ipa -d "$RUNNER_TEMP/ipa"
@@ -309,7 +314,7 @@ jobs:
           xcodebuild -project Notivelo.xcodeproj -scheme NotiveloMac -configuration Release \
             -destination 'generic/platform=macOS' -archivePath "$RUNNER_TEMP/NotiveloMac.xcarchive" \
             "${AUTH[@]}" DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic \
-            MARKETING_VERSION="$MARKETING_VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" archive | tail -n 60
+            MARKETING_VERSION="$MARKETING_VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" \n            SWIFT_ACTIVE_COMPILATION_CONDITIONS=APP_STORE archive | tail -n 60
           rm -rf "$RUNNER_TEMP/export-mac"
           xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/NotiveloMac.xcarchive" \
             -exportOptionsPlist "$RUNNER_TEMP/ExportOptions-export.plist" -exportPath "$RUNNER_TEMP/export-mac" "${AUTH[@]}" | tail -n 40
