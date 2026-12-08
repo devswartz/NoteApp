@@ -2,6 +2,17 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.52
+
+### Added
+- **Manual order in the Tasks lists.** Drag a task up or down by the grip on its left (or press Alt+↑/↓, or click the grip for Move up / Move down). The view's sort becomes **Manual** and keeps your order: a saved view stores it (for everyone, if it's shared), and Today, Upcoming, My Tasks, All tasks and Team remember it on this device and open sorted Manual until you pick another sort.
+- **Manage workspaces…** at the bottom of the notebook dropdown opens Settings → Workspaces.
+
+### Fixed
+- **Select tasks** (a note's Task menu) and selecting rows on the Tasks page: the whole task line shows the pointer, a click anywhere on it ticks its select box (Shift-click picks a range), and no task text gets selected. Entering select mode no longer leaves a task name's text selected; leaving it makes titles editable again.
+
+No database migration.
+
 ## v1.5.50
 
 ### Changed
