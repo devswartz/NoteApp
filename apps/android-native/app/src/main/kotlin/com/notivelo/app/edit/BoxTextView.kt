@@ -1065,13 +1065,17 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         return quote
     }
 
-    /** Enter, Backspace (empty title) or Escape in the title field. */
+    /** Enter, Backspace (empty title, or at its start: `BackspaceAtStart`), Tab, Shift+Tab or Escape in the title field. */
     fun taskTitleKey(chord: String) {
         val id = input.render.focusTaskId ?: return
         if (chord == "Escape") {
             // Back to the box's text, after the task line.
             val line = geo().lines.firstOrNull { it.line.kind == "taskRef" && it.line.taskId == id }
             if (line != null) input.setSelection(line.end, line.end)
+            return
+        }
+        if (chord == "BackspaceAtStart") {
+            runFormat("titleBackspaceAtStart") // refreshes and reports the edit itself
             return
         }
         input.sendChord(chord)

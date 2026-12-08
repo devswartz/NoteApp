@@ -734,7 +734,7 @@ internal sealed partial class BoxTextView
         if (name == "Enter" && !ctrl && !alt && !shift && _r!.Suggestion is null && SelectedMedia() is { Line: >= 0 } sm) { _ = OpenMediaAsync(sm.Line); return true; }
         var menuOpen = _r!.Suggestion is not null;
         // /image and /file: the engine removes the typed text and answers "no node"; the picker opens instead
-        if (name is "Enter" or "Tab" && !ctrl && !alt && HighlightedSlashId() is ("Image" or "File") and var slashId)
+        if ((name == "Enter" || (name == "Tab" && !shift)) && !ctrl && !alt && HighlightedSlashId() is ("Image" or "File") and var slashId)
         {
             PickSlashMedia(slashId);
             return true;
@@ -747,7 +747,8 @@ internal sealed partial class BoxTextView
             {
                 case "ArrowDown": _appHi = (_appHi + 1) % count; UpdateMenu(true); return true;
                 case "ArrowUp": _appHi = (_appHi + count - 1) % count; UpdateMenu(true); return true;
-                case "Enter" or "Tab": if (_appItems.Count > 0) { PickApp(_appHi); return true; } break;
+                // Tab picks like Enter (never indents); Shift+Tab goes on to the engine, which leaves the line alone while a menu is open
+                case "Enter" or "Tab" when name == "Enter" || !shift: if (_appItems.Count > 0) { PickApp(_appHi); return true; } break;
             }
         }
         var chord = InputMap.ChordOf(name, ctrl, alt, shift, altGr, menuOpen);
