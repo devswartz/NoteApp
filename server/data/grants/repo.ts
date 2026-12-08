@@ -241,3 +241,34 @@ export async function applyInviteGrants(exec: Db, workspaceId: string, userId: s
     await syncVisibility(exec, nb.id);
   }
 }
+
+// ── Old clients' visibility toggle (PATCH /notebooks/:id {visibility}) ──
+
+/** Old clients' "Share with workspace": a grant (edit) to the whole workspace. */
+export async function shareWithWorkspace(exec: Db, notebookId: string, by: string) {
+  const ws = (await value<string>(exec, 'SELECT workspace_id FROM notebooks WHERE id = ?', [notebookId]))!;
+  await inTx(exec, async (tx) => {
+    await run(
+      tx,
+      `INSERT INTO notebook_grants (notebook_id, principal_kind, principal_id, role, created_by, created_at) VALUES (?, 'workspace', ?, 'edit', ?, ?)
+       ON CONFLICT DO NOTHING`,
+      [notebookId, ws, by, now()],
+    );
+    await run(tx, "UPDATE notebooks SET visibility = 'shared' WHERE id = ?", [notebookId]);
+  });
+}
+
+/** Old clients' "Make private" (see server/grants.ts makePrivate before domain 4). */
+export async function makePrivate(exec: Db, notebookId: string) {
+  const creator = (await value<string>(exec, 'SELECT created_by FROM notebooks WHERE id = ?', [notebookId]))!;
+  await inTx(exec, async (tx) => {
+    await run(
+      tx,
+      `DELETE FROM notebook_grants WHERE notebook_id = @nb AND NOT (principal_kind = 'user' AND (principal_id = @creator
+         OR principal_id IN (SELECT user_id FROM notebook_shares WHERE notebook_id = @nb)))`,
+      { nb: notebookId, creator },
+    );
+    await putGrant(tx, notebookId, 'user', creator, 'manage', creator);
+    await run(tx, "UPDATE notebooks SET visibility = 'private' WHERE id = ?", [notebookId]);
+  });
+}

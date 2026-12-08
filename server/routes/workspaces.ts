@@ -22,7 +22,7 @@ import {
 import * as repo from '../data/workspaces/repo.ts';
 import * as grants from '../data/grants/repo.ts';
 import { assertNoLockedPages, assertWorkspaceMayGrow } from '../locks.ts';
-import { refreshTasksForNotebook } from '../tree.ts';
+import { refreshTasksForNotebook } from '../data/tree/repo.ts';
 import { publish } from '../events.ts';
 import { rowToTask, unassignOutsiders } from '../tasks.ts';
 import { removeFiles, templateFilePaths } from '../templates.ts';
@@ -84,8 +84,7 @@ workspaceRoutes.post(
     const icon = iconFields(req.body ?? {});
     const id = await withAccountScope(req.user.id, (db) =>
       inTx(db, async (tx) => {
-        // sync-in-tx: workspaces.ts createWorkspace (seed content: tree domain) is not ported yet.
-        const id = createWorkspace(req.user.id, name, false);
+        const id = await createWorkspace(req.user.id, name, false, tx);
         await repo.setWorkspaceFields(tx, id, icon);
         return id;
       }),
@@ -392,7 +391,7 @@ workspaceRoutes.put(
       if (removed.length || added.length) {
         if (removed.length) accessChanged(); // unshared people are disconnected from its pages
         publish({ type: 'tree', workspaceId: a.workspaceId });
-        refreshTasksForNotebook(id);
+        await refreshTasksForNotebook(db, id);
       }
       return { userIds: await notebookShares(db, id) };
     });

@@ -14,15 +14,7 @@
 // Every read goes through the same predicates as the per-workspace calls (server/access.ts), limited to workspaces
 // the caller is a member of. Page shares from workspaces the caller isn't in stay in GET /shared-pages, as before.
 import { Router, type Request } from 'express';
-import { db } from '../db.ts';
-import {
-  NOTEBOOK_VISIBLE_ANY,
-  accessChanged,
-  atLeast,
-  mustAccess,
-  requireRole,
-  type GrantRole,
-} from '../access.ts';
+import { accessChanged, atLeast, mustAccess, type GrantRole } from '../access.ts';
 import { publish } from '../events.ts';
 import { parseGrant, type GrantInput, type PrincipalKind } from '../grants.ts';
 import * as grants from '../data/grants/repo.ts';
@@ -30,8 +22,8 @@ import * as access from '../data/access/repo.ts';
 import { column, first, inTx, value } from '../platform/db/index.ts';
 import { withAccountScope, withOrgScope, type Db } from '../data/db.ts';
 import { lockersIn, viewTasks } from '../locks.ts';
-import { myWorkspaces, treeNotebooks, treePages, treeSections } from '../accountTree.ts';
-import { refreshTasksForNotebook } from '../tree.ts';
+import * as tree from '../data/tree/repo.ts';
+import { refreshTasksForNotebook } from '../data/tree/repo.ts';
 import { listCompletedIn, listTasksIn } from '../tasks.ts';
 import { searchIn } from './search.ts';
 import { recordActivity } from './activity.ts';
@@ -40,97 +32,77 @@ import type { NotebookGrants, OtherNotebook, Role, UnifiedTree } from '../../sha
 
 export const unifiedRoutes = Router();
 
-// The user's own workspace order (migration 033; set by PUT /me/workspace-order, server/routes/accessRequests.ts).
-/** The saved workspace order of a user (null when never set or unreadable). */
-export function workspaceOrderOf(userId: string): string[] | null {
-  const raw = db.prepare('SELECT workspace_order FROM users WHERE id = ?').pluck().get(userId) as string | null | undefined;
-  if (!raw) return null;
-  try {
-    const v = JSON.parse(raw);
-    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : null;
-  } catch {
-    return null;
-  }
-}
 
 /**
  * The `?workspace=a,b` filter: the ids asked for (each must be one of the caller's workspaces: 404 otherwise, as for
  * the per-workspace calls), or every workspace the caller is in.
  */
-function workspaceFilter(req: Request): string[] {
+async function workspaceFilter(req: Request): Promise<string[]> {
   const raw = req.query.workspace;
   const asked = (Array.isArray(raw) ? raw.join(',') : typeof raw === 'string' ? raw : '')
     .split(',')
     .map((s) => s.trim())
     .filter(Boolean);
-  if (!asked.length) return myWorkspaces(req.user.id).map((w) => w.id);
-  if (asked.length > 100) throw new HttpError(400, 'Too many workspaces');
-  for (const id of asked) requireRole(id, req.user.id, 'viewer');
-  return [...new Set(asked)];
+  return withAccountScope(req.user.id, async (db) => {
+    if (!asked.length) return (await tree.myWorkspaces(db, req.user.id)).map((w) => w.id);
+    if (asked.length > 100) throw new HttpError(400, 'Too many workspaces');
+    for (const id of asked) await access.requireRole(db, id, req.user.id, 'viewer');
+    return [...new Set(asked)];
+  });
 }
 
 // ───────────── GET /tree ─────────────
 
 unifiedRoutes.get(
   '/tree',
-  h((req) => {
-    const userId = req.user.id;
-    const workspaces = myWorkspaces(userId);
-    const p = { userId, ws: JSON.stringify(workspaces.map((w) => w.id)) };
-    // The same reads the change feed (server/feed.ts) uses, so a client following it ends up with these records.
-    const notebooks = treeNotebooks(userId, workspaces);
-    const sections = treeSections(userId, workspaces);
-    const pages = treePages(userId, workspaces);
-    // Trashed pages (for the tasks that stay on them), in the workspaces where the caller is a member or above.
-    const editable = JSON.stringify(workspaces.filter((w) => atLeast(w.role, 'member')).map((w) => w.id));
-    const trashedPages = db
-      .prepare(
-        `SELECT pg.id, pg.title FROM pages pg JOIN sections s ON s.id = pg.section_id JOIN notebooks n ON n.id = s.notebook_id
-         WHERE n.workspace_id IN (SELECT value FROM json_each(@editable)) AND pg.deleted_at IS NOT NULL AND ${NOTEBOOK_VISIBLE_ANY}
-           AND (pg.locked_by IS NULL OR pg.locked_by = @userId)`,
-      )
-      .all({ ...p, editable }) as { id: string; title: string }[];
-    // Owners and admins: the names and owners of the other notebooks in their workspaces, never their content (decision 3).
-    const others = db.prepare(
-      `SELECT n.id, n.name, n.color, n.created_by AS createdBy, u.name AS createdByName FROM notebooks n LEFT JOIN users u ON u.id = n.created_by
-       WHERE n.workspace_id = @wsId AND n.deleted_at IS NULL AND NOT ${NOTEBOOK_VISIBLE_ANY} ORDER BY n.position`,
-    );
-    const def = workspaces.find((w) => w.isDefault)?.id ?? null;
-    return {
-      defaultWorkspaceId: def,
-      workspaceOrder: workspaceOrderOf(userId),
-      workspaces: workspaces.map((w) => ({
-        ...w,
-        notebooks: notebooks.filter((n) => n.workspaceId === w.id),
-        ...(atLeast(w.role, 'admin') ? { otherNotebooks: others.all({ wsId: w.id, userId }) as OtherNotebook[] } : {}),
-      })),
-      sections,
-      pages,
-      trashedPages,
-    } satisfies UnifiedTree;
-  }),
+  h((req) =>
+    withAccountScope(req.user.id, async (db) => {
+      const userId = req.user.id;
+      const workspaces = await tree.myWorkspaces(db, userId);
+      // The same reads the change feed (server/feed.ts) uses, so a client following it ends up with these records.
+      const notebooks = await tree.treeNotebooks(db, userId, workspaces);
+      const sections = await tree.treeSections(db, userId, workspaces);
+      const pages = await tree.treePages(db, userId, workspaces);
+      // Trashed pages (for the tasks that stay on them), in the workspaces where the caller is a member or above.
+      const trashedPages = await tree.trashedPagesIn(
+        db,
+        userId,
+        workspaces.filter((w) => atLeast(w.role, 'member')).map((w) => w.id),
+      );
+      const def = workspaces.find((w) => w.isDefault)?.id ?? null;
+      const out = [];
+      for (const w of workspaces)
+        out.push({
+          ...w,
+          notebooks: notebooks.filter((n) => n.workspaceId === w.id),
+          // Owners and admins: the names and owners of the other notebooks in their workspaces, never their content (decision 3).
+          ...(atLeast(w.role, 'admin') ? { otherNotebooks: await tree.otherNotebooks<OtherNotebook>(db, w.id, userId) } : {}),
+        });
+      return { defaultWorkspaceId: def, workspaceOrder: await tree.workspaceOrderOf(db, userId), workspaces: out, sections, pages, trashedPages } satisfies UnifiedTree;
+    }),
+  ),
 );
 
 // ───────────── Tasks and search across workspaces ─────────────
 
 unifiedRoutes.get(
   '/tasks',
-  h((req) => viewTasks(listTasksIn(workspaceFilter(req), req.user.id), req.user.id)),
+  h(async (req) => viewTasks(listTasksIn(await workspaceFilter(req), req.user.id), req.user.id)),
 );
 
 unifiedRoutes.get(
   '/tasks/completed',
-  h((req) => {
+  h(async (req) => {
     const before = typeof req.query.before === 'string' && req.query.before ? req.query.before : null;
     const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 100));
-    return viewTasks(listCompletedIn(workspaceFilter(req), req.user.id, before, limit), req.user.id);
+    return viewTasks(listCompletedIn(await workspaceFilter(req), req.user.id, before, limit), req.user.id);
   }),
 );
 
 unifiedRoutes.get(
   '/search',
-  h((req) => {
-    const ws = workspaceFilter(req);
+  h(async (req) => {
+    const ws = await workspaceFilter(req);
     const q = String(req.query.q ?? '').trim().slice(0, 200);
     const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 20));
     return searchIn(ws, req.user.id, q, limit);
@@ -191,7 +163,7 @@ async function applyGrantsIn(db: Db, req: Pick<Request, 'user'>, notebookId: str
   if (narrowed) accessChanged(); // open editors and sockets re-check themselves
   publish({ type: 'tree', workspaceId });
   if (affected.length) publish({ type: 'grants', workspaceId, notebookId }, { userIds: affected });
-  refreshTasksForNotebook(notebookId);
+  await refreshTasksForNotebook(db, notebookId);
   const text = typeof summary === 'string' ? summary : await summary(db);
   recordActivity({ workspaceId, notebookId, private: true, actorId: req.user.id, verb: 'shared', targetType: 'notebook', targetId: notebookId, summary: text });
   return grantsView(db, notebookId);
@@ -274,7 +246,7 @@ unifiedRoutes.post(
     );
     publish({ type: 'tree', workspaceId: nb.workspaceId });
     publish({ type: 'grants', workspaceId: nb.workspaceId, notebookId: id }, { userIds: [req.user.id] });
-    refreshTasksForNotebook(id);
+    await withOrgScope(nb.workspaceId, (db) => refreshTasksForNotebook(db, id));
     recordActivity({
       workspaceId: nb.workspaceId,
       notebookId: id, // listed for the people who can open it: names of notebooks stay with their holders

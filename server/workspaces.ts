@@ -10,19 +10,22 @@ import { APP_NAME } from '../shared/config.ts';
 import type { InviteInfo, Role } from '../shared/types.ts';
 import { withOrgScope, withSystemScope, type Db } from './data/db.ts';
 import * as repo from './data/workspaces/repo.ts';
+import { column, inTx, run } from './platform/db/index.ts';
 
 /**
- * Create a workspace owned by `userId` and fill it with onboarding content. Call inside a transaction.
- * Still synchronous: sign-up calls it inside its repository transaction (sync-in-tx) and the seed content belongs to
- * the tree domain (docs/design/postgres-migration-progress.md).
+ * Create a workspace owned by `userId` and fill it with onboarding content. Pass the caller's transaction (sign-up,
+ * POST /workspaces, the demo seed); without one it runs in its own, under a system scope (tests).
  */
-export function createWorkspace(userId: string, name: string, personal: boolean): string {
-  const id = newId();
-  const ts = now();
-  db.prepare('INSERT INTO workspaces (id, name, created_by, created_at) VALUES (?, ?, ?, ?)').run(id, name, userId, ts);
-  db.prepare("INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, 'owner', ?)").run(id, userId, ts);
-  seedWorkspace(id, userId, personal);
-  return id;
+export async function createWorkspace(userId: string, name: string, personal: boolean, exec?: Db): Promise<string> {
+  const make = async (tx: Db) => {
+    const id = newId();
+    const ts = now();
+    await run(tx, 'INSERT INTO workspaces (id, name, created_by, created_at) VALUES (?, ?, ?, ?)', [id, name, userId, ts]);
+    await run(tx, "INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, 'owner', ?)", [id, userId, ts]);
+    await seedWorkspace(tx, id, userId, personal);
+    return id;
+  };
+  return exec ? inTx(exec, make) : withSystemScope('workspace seed', (db) => inTx(db, make));
 }
 
 export function memberIds(workspaceId: string, exec?: Db): Promise<string[]> {
@@ -181,14 +184,12 @@ export async function sendPageSharedEmail(opts: { to: string; link: string; page
  * granted end (the creator's own stay). Also drops such pending page invites. Returns how many
  * shares were removed; the caller calls accessChanged(). Holders are told to refresh.
  */
-export function dropForeignPageShares(notebookId: string): number {
+export async function dropForeignPageShares(exec: Db, notebookId: string): Promise<number> {
   const pagesOf = `SELECT p.id FROM pages p JOIN sections s ON s.id = p.section_id WHERE s.notebook_id = @nb`;
   const creator = `(SELECT created_by FROM notebooks WHERE id = @nb)`;
-  const users = (
-    db.prepare(`SELECT DISTINCT user_id FROM page_shares WHERE page_id IN (${pagesOf}) AND created_by IS NOT ${creator}`).all({ nb: notebookId }) as { user_id: string }[]
-  ).map((r) => r.user_id);
-  const n = db.prepare(`DELETE FROM page_shares WHERE page_id IN (${pagesOf}) AND created_by IS NOT ${creator}`).run({ nb: notebookId }).changes;
-  db.prepare(`DELETE FROM page_invites WHERE page_id IN (${pagesOf}) AND invited_by IS NOT ${creator}`).run({ nb: notebookId });
+  const users = await column<string>(exec, `SELECT DISTINCT user_id FROM page_shares WHERE page_id IN (${pagesOf}) AND created_by IS NOT ${creator}`, { nb: notebookId });
+  const n = await run(exec, `DELETE FROM page_shares WHERE page_id IN (${pagesOf}) AND created_by IS NOT ${creator}`, { nb: notebookId });
+  await run(exec, `DELETE FROM page_invites WHERE page_id IN (${pagesOf}) AND invited_by IS NOT ${creator}`, { nb: notebookId });
   if (n) unassignOutsiders(`t.page_id IN (${pagesOf.replace('@nb', '?')})`, notebookId);
   if (users.length) publish({ type: 'shared-pages' }, { userIds: users });
   return n;

@@ -109,8 +109,7 @@ publicAuthRoutes.post(
       // Pending, unexpired invitations for this email are accepted only for a verified account (expired ones
       // stay listed for admins to resend). An unverified account gets them when it confirms its email.
       if (verified) await acceptPendingInvites(tx, id, email, ts);
-      // sync-in-tx: workspaces.ts (and the seed content) is not ported yet; on SQLite it runs inside this transaction.
-      createWorkspace(id, `${name.split(' ')[0]}'s Space`, true);
+      await createWorkspace(id, `${name.split(' ')[0]}'s Space`, true, tx);
     }));
     // Not awaited: SMTP latency shouldn't slow sign-up, and a failure just means the user taps "Resend".
     if (!verified) void sendVerificationEmail({ id, email, name });

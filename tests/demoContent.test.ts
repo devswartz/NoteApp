@@ -17,7 +17,7 @@ const { db } = await import('../server/db.ts');
 const { backlinks } = await import('../server/links.ts');
 const { NOTEBOOK_VISIBLE } = await import('../server/access.ts');
 
-seedDemoIfEmpty();
+await seedDemoIfEmpty();
 const user = (email: string) => (db.prepare('SELECT id FROM users WHERE email = ?').get(email) as { id: string }).id;
 const demo = user('demo@example.com');
 const sam = user('sam@example.com');
