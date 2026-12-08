@@ -38,6 +38,8 @@ import {
   PanelTop,
 } from 'lucide-react';
 import { TaskRef, canConvert, convertToTasks } from './TaskRef.tsx';
+import { TaskLink } from './TaskLink.tsx';
+import { TaskClipboard } from './taskClipboard.ts';
 import { colorExtensions } from './colors.ts';
 import { ColorMenu, focusFixedToolbar, toolbarKeys } from './Toolbar.tsx';
 import { clearActiveEditor, setActiveEditor } from './activeEditor.ts';
@@ -124,6 +126,7 @@ export function documentExtensions(pageId: string): Extensions {
     ToggleSummary,
     ToggleContent,
     TaskRef.configure({ pageId }),
+    TaskLink, // "Copy link" chips (./TaskLink.tsx)
     PageLink.configure({ pageId }),
     ...colorExtensions, // text colour + highlight, stored as palette names (./colors.ts)
     MentionNode, // @mentions (./collabMentions.ts); the server notifies newly mentioned people on save
@@ -221,6 +224,7 @@ export function usePageEditor(session: CollabSession, { pageId, workspaceId, use
         BlockMove, // Alt+Shift+↑/↓ moves blocks
         LineDrop, // dragging a line: the pointer's height picks the gap, its x snaps the indent (lineDrop.ts)
         BlockExit, // Backspace/Enter on an empty last line leaves a toggle, callout or quote
+        TaskClipboard.configure({ pageId, field }), // cut (faded until pasted), copy, paste and links of task lines (./taskClipboard.ts)
         UndoTasks.configure({ field }), // undoing a convert-to-task removes the task it created; a deleted line's place goes with its delete
         SlashCommand,
         ...(long ? [LongPage] : []), // long pages: render-skipping CSS away from the cursor
@@ -359,7 +363,7 @@ const BLOCK_GAP = 4;
 function BlockHandle({ editor }: { editor: Editor }) {
   const current = useRef<{ pos: number; size: number } | null>(null);
   const [taskable, setTaskable] = useState(false);
-  const [menu, setMenu] = useState<{ pos: number; size: number; taskable: boolean } | null>(null);
+  const [menu, setMenu] = useState<{ pos: number; size: number; taskable: boolean; inTask?: boolean } | null>(null);
   const grip = useRef<HTMLSpanElement>(null);
   // Nested lists: the line under the pointer's row is the target, and the grip waits for the pointer to reach it (handleReach.ts).
   useEffect(() => {
@@ -430,7 +434,12 @@ function BlockHandle({ editor }: { editor: Editor }) {
           onClick={() => {
             // A click (no drag) opens the menu for the line the grip is on.
             const c = current.current;
-            if (c) setMenu({ ...c, taskable });
+            if (!c) return;
+            // A line in a task's notes (a checklist item, a note) becomes a subtask of that task: say so.
+            const $p = editor.state.doc.resolve(Math.min(c.pos, editor.state.doc.content.size));
+            let inTask = false;
+            for (let d = $p.depth; d > 0; d--) if ($p.node(d).type.name === 'taskRef') inTask = true;
+            setMenu({ ...c, taskable, inTask });
           }}
         >
           <GripVertical size={15} />
@@ -448,7 +457,7 @@ function BlockHandle({ editor }: { editor: Editor }) {
                   turnIntoTask(menu);
                 }}
               >
-                Turn into task
+                {menu.inTask ? 'Make subtask' : 'Turn into task'}
               </MenuItem>
             )}
             <MenuItem

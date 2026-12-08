@@ -7,7 +7,9 @@ import { deleteTasksWithUndo } from '../store/tasks.ts';
 import { createTask, errorToast, toggleTask, ui, updateTask, useStore, useTask, useSubtasks, useUnified } from '../store.ts';
 import { useWsPeople } from '../pages/tasks/wsPeople.ts';
 import { AudienceMenu, useAudienceText } from '../pages/tasks/AudiencePicker.tsx';
-import { Eye } from 'lucide-react';
+import { Eye, FolderInput, Link2Off, ListIndentDecrease, ListIndentIncrease } from 'lucide-react';
+import { openPlaceDialog } from './TaskPlaceDialog.tsx';
+import { detachTasks, promoteTasks } from '../store/taskPlacement.ts';
 import { parseQuickAdd } from '../../shared/quickadd.ts';
 import { resolveMember } from './TaskRow.tsx';
 import type { Task } from '../../shared/types.ts';
@@ -255,6 +257,36 @@ export function TaskDetail() {
           onChange={(e) => setDesc(e.target.value)}
           onBlur={commitDesc}
         />
+
+        {canEdit && memberOfTaskWs && (
+          // Where the task lives (task-model §4): one placement, changed by the server in one step (with Undo).
+          <div className="detail-place" role="group" aria-label="Where this task is">
+            {!task.pageId && !task.parentId && (
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => openPlaceDialog([task.id], 'page', 'Place on page…')}>
+                <FolderInput size={14} /> Place on page…
+              </button>
+            )}
+            {task.pageId && (
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => openPlaceDialog([task.id], 'page')}>
+                <FolderInput size={14} /> Move to page…
+              </button>
+            )}
+            {(task.pageId || task.parentId) && (
+              <button type="button" className="btn btn-ghost btn-sm" title="Its line leaves the page; the notes stay with the task" onClick={() => void detachTasks([task.id])}>
+                <Link2Off size={14} /> Break free from page
+              </button>
+            )}
+            {task.parentId ? (
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => void promoteTasks([task.id])}>
+                <ListIndentDecrease size={14} /> Promote to a task
+              </button>
+            ) : (
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => openPlaceDialog([task.id], 'parent')}>
+                <ListIndentIncrease size={14} /> Make subtask of…
+              </button>
+            )}
+          </div>
+        )}
 
         {task.pageId && <NoteNotes task={task} />}
 

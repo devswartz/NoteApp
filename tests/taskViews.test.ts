@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { addDays, today } from '../shared/dates.ts';
 import { parseQuickAdd } from '../shared/quickadd.ts';
-import { DEFAULT_FILTERS, applyFilters, groupBy, isMine, sortTasks, todayGroups, upcomingGroups } from '../src/lib/taskViews.ts';
+import { DEFAULT_FILTERS, applyFilters, groupBy, isMine, ownRows, sortTasks, subtasksUnder, todayGroups, upcomingGroups } from '../src/lib/taskViews.ts';
 import type { Task, Tree } from '../shared/types.ts';
 
 /** A filter condition: any of these values, or (not: true) none of them. */
@@ -256,4 +256,22 @@ test('view setups: built-in defaults, saved queries old and new, modified', asyn
   assert.ok(!narrows({ ...opened, sort: 'title' }, opened));
   assert.ok(narrows({ ...opened, filters: { ...opened.filters, q: 'x' } }, opened));
   assert.ok(!narrows({ ...opened, filters: { ...opened.filters, q: '  ' } }, opened), 'blank search is no search');
+});
+
+test('subtask rows (task-model §2): undated ones only under a listed parent; dated ones and orphans get rows; once each', () => {
+  const parent = task({ title: 'Parent' });
+  const undated = task({ parentId: parent.id, title: 'undated' });
+  const dated = task({ parentId: parent.id, title: 'dated', dueDate: addDays(T, 2) });
+  const otherParent = task({ title: 'Other', assigneeId: 'sam' });
+  const orphan = task({ parentId: otherParent.id, title: 'orphan' }); // its parent is filtered out
+  const rows = ownRows([parent, undated, dated, orphan]);
+  assert.deepEqual(rows.map((t) => t.title), ['Parent', 'dated', 'orphan']);
+  assert.equal(new Set(rows.map((t) => t.id)).size, rows.length, 'each task one row at most');
+  // Grouped by due date: the dated subtask sits in its date group, the parent in No date.
+  const groups = groupBy(rows, 'due', 'due', { members: [], tree, teams: [] });
+  const byTitle = (title: string) => groups.find((g) => g.tasks.some((t) => t.title === title))?.key;
+  assert.notEqual(byTitle('dated'), byTitle('Parent'));
+  // Under the parent: dated first, then undated, then done.
+  const done = task({ parentId: parent.id, title: 'done', status: 'done' });
+  assert.deepEqual(subtasksUnder([done, undated, dated]).map((t) => t.title), ['dated', 'undated', 'done']);
 });
