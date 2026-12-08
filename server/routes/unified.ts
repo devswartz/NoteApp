@@ -41,6 +41,19 @@ import type { NotebookGrants, OtherNotebook, PageMeta, Role, Section, TreeNotebo
 
 export const unifiedRoutes = Router();
 
+// The user's own workspace order (migration 033; set by PUT /me/workspace-order, server/routes/accessRequests.ts).
+/** The saved workspace order of a user (null when never set or unreadable). */
+export function workspaceOrderOf(userId: string): string[] | null {
+  const raw = db.prepare('SELECT workspace_order FROM users WHERE id = ?').pluck().get(userId) as string | null | undefined;
+  if (!raw) return null;
+  try {
+    const v = JSON.parse(raw);
+    return Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : null;
+  } catch {
+    return null;
+  }
+}
+
 const RANK_GRANT: GrantRole[] = ['view', 'view', 'edit', 'manage'];
 
 /** The caller's workspaces, in GET /workspaces order, with their role. */
@@ -138,6 +151,7 @@ unifiedRoutes.get(
     const def = workspaces.find((w) => w.isDefault)?.id ?? null;
     return {
       defaultWorkspaceId: def,
+      workspaceOrder: workspaceOrderOf(userId),
       workspaces: workspaces.map((w) => ({
         ...w,
         notebooks: notebooks.filter((n) => n.workspaceId === w.id),
@@ -206,8 +220,8 @@ function accessMap(workspaceId: string, notebookId: string): Map<string, string>
 
 const nbName = (id: string) => (db.prepare('SELECT name FROM notebooks WHERE id = ?').pluck().get(id) as string | undefined) ?? '';
 
-/** Apply `next` as the notebook's grants, then tell everyone whose access changed. */
-function applyGrants(req: Request, notebookId: string, workspaceId: string, next: GrantInput[], summary: string) {
+/** Apply `next` as the notebook's grants, then tell everyone whose access changed. `req` only names who did it. */
+export function applyGrants(req: Pick<Request, 'user'>, notebookId: string, workspaceId: string, next: GrantInput[], summary: string) {
   if (next.length > 500) throw new HttpError(400, 'Too many grants');
   assertPrincipalsIn(workspaceId, next);
   const current = grantsOf(notebookId);
@@ -230,7 +244,7 @@ function applyGrants(req: Request, notebookId: string, workspaceId: string, next
   return grantsView(notebookId);
 }
 
-const asInput = (g: { principalKind: PrincipalKind; principalId: string; role: GrantRole }): GrantInput => ({
+export const asInput = (g: { principalKind: PrincipalKind; principalId: string; role: GrantRole }): GrantInput => ({
   principalKind: g.principalKind,
   principalId: g.principalId,
   role: g.role,

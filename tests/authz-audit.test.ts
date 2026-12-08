@@ -67,6 +67,8 @@ interface Fx {
   edge: string;
   /** A revision in the graph's history (migration 030): the oldest one, "Created the graph". */
   revision: string;
+  /** A pending access request (migration 033) by `target` for the PRIVATE notebook (the same id in both fixtures). */
+  request: string;
 }
 
 let seq = 0;
@@ -149,9 +151,25 @@ async function fixture(): Promise<{ shared: Fx; priv: Fx }> {
       const revs = (await app.call('GET', `/flow/graphs/${graph}/history`, o)).data?.revisions as { id: number }[] | undefined;
       if (revs?.length) revision = String(revs[revs.length - 1]!.id);
     }
-    return { ws, nb, sec, page, task, trashedTask, file, thread, comment, template, reminder, version, target: target.user.id, email, invite, tag, team, view, graph, node, node2, edge, revision };
+    return { ws, nb, sec, page, task, trashedTask, file, thread, comment, template, reminder, version, target: target.user.id, email, invite, tag, team, view, graph, node, node2, edge, revision, request: '' };
   };
-  return { shared: await make('shared'), priv: await make('private') };
+  const shared = await make('shared');
+  const priv = await make('private');
+  // `target` (a member without a grant on the private notebook) asked to open it. Inserted directly: the API's
+  // per-person rate limit would stop a fixture made for every cell.
+  let request = 'no-access-requests-table';
+  const { db } = await import('../server/db.ts');
+  if (db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'access_requests'").get()) {
+    request = crypto.randomUUID();
+    db.prepare("INSERT INTO access_requests (id, notebook_id, workspace_id, requester_id, status, created_at) VALUES (?, ?, ?, ?, 'pending', ?)").run(
+      request,
+      priv.nb,
+      ws,
+      target.user.id,
+      new Date().toISOString(),
+    );
+  }
+  return { shared: { ...shared, request }, priv: { ...priv, request } };
 }
 
 type Expect = Partial<Record<Who, number>>;
@@ -277,6 +295,18 @@ const ROWS: Row[] = [
   { method: 'DELETE', route: '/notebooks/:id/grants/:kind/:principalId', path: (f) => `/notebooks/${f.nb}/grants/user/${owner.user.id}`, expect: inPrivate(MANAGE) },
   // Take-over: owners and admins, of a notebook nobody can manage (the fixture's have a manager: 409 even for them).
   { method: 'POST', route: '/notebooks/:id/take-over', path: (f) => `/notebooks/${f.nb}/take-over`, expect: ADMIN },
+  // Request access (migration 033). Asking: a member of the workspace who can't open the notebook (the member against
+  // the private one); those who can already open it get 409, everyone else 404 (as if it didn't exist).
+  { method: 'POST', route: '/access-requests', path: () => '/access-requests', body: (f) => ({ notebookId: f.nb }), expect: inPrivate({ viewer: 409, member: 409 }, 200) },
+  // Your own requests and those you can decide: everyone signed in gets their own lists.
+  { method: 'GET', route: '/access-requests', path: () => '/access-requests', expect: { stranger: 200, ...READ } },
+  // One request (by `target`, for the private notebook): its requester and its notebook's Manage holders only.
+  { method: 'GET', route: '/access-requests/:id', path: (f) => `/access-requests/${f.request}`, expect: { viewer: 404, member: 404 } },
+  { method: 'POST', route: '/access-requests/:id/approve', path: (f) => `/access-requests/${f.request}/approve`, body: () => ({ role: 'manage' }), expect: { viewer: 404, member: 404 } },
+  { method: 'POST', route: '/access-requests/:id/decline', path: (f) => `/access-requests/${f.request}/decline`, expect: { viewer: 404, member: 404 } },
+  { method: 'DELETE', route: '/access-requests/:id', path: (f) => `/access-requests/${f.request}`, expect: { viewer: 404, member: 404 } },
+  // The user's own workspace order (stored with the account).
+  { method: 'PUT', route: '/me/workspace-order', path: () => '/me/workspace-order', body: () => ({ order: [] }), expect: { stranger: 200, viewer: 200, member: 200 } },
   // Notivelo Flow (server/flow/service.ts): workspace-wide graphs, viewers read, members write (details: tests/flow.test.ts).
   { method: 'GET', route: '/workspaces/:id/flow/graphs', path: (f) => `/workspaces/${f.ws}/flow/graphs`, expect: READ },
   { method: 'POST', route: '/workspaces/:id/flow/graphs', path: (f) => `/workspaces/${f.ws}/flow/graphs`, body: () => ({ name: 'New graph' }), expect: WRITE },

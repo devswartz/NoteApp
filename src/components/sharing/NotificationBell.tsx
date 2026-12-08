@@ -5,14 +5,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { formatDistanceToNow } from 'date-fns';
-import { AtSign, Bell, CheckCheck, MessageSquare, Share2, UserPlus, AlarmClock } from 'lucide-react';
+import { AtSign, Bell, CheckCheck, KeyRound, MessageSquare, Share2, UserPlus, AlarmClock } from 'lucide-react';
 import { Avatar, Popover } from '../ui.tsx';
 import { useStore } from '../../store.ts';
 import { loadInbox, markAllRead, markRead, resetInbox, useInbox } from './inbox.ts';
 import type { AppNotification } from '../../../shared/types.ts';
 import './inbox.css';
 
-const ICON: Record<string, typeof Bell> = { mention: AtSign, comment: MessageSquare, shared: Share2, invite: UserPlus, assigned: UserPlus, reminder: AlarmClock };
+const ICON: Record<string, typeof Bell> = { mention: AtSign, comment: MessageSquare, shared: Share2, invite: UserPlus, assigned: UserPlus, reminder: AlarmClock, access_request: KeyRound };
 
 export function NotificationBell({ size = 18 }: { size?: number }) {
   const { items, unread } = useInbox();

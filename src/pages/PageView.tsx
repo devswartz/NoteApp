@@ -34,6 +34,7 @@ import { setPagePanel, syncPagePanel, usePagePanel, type PagePanel } from '../st
 import { PageShareDialogHost, openPageShareDialog } from '../components/sharing/PageShareDialog.tsx';
 import { loadSharedPageTasks, patchSharedPage, useShared } from '../components/sharing/sharedPages.ts';
 import type { PageMeta } from '../../shared/types.ts';
+import { RequestAccessButton } from '../components/sharing/RequestAccess.tsx';
 import { sectionPathLabel, sectionsInOrder } from '../../shared/sections.ts';
 import { TemplateDialogHost, templateDialog } from '../editor/TemplateDialog.tsx';
 import { setTasksAllowed } from '../editor/taskGate.ts';
@@ -269,9 +270,13 @@ export function PageView() {
       <div className="empty-page">
         <h2>Page not found</h2>
         <p className="muted">It may have been deleted, moved to a private notebook, or you don't have access.</p>
-        <button className="btn btn-secondary" onClick={() => navigate(`/w/${wsId}/tasks/today`)}>
-          Go to Today
-        </button>
+        <div className="empty-page-actions">
+          {/* A page in a notebook of your workspace that isn't shared with you: ask its managers (404 for anything else). */}
+          {kicked !== pageId && <RequestAccessButton pageId={pageId} variant="primary" />}
+          <button className="btn btn-secondary" onClick={() => navigate(`/w/${wsId}/tasks/today`)}>
+            Go to Today
+          </button>
+        </div>
       </div>
     );
   }

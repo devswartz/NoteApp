@@ -18,7 +18,7 @@
 import fs from 'node:fs';
 import path from 'node:path';
 import { db, now } from './db.ts';
-import { PAGE_VISIBLE, TASK_VISIBLE, pageAccess } from './access.ts';
+import { PAGE_VISIBLE, TASK_VISIBLE, notebookAccess, pageAccess } from './access.ts';
 import { FILES_DIR, PUBLIC_URL, VERSION } from './config.ts';
 import { pageMarkdown, safeName } from './export.ts';
 import { canReadFile } from './routes/files.ts';
@@ -153,6 +153,15 @@ export function exportUserData(userId: string): { zip: Buffer; filename: string 
       .all(userId) as Row[]
   ).filter((c) => !!pageAccess(c.page_id, userId));
 
+  // ── Requests to open a notebook they made (migration 033); the notebook's name only where they can open it now ──
+  const accessRequests = (
+    db.prepare('SELECT notebook_id, workspace_id, role, message, status, created_at, decided_at FROM access_requests WHERE requester_id = ? ORDER BY created_at').all(userId) as Row[]
+  ).map((r) => ({
+    ...r,
+    notebook: notebookAccess(r.notebook_id as string, userId) ? ((db.prepare('SELECT name FROM notebooks WHERE id = ?').pluck().get(r.notebook_id) as string | undefined) ?? null) : null,
+    workspace: wsName.get(r.workspace_id as string) ?? null,
+  }));
+
   // ── Notification settings (secrets such as push endpoints and device tokens are left out) ──
   const settings = db.prepare('SELECT time_zone, email_enabled, default_reminder_time, digest_enabled, digest_time, updated_at FROM notification_settings WHERE user_id = ?').get(userId) as
     | Row
@@ -199,6 +208,7 @@ whole workspace, including a backup that can be imported again, from Settings.
     { name: 'notification-settings.json', data: json(notificationSettings) },
     { name: 'tasks.json', data: json(tasks) },
     { name: 'comments.json', data: json(comments) },
+    { name: 'access-requests.json', data: json(accessRequests) },
   );
   entries.push(...fileEntries);
   const stamp = new Date().toISOString().slice(0, 10);

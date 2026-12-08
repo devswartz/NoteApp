@@ -299,6 +299,7 @@ export const get = <T,>(p: string) => api<T>(p);
 export const post = <T,>(p: string, json?: unknown) => api<T>(p, { method: 'POST', json: json ?? {} });
 export const patch = <T,>(p: string, json: unknown) => api<T>(p, { method: 'PATCH', json });
 export const del = <T,>(p: string) => api<T>(p, { method: 'DELETE' });
+export const put = <T,>(p: string, json: unknown) => api<T>(p, { method: 'PUT', json });
 
 export async function upload(file: File): Promise<{ url: string; name: string; size: number }> {
   return api('/uploads', {

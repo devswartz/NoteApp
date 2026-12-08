@@ -2,6 +2,12 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## Unreleased
+
+### Added
+- **Request access.** When you meet a notebook you can't open (a link to one of its pages, or, for owners and admins, a notebook you see by name only), ask for it. Its owner and everyone who manages it get a notification (and an email if email notifications are on) and can approve with View, Edit or Manage, or decline; you are told either way. Asking twice keeps one request, and requests are rate limited.
+- **Your workspace order is kept with your account**, so every device shows the same order (it was kept per device).
+
 ## v1.5.35
 
 ### Changed

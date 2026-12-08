@@ -1,5 +1,5 @@
 // A notebook an owner/admin can see the name of but not open (GET /tree `otherNotebooks`, decision 3): its name and
-// owner, "Ask <owner> to share it with you" (there is no request-access endpoint), and Take over when nobody in the
+// owner, "Request access" (RequestAccess.tsx: its managers approve or decline), and Take over when nobody in the
 // workspace can manage it any more (POST /notebooks/:id/take-over; 409 has_manager otherwise).
 // Open with openNotebookAccess(nb); the host is rendered by ShareDialogHost (mounted once in App.tsx).
 // Owner: Collaboration & Access.
@@ -11,6 +11,7 @@ import { errorToast, loadTree, loadUnifiedTree, toast, useStore, useUnified } fr
 import { st } from '../../store/state.ts';
 import { Avatar, Button, Dialog } from '../ui.tsx';
 import type { Member, NotebookGrant, OtherNotebook } from '../../../shared/types.ts';
+import { RequestAccessButton } from './RequestAccess.tsx';
 import './grants.css';
 
 export type NotebookAccessTarget = OtherNotebook & { workspaceId: string };
@@ -106,6 +107,11 @@ function NotebookAccess({ nb }: { nb: NotebookAccessTarget }) {
           As an owner or admin of {wsName} you see that this notebook exists, not what is in it. Ask {nb.createdByName ?? 'whoever manages it'} to
           share it with you.
         </p>
+        {orphan === false && (
+          <div className="nb-access-request">
+            <RequestAccessButton notebookId={nb.id} name={nb.name} />
+          </div>
+        )}
         {orphan && (
           <div className="nb-access-takeover">
             <span className="small">Nobody in {wsName} can manage this notebook any more. You can take it over: you get Manage and can share it again.</span>

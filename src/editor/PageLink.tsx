@@ -210,12 +210,13 @@ function PageLinkView({ node, selected }: ReactNodeViewProps) {
           <span className="page-link-title">{page.title || 'Untitled'}</span>
         </Link>
       ) : (
-        <span contentEditable={false} title="This page was deleted or you don't have access">
+        // Opens the page's "not found" screen, which offers Request access when it is in a notebook not shared with you.
+        <Link to={`/w/${wsId}/p/${id}`} contentEditable={false} draggable={false} title="This page was deleted or you don't have access (open it to request access)">
           <span className="page-link-icon">
             <FileText size={14} />
           </span>
           <span className="page-link-title">{loaded ? 'Page unavailable' : '…'}</span>
-        </span>
+        </Link>
       )}
     </NodeViewWrapper>
   );
