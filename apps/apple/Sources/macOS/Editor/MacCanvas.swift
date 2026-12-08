@@ -794,6 +794,16 @@ final class MacCanvasView: NSView {
     /// text selection handles it.
     private func boxMouseDown(_ box: MacBoxView, _ event: NSEvent) -> Bool {
         let local = box.convert(event.locationInWindow, from: nil)
+        // Selection mode (the Task menu's "Select tasks"): a click anywhere on a task line picks it or lets it go (Shift: every
+        // line from the last one picked); the title doesn't take the keyboard, the tick doesn't complete, chips don't open.
+        if let page = MediaHub.shared.pageId, NoteTasks.shared.selectMode(on: page), let id = box.taskLine(at: local) {
+            if event.modifierFlags.contains(.shift), let all = TaskLineHub.pageTaskIds?() {
+                NoteTasks.shared.extend(to: id, in: all, page: page)
+            } else {
+                NoteTasks.shared.toggle(id, page: page)
+            }
+            return true
+        }
         // A task's fold arrow (in the gutter, outside the box's own text).
         if let id = box.foldTask(at: local) {
             BoxTextRenderer.toggleCollapsed(id)

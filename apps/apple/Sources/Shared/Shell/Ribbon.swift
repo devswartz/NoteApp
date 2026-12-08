@@ -23,6 +23,8 @@ final class EditorFocus {
     private(set) var codeLanguage: String?
     /// The phone's and the floating toolbar's language button: the shell opens the language menu.
     @ObservationIgnored var onCodeMenu: (() -> Void)?
+    /// The phone's floating toolbar's Task menu button: the shell opens the Task menu (TaskMenu.swift).
+    @ObservationIgnored var onTaskMenu: (() -> Void)?
     /// The choices of the language menu (read from the focused box when the menu opens).
     var codeLanguages: [CodeLanguage] { box?.codeLanguages() ?? [] }
 
@@ -296,13 +298,17 @@ struct NoteRibbon: View {
                 Icon("circle-check", m.icon, p.text2.color).padding(.leading, m.pad).padding(.trailing, 4).frame(height: m.height)
             }
             .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
+            .disabled(!on).opacity(on ? 1 : 0.4)
+            // The Task menu (TaskMenu.swift): some of its items work without a box being edited (Select tasks, Show
+            // completed tasks, Open in Tasks), so the arrow stays on.
             Button { shell.menu = .taskSplit } label: {
                 Icon("chevron-down", 14, p.text2.color).padding(.horizontal, 2).frame(minWidth: 18).frame(height: m.height)
             }
             .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
+            .accessibilityLabel("Task menu")
+            .help("Task menu")
             .anchor("rb-task", shell)
         }
-        .disabled(!on).opacity(on ? 1 : 0.4)
         RibbonSeparator(m: m)
         }
         Group {

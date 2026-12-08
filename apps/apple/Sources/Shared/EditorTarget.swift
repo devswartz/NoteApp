@@ -27,6 +27,10 @@ protocol EditorTarget: AnyObject {
     /// The picked or selected text as a copy would put it on the pasteboard (HTML and plain); nil with nothing selected.
     /// "Print selection" prints it.
     func selectionClipboard() -> ClipboardData?
+    /// The Task menu's "current task": the task line whose title has the keyboard, else the task the caret is in (`CurrentTask`).
+    func currentTaskId() -> String?
+    /// The Task menu's "Paste task" at the caret (the box's Cmd+V of a task clipboard); false: nothing to paste.
+    @discardableResult func pasteTaskClipboard() -> Bool
 }
 
 extension EditorTarget {

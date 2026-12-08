@@ -52,6 +52,8 @@ enum TaskGrouping: String, CaseIterable {
 
 enum TaskFilterKind: String, CaseIterable {
     case status, assignee, assignedBy, tags, noTags, team, priority, due, source, notebook, section
+    /// One page's tasks: set by the note's Task menu ("Open in Tasks", the web's `?page=`), not offered in the filter menus.
+    case page
     var label: String {
         switch self {
         case .status: return "Status"
@@ -65,6 +67,7 @@ enum TaskFilterKind: String, CaseIterable {
         case .source: return "Source"
         case .notebook: return "Notebook"
         case .section: return "Section"
+        case .page: return "Page"
         }
     }
     var icon: String {
@@ -78,6 +81,7 @@ enum TaskFilterKind: String, CaseIterable {
         case .source: return "file-text"
         case .notebook: return "book-open"
         case .section: return "folder"
+        case .page: return "file-text"
         }
     }
 }
@@ -114,6 +118,8 @@ final class TaskViewState {
     var notebooks: Set<String> = []
     /// Section ids: tasks on a page in one of them or in a section nested under one.
     var sections: Set<String> = []
+    /// Page ids: tasks on one of these pages (the Task menu's "Open in Tasks").
+    var pages: Set<String> = []
     var includeSubteams = true
     /// The workspace chips (unified workspaces): empty = every workspace.
     var workspaces: Set<String> = []
@@ -145,6 +151,7 @@ final class TaskViewState {
         case .source: return !source.isEmpty
         case .notebook: return !notebooks.isEmpty
         case .section: return !sections.isEmpty
+        case .page: return !pages.isEmpty
         }
     }
 
@@ -171,6 +178,7 @@ final class TaskViewState {
         case .source: source = []
         case .notebook: notebooks = []
         case .section: sections = []
+        case .page: pages = []
         }
     }
 
@@ -264,6 +272,7 @@ final class TaskViewState {
                 let hit = sections.contains { chain.contains($0) }
                 if hit == notSection { return false }
             }
+            if !pages.isEmpty, !(t.pageId.map { pages.contains($0) } ?? false) { return false }
             if !tags.isEmpty, !t.tagIds.contains(where: { tags.contains($0) }) { return false }
             if !noTags.isEmpty, t.tagIds.contains(where: { noTags.contains($0) }) { return false }
             if !teams.isEmpty {
@@ -400,6 +409,7 @@ final class TaskViewState {
         case .source: values = source.sorted().map { $0 == "notes" ? "On pages" : "Standalone" }
         case .notebook: values = notebooks.compactMap { id in session.shownTree?.notebooks.first { $0.id == id }?.name }.sorted()
         case .section: values = sections.compactMap { id in session.shownTree?.sections.first { $0.id == id }?.name }.sorted()
+        case .page: values = pages.map { id in session.shownTree?.pages.first { $0.id == id }.map { $0.title.isEmpty ? "Untitled" : $0.title } ?? "Page" }.sorted()
         }
         return values
     }

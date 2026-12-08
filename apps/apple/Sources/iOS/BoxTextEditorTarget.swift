@@ -8,5 +8,9 @@ extension BoxTextView: EditorTarget {
               !c.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
         return c
     }
+
+    func currentTaskId() -> String? { editor.flatMap { CurrentTask.of($0.session) } }
+
+    func pasteTaskClipboard() -> Bool { pasteTaskClip() }
 }
 extension BoxTextView: PickBox {}

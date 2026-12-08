@@ -222,6 +222,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         toolbar.onComment = { [weak self] in self?.startComment() }
         toolbar.onTable = { EditorFocus.shared.onTableMenu?() }
         toolbar.onCodeLanguage = { EditorFocus.shared.onCodeMenu?() }
+        toolbar.onTaskMenu = { EditorFocus.shared.onTaskMenu?() }
         NotificationCenter.default.addObserver(self, selector: #selector(commentsChanged), name: CommentsModel.changed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(fullWidthChanged), name: FullWidth.changed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(commentUnset(_:)), name: CommentsModel.unset, object: nil)
@@ -578,6 +579,16 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         if InkTool.shared.inking { return }
         let p = tap.location(in: surface)
         if !blockHandle.isHidden, blockHandle.frame.insetBy(dx: -8, dy: -8).contains(p) { return }
+        // Selection mode (the Task menu's "Select tasks", a phone's long-press): a tap anywhere on a task line picks it or
+        // lets it go; the title doesn't take the keyboard, the tick doesn't complete, chips don't open.
+        if let page = MediaHub.shared.pageId, NoteTasks.shared.selectMode(on: page) {
+            for view in boxViews.values {
+                if let id = view.taskLine(at: view.convert(p, from: surface)) {
+                    NoteTasks.shared.toggle(id, page: page)
+                    return
+                }
+            }
+        }
         // The icon row ("Add icon", or the icon): the shell's icon picker.
         if !addIcon.isHidden, host != nil, let onIcon, addIcon.frame.insetBy(dx: -6, dy: -4).contains(p) {
             let r = convert(addIcon.frame, from: surface)
@@ -1256,7 +1267,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             return
         }
         if toolbar.superview == nil { addSubview(toolbar) }
-        toolbar.build(palette: palette, maxWidth: stacked ? bounds.width - 16 : .greatestFiniteMagnitude, table: EditorFocus.shared.table != nil, code: EditorFocus.shared.codeLanguage != nil)
+        toolbar.build(palette: palette, maxWidth: stacked ? bounds.width - 16 : .greatestFiniteMagnitude, table: EditorFocus.shared.table != nil, code: EditorFocus.shared.codeLanguage != nil, taskMenu: stacked)
         let visible = CGRect(x: contentOffset.x, y: contentOffset.y, width: bounds.width, height: max(bounds.height - contentInset.bottom, 100))
         toolbar.isHidden = false
         toolbar.place(over: convert(rect, from: box), visible: visible)

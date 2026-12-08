@@ -30,6 +30,11 @@ final class NoteTasks {
     var picked: [String] = []
     /// Phones: a long-press started selection mode, where a tap on a line toggles it.
     var selecting = false
+    /// The Task menu's "Select tasks": selection mode that stays on (a tap or click anywhere on a line toggles it, the bar
+    /// shows with nothing picked) until Done or Esc (docs/design/notes-task-dropdown.md).
+    var sticky = false
+    /// "Move to page…" from the Task menu: these tasks, while the page picker is open.
+    var moving: [String]?
     /// The pasteboard's change count when the cut was made (another app's copy ends the cut).
     @ObservationIgnored var cutChange = -1
 
@@ -41,7 +46,32 @@ final class NoteTasks {
     func toggle(_ id: String, page: String) {
         if pickPage != page { picked = []; pickPage = page }
         if let i = picked.firstIndex(of: id) { picked.remove(at: i) } else { picked.append(id) }
-        if picked.isEmpty { selecting = false }
+        if picked.isEmpty && !sticky { selecting = false }
+    }
+
+    /// Shift-click in selection mode: every line from the last one picked to `id` (page order) is picked.
+    func extend(to id: String, in all: [String], page: String) {
+        guard pickPage == page, let last = picked.last, let a = all.firstIndex(of: last), let b = all.firstIndex(of: id) else {
+            toggle(id, page: page)
+            return
+        }
+        for x in all[min(a, b)...max(a, b)] where !picked.contains(x) { picked.append(x) }
+    }
+
+    /// Selection mode is on for this page (the Task menu's sticky mode, or a phone's long-press mode).
+    func selectMode(on page: String) -> Bool { pickPage == page && (sticky || selecting) }
+
+    /// The Task menu's "Select tasks": the mode starts with nothing picked.
+    func startSelectMode(page: String) {
+        if pickPage != page { picked = [] }
+        pickPage = page
+        sticky = true
+        selecting = true
+    }
+
+    /// After a bulk-bar action: the lines are let go; the sticky mode stays on for the next pick.
+    func afterAction() {
+        if sticky { picked = [] } else { clearPicks() }
     }
 
     /// "Select all tasks" in a note.
@@ -50,9 +80,11 @@ final class NoteTasks {
         picked = ids
     }
 
+    /// Esc, Done, or a plain clear: no picks, selection mode off.
     func clearPicks() {
         picked = []
         selecting = false
+        sticky = false
     }
 
     /// The picks of this page.
@@ -86,6 +118,15 @@ enum TaskPasteboard {
         UIPasteboard.general.changeCount
         #else
         NSPasteboard.general.changeCount
+        #endif
+    }
+
+    /// Our task clipboard type is on the pasteboard (checked without reading it: no paste prompt on iOS).
+    static var hasClip: Bool {
+        #if canImport(UIKit)
+        UIPasteboard.general.contains(pasteboardTypes: [type])
+        #else
+        NSPasteboard.general.types?.contains(NSPasteboard.PasteboardType(type)) ?? false
         #endif
     }
 
@@ -393,7 +434,9 @@ struct TaskLineMenu: View {
 
 // MARK: The note's bulk bar (NoteBulkBar.tsx)
 
-/// The bar over a note while task lines are picked: Complete · Move… · Break free · Cut · Copy · Delete.
+/// The bar over a note while task lines are picked: Complete · Move… · Break free · Cut · Copy · Delete. In the Task menu's
+/// "Select tasks" mode it shows with nothing picked ("Click tasks to select them", Select all, Done); after an action the lines
+/// are let go but the mode stays on until Done or Esc.
 struct NoteBulkBar: View {
     let palette: Palette
     let pageId: String
@@ -410,40 +453,59 @@ struct NoteBulkBar: View {
         let allDone = !list.isEmpty && list.allSatisfy { session.isDone($0) }
         let on = nt.supported
         let n = ids.count
+        let sticky = nt.sticky && nt.pickPage == pageId
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 4) {
-                Text("\(n) selected").font(.web(13.5, 600)).foregroundStyle(p.text.color).padding(.horizontal, 8)
-                if let all = TaskLineHub.pageTaskIds?(), all.count > n {
-                    button(p, "square-check-big", "All") { nt.selectAll(all, page: pageId) }
-                }
-                button(p, allDone ? "rotate-ccw" : "circle-check", allDone ? "Reopen" : "Complete") {
+                if n == 0 {
+                    Text(phone ? "Tap tasks to select" : "Click tasks to select them").font(.web(13.5, 500)).foregroundStyle(p.textMuted.color)
+                        .padding(.horizontal, 8)
+                    button(p, "check-check", "Select all", words: true) { if let all = TaskLineHub.pageTaskIds?() { nt.selectAll(all, page: pageId) } }
+                } else {
+                    Text("\(n) selected").font(.web(13.5, 600)).foregroundStyle(p.text.color).padding(.horizontal, 8)
+                    if let all = TaskLineHub.pageTaskIds?(), all.count > n {
+                        button(p, "square-check-big", "All") { nt.selectAll(all, page: pageId) }
+                    }
+                    button(p, allDone ? "rotate-ccw" : "circle-check", allDone ? "Reopen" : "Complete") {
+                        if on {
+                            session.bulkTasks(ids, allDone ? .reopen : .complete, allDone ? "Reopened" : "Completed", shell: shell)
+                        } else {
+                            for t in list { session.setDone(t, !allDone) }
+                        }
+                        nt.afterAction()
+                    }
                     if on {
-                        session.bulkTasks(ids, allDone ? .reopen : .complete, allDone ? "Reopened" : "Completed", shell: shell)
-                    } else {
-                        for t in list { session.setDone(t, !allDone) }
+                        button(p, "folder-input", "Move…") { moving = true }
+                        button(p, "link-2-off", "Break free") {
+                            session.detachTasks(ids, shell: shell)
+                            nt.afterAction()
+                        }
+                        button(p, "scissors", "Cut") {
+                            session.clipTasks(.cut, ids, fromPage: pageId)
+                            nt.afterAction()
+                        }
+                        button(p, "copy", "Copy") {
+                            session.clipTasks(.copy, ids, fromPage: pageId)
+                            nt.afterAction()
+                        }
                     }
-                    nt.clearPicks()
-                }
-                if on {
-                    button(p, "folder-input", "Move…") { moving = true }
-                    button(p, "link-2-off", "Break free") {
-                        session.detachTasks(ids, shell: shell)
-                        nt.clearPicks()
-                    }
-                    button(p, "scissors", "Cut") {
-                        session.clipTasks(.cut, ids, fromPage: pageId)
-                        nt.clearPicks()
-                    }
-                    button(p, "copy", "Copy") {
-                        session.clipTasks(.copy, ids, fromPage: pageId)
-                        nt.clearPicks()
+                    button(p, "trash", "Delete", danger: true) {
+                        session.deleteWithUndo(ids) { text, undo in shell.say(text, undo: undo) }
+                        nt.afterAction()
                     }
                 }
-                button(p, "trash", "Delete", danger: true) {
-                    session.deleteWithUndo(ids) { text, undo in shell.say(text, undo: undo) }
-                    nt.clearPicks()
+                if sticky {
+                    // The web's primary "Done" (End selecting, Esc).
+                    Button { nt.clearPicks() } label: {
+                        Text("Done").font(.web(13, 600)).foregroundStyle(Color.white)
+                            .padding(.horizontal, 12).frame(height: 30)
+                            .background(p.accent.color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel("Done selecting")
+                    .padding(.leading, 4)
+                } else {
+                    button(p, "x", "Done") { nt.clearPicks() }
                 }
-                button(p, "x", "Done") { nt.clearPicks() }
             }
             .padding(.horizontal, 8)
         }
@@ -458,17 +520,17 @@ struct NoteBulkBar: View {
                 moving = false
                 if let page {
                     session.moveTasks(ids, toPage: page, shell: shell)
-                    nt.clearPicks()
+                    nt.afterAction()
                 }
             }
         }
     }
 
-    private func button(_ p: Palette, _ icon: String, _ title: String, danger: Bool = false, _ action: @escaping () -> Void) -> some View {
+    private func button(_ p: Palette, _ icon: String, _ title: String, danger: Bool = false, words: Bool = false, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {
             HStack(spacing: 5) {
                 Icon(icon, 15, danger ? p.danger.color : p.text2.color)
-                if !phone { Text(title).font(.web(13, 500)).foregroundStyle(danger ? p.danger.color : p.text2.color) }
+                if !phone || words { Text(title).font(.web(13, 500)).foregroundStyle(danger ? p.danger.color : p.text2.color) }
             }
             .padding(.horizontal, 8).frame(height: 34)
             .contentShape(Rectangle())

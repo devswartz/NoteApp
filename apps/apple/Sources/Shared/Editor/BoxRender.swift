@@ -495,16 +495,19 @@ struct BoxTextRenderer {
             image = missingTask(width: avail)
         }
         var lineCtx = ctx
+        // "Show completed tasks" off for the page (the Task menu): a completed line and its notes are hidden.
+        let hideLine = decor[id]?.hiddenDone ?? false
+        if hideLine { lineCtx.hidden = true }
         let folded = Self.collapsedTasks.contains(id)
         if !c.content.isEmpty && tasks[id] != nil && tasks[id] != .hidden { lineCtx.marker = .fold(collapsed: folded, taskId: id) }
         // Task rows sat about 11 pt higher in their line than the web's (chips over the heading above).
         line(attachment(image, height: image.size.height, drop: titleWidth == nil ? 0 : 11), lineCtx, out, lineHeight: image.size.height, raise: false)
-        if let titleWidth, !ctx.hidden { out.taskTitles.append(BoxTaskTitle(offset: out.string.length - 1, id: id, x: ctx.left + 26, width: titleWidth, chips: chips)) }
+        if let titleWidth, !lineCtx.hidden { out.taskTitles.append(BoxTaskTitle(offset: out.string.length - 1, id: id, x: ctx.left + 26, width: titleWidth, chips: chips)) }
         guard !c.content.isEmpty else { return }
         var notes = ctx
         notes.marker = nil
         notes.left += 38
-        if tasks[id] == nil || tasks[id] == .hidden || folded { notes.hidden = true }
+        if tasks[id] == nil || tasks[id] == .hidden || folded || hideLine { notes.hidden = true }
         let from = out.string.length + 1
         blocks(c, notes, out)
         // Hidden notes (missing task, folded) draw no guide line (it showed as a dot in the gutter).
@@ -733,7 +736,7 @@ struct BoxTextRenderer {
             chips.append(BoxTaskChip(kind: item.kind, x: cx, width: item.width))
             cx -= 4
         }
-        let cut = d?.cut ?? false, picked = d?.picked ?? false
+        let cut = d?.cut ?? false, picked = d?.picked ?? false, selecting = d?.selecting ?? false
         let image = Self.image(CGSize(width: rowStart + 6, height: rowHeight)) { ctx in
             // Picked for the bulk bar: the accent wash and a 3 pt bar on the left (`.task-ref.is-picked`).
             if picked {
@@ -754,7 +757,20 @@ struct BoxTextRenderer {
             // The circle: 18, 1.6 ring; done: filled with a white check.
             let ring = priorityColor(priority, p)
             let circle = CGRect(x: 0.8, y: 8.8, width: 16.4, height: 16.4)
-            if done {
+            if selecting {
+                // Selection mode (the Task menu's "Select tasks"): every line shows its select box in place of the tick
+                // (phones: a round check; iPad and Mac: a square box), accent with a white check when picked.
+                let shape = phone ? PlatformPath(ovalIn: circle) : PlatformPath(roundedRect: circle, cornerRadius: 4)
+                if picked {
+                    p.accent.setFill()
+                    shape.fill()
+                    PlatformImage.lucide("check", size: 11, color: .white)?.paint(at: CGPoint(x: 3.5, y: 11.5))
+                } else {
+                    p.textMuted.setStroke()
+                    shape.lineWidth = 1.6
+                    shape.stroke()
+                }
+            } else if done {
                 (priority < 4 ? ring : p.textMuted).setFill()
                 PlatformPath(ovalIn: circle.insetBy(dx: -0.8, dy: -0.8)).fill()
                 PlatformImage.lucide("check", size: 11, color: .white)?.paint(at: CGPoint(x: 3.5, y: 11.5))
