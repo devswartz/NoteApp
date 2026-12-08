@@ -63,6 +63,9 @@ pub struct Editor {
     pub known_tasks: Vec<String>,
     /// Each task line's parent task after the last change (to see what Tab or Shift+Tab moved).
     pub known_parents: std::collections::HashMap<String, Option<String>>,
+    /// Task lines the view shows folded (`setFoldedTasks`): Enter in one's title adds the new
+    /// task after its subtree, not as its first subtask.
+    pub folded_tasks: Vec<String>,
     /// The box's fragment in the page doc, with its undo history (none for a detached editor).
     pub binding: Option<crate::bind::Binding>,
     /// IME composition in progress (provisional text, not written to yrs until commit).
@@ -98,6 +101,7 @@ impl Editor {
             tasks: Box::new(crate::tasks::NoTasks::default()),
             known_tasks: Vec::new(),
             known_parents: Default::default(),
+            folded_tasks: Vec::new(),
             binding: None,
             composition: None,
             remote_cursors: Vec::new(),

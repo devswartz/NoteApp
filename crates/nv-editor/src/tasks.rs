@@ -382,16 +382,21 @@ impl Editor {
                 if title.trim().is_empty() {
                     return self.make_plain_line(p);
                 }
-                if !node.content.is_empty() {
-                    // A task with notes: a new first note line.
-                    let r = self.resolve(p + 1);
-                    let path = r.path.clone();
+                // Enter always makes a new task line. A task showing notes or subtasks gets it as
+                // its first subtask, right under its line; a folded one (or one without notes)
+                // gets it after its whole subtree.
+                if !node.content.is_empty() && !self.folded_tasks.contains(&id) {
+                    let new_id = self.tasks.new_id();
+                    self.tasks.create(&new_id, "", false);
+                    self.known_tasks.push(new_id.clone());
+                    let r = self.resolve(p);
+                    let mut path = r.path.clone();
+                    path.push(r.index);
                     self.doc
                         .at_mut(&path)
                         .content
-                        .insert(0, Node::el("paragraph", vec![]));
-                    self.focus = Focus::Doc;
-                    self.sel = Selection::caret(p + 2);
+                        .insert(0, task_node(&new_id, vec![]));
+                    self.focus = Focus::TaskTitle(new_id);
                     return true;
                 }
                 let new_id = self.tasks.new_id();
@@ -619,5 +624,38 @@ mod tests {
             .first()
             .is_some_and(|n| n.is("paragraph")));
         assert!(rec.0.lock().unwrap().is_empty());
+    }
+
+    #[test]
+    fn enter_on_a_task_with_notes_makes_a_first_subtask_or_a_sibling_when_folded() {
+        let src = "<taskRef taskId=\"a\"><taskList><taskItem><paragraph>c</paragraph></taskItem></taskList></taskRef><paragraph/>";
+        let (mut ed, rec) = editor(src);
+        ed.focus = Focus::TaskTitle("a".into());
+        assert!(ed.key("Enter"));
+        let a = &ed.doc.content[0];
+        assert!(
+            a.content[0].is(TASK),
+            "the new line is a task, first in a's notes"
+        );
+        assert_eq!(ed.focus, Focus::TaskTitle("new".into()));
+        assert_eq!(
+            rec.0.lock().unwrap().clone(),
+            vec![("new".to_string(), Some("a".to_string()))]
+        );
+        // Shift+Tab takes it out again; Tab puts it back under a.
+        assert!(ed.key("Shift+Tab"));
+        assert_eq!(task_parents(&ed.doc)["new"], None);
+        assert!(ed.key("Tab"));
+        assert_eq!(task_parents(&ed.doc)["new"].as_deref(), Some("a"));
+
+        let (mut ed, _) = editor(src);
+        ed.folded_tasks = vec!["a".into()];
+        ed.focus = Focus::TaskTitle("a".into());
+        assert!(ed.key("Enter"));
+        assert!(
+            ed.doc.content[1].is(TASK),
+            "folded: a sibling after the subtree"
+        );
+        assert_eq!(task_parents(&ed.doc)["new"], None);
     }
 }

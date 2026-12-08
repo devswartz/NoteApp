@@ -663,6 +663,12 @@ final class BoxTextView: UIView, UITextInput {
     /// A key in the focused title (Enter: the next task or a note line; Backspace in an empty title: a plain line).
     fileprivate func titleKey(_ chord: String, _ id: String) {
         guard let editor else { return }
+        // Enter adds the new task after a folded task's subtree, or as the first subtask of an open one: the engine
+        // needs to know which task lines are folded (that is kept on this device, not in the page).
+        if chord == "Enter", let ids = try? JSONSerialization.data(withJSONObject: ["ids": Array(BoxTextRenderer.collapsedTasks)]),
+           let json = String(data: ids, encoding: .utf8) {
+            _ = try? editor.session.command(name: "setFoldedTasks", argsJson: json)
+        }
         _ = engine(fromProtocol: false, edits: false) { $0.key(chord: chord) }
         editor.edited()
         if editor.session.state().focusTaskId == nil {
