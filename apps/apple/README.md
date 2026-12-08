@@ -71,3 +71,5 @@ Prototype build 2026-12-07 (Mac fixes): task-line chips work on Mac, iPad and iP
 Prototype build 2026-12-07 (iPhone chips): task-line chips work with the keyboard up, answer taps in 44 pt and are drawn larger on iPhone; due date, priority and assignee open one bottom sheet on iPhone (quick choices, calendar, Clear and Done); TestFlight 1.99.x.
 
 Unified workspaces (phase 5): no workspace switcher, notebooks grouped by workspace, Settings > Workspaces, notebook grants Share dialog, workspace chips on tasks and search, standalone task audience.
+
+Prototype build 2026-12-08 (train 1): rewrite/native with unified workspaces on Apple and Android, plus task fold arrow, Tab sets parent, Make Link and Enter on a parent makes a task; TestFlight 1.99.x.
