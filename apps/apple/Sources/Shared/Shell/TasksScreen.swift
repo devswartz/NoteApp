@@ -435,7 +435,7 @@ struct TaskRowView: View {
         SwipeRow(
             right: .init(label: done ? "Reopen" : "Complete", icon: done ? "rotate-ccw" : "check", success: true) { toggleDone() },
             left: .init(label: "Tomorrow", icon: "calendar-clock") { moveToTomorrow() },
-            disabled: task.locked || session.workspace?.role == "viewer" || session.preview || shell.bulk.active
+            disabled: task.locked || !session.canEdit(task: task) || session.preview || shell.bulk.active
         ) { rowBody }
         #else
         rowBody
@@ -510,7 +510,7 @@ struct TaskRowView: View {
     /// F2 as SwiftUI names keys: the function-key code point.
     private static let f2 = KeyEquivalent(Character(UnicodeScalar(0xF705)!))
 
-    private var canEditTask: Bool { !task.locked && !session.preview && session.workspace?.role != "viewer" }
+    private var canEditTask: Bool { !task.locked && !session.preview && session.canEdit(task: task) }
 
     private var canEditTitle: Bool { canEditTask && !shell.bulk.active }
 
@@ -598,7 +598,7 @@ struct TaskRowView: View {
 
     /// A long-press on a touch screen starts selecting several tasks, with this one picked.
     private func startSelecting() {
-        guard !task.locked, !session.preview, session.workspace?.role != "viewer" else { return }
+        guard !task.locked, !session.preview, session.canEdit(task: task) else { return }
         Haptics.tap()
         shell.bulk.active = true
         shell.bulk.ids.insert(task.id)

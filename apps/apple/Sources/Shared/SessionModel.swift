@@ -693,6 +693,15 @@ final class SessionModel {
         return workspaceTrees.first { $0.workspace.id == ws }?.onlyMe.contains(id) ?? false
     }
 
+    /// The notebook in hand (its role decides whether the tree can be edited).
+    private(set) var openNotebookId: String?
+
+    /// The notebook in hand changed: remember it, and make its workspace the open one.
+    func focusNotebook(_ id: String?) {
+        openNotebookId = id
+        if let ws = workspaceOf(notebook: id) { focusWorkspace(ws) }
+    }
+
     /// Make this the workspace of what is open (no reload: every workspace is already shown). Its members, tags and teams
     /// load when not loaded yet.
     func focusWorkspace(_ id: String) {

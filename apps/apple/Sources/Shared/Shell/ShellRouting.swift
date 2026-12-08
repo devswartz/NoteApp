@@ -30,8 +30,8 @@ struct ShellRouting: ViewModifier {
                 shell.views.reset()
                 if case .tasks = shell.route { shell.views.load(session) }
             }
-            .onChange(of: shell.notebookId) { _, nb in
-                if let ws = session.workspaceOf(notebook: nb) { session.focusWorkspace(ws) }
+            .onChange(of: shell.notebookId, initial: true) { _, nb in
+                session.focusNotebook(nb)
             }
             .onChange(of: shell.route) { _, route in
                 switch route {

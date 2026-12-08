@@ -9,7 +9,17 @@ import SwiftUI
 /// In corpus mode (the CI look shots) the dialogs open and their buttons end in the "isn't in the native preview" toast.
 extension SessionModel {
     /// Members and up may change the tree; a viewer only reads it. Corpus mode has no server.
-    var canEditTree: Bool { !preview && workspace != nil && workspace?.role != "viewer" }
+    /// The open workspace allows edits, and the open notebook isn't View only (unified workspaces' notebook roles).
+    var canEditTree: Bool {
+        !preview && workspace != nil && workspace?.role != "viewer" && role(notebook: openNotebookId) != .view
+    }
+
+    /// Whether this task can be ticked and edited: its workspace's role (viewers can't), whatever workspace is open.
+    func canEdit(task: CoreTask) -> Bool {
+        if preview { return true }
+        let ws = task.workspaceId.isEmpty ? workspace : workspaces.first(where: { $0.id == task.workspaceId })
+        return ws?.role != "viewer"
+    }
 }
 
 enum TreeKind: String, Equatable {

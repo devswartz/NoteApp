@@ -52,7 +52,7 @@ struct TaskSheet: View {
     private func soon(_ what: String) { shell.notYet(what) }
     /// The task with every field (nil until the core has answered, and in corpus mode).
     private var full: TaskDetail? { session.details[task.id] }
-    private var canEdit: Bool { !task.locked && session.workspace?.role != "viewer" }
+    private var canEdit: Bool { !task.locked && session.canEdit(task: task) }
 
     private func change(_ c: TaskChanges) {
         guard canEdit else { return }
