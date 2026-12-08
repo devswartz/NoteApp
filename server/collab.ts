@@ -5,6 +5,7 @@ import type { IncomingMessage } from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
 import * as Y from 'yjs';
 import { DEFAULT_FIELD, INK_KEY, adoptDefaultContent, convertPageDoc, hasStrayDefault, dropInvalidInk, inkSearchText, isStrokeValue, isContentField, mainFragment, observePageContent, pageFragments, upgradePageDoc } from '../shared/pageDoc.ts';
+import { dropInvalidPrintouts } from '../shared/printout.ts';
 import crypto from 'node:crypto';
 import * as syncProtocol from 'y-protocols/sync';
 import * as awarenessProtocol from 'y-protocols/awareness';
@@ -126,7 +127,7 @@ export function sanitizePageDoc(doc: Y.Doc): number {
   for (const root of contentRoots(doc)) stack.push([root, 0]);
   drain(stack, bad);
   // Ink entries must be stroke blobs (docs/PLAN_INK.md); live edits are checked in findOffenders.
-  return removeBad(doc, bad) + dropInvalidInk(doc, SANITIZE_ORIGIN);
+  return removeBad(doc, bad) + dropInvalidInk(doc, SANITIZE_ORIGIN) + dropInvalidPrintouts(doc, SANITIZE_ORIGIN);
 }
 
 /** How many XmlElements `type` is nested in inside a content fragment (0 for the fragment itself); -1 if it is not in one. */

@@ -25,6 +25,7 @@ import {
   ListOrdered,
   Minus,
   Paperclip,
+  FileText,
   Quote,
   Table,
   Type,
@@ -166,6 +167,17 @@ export const SLASH_ITEMS: SlashItem[] = [
     run: (e, r) => {
       e.chain().focus().deleteRange(r).run();
       slashHooks.pickFile(e);
+    },
+  },
+  {
+    title: 'PDF printout',
+    description: 'Put the pages of a PDF on the page, to sign or fill in',
+    keywords: 'pdf printout print form sign signature document insert file',
+    icon: <FileText size={18} />,
+    run: (e, r) => {
+      e.chain().focus().deleteRange(r).run();
+      // Loaded on use: this menu's items are also read by Node tests, which can't load the app's store.
+      void import('../printout/insert.ts').then((m) => m.pickPrintout());
     },
   },
   {

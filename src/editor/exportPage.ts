@@ -9,6 +9,7 @@ import { sanitizeContent } from './urls.ts';
 import { resolveListStarts } from '../../shared/listMarker.ts';
 import { canvasMarkdownBody, withHeadlessEditor, type CanvasHandle } from './canvasDoc.ts';
 import { editorIsEmpty } from './taskGate.ts';
+import { hasPrintouts } from '../../shared/printout.ts';
 
 /**
  * Hand a generated file to the user. The platform adapter has no "save file" yet,
@@ -57,6 +58,20 @@ export async function exportMarkdown(source: Editor | CanvasHandle, pageId: stri
  */
 export function printPage() {
   void import('../print/print.ts').then((m) => m.printWithChoice());
+}
+
+/**
+ * Export → PDF. A page with PDF printouts (docs/design/pdf-printout.md) exports its printed pages at
+ * their original size with the ink and text flattened onto them, ready to send; any other page
+ * opens the print dialog ("Save as PDF").
+ */
+export async function exportPdf(canvas: CanvasHandle | null, pageId: string) {
+  if (!canvas || !hasPrintouts(canvas.doc)) return printPage();
+  const title = useStore.getState().tree.pages.find((p) => p.id === pageId)?.title || 'Untitled';
+  toast('Preparing the PDF…');
+  const { exportPrintoutPdf } = await import('../printout/exportPage.ts');
+  const bytes = await exportPrintoutPdf(canvas.doc, title, canvas.placedSurface?.() ?? null);
+  await platform.saveFile(fileName(title, 'pdf'), new Blob([bytes as BlobPart], { type: 'application/pdf' }));
 }
 
 /** Print only the selected text or the picked boxes, with the page's title on top. */
