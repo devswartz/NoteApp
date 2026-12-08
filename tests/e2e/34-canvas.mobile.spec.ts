@@ -10,7 +10,7 @@ test('mobile: a new page is a canvas, stacked full width with "Add a text box" a
   await signInContext(context, user);
   await page.goto(`/w/${user.wsId}/tasks/today`);
 
-  await page.getByRole('button', { name: 'Search' }).first().tap();
+  await page.getByRole('button', { name: 'Search', exact: true }).first().tap();
   const palette = page.getByRole('dialog', { name: 'Search' });
   await palette.getByPlaceholder(/Search pages and tasks/).fill('new page');
   await expect(palette.locator('.palette-label', { hasText: /^New page$/ }).first()).toBeVisible();

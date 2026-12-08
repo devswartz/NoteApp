@@ -1,5 +1,6 @@
 // Pure parts of saved views (no API or platform imports, so unit tests can load them).
 import { migrateFilters, normalizeFilters, sameFilters, type Filters, type GroupKey, type SortKey } from '../../lib/taskViews.ts';
+import { groupOf, sortOf, type BaseId, type ViewSetup } from './viewSetup.ts';
 
 export interface SavedView {
   id: string;
@@ -7,6 +8,10 @@ export interface SavedView {
   filters: Filters;
   sort: SortKey;
   group: GroupKey;
+  /** The view it starts from (views saved before bases existed: All tasks). */
+  base: BaseId;
+  /** Finished tasks are listed too (the Completed toggle). */
+  showCompleted: boolean;
   /** Every member of the workspace sees it. */
   shared: boolean;
   ownerId: string;
@@ -25,14 +30,14 @@ export function workspacesOf(filters: unknown): string[] | undefined {
   return Array.isArray(w) ? w.filter((x): x is string => typeof x === 'string') : undefined;
 }
 
-const SORTS: SortKey[] = ['due', 'priority', 'created', 'title'];
-const GROUPS: GroupKey[] = ['none', 'due', 'assignee', 'note', 'priority', 'team'];
-export const sortOf = (v: unknown): SortKey => (SORTS.includes(v as SortKey) ? (v as SortKey) : 'due');
-export const groupOf = (v: unknown): GroupKey => (GROUPS.includes(v as GroupKey) ? (v as GroupKey) : 'none');
+export { groupOf, sortOf };
 
-/** The URL that opens a saved view in All Tasks. */
-export function savedViewPath(wsId: string, viewId: string): string {
-  return `/w/${wsId}/tasks/all?view=${encodeURIComponent(viewId)}`;
+/** A saved view's stored setup. */
+export const setupOf = (v: SavedView): ViewSetup => ({ filters: v.filters, sort: v.sort, group: v.group, showCompleted: v.showCompleted });
+
+/** The URL that opens a saved view, in the view it starts from. */
+export function savedViewPath(wsId: string, v: Pick<SavedView, 'id' | 'base'>): string {
+  return `/w/${wsId}/tasks/${v.base}?view=${encodeURIComponent(v.id)}`;
 }
 
 /** Parse device-stored views (the old format) defensively: unknown fields dropped, missing ones defaulted. */
@@ -48,7 +53,7 @@ export function parseSavedViews(raw: string | null): SavedView[] {
   const out: SavedView[] = [];
   for (const v of data) {
     if (!v || typeof v !== 'object' || typeof v.name !== 'string' || typeof v.id !== 'string') continue;
-    out.push({ id: v.id, name: v.name.slice(0, 60), filters: migrateFilters(v.filters, v.view ?? v.base), sort: sortOf(v.sort), group: groupOf(v.group), shared: false, ownerId: '', position: out.length });
+    out.push({ id: v.id, name: v.name.slice(0, 60), filters: migrateFilters(v.filters, v.view ?? v.base), sort: sortOf(v.sort), group: groupOf(v.group), base: 'all', showCompleted: false, shared: false, ownerId: '', position: out.length });
   }
   return out;
 }

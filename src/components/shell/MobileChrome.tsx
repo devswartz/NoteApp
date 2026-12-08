@@ -10,6 +10,7 @@ import { NotificationBell } from '../sharing/NotificationBell.tsx';
 import { viewOf, viewTarget } from './navState.ts';
 import type { RailView } from './sidebarState.ts';
 import { useOpenedView } from '../../pages/tasks/savedViews.ts';
+import { TasksTopBar } from '../../pages/tasks/TasksTopBar.tsx';
 import { useUnified } from '../../store/unified.ts';
 
 const VIEW_TITLES: Record<string, string> = {
@@ -45,8 +46,8 @@ function useScreenTitle(): string {
   const pageId = pathname.match(/\/p\/([^/?#]+)/)?.[1];
   const pageTitle = useStore((s) => (pageId ? s.tree.pages.find((p) => p.id === pageId)?.title : undefined));
   const view = pathname.match(/\/tasks\/([^/?#]+)/)?.[1];
-  const saved = useOpenedView(); // a saved view of All Tasks is titled by its name
-  if (view === 'all' && saved) return saved.name;
+  const saved = useOpenedView(); // a saved view is titled by its name
+  if (view && saved) return saved.name;
   if (view) return VIEW_TITLES[view] ?? 'Tasks';
   if (pageId) return pageTitle || 'Untitled';
   if (pathname.endsWith('/notes')) return 'Notes';
@@ -102,6 +103,14 @@ function usePageBack(): string | null {
 }
 
 export function MobileTopBar() {
+  const { pathname } = useLocation();
+  const tasks = pathname.match(/^\/w\/([^/]+)\/tasks\/(today|my|upcoming|all|team)(?:$|[/?#])/);
+  // The list views have their own bar: the view's name is a menu that switches views.
+  if (tasks) return <TasksTopBar wsId={tasks[1]} />;
+  return <GeneralTopBar />;
+}
+
+function GeneralTopBar() {
   const title = useScreenTitle();
   const unified = useUnified((s) => s.unified === true);
   const wsName = useStore((s) => s.workspaces.find((w) => w.id === s.wsId)?.name);

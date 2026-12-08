@@ -95,7 +95,7 @@ test('mobile: create a page from search, add a task with /task, see it on Today,
   await expect(tabbar).toBeVisible();
 
   // "New page" from the palette (the phone has no hover-revealed sidebar buttons).
-  await page.getByRole('button', { name: 'Search' }).first().tap();
+  await page.getByRole('button', { name: 'Search', exact: true }).first().tap();
   const palette = page.getByRole('dialog', { name: 'Search' });
   await palette.getByPlaceholder(/Search pages and tasks/).fill('new page');
   await expect(palette.locator('.palette-label', { hasText: /^New page$/ }).first()).toBeVisible();
@@ -129,7 +129,7 @@ test('mobile: create a page from search, add a task with /task, see it on Today,
   expect(await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)).toBeLessThanOrEqual(0);
 });
 
-test('mobile: no ribbon; All Tasks and Calendar keep their in-page filters and switches', async ({ page, context, request }) => {
+test('mobile: no ribbon; the task views and Calendar keep their in-page filters and switches', async ({ page, context, request }) => {
   const user = await createUser(request, 'Phil Phone');
   await createTask(request, user, user.wsId, { title: 'Urgent phone task', priority: 1 });
   await createTask(request, user, user.wsId, { title: 'Calm phone task', priority: 4 });
@@ -140,7 +140,10 @@ test('mobile: no ribbon; All Tasks and Calendar keep their in-page filters and s
   await expect(page.locator('.filter-chip[data-filter="priority"]')).toContainText('Priority 1');
   await expect(taskRow(page, 'Urgent phone task')).toBeVisible();
   await expect(taskRow(page, 'Calm phone task')).toHaveCount(0);
-  await expect(page.getByLabel('Sort')).toBeVisible();
+  // Group, Sort and Completed are in the top bar's ⋯ menu.
+  await page.getByRole('button', { name: 'View options' }).tap();
+  await expect(page.getByRole('menuitem', { name: 'Newest' })).toBeVisible();
+  await page.keyboard.press('Escape');
   await page.goto(`/w/${user.wsId}/tasks/calendar`);
   await expect(page.locator('.cal-head').getByRole('tab', { name: 'Week' })).toBeVisible();
   await expect(page.locator('.cal-head').getByRole('button', { name: 'Next month' })).toBeVisible();

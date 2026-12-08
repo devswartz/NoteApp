@@ -1,4 +1,4 @@
-// Status filter on the task views (Open by default, Completed, All): All tasks and My Tasks, printing what it shows,
+// Status filter on the task views (Open by default, Completed, All; the Completed toggle is 69-tasks-page-ab): All tasks and My Tasks, printing what it shows,
 // and the old /tasks/completed link.
 import { expect, test, type Page } from '@playwright/test';
 import { createTask, createUser, isoDay, setStatus, signInContext, taskRow, tasksUrl } from './helpers.ts';
@@ -25,17 +25,17 @@ for (const [view, path] of [['All tasks', 'all'], ['My Tasks', 'my']] as const) 
     const user = await seed(request);
     await signInContext(context, user);
     await page.goto(tasksUrl(user.wsId, path));
-    // Open is the default and says nothing in the summary.
+    // Open is the default and has no chip.
     await expectShown(page, ['Unfinished alpha'], ['Finished beta']);
-    await expect(page.locator('.filter-summary-part[data-filter="status"]')).toHaveCount(0);
+    await expect(page.locator('.filter-chip[data-filter="status"]')).toHaveCount(0);
 
     await setStatus(page, 'Completed');
     await expectShown(page, ['Finished beta'], ['Unfinished alpha']);
-    await expect(page.locator('.filter-summary-part[data-filter="status"]')).toContainText('Status: Completed');
+    await expect(page.locator('.filter-chip[data-filter="status"]')).toContainText('Completed');
 
     await setStatus(page, 'All');
     await expectShown(page, ['Unfinished alpha', 'Finished beta'], []);
-    await expect(page.locator('.filter-summary-part[data-filter="status"]')).toContainText('Status: All');
+    await expect(page.locator('.filter-chip[data-filter="status"]')).toContainText('All');
     // Open tasks first, then the finished ones.
     const open = await taskRow(page, 'Unfinished alpha').boundingBox();
     const fin = await taskRow(page, 'Finished beta').boundingBox();
@@ -46,13 +46,13 @@ for (const [view, path] of [['All tasks', 'all'], ['My Tasks', 'my']] as const) 
   });
 }
 
-test('the summary line clears Status back to Open', async ({ page, context, request }) => {
+test('the filter bar’s Reset puts Status back to Open', async ({ page, context, request }) => {
   const user = await seed(request);
   await signInContext(context, user);
   await page.goto(tasksUrl(user.wsId, 'my'));
   await setStatus(page, 'Completed');
-  await expect(page.locator('.view-filter-line')).toContainText('Status: Completed');
-  await page.locator('.view-filter-line').getByRole('button', { name: 'Clear filters' }).click();
+  await expect(page.locator('.filter-chip[data-filter="status"]')).toContainText('Completed');
+  await page.getByTestId('filter-count').getByRole('button', { name: 'Reset' }).click();
   await expectShown(page, ['Unfinished alpha'], ['Finished beta']);
 });
 
@@ -84,5 +84,5 @@ test('/tasks/completed opens All tasks with Status Completed', async ({ page, co
   await expect(page).toHaveURL(/\/tasks\/all/);
   await expect(page.getByRole('heading', { name: 'All tasks', level: 1 })).toBeVisible();
   await expectShown(page, ['Finished beta'], ['Unfinished alpha']);
-  await expect(page.locator('.filter-summary-part[data-filter="status"]')).toContainText('Status: Completed');
+  await expect(page.locator('.filter-chip[data-filter="status"]')).toContainText('Completed');
 });

@@ -150,7 +150,7 @@ test('saved views: stored JSON is parsed defensively', async () => {
 
 test('saved views: the heading names the view the link opened, or an exact non-empty match', async () => {
   const { openedView } = await import('../src/pages/tasks/savedViewsCore.ts');
-  const mk = (id: string, name: string, filters = DEFAULT_FILTERS) => ({ id, name, filters, sort: 'due' as const, group: 'none' as const, shared: false, ownerId: 'u', position: 0 });
+  const mk = (id: string, name: string, filters = DEFAULT_FILTERS) => ({ id, name, filters, sort: 'due' as const, group: 'none' as const, base: 'all' as const, showCompleted: false, shared: false, ownerId: 'u', position: 0 });
   const urgent = mk('a', 'Urgent', { ...DEFAULT_FILTERS, priority: pk('1') });
   const empty = mk('b', 'Everything');
   const views = [urgent, empty];

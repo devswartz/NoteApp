@@ -2,7 +2,7 @@
 // people in no team last. In the filter a team heading ticks all its people (partial tick when some are ticked); search flattens
 // the list and names each person's teams. In the single-assignee picker the headings are labels only.
 import { expect, test, type Page } from '@playwright/test';
-import { api, createUser, createTeam, ribbon, signInContext, taskRow, tasksUrl, type TestUser } from './helpers.ts';
+import { api, createUser, createTeam, signInContext, taskRow, tasksUrl, type TestUser, openFilterKind } from './helpers.ts';
 
 const row = (page: Page, label: string) => page.locator('.fp-opt').filter({ has: page.locator('.menu-label', { hasText: new RegExp(`^${label}`) }) });
 
@@ -30,8 +30,7 @@ test('the Assignee filter lists people under their teams; ticking a team heading
   await signInContext(context, owner);
   await page.goto(tasksUrl(ws, 'all'));
   await expect(taskRow(page, 'Task for Ann Eng')).toBeVisible();
-  const bar = ribbon(page);
-  await bar.getByRole('button', { name: /^Assignee filter/ }).click();
+  await openFilterKind(page, 'Assignee');
 
   // Pinned entries, then the teams (Platform nested under Eng), then people in no team.
   await expect(row(page, 'Me')).toBeVisible();
@@ -60,7 +59,7 @@ test('the Assignee filter lists people under their teams; ticking a team heading
   await expect(taskRow(page, 'Task for Cy Design')).toHaveCount(0);
 
   // Ticking the partly ticked Design completes it (Cy joins); ticking it again clears all of Design, including Bob.
-  await bar.getByRole('button', { name: /^Assignee filter/ }).click();
+  await openFilterKind(page, 'Assignee');
   await row(page, 'Design').click();
   await expect(row(page, 'Design')).toHaveAttribute('aria-checked', 'true');
   await expect(row(page, 'Cy Design')).toHaveAttribute('aria-checked', 'true');
@@ -80,7 +79,7 @@ test('searching the Assignee filter flattens the list and shows each person\'s t
   const { owner, ws } = await setup(request);
   await signInContext(context, owner);
   await page.goto(tasksUrl(ws, 'all'));
-  await ribbon(page).getByRole('button', { name: /^Assignee filter/ }).click();
+  await openFilterKind(page, 'Assignee');
   await page.getByRole('searchbox', { name: 'Search options' }).fill('bob');
   const rows = page.locator('.fp-opt');
   await expect(rows).toHaveCount(1); // listed once, not once per team
