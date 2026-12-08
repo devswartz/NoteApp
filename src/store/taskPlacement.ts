@@ -2,7 +2,7 @@
 // subtask, promote and move to another workspace, each ONE request to the server (server/taskPlacement.ts) with one
 // toast and one Undo. Used by the note's clipboard and bulk bar, the Tasks page's ribbon, bar and keys, and the task's
 // details sheet.
-import { post } from '../api.ts';
+import { ApiError, post } from '../api.ts';
 import type { Task } from '../../shared/types.ts';
 import { st, useStore } from './state.ts';
 import { errorToast, toast } from './toasts.ts';
@@ -19,6 +19,21 @@ export type PlaceTo =
 export interface Where {
   id: string;
   to: PlaceTo;
+}
+
+/**
+ * POST, and when `waitForBox` is set, retry a while on "no box with that id": a text box made on this device a moment
+ * ago (a paste onto the empty canvas) reaches the server's copy of the page a little later.
+ */
+async function send<T>(path: string, body: unknown, waitForBox = false): Promise<T> {
+  for (let i = 0; ; i++) {
+    try {
+      return await post<T>(path, body);
+    } catch (e) {
+      if (!waitForBox || i >= 16 || !(e instanceof ApiError) || e.status !== 404 || !/box/i.test(e.message)) throw e;
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  }
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -98,12 +113,12 @@ function destLabel(to: PlaceTo): string {
  * Move tasks (with their notes, checklists and subtasks) to a page, into a task's notes or off any page: a cut's paste,
  * "Move to page…", "Make subtask of…", "Promote", the Workspace menu. One request; the toast's Undo puts them back.
  */
-export async function moveTasks(ids: string[], to: PlaceTo, opts: { label?: string; quiet?: boolean; undo?: boolean } = {}): Promise<Task[] | null> {
+export async function moveTasks(ids: string[], to: PlaceTo, opts: { label?: string; quiet?: boolean; undo?: boolean; waitForBox?: boolean } = {}): Promise<Task[] | null> {
   const tops = topLevel(ids);
   if (!tops.length) return null;
   const before = tops.map(whereNow).filter((w): w is Where => !!w);
   try {
-    const r = await post<{ tasks: Task[]; changes?: string[] }>('/tasks/move', { ids: tops, to });
+    const r = await send<{ tasks: Task[]; changes?: string[] }>('/tasks/move', { ids: tops, to }, opts.waitForBox);
     absorbTasks(r.tasks);
     if (!opts.quiet) {
       toast(opts.label ?? `Moved ${plural(tops.length, 'task')} ${destLabel(to)}`, opts.undo === false ? {} : { action: { label: 'Undo', run: () => void placeBack(before) } });
@@ -144,11 +159,11 @@ export async function detachTasks(ids: string[]): Promise<boolean> {
 }
 
 /** Copy then paste: new tasks with the same fields (open), notes and subtasks, at `to` (or right after each original). */
-export async function duplicateTasks(ids: string[], to?: PlaceTo, opts: { quiet?: boolean } = {}): Promise<Record<string, string> | null> {
+export async function duplicateTasks(ids: string[], to?: PlaceTo, opts: { quiet?: boolean; waitForBox?: boolean } = {}): Promise<Record<string, string> | null> {
   const tops = topLevel(ids);
   if (!tops.length) return null;
   try {
-    const r = await post<{ tasks: Task[]; ids: Record<string, string>; changes?: string[] }>('/tasks/duplicate', { ids: tops, ...(to ? { to } : {}) });
+    const r = await send<{ tasks: Task[]; ids: Record<string, string>; changes?: string[] }>('/tasks/duplicate', { ids: tops, ...(to ? { to } : {}) }, opts.waitForBox);
     absorbTasks(r.tasks);
     const copies = tops.map((id) => r.ids[id]).filter(Boolean);
     if (!opts.quiet) {

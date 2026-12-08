@@ -72,6 +72,8 @@ import { PrintSelectionMenu } from './PrintSelectionMenu.tsx';
 import { toast } from '../store.ts';
 import { deleteTasksRemovedFromPage } from '../store/tasks.ts';
 import { taskRefIds } from './taskRefIds.ts';
+import { pasteTasks, readClipboardEvent } from '../store/taskClipboard.ts';
+import { hasContent, withoutTaskLines, type TaskClipPayload } from '../lib/taskClip.ts';
 import { pageUndoFor, pageUndoOf } from './pageUndo.ts';
 import { GEOM_ORIGIN, boxJSON, canvasUndoManager, pageSchema, writeBoxes, type CanvasHandle } from './canvasDoc.ts';
 import { headingsOf } from './Outline.tsx';
@@ -638,12 +640,34 @@ export function CanvasEditor({ pageId, workspaceId, user, canEdit, onStatus, onP
     boxSelection.set(pageId, [id!]);
     requestAnimationFrame(() => selectBox(id!));
   };
+  /**
+   * Tasks cut or copied (task-model §3) pasted onto the empty canvas: a new box with the text that came with them, then
+   * the server moves (a cut) or copies them into it once the box has reached it. Links: a box of link chips.
+   */
+  const pasteTaskClip = (p: TaskClipPayload) => {
+    if (!canEdit || isMobile) return;
+    const rest = p.fragment ? withoutTaskLines(p.fragment) : [];
+    const content: JSONContent[] =
+      p.op === 'link'
+        ? [{ type: 'paragraph', content: p.tasks.flatMap((t) => [{ type: 'taskLink', attrs: { taskId: t.id } }, { type: 'text', text: ' ' }]) }]
+        : hasContent(rest)
+          ? rest
+          : [{ type: 'paragraph' }];
+    const g = onGrid(below());
+    undo.stopCapturing();
+    const [id] = writeBoxes(doc, pageSchema(pageId), [{ x: g.x, y: g.y, w: g.w, z: 0, content }]);
+    undo.stopCapturing();
+    mount(id!);
+    boxSelection.set(pageId, [id!]);
+    requestAnimationFrame(() => selectBox(id!));
+    if (p.op !== 'link') void pasteTasks(p, { pageId, boxId: id!, ...(hasContent(rest) ? {} : { index: 0 }) }, { waitForBox: true });
+  };
   const duplicateBoxes = (ids: string[]) => {
     const clip = makeClip(ids, false);
     if (clip) pasteBoxes(clip);
   };
-  const clipActions = useRef({ selectedIds, copyBoxes, pasteBoxes, pasteText });
-  clipActions.current = { selectedIds, copyBoxes, pasteBoxes, pasteText };
+  const clipActions = useRef({ selectedIds, copyBoxes, pasteBoxes, pasteText, pasteTaskClip });
+  clipActions.current = { selectedIds, copyBoxes, pasteBoxes, pasteText, pasteTaskClip };
   useEffect(() => {
     if (isMobile) return;
     const inField = (t: HTMLElement | null) => !!t?.closest?.('input, textarea, select, [role="dialog"]');
@@ -665,6 +689,12 @@ export function CanvasEditor({ pageId, workspaceId, user, canEdit, onStatus, onP
     const onPaste = (e: ClipboardEvent) => {
       if (e.defaultPrevented || !canEdit) return;
       if ((e.target as HTMLElement | null)?.closest?.('.ProseMirror, input, textarea, select, [contenteditable="true"], [role="dialog"]')) return;
+      const tasks = readClipboardEvent(e.clipboardData);
+      if (tasks) {
+        e.preventDefault();
+        clipActions.current.pasteTaskClip(tasks);
+        return;
+      }
       const clip = useBoxClipboard.getState().clip;
       const text = e.clipboardData?.getData('text/plain') ?? '';
       const html = e.clipboardData?.getData('text/html') ?? '';

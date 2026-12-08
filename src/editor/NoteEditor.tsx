@@ -38,6 +38,8 @@ import {
   PanelTop,
 } from 'lucide-react';
 import { TaskRef, canConvert, convertToTasks } from './TaskRef.tsx';
+import { TaskLink } from './TaskLink.tsx';
+import { TaskClipboard } from './taskClipboard.ts';
 import { colorExtensions } from './colors.ts';
 import { ColorMenu, focusFixedToolbar, toolbarKeys } from './Toolbar.tsx';
 import { clearActiveEditor, setActiveEditor } from './activeEditor.ts';
@@ -124,6 +126,7 @@ export function documentExtensions(pageId: string): Extensions {
     ToggleSummary,
     ToggleContent,
     TaskRef.configure({ pageId }),
+    TaskLink, // "Copy link" chips (./TaskLink.tsx)
     PageLink.configure({ pageId }),
     ...colorExtensions, // text colour + highlight, stored as palette names (./colors.ts)
     MentionNode, // @mentions (./collabMentions.ts); the server notifies newly mentioned people on save
@@ -221,6 +224,7 @@ export function usePageEditor(session: CollabSession, { pageId, workspaceId, use
         BlockMove, // Alt+Shift+↑/↓ moves blocks
         LineDrop, // dragging a line: the pointer's height picks the gap, its x snaps the indent (lineDrop.ts)
         BlockExit, // Backspace/Enter on an empty last line leaves a toggle, callout or quote
+        TaskClipboard.configure({ pageId, field }), // cut (faded until pasted), copy, paste and links of task lines (./taskClipboard.ts)
         UndoTasks.configure({ field }), // undoing a convert-to-task removes the task it created; a deleted line's place goes with its delete
         SlashCommand,
         ...(long ? [LongPage] : []), // long pages: render-skipping CSS away from the cursor

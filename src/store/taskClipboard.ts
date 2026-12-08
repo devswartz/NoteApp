@@ -188,7 +188,7 @@ export const useCanPaste = () => useTaskClip((s) => !!s.clip && s.clip.op !== 'l
  * duplicates. A cut whose tasks are gone (deleted since, or from another account) becomes a copy made from the payload.
  * `link` payloads are for notes (the editor inserts chips); here they say so.
  */
-export async function pasteTasks(p: TaskClipPayload | null = useTaskClip.getState().clip, to: PlaceTo): Promise<boolean> {
+export async function pasteTasks(p: TaskClipPayload | null = useTaskClip.getState().clip, to: PlaceTo, opts: { waitForBox?: boolean } = {}): Promise<boolean> {
   if (!p) return false;
   if (p.op === 'link') {
     toast('Paste a task link into a note');
@@ -198,14 +198,14 @@ export async function pasteTasks(p: TaskClipPayload | null = useTaskClip.getStat
   const ids = topIds(p).filter((id) => mine && lookupTask(id));
   if (p.op === 'cut') {
     if (ids.length) {
-      const moved = await moveTasks(ids, to, { label: ids.length === 1 ? 'Task moved' : `${ids.length} tasks moved` });
+      const moved = await moveTasks(ids, to, { label: ids.length === 1 ? 'Task moved' : `${ids.length} tasks moved`, waitForBox: opts.waitForBox });
       if (!moved) return false;
       // A cut moves once (Excel): the clipboard is spent and the fading stops.
       useTaskClip.setState((s) => (s.clip === p || s.clip?.op === 'cut' ? { clip: null, text: '', cut: new Set() } : s));
       return true;
     }
   } else if (ids.length) {
-    return !!(await duplicateTasks(ids, to));
+    return !!(await duplicateTasks(ids, to, { waitForBox: opts.waitForBox }));
   }
   // Nothing of it here (another account, or deleted since): make new tasks from what was copied.
   return recreate(p, to);

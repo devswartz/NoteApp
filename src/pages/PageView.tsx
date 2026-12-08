@@ -14,6 +14,7 @@ import { CommentHighlights, CommentsPanel } from '../editor/collabCommentsPanel.
 import { loadComments, useComments } from '../editor/collabComments.ts';
 import type { PresenceUser, SaveState, SyncStatus } from '../editor/NoteEditor.tsx';
 import { CanvasEditor } from '../editor/CanvasEditor.tsx';
+import { NoteBulkBar } from '../editor/NoteBulkBar.tsx';
 import { IconPicker } from '../editor/IconPicker.tsx';
 import { TemplatePicker } from '../editor/TemplatePicker.tsx';
 import { saveAsTemplate } from '../editor/userTemplates.ts';
@@ -422,6 +423,7 @@ export function PageView() {
         othersEditing={presence.length}
       />
       <CommentHighlights />
+      <NoteBulkBar pageId={pageId} canEdit={!!canEdit} />
       <PageShareDialogHost />
       <TemplateDialogHost />
       {panel && <PageSidePanel pageId={pageId} tab={panel} onTab={showPanel} canComment={!!canEdit} onClose={() => showPanel(null)} mobile={isMobile} />}

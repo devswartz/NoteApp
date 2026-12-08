@@ -488,3 +488,63 @@
   .page-panel.is-sheet .panel-tabs button { min-height: 44px; padding: 0 14px; }
   .page-panel.is-sheet .panel-head .icon-btn { min-width: 44px; min-height: 44px; }
 }
+
+/* ───────── Task model phase 3: cut, bulk selection, link chips, subtasks vs checklists ───────── */
+/* Cut (Excel-style): the line and its notes wait, faded with a dashed outline, until pasted or Esc. */
+.task-ref.is-cut { opacity: 0.45; }
+.task-ref.is-cut > .task-ref-inner { outline: 1.5px dashed var(--text-muted); outline-offset: -1px; }
+/* Picked for the bulk bar. */
+.task-ref.is-picked > .task-ref-inner { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+.task-ref-pick {
+  flex: none; width: 18px; height: 18px; margin-top: 5px; border-radius: 5px;
+  border: 1.5px solid var(--border-strong); background: var(--bg); color: transparent;
+  display: inline-grid; place-items: center; cursor: pointer; padding: 0; touch-action: none;
+}
+.task-ref-pick:hover { border-color: var(--accent); }
+.task-ref-pick.is-on { background: var(--accent); border-color: var(--accent); color: #fff; }
+/* Phones (selection mode): round checks, like the Tasks page. */
+@media (max-width: 760px) { .task-ref-pick { border-radius: 50%; width: 22px; height: 22px; } }
+.task-ref-more, .task-ref-add-subtask { opacity: 0; }
+.task-ref-inner:hover :is(.task-ref-more, .task-ref-add-subtask), .task-ref-inner:focus-within :is(.task-ref-more, .task-ref-add-subtask) { opacity: 1; }
+@media (hover: none) { .task-ref-more { opacity: 1; } }
+.task-ref-subs { font-size: var(--text-xs, 12px); color: var(--text-2); font-variant-numeric: tabular-nums; gap: 3px; }
+.task-ref-subs.is-complete { color: var(--success, var(--text-2)); }
+
+/* Subtasks are tasks: the round tick, chips, their own line. Checklist items are light lines in the notes: a small square
+   box, smaller muted text, no chips. The two must never look alike. */
+.task-ref.is-subtask > .task-ref-inner { min-height: 32px; }
+.task-ref.is-subtask > .task-ref-inner > .task-check { width: 16px; height: 16px; margin-top: 4px; }
+.task-ref-children ul[data-type='taskList'] li { gap: 6px; font-size: 0.92em; color: var(--text-2); }
+.task-ref-children ul[data-type='taskList'] li > label { margin-top: 0.28em; }
+.task-ref-children ul[data-type='taskList'] li > label input[type='checkbox'] {
+  appearance: none; -webkit-appearance: none; width: 13px; height: 13px; margin: 0; border-radius: 3px;
+  border: 1.5px solid var(--text-muted); background: transparent; display: inline-grid; place-items: center; cursor: pointer;
+}
+.task-ref-children ul[data-type='taskList'] li > label input[type='checkbox']:checked { background: var(--text-muted); border-color: var(--text-muted); }
+.task-ref-children ul[data-type='taskList'] li > label input[type='checkbox']:checked::after {
+  content: ''; width: 6px; height: 3px; border: solid #fff; border-width: 0 0 1.5px 1.5px; transform: translateY(-1px) rotate(-45deg);
+}
+
+/* "Copy link" chips: the task's tick and title inline, like a page link. */
+.ProseMirror .task-link { display: inline; }
+.task-link-inner {
+  display: inline-flex; align-items: center; gap: 4px; padding: 0 5px 0 3px; border-radius: 999px; vertical-align: baseline;
+  background: var(--bg-subtle); border: 1px solid var(--border); line-height: 1.5; font-size: 0.95em;
+}
+.task-link.is-selected .task-link-inner { background: var(--accent-soft); border-color: var(--accent); }
+.task-link-check {
+  width: 13px; height: 13px; border-radius: 50%; border: 1.5px solid var(--text-muted); background: transparent; color: transparent;
+  display: inline-grid; place-items: center; padding: 0; cursor: pointer;
+}
+.task-link-check.is-done { background: var(--accent); border-color: var(--accent); color: #fff; }
+.task-link-title { border: 0; background: none; padding: 0; color: var(--text); cursor: pointer; font: inherit; }
+.task-link-title:hover { text-decoration: underline; }
+.task-link.is-done .task-link-title { text-decoration: line-through; color: var(--text-muted); }
+.task-link.is-missing .task-link-title { color: var(--text-muted); cursor: default; }
+
+/* The note's bulk bar: one line on desktop; on a phone it sits above the tab bar and drops the words. */
+.note-bulk-all { margin-left: 6px; }
+@media (max-width: 760px) {
+  .note-bulk-bar .bulk-label { display: none; }
+  .note-bulk-bar { left: 8px; right: 8px; transform: none; justify-content: space-between; max-width: none; }
+}
