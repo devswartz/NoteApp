@@ -2,8 +2,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 
-const { normaliseUrl } = await import('../src/editor/LinkEditor.tsx');
+const { normaliseUrl, looksLikeUrl } = await import('../src/editor/linkAddress.ts');
 const { filterSlash, SLASH_ITEMS } = await import('../src/editor/SlashMenu.tsx');
+
+test('the link editor tells a URL from words to search pages for', () => {
+  for (const url of ['https://a.b', 'example.com', 'example.com/handbook', 'www.x.org', 'sam@example.com', 'mailto:a@b.c', '/w/1/p/2', 'localhost:3000'.replace('localhost', 'site.io')]) assert.equal(looksLikeUrl(url), true, url);
+  for (const words of ['Meeting notes', 'plan', 'Q3 roadmap', 'v1.2 notes', 'Agenda: Monday', '']) assert.equal(looksLikeUrl(words), false, words);
+});
 
 test('normaliseUrl adds https, recognises email, refuses script URLs', () => {
   assert.equal(normaliseUrl('example.com'), 'https://example.com');

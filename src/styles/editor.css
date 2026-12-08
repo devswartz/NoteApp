@@ -225,6 +225,10 @@
 .link-field { display: flex; align-items: center; gap: 4px; }
 .link-label { flex: 0 0 56px; font-size: 12px; opacity: 0.7; }
 .link-input { flex: 1; min-width: 0; }
+.link-field[hidden] { display: none; }
+.link-current { padding: 2px 4px 4px; }
+.link-pages { display: flex; flex-direction: column; max-height: min(264px, 40vh); overflow-y: auto; margin-top: 2px; border-top: 1px solid var(--border); padding-top: 4px; }
+.link-pages .page-link-item { padding: 5px 8px; }
 
 /* ───────── Tables ───────── */
 .table-bar .bm-sep { align-self: center; }

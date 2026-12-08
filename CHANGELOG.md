@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.29
+
+### Changed
+- **One link editor for web links and page links.** Ctrl/Cmd+K, the Link button and the new "Make link" in the right-click menu open the same editor: paste a web address, or type a page's name to pick from matching pages (with their notebook and section) or create one. The selected text becomes a link to that page, the same as `[[`; with nothing selected the page's title goes in. With the caret beside a page link, the same editor opens with Open and Remove. `[[` still works.
+
 ## v1.5.28
 
 ### Changed

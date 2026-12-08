@@ -170,8 +170,8 @@ export const SLASH_ITEMS: SlashItem[] = [
   },
   {
     title: 'Link',
-    description: `Link to a web page (or select text and press ${keyLabel(MOD, 'K')})`,
-    keywords: 'url href hyperlink web',
+    description: `Link to a web address or a page (or select text and press ${keyLabel(MOD, 'K')})`,
+    keywords: 'url href hyperlink web page',
     icon: <Link2 size={18} />,
     run: (e, r) => {
       e.chain().focus().deleteRange(r).run();
