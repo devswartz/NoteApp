@@ -13,6 +13,7 @@ import {
   groupBy,
   isMine,
   memberStats,
+  ownRows,
   productivity,
   sortTasks,
   todayGroups,
@@ -85,9 +86,11 @@ function useGroups(m: ViewModel): Group[] {
   return useMemo(() => {
     const sorted = (gs: Group[]) => (sort === 'due' ? gs : gs.map((g) => ({ ...g, tasks: sortTasks(g.tasks, sort) })));
     let groups: Group[];
-    if (group === 'due' && m.base === 'today') groups = sorted(todayGroups(m.list, me));
-    else if (group === 'due' && m.base === 'upcoming') groups = sorted(upcomingGroups(m.list));
-    else groups = groupBy(m.list, group, sort, { members, tree, teams });
+    // Subtasks without a date sit under their parent (TaskRow), not in a row of their own.
+    const rows = ownRows(m.list);
+    if (group === 'due' && m.base === 'today') groups = sorted(todayGroups(rows, me));
+    else if (group === 'due' && m.base === 'upcoming') groups = sorted(upcomingGroups(rows));
+    else groups = groupBy(rows, group, sort, { members, tree, teams });
     if (group === 'assignee' || group === 'team') {
       // The old Team cards' numbers, in each group's header.
       const all = Object.values(tasks);

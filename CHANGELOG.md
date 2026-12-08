@@ -2,6 +2,17 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.34
+
+### Changed
+- **Cut, copy and paste tasks, Excel-style.** Cut a task line (Ctrl/Cmd+X, or the line's ⋯ menu): it stays on the page, faded, until you paste it, here, in another box or on another page, and then it moves with its notes and subtasks. Esc cancels. Copy then paste makes a copy (a new task, notes and subtasks included). **Copy link** pastes a small chip with the task's tick and title instead of a new task. Other apps get readable lines ("- [ ] Title (due 12 Dec)").
+- **Select several task lines in a note.** Ctrl/Cmd-click or Shift-click a task's tick, drag down the select boxes, or Ctrl/Cmd+Shift+A for every task in the box (again for the whole page); on phones, long-press a line. A bar offers Complete, Due, Assign, Priority, Move to page…, Cut, Copy, Copy link, Break free and Delete, each in one step with one Undo.
+- **Break free from page** (a line's ⋯ menu, the task's details, the bars): the task leaves the page and keeps its notes. **Place on page…** puts a task without a page onto one.
+- **Subtasks and checklists look different.** Subtasks are tasks (round tick, dates, assignee; "↳ 1/3" on the parent's line); checklist items are light lines with small square boxes ("☑ 2/5"). New "Add subtask" button on a task's line; a subtask's menu can promote it or make it a checklist item.
+- **Tasks page: Clipboard and Place.** The ribbon gets Paste, Cut, Copy, Copy link, and Move to page…, Detach, Workspace, Make subtask of…, Promote; the bulk bar gets Move… and Cut, with the rest under ⋯. Keys: Ctrl/Cmd+X/C/V, Ctrl/Cmd+Shift+C (link), M (move), Tab / Shift+Tab (make subtask / promote), Delete. Cut rows fade until pasted; pasting a cut task into the list takes it off its page.
+- **Subtasks in task views**: a subtask without a date sits under its parent, folded ("▸ 2 subtasks"); a dated one also gets its own row in its date group with "↳ Parent".
+- Deleting several tasks at once is one request, one Trash entry per workspace and one Undo.
+
 ## v1.5.32
 
 ### Changed
