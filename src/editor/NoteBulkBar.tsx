@@ -4,6 +4,7 @@
 // Copy link and Break free from page. Keys while lines are picked: Esc clears, Delete/Backspace deletes, Ctrl/Cmd+X/C
 // cut and copy them, Ctrl/Cmd+Shift+A picks every task line in the box you're in (again: the whole page).
 import { useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { CalendarDays, CheckCircle2, Copy, Flag, FolderInput, Link2, Link2Off, MoreHorizontal, RotateCcw, Scissors, Trash2, UserRound, X } from 'lucide-react';
 import { useStore } from '../store.ts';
 import { bulkDelete, bulkUpdate, lookupTask } from '../store/tasks.ts';
@@ -77,7 +78,8 @@ export function NoteBulkBar({ pageId, canEdit }: { pageId: string; canEdit: bool
     fn();
     clear();
   };
-  return (
+  // On the page's own layer its colours would follow the page colour: the bar sits on the app's.
+  return createPortal(
     <div className={`bulk-bar note-bulk-bar ${isMobile ? 'is-phone' : ''}`} role="toolbar" aria-label="Selected tasks">
       <span className="bulk-count">
         {ids.size} task{ids.size === 1 ? '' : 's'}
@@ -98,9 +100,11 @@ export function NoteBulkBar({ pageId, canEdit }: { pageId: string; canEdit: bool
           <Dropdown buttonClass="btn-ghost btn-sm" trigger={<><UserRound size={15} /> <span className="bulk-label">Assign</span></>} title="Assign" placement="top-start">
             <AssigneeMenu value={null} onChange={(assigneeId) => void bulkUpdate(list, { assigneeId }, 'Reassigned')} />
           </Dropdown>
-          <Dropdown buttonClass="btn-ghost btn-sm" trigger={<><Flag size={15} /> <span className="bulk-label">Priority</span></>} title="Priority" placement="top-start">
-            <PriorityMenu value={4} onChange={(priority) => void bulkUpdate(list, { priority }, 'Priority set')} />
-          </Dropdown>
+          {!isMobile && (
+            <Dropdown buttonClass="btn-ghost btn-sm" trigger={<><Flag size={15} /> <span className="bulk-label">Priority</span></>} title="Priority" placement="top-start">
+              <PriorityMenu value={4} onChange={(priority) => void bulkUpdate(list, { priority }, 'Priority set')} />
+            </Dropdown>
+          )}
           <button className="btn-ghost btn-sm" title="Move to another page" onClick={after(() => openPlaceDialog(list, 'page'))}>
             <FolderInput size={15} /> <span className="bulk-label">Move…</span>
           </button>
@@ -116,8 +120,15 @@ export function NoteBulkBar({ pageId, canEdit }: { pageId: string; canEdit: bool
           <Copy size={15} /> <span className="bulk-label">Copy</span>
         </button>
       )}
-      <Dropdown buttonClass="btn-ghost btn-sm icon-btn" trigger={<MoreHorizontal size={16} />} title="More" placement="top-start">
+      <Dropdown buttonClass={`btn-ghost btn-sm bulk-more ${isMobile ? '' : 'icon-btn'}`} trigger={<><MoreHorizontal size={16} />{isMobile && <span className="bulk-label">More</span>}</>} title="More" placement="top-start">
         <div className="menu" role="menu" aria-label="More actions">
+          {isMobile &&
+            canEdit &&
+            ([1, 2, 3, 4] as const).map((pr) => (
+              <MenuItem key={pr} icon={<Flag size={15} />} onSelect={after(() => void bulkUpdate(list, { priority: pr }, 'Priority set'))}>
+                {pr === 4 ? 'No priority' : `Priority ${pr}`}
+              </MenuItem>
+            ))}
           {isMobile && canEdit && (
             <MenuItem icon={<Scissors size={15} />} onSelect={after(() => cutTasks(list))}>
               Cut
@@ -136,9 +147,14 @@ export function NoteBulkBar({ pageId, canEdit }: { pageId: string; canEdit: bool
               Break free from page
             </MenuItem>
           )}
+          {isMobile && canEdit && (
+            <MenuItem icon={<Trash2 size={15} />} danger onSelect={after(() => void bulkDelete(list))}>
+              Delete
+            </MenuItem>
+          )}
         </div>
       </Dropdown>
-      {canEdit && (
+      {canEdit && !isMobile && (
         <button className="btn-ghost btn-sm danger" title="Move to Trash (Delete)" onClick={after(() => void bulkDelete(list))}>
           <Trash2 size={15} /> <span className="bulk-label">Delete</span>
         </button>
@@ -146,6 +162,7 @@ export function NoteBulkBar({ pageId, canEdit }: { pageId: string; canEdit: bool
       <button className="btn-ghost icon-btn" title="Clear selection (Esc)" aria-label="Clear selection" onClick={clear}>
         <X size={16} />
       </button>
-    </div>
+    </div>,
+    document.body,
   );
 }

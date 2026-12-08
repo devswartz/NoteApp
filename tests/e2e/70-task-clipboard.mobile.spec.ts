@@ -36,7 +36,8 @@ test('phone: long-press a task line selects it (selection mode), a tap adds anot
   await expect(bar).toContainText('2 tasks');
   if (process.env.SHOTS) await page.screenshot({ path: 'docs/design/screens/task-p3-notes-mobile.png', ...SHOT });
 
-  await bar.getByRole('button', { name: 'Delete' }).tap();
+  await bar.getByRole('button', { name: 'More' }).tap();
+  await page.getByRole('menuitem', { name: 'Delete' }).tap();
   await expect(taskRef(page, 'Buy milk')).toHaveCount(0);
   await expect(taskRef(page, 'Buy bread')).toBeVisible();
   await page.locator('.toast').filter({ hasText: '2 tasks moved to Trash' }).getByRole('button', { name: 'Undo' }).tap();

@@ -553,7 +553,4 @@
 
 /* The note's bulk bar: one line on desktop; on a phone it sits above the tab bar and drops the words. */
 .note-bulk-all { margin-left: 6px; }
-@media (max-width: 760px) {
-  .note-bulk-bar .bulk-label { display: none; }
-  .note-bulk-bar { left: 8px; right: 8px; transform: none; justify-content: space-between; max-width: none; }
-}
+/* Phones: the Tasks page's bar (src/styles/tasks.css): Complete · Due · Assign · Move · More, icons over words. */
