@@ -96,6 +96,20 @@ export async function getDiscovery(s: OidcSettings | null = oidcSettings()): Pro
   return doc;
 }
 
+/** Is `issuer` a usable core? Discovery must name exactly it and list a JWKS with keys. Null = yes, else the reason. */
+export async function checkIssuer(issuer: string): Promise<string | null> {
+  try {
+    const doc = (await getJson(`${issuer.replace(/\/+$/, '')}/.well-known/openid-configuration`)) as Partial<Discovery> | null;
+    if (!doc || doc.issuer !== issuer) return 'discovery issuer mismatch';
+    if (!doc.jwks_uri || !doc.token_endpoint || !doc.authorization_endpoint) return 'discovery is missing endpoints';
+    const set = (await getJson(doc.jwks_uri)) as { keys?: unknown[] } | null;
+    if (!set?.keys?.length) return 'no signing keys';
+    return null;
+  } catch (err) {
+    return err instanceof Error ? err.message : String(err);
+  }
+}
+
 /** Fetch the JWKS now (deduplicated; at most every 30 s unless `force`). */
 export function refreshJwks(force = false): Promise<void> {
   const s = oidcSettings();

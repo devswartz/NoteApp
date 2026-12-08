@@ -162,7 +162,7 @@ may narrow but not widen), the CIMD/DCR leniency for Claude and ChatGPT, and the
 
 Notivelo's `/mcp` becomes a **resource server** (`server/identity/mcpResource.ts`):
 
-* Accepts core JWT access tokens validated locally via JWKS: `iss` = `OIDC_ISSUER`, `aud` contains
+* Accepts core JWT access tokens validated locally via JWKS: `iss` = `CORE_ISSUER`, `aud` contains
   `MCP_RESOURCE` (default `<PUBLIC_URL>/mcp`, i.e. `https://app.notiveloapp.com/mcp`), alg in
   `OIDC_ALLOWED_ALGS` (ES256), `exp`/`nbf`, not revoked by back-channel logout.
 * `scope` claim → app permissions with the same rules as `parseScopes` (`notes:write` implies
@@ -170,7 +170,7 @@ Notivelo's `/mcp` becomes a **resource server** (`server/identity/mcpResource.ts
   issued it for our audience **and** listed no scopes at all (mirrors our default); see open question.
 * `sub` → user via §5.4; an unlinked `sub` is looked up with `GET /v1/accounts/{sub}` (MCP tokens carry no email).
 * RFC 9728 metadata (`/.well-known/oauth-protected-resource[/mcp]`) lists
-  `authorization_servers: [MCP_AUTHORIZATION_SERVER]` (default `OIDC_ISSUER`). In `both` mode it
+  `authorization_servers: [MCP_AUTHORIZATION_SERVER]` (default `CORE_ISSUER`). In `both` mode it
   lists the core first and our own origin second, and `/mcp` accepts both core JWTs and our
   `nvo_at_` tokens. In `oidc` mode the metadata names only the core and our AS takes no new connections
   (register/authorize 404), but connections made with it before the switch keep working and refreshing
@@ -251,9 +251,12 @@ Two rules make every switch safe (§9):
 | Env | Meaning |
 |---|---|
 | `AUTH_MODE` | `local` \| `oidc` \| `both`; default `local`. |
-| `OIDC_ISSUER` | Core issuer URL; discovery at `<issuer>/.well-known/openid-configuration`. |
-| `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | Web BFF confidential client (secret never logged). |
-| `OIDC_NATIVE_CLIENT_ID` | Public client id the native apps use (advertised via `/api/auth/config`). |
+| `CORE_ISSUER` | **The one core value**: the issuer, a bare origin (`OIDC_ISSUER` is accepted as the older name). Endpoints and JWKS come from its discovery, the app API is `<issuer>/v1`, the apps learn it from us. Overridden at runtime by `<DATA_DIR>/core-issuer` (`PUT /api/admin/core-issuer`). |
+| `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | Web BFF confidential client (default id `notivelo-web`; secret never logged). |
+| `OIDC_NATIVE_CLIENT_ID` | Public client id of the native apps (default `notivelo-native`). |
+| `OIDC_NATIVE_PLATFORMS` | Where native "Sign in with …" is offered: `windows,apple,android` (default all). The rollout dial; no rebuild. |
+| `OIDC_NATIVE_CLIENT_ID_WINDOWS` / `_APPLE` / `_ANDROID` | Optional per-platform client ids (default `OIDC_NATIVE_CLIENT_ID`). |
+| `CORE_ISSUER_FILE` | Runtime issuer file (default `<DATA_DIR>/core-issuer`). |
 | `OIDC_AUDIENCE` | Expected `aud` of core access tokens sent to our API: an **absolute URI**, default `<PUBLIC_URL>/api`. Clients send it as `resource`. Startup refuses a relative value. |
 | `OIDC_PROVIDER_NAME` | Button label, e.g. "Church Platform" (default "Universal Core"). |
 | `OIDC_SCOPES` | Default `openid email profile offline_access`. |
@@ -266,13 +269,13 @@ Two rules make every switch safe (§9):
 | `BFF_COOKIE_NAME` | Default `__Host-nv_session` when `PUBLIC_URL` is https, else `nv_session`. |
 | `AUTH_MODE_FILE` | Runtime flag file (default `<DATA_DIR>/auth-mode`); overrides `AUTH_MODE` without a restart (§9). |
 | `OIDC_HONOUR_IN_LOCAL` | `0` = in `local` mode refuse existing core credentials too (default: honour them). |
-| `MCP_RESOURCE` / `MCP_AUTHORIZATION_SERVER` | `aud` of connector tokens (default `<PUBLIC_URL>/mcp`) / the AS `/mcp` advertises (default `OIDC_ISSUER`). |
+| `MCP_RESOURCE` / `MCP_AUTHORIZATION_SERVER` | `aud` of connector tokens (default `<PUBLIC_URL>/mcp`) / the AS `/mcp` advertises (default: the issuer). |
 
-Startup refuses `AUTH_MODE=oidc|both` without `OIDC_ISSUER` and `OIDC_CLIENT_ID` in production.
+Startup refuses `AUTH_MODE=oidc|both` without `CORE_ISSUER` (absolute) and `OIDC_CLIENT_SECRET` in production.
 
 **The issuer is configuration only.** Nothing in the server, the web app or the native apps hard-codes a core
-host: the server reads `OIDC_ISSUER`, and the apps learn the issuer from `GET /api/auth/config`
-(`oidc.issuer`) and run discovery there. Core-preprod (Devon, 2026-12-08) is
+host: the server reads `CORE_ISSUER`, and the apps learn the issuer from `GET /.well-known/notivelo-auth` (or
+`GET /api/auth/config` → `oidc.issuer`) and run discovery there. Core-preprod (Devon, 2026-12-08) is
 **`https://id-preprod.devswartz.com`**. It is temporary; the production hostname is still to be decided.
 
 Example for staging against core-preprod (`/opt/noteapp/staging/.env`; secrets come from the core team, and the
@@ -284,18 +287,49 @@ the deploy owner:
 # AUTH_MODE stays local until Phase 2; the runtime flag (/data/auth-mode) switches it without a restart.
 AUTH_MODE=local
 # core-preprod (temporary hostname; production TBD). Bare origin, no path.
-OIDC_ISSUER=https://id-preprod.devswartz.com
+CORE_ISSUER=https://id-preprod.devswartz.com
 OIDC_CLIENT_ID=notivelo-web-staging
 OIDC_CLIENT_SECRET=
 OIDC_NATIVE_CLIENT_ID=notivelo-native
+# Rollout dial (Windows first, then Apple, then Android): widen this, no rebuild.
+OIDC_NATIVE_PLATFORMS=windows
 OIDC_PROVIDER_NAME=Church Platform
 # Absolute URIs (RFC 8707). These are the defaults for PUBLIC_URL=https://staging.notiveloapp.com:
 # OIDC_AUDIENCE=https://staging.notiveloapp.com/api
 # MCP_RESOURCE=https://staging.notiveloapp.com/mcp
-# The core's app API; default <OIDC_ISSUER>/v1:
+# The core's app API; default <CORE_ISSUER>/v1:
 # CORE_API_URL=https://id-preprod.devswartz.com/v1
 CORE_WEBHOOK_SECRET=
 ```
+
+#### Swapping the core's domain (preprod → production)
+
+The production hostname isn't known yet. Everything is ready so that the swap is **one value: the issuer**.
+
+| What | Where it comes from | Changes at the swap? |
+|---|---|---|
+| Issuer | `CORE_ISSUER` (env), or the runtime file via `PUT /api/admin/core-issuer` | **yes: the one value** |
+| Authorize, token, revocation, end-session, JWKS URLs | the new issuer's discovery (cached 1 h, keyed by issuer) | derived |
+| App API (`/v1/memberships`, `/v1/entitlements`, `/v1/accounts`) | `<issuer>/v1` | derived |
+| `authorization_servers` in `/mcp`'s RFC 9728 metadata | the issuer | derived |
+| Audiences (`<PUBLIC_URL>/api`, `/mcp`) | ours | no |
+| Client ids (`notivelo-web`, `notivelo-web-staging`, `notivelo-native`) | contract §10: stable names | no (if the production core registers the same names) |
+| Web client secret, webhook secret | env | **only if the production core issues new ones.** Set them ahead of time: `CORE_WEBHOOK_SECRET` takes a list (`prod,preprod`), and `OIDC_CLIENT_SECRET` should be agreed equal, or changed in the same release |
+| Native apps | learn the issuer from `/.well-known/notivelo-auth` at every sign-in, then run discovery | **no rebuild** |
+| Native redirect URIs | fixed per app (`http://127.0.0.1/oauth/callback`, `notivelo://oauth/callback`, `com.devswartz.notivelo:/oauth/callback`) | no (registered once at each core) |
+
+How: `PUT /api/admin/core-issuer {"issuer":"https://<prod>"}` (site admin). It checks the new issuer's discovery
+and JWKS first and refuses a host that doesn't answer. It is effective within a second, with no restart and no
+deploy. Then set `CORE_ISSUER` in the env at the next release and clear the override (`{"issuer": null}`).
+Alternatively, edit `CORE_ISSUER` in the env and restart once.
+
+What a swap does to existing sign-ins: tokens and web sessions from the *old* issuer stop working, because they
+are signed by another core. Real users stay on local sign-in until the production domain is live (Devon,
+2026-12-08), so only rehearsal accounts are affected. Native apps signed in at preprod get "signed out" at their
+next refresh and sign in again at production.
+
+**Nothing needs a rebuild.** The only rebuild case would be adding a new redirect URI or URL scheme, and the
+domain swap doesn't need one.
 
 ### 5.2 Identity layer (`server/identity/`), as built
 
@@ -542,13 +576,13 @@ How the design guarantees it:
 ### Phase 1: configure, still local
 
 3. Core team registers the clients/URIs of §3 and gives us issuer, web client id + secret, native client id,
-   webhook secret. Set `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_NATIVE_CLIENT_ID`,
+   webhook secret. Set `CORE_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_NATIVE_CLIENT_ID`,
    `OIDC_PROVIDER_NAME`, `CORE_WEBHOOK_SECRET`, `MCP_RESOURCE` (default `<PUBLIC_URL>/mcp`) and release
    (rolling, as in step 1). Mode is still `local`: nothing is advertised; startup warms the JWKS cache.
 4. Import the core's `sub` ↔ user-id map (`users.external_sub`) for imported users, and map orgs to
    workspaces (`org_workspaces`). Pure data, no user impact; re-runnable.
 5. Staging first: do phases 2–3 on `https://staging.notiveloapp.com` against core-preprod
-   (`OIDC_ISSUER=https://id-preprod.devswartz.com`, §5.1) and run the e2e
+   (`CORE_ISSUER=https://id-preprod.devswartz.com`, §5.1; the checklist is §9.1 "Preprod rehearsal") and run the e2e
    checklist (web login, link by email, native login, socket re-auth, back-channel logout, MCP connect via
    the core, rollback flips).
 
@@ -596,6 +630,83 @@ does a rolling restart. Existing admin sessions (app tokens) keep working in eve
 normally works too.
 
 Roll forward again is the same flip; linked accounts keep `external_sub`, so nothing is redone.
+
+### 9.1 Preprod rehearsal (once `https://id-preprod.devswartz.com` is live; it isn't yet)
+
+Real users stay on local sign-in throughout. Production Notivelo is not touched. Everything below runs on
+**staging** (`https://staging.notiveloapp.com`) against **core-preprod**, with synthetic and rehearsal accounts.
+
+Before:
+- [ ] Core-preprod answers `GET https://id-preprod.devswartz.com/.well-known/openid-configuration` (issuer equals
+      that URL exactly) and `/.well-known/oauth-authorization-server`, and publishes a JWKS.
+- [ ] Church Platform has registered at preprod: `notivelo-web-staging` (confidential, redirect
+      `https://staging.notiveloapp.com/auth/callback`, back-channel logout
+      `https://staging.notiveloapp.com/api/auth/oidc/backchannel-logout`, `client_credentials` for `/v1`) and
+      `notivelo-native` (native; the three fixed redirects; back-channel URI as in review R5). They hand over the
+      web secret and the webhook secret, with the webhook URL `https://staging.notiveloapp.com/api/core/webhooks`.
+- [ ] **Church Platform runs the 9-account import** into preprod (synthetic or rehearsal copies; contract §10.2
+      and §10.7: the real users are *not* imported into preprod). They give us the `notivelo_user_id, sub,
+      verified_by` CSV for the staging copies, and we load `users.external_sub`. The map org → workspace goes
+      into `org_workspaces`.
+- [ ] Staging env: the §5.1 example block (`CORE_ISSUER=https://id-preprod.devswartz.com`,
+      `OIDC_NATIVE_PLATFORMS=windows`), release, `GET /.well-known/notivelo-auth` shows the preprod issuer.
+
+Run:
+1. [ ] `PUT /api/admin/auth-mode {"mode":"both"}` on staging. The password login still works.
+2. [ ] **Web login:** "Sign in with Church Platform" → preprod → back signed in; `GET /api/me` is the expected
+       account; sign out ends it and the core's end-session.
+3. [ ] **Account linking:** a rehearsal user whose email exists in staging links to the same account (verified
+       email), and an unverified one doesn't. A pre-loaded `external_sub` signs in with no linking at all.
+4. [ ] **Memberships:** the user sees the mapped org's workspace with the right role. Change the role at preprod:
+       the webhook arrives (signature checks out), and the role changes in Notivelo within seconds. Remove them:
+       the workspace disappears and open sockets close.
+5. [ ] **MCP reconnect through the core AS:** in Claude (and ChatGPT), remove the staging connector and add it
+       again. `/.well-known/oauth-protected-resource/mcp` lists preprod first, the connector registers (DCR or
+       CIMD) at preprod, and `list_workspaces` works. An old `nvo_` connection still works alongside it.
+6. [ ] **Windows build** (Windows is first in the rollout) pointed at staging: "Sign in with …" → browser →
+       loopback → signed in; editing, the collab socket, and a restart restores the session. Airplane mode for
+       20 minutes then back online: the session survives (refresh discipline, review R1).
+7. [ ] **TestFlight build** (iOS and Mac), after `OIDC_NATIVE_PLATFORMS=windows,apple`: the same checks.
+       (Android follows later in the rollout order.)
+8. [ ] Back-channel logout: sign out at preprod. The web session ends at once, and native sockets close and
+       refresh fails, so the app asks to sign in.
+9. [ ] **Rollback to local:** `PUT /api/admin/auth-mode {"mode":"local"}`. The button disappears on web and
+       native, password sign-in works, and core sessions already open keep working (no forced logout).
+10. [ ] **Forward again:** `{"mode":"both"}`. Everything from steps 2–6 works without re-doing setup.
+11. [ ] **Swap rehearsal:** `PUT /api/admin/core-issuer` to a second preprod hostname if Church Platform has one
+        (otherwise to the same issuer through `CORE_ISSUER` + restart), and check that the native builds from
+        steps 6–7 sign in without a rebuild.
+
+After: write the results under this section with the date. Production stays `local` until the production core
+domain is live.
+
+### 9.2 Notivelo steps for Church Platform's domain-swap runbook
+
+Ready to append to Church Platform's runbook. `<prod>` is the production core issuer (a bare https origin).
+
+**Before the swap day**
+1. Church Platform registers at `<prod>` the same client ids as at preprod (`notivelo-web`, `notivelo-web-staging`,
+   `notivelo-native`, with redirects, back-channel URIs and `client_credentials` as in §3). They agree with
+   Notivelo on whether the web client secret and the webhook secret are new.
+2. If they are new: Notivelo sets them in its env before the swap (`CORE_WEBHOOK_SECRET=<prod>,<preprod>` accepts
+   both), and stages `OIDC_CLIENT_SECRET` for the swap release.
+3. Church Platform runs the real-user import at `<prod>` and sends the `sub` map. Notivelo loads
+   `users.external_sub` (data only; users still sign in with passwords).
+4. Church Platform registers the webhook URL `https://app.notiveloapp.com/api/core/webhooks` at `<prod>`.
+
+**Swap (Notivelo, production)**
+5. `PUT https://app.notiveloapp.com/api/admin/core-issuer {"issuer":"<prod>"}` as a site admin. It refuses if
+   `<prod>`'s discovery or JWKS doesn't answer, and otherwise takes effect within 1 s, without a restart.
+   (Alternative: `CORE_ISSUER=<prod>` in the env and one restart.)
+6. Check: `GET /.well-known/notivelo-auth` → `"issuer":"<prod>"`; `GET /api/admin/core-issuer`;
+   `/.well-known/oauth-protected-resource/mcp` lists `<prod>`.
+7. Mode is still `local`: nobody is affected yet. Continue with §9 Phase 2 (`both`) when Devon says so.
+
+**Rollback**
+8. `PUT /api/admin/core-issuer {"issuer": null}` returns to the env value (preprod), or `{"mode":"local"}` stops
+   new core sign-ins. Neither signs anyone out of a password session.
+
+**Not needed:** no Notivelo deploy, no app rebuild, no change to redirect URIs, no change to audiences.
 
 ### Health checks during the switch
 

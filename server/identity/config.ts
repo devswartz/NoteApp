@@ -72,6 +72,58 @@ export const oidcEnabled = (env = process.env) => authMode(env) !== 'local' && !
  */
 export const oidcHonoured = (env = process.env) => !!oidcSettings(env) && (authMode(env) !== 'local' || env.OIDC_HONOUR_IN_LOCAL !== '0');
 
+// ── The core's issuer: ONE value (docs/design/core-auth-migration.md §5.1 "Swapping the core's domain") ──
+//
+// CORE_ISSUER (OIDC_ISSUER is the older name) is the only core host we know. Everything else comes from it:
+// endpoints and JWKS from discovery, the /v1 app API (<issuer>/v1), the issuer the apps are told about
+// (/api/auth/config, /.well-known/notivelo-auth). Audiences are ours (<PUBLIC_URL>/api, /mcp) and don't change.
+// The runtime file <DATA_DIR>/core-issuer (PUT /api/admin/core-issuer) overrides the env without a restart,
+// exactly like the auth-mode flag; caches are keyed by issuer, so a swap takes effect within a second.
+
+export const coreIssuerFile = () => process.env.CORE_ISSUER_FILE || path.join(DATA_DIR, 'core-issuer');
+let issuerCache: { at: number; file: string; issuer: string | null } | null = null;
+
+/** The runtime issuer override (null = none). Cached for a second. */
+export function runtimeCoreIssuer(): string | null {
+  const file = coreIssuerFile();
+  if (issuerCache && issuerCache.file === file && Date.now() - issuerCache.at < 1000) return issuerCache.issuer;
+  let issuer: string | null = null;
+  try {
+    issuer = fs.readFileSync(file, 'utf8').trim() || null;
+  } catch {
+    issuer = null;
+  }
+  if (issuer && !isAbsoluteUri(issuer)) issuer = null;
+  issuerCache = { at: Date.now(), file, issuer };
+  return issuer;
+}
+
+/** Set (or clear, with null) the runtime issuer. Atomic; takes effect at once in this process. */
+export function setRuntimeCoreIssuer(issuer: string | null) {
+  const file = coreIssuerFile();
+  if (issuer === null) fs.rmSync(file, { force: true });
+  else {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const tmp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, `${issuer}\n`);
+    fs.renameSync(tmp, file);
+  }
+  issuerCache = null;
+}
+
+/** The core's issuer: runtime file, else CORE_ISSUER, else OIDC_ISSUER. Empty when unset. */
+export function coreIssuer(env: NodeJS.ProcessEnv = process.env): string {
+  if (env === process.env) {
+    const rt = runtimeCoreIssuer();
+    if (rt) return rt;
+  }
+  return (env.CORE_ISSUER || env.OIDC_ISSUER || '').trim();
+}
+
+/** Native platforms, in the agreed rollout order (Devon, 2026-12-08). */
+export const NATIVE_PLATFORMS = ['windows', 'apple', 'android'] as const;
+export type NativePlatform = (typeof NATIVE_PLATFORMS)[number];
+
 export interface OidcSettings {
   issuer: string;
   /** Web BFF: confidential client. */
@@ -79,6 +131,12 @@ export interface OidcSettings {
   clientSecret: string | null;
   /** Native apps: public client (advertised to them). */
   nativeClientId: string | null;
+  /**
+   * Per platform: the client id each native app uses, for the platforms where "Sign in with …" is offered
+   * (OIDC_NATIVE_PLATFORMS, default all three). A platform missing here keeps the password form: this is how the
+   * rollout goes Windows → Apple → Android without a new build.
+   */
+  nativeClients: Partial<Record<NativePlatform, string>>;
   /**
    * `aud` of core access tokens sent to the REST API and the WebSockets: an absolute URI (RFC 8707 resource
    * indicator), default `<PUBLIC_URL>/api` (core contract v0 §3). Clients also send it as `resource`.
@@ -117,9 +175,16 @@ export function isAbsoluteUri(v: string): boolean {
 
 /** Null when OIDC isn't configured (no issuer or client id). */
 export function oidcSettings(env: NodeJS.ProcessEnv = process.env): OidcSettings | null {
-  const issuer = (env.OIDC_ISSUER ?? '').trim();
-  const clientId = (env.OIDC_CLIENT_ID ?? '').trim();
-  if (!issuer || !clientId) return null;
+  const issuer = coreIssuer(env);
+  // Contract §10: stable client ids, so only the issuer (and the web secret) are needed.
+  const clientId = (env.OIDC_CLIENT_ID || 'notivelo-web').trim();
+  if (!issuer) return null;
+  const nativeClientId = env.OIDC_NATIVE_CLIENT_ID || 'notivelo-native';
+  const platforms = (env.OIDC_NATIVE_PLATFORMS ?? NATIVE_PLATFORMS.join(','))
+    .split(/[\s,]+/)
+    .filter((p): p is NativePlatform => (NATIVE_PLATFORMS as readonly string[]).includes(p));
+  const nativeClients: Partial<Record<NativePlatform, string>> = {};
+  for (const p of platforms) nativeClients[p] = env[`OIDC_NATIVE_CLIENT_ID_${p.toUpperCase()}`] || nativeClientId;
   const publicUrl = trimSlash(env.PUBLIC_URL || PUBLIC_URL);
   const algs = (env.OIDC_ALLOWED_ALGS ?? 'ES256')
     .split(/[\s,]+/)
@@ -128,7 +193,8 @@ export function oidcSettings(env: NodeJS.ProcessEnv = process.env): OidcSettings
     issuer,
     clientId,
     clientSecret: env.OIDC_CLIENT_SECRET || null,
-    nativeClientId: env.OIDC_NATIVE_CLIENT_ID || null,
+    nativeClientId,
+    nativeClients,
     audience: trimSlash(env.OIDC_AUDIENCE || `${publicUrl}/api`),
     mcpResource: trimSlash(env.MCP_RESOURCE || `${publicUrl}/mcp`),
     mcpAuthorizationServer: env.MCP_AUTHORIZATION_SERVER || issuer,
@@ -148,7 +214,8 @@ export function checkIdentityConfig(env: NodeJS.ProcessEnv = process.env): strin
   const mode = authMode(env);
   if (mode === 'local') return null;
   const s = oidcSettings(env);
-  if (!s) return `AUTH_MODE=${mode} needs OIDC_ISSUER and OIDC_CLIENT_ID`;
+  if (!s) return `AUTH_MODE=${mode} needs CORE_ISSUER`;
+  if (!isAbsoluteUri(s.issuer)) return `CORE_ISSUER must be an absolute https URI (got "${s.issuer}")`;
   if (!s.clientSecret) return `AUTH_MODE=${mode} needs OIDC_CLIENT_SECRET (the web client is confidential)`;
   // RFC 8707: resource indicators (and so our audiences) are absolute URIs; the core refuses anything else.
   for (const [k, v] of [['OIDC_AUDIENCE', s.audience], ['MCP_RESOURCE', s.mcpResource], ['CORE_API_URL', s.coreApi]] as const)

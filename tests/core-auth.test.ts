@@ -18,7 +18,7 @@ before(async () => {
   core = await startMockCore({ appOrigin: PUBLIC });
   Object.assign(process.env, {
     AUTH_MODE: 'both',
-    OIDC_ISSUER: core.issuer,
+    CORE_ISSUER: core.issuer,
     OIDC_CLIENT_ID: core.webClientId,
     OIDC_CLIENT_SECRET: core.webClientSecret,
     OIDC_NATIVE_CLIENT_ID: core.nativeClientId,
@@ -383,6 +383,52 @@ test('config: audiences must be absolute URIs', async () => {
   const env = { ...process.env, AUTH_MODE: 'both', OIDC_AUDIENCE: 'notivelo' };
   assert.match(checkIdentityConfig(env) ?? '', /OIDC_AUDIENCE must be an absolute/);
   assert.equal(checkIdentityConfig({ ...env, OIDC_AUDIENCE: 'https://app.notiveloapp.com/api' }), null);
+});
+
+test('domain swap: the issuer is one value; /.well-known/notivelo-auth tells the apps; a runtime swap needs no restart', async () => {
+  // What the apps read: issuer, per-platform client ids (rollout order), fixed redirects, audience.
+  const wk = await (await fetch(`${app.origin}/.well-known/notivelo-auth`)).json();
+  assert.equal(wk.oidc, true);
+  assert.equal(wk.issuer, core.issuer);
+  assert.equal(wk.audience, `${PUBLIC}/api`);
+  assert.deepEqual(Object.keys(wk.clients), ['windows', 'apple', 'android']);
+  assert.equal(wk.clients.windows.client_id, core.nativeClientId);
+  assert.deepEqual(wk.clients.apple.redirect_uris, ['com.devswartz.notivelo:/oauth/callback']);
+  process.env.OIDC_NATIVE_PLATFORMS = 'windows';
+  try {
+    assert.deepEqual(Object.keys((await (await fetch(`${app.origin}/.well-known/notivelo-auth`)).json()).clients), ['windows'], 'rollout: Windows first');
+    assert.deepEqual(Object.keys((await app.call('GET', '/auth/config')).data.oidc.clients), ['windows']);
+  } finally {
+    delete process.env.OIDC_NATIVE_PLATFORMS;
+  }
+
+  // A second core (the "production domain"). Swap at runtime with the admin API; no restart.
+  const core2 = await startMockCore({ appOrigin: PUBLIC, webClientId: core.webClientId, webClientSecret: core.webClientSecret });
+  const admin = await app.signUp('Swapper');
+  process.env.ADMIN_EMAILS = admin.user.email;
+  try {
+    const acct2 = core2.addAccount({ email: `swap-${crypto.randomUUID().slice(0, 8)}@church.example` });
+    const idToken = core2.sign({ sub: acct2.sub, aud: core2.nativeClientId, email: acct2.email, email_verified: true }, { expiresIn: 600 });
+    assert.equal((await app.call('POST', '/auth/oidc/link', core2.accessToken(acct2), { idToken })).status, 401, 'before the swap, the other core is a stranger');
+    const bad = await app.call('PUT', '/admin/core-issuer', admin.token, { issuer: 'http://127.0.0.1:9' });
+    assert.equal(bad.status, 409, 'an unusable issuer is refused before anything changes');
+    assert.equal((await app.call('PUT', '/admin/core-issuer', admin.token, { issuer: 'notivelo' })).status, 400);
+    const ok = await app.call('PUT', '/admin/core-issuer', admin.token, { issuer: core2.issuer });
+    assert.equal(ok.status, 200, JSON.stringify(ok.data));
+    assert.equal((await fetch(`${app.origin}/.well-known/notivelo-auth`).then((r) => r.json())).issuer, core2.issuer);
+    assert.equal((await app.call('GET', '/auth/config')).data.oidc.issuer, core2.issuer);
+    assert.equal((await app.call('POST', '/auth/oidc/link', core2.accessToken(acct2), { idToken })).status, 200, 'the new core works at once');
+    const acct1 = core.addAccount({ email: `old-${crypto.randomUUID().slice(0, 8)}@church.example` });
+    assert.equal((await app.call('GET', '/me', core.accessToken(acct1))).status, 401, 'the old core is no longer trusted');
+    // A web sign-in goes to the new core (discovery re-read for the new issuer).
+    const r = await browserFor().fetch(`${PUBLIC}/api/auth/oidc/login`);
+    assert.ok(r.headers.get('location')!.startsWith(`${core2.issuer}/`), r.headers.get('location')!);
+  } finally {
+    await app.call('PUT', '/admin/core-issuer', admin.token, { issuer: null });
+    delete process.env.ADMIN_EMAILS;
+    await core2.close();
+  }
+  assert.equal((await app.call('GET', '/auth/config')).data.oidc.issuer, core.issuer, 'cleared: back to CORE_ISSUER from the env');
 });
 
 test('rollback: AUTH_MODE=oidc refuses passwords; AUTH_MODE=local turns OIDC off; both brings everything back', async () => {

@@ -1,5 +1,5 @@
 // OIDC relying-party routes (docs/design/core-auth-migration.md §5.3–5.8). All answer 404 unless OIDC is on
-// (AUTH_MODE=oidc|both and OIDC_ISSUER/OIDC_CLIENT_ID set).
+// (AUTH_MODE=oidc|both and CORE_ISSUER set).
 //
 //   GET  /api/auth/oidc/login?return=/path   web: start a core sign-in (BFF, code + PKCE, state + nonce)
 //   GET  /auth/callback                      web: the core's redirect back (also /api/auth/oidc/callback for dev)
@@ -14,7 +14,7 @@ import { getUser } from '../auth.ts';
 import { HttpError, h } from '../http.ts';
 import { log } from '../log.ts';
 import { originFor } from '../oauth/config.ts';
-import { oidcEnabled, oidcHonoured, oidcSettings } from './config.ts';
+import { localEnabled, oidcEnabled, oidcHonoured, oidcSettings, type NativePlatform, type OidcSettings } from './config.ts';
 import { CoreError, getDiscovery, tokenRequest, verifyCoreJwt, type CoreClaims } from './core.ts';
 import { cookieAttrs, coreTokenRevoked, createBffSession, parseCookies, revokeCore, secureCookies, sessionCookieName, sessionFromCookieHeader, signOutSession } from './sessions.ts';
 import { resolveCoreUser } from './users.ts';
@@ -180,7 +180,7 @@ oidcRoutes.post('/auth/oidc/backchannel-logout', requireHonoured, express.urlenc
   const s = oidcSettings()!;
   const token = (req.body as { logout_token?: unknown })?.logout_token;
   if (typeof token !== 'string') return void res.status(400).json({ error: 'invalid_request' });
-  const auds = [s.clientId, ...(s.nativeClientId ? [s.nativeClientId] : [])];
+  const auds = [...new Set([s.clientId, ...nativeIds(s)])];
   const v = await verifyCoreJwt(token, { audience: auds as [string], typ: 'logout' });
   const c = v.ok ? (v.claims as CoreClaims) : null;
   const valid = c && c.events && typeof c.events === 'object' && BACKCHANNEL_EVENT in c.events && c.nonce === undefined && (c.sub || c.sid);
@@ -202,7 +202,7 @@ oidcRoutes.post(
     if (!a?.ok || coreTokenRevoked(a.claims)) throw new HttpError(401, 'Not signed in');
     const idToken = (req.body as { idToken?: unknown })?.idToken;
     if (typeof idToken !== 'string') throw new HttpError(400, 'idToken is required');
-    const auds = [...(s.nativeClientId ? [s.nativeClientId] : []), s.clientId];
+    const auds = [...new Set([...nativeIds(s), s.clientId])];
     const v = await verifyCoreJwt(idToken, { audience: auds as [string], typ: 'id' });
     if (!v.ok || v.claims.sub !== a.claims.sub) throw new HttpError(401, 'The ID token does not match this sign-in');
     const c = v.claims;
@@ -313,6 +313,41 @@ oidcRoutes.post('/core/webhooks', requireHonoured, express.raw({ type: '*/*', li
   }
 });
 
+/** Every client id a native app may use (the default one and any per-platform override). */
+const nativeIds = (s: OidcSettings) => [...new Set([...(s.nativeClientId ? [s.nativeClientId] : []), ...Object.values(s.nativeClients)])];
+
+/** Fixed per app, whatever the core's domain (registered at the core once; docs/design/core-auth-migration.md §3). */
+export const NATIVE_REDIRECTS: Record<NativePlatform, string[]> = {
+  windows: ['http://127.0.0.1/oauth/callback', 'notivelo://oauth/callback'],
+  apple: ['com.devswartz.notivelo:/oauth/callback'],
+  android: ['com.devswartz.notivelo:/oauth/callback'],
+};
+
+/**
+ * GET /.well-known/notivelo-auth: where the apps learn the core (no build hard-codes it). The issuer here is the
+ * one config value (CORE_ISSUER, or the runtime override), so a build made before the production domain is known
+ * keeps working after the swap: it runs OIDC discovery against whatever issuer this says. Platforms not yet rolled
+ * out (OIDC_NATIVE_PLATFORMS) are absent and keep the password form. Short cache: a swap shows within a minute.
+ */
+export function notiveloAuthWellKnown(req: Request, res: Response) {
+  res.setHeader('Cache-Control', 'public, max-age=60');
+  res.setHeader('Access-Control-Allow-Origin', '*');
+  if (!oidcEnabled()) return void res.json({ version: 1, oidc: false, localPasswords: true });
+  const s = oidcSettings()!;
+  res.json({
+    version: 1,
+    oidc: true,
+    issuer: s.issuer,
+    name: s.providerName,
+    scopes: s.scopes,
+    /** Send as RFC 8707 `resource`; the access token's aud. */
+    audience: s.audience,
+    localPasswords: localEnabled(),
+    clients: Object.fromEntries(Object.entries(s.nativeClients).map(([p, id]) => [p, { client_id: id, redirect_uris: NATIVE_REDIRECTS[p as NativePlatform] }])),
+    origin: originFor(req),
+  });
+}
+
 /** What /api/auth/config adds: the sign-in button for the core, and whether passwords still work. */
 export function oidcPublicConfig(req: Request) {
   if (!oidcEnabled()) return {};
@@ -325,6 +360,8 @@ export function oidcPublicConfig(req: Request) {
       loginUrl: `/api/auth/oidc/login`,
       /** Native apps: public client id and scopes for their own code + PKCE flow. */
       clientId: s.nativeClientId,
+      /** Per platform (windows, apple, android), only where "Sign in with …" is rolled out. */
+      clients: s.nativeClients,
       scopes: s.scopes,
       audience: s.audience,
       origin: originFor(req),
