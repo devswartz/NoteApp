@@ -26,7 +26,7 @@ after(() => app.close());
 // ───────── A client that follows the feed ─────────
 
 interface State {
-  workspaces: Map<string, Record<string, unknown>>;
+  workspaces: Map<string, unknown>;
   notebooks: Map<string, TreeNotebook>;
   sections: Map<string, Section & { ws: string }>;
   pages: Map<string, PageMeta & { ws: string }>;
@@ -411,7 +411,7 @@ test('locked pages: the locker sees the page marked locked and its tasks redacte
   await ok('POST', `/pages/${f.page}/lock`, u);
   const seen = await everything(u, from);
   const page = seen.find((e) => e.kind === 'page' && e.id === f.page);
-  assert.ok(page && page.op === 'upsert' && page.data.locked === true);
+  assert.ok(page && page.op === 'upsert' && (page.data as PageMeta).locked === true);
   // The task as GET /tasks shows it to this sign-in: redacted unless unlocked here.
   const tk = seen.find((e) => e.kind === 'task' && e.id === t);
   const listed = (await ok<Task[]>('GET', '/tasks', u)).find((x) => x.id === t);
@@ -422,7 +422,7 @@ test('locked pages: the locker sees the page marked locked and its tasks redacte
   assert.equal(relocked.title === 'Diary task', false);
   const after = await everything(u, from);
   const tk2 = after.find((e) => e.kind === 'task' && e.id === t);
-  assert.ok(tk2 && tk2.op === 'upsert' && tk2.data.title !== 'Diary task', 'read again on a locked sign-in: redacted');
+  assert.ok(tk2 && tk2.op === 'upsert' && (tk2.data as Task).title !== 'Diary task', 'read again on a locked sign-in: redacted');
   // Nobody else hears of the page.
   assert.ok(!JSON.stringify(await everything(alice, from)).includes(f.page));
 });
@@ -503,7 +503,7 @@ test('the triggers catch direct database writes (any write path), and the feed c
   db.prepare('UPDATE pages SET title = ? WHERE id = ?').run('Written straight to the DB', f.page);
   const seen = await everything(alice, from);
   const pg = seen.filter((e) => e.kind === 'page' && e.id === f.page).at(-1);
-  assert.ok(pg && pg.op === 'upsert' && pg.data.title === 'Written straight to the DB');
+  assert.ok(pg && pg.op === 'upsert' && (pg.data as PageMeta).title === 'Written straight to the DB');
   process.env.CHANGE_FEED = '0';
   try {
     assert.equal((await app.call('GET', '/changes?since=head', alice.token)).status, 404);
