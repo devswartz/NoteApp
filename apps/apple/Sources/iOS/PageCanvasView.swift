@@ -115,6 +115,9 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     private weak var menuOwner: BoxTextView?
     private let doubleTap = UITapGestureRecognizer()
     private let boxPan = BoxDragRecognizer()
+    /// A long press on the text of a box that is not being edited: edit it with the word under the finger selected (the
+    /// standard iOS long press). Never selects the whole box: that is the box's top bar or edge (`boxMenuZone`).
+    private let textPress = TextPressRecognizer()
     private let toolbar = FloatingToolbarView()
     private let pickBar = PickBarView()
     private let blockHandle = UIImageView()
@@ -154,7 +157,9 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         delegate = self
         syncZoomMode()
         alwaysBounceVertical = true
-        keyboardDismissMode = .none
+        // Dragging the page down pulls the keyboard away with the finger (Notes, Messages); no Done button, and a tap on empty
+        // space still places the caret or starts a box.
+        keyboardDismissMode = .interactive
         backgroundColor = .clear
         contentInsetAdjustmentBehavior = .never
         surface.contentMode = .redraw
@@ -207,6 +212,13 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             return self.moveHit(touch.location(in: self.surface)) != nil
         }
         addGestureRecognizer(boxPan)
+        textPress.addTarget(self, action: #selector(textPressed(_:)))
+        textPress.minimumPressDuration = 0.45
+        textPress.accepts = { [weak self] touch in
+            guard let self else { return false }
+            return self.pressTarget(touch.location(in: self.surface)) != nil
+        }
+        addGestureRecognizer(textPress)
         addInteraction(UIContextMenuInteraction(delegate: self))
         addInteraction(linkBubble)
         // The page's own pan never waits on the box pan; `gestureRecognizerShouldBegin` and the box pan failing
@@ -246,7 +258,12 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
 
     override func didMoveToWindow() {
         super.didMoveToWindow()
-        if window == nil { PickMode.set(false); PageBottom.y = nil }   // the page closed: leave "Select lines"
+        if window == nil {
+            PickMode.set(false); PageBottom.y = nil   // the page closed: leave "Select lines"
+            // Leaving the page puts the keyboard away.
+            stopEditing()
+            _ = titleField.resignFirstResponder()
+        }
     }
 
     override func layoutSubviews() {
@@ -1526,6 +1543,14 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         verticalScrollIndicatorInsets.bottom = overlap
         placePickBar()
         if let box = editing { keepCaretVisible(box) }
+        // The keyboard was swiped away (`keyboardDismissMode = .interactive`): the box is no longer typed in, so it stops being
+        // edited (as a tap on empty space would), and the next tap on it brings the caret and the keyboard back.
+        if hiding {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let box = self.editing, !box.holdsKeyboard, !self.linkEditor.isShown else { return }
+                self.stopEditing()
+            }
+        }
     }
 
     // MARK: Ink and undo
@@ -1557,6 +1582,11 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             shownDrawing = drawing
             // Drawing mode keeps the page clean: the empty boxes' "Type '/' for commands…" goes and comes back with typing.
             for view in boxViews.values { view.setNeedsDisplay() }
+            // Drawing mode puts the keyboard away.
+            if drawing {
+                if editing != nil { stopEditing() }
+                _ = titleField.resignFirstResponder()
+            }
         }
         if !InkTool.shared.inking, abs(zoomScale - 1) > 0.001 { snapBack() } else { syncZoomMode() }
         guard InkTool.shared.inking else { return }
@@ -1675,6 +1705,41 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
 
     // MARK: Gestures
 
+    /// Where a long press means the whole box (its menu: Copy, Cut, Duplicate, Paste, Delete): the top bar above the box and a thin
+    /// band along its sides and foot. Inside it is the text's.
+    private func boxMenuZone(_ f: CGRect, _ p: CGPoint) -> Bool {
+        guard f.insetBy(dx: 0, dy: -26).contains(p) else { return false }
+        return p.y < f.minY + 4 || p.x < f.minX + 8 || p.x > f.maxX - 8 || p.y > f.maxY - 4
+    }
+
+    /// The box (not the one being edited) whose text a long press at `p` (surface coordinates) selects in: not its bar or edges,
+    /// nor a chip, tick, circle or link (those have their own taps and menus). Nil: the press isn't a text press.
+    private func pressTarget(_ p: CGPoint) -> BoxTextView? {
+        guard host != nil, !InkTool.shared.inking, !PickMode.on, drag == nil else { return nil }
+        if let page = MediaHub.shared.pageId, NoteTasks.shared.selectMode(on: page) { return nil }
+        guard let box = box(at: p), box !== editing, !boxMenuZone(box.frame, p) else { return nil }
+        let local = box.convert(p, from: surface)
+        if box.taskChip(at: local) != nil || box.checkbox(at: local) != nil || box.taskCircle(at: local) != nil
+            || box.linkTarget(at: local) != nil || box.mediaItem(at: local) != nil { return nil }
+        return box
+    }
+
+    @objc private func textPressed(_ press: UILongPressGestureRecognizer) {
+        guard press.state == .began else { return }
+        selectWordInBox(at: press.location(in: surface))
+    }
+
+    /// Edit the box at `p` (surface coordinates) with the word there selected and the edit menu shown.
+    private func selectWordInBox(at p: CGPoint) {
+        guard let box = pressTarget(p) else { return }
+        let local = box.convert(p, from: surface)
+        let onTitle = box.titleHit(at: local) != nil
+        beginEditing(box, at: local) { [weak box] in
+            guard let box, !onTitle else { return }
+            box.selectWord(at: local)
+        }
+    }
+
     override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
         // Taps inside the box being edited are its text interaction's (caret, word selection).
         if g === boxPan { return moveHit(g.location(in: surface)) != nil }
@@ -1701,6 +1766,11 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             let o = box.offset(at: tap.location(in: box))
             PagePicks.commit(box, at: o)
             PagePicks.addWord(box, at: o, in: box.pickText)
+            return
+        }
+        // A double tap on the text of a box not being edited selects the word there, as it does once the box is edited.
+        if !InkTool.shared.inking, pressTarget(tap.location(in: surface)) != nil {
+            selectWordInBox(at: tap.location(in: surface))
             return
         }
         guard ZoomPolicy.allowsZoom(inking: InkTool.shared.inking) else { return }
@@ -1846,8 +1916,20 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     }
 }
 
-/// The page surface: rule lines or grid, 28 points apart, as the web app draws them (LOOK.md 1.3):
-/// a 1 pt line on the last point of every band, the pattern starting 7 pt below the surface origin.
+/// The long press that selects a word in a box not yet being edited. Fails at touch-down anywhere else (`accepts`), so it never
+/// waits on or blocks the text's own gestures in the edited box, the page's pan, or a box's bar.
+final class TextPressRecognizer: UILongPressGestureRecognizer {
+    var accepts: ((UITouch) -> Bool)?
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        if let accepts, let touch = touches.first, !accepts(touch) {
+            state = .failed
+            return
+        }
+        super.touchesBegan(touches, with: event)
+    }
+}
+
 /// The pan that moves or resizes the box being edited. Fails at touch-down when the touch is not on its bar or handle
 /// (`accepts`), so it never competes with the page's own scrolling.
 final class BoxDragRecognizer: UIPanGestureRecognizer {
@@ -1862,6 +1944,8 @@ final class BoxDragRecognizer: UIPanGestureRecognizer {
     }
 }
 
+/// The page surface: rule lines or grid, 28 points apart, as the web app draws them (LOOK.md 1.3):
+/// a 1 pt line on the last point of every band, the pattern starting 7 pt below the surface origin.
 final class PageSurfaceView: UIView {
     static let rule: CGFloat = 28
     var ruleColor = Palette.light.pageRule
@@ -1976,7 +2060,8 @@ extension PageScrollView: UIContextMenuInteractionDelegate {
         guard host != nil else { return nil }
         if let editing, editing.frame.contains(p) { return nil }
         let views = surface.subviews.reversed().compactMap { $0 as? BoxTextView }
-        guard let view = views.first(where: { $0 !== editing && $0.frame.insetBy(dx: 0, dy: -26).contains(p) }) else { return nil }
+        // Only the box's top bar or its edges select the whole box: a long press on its text selects a word (`textPress`).
+        guard let view = views.first(where: { $0 !== editing && boxMenuZone($0.frame, p) }) else { return nil }
         select(view.boxId)
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
             guard let self else { return nil }

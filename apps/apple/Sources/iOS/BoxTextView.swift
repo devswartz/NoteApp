@@ -97,6 +97,8 @@ final class BoxTextView: UIView, UITextInput {
     private var marked: (lo: Int, hi: Int)?
     private var suggestion: EditorSuggestion?
     private var interaction: UITextInteraction?
+    /// UIKit is setting the selection (`selectedTextRange`): see `selectByPlatform`.
+    private var platformSelecting = false
     /// The keyboard's undo (shake, three-finger swipe, the shortcut bar) is the page's one undo (`PageUndoManager`).
     private let pageUndoManager = PageUndoManager()
     /// Presses this view handled itself (their ends don't go to super either).
@@ -804,6 +806,38 @@ final class BoxTextView: UIView, UITextInput {
         selectByPlatform(BoxTextRange(p.offset, p.offset), notify: true)
     }
 
+    /// The keyboard is this box's: its text or a task title field in it is being typed in.
+    var holdsKeyboard: Bool { isFirstResponder || titleField?.isFirstResponder == true }
+
+    /// Select the word at `point` (view coordinates) and show the edit menu: a long press on a box that wasn't being edited
+    /// (the canvas's text press). Between words: the caret there.
+    func selectWord(at point: CGPoint) {
+        guard editor != nil, let p = closestPosition(to: point) as? BoxTextPosition else { return }
+        selectWord(around: p)
+    }
+
+    private func selectWord(around p: BoxTextPosition) {
+        let forward = UITextDirection(rawValue: UITextStorageDirection.forward.rawValue)
+        let backward = UITextDirection(rawValue: UITextStorageDirection.backward.rawValue)
+        let word = (tokenizer.rangeEnclosingPosition(p, with: .word, inDirection: forward)
+            ?? tokenizer.rangeEnclosingPosition(p, with: .word, inDirection: backward)) as? BoxTextRange
+        selectByPlatform(word ?? BoxTextRange(p.offset, p.offset), notify: true)
+        showEditMenu()
+    }
+
+    /// The system edit menu (Cut, Copy, Paste, Select All, …: whatever `canPerformAction` allows) over the selection or caret.
+    private lazy var editMenu: UIEditMenuInteraction = {
+        let i = UIEditMenuInteraction(delegate: nil)
+        addInteraction(i)
+        return i
+    }()
+
+    private func showEditMenu() {
+        guard isFirstResponder else { return }
+        let r = selectionBounds ?? caretRect(for: BoxTextPosition(sel.hi))
+        editMenu.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: CGPoint(x: r.midX, y: r.minY)))
+    }
+
     // MARK: Moving blocks
 
     /// The line the caret is on (box coordinates), where the block handle sits.
@@ -966,7 +1000,7 @@ final class BoxTextView: UIView, UITextInput {
             inputDelegate?.textDidChange(self)
             inputDelegate?.selectionDidChange(self)
         }
-        interaction?.textInput = self
+        if !platformSelecting { interaction?.textInput = self }
         if LookData.state != nil { setNeedsDisplay() }
         onCaretChange?(self)
     }
@@ -1102,6 +1136,10 @@ final class BoxTextView: UIView, UITextInput {
     }
     /// The platform set the selection (taps, handles, arrows, the IME).
     private func selectByPlatform(_ r: BoxTextRange, notify: Bool) {
+        // UIKit's own selection (long press, double and triple tap, the handles) must not re-set the interaction's text input
+        // mid-gesture: that restarted the interaction and the word selection collapsed.
+        platformSelecting = !notify
+        defer { platformSelecting = false }
         let len = text.length
         let lo = min(max(r.lo, 0), len), hi = min(max(r.hi, 0), len)
         engine(fromProtocol: !notify, edits: false) { s in
@@ -1590,6 +1628,9 @@ final class BoxTextView: UIView, UITextInput {
         case #selector(UIResponderStandardEditActions.paste(_:)):
             let board = UIPasteboard.general
             return board.hasStrings || board.hasImages || board.contains(pasteboardTypes: ["public.html", "public.file-url"])
+        case #selector(UIResponderStandardEditActions.select(_:)):
+            // "Select" picks the word at the caret (UITextView's), so the edit menu doesn't offer only Select All.
+            return sel.hi == sel.lo && text.length > 0
         case #selector(UIResponderStandardEditActions.selectAll(_:)), #selector(UIResponderStandardEditActions.toggleBoldface(_:)), #selector(UIResponderStandardEditActions.toggleItalics(_:)), #selector(UIResponderStandardEditActions.toggleUnderline(_:)):
             return true
         default:
@@ -1664,6 +1705,7 @@ final class BoxTextView: UIView, UITextInput {
         engine(fromProtocol: false) { _ = $0.paste(html: html, text: plain) }
     }
 
+    override func select(_ sender: Any?) { selectWord(around: BoxTextPosition(sel.hi)) }
     override func selectAll(_ sender: Any?) { sendKey("Mod+a") }
     override func toggleBoldface(_ sender: Any?) { sendKey("Mod+b") }
     override func toggleItalics(_ sender: Any?) { sendKey("Mod+i") }
