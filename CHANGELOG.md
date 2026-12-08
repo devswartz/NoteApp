@@ -2,6 +2,16 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.36
+
+### Changed
+- **Put your workspaces in your own order.** Drag a workspace by the grip left of its name in the notebook dropdown, or by the grip at the start of its row in Settings → Workspaces (on phones the grip is always shown; drag it with a finger). Settings → Workspaces also has Move up / Move down in each workspace's menu, and Alt+↑/↓ moves a focused grip. The order is used in the notebook dropdown, Settings → Workspaces, the phone's Notes screen and the task workspace chips. For now it is kept on each device; a later release keeps it with your account.
+
+## v1.5.35
+
+### Fixed
+- **Pages no longer look blank in the native apps when their text sat outside the page's text boxes** (left there by the AI connector or an older app). That text moves into a real box the next time the page is opened, or read or written through the AI connector; the page as it was is kept in Version history. The connector now always writes into real boxes and `read_page` lists only real box ids; an old `box_id: "default"` means the page's first box. Server only, no database migration (#229).
+
 ## v1.5.34
 
 ### Changed

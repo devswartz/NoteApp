@@ -15,6 +15,7 @@ import { byPos } from '../components/shell/treePosition.ts';
 import { sortPages, subtreeHasPages } from '../components/shell/NotesPanel.tsx';
 import { sidebar, useSidebar, type PageSort } from '../components/shell/sidebarState.ts';
 import { notebooksByWorkspace, useUnified, workspaceOfPage } from '../store/unified.ts';
+import { useWorkspaceOrder } from '../store/workspaceOrder.ts';
 import { SharedWithMe } from '../components/sharing/SharedWithMe.tsx';
 import { PageKindIcon } from '../components/PageKindIcon.tsx';
 
@@ -75,6 +76,7 @@ function NotebooksScreen({ wsId }: { wsId: string }) {
   // Favourites span every workspace (unified workspaces); so does the notebook list, grouped by workspace.
   const favorites = useSidebar((s) => s.favs);
   const utree = useUnified((s) => (s.unified === true && s.treeLoaded ? s.tree : null));
+  const wsOrder = useWorkspaceOrder((s) => s.order);
   const { mine, shared } = splitNotebooks(tree.notebooks, me);
   const allPages = utree ? [...tree.pages, ...utree.pages] : tree.pages;
   const favPages = favorites.map((id) => allPages.find((p) => p.id === id)).filter((p): p is PageMeta => !!p);
@@ -97,7 +99,7 @@ function NotebooksScreen({ wsId }: { wsId: string }) {
             ))}
           </section>
         )}
-        {notebooksByWorkspace(utree).map(({ workspace: w, notebooks }) => (
+        {notebooksByWorkspace(utree, wsOrder).map(({ workspace: w, notebooks }) => (
           <section key={w.id} className="task-group drill-ws-group" data-ws-id={w.id}>
             <h3 className="group-title">{w.name}</h3>
             {notebooks.map((n) => row(n, n.onlyMe))}

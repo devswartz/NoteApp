@@ -155,6 +155,28 @@ export function convertPageDoc(doc: Y.Doc, kind: 'canvas' | 'document', newBoxId
   return created;
 }
 
+/** Does a canvas page still hold text in the legacy `default` fragment (which native apps don't show)? */
+export const hasStrayDefault = (doc: Y.Doc): boolean => !fragmentIsEmpty(doc.getXmlFragment(DEFAULT_FIELD));
+
+/**
+ * Move text left in a canvas page's legacy `default` fragment into a real box, in one
+ * transaction (lossless, like convertPageDoc): to the start of the first box in reading order
+ * (where readers showed it: `default` reads first), or into a new wide box at the top left when
+ * the page has none. Idempotent: does nothing (and writes nothing) when `default` is empty.
+ * Returns the id of the box that received the text, or null if nothing moved.
+ */
+export function adoptDefaultContent(doc: Y.Doc, newBoxId: () => string, origin: unknown = null): string | null {
+  if (!hasStrayDefault(doc)) return null;
+  const first = readingOrder(boxGeoms(doc))[0];
+  if (!first) return convertPageDoc(doc, 'canvas', newBoxId, origin);
+  doc.transact(() => {
+    const def = doc.getXmlFragment(DEFAULT_FIELD);
+    doc.getXmlFragment(boxField(first.id)).insert(0, cloneContent(def));
+    def.delete(0, def.length);
+  }, origin);
+  return first.id;
+}
+
 /**
  * Replace all of `target`'s content (default and boxes) with a copy of `source`'s, in one
  * transaction, then lay it out as `kind` (e.g. restoring a document version on a page that
