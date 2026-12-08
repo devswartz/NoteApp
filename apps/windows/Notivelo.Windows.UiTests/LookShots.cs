@@ -170,10 +170,13 @@ public class LookShots
             try { Reset(); } catch (Exception e) { Log($"[{theme}] {name}: reset: {e.Message}"); }
         }
         // Settings on a section, waiting for the section's nav row (the view can be a moment behind its root). null opens Profile.
+        void WsList() { Invoke("rail-account"); Find("menu-account"); Invoke("menu-workspaces"); Find("workspaces-list"); Settle(700); }
+        void WsTab(string key) { WsList(); Invoke("ws-open-workspace"); Find("ws-back"); Invoke("ws-tab-" + key[3..]); Settle(900); }
         void OpenSettings(string? section, bool workspaceMenu = false)
         {
-            if (workspaceMenu) { Invoke("rail-workspace"); Find("menu-workspace"); Invoke("menu-workspace-settings"); }
-            else { Invoke("rail-account"); Find("menu-account"); Invoke("menu-settings"); }
+            // unified workspaces: a workspace's tabs are reached through Settings › Workspaces › the workspace (no workspace button on the rail)
+            if (workspaceMenu || (section?.StartsWith("ws-") ?? false)) { WsTab(section ?? "ws-general"); return; }
+            Invoke("rail-account"); Find("menu-account"); Invoke("menu-settings");
             Find("settings-root");
             var key = section ?? "profile";
             if (Find("settings-section-" + key, 8000) is null) throw new InvalidOperationException("no settings section " + key + "; on screen: " + Diag());
@@ -257,7 +260,7 @@ public class LookShots
             Invoke("page-row-settings-ink"); Settle(900); Invoke("ribbon-draw"); Find("ink-tool-pen"); Settle(700); Snap("ink-toolbar");
             try { Invoke("ink-close"); } catch (Exception) { }
         });
-        Step("workspace-menu", () => { Invoke("rail-workspace"); Find("menu-workspace"); Snap("workspace-menu"); });
+        Step("workspaces-list", () => { WsList(); Snap("workspaces-list"); });
         Step("notebook-picker", () => { Invoke("notebook-picker"); Find("menu-notebook-picker"); Snap("notebook-picker"); });
         Step("account-menu", () => { Invoke("rail-account"); Find("menu-account"); Snap("account-menu"); });
         Step("section-menu", () => { Invoke("section-more-corpus"); Find("menu-section"); Snap("section-menu"); });   // with the colour row
@@ -265,14 +268,14 @@ public class LookShots
         Step("workspace-settings", () => { OpenSettings("ws-general", true); Snap("workspace-settings"); });
         Step("workspace-teams", () => { OpenSettings("ws-teams", true); Find("team-row-staff"); Settle(700); Snap("workspace-teams"); });
         Step("workspace-tags", () => { OpenSettings("ws-tags", true); Find("tag-row-launch"); Settle(700); Snap("workspace-tags"); });
-        Step("activity", () => { Invoke("rail-workspace"); Find("menu-workspace"); Invoke("menu-activity"); Find("activity-list"); Settle(900); Snap("activity"); });
+        Step("activity", () => { WsTab("ws-people"); Invoke("ws-activity-btn"); Find("activity-list"); Settle(900); Snap("activity"); });
         Step("presence-list", () => { Invoke("page-presence"); Find("menu-presence"); Find("presence-sample-viewer"); Settle(500); Snap("presence-list"); });
         Step("notebook-menu", () => { Invoke("notebook-more"); Find("menu-notebook"); Snap("notebook-menu"); });
         Step("shortcut-sheet", () => { Invoke("rail-account"); Find("menu-account"); Invoke("menu-shortcuts"); Find("shortcuts-sheet"); Settle(500); Snap("shortcut-sheet"); });
         Step("notebook-share", () =>
         {
             Invoke("notebook-more"); Invoke("menu-notebook-share"); Find("notebook-share-dialog");
-            Invoke("nbshare-private"); Find("nbshare-member-u2"); Invoke("nbshare-member-u2"); Settle(700); Snap("notebook-share");
+            Find("nbshare-everyone"); Find("nbshare-input")!.AsTextBox().Text = "Sam"; Invoke("nbshare-suggest-u2"); Find("nbshare-user-u2"); Settle(700); Snap("notebook-share");
         });
         Step("quick-add", () => {   // the Add task row is in the Tasks panel
             Find("rail-tasks")!.Click(); Settle(700); Invoke("sidebar-add-task"); Find("quickadd-card"); Snap("quick-add"); });
@@ -318,7 +321,7 @@ public class LookShots
             Invoke("page-row-tasks"); Settle(900); Invoke("page-tasks-button"); Find("page-tasks-panel"); Settle(500); Snap("page-tasks-panel");
             try { Invoke("page-tasks-close"); } catch (Exception) { }
         });
-        Step("trash-dialog", () => { Invoke("rail-workspace"); Invoke("menu-trash"); Find("trash-dialog"); Snap("trash-dialog"); });
+        Step("trash-dialog", () => { WsTab("ws-people"); Invoke("ws-trash-btn"); Find("trash-dialog"); Snap("trash-dialog"); });
         Step("name-dialog", () => { Invoke("page-more-blocks"); Invoke("menu-rename"); Find("prompt-input"); Snap("name-dialog"); });
         // page tools (PARITY batch 2): the comments panel, version history, share, the page menu, the icon picker, the lock dialog and the locked page
         Step("page-comments", () =>
@@ -339,15 +342,15 @@ public class LookShots
             Invoke("page-options"); Invoke("menu-lock-now"); Find("locked-page"); Settle(700); Snap("locked-page");
         });
         // people (PARITY batch 3): the workspace menu with Members and Join with invite link, the Members dialog (roles, pending invites, a link made) and the join dialog
-        Step("members", () => { Invoke("rail-workspace"); Invoke("menu-members"); Find("members-dialog"); Settle(900); Snap("members"); });
+        Step("members", () => { WsTab("ws-people"); Find("members-dialog"); Settle(900); Snap("members"); });
         Step("members-invite", () =>
         {
-            Invoke("rail-workspace"); Invoke("menu-members"); Find("members-dialog"); Settle(500);
+            WsTab("ws-people"); Find("members-dialog"); Settle(500);
             Find("members-invite-email")!.AsTextBox().Text = "casey@example.com"; Settle(300); Invoke("members-invite-submit"); Find("members-invite-url"); Settle(700); Snap("members-invite");
         });
         Step("join-invite", () =>
         {
-            Invoke("rail-workspace"); Invoke("menu-join-invite"); Find("join-dialog");
+            Invoke("rail-account"); Find("menu-account"); Invoke("menu-join-invite"); Find("join-dialog");
             Find("join-input")!.AsTextBox().Text = "https://app.example.com/invite/sample-invite"; Settle(300); Invoke("join-continue"); Find("join-info"); Settle(700); Snap("join-invite");
         });
         Step("assigned-by", () =>   // left16: the Assigned by filter popover (More filters)
@@ -406,7 +409,7 @@ public class LookShots
         Step("trashed-page", () =>
         {
             Invoke("page-more-lists"); Invoke("menu-delete-page"); Invoke("confirm-ok"); Settle(700);
-            Invoke("rail-workspace"); Invoke("menu-trash"); Find("trash-dialog"); Settle(500); Snap("trash-dialog-page");
+            Invoke("rail-account"); Find("menu-account"); Invoke("menu-workspaces"); Invoke("ws-open-workspace"); Invoke("ws-trash-btn"); Find("trash-dialog"); Settle(500); Snap("trash-dialog-page");
             Invoke("trash-open-lists"); Find("trash-banner"); Settle(900); Snap("trashed-page");
             Invoke("trash-banner-restore"); Settle(700);
         });
