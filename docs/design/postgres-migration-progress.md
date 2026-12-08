@@ -53,6 +53,115 @@ count) at most once a minute.
   a Postgres twin; `ON CONFLICT … DO NOTHING` instead of `INSERT OR IGNORE`; ids and timestamps from JS.
 - Generic code goes under `server/platform/`, with no domain imports. The app name comes from config (`APP_NAME`).
 
+## Porting recipe (one domain per PR)
+
+Read "How the repository layer works" above first. Domain 2 (`server/auth.ts`, `server/routes/auth.ts`,
+`server/verification.ts`, `server/data/{users,sessions,verification}/repo.ts`) is the worked example.
+
+### 1. Repository functions
+
+- One file per domain: `server/data/<domain>/repo.ts`. Each function is `async (exec: Db, …args)`, does one query
+  (or a small fixed group), and returns plain rows or values. No HTTP errors, no `publish()`, no mail in a repository.
+- **Table types.** A table's type lives in `server/data/schema.ts` (`Schema`). If the table is already there, add the
+  columns you need to it. A new table: add its interface and its line in `Schema` (keep it alphabetical inside the
+  domain's block, so parallel PRs conflict only trivially). Types are what SQLite returns: ISO text times,
+  `number` 0/1 flags, JSON as text.
+- **Portable SQL.** Use the builder. Where the old SQL had:
+  - `INSERT OR IGNORE` → `.onConflict((oc) => oc.doNothing())` (note: it no longer skips a CHECK/NOT NULL failure;
+    list it under "For the Postgres phase" if that could matter);
+  - `INSERT … ON CONFLICT DO UPDATE` → `.onConflict((oc) => oc.column(…).doUpdateSet((eb) => ({ c: eb.ref('excluded.c') })))`;
+  - SQLite-only functions (`json_each`, `strftime`, `datetime`, `COLLATE NOCASE` in a query, `rowid`, FTS `MATCH`)
+    → keep them with `sql\`…\`` inside the repository, and add a line to "For the Postgres phase" naming the function;
+  - access predicates from `server/access.ts` (`NOTEBOOK_VISIBLE`, `PAGE_VISIBLE`, `TASK_VISIBLE`, … as SQL text with
+    `@userId` parameters) → use the Kysely twins in `server/data/access/` (domain 3 adds them). Before that lands,
+    leave a query that needs one in the old sync code and say so in the PR; don't splice the SQL text into Kysely.
+- Keep the **exact** semantics: same rows, same order (ORDER BY ties included), same NULL handling. Known quirks are
+  kept and listed under "Behaviour notes and bugs found", never fixed in a port PR.
+
+### 2. Scopes: every repository call runs in one
+
+| The work | Scope |
+|---|---|
+| A route with a workspace in the path or body, or an entity whose workspace you already know | `withOrgScope(workspaceId, (db) => …)` |
+| A write that moves something between two workspaces | `withTwoOrgScope(fromWs, toWs, …)` |
+| The signed-in user's own rows (profile, settings, devices, sessions) and account-wide reads across their workspaces (`/tree`, `/tasks`, search, the feed) | `withAccountScope(req.user.id, …)` |
+| An entity route (`/pages/:id`, `/tasks/:id`) before its workspace is known | `withAccountScope(req.user.id, …)` for the lookup and access check; then `withOrgScope(ws, …)` for the writes |
+| No user (yet): sign-in, share links `/s/`, invite landing pages, ICS feeds, AI connector token lookups, timers and housekeeping, health | `withSystemScope('<short reason>', …)`: reuse an existing reason where one fits (`sign-in`, `housekeeping`, …) |
+
+A helper that is called from inside someone else's scope or transaction takes the `exec` as a parameter instead of
+opening its own scope. Optional-`exec` helpers (`getUser(id, exec?)`) open a scope only when called without one.
+
+### 3. Transactions (the rule)
+
+- A synchronous `db.transaction(() => …)` that you port becomes **one** `inTx(db, async (tx) => …)` holding every
+  statement it held, in the same order. Pass `tx` to everything inside.
+- Inside `inTx`, `await` only repository calls. Hash, mail, fetch, `fs`, timers: before or after. Strict mode makes
+  the test suite fail any transaction that crosses the event loop.
+- Never call an async repository function from inside a remaining synchronous `db.transaction` (guard 1 throws).
+  If an unported transaction elsewhere calls a helper you are porting, **keep the sync helper** (as
+  `fooSync`, or leave it in place) for that caller and add the async one next to it; note it in your PR.
+- Unported synchronous code may be called inside your `inTx` (same connection on SQLite: it is atomic with it). Mark
+  each such call `// sync-in-tx: <module> not ported yet` and add it to the `sync-in-tx` list under "For the Postgres phase".
+- Read-decide-write sequences that were one synchronous run (no transaction, but no await either) and that guard
+  something (uniqueness, positions, counters, "last owner") go into one `inTx`. Pure reads can stay separate awaits.
+- Module-level caches: invalidate after the transaction commits, not inside it.
+
+### 4. Callers
+
+- Callers become `async` (Express 5 handles async handlers and middleware; `h()` takes async functions). Socket
+  handlers: see `/collab` in domain 2 (pause the socket while awaiting, resume before closing, skip registration if
+  it closed meanwhile).
+- Fire-and-forget calls (`void f()`) must not turn a former synchronous throw into an unhandled rejection: catch and log.
+- Exported functions keep their names (a test lists middleware names).
+
+### 5. Tests
+
+- The full suite must pass with assertions unchanged. Allowed edits: `await` (and parentheses) where a function a
+  test calls directly became async. List them in the PR.
+- Add an equivalence test only where cheap (a tricky query, a quirk you kept).
+- Run: `rm -rf data && npm test` (a stale `./data/noteapp.db` from an earlier run breaks `tests/mcp.test.ts`, which
+  imports server modules before the test app sets `DB_FILE`). On the Work PC the two password-flood timing tests in
+  `tests/ratelimit.test.ts`/`limits` fail on main too; CI is the judge. `npx tsc -p tsconfig.json --noEmit` must be clean.
+- e2e runs in CI on the PR.
+
+### 6. PR and release
+
+1. Branch from current `origin/main`: `casa/<worker>-p0-d<N>-<domain>`.
+2. Port, test, update this file: your domain's row (status, PR, files) and any "For the Postgres phase"
+   (including the `sync-in-tx` list there) and "Behaviour notes" entries.
+3. `node scripts/release-prep.mjs X.Y.Z` with X.Y.Z **above the latest released tag and above main's version** (check
+   both, and other open PRs' titles: parallel PRs claim versions too). Replace the CHANGELOG TODO with one user-facing
+   line ("Postgres groundwork: <area> … Nothing changes for users. No database migration.").
+4. Push, open the PR (title ends with `(vX.Y.Z)`).
+5. Right before `scripts/release.sh <PR>`: re-check the latest tag; if it caught up, bump again. `release.sh` fails at
+   once with "no required checks reported" if CI hasn't registered yet: wait for `gh pr checks <PR> --required` to list
+   them first.
+6. A schema migration needed? Stop and ask the manager.
+
+### Domains → files
+
+"Owner files" are the files whose SQL the domain moves. Domains are **file-disjoint**, so they can run in parallel;
+the only shared edits are `server/data/schema.ts` (append your tables) and this file (your row). "Needs first" lists
+real ordering constraints.
+
+| # | Domain | Owner files (SQL calls) | Needs first | Parallel? |
+|---|---|---|---|---|
+| 3 | Workspaces, members, teams, invites, access requests, grants, **access helpers** | `workspaces.ts` 16, `grants.ts` 32, `routes/workspaces.ts` 43, `routes/teams.ts` 34, `routes/accessRequests.ts` 13, `requests.ts`, `routes/unified.ts` 7, `access.ts` 8 | – | In progress (lead). Adds `server/data/access/` (async twins of `roleIn`, `requireRole`, `notebookGrant`, `pageAccess`, … and Kysely predicate helpers) |
+| 4 | Tree: notebooks, sections, page metadata, seed, demo | `tree.ts` 19, `routes/tree.ts` 22, `seed.ts` 3, `accountTree.ts` 1, `demo.ts` 7, `demoContent.ts` 9 | Uses access helpers: sync ones are fine until 3 lands | Yes |
+| 5 | Pages / collab storage, search, links, public pages, versions | `collab.ts` 19, `routes/pages.ts` 17, `links.ts` 1, `routes/pageLinks.ts` 3, `publicPage.ts` 3, `versions.ts` 5 | – | Yes. Highest risk: save timers (one in flight per page), FTS (`pages_fts`) |
+| 6 | Tasks, placement, task notes, task trash | `tasks.ts` 33, `taskPlacement.ts` 41, `taskTrash.ts` 15, `taskNotes.ts` | – | Yes. `createTask` is called by `seed.ts` (domain 4) inside sign-up: keep a sync path until 4 ports |
+| 7 | Trash | `trash.ts` 55 | Best after 4, 5, 6 (its transactions span them); can go now with `sync-in-tx` calls | Yes, with care |
+| 8 | Feed | `feed.ts` 19 (`routes/feed.ts` has none) | – | Yes |
+| 9 | Flow | `flow/service.ts` 54, `flow/history.ts` 19, `mcp/flowTools.ts` | – | Yes (self-contained) |
+| 10 | Uploads metadata | `routes/files.ts` 4 | – | Yes (small) |
+| 11 | Reminders | `reminders/*.ts` (store 13, push 9, devices 5, snooze 4, quiet 4, ics 4, scheduler 3, settings 3, deliver 3, digest 2, email 1, recurring 1), `notifications.ts` 4, `routes/notifications.ts` 3 | – | Yes. Scheduler: one run in flight |
+| 12 | OAuth | `oauth/store.ts` 23, `oauth/clients.ts` 5, `oauth/verify.ts` 1 | – | Yes (domain 2 added `data/oauth/repo.ts`: extend it) |
+| 13a | Locks | `locks.ts` 49, `routes/locks.ts` 4 | – | Yes (domain 2 added `data/locks/repo.ts`: extend it) |
+| 13b | Templates | `templates.ts` 21, `routes/templates.ts` 13 | – | Yes |
+| 13c | Comments, activity | `routes/comments.ts` 17, `routes/activity.ts` 9 | – | Yes |
+| 13d | Export, user export, account deletion | `export.ts` 33, `userExport.ts` 13, `accounts.ts` 25, `routes/export.ts` 1 | Last: reads every domain's tables | After the others |
+| 13e | MCP tools, OneNote import, admin, data migrations, events | `mcp/tools.ts` 12, `onenote.ts` 5, `admin.ts` 1, `routes/admin.ts` 1, `dataMigrations.ts` 7, `events.ts` 3 | MCP tools call tasks/pages/tree helpers | After 4–6 |
+
 ## Domains
 
 | # | Domain | Status | PR | Release | Notes |
