@@ -9,8 +9,13 @@ Actions:
                  the ones already there PendingDelete), sets "What's new" (releaseNotes) of every listing language from
                  RELEASE_NOTES_FILE and, if LISTING_FILE is set, listing text from that file. Every new package version must
                  be higher than every package version already in the submission.
-                 By default it does NOT commit: the draft stays in Partner Center until someone presses Submit there (or
-                 deletes it). Only COMMIT=true sends it for certification; http() refuses any /commit URL otherwise.
+                 By default it does NOT commit: the draft waits for Devon's review and approval. Only COMMIT=true sends it
+                 for certification; http() refuses any /commit URL otherwise.
+  commit         commits the pending PendingCommit draft as it is (packages already uploaded by prepare-draft, nothing is
+                 uploaded again) and follows its status. This is how an approved draft is submitted.
+
+Why the API must commit: the uploaded ZIP is only read when the API commits the submission. Until then Partner Center still
+shows the OLD packages, and pressing Submit there would submit the draft without the new packages.
 
 Environment (from GitHub secrets, never printed): MS_STORE_TENANT_ID, MS_STORE_CLIENT_ID, MS_STORE_CLIENT_SECRET,
 MS_STORE_APP_ID (Store ID, falls back to 9P4N50QX0D51).
@@ -67,7 +72,7 @@ class ApiError(Exception):
 
 def http(method, url, token=None, body=None, raw=None, headers=None, allow_commit=False):
     if safe_url(url).rstrip("/").lower().endswith("/commit") and not allow_commit:
-        fail("refusing to call a /commit endpoint: only prepare-draft with COMMIT=true submits for certification")
+        fail("refusing to call a /commit endpoint: only the commit action or prepare-draft with COMMIT=true submits")
     h = {"Accept": "application/json"}
     if token:
         h["Authorization"] = f"Bearer {token}"
@@ -556,20 +561,25 @@ def cmd_prepare_draft(token):
         with open(summary, "a", encoding="utf-8") as s:
             s.write(f"### Microsoft Store: submission {sub['id']} ({what})\n"
                     f"Packages: {', '.join(sorted(new_names))} (version {', '.join(sorted(new_versions))}).\n"
-                    f"{'Committed for certification.' if commit else 'NOT submitted: press Submit in Partner Center (docs/store/windows-store-updates.md).'}\n")
+                    f"{'Committed for certification.' if commit else 'NOT submitted. After review, submit it with the commit action, NOT with Submit in Partner Center (docs/store/windows-store-updates.md).'}\n")
 
     if not commit:
-        print("\nPREPARE-DRAFT OK. The draft is NOT submitted. Open Notivelo in Partner Center to review it; submitting (or"
-              " deleting the draft) is a manual step there.")
+        print("\nPREPARE-DRAFT OK. The draft is NOT submitted. Partner Center keeps showing the OLD packages until the API"
+              " commits it, so do NOT press Submit there. After review: gh workflow run microsoft-store.yml -f action=commit")
         return
+    commit_submission(token, base, sub["id"])
+    print("\nPREPARE-DRAFT + COMMIT OK. The submission is in certification; follow it in Partner Center.")
+
+
+def commit_submission(token, base, sid):
     try:
-        http("POST", API + f"{base}/submissions/{sub['id']}/commit", token, allow_commit=True)
+        http("POST", API + f"{base}/submissions/{sid}/commit", token, allow_commit=True)
     except ApiError as e:
-        explain_api_error(e, f"committing submission {sub['id']}")
+        explain_api_error(e, f"committing submission {sid}")
         sys.exit(1)
-    print(f"Submission {sub['id']} committed (COMMIT=true). Status:")
+    print(f"Submission {sid} committed. Status:")
     for _ in range(30):
-        st = get(token, f"{base}/submissions/{sub['id']}/status")
+        st = get(token, f"{base}/submissions/{sid}/status")
         print(f"  {st.get('status')}")
         if st.get("status") != "CommitStarted":
             for item in (st.get("statusDetails") or {}).get("errors") or []:
@@ -578,12 +588,42 @@ def cmd_prepare_draft(token):
                 fail("the commit failed; see the errors above and the submission in Partner Center")
             break
         time.sleep(20)
-    print("\nPREPARE-DRAFT + COMMIT OK. The submission is in certification; follow it in Partner Center.")
+
+
+def cmd_commit(token):
+    """Commits the pending draft made by prepare-draft (after Devon's approval), without uploading anything again."""
+    aid = app_id()
+    flight_id = os.environ.get("FLIGHT_ID", "").strip()
+    if flight_id:
+        base, pkg_key = f"/applications/{aid}/flights/{flight_id}", "flightPackages"
+        try:
+            pending = get(token, base).get("pendingFlightSubmission")
+        except ApiError as e:
+            explain_api_error(e, f"reading flight {flight_id}")
+            sys.exit(1)
+    else:
+        base, pkg_key = f"/applications/{aid}", "applicationPackages"
+        pending = read_app(token, aid).get("pendingApplicationSubmission")
+    if not pending:
+        fail("there is no pending submission to commit; run prepare-draft first")
+    sub = get(token, f"{base}/submissions/{pending['id']}")
+    summarize_submission(sub, "pending draft to commit", pkg_key)
+    if sub.get("status") != "PendingCommit":
+        fail(f"submission {sub.get('id')} has status {sub.get('status')}; only a PendingCommit draft can be committed")
+    errors = (sub.get("statusDetails") or {}).get("errors") or []
+    if errors:
+        fail(f"submission {sub.get('id')} has {len(errors)} error(s) (above); fix them before committing")
+    if not any(p.get("fileStatus") == "PendingUpload" for p in sub.get(pkg_key) or []):
+        print("::warning::the draft has no PendingUpload package: it is committed with the packages it already has")
+    commit_submission(token, base, sub["id"])
+    print("\nCOMMIT OK. The submission is in certification; follow it in Partner Center.")
 
 
 def main():
     action = (sys.argv[1] if len(sys.argv) > 1 else "status").strip()
-    cmds = {"status": cmd_status, "list-flights": cmd_list_flights, "prepare-draft": cmd_prepare_draft}
+    sys.stdout.reconfigure(line_buffering=True)  # CI stdout is a pipe: without this the log's timestamps are wrong
+    cmds = {"status": cmd_status, "list-flights": cmd_list_flights, "prepare-draft": cmd_prepare_draft,
+            "commit": cmd_commit}
     if action not in cmds:
         fail(f"unknown action {action!r}; use one of {sorted(cmds)}")
     print(f"Microsoft Store API: action={action}")
