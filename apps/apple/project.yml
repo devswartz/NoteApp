@@ -197,6 +197,7 @@ targets:
     sources:
       - path: UnitTests
       - path: Sources/Shared/ZoomPolicy.swift
+      - path: Sources/Shared/Editor/LineHit.swift
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
