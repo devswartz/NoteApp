@@ -14,8 +14,11 @@ sealed interface TreeDialog {
     /** A row's options menu (the web's "Notebook options" / "Section options" / "Page options"). */
     data class Menu(val kind: NodeKind, val id: String) : TreeDialog
 
-    /** Name a new notebook, section (in [notebookId], under [parentId] or at the top) or, with [kind] Page, a page in section [parentId]. */
-    data class Create(val kind: NodeKind, val notebookId: String?, val parentId: String?) : TreeDialog
+    /**
+     * Name a new notebook, section (in [notebookId], under [parentId] or at the top) or, with [kind] Page, a page in section [parentId].
+     * A new notebook goes into [workspaceId] (none: the focused workspace).
+     */
+    data class Create(val kind: NodeKind, val notebookId: String?, val parentId: String?, val workspaceId: String? = null) : TreeDialog
 
     data class Rename(val kind: NodeKind, val id: String) : TreeDialog
 

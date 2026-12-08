@@ -93,6 +93,7 @@ fun TasksScreen(state: AppState, actions: ShellActions, phone: Boolean, modifier
     ) {
         WText(state.currentView()?.name ?: list.title, if (phone) 24f else 26f, p.text, Modifier.height(if (phone) 38.dp else 34.dp), weight = 700, lineHeight = if (phone) 38f / 24f else 34f / 26f, tracking = -0.02f)
         WText(list.subtitle, 14f, p.textMuted, Modifier.padding(top = 4.dp).height(21.dp), lineHeight = 1.5f, maxLines = 2)
+        WorkspaceChips(state, state.taskWorkspaces, Modifier.padding(top = 16.dp)) { actions.setTaskWorkspaces(it) }
         if (list != TaskList.All) {
             if (phone) TaskFilterBar(state, actions, Modifier.padding(top = 16.dp)) else TaskFilterLine(state, actions, Modifier.padding(top = 12.dp))
         }
@@ -284,7 +285,8 @@ private fun TaskRowContent(task: Task, state: AppState, actions: ShellActions, p
             val due = Due.words(task.dueDate, task.dueTime, today)
             val team = state.details[task.id]?.teamId?.let { id -> state.teams.firstOrNull { it.id == id } }
             val tags = task.tagIds.mapNotNull { id -> state.tags.firstOrNull { it.id == id } }
-            if (due != null || priority < 4 || pageTitle != null || team != null || tags.isNotEmpty()) {
+            val wsName = if (state.showTaskWorkspace) state.taskInfo[task.id]?.workspaceName?.takeIf { it.isNotEmpty() } ?: state.workspaceNamed(task.workspaceId)?.name else null
+            if (due != null || priority < 4 || pageTitle != null || team != null || tags.isNotEmpty() || wsName != null) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(if (phone) 9.dp else 6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -312,6 +314,7 @@ private fun TaskRowContent(task: Task, state: AppState, actions: ShellActions, p
                             WText(tag.name, 12f, p.textMuted, lineHeight = 1.3f)
                         }
                     }
+                    if (wsName != null) WorkspaceTag(wsName)
                     if (pageTitle != null) {
                         Row(Modifier.heightIn(min = 18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             LIcon(Ic.fileText, 13.dp, p.textMuted)

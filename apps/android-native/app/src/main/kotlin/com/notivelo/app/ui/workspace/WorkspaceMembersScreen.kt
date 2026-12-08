@@ -240,8 +240,9 @@ private fun CopyLink(url: String, phone: Boolean) {
     }
 }
 
+/** One member: avatar, name ("(you)"), email, the role (a picker when [editable]) and remove / leave. Also Settings > Workspaces > People. */
 @Composable
-private fun MemberRow(
+internal fun MemberRow(
     isMe: Boolean, member: com.notivelo.core.WorkspaceMember, phone: Boolean, editable: Boolean, roles: List<String>,
     onRole: (String) -> Unit, onRemove: (() -> Unit)?,
 ) {

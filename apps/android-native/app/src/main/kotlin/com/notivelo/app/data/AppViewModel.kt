@@ -69,7 +69,7 @@ class AppViewModel(
 
     override val unified = com.notivelo.app.ui.workspace.UnifiedController(backend, com.notivelo.app.ui.share.Calls(viewModelScope, io, ::expire), _state, ::focusWorkspace, ::reloadTree)
 
-    override val pages = com.notivelo.app.ui.pages.PagesController(backend, viewModelScope, io, _state, store, { ws, t -> applyTree(ws, t, false) }, ::openPage, ::openSection, ::expire, { handle }, { _state.update { it.copy(notice = "Version restored") } }, ::useTemplate, ::reloadPage)
+    override val pages = com.notivelo.app.ui.pages.PagesController(backend, viewModelScope, io, _state, store, { ws, t -> applyTree(ws, t, false) }, ::openPage, ::openSection, ::expire, { handle }, { _state.update { it.copy(notice = "Version restored") } }, ::useTemplate, ::reloadPage, onNotebookCreated = { id -> unified.openShare(id, justCreated = true) })
 
     // Sync state (see "Local-first sync" below): declared before init, which may already sync.
     private var syncing = false
@@ -200,7 +200,7 @@ class AppViewModel(
     // Settings
 
     override fun openSettings() {
-        _state.update { it.copy(settings = SettingsState(), membersScreen = null, taskDetailId = null) }
+        _state.update { it.copy(settings = SettingsState(), membersScreen = null, taskDetailId = null, unified = it.unified.copy(settingsWs = null)) }
     }
 
     override fun openSettingsSection(section: SettingsSection?) {
@@ -1322,7 +1322,7 @@ class AppViewModel(
             while (isActive && _state.value.pageId == id && handle === h) {
                 val view = _state.value.page
                 if (view?.status == PageStatus.Synced && !announced) {
-                    val canEdit = _state.value.workspace?.role != "viewer"
+                    val canEdit = _state.value.workspace?.role != "viewer" && _state.value.tree?.pages?.firstOrNull { it.id == id }?.let { p -> _state.value.tree?.sections?.firstOrNull { it.id == p.sectionId }?.notebookId }.let { _state.value.canEdit(it) }
                     blocking { try { h.announcePresence(canEdit) } catch (e: Exception) { } }
                     announced = true
                 } else if (view?.status != PageStatus.Synced) {
@@ -1367,7 +1367,18 @@ class AppViewModel(
 
     // Editing a box: a core session on it (others' edits come into it, its edits go into the page)
 
+    /** The open page's notebook was given to you with View only (unified workspaces): no editing; says so once per tap. */
+    private fun viewOnly(): Boolean {
+        val s = _state.value
+        val page = s.tree?.pages?.firstOrNull { it.id == s.pageId } ?: return false
+        val nb = s.tree?.sections?.firstOrNull { it.id == page.sectionId }?.notebookId ?: return false
+        if (s.canEdit(nb)) return false
+        _state.update { it.copy(notice = "You can view this notebook but not edit it.") }
+        return true
+    }
+
     override fun startEditing(boxId: String, tapX: Float, tapY: Float) {
+        if (viewOnly()) return
         // A finger tap on text with the pen bar open (finger drawing off) is a wish to type: the bar closes.
         closeInkBar()
         viewModelScope.launch { openEditing(boxId, tapX, tapY) }
@@ -1430,6 +1441,7 @@ class AppViewModel(
     }
 
     override fun createBox(x: Double, y: Double) {
+        if (viewOnly()) return
         closeInkBar()
         val pid = _state.value.pageId ?: return
         val h = handle ?: return

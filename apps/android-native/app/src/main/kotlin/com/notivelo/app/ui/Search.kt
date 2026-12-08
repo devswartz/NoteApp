@@ -140,6 +140,8 @@ fun SearchPalette(state: AppState, actions: ShellActions, phone: Boolean, modifi
                     },
                 )
             }
+            // Unified workspaces: search every workspace, or only the chips that are on.
+            com.notivelo.app.ui.tasks.WorkspaceChips(state, state.searchWorkspaces, Modifier.fillMaxWidth().hairline(p.border).padding(horizontal = 12.dp, vertical = 8.dp)) { actions.setSearchWorkspaces(it) }
             Column(
                 Modifier.heightIn(max = if (phone) 520.dp else 380.dp).verticalScroll(rememberScrollState()).padding(horizontal = 6.dp, vertical = 4.dp),
             ) {

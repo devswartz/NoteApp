@@ -48,7 +48,7 @@ fun NotesContent(state: AppState, index: TreeIndex?, actions: ShellActions, onNo
         page != null && index != null -> com.notivelo.app.ui.page.PageScreen(state, page, index, phone = true, scrollPx = scrollPx)
         section != null && index != null -> SectionScreen(index, section, state, actions, onNotYet)
         notebook != null && index != null -> NotebookScreen(index, notebook, actions, onNotYet)
-        else -> NotebooksScreen(index, state.treeLoading, actions) { com.notivelo.app.ui.workspace.SharedWithMeGroup(state, actions, true) }
+        else -> NotebooksScreen(state, index, state.treeLoading, actions) { com.notivelo.app.ui.workspace.SharedWithMeGroup(state, actions, true) }
     }
 }
 
@@ -64,19 +64,25 @@ private fun Screen(content: @Composable () -> Unit) {
 }
 
 @Composable
-private fun NotebooksScreen(index: TreeIndex?, loading: Boolean, actions: ShellActions, shared: @Composable () -> Unit) {
+private fun NotebooksScreen(state: com.notivelo.app.data.AppState, index: TreeIndex?, loading: Boolean, actions: ShellActions, shared: @Composable () -> Unit) {
     val p = pal()
     Screen {
         WText("Notes", 24f, p.text, weight = 700, lineHeight = 1.25f, tracking = -0.02f)
         Spacer(Modifier.height(22.dp))
         val notebooks = index?.notebooks.orEmpty()
-        if (notebooks.isEmpty()) {
+        if (notebooks.isEmpty() && state.workspaceTrees.isEmpty()) {
             if (!loading) WText("No notebooks yet.", 15f, p.textMuted, lineHeight = 1.5f)
         } else {
-            WText("My notebooks", 15f, p.text, weight = 700, lineHeight = 1.45f)
-            Spacer(Modifier.height(4.dp))
-            Column(Modifier.fillMaxWidth().hairline(p.border, top = true)) {
-                for (nb in notebooks) NotebookRow(nb) { actions.openPhoneNotebook(nb.id) }
+            // Unified workspaces: one group per workspace, "New notebook" at the bottom of each (the workspace is the one tapped).
+            val groups = state.workspaceTrees.ifEmpty { listOf(com.notivelo.app.data.WsTree(state.workspace ?: com.notivelo.core.Workspace("", "My notebooks", "member", ""), state.tree ?: com.notivelo.core.Tree(emptyList(), emptyList(), emptyList()))) }
+            groups.forEachIndexed { i, g ->
+                if (i > 0) Spacer(Modifier.height(22.dp))
+                WText(g.workspace.name, 15f, p.text, weight = 700, lineHeight = 1.45f)
+                Spacer(Modifier.height(4.dp))
+                Column(Modifier.fillMaxWidth().hairline(p.border, top = true)) {
+                    for (nb in com.notivelo.app.ui.sortedNotebooks(g)) NotebookRow(nb, nb.id in g.onlyMe) { actions.openPhoneNotebook(nb.id) }
+                    if (g.workspace.role != "viewer" && g.workspace.id.isNotEmpty()) NewNotebookRow { actions.pages.open(com.notivelo.app.ui.newNotebookDialog(g.workspace.id)) }
+                }
             }
         }
         shared()
@@ -84,7 +90,25 @@ private fun NotebooksScreen(index: TreeIndex?, loading: Boolean, actions: ShellA
 }
 
 @Composable
-private fun NotebookRow(nb: Notebook, onClick: () -> Unit) {
+private fun NewNotebookRow(onClick: () -> Unit) {
+    val p = pal()
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .hairline(p.border)
+            .tappable(onClick)
+            .padding(start = 12.dp, end = 7.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        LIcon(Ic.bookPlus, 18.dp, p.text2)
+        Spacer(Modifier.width(14.dp))
+        WText("New notebook", 16f, p.text2, Modifier.weight(1f))
+    }
+}
+
+@Composable
+private fun NotebookRow(nb: Notebook, onlyMe: Boolean, onClick: () -> Unit) {
     val p = pal()
     Row(
         Modifier
@@ -98,7 +122,7 @@ private fun NotebookRow(nb: Notebook, onClick: () -> Unit) {
         InitialTile(nb.name, parseHex(nb.color), 22.dp, 6.dp, 12f)
         Spacer(Modifier.width(12.dp))
         WText(nb.name, 16f, p.text, Modifier.weight(1f))
-        if (nb.visibility == "private") {
+        if (onlyMe) {
             LIcon(Ic.lock, 14.dp, p.textMuted)
             Spacer(Modifier.width(12.dp))
         }

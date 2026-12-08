@@ -171,10 +171,47 @@ fun QuickAddSheet(state: AppState, actions: ShellActions, q: QuickAddState) {
                     QuickChip(phone, if (extras.assignee == QuickExtras.ME) "Me" else who?.name ?: "Unassigned", extras.assignee != QuickExtras.ME, {
                         if (who != null) Avatar(who, 14.dp) else LIcon(Ic.userRound, 14.dp, p.text2)
                     }) { picking = "assignee" }
-                    val team = extras.teamId?.let { id -> state.teams.firstOrNull { it.id == id } }
-                    QuickChip(phone, team?.let { TaskEdit.teamLabel(it, state.teams) } ?: "Team", team != null, { LIcon(Ic.users, 14.dp, p.text2) }) { picking = "team" }
-                    val tagNames = extras.tagIds.mapNotNull { id -> state.tags.firstOrNull { it.id == id }?.name }
+                    val ws = extras.workspaceId ?: state.newTaskWorkspaceId
+                    val wsTeams = state.teamsIn(ws)
+                    val team = extras.teamId?.let { id -> wsTeams.firstOrNull { it.id == id } }
+                    QuickChip(phone, team?.let { TaskEdit.teamLabel(it, wsTeams) } ?: "Team", team != null, { LIcon(Ic.users, 14.dp, p.text2) }) { picking = "team" }
+                    val tagNames = extras.tagIds.mapNotNull { id -> state.tagsIn(ws).firstOrNull { it.id == id }?.name }
                     QuickChip(phone, if (tagNames.isEmpty()) "Tags" else tagNames.joinToString(", "), tagNames.isNotEmpty(), { LIcon(Ic.tag, 14.dp, p.text2) }) { picking = "tags" }
+                    // Unified workspaces: where the task goes (several workspaces) and who sees it.
+                    if (state.workspaces.size > 1) {
+                        Box {
+                            QuickChip(phone, state.workspaceNamed(ws)?.name ?: "Workspace", extras.workspaceId != null, { LIcon(Ic.buildingComplex, 14.dp, p.text2) }) { picking = "workspace" }
+                            com.notivelo.app.ui.tablet.Menu(picking == "workspace", { picking = null }) {
+                                for (w in state.workspaces.filter { it.role != "viewer" }) com.notivelo.app.ui.tablet.MenuRow(w.name, w.id == ws) {
+                                    // Teams and tags belong to a workspace: a change of workspace drops them.
+                                    extras = extras.copy(workspaceId = w.id, teamId = if (w.id == ws) extras.teamId else null, tagIds = if (w.id == ws) extras.tagIds else emptyList())
+                                    picking = null
+                                }
+                            }
+                        }
+                    }
+                    Box {
+                        val seen = when (extras.audience) {
+                            com.notivelo.core.TaskAudience.PRIVATE -> "Only me and assignee"
+                            com.notivelo.core.TaskAudience.TEAM -> team?.let { "Team: " + it.name } ?: "A Team"
+                            com.notivelo.core.TaskAudience.WORKSPACE -> "Everyone in " + (state.workspaceNamed(ws)?.name ?: "the workspace")
+                        }
+                        QuickChip(phone, seen, extras.audience != com.notivelo.core.TaskAudience.PRIVATE, { LIcon(if (extras.audience == com.notivelo.core.TaskAudience.PRIVATE) Ic.lock else Ic.eye, 14.dp, p.text2) }) { picking = "audience" }
+                        com.notivelo.app.ui.tablet.Menu(picking == "audience", { picking = null }) {
+                            com.notivelo.app.ui.tablet.MenuRow("Only me and the assignee", extras.audience == com.notivelo.core.TaskAudience.PRIVATE) {
+                                extras = extras.copy(audience = com.notivelo.core.TaskAudience.PRIVATE)
+                                picking = null
+                            }
+                            com.notivelo.app.ui.tablet.MenuRow("A Team…", extras.audience == com.notivelo.core.TaskAudience.TEAM) {
+                                extras = extras.copy(audience = com.notivelo.core.TaskAudience.TEAM)
+                                picking = if (extras.teamId == null) "team" else null
+                            }
+                            com.notivelo.app.ui.tablet.MenuRow("Everyone in " + (state.workspaceNamed(ws)?.name ?: "the workspace"), extras.audience == com.notivelo.core.TaskAudience.WORKSPACE) {
+                                extras = extras.copy(audience = com.notivelo.core.TaskAudience.WORKSPACE)
+                                picking = null
+                            }
+                        }
+                    }
                 }
                 Box(Modifier.padding(top = 12.dp).fillMaxWidth().height(1.dp).background(p.border))
                 Row(Modifier.padding(top = 12.dp).fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -206,9 +243,9 @@ fun QuickAddSheet(state: AppState, actions: ShellActions, q: QuickAddState) {
         "assignee" -> AssigneePicker(state, if (extras.assignee == QuickExtras.ME) state.user?.id else extras.assignee, { id ->
             extras = extras.copy(assignee = if (id != null && id == state.user?.id) QuickExtras.ME else id)
             close()
-        }, close)
-        "team" -> TeamPicker(state.teams, extras.teamId, { id -> extras = extras.copy(teamId = id); close() }, close)
-        "tags" -> TagPicker(state, extras.tagIds, { ids -> extras = extras.copy(tagIds = ids) }, close)
+        }, close, extras.workspaceId ?: state.newTaskWorkspaceId)
+        "team" -> TeamPicker(state.teamsIn(extras.workspaceId ?: state.newTaskWorkspaceId), extras.teamId, { id -> extras = extras.copy(teamId = id); close() }, close)
+        "tags" -> TagPicker(state, extras.tagIds, { ids -> extras = extras.copy(tagIds = ids) }, close, null, extras.workspaceId ?: state.newTaskWorkspaceId)
     }
 }
 

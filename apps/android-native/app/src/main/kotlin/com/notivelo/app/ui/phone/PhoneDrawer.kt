@@ -49,7 +49,7 @@ import com.notivelo.app.ui.hairline
 import com.notivelo.app.ui.rightRule
 import com.notivelo.app.ui.tappable
 
-/** The phone's sidebar (LOOK.md 3.2): workspace switcher, notebook picker, sections tree, the user row. */
+/** The phone's sidebar (LOOK.md 3.2): notebook picker (every workspace's notebooks, grouped), sections tree, the user row. */
 @Composable
 fun PhoneDrawer(
     state: AppState,
@@ -72,14 +72,14 @@ fun PhoneDrawer(
             .rightRule(p.border),
     ) {
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).statusBarsPadding()) {
-            WorkspaceSwitcher(state, actions, onClose)
-            Spacer(Modifier.height(8.5.dp))
+            // Unified workspaces: no workspace switcher; the notebook dropdown groups every workspace's notebooks.
+            Spacer(Modifier.height(10.dp))
             if (state.tab == com.notivelo.app.data.Tab.Tasks) {
                 com.notivelo.app.ui.tasks.TasksPanel(state, actions, onNotYet, onPicked = onClose)
             } else if (state.tab == com.notivelo.app.data.Tab.Calendar) {
                 com.notivelo.app.ui.calendar.CalendarPanel(state, actions, onPicked = onClose) { com.notivelo.app.ui.calendar.CalendarPhoneFilters(state, actions) }
             } else if (notebook == null || index == null) {
-                NoNotebooks { actions.pages.open(com.notivelo.app.ui.pages.TreeDialog.Create(com.notivelo.app.ui.pages.NodeKind.Notebook, null, null)) }
+                NoNotebooks { actions.pages.open(com.notivelo.app.ui.newNotebookDialog(state.defaultWorkspaceId ?: state.workspaceId)) }
             } else {
                 NotebookHead(state, index, notebook, actions, onNotYet)
                 Spacer(Modifier.height(5.dp))
@@ -126,61 +126,6 @@ private fun MenuRow(label: String, selected: Boolean = false, danger: Boolean = 
 }
 
 @Composable
-private fun WorkspaceSwitcher(state: AppState, actions: ShellActions, onClose: () -> Unit) {
-    val p = pal()
-    var open by remember { mutableStateOf(false) }
-    Box(Modifier.padding(start = 16.dp, top = 10.dp)) {
-        Row(
-            Modifier.height(36.dp).tappable { open = true },
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            val name = state.workspace?.name ?: "Workspace"
-            WorkspaceLogo(name, 24.dp, 7.dp, 13f)
-            WText(name, 15f, p.text, weight = 600)
-            LIcon(Ic.chevronDown, 16.dp, p.textMuted)
-        }
-        MenuSurface(open, { open = false }) {
-            for (w in state.workspaces) MenuRow(w.name, selected = w.id == state.workspaceId) {
-                open = false
-                actions.selectWorkspace(w.id)
-            }
-            Box(Modifier.padding(vertical = 4.dp).fillMaxWidth().height(1.dp).background(p.border))
-            MenuRow("Members", icon = Ic.usersRound) {
-                open = false
-                onClose()
-                actions.openMembers()
-            }
-            MenuRow("Join with invite link", icon = Ic.link2) {
-                open = false
-                onClose()
-                actions.extras.openJoin(null)
-            }
-            MenuRow("New workspace", icon = Ic.plus) {
-                open = false
-                onClose()
-                actions.account.newWorkspaceDialog(true)
-            }
-            MenuRow("Workspace settings", icon = Ic.settings) {
-                open = false
-                onClose()
-                actions.account.openWorkspaceSettings(com.notivelo.app.data.SettingsSection.General)
-            }
-            MenuRow("Activity", icon = Ic.activity) {
-                open = false
-                onClose()
-                actions.account.openWorkspaceSettings(com.notivelo.app.data.SettingsSection.Activity)
-            }
-            MenuRow("Trash", icon = Ic.trash) {
-                open = false
-                onClose()
-                actions.account.openWorkspaceSettings(com.notivelo.app.data.SettingsSection.Trash)
-            }
-        }
-    }
-}
-
-@Composable
 private fun NotebookHead(state: AppState, index: TreeIndex?, notebook: com.notivelo.core.Notebook, actions: ShellActions, onNotYet: (String) -> Unit) {
     val p = pal()
     var open by remember { mutableStateOf(false) }
@@ -196,16 +141,19 @@ private fun NotebookHead(state: AppState, index: TreeIndex?, notebook: com.notiv
                 InitialTile(notebook.name, parseHex(notebook.color), 22.dp, 6.dp, 12f)
                 Spacer(Modifier.width(8.dp))
                 WText(notebook.name, 15f, p.text, Modifier.weight(1f), weight = 650)
-                if (notebook.visibility == "private") {
+                if (state.onlyMe(notebook.id)) {
                     LIcon(Ic.lock, 12.dp, p.textMuted)
                     Spacer(Modifier.width(6.dp))
                 }
                 LIcon(Ic.chevronDown, 14.dp, p.textMuted)
             }
             MenuSurface(open, { open = false }) {
-                for (nb in index?.notebooks.orEmpty()) MenuRow(nb.name, selected = nb.id == notebook.id) {
+                com.notivelo.app.ui.NotebookGroupsMenu(state, notebook.id, { id ->
                     open = false
-                    actions.selectNotebook(nb.id)
+                    actions.selectNotebook(id)
+                }) { ws ->
+                    open = false
+                    actions.pages.open(com.notivelo.app.ui.newNotebookDialog(ws))
                 }
             }
         }
@@ -279,6 +227,12 @@ private fun UserRow(state: AppState, actions: ShellActions, onClose: () -> Unit)
                 open = false
                 onClose()
                 actions.openSettings()
+            }
+            MenuRow("Workspaces") {
+                open = false
+                onClose()
+                actions.openSettings()
+                actions.openSettingsSection(com.notivelo.app.data.SettingsSection.Workspaces)
             }
             MenuRow("Send feedback") {
                 open = false

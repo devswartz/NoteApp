@@ -157,7 +157,6 @@ private fun Rail(
             FootIcon(if (sidebarOpen) Ic.panelLeftClose else Ic.panelLeftOpen) { onSidebarChange(!sidebarOpen) }
             FootIcon(Ic.search) { actions.openSearch() }
             com.notivelo.app.ui.notifications.BellButton(40, Ic.bell)
-            WorkspaceButton(state, actions)
             AccountButton(state, actions)
         }
     }
@@ -202,47 +201,6 @@ private fun FootIcon(icon: Int, onClick: () -> Unit) {
 }
 
 @Composable
-private fun WorkspaceButton(state: AppState, actions: ShellActions) {
-    var open by remember { mutableStateOf(false) }
-    Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-        Box(Modifier.tappable { open = true }) {
-            WorkspaceLogo(state.workspace?.name ?: "W", 28.dp, 8.dp, 14f)
-        }
-        Menu(open, { open = false }) {
-            for (w in state.workspaces) MenuRow(w.name, w.id == state.workspaceId) {
-                open = false
-                actions.selectWorkspace(w.id)
-            }
-            Box(Modifier.padding(vertical = 4.dp).fillMaxWidth().height(1.dp).background(pal().border))
-            MenuRow("Members", false, icon = Ic.usersRound) {
-                open = false
-                actions.openMembers()
-            }
-            MenuRow("Join with invite link", false, icon = Ic.link2) {
-                open = false
-                actions.extras.openJoin(null)
-            }
-            MenuRow("New workspace", false, icon = Ic.plus) {
-                open = false
-                actions.account.newWorkspaceDialog(true)
-            }
-            MenuRow("Workspace settings", false, icon = Ic.settings) {
-                open = false
-                actions.account.openWorkspaceSettings(com.notivelo.app.data.SettingsSection.General)
-            }
-            MenuRow("Activity", false, icon = Ic.activity) {
-                open = false
-                actions.account.openWorkspaceSettings(com.notivelo.app.data.SettingsSection.Activity)
-            }
-            MenuRow("Trash", false, icon = Ic.trash) {
-                open = false
-                actions.account.openWorkspaceSettings(com.notivelo.app.data.SettingsSection.Trash)
-            }
-        }
-    }
-}
-
-@Composable
 private fun AccountButton(state: AppState, actions: ShellActions) {
     val p = pal()
     var open by remember { mutableStateOf(false) }
@@ -258,6 +216,11 @@ private fun AccountButton(state: AppState, actions: ShellActions) {
             AccountItem(Ic.settings, "Settings") {
                 open = false
                 actions.openSettings()
+            }
+            AccountItem(Ic.buildingComplex, "Workspaces") {
+                open = false
+                actions.openSettings()
+                actions.openSettingsSection(com.notivelo.app.data.SettingsSection.Workspaces)
             }
             AccountItem(Ic.messageSquare, "Send feedback") {
                 open = false

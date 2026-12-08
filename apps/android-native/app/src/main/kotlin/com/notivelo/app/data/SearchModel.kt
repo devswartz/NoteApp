@@ -51,7 +51,13 @@ object SearchView {
         val out = mutableListOf<SearchGroup>()
         val r = s.results
         if (r != null) {
-            val pages = r.pages.map { SearchRow(SearchKind.Page, it.pageId, it.title.ifEmpty { "Untitled" }, path = it.path, snippet = it.snippet, icon = it.icon) }
+            // Several workspaces: the hit's workspace leads its path (unified workspaces).
+            val many = state.workspaces.size > 1
+            fun where(pageId: String, path: String): String {
+                val ws = if (many) state.workspaceNamed(s.pageWorkspace[pageId] ?: state.workspaceOfPage(pageId))?.name else null
+                return if (ws.isNullOrEmpty()) path else if (path.isEmpty()) ws else "$ws › $path"
+            }
+            val pages = r.pages.map { SearchRow(SearchKind.Page, it.pageId, it.title.ifEmpty { "Untitled" }, path = where(it.pageId, it.path), snippet = it.snippet, icon = it.icon) }
             if (pages.isNotEmpty()) out += SearchGroup("Pages", pages)
             // Open tasks first, as the web; the core's order kept within each.
             val tasks = r.tasks.sortedBy { it.task.done }.take(MAX_TASKS).map {

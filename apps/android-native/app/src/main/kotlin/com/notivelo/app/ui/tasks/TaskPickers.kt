@@ -93,15 +93,18 @@ fun PickerRow(label: String, selected: Boolean, onClick: () -> Unit, muted: Bool
 }
 
 @Composable
-fun AssigneePicker(state: AppState, current: String?, onPick: (String?) -> Unit, onDismiss: () -> Unit) {
-    val people: List<User> = remember(state.members, state.user) {
-        val list = state.members.map { it.asUser() }
+fun AssigneePicker(state: AppState, current: String?, onPick: (String?) -> Unit, onDismiss: () -> Unit, workspaceId: String? = null) {
+    // A task's people are its workspace's (unified workspaces: [AppState.members] is every workspace's).
+    val members = state.membersIn(workspaceId)
+    val teams = state.teamsIn(workspaceId)
+    val people: List<User> = remember(members, state.user) {
+        val list = members.map { it.asUser() }
         val me = state.user
         if (me != null && list.none { it.id == me.id }) listOf(me) + list else list
     }
     PickerDialog("Assignee", onDismiss) {
         val byId = people.associateBy { it.id }
-        val groups = remember(state.teams, people) { AssigneeGroups.group(state.teams, people.map { PersonRef(it.id, it.name) }) }
+        val groups = remember(teams, people) { AssigneeGroups.group(teams, people.map { PersonRef(it.id, it.name) }) }
         for (g in groups) {
             if (g.name.isNotEmpty()) {
                 WText(g.name, 11.5f, pal().textMuted, Modifier.padding(start = (16 + 12 * g.depth).dp, end = 16.dp, top = 8.dp, bottom = 2.dp), weight = 600, lineHeight = 1.3f)
@@ -135,11 +138,12 @@ fun TeamPicker(teams: List<TaskTeam>, current: String?, onPick: (String?) -> Uni
 }
 
 @Composable
-fun TagPicker(state: AppState, current: List<String>, onChange: (List<String>) -> Unit, onDismiss: () -> Unit, onCreate: ((String) -> Unit)? = null) {
+fun TagPicker(state: AppState, current: List<String>, onChange: (List<String>) -> Unit, onDismiss: () -> Unit, onCreate: ((String) -> Unit)? = null, workspaceId: String? = null) {
     val p = pal()
+    val tags = state.tagsIn(workspaceId)
     PickerDialog("Tags", onDismiss) {
-        if (state.tags.isEmpty()) WText("No tags in this workspace yet.", 14f, p.textMuted, Modifier.padding(horizontal = 16.dp, vertical = 12.dp), lineHeight = 1.4f)
-        for (t in state.tags) {
+        if (tags.isEmpty()) WText("No tags in this workspace yet.", 14f, p.textMuted, Modifier.padding(horizontal = 16.dp, vertical = 12.dp), lineHeight = 1.4f)
+        for (t in tags) {
             val on = t.id in current
             PickerRow(t.name, on, { onChange(if (on) current - t.id else current + t.id) }) {
                 Box(Modifier.size(9.dp).background(parseHex(t.color), CircleShape))
