@@ -550,7 +550,10 @@ struct SectionScreen: View {
         VStack(spacing: 8) {
             Icon("file-text", 28, p.textMuted.color)
             Text(section?.name ?? "Section").font(.web(22, 700)).foregroundStyle(p.text.color)
-            Text("This section has no pages yet.").font(.web(14)).foregroundStyle(p.textMuted.color)
+            // Web v1.5.27 EmptySection: say where the pages are when only its subsections have some.
+            let subPages = section.flatMap { s in session.shownTree.map { TreeIndex($0).subtreeHasPages(s) } } ?? false
+            Text(subPages ? "This section has no pages of its own. Its subsections’ pages are listed with it." : "This section has no pages yet.")
+                .font(.web(14)).foregroundStyle(p.textMuted.color).multilineTextAlignment(.center)
             Button { shell.newPage(in: sectionId, session) } label: {
                 HStack(spacing: 6) {
                     Icon("file-plus", 15, .white)

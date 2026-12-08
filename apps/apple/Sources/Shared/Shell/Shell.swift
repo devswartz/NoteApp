@@ -154,6 +154,11 @@ final class Shell {
     var outlineHidden = UserDefaults.standard.bool(forKey: "outlineHidden") {
         didSet { UserDefaults.standard.set(outlineHidden, forKey: "outlineHidden") }
     }
+    /// Subsection headers folded away in a section's page list ("subpages:<section>:<subsection>", as the web's
+    /// sidebar state keys them), kept on this device.
+    var collapsedSubPages = Set(UserDefaults.standard.stringArray(forKey: "collapsedSubPages") ?? []) {
+        didSet { UserDefaults.standard.set(Array(collapsedSubPages), forKey: "collapsedSubPages") }
+    }
     /// The page canvas's zoom (View ▸ Zoom In / Out / Actual Size on the Mac).
     var zoom = 1.0
     /// F6 region cycling (`F6Regions.swift`): the region asked to take keyboard focus (the token changes on every ask) and the

@@ -22,6 +22,15 @@ class ShellUi(private val prefs: ShellPrefs? = null) {
         prefs?.ribbonCollapsed = collapsed
     }
 
+    /** Subsection headers folded away in a section's page list ("subpages:<section>:<subsection>", as the web keys them); kept on this device. */
+    var collapsedSubPages by mutableStateOf(prefs?.collapsedSubPages ?: emptySet())
+        private set
+
+    fun toggleSubPages(key: String) {
+        collapsedSubPages = if (key in collapsedSubPages) collapsedSubPages - key else collapsedSubPages + key
+        prefs?.collapsedSubPages = collapsedSubPages
+    }
+
     /** The optional app lock (palette: Lock app, Turn on / off app lock). */
     val appLock = AppLockState(prefs)
 
@@ -56,6 +65,10 @@ class ShellPrefs(private val context: android.content.Context) {
     var ribbonCollapsed: Boolean
         get() = try { prefs?.getBoolean("ribbonCollapsed", false) ?: false } catch (e: Throwable) { false }
         set(v) { try { prefs?.edit()?.putBoolean("ribbonCollapsed", v)?.apply() } catch (e: Throwable) { } }
+
+    var collapsedSubPages: Set<String>
+        get() = try { prefs?.getStringSet("collapsedSubPages", null)?.toSet() ?: emptySet() } catch (e: Throwable) { emptySet() }
+        set(v) { try { prefs?.edit()?.putStringSet("collapsedSubPages", v.toSet())?.apply() } catch (e: Throwable) { } }
 
     var appLock: Boolean
         get() = try { prefs?.getBoolean("appLock", false) ?: false } catch (e: Throwable) { false }
