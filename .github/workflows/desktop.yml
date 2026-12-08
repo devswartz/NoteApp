@@ -14,6 +14,10 @@
 # Notivelo-Setup-<version>-x64.exe / -arm64.exe, minisign-signed with the same TAURI_SIGNING_* key, uploaded to the
 # same release and listed in latest.json as windows-native-x86_64 / windows-native-aarch64 (docs/audit/windows-direct-download.md).
 #
+# Also builds the Microsoft Store MSIX of the same source (job windows-store, version X.Y.Z.0) and prepares a NEW Store submission
+# with it (job microsoft-store -> microsoft-store.yml), NOT submitted: Devon presses Submit in Partner Center
+# (docs/store/windows-store-updates.md). Tag runs always; manual runs with store=true.
+#
 # Dry run (builds, signs and writes latest.json as workflow artifacts, uploads nothing to any release):
 #   gh workflow run desktop.yml --ref <branch> -f native_only=true -f version=1.99.999
 name: Desktop
@@ -39,6 +43,10 @@ on:
         description: 'Ref with the native Windows source (apps/windows), overriding the default choice'
         type: string
         default: ''
+      store:
+        description: 'Also build the Microsoft Store MSIX (version <version>.0) and prepare an UNSUBMITTED Store submission (tag runs always do)'
+        type: boolean
+        default: false
 
 permissions:
   contents: write # create the draft release and upload assets
@@ -378,6 +386,142 @@ jobs:
             out/Notivelo-Setup-*.exe
             out/Notivelo-Setup-*.exe.sig
             out/native-source.txt
+
+  # The Microsoft Store package of the same native source (docs/store/windows-store-updates.md): the windows-store job of
+  # rewrite/native's windows.yml, i.e. -p:NvStoreBuild=true (the Partner Center identity, unsigned: the Store signs it),
+  # x64 + arm64. Version: the release's X.Y.Z as X.Y.Z.0 (the Store wants the last part 0 and every submission higher than
+  # the one before; ms-store.py checks that against the published packages before it creates anything).
+  # Runs on release tags (not pre-release tags such as v1.2.3-beta.1), or by hand with store=true.
+  windows-store:
+    name: Windows Store package (x64 + arm64)
+    if: ${{ (startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')) || inputs.store }}
+    runs-on: windows-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      RUST_TOOLCHAIN: '1.99.1' # as windows.yml / windows-core.yml
+      UNIFFI_BINDGEN_CS_TAG: 'v0.12.0+v0.32.0'
+      CARGO_TERM_COLOR: always
+    outputs:
+      version: ${{ steps.src.outputs.version }}
+      store_version: ${{ steps.src.outputs.store_version }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: run-commit
+          sparse-checkout: apps/windows/installer
+
+      # The same source choice as windows-native above.
+      - name: Pick the native source and the Store version
+        id: src
+        env:
+          INPUT_REF: ${{ inputs.native_ref }}
+          VAR_REF: ${{ vars.NATIVE_WINDOWS_REF }}
+        run: |
+          if [ -z "$INPUT_REF" ] && [ -f run-commit/apps/windows/installer/Notivelo.iss ]; then ref="$GITHUB_SHA"
+          else ref="${INPUT_REF:-${VAR_REF:-rewrite/native}}"; fi
+          rm -rf run-commit
+          ver="${NATIVE_VERSION#v}"
+          [[ "$ver" =~ ^[1-9][0-9]{0,4}\.[0-9]{1,5}\.[0-9]{1,5}$ ]] || { echo "::error::Store version needs X.Y.Z with X >= 1, got '$NATIVE_VERSION'"; exit 1; }
+          { echo "ref=$ref"; echo "version=$ver"; echo "store_version=$ver.0"; } >> "$GITHUB_OUTPUT"
+          echo "native source ref: $ref, Store package version $ver.0"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.src.outputs.ref }}
+
+      - name: Record the source commit
+        env:
+          REF: ${{ steps.src.outputs.ref }}
+          VER: ${{ steps.src.outputs.store_version }}
+        run: |
+          mkdir -p store
+          echo "Store package: $REF @ $(git rev-parse HEAD), version $VER" | tee store/store-source.txt >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: x86_64-pc-windows-msvc, aarch64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows
+
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 8.0.x
+
+      - name: Cache uniffi-bindgen-cs
+        id: bindgen-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/uniffi-bindgen-cs.exe
+          key: uniffi-bindgen-cs-${{ env.UNIFFI_BINDGEN_CS_TAG }}-${{ env.RUST_TOOLCHAIN }}
+      - name: Install uniffi-bindgen-cs
+        if: steps.bindgen-cache.outputs.cache-hit != 'true'
+        run: cargo install uniffi-bindgen-cs --locked --git https://github.com/NordSecurity/uniffi-bindgen-cs --tag "$UNIFFI_BINDGEN_CS_TAG"
+
+      - name: Build nv_core.dll (x64, arm64) and the C# bindings
+        run: bash crates/nv-core/build-windows.sh
+
+      - name: Package for the Store (x64, arm64)
+        env:
+          STORE_VERSION: ${{ steps.src.outputs.store_version }}
+        run: |
+          dotnet restore apps/windows/Notivelo.Windows.sln
+          for arch in x64 ARM64; do
+            lower=$(echo "$arch" | tr 'A-Z' 'a-z')
+            dotnet build apps/windows/Notivelo.Windows/Notivelo.Windows.csproj -c Release -p:Platform=$arch \
+              -p:NvStoreBuild=true -p:NvPackageVersion="$STORE_VERSION" \
+              -p:GenerateAppxPackageOnBuild=true -p:AppxPackageSigningEnabled=false -p:UapAppxPackageBuildMode=StoreUpload \
+              -p:AppxPackageDir="$GITHUB_WORKSPACE/store/$lower/"
+          done
+
+      - name: Check the Store identity in the packages
+        shell: pwsh
+        env:
+          STORE_VERSION: ${{ steps.src.outputs.store_version }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $packages = Get-ChildItem store -Recurse -Filter *.msix
+          if ($packages.Count -ne 2) { throw "expected 2 .msix (x64, arm64), found $($packages.Count)" }
+          foreach ($m in $packages) {
+            $zip = [System.IO.Compression.ZipFile]::OpenRead($m.FullName)
+            try { $xml = [xml](New-Object System.IO.StreamReader(($zip.Entries | Where-Object FullName -eq 'AppxManifest.xml').Open())).ReadToEnd() } finally { $zip.Dispose() }
+            $id = $xml.Package.Identity
+            "$($m.Name): $($id.Name) / $($id.Publisher) / $($id.Version) / $($id.ProcessorArchitecture)"
+            if ($id.Name -ne 'DevonSwartzentruber.Notivelo') { throw 'wrong identity name' }
+            if ($id.Publisher -ne 'CN=47C1457D-FBF6-4F10-92B4-7A37AB47374C') { throw 'wrong publisher' }
+            if ($id.Version -ne $env:STORE_VERSION) { throw 'wrong version' }
+          }
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: desktop-windows-store-msix
+          if-no-files-found: error
+          retention-days: 30
+          path: |
+            store/**/*.msix
+            store/store-source.txt
+
+  # A NEW Microsoft Store submission (a clone of the last published one) with these packages instead of the old ones and
+  # "What's new" from CHANGELOG.md. NOT submitted: Devon presses Submit in Partner Center (docs/store/windows-store-updates.md).
+  # If an unsubmitted draft is still there (an earlier release nobody submitted), it is updated instead.
+  microsoft-store:
+    name: Microsoft Store draft
+    needs: windows-store
+    uses: ./.github/workflows/microsoft-store.yml
+    with:
+      artifact: desktop-windows-store-msix
+      notes_version: v${{ needs.windows-store.outputs.version }}
+      reuse_pending: true
+      commit: false
+    secrets: inherit
+    permissions:
+      contents: read
+      actions: read
 
   # Collects all bundles into one draft release and writes the updater manifest (latest.json) when the bundles are
   # signed. A manual run without "release" only keeps latest.json as a workflow artifact (dry run: nothing uploaded).
