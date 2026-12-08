@@ -121,23 +121,34 @@ async function pickPage(editor: Editor, range: Range, item: PageItem, currentPag
     editor.chain().focus().deleteRange(range).insertPageLink(item.page.id).run();
     return;
   }
-  // Create a sibling page with that title, then link to it.
-  const sectionId = useStore.getState().tree.pages.find((p) => p.id === currentPageId)?.sectionId;
-  if (!sectionId) return;
   editor.chain().focus().deleteRange(range).run();
   const at = editor.state.selection.from;
+  const id = await createLinkedPage(item.title, currentPageId);
+  if (id && !editor.isDestroyed) editor.chain().focus().setTextSelection(Math.min(at, editor.state.doc.content.size)).insertPageLink(id).run();
+}
+
+/** The page an editor's [[links]] belong to (where "Create" puts new pages, and excluded from suggestions). */
+export function pageIdOfEditor(editor: Editor): string {
+  return (editor.extensionManager.extensions.find((e) => e.name === 'pageLink')?.options as PageLinkOptions | undefined)?.pageId ?? '';
+}
+
+/** Create a page titled `title` next to `currentPageId` (same section) for a link to it. Its id, or null (failed: says so). */
+export async function createLinkedPage(title: string, currentPageId: string): Promise<string | null> {
+  const sectionId = useStore.getState().tree.pages.find((p) => p.id === currentPageId)?.sectionId;
+  if (!sectionId) return null;
   try {
-    const { id } = await post<{ id: string }>(`/sections/${sectionId}/pages`, { title: item.title, kind: 'canvas' });
+    const { id } = await post<{ id: string }>(`/sections/${sectionId}/pages`, { title, kind: 'canvas' });
     const now = new Date().toISOString();
     // Show it right away; the tree event refreshes the real row.
     useStore.setState((s) =>
       s.tree.pages.some((p) => p.id === id)
         ? s
-        : { tree: { ...s.tree, pages: [...s.tree.pages, { id, sectionId, title: item.title, icon: null, kind: 'canvas', position: Infinity, updatedAt: now, updatedBy: null }] } },
+        : { tree: { ...s.tree, pages: [...s.tree.pages, { id, sectionId, title, icon: null, kind: 'canvas', position: Infinity, updatedAt: now, updatedBy: null }] } },
     );
-    if (!editor.isDestroyed) editor.chain().focus().setTextSelection(Math.min(at, editor.state.doc.content.size)).insertPageLink(id).run();
+    return id;
   } catch (e) {
     errorToast(e);
+    return null;
   }
 }
 
