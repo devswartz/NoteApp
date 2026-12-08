@@ -198,6 +198,9 @@ impl Editor {
                     .unwrap_or_default();
                 true
             }
+            // Backspace with the caret at the start of a focused task title (the apps' title
+            // fields know where their caret is): a nested task goes one level out.
+            "titleBackspaceAtStart" => self.title_backspace_at_start(),
             "focusTitle" => {
                 self.focus_title(s(a, "id"));
                 true

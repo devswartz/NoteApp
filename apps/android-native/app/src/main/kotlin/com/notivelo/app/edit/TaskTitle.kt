@@ -18,6 +18,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isShiftPressed
 import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onPreviewKeyEvent
 import androidx.compose.ui.input.key.type
@@ -61,7 +62,8 @@ object TaskLines {
 
 /**
  * The title field over a task line: typing replaces the title in the engine (`replaceRange` in the title), Enter and
- * Backspace on an empty title go to the engine (a new task line below / back to a plain line), as the web.
+ * Backspace on an empty title go to the engine (a new task line below / back to a plain line), as the web. Tab and
+ * Shift+Tab nest the line; Backspace at the start of the title takes a nested task one level out.
  */
 @Composable
 fun TaskTitleField(req: TaskTitleRequest, body: Float, color: Color, accent: Color, onTitle: (String) -> Unit, onKey: (String) -> Unit) {
@@ -90,6 +92,10 @@ fun TaskTitleField(req: TaskTitleRequest, body: Float, color: Color, accent: Col
                 when {
                     e.key == Key.Enter || e.key == Key.NumPadEnter -> { onKey("Enter"); true }
                     e.key == Key.Backspace && value.text.isEmpty() -> { onKey("Backspace"); true }
+                    // Backspace at the start of a named title: a nested task goes one level out (never deleted).
+                    e.key == Key.Backspace && value.selection.collapsed && value.selection.start == 0 -> { onKey("BackspaceAtStart"); true }
+                    // Tab / Shift+Tab (a hardware keyboard): one level in under the line above, or out.
+                    e.key == Key.Tab -> { onKey(if (e.isShiftPressed) "Shift+Tab" else "Tab"); true }
                     e.key == Key.Escape -> { onKey("Escape"); true }
                     else -> false
                 }
