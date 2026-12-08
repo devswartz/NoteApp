@@ -54,32 +54,56 @@ final class PageHistory {
     }
 }
 
+
+/// What a tap with the lasso offers (the platform shows it as a menu at the tap).
+enum InkMenu {
+    /// A tap on the selection: Style (colours and widths of the highlighter's or the pen's palette), Duplicate, Cut, Copy,
+    /// Paste, Delete.
+    case selection(highlighter: Bool, canPaste: Bool)
+    /// A tap on blank canvas with something to paste: ink (ours) and/or a picture from the system clipboard.
+    case blank(ink: Bool, image: Bool)
+}
+
+/// A choice from an `InkMenu`.
+enum InkMenuAction {
+    case color(UInt32), width(Float), duplicate, cut, copy, paste, pasteImage, delete, bringToFront, sendToBack
+}
+
 /// What a platform draws for an `InkSession`. All coordinates are page points from the page origin.
 protocol InkSessionView: AnyObject {
     /// The page's readable strokes in drawing order (after a read of the page's ink).
     func inkStrokes(_ list: [InkStrokeInfo])
     /// The stroke being drawn (nil clears).
     func inkLive(_ path: CGPath?, color: UInt32)
-    /// The eraser's disc or the lasso's loop (nil clears).
+    /// The eraser's disc or the lasso's loop while it is drawn (nil clears).
     func inkGuide(_ path: CGPath?)
-    /// The frame round the strokes the lasso holds (nil: none) and where its resize and rotate handles go (page points).
-    func inkSelection(_ rect: CGRect?, handles: [CGPoint])
+    /// The selection's outline (the lasso's loop as drawn, or a frame round a tapped stroke; nil: none), drawn dashed and
+    /// tinted, and where its resize and rotate handles go (page points).
+    func inkSelection(_ outline: CGPath?, handles: [CGPoint])
     /// Strokes the whole-stroke eraser would take, drawn faint (empty: all normal).
     func inkDim(_ ids: Set<String>)
-    /// While the selection is dragged, resized or turned: the strokes, the frame and its handles follow `t` (page points); the identity puts them back.
+    /// While the selection is dragged, resized or turned: the strokes, the outline and its handles follow `t` (page points);
+    /// the identity puts them back.
     func inkTransform(_ ids: Set<String>, _ t: CGAffineTransform)
+    /// The partial eraser while it moves: `hidden` strokes are not drawn and `pieces` (what is left of them; colours not yet
+    /// adjusted for the theme) are drawn in their place. Both empty: back to normal.
+    func inkErasePreview(hidden: Set<String>, pieces: [InkDrawItem])
+    /// Draw and hold turned the stroke into a shape (a haptic tick where there is one).
+    func inkShapeSnapped()
+    /// A tap with the lasso: show `menu` at page point `p`; the choice comes back through `InkSession.perform`.
+    func inkMenu(_ menu: InkMenu, at p: CGPoint)
 }
 
-/// A page's ink drawing, the part that doesn't depend on UIKit or AppKit: the pen, highlighter, both erasers and the lasso
-/// with move and delete as core calls (`InkStrokeBuilder`, `addInkStroke`, `eraseInk`, `inkHitLasso`, `inkHitPoint`,
-/// `moveInkStrokes`, `deleteInkStrokes`), one call at the end of each gesture; undo and redo. The iPad's `InkController` (the
-/// Pencil, and a finger when finger drawing is on) and the Mac's `MacInkController` (the mouse and trackpad) feed it points
-/// and draw what it reports through `InkSessionView`.
+/// A page's ink drawing, the part that doesn't depend on UIKit or AppKit: the pen (with smoothing and draw-and-hold shapes),
+/// the highlighter, the eraser (whole strokes, or partial previewed live) and the lasso (its loop stays as the selection's
+/// outline and handle; a tap on it opens its menu, a tap on blank canvas offers Paste), as core calls, one write at the end
+/// of each gesture; undo and redo. The iPad's `InkController` (the Pencil, and a finger when finger drawing is on) and the
+/// Mac's `MacInkController` (the mouse and trackpad) feed it points and draw what it reports through `InkSessionView`.
 final class InkSession {
     private enum Gesture {
         case stroke(builder: InkStrokeBuilder, color: UInt32)
-        case erase(track: [Float], hits: Set<String>, partial: Bool)
-        case lasso(polygon: [CGPoint])
+        case erase(track: [Float], hits: Set<String>, partial: Bool, radius: Float)
+        case lasso(polygon: [CGPoint], hadSelection: Bool)
         case move(start: CGPoint, dx: CGFloat, dy: CGFloat)
         /// A resize or rotate handle of the selection frame is dragged; `matrix` is core's `inkDragMatrix` (a b c d e f).
         case transform(handle: UInt8, start: CGPoint, frame: InkRect, matrix: [Float])
@@ -89,26 +113,54 @@ final class InkSession {
     var zoom: () -> CGFloat = { 1 }
     /// How near (screen points) a touch must be to grab a handle.
     private static let handleReach: Float = 18
+    /// A press on the selection that moves less than this (screen points) is a tap: it opens the menu.
+    private static let tapSlop: CGFloat = 4
+    /// Draw and hold: how long the pen rests, and how far (screen points) it may wander while resting.
+    private static let holdDelay: TimeInterval = 0.5
+    private static let holdSlop: CGFloat = 3
 
     weak var view: InkSessionView?
     weak var host: PageEditHost? {
-        didSet { if host !== oldValue { PageHistory.shared.host = host } }
+        didSet {
+            if host !== oldValue {
+                PageHistory.shared.host = host
+                model = nil
+            }
+        }
     }
     var notify: ((String) -> Void)?
+    /// Paste a picture from the system clipboard at a page point (the canvas makes a box there and uploads it).
+    var pasteImage: ((CGPoint) -> Void)?
     /// Phones show ink read-only.
     var drawingAllowed = true
     private let tool = InkTool.shared
     private var strokes: [String: InkStrokeInfo] = [:]
     private var order: [String] = []
     private var selected: Set<String> = []
+    /// The selection's outline in page points (the lasso's loop as drawn, moved and turned with the strokes).
+    private var outline: CGPath?
     private var gesture: Gesture?
     private var generation = 0
     private var completions: [() -> Void] = []
+    /// Where the last menu was opened (paste goes there).
+    private var menuPoint = CGPoint.zero
+    /// Draw and hold.
+    private var holdTimer: Timer?
+    private var holdAnchor: CGPoint?
+    /// The page's ink model (thread safe; it follows the page), for the partial eraser's live preview.
+    private var model: InkPageModel?
+    private var modelLoading = false
+    private var previewBusy = false
+    private var previewAgain = false
+    private static let previewQueue = DispatchQueue(label: "ink.erase-preview", qos: .userInteractive)
 
     /// Whether the page takes ink now (a phone, or a page that isn't saved, doesn't).
     var canDraw: Bool { drawingAllowed && (host?.savesBoxes ?? false) }
     /// A gesture is under way.
     var busy: Bool { gesture != nil }
+
+    /// Page points per screen point.
+    private var screen: CGFloat { 1 / max(zoom(), 0.05) }
 
     // MARK: Samples
 
@@ -121,13 +173,16 @@ final class InkSession {
 
     /// A different page: nothing of the last one stays.
     func reset() {
+        stopHold()
         gesture = nil
         generation += 1
         completions = []
         strokes = [:]
         order = []
+        model = nil
         setSelection([])
         clearLive()
+        view?.inkErasePreview(hidden: [], pieces: [])
         view?.inkStrokes([])
         PageHistory.shared.set(undo: false, redo: false)
     }
@@ -156,7 +211,8 @@ final class InkSession {
         strokes = Dictionary(readable.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
         order = readable.map(\.id)
         view?.inkStrokes(readable)
-        setSelection(selected.filter { strokes[$0] != nil })
+        let kept = selected.filter { strokes[$0] != nil }
+        setSelection(kept, outline: kept.count == selected.count ? outline : nil)
     }
 
     /// The tool, its colour or a width changed.
@@ -183,23 +239,28 @@ final class InkSession {
         switch tool.kind {
         case .pen, .highlighter:
             guard let style = tool.strokeStyle else { return }
-            let builder = InkStrokeBuilder(tool: style.tool, color: style.color, width: style.width, pressure: pen, tilt: pen)
+            let builder = InkStrokeBuilder.withSmoothing(tool: style.tool, color: style.color, width: style.width, pressure: pen,
+                                                         tilt: pen, smoothing: UInt8(clamping: tool.smoothing))
             try? builder.pushMany(samples: samples)
             gesture = .stroke(builder: builder, color: style.color)
+            armHold(at: p)
             drawLive(builder, predicted: [])
-        case .eraser, .partialEraser:
-            gesture = .erase(track: [Float(p.x), Float(p.y)], hits: [], partial: tool.kind == .partialEraser)
+        case .eraser:
+            let partial = tool.eraserPartial
+            gesture = .erase(track: [Float(p.x), Float(p.y)], hits: [], partial: partial, radius: tool.eraseRadius)
+            if partial { loadModel() }
             eraseMoved(to: [p])
         case .lasso:
             if !selected.isEmpty, let frame = selectionFrame(),
                let handle = inkHandleAt(frame: frame, x: Float(p.x), y: Float(p.y), reach: Self.handleReach, zoom: Float(max(zoom(), 0.05))),
                handle <= 8 {
                 gesture = .transform(handle: handle, start: p, frame: frame, matrix: [])
-            } else if !selected.isEmpty, selectionRect().insetBy(dx: -12, dy: -12).contains(p) {
+            } else if !selected.isEmpty, inSelection(p) {
                 gesture = .move(start: p, dx: 0, dy: 0)
             } else {
+                let had = !selected.isEmpty
                 setSelection([])
-                gesture = .lasso(polygon: [p])
+                gesture = .lasso(polygon: [p], hadSelection: had)
             }
         case .select:
             break
@@ -213,15 +274,16 @@ final class InkSession {
         switch g {
         case let .stroke(builder, _):
             try? builder.pushMany(samples: samples)
+            if let p = points.last { armHold(at: p) }
             drawLive(builder, predicted: predicted)
         case .erase:
             eraseMoved(to: points)
-        case var .lasso(polygon):
+        case .lasso(var polygon, let had):
             for pt in points {
                 if let last = polygon.last, hypot(pt.x - last.x, pt.y - last.y) < 1.5 { continue }
                 polygon.append(pt)
             }
-            gesture = .lasso(polygon: polygon)
+            gesture = .lasso(polygon: polygon, hadSelection: had)
             drawLasso(polygon)
         case let .move(start, _, _):
             guard let p = points.last else { return }
@@ -245,19 +307,26 @@ final class InkSession {
     /// The pointer lifted: one core call for the whole gesture.
     func end(_ points: [CGPoint], samples: [Double]) {
         guard let g = gesture else { return }
+        stopHold()
         gesture = nil
         switch g {
         case let .stroke(builder, _):
             try? builder.pushMany(samples: samples)
             commit(builder)
-        case let .erase(track, _, partial):
+        case let .erase(track, _, partial, radius):
             var track = track
             for p in points { track += [Float(p.x), Float(p.y)] }
-            eraseEnded(track, partial: partial)
-        case let .lasso(polygon):
-            lassoEnded(polygon + points)
-        case let .move(_, dx, dy):
-            moveEnded(dx, dy)
+            eraseEnded(track, partial: partial, radius: radius)
+        case let .lasso(polygon, had):
+            lassoEnded(polygon + points, hadSelection: had)
+        case let .move(start, dx, dy):
+            if hypot(dx, dy) < Self.tapSlop * screen {
+                // A tap on the selection: its menu.
+                view?.inkTransform(selected, .identity)
+                openMenu(.selection(highlighter: tool.selectionHighlighter, canPaste: InkClipboard.hasInk), at: start)
+            } else {
+                moveEnded(dx, dy)
+            }
         case let .transform(_, _, _, matrix):
             transformEnded(matrix)
         }
@@ -265,9 +334,11 @@ final class InkSession {
 
     /// The gesture was interrupted (a second finger, a tool change): nothing is written.
     func cancel() {
+        stopHold()
         gesture = nil
         clearLive()
         view?.inkDim([])
+        view?.inkErasePreview(hidden: [], pieces: [])
         view?.inkTransform(selected, .identity)
     }
 
@@ -291,23 +362,90 @@ final class InkSession {
         }
     }
 
+    // MARK: Draw and hold
+
+    /// The pen is at `p`: if it has wandered off its resting place, the half-second starts again there.
+    private func armHold(at p: CGPoint) {
+        guard tool.shapeSnap, case let .stroke(builder, _)? = gesture, builder.heldShape() == nil else { return }
+        if let a = holdAnchor, hypot(p.x - a.x, p.y - a.y) <= Self.holdSlop * screen { return }
+        holdAnchor = p
+        holdTimer?.invalidate()
+        // Common modes: it fires while touches are being tracked too.
+        let timer = Timer(timeInterval: Self.holdDelay, repeats: false) { [weak self] _ in self?.holdFired() }
+        RunLoop.main.add(timer, forMode: .common)
+        holdTimer = timer
+    }
+
+    private func stopHold() {
+        holdTimer?.invalidate()
+        holdTimer = nil
+        holdAnchor = nil
+    }
+
+    /// The pen rested: core recognises the stroke; on a match the live stroke becomes the shape, and moving the pen before
+    /// lifting turns and scales it. Nothing matched: the stroke goes on as drawn.
+    private func holdFired() {
+        holdTimer = nil
+        guard case let .stroke(builder, _)? = gesture, builder.heldShape() == nil else { return }
+        guard builder.snapShape() != nil else { return }
+        view?.inkShapeSnapped()
+        drawLive(builder, predicted: [])
+    }
+
     // MARK: Erasing
 
     private func eraseMoved(to points: [CGPoint]) {
-        guard case .erase(var track, var hits, let partial)? = gesture else { return }
-        let r = CGFloat(InkTool.eraserRadius)
+        guard case .erase(var track, var hits, let partial, let radius)? = gesture else { return }
+        let r = CGFloat(radius)
         for p in points {
             let last = track.count >= 2 ? CGPoint(x: CGFloat(track[track.count - 2]), y: CGFloat(track[track.count - 1])) : p
             if p != last { track += [Float(p.x), Float(p.y)] }
             if partial { continue }
             for (id, s) in strokes where !hits.contains(id) && Self.touches(s, from: last, to: p, radius: r) { hits.insert(id) }
         }
-        gesture = .erase(track: track, hits: hits, partial: partial)
-        // The disc, and the strokes it would take (the whole-stroke eraser) dimmed.
+        gesture = .erase(track: track, hits: hits, partial: partial, radius: radius)
+        // The eraser's circle, and what it takes: whole strokes dimmed, or the cut strokes as they will be.
         if let p = points.last {
             view?.inkGuide(CGPath(ellipseIn: CGRect(x: p.x - r, y: p.y - r, width: r * 2, height: r * 2), transform: nil))
         }
-        view?.inkDim(hits)
+        if partial { previewErase() } else { view?.inkDim(hits) }
+    }
+
+    /// The page's ink model, fetched once per page for the partial eraser's preview.
+    private func loadModel() {
+        guard model == nil, !modelLoading, let host else { return }
+        modelLoading = true
+        let slot = InkSlot<InkPageModel>()
+        host.boxCall({ page in slot.value = page.inkModel() }) { [weak self, weak host] _ in
+            guard let self else { return }
+            self.modelLoading = false
+            if let host, self.host === host { self.model = slot.value }
+            self.previewErase()
+        }
+    }
+
+    /// The partial eraser's live result: core's erase along the track so far, not written; one at a time, the newest track
+    /// wins. The write happens once, when the pen lifts.
+    private func previewErase() {
+        guard case let .erase(track, _, true, radius)? = gesture, let model else { return }
+        if previewBusy { previewAgain = true; return }
+        previewBusy = true
+        let mine = generation
+        Self.previewQueue.async { [weak self] in
+            let edit = try? model.erase(track: track, radius: radius, partial: true)
+            let hidden = Set(edit?.removed.map(\.id) ?? [])
+            let pieces = edit?.added.compactMap { inkBlobDrawItem(id: $0.id, data: $0.data, dark: false) } ?? []
+            DispatchQueue.main.async {
+                guard let self else { return }
+                self.previewBusy = false
+                guard mine == self.generation, case .erase(_, _, true, _)? = self.gesture else { return }
+                self.view?.inkErasePreview(hidden: hidden, pieces: pieces)
+                if self.previewAgain {
+                    self.previewAgain = false
+                    self.previewErase()
+                }
+            }
+        }
     }
 
     /// Whether the disc of `radius`, dragged from `a` to `b`, reaches a stroke's ink (its stored points as a line, with the
@@ -351,17 +489,23 @@ final class InkSession {
         return hypot(p.x - (s.0.x + dx * f), p.y - (s.0.y + dy * f))
     }
 
-    private func eraseEnded(_ track: [Float], partial: Bool) {
-        guard host != nil, track.count >= 2 else { clearLive(); view?.inkDim([]); return }
-        write("erase", { page in _ = try page.eraseInk(track: track, radius: InkTool.eraserRadius, partial: partial) }) { [weak self] _ in
+    private func eraseEnded(_ track: [Float], partial: Bool, radius: Float) {
+        guard host != nil, track.count >= 2 else {
+            clearLive()
+            view?.inkDim([])
+            view?.inkErasePreview(hidden: [], pieces: [])
+            return
+        }
+        write("erase", { page in _ = try page.eraseInk(track: track, radius: radius, partial: partial) }) { [weak self] _ in
             self?.reload { [weak self] in
                 self?.clearLive()
                 self?.view?.inkDim([])
+                self?.view?.inkErasePreview(hidden: [], pieces: [])
             }
         }
     }
 
-    // MARK: Lasso, move, delete
+    // MARK: Lasso, its menu, the clipboard
 
     private func drawLasso(_ polygon: [CGPoint]) {
         let p = CGMutablePath()
@@ -372,7 +516,14 @@ final class InkSession {
         view?.inkGuide(p)
     }
 
-    private func lassoEnded(_ polygon: [CGPoint]) {
+    /// The press is on the selection: inside its outline, or on the outline itself.
+    private func inSelection(_ p: CGPoint) -> Bool {
+        guard let outline else { return selectionRect().insetBy(dx: -12, dy: -12).contains(p) }
+        if outline.contains(p, using: .evenOdd) { return true }
+        return outline.copy(strokingWithWidth: 24 * screen, lineCap: .round, lineJoin: .round, miterLimit: 1).contains(p)
+    }
+
+    private func lassoEnded(_ polygon: [CGPoint], hadSelection: Bool) {
         view?.inkGuide(nil)
         guard let host else { return }
         var minX = CGFloat.infinity, minY = CGFloat.infinity, maxX = -CGFloat.infinity, maxY = -CGFloat.infinity
@@ -382,18 +533,97 @@ final class InkSession {
         let slot = InkSlot<[String]>()
         let tap = polygon.count < 3 || hypot(maxX - minX, maxY - minY) < 6
         let flat = polygon.flatMap { [Float($0.x), Float($0.y)] }
-        let centre = CGPoint(x: (minX + maxX) / 2, y: (minY + maxY) / 2)
+        let at = tap ? (polygon.first ?? .zero) : CGPoint(x: (minX + maxX) / 2, y: (minY + maxY) / 2)
         host.boxCall({ page in
             slot.value = tap
-                ? try page.inkHitPoint(x: Float(centre.x), y: Float(centre.y), radius: 6)
+                ? try page.inkHitPoint(x: Float(at.x), y: Float(at.y), radius: 6)
                 : try page.inkHitLasso(polygon: flat, minFraction: 0.5)
         }) { [weak self] error in
             guard let self else { return }
             if let error { self.notify?("Couldn't select: \(CoreBridge.message(error))"); return }
-            // A tap picks the top stroke only.
             let ids = slot.value ?? []
-            let top = ids.max { (self.order.firstIndex(of: $0) ?? 0) < (self.order.firstIndex(of: $1) ?? 0) }
-            self.setSelection(Set(tap ? (top.map { [$0] } ?? []) : ids))
+            if tap {
+                // A tap picks the top stroke. On blank canvas it offers Paste when there is something to paste (a tap that
+                // only clears a selection offers nothing).
+                if let top = ids.max(by: { (self.order.firstIndex(of: $0) ?? 0) < (self.order.firstIndex(of: $1) ?? 0) }) {
+                    self.setSelection([top])
+                } else if !hadSelection {
+                    let ink = InkClipboard.hasInk
+                    let image = !ink && self.pasteImage != nil && InkClipboard.hasImage
+                    if ink || image { self.openMenu(.blank(ink: ink, image: image), at: at) }
+                }
+                return
+            }
+            // The loop as drawn stays as the selection's outline and handle: no menu, no frame.
+            let loop = CGMutablePath()
+            if let first = polygon.first {
+                loop.move(to: first)
+                for pt in polygon.dropFirst() { loop.addLine(to: pt) }
+                loop.closeSubpath()
+            }
+            self.setSelection(Set(ids), outline: ids.isEmpty ? nil : loop)
+        }
+    }
+
+    private func openMenu(_ menu: InkMenu, at p: CGPoint) {
+        menuPoint = p
+        view?.inkMenu(menu, at: p)
+    }
+
+    /// A choice from the lasso's menu.
+    func perform(_ action: InkMenuAction) {
+        let ids = Array(selected)
+        let p = menuPoint
+        switch action {
+        case let .color(c):
+            // The palette on show is the highlighters' or the pens'; only strokes of that tool change.
+            let mine = ofShownTool(ids)
+            guard !mine.isEmpty else { return }
+            modelEdit("change the colour", outline: outline) { $0.restyle(ids: mine, color: c, width: nil) }
+        case let .width(w):
+            let mine = ofShownTool(ids)
+            guard !mine.isEmpty else { return }
+            modelEdit("change the width", outline: outline) { $0.restyle(ids: mine, color: nil, width: w) }
+        case .duplicate:
+            guard !ids.isEmpty else { return }
+            var t = CGAffineTransform(translationX: 16, y: 16)
+            let moved = outline.flatMap { $0.copy(using: &t) }
+            modelEdit("duplicate", outline: moved) { $0.duplicate(ids: ids, dx: 16, dy: 16) }
+        case .bringToFront:
+            guard !ids.isEmpty else { return }
+            modelEdit("bring to front", outline: outline) { $0.bringToFront(ids: ids) }
+        case .sendToBack:
+            guard !ids.isEmpty else { return }
+            modelEdit("send to back", outline: outline) { $0.sendToBack(ids: ids) }
+        case .copy:
+            copySelected(then: nil)
+        case .cut:
+            copySelected { [weak self] in self?.deleteSelected() }
+        case .delete:
+            deleteSelected()
+        case .paste:
+            guard let clip = InkClipboard.ink else { return }
+            modelEdit("paste", outline: nil) { try $0.paste(clip: clip, x: Float(p.x), y: Float(p.y)) }
+        case .pasteImage:
+            pasteImage?(p)
+        }
+    }
+
+    private func ofShownTool(_ ids: [String]) -> [String] {
+        let hl: UInt8 = tool.selectionHighlighter ? 1 : 0
+        return ids.filter { (strokes[$0]?.tool == 1 ? 1 : 0) == hl }
+    }
+
+    /// The selection to the clipboard: our private type (to paste on any page), and a picture for other apps.
+    private func copySelected(then: (() -> Void)?) {
+        guard let host, !selected.isEmpty else { return }
+        let ids = Array(selected)
+        let slot = InkSlot<Data>()
+        host.boxCall({ page in slot.value = page.inkModel().copy(ids: ids) }) { [weak self] error in
+            if let error { self?.notify?("Couldn't copy: \(CoreBridge.message(error))"); return }
+            guard let clip = slot.value, !clip.isEmpty else { return }
+            InkClipboard.put(clip)
+            then?()
         }
     }
 
@@ -422,46 +652,23 @@ final class InkSession {
         }
     }
 
-    private func setSelection(_ ids: Set<String>) {
+    /// Select `ids` with `outline` drawn round them (nil: a rounded frame a little outside their ink).
+    private func setSelection(_ ids: Set<String>, outline: CGPath? = nil) {
         selected = ids
         let rect = selectionRect()
         let shown = !(ids.isEmpty || rect.isNull)
+        self.outline = shown
+            ? (outline ?? CGPath(roundedRect: rect.insetBy(dx: -6, dy: -6), cornerWidth: 6, cornerHeight: 6, transform: nil))
+            : nil
         let frame = shown ? selectionFrame() : nil
-        view?.inkSelection(shown ? rect : nil, handles: frame.map(handlePoints) ?? [])
+        view?.inkSelection(self.outline, handles: frame.map(handlePoints) ?? [])
         let infos = ids.compactMap { strokes[$0] }
         tool.setSelectionCount(ids.count, highlighter: !infos.isEmpty && infos.allSatisfy { $0.tool == 1 })
-        tool.deleteSelection = ids.isEmpty ? nil : { [weak self] in self?.deleteSelected() }
-        tool.selectionAction = ids.isEmpty ? nil : { [weak self] in self?.selectionAction($0) }
-    }
-
-    /// The ink bar's selection buttons.
-    private func selectionAction(_ action: InkTool.SelectionAction) {
-        let ids = Array(selected)
-        guard !ids.isEmpty else { return }
-        switch action {
-        case let .color(c):
-            // The palette on show is the highlighters' or the pens'; only strokes of that tool change.
-            let hl: UInt8 = tool.selectionHighlighter ? 1 : 0
-            let mine = ids.filter { (strokes[$0]?.tool == 1 ? 1 : 0) == hl }
-            guard !mine.isEmpty else { return }
-            modelEdit("change the colour") { $0.restyle(ids: mine, color: c, width: nil) }
-        case let .width(w):
-            let hl: UInt8 = tool.selectionHighlighter ? 1 : 0
-            let mine = ids.filter { (strokes[$0]?.tool == 1 ? 1 : 0) == hl }
-            guard !mine.isEmpty else { return }
-            modelEdit("change the width") { $0.restyle(ids: mine, color: nil, width: w) }
-        case .duplicate:
-            modelEdit("duplicate") { $0.duplicate(ids: ids, dx: 16, dy: 16) }
-        case .bringToFront:
-            modelEdit("bring to front") { $0.bringToFront(ids: ids) }
-        case .sendToBack:
-            modelEdit("send to back") { $0.sendToBack(ids: ids) }
-        }
     }
 
     /// One edit of the page's ink through core's model: the model returns the `InkEdit`, `commitInkEdit` writes it (one
-    /// transaction, one undo step). The strokes it made have new ids; the selection follows them.
-    private func modelEdit(_ what: String, _ make: @escaping (InkPageModel) throws -> InkEdit) {
+    /// transaction, one undo step). The strokes it made have new ids; the selection follows them, drawn with `outline`.
+    private func modelEdit(_ what: String, outline: CGPath?, _ make: @escaping (InkPageModel) throws -> InkEdit) {
         guard host != nil else { return }
         let slot = InkSlot<[String]>()
         write(what, { page in
@@ -479,27 +686,33 @@ final class InkSession {
             self.reload { [weak self] in
                 guard let self else { return }
                 self.view?.inkTransform([], .identity)
-                self.setSelection(following.filter { self.strokes[$0] != nil })
+                guard !following.isEmpty else { return }
+                self.setSelection(following.filter { self.strokes[$0] != nil }, outline: outline)
             }
         }
     }
 
-    /// A handle was let go: the dragged matrix is applied to the selected strokes (`InkPageModel.transform`).
+    /// A handle was let go: the dragged matrix is applied to the selected strokes (`InkPageModel.transform`); the outline
+    /// turns and scales with them.
     private func transformEnded(_ matrix: [Float]) {
         guard host != nil, matrix.count == 6, !selected.isEmpty else {
             view?.inkTransform(selected, .identity)
             return
         }
         let ids = Array(selected)
-        modelEdit("resize") { try $0.transform(ids: ids, matrix: matrix, scaleWidth: false) }
+        var t = Self.affine(matrix)
+        let turned = outline.flatMap { $0.copy(using: &t) }
+        modelEdit("resize", outline: turned) { try $0.transform(ids: ids, matrix: matrix, scaleWidth: false) }
     }
 
     /// Clear the lasso's selection (the page went read-only, the tool changed).
     func clearSelection() { setSelection([]) }
 
     private func moveEnded(_ dx: CGFloat, _ dy: CGFloat) {
-        guard host != nil, hypot(dx, dy) >= 1, !selected.isEmpty else { view?.inkTransform(selected, .identity); return }
+        guard host != nil, !selected.isEmpty else { view?.inkTransform(selected, .identity); return }
         let ids = Array(selected)
+        var t = CGAffineTransform(translationX: dx, y: dy)
+        let moved = outline.flatMap { $0.copy(using: &t) }
         let slot = InkSlot<[InkMovedStroke]>()
         write("move", { page in slot.value = try page.moveInkStrokes(ids: ids, dx: Float(dx), dy: Float(dy)) }) { [weak self] ok in
             guard let self else { return }
@@ -508,11 +721,12 @@ final class InkSession {
                 return
             }
             // The moved strokes have new ids: the selection follows them.
-            let moved = Dictionary((slot.value ?? []).map { ($0.oldId, $0.newId) }, uniquingKeysWith: { a, _ in a })
-            let following = Set(ids.map { moved[$0] ?? $0 })
+            let map = Dictionary((slot.value ?? []).map { ($0.oldId, $0.newId) }, uniquingKeysWith: { a, _ in a })
+            let following = Set(ids.map { map[$0] ?? $0 })
             self.reload { [weak self] in
                 guard let self else { return }
-                self.setSelection(following.filter { self.strokes[$0] != nil })
+                self.view?.inkTransform([], .identity)
+                self.setSelection(following.filter { self.strokes[$0] != nil }, outline: moved)
             }
         }
     }

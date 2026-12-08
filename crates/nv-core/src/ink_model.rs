@@ -258,6 +258,13 @@ pub fn ink_clip_draw_items(clip: Vec<u8>, dark: bool) -> Vec<InkDrawItem> {
     api::ink_clip_draw_items(clip, dark)
 }
 
+/// One blob as a draw item (outline ops and colour); `None` when it can't be read. For drawing
+/// strokes that aren't written yet (a partial erase's pieces while the eraser moves).
+#[uniffi::export]
+pub fn ink_blob_draw_item(id: String, data: Vec<u8>, dark: bool) -> Option<InkDrawItem> {
+    api::ink_blob_draw_item(id, data, dark)
+}
+
 #[uniffi::export]
 pub fn ink_display_color(color: u32, dark: bool) -> u32 {
     api::ink_display_color(color, dark)
@@ -413,6 +420,9 @@ mod tests {
         let clip = m.copy(vec![e.added[0].id.clone()]);
         assert!(ink_clip_bounds(clip.clone()).is_some());
         assert_eq!(ink_clip_draw_items(clip.clone(), true).len(), 1);
+        let item = ink_blob_draw_item("x".into(), e.added[0].data.clone(), false).unwrap();
+        assert_eq!((item.color, item.layer), (0x112233ff, 1));
+        assert!(ink_blob_draw_item("x".into(), vec![1, 2], false).is_none());
         let other = InkPageModel::from_blobs(vec![]);
         let p = other.paste(clip, 300.0, 300.0).unwrap();
         assert_eq!(p.added.len(), 1);

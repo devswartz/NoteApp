@@ -624,24 +624,28 @@ pub fn ink_clip_bounds(clip: Vec<u8>) -> Option<InkRect> {
     InkRect::of(&crate::clip::clip_bounds(&clip))
 }
 
+/// One blob as a draw item (outline and colour), e.g. a piece of a partial erase previewed
+/// before it is written. `None` when it can't be read or has no ink.
+pub fn ink_blob_draw_item(id: String, data: Vec<u8>, dark: bool) -> Option<InkDrawItem> {
+    let s = crate::blob::decode(&data).ok()?;
+    let h = decode_header(&data).ok()?;
+    Some(InkDrawItem {
+        id,
+        layer: Layer::of(s.tool) as u8,
+        color: display_color(u32::from_be_bytes(s.color), dark),
+        bounds: InkRect::of(&h.bbox)?,
+        ops: geom::path_ops(&geom::pieces(&geom::samples(&s))),
+    })
+}
+
 /// The strokes in clipboard bytes as draw items (drawing order, ids "0", "1", ...), for an image
 /// of them (the PNG other apps get).
 pub fn ink_clip_draw_items(clip: Vec<u8>, dark: bool) -> Vec<InkDrawItem> {
     crate::clip::decode_clip(&clip)
         .unwrap_or_default()
-        .iter()
+        .into_iter()
         .enumerate()
-        .filter_map(|(i, b)| {
-            let s = crate::blob::decode(b).ok()?;
-            let h = decode_header(b).ok()?;
-            Some(InkDrawItem {
-                id: i.to_string(),
-                layer: Layer::of(s.tool) as u8,
-                color: display_color(u32::from_be_bytes(s.color), dark),
-                bounds: InkRect::of(&h.bbox)?,
-                ops: geom::path_ops(&geom::pieces(&geom::samples(&s))),
-            })
-        })
+        .filter_map(|(i, b)| ink_blob_draw_item(i.to_string(), b, dark))
         .collect()
 }
 
