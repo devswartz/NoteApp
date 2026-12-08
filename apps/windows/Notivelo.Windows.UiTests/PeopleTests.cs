@@ -33,7 +33,7 @@ public class PeopleTests
 
     private static AppHost LaunchSignUp() => AppHost.Launch(new Dictionary<string, string> { ["NOTIVELO_SOURCE"] = "signup" }, 1196, 859);
 
-    private static void OpenMembers(AppHost h) { Invoke(h, "rail-workspace"); Invoke(h, "menu-members"); Find(h, "members-dialog"); WaitStatus(h, "members-dialog", "members=4"); }
+    private static void OpenMembers(AppHost h) { UnifiedNav.WorkspaceTab(h, "people"); Find(h, "members-dialog"); WaitStatus(h, "members-dialog", "members=4"); }
 
     [Fact]
     public void Sign_up_checks_the_form_then_shows_check_your_email()
@@ -104,7 +104,7 @@ public class PeopleTests
     [Fact]
     public void Join_with_a_pasted_invite_link() => AppHost.Run(nameof(Join_with_a_pasted_invite_link), h =>
     {
-        Invoke(h, "rail-workspace"); Invoke(h, "menu-join-invite"); Find(h, "join-dialog");
+        UnifiedNav.JoinInvite(h); Find(h, "join-dialog");
         SetText(h, "join-input", "https://app.example.com/invite/gone");
         Invoke(h, "join-continue");
         Assert.Contains("no longer valid", Find(h, "join-error").Name);

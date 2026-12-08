@@ -23,7 +23,6 @@ internal sealed class RailView : ThemedControl
     public event Action<ThemeMode>? ThemeSelected;
     /// <summary>The theme now in use (the account menu marks it).</summary>
     public Func<ThemeMode>? CurrentTheme { get; set; }
-    public event Action<string>? WorkspaceSelected;
     internal ShellHost? Host { get; set; }
 
     public RailView(INotesSource source, Action? signOut)
@@ -61,45 +60,7 @@ internal sealed class RailView : ThemedControl
         foot.Children.Add(search);
         foot.Children.Add(Bell());
 
-        var ws = new Button { Style = Ui.Style("GhostButtonStyle"), Width = 40, Height = 40, CornerRadius = new CornerRadius(9) };
-        ToolTipService.SetToolTip(ws, "Workspace");
-        ws.Content = new Border
-        {
-            Width = 28, Height = 28, CornerRadius = new CornerRadius(8),
-            Background = new LinearGradientBrush
-            {
-                StartPoint = new global::Windows.Foundation.Point(0, 0), EndPoint = new global::Windows.Foundation.Point(1, 1),
-                GradientStops = { new GradientStop { Color = Ui.ColorOf("#6366f1"), Offset = 0 }, new GradientStop { Color = Ui.ColorOf("#8b5cf6"), Offset = 1 } },
-            },
-            Child = Ui.Text(_ws.Initial, 14, new SolidColorBrush(Microsoft.UI.Colors.White), 700).With(t => { t.HorizontalAlignment = HorizontalAlignment.Center; }),
-        };
-        // LOOK 4.9 workspace menu: the workspaces (role as the hint, a check on the open one), then Trash; opens to the right, bottom-aligned
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(ws, "rail-workspace");
-        ws.Click += (_, _) =>
-        {
-            if (Host is null) return;
-            var items = new List<MenuEntry>();
-            foreach (var w in _source.Workspaces)
-            {
-                var id = w.Id;
-                items.Add(new MenuEntry(w.Name, id == _source.CurrentWorkspaceId ? "check" : null, () => WorkspaceSelected?.Invoke(id), Hint: w.Role));
-            }
-            if (items.Count > 0) items.Add(MenuEntry.Sep());
-            items.Add(new MenuEntry("New workspace", "plus", () => { if (Host is { } hh) SettingsView.NewWorkspace(hh); }, Id: "menu-new-workspace"));
-            items.Add(new MenuEntry("Workspace settings", "settings", () => Host?.OpenSettingsAt("ws-general"), Id: "menu-workspace-settings"));
-            items.Add(new MenuEntry("Activity", "activity", () => Host?.OpenSettingsAt("ws-activity"), Id: "menu-activity"));
-            if (_source.CanEditTree)
-            {
-                items.Add(new MenuEntry("Members", "users", () => { if (Host is { } hh) PeopleDialogs.Members(hh); }, Id: "menu-members"));
-                items.Add(new MenuEntry("Join with invite link", "link-2", () => { if (Host is { } hh) PeopleDialogs.JoinInvite(hh); }, Id: "menu-join-invite"));
-                items.Add(new MenuEntry("Trash", "trash", () => Host?.OpenTrash()));
-            }
-            if (items.Count == 0) return;
-            var tl = ws.TransformToVisual(null).TransformPoint(new global::Windows.Foundation.Point(0, 0));
-            var h = items.Sum(i => i.Height) + 14;
-            PopupMenu.Show(Host.Overlay, items, null, at: new global::Windows.Foundation.Point(tl.X + ws.ActualWidth + 6, tl.Y + ws.ActualHeight - h), id: "menu-workspace");
-        };
-        foot.Children.Add(ws);
+        // unified workspaces: no workspace button (nothing to switch). Everything it reached is in Settings › Workspaces (the account menu's "Workspaces").
 
         var acct = new Button { Style = Ui.Style("GhostButtonStyle"), Width = 40, Height = 40, CornerRadius = new CornerRadius(9), Content = Ui.Avatar(_ws.UserInitials, 26) };
         ToolTipService.SetToolTip(acct, "Account");
@@ -109,7 +70,7 @@ internal sealed class RailView : ThemedControl
         acct.Click += (_, _) =>
         {
             if (Host is null) return;
-            var items = new List<MenuEntry> { MenuEntry.Block(AccountHeader, 52), MenuEntry.Sep(), MenuEntry.Label("Theme"), MenuEntry.Block(ThemeSwitch, 48), MenuEntry.Sep(), new MenuEntry("Settings", "settings", () => Host?.OpenSettings(), Id: "menu-settings"), new MenuEntry("Keyboard shortcuts", "keyboard", () => Host?.OpenShortcuts(), Hint: "?", Id: "menu-shortcuts") };
+            var items = new List<MenuEntry> { MenuEntry.Block(AccountHeader, 52), MenuEntry.Sep(), MenuEntry.Label("Theme"), MenuEntry.Block(ThemeSwitch, 48), MenuEntry.Sep(), new MenuEntry("Workspaces", "building-complex", () => Host?.OpenSettingsAt("workspaces"), Id: "menu-workspaces"), new MenuEntry("Join with invite link", "link-2", () => { if (Host is { } hh) PeopleDialogs.JoinInvite(hh); }, Id: "menu-join-invite"), new MenuEntry("Settings", "settings", () => Host?.OpenSettings(), Id: "menu-settings"), new MenuEntry("Keyboard shortcuts", "keyboard", () => Host?.OpenShortcuts(), Hint: "?", Id: "menu-shortcuts") };
             if (_signOut is not null)
             {
                 items.Add(MenuEntry.Sep());

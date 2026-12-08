@@ -48,11 +48,11 @@ internal sealed partial class CoreNotesSource
         }
     }
 
-    /// <summary>Push the queue and pull the change feed for the open workspace (<paramref name="everything"/>: a full refetch, "Refresh everything").
-    /// Answers a sentence for a toast. Calls made while one runs are folded into one more run.</summary>
+    /// <summary>Push the queue and pull every workspace (unified workspaces: <c>sync_all</c>, or each workspace's feed in turn on a core without it;
+    /// <paramref name="everything"/>: a full refetch, "Refresh everything"). Answers a sentence for a toast. Calls made while one runs are folded into one more run.</summary>
     public async Task<string?> SyncNow(bool everything)
     {
-        if (_disposed || _wsId is not { } ws) return null;
+        if (_disposed || _workspaces.Length == 0) return null;
         if (_session.Unconfirmed) { _session.RetryRestoreNow(); return OfflineRules.SyncResult(true, _pendingTotal, null); }   // not signed in yet: the background restore goes first (now: the network may be back)
         if (_syncing) { _syncAgain = true; return null; }
         _syncing = true;
@@ -63,9 +63,9 @@ internal sealed partial class CoreNotesSource
             do
             {
                 _syncAgain = false;
-                error = await SyncOnce(ws, full);
+                error = await SyncOnce(full);
                 full = false;
-            } while (_syncAgain && !_disposed && ws == _wsId);
+            } while (_syncAgain && !_disposed);
         }
         catch (OperationCanceledException) { return null; }
         finally { _syncing = false; }
@@ -73,34 +73,38 @@ internal sealed partial class CoreNotesSource
         return OfflineRules.SyncResult(_coreOffline || _netDown, _pendingTotal, error);
     }
 
-    /// <summary>One sync; null or the error's sentence. Offline is not an error (the summary says so).</summary>
-    private async Task<string?> SyncOnce(string ws, bool everything)
+    /// <summary>One sync of every workspace; null or the error's sentence. Offline is not an error (the summary says so).</summary>
+    private async Task<string?> SyncOnce(bool everything)
     {
         _syncedAt = DateTime.UtcNow;
-        N.SyncSummary s;
-        try { s = await _session.CallAsync(c => everything ? c.ResyncWorkspace(ws) : c.SyncWorkspace(ws)); }
+        (N.SyncSummary Summary, string[] Forgotten, bool Unified) r;
+        var ids = SyncOrder();
+        try { r = await _session.CallAsync(c => SyncAllOn(c, everything, ids)); }
         catch (OperationCanceledException) { throw; }
         catch (Exception e) { NoteNetwork(e); return ErrorText.Message(e); }
-        if (ws != _wsId || _disposed) return null;
-        await ApplySummary(ws, s);
+        if (_disposed) return null;
+        _unified = r.Unified;
+        await ApplySummary(r.Summary, r.Forgotten);
         return null;
     }
 
-    private async Task ApplySummary(string ws, N.SyncSummary s)
+    private async Task ApplySummary(N.SyncSummary s, IReadOnlyList<string> forgotten)
     {
         _coreOffline = s.Offline;
         if (!s.Offline) _netDown = false;
         ApplyRemaps(s.Remapped);
-        if (s.Forgotten)
+        if (forgotten.Count > 0)
         {
             Notice?.Invoke(OfflineRules.ForgottenText);
-            _tree = null; _tasks = Array.Empty<N.Task>(); _notebooks = Array.Empty<Notebook>(); OpenPage(null);
-            Start();   // the workspace list again: another workspace is picked
+            foreach (var gone in forgotten) { _trees.Remove(gone); _tasks = _tasks.Where(t => t.WorkspaceId != gone).ToArray(); }
+            if (_wsId is { } cur && forgotten.Contains(cur)) { _notebooks = Array.Empty<Notebook>(); OpenPage(null); }
+            Start();   // the workspace list again (another workspace is in hand when this one went)
             return;
         }
-        if (s.TreeChanged || s.TasksChanged || s.Resynced || s.Legacy || s.Remapped.Any() || _tree is null)
-            await ReloadStored(ws, s.TasksChanged || s.Resynced || s.Legacy || _tree is null);
-        if (ws != _wsId) return;
+        var tasks = s.TasksChanged || s.Resynced || s.Legacy;
+        if (s.TreeChanged || tasks || s.Remapped.Any() || _tree is null || _trees.Count < _workspaces.Length)
+            await LoadAllStored(tasks || _trees.Count < _workspaces.Length);
+        Rebuild();
         if (_openId is { } open)
         {
             if (s.LockedPages.Contains(open)) { CloseLive(); _info = null; _state = PageState.Connecting; _attempts = 0; StartOpen(); }   // its stored copy was dropped: the lock screen
@@ -108,17 +112,17 @@ internal sealed partial class CoreNotesSource
         }
         if (OfflineRules.RefusedNotice(s.Refused.ToList()) is { } refused) Notice?.Invoke(refused);
         foreach (var p in s.QueuedPages) if (p != _openId) FlushInBackground(p);
-        if (!s.Offline) PrefetchInBackground(ws);
+        if (!s.Offline && _wsId is { } ws) PrefetchInBackground(ws);
         Raise();
     }
 
-    /// <summary>The tree (and tasks) as the store has them now.</summary>
+    /// <summary>The tree (and tasks) of the workspace in hand as the store has them now.</summary>
     private async Task ReloadStored(string ws, bool tasks)
     {
         var (t, ts) = await Task.Run(() => (_session.Core.CachedTree(ws), tasks ? _session.Core.CachedTasks(ws) : null));
-        if (ws != _wsId || _disposed) return;
-        if (t is not null) { _tree = t; LoadError = null; Loading = false; }
-        if (ts is not null) { _tasks = ts; _tasksVersion++; }
+        if (_disposed) return;
+        if (t is not null) { _trees[ws] = t; if (ws == _wsId) { LoadError = null; Loading = false; } }
+        if (ts is not null) { SetWorkspaceTasks(ws, ts); _tasksVersion++; }
         Rebuild();
     }
 
@@ -134,10 +138,10 @@ internal sealed partial class CoreNotesSource
             PageIdRemapped?.Invoke(open, server);
             OpenPage(server);
         }
-        if (_wsId is { } ws) _ = ReloadAfterRemap(ws);
+        _ = ReloadAfterRemap();
     }
 
-    private async Task ReloadAfterRemap(string ws) { await ReloadStored(ws, true); Raise(); }
+    private async Task ReloadAfterRemap() { await LoadAllStored(true); Rebuild(); Raise(); }
 
     private bool _prefetching;
     private DateTime? _prefetchedAt;
@@ -218,14 +222,14 @@ internal sealed partial class CoreNotesSource
     // ---- tree writes through the queue: they work offline, change the stored tree at once and send when they can ----
 
     /// <summary>One queued tree write on the core thread, then the stored tree (which already shows it).</summary>
-    private async Task<TreeResult> Queue(Func<N.Core, string?> call)
+    private async Task<TreeResult> Queue(Func<N.Core, string?> call, string? inWorkspace = null)
     {
-        var ws = _wsId;
+        var ws = inWorkspace ?? _wsId;
         if (ws is null) return new TreeResult(Error: "No workspace is open.");
         try
         {
             var (id, tree) = await _session.CallAsync(c => { var x = call(c); return (x, c.CachedTree(ws) ?? c.Tree(ws)); });
-            if (ws == _wsId) { _tree = tree; Rebuild(); Raise(); }
+            _trees[ws] = tree; Rebuild(); Raise();
             _ = RefreshPending();
             return new TreeResult(id, null, null);
         }
@@ -234,7 +238,7 @@ internal sealed partial class CoreNotesSource
         {
             NoteNetwork(e);
             // refused for good: the core dropped it and read the workspace again; show the stored tree
-            if (e is N.CoreException.Server && ws == _wsId) { await ReloadStored(ws, false); Raise(); }
+            if (e is N.CoreException.Server) { await ReloadStored(ws, false); Raise(); }
             return new TreeResult(Error: ErrorText.Message(e));
         }
     }
