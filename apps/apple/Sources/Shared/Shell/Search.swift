@@ -45,6 +45,7 @@ enum SearchLogic {
     /// `workspaces`: the palette's workspace chips (empty: every workspace).
     static func groups(query q: String, session: SessionModel, workspaces chips: Set<String> = []) -> [(title: String, hits: [SearchHit])] {
         let full = session.shownTree ?? Tree(notebooks: [], sections: [], pages: [])
+        let needle = q.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         // Several workspaces showing: each page's crumb starts with its workspace ("Work · Notebook › Section").
         let named = !session.preview && session.workspaces.count > 1 && chips.count != 1
         let tree: Tree = {

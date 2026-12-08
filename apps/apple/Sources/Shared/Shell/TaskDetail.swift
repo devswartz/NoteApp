@@ -383,6 +383,9 @@ struct TaskSheet: View {
                     Text("No team").foregroundStyle(p.textMuted.color)
                 }
             }
+            if task.pageId == nil && !session.preview {
+                prop("eye", "Who sees it", p) { AudienceMenu(task: task, teamId: full?.teamId, enabled: canEdit) }
+            }
             prop("tag", "Tags", p, pick: .tags) {
                 if ownTags.isEmpty {
                     Text("No tags").foregroundStyle(p.textMuted.color)
@@ -604,5 +607,66 @@ struct TaskSheet: View {
         .font(.web(12.5)).foregroundStyle(p.textMuted.color)
         .lineSpacing(4.5)
         .padding(.top, task.parentId == nil ? 21 : 18)
+    }
+}
+
+/// "Who sees it" on a standalone task (unified workspaces): you and the assignee, a Team, or everyone in the workspace
+/// (`set_task_audience`). Tasks on a page follow the page, so they have no such row.
+private struct AudienceMenu: View {
+    let task: CoreTask
+    let teamId: String?
+    let enabled: Bool
+    @Environment(SessionModel.self) private var session
+    @Environment(Shell.self) private var shell
+    @State private var shown: UWAudience?
+    let theme = Theme.shared
+
+    private var audience: UWAudience {
+        if let shown { return shown }
+        let id = task.id
+        let stored: UWAudience?? = session.local({ core in core.uwTaskAudience(id) })
+        return (stored ?? nil) ?? .workspace
+    }
+    private var teams: [TaskTeam] { session.teams(in: task.workspaceId.isEmpty ? session.workspaceId : task.workspaceId) }
+    private var wsName: String { session.workspaceNamed(task.workspaceId)?.name ?? "the workspace" }
+
+    private var label: String {
+        switch audience {
+        case .private: return "Only me and the assignee"
+        case .team: return "Team: " + (teams.first { $0.id == teamId }?.name ?? "a Team")
+        case .workspace: return "Everyone in \(wsName)"
+        }
+    }
+
+    var body: some View {
+        let p = theme.chrome
+        Menu {
+            Button("Only me and the assignee") { set(.private, team: nil) }
+            ForEach(teams, id: \.id) { t in
+                Button("Team: \(t.name)") { set(.team, team: t.id) }
+            }
+            Button("Everyone in \(wsName)") { set(.workspace, team: nil) }
+        } label: {
+            Text(label).foregroundStyle(p.text.color).lineLimit(1)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .disabled(!enabled)
+    }
+
+    private func set(_ a: UWAudience, team: String?) {
+        let before = audience
+        shown = a
+        let id = task.id
+        session.call({ try $0.uwSetTaskAudience(id, a, teamId: team) }) { result in
+            switch result {
+            case .success:
+                session.loadDetail(id)
+            case let .failure(e):
+                shown = before
+                if !(e is CancellationError) { shell.say(SessionModel.plainMessage(e)) }
+            }
+        }
     }
 }
