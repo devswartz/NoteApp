@@ -585,7 +585,7 @@ function TaskRefView({ node, editor, getPos, selected }: ReactNodeViewProps) {
             {collapsed ? <ChevronRight size={14} /> : <ChevronDown size={14} />}
           </button>
         )}
-        {selecting ? (
+        {selecting && (
           <button
             type="button"
             role="checkbox"
@@ -610,9 +610,8 @@ function TaskRefView({ node, editor, getPos, selected }: ReactNodeViewProps) {
               <path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
             </svg>
           </button>
-        ) : (
-          <TaskCheckbox task={task} onToggle={() => toggleTask(id)} disabled={!editable} />
         )}
+        <TaskCheckbox task={task} onToggle={() => toggleTask(id)} disabled={!editable} />
         <textarea
           ref={inputRef}
           rows={1}

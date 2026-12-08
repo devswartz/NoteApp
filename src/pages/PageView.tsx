@@ -15,6 +15,7 @@ import { loadComments, useComments } from '../editor/collabComments.ts';
 import type { PresenceUser, SaveState, SyncStatus } from '../editor/NoteEditor.tsx';
 import { CanvasEditor } from '../editor/CanvasEditor.tsx';
 import { NoteBulkBar } from '../editor/NoteBulkBar.tsx';
+import { copyTasks, cutTasks } from '../store/taskClipboard.ts';
 import { IconPicker } from '../editor/IconPicker.tsx';
 import { TemplatePicker } from '../editor/TemplatePicker.tsx';
 import { saveAsTemplate } from '../editor/userTemplates.ts';
@@ -965,7 +966,20 @@ function PageTasks({ pageId }: { pageId: string }) {
           </div>
         </div>
       )}
-      <div className="panel-body">
+      <div
+        className="panel-body"
+        onKeyDown={(e) => {
+          // Ctrl/Cmd+C or +X on a task here: paste it into a note to copy or move it (task-model §3).
+          const k = e.key.toLowerCase();
+          if (!(e.ctrlKey || e.metaKey) || e.altKey || e.shiftKey || (k !== 'c' && k !== 'x')) return;
+          if ((e.target as HTMLElement).closest('input, textarea') || !window.getSelection()?.isCollapsed) return;
+          const id = (e.target as HTMLElement).closest<HTMLElement>('.task-row[data-task-id]')?.dataset.taskId;
+          if (!id) return;
+          e.preventDefault();
+          if (k === 'x') cutTasks([id]);
+          else copyTasks([id]);
+        }}
+      >
         {open.map((t) => (
           <TaskRow key={t.id} task={t} showSource={false} />
         ))}

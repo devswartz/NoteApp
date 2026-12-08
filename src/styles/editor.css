@@ -495,15 +495,24 @@
 .task-ref.is-cut > .task-ref-inner { outline: 1.5px dashed var(--text-muted); outline-offset: -1px; }
 /* Picked for the bulk bar. */
 .task-ref.is-picked > .task-ref-inner { background: var(--accent-soft); box-shadow: inset 3px 0 0 var(--accent); }
+/* The select box sits in the margin where the drag handle is (hidden while selecting), left of the round tick. */
+.task-ref.is-selecting > .task-ref-inner > .drag-handle { display: none; }
 .task-ref-pick {
-  flex: none; width: 18px; height: 18px; margin-top: 5px; border-radius: 5px;
+  position: absolute; left: -22px; top: 8px;
+  width: 16px; height: 16px; border-radius: 4px;
   border: 1.5px solid var(--border-strong); background: var(--bg); color: transparent;
   display: inline-grid; place-items: center; cursor: pointer; padding: 0; touch-action: none;
 }
 .task-ref-pick:hover { border-color: var(--accent); }
 .task-ref-pick.is-on { background: var(--accent); border-color: var(--accent); color: #fff; }
 /* Phones (selection mode): round checks, like the Tasks page. */
-@media (max-width: 760px) { .task-ref-pick { border-radius: 50%; width: 22px; height: 22px; } }
+.task-ref.has-notes > .task-ref-inner > .task-ref-pick { left: -44px; }
+/* Phones (selection mode): a round check in place of the tick, like the Tasks page. */
+@media (max-width: 760px) {
+  .task-ref-pick, .task-ref.has-notes > .task-ref-inner > .task-ref-pick { position: static; flex: none; border-radius: 50%; width: 22px; height: 22px; margin-top: 4px; }
+  .task-ref.is-selecting > .task-ref-inner > .task-check { display: none; }
+  .task-ref-inner .task-ref-open.task-ref-add-subtask { display: none; } /* the task panel has Subtasks; the line stays short */
+}
 .task-ref-more, .task-ref-add-subtask { opacity: 0; }
 .task-ref-inner:hover :is(.task-ref-more, .task-ref-add-subtask), .task-ref-inner:focus-within :is(.task-ref-more, .task-ref-add-subtask) { opacity: 1; }
 @media (hover: none) { .task-ref-more { opacity: 1; } }
