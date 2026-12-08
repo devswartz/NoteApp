@@ -1,0 +1,491 @@
+# Notivelo login on the Universal Core (OIDC): migration design
+
+Status: draft, 2026-12-08. Server work on `feat/core-auth` (from `main`), native work on
+`rewrite/core-auth-native` (from `rewrite/native`). Nothing here changes production while
+`AUTH_MODE` is unset (it defaults to `local`).
+
+The Universal Core ("core") is the Church Platform team's identity platform: an OIDC provider
+(panva `oidc-provider` 9.x) plus orgs, entitlements and audit. Core-preprod doesn't exist yet,
+so everything is built and tested against a mock provider (`tests/fixtures/mockCore.ts`) that is
+configured to the same shape as the core spike.
+
+Contents
+
+1. Where we are today (local auth)
+2. Our current `/oauth` authorization server, as built (for the core team)
+3. What was agreed with the core team
+4. Target architecture
+5. Server design
+6. Clients: web, Apple, Windows, Android, MCP connectors
+7. Outbound webhooks and the public task API (own doc: `docs/design/task-webhooks-api.md`)
+8. Mock provider and tests
+9. Cutover and rollback
+10. Open questions for the core team
+
+---
+
+## 1. Where we are today (local auth)
+
+* Accounts: `users` row with `email` (unique, NOCASE) and a bcrypt hash (`bcryptjs`, cost 10,
+  passwords 8–72 bytes). Email verification by emailed token (`server/verification.ts`), sign-up
+  invite-only in production (`SIGNUP_MODE`).
+* Sessions (`server/auth.ts`): access token = HS256 JWT `{sub, typ:'access', sid}`, 15 min
+  (`ACCESS_TOKEN_TTL_S`, clamped 1–60 min in prod); refresh token = opaque random, SHA-256 hashed in
+  `refresh_tokens`, 30 days, rotated on every use, a replay within 60 s returns the same
+  replacement (sealed with the old token), later replay revokes the whole family (`sid`).
+* No cookies anywhere. REST uses `Authorization: Bearer`; WebSockets (`/api/events`,
+  `/collab/<page>`) carry the JWT in the subprotocol list `noteapp.v1, bearer.<jwt>`; sockets close
+  with 4401 when the token lapses and the client reconnects with a fresh one.
+* Native apps (Rust core, `crates/nv-api`) log in with email + password, store the refresh token in
+  the platform keychain and refresh on 401.
+* Password change/reset calls `revokeAllForUser`, which also revokes AI-connector grants.
+
+## 2. Our current `/oauth` authorization server, as built (for the core team)
+
+`server/oauth/*` is an OAuth 2.1 authorization server used only by AI connectors (ChatGPT, Claude,
+any remote MCP client) to reach `/mcp`. It follows the MCP authorization spec (2026-07-28). Whatever
+the core offers for connectors must accept every client that works here today.
+
+### Endpoints and metadata
+
+| | |
+|---|---|
+| `GET /.well-known/oauth-authorization-server` | RFC 8414; `issuer` = public origin (`PUBLIC_URL`) |
+| `GET /.well-known/oauth-protected-resource` and `…/mcp` | RFC 9728; `resource` = `<origin>/mcp`, `authorization_servers` = `[origin]`, `bearer_methods_supported` = `["header"]` |
+| `POST /oauth/register` | RFC 7591 DCR, JSON body, public clients only |
+| `GET /oauth/authorize` | code + PKCE; `client_id` may also be a Client ID Metadata Document URL |
+| `POST /oauth/token` | `authorization_code`, `refresh_token` (form or JSON body) |
+| `POST /oauth/revoke` | RFC 7009 |
+| `/oauth/consent?request=<id>` | web-app page: signs the user in (the app's own sign-in), shows the request, posts the decision |
+
+Metadata advertises: `response_types_supported ["code"]`, `response_modes_supported ["query"]`,
+`grant_types_supported ["authorization_code","refresh_token"]`, `code_challenge_methods_supported
+["S256"]`, `token_endpoint_auth_methods_supported ["none"]`, `client_id_metadata_document_supported
+true`, `authorization_response_iss_parameter_supported true`, `scopes_supported
+["notes:read","notes:write"]`.
+
+`/mcp` answers 401 with `WWW-Authenticate: Bearer resource_metadata="<origin>/.well-known/oauth-protected-resource/mcp", scope="notes:read notes:write"`
+(plus `error="invalid_token"` when a token was sent), and 403 `insufficient_scope` for a write tool
+called with a read-only token.
+
+### Token lifetimes
+
+| Token | Lifetime | Format |
+|---|---|---|
+| Authorization code | 120 s, single use | opaque, hashed at rest |
+| Pending authorize request (sign-in + consent) | 30 min | opaque id |
+| Access token | 60 min | opaque `nvo_at_…`, SHA-256 hashed at rest, bound to resource `<origin>/mcp` |
+| Refresh token | 30 days from issue (not sliding past rotation: each rotation issues a fresh 30-day token) | opaque `nvo_rt_…`, hashed |
+
+### DCR fields we accept (`POST /oauth/register`)
+
+* `redirect_uris` (required, 1–10): absolute, no fragment, no userinfo; `https`, or `http` on a
+  loopback host (`127.0.0.1`, `[::1]`, `localhost`). Exact match at authorize time, except a
+  loopback redirect may use any port (RFC 8252 §7.3). Custom schemes are not accepted today.
+* `client_name` (control chars stripped, max 100, default "Unnamed app"), `client_uri` (https only,
+  else dropped).
+* `grant_types` must include `authorization_code` if present; `response_types` must include `code`
+  if present. Anything else listed (e.g. Claude's `urn:ietf:params:oauth:grant-type:jwt-bearer`)
+  is ignored, not refused.
+* Any requested `token_endpoint_auth_method` is answered with `none`; no secret is ever issued.
+* Every other field is ignored. Response: `client_id` (UUID), `client_id_issued_at`,
+  `client_name`, `client_uri?`, `redirect_uris`, `grant_types ["authorization_code","refresh_token"]`,
+  `response_types ["code"]`, `token_endpoint_auth_method "none"`.
+* Rate limits: 10 registrations per IP (then 10/hour), 100 globally per hour. Clients never used are
+  pruned after 7 days.
+
+### Client ID Metadata Documents (CIMD)
+
+`client_id` may be an https URL with a path (no fragment, no userinfo, no dot segments). We fetch it
+over https only, refusing private/loopback/link-local/CGNAT/documentation addresses at connect time
+(DNS-rebinding safe), no redirects, 5 s timeout, 64 KB cap, cached for its `max-age` clamped to
+5 min–24 h. The document's `client_id` must equal the URL; `client_name` is required; no
+`client_secret`. Quirks we depend on:
+
+* **Claude**'s document lists `grant_types` including `urn:ietf:params:oauth:grant-type:jwt-bearer`;
+  extra grant types are ignored (test: `tests/oauth.test.ts` "Shaped like Claude's real document").
+* **ChatGPT**'s document says `token_endpoint_auth_method: "private_key_jwt"` but also
+  `token_endpoint_auth_methods_supported: ["none","private_key_jwt"]`; we accept it as a public
+  client because `none` is listed, and ChatGPT then picks `none` from our metadata
+  (`server/oauth/clients.ts` `parseMetadataDocument`, test "Shaped like ChatGPT's real document").
+* ChatGPT directory verification needs `/.well-known/openai-apps-challenge` (`OPENAI_APPS_CHALLENGE`),
+  served as text/plain (`server/wellKnown.ts`). That stays on our origin whatever the AS is.
+
+### Authorize request handling
+
+* `response_type=code` only; PKCE required, `code_challenge_method=S256` only, challenge must be a
+  43-char base64url string; repeated parameters are refused.
+* `redirect_uri` may be omitted only when exactly one is registered.
+* Unknown client or unregistered redirect never redirect: the browser lands on
+  `/oauth/consent?error=…`. All other errors redirect back with `error`, `error_description`,
+  `state`, `iss`.
+* `state` up to 2000 chars, echoed with `iss` on success and error.
+* `resource` (RFC 8707) optional; if present it must canonicalise to `<origin>/mcp` (lowercase
+  scheme/host, trailing slash removed) else `invalid_target`. The token request may repeat it and
+  must then match.
+
+### Scope handling
+
+* Scopes: `notes:read`, `notes:write`.
+* Unknown scopes are **ignored**, not refused (clients send `openid`, `offline_access`, `profile` …).
+* `notes:write` implies `notes:read`.
+* Nothing recognised (or no `scope`) → `notes:read` (least privilege).
+* The consent page lets the user grant less (e.g. read only), never more than asked.
+* Refresh may narrow the access token's scopes (`scope` parameter), never widen (`invalid_scope`);
+  the new refresh token keeps the grant's full scopes.
+* Refresh tokens are issued without `offline_access` being asked for.
+
+### Refresh rotation and revocation
+
+* Every refresh returns a new access + refresh pair; the old refresh token is retired.
+* Reuse of a retired refresh token within **30 s** (a retry after a lost response) returns another
+  fresh pair; later reuse revokes the whole grant (connection). A replayed authorization code also
+  revokes everything issued from it.
+* The refresh token is bound to its `client_id` (public clients identify by `client_id` in the body
+  or the user part of HTTP Basic).
+* `/oauth/revoke`: a refresh token ends the whole connection, an access token only itself; unknown
+  tokens and tokens of another client are silently ignored (200).
+* Users see connections in Settings → Connected apps and can revoke them; a password change/reset
+  revokes all of them.
+* Rate limits: authorize 30/min/IP, token+revoke 60/min/IP.
+
+### Decision: the core becomes the AS for connectors (Devon, 2026-12-08)
+
+The core will be the authorization server for MCP/ChatGPT connectors (DCR + PKCE + resource
+indicators, audience-bound JWT access tokens). The core team replicates the behaviour above,
+**especially the scope rules** (unknown scopes ignored, write implies read, default read, refresh
+may narrow but not widen), the CIMD/DCR leniency for Claude and ChatGPT, and the loopback-any-port rule.
+
+Notivelo's `/mcp` becomes a **resource server** (`server/identity/mcpResource.ts`):
+
+* Accepts core JWT access tokens validated locally via JWKS: `iss` = `OIDC_ISSUER`, `aud` contains
+  `MCP_RESOURCE` (default `<PUBLIC_URL>/mcp`, i.e. `https://app.notiveloapp.com/mcp`), alg in
+  `OIDC_ALLOWED_ALGS` (ES256), `exp`/`nbf`, not revoked by back-channel logout.
+* `scope` claim → app permissions with the same rules as `parseScopes` (`notes:write` implies
+  `notes:read`; unknown ignored). A token with neither scope gets `notes:read` only if the core
+  issued it for our audience **and** listed no scopes at all (mirrors our default); see open question.
+* `sub` → user via §5.4 (userinfo fallback for unlinked subs).
+* RFC 9728 metadata (`/.well-known/oauth-protected-resource[/mcp]`) lists
+  `authorization_servers: [MCP_AUTHORIZATION_SERVER]` (default `OIDC_ISSUER`). In `both` mode it
+  lists the core first and our own origin second, and `/mcp` accepts both core JWTs and our
+  `nvo_at_` tokens, so existing connections survive. In `oidc` mode `/oauth/*` and
+  `/.well-known/oauth-authorization-server` answer 404 and only core tokens are accepted.
+* Rollback: `AUTH_MODE=both` (or `local`) brings our AS back; connections made through the core keep
+  working in `both`.
+
+Existing connector users must reconnect once after cutover to `oidc` (their `nvo_` tokens are
+refused). Connected-apps management for core-issued grants moves to the core.
+
+## 3. What was agreed with the core team
+
+| Topic | Agreement |
+|---|---|
+| Protocol | OIDC code flow + PKCE (S256 only). Native apps are public clients; the web is a **confidential client behind a BFF**. |
+| Web session | BFF: Notivelo keeps an HttpOnly cookie session; the browser never sees core tokens. Core access tokens for the BFF client live **5 min**. |
+| Native tokens | Native apps call the Notivelo API with **core access tokens** (`aud` = notivelo, **ES256**, `sub` a UUID), validated locally via JWKS. Access **15 min**; refresh (`offline_access`, `prompt=consent`) **60 d sliding / 90 d absolute**. |
+| Claims | Access token carries only `sub`, `org` (the active org), the app role, `ent` (compact plan codes for the active org), `acr`/`amr`. Full memberships and entitlements come from userinfo and core `/orgs`, `/entitlements`, plus **signed membership webhooks**. |
+| Accounts | bcrypt hashes are imported into the core. Notivelo maps users by `sub` (`users.external_sub`), falling back to linking by **verified email**. |
+| Logout | Back-channel logout supported; an introspection endpoint exists for urgent kills. |
+| WebSockets | Validate at connect, re-validate when the client sends a refreshed token, close on back-channel logout or a membership-removed event. |
+| After cutover | A core login is the only way in (no local password path when `AUTH_MODE=oidc`). |
+
+### Redirect URIs (final list to register at the core)
+
+| Client | Redirect URI(s) | Client type |
+|---|---|---|
+| Web (prod) | `https://app.notiveloapp.com/auth/callback` | confidential (BFF) |
+| Web (staging) | `https://staging.notiveloapp.com/auth/callback` | confidential (BFF), own client |
+| Web (local dev) | `http://localhost:3001/auth/callback`, `http://localhost:5173/auth/callback` | confidential, dev core only |
+| Apple (iOS, iPadOS, macOS) | `com.devswartz.notivelo:/oauth/callback` | public, PKCE |
+| Android | `com.devswartz.notivelo:/oauth/callback` | public, PKCE |
+| Windows | `http://127.0.0.1:{any port}/oauth/callback` (RFC 8252 loopback) and `notivelo://oauth/callback` | public, PKCE |
+| MCP AS login return (only needed if we ever go back to our own AS with core login; not used by the agreed design) | `https://app.notiveloapp.com/oauth/core-callback` | confidential (same client as web) |
+
+Back-channel logout URI (web client): `https://app.notiveloapp.com/api/auth/oidc/backchannel-logout`
+(staging likewise). Membership webhook URL: `https://app.notiveloapp.com/api/core/webhooks`.
+
+## 4. Target architecture
+
+```
+                 ┌───────────────────────── Universal Core (OIDC, orgs, entitlements) ─────────────────────────┐
+                 │  /authorize  /token  /jwks  /userinfo  /orgs  /entitlements  introspection  back-channel logout │
+                 └──────▲───────────────────▲────────────────────────▲───────────────────────────┬────────────┘
+     code+PKCE (conf.)  │                   │ code+PKCE (public)     │ JWKS (cached)             │ logout_token,
+                        │                   │                        │                           │ membership webhooks
+┌───────────────┐   ┌───┴─────────────── Notivelo server ────────────┴───────────────────────────▼──┐
+│ Browser (SPA) │──▶│ BFF: /auth/login → core → /auth/callback → cookie session (bff_sessions)      │
+│ HttpOnly cookie│   │ IdentityProvider: local | oidc | both                                        │
+└───────────────┘   │ requireAuth: app JWT (local) | BFF cookie | core access token (JWKS)          │
+┌───────────────┐   │ identity mapping: sub → users.external_sub (fallback verified email)         │
+│ Native apps   │──▶│ org sync → workspace memberships; ent gate                                   │
+│ core tokens    │   │ /api/events, /collab: same three credentials; re-auth message; kill on logout │
+└───────────────┘   └──────────────────────────────────────────────────────────────────────────────┘
+```
+
+### AUTH_MODE
+
+| Mode | Password login / sign-up | OIDC (web BFF + core tokens) | Use |
+|---|---|---|---|
+| `local` (default) | yes | no (routes 404, `/auth/config` advertises nothing) | today, prod until cutover |
+| `both` | yes | yes | migration window and **rollback** target |
+| `oidc` | **no** (`/auth/login`, `/auth/register`, `/auth/forgot`, `/auth/reset`, `/me/password` answer 403 `local_auth_disabled`) | yes | after cutover |
+
+Existing app JWTs/refresh tokens keep working in every mode (they are our own tokens), so a mode
+switch never logs anyone out; in `oidc` mode no *new* local sessions can be created, except by the
+BFF itself (it doesn't mint app JWTs; see §5.3).
+
+## 5. Server design
+
+### 5.1 Config (`server/identity/config.ts`)
+
+| Env | Meaning |
+|---|---|
+| `AUTH_MODE` | `local` \| `oidc` \| `both`; default `local`. |
+| `OIDC_ISSUER` | Core issuer URL; discovery at `<issuer>/.well-known/openid-configuration`. |
+| `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | Web BFF confidential client (secret never logged). |
+| `OIDC_NATIVE_CLIENT_ID` | Public client id the native apps use (advertised via `/api/auth/config`). |
+| `OIDC_AUDIENCE` | Expected `aud` of core access tokens sent to our API (default `notivelo`). |
+| `OIDC_PROVIDER_NAME` | Button label, e.g. "Church Platform" (default "Universal Core"). |
+| `OIDC_SCOPES` | Default `openid email profile offline_access`. |
+| `OIDC_ALLOWED_ALGS` | Default `ES256` (tests may add `RS256`). |
+| `OIDC_ORG_WORKSPACES` | `mapped` (default: only orgs in `org_workspaces` sync) \| `auto` (create a workspace for a new org). |
+| `CORE_WEBHOOK_SECRET` | HMAC secret for core membership webhooks. |
+| `ENTITLEMENTS_ENFORCE` | `1` enforces the `ent` gate; otherwise it only logs (default allow). |
+| `BFF_COOKIE_NAME` | Default `__Host-nv_session` when `PUBLIC_URL` is https, else `nv_session`. |
+
+Startup refuses `AUTH_MODE=oidc|both` without `OIDC_ISSUER` and `OIDC_CLIENT_ID` in production.
+
+### 5.2 IdentityProvider abstraction (`server/identity/`)
+
+```ts
+interface IdentityProvider {
+  readonly kind: 'local' | 'oidc';
+  publicConfig(): AuthProviderInfo | null;          // what /api/auth/config advertises
+}
+interface OidcIdentityProvider extends IdentityProvider {
+  beginLogin(opts): { url, state }                    // PKCE verifier + state + nonce stored server-side
+  completeLogin(callbackParams, state): LoginResult   // code exchange, ID token validation (JWKS, iss, aud, nonce, exp, alg)
+  refresh(refreshToken): TokenSet
+  verifyAccessToken(jwt, { audience }): CoreClaims    // local JWKS validation
+  userinfo(accessToken), orgs(accessToken), entitlements(accessToken)
+}
+```
+
+`identityProviders()` returns the enabled set from `AUTH_MODE`. The local provider wraps the
+existing password routes; nothing about them moves. Discovery + JWKS are fetched lazily and
+cached (JWKS re-fetched on an unknown `kid`, at most once per 30 s; discovery for 1 h).
+
+### 5.3 Web: BFF login (confidential client)
+
+```
+GET  /api/auth/oidc/login?return=/path      → 302 core /authorize (code, S256, state, nonce, scope, prompt=consent if offline_access)
+GET  /auth/callback  (also /api/auth/oidc/callback for dev)
+       → validate state (single use, 10 min), exchange code with client secret + verifier,
+         validate ID token, map/link user (5.4), sync orgs (5.5),
+         create bff_sessions row, Set-Cookie (HttpOnly, Secure, SameSite=Lax, Path=/), 302 return path
+POST /api/auth/oidc/logout                  → revoke core refresh token (best effort), delete session, clear cookie,
+                                              return {endSessionUrl} for RP-initiated logout
+POST /api/auth/oidc/backchannel-logout      → logout_token (JWT, JWKS-validated, events claim, no nonce) → kill sessions + sockets
+```
+
+`bff_sessions`: `id_hash` (SHA-256 of the cookie value), `user_id`, `core_sub`, `core_sid`,
+`refresh_enc` (core refresh token, AES-256-GCM under a key derived from `JWT_SECRET`),
+`access_expires_at` (5 min), `claims_json` (latest `org`, role, `ent`), `created_at`,
+`last_seen_at`, `expires_at`, `revoked_at`.
+
+`requireAuth` accepts the cookie when no `Authorization` header is present. When the session's
+core access token is older than its 5-minute lifetime, the request first refreshes it at the core
+(one in flight per session); a refused refresh (revoked, user disabled) ends the session (401). So a
+core-side kill reaches the web within 5 minutes even without back-channel logout. CSRF: cookie is
+`SameSite=Lax`, and every non-GET request authenticated by cookie must carry an `Origin` (or
+`Referer`) equal to `PUBLIC_URL`'s origin, else 403.
+
+WebSockets from the browser are same-origin, so the upgrade carries the cookie; the server checks
+the `Origin` header on cookie-authenticated upgrades.
+
+The SPA learns it is in cookie mode from `GET /api/me` succeeding without a bearer token; the
+login page shows "Sign in with <provider>" when `/api/auth/config` has `oidc`, and hides the
+password form in `oidc` mode.
+
+### 5.4 Identity mapping and linking (`server/identity/users.ts`)
+
+Migration `035-core-identity.sql` (additive, idempotent): `users.external_sub` (unique where not
+null), `users.external_linked_at`, `users.entitlements` (last seen `ent`), `bff_sessions`,
+`oidc_login_states`, `org_workspaces`, `workspace_members.via_org`, `core_revocations`,
+`webhook_*` (see webhook doc). SQLite has no `ADD COLUMN IF NOT EXISTS`; idempotence comes from the
+migration runner (`schema_migrations`) plus `CREATE … IF NOT EXISTS` for tables and indexes.
+
+Mapping a core identity (`sub`, plus `email`, `email_verified`, `name` from the ID token or userinfo):
+
+1. `users.external_sub = sub` → that user.
+2. Else, if `email_verified === true` and a user with that email exists and has no
+   `external_sub` → **link** (set `external_sub`, `external_linked_at`; mark email verified).
+   A user already linked to a different `sub` is never re-linked (409 `account_link_conflict`, logged).
+3. Else → **provision** a new user (random unusable password hash, email verified if the core says
+   so, personal workspace as on sign-up, pending invites accepted when verified).
+   In `local` invite-only sign-up mode the core is trusted as the gate (it's the org's directory);
+   see open questions.
+4. Unverified email never links; it provisions a separate account only if the email is free.
+
+### 5.5 Orgs → workspaces
+
+* `org_workspaces(org_id PK, workspace_id UNIQUE, created_at)`.
+* On every BFF login, on first sight of a native `sub`, and on a membership webhook, the server
+  fetches the user's memberships (userinfo `orgs` claim if present, else core `GET /orgs`) and
+  reconciles: for each mapped org, ensure a `workspace_members` row with `via_org = org_id` and the
+  mapped role (`owner`→`owner` only if the workspace has none, `admin`→`admin`, `member`→`member`,
+  `viewer|guest`→`viewer`); remove `via_org` memberships for orgs no longer listed. Memberships
+  added inside Notivelo (`via_org IS NULL`) are never touched. `OIDC_ORG_WORKSPACES=auto` creates
+  a workspace named after the org the first time a member signs in.
+* Removal publishes `members` events and closes that user's sockets (they reconnect and re-filter).
+
+### 5.6 Core access tokens on the API and sockets (native)
+
+`requireAuth` tries, in order: app JWT (HS256, ours) → core JWT (header `alg` in
+`OIDC_ALLOWED_ALGS`, `kid` in the cached JWKS, `iss` = issuer, `aud` contains `OIDC_AUDIENCE`, `exp`/
+`nbf` with 60 s skew, `sub` a UUID) → BFF cookie. A core token whose `sub` isn't linked yet is
+resolved once through userinfo (email + email_verified) and §5.4; failures → 401
+`account_not_linked`. Tokens whose (`sub`, `sid`) or `sub` is in `core_revocations` with
+`iat <= revoked_at` are refused, so a back-channel logout is effective immediately even before
+the 15-minute expiry. `req.auth` records `{ kind: 'app'|'core'|'bff', org, role, ent, sid }`.
+
+Sockets (`/api/events`, `/collab`): same verification at connect. New client → server text
+message `{"type":"auth","token":"<fresh token>"}`: the server re-verifies, requires the same user,
+moves the expiry timer, answers `{"type":"auth_ok","expiresAt":…}` or closes 4401. (On `/collab`
+the message is a text frame; Yjs traffic stays binary.) Back-channel logout and
+membership-removed events close affected sockets with 4401/4403.
+
+### 5.7 Entitlements gate (`server/identity/entitlements.ts`)
+
+`requireEntitlement(code)` middleware. Reads the `ent` claim (array of plan codes for the active
+org, or a space-separated string) from the core token, or from the BFF session's latest claims.
+Rules: no `ent` claim (local sessions, or the core doesn't send it) → **allow**;
+`ENTITLEMENTS_ENFORCE` unset → allow but log `entitlement_missing`; enforced and missing →
+403 `{code:'entitlement_required', entitlement}`. The feature → plan mapping is a table in code
+(`FEATURE_PLANS`), e.g. `flow: ['notivelo.pro','notivelo.team']`. First user: none (mounted on no
+route until product decides), plus a test route under the test hooks.
+
+### 5.8 Core webhooks (inbound)
+
+`POST /api/core/webhooks`: body JSON `{id, type, created_at, data}`, header
+`Core-Signature: t=<unix>,v1=<hex hmac-sha256(secret, t + "." + body)>`, 5-minute tolerance,
+`id` de-duplicated. Types handled: `membership.created|updated|deleted` (re-sync that user's orgs,
+close sockets on removal), `user.deleted|disabled` (revoke all sessions, close sockets),
+`user.logout` (as back-channel logout). Unknown types → 202 ignored.
+
+## 6. Clients
+
+### Web (`src/`)
+
+* Login page: `GET /api/auth/config` → `oidc: { name, loginUrl }`. Shows a "Sign in with <name>"
+  button (full-page navigation to `/api/auth/oidc/login?return=<current>`); hides the password
+  form, sign-up and forgot-password when `localPasswords === false`.
+* App start: if no stored refresh token, try `GET /api/me` with cookies; success → cookie session.
+  API calls in cookie mode send no `Authorization`, `credentials: 'same-origin'`.
+* Sign out: `POST /api/auth/oidc/logout`, then navigate to the returned end-session URL.
+* `/oauth/consent` (connector consent) works unchanged: it uses whatever session the SPA has.
+
+### Native (Rust core: `crates/nv-api`, `crates/nv-core`; branch `rewrite/core-auth-native`)
+
+* `GET /api/auth/config` → `oidc: { issuer, clientId, name, scopes }` is the server-advertised flag.
+  No `oidc` → apps show only the password form, exactly as today.
+* `nv-api::oidc`: discovery, PKCE (S256), `state`/`nonce`, authorize URL, callback URL parsing
+  (state check, `error` handling, `iss` check), code exchange and refresh at the core token
+  endpoint (public client, no secret), revoke on sign-out.
+* uniffi API in `nv-core`: `oidc_config()`, `oidc_begin(redirect_uri) -> {authorize_url, state}`,
+  `oidc_complete(callback_url) -> AuthSession`. The app opens `authorize_url` with
+  ASWebAuthenticationSession (Apple, callback scheme `com.devswartz.notivelo`),
+  WebAuthenticationBroker or a loopback listener (Windows), Custom Tabs (Android), and passes the
+  callback URL back.
+* Tokens stored like today: the refresh token (now the core's) in the keychain, with a stored
+  `session_kind` (`local`|`oidc`) so refresh goes to the right endpoint. Access tokens (core, 15 min)
+  are sent as `Bearer` to our API and in the WS subprotocol, refreshed on 401 / before expiry
+  (offline refresh; the 60 d sliding window is the core's).
+* UI hooks: a minimal "Sign in with <name>" button on each login screen, shown only when the
+  server advertises OIDC.
+
+### MCP connectors
+
+The core is the AS (§2). `/mcp` validates core JWTs (`aud = <origin>/mcp`) and advertises the
+core in its protected-resource metadata. Our `/oauth` stays for `local`/`both` only.
+
+## 7. Outbound webhooks and public task API
+
+See `docs/design/task-webhooks-api.md` (per-workspace HMAC-signed webhooks with retries and a
+delivery log; `/api/v1/tasks`, documented and versioned).
+
+## 8. Mock provider and tests
+
+`tests/fixtures/mockCore.ts` runs panva `oidc-provider` 9.16 in-process on a random port,
+configured like the core spike:
+
+* ES256 signing keys (generated per run), PKCE required, S256 only.
+* `sub` is a UUID; claims `email`, `email_verified`, `name`, `org`, `role`, `ent`, `acr`, `amr`;
+  `org`, `role`, `ent` also in JWT access tokens (`aud = notivelo` via resource indicators).
+* Clients: a confidential web client (`/auth/callback`, back-channel logout URI) and a public
+  native client (custom-scheme + loopback redirects).
+* `offline_access` issues refresh tokens only with `prompt=consent`; rotating refresh tokens.
+* Back-channel logout enabled; tests also sign `logout_token`s directly with the mock's key.
+* Also an AS for connectors: DCR (public clients), resource indicators issuing JWT access tokens
+  with `aud = <origin>/mcp` and `notes:read`/`notes:write` scopes.
+* Interactions are auto-completed for a test-chosen account (no HTML forms), plus `/orgs` and
+  `/entitlements` endpoints and a `sendWebhook` helper.
+
+E2E tests (`tests/core-auth*.test.ts`, node test runner, real HTTP): web BFF login via the mock,
+account linking by verified email (and no link when unverified), native core token on REST and
+WS (re-auth message, back-channel logout closes the socket), `AUTH_MODE=both` rollback (local
+password login still works, OIDC too) and `AUTH_MODE=oidc` refusing password login, org →
+workspace sync and membership-removed webhook, the `ent` gate, migration idempotence, and MCP
+connect via the mock AS (DCR → authorize → token with `resource` → `/mcp` tools/call, scope mapping,
+protected-resource metadata).
+
+## 9. Cutover and rollback
+
+Preparation (no user impact):
+
+1. Merge `feat/core-auth` with `AUTH_MODE` unset (local). Migration 035 is additive.
+2. Core team registers the clients and URIs in §3; we get issuer, client ids, the web secret,
+   webhook secret. Staging: `AUTH_MODE=both` against core-preprod.
+3. Core imports users (bcrypt hashes, emails, verified flags) and `sub`s; we import the
+   `sub` → user id mapping where known (`external_sub`) so linking-by-email is only a fallback.
+4. Map orgs to workspaces (`org_workspaces`) for every church that has one.
+5. Ship native builds with the OIDC button (hidden until the server advertises it).
+
+Cutover (prod):
+
+6. Set `AUTH_MODE=both` + OIDC env. Web and apps show "Sign in with …" next to passwords.
+   Existing sessions continue. Watch logs: `oidc login`, `account linked`, `link conflict`.
+7. After a soak (e.g. 2 weeks, ≥ N% of active users linked), set `AUTH_MODE=oidc`: password
+   login, sign-up and reset close; existing app sessions keep working until they expire (30 d) or
+   we revoke them (`revokeAllForUser` for linked users, optional).
+
+Rollback:
+
+* From `oidc` → `both`: one env change and restart. Password login comes back (hashes are kept,
+  never deleted). BFF sessions and core-token clients keep working.
+* From `both` → `local`: OIDC routes 404, core tokens and BFF cookies are refused (users sign in
+  with passwords again; linked accounts keep `external_sub` for the next attempt). Nothing is
+  deleted, so roll-forward is the same env change again.
+* The migration is not rolled back (additive columns/tables are inert in `local`).
+
+## 10. Open questions for the core team
+
+1. Notivelo shows all of a user's workspaces at once, but the access token carries one active
+   `org`. Which `org` will native tokens carry, and can a token be org-less (personal)? We don't
+   want to re-login per org; we only use `org`/`ent` for the entitlement gate.
+2. Exact claim names/shapes: `role` vs `roles`, `ent` as array or space-separated string, and the
+   `/orgs` and `/entitlements` response shapes.
+3. Membership webhook signing: HMAC shared secret (what we built) or JWS signed with the JWKS?
+   Event names and retry policy.
+4. Is `email_verified` always present and true for imported users? (Linking depends on it.)
+5. Will the core send `sid` in access tokens and logout tokens, so we can end only one sign-in
+   rather than all of a user's sessions?
+6. Introspection for urgent kills: should we introspect on socket re-auth, or rely on
+   back-channel logout + 15 min expiry?
+7. Is the core the sign-up gate (invite-only) or should Notivelo still require an invite for a
+   first-time core user who isn't in any mapped org?
+8. Loopback redirects for Windows: confirm any-port matching (RFC 8252 §7.3) on the core.
+9. Connectors: does the core's AS issue `aud = https://app.notiveloapp.com/mcp` from the RFC 8707
+   `resource` parameter for DCR/CIMD clients, and does it apply our scope rules (§2)? What happens to a
+   token request with no recognised scope (we default to `notes:read`)?
+10. Does the core accept Client ID Metadata Documents (Claude, ChatGPT use them) as well as DCR?
