@@ -475,6 +475,17 @@ struct MenuLayer: View {
                     }
                 }
             }
+            // The web's "Manage workspaces…" at the foot of the dropdown: Settings → Workspaces (the list).
+            MenuSeparator(palette: p)
+            Button { shell.openSettings("workspaces") } label: {
+                HStack(spacing: 10) {
+                    Icon("building-complex", 15, p.textMuted.color).frame(width: 18)
+                    Text("Manage workspaces…").font(.web(phone ? 15 : 14)).foregroundStyle(p.text.color)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 10).frame(height: phone ? 44 : 32)
+            }
+            .buttonStyle(PressStyle(radius: 6, pressed: p.bgHover.color))
         }
     }
 
