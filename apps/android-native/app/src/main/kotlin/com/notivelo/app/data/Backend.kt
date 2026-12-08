@@ -225,6 +225,9 @@ interface Backend {
     fun markNotificationRead(id: String) {}
     fun markAllNotificationsRead() {}
 
+    /** Unread @mentions newer than [seenAfter] (this device's marker), for the catch-up notice; null when nothing is new. Online only. */
+    fun mentionCatchUp(seenAfter: String?): com.notivelo.core.MentionCatchUp? = null
+
     // Workspaces (create, rename, delete, leave)
     fun createWorkspace(name: String): String = throw BackendError.Other("Creating a workspace is not available.")
     fun exportWorkspace(workspaceId: String): com.notivelo.core.DataExportFile = throw BackendError.Other("Exporting is not available.")
@@ -751,6 +754,7 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun unreadNotificationCount(): Int = call { current().unreadNotificationCount().toInt() }
     override fun markNotificationRead(id: String) = call { current().markNotificationRead(id) }
     override fun markAllNotificationsRead() = call { current().markAllNotificationsRead() }
+    override fun mentionCatchUp(seenAfter: String?): com.notivelo.core.MentionCatchUp? = call { current().mentionCatchUp(seenAfter) }
 
     override fun createWorkspace(name: String): String = call { current().createWorkspace(name) }
     override fun exportWorkspace(workspaceId: String): com.notivelo.core.DataExportFile = call { current().exportWorkspace(workspaceId) }
