@@ -11,14 +11,29 @@ import SwiftUI
 final class BulkSelection {
     var active = false
     var ids: Set<String> = []
+    /// The row toggled last (picked or let go): Shift-click selects from here.
+    @ObservationIgnored var anchor: String?
 
     func toggle(_ id: String) {
         if ids.contains(id) { ids.remove(id) } else { ids.insert(id) }
+        anchor = id
         if ids.isEmpty && !active { active = false }
+    }
+
+    /// Shift-click: every row from the one toggled last to `id` (on-screen order, `order`) is picked; without an anchor in
+    /// the list it is a plain toggle.
+    func extend(to id: String, in order: [String]) {
+        guard let last = anchor, let a = order.firstIndex(of: last), let b = order.firstIndex(of: id) else {
+            toggle(id)
+            return
+        }
+        ids.formUnion(order[min(a, b)...max(a, b)])
+        anchor = id
     }
 
     func clear() {
         ids = []
+        anchor = nil
         active = false
     }
 
@@ -32,6 +47,15 @@ final class BulkSelection {
 
 extension TaskRowView {
     /// A click on a row while selecting, or with Cmd or Shift on the Mac: it joins or leaves the selection.
+    /// Shift is held (a Mac, or an iPad's keyboard): a click selects a range.
+    static func shiftHeld() -> Bool {
+        #if os(macOS)
+        return NSEvent.modifierFlags.contains(.shift)
+        #else
+        return false
+        #endif
+    }
+
     static func modifierSelects() -> Bool {
         #if os(macOS)
         return NSEvent.modifierFlags.contains(.command) || NSEvent.modifierFlags.contains(.shift)

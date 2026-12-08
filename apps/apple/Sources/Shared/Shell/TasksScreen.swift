@@ -506,7 +506,7 @@ struct TaskRowView: View {
             if task.locked || renaming { return }
             if shell.bulk.active || TaskRowView.modifierSelects() {
                 shell.bulk.active = true
-                shell.bulk.toggle(task.id)
+                if TaskRowView.shiftHeld(), let nav { shell.bulk.extend(to: task.id, in: nav.ids) } else { shell.bulk.toggle(task.id) }
             } else {
                 shell.openTask(task.id)
             }

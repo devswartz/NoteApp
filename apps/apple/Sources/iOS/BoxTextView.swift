@@ -622,7 +622,9 @@ final class BoxTextView: UIView, UITextInput {
 
     /// Show the title field over the focused task's title (the engine's focus), or take it away.
     private func updateTitleField(_ id: String?) {
-        guard let id, let t = rendering.taskTitles.first(where: { $0.id == id }), let line = lineBox(t.offset), editor != nil else {
+        // Selection mode: titles can't be edited (a field taking first responder would select its whole title).
+        let selecting = MediaHub.shared.pageId.map { NoteTasks.shared.selectMode(on: $0) } ?? false
+        guard let id, !selecting, let t = rendering.taskTitles.first(where: { $0.id == id }), let line = lineBox(t.offset), editor != nil else {
             removeTitleField()
             return
         }

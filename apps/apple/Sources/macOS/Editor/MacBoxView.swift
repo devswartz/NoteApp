@@ -566,7 +566,45 @@ final class MacBoxView: NSTextView, EditorTarget {
     }
 
     override func resetCursorRects() {
-        if isEditable { super.resetCursorRects() } else { addCursorRect(boxRect, cursor: .iBeam) }
+        // Selection mode: task lines show the arrow (a click picks the line, it doesn't place a caret); the rest of the box
+        // keeps the I-beam.
+        let bands = inSelectMode ? taskBands() : []
+        guard !bands.isEmpty else {
+            if isEditable { super.resetCursorRects() } else { addCursorRect(boxRect, cursor: .iBeam) }
+            return
+        }
+        var y = boxRect.minY
+        for b in bands {
+            if b.minY > y { addCursorRect(CGRect(x: boxRect.minX, y: y, width: boxRect.width, height: b.minY - y), cursor: .iBeam) }
+            addCursorRect(b, cursor: .arrow)
+            y = max(y, b.maxY)
+        }
+        if boxRect.maxY > y { addCursorRect(CGRect(x: boxRect.minX, y: y, width: boxRect.width, height: boxRect.maxY - y), cursor: .iBeam) }
+    }
+
+    /// The Task menu's "Select tasks" (or a long-press selection) is on for this page.
+    var inSelectMode: Bool { MediaHub.shared.pageId.map { NoteTasks.shared.selectMode(on: $0) } ?? false }
+
+    /// The rows of the task lines (view coordinates, top to bottom), as `taskLine(at:)` finds them.
+    private func taskBands() -> [CGRect] {
+        rendering.taskTitles.compactMap { t in lineBox(t.offset).map { CGRect(x: 0, y: $0.top + 11, width: bounds.width, height: 34) } }
+            .sorted { $0.minY < $1.minY }
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        if inSelectMode, taskLine(at: convert(event.locationInWindow, from: nil)) != nil {
+            NSCursor.arrow.set()
+            return
+        }
+        super.mouseMoved(with: event)
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        if inSelectMode, taskLine(at: convert(event.locationInWindow, from: nil)) != nil {
+            NSCursor.arrow.set()
+            return
+        }
+        super.cursorUpdate(with: event)
     }
 
     /// The link (address or page-link pill) under `point` (this view's coordinates), if any.
@@ -723,7 +761,8 @@ final class MacBoxView: NSTextView, EditorTarget {
     }
 
     private func updateTitleField(_ id: String?) {
-        guard let id, let t = rendering.taskTitles.first(where: { $0.id == id }), let line = lineBox(t.offset), editor != nil else {
+        // Selection mode: titles can't be edited (a field taking first responder would select its whole title).
+        guard let id, !inSelectMode, let t = rendering.taskTitles.first(where: { $0.id == id }), let line = lineBox(t.offset), editor != nil else {
             removeTitleField()
             return
         }
