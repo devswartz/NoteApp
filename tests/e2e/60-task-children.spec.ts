@@ -46,12 +46,12 @@ test('Tab moves a line into the task above, the ribbon checkbox works there, con
   await page.keyboard.press('Tab');
   await expect(plan.locator('.task-ref-children')).toContainText('write the brief');
   // A plain checkbox in the task's notes (ribbon), and back.
-  await ribbon(page).getByRole('button', { name: 'More list options' }).click();
-  await page.getByRole('button', { name: 'Plain checkbox' }).click();
+  await ribbon(page).getByRole('button', { name: 'Task menu' }).click();
+  await page.getByRole('menuitem', { name: 'Plain checkbox' }).click();
   await expect(plan.locator('.task-ref-children ul[data-type="taskList"] li p')).toHaveText(['write the brief']);
   await expect(plan.locator('.task-ref-checks')).toHaveText('0/1');
-  await ribbon(page).getByRole('button', { name: 'More list options' }).click();
-  await page.getByRole('button', { name: 'Plain checkbox' }).click();
+  await ribbon(page).getByRole('button', { name: 'Task menu' }).click();
+  await page.getByRole('menuitem', { name: 'Plain checkbox' }).click();
   await expect(plan.locator('.task-ref-children ul[data-type="taskList"]')).toHaveCount(0);
   // Convert the note line: a real subtask, where it is.
   await caretAtEnd(page, 'write the brief');

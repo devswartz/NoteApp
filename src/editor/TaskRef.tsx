@@ -41,6 +41,7 @@ import { clipboardOptionsOf } from './taskClipboard.ts';
 import { parseQuickAdd } from '../../shared/quickadd.ts';
 import { resolveMember } from '../components/TaskRow.tsx';
 import type { Priority, Task, TaskPatch } from '../../shared/types.ts';
+import type { TaskClipPayload } from '../lib/taskClip.ts';
 import { markCreatedHere } from './undoTasks.ts';
 import { canInsertTask, pageIdOf, tasksAllowedOn } from './taskGate.ts';
 import { listItemAt } from './smartLists.ts';
@@ -337,12 +338,17 @@ function TaskRefView({ node, editor, getPos, selected }: ReactNodeViewProps) {
     setCollapsedState(v);
     rememberCollapsed(id, v);
   };
+  useEffect(() => {
+    const onUnfold = (e: Event) => (e as CustomEvent<string>).detail === id && setCollapsedState(false);
+    window.addEventListener(UNFOLD_EVENT, onUnfold);
+    return () => window.removeEventListener(UNFOLD_EVENT, onUnfold);
+  }, [id]);
   const hasNotes = node.childCount > 0;
   // Task model phase 3: a cut line fades until pasted; bulk selection of lines (./noteTaskSelection.ts).
   const pageHere = pageIdOf(editor);
   const cut = useIsCut(id);
   const picked = useIsPicked(id);
-  const selecting = useNoteSelection((s) => s.pageId === pageHere && s.ids.size > 0);
+  const selecting = useNoteSelection((s) => s.pageId === pageHere && (s.ids.size > 0 || s.mode));
   const selectMode = useNoteSelection((s) => s.pageId === pageHere && s.mode);
   const subIds = subtaskIdsOf(node);
   const subsDone = useStore((s) => subIds.filter((x) => s.tasks[x]?.status === 'done').length);
@@ -491,27 +497,14 @@ function TaskRefView({ node, editor, getPos, selected }: ReactNodeViewProps) {
 
   const done = task.status === 'done';
   /** This line's notes and place, for a cut or copy from its menu. */
-  const lineClip = () => {
-    const o = clipboardOptionsOf(editor);
-    const notes = new Map<string, JSONContent[]>([[id, (node.content.toJSON() as JSONContent[] | null) ?? []]]);
-    return { notes, from: { pageId: pageHere, box: o?.field ?? null } };
-  };
-  /** A subtask becomes a light checklist line in its parent's notes (its row goes to Trash; its notes stay below it). */
+  const lineClip = () => lineClipOf(editor, node, id);
   const toChecklistItem = () => {
     const p = pos();
-    const { schema } = editor.state;
-    if (p === undefined || !schema.nodes.taskList || !schema.nodes.taskItem) return;
-    const item = schema.nodes.taskItem.create({ checked: done }, schema.nodes.paragraph.create(null, task.title ? schema.text(task.title) : null));
-    const blocks: PMNode[] = [schema.nodes.taskList.create(null, item)];
-    node.forEach((c) => blocks.push(c));
-    const tr = editor.state.tr.replaceWith(p, p + node.nodeSize, blocks).setMeta('uiEvent', 'drop');
-    editor.view.dispatch(tr.scrollIntoView());
-    void deleteTask(id);
-    toastLocal('Now a checklist item (not a task)');
+    if (p !== undefined) makeChecklistItemAt(editor, p);
   };
   return (
     <NodeViewWrapper
-      className={`task-ref ${done ? 'is-done' : ''} ${selected ? 'is-selected' : ''} ${hasNotes ? 'has-notes' : ''} ${hasNotes && collapsed ? 'is-collapsed' : ''} ${cut ? 'is-cut' : ''} ${picked ? 'is-picked' : ''} ${selecting ? 'is-selecting' : ''} ${task.parentId ? 'is-subtask' : ''}`}
+      className={`task-ref ${done ? 'is-done' : ''} ${selected ? 'is-selected' : ''} ${hasNotes ? 'has-notes' : ''} ${hasNotes && collapsed ? 'is-collapsed' : ''} ${cut ? 'is-cut' : ''} ${picked ? 'is-picked' : ''} ${selecting ? 'is-selecting' : ''} ${task.parentId ? 'is-subtask' : ''} ${selectMode ? 'is-select-mode' : ''}`}
       data-task-id={id}
     >
       <div
@@ -620,7 +613,9 @@ function TaskRefView({ node, editor, getPos, selected }: ReactNodeViewProps) {
           aria-label="Task title"
           value={title}
           placeholder="Task name — e.g. “Draft agenda tomorrow p2 @sam”"
-          readOnly={!editable}
+          readOnly={!editable || selectMode}
+          // Selection mode: a press on the title picks the line (the click handler above), it doesn't start typing.
+          onMouseDown={(e) => selectMode && e.preventDefault()}
           onChange={(e) => setTitle(e.target.value)}
           onFocus={() => (focused.current = true)}
           onBlur={() => {
@@ -631,10 +626,8 @@ function TaskRefView({ node, editor, getPos, selected }: ReactNodeViewProps) {
           onPaste={(e) => {
             // Tasks cut or copied (ours): they go right after this line (moved or copied), not into the title.
             const clip = readClipboardEvent(e.clipboardData);
-            const o = clipboardOptionsOf(editor);
-            if (clip && clip.op !== 'link' && o && editable) {
+            if (clip && clip.op !== 'link' && editable && pasteAfterLine(editor, task, clip)) {
               e.preventDefault();
-              void pasteTasks(clip, task.parentId ? { parentTaskId: task.parentId, afterTaskId: id } : { pageId: o.pageId, boxId: o.field.startsWith('box:') ? o.field.slice(4) : null, afterTaskId: id });
               return;
             }
             // Pasting several lines: the first goes here, each other line becomes a task below.
@@ -691,9 +684,7 @@ function TaskRefView({ node, editor, getPos, selected }: ReactNodeViewProps) {
                 const p = pos();
                 if (p === undefined) return;
                 if (collapsed) setCollapsed(false);
-                const tr = editor.state.tr;
-                if (addChecklistToTask(tr, p)) editor.view.dispatch(tr.scrollIntoView());
-                editor.view.focus();
+                addChecklistAt(editor, p);
               }}
             >
               <ListPlus size={13} aria-hidden="true" />
@@ -710,9 +701,7 @@ function TaskRefView({ node, editor, getPos, selected }: ReactNodeViewProps) {
                 const p = pos();
                 if (p === undefined) return;
                 if (collapsed) setCollapsed(false);
-                const sub = newTask(pageHere);
-                pendingFocus = sub;
-                editor.chain().insertContentAt(p + node.nodeSize - 1, { type: 'taskRef', attrs: { taskId: sub } }).run();
+                addSubtaskAt(editor, p);
               }}
             >
               <ListTree size={13} aria-hidden="true" />
@@ -831,6 +820,70 @@ function rememberCollapsed(id: string, collapsed: boolean) {
   } catch {
     // storage full or blocked: folding just isn't remembered
   }
+}
+
+// ── Line actions, shared by a line's own buttons and ⋯ menu and the ribbon's Task menu (./TaskMenu.tsx) ──
+
+/** Sent on window (detail: task id) to unfold a task's notes from outside its line (the Task menu adds under it). */
+const UNFOLD_EVENT = 'noteapp:task-unfold';
+const unfold = (id: string) => {
+  rememberCollapsed(id, false);
+  window.dispatchEvent(new CustomEvent(UNFOLD_EVENT, { detail: id }));
+};
+
+/** A task line's notes and place, for a cut or copy of it. */
+export function lineClipOf(editor: Editor, node: PMNode, id: string) {
+  const o = clipboardOptionsOf(editor);
+  const notes = new Map<string, JSONContent[]>([[id, (node.content.toJSON() as JSONContent[] | null) ?? []]]);
+  return { notes, from: { pageId: pageIdOf(editor), box: o?.field ?? null } };
+}
+
+/** A new, focused subtask at the end of the notes of the task line at `pos`. */
+export function addSubtaskAt(editor: Editor, pos: number): boolean {
+  const node = editor.state.doc.nodeAt(pos);
+  if (!node || node.type.name !== 'taskRef' || !editor.isEditable) return false;
+  unfold(node.attrs.taskId as string);
+  const sub = newTask(pageIdOf(editor));
+  pendingFocus = sub;
+  return editor.chain().insertContentAt(pos + node.nodeSize - 1, { type: 'taskRef', attrs: { taskId: sub } }).run();
+}
+
+/** A checklist (light lines, not tasks) under the task line at `pos`, with the caret in its first item. */
+export function addChecklistAt(editor: Editor, pos: number): boolean {
+  const node = editor.state.doc.nodeAt(pos);
+  if (!node || node.type.name !== 'taskRef' || !editor.isEditable) return false;
+  unfold(node.attrs.taskId as string);
+  const tr = editor.state.tr;
+  const ok = addChecklistToTask(tr, pos);
+  if (ok) editor.view.dispatch(tr.scrollIntoView());
+  editor.view.focus();
+  return ok;
+}
+
+/** A subtask line becomes a light checklist line in its parent's notes (its row goes to Trash; its notes stay below it). */
+export function makeChecklistItemAt(editor: Editor, pos: number): boolean {
+  const node = editor.state.doc.nodeAt(pos);
+  const { schema } = editor.state;
+  if (!node || node.type.name !== 'taskRef' || !schema.nodes.taskList || !schema.nodes.taskItem) return false;
+  const id = node.attrs.taskId as string;
+  const task = useStore.getState().tasks[id];
+  const title = task?.title ?? '';
+  const item = schema.nodes.taskItem.create({ checked: task?.status === 'done' }, schema.nodes.paragraph.create(null, title ? schema.text(title) : null));
+  const blocks: PMNode[] = [schema.nodes.taskList.create(null, item)];
+  node.forEach((c) => blocks.push(c));
+  const tr = editor.state.tr.replaceWith(pos, pos + node.nodeSize, blocks).setMeta('uiEvent', 'drop');
+  editor.view.dispatch(tr.scrollIntoView());
+  void deleteTask(id);
+  toastLocal('Now a checklist item (not a task)');
+  return true;
+}
+
+/** Paste cut or copied tasks right after a task's line (as subtasks after it, for a subtask). False: not here. */
+export function pasteAfterLine(editor: Editor, task: Pick<Task, 'id' | 'parentId'>, clip: TaskClipPayload | null): boolean {
+  const o = clipboardOptionsOf(editor);
+  if (!clip || clip.op === 'link' || !o) return false;
+  void pasteTasks(clip, task.parentId ? { parentTaskId: task.parentId, afterTaskId: task.id } : { pageId: o.pageId, boxId: o.field.startsWith('box:') ? o.field.slice(4) : null, afterTaskId: task.id });
+  return true;
 }
 
 /** Append a new, focused task at the end of the note. */
