@@ -37,6 +37,10 @@ internal sealed class QuickAddDialog
     private string? _teamId;
     private List<string>? _tagNames;
     private bool _busy;
+    // unified workspaces: a standalone task's workspace and who sees it (default: you + the assignee; optionally a Team or everyone)
+    private string? _wsId;
+    private TaskAudienceKind _audience = TaskAudienceKind.Private;
+    private string? _audienceTeamId, _audienceTeamName;
     private N.QuickAddResult _q = Empty("");
 
     public static void Show(ShellHost host, Seed? seed = null)
@@ -139,6 +143,45 @@ internal sealed class QuickAddDialog
             Chip("quickadd-repeat", "repeat", label, true, null);
         }
         if (_seed.PageId is { } pid) Chip("quickadd-page", "file-text", _h.Source.PageTitleOf(pid) is { Length: > 0 } title ? title : "Untitled", false, null);
+        else
+        {
+            var src = _h.Source;
+            _wsId ??= UnifiedRules.TaskWorkspace(src.TaskWorkspaceFilter, src.DefaultWorkspaceId, src.Workspaces);
+            var wsName = src.Workspaces.FirstOrDefault(w => w.Id == _wsId)?.Name;
+            if (src.Workspaces.Count > 1) Chip("quickadd-workspace", "building-complex", wsName ?? "Workspace", false, WorkspacePick);
+            var who = _audience switch { TaskAudienceKind.Team => "Team: " + (_audienceTeamName ?? "?"), TaskAudienceKind.Workspace => "Everyone in " + (wsName ?? "the workspace"), _ => UnifiedRules.AudienceLabel(_audience) };
+            Chip("quickadd-audience", _audience == TaskAudienceKind.Private ? "lock" : "users-round", who, _audience != TaskAudienceKind.Private, AudiencePick);
+        }
+    }
+
+    private void WorkspacePick(Button anchor) =>
+        PopupMenu.Show(_o, _h.Source.Workspaces.Select(w => new MenuEntry(w.Name, Click: () =>
+        {
+            if (w.Id != _wsId) { _wsId = w.Id; if (_audience == TaskAudienceKind.Team) { _audience = TaskAudienceKind.Private; _audienceTeamId = _audienceTeamName = null; } }
+            Picked();
+        }, Check: w.Id == _wsId, Id: "quickadd-ws-" + PopupMenu.Slug(w.Name))).ToList(), anchor, id: "menu-quickadd-workspace", width: 220);
+
+    /// <summary>Who sees the new task: you and the assignee (default), a Team of the task's workspace (and its subteams), or everyone in it.</summary>
+    private async void AudiencePick(Button anchor)
+    {
+        var ws = _wsId;
+        var wsName = _h.Source.Workspaces.FirstOrDefault(w => w.Id == ws)?.Name ?? "the workspace";
+        var teams = ws is null ? Array.Empty<TeamInfo>() : await _h.Source.TeamsOf(ws);
+        var items = new List<MenuEntry>
+        {
+            new(UnifiedRules.AudienceLabel(TaskAudienceKind.Private), "lock", () => { _audience = TaskAudienceKind.Private; _audienceTeamId = _audienceTeamName = null; Picked(); },
+                Check: _audience == TaskAudienceKind.Private, Id: "quickadd-audience-private"),
+            new("Everyone in " + wsName, "globe", () => { _audience = TaskAudienceKind.Workspace; _audienceTeamId = _audienceTeamName = null; Picked(); },
+                Check: _audience == TaskAudienceKind.Workspace, Id: "quickadd-audience-workspace"),
+        };
+        if (teams.Count > 0) { items.Add(MenuEntry.Sep()); items.Add(MenuEntry.Label("A Team")); }
+        foreach (var t in teams)
+        {
+            var team = t;
+            items.Add(new MenuEntry(t.Label, "users-round", () => { _audience = TaskAudienceKind.Team; _audienceTeamId = team.Id; _audienceTeamName = team.Name; Picked(); },
+                Check: _audience == TaskAudienceKind.Team && _audienceTeamId == t.Id, Id: "quickadd-audience-team-" + PopupMenu.Slug(t.Name)));
+        }
+        PopupMenu.Show(_o, items, anchor, id: "menu-quickadd-audience", width: 260);
     }
 
     private static string DueWords(string day, string? time)
@@ -250,7 +293,8 @@ internal sealed class QuickAddDialog
         var q = _q;
         var due = Due;
         if (due is null && q.DueTime is not null) due = TodayString;   // the web's convenience: a time with no day is today
-        var task = new NewTask(q.Title.Trim(), _desc.Text.Trim(), Priority, due, _dueCleared ? null : q.DueTime, q.Recurrence, q.Assignee, _teamCleared ? null : q.Team, Tags, _seed.PageId, _assigneeId, _teamId);
+        var task = new NewTask(q.Title.Trim(), _desc.Text.Trim(), Priority, due, _dueCleared ? null : q.DueTime, q.Recurrence, q.Assignee, _teamCleared ? null : q.Team, Tags, _seed.PageId, _assigneeId, _audience == TaskAudienceKind.Team ? _audienceTeamId : _teamId,
+            _audience, _seed.PageId is null ? _wsId : null);
         _busy = true; Refresh();
         var err = await _h.Source.AddTask(task);
         _busy = false;

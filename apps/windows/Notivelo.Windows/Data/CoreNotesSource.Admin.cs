@@ -28,7 +28,7 @@ internal sealed partial class CoreNotesSource
 
     public async Task<string?> RenameWorkspace(string name)
     {
-        if (_wsId is not { } ws) return "Open a workspace first.";
+        if (AdminWs is not { } ws) return "Open a workspace first.";
         var (n, bad) = AdminRules.CheckName(name, AdminRules.WorkspaceNameMax, "workspace");
         if (bad is not null) return bad;
         var err = await Do(c => { c.RenameWorkspace(ws, n!); return null; });
@@ -36,7 +36,7 @@ internal sealed partial class CoreNotesSource
         try
         {
             _workspaces = await _session.CallAsync(c => c.Workspaces());
-            Workspace = Workspace with { Name = n!, Initial = n![..1].ToUpperInvariant() };
+            if (ws == _wsId) Workspace = Workspace with { Name = n!, Initial = n![..1].ToUpperInvariant() };
             Raise();
         }
         catch (Exception) { }
@@ -45,7 +45,7 @@ internal sealed partial class CoreNotesSource
 
     public async Task<string?> DeleteWorkspace()
     {
-        if (_wsId is not { } ws) return "Open a workspace first.";
+        if (AdminWs is not { } ws) return "Open a workspace first.";
         OpenPage(null);                                               // the core wants its open pages closed first
         var err = await Do(c => { c.DeleteWorkspace(ws); return null; });
         if (err is not null) return err;
@@ -59,7 +59,7 @@ internal sealed partial class CoreNotesSource
 
     public async Task<PageToolResult<IReadOnlyList<TeamDetail>>> LoadTeams()
     {
-        if (_wsId is not { } ws) return NoWorkspace<IReadOnlyList<TeamDetail>>();
+        if (AdminWs is not { } ws) return NoWorkspace<IReadOnlyList<TeamDetail>>();
         return await Tool<IReadOnlyList<TeamDetail>>(async () =>
         {
             var teams = await _session.CallAsync(c => c.Teams(ws));
@@ -70,7 +70,7 @@ internal sealed partial class CoreNotesSource
 
     public async Task<string?> CreateTeam(string name, string? parentId)
     {
-        if (_wsId is not { } ws) return "Open a workspace first.";
+        if (AdminWs is not { } ws) return "Open a workspace first.";
         var (n, bad) = AdminRules.CheckName(name, AdminRules.TeamNameMax, "team");
         if (bad is not null) return bad;
         var err = await Do(c => { c.CreateTeam(ws, n!, null, parentId, Array.Empty<string>()); return null; });
@@ -113,7 +113,7 @@ internal sealed partial class CoreNotesSource
 
     public async Task<PageToolResult<IReadOnlyList<TagInfo>>> LoadTags()
     {
-        if (_wsId is not { } ws) return NoWorkspace<IReadOnlyList<TagInfo>>();
+        if (AdminWs is not { } ws) return NoWorkspace<IReadOnlyList<TagInfo>>();
         return await Tool<IReadOnlyList<TagInfo>>(async () =>
         {
             var tags = await _session.CallAsync(c => c.Tags(ws));
@@ -149,7 +149,7 @@ internal sealed partial class CoreNotesSource
 
     public async Task<PageToolResult<IReadOnlyList<ActivityItem>>> LoadActivity(long? before)
     {
-        if (_wsId is not { } ws) return NoWorkspace<IReadOnlyList<ActivityItem>>();
+        if (AdminWs is not { } ws) return NoWorkspace<IReadOnlyList<ActivityItem>>();
         return await Tool<IReadOnlyList<ActivityItem>>(async () =>
         {
             var rows = await _session.CallAsync(c => c.Activity(ws, 50, before));
