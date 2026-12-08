@@ -53,7 +53,9 @@ test('Upcoming groups by date with overdue first and later last', () => {
   assert.equal(g[0].key, 'overdue');
   assert.equal(g.at(-1)!.key, 'later');
   assert.deepEqual(g.find((x) => x.key === addDays(T, 3))!.tasks, [a]);
-  assert.equal(g.filter((x) => x.dueDate).length, 14);
+  assert.deepEqual(g.map((x) => x.key), ['overdue', addDays(T, 3), 'later']); // no empty day headers
+  assert.equal(g.every((x) => x.tasks.length > 0), true);
+  assert.deepEqual(upcomingGroups([task()]), []);
 });
 
 test('sorting by due puts undated last and breaks ties by time then priority', () => {

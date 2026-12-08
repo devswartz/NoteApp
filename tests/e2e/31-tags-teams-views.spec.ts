@@ -110,9 +110,9 @@ test('Tasks ribbon: a tag filter from the ribbon, saved as a view; in-page dupli
   // Grouping is fixed on Today; the filters work there too.
   await expect(bar.getByRole('button', { name: 'Tags filter' })).not.toHaveAttribute('aria-disabled', 'true');
   await expect(bar.getByRole('button', { name: 'Group by' })).toHaveAttribute('aria-disabled', 'true');
-  await bar.getByRole('button', { name: 'All tasks' }).click();
+  await page.getByRole('link', { name: /^All tasks/ }).click(); // the view switches live in the Tasks panel, not the ribbon
   await expect(page).toHaveURL(/\/tasks\/all$/);
-  await expect(bar.getByRole('button', { name: 'All tasks' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(bar.getByRole('button', { name: 'All tasks' })).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Add filter' })).toHaveCount(0);
   await expect(page.locator('.saved-views, .select-label')).toHaveCount(0);
 

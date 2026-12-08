@@ -110,7 +110,7 @@ test('filters stack in Today and My Tasks too, and long lists can be searched', 
   await expect(page.locator('.filter-summary-part[data-filter="tagsAny"]')).toBeVisible();
 
   // Same filters follow you to My Tasks; the line under the heading says what's on, and clears it.
-  await bar.getByRole('button', { name: 'My Tasks' }).click();
+  await page.getByRole('link', { name: /^My Tasks/ }).click();
   await expectRows(page, ['Urgent today', 'Waiting today'], ['Plain today']);
   await page.getByRole('button', { name: 'Clear filters' }).first().click();
   await expectRows(page, ['Urgent today', 'Waiting today', 'Plain today'], []);

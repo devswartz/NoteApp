@@ -16,6 +16,7 @@ import { useTaskView } from './taskViewState.ts';
 import { del, patch, post } from '../../api.ts';
 import { platform } from '../../platform/index.ts';
 import { cached } from '../../store/cache.ts';
+import { positionAt } from '../../components/shell/treePosition.ts';
 import { errorToast } from '../../store/toasts.ts';
 import { migrateFilters, type Filters, type GroupKey, type SortKey } from '../../lib/taskViews.ts';
 import { groupOf, openedView, parseSavedViews, sortOf, workspacesOf, type SavedView } from './savedViewsCore.ts';
@@ -155,3 +156,27 @@ export async function deleteSavedView(wsId: string, id: string) {
   }
 }
 
+
+/**
+ * Reorder: put view `id` before/after `targetId` among the views, or one step up/down (`target` = -1 / 1).
+ * The order is the views' `position` (a personal view's is the user's own; a shared view's goes with it).
+ */
+export async function moveSavedView(wsId: string, id: string, target: string | -1 | 1, where: 'before' | 'after' = 'before') {
+  const list = useViews.getState().byWs[wsId] ?? [];
+  const from = list.findIndex((v) => v.id === id);
+  if (from < 0) return;
+  const sibs = list.filter((v) => v.id !== id);
+  let index: number;
+  if (typeof target === 'number') {
+    index = from + target;
+    if (index < 0 || index > sibs.length) return;
+  } else {
+    const t = sibs.findIndex((v) => v.id === target);
+    if (t < 0) return;
+    index = where === 'after' ? t + 1 : t;
+  }
+  if (index === from) return;
+  const position = positionAt(sibs, index);
+  setLocal(wsId, (l) => l.map((v) => (v.id === id ? { ...v, position } : v)).sort((a, b) => a.position - b.position));
+  await updateSavedView(wsId, id, { position });
+}
