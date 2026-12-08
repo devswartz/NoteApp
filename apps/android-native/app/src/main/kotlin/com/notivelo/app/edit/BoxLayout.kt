@@ -271,10 +271,10 @@ object BoxLayoutBuilder {
         first.containers.isNotEmpty() && a.containers.firstOrNull() == first.containers.first()
 
     /**
-     * [codeLanguage]: the language of the code block whose first line starts at a view offset (the engine knows only the
-     * caret's block); its lines are coloured as the web's highlight.js (LOOK 1.6). Null or "" draws plain.
+     * A code block's lines are coloured as the web's highlight.js (LOOK 1.6) by the language the core puts on its first
+     * line (`ViewLine.codeLanguage`); null or "" draws plain.
      */
-    fun build(render: ViewRender, env: PageEnv, density: Float, widthPx: Int, codeLanguage: (Int) -> String? = { null }): BoxGeometry {
+    fun build(render: ViewRender, env: PageEnv, density: Float, widthPx: Int): BoxGeometry {
         val view = render.view
         val text = view.text
         val d = density
@@ -296,7 +296,7 @@ object BoxLayoutBuilder {
             val blockTop = y
             val (pt, pb) = padding(kind)
             y += pt * d
-            val code = if (kind == BlockKind.Code && first.kind == "codeBlock") codeSpans(text, lines, i, j, codeLanguage(first.offset.toInt())) else null
+            val code = if (kind == BlockKind.Code && first.kind == "codeBlock") codeSpans(text, lines, i, j, first.codeLanguage) else null
             for (k in i until j) {
                 val line = lines[k]
                 val lb = lineBox(k, line, text, env, d, widthPx, y, kind, line.containers.contains("blockquote"), marked, code?.get(k - i))

@@ -63,6 +63,7 @@ fun BoxEditor(editing: EditingBox, env: PageEnv, ec: EditContext, modifier: Modi
     var view by remember { mutableStateOf<BoxTextView?>(null) }
     var bar by remember { mutableStateOf<BarSpec?>(null) }
     var link by remember { mutableStateOf<LinkRequest?>(null) }
+    var emojiMenu by remember { mutableStateOf<EmojiMenuRequest?>(null) }
     var codeMenu by remember { mutableStateOf<CodeMenuRequest?>(null) }
     var taskTitle by remember { mutableStateOf<TaskTitleRequest?>(null) }
     var titleEdits by remember { mutableStateOf(0) }
@@ -79,6 +80,7 @@ fun BoxEditor(editing: EditingBox, env: PageEnv, ec: EditContext, modifier: Modi
                     v.onBar = { bar = it }
                     v.onLinkEditor = { link = it }
                     v.onCodeLanguageMenu = { codeMenu = it }
+                    v.onEmojiMenu = { emojiMenu = it }
                     v.onTaskTitle = { taskTitle = it; titleEdits++ }
                     v.onGrip = { grip = it }
                     v.onToggleTask = { id -> pageActions.toggleTask(id) }
@@ -238,6 +240,23 @@ fun BoxEditor(editing: EditingBox, env: PageEnv, ec: EditContext, modifier: Modi
                 properties = PopupProperties(focusable = false),
             ) {
                 CodeLanguageMenu(cm.current, cm.languages, env.palette, 220.dp) { id -> view?.pickCodeLanguage(id) }
+            }
+        }
+        val em = emojiMenu
+        if (em != null && !look) {
+            Popup(
+                popupPositionProvider = object : PopupPositionProvider {
+                    override fun calculatePosition(anchorBounds: IntRect, windowSize: IntSize, layoutDirection: LayoutDirection, popupContentSize: IntSize): IntOffset {
+                        val m = with(density) { 8.dp.roundToPx() }
+                        val x = (anchorBounds.left + em.x).coerceIn(m, maxOf(m, windowSize.width - m - popupContentSize.width))
+                        val y = (anchorBounds.top + em.y).coerceIn(m, maxOf(m, windowSize.height - m - popupContentSize.height))
+                        return IntOffset(x, y)
+                    }
+                },
+                onDismissRequest = { emojiMenu = null },
+                properties = PopupProperties(focusable = false),
+            ) {
+                EmojiMenu(em.current, env.palette) { e -> view?.pickCalloutEmoji(e) }
             }
         }
         // The look scenes have no window to post to: the menu is worked out here, from the width the box got.
