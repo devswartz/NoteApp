@@ -127,17 +127,20 @@ export function useEnsureAllTasks() {
   const unified = useUnified((s) => s.unified);
   const loaded = useUnified((s) => s.tasksLoaded);
   useEffect(() => {
-    if (loaded || unified === false) return;
-    void detectUnified()
+    if (loaded || unified === false || ensuringAllTasks) return;
+    // Many components (every task row) call this at once: one load for all of them, not one each.
+    ensuringAllTasks = detectUnified()
       .then((yes) => {
         if (!yes) return;
         // Rows name pages in other workspaces from /tree.
         if (!useUnified.getState().treeLoaded) void loadUnifiedTree().catch(() => {});
         if (!useUnified.getState().tasksLoaded) return loadAllTasks();
       })
-      .catch(() => {});
+      .catch(() => {})
+      .finally(() => (ensuringAllTasks = null));
   }, [unified, loaded]);
 }
+let ensuringAllTasks: Promise<void> | null = null;
 
 /** The local copy of a task from the server, with edits that are still on their way laid over it. */
 function withUnsaved(t: Task): Task {
