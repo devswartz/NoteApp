@@ -116,3 +116,15 @@ public sealed record NewTask(
 
 /// <summary>An open task with a due date (yyyy-MM-dd) for the Calendar's month grid; a task without one is listed in its "No date" tray.</summary>
 public sealed record CalendarTask(string? Due, TaskItem Task, string? DueTime = null);
+
+// ---- unified workspaces (Data/Unified.cs has the rest) ----
+
+/// <summary>A notebook grant's role, and your effective role on a notebook (core <c>GrantRole</c>).</summary>
+public enum GrantLevel { View, Edit, Manage }
+
+/// <summary>Who a grant is to (core <c>GrantPrincipalKind</c>); Workspace is "Everyone in …" (its id is the workspace id).</summary>
+public enum GrantKind { User, Team, Workspace }
+
+/// <summary>Who sees a standalone task (core <c>TaskAudience</c>): Private = creator + assignee (the default), Team = the task's Team (and subteams), Workspace = everyone.</summary>
+public enum TaskAudienceKind { Private, Team, Workspace }
+

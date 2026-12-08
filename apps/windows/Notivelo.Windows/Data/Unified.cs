@@ -4,15 +4,6 @@ namespace Notivelo.Windows.Data;
 // header per workspace, tasks and search run across workspaces with workspace chips, notebooks are shared by grants (a person, a Team or everyone in the
 // workspace, as View / Edit / Manage), new notebooks are private to their creator and new standalone tasks are seen by creator + assignee unless widened.
 
-/// <summary>A notebook grant's role, and your effective role on a notebook (core <c>GrantRole</c>).</summary>
-public enum GrantLevel { View, Edit, Manage }
-
-/// <summary>Who a grant is to (core <c>GrantPrincipalKind</c>); Workspace is "Everyone in …" (its id is the workspace id).</summary>
-public enum GrantKind { User, Team, Workspace }
-
-/// <summary>Who sees a standalone task (core <c>TaskAudience</c>): Private = creator + assignee (the default), Team = the task's Team (and subteams), Workspace = everyone.</summary>
-public enum TaskAudienceKind { Private, Team, Workspace }
-
 /// <summary>A notebook an owner/admin can't open: its name and owner only, never its content (core <c>OtherNotebook</c>).</summary>
 public sealed record OtherNotebookInfo(string Id, string WorkspaceId, string Name, string ColorHex, string? OwnerName);
 
