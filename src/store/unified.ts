@@ -16,6 +16,7 @@ import { unifiedApi } from '../api.ts';
 import { cached } from './cache.ts';
 import { st as appState } from './state.ts';
 import { platform } from '../platform/index.ts';
+import { applyServerWorkspaceOrder, sortWorkspaces, useWorkspaceOrder } from './workspaceOrder.ts';
 import type { OtherNotebook, PageMeta, Section, Task, TaskAudience, TreeNotebook, UnifiedTree, Workspace } from '../../shared/types.ts';
 
 /** platform.kv keys (per device; cleared with the rest on sign-out by resetUnified). */
@@ -111,6 +112,8 @@ export async function loadUnifiedTree(): Promise<UnifiedTree | null> {
   if (!(await detectUnified())) return null;
   const tree = await cached<UnifiedTree>('utree', '/tree');
   set({ tree, treeLoaded: true });
+  // A server that keeps the user's workspace order sends it; it wins over this device's (workspaceOrder.ts).
+  applyServerWorkspaceOrder((tree as UnifiedTree & { workspaceOrder?: unknown }).workspaceOrder);
   // Drop filter entries for workspaces the user left.
   const ids = new Set(tree.workspaces.map((w) => w.id));
   const f = ust().taskWorkspaceFilter;
@@ -125,10 +128,10 @@ export interface WorkspaceGroup {
   otherNotebooks: OtherNotebook[];
 }
 
-/** The notebook dropdown's groups: one per workspace in server order, notebooks by position. */
-export function notebooksByWorkspace(tree: UnifiedTree | null = ust().tree): WorkspaceGroup[] {
+/** The notebook dropdown's groups: one per workspace in the user's order (workspaceOrder.ts), notebooks by position. */
+export function notebooksByWorkspace(tree: UnifiedTree | null = ust().tree, order: readonly string[] = useWorkspaceOrder.getState().order): WorkspaceGroup[] {
   if (!tree) return [];
-  return tree.workspaces.map(({ notebooks, otherNotebooks, ...workspace }) => ({
+  return sortWorkspaces(tree.workspaces, order).map(({ notebooks, otherNotebooks, ...workspace }) => ({
     workspace,
     notebooks: [...notebooks].sort((a, b) => a.position - b.position),
     otherNotebooks: otherNotebooks ?? [],

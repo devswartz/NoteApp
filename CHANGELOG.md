@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.36
+
+### Changed
+- **Put your workspaces in your own order.** Drag a workspace by the grip left of its name in the notebook dropdown, or by the grip at the start of its row in Settings → Workspaces (on phones the grip is always shown; drag it with a finger). Settings → Workspaces also has Move up / Move down in each workspace's menu, and Alt+↑/↓ moves a focused grip. The order is used in the notebook dropdown, Settings → Workspaces, the phone's Notes screen and the task workspace chips. For now it is kept on each device; a later release keeps it with your account.
+
 ## v1.5.35
 
 ### Fixed

@@ -6,13 +6,18 @@ import { useMemo } from 'react';
 import { Check } from 'lucide-react';
 import { setTaskWorkspaceFilter, useStore, useUnified } from '../../store.ts';
 import type { Workspace } from '../../../shared/types.ts';
+import { sortWorkspaces, useWorkspaceOrder } from '../../store/workspaceOrder.ts';
 import './WorkspaceChips.css';
 
-/** The user's workspaces in the server's order (/tree when loaded, else GET /workspaces). */
+/** The user's workspaces in their own order (/tree when loaded, else GET /workspaces; workspaceOrder.ts). */
 export function useMyWorkspaces(): Pick<Workspace, 'id' | 'name'>[] {
   const tree = useUnified((s) => s.tree);
   const list = useStore((s) => s.workspaces);
-  return useMemo(() => (tree ? tree.workspaces.map((w) => ({ id: w.id, name: w.name })) : list.map((w) => ({ id: w.id, name: w.name }))), [tree, list]);
+  const order = useWorkspaceOrder((s) => s.order);
+  return useMemo(
+    () => sortWorkspaces(tree ? tree.workspaces : list, order).map((w) => ({ id: w.id, name: w.name })),
+    [tree, list, order],
+  );
 }
 
 /** Show workspace chips and per-row workspace labels? Only with unified workspaces and more than one workspace. */
