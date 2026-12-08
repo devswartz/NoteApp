@@ -47,6 +47,17 @@ internal sealed partial class TasksView
         StateChanged?.Invoke();
     }
 
+    /// <summary>The note's Task menu "Open in Tasks": All tasks keeps its conditions and gets a Page filter for this page (the summary line shows it; Clear filters
+    /// takes it off).</summary>
+    public void ShowPage(string pageId)
+    {
+        var all = StateOf(TaskViewKind.All);
+        all.Pages = new() { pageId };
+        AppSettings.SetTaskView(TaskViewKind.All.ToString(), all.ToJson());
+        _sel.Clear();
+        StateChanged?.Invoke();
+    }
+
     /// <summary>"Save view": name the conditions of All tasks.</summary>
     public void SaveView()
     {

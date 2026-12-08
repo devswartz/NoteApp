@@ -316,9 +316,19 @@ internal sealed partial class BoxTextView : UserControl
             guideTop = -1;
         }
 
+        // "Show completed tasks" off for this page (the Task menu): a completed task line and every line of its notes are hidden
+        var hideDone = HideDoneTasks.IsOn(PageId);
+        var hideDepth = -1;
         for (var i = 0; i < lines.Length; i++)
         {
             var line = lines[i];
+            if (hideDone)
+            {
+                var depth = line.Containers.Count(c => c == "taskRef");
+                if (hideDepth >= 0 && depth > hideDepth) { _boxes[i].Hidden = true; continue; }
+                hideDepth = -1;
+                if (line.Kind == "taskRef" && line.TaskId is { } doneId && _source.FindTask(doneId)?.Done == true) { hideDepth = depth; _boxes[i].Hidden = true; continue; }
+            }
             if (guideTop >= 0 && (line.Kind == "taskRef" || !line.Containers.Contains("taskRef"))) CloseGuide();
             Trace($"line {i} {line.Kind} {string.Join('/', line.Containers)}");
             var box = _boxes[i];
@@ -667,6 +677,18 @@ internal sealed partial class BoxTextView : UserControl
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(circle, wasDone ? "done=1" : "done=0");
         // Ctrl-click on the circle, or any click while task lines are picked on this page, picks the line for the bulk bar (task model)
         circle.Click += (_, _) => { if (TaskPickClick(taskId)) return; _source.UpdateTask(taskId, new TaskPatch(Done: !wasDone)); };
+        if (NoteTasks.SelectMode(PageId))
+        {
+            // selection mode (the Task menu's "Select tasks"): a select box in place of the tick, and the whole line picks (TaskSelectRow)
+            var picked = PageId is { } pg && NoteTasks.IsPicked(pg, taskId);
+            circle.Content = new Border
+            {
+                Width = 16, Height = 16, CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(picked ? 0 : 1.6),
+                BorderBrush = B("TextMuted"), Background = picked ? B("Accent") : null,
+                Child = picked ? new Icon("check", 11, new SolidColorBrush(Microsoft.UI.Colors.White)) { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } : null,
+            };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(circle, picked ? "Selected" : "Select");
+        }
         g.Children.Add(circle);
         var title = Ui.Text(t.Title.Length == 0 ? "Untitled task" : t.Title, 16, t.Done ? B("TextMuted") : B("Text"), lineHeight: 24);
         title.TextWrapping = TextWrapping.Wrap;
@@ -709,6 +731,7 @@ internal sealed partial class BoxTextView : UserControl
         Grid.SetColumn(meta, 2);
         g.Children.Add(meta);
         g.RightTapped += (_, e) => { e.Handled = true; Notivelo.Windows.Views.PageView.Current?.ShowTaskLineMenu(this, taskId, g, e.GetPosition(g)); };
+        TaskSelectRow(g, taskId);
         return DecorateTaskRow(g, taskId, B);
     }
 

@@ -10,7 +10,7 @@ namespace Notivelo.Windows.Controls;
 /// <summary>One row of a popup menu (LOOK 4.9): icon, label, optional hint, danger styling, or a separator.</summary>
 internal sealed record MenuEntry(string Text, string? Icon = null, Action? Click = null, bool Danger = false, string? Hint = null, bool Separator = false,
     string? TileColor = null, bool Check = false, bool Lock = false, bool Heading = false, Func<Func<string, Brush>, Action, UIElement>? Custom = null, double CustomHeight = 0, string? Id = null,
-    string? DragId = null, Action<string, bool>? DropOn = null, int Indent = 0, bool Partial = false)
+    string? DragId = null, Action<string, bool>? DropOn = null, int Indent = 0, bool Partial = false, string? DisabledWhy = null)
 {
     public static MenuEntry Sep() => new("", Separator: true);
     /// <summary>A small muted section label ("MY NOTEBOOKS").</summary>
@@ -147,6 +147,13 @@ internal static class PopupMenu
             AutomationProperties.SetName(b, it.Text);
             var click = it.Click;
             b.Click += (_, _) => { layer?.Close(); click?.Invoke(); };
+            if (it.DisabledWhy is { } why)
+            {
+                // greyed, still shown; the tooltip says why (the web's aria-disabled menu items)
+                b.IsEnabled = false; b.Opacity = 0.6;
+                ToolTipService.SetToolTip(g, why);
+                AutomationProperties.SetHelpText(b, why);
+            }
             if (it.DragId is { } dragId && it.DropOn is { } dropOn) MakeReorderable(b, dragId, dropOn, B, () => layer?.Close());
             list.Children.Add(b);
         }

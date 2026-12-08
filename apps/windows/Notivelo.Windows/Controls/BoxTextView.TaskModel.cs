@@ -43,6 +43,21 @@ internal sealed partial class BoxTextView
         Render();
     }
 
+    /// <summary>Selection mode (the Task menu's "Select tasks"): a click anywhere on the line picks it or lets it go (Shift: every line from the last one
+    /// picked); the title doesn't open, the tick doesn't complete, the chips don't open (they stop taking the pointer).</summary>
+    private void TaskSelectRow(Grid row, string taskId)
+    {
+        if (!NoteTasks.SelectMode(PageId) || PageId is not { } page) return;
+        row.Background ??= new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+        foreach (var c in row.Children.OfType<FrameworkElement>()) c.IsHitTestVisible = false;
+        row.Tapped += (_, e) =>
+        {
+            e.Handled = true;
+            if (Down(VirtualKey.Shift) && Notivelo.Windows.Views.PageView.Current is { } pv) NoteTasks.Extend(taskId, pv.PageTaskIds(), page);
+            else NoteTasks.Toggle(taskId, page);
+        };
+    }
+
     /// <summary>Ctrl-click on a task line (or any click while lines are picked on this page) picks or unpicks it for the bulk bar. True when it did.</summary>
     private bool TaskPickClick(string taskId, bool always = true)
     {
@@ -111,10 +126,41 @@ internal sealed partial class BoxTextView
         return true;
     }
 
-    /// <summary>Esc: a pending cut is off; picked lines are let go.</summary>
+    /// <summary>Esc: a pending cut is off; picked lines are let go and the Task menu's selection mode ends.</summary>
     private void TaskEscape()
     {
         if (NoteTasks.Cut.Count > 0) TaskClipboard.CancelCut(_source);
-        if (PageId is { } page && NoteTasks.PicksOn(page).Count > 0) NoteTasks.ClearPicks();
+        if (PageId is { } page && (NoteTasks.PicksOn(page).Count > 0 || NoteTasks.SelectMode(page))) NoteTasks.ClearPicks();
+    }
+
+    /// <summary>Ctrl+Shift+A: every task line on the page is picked. False: no task lines here.</summary>
+    private bool SelectAllTaskLines()
+    {
+        if (PageId is not { } page || Notivelo.Windows.Views.PageView.Current is not { } pv) return false;
+        var all = pv.PageTaskIds();
+        if (all.Count == 0) return false;
+        NoteTasks.SelectAll(all, page);
+        return true;
+    }
+
+    /// <summary>The Task menu's "current task": a selected task line, else the task whose notes the caret is in (the web's currentTaskLine).</summary>
+    public string? CurrentTaskId()
+    {
+        if (_disposed) return null;
+        try
+        {
+            if (_session.State().FocusTaskId is { } f) return f;
+            var ids = _session.SelectedTaskIds();
+            if (ids.Length > 0) return ids[0];
+            var p = _session.TaskPlace();
+            return p.ParentTaskId ?? p.AfterTaskId;
+        }
+        catch (Exception) { return null; }
+    }
+
+    /// <summary>The Task menu's "Paste task" at the caret (the box's Ctrl+V of a task clipboard).</summary>
+    public async void PasteTaskClipHere()
+    {
+        if (!await PasteTaskClipAsync()) Notivelo.Windows.Views.PageView.Current?.Host?.Toast("Nothing to paste: cut or copy a task first");
     }
 }

@@ -492,7 +492,8 @@ internal sealed class RibbonView : ThemedControl
         content.Children.Add(icon);
         if (full && _groupWords && it.Word is not null)
             content.Children.Add(new TextBlock { Text = it.Word, FontSize = 13, FontWeight = new FontWeight(500), VerticalAlignment = VerticalAlignment.Center, FontFamily = Ui.Font });
-        if (it.Menu)
+        var split = it.Tip == "Task" && Route == AppRoute.Notes;   // the Task split button: the arrow is a button of its own (the Task menu)
+        if (it.Menu && !split)
             content.Children.Add(new Icon("chevron-down", it.Word is not null && !full ? 14 : 12) { Opacity = 0.7, Margin = new Thickness(it.Word is not null ? 0 : -2, 0, 0, 0) });
 
         ButtonBase b;
@@ -552,6 +553,23 @@ internal sealed class RibbonView : ThemedControl
             else if (it.Menu && Route is AppRoute.Tasks or AppRoute.Calendar) b.Click += (_, _) => MenuRequested?.Invoke(tip, b);
             else b.Click += (_, _) => Invoked?.Invoke(tip);
         }
+        if (split) return TaskSplit(b, h);
         return b;
+    }
+
+    /// <summary>The Task split button (the web's Lists group): Task makes the line a task; the arrow beside it ("Task menu") opens the note's Task menu
+    /// (PageView.TaskMenu.cs). The arrow works without a box being edited (Select tasks, Show completed tasks, Open in Tasks need none).</summary>
+    private UIElement TaskSplit(ButtonBase task, double h)
+    {
+        var arrow = new Button
+        {
+            Style = Ui.Style("GhostButtonStyle"), Height = h, MinWidth = 18, Padding = new Thickness(2, 0, 2, 0), CornerRadius = new CornerRadius(6),
+            Content = new Icon("chevron-down", 14) { Opacity = 0.7 }, AllowFocusOnInteraction = false, IsTabStop = false,
+        };
+        ToolTipService.SetToolTip(arrow, "Task menu");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(arrow, "ribbon-task-menu");
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(arrow, "Task menu");
+        arrow.Click += (_, _) => PageView.Current?.ShowTaskMenu(arrow);
+        return new StackPanel { Orientation = Orientation.Horizontal, Children = { task, arrow } };
     }
 }

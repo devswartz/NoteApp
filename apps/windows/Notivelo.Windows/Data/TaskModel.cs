@@ -59,11 +59,60 @@ internal static class NoteTasks
         Raise();
     }
 
+    /// <summary>Esc, Done, or a plain clear: no picks, and the Task menu's selection mode is off.</summary>
     public static void ClearPicks()
     {
+        if (_picked.Count == 0 && !Sticky) return;
+        _picked.Clear();
+        Sticky = false;
+        Raise();
+    }
+
+    /// <summary>The Task menu's "Select tasks" (docs/design/notes-task-dropdown.md): selection mode that stays on until Done or Esc. Every task line shows a
+    /// select box, a click anywhere on a line toggles it, the bar shows with nothing picked, and a bar action lets the lines go but keeps the mode.</summary>
+    public static bool Sticky { get; private set; }
+
+    /// <summary>Selection mode is on for this page.</summary>
+    public static bool SelectMode(string? page) => Sticky && page is not null && PickPage == page;
+
+    public static void StartSelectMode(string page)
+    {
+        if (PickPage != page) _picked.Clear();
+        PickPage = _pickPageField = page;
+        Sticky = true;
+        Raise();
+    }
+
+    /// <summary>After a bar or menu action on the picked lines: they are let go; the selection mode stays on.</summary>
+    public static void AfterAction()
+    {
+        if (!Sticky) { ClearPicks(); return; }
         if (_picked.Count == 0) return;
         _picked.Clear();
         Raise();
+    }
+
+    /// <summary>Shift-click in selection mode: every line from the last one picked to <paramref name="id"/> (page order) is picked.</summary>
+    public static void Extend(string id, IReadOnlyList<string> all, string page)
+    {
+        var last = PickPage == page && _picked.Count > 0 ? _picked[^1] : null;
+        var a = last is null ? -1 : all.ToList().IndexOf(last);
+        var b = all.ToList().IndexOf(id);
+        if (a < 0 || b < 0) { Toggle(id, page); return; }
+        for (var i = Math.Min(a, b); i <= Math.Max(a, b); i++) if (!_picked.Contains(all[i])) _picked.Add(all[i]);
+        Raise();
+    }
+}
+
+/// <summary>"Show completed tasks", off: the page's completed task lines and their notes are hidden (per page, on this device; the web's kv <c>noteapp.hideDoneTasks</c>).</summary>
+internal static class HideDoneTasks
+{
+    public static bool IsOn(string? page) => page is not null && AppSettings.HideDoneTasks.Contains(page);
+
+    public static void Set(string page, bool hide)
+    {
+        AppSettings.SetHideDoneTasks(page, hide);
+        NoteTasks.Raise();
     }
 }
 

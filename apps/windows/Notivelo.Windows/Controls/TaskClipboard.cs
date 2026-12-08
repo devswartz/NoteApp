@@ -61,6 +61,12 @@ internal static class TaskClipboard
         catch (Exception) { /* the clipboard is busy: nothing to paste later */ }
     }
 
+    /// <summary>Our task clipboard format is on the clipboard (checked without reading it).</summary>
+    public static bool HasClip()
+    {
+        try { return DT.Clipboard.GetContent().Contains(Format); } catch (Exception) { return false; }
+    }
+
     /// <summary>The task clipboard on the clipboard, if there is one (ours, the web's, Apple's or Android's).</summary>
     public static async Task<N.TaskClip?> ReadAsync()
     {
