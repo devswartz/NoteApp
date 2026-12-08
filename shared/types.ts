@@ -135,6 +135,32 @@ export interface UnifiedTree {
   trashedPages: { id: string; title: string }[];
 }
 
+// ── Account-wide change feed: GET /api/changes (docs/design/account-feed.md, server/feed.ts) ──
+
+/** A workspace as the feed carries it: the header of one GET /tree workspace, without its notebooks. */
+export type FeedWorkspace = Workspace & { isDefault: boolean };
+
+/** One record that changed, as it is now for the caller. */
+export type FeedEntry = { seq: number; workspaceId: string } & (
+  | { kind: 'workspace'; id: string; op: 'upsert'; data: FeedWorkspace }
+  | { kind: 'notebook'; id: string; op: 'upsert'; data: TreeNotebook }
+  | { kind: 'section'; id: string; op: 'upsert'; data: Section }
+  | { kind: 'page'; id: string; op: 'upsert'; data: PageMeta }
+  | { kind: 'task'; id: string; op: 'upsert'; data: Task }
+  | { kind: FeedKind; id: string; op: 'remove'; data?: undefined }
+);
+export type FeedKind = 'workspace' | 'notebook' | 'section' | 'page' | 'task';
+
+/** One page of GET /api/changes. */
+export interface FeedPage {
+  /** Opaque: pass as `since` next time. */
+  cursor: string;
+  /** More waits: ask again at once with `cursor`. Loop on this, not on the number of entries. */
+  hasMore: boolean;
+  /** In ascending seq; each record at most once per page. */
+  changes: FeedEntry[];
+}
+
 /** GET /workspaces/:id/notebooks/all (owners/admins): every notebook, its owner and grants; never content (decision 3). */
 export interface AdminNotebook {
   id: string;

@@ -16,12 +16,9 @@
 import { Router, type Request } from 'express';
 import { db } from '../db.ts';
 import {
-  NOTEBOOK_GRANT_RANK,
-  NOTEBOOK_VISIBLE,
   NOTEBOOK_VISIBLE_ANY,
   accessChanged,
   atLeast,
-  capGrant,
   mustAccess,
   notebookAccess,
   notebookAccessAny,
@@ -32,29 +29,15 @@ import {
 import { publish } from '../events.ts';
 import { assertPrincipalsIn, grantsOf, namedGrants, orphaned, parseGrant, putGrant, replaceGrants, syncVisibility, type GrantInput, type PrincipalKind } from '../grants.ts';
 import { lockersIn, viewTasks } from '../locks.ts';
+import { myWorkspaces, treeNotebooks, treePages, treeSections } from '../accountTree.ts';
 import { refreshTasksForNotebook } from '../tree.ts';
 import { listCompletedIn, listTasksIn } from '../tasks.ts';
 import { searchIn } from './search.ts';
 import { recordActivity } from './activity.ts';
 import { HttpError, h, param } from '../http.ts';
-import type { NotebookGrants, OtherNotebook, PageMeta, Role, Section, TreeNotebook, UnifiedTree, Workspace } from '../../shared/types.ts';
+import type { NotebookGrants, OtherNotebook, Role, UnifiedTree } from '../../shared/types.ts';
 
 export const unifiedRoutes = Router();
-
-const RANK_GRANT: GrantRole[] = ['view', 'view', 'edit', 'manage'];
-
-/** The caller's workspaces, in GET /workspaces order, with their role. */
-function myWorkspaces(userId: string): (Workspace & { isDefault: boolean })[] {
-  const def = db.prepare('SELECT default_workspace_id FROM users WHERE id = ?').pluck().get(userId) as string | null;
-  return (
-    db
-      .prepare(
-        `SELECT w.id, w.name, m.role, w.created_at AS createdAt FROM workspaces w
-         JOIN workspace_members m ON m.workspace_id = w.id WHERE m.user_id = ? ORDER BY w.created_at`,
-      )
-      .all(userId) as Workspace[]
-  ).map((w) => ({ ...w, isDefault: w.id === def }));
-}
 
 /**
  * The `?workspace=a,b` filter: the ids asked for (each must be one of the caller's workspaces: 404 otherwise, as for
@@ -72,13 +55,6 @@ function workspaceFilter(req: Request): string[] {
   return [...new Set(asked)];
 }
 
-/** SQL: nobody in notebook `n`'s workspace but @userId can open it (the "only you" icon). */
-const ONLY_ME = `NOT EXISTS (SELECT 1 FROM notebook_grants og WHERE og.notebook_id = n.id AND NOT (og.principal_kind = 'user' AND og.principal_id = @userId) AND (
-    (og.principal_kind = 'user' AND EXISTS (SELECT 1 FROM workspace_members om WHERE om.workspace_id = n.workspace_id AND om.user_id = og.principal_id))
-    OR (og.principal_kind = 'workspace' AND EXISTS (SELECT 1 FROM workspace_members om WHERE om.workspace_id = n.workspace_id AND om.user_id != @userId))
-    OR (og.principal_kind = 'team' AND EXISTS (SELECT 1 FROM team_members otm JOIN teams ot ON ot.id = otm.team_id
-          WHERE (ot.id = og.principal_id OR ot.parent_id = og.principal_id) AND otm.user_id != @userId))))`;
-
 // ───────────── GET /tree ─────────────
 
 unifiedRoutes.get(
@@ -87,40 +63,10 @@ unifiedRoutes.get(
     const userId = req.user.id;
     const workspaces = myWorkspaces(userId);
     const p = { userId, ws: JSON.stringify(workspaces.map((w) => w.id)) };
-    const IN_MINE = `n.workspace_id IN (SELECT value FROM json_each(@ws))`;
-    const notebooks = (
-      db
-        .prepare(
-          `SELECT n.id, n.workspace_id AS workspaceId, n.name, n.color, n.visibility, n.created_by AS createdBy, n.position,
-             ${NOTEBOOK_GRANT_RANK} AS rank, ${ONLY_ME} AS onlyMe
-           FROM notebooks n WHERE ${IN_MINE} AND ${NOTEBOOK_VISIBLE} ORDER BY n.position`,
-        )
-        .all(p) as (Omit<TreeNotebook, 'myRole' | 'onlyMe'> & { rank: number; onlyMe: number })[]
-    ).map(({ rank, onlyMe, ...n }) => {
-      const role = workspaces.find((w) => w.id === n.workspaceId)!.role;
-      return { ...n, myRole: capGrant(RANK_GRANT[rank] ?? 'view', role), onlyMe: !!onlyMe } satisfies TreeNotebook;
-    });
-    const sections = db
-      .prepare(
-        `SELECT s.id, s.notebook_id AS notebookId, s.parent_id AS parentId, s.name, s.color, s.position,
-           s.default_template_id AS defaultTemplateId, s.no_default_template AS noDefaultTemplate FROM sections s
-         JOIN notebooks n ON n.id = s.notebook_id WHERE ${IN_MINE} AND s.deleted_at IS NULL AND ${NOTEBOOK_VISIBLE} ORDER BY s.position`,
-      )
-      .all(p)
-      .map((s) => ({ ...(s as Section), noDefaultTemplate: !!(s as { noDefaultTemplate: unknown }).noDefaultTemplate }));
-    const pages = db
-      .prepare(
-        `SELECT pg.id, pg.section_id AS sectionId, pg.title, pg.icon, pg.kind, pg.position, pg.updated_at AS updatedAt,
-           pg.updated_by AS updatedBy, pg.locked_by IS NOT NULL AS locked
-         FROM pages pg JOIN sections s ON s.id = pg.section_id JOIN notebooks n ON n.id = s.notebook_id
-         WHERE ${IN_MINE} AND pg.deleted_at IS NULL AND s.deleted_at IS NULL AND ${NOTEBOOK_VISIBLE}
-           AND (pg.locked_by IS NULL OR pg.locked_by = @userId) ORDER BY pg.position`,
-      )
-      .all(p)
-      .map((r) => {
-        const { locked, ...pg } = r as Omit<PageMeta, 'locked'> & { locked: number };
-        return locked ? { ...pg, locked: true } : pg;
-      }) as PageMeta[];
+    // The same reads the change feed (server/feed.ts) uses, so a client following it ends up with these records.
+    const notebooks = treeNotebooks(userId, workspaces);
+    const sections = treeSections(userId, workspaces);
+    const pages = treePages(userId, workspaces);
     // Trashed pages (for the tasks that stay on them), in the workspaces where the caller is a member or above.
     const editable = JSON.stringify(workspaces.filter((w) => atLeast(w.role, 'member')).map((w) => w.id));
     const trashedPages = db
