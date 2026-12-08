@@ -32,7 +32,11 @@ They live in `scripts/licence-policy.json` (npm, NuGet, Gradle, SwiftPM) and `de
 | Microsoft.WindowsAppSDK, Microsoft.Web.WebView2, Microsoft.Graphics.Win2D (NuGet) | Microsoft licence terms | Windows app | Pending Devon: platform SDKs, redistributable, not open source. Win2D could move to Vortice.Direct2D1 (MIT). |
 | Microsoft.Windows.SDK.BuildTools (NuGet) | Windows SDK licence | Windows build only | Build tool, not shipped. |
 
-To add one: get Devon's OK, add the entry (with `declared` = the licence string the package declares) and a row here.
+A package that declares no licence at all (some Maven POMs) can get its real licence from `overrides` in
+`scripts/licence-policy.json`, with the reason: today only org.rustls:rustls-platform-verifier (MIT OR Apache-2.0, the
+Android half of the crate of the same name).
+
+To add an exception: get Devon's OK, add the entry (with `declared` = the licence string the package declares) and a row here.
 
 ## The checks
 

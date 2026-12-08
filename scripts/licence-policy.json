@@ -72,5 +72,11 @@
       "proposed": "none needed",
       "declared": "SEE LICENSE AT https://aka.ms/WinSDKLicenseURL"
     }
+  },
+  "overrides": {
+    "org.rustls:rustls-platform-verifier": {
+      "licence": "MIT OR Apache-2.0",
+      "reason": "Its Maven POM declares no licence; it is the Android half of the rustls-platform-verifier crate (MIT OR Apache-2.0, same repository). Used only while the package declares none."
+    }
   }
 }

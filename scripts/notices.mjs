@@ -233,7 +233,10 @@ function gradlePackages(tsvFile) {
     const [group, artifact, version, pom] = line.split('\t');
     const info = pomLicences(pom || gradleCachePom(group, artifact, version));
     // Several <license> entries in a POM mean a choice (JNA: LGPL-2.1 or Apache-2.0).
-    const licence = info.licences.length ? [...new Set(info.licences.map((l) => mavenSpdx(l.name, l.url)))].join(' OR ') : 'UNKNOWN';
+    // A package that declares no licence can get one from scripts/licence-policy.json "overrides" (with the reason).
+    const licence = info.licences.length
+      ? [...new Set(info.licences.map((l) => mavenSpdx(l.name, l.url)))].join(' OR ')
+      : (policy.overrides?.[`${group}:${artifact}`]?.licence ?? 'UNKNOWN');
     const p = { name: `${group}:${artifact}`, version, licence, author: info.author, url: info.url, text: standardText(licence), source: 'Android' };
     checkPackage('Gradle', p);
     out.push(p);
