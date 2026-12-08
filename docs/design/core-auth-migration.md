@@ -168,13 +168,14 @@ Notivelo's `/mcp` becomes a **resource server** (`server/identity/mcpResource.ts
 * RFC 9728 metadata (`/.well-known/oauth-protected-resource[/mcp]`) lists
   `authorization_servers: [MCP_AUTHORIZATION_SERVER]` (default `OIDC_ISSUER`). In `both` mode it
   lists the core first and our own origin second, and `/mcp` accepts both core JWTs and our
-  `nvo_at_` tokens, so existing connections survive. In `oidc` mode `/oauth/*` and
-  `/.well-known/oauth-authorization-server` answer 404 and only core tokens are accepted.
-* Rollback: `AUTH_MODE=both` (or `local`) brings our AS back; connections made through the core keep
-  working in `both`.
+  `nvo_at_` tokens. In `oidc` mode the metadata names only the core and our AS takes no new connections
+  (register/authorize 404), but connections made with it before the switch keep working and refreshing
+  until unused for 30 days (no forced disconnects, §9).
+* Rollback: the runtime flag back to `both` (or `local`) brings our AS back at once; connections made
+  through the core keep working in every mode.
 
-Existing connector users must reconnect once after cutover to `oidc` (their `nvo_` tokens are
-refused). Connected-apps management for core-issued grants moves to the core.
+Connected-apps management for core-issued grants lives at the core; Settings → Connected apps keeps listing
+the `nvo_` connections until they lapse.
 
 ## 3. What was agreed with the core team
 
@@ -224,15 +225,20 @@ Back-channel logout URI (web client): `https://app.notiveloapp.com/api/auth/oidc
 
 ### AUTH_MODE
 
-| Mode | Password login / sign-up | OIDC (web BFF + core tokens) | Use |
-|---|---|---|---|
-| `local` (default) | yes | no (routes 404, `/auth/config` advertises nothing) | today, prod until cutover |
-| `both` | yes | yes | migration window and **rollback** target |
-| `oidc` | **no** (`/auth/login`, `/auth/register`, `/auth/forgot`, `/auth/reset`, `/me/password` answer 403 `local_auth_disabled`) | yes | after cutover |
+| Mode | Password sign-in / sign-up / reset | New core sign-ins (web BFF login, native linking, advertised in `/api/auth/config`) | Existing core credentials (web session cookies, core access tokens, core-issued MCP tokens) | Our connector AS (`/oauth`) | Use |
+|---|---|---|---|---|---|
+| `local` (default) | yes | no (404) | **honoured** while OIDC is configured (`OIDC_HONOUR_IN_LOCAL=0` turns that off) | yes | today; prod until cutover; last-resort rollback |
+| `both` | yes | yes | yes | yes (metadata lists the core first) | migration window; **the rollback target** |
+| `oidc` | **no** (`/auth/login`, `/auth/register`, `/auth/forgot`, `/auth/reset`, `/me/password` → 403 `local_auth_disabled`) | yes | yes | no new connections (register/authorize 404); existing ones still refresh and revoke | after cutover |
 
-Existing app JWTs/refresh tokens keep working in every mode (they are our own tokens), so a mode
-switch never logs anyone out; in `oidc` mode no *new* local sessions can be created, except by the
-BFF itself (it doesn't mint app JWTs; see §5.3).
+Two rules make every switch safe (§9):
+
+* **Nothing already signed in is ever thrown out by a mode change.** Our own access/refresh tokens work in
+  every mode (they are ours); core credentials work in every mode while OIDC is configured. Sessions end only
+  when they expire naturally, the user signs out, or the core revokes them (back-channel logout / webhook).
+* **The mode is a runtime flag.** `AUTH_MODE` (env) is the default; the file `<DATA_DIR>/auth-mode` (one word)
+  overrides it, is re-read at most once a second, and is written atomically by `PUT /api/admin/auth-mode`
+  (site admins) or by an operator in the container. No restart, no deploy, no dropped sockets.
 
 ## 5. Server design
 
@@ -252,28 +258,29 @@ BFF itself (it doesn't mint app JWTs; see §5.3).
 | `CORE_WEBHOOK_SECRET` | HMAC secret for core membership webhooks. |
 | `ENTITLEMENTS_ENFORCE` | `1` enforces the `ent` gate; otherwise it only logs (default allow). |
 | `BFF_COOKIE_NAME` | Default `__Host-nv_session` when `PUBLIC_URL` is https, else `nv_session`. |
+| `AUTH_MODE_FILE` | Runtime flag file (default `<DATA_DIR>/auth-mode`); overrides `AUTH_MODE` without a restart (§9). |
+| `OIDC_HONOUR_IN_LOCAL` | `0` = in `local` mode refuse existing core credentials too (default: honour them). |
+| `MCP_RESOURCE` / `MCP_AUTHORIZATION_SERVER` | `aud` of connector tokens (default `<PUBLIC_URL>/mcp`) / the AS `/mcp` advertises (default `OIDC_ISSUER`). |
+| `OIDC_ORGS_ENDPOINT` | Core memberships endpoint (default `<issuer>/orgs`). |
 
 Startup refuses `AUTH_MODE=oidc|both` without `OIDC_ISSUER` and `OIDC_CLIENT_ID` in production.
 
-### 5.2 IdentityProvider abstraction (`server/identity/`)
+### 5.2 Identity layer (`server/identity/`), as built
 
-```ts
-interface IdentityProvider {
-  readonly kind: 'local' | 'oidc';
-  publicConfig(): AuthProviderInfo | null;          // what /api/auth/config advertises
-}
-interface OidcIdentityProvider extends IdentityProvider {
-  beginLogin(opts): { url, state }                    // PKCE verifier + state + nonce stored server-side
-  completeLogin(callbackParams, state): LoginResult   // code exchange, ID token validation (JWKS, iss, aud, nonce, exp, alg)
-  refresh(refreshToken): TokenSet
-  verifyAccessToken(jwt, { audience }): CoreClaims    // local JWKS validation
-  userinfo(accessToken), orgs(accessToken), entitlements(accessToken)
-}
-```
+| Module | Role |
+|---|---|
+| `config.ts` | `authMode()` (env + runtime flag), `localEnabled()`, `oidcEnabled()` (new core sign-ins), `oidcHonoured()` (existing core credentials), `oidcSettings()`, startup check |
+| `core.ts` | discovery (1 h cache), JWKS (cached; unknown `kid` → refresh, at most every 30 s), sync + async JWT validation (alg allow-list, iss, aud, exp/nbf ±60 s, RFC 9068 `typ`, UUID `sub`), token endpoint, revocation, `/orgs` |
+| `authenticate.ts` | the one place that turns a request or socket upgrade into a user: app JWT → core JWT → web session cookie (+ CSRF Origin check) ; socket re-auth |
+| `sessions.ts` | BFF sessions (sealed core tokens, 5-min refresh, outage grace 1 h), socket watcher, back-channel revocations, socket kill |
+| `users.ts` | `sub` → user, link by verified email, provision; org → workspace reconciliation |
+| `routes.ts` | `/api/auth/oidc/*`, `/auth/callback`, back-channel logout, native link, core webhooks, `/auth/config` additions |
+| `mcpResource.ts` | `/mcp` as a resource server for core JWTs; RFC 9728 metadata per mode |
+| `entitlements.ts` | `requireEntitlement()` (`ent` claim, default allow) |
 
-`identityProviders()` returns the enabled set from `AUTH_MODE`. The local provider wraps the
-existing password routes; nothing about them moves. Discovery + JWKS are fetched lazily and
-cached (JWKS re-fetched on an unknown `kid`, at most once per 30 s; discovery for 1 h).
+The "local provider" is the existing password code (`server/routes/auth.ts`), untouched except for the
+`local_auth_disabled` guard. `requireAuth` (`server/auth.ts`) now calls `authenticateRequest`; sockets
+(`server/events.ts`, `server/collab.ts`) call `authenticateUpgrade`.
 
 ### 5.3 Web: BFF login (confidential client)
 
@@ -439,34 +446,93 @@ workspace sync and membership-removed webhook, the `ent` gate, migration idempot
 connect via the mock AS (DCR → authorize → token with `resource` → `/mcp` tools/call, scope mapping,
 protected-resource metadata).
 
-## 9. Cutover and rollback
+## 9. Zero-downtime cutover and rollback runbook
 
-Preparation (no user impact):
+Hard requirement (Devon, 2026-12-08): **Notivelo never goes offline.** It keeps running on today's login
+until the switch; the switch is `local → both → oidc` with an instant rollback flag, no forced logouts, and
+existing sessions honoured until they expire naturally.
 
-1. Merge `feat/core-auth` with `AUTH_MODE` unset (local). Migration 035 is additive.
-2. Core team registers the clients and URIs in §3; we get issuer, client ids, the web secret,
-   webhook secret. Staging: `AUTH_MODE=both` against core-preprod.
-3. Core imports users (bcrypt hashes, emails, verified flags) and `sub`s; we import the
-   `sub` → user id mapping where known (`external_sub`) so linking-by-email is only a fallback.
-4. Map orgs to workspaces (`org_workspaces`) for every church that has one.
-5. Ship native builds with the OIDC button (hidden until the server advertises it).
+How the design guarantees it:
 
-Cutover (prod):
+* Every step below is either a normal release (already zero-downtime today: the new container starts and
+  passes `/api/health` before traffic moves) or a **runtime flag flip** (no restart at all).
+* Migration 035 is additive (nullable columns, new tables); old code ignores it, so the release can roll
+  back without touching the schema.
+* No mode change invalidates a credential (§4). Old app tokens live out their 30-day refresh window; web
+  sessions from the core live out theirs (core refresh: 60 d sliding / 90 d absolute); native apps keep
+  whichever session they hold and switch to the core at their next sign-in.
+* If the core is down: users already signed in keep working (app tokens need nothing from the core; core
+  access tokens validate against cached keys; web sessions ride a 1-hour outage grace), and the operator
+  can flip back to `both` so people can sign in with passwords.
 
-6. Set `AUTH_MODE=both` + OIDC env. Web and apps show "Sign in with …" next to passwords.
-   Existing sessions continue. Watch logs: `oidc login`, `account linked`, `link conflict`.
-7. After a soak (e.g. 2 weeks, ≥ N% of active users linked), set `AUTH_MODE=oidc`: password
-   login, sign-up and reset close; existing app sessions keep working until they expire (30 d) or
-   we revoke them (`revokeAllForUser` for linked users, optional).
+### Phase 0: ship dark (no user-visible change)
 
-Rollback:
+1. Release `feat/core-auth` with no new env: `AUTH_MODE` unset = `local`, OIDC unconfigured. Check
+   `GET /api/health`, sign in with a password on web/iOS/Android/Windows, open a page (collab socket),
+   watch the events socket reconnect normally, connect an AI app via `/oauth`.
+2. Ship native builds whose "Sign in with …" button is hidden unless `/api/auth/config` advertises `oidc`.
 
-* From `oidc` → `both`: one env change and restart. Password login comes back (hashes are kept,
-  never deleted). BFF sessions and core-token clients keep working.
-* From `both` → `local`: OIDC routes 404, core tokens and BFF cookies are refused (users sign in
-  with passwords again; linked accounts keep `external_sub` for the next attempt). Nothing is
-  deleted, so roll-forward is the same env change again.
-* The migration is not rolled back (additive columns/tables are inert in `local`).
+### Phase 1: configure, still local
+
+3. Core team registers the clients/URIs of §3 and gives us issuer, web client id + secret, native client id,
+   webhook secret. Set `OIDC_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_NATIVE_CLIENT_ID`,
+   `OIDC_PROVIDER_NAME`, `CORE_WEBHOOK_SECRET`, `MCP_RESOURCE` (default `<PUBLIC_URL>/mcp`) and release
+   (rolling, as in step 1). Mode is still `local`: nothing is advertised; startup warms the JWKS cache.
+4. Import the core's `sub` ↔ user-id map (`users.external_sub`) for imported users, and map orgs to
+   workspaces (`org_workspaces`). Pure data, no user impact; re-runnable.
+5. Staging first: do phases 2–3 on `https://staging.notiveloapp.com` against core-preprod and run the e2e
+   checklist (web login, link by email, native login, socket re-auth, back-channel logout, MCP connect via
+   the core, rollback flips).
+
+### Phase 2: `both` (passwords and the core side by side)
+
+6. Flip: `PUT /api/admin/auth-mode {"mode":"both"}` (or `echo both > /data/auth-mode`). Effective within 1 s,
+   no restart, sockets stay up. Check `GET /api/admin/auth-mode` → `{"mode":"both"}`.
+7. Verify: `/api/auth/config` shows `oidc`; web "Sign in with …" round trip; a password login still
+   works; an existing session (web and native) is untouched; `/.well-known/oauth-protected-resource/mcp`
+   lists the core first and our origin second; an existing AI connection (`nvo_` token) still works and a new
+   one can connect through the core.
+8. Soak (e.g. two weeks). Watch logs `oidc login` (outcome created/linked/existing), `core account link
+   conflict`, `bff refresh failed`, `core jwks fetch failed`, 401 `account_not_linked` rates, webhook
+   delivery failures. Rollback at any moment: §9 "Rollback".
+
+### Phase 3: `oidc` (the core only)
+
+9. Communicate the date. Flip: `PUT /api/admin/auth-mode {"mode":"oidc"}`. Effective within 1 s.
+10. What changes: the password form, sign-up and reset are refused (403 `local_auth_disabled`; clients hide
+    them because `localPasswords:false`); `/mcp` advertises only the core, and our `/oauth` takes no new
+    connections (register/authorize 404, `authorization_code` refused). What does **not** change: everyone
+    already signed in stays signed in. Password-made app sessions keep refreshing; AI connections made with
+    our AS keep working and refreshing (`/oauth/token` refresh + `/oauth/revoke` stay open, `nvo_` tokens stay
+    valid on `/mcp`). Both end naturally after 30 days unused (rotating refresh tokens), at sign-out, or when
+    the user revokes them (tests: `core-auth.test.ts` "runtime flag", `core-auth-mcp.test.ts` "zero downtime").
+11. Sessions still active on the old path keep working; if product wants everyone on the core by a date,
+    announce it and then revoke the remaining app refresh tokens and `nvo_` grants (a deliberate, separate step,
+    not part of the switch).
+12. Later: Optionally set `AUTH_MODE=oidc` in the env at the
+    next release and delete the flag file (same mode, now the default).
+
+### Rollback (instant, at any phase)
+
+| From → to | How | Effect |
+|---|---|---|
+| `oidc` → `both` | `PUT /api/admin/auth-mode {"mode":"both"}` or `echo both > /data/auth-mode` | within 1 s: passwords, sign-up, reset and our `/oauth` are back; nobody is signed out |
+| `both` → `local` | same with `local` | new core sign-ins stop and are no longer advertised; existing core sessions/tokens still honoured (no logouts) |
+| hard stop of the core path | additionally `OIDC_HONOUR_IN_LOCAL=0` (env, rolling release) | core cookies/tokens refused; users sign in with passwords (kept: hashes are never deleted) |
+| code rollback | redeploy the previous image | migration 035 is inert for old code; flag file ignored by old code (it reads only `AUTH_MODE`) |
+
+If no admin can sign in (e.g. the core is down in `oidc` mode): an operator writes the flag file in the
+container (`docker exec … sh -c 'echo both > /data/auth-mode'`), or sets `AUTH_MODE_FILE`/`AUTH_MODE` and
+does a rolling restart. Existing admin sessions (app tokens) keep working in every mode, so the API route
+normally works too.
+
+Roll forward again is the same flip; linked accounts keep `external_sub`, so nothing is redone.
+
+### Health checks during the switch
+
+* `GET /api/health` (unchanged), `GET /api/admin/auth-mode` (mode, runtime flag, env, OIDC configured).
+* Sign-in smoke per client (web, iOS, Android, Windows, an MCP client), socket stays open across the flip
+  (`/api/events` hello cursor unchanged).
 
 ## 10. Open questions for the core team
 

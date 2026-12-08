@@ -3,14 +3,15 @@
 //
 //   AUTH_MODE=local  only our own tokens (nvo_at_…, server/oauth/), exactly as before.
 //   AUTH_MODE=both   our tokens and core JWTs; metadata lists the core first, then our own AS (rollback path).
-//   AUTH_MODE=oidc   core JWTs only; our /oauth answers 404.
+//   AUTH_MODE=oidc   new connections through the core only; connections made with our AS before the switch keep
+//                    working (refresh + revoke stay open) until unused for 30 days.
 //
 // A core token must be signed by the core (JWKS), iss = OIDC_ISSUER, aud ∋ MCP_RESOURCE (default <PUBLIC_URL>/mcp),
 // not expired or revoked by back-channel logout. Its `scope` maps exactly as our own server parses scopes
 // (parseScopes: unknown ignored, notes:write implies notes:read, nothing recognised → notes:read).
 import { verifyAccessToken as verifyLocalToken } from '../oauth/verify.ts';
 import { parseScopes } from '../oauth/config.ts';
-import { authMode, localEnabled, oidcEnabled, oidcHonoured, oidcSettings } from './config.ts';
+import { authMode, oidcEnabled, oidcHonoured, oidcSettings } from './config.ts';
 import { looksLikeCoreJwt, verifyCoreJwt } from './core.ts';
 import { coreTokenRevoked } from './sessions.ts';
 import { resolveCoreUser, userIdForSub } from './users.ts';
@@ -20,7 +21,8 @@ type McpAuth = Awaited<ReturnType<typeof verifyLocalToken>>;
 
 export async function verifyMcpToken(token: string): Promise<McpAuth> {
   if (typeof token !== 'string' || !token) return null;
-  if (localEnabled() && token.startsWith('nvo_at_')) return verifyLocalToken(token);
+  // Our own tokens: honoured in every mode until they lapse (no forced disconnects at the switch).
+  if (token.startsWith('nvo_at_')) return verifyLocalToken(token);
   const s = oidcSettings();
   if (!oidcHonoured() || !s || !looksLikeCoreJwt(token)) return null;
   const v = await verifyCoreJwt(token, { audience: s.mcpResource, typ: 'access' });

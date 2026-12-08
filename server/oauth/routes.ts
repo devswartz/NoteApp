@@ -72,8 +72,9 @@ export function oauthWellKnownRoutes() {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.json(body(originFor(req)));
   };
-  // Our own AS exists only while passwords do (AUTH_MODE local/both).
-  r.get('/oauth-authorization-server', (req, res, next) => (localEnabled() ? next() : void res.status(404).json({ error: 'not_found' })), send(authorizationServerMetadata));
+  // Served in every mode: connections made before AUTH_MODE=oidc still refresh here. New clients follow the protected-resource
+  // metadata, which names the core once OIDC is on.
+  r.get('/oauth-authorization-server', send(authorizationServerMetadata));
   r.get('/oauth-protected-resource', send(protectedResourceMetadata));
   r.get('/oauth-protected-resource/mcp', send(protectedResourceMetadata));
   return r;
@@ -141,8 +142,10 @@ export function oauthRoutes() {
   const form = express.urlencoded({ extended: false, limit: '16kb' });
   const json = express.json({ limit: '64kb' });
 
-  // With AUTH_MODE=oidc the Universal Core is the authorization server for connectors: ours is gone (server/identity/mcpResource.ts).
-  r.use((_req, res, next) => (localEnabled() ? next() : void res.status(404).json({ error: 'not_found' })));
+  // With AUTH_MODE=oidc the Universal Core is the authorization server for new connections (server/identity/mcpResource.ts).
+  // Connections made here before the switch are honoured until they lapse (30 days unused): their refresh grants and
+  // revocation keep working; registering and authorizing are gone.
+  r.use((req, res, next) => (localEnabled() || req.path === '/token' || req.path === '/revoke' ? next() : void res.status(404).json({ error: 'not_found' })));
 
   // Browser-based clients (e.g. MCP inspectors) call these cross-origin. No cookies are involved.
   r.use((req, res, next) => {
@@ -227,6 +230,7 @@ export function oauthRoutes() {
       const resource = resourceRaw === null ? null : canonicalResource(resourceRaw);
       if (resourceRaw !== null && !resource) throw new OAuthError('invalid_target', 'resource must be an absolute URI without a fragment');
       let tokens;
+      if (body.grant_type === 'authorization_code' && !localEnabled()) throw new OAuthError('unsupported_grant_type', 'New connections are made through the organisation sign-in');
       if (body.grant_type === 'authorization_code')
         tokens = exchangeCode({ code: body.code, clientId, redirectUri: body.redirect_uri, verifier: body.code_verifier, resource });
       else if (body.grant_type === 'refresh_token') tokens = refresh({ token: body.refresh_token, clientId, scope: body.scope, resource });

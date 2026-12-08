@@ -171,3 +171,34 @@ test('MCP: the core is the AS (DCR + resource indicator); /mcp accepts its JWT a
     process.env.AUTH_MODE = 'both';
   }
 });
+
+test('zero downtime: a connection made with our own AS before the switch keeps working (and refreshing) in oidc mode', async () => {
+  const u = await app.signUp('Legacy');
+  const redirect = 'https://claude.example/cb';
+  const reg = await (await fetch(`${app.origin}/oauth/register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_name: 'Old AI', redirect_uris: [redirect] }) })).json();
+  const { verifier, challenge } = pkce();
+  const q = new URLSearchParams({ response_type: 'code', client_id: reg.client_id, redirect_uri: redirect, code_challenge: challenge, code_challenge_method: 'S256', scope: 'notes:write', state: 's' });
+  const a = await fetch(`${app.origin}/oauth/authorize?${q}`, { redirect: 'manual' });
+  const requestId = /request=([\w-]+)/.exec(a.headers.get('location') ?? '')![1];
+  const d = await app.call('POST', `/oauth/requests/${requestId}`, u.token, { allow: true });
+  const code = new URL(d.data.redirect).searchParams.get('code')!;
+  const tok = async (form: Record<string, string>) => {
+    const res = await fetch(`${app.origin}/oauth/token`, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(form) });
+    return { status: res.status, data: await res.json() };
+  };
+  const t = await tok({ grant_type: 'authorization_code', code, client_id: reg.client_id, redirect_uri: redirect, code_verifier: verifier });
+  assert.equal(t.status, 200);
+  const mcp = (token: string) => fetch(`${app.origin}/mcp`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) });
+  process.env.AUTH_MODE = 'oidc';
+  try {
+    assert.equal((await mcp(t.data.access_token)).status, 200, 'the old access token still works after the switch');
+    const r = await tok({ grant_type: 'refresh_token', refresh_token: t.data.refresh_token, client_id: reg.client_id });
+    assert.equal(r.status, 200, 'and it still refreshes');
+    assert.equal((await mcp(r.data.access_token)).status, 200);
+    // But no new connections through our AS.
+    assert.equal((await fetch(`${app.origin}/oauth/register`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' })).status, 404);
+    assert.equal((await tok({ grant_type: 'authorization_code', code: 'x', client_id: reg.client_id, redirect_uri: redirect, code_verifier: verifier })).data.error, 'unsupported_grant_type');
+  } finally {
+    process.env.AUTH_MODE = 'both';
+  }
+});
