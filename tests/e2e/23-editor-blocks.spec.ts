@@ -165,4 +165,27 @@ test.describe('editor blocks', () => {
     });
     await expect(editor.locator('a[href="https://example.com/docs"]')).toHaveText('Read the docs');
   });
+
+  test('Tab with the slash menu open picks the item like Enter and does not indent; Shift+Tab does nothing', async ({ page, context, request }) => {
+    const user = await createUser(request, 'Slash Tab');
+    const { pageId } = await createPage(request, user, { page: 'Slash Tab' });
+    await signInContext(context, user);
+    const editor = await openPage(page, user.wsId, pageId);
+    await focusEnd(page);
+    await page.keyboard.type('- Top\nSub');
+    await page.keyboard.press('Home');
+    await page.keyboard.press('Tab'); // no menu: Tab nests as usual
+    await expect(editor.locator('ul ul li')).toContainText('Sub');
+    await page.keyboard.press('End');
+    await page.keyboard.press('Enter');
+    await page.keyboard.type('/text');
+    await expect(page.locator('.slash-menu .slash-title').first()).toHaveText('Text');
+    await page.keyboard.press('Shift+Tab'); // menu open: nothing happens (no outdent)
+    await expect(page.locator('.slash-menu .slash-item').first()).toBeVisible();
+    await expect(editor.locator('ul ul li')).toHaveCount(2);
+    await page.keyboard.press('Tab'); // picks "Text" like Enter: the "/text" query is gone, the line stays where it was
+    await expect(page.locator('.slash-menu')).toHaveCount(0);
+    await expect(editor).not.toContainText('/text');
+    await expect(editor.locator('ul ul ul')).toHaveCount(0); // and not one level deeper
+  });
 });

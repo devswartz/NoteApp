@@ -3,7 +3,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { addDays, today } from '../shared/dates.ts';
 import { parseQuickAdd } from '../shared/quickadd.ts';
-import { DEFAULT_FILTERS, applyFilters, groupBy, isMine, ownRows, sortTasks, subtasksUnder, todayGroups, upcomingGroups } from '../src/lib/taskViews.ts';
+import { DEFAULT_FILTERS, UPCOMING_DAYS, applyFilters, baseCount, groupBy, inBase, isMine, ownRows, placeGroups, sortTasks, subtasksUnder, todayGroups, upcomingDays, upcomingGroups } from '../src/lib/taskViews.ts';
 import type { Task, Tree } from '../shared/types.ts';
 
 /** A filter condition: any of these values, or (not: true) none of them. */
@@ -45,17 +45,49 @@ test('Today shows overdue and due-today tasks of mine only', () => {
   assert.deepEqual(g[1].tasks, [due]);
 });
 
-test('Upcoming groups by date with overdue first and later last', () => {
+test('Upcoming: tomorrow through 14 days, one group per day with tasks, no Overdue or Today', () => {
+  const tomorrow = task({ dueDate: addDays(T, 1) });
   const a = task({ dueDate: addDays(T, 3) });
-  const b = task({ dueDate: addDays(T, 30) });
-  const c = task({ dueDate: addDays(T, -1) });
-  const g = upcomingGroups([a, b, c, task()]);
-  assert.equal(g[0].key, 'overdue');
-  assert.equal(g.at(-1)!.key, 'later');
-  assert.deepEqual(g.find((x) => x.key === addDays(T, 3))!.tasks, [a]);
-  assert.deepEqual(g.map((x) => x.key), ['overdue', addDays(T, 3), 'later']); // no empty day headers
-  assert.equal(g.every((x) => x.tasks.length > 0), true);
+  const last = task({ dueDate: addDays(T, 14) });
+  const beyond = task({ dueDate: addDays(T, 15) });
+  const overdue = task({ dueDate: addDays(T, -1) });
+  const now = task({ dueDate: T });
+  const theirs = task({ dueDate: addDays(T, 2), assigneeId: 'sam' });
+  const all = [tomorrow, a, last, beyond, overdue, now, theirs, task()];
+  const base = all.filter(inBase('upcoming', ME, T));
+  assert.deepEqual(base, [tomorrow, a, last]);
+  const g = upcomingGroups(base);
+  assert.deepEqual(g.map((x) => x.key), [addDays(T, 1), addDays(T, 3), addDays(T, 14)]); // no empty days
+  assert.equal(g[0].label, 'Tomorrow');
+  assert.equal(upcomingDays(T).length, UPCOMING_DAYS);
+  assert.equal(baseCount('upcoming', all, ME, T), 3);
+  assert.equal(baseCount('today', all, ME, T), 2);
+  assert.equal(baseCount('my', all, ME, T), 7);
   assert.deepEqual(upcomingGroups([task()]), []);
+});
+
+test('My Tasks groups by workspace, then notebook › page, undated included, by due then priority', () => {
+  const ctx = {
+    workspaces: [
+      { id: 'w2', name: 'Work' },
+      { id: 'w1', name: 'Home' },
+    ],
+    notebooks: [{ id: 'nb', name: 'Ops' }],
+    sections: [{ id: 's', notebookId: 'nb' }],
+    pages: [{ id: 'p', sectionId: 's', title: 'Rota' }],
+  };
+  const undated = task({ workspaceId: 'w1', priority: 1 });
+  const soon = task({ workspaceId: 'w1', dueDate: addDays(T, 2), priority: 3 });
+  const soonUrgent = task({ workspaceId: 'w1', dueDate: addDays(T, 2), priority: 1 });
+  const onPage = task({ workspaceId: 'w2', pageId: 'p' });
+  const loose = task({ workspaceId: 'w2' });
+  const g = placeGroups([undated, soon, onPage, soonUrgent, loose], ctx);
+  assert.deepEqual(g.map((x) => [x.workspace?.label, x.label]), [
+    ['Work', 'Ops › Rota'],
+    ['Work', 'Standalone'],
+    ['Home', 'Standalone'],
+  ]);
+  assert.deepEqual(g[2].tasks, [soonUrgent, soon, undated]);
 });
 
 test('sorting by due puts undated last and breaks ties by time then priority', () => {
@@ -234,11 +266,12 @@ test('quick add: #tags and +team', () => {
 
 test('view setups: built-in defaults, saved queries old and new, modified', async () => {
   const { viewDefaults, setupFromQuery, queryOf, sameSetup, narrows, lockedMe } = await import('../src/pages/tasks/viewSetup.ts');
-  assert.deepEqual(viewDefaults('upcoming').filters.assignee, { values: ['me'], not: false }, 'Upcoming starts with a removable Me');
+  assert.deepEqual(viewDefaults('upcoming').filters.assignee, { values: [], not: false }, 'Upcoming is mine by its base (locked Me)');
   assert.deepEqual(viewDefaults('my').filters.assignee, { values: [], not: false });
+  assert.equal(viewDefaults('my').group, 'place', 'My Tasks: by workspace and page');
   assert.equal(viewDefaults('team').group, 'assignee', 'Team is All tasks grouped by assignee');
   assert.equal(viewDefaults('all').group, 'none');
-  assert.ok(lockedMe('today') && lockedMe('my') && !lockedMe('upcoming'));
+  assert.ok(lockedMe('today') && lockedMe('my') && lockedMe('upcoming') && !lockedMe('all'));
   // A view saved before bases: All tasks; its Status "All" is the Completed toggle now.
   const old = setupFromQuery({ filters: { status: 'any', priority: pk('1') }, sort: 'priority', group: 'note' });
   assert.equal(old.base, 'all');
