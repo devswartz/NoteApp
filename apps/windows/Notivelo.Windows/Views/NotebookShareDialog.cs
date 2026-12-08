@@ -93,6 +93,8 @@ internal static class NotebookShareDialog
                 grid.Children.Add(x);
             }
             AutomationProperties.SetAutomationId(grid, id);
+            AutomationProperties.SetName(grid, everyone ? "Everyone in " + wsName : id);
+            AutomationProperties.SetItemStatus(grid, "role=" + (g?.Role.ToString() ?? "none"));
             return grid;
         }
 

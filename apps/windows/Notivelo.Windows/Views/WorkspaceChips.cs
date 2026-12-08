@@ -17,6 +17,7 @@ internal static class WorkspaceChips
         if (all.Count < 2) return null;
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         AutomationProperties.SetAutomationId(row, idPrefix + "-chips");
+        AutomationProperties.SetName(row, "Workspaces");
         AutomationProperties.SetItemStatus(row, "on=" + string.Join(",", on));
         row.Children.Add(Chip("All workspaces", on.Count == 0, () => set(Array.Empty<string>()), b, idPrefix + "-all"));
         foreach (var w in all)

@@ -44,6 +44,7 @@ internal sealed partial class SettingsView
         var groups = _source.NotebookGroups;
         var list = new StackPanel();
         AutomationProperties.SetAutomationId(list, "workspaces-list");
+        AutomationProperties.SetName(list, "Workspaces");
         AutomationProperties.SetItemStatus(list, "workspaces=" + groups.Count + ";default=" + (_source.DefaultWorkspaceId ?? ""));
         var first = true;
         foreach (var g in groups)
@@ -197,6 +198,7 @@ internal sealed partial class SettingsView
         var p = Page("Notebooks", "Every notebook in this workspace, who owns it and who has access. You see names only, never what is in them.");
         var list = new StackPanel();
         AutomationProperties.SetAutomationId(list, "ws-notebooks-list");
+        AutomationProperties.SetName(list, "Notebooks");
         var status = Sentence("Loading…", "ws-notebooks-status");
         p.Children.Add(Card(list));
         p.Children.Add(status);
