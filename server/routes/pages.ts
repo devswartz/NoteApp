@@ -286,7 +286,9 @@ pageRoutes.delete(
     const id = param(req, 'id');
     const a = mustManage(pageAccess(id, req.user.id, { ignoreLock: true })); // its owner may trash a locked page; it stays locked there
     // To the Trash, not gone: it can be restored for 60 days (server/trash.ts).
-    const t = trashPage(id, a.workspaceId, req.user.id);
+    // Its tasks go with it; `?keepOpenTasks=1` keeps the open ones in the task list (they leave the page).
+    const keep = req.query.keepOpenTasks === '1' || req.body?.keepOpenTasks === true;
+    const t = trashPage(id, a.workspaceId, req.user.id, undefined, { keepOpenTasks: keep });
     return { ok: true, ...t };
   }),
 );

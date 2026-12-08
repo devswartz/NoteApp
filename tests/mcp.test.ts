@@ -102,7 +102,7 @@ test('the official MCP client connects, and tools/list has every tool with the r
   const { tools } = await client.listTools();
   const byName = new Map(tools.map((x) => [x.name, x]));
   const read = ['list_workspaces', 'list_sections', 'list_pages', 'search_pages', 'read_page', 'list_tasks', 'get_task', ...FLOW_READ_TOOLS];
-  const write = ['create_page', 'append_box', 'replace_box_content', 'create_task', 'update_task', 'delete_task', 'turn_into_note', ...FLOW_WRITE_TOOLS];
+  const write = ['create_page', 'append_box', 'replace_box_content', 'create_task', 'update_task', 'delete_task', 'restore_task', 'turn_into_note', ...FLOW_WRITE_TOOLS];
   assert.deepEqual([...byName.keys()].sort(), [...read, ...write].sort());
   for (const n of read) {
     assert.equal(byName.get(n)!.annotations?.readOnlyHint, true, n);
@@ -114,6 +114,7 @@ test('the official MCP client connects, and tools/list has every tool with the r
   assert.equal(byName.get('append_box')!.annotations?.destructiveHint, false);
   assert.equal(byName.get('delete_task')!.annotations?.destructiveHint, true);
   assert.equal(byName.get('turn_into_note')!.annotations?.destructiveHint, true);
+  assert.equal(byName.get('restore_task')!.annotations?.destructiveHint, false);
   assert.deepEqual([...byName.keys()].filter((n) => n.includes('delete')).sort(), ['delete_task', 'flow_delete_node', 'flow_delete_relationship'], 'tasks and Flow nodes/relationships are the only things that can be deleted');
   for (const n of ['flow_delete_node', 'flow_delete_relationship', 'flow_batch']) assert.equal(byName.get(n)!.annotations?.destructiveHint, true, n);
   // Every Flow tool has a title and a real description, and the server instructions explain how to drive Flow.
@@ -229,6 +230,7 @@ test('access: another user’s pages, sections, tasks and search results stay in
     ['update_task', { task_id: task.id, done: true }],
     ['delete_task', { task_id: task.id }],
     ['turn_into_note', { task_id: task.id }],
+    ['restore_task', { task_id: task.id }],
   ] as const) {
     const r = await call(tb, name, args);
     assert.equal(r.isError, true, `${name} must fail for Bob`);
@@ -279,10 +281,9 @@ test('trash: a trashed page is invisible to every tool, though its owner could r
   assert.equal((await json(t, 'search_pages', { query: 'wombatique' })).results.length, 0);
   assert.equal((await call(t, 'append_box', { page_id: page.page_id, content: 'x' })).isError, true);
   assert.equal((await call(t, 'list_tasks', { page_id: page.page_id })).isError, true);
-  // Its task stays in the task list (as in the app), without the page's title.
+  // Its task went to the Trash with it (as in the app), and restore_task can't take it out on its own.
   const tasks = await json(t, 'list_tasks', { workspace_id: u.wsId });
-  const todo = tasks.tasks.find((x: { title: string }) => x.title === 'trashed todo');
-  assert.deepEqual(todo.page, { in_trash: true });
+  assert.equal(tasks.tasks.some((x: { title: string }) => x.title === 'trashed todo'), false);
 });
 
 test('create_page: Markdown and HTML become sanitised boxes; scripts and images are dropped; activity says via the app', async () => {
@@ -501,7 +502,7 @@ test('unified workspaces: list_sections, list_tasks and create_task work across 
   assert.ok(((await json(ta, 'list_tasks')).tasks as { title: string }[]).some((x) => x.title === 'Uni default'), 'workspace-wide, as before');
 });
 
-test('delete_task and turn_into_note: live in an open editor, notes kept, versioned, attributed', async () => {
+test('delete_task, restore_task and turn_into_note: live in an open editor, to Trash and back with notes, versioned, attributed', async () => {
   const u = await app.signUp('Deleter');
   const t = tokenFor(u, ['notes:read', 'notes:write'], 'Claude');
   const page = await json(t, 'create_page', { section_id: await firstSection(u), title: 'Errands', content: ['- [ ] Pack', '  - pack light', '- [ ] Other'].join('\n') });
@@ -539,17 +540,25 @@ test('delete_task and turn_into_note: live in an open editor, notes kept, versio
   const packEl = findTaskElement(afterConvert, packId)!.toString();
   assert.ok(packEl.includes('<paragraph>Book taxi</paragraph>') && packEl.includes('pack light') && packEl.includes(adapter.id), 'the note stays under its task');
 
-  // Deleting "Pack" deletes its subtask too; its line goes, its notes stay, the subtask line becomes a plain line.
+  // Deleting "Pack" moves it to Trash with its subtask; its line leaves the page with its notes and the subtask line.
   const del = await json(t, 'delete_task', { task_id: packId });
   assert.equal(del.deleted.title, 'Pack');
   assert.deepEqual(del.deleted.subtasks.map((x: { title: string }) => x.title), ['Buy adapter']);
   assert.equal(del.removed_from_page, true);
+  assert.equal(del.in_trash, true);
   await waitFor(() => !box().includes(packId), 3000, 'live delete');
-  for (const text of ['pack light', 'Book taxi', '<paragraph>Buy adapter</paragraph>']) assert.ok(box().includes(text), text);
-  assert.ok(!box().includes(adapter.id));
+  for (const text of ['pack light', 'Book taxi', adapter.id]) assert.ok(!box().includes(text), text);
   assert.equal((await call(t, 'get_task', { task_id: adapter.id })).isError, true);
   assert.deepEqual((await json(t, 'list_tasks', { page_id: page.page_id, status: 'all' })).tasks.map((x: { title: string }) => x.title), ['Other']);
   assert.match((await call(t, 'delete_task', { task_id: packId })).text, /not found/i);
+
+  // restore_task puts it all back, live, where it was.
+  const back = await json(t, 'restore_task', { task_id: packId });
+  assert.equal(back.title, 'Pack');
+  await waitFor(() => box().includes(packId) && box().includes('pack light') && box().includes(adapter.id), 3000, 'live restore');
+  assert.equal((await json(t, 'get_task', { task_id: adapter.id })).title, 'Buy adapter');
+  assert.match((await call(t, 'restore_task', { task_id: packId })).text, /not found in the Trash/);
+  await json(t, 'delete_task', { task_id: packId });
 
   // A task that is not on a page.
   const std = await json(t, 'delete_task', { task_id: errand.id });
@@ -569,6 +578,7 @@ test('delete_task and turn_into_note: live in an open editor, notes kept, versio
 
   const feed = (await app.call('GET', `/workspaces/${u.wsId}/activity`, u.token)).data as ActivityItem[];
   assert.ok(feed.some((a) => a.summary === 'deleted task “Pack” via Claude'));
+  assert.ok(feed.some((a) => a.summary === 'restored task “Pack” via Claude'));
   assert.ok(feed.some((a) => a.summary === 'turned task “Book taxi” into a note via Claude'));
   editor.destroy();
 });

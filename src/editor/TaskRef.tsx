@@ -8,7 +8,7 @@ import type { EditorView } from '@tiptap/pm/view';
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ChevronDown, ChevronRight, GripVertical, ListPlus, Maximize2, FileX2, Flag, SquareCheck } from 'lucide-react';
-import { canRestoreDeletedFromPage, deletedHere, deletedTitles, restoreDeletedFromPage, UNDO_WINDOW_MS } from '../store/tasks.ts';
+import { canRestoreDeletedFromPage, restoreDeletedFromPage } from '../store/tasks.ts';
 import { deleteTask, newTaskId, toggleTask, ui, updateTask, useStore, createTask } from '../store.ts';
 import { useAnyTask } from '../components/sharing/sharedPages.ts';
 import { AssigneeChip, DueChip, PRIORITY_COLORS, PriorityMenu, TaskCheckbox } from '../components/TaskControls.tsx';
@@ -314,25 +314,17 @@ function TaskRefView({ node, editor, getPos, selected }: ReactNodeViewProps) {
   };
   const hasNotes = node.childCount > 0;
 
-  // A task deleted here (task panel, bulk bar) leaves its line in the page; it goes once the Undo window has passed.
-  // Its notes stay on the page, where the task was: deleting a task never deletes what was written under it.
+  // A task deleted anywhere else takes its line off the page itself (on the server, server/taskTrash.ts). A line
+  // left for a task this user can't see (or an old client's leftover) can be removed by hand; its notes stay.
   const removeLine = () => {
     const p = (typeof getPos === 'function' ? getPos() : undefined);
     if (p === undefined || !editor.isEditable || editor.state.doc.nodeAt(p)?.attrs.taskId !== id) return;
-    const gone = (tid: string) => (useStore.getState().tasks[tid] ? undefined : deletedTitles.get(tid));
-    editor.view.dispatch(unwrapTask(editor.state.tr, p, [], gone));
+    editor.view.dispatch(unwrapTask(editor.state.tr, p, []));
   };
-  // Its line was deleted (which deleted the task) and has come back (Ctrl+Z, a text box's Undo): so does the task.
+  // Its line was deleted (which moved the task to Trash) and has come back (Ctrl+Z, a text box's Undo): so does the task.
   useEffect(() => {
     if (!task && editor.isEditable && canRestoreDeletedFromPage(id)) restoreDeletedFromPage(id);
   }, [task, id]); // eslint-disable-line react-hooks/exhaustive-deps
-  useEffect(() => {
-    if (task || !loaded || !editor.isEditable || !deletedHere.has(id)) return;
-    const t = setTimeout(() => {
-      if (!useStore.getState().tasks[id] && deletedHere.has(id)) removeLine();
-    }, UNDO_WINDOW_MS);
-    return () => clearTimeout(t);
-  }, [task, loaded, id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   if (!task) {
     return (

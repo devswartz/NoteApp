@@ -190,7 +190,7 @@ function ctxFor(row: LinkRow): Ctx {
       return p && !p.locked_by ? p.title || 'Untitled' : 'another page';
     },
     task: (id) => {
-      const t = db.prepare('SELECT title, status, due_date, page_id FROM tasks WHERE id = ?').get(id) as
+      const t = db.prepare('SELECT title, status, due_date, page_id FROM tasks WHERE id = ? AND deleted_at IS NULL').get(id) as
         | { title: string; status: string; due_date: string | null; page_id: string | null }
         | undefined;
       // Only tasks that live on this page (the ones its readers see in it).

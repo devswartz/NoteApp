@@ -3,7 +3,7 @@
 // Every function runs as the token's user and goes through the same access rules as the REST API
 // (server/access.ts): workspace roles, private notebooks, page shares. Pages in Trash are invisible
 // here (pageAccess lets restorers read them; this connector does not). The only deletes are of tasks
-// (delete_task, turn_into_note; see the end of this file). Page writes:
+// (delete_task, turn_into_note; see the end of this file), and they go to Trash (restore_task). Page writes:
 //   - are made with editPageDoc, so editors that have the page open get them live;
 //   - snapshot the page first (Version history), so an AI edit can be undone like a restore;
 //   - mark the page as edited by the user, and add an Activity entry "… via <app name>".
@@ -26,7 +26,8 @@ import {
 import { editPageDoc, flushAll, pageDocState, newBoxId } from '../collab.ts';
 import { snapshot } from '../versions.ts';
 import { publish } from '../events.ts';
-import { createTask, deleteTask, getTask, updateTask } from '../tasks.ts';
+import { createTask, getTask, updateTask } from '../tasks.ts';
+import { restoreTask, taskTrashRoot, trashTask } from '../taskTrash.ts';
 import { findTaskElement, unwrapTaskElement } from '../taskNotes.ts';
 import { ftsQuery } from '../routes/search.ts';
 import { nextPos, sectionPathNames } from '../tree.ts';
@@ -731,47 +732,38 @@ export function updateTaskTool(ctx: McpCtx, taskId: string, c: TaskChange) {
   return taskOut(after, ctx.userId);
 }
 
-// ───────── Delete and convert tools ─────────
-// The same as the app: deleting a task deletes it for good with its subtasks (tasks have no Trash; the app's Undo is
-// a toast in that browser only). When it is written on a page, its line goes and the notes under it stay on the page,
-// where its subtasks' lines become plain lines with their titles (src/store/tasks.ts deleteTasksWithUndo and
-// src/editor/taskChildren.ts unwrapTask). The page keeps a version from before the change.
-
-/** The task's page, when it is there to edit (not in Trash, edit access); null otherwise. */
-function pageToEdit(t: Task, userId: string): Access | null {
-  if (!t.pageId) return null;
-  const a = pageAccess(t.pageId, userId);
-  return a && !a.trashed && a.canEdit ? a : null;
-}
+// ───────── Delete, restore and convert tools ─────────
+// The same as the app (server/taskTrash.ts): deleting a task moves it to Trash with its subtasks, and its line (with
+// the notes under it) leaves its page. restore_task, the app's Undo and Restore in the Trash put it all back.
 
 export function deleteTaskTool(ctx: McpCtx, taskId: string) {
   const t = taskVisible(taskId, ctx.userId) ? getTask(taskId) : null;
   if (!t) throw new HttpError(404, 'Task not found');
   const deleted = getTaskDetails(ctx, taskId); // for the result: what was deleted, so the conversation keeps it
-  const subtaskTitles = new Map(
-    (db.prepare('SELECT id, title FROM tasks WHERE parent_id = ?').all(taskId) as { id: string; title: string }[]).map((r) => [r.id, r.title]),
-  );
-  const page = pageToEdit(t, ctx.userId);
-  const activity = taskActivityCtx(taskId); // read before the task is gone
-  if (page) beforeEdit(t.pageId!);
-  deleteTask(ctx.userId, taskId); // checks the user may change it; throws before anything is deleted
-  let removedFromPage = false;
-  if (page) {
-    editPageDoc(t.pageId!, (doc) => {
-      const el = findTaskElement(doc, taskId);
-      if (!el) return;
-      unwrapTaskElement(el, { goneTitle: (id) => subtaskTitles.get(id) });
-      removedFromPage = true;
-    }, QUIET);
-    afterEdit(ctx, t.pageId!, page, `edited ${q(pageTitle(t.pageId!))}`);
-  }
+  const activity = taskActivityCtx(taskId);
+  const r = trashTask(ctx.userId, taskId); // checks the user may change it; throws before anything changes
   recordVia(ctx, activity, 'deleted', 'task', taskId, `deleted task ${q(t.title)}`);
   return {
     deleted,
-    removed_from_page: removedFromPage,
-    note: removedFromPage
-      ? 'The task line was removed from its page; the notes under it stay there. The page can be restored from Version history, but the task itself cannot be brought back.'
-      : 'The task cannot be brought back.',
+    in_trash: true,
+    removed_from_page: r.removedFromPage,
+    note:
+      'The task is in the Trash (kept 60 days) with its subtasks' +
+      (r.removedFromPage ? ', and its line and the notes under it left its page' : '') +
+      '. restore_task with this task_id puts it all back where it was.',
+  };
+}
+
+export function restoreTaskTool(ctx: McpCtx, taskId: string) {
+  const root = taskTrashRoot(taskId);
+  // Never a task on a locked page (this connector doesn't see them), and only what the user could restore in the app.
+  const locked = !!db.prepare('SELECT 1 FROM tasks t JOIN pages p ON p.id = t.page_id WHERE t.id = ? AND p.locked_by IS NOT NULL').get(taskId);
+  if (!root || locked) throw new HttpError(404, 'Task not found in the Trash (only a task deleted on its own can be restored here; a task deleted with its page comes back when the page is restored in the app)');
+  const r = restoreTask(ctx.userId, taskId);
+  recordVia(ctx, taskActivityCtx(taskId), 'restored', 'task', taskId, `restored task ${q(r.task.title)}`);
+  return {
+    ...taskOut(r.task, ctx.userId),
+    note: r.movedTo ? 'Its page is gone or in the Trash, so it came back as a task without a page.' : r.task.pageId ? 'It is back on its page, where its line was.' : 'It is back.',
   };
 }
 
@@ -789,11 +781,12 @@ export function turnIntoNote(ctx: McpCtx, taskId: string) {
   }
   const activity = taskActivityCtx(taskId);
   beforeEdit(t.pageId);
-  deleteTask(ctx.userId, taskId);
+  // The line becomes a plain line first, then the subtask goes to Trash (with no line left to take off the page).
   editPageDoc(t.pageId, (doc) => {
     const el = findTaskElement(doc, taskId);
     if (el) unwrapTaskElement(el, { title: t.title });
   }, QUIET);
+  trashTask(ctx.userId, taskId);
   afterEdit(ctx, t.pageId, page, `edited ${q(pageTitle(t.pageId))}`);
   recordVia(ctx, activity, 'deleted', 'task', taskId, `turned task ${q(t.title)} into a note`);
   return { page_id: t.pageId, parent_task_id: t.parentId, text: t.title, was_done: t.status === 'done' };

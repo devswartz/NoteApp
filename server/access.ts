@@ -363,9 +363,9 @@ export function mustAccess<T extends Access | null>(a: T, edit = false): NonNull
  * always see it. Someone with a page share (migration
  * 013) also sees the tasks that live on that page, member or not, except
  * private_owner_only ones. Tasks on a page someone else locked (server/locks.ts) don't exist for anyone else,
- * assignee and creator included.
+ * assignee and creator included. This one also matches tasks in Trash (who may restore them); reads use TASK_VISIBLE.
  */
-export const TASK_VISIBLE = `((
+export const TASK_VISIBLE_ANY = `((
   (EXISTS (SELECT 1 FROM workspace_members wm WHERE wm.workspace_id = t.workspace_id AND wm.user_id = @userId)
   AND (
     (t.page_id IS NULL AND (t.audience = 'workspace' OR (t.audience = 'team' AND t.team_id IN ${MY_GROUPS_SQL('t.workspace_id')})))
@@ -380,6 +380,9 @@ export const TASK_VISIBLE = `((
       AND EXISTS (SELECT 1 FROM pages tp WHERE tp.id = t.page_id AND tp.deleted_at IS NULL))
 )
   AND NOT EXISTS (SELECT 1 FROM pages lkp WHERE lkp.id = t.page_id AND lkp.locked_by IS NOT NULL AND lkp.locked_by != @userId))`;
+
+/** TASK_VISIBLE_ANY for live tasks only: a task in Trash (tasks.deleted_at, migration 031) is hidden from every read. */
+export const TASK_VISIBLE = `(t.deleted_at IS NULL AND ${TASK_VISIBLE_ANY})`;
 
 /** SQL predicate: task `t` lives on a locked page (anyone's). Content of such tasks goes out redacted, if at all. */
 export const TASK_ON_LOCKED_PAGE = `EXISTS (SELECT 1 FROM pages lkq WHERE lkq.id = t.page_id AND lkq.locked_by IS NOT NULL)`;

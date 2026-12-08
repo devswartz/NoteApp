@@ -1,12 +1,13 @@
 // Task state and optimistic task actions.
 import { useEffect } from 'react';
-import { del, patch, post } from '../api.ts';
+import { api, patch, post } from '../api.ts';
 import { cached } from './cache.ts';
 import { describeDue } from '../lib/format.ts';
 import { set, st, useStore } from './state.ts';
 import { errorToast, toast } from './toasts.ts';
 import type { Task, TaskPatch } from '../../shared/types.ts';
 import { TaskWrites } from './taskWrites.ts';
+import type { TaskLineAnchor } from '../editor/taskRefIds.ts';
 import { subtaskIndex } from '../lib/taskViews.ts';
 import { detectUnified, inTaskFilter, loadAllTasks, loadUnifiedTree, setUnifiedTaskEcho, unifiedTaskDeleted, useUnified } from './unified.ts';
 
@@ -262,19 +263,53 @@ export function toggleTask(id: string) {
   }
 }
 
-export async function deleteTask(id: string) {
+/**
+ * Delete a task: it goes to Trash on the server with its subtasks, and its line leaves its page (server/taskTrash.ts).
+ * `anchor` is where its line was, when the editor has already taken it out (the server can't see it any more).
+ * No toast: callers that are a user's delete use deleteTasksWithUndo / deleteTasksRemovedFromPage.
+ */
+export async function deleteTask(id: string, opts: { anchor?: TaskLineAnchor | null } = {}) {
   const { t: prev, home } = lookup(id);
+  const send = () => api<void>(`/tasks/${id}`, { method: 'DELETE', json: opts.anchor ? { anchor: opts.anchor } : {} });
   const children = home === 'foreign' ? [] : Object.values(allKnown()).filter((t) => t.parentId === id);
+  trashedWith.set(id, children.map((c) => c.id));
   unstore(id);
-  for (const c of children) unstore(c.id); // the server deletes subtasks with their parent
+  for (const c of children) unstore(c.id); // the server trashes subtasks with their parent
   try {
     // Waits for a create still in flight, so the server never sees DELETE before POST.
-    await writes.remove(id, () => del(`/tasks/${id}`));
+    const run = writes.remove(id, send);
+    inFlight.set(id, run);
+    await run;
   } catch (e) {
     writes.undelete(id);
     if (prev) store(prev, home);
     for (const c of children) store(c, home);
     errorToast(e);
+  }
+}
+
+/** Deletes on their way to the server, so a quick Undo waits for its delete. */
+const inFlight = new Map<string, Promise<void>>();
+/** The subtasks each deleted task took with it (they come back with it). */
+const trashedWith = new Map<string, string[]>();
+
+/**
+ * Bring a task back from Trash (Undo, Restore): the same call wherever it was deleted from. The server puts it, its
+ * subtasks and its line back (`placeLine: false` when the editor's own undo already put the line back) and sends the
+ * tasks as live events.
+ */
+export async function restoreTrashedTask(id: string, opts: { placeLine?: boolean; quiet?: boolean } = {}): Promise<boolean> {
+  await inFlight.get(id)?.catch(() => undefined);
+  inFlight.delete(id);
+  for (const tid of [id, ...(trashedWith.get(id) ?? [])]) writes.undelete(tid);
+  try {
+    const r = await post<{ movedTo: string }>(`/trash/task/${id}/restore`, opts.placeLine === false ? { placeLine: false } : {});
+    trashedWith.delete(id);
+    if (!opts.quiet) toast(r.movedTo ? 'Restored as a task without a page (its page is gone or in the Trash)' : 'Restored');
+    return true;
+  } catch (e) {
+    errorToast(e);
+    return false;
   }
 }
 
@@ -300,69 +335,54 @@ export async function bulkUpdate(ids: string[], p: TaskPatch, label: string) {
   });
 }
 
-/** Tasks deleted from the task panel or the bulk bar in this tab: their placeholder in a page goes after the Undo window. */
-export const deletedHere = new Set<string>();
-/** Titles of tasks deleted from the task panel or the bulk bar in this tab (their subtasks too), by id. */
-export const deletedTitles = new Map<string, string>();
-/** How long the Undo toast stays (toasts.ts), plus a moment: a page's placeholder for the task is removed after it. */
-export const UNDO_WINDOW_MS = 7000;
-
-/** Delete tasks (and their subtasks) with an Undo toast; Undo brings them back with the same ids, so a page's task line is live again. */
-export async function deleteTasksWithUndo(ids: string[]) {
-  const all = allKnown();
-  const snap = new Map<string, Task>();
-  for (const id of ids) {
-    const t = all[id];
-    if (!t) continue;
-    snap.set(id, t);
-    for (const c of Object.values(all)) if (c.parentId === id) snap.set(c.id, c);
-  }
-  if (!snap.size) return;
-  ids.forEach((id) => deletedHere.add(id));
-  // Subtasks go with their task. Where one is written in the task's notes, the task's line going leaves it as a
-  // plain line with its title (deletedTitles), so nothing written in the page is lost.
-  for (const t of snap.values()) deletedTitles.set(t.id, t.title);
-  await Promise.all(ids.map((id) => deleteTask(id)));
-  const onPage = [...snap.values()].some((t) => t.pageId && !t.parentId);
+/** One toast for every user delete: the tasks are in Trash, and Undo brings them back (lines included). */
+function trashToast(ids: string[], opts: { placeLine?: boolean } = {}) {
   const n = ids.length;
-  toast(`${n === 1 ? 'Task' : `${n} tasks`} deleted${onPage ? ' (and removed from the page)' : ''}`, {
+  toast(`${n === 1 ? 'Task' : `${n} tasks`} moved to Trash`, {
     action: {
       label: 'Undo',
-      run: () => void restoreTasks([...snap.values()]).then(() => ids.forEach((id) => deletedHere.delete(id))),
+      run: () => {
+        for (const id of ids) {
+          deletedFromPage.delete(id); // the line comes back from the server: not again from the editor's undo
+          void restoreTrashedTask(id, { placeLine: opts.placeLine, quiet: true });
+        }
+      },
     },
   });
 }
 
 /**
- * Tasks deleted in this tab because their line was deleted from a page (a selection deleted, Backspace, a
- * deleted text box), with their subtasks, by id: kept so that bringing the line back (Ctrl+Z, a box's
- * Undo) brings the task back too, with the same id and fields (restoreDeletedFromPage).
+ * Delete tasks (and their subtasks) from the task panel, the Tasks view or the bulk bar: they go to Trash, and the
+ * server takes their lines off their pages. The toast's Undo brings them back, lines and all.
  */
-const deletedFromPage = new Map<string, Task>();
-/** Tasks brought back that way: a redo that removes their line again deletes them again. */
-const restoredFromPage = new Set<string>();
-
-/** The task, and everything under it (subtasks of subtasks too) that this workspace's store holds. */
-function withDescendants(id: string): Task[] {
-  const all = Object.values(allKnown());
-  const out: Task[] = [];
-  const add = (tid: string) => {
-    const t = lookup(tid).t;
-    if (!t || out.some((x) => x.id === tid)) return;
-    out.push(t);
-    for (const c of all) if (c.parentId === tid) add(c.id);
-  };
-  add(id);
-  return out;
+export async function deleteTasksWithUndo(ids: string[]) {
+  const live = ids.filter((id) => lookup(id).t);
+  if (!live.length) return;
+  // A subtask whose parent goes too goes with it.
+  const roots = live.filter((id) => {
+    const p = lookup(id).t?.parentId;
+    return !p || !live.includes(p);
+  });
+  await Promise.all(roots.map((id) => deleteTask(id)));
+  trashToast(roots);
 }
 
 /**
- * A page edit deleted these tasks' lines: delete the tasks (deleting a task's line from a note deletes the task).
- * Ids this tab doesn't know (already deleted, or never loaded) are skipped, and a subtask whose parent goes too
- * goes with it (the server deletes subtasks with their parent).
+ * Tasks deleted in this tab because their line was deleted from a page (a selection deleted, Backspace, a deleted
+ * text box): bringing the line back (Ctrl+Z, a box's Undo) brings the task back too (restoreDeletedFromPage).
  */
-export function deleteTasksRemovedFromPage(ids: Iterable<string>) {
+const deletedFromPage = new Set<string>();
+/** Tasks brought back that way: a redo that removes their line again deletes them again. */
+const restoredFromPage = new Set<string>();
+
+/**
+ * A page edit deleted these tasks' lines: the tasks go to Trash (deleting a task's line from a note deletes the task),
+ * with where each line was (`anchors`), so Restore in the Trash or the toast's Undo puts the line back. Ids this tab
+ * doesn't know (already deleted, or never loaded) are skipped, and a subtask whose parent goes too goes with it.
+ */
+export function deleteTasksRemovedFromPage(ids: Iterable<string>, anchors?: Map<string, TaskLineAnchor>) {
   const gone = new Set([...ids].filter((id) => lookup(id).t));
+  const roots: string[] = [];
   for (const id of gone) {
     let parent = lookup(id).t?.parentId;
     let underGone = false;
@@ -374,70 +394,28 @@ export function deleteTasksRemovedFromPage(ids: Iterable<string>) {
       parent = lookup(parent).t?.parentId;
     }
     if (underGone) continue;
-    for (const t of withDescendants(id)) deletedFromPage.set(t.id, t);
+    deletedFromPage.add(id);
     restoredFromPage.delete(id);
-    void deleteTask(id);
+    roots.push(id);
+    void deleteTask(id, { anchor: anchors?.get(id) ?? null });
   }
+  if (roots.length) trashToast(roots);
 }
 
 /** Whether a page edit deleted this task in this tab and it can be brought back. */
 export const canRestoreDeletedFromPage = (id: string) => deletedFromPage.has(id) && !lookup(id).t;
 
-/** A deleted task's line is back in its page (undo): recreate the task, and its subtasks, as they were. */
+/** A deleted task's line is back in its page (undo): bring the task back from Trash, leaving the line as it is. */
 export function restoreDeletedFromPage(id: string): boolean {
   if (!canRestoreDeletedFromPage(id)) return false;
-  const group: Task[] = [];
-  const add = (tid: string) => {
-    const t = deletedFromPage.get(tid);
-    if (!t) return;
-    deletedFromPage.delete(tid);
-    group.push(t);
-    for (const c of [...deletedFromPage.values()]) if (c.parentId === tid) add(c.id);
-  };
-  add(id);
+  deletedFromPage.delete(id);
   restoredFromPage.add(id);
-  void restoreTasks(group, { quiet: true });
+  void restoreTrashedTask(id, { placeLine: false, quiet: true });
   return true;
 }
 
 /** Whether this task came back with its line by undo (so a redo that removes the line again deletes it again). */
 export const wasRestoredFromPage = (id: string) => restoredFromPage.has(id);
-
-/** Put deleted tasks back with their old ids (parents first), including done ones. */
-async function restoreTasks(tasks: Task[], opts: { quiet?: boolean } = {}) {
-  const depth = (t: Task) => {
-    let d = 0;
-    for (let p: string | null | undefined = t.parentId; p; p = tasks.find((x) => x.id === p)?.parentId) d++;
-    return d;
-  };
-  for (const t of [...tasks].sort((a, b) => depth(a) - depth(b))) {
-    const back = await createTask(
-      {
-        id: t.id,
-        title: t.title,
-        description: t.description,
-        priority: t.priority,
-        dueDate: t.dueDate,
-        dueTime: t.dueTime,
-        recurrence: t.recurrence,
-        reminderAt: t.reminderAt,
-        assigneeId: t.assigneeId,
-        pageId: t.pageId,
-        parentId: t.parentId,
-        teamId: t.teamId,
-        tagIds: t.tagIds,
-        // A standalone task comes back for the same people (tasks on a page follow the page).
-        ...(!t.pageId && !t.parentId && t.audience ? { audience: t.audience } : {}),
-      },
-      { workspaceId: t.workspaceId },
-    );
-    if (back && t.status === 'done') {
-      if (opts.quiet) await updateTask(t.id, { status: 'done' }, { silent: true });
-      else await toggleTask(t.id);
-    }
-  }
-  if (!opts.quiet) toast('Restored');
-}
 
 export async function bulkDelete(ids: string[]) {
   await deleteTasksWithUndo(ids);

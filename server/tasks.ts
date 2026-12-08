@@ -30,6 +30,8 @@ interface TaskRow {
   completed_by: string | null;
   created_at: string;
   updated_at: string;
+  /** In Trash since (migration 031); such rows are hidden from every read (TASK_VISIBLE). */
+  deleted_at?: string | null;
 }
 
 /** Tag ids of one task (task_tags, migration 014). */
@@ -63,6 +65,11 @@ export function rowToTask(r: TaskRow, tagIds?: string[]): Task {
     createdAt: r.created_at,
     updatedAt: r.updated_at,
   };
+}
+
+/** Whether the task is in Trash (server/taskTrash.ts). */
+export function isTrashed(id: string): boolean {
+  return !!db.prepare('SELECT 1 FROM tasks WHERE id = ? AND deleted_at IS NOT NULL').get(id);
 }
 
 export function getTask(id: string): Task | null {
@@ -258,7 +265,7 @@ function taskVisibleTo(id: string, userId: string) {
   return !!db.prepare(`SELECT 1 FROM tasks t WHERE t.id = @id AND ${TASK_VISIBLE}`).get({ id, userId });
 }
 
-function childIds(parentId: string): string[] {
+export function childIds(parentId: string): string[] {
   return (db.prepare('SELECT id FROM tasks WHERE parent_id = ?').all(parentId) as { id: string }[]).map((r) => r.id);
 }
 
@@ -389,7 +396,7 @@ const editsTasksOn = (a: ReturnType<typeof pageAccess>) => !!a && (a.canEdit || 
  * Tasks on a page: whoever may edit that page, members or not (#98 follow-up: an edit page share
  * covers the tasks living on that page). Standalone tasks: workspace members. Viewers never.
  */
-function mustEditTask(task: Task, userId: string, patch?: TaskPatch): boolean {
+export function mustEditTask(task: Task, userId: string, patch?: TaskPatch): boolean {
   const role = roleIn(task.workspaceId, userId);
   if (role === 'viewer') throw new HttpError(403, 'You do not have permission to do that');
   if (!task.pageId) {
@@ -524,29 +531,7 @@ export function updateTask(userId: string, id: string, input: TaskPatch): Task {
   return updated;
 }
 
-export function deleteTask(userId: string, id: string) {
-  const task = getTask(id);
-  if (!task || !db.prepare(`SELECT 1 FROM tasks t WHERE t.id = @id AND ${TASK_VISIBLE}`).get({ id, userId }))
-    throw new HttpError(404, 'Task not found');
-  mustEditTask(task, userId);
-  const children = childIds(id);
-  // Share holders outside the workspace saw it on its page: tell them directly (broadcasts skip them).
-  const outsiders = task.pageId
-    ? (
-        db
-          .prepare(
-            `SELECT ps.user_id FROM page_shares ps WHERE ps.page_id = ?
-               AND NOT EXISTS (SELECT 1 FROM workspace_members m WHERE m.workspace_id = ? AND m.user_id = ps.user_id)`,
-          )
-          .all(task.pageId, task.workspaceId) as { user_id: string }[]
-      ).map((r) => r.user_id)
-    : [];
-  db.prepare('DELETE FROM tasks WHERE id = ?').run(id); // subtasks go with it (ON DELETE CASCADE)
-  for (const c of [id, ...children]) {
-    publish({ type: 'task-deleted', id: c, workspaceId: task.workspaceId });
-    if (outsiders.length) publish({ type: 'task-deleted', id: c, workspaceId: task.workspaceId }, { userIds: outsiders });
-  }
-}
+// Deleting a task moves it to Trash: server/taskTrash.ts (trashTask / restoreTask).
 
 /**
  * Called when a note is saved, after syncPageTasks, with the tasks whose place in the note changed since the last
@@ -569,6 +554,7 @@ export function placePageTasks(pageId: string, places: { id: string; parent: str
         later.push(id);
         continue;
       }
+      if (isTrashed(id)) continue; // in Trash: its line is a leftover (an old client); leave the row as it is
       if (task.pageId !== pageId || db.prepare('SELECT 1 FROM tasks WHERE id = ? AND occurrence_of IS NOT NULL').get(id)) continue;
       if ((task.parentId ?? null) === parent) continue;
       if (parent) {
@@ -615,9 +601,9 @@ export function setChecklistCounts(pageId: string, places: { id: string; checkli
  * - tasks referenced in the doc are linked to the page (e.g. after being moved
  *   or pasted from another note),
  * - tasks that claim the page but are no longer in it become standalone tasks
- *   (the server never deletes them; deleting a task's line in the editor deletes the
- *   task from the client, see src/editor/undoTasks.ts, so what's left here is a task
- *   cut and not pasted, or removed by an older client).
+ *   (the server never deletes them; deleting a task's line in the editor moves the
+ *   task to Trash from the client, see src/editor/undoTasks.ts, so what's left here is a task
+ *   cut and not pasted, or removed by an older client). Tasks in Trash are left alone.
  */
 export function syncPageTasks(
   pageId: string,
@@ -629,7 +615,7 @@ export function syncPageTasks(
   const changed: string[] = [];
   db.transaction(() => {
     const current = db
-      .prepare(`SELECT id FROM tasks WHERE page_id = ? AND occurrence_of IS NULL AND parent_id IS NULL`)
+      .prepare(`SELECT id FROM tasks WHERE page_id = ? AND occurrence_of IS NULL AND parent_id IS NULL AND deleted_at IS NULL`)
       .all(pageId) as { id: string }[];
     for (const { id } of current) {
       if (!taskIds.has(id) && mayDetach(id)) {
@@ -643,7 +629,7 @@ export function syncPageTasks(
       // reference in may see that task (#98 review): otherwise pasting an id would pull in, and
       // un-privatise, a task the editor can't see. Tasks already on this page are untouched.
       if (!mayAttach(id)) continue;
-      const r = db.prepare('UPDATE tasks SET page_id = ?, private_owner_only = 0, updated_at = ? WHERE id = ? AND workspace_id = ? AND parent_id IS NULL AND (page_id IS NOT ? OR page_id IS NULL)')
+      const r = db.prepare('UPDATE tasks SET page_id = ?, private_owner_only = 0, updated_at = ? WHERE id = ? AND workspace_id = ? AND parent_id IS NULL AND deleted_at IS NULL AND (page_id IS NOT ? OR page_id IS NULL)')
         .run(pageId, now(), id, workspaceId, pageId);
       if (r.changes) changed.push(id);
     }

@@ -1,4 +1,4 @@
-// Tester batch 5: deleting a task from its side panel (with Undo, and off the page it is on), printing the Tasks view, and
+// Tester batch 5: deleting a task from its side panel (to Trash, with Undo, and off the page it is on), printing the Tasks view, and
 // "Page" (not "Note") in the task views and menus.
 import { expect, test, type Page } from '@playwright/test';
 import { addInlineTask, api, createPage, createTask, createUser, listTasks, openPage, ribbon, signInContext, taskRow, tasksUrl } from './helpers.ts';
@@ -21,7 +21,7 @@ test('the task panel\'s delete button deletes the task, with an Undo toast that 
   await taskRow(page, 'Doomed task').click();
   await page.getByTitle('Delete task').click(); // no native confirm: it is blocked in some webviews, which made this a no-op
   await expect(taskRow(page, 'Doomed task')).toHaveCount(0);
-  const toast = page.locator('.toast').filter({ hasText: 'Task deleted' });
+  const toast = page.locator('.toast').filter({ hasText: 'Task moved to Trash' });
   await expect(toast).toBeVisible();
   await expect.poll(async () => (await listTasks(request, user)).some((t) => t.title === 'Doomed task')).toBe(false);
 
@@ -30,7 +30,7 @@ test('the task panel\'s delete button deletes the task, with an Undo toast that 
   await expect.poll(async () => (await listTasks(request, user)).some((t) => t.title === 'Doomed task')).toBe(true);
 });
 
-test('deleting a task that is on a page also removes it from the page (after the Undo window); Undo keeps both', async ({ page, context, request }) => {
+test('deleting a task that is on a page takes its line off the page at once; Undo puts task and line back', async ({ page, context, request }) => {
   const user = await createUser(request, 'Pat Pager');
   const { pageId } = await createPage(request, user, { notebook: 'Tasks on pages', page: 'With tasks' });
   await signInContext(context, user);
@@ -39,36 +39,31 @@ test('deleting a task that is on a page also removes it from the page (after the
   await addInlineTask(page, 'Page task two');
   await expect(page.locator('.task-ref')).toHaveCount(2);
 
-  // Undo straight away: the task line is live again (same task).
   await page.locator('.task-ref', { has: page.locator('[data-value="Page task one"]') }).getByRole('button', { name: 'Open task details' }).click();
   await page.getByTitle('Delete task').click();
-  const toast = page.locator('.toast').filter({ hasText: 'removed from the page' });
+  const toast = page.locator('.toast').filter({ hasText: 'Task moved to Trash' });
   await expect(toast).toBeVisible();
+  await expect(page.locator('.task-ref'), 'no dead line left behind').toHaveCount(1);
+  await expect(page.locator('.task-ref.is-missing')).toHaveCount(0);
   await toast.getByRole('button', { name: 'Undo' }).click();
   await expect(page.locator('.task-ref')).toHaveCount(2);
   await expect(page.locator('.task-ref.is-missing')).toHaveCount(0);
+  await expect(page.locator('.task-ref').first().locator('.task-ref-title')).toHaveAttribute('data-value', 'Page task one'); // back in its place
   await expect.poll(async () => (await listTasks(request, user)).some((t) => t.title === 'Page task one')).toBe(true);
-
-  // Not undone: the line leaves the page once the Undo window has passed.
-  await page.locator('.task-ref', { has: page.locator('[data-value="Page task two"]') }).getByRole('button', { name: 'Open task details' }).click();
-  await page.getByTitle('Delete task').click();
-  await expect(page.locator('.task-ref')).toHaveCount(1, { timeout: 15_000 });
-  await expect(page.locator('.task-ref .task-ref-title[data-value="Page task one"]')).toBeVisible();
-  await expect.poll(async () => (await listTasks(request, user)).some((t) => t.title === 'Page task two')).toBe(false);
 });
 
-test('a task deleted elsewhere leaves a placeholder on its page with a Remove button', async ({ page, context, request }) => {
+test('a task deleted elsewhere leaves its page live, and restoring it from the Trash puts its line back', async ({ page, context, request }) => {
   const user = await createUser(request, 'Rita Remove');
-  const { pageId } = await createPage(request, user, { notebook: 'Placeholders', page: 'Has a task' });
+  const { pageId } = await createPage(request, user, { notebook: 'Elsewhere', page: 'Has a task' });
   await signInContext(context, user);
   await openPage(page, user.wsId, pageId);
   await addInlineTask(page, 'Orphaned task');
+  await expect.poll(async () => (await listTasks(request, user)).some((t) => t.title === 'Orphaned task')).toBe(true);
   const task = (await listTasks(request, user)).find((t) => t.title === 'Orphaned task')!;
-  await api(request, 'DELETE', `/tasks/${task.id}`, user.token); // someone else deletes it
-  const placeholder = page.locator('.task-ref.is-missing');
-  await expect(placeholder).toBeVisible();
-  await placeholder.getByRole('button', { name: 'Remove from page' }).click();
+  await api(request, 'DELETE', `/tasks/${task.id}`, user.token); // someone else deletes it (or an AI app)
   await expect(page.locator('.task-ref')).toHaveCount(0);
+  await api(request, 'POST', `/trash/task/${task.id}/restore`, user.token);
+  await expect(page.locator('.task-ref .task-ref-title[data-value="Orphaned task"]')).toBeVisible();
 });
 
 test('Print on the Tasks view prints the view laid out for paper: its tasks, none of the app\'s chrome', async ({ page, context, request }) => {

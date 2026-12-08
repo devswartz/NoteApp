@@ -1,7 +1,7 @@
 // Notes under a task (src/editor/taskChildren.ts): a task block holds the bullets, checklists and subtasks written
 // under it, like a OneNote To Do tag. Converting keeps sub-points; Tab / Shift+Tab move lines in and out; a line
-// converted in a task's notes is a subtask; the notes move with the task, stay when the task is deleted from the
-// panel, show read-only in the task panel; a plain checklist's items are never tasks (only their count shows).
+// converted in a task's notes is a subtask; the notes move with the task, go to the Trash with it and come back
+// with it, show read-only in the task panel; a plain checklist's items are never tasks (only their count shows).
 import { expect, test, type Page } from '@playwright/test';
 import { api, createPage, createUser, eventually, firstEditor, focusEnd, listTasks, openPage, ribbon, settleCaret, signInContext, taskRef, taskRow, tasksUrl, addInlineTask } from './helpers.ts';
 
@@ -82,7 +82,7 @@ test('the ribbon’s indent buttons move a line into and out of the task above (
   await expect(firstEditor(page)).toContainText('indented by button');
 });
 
-test('a task moves with its notes (Alt+Shift+arrows), and deleting it from the task panel keeps the notes', async ({ page, context, request }) => {
+test('a task moves with its notes (Alt+Shift+arrows); deleting it from the task panel takes its notes along, Undo brings them back', async ({ page, context, request }) => {
   test.setTimeout(45_000);
   const user = await createUser(request, 'Moe Mover');
   const { pageId } = await createPage(request, user);
@@ -102,13 +102,15 @@ test('a task moves with its notes (Alt+Shift+arrows), and deleting it from the t
   expect(order.indexOf('TASK')).toBeLessThan(order.indexOf('Intro line'));
   await expect(task.locator('.task-ref-children')).toContainText('note under it');
 
-  // Delete from the task panel: the line goes after the Undo window, the note stays where it was.
+  // Delete from the task panel: the line and its note go to the Trash with the task at once; Undo puts them back.
   await task.locator('.task-ref-inner').hover();
   await task.getByRole('button', { name: 'Open task details' }).click();
   await page.getByRole('button', { name: 'Delete task' }).click();
-  await expect(page.locator('.task-ref')).toHaveCount(0, { timeout: 15_000 });
-  await expect(firstEditor(page)).toContainText('note under it');
+  await expect(page.locator('.task-ref')).toHaveCount(0);
+  await expect(firstEditor(page)).not.toContainText('note under it');
   await expect(firstEditor(page)).toContainText('Intro line');
+  await page.locator('.toast').filter({ hasText: 'Task moved to Trash' }).getByRole('button', { name: 'Undo' }).click();
+  await expect(taskRef(page, 'Movable task').locator('.task-ref-children')).toContainText('note under it');
 });
 
 test('a page saved before task notes existed loads as it was', async ({ page, context, request }) => {

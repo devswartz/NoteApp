@@ -229,18 +229,21 @@ test('reconcile: completed recurrence history is not touched', async () => {
   assert.equal(getTask(t.id)!.pageId, pageId);
 });
 
-test('deleting a page keeps its tasks as standalone tasks', async () => {
+test('deleting a page takes its tasks to Trash with it; "keep the open tasks" keeps them as standalone tasks', async () => {
   const u = await app.signUp('PageDel');
   const { pageId } = await makePage(u, u.wsId);
-  const t = (await create(u, u.wsId, { title: 'Survivor', pageId })).data;
+  const t = (await create(u, u.wsId, { title: 'Goes along', pageId })).data;
   assert.equal((await app.call('DELETE', `/pages/${pageId}`, u.token)).status, 200);
-  // In the Trash its tasks stay in the task list, still on the page...
-  assert.equal((await list(u, u.wsId)).data.find((x) => x.id === t.id)?.pageId, pageId, 'listed while the page is in Trash');
-  // ...and when it is deleted for good they are standalone tasks, as deleting a page always made them.
+  assert.ok(!(await list(u, u.wsId)).data.some((x) => x.id === t.id), 'in the Trash with the page');
   assert.equal((await app.call('DELETE', `/trash/page/${pageId}`, u.token)).status, 200);
-  const after = (await list(u, u.wsId)).data.find((x) => x.id === t.id);
-  assert.ok(after, 'task still exists');
-  assert.equal(after!.pageId, null);
+  const { getTask } = await import('../server/tasks.ts');
+  assert.equal(getTask(t.id), null, 'gone for good with the page');
+  // Kept: standalone, and it survives the page's purge.
+  const kept = await makePage(u, u.wsId);
+  const k = (await create(u, u.wsId, { title: 'Survivor', pageId: kept.pageId })).data;
+  assert.equal((await app.call('DELETE', `/pages/${kept.pageId}?keepOpenTasks=1`, u.token)).status, 200);
+  assert.equal((await app.call('DELETE', `/trash/page/${kept.pageId}`, u.token)).status, 200);
+  assert.equal((await list(u, u.wsId)).data.find((x) => x.id === k.id)?.pageId, null);
 });
 
 // ───────────── Live events ─────────────
@@ -385,7 +388,7 @@ test('subtasks: one level, follow the parent’s note, deleted with the parent',
   // Re-parent onto `other`, then delete `other`: the subtask goes with it.
   assert.equal((await app.call<Task>('PATCH', `/tasks/${child.id}`, u.token, { parentId: other.id })).data.parentId, other.id);
   assert.equal((await app.call('DELETE', `/tasks/${other.id}`, u.token)).status, 200);
-  assert.equal(getTask(child.id), null);
+  assert.ok(!(await list(u, u.wsId)).data.some((x) => x.id === child.id), 'its subtask went to Trash with it');
 });
 
 test('subtasks of a private-notebook task are as private as their parent', async () => {
@@ -448,8 +451,8 @@ test('deleting a private page keeps its tasks, subtasks and history private', as
   const rec = (await create(owner, wsId, { title: 'Private weekly', pageId, dueDate: '2026-11-05', recurrence: { freq: 'week', interval: 1 } })).data;
   await app.call('PATCH', `/tasks/${rec.id}`, owner.token, { status: 'done' }); // creates a history row
 
-  assert.equal((await app.call('DELETE', `/pages/${pageId}`, owner.token)).status, 200);
-  assert.equal((await app.call('DELETE', `/trash/page/${pageId}`, owner.token)).status, 200); // for good: standalone, still private
+  assert.equal((await app.call('DELETE', `/pages/${pageId}?keepOpenTasks=1`, owner.token)).status, 200); // kept: standalone, still private
+  assert.equal((await app.call('DELETE', `/trash/page/${pageId}`, owner.token)).status, 200);
 
   const titles = async (u: TestUser) => {
     const open = (await list(u, wsId)).data;
@@ -492,8 +495,8 @@ test('tasks from a deleted shared page are still visible to everyone', async () 
   const { owner, other, wsId } = await team('member');
   const { pageId } = await makePage(owner, wsId, 'shared');
   const t = (await create(owner, wsId, { title: 'Was shared', pageId })).data;
-  await app.call('DELETE', `/pages/${pageId}`, owner.token);
-  await app.call('DELETE', `/trash/page/${pageId}`, owner.token); // for good: the task is standalone and visible to all
+  await app.call('DELETE', `/pages/${pageId}?keepOpenTasks=1`, owner.token); // kept: the task is standalone and visible to all
+  await app.call('DELETE', `/trash/page/${pageId}`, owner.token);
   assert.ok((await list(other, wsId)).data.some((x) => x.id === t.id));
 });
 

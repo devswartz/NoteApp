@@ -624,7 +624,8 @@ export interface PushSubscriptionInput {
 }
 
 /** One entry of a workspace's Trash (GET /workspaces/:id/trash): a page, section or notebook that was deleted. */
-export type TrashKind = 'page' | 'section' | 'notebook';
+/** 'task': a task deleted on its own (with its subtasks); tasks on a trashed page go with the page's entry. */
+export type TrashKind = 'page' | 'section' | 'notebook' | 'task';
 
 export interface TrashItem {
   kind: TrashKind;
@@ -643,6 +644,8 @@ export interface TrashItem {
   /** How many pages and (sub)sections went with it. */
   pages: number;
   sections: number;
+  /** How many tasks went with it: a page's (or section's, notebook's) tasks, or a task's subtasks. */
+  tasks?: number;
 }
 
 /** AI connector permissions (server/oauth/). notes:write implies notes:read. */
