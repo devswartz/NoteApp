@@ -178,7 +178,7 @@ struct PhoneShell: View {
     }
 }
 
-/// The drawer (the sidebar on phones): workspace switcher, the notes panel (or the task views),
+/// The drawer (the sidebar on phones): the notes panel (or the task views),
 /// the user row above a 1 pt border.
 struct PhoneDrawer: View {
     @Environment(Shell.self) private var shell
@@ -187,25 +187,9 @@ struct PhoneDrawer: View {
 
     var body: some View {
         let p = theme.chrome
-        let ws = session.shownWorkspace
         VStack(spacing: 0) {
-            Button { shell.menu = .workspace } label: {
-                HStack(spacing: 8) {
-                    LetterTile(letter: ws?.name ?? "W",
-                               fill: AnyShapeStyle(LinearGradient(colors: [Color(uiColor: UIColor(hex: 0x6366F1)), Color(uiColor: UIColor(hex: 0x8B5CF6))],
-                                                                  startPoint: .topLeading, endPoint: .bottomTrailing)),
-                               size: 24, radius: 7, fontSize: 13)
-                    Text(ws?.name ?? "").font(.web(15, 600)).foregroundStyle(p.text.color).lineLimit(1)
-                    Icon("chevron-down", 14, p.textMuted.color)
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 8)
-                .frame(height: 36)
-            }
-            .buttonStyle(PressStyle(radius: 8, pressed: p.bgPressed.color))
-            .background(shell.menu == .workspace ? p.bgPressed.color : Color.clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .anchor("drawer-workspace", shell)
-            .padding(.horizontal, 8).padding(.top, 10).padding(.bottom, 6)
+            // No workspace switcher (unified workspaces): the notebook list groups every workspace's notebooks.
+            Color.clear.frame(height: 6)
 
             Sidebar()
                 .frame(maxHeight: .infinity)

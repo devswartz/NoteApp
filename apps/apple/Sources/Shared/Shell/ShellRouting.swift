@@ -24,17 +24,21 @@ struct ShellRouting: ViewModifier {
                 shell.menu = nil
                 shell.sheet = .joinInvite(token)
             }
+            // The open workspace (where members, tags, templates, trash come from) follows what is open: no switcher, every
+            // workspace's notebooks and tasks show together. Saved views are per workspace.
             .onChange(of: session.workspaceId) {
-                switch shell.route {
-                case .page, .trashedPage: if !session.preview { shell.route = .notes }
-                default: break
-                }
-                shell.calStatus = .open
-                shell.calTags = []
-                shell.calWho = .mine
-                shell.tv.reset()
                 shell.views.reset()
                 if case .tasks = shell.route { shell.views.load(session) }
+            }
+            .onChange(of: shell.notebookId) { _, nb in
+                if let ws = session.workspaceOf(notebook: nb) { session.focusWorkspace(ws) }
+            }
+            .onChange(of: shell.route) { _, route in
+                switch route {
+                case let .page(id): if let ws = session.workspaceOf(page: id) { session.focusWorkspace(ws) }
+                case let .section(id): if let ws = session.workspaceOf(section: id) { session.focusWorkspace(ws) }
+                default: break
+                }
             }
             // Status is Open each time a task view is opened.
             .onChange(of: shell.route) { old, new in

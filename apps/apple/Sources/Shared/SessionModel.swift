@@ -28,8 +28,18 @@ final class SessionModel {
     private(set) var canRetryRestore = false
 
     private(set) var workspaces: [Workspace] = []
+    /// The workspace of what is open (the notebook, page or Settings workspace in hand). Not a switcher: every workspace's
+    /// notebooks and tasks show together (unified workspaces); this only says where per-workspace things (members, tags,
+    /// teams, templates, trash, activity) come from right now. It follows the open notebook (`focusWorkspace`).
     private(set) var workspaceId: String?
-    var tree: Tree?
+    /// Each workspace's tree with its notebook roles, in workspace order (the notebook list's groups).
+    private(set) var workspaceTrees: [UWWorkspaceTree] = []
+    /// Every workspace's notebooks, sections and pages in one tree (built from `workspaceTrees`).
+    private(set) var tree: Tree?
+    /// Notebook id → its workspace id.
+    @ObservationIgnored private(set) var notebookWorkspace: [String: String] = [:]
+    /// Where new standalone tasks land when no single workspace chip is on (Settings > Workspaces, "Default").
+    private(set) var defaultWorkspaceId: String?
     private(set) var tasks: [CoreTask] = []
     /// Ticks not yet confirmed by the server (task id → done).
     private(set) var pendingDone: [String: Bool] = [:]
@@ -56,9 +66,9 @@ final class SessionModel {
     @ObservationIgnored let flushQueue = DispatchQueue(label: "com.devswartz.notivelo.flush", qos: .utility)
     @ObservationIgnored private var retryingRestore = false
     /// The workspace's members, tags and teams (what a task's assignee, tag and team ids point at).
-    private(set) var members: [WorkspaceMember] = []
-    private(set) var tags: [TaskTag] = []
-    private(set) var teams: [TaskTeam] = []
+    private(set) var membersBy: [String: [WorkspaceMember]] = [:]
+    private(set) var tagsBy: [String: [TaskTag]] = [:]
+    private(set) var teamsBy: [String: [TaskTeam]] = [:]
     /// Tasks with every field, once a task sheet has asked for them (task id → task).
     private(set) var details: [String: TaskDetail] = [:]
     /// Your reminders on the tasks whose sheet was opened (task id → list).
@@ -66,6 +76,9 @@ final class SessionModel {
     /// What the search palette last found, and for which words.
     private(set) var searchResults: SearchResults?
     private(set) var searchedQuery = ""
+    /// The workspace of each page the search found (page id → workspace name), for the hit's crumb.
+    private(set) var searchPageWorkspace: [String: String] = [:]
+    @ObservationIgnored private(set) var searchedKey = ""
     /// Pages shared with this person one by one ("Shared with me").
     var sharedPages: [SharedPageEntry] = []
     /// An invite link (its token) opened in the app: the shell offers to join once signed in.
@@ -439,12 +452,16 @@ final class SessionModel {
         UserDefaults.standard.removeObject(forKey: "lastUser \(serverURL)")
         workspaces = []
         workspaceId = nil
+        workspaceTrees = []
         tree = nil
+        notebookWorkspace = [:]
+        defaultWorkspaceId = nil
         tasks = []
         pendingDone = [:]
-        members = []
-        tags = []
-        teams = []
+        membersBy = [:]
+        tagsBy = [:]
+        teamsBy = [:]
+        searchPageWorkspace = [:]
         details = [:]
         reminders = [:]
         searchResults = nil
@@ -549,40 +566,145 @@ final class SessionModel {
         return read(core)
     }
 
-    // MARK: Workspace, tree, tasks
+    // MARK: Workspaces, the combined tree, tasks
 
     private var workspaceKey: String { "workspaceId \(serverURL)" }
 
+    /// The workspace list: the stored copy first (instant, with the stored trees), then the server's, then every workspace synced.
     func loadWorkspaces() {
         loading = true
-        // The stored copy first (instant), then the server's answer.
         if workspaces.isEmpty, let cached = core.cachedWorkspaces(), !cached.isEmpty {
-            workspaces = cached
-            let saved = UserDefaults.standard.string(forKey: workspaceKey)
-            if let pick = cached.first(where: { $0.id == saved }) ?? cached.first { selectWorkspace(pick.id) }
+            setWorkspaces(cached)
+            showCachedLists()
         }
         call({ try $0.workspaces() }) { result in
             self.loading = false
             switch result {
             case let .success(list):
-                self.workspaces = list
-                self.loadError = list.isEmpty ? "No workspaces yet. Create one in the web app." : nil
-                let saved = UserDefaults.standard.string(forKey: self.workspaceKey)
-                if let pick = list.first(where: { $0.id == saved }) ?? list.first {
-                    self.selectWorkspace(pick.id)
-                }
+                self.setWorkspaces(list)
+                self.loadError = list.isEmpty ? "No workspaces yet. Create one in Settings > Workspaces." : nil
+                self.reload()
             case let .failure(e):
                 if !(e is CancellationError) { self.loadError = CoreBridge.message(e) }
             }
         }
     }
 
-    /// An invite was accepted: the workspace list again, then that workspace (or the shared page's).
+    /// A new workspace list: the default and the open workspace kept when still there.
+    private func setWorkspaces(_ list: [Workspace]) {
+        workspaces = list
+        let ids = Set(list.map(\.id))
+        let savedDefault = UserDefaults.standard.string(forKey: UnifiedAPI.defaultWorkspaceKey(serverURL))
+        defaultWorkspaceId = savedDefault.flatMap { ids.contains($0) ? $0 : nil } ?? list.first?.id
+        if workspaceId == nil || !ids.contains(workspaceId ?? "") {
+            let saved = UserDefaults.standard.string(forKey: workspaceKey)
+            workspaceId = saved.flatMap { ids.contains($0) ? $0 : nil } ?? defaultWorkspaceId
+        }
+        let dropped = workspaceTrees.contains { !ids.contains($0.workspace.id) }
+        if dropped { setTrees(workspaceTrees.filter { ids.contains($0.workspace.id) }) }
+    }
+
+    /// The stored trees and tasks of every workspace, shown at once (before the sync answers).
+    private func showCachedLists() {
+        guard !preview, tree == nil else { return }
+        let trees = core.uwCachedTrees(workspaces)
+        if !trees.isEmpty { setTrees(trees) }
+        if let list = core.uwCachedAccountTasks(workspaces.map(\.id)) { tasks = list }
+    }
+
+    /// Show these workspaces' trees: one combined tree, notebooks in workspace order.
+    func setTrees(_ list: [UWWorkspaceTree]) {
+        let order = Dictionary(uniqueKeysWithValues: workspaces.enumerated().map { ($1.id, $0) })
+        let sorted = list.sorted { (order[$0.workspace.id] ?? Int.max) < (order[$1.workspace.id] ?? Int.max) }
+        workspaceTrees = sorted
+        var map: [String: String] = [:]
+        for t in sorted { for nb in t.tree.notebooks { map[nb.id] = t.workspace.id } }
+        notebookWorkspace = map
+        tree = Tree(notebooks: sorted.flatMap { $0.tree.notebooks.sorted { $0.position < $1.position } },
+                    sections: sorted.flatMap(\.tree.sections), pages: sorted.flatMap(\.tree.pages))
+    }
+
+    /// One workspace's tree changed (a tree write, a sync of it): the combined tree follows.
+    func replaceTree(_ ws: String, _ new: Tree) {
+        guard let w = workspaces.first(where: { $0.id == ws }) else { return }
+        var roles: [String: UWRole] = [:]
+        var only: Set<String> = []
+        let old = workspaceTrees.first { $0.workspace.id == ws }
+        for nb in new.notebooks {
+            roles[nb.id] = old?.roles[nb.id] ?? UnifiedAPI.derivedRole(nb, workspaceRole: w.role)
+            if old?.onlyMe.contains(nb.id) ?? (nb.visibility == "private") { only.insert(nb.id) }
+        }
+        let entry = UWWorkspaceTree(workspace: w, tree: new, roles: roles, onlyMe: only)
+        setTrees(workspaceTrees.filter { $0.workspace.id != ws } + [entry])
+    }
+
+    // MARK: Which workspace a thing belongs to
+
+    func workspaceOf(notebook id: String?) -> String? {
+        guard let id else { return nil }
+        return notebookWorkspace[id]
+    }
+
+    func workspaceOf(section id: String?) -> String? {
+        guard let id, let s = tree?.sections.first(where: { $0.id == id }) else { return nil }
+        return notebookWorkspace[s.notebookId]
+    }
+
+    func workspaceOf(page id: String?) -> String? {
+        guard let id, let p = tree?.pages.first(where: { $0.id == id }) else { return nil }
+        return workspaceOf(section: p.sectionId)
+    }
+
+    func workspaceOf(task id: String) -> String? {
+        if let t = tasks.first(where: { $0.id == id }), !t.workspaceId.isEmpty { return t.workspaceId }
+        if let d = details[id], !d.workspaceId.isEmpty { return d.workspaceId }
+        return nil
+    }
+
+    func workspaceNamed(_ id: String?) -> Workspace? {
+        guard let id else { return nil }
+        return workspaces.first { $0.id == id }
+    }
+
+    /// Your role on a notebook (View, Edit, Manage). Corpus mode: Manage.
+    func role(notebook id: String?) -> UWRole {
+        if preview { return .manage }
+        guard let id, let ws = notebookWorkspace[id], let t = workspaceTrees.first(where: { $0.workspace.id == ws }) else { return .edit }
+        return t.roles[id] ?? .edit
+    }
+
+    /// Whether only you can open the notebook (the lock icon).
+    func onlyMe(notebook id: String) -> Bool {
+        if preview { return LookData.tree.notebooks.first { $0.id == id }?.visibility == "private" }
+        guard let ws = notebookWorkspace[id] else { return false }
+        return workspaceTrees.first { $0.workspace.id == ws }?.onlyMe.contains(id) ?? false
+    }
+
+    /// Make this the workspace of what is open (no reload: every workspace is already shown). Its members, tags and teams
+    /// load when not loaded yet.
+    func focusWorkspace(_ id: String) {
+        guard id != workspaceId, workspaces.contains(where: { $0.id == id }) || preview else { return }
+        workspaceId = id
+        if !preview { UserDefaults.standard.set(id, forKey: workspaceKey) }
+        if membersBy[id] == nil { loadLookups(only: id) }
+    }
+
+    /// Older name of `focusWorkspace` (links and invites open things in a workspace).
+    func selectWorkspace(_ id: String) { focusWorkspace(id) }
+
+    /// The default workspace (Settings > Workspaces): kept on this device until the core's `set_default_workspace` lands.
+    func setDefaultWorkspace(_ id: String) {
+        defaultWorkspaceId = id
+        if !preview { UserDefaults.standard.set(id, forKey: UnifiedAPI.defaultWorkspaceKey(serverURL)) }
+    }
+
+    /// An invite was accepted: the workspace list again (its notebooks join the list), opening that workspace.
     func joined(_ a: AcceptedInvite) {
         call({ try $0.workspaces() }) { result in
             guard case let .success(list) = result else { return }
-            self.workspaces = list
-            if list.contains(where: { $0.id == a.workspaceId }) { self.selectWorkspace(a.workspaceId) }
+            self.setWorkspaces(list)
+            if list.contains(where: { $0.id == a.workspaceId }) { self.focusWorkspace(a.workspaceId) }
+            self.reload()
             self.loadShared()
         }
     }
@@ -591,92 +713,66 @@ final class SessionModel {
     func createdWorkspace(_ id: String) {
         call({ try $0.workspaces() }) { result in
             guard case let .success(list) = result else { return }
-            self.workspaces = list
-            if list.contains(where: { $0.id == id }) { self.selectWorkspace(id) }
+            self.setWorkspaces(list)
+            if list.contains(where: { $0.id == id }) { self.focusWorkspace(id) }
+            self.reload()
         }
     }
 
-    /// The workspace list again (a rename), keeping the open one.
+    /// The workspace list again (a rename).
     func refreshWorkspaces() {
         call({ try $0.workspaces() }) { result in
-            if case let .success(list) = result { self.workspaces = list }
-        }
-    }
-
-    /// You left a workspace: the list again, and the first one that is left.
-    func leftWorkspace(_ id: String) {
-        call({ try $0.workspaces() }) { result in
-            guard case let .success(list) = result else { return }
-            self.workspaces = list
-            if self.workspaceId == id {
-                if let next = list.first {
-                    self.selectWorkspace(next.id)
-                } else {
-                    self.workspaceId = nil
-                    self.tree = nil
-                    self.tasks = []
-                    self.loadError = "No workspaces yet. Create one in the web app."
-                }
+            if case let .success(list) = result {
+                self.setWorkspaces(list)
+                // Names live in the trees' workspace records too.
+                self.setTrees(self.workspaceTrees.compactMap { t in
+                    list.first { $0.id == t.workspace.id }.map { UWWorkspaceTree(workspace: $0, tree: t.tree, roles: t.roles, onlyMe: t.onlyMe) }
+                })
             }
         }
     }
 
-    func selectWorkspace(_ id: String) {
-        guard id != workspaceId || tree == nil else { return }
-        workspaceId = id
-        UserDefaults.standard.set(id, forKey: workspaceKey)
-        tree = nil
-        tasks = []
-        pendingDone = [:]
-        members = []
-        tags = []
-        teams = []
-        details = [:]
-        reminders = [:]
-        reload()
+    /// You left a workspace: its notebooks and tasks go.
+    func leftWorkspace(_ id: String) {
+        dropWorkspace(id)
+        call({ try $0.workspaces() }) { result in
+            guard case let .success(list) = result else { return }
+            self.setWorkspaces(list)
+            if list.isEmpty { self.loadError = "No workspaces yet. Create one in Settings > Workspaces." }
+        }
     }
 
-    /// Tree and tasks of the current workspace again.
+    private func dropWorkspace(_ ws: String) {
+        workspaces.removeAll { $0.id == ws }
+        setTrees(workspaceTrees.filter { $0.workspace.id != ws })
+        tasks.removeAll { $0.workspaceId == ws }
+        membersBy[ws] = nil
+        tagsBy[ws] = nil
+        teamsBy[ws] = nil
+        if workspaceId == ws {
+            workspaceId = defaultWorkspaceId != ws ? defaultWorkspaceId : workspaces.first?.id
+            if workspaceId == nil { UserDefaults.standard.removeObject(forKey: workspaceKey) }
+        }
+        if defaultWorkspaceId == ws { defaultWorkspaceId = workspaces.first?.id }
+    }
+
+    /// Every workspace's tree and tasks again (sync all: send what is queued, pull, draw from the store).
     func reload(then done: (() -> Void)? = nil) {
-        guard let ws = workspaceId else {
-            if workspaces.isEmpty && phase == .signedIn && !preview { loadWorkspaces() }
+        guard !workspaces.isEmpty else {
+            if phase == .signedIn && !preview && !loading { loadWorkspaces() }
             done?()
             return
         }
         loading = true
-        if tree == nil, !preview, let cached = core.cachedTree(workspaceId: ws) {
-            tree = cached
-            tasks = core.cachedTasks(workspaceId: ws) ?? []
-        }
-        // Local first (M7): send what this device queued and pull the change feed into the store, then draw from the store. The tree
-        // comes from the store whenever the sync ran (it holds the pages and sections made offline, which `tree()` would not show);
-        // offline, the tasks too. Without a store, or when the sync itself fails, the server's lists as before.
-        call(localFirst: true, { core -> (Tree, [CoreTask], SyncSummary?, PendingChanges) in
-            var summary: SyncSummary?
-            do {
-                summary = try core.syncWorkspace(workspaceId: ws)
-            } catch let e as CoreError where e == .SignedOut {
-                throw e
-            } catch {}
-            let stored = summary == nil ? nil : core.cachedTree(workspaceId: ws)
-            let tree = try stored ?? core.tree(workspaceId: ws)
-            let offline = summary?.offline == true
-            let tasks = try (offline ? core.cachedTasks(workspaceId: ws) : nil) ?? core.tasks(workspaceId: ws)
-            return (tree, tasks, summary, core.pendingChanges())
-        }) { result in
+        showCachedLists()
+        let list = workspaces
+        let unlocked = locksOpen
+        call(localFirst: true, { try $0.uwSyncAll(list, unlocked: unlocked) }) { result in
             defer { done?() }
-            guard ws == self.workspaceId else { return }
             self.loading = false
             switch result {
-            case let .success((tree, tasks, summary, pending)):
-                self.tree = tree
-                self.tasks = tasks
-                self.loadError = nil
-                self.pendingCount = Int(pending.total)
-                if let summary {
-                    self.synced(summary, workspace: ws)
-                    if !summary.offline { self.prefetchPages(ws) }
-                }
+            case let .success(r):
+                self.showSynced(r)
                 self.loadLookups()
                 self.loadShared()
                 self.loadLockStatus()
@@ -684,6 +780,18 @@ final class SessionModel {
                 if !(e is CancellationError) { self.loadError = CoreBridge.message(e) }
             }
         }
+    }
+
+    /// What a sync of every workspace brought: the lists, then each workspace's summary (gone pages, refusals, remaps).
+    func showSynced(_ r: UWSyncResult) {
+        if !r.trees.isEmpty || workspaces.isEmpty { setTrees(r.trees) }
+        tasks = r.tasks
+        loadError = nil
+        pendingCount = Int(r.pending.total)
+        for (ws, summary) in r.summaries {
+            synced(summary, workspace: ws)
+        }
+        if let ws = workspaceId, let s = r.summaries[ws], !s.offline { prefetchPages(ws) }
     }
 
     @MainActor
@@ -695,24 +803,15 @@ final class SessionModel {
 
     fileprivate func setTasksFromStore(_ list: [CoreTask]) { tasks = list }
 
-    /// A sync changed the stored lists (`OfflineSync.swift`): show them.
+    /// A sync changed one workspace's stored lists: show them.
     func showStored(tree: Tree?, tasks list: [CoreTask]?, workspace ws: String) {
-        guard ws == workspaceId else { return }
-        if let tree { self.tree = tree }
-        if let list { tasks = list }
+        if let tree { replaceTree(ws, tree) }
+        if let list { tasks = tasks.filter { $0.workspaceId != ws } + list }
     }
 
-    /// The sync found the workspace gone (or this account removed from it): the core deleted what it kept for it. Forget it here
-    /// too and open another one.
+    /// The sync found the workspace gone (or this account removed from it): the core deleted what it kept for it. Forget it here.
     func forgetWorkspace(_ ws: String) {
-        workspaces.removeAll { $0.id == ws }
-        guard workspaceId == ws else { return }
-        workspaceId = nil
-        tree = nil
-        tasks = []
-        pendingDone = [:]
-        UserDefaults.standard.removeObject(forKey: workspaceKey)
-        loadWorkspaces()
+        dropWorkspace(ws)
     }
 
     /// A task just made, shown at once (the list is read again soon after).
@@ -735,15 +834,21 @@ final class SessionModel {
                 guard let self else { return }
                 self.prefetching = false
                 guard core === self.core else { return }
-                if let report, !report.offline, report.remaining == 0 { self.prefetchedAt[ws] = Date() }
+                if let report, !report.offline, report.remaining == 0 {
+                    self.prefetchedAt[ws] = Date()
+                    // The other workspaces next.
+                    if let next = self.workspaces.first(where: { self.prefetchedAt[$0.id] == nil })?.id { self.prefetchPages(next) }
+                }
             }
         }
     }
 
+    /// Every workspace's task list again.
     func refreshTasks() {
-        guard let ws = workspaceId else { return }
-        call({ try $0.tasks(workspaceId: ws) }) { result in
-            guard ws == self.workspaceId, case let .success(tasks) = result else { return }
+        guard !preview, !workspaces.isEmpty else { return }
+        let ids = workspaces.map(\.id)
+        call({ $0.uwAccountTasks(ids) }) { result in
+            guard case let .success(tasks) = result, ids == self.workspaces.map(\.id) else { return }
             self.tasks = tasks
         }
     }
@@ -773,7 +878,7 @@ extension SessionModel {
     /// The core's task store for a page (`Core.pageTasks`): a task line made in the editor is made on
     /// the server (with the id the engine chose), renamed and deleted there too. Nil without a server.
     func coreTasks(pageId: String) -> TaskCallbacks? {
-        guard !preview, let ws = workspaceId else { return nil }
+        guard !preview, let ws = workspaceOf(page: pageId) ?? workspaceId else { return nil }
         return core.pageTasks(workspaceId: ws, pageId: pageId)
     }
 
@@ -814,14 +919,15 @@ extension SessionModel {
     /// The task list again, soon: from the device's store first (the core writes a task there when it
     /// makes it), then from the server.
     func scheduleTaskRefresh() {
-        guard !preview, let ws = workspaceId else { return }
+        guard !preview, !workspaces.isEmpty else { return }
         taskRefreshWork?.cancel()
         let core = self.core
+        let ids = workspaces.map(\.id)
         let work = DispatchWorkItem { [weak self] in
             DispatchQueue.global(qos: .utility).async {
-                let cached = core.cachedTasks(workspaceId: ws)
+                let cached = core.uwCachedAccountTasks(ids)
                 DispatchQueue.main.async {
-                    guard let self, ws == self.workspaceId, core === self.core else { return }
+                    guard let self, ids == self.workspaces.map(\.id), core === self.core else { return }
                     if let cached { self.setTasksFromStore(cached) }
                     self.refreshTasks()
                     self.refreshPending()
@@ -867,7 +973,7 @@ extension SessionModel {
     /// A subtask on the same page as its parent (`Core.createTaskWith` with a parent).
     func addSubtask(to parent: CoreTask, title: String) {
         let t = title.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty, let ws = workspaceId else { return }
+        guard !t.isEmpty, let ws = parent.workspaceId.isEmpty ? workspaceId : Optional(parent.workspaceId) else { return }
         let input = NewTaskInput(id: nil, title: t, pageId: parent.pageId, parentId: parent.id, done: false)
         call({ try $0.createTaskWith(workspaceId: ws, task: input) }) { result in
             switch result {
@@ -896,22 +1002,44 @@ extension SessionModel {
         return f.string(from: date)
     }
 
-    /// Members, tags and teams of the workspace (the core keeps no stored copy: needs the network).
-    func loadLookups() {
-        guard !preview, let ws = workspaceId else { return }
-        call({ core -> ([WorkspaceMember], [TaskTag], [TaskTeam]) in
-            (try core.members(workspaceId: ws), try core.tags(workspaceId: ws), try core.teams(workspaceId: ws))
+    /// The open workspace's members (the `@` menu, the assignee pickers).
+    var members: [WorkspaceMember] { members(in: workspaceId) }
+    /// Every workspace's tags and teams (a task's chips find theirs whatever its workspace).
+    var tags: [TaskTag] { workspaces.flatMap { tagsBy[$0.id] ?? [] } }
+    var teams: [TaskTeam] { workspaces.flatMap { teamsBy[$0.id] ?? [] } }
+
+    func members(in ws: String?) -> [WorkspaceMember] { ws.flatMap { membersBy[$0] } ?? [] }
+    func tags(in ws: String?) -> [TaskTag] { ws.flatMap { tagsBy[$0] } ?? [] }
+    func teams(in ws: String?) -> [TaskTeam] { ws.flatMap { teamsBy[$0] } ?? [] }
+
+    /// Members, tags and teams of every workspace, or of one (the core keeps no stored copy: needs the network).
+    func loadLookups(only: String? = nil) {
+        guard !preview else { return }
+        let ids = only.map { [$0] } ?? workspaces.map(\.id)
+        guard !ids.isEmpty else { return }
+        call({ core -> [(String, [WorkspaceMember], [TaskTag], [TaskTeam])] in
+            var out: [(String, [WorkspaceMember], [TaskTag], [TaskTeam])] = []
+            for ws in ids {
+                guard let m = try? core.members(workspaceId: ws) else { continue }
+                out.append((ws, m, (try? core.tags(workspaceId: ws)) ?? [], (try? core.teams(workspaceId: ws)) ?? []))
+            }
+            return out
         }) { result in
-            guard ws == self.workspaceId, case let .success((members, tags, teams)) = result else { return }
-            self.members = members
-            self.tags = tags
-            self.teams = teams
+            guard case let .success(list) = result else { return }
+            for (ws, m, t, teams) in list {
+                self.membersBy[ws] = m
+                self.tagsBy[ws] = t
+                self.teamsBy[ws] = teams
+            }
         }
     }
 
+    /// A person by id: the open workspace's members first, then every workspace's.
     func member(_ id: String?) -> WorkspaceMember? {
         guard let id else { return nil }
-        return members.first { $0.id == id }
+        if let m = members.first(where: { $0.id == id }) { return m }
+        for ws in workspaces { if let m = membersBy[ws.id]?.first(where: { $0.id == id }) { return m } }
+        return nil
     }
 
     /// A person's name for the footer lines: a member, "a deleted user", or "someone".
@@ -924,20 +1052,21 @@ extension SessionModel {
 
     /// Every task with all its fields (the lists carry no team): the stored copies at once, then the server's.
     func loadAllDetails() {
-        guard !preview, let ws = workspaceId else { return }
-        if details.isEmpty, let cached = core.cachedTaskDetails(workspaceId: ws) { for d in cached { details[d.id] = d } }
-        call({ try $0.taskDetails(workspaceId: ws) }) { result in
-            guard ws == self.workspaceId, case let .success(list) = result else { return }
+        guard !preview, !workspaces.isEmpty else { return }
+        let ids = workspaces.map(\.id)
+        if details.isEmpty { for d in core.uwCachedTaskDetails(ids) { details[d.id] = d } }
+        call({ try $0.uwAccountTaskDetails(ids) }) { result in
+            guard case let .success(list) = result else { return }
             for d in list { self.details[d.id] = d }
         }
     }
 
     /// The task with every field: the stored copy at once, then the server's.
     func loadDetail(_ id: String) {
-        guard !preview, let ws = workspaceId else { return }
+        guard !preview, let ws = workspaceOf(task: id) ?? workspaceId else { return }
         if details[id] == nil, let cached = core.cachedTaskDetail(taskId: id) { details[id] = cached }
         call({ try $0.taskDetails(workspaceId: ws) }) { result in
-            guard ws == self.workspaceId, case let .success(list) = result else { return }
+            guard case let .success(list) = result else { return }
             for d in list { self.details[d.id] = d }
         }
         loadReminders(id)
@@ -1008,11 +1137,11 @@ extension SessionModel {
     }
 
     /// A tag by name (made when it doesn't exist), added to the list the sheet shows.
-    func createTag(_ name: String, then done: @escaping (TaskTag?) -> Void) {
-        guard let ws = workspaceId else { return done(nil) }
+    func createTag(_ name: String, workspace: String? = nil, then done: @escaping (TaskTag?) -> Void) {
+        guard let ws = workspace ?? workspaceId else { return done(nil) }
         call({ try $0.createTag(workspaceId: ws, name: name, color: nil) }) { result in
             if case let .success(tag) = result {
-                if !self.tags.contains(where: { $0.id == tag.id }) { self.tags.append(tag) }
+                if !(self.tagsBy[ws] ?? []).contains(where: { $0.id == tag.id }) { self.tagsBy[ws, default: []].append(tag) }
                 done(tag)
             } else {
                 done(nil)
@@ -1051,21 +1180,28 @@ extension SessionModel {
     // MARK: Search (the core's content search)
 
     /// Ask the server what the words match in page text and task descriptions, 150 ms after the last call (the web's delay).
-    func search(_ query: String) {
+    /// `workspaces`: the search's workspace chips (empty: every workspace).
+    func search(_ query: String, workspaces chosen: [String] = []) {
         searchWork?.cancel()
         let q = query.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !preview, let ws = workspaceId, !q.isEmpty else {
+        guard !preview, !workspaces.isEmpty, !q.isEmpty else {
             searchResults = nil
             searchedQuery = ""
             return
         }
+        let list = chosen.isEmpty ? workspaces : workspaces.filter { chosen.contains($0.id) }
+        let key = q + "\u{1}" + list.map(\.id).joined(separator: ",")
         let work = DispatchWorkItem { [weak self] in
-            self?.call({ try $0.search(workspaceId: ws, query: q, limit: nil) }) { result in
-                guard let self, ws == self.workspaceId else { return }
+            self?.call({ try $0.uwSearchAll(q, list) }) { result in
+                guard let self else { return }
                 switch result {
                 case let .success(r):
-                    self.searchResults = r
+                    self.searchResults = SearchResults(pages: r.pages.map(\.hit), tasks: r.tasks)
+                    var names: [String: String] = [:]
+                    for h in r.pages { names[h.hit.pageId] = h.workspaceName }
+                    self.searchPageWorkspace = names
                     self.searchedQuery = q
+                    self.searchedKey = key
                 case .failure:
                     // Offline or refused: the title matches of the tree stay.
                     self.searchResults = nil

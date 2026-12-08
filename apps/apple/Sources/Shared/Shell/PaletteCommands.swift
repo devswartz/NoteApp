@@ -73,7 +73,7 @@ enum PaletteCommands {
         case "nav.calendar": shell.route = .calendar
         case "nav.notes": shell.route = .notes
         case "nav.settings": shell.openSettings()
-        case "nav.workspaceSettings": shell.openSettings("workspace", workspace: true)
+        case "nav.workspaceSettings": shell.openSettings("workspace", workspace: true) // Settings > Workspaces > the open workspace
         default: break
         }
     }

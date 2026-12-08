@@ -108,6 +108,8 @@ struct TaskSheet: View {
             bottomPicker(p)
         }
         .onAppear {
+            // The task's workspace gives the pickers their people, tags and teams.
+            if !task.workspaceId.isEmpty { session.focusWorkspace(task.workspaceId) }
             session.loadDetail(task.id)
             // Opened from a chip on a page's task line: on that chip's picker.
             if let pick = shell.taskDetailPick {
@@ -116,7 +118,10 @@ struct TaskSheet: View {
             }
         }
         .onDisappear { commitDesc() }
-        .onChange(of: task.id) { picker = nil }
+        .onChange(of: task.id) {
+            picker = nil
+            if !task.workspaceId.isEmpty { session.focusWorkspace(task.workspaceId) }
+        }
         .onChange(of: shell.taskDetailPick) { _, pick in
             guard let pick else { return }
             shell.taskDetailPick = nil

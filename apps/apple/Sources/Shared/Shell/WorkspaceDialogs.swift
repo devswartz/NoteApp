@@ -20,13 +20,14 @@ enum WorkspaceDialog: Equatable {
 
 extension SessionModel {
     var shownTeams: [TaskTeam] { preview ? LookData.teams : teams }
-    var shownTags: [TaskTag] { preview ? LookData.tags : tags }
+    /// The open workspace's tags (Settings > Workspaces > Tags).
+    var shownTags: [TaskTag] { preview ? LookData.tags : tags(in: workspaceId) }
     var shownMembers: [WorkspaceMember] { preview ? LookData.members : members }
     var isAdmin: Bool { preview || ["owner", "admin"].contains(workspace?.role ?? "") }
 
     /// Top-level teams in order, each followed by its subteams (`orderedTeams` in src/lib/taskViews.ts).
     var orderedTeams: [TaskTeam] {
-        let all = shownTeams
+        let all = preview ? LookData.teams : teams(in: workspaceId)
         let ids = Set(all.map(\.id))
         var out: [TaskTeam] = []
         for top in all where top.parentId == nil || !ids.contains(top.parentId ?? "") {

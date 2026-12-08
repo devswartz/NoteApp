@@ -238,13 +238,8 @@ struct MenuLayer: View {
                 at(CGPoint(x: f.maxX + 8, y: min(f.maxY + 5, height - 8)), .bottomLeading, accountMenu(p))
             }
         case .workspace:
-            if phone {
-                let f = anchorFrame("drawer-workspace")
-                at(CGPoint(x: f.minX, y: f.maxY + 6), .topLeading, workspaceMenu(p))
-            } else {
-                let f = anchorFrame("rail-workspace")
-                at(CGPoint(x: f.maxX + 8, y: min(f.maxY + 5, height - 8)), .bottomLeading, workspaceMenu(p))
-            }
+            // The workspace switcher is gone (unified workspaces): Settings > Workspaces has what it reached.
+            EmptyView()
         case .notebookPicker:
             let f = anchorFrame("notebook-picker")
             at(CGPoint(x: f.minX + (phone ? 6 : 0), y: f.maxY + 6), .topLeading, notebookPicker(p))
@@ -382,6 +377,7 @@ struct MenuLayer: View {
             .padding(.horizontal, 4).padding(.bottom, 2)
             MenuSeparator(palette: p)
             MenuItem(palette: p, title: "Settings", icon: "settings") { shell.openSettings() }
+            MenuItem(palette: p, title: "Workspaces", icon: "building-complex") { shell.openSettings("workspaces") }
             MenuItem(palette: p, title: "Keyboard shortcuts", icon: "keyboard", hint: "?") { shell.openSettings("shortcuts") }
             MenuItem(palette: p, title: "Get the apps", icon: "download") { shell.notYet("The app downloads") }
             if !session.preview {
@@ -406,67 +402,87 @@ struct MenuLayer: View {
         }
     }
 
-    private func workspaceMenu(_ p: Palette) -> some View {
-        MenuCard(palette: p, width: phone ? 252 : 240) {
-            ForEach(session.shownWorkspaces, id: \.id) { ws in
-                MenuItem(palette: p, title: ws.name, hint: ws.role, tile: ws.name,
-                         checked: ws.id == (session.shownWorkspace?.id)) {
-                    shell.menu = nil
-                    if !session.preview { session.selectWorkspace(ws.id) }
-                }
-            }
-            MenuSeparator(palette: p)
-            MenuItem(palette: p, title: "New workspace", icon: "plus") { shell.openSheet(.workspaceDialog(.newWorkspace), session, "New workspace") }
-            MenuItem(palette: p, title: "Workspace settings", icon: "settings") { shell.openSettings("workspace", workspace: true) }
-            MenuItem(palette: p, title: "Members", icon: "users") { shell.openSheet(.members, session, "Members") }
-            MenuItem(palette: p, title: "Join with invite link", icon: "link-2") { shell.openSheet(.joinInvite(nil), session, "Joining a workspace") }
-            MenuItem(palette: p, title: "Activity", icon: "activity") { shell.openSettings("activity", workspace: true) }
-            MenuItem(palette: p, title: "Trash", icon: "trash") { shell.openSheet(.trash, session, "Trash") }
-        }
-    }
-
+    /// Every notebook you can see, under a header per workspace (collapsible), "New notebook" at the end of each group: the
+    /// web's unified notebook dropdown (docs/design/screens/unified-dropdown.png).
     private func notebookPicker(_ p: Palette) -> some View {
         let tree = session.shownTree
         let current = currentNotebook(tree, shell)
-        let notebooks = tree.map { TreeIndex($0).notebooks } ?? []
-        return MenuCard(palette: p, width: phone ? 274 : 260) {
-            MenuLabel(palette: p, text: "My notebooks")
-            ForEach(notebooks, id: \.id) { nb in
+        let groups = session.notebookGroups
+        return MenuCard(palette: p, width: phone ? 274 : 260, maxHeight: phone ? height * 0.7 : height - 120, scrolls: true) {
+            ForEach(Array(groups.enumerated()), id: \.element.workspace.id) { i, group in
+                let ws = group.workspace
+                let collapsed = shell.collapsedWorkspaces.contains(ws.id)
+                if i > 0 { MenuSeparator(palette: p) }
                 Button {
-                    shell.menu = nil
-                    shell.notebookId = nb.id
-                    if !phone { shell.route = .notes }
+                    if collapsed { shell.collapsedWorkspaces.remove(ws.id) } else { shell.collapsedWorkspaces.insert(ws.id) }
                 } label: {
-                    HStack(spacing: 10) {
-                        LetterTile(letter: nb.name, fill: AnyShapeStyle(PlatformColor(css: nb.color).color), size: 18, radius: 5, fontSize: 10)
-                        Text(nb.name).font(.web(phone ? 15 : 14)).foregroundStyle(p.text.color).lineLimit(1)
-                        if nb.id == current?.id { Icon("check", 14, p.accent.color).padding(.leading, 2) }
-                        if nb.visibility == "private" { Icon("lock", 13, p.textMuted.color).padding(.leading, 6) }
+                    HStack(spacing: 8) {
+                        LetterTile(letter: ws.name,
+                                   fill: AnyShapeStyle(LinearGradient(colors: [PlatformColor(hex: 0x6366F1).color, PlatformColor(hex: 0x8B5CF6).color],
+                                                                      startPoint: .topLeading, endPoint: .bottomTrailing)),
+                                   size: 18, radius: 5, fontSize: 10)
+                        Text(ws.name.uppercased()).font(.web(phone ? 13 : 12, 600)).tracking(0.35).foregroundStyle(p.textMuted.color).lineLimit(1)
+                        Icon(collapsed ? "chevron-right" : "chevron-down", 12, p.textMuted.color)
                         Spacer(minLength: 0)
                     }
-                    .padding(.horizontal, 10).frame(height: phone ? 44 : 32)
+                    .padding(.horizontal, 10).frame(height: phone ? 40 : 30)
+                    .contentShape(Rectangle())
                 }
-                .buttonStyle(PressStyle(radius: 6, pressed: p.bgHover.color))
+                .buttonStyle(.plain)
+                .accessibilityLabel("\(ws.name), \(collapsed ? "collapsed" : "expanded")")
+                if !collapsed {
+                    ForEach(group.notebooks, id: \.id) { nb in
+                        Button {
+                            shell.menu = nil
+                            shell.notebookId = nb.id
+                            if !phone { shell.route = .notes }
+                        } label: {
+                            HStack(spacing: 10) {
+                                LetterTile(letter: nb.name, fill: AnyShapeStyle(PlatformColor(css: nb.color).color), size: 18, radius: 5, fontSize: 10)
+                                Text(nb.name).font(.web(phone ? 15 : 14)).foregroundStyle(p.text.color).lineLimit(1)
+                                Spacer(minLength: 0)
+                                if session.onlyMe(notebook: nb.id) {
+                                    Icon("lock", 13, p.textMuted.color).accessibilityLabel("Only you")
+                                }
+                                if nb.id == current?.id { Icon("check", 14, p.accent.color).padding(.leading, 2) }
+                            }
+                            .padding(.horizontal, 10).frame(height: phone ? 44 : 32)
+                        }
+                        .buttonStyle(PressStyle(radius: 6, pressed: p.bgHover.color))
+                    }
+                    if ws.role != "viewer" {
+                        Button { shell.newNotebook(session, in: ws.id) } label: {
+                            HStack(spacing: 10) {
+                                Icon("book-plus", 15, p.textMuted.color).frame(width: 18)
+                                Text("New notebook").font(.web(phone ? 15 : 14)).foregroundStyle(p.textMuted.color)
+                                Spacer(minLength: 0)
+                            }
+                            .padding(.horizontal, 10).frame(height: phone ? 44 : 32)
+                        }
+                        .buttonStyle(PressStyle(radius: 6, pressed: p.bgHover.color))
+                    }
+                }
             }
-            MenuSeparator(palette: p)
-            MenuItem(palette: p, title: "New notebook", icon: "book-plus") { shell.newNotebook(session) }
         }
     }
 
     private func notebookOptions(_ p: Palette) -> some View {
         let nb = currentNotebook(session.shownTree, shell)
+        // Rename, Share and Delete need Manage on the notebook (unified workspaces).
+        let manages = session.role(notebook: nb?.id) == .manage
         return MenuCard(palette: p, width: phone ? width - 16 : 230, radius: phone ? 16 : 12, padding: phone ? 8 : 6) {
             MenuItem(palette: p, title: "New section", icon: "folder-plus") { if let nb { shell.newSection(in: nb.id, parent: nil, session) } }
-            MenuItem(palette: p, title: "Rename", icon: "pencil") { if let nb { shell.rename(.notebook, nb.id, session) } }
-            MenuItem(palette: p, title: "Share with people…", icon: "user-plus") { if let nb { shell.openSheet(.shareNotebook(nb.id), session, "Sharing") } }
-            MenuItem(palette: p, title: nb?.visibility == "private" ? "Share with workspace" : "Make private", icon: "lock") {
-                if let nb { if session.preview { shell.notYet("Changing who sees a notebook") } else { shell.setVisibility(nb.id, private: nb.visibility != "private", session) } }
+            if manages {
+                MenuItem(palette: p, title: "Rename", icon: "pencil") { if let nb { shell.rename(.notebook, nb.id, session) } }
+                MenuItem(palette: p, title: "Share…", icon: "user-plus") { if let nb { shell.openSheet(.shareNotebook(nb.id), session, "Sharing") } }
             }
             MenuItem(palette: p, title: "Print…", icon: "printer") { if let nb { shell.askPrint(.notebook, nb.id, session) } }
             if phone { MenuItem(palette: p, title: "Import from OneNote…", icon: "file-up") { shell.importFromOneNote(session) } }
             ColorRow(palette: p, selected: nb?.color) { c in if let nb { if session.preview { shell.notYet("Notebook colours") } else { shell.recolour(.notebook, nb.id, c, session) } } }
-            MenuSeparator(palette: p)
-            MenuItem(palette: p, title: "Delete notebook", icon: "trash", danger: true) { if let nb { shell.delete(.notebook, nb.id, session) } }
+            if manages {
+                MenuSeparator(palette: p)
+                MenuItem(palette: p, title: "Delete notebook", icon: "trash", danger: true) { if let nb { shell.delete(.notebook, nb.id, session) } }
+            }
         }
     }
 

@@ -189,14 +189,14 @@ struct AssigneePick: View {
         VStack(alignment: .leading, spacing: 0) {
             if all.count > 6 { PickField(palette: p, prompt: "Search people…", text: $q) }
             if !query.isEmpty {
-                let teamsOf: (String) -> [String] = { id in session.teams.filter { $0.memberIds.contains(id) }.map { $0.name } }
+                let teamsOf: (String) -> [String] = { id in session.teams(in: session.workspaceId).filter { $0.memberIds.contains(id) }.map { $0.name } }
                 let matches = all.filter { m in "\(m.name) \(m.email) \(teamsOf(m.id).joined(separator: " "))".lowercased().contains(query) }
                     .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
                 ForEach(matches, id: \.id) { m in row(m, me, teams: teamsOf(m.id).isEmpty ? nil : teamsOf(m.id).joined(separator: ", ")) }
                 if matches.isEmpty { Text("No matches.").font(.web(12.5)).foregroundStyle(p.textMuted.color).padding(10) }
             } else {
                 if let me, let mine = byId[me] { row(mine, me) }
-                let teams = orderedTeams(session.teams)
+                let teams = orderedTeams(session.teams(in: session.workspaceId))
                 let own = teams.filter { $0.team.id == teamId || ($0.team.parentId != nil && $0.team.parentId == teamId) }
                 let ordered = own + teams.filter { t in !own.contains(where: { $0.team.id == t.team.id }) }
                 ForEach(ordered) { entry in
@@ -208,7 +208,7 @@ struct AssigneePick: View {
                         }
                     }
                 }
-                let inTeam = Set(session.teams.flatMap { $0.memberIds })
+                let inTeam = Set(session.teams(in: session.workspaceId).flatMap { $0.memberIds })
                 let rest = all.filter { !inTeam.contains($0.id) && $0.id != me }
                 if !rest.isEmpty {
                     MenuLabel(palette: p, text: "Assign to")
@@ -232,13 +232,13 @@ struct TeamPick: View {
     var body: some View {
         let p = palette
         VStack(alignment: .leading, spacing: 0) {
-            if session.teams.isEmpty {
+            if session.teams(in: session.workspaceId).isEmpty {
                 Text("No teams yet. Owners and admins add them in Settings → Teams.")
                     .font(.web(12.5)).foregroundStyle(p.textMuted.color).padding(10)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 MenuLabel(palette: p, text: "Team")
-                ForEach(orderedTeams(session.teams)) { entry in
+                ForEach(orderedTeams(session.teams(in: session.workspaceId))) { entry in
                     PickRow(palette: p, title: entry.team.name, checked: value == entry.team.id, indent: CGFloat(entry.depth) * 12,
                             lead: { colorDot(entry.team.color) }, action: { onPick(entry.team.id) })
                 }
@@ -261,8 +261,8 @@ struct TagsPick: View {
     var body: some View {
         let p = palette
         let query = q.replacingOccurrences(of: "^#+", with: "", options: .regularExpression).trimmingCharacters(in: .whitespaces)
-        let shown = session.tags.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
-        let exact = session.tags.contains { $0.name.caseInsensitiveCompare(query) == .orderedSame }
+        let shown = session.tags(in: session.workspaceId).filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
+        let exact = session.tags(in: session.workspaceId).contains { $0.name.caseInsensitiveCompare(query) == .orderedSame }
         VStack(alignment: .leading, spacing: 0) {
             PickField(palette: p, prompt: "Find or create a tag…", text: $q, maxLength: 40, onSubmit: { submit(query, shown, exact) })
             ForEach(shown, id: \.id) { t in
