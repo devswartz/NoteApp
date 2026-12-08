@@ -1,4 +1,4 @@
-// Migration 033 (access requests, users.workspace_order): additive, idempotent and all-or-nothing. A database at 032
+// Migration 033 (access requests, users.workspace_order, workspaces.icon/icon_color): additive, idempotent and all-or-nothing. A database at 032
 // with users, workspaces and notebooks keeps every existing row byte for byte; the new table starts empty and the
 // new column NULL; running it again is a no-op; a run that fails partway leaves nothing behind and the next start
 // applies it.
@@ -31,7 +31,8 @@ const dump = (db: Database.Database, table: string) => JSON.stringify(db.prepare
 
 test('migration 033 is additive: existing rows unchanged, new table empty, new column NULL', () => {
   const { db, all } = at032();
-  const before = Object.fromEntries(['workspaces', 'workspace_members', 'notebooks', 'notebook_grants'].map((t) => [t, dump(db, t)]));
+  const before = Object.fromEntries(['workspace_members', 'notebooks', 'notebook_grants'].map((t) => [t, dump(db, t)]));
+  const workspaces = db.prepare('SELECT * FROM workspaces ORDER BY id').all() as Record<string, unknown>[];
   const users = db.prepare('SELECT * FROM users ORDER BY id').all() as Record<string, unknown>[];
   migrate(db, all);
   for (const [t, d] of Object.entries(before)) assert.equal(dump(db, t), d, t);
@@ -39,6 +40,11 @@ test('migration 033 is additive: existing rows unchanged, new table empty, new c
   assert.deepEqual(
     after.map(({ workspace_order, ...rest }) => (assert.equal(workspace_order, null), rest)),
     users,
+  );
+  // Existing workspaces: every column as it was, and no icon or colour (the neutral folder).
+  assert.deepEqual(
+    (db.prepare('SELECT * FROM workspaces ORDER BY id').all() as Record<string, unknown>[]).map(({ icon, icon_color, ...rest }) => (assert.equal(icon, null), assert.equal(icon_color, null), rest)),
+    workspaces,
   );
   assert.equal((db.prepare('SELECT COUNT(*) AS n FROM access_requests').get() as { n: number }).n, 0);
   assert.ok(db.prepare('SELECT 1 FROM schema_migrations WHERE version = 33').get());
@@ -63,6 +69,7 @@ test('migration 033 is all or nothing, and a second run is a no-op', () => {
   assert.throws(() => migrate(db, broken));
   assert.ok(!db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'access_requests'").get(), 'no table');
   assert.ok(!(db.prepare('PRAGMA table_info(users)').all() as { name: string }[]).some((c) => c.name === 'workspace_order'), 'no column');
+  assert.ok(!(db.prepare('PRAGMA table_info(workspaces)').all() as { name: string }[]).some((c) => c.name === 'icon' || c.name === 'icon_color'), 'no icon columns');
   assert.ok(!db.prepare('SELECT 1 FROM schema_migrations WHERE version = 33').get());
   migrate(db, all);
   assert.ok(db.prepare('SELECT 1 FROM schema_migrations WHERE version = 33').get());

@@ -81,6 +81,13 @@ export interface Workspace {
   createdAt: string;
   /** Where new notebooks and standalone tasks land by default (servers with the "unified" feature). */
   isDefault?: boolean;
+  /**
+   * The workspace's icon (migration 033, shared/workspaceIcons.ts): a preset id ("folder", "home", "briefcase",
+   * "church", "school", "team", "heart", "star") or "emoji:<emoji>". null or absent (older servers) = "folder".
+   */
+  icon?: string | null;
+  /** The icon's colour, "#rrggbb"; null or absent = neutral (no colour). */
+  iconColor?: string | null;
 }
 
 // ── Unified workspaces (docs/design/unified-workspaces.md, phase 2) ──

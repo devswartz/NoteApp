@@ -10,7 +10,11 @@
 -- users.workspace_order: the user's own order of their workspaces (JSON list of ids; NULL = never set). Kept with the
 -- account so every device shows the same order; clients fall back to the device's order when it is NULL.
 --
--- Additive only: a new table and a new nullable column. Nothing existing changes, so a code rollback to the previous
+-- workspaces.icon, workspaces.icon_color (docs/design/workspace-icons.md): the workspace's icon ("folder", "home",
+-- "briefcase", "church", "school", "team", "heart", "star", or "emoji:<emoji>") and its colour ("#rrggbb"). NULL icon =
+-- the neutral folder, NULL colour = no colour: every existing workspace keeps its look until someone picks one.
+--
+-- Additive only: a new table and new nullable columns. Nothing existing changes, so a code rollback to the previous
 -- release is safe (it ignores both). The migration runs in one transaction and is recorded in schema_migrations, so
 -- an interrupted start re-runs it from scratch and a second start skips it.
 CREATE TABLE IF NOT EXISTS access_requests (
@@ -29,3 +33,5 @@ CREATE UNIQUE INDEX IF NOT EXISTS access_requests_one_pending ON access_requests
 CREATE INDEX IF NOT EXISTS access_requests_requester ON access_requests(requester_id, created_at);
 CREATE INDEX IF NOT EXISTS access_requests_notebook ON access_requests(notebook_id, status);
 ALTER TABLE users ADD COLUMN workspace_order TEXT;
+ALTER TABLE workspaces ADD COLUMN icon TEXT;
+ALTER TABLE workspaces ADD COLUMN icon_color TEXT;
