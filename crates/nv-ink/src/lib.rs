@@ -7,6 +7,8 @@
 //! - [`geom`]: curve fit, pressure-to-width outline, path commands, SVG, triangles.
 //! - [`hit`]: point, path and lasso hit tests.
 //! - [`erase`]: the partial eraser's split.
+//! - [`shape`]: draw and hold: shape recognition and the held shape.
+//! - [`clip`]: the ink clipboard format (copy, cut, paste across pages).
 //! - [`zkey`]: z keys (the web's fractional index), front and back.
 //! - [`transform`]: moving, resizing, rotating and restyling strokes.
 //! - [`select`]: the selection frame, its handles, and drags as transforms.
@@ -15,11 +17,13 @@
 
 pub mod api;
 pub mod blob;
+pub mod clip;
 pub mod erase;
 pub mod geom;
 pub mod hit;
 pub mod select;
 pub mod set;
+pub mod shape;
 pub mod smooth;
 pub mod transform;
 #[cfg(feature = "wasm")]

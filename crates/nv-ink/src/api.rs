@@ -518,6 +518,31 @@ impl InkPageModel {
         self.edit(|set, new_id| set.duplicate(&ids, dx, dy, new_id))
     }
 
+    /// Clipboard bytes (`clip::encode_clip`) of `ids` in drawing order; empty when none is readable.
+    pub fn copy(&self, ids: Vec<String>) -> Vec<u8> {
+        let blobs = self.lock().set.blobs_in_draw_order(&ids);
+        if blobs.is_empty() {
+            return Vec::new();
+        }
+        crate::clip::encode_clip(&blobs)
+    }
+
+    /// Paste clipboard bytes with the centre of their ink at (`x`, `y`): new ids, on top.
+    /// Empty edit when the bytes hold no readable stroke; an error when they aren't ink.
+    pub fn paste(&self, clip: Vec<u8>, x: f32, y: f32) -> Result<InkEdit, InkApiError> {
+        if !(x.is_finite() && y.is_finite()) {
+            return Err(invalid("the point must be finite"));
+        }
+        let blobs =
+            crate::clip::decode_clip(&clip).ok_or_else(|| invalid("the clipboard holds no ink"))?;
+        let b = crate::clip::clip_bounds(&clip);
+        if b.is_empty() {
+            return Ok(InkEdit::default());
+        }
+        let (dx, dy) = (x - (b.min_x + b.max_x) / 2.0, y - (b.min_y + b.max_y) / 2.0);
+        Ok(self.edit(|set, new_id| set.paste(&blobs, dx, dy, new_id)))
+    }
+
     pub fn bring_to_front(&self, ids: Vec<String>) -> InkEdit {
         self.edit(|set, new_id| set.bring_to_front(&ids, new_id))
     }
@@ -592,6 +617,32 @@ pub fn ink_drag_matrix(
 pub fn ink_transformed_frame(frame: InkRect, matrix: Vec<f32>) -> Option<InkRect> {
     let m = Affine::from_slice(&matrix)?;
     InkRect::of(&select::transformed_bounds(&frame.bbox(), &m))
+}
+
+/// The ink box of clipboard bytes (`InkPageModel::copy`); `None` when they hold no ink.
+pub fn ink_clip_bounds(clip: Vec<u8>) -> Option<InkRect> {
+    InkRect::of(&crate::clip::clip_bounds(&clip))
+}
+
+/// The strokes in clipboard bytes as draw items (drawing order, ids "0", "1", ...), for an image
+/// of them (the PNG other apps get).
+pub fn ink_clip_draw_items(clip: Vec<u8>, dark: bool) -> Vec<InkDrawItem> {
+    crate::clip::decode_clip(&clip)
+        .unwrap_or_default()
+        .iter()
+        .enumerate()
+        .filter_map(|(i, b)| {
+            let s = crate::blob::decode(b).ok()?;
+            let h = decode_header(b).ok()?;
+            Some(InkDrawItem {
+                id: i.to_string(),
+                layer: Layer::of(s.tool) as u8,
+                color: display_color(u32::from_be_bytes(s.color), dark),
+                bounds: InkRect::of(&h.bbox)?,
+                ops: geom::path_ops(&geom::pieces(&geom::samples(&s))),
+            })
+        })
+        .collect()
 }
 
 /// The colour to draw a stroke colour in (`0xRRGGBBAA`), dark mode adjusted like the web.
@@ -715,6 +766,31 @@ mod tests {
         assert!(m.svg(4.0, None).is_some());
         m.reset(vec![]);
         assert!(m.blobs().is_empty());
+    }
+
+    #[test]
+    fn copy_and_paste_across_pages() {
+        let a = InkPageModel::with_ids(vec![], counter());
+        let e = a
+            .add_from_samples(0, 0x112233ff, 2.0, false, false, samples(50.0), 1)
+            .unwrap();
+        a.commit(e.clone());
+        let clip = a.copy(e.added.iter().map(|b| b.id.clone()).collect());
+        let r = ink_clip_bounds(clip.clone()).unwrap();
+        assert_eq!(ink_clip_draw_items(clip.clone(), false).len(), 1);
+        let b = InkPageModel::with_ids(vec![], counter());
+        let p = b.paste(clip, 500.0, 400.0).unwrap();
+        assert_eq!(p.added.len(), 1);
+        b.commit(p);
+        let f = b.strokes()[0].bounds.unwrap();
+        let (cx, cy) = ((f.min_x + f.max_x) / 2.0, (f.min_y + f.max_y) / 2.0);
+        assert!(
+            (cx - 500.0).abs() < 1.0 && (cy - 400.0).abs() < 1.0,
+            "{cx} {cy}"
+        );
+        assert!(((f.max_x - f.min_x) - (r.max_x - r.min_x)).abs() < 1.0);
+        assert!(b.paste(b"nope".to_vec(), 0.0, 0.0).is_err());
+        assert!(a.copy(vec!["missing".into()]).is_empty());
     }
 
     #[test]

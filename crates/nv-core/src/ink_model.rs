@@ -175,6 +175,16 @@ impl InkPageModel {
     pub fn delete(&self, ids: Vec<String>) -> InkEdit {
         self.inner.delete(ids)
     }
+    /// Clipboard bytes of `ids` (drawing order) for a private pasteboard type; empty when none
+    /// is readable. Paste them on any page with `paste`.
+    pub fn copy(&self, ids: Vec<String>) -> Vec<u8> {
+        self.inner.copy(ids)
+    }
+    /// Paste clipboard bytes from `copy` with the centre of their ink at (`x`, `y`): new ids,
+    /// on top of their layers. Write it with `commit_ink_edit`.
+    pub fn paste(&self, clip: Vec<u8>, x: f32, y: f32) -> Result<InkEdit, InkError> {
+        Ok(self.inner.paste(clip, x, y)?)
+    }
     pub fn duplicate(&self, ids: Vec<String>, dx: f32, dy: f32) -> InkEdit {
         self.inner.duplicate(ids, dx, dy)
     }
@@ -235,6 +245,19 @@ pub fn ink_transformed_frame(frame: InkRect, matrix: Vec<f32>) -> Option<InkRect
 }
 
 /// The colour to draw a stroke colour in, dark mode adjusted.
+/// The ink box of clipboard bytes (`InkPageModel::copy`); `None` when they hold no ink.
+#[uniffi::export]
+pub fn ink_clip_bounds(clip: Vec<u8>) -> Option<InkRect> {
+    api::ink_clip_bounds(clip)
+}
+
+/// The strokes in clipboard bytes as draw items (outline ops and colours, drawing order), to
+/// render the image other apps get.
+#[uniffi::export]
+pub fn ink_clip_draw_items(clip: Vec<u8>, dark: bool) -> Vec<InkDrawItem> {
+    api::ink_clip_draw_items(clip, dark)
+}
+
 #[uniffi::export]
 pub fn ink_display_color(color: u32, dark: bool) -> u32 {
     api::ink_display_color(color, dark)
@@ -378,5 +401,33 @@ mod tests {
         assert!(m.can_undo());
         let undone = m.undo().unwrap();
         assert_eq!(undone.removed.len(), 1);
+    }
+
+    #[test]
+    fn clipboard_and_held_shapes() {
+        let m = InkPageModel::from_blobs(vec![]);
+        let e = m
+            .add_from_samples(0, 0x112233ff, 3.0, false, false, samples(), 1)
+            .unwrap();
+        m.commit(e.clone());
+        let clip = m.copy(vec![e.added[0].id.clone()]);
+        assert!(ink_clip_bounds(clip.clone()).is_some());
+        assert_eq!(ink_clip_draw_items(clip.clone(), true).len(), 1);
+        let other = InkPageModel::from_blobs(vec![]);
+        let p = other.paste(clip, 300.0, 300.0).unwrap();
+        assert_eq!(p.added.len(), 1);
+        assert_ne!(p.added[0].id, e.added[0].id);
+
+        let b = crate::ink::InkStrokeBuilder::with_smoothing(0, 0xff, 2.0, true, false, 2);
+        b.push_many(
+            (0..60)
+                .flat_map(|i| [i as f64 * 3.0, 40.0, 0.5, 1.5, 0.0, i as f64 * 5.0])
+                .collect(),
+        )
+        .unwrap();
+        assert_eq!(b.snap_shape(), Some(0));
+        assert_eq!(b.held_shape(), Some(0));
+        b.push(0.0, 200.0, 0.5, 1.5, 0.0, 1000.0);
+        assert!(!b.preview(vec![]).is_empty());
     }
 }

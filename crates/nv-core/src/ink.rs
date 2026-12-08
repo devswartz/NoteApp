@@ -20,7 +20,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use nv_ink::blob::{flags, MAX_POINTS};
-use nv_ink::smooth::{OneEuroConfig, StrokeBuilder};
+use nv_ink::smooth::{OneEuroConfig, Smoothing, StrokeBuilder};
 use nv_ink::{decode, decode_header, encode, erase as nv_erase, geom, hit, BBox, Point, Stroke};
 use nv_model::ink as model;
 use nv_model::yrs::Doc;
@@ -269,6 +269,17 @@ impl StrokeStyle {
     fn flags(&self) -> u8 {
         (if self.pressure { flags::PRESSURE } else { 0 })
             | (if self.tilt { flags::TILT } else { 0 })
+    }
+    fn smoothed_builder(&self, level: Smoothing) -> StrokeBuilder {
+        StrokeBuilder::with_smoothing(
+            self.tool,
+            self.color.to_be_bytes(),
+            self.width,
+            String::new(),
+            self.flags(),
+            0,
+            level,
+        )
     }
     fn builder(&self) -> StrokeBuilder {
         StrokeBuilder::new(
@@ -519,6 +530,57 @@ impl InkStrokeBuilder {
         Arc::new(InkStrokeBuilder {
             inner: Mutex::new(Some(style.builder())),
         })
+    }
+
+    /// `new` with the user's smoothing setting: 0 off, 1 light (the web's, what `new` does),
+    /// 2 medium (the native apps' default), 3 strong. Medium and strong draw the live tip at the
+    /// pen, end the stroke where the pen lifted and fit the finished stroke (fewer points, same
+    /// pressure).
+    #[uniffi::constructor]
+    pub fn with_smoothing(
+        tool: u8,
+        color: u32,
+        width: f32,
+        pressure: bool,
+        tilt: bool,
+        smoothing: u8,
+    ) -> Arc<Self> {
+        let style = StrokeStyle {
+            tool,
+            color,
+            width,
+            pressure,
+            tilt,
+        };
+        Arc::new(InkStrokeBuilder {
+            inner: Mutex::new(Some(
+                style.smoothed_builder(Smoothing::from_code(smoothing)),
+            )),
+        })
+    }
+
+    /// Draw and hold: the pen has rested (about 500 ms): recognise the stroke so far as a clean
+    /// shape. On a match the stroke becomes the shape and the shape's code is returned (0 line,
+    /// 1 arrow, 2 rectangle, 3 square, 4 ellipse, 5 circle, 6 triangle, 7 polygon); every later
+    /// sample turns and scales it about its anchor so the point under the pen follows the pen
+    /// (`preview` shows it). `None`: nothing matched, the stroke goes on as drawn.
+    pub fn snap_shape(&self) -> Option<u8> {
+        self.inner
+            .lock()
+            .unwrap()
+            .as_mut()
+            .and_then(|b| b.snap_shape())
+            .map(|k| k.code())
+    }
+
+    /// The shape the stroke has become, if any (codes as `snap_shape`).
+    pub fn held_shape(&self) -> Option<u8> {
+        self.inner
+            .lock()
+            .unwrap()
+            .as_ref()
+            .and_then(|b| b.held_shape())
+            .map(|k| k.code())
     }
 
     /// One sample: x, y in page points; pressure 0...1; altitude and azimuth in radians
