@@ -285,3 +285,93 @@ button.cal-more:hover { color: var(--accent); }
 .fp-box.is-covered.is-not { background: color-mix(in srgb, var(--danger) 22%, transparent); border-color: color-mix(in srgb, var(--danger) 45%, transparent); color: var(--danger); }
 .menu-item.fp-team .menu-label { font-weight: 600; }
 .fp-opt .menu-label .muted { font-weight: 400; }
+
+/* ───────────── Tasks page redesign, phases A and B (docs/design/tasks-page.md) ───────────── */
+
+/* Header: title (a saved view's "· modified" with Save and Reset), Today's progress line at the right. */
+.view-title-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.view-title-row h1 { min-width: 0; }
+.view-modified { font-weight: 400; color: var(--text-muted); font-size: 18px; letter-spacing: 0; }
+.view-modified-actions { display: inline-flex; gap: 4px; }
+.prod-line { margin-left: auto; display: inline-flex; align-items: center; gap: 14px; height: 30px; padding: 0 8px; border-radius: var(--radius); font-size: 13.5px; color: var(--text-2); }
+.prod-line:hover { background: var(--bg-hover); }
+.prod-line b { color: var(--text); font-weight: 650; }
+.popover .prod-strip { margin: 0; border: 0; background: none; min-width: 360px; }
+
+/* The filter bar: workspace chips | search, chips, + Filter ... "9 of 21 · Reset". */
+.tv-filterbar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding-bottom: 12px; margin: -6px 0 16px; border-bottom: 1px solid var(--border); }
+.tv-filterbar .ws-chips { margin: 0; flex-wrap: wrap; overflow: visible; }
+.tv-sep { width: 1px; align-self: stretch; margin: 3px 2px; background: var(--border); }
+.tv-search { display: inline-flex; align-items: center; gap: 6px; height: 28px; width: 180px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg-elevated); color: var(--text-muted); cursor: text; }
+.tv-search:focus-within { border-color: var(--accent); width: 240px; }
+.tv-search input { flex: 1; min-width: 0; border: 0; outline: 0; background: transparent; color: var(--text); font: inherit; font-size: 13px; }
+.tv-search input::-webkit-search-cancel-button { display: none; }
+.tv-search-x { display: inline-flex; color: var(--text-muted); border-radius: 50%; padding: 2px; }
+.tv-search-x:hover { color: var(--text); background: var(--bg-hover); }
+.tv-filterbar .filter-chip { background: var(--bg-hover); border-color: transparent; }
+.tv-filterbar .filter-chip-key { font-weight: 400; color: var(--text-2); }
+.tv-filterbar .filter-chip-btn, .tv-strip .filter-chip-btn { gap: 4px; }
+.tv-filterbar .filter-chip-val { color: var(--text); font-weight: 600; }
+.filter-chip.is-locked .filter-chip-btn { cursor: default; padding-right: 2px; }
+.filter-chip-lock { display: inline-flex; align-items: center; padding: 0 9px 0 3px; color: var(--text-muted); }
+.add-filter { display: inline-flex; align-items: center; gap: 4px; height: 28px; padding: 0 10px; border: 1px dashed var(--border-strong, var(--border)); border-radius: 999px; font-size: 12.5px; color: var(--text-2); }
+.add-filter:hover { color: var(--accent); border-color: var(--accent); }
+.tv-count { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; font-size: 13px; color: var(--text-2); white-space: nowrap; }
+.tv-count b { color: var(--text); font-weight: 650; }
+.tv-reset { color: var(--accent); font-weight: 600; padding: 2px 4px; border-radius: var(--radius-xs); }
+.tv-reset:hover { background: var(--accent-soft); }
+
+/* Selection: a box left of the tick (on hover, or always once anything is selected). */
+.task-select {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; margin-top: 3px;
+  border: 1.5px solid var(--border-strong, var(--text-muted)); border-radius: 4px; color: #fff; background: var(--bg);
+  opacity: 0; transition: opacity var(--dur-fast), background var(--dur-fast);
+}
+.task-row:hover .task-select, .task-row:focus-within .task-select, .task-groups.is-selecting .task-select, .task-select.is-on, .group-title:hover .group-select { opacity: 1; }
+.task-select.is-on { background: var(--accent); border-color: var(--accent); }
+.group-select { margin: 0; }
+.group-note { margin-left: 4px; font-weight: 400; font-size: 12px; color: var(--text-muted); }
+.group-note.has-overdue { color: var(--text-2); }
+@media (hover: none), (max-width: 760px) {
+  .task-select:not(.is-on) { display: none; }
+  .task-groups.is-selecting .task-select { display: inline-flex; }
+}
+
+/* The Completed section (the Completed toggle). */
+.completed-toggle { display: inline-flex; align-items: center; gap: 6px; font: inherit; color: inherit; padding: 2px 4px 2px 0; border-radius: var(--radius-xs); }
+.completed-toggle:hover { color: var(--accent); }
+
+/* The Tasks panel: a dot after a view that is open and filtered. */
+.sb-filtered { flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--accent); }
+
+/* Compact density (desktop and tablet): one line per task, chips inline at the right. */
+.task-views.is-compact .task-row { align-items: center; padding: 4px 6px; min-height: 32px; }
+.task-views.is-compact .task-row .task-check, .task-views.is-compact .task-select { margin-top: 0; }
+.task-views.is-compact .task-main { display: flex; align-items: center; gap: 12px; }
+.task-views.is-compact .task-title { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.task-views.is-compact .task-meta { flex: none; flex-wrap: nowrap; margin-top: 0; max-width: 55%; overflow: hidden; justify-content: flex-end; }
+.task-views.is-compact .task-group { margin-bottom: 12px; }
+
+/* Phones: the view's name is in the top bar (a menu), the filters scroll sideways in one strip. */
+.tasks-top-title { flex: 1; min-width: 0; display: inline-flex; align-items: center; gap: 4px; height: var(--touch, 44px); padding: 0 6px; font-weight: 650; font-size: 19px; color: var(--text); }
+.tasks-top-title svg { flex: none; color: var(--text-muted); }
+@media (max-width: 760px) {
+  .mobile-top.tasks-top > .icon-btn:first-child { margin-right: 0; }
+  .task-views .view-head h1, .task-views .view-head > p { display: none; }
+  .task-views .view-title-row:not(:has(.view-modified-actions, .prod-line)) { display: none; }
+  .task-views .view-head { margin-bottom: 4px; }
+  .tv-filterbar.is-mobile { display: block; margin: -16px -16px 8px; padding: 0; border-bottom: 0; }
+  .tv-search-row { padding: 8px 16px 0; }
+  .tv-search-row .tv-search, .tv-search-row .tv-search:focus-within { width: 100%; height: 40px; }
+  .tv-strip { display: flex; align-items: center; gap: 8px; padding: 10px 16px; overflow-x: auto; scrollbar-width: none; border-bottom: 1px solid var(--border); }
+  .tv-strip::-webkit-scrollbar { display: none; }
+  .tv-strip > *, .tv-strip .ws-chips .ws-chip { flex: 0 0 auto; }
+  .tv-strip .ws-chips { margin: 0; overflow: visible; }
+  .tv-strip .filter-chip { background: var(--bg-hover); border-color: transparent; }
+  .tv-strip .filter-chip-key { font-weight: 400; color: var(--text-2); }
+  .tv-strip .filter-chip-val { color: var(--text); font-weight: 600; }
+  .filter-chip-me { padding: 0 14px; font-weight: 500; color: var(--text-2); }
+  .tv-filterbar.is-mobile .tv-count { display: flex; justify-content: space-between; margin: 0; padding: 10px 16px 0; font-size: 14px; }
+  .tv-filterbar.is-mobile .tv-reset { margin-left: auto; font-size: 14px; }
+  .prod-line { margin-left: 0; padding: 0; }
+}

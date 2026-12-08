@@ -409,9 +409,15 @@ export interface TaskViewQuery {
   filters: Record<string, unknown>;
   sort: string;
   group: string;
+  /** The view it starts from: today, upcoming, my, all or team (absent: all). */
+  base?: string;
+  /** list (calendar comes later). */
+  layout?: string;
+  /** Finished tasks are listed too. */
+  showCompleted?: boolean;
 }
 
-/** A saved view of All Tasks (GET /workspaces/:id/task-views): the caller's own plus shared ones. */
+/** A saved task view (GET /workspaces/:id/task-views): the caller's own plus shared ones. */
 export interface TaskView {
   id: string;
   workspaceId: string;

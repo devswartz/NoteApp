@@ -344,7 +344,7 @@ function FilterChip({ kind, filters, onChange }: { kind: Kind; filters: Filters;
   const not = valuesOf(kind, filters).not;
   return (
     <span className={`filter-chip ${not ? 'is-not' : ''}`} data-filter={kind}>
-      <Dropdown buttonClass="filter-chip-btn" title={`${label} filter`} trigger={<><span className="filter-chip-key">{label}</span>{joiner && <span className={not ? 'filter-chip-not' : 'muted'}> {joiner} </span>}<span className="filter-chip-val truncate">{value}</span></>}>
+      <Dropdown buttonClass="filter-chip-btn" title={`${label} filter`} trigger={<><span className="filter-chip-key">{label}</span>{not ? <span className="filter-chip-not"> {joiner} </span> : ' '}<span className="filter-chip-val truncate">{value}</span></>}>
         <div className="menu filter-menu">
           <KindMenu kind={kind} filters={filters} onChange={onChange} />
         </div>
@@ -357,11 +357,11 @@ function FilterChip({ kind, filters, onChange }: { kind: Kind; filters: Filters;
 }
 
 /** Add filter: pick a kind, then values, in one popover. */
-function AddFilter({ filters, onChange, active }: { filters: Filters; onChange: (f: Filters) => void; active: Kind[] }) {
-  if (KINDS.every((k) => active.includes(k.key))) return null;
+function AddFilter({ filters, onChange, active, kinds }: { filters: Filters; onChange: (f: Filters) => void; active: Kind[]; kinds: typeof KINDS }) {
+  if (kinds.every((k) => active.includes(k.key))) return null;
   return (
-    <Dropdown buttonClass="btn btn-secondary btn-sm add-filter" trigger={<><Plus size={14} /> Add filter</>}>
-      {(close) => <AddFilterMenu filters={filters} onChange={onChange} active={active} close={close} />}
+    <Dropdown buttonClass="add-filter" title="Add filter" trigger={<><Plus size={14} /> <span>Filter</span></>}>
+      {(close) => <AddFilterMenu filters={filters} onChange={onChange} active={active} close={close} kinds={kinds} />}
     </Dropdown>
   );
 }
@@ -404,20 +404,21 @@ export function AddFilterMenu({ filters, onChange, active, close, kinds = KINDS 
   );
 }
 
-export function FilterChips({ filters, onChange }: { filters: Filters; onChange: (f: Filters) => void }) {
-  const active = activeFilterKeys(filters).filter((k): k is Kind => KINDS.some((x) => x.key === k));
+/**
+ * The chips in the filter bar: one per active condition, then "+ Filter". `hide`: kinds that don't apply to the view
+ * (Today and My Tasks are mine by their base: no Assignee chip). `lead`: chips before them (Me, search).
+ */
+export function FilterChips({ filters, onChange, hide = [], lead }: { filters: Filters; onChange: (f: Filters) => void; hide?: Kind[]; lead?: ReactNode }) {
+  const active = activeKinds(filters).filter((k) => !hide.includes(k));
+  const kinds = KINDS.filter((k) => !hide.includes(k.key));
   return (
-    <div className="filter-bar" aria-label="Filters">
+    <>
+      {lead}
       {active.map((k) => (
         <FilterChip key={k} kind={k} filters={filters} onChange={onChange} />
       ))}
-      <AddFilter filters={filters} onChange={onChange} active={active} />
-      {active.length > 1 && (
-        <button type="button" className="btn-ghost btn-sm" onClick={() => onChange({ ...DEFAULT_FILTERS, q: filters.q })}>
-          Clear all
-        </button>
-      )}
-    </div>
+      <AddFilter filters={filters} onChange={onChange} active={active} kinds={kinds} />
+    </>
   );
 }
 
@@ -447,6 +448,18 @@ function SummaryPart({ kind, filters }: { kind: Kind; filters: Filters }) {
       {value}
     </span>
   );
+}
+
+/** The active filters in words ("Tags: Urgent"), for the empty state and a saved view's subtitle. */
+export function useFilterWords(filters: Filters): string[] {
+  const active = activeKinds(filters);
+  // One label hook per kind, always called in the same order.
+  const labels = KINDS.map((k) => [k.key, useValueLabel(k.key, filters)] as const); // eslint-disable-line react-hooks/rules-of-hooks
+  return active.map((k) => {
+    const value = labels.find(([key]) => key === k)![1];
+    const label = KINDS.find((x) => x.key === k)!.label;
+    return `${label}${joinerOf(k, filters) === 'is not' ? ' is not ' : ': '}${value}`;
+  });
 }
 
 /** Desktop: the active filters in words next to the result count (the ribbon sets them). */

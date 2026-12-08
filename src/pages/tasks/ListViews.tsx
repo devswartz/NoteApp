@@ -1,199 +1,254 @@
-// Today, My Tasks, Upcoming and Team views.
-import { useMemo, useState } from 'react';
-import { useStore, useTasksLoaded, useTasks } from '../../store.ts';
-import { RowList, TaskGroups } from '../../components/TaskRow.tsx';
-import { Avatar, useIsMobile } from '../../components/ui.tsx';
-import { activeFilterKeys, groupBy, isMine, memberStats, productivity, sortTasks, todayGroups, upcomingGroups } from '../../lib/taskViews.ts';
-import { taskView, useTaskView } from './taskViewState.ts';
+// The list views (Today, Upcoming, My Tasks, All tasks, Team) as one body: the view's starting set, the filters,
+// search, group and sort of ./taskViewState.ts on top, the Completed section, and the empty states
+// (docs/design/tasks-page.md §4). Team is All tasks grouped by assignee, with each person's numbers in the header.
+import { useDeferredValue, useMemo, type ReactNode } from 'react';
+import { Link } from 'react-router-dom';
+import { useStore, useTasksLoaded, useTasks, ui } from '../../store.ts';
+import { TaskGroups } from '../../components/TaskRow.tsx';
+import { Button, Dropdown } from '../../components/ui.tsx';
+import {
+  NO_PICK,
+  activeFilterKeys,
+  applyFilters,
+  groupBy,
+  isMine,
+  memberStats,
+  productivity,
+  sortTasks,
+  todayGroups,
+  upcomingGroups,
+  type Filters,
+  type Group,
+} from '../../lib/taskViews.ts';
 import { addDays, parseISODate, today } from '../../../shared/dates.ts';
-import { Loading, Segmented, useOpen, useViewFilter } from './common.tsx';
-import { WithStatus } from './CompletedView.tsx';
+import type { Task } from '../../../shared/types.ts';
+import { Loading, useOpen } from './common.tsx';
+import { CompletedList } from './CompletedView.tsx';
+import { currentSetup, taskView, useTaskView } from './taskViewState.ts';
+import { lockedMe, narrows, sameSetup, type BaseId } from './viewSetup.ts';
+import { useUnified } from '../../store/unified.ts';
+import { useMyWorkspaces } from './WorkspaceChips.tsx';
+import { useFilterWords } from './FilterChips.tsx';
 
-export function TodayView() {
+/** The view's starting set (before any filter). */
+export function inBase(base: BaseId, me: string): (t: Task) => boolean {
+  const t = today();
+  if (base === 'today') return (x) => isMine(x, me) && !!x.dueDate && x.dueDate <= t;
+  if (base === 'my') return (x) => isMine(x, me);
+  if (base === 'upcoming') return (x) => !!x.dueDate;
+  return () => true;
+}
+
+/** The filters as they apply to a view: Today and My Tasks are mine by their base, so Assignee doesn't apply there. */
+export const effectiveFilters = (base: BaseId, f: Filters): Filters => (lockedMe(base) ? { ...f, assignee: NO_PICK } : f);
+
+export interface ViewModel {
+  base: BaseId;
+  /** Open tasks shown. */
+  list: Task[];
+  /** Open tasks the view shows as it opens (the "of m"). */
+  total: number;
+  /** Filters or search narrow the view beyond how it opened. */
+  narrowed: boolean;
+  /** Anything differs from how it opened (filters, search, group, sort, Completed). */
+  dirty: boolean;
+  loaded: boolean;
+}
+
+/** The open view's tasks and counts. */
+export function useViewModel(base: BaseId): ViewModel {
   const open = useOpen();
   const me = useStore((s) => s.user!.id);
-  const loaded = useTasksLoaded();
-  const filter = useViewFilter();
-  const filtering = useTaskView((s) => activeFilterKeys({ ...s.filters, status: 'open' }).length > 0);
-  const groups = useMemo(() => todayGroups(filter(open), me), [open, me, filter]);
-  if (!loaded) return <Loading />;
-  const empty = groups.every((g) => !g.tasks.length);
-  return (
-    <>
-      <ProductivityStrip />
-      <WithStatus scope="today">
-        <TaskGroups groups={groups} emptyText="" />
-        {empty && filtering && <div className="empty">No tasks due today match these filters.</div>}
-        {empty && !filtering && (
-          <div className="empty-state">
-            <div className="empty-emoji">☀️</div>
-            <strong>You’re all caught up</strong>
-            <p className="muted">Nothing due today. Enjoy it — or plan ahead in Upcoming.</p>
-          </div>
-        )}
-      </WithStatus>
-    </>
-  );
-}
-
-export function MyView() {
-  const open = useOpen();
-  const me = useStore((s) => s.user!.id);
-  const tree = useStore((s) => s.tree);
-  const members = useStore((s) => s.members);
-  const loaded = useTasksLoaded();
-  // Grouping is in the ribbon on desktop and tablet (./taskViewState.ts); phones get the switch here.
-  const group = useTaskView((s) => s.myGroup);
-  const isMobile = useIsMobile();
-  const filter = useViewFilter();
-  const groups = useMemo(
-    () => groupBy(filter(open.filter((t) => isMine(t, me))), group, 'due', { members, tree }),
-    [open, me, group, members, tree, filter],
-  );
-  if (!loaded) return <Loading />;
-  return (
-    <>
-      {isMobile && (
-        <div className="toolbar">
-          <Segmented
-            value={group}
-            onChange={taskView.setMyGroup}
-            options={[
-              ['due', 'By date'],
-              ['note', 'By page'],
-              ['priority', 'By priority'],
-            ]}
-          />
-        </div>
-      )}
-      <WithStatus scope="mine">
-        <TaskGroups groups={groups.length ? groups : [{ key: 'none', label: '', tasks: [] }]} emptyText="No tasks assigned to you." />
-      </WithStatus>
-    </>
-  );
-}
-
-export function UpcomingView() {
-  const open = useOpen();
-  const me = useStore((s) => s.user!.id);
-  const scope = useTaskView((s) => s.upcomingScope);
-  const isMobile = useIsMobile();
-  const loaded = useTasksLoaded();
-  const filter = useViewFilter();
-  const groups = useMemo(() => upcomingGroups(filter(scope === 'mine' ? open.filter((t) => isMine(t, me)) : open)), [open, me, scope, filter]);
-  if (!loaded) return <Loading />;
-  return (
-    <>
-      {isMobile && (
-        <div className="toolbar">
-          <Segmented value={scope} onChange={taskView.setUpcomingScope} options={[['mine', 'Mine'], ['all', 'Everyone']]} />
-        </div>
-      )}
-      <WithStatus scope={scope === 'mine' ? 'datedMine' : 'dated'}>
-        <TaskGroups groups={groups} emptyText="Nothing scheduled." />
-      </WithStatus>
-    </>
-  );
-}
-
-export function TeamView() {
-  const [by, setBy] = useState<'person' | 'team'>('person');
-  const hasTeams = useStore((s) => s.teams.length > 0);
-  return (
-    <>
-      {hasTeams && (
-        <div className="toolbar">
-          <Segmented value={by} onChange={setBy} options={[['person', 'By person'], ['team', 'By team']]} />
-        </div>
-      )}
-      <WithStatus scope="all">{by === 'team' && hasTeams ? <ByTeam /> : <ByPerson />}</WithStatus>
-    </>
-  );
-}
-
-/** Open tasks grouped by their team (subteams as "Team › Subteam"), then "No team". */
-function ByTeam() {
-  const open = useOpen();
-  const members = useStore((s) => s.members);
   const tree = useStore((s) => s.tree);
   const teams = useStore((s) => s.teams);
   const loaded = useTasksLoaded();
-  const filter = useViewFilter();
-  const groups = useMemo(() => groupBy(filter(open), 'team', 'due', { members, tree, teams }), [open, members, tree, teams, filter]);
-  if (!loaded) return <Loading />;
-  return <TaskGroups groups={groups.length ? groups : [{ key: 'none', label: '', tasks: [] }]} emptyText="No open tasks." />;
+  const state = useTaskView();
+  // Filtering thousands of tasks shouldn't block typing in the search box.
+  const filters = useDeferredValue(state.filters);
+  const opened = state.opened;
+  const baseList = useMemo(() => open.filter(inBase(base, me)), [open, base, me]);
+  const list = useMemo(() => applyFilters(baseList, { ...effectiveFilters(base, filters), status: 'any' }, me, tree, teams), [baseList, base, filters, me, tree, teams]);
+  const total = useMemo(() => applyFilters(baseList, { ...effectiveFilters(base, opened.filters), status: 'any' }, me, tree, teams).length, [baseList, base, opened, me, tree, teams]);
+  const setup = currentSetup(state);
+  return { base, list, total, narrowed: narrows(setup, opened), dirty: !sameSetup(setup, opened), loaded };
 }
 
-function ByPerson() {
-  const tasks = useTasks();
+/** The groups a view shows: Today and Upcoming have their own date groups when grouped by due date. */
+function useGroups(m: ViewModel): Group[] {
+  const me = useStore((s) => s.user!.id);
+  const tree = useStore((s) => s.tree);
   const members = useStore((s) => s.members);
-  const open = useOpen();
-  const filter = useViewFilter();
-  const loaded = useTasksLoaded();
-  const [focus, setFocus] = useState<string | null | 'all'>('all');
-  const all = useMemo(() => Object.values(tasks), [tasks]);
-  const people: { id: string | null; name: string; color?: string }[] = [
-    ...members.filter((m) => m.role !== 'viewer' || all.some((t) => t.assigneeId === m.id)),
-    { id: null, name: 'Unassigned' },
-  ];
-  if (!loaded) return <Loading />;
-  const shown = focus === 'all' ? people : people.filter((p) => p.id === focus);
+  const teams = useStore((s) => s.teams);
+  const sort = useTaskView((s) => s.sort);
+  const group = useTaskView((s) => s.group);
+  const tasks = useTasks();
+  return useMemo(() => {
+    const sorted = (gs: Group[]) => (sort === 'due' ? gs : gs.map((g) => ({ ...g, tasks: sortTasks(g.tasks, sort) })));
+    let groups: Group[];
+    if (group === 'due' && m.base === 'today') groups = sorted(todayGroups(m.list, me));
+    else if (group === 'due' && m.base === 'upcoming') groups = sorted(upcomingGroups(m.list));
+    else groups = groupBy(m.list, group, sort, { members, tree, teams });
+    if (group === 'assignee' || group === 'team') {
+      // The old Team cards' numbers, in each group's header.
+      const all = Object.values(tasks);
+      groups = groups.map((g) => {
+        const scoped = group === 'assignee' ? all : all.filter((t) => (g.teamId ? t.teamId === g.teamId : !t.teamId));
+        const ids = group === 'assignee' ? [g.assigneeId ?? null] : [...new Set(scoped.map((t) => t.assigneeId))];
+        const s = ids.reduce(
+          (acc, id) => {
+            const x = memberStats(scoped, id);
+            return { open: acc.open + x.open, overdue: acc.overdue + x.overdue, done: acc.done + x.doneThisWeek };
+          },
+          { open: 0, overdue: 0, done: 0 },
+        );
+        return { ...g, note: `${s.open} open${s.overdue ? ` · ${s.overdue} overdue` : ''} · ${s.done} done this week`, noteDanger: s.overdue > 0 };
+      });
+    }
+    return groups;
+  }, [m.list, m.base, group, sort, me, members, tree, teams, tasks]);
+}
+
+/** The finished tasks that belong to a view (its Completed section, or Status: Completed). */
+function useDoneFilter(base: BaseId): (list: Task[]) => Task[] {
+  const me = useStore((s) => s.user!.id);
+  const tree = useStore((s) => s.tree);
+  const teams = useStore((s) => s.teams);
+  const filters = useDeferredValue(useTaskView((s) => s.filters));
+  return useMemo(() => {
+    const t = today();
+    const fits =
+      base === 'today'
+        ? (x: Task) => isMine(x, me) && !!x.completedAt && today(new Date(x.completedAt)) === t
+        : base === 'upcoming'
+          ? (x: Task) => !!x.dueDate
+          : base === 'my'
+            ? (x: Task) => isMine(x, me)
+            : () => true;
+    const f = { ...effectiveFilters(base, filters), status: 'any' as const };
+    return (list: Task[]) => applyFilters(list.filter(fits), f, me, tree, teams);
+  }, [base, filters, me, tree, teams]);
+}
+
+export function ViewBody({ m }: { m: ViewModel }) {
+  const groups = useGroups(m);
+  const status = useTaskView((s) => s.filters.status);
+  const showCompleted = useTaskView((s) => s.showCompleted);
+  const doneFilter = useDoneFilter(m.base);
+  if (!m.loaded) return <Loading />;
+  // Status: Completed lists only finished tasks, by completion day.
+  if (status === 'done') return <CompletedList filter={doneFilter} filtering={m.narrowed} />;
+  const empty = !m.list.length;
   return (
     <>
-      <div className="team-grid">
-        {people.map((p) => {
-          const s = memberStats(all, p.id);
-          const total = s.open + s.doneThisWeek;
-          return (
-            <button
-              key={p.id ?? 'none'}
-              className={`team-card ${focus === p.id ? 'is-active' : ''}`}
-              onClick={() => setFocus(focus === p.id ? 'all' : p.id)}
-            >
-              <div className="row gap-8">
-                {p.id ? <Avatar user={p as { name: string; color: string }} size={28} /> : <Avatar user={null} size={28} />}
-                <strong className="truncate">{p.name}</strong>
-              </div>
-              <div className="team-stats">
-                <span>
-                  <b>{s.open}</b> open
-                </span>
-                {s.overdue > 0 && (
-                  <span className="danger">
-                    <b>{s.overdue}</b> overdue
-                  </span>
-                )}
-                <span>
-                  <b>{s.doneThisWeek}</b> done this week
-                </span>
-              </div>
-              <div className="progress">
-                <div style={{ width: total ? `${(s.doneThisWeek / total) * 100}%` : 0 }} />
-              </div>
-            </button>
-          );
-        })}
-      </div>
-      {shown.map((p) => {
-        const list = sortTasks(filter(open.filter((t) => t.assigneeId === p.id)));
-        if (focus === 'all' && !list.length) return null;
-        return (
-          <section key={p.id ?? 'none'} className="task-group">
-            <h3 className="group-title">
-              {p.name}
-              <span className="group-count">{list.length || ''}</span>
-            </h3>
-            <RowList tasks={list} />
-            {!list.length && <p className="muted small pad">No open tasks.</p>}
-          </section>
-        );
-      })}
+      {empty ? <EmptyView m={m} /> : <TaskGroups groups={groups} emptyText="" addable={m.base !== 'all' && m.base !== 'team'} hideEmptyGroups selectable />}
+      {(showCompleted || status === 'any') && <CompletedList filter={doneFilter} filtering={m.narrowed} heading="Completed" collapsible={status !== 'any'} />}
     </>
   );
 }
 
-/** Done today, what's left, completion streak and the last 7 days. */
-function ProductivityStrip() {
+/** One style for every empty view: emoji, a bold line, one muted sentence, at most one button. */
+function Empty({ emoji, title, text, action }: { emoji?: string; title: string; text?: ReactNode; action?: ReactNode }) {
+  return (
+    <div className="empty-state" data-testid="tasks-empty">
+      {emoji && <div className="empty-emoji">{emoji}</div>}
+      <strong>{title}</strong>
+      {text && <p className="muted">{text}</p>}
+      {action}
+    </div>
+  );
+}
+
+function EmptyView({ m }: { m: ViewModel }) {
+  const wsId = useStore((s) => s.wsId);
+  const canEdit = useStore((s) => s.workspaces.find((w) => w.id === s.wsId)?.role !== 'viewer');
+  const filters = useTaskView((s) => s.filters);
+  const words = useFilterWords(effectiveFilters(m.base, filters));
+  const chips = useUnified((s) => s.taskWorkspaceFilter);
+  const workspaces = useMyWorkspaces();
+  const open = useOpen();
+  const newTask = canEdit ? (
+    <Button variant="secondary" onClick={() => ui.openQuickAdd({})}>
+      New task
+    </Button>
+  ) : undefined;
+  if (m.narrowed && m.total > 0) {
+    const hidden = m.total;
+    const what = words.length ? `${words[0]}${words.length > 1 ? ` and ${words.length - 1} more filter${words.length > 2 ? 's' : ''}` : ''}` : filters.q.trim() ? `Searching “${filters.q.trim()}”` : 'These filters';
+    return (
+      <Empty
+        title="No tasks match"
+        text={`${what} ${words.length === 1 || (!words.length && filters.q.trim()) ? 'hides' : 'hide'} ${hidden} task${hidden === 1 ? '' : 's'}.`}
+        action={
+          <Button variant="secondary" onClick={taskView.reset}>
+            Reset
+          </Button>
+        }
+      />
+    );
+  }
+  if (m.narrowed) return <Empty title="No tasks match" action={<Button variant="secondary" onClick={taskView.reset}>Reset</Button>} />;
+  // The workspace chips leave everything out.
+  if (chips.length && open.length === 0 && workspaces.length > 1) {
+    const names = workspaces.filter((w) => chips.includes(w.id)).map((w) => w.name);
+    return <Empty title={`Nothing in ${names.join(', ') || 'these workspaces'}`} text="Tasks in your other workspaces are hidden." />;
+  }
+  switch (m.base) {
+    case 'today':
+      return (
+        <Empty
+          emoji="☀️"
+          title="All clear for today"
+          text="Nothing due today or overdue."
+          action={
+            <Link className="btn btn-secondary" to={`/w/${wsId}/tasks/upcoming`}>
+              Plan ahead in Upcoming
+            </Link>
+          }
+        />
+      );
+    case 'upcoming':
+      return <Empty emoji="📅" title="Nothing scheduled" text="Tasks with a due date in the next two weeks show here." action={newTask} />;
+    case 'my':
+      return <Empty emoji="📥" title="Nothing assigned to you" action={newTask} />;
+    default:
+      return <Empty emoji="✅" title="No tasks yet" text="Add one here, or type [] on any page." action={newTask} />;
+  }
+}
+
+/** Today's progress in one line beside the title; a click opens the last 7 days. */
+export function ProductivityLine() {
+  const tasks = useTasks();
+  const me = useStore((s) => s.user!.id);
+  const p = useMemo(() => productivity(Object.values(tasks), me), [tasks, me]);
+  return (
+    <Dropdown
+      buttonClass="prod-line"
+      title="Your progress: the last 7 days"
+      nameFromContent
+      placement="bottom-end"
+      trigger={
+        <>
+          <span>
+            <b>{p.doneToday}</b> done
+          </span>
+          <span>
+            <b>{p.left}</b> left
+          </span>
+          {p.streak > 0 && (
+            <span title="Days in a row with at least one completed task">
+              🔥 <b>{p.streak}</b> day{p.streak === 1 ? '' : 's'}
+            </span>
+          )}
+        </>
+      }
+    >
+      <ProductivityChart />
+    </Dropdown>
+  );
+}
+
+/** Done today, what's left, completion streak and the last 7 days (the popover of ProductivityLine). */
+function ProductivityChart() {
   const tasks = useTasks();
   const me = useStore((s) => s.user!.id);
   const p = useMemo(() => productivity(Object.values(tasks), me), [tasks, me]);
@@ -239,3 +294,6 @@ function ProductivityStrip() {
     </div>
   );
 }
+
+/** Active filter kinds for a view (its locked Me isn't one). */
+export const viewFilterCount = (base: BaseId, f: Filters) => activeFilterKeys(effectiveFilters(base, f)).length;

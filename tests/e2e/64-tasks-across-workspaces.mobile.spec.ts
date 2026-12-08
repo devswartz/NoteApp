@@ -19,10 +19,10 @@ test('mobile: workspace chips scroll sideways and narrow the one task list; quic
   await expect(taskRow(page, 'Grease the winch')).toBeVisible();
   await expect(taskRow(page, 'Print the hymn sheets')).toBeVisible();
 
-  // The chips scroll inside their row; the page itself never scrolls sideways.
+  // The chips scroll inside the filter strip; the page itself never scrolls sideways.
   const chips = wsChips(page);
   await expect(chips).toBeVisible();
-  const { scroll, client } = await chips.evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
+  const { scroll, client } = await page.locator('.tv-strip').evaluate((el) => ({ scroll: el.scrollWidth, client: el.clientWidth }));
   expect(scroll).toBeGreaterThan(client);
   const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(overflow).toBeLessThanOrEqual(0);
@@ -48,8 +48,10 @@ test('mobile: workspace chips scroll sideways and narrow the one task list; quic
   await qa.locator('.qa-input').fill('Book the hall today');
   await qa.getByRole('button', { name: 'Add task' }).tap();
   await expect(taskRow(page, 'Book the hall')).toBeVisible();
-  const inChoir = await api<{ title: string; audience?: string }[]>(request, 'GET', `/workspaces/${choir}/tasks`, owner.token);
-  expect(inChoir.find((t) => t.title === 'Book the hall')?.audience).toBe('private');
+  // (The row shows before the server has it.)
+  await expect
+    .poll(async () => (await api<{ title: string; audience?: string }[]>(request, 'GET', `/workspaces/${choir}/tasks`, owner.token)).find((t) => t.title === 'Book the hall')?.audience)
+    .toBe('private');
 
   // Remembered after a reload.
   await page.reload();

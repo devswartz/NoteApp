@@ -2,7 +2,7 @@
 // over nested sections. Ticking a parent covers what is under it, and the covered rows say so.
 // Set E2E_SHOTS=<dir> to also save screenshots.
 import { expect, test, type Page } from '@playwright/test';
-import { api, createPage, createTask, createUser, ribbon, signInContext, taskRow, tasksUrl } from './helpers.ts';
+import { api, createPage, createTask, createUser, openFilterKind, resetView, signInContext, taskRow, tasksUrl } from './helpers.ts';
 
 const shot = async (page: Page, name: string) => {
   if (process.env.E2E_SHOTS) await page.waitForTimeout(300); // let the checkbox transitions finish
@@ -35,10 +35,9 @@ test('teams and sections are listed as a hierarchy, and a ticked parent covers w
 
   await signInContext(context, owner);
   await page.goto(tasksUrl(ws, 'all'));
-  const bar = ribbon(page);
 
   // Teams: Shepherds sits under Elders, indented; the member count is on the right.
-  await bar.getByRole('button', { name: /^Team filter/ }).click();
+  await openFilterKind(page, 'Team');
   await expect(row(page, 'Elders')).not.toHaveClass(/fp-nested/);
   await expect(row(page, 'Shepherds')).toHaveClass(/fp-nested/);
   await expect(row(page, 'Worship')).toHaveClass(/fp-nested/);
@@ -53,21 +52,24 @@ test('teams and sections are listed as a hierarchy, and a ticked parent covers w
   await page.getByRole('menuitemcheckbox', { name: 'Include subteams' }).click();
   // Searching lists matches flat with their full name.
   await page.getByRole('button', { name: 'Clear', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await openFilterKind(page, 'Team'); // (the chip went with its last value)
   await row(page, 'Staff').click();
   await page.keyboard.press('Escape');
   await expect(taskRow(page, 'Staff job')).toBeVisible();
   await expect(taskRow(page, 'Elders job')).toHaveCount(0);
-  await bar.getByRole('button', { name: /^Team filter/ }).click();
+  await openFilterKind(page, 'Team');
   await page.getByRole('button', { name: 'Clear', exact: true }).click();
+  await page.keyboard.press('Escape');
+  await openFilterKind(page, 'Team');
   await row(page, 'Elders').click();
   await page.keyboard.press('Escape');
   await expect(taskRow(page, 'Shepherd job')).toBeVisible();
   await expect(taskRow(page, 'Staff job')).toHaveCount(0);
 
   // Sections: the notebook is a caption, subsections nest under their section.
-  await bar.getByRole('button', { name: 'Clear filters' }).click();
-  await bar.getByRole('button', { name: 'More filters' }).click();
-  await page.getByRole('menuitem', { name: 'Section', exact: true }).click();
+  await resetView(page);
+  await openFilterKind(page, 'Section');
   await expect(page.locator('.fp-head', { hasText: 'Handbook' })).toBeVisible();
   await expect(row(page, 'Appendix')).toHaveClass(/fp-nested/);
   await expect(row(page, 'Forms')).toHaveClass(/fp-nested/);

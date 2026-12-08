@@ -1,11 +1,12 @@
 // Tags, teams, "assigned by" and server-side saved views (track 1): the tester's four example views,
 // quick add with #tag and +team, and the Settings → Teams list.
 import { expect, test, type Page } from '@playwright/test';
-import { addFilter, api, createTask, createTeam, createUser, eventually, pickTaskWorkspace, removeFilter, ribbon, signInContext, taskRow, tasksUrl } from './helpers.ts';
+import { addFilter, api, createTask, createTeam, createUser, eventually, openFilterKind, pickTaskWorkspace, removeFilter, resetView, ribbon, signInContext, taskRow, tasksUrl } from './helpers.ts';
 
-/** Desktop: the ribbon's Views group (Save view; Saved views names the current one). */
+/** Desktop: the ribbon's Views group (Save → Save as new view; Saved views names the current one). */
 async function saveView(page: Page, name: string) {
   await ribbon(page).getByRole('button', { name: 'Save view' }).click();
+  await page.getByRole('menuitem', { name: 'Save as new view…' }).click();
   const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Name').fill(name);
   await dialog.getByRole('button', { name: 'Save' }).click();
@@ -19,7 +20,13 @@ async function openSavedView(page: Page, name: string) {
   await page.getByRole('menuitem', { name }).click();
 }
 
-const clearFilters = (page: Page) => ribbon(page).getByRole('button', { name: 'Clear filters' }).click();
+/** No filters: leave a saved view for plain All tasks (leaving drops its filters), or Reset plain All tasks. */
+async function clearFilters(page: Page) {
+  if (/[?&]view=/.test(page.url())) {
+    await page.getByRole('link', { name: /^All tasks/ }).click();
+    await expect(page).toHaveURL(/\/tasks\/all$/);
+  } else await resetView(page);
+}
 
 async function expectRows(page: Page, shown: string[], hidden: string[]) {
   for (const t of shown) await expect(taskRow(page, t)).toBeVisible();
@@ -58,7 +65,7 @@ test('the four example views can be built, saved on the server and reopened', as
   await expectRows(page, ['Elders unassigned', 'Shepherd visit', 'Scott elders task'], ['Scott staff task', 'Elders finished', 'Owner own task']);
   await saveView(page, 'Unfinished Elders');
   // Without subteams, the Shepherds task drops out.
-  await ribbon(page).getByRole('button', { name: 'Team filter', exact: true }).click();
+  await openFilterKind(page, 'Team');
   await page.getByRole('menuitemcheckbox', { name: 'Include subteams' }).click();
   await page.keyboard.press('Escape');
   await expectRows(page, ['Scott elders task'], ['Shepherd visit']);
@@ -107,21 +114,23 @@ test('Tasks ribbon: a tag filter from the ribbon, saved as a view; in-page dupli
   await signInContext(context, user);
   await page.goto(tasksUrl(user.wsId, 'today'));
   const bar = ribbon(page);
-  // Grouping is fixed on Today; the filters work there too.
-  await expect(bar.getByRole('button', { name: 'Tags filter' })).not.toHaveAttribute('aria-disabled', 'true');
-  await expect(bar.getByRole('button', { name: 'Group by' })).toHaveAttribute('aria-disabled', 'true');
-  await bar.getByRole('button', { name: 'All tasks' }).click();
+  // Filters, Group and Sort work in every view.
+  await expect(bar.getByRole('button', { name: /^Filter/ })).not.toHaveAttribute('aria-disabled', 'true');
+  await expect(bar.getByRole('button', { name: 'Group by' })).not.toHaveAttribute('aria-disabled', 'true');
+  await page.getByRole('link', { name: /^All tasks/ }).click(); // the view switches live in the Tasks panel, not the ribbon
   await expect(page).toHaveURL(/\/tasks\/all$/);
-  await expect(bar.getByRole('button', { name: 'All tasks' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(page.getByRole('button', { name: 'Add filter' })).toHaveCount(0);
+  await expect(bar.getByRole('button', { name: 'All tasks' })).toHaveCount(0);
   await expect(page.locator('.saved-views, .select-label')).toHaveCount(0);
 
   await addFilter(page, 'Tags', 'Urgent');
   await expectRows(page, ['Tagged one'], ['Plain one']);
-  await expect(bar.getByRole('button', { name: 'Tags filter' })).toHaveClass(/is-active/);
-  await expect(bar.getByRole('button', { name: 'Tags filter' }).locator('.rb-count')).toHaveText('1');
+  await expect(bar.getByRole('button', { name: /^Filter/ })).toHaveClass(/is-active/);
+  await expect(bar.getByRole('button', { name: /^Filter/ }).locator('.rb-count')).toHaveText('1');
   await saveView(page, 'Urgent things');
-  await expect(bar.getByRole('button', { name: 'Save view' })).toHaveAttribute('aria-disabled', 'true');
+  // Saved and unchanged: nothing to save over it.
+  await bar.getByRole('button', { name: 'Save view' }).click();
+  await expect(page.getByRole('menuitem', { name: 'Save “Urgent things”' })).toHaveAttribute('aria-disabled', 'true');
+  await page.keyboard.press('Escape');
   await eventually(
     () => api<{ name: string }[]>(request, 'GET', `/workspaces/${user.wsId}/task-views`, user.token),
     (vs) => vs.some((v) => v.name === 'Urgent things'),
