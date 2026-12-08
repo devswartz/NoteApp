@@ -130,6 +130,8 @@ public sealed partial class ShellView : UserControl
         Loaded += (_, _) => { MainWindow.WindowActivated += activated; _inboxTimer.Start(); _host.Inbox.Refresh(false); };
         Unloaded += (_, _) => { MainWindow.WindowActivated -= activated; _inboxTimer.Stop(); TaskbarBadge.Set(0); MainWindow.SetTodayCount(0); };
         _inboxTimer.Tick += (_, _) => _host.Inbox.Refresh(false);
+        // missed @mentions: a notice on sign-in or restore and when the window comes to the front
+        WireMentionCatchUp();
         // reminder toasts: planned from the core's reminders on sign-in, every 5 minutes and when the task list changed
         _reminderTimer.Tick += (_, _) => _ = ReminderToasts.SyncAsync(_source);
         Action<Dictionary<string, string>, IDictionary<string, string>> toastTapped = (a, input) => DispatcherQueue.TryEnqueue(() => OnReminderToast(a, input));

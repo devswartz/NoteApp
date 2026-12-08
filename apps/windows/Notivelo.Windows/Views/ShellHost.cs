@@ -53,6 +53,16 @@ internal sealed class ShellHost
         Overlay.Toast(text, error ? B("Danger") : B("Text"), B("BgElevated"), B("Border"), undo, B("Accent"));
     }
 
+    /// <summary>A notice with an action button other than Undo (the missed-mention notice's Open).</summary>
+    public void Toast(string text, string actionLabel, Action action)
+    {
+        Microsoft.UI.Xaml.Media.Brush B(string k) => ThemeBrushes.Get(k, Overlay);
+        Overlay.Toast(text, B("Text"), B("BgElevated"), B("Border"), action, B("Accent"), actionLabel);
+    }
+
+    /// <summary>The bell's inbox was opened (the missed-mention notice's marker moves to now).</summary>
+    public Action InboxOpened { get; set; } = () => { };
+
     /// <summary>Open a saved task view: All tasks with its filters, sort and group.</summary>
     public Action<SavedView> OpenSavedView { get; set; } = _ => { };
     /// <summary>The note's Task menu "Open in Tasks": All tasks filtered to this page (a removable Page filter).</summary>

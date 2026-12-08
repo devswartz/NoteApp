@@ -36,6 +36,18 @@ internal sealed partial class CoreNotesSource
     }
 
     public async Task MarkNotificationRead(string id) { try { await _session.CallAsync(c => { c.MarkNotificationRead(id); return 0; }); } catch (Exception) { } }
+    public async Task<Notivelo.Windows.Text.MentionNotice?> MentionCatchUp(string? seenAfter)
+    {
+        try
+        {
+            var m = await _session.CallAsync(c => c.MentionCatchUp(seenAfter));
+            return m is null ? null : new Notivelo.Windows.Text.MentionNotice(m.Count, m.NotificationId, m.Title, m.PageTitle, m.Link, m.PageId, m.CreatedAt, m.Unread);
+        }
+        catch (Exception) { return null; }
+    }
+
+    public string? MentionMarkerKey => UserId is { Length: > 0 } id ? Notivelo.Windows.Text.MentionCatchUpRules.MarkerKey(_session.ServerUrl, id) : null;
+
     public async Task MarkAllNotificationsRead() { try { await _session.CallAsync(c => { c.MarkAllNotificationsRead(); return 0; }); } catch (Exception) { } }
 
     // ---- save state ----
