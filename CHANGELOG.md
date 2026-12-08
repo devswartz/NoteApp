@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.50
+
+### Changed
+- **Postgres groundwork, part 3.** Tags, teams and saved task views go through the new data layer, and the access checks have data-layer versions for the parts still to move. Nothing changes for users. No database migration.
+
 ## v1.5.49
 
 ### Added

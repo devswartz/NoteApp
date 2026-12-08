@@ -49,3 +49,4 @@ export function inTx<E extends Kysely<any>, R>(exec: E, fn: (tx: E) => Promise<R
 
 export { sql };
 export { createScopes, type Scoped, type Scopes, type ScopeEvent, type ScopeKind } from './scope.ts';
+export { sqlNamed, all, first, value, column, run, type Params } from './raw.ts';

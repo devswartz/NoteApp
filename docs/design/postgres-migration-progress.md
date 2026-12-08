@@ -72,9 +72,19 @@ Read "How the repository layer works" above first. Domain 2 (`server/auth.ts`, `
   - `INSERT … ON CONFLICT DO UPDATE` → `.onConflict((oc) => oc.column(…).doUpdateSet((eb) => ({ c: eb.ref('excluded.c') })))`;
   - SQLite-only functions (`json_each`, `strftime`, `datetime`, `COLLATE NOCASE` in a query, `rowid`, FTS `MATCH`)
     → keep them with `sql\`…\`` inside the repository, and add a line to "For the Postgres phase" naming the function;
-  - access predicates from `server/access.ts` (`NOTEBOOK_VISIBLE`, `PAGE_VISIBLE`, `TASK_VISIBLE`, … as SQL text with
-    `@userId` parameters) → use the Kysely twins in `server/data/access/` (domain 3 adds them). Before that lands,
-    leave a query that needs one in the old sync code and say so in the PR; don't splice the SQL text into Kysely.
+  - access predicates from `server/access.ts` (`NOTEBOOK_VISIBLE`, `PAGE_VISIBLE`, `TASK_VISIBLE`, … SQL text with
+    `@userId`) → embed them in a raw query (below) and pass `userId`; they expect the aliases `n` (notebooks), `pg`
+    (pages), `t` (tasks). `server/data/access/repo.ts` re-exports them.
+- **Raw SQL** (`server/platform/db/raw.ts`: `all`, `first`, `value`, `column`, `run`): the old SQL text, run through
+  Kysely with bound parameters, `@name` (object) or `?` (array, in order); literals are left alone, a missing value
+  throws. Use it for joins, correlated subqueries, predicates, and anything where the builder would risk a semantic
+  change. It is the fastest exact port: `db.prepare(S).get(a, b)` → `await first(db, S, [a, b])`,
+  `.pluck().get()` → `value`, `.pluck().all()` → `column`, `.run().changes` → `run`. Engine-specific text in it
+  needs a Postgres twin later (list it).
+- **Access checks**: async twins of `roleIn`, `requireRole`, `notebookAccess(Any)`, `sectionAccess`, `pageAccess`,
+  `pageShare`, `pagePeople`, `notebookGrant`, `isSharedWith`, `sessionUnlocked`, `lockOpen`, `pageLockedBy`,
+  `taskVisible(NoLocked)` are in `server/data/access/repo.ts` (same rules, same SQL; `tests/access-twins.test.ts`
+  checks they agree). The sync ones in `access.ts` stay for unported callers.
 - Keep the **exact** semantics: same rows, same order (ORDER BY ties included), same NULL handling. Known quirks are
   kept and listed under "Behaviour notes and bugs found", never fixed in a port PR.
 
@@ -146,7 +156,7 @@ real ordering constraints.
 
 | # | Domain | Owner files (SQL calls) | Needs first | Parallel? |
 |---|---|---|---|---|
-| 3 | Workspaces, members, teams, invites, access requests, grants, **access helpers** | `workspaces.ts` 16, `grants.ts` 32, `routes/workspaces.ts` 43, `routes/teams.ts` 34, `routes/accessRequests.ts` 13, `requests.ts`, `routes/unified.ts` 7, `access.ts` 8 | – | In progress (lead). Adds `server/data/access/` (async twins of `roleIn`, `requireRole`, `notebookGrant`, `pageAccess`, … and Kysely predicate helpers) |
+| 3 | Workspaces, members, teams, invites, access requests, grants, **access helpers** (3a: helpers, access twins, teams/tags/views; 3b: the rest) | `workspaces.ts` 16, `grants.ts` 32, `routes/workspaces.ts` 43, `routes/teams.ts` 34, `routes/accessRequests.ts` 13, `requests.ts`, `routes/unified.ts` 7, `access.ts` 8 | – | In progress (lead). Adds `server/data/access/` (async twins of `roleIn`, `requireRole`, `notebookGrant`, `pageAccess`, … and Kysely predicate helpers) |
 | 4 | Tree: notebooks, sections, page metadata, seed, demo | `tree.ts` 19, `routes/tree.ts` 22, `seed.ts` 3, `accountTree.ts` 1, `demo.ts` 7, `demoContent.ts` 9 | Uses access helpers: sync ones are fine until 3 lands | Yes |
 | 5 | Pages / collab storage, search, links, public pages, versions | `collab.ts` 19, `routes/pages.ts` 17, `links.ts` 1, `routes/pageLinks.ts` 3, `publicPage.ts` 3, `versions.ts` 5 | – | Yes. Highest risk: save timers (one in flight per page), FTS (`pages_fts`) |
 | 6 | Tasks, placement, task notes, task trash | `tasks.ts` 33, `taskPlacement.ts` 41, `taskTrash.ts` 15, `taskNotes.ts` | – | Yes. `createTask` is called by `seed.ts` (domain 4) inside sign-up: keep a sync path until 4 ports |
@@ -167,8 +177,9 @@ real ordering constraints.
 | # | Domain | Status | PR | Release | Notes |
 |---|---|---|---|---|---|
 | 1 | Foundation (Kysely, dialect, guards), health | Shipped | #246 | v1.5.46 | `GET /api/health` uses the repository (a system scope since domain 2) |
-| 2 | Users, auth, sessions, email verification | In review | | | `server/auth.ts`, `routes/auth.ts`, `verification.ts` behind `data/{users,sessions,verification}`; small pieces of `data/{workspaces,locks,oauth}`. Both sockets hold messages during the async user lookup. Adds the ADR-068 scopes |
-| 3 | Workspaces, members, teams, invites, access requests, grants | Not started | | | |
+| 2 | Users, auth, sessions, email verification | Shipped | #249 | v1.5.48 | `server/auth.ts`, `routes/auth.ts`, `verification.ts` behind `data/{users,sessions,verification}`; small pieces of `data/{workspaces,locks,oauth}`. Both sockets hold messages during the async user lookup. Adds the ADR-068 scopes |
+| 3a | Raw SQL helpers, async access twins, teams/tags/task views | In review | | | `server/platform/db/raw.ts`, `server/data/access/`, `server/data/teams/`, `routes/teams.ts` |
+| 3b | Workspaces, members, invites, access requests, grants, page shares | Not started | | | |
 | 4 | Tree: notebooks, sections, page metadata, seed | Not started | | | |
 | 5 | Pages / collab storage, search | Not started | | | |
 | 6 | Tasks, placement, task trash | Not started | | | |
