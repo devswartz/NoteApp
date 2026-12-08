@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.35
+
+### Fixed
+- **Pages no longer look blank in the native apps when their text sat outside the page's text boxes** (left there by the AI connector or an older app). That text moves into a real box the next time the page is opened, or read or written through the AI connector; the page as it was is kept in Version history. The connector now always writes into real boxes and `read_page` lists only real box ids; an old `box_id: "default"` means the page's first box. Server only, no database migration (#229).
+
 ## v1.5.34
 
 ### Changed
