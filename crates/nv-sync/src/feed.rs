@@ -295,9 +295,10 @@ impl<S: FeedServer> FeedSync<S> {
             self.store.unqueue_tree_op(q.seq)?;
         }
         // Task changes.
-        let ops = self.store.task_ops()?;
-        let total = ops.len() as u32;
-        for (i, q) in ops.into_iter().enumerate() {
+        // Read the queue again after each change: a sent duplicate renames local ids in the ones after it.
+        let total = self.store.task_ops()?.len() as u32;
+        let mut i = 0u32;
+        while let Some(q) = self.store.task_ops()?.into_iter().next() {
             match self.server.send_task_op(&q.workspace_id, &q.task_id, &q.op) {
                 Ok(SentTask::Task(t)) => {
                     self.store.put_task(&t)?;
@@ -313,7 +314,7 @@ impl<S: FeedServer> FeedSync<S> {
                 }
                 Err(FeedError::Offline(_)) => {
                     out.offline = true;
-                    out.waiting = total - i as u32;
+                    out.waiting = total.saturating_sub(i);
                     return Ok(out);
                 }
                 Err(FeedError::SignedOut) => return Err(FeedError::SignedOut),
@@ -326,6 +327,7 @@ impl<S: FeedServer> FeedSync<S> {
                 }
             }
             self.store.unqueue_task_op(q.seq)?;
+            i += 1;
         }
         Ok(out)
     }

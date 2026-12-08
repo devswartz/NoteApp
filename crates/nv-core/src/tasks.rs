@@ -430,9 +430,9 @@ impl Core {
             }
             return Ok(p.waiting);
         }
-        let ops = store.task_ops().unwrap_or_default();
-        let mut left = ops.len() as u32;
-        for q in ops {
+        // Read the queue again after each change: a sent duplicate renames local ids in the ones after it.
+        let mut left = store.task_ops().unwrap_or_default().len() as u32;
+        while let Some(q) = store.task_ops().unwrap_or_default().into_iter().next() {
             match self.send_op(&q.workspace_id, &q.task_id, &q.op) {
                 Ok(sent) => {
                     self.tasks.model.record_sent(&q.op, &sent);
@@ -449,8 +449,11 @@ impl Core {
                     };
                 }
             }
-            let _ = store.unqueue_task_op(q.seq);
-            left -= 1;
+            // A queue the store can't shorten would be sent forever: stop here.
+            if store.unqueue_task_op(q.seq).is_err() {
+                return Ok(left);
+            }
+            left = left.saturating_sub(1);
         }
         Ok(left)
     }

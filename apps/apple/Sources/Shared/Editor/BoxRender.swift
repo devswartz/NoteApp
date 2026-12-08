@@ -877,6 +877,16 @@ struct BoxTextRenderer {
                 let pillText = NSMutableAttributedString(attributedString: inlineAttachment(pill(pageTitles[id] ?? "Page", size: size, fg: palette.text, bg: .clear, underline: true, icon: "file-text"), size: size))
                 if !id.isEmpty { pillText.addAttribute(.nvPageLink, value: id, range: NSRange(location: 0, length: pillText.length)) }
                 out.append(pillText)
+            case "taskLink":
+                // "Copy link" chip (task model): the task's tick and title, no placement (TaskLink.tsx).
+                let id = node.string("taskId") ?? ""
+                var label = "☐ Task"
+                var done = false
+                if case let .shown(title, isDone, _)? = tasks[id] {
+                    done = isDone
+                    label = (isDone ? "☑ " : "☐ ") + (title.isEmpty ? "Untitled task" : title)
+                }
+                out.append(inlineAttachment(pill(label, size: size * 0.95, fg: done ? palette.textMuted : palette.text, bg: palette.bgSubtle, underline: false), size: size))
             default:
                 // Any other inline atom is one U+FFFC in the engine's text.
                 out.append(inlineAttachment(pill("◻︎", size: size, fg: palette.textMuted, bg: .clear, underline: false), size: size))
