@@ -17,7 +17,7 @@ import { pageAccess, pageLockedBy, taskVisible } from './access.ts';
 import { runAsViewer } from './viewer.ts';
 import { LOCKED_TASK_TITLE } from '../shared/config.ts';
 import { authenticateUpgrade, reauthenticate } from './identity/authenticate.ts';
-import { watchSocketSession } from './identity/sessions.ts';
+import { untilMs, watchSocketSession } from './identity/sessions.ts';
 import type { EventMessage, ServerEvent } from '../shared/types.ts';
 
 /** Identifies this server process; sequence numbers are only comparable within one boot. */
@@ -72,7 +72,7 @@ export function attachEvents(wss: WebSocketServer) {
       ws.close(4401, 'Token expired');
       setTimeout(() => ws.readyState !== WebSocket.CLOSED && ws.terminate(), 2000).unref();
     };
-    let expiry = setTimeout(lapse, Math.max(0, auth.expiresAt - Date.now()));
+    let expiry = setTimeout(lapse, untilMs(auth.expiresAt));
     // A web-session socket: re-checked with the core every minute (server/identity/sessions.ts).
     const stopWatch = auth.bffSessionId ? watchSocketSession(auth.bffSessionId, () => ws.close(4401, 'Signed out')) : null;
     ws.on('message', (data, isBinary) => {
@@ -87,7 +87,7 @@ export function attachEvents(wss: WebSocketServer) {
       const next = reauthenticate({ userId: auth.user.id }, msg.token);
       if (!next) return void ws.close(4401, 'Unauthorized');
       clearTimeout(expiry);
-      expiry = setTimeout(lapse, Math.max(0, next.expiresAt - Date.now()));
+      expiry = setTimeout(lapse, untilMs(next.expiresAt));
       if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'auth_ok', expiresAt: next.expiresAt }));
     });
     const since = parseSince(req);

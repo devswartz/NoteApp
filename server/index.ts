@@ -13,6 +13,18 @@ import { startReminderScheduler } from './reminders/scheduler.ts';
 import { purgeExpired, TRASH_DAYS } from './trash.ts';
 import { pruneFeed, RETENTION_DAYS } from './feed.ts';
 import { APP_NAME } from '../shared/config.ts';
+import { checkIdentityConfig, oidcEnabled } from './identity/config.ts';
+import { refreshJwks } from './identity/core.ts';
+import { pruneIdentity } from './identity/sessions.ts';
+import { pruneWebhookDeliveries, startWebhookWorker } from './webhooks.ts';
+
+// Universal Core sign-in (docs/design/core-auth-migration.md): AUTH_MODE oidc/both must be fully configured.
+const identityProblem = checkIdentityConfig();
+if (identityProblem) {
+  console.error(identityProblem);
+  if (IS_PROD) process.exit(1);
+}
+if (oidcEnabled()) void refreshJwks(true); // warm the key cache so the first WebSocket with a core token connects
 
 if (IS_PROD && !PUBLIC_URL) console.warn('PUBLIC_URL is not set: links in emails (password reset, invites) will be broken');
 // Content changes SQL can't make (e.g. every page becomes a canvas); idempotent, after the schema migrations.
@@ -24,6 +36,12 @@ if (SEED_DEMO) seedDemoIfEmpty();
 const housekeeping = () => {
   pruneRefreshTokens();
   pruneEmailVerifications();
+  try {
+    pruneIdentity();
+    pruneWebhookDeliveries();
+  } catch (e) {
+    console.error('identity cleanup crashed', e);
+  }
   try {
     pruneOAuth();
     pruneClients();
@@ -53,6 +71,7 @@ setInterval(housekeeping, 6 * 3600_000).unref();
 
 const { server } = createServer();
 const stopReminders = startReminderScheduler();
+const stopWebhooks = startWebhookWorker(); // outbound task webhooks: deliveries and retries (server/webhooks.ts)
 server.listen(PORT, () => console.log(`${APP_NAME} ${VERSION} listening on http://localhost:${PORT} (data: ${DATA_DIR})`));
 
 // Graceful shutdown (contract: exit within 10 s of SIGTERM): stop accepting
@@ -69,6 +88,7 @@ function shutdown(signal: string) {
   server.close();
   try {
     stopReminders();
+    stopWebhooks();
     shutdownCollab();
     closeAllEvents();
     server.closeAllConnections();

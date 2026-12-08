@@ -13,7 +13,7 @@ import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
 import { db, now } from './db.ts';
 import { authenticateUpgrade, reauthenticate } from './identity/authenticate.ts';
-import { watchSocketSession } from './identity/sessions.ts';
+import { untilMs, watchSocketSession } from './identity/sessions.ts';
 import { onAccessChange, pageAccess, taskVisible } from './access.ts';
 import { runAsViewer } from './viewer.ts';
 import { keepUnlocked, searchableText } from './locks.ts';
@@ -746,7 +746,7 @@ export function attachCollab(wss: WebSocketServer) {
     const state: ConnAuth = { userId: user.id, expiresAt: auth.expiresAt, canEdit: access.canEdit, member: access.member, sid: auth.sid, locked: !!access.locked, lastKeepAlive: 0 };
     connAuth.set(conn, state);
     // Close exactly when the token lapses (the 30 s sweep is a backstop).
-    let expiry = setTimeout(() => revoke(conn, state, 4401, 'Token expired'), Math.max(0, auth.expiresAt - Date.now()));
+    let expiry = setTimeout(() => revoke(conn, state, 4401, 'Token expired'), untilMs(auth.expiresAt));
     // A web-session socket: re-checked with the core every minute (server/identity/sessions.ts).
     const stopWatch = auth.bffSessionId ? watchSocketSession(auth.bffSessionId, () => revoke(conn, state, 4401, 'Signed out')) : null;
     /** A text frame {"type":"auth","token":…} (Yjs traffic is binary): a fresh token for the same user moves the expiry. */
@@ -762,7 +762,7 @@ export function attachCollab(wss: WebSocketServer) {
       if (!next) return revoke(conn, state, 4401, 'Unauthorized');
       state.expiresAt = next.expiresAt;
       clearTimeout(expiry);
-      expiry = setTimeout(() => revoke(conn, state, 4401, 'Token expired'), Math.max(0, next.expiresAt - Date.now()));
+      expiry = setTimeout(() => revoke(conn, state, 4401, 'Token expired'), untilMs(next.expiresAt));
       if (conn.readyState === WebSocket.OPEN) conn.send(JSON.stringify({ type: 'auth_ok', expiresAt: next.expiresAt }));
     };
     conn.binaryType = 'arraybuffer';

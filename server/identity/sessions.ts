@@ -293,3 +293,6 @@ export function watchSocketSession(sessionId: string, onEnd: () => void, everyMs
     clearInterval(t);
   };
 }
+
+/** Milliseconds until `at`, clamped for setTimeout (at most ~24 days; web sessions last longer and are watched). */
+export const untilMs = (at: number) => Math.min(2 ** 31 - 1, Math.max(0, at - Date.now()));

@@ -26,6 +26,8 @@ import { APP_NAME } from '../../shared/config.ts';
 import type { ConnectedApp, OAuthConsentInfo } from '../../shared/types.ts';
 import { SCOPES, canonicalResource, originFor, parseScopes, resourceFor, scopeList, type Scope } from './config.ts';
 import { OAuthError, getStoredClient, redirectMatches, registerClient, resolveClient } from './clients.ts';
+import { localEnabled } from '../identity/config.ts';
+import { mcpAuthorizationServers, mcpResourceId } from '../identity/mcpResource.ts';
 import { approveRequest, connectedApps, createRequest, denyRequest, exchangeCode, openRequest, refresh, revokeClientForUser, revokeToken } from './store.ts';
 
 // ── Metadata ──
@@ -52,8 +54,9 @@ export function authorizationServerMetadata(origin: string) {
 
 export function protectedResourceMetadata(origin: string) {
   return {
-    resource: resourceFor(origin),
-    authorization_servers: [origin],
+    // With the Universal Core on (AUTH_MODE oidc/both) the core is the AS: server/identity/mcpResource.ts.
+    resource: mcpResourceId(resourceFor(origin)),
+    authorization_servers: mcpAuthorizationServers(origin),
     scopes_supported: [...SCOPES],
     bearer_methods_supported: ['header'],
     resource_name: APP_NAME,
@@ -69,7 +72,8 @@ export function oauthWellKnownRoutes() {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.json(body(originFor(req)));
   };
-  r.get('/oauth-authorization-server', send(authorizationServerMetadata));
+  // Our own AS exists only while passwords do (AUTH_MODE local/both).
+  r.get('/oauth-authorization-server', (req, res, next) => (localEnabled() ? next() : void res.status(404).json({ error: 'not_found' })), send(authorizationServerMetadata));
   r.get('/oauth-protected-resource', send(protectedResourceMetadata));
   r.get('/oauth-protected-resource/mcp', send(protectedResourceMetadata));
   return r;
