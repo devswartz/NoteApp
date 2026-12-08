@@ -1436,6 +1436,13 @@ final class BoxTextView: UIView, UITextInput {
 
     func characterRange(at point: CGPoint) -> UITextRange? {
         guard let p = closestPosition(to: point) as? BoxTextPosition else { return nil }
+        // Right of a line: the line's last character (its trailing edge is the line end), not the break after it
+        // (whose trailing edge is the next line's start).
+        let local = CGPoint(x: point.x - inset.left, y: point.y - inset.top)
+        if p.offset > 0, LineHit.endOffset(at: local, layout: layoutManager, storage: contentStorage, text: text) != nil {
+            let r = text.rangeOfComposedCharacterSequence(at: p.offset - 1)
+            return BoxTextRange(r.location, NSMaxRange(r))
+        }
         let o = min(p.offset, max(text.length - 1, 0))
         return BoxTextRange(o, min(o + 1, text.length))
     }
