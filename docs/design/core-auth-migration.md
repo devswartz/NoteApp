@@ -392,24 +392,32 @@ close sockets on removal), `user.deleted|disabled` (revoke all sessions, close s
 * Sign out: `POST /api/auth/oidc/logout`, then navigate to the returned end-session URL.
 * `/oauth/consent` (connector consent) works unchanged: it uses whatever session the SPA has.
 
-### Native (Rust core: `crates/nv-api`, `crates/nv-core`; branch `rewrite/core-auth-native`)
+### Native (Rust core: `crates/nv-api`, `crates/nv-core`; branch `rewrite/core-auth-native`), as built
 
-* `GET /api/auth/config` → `oidc: { issuer, clientId, name, scopes }` is the server-advertised flag.
-  No `oidc` → apps show only the password form, exactly as today.
-* `nv-api::oidc`: discovery, PKCE (S256), `state`/`nonce`, authorize URL, callback URL parsing
-  (state check, `error` handling, `iss` check), code exchange and refresh at the core token
-  endpoint (public client, no secret), revoke on sign-out.
-* uniffi API in `nv-core`: `oidc_config()`, `oidc_begin(redirect_uri) -> {authorize_url, state}`,
-  `oidc_complete(callback_url) -> AuthSession`. The app opens `authorize_url` with
-  ASWebAuthenticationSession (Apple, callback scheme `com.devswartz.notivelo`),
-  WebAuthenticationBroker or a loopback listener (Windows), Custom Tabs (Android), and passes the
-  callback URL back.
-* Tokens stored like today: the refresh token (now the core's) in the keychain, with a stored
-  `session_kind` (`local`|`oidc`) so refresh goes to the right endpoint. Access tokens (core, 15 min)
-  are sent as `Bearer` to our API and in the WS subprotocol, refreshed on 401 / before expiry
-  (offline refresh; the 60 d sliding window is the core's).
-* UI hooks: a minimal "Sign in with <name>" button on each login screen, shown only when the
-  server advertises OIDC.
+* Flag: `GET /api/auth/config` → `oidc: { name, issuer, clientId, scopes }`. No `oidc` (or no native
+  `clientId`) → the apps show only the password form, exactly as today; `localPasswords:false` hides it.
+* `nv-api::oidc` (Rust, no new crates: ring for PKCE/randomness, the existing ureq transport plus a
+  `send_form` for the core's token/revocation endpoints): discovery, PKCE S256, `state`/`nonce`,
+  `prompt=consent` for `offline_access`; callback parsing with single-use `state`, `error`
+  (`access_denied` = cancelled) and RFC 9207 `iss` checks; code exchange as a public client; then
+  `POST /api/auth/oidc/link` (bearer = core access token, body = ID token) so the server links/creates
+  the account; refresh and revoke at the core.
+* Tokens stored like today: the app keeps `refresh_token()` in the keychain. For a core sign-in it is
+  `oidc1.<core refresh token>`, so `restore_session` and every refresh know to go to the core (the
+  issuer is re-read from `/api/auth/config` after a restart). Core access tokens (15 min) are the bearer
+  for REST and the collab socket; a 4401 on a socket reconnects with a fresh token (existing path).
+  Sending the `{"type":"auth"}` re-auth message from nv-sync instead of reconnecting is a follow-up.
+* uniffi API on `Core`: `sign_in_options() -> SignInOptions { core_name, passwords, signup_open }`,
+  `begin_core_sign_in(redirect_uri) -> CoreSignInStart { authorize_url, state }`,
+  `finish_core_sign_in(callback_url) -> SignedIn`.
+* UI hooks (minimal "Sign in with <name>" button, only when advertised):
+  * Apple: SwiftUI `webAuthenticationSession` (ASWebAuthenticationSession), callback scheme
+    `com.devswartz.notivelo`, redirect `com.devswartz.notivelo:/oauth/callback`.
+  * Android: opens the browser (Custom Tabs when `androidx.browser` is added; today a plain VIEW intent),
+    `com.devswartz.notivelo:/oauth/callback` intent filter → `MainActivity` → `finishCoreSignIn`.
+  * Windows (WinUI 3 desktop has no WebAuthenticationBroker): default browser + a one-shot loopback
+    listener on `http://127.0.0.1:<random port>/oauth/callback` (RFC 8252 §7.3). `notivelo://oauth/callback`
+    stays registered at the core as a fallback.
 
 ### MCP connectors
 
