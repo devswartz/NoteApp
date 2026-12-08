@@ -777,6 +777,18 @@ final class BoxTextView: UIView, UITextInput {
     /// The line at a view offset (box coordinates).
     func lineRect(at offset: Int) -> CGRect { caretRect(for: BoxTextPosition(offset)) }
 
+    /// Where a line dragged from `from` lands for the pointer at `p` (this view's coordinates), by the shared rules
+    /// (`LineDrop`). Nil: no drop here.
+    func lineDropTarget(from: Int, at p: CGPoint) -> LineDropTarget? {
+        guard let session = editor?.session else { return nil }
+        return LineDrop.target(session, from: from, at: p) { lineRect(at: $0) }
+    }
+
+    /// Drop the dragged line there (`EditorSession.lineDrop`); one undo step. False: nothing moved.
+    func lineDrop(_ t: LineDropTarget) -> Bool {
+        engine(fromProtocol: false) { $0.lineDrop(from: UInt32(t.from), above: t.above, below: t.below, spot: t.spot) } ?? false
+    }
+
     /// Move the block at `from` before or after the block at `to` (`EditorSession.moveBlock`); one undo step. False: nothing moved.
     func moveBlock(from: Int, to: Int, after: Bool) -> Bool {
         engine(fromProtocol: false) { $0.moveBlock(from: UInt32(from), to: UInt32(to), after: after) } ?? false
