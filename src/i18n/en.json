@@ -102,5 +102,9 @@
   "taskSelect.done": "Done",
   "taskSelect.endTitle": "End selecting (Esc)",
   "taskRow.openDetails": "Open task details",
-  "taskRow.openNamed": "Open “{title}”"
+  "taskRow.openNamed": "Open “{title}”",
+  "notebooks.manageWorkspaces": "Manage workspaces…",
+  "tasks.moveUp": "Move up",
+  "tasks.moveDown": "Move down",
+  "tasks.reorderGrip": "Drag to reorder, or click for Move up / Move down (Alt+↑/↓)"
 }
