@@ -31,6 +31,7 @@ mod locked;
 mod markdown_import;
 mod offline;
 mod page_undo;
+mod printouts;
 mod quickadd;
 mod recurrence;
 mod repeat_api;

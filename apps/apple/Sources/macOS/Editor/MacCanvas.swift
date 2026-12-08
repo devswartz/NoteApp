@@ -152,6 +152,8 @@ final class MacCanvasView: NSView {
     private var shownTitles: [String: String] = [:]
     private var shownDecor: [String: TaskDecor] = [:]
     private var settings: PageSettings?
+    /// PDF printouts: page images under the boxes and the ink (`PrintoutLayer`).
+    private let printoutLayer = PrintoutLayer()
     private var boxes: [PageBox] = []
     private var boxViews: [String: MacBoxView] = [:]
     private var editors: [String: BoxEditor] = [:]
@@ -287,6 +289,7 @@ final class MacCanvasView: NSView {
 
     @objc private func clipBoundsChanged() {
         relayoutIfWidthChanged()
+        loadPrintouts()
         outlineScrolled()
     }
 
@@ -547,6 +550,7 @@ final class MacCanvasView: NSView {
         shownTitles = page.pageTitles
         shownDecor = decor
         settings = page.info.settings
+        printoutLayer.set(page.printouts, on: surface)
         let shown = page.boxes
         let contentOf = Dictionary(shown.map { ($0.box.id, $0.content) }, uniquingKeysWith: { a, _ in a })
         pageBoxes = shown.map { $0.box }
@@ -641,11 +645,17 @@ final class MacCanvasView: NSView {
         // Stacking order: higher z in front (the box being edited in front of all).
         surface.sortSubviews({ a, b, _ in
             func key(_ v: NSView) -> Double {
-                (v as? MacBoxView)?.sortKey ?? (v as? MacInkView)?.sortKey ?? (v as? MacInkInput)?.sortKey ?? -1
+                if let page = v as? PrintoutPageView { return page.sortKey }
+                if let chip = v as? PrintoutChip { return chip.sortKey }
+                return (v as? MacBoxView)?.sortKey ?? (v as? MacInkView)?.sortKey ?? (v as? MacInkInput)?.sortKey ?? -1
             }
             let ka = key(a), kb = key(b)
             return ka < kb ? .orderedAscending : (ka > kb ? .orderedDescending : .orderedSame)
         }, context: nil)
+        if let corner = printoutLayer.layout(origin: CGPoint(x: ox, y: oy)) {
+            maxX = max(maxX, corner.x)
+            maxY = max(maxY, corner.y)
+        }
         PageBottom.y = boxes.isEmpty ? nil : Double(maxY - oy)
         let vis = visible
         let size = CGSize(width: max(maxX + 240, vis.width), height: max(maxY + 320, oy + 320, vis.height))
@@ -655,6 +665,14 @@ final class MacCanvasView: NSView {
         layoutHeader()
         applySelection()
         window?.invalidateCursorRects(for: surface)
+        printoutLayer.palette = palette
+        loadPrintouts()
+    }
+
+    /// Fetch the printed pages near what is on screen, drop the far ones' pictures.
+    private func loadPrintouts() {
+        guard !printoutLayer.isEmpty else { return }
+        printoutLayer.load(visible: scroll.contentView.documentVisibleRect)
     }
 
     // MARK: Selected box
@@ -768,6 +786,11 @@ final class MacCanvasView: NSView {
     private func surfaceMouseDown(_ event: NSEvent) {
         let p = surface.convert(event.locationInWindow, from: nil)
         if linkEditorShown { hideLinkEditor(refocus: false) }
+        // A printout's chip: open the original PDF.
+        if let printout = printoutLayer.chip(at: p) {
+            PrintoutLayer.openOriginal(printout)
+            return
+        }
         // The icon row (the icon, or "Add icon" while it shows): the shell's icon picker.
         if canEditIcon, let onIcon, surface.showAdd || surface.iconEmoji != nil, surface.iconRect.insetBy(dx: -6, dy: -4).contains(p) {
             onIcon(convert(surface.iconRect, from: surface))

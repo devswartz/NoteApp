@@ -45,6 +45,8 @@ struct PageSnapshot {
     var pageChoices: [PageChoice] = []
     /// People the `@` menu offers.
     var people: [PageMember] = []
+    /// PDF printouts: pages of a PDF shown as images under the boxes (`LivePage.printouts()`, docs/design/pdf-printout.md).
+    var printouts: [PagePrintout] = []
 
     /// The boxes in reading order with their content (core's typed box content).
     var boxes: [ShownBox] {
@@ -202,7 +204,8 @@ final class LivePageModel: PageSource {
         #endif
         return PageSnapshot(id: pageId, title: title, info: info, tasks: lines,
                             pageTitles: session?.pageTitles ?? [:], document: document,
-                            pageChoices: session?.pageChoices(excluding: pageId) ?? [], people: session?.people ?? [])
+                            pageChoices: session?.pageChoices(excluding: pageId) ?? [], people: session?.people ?? [],
+                            printouts: live?.printouts() ?? [])
     }
 
     /// The page's outline (`LivePage.outline()`), read on the page's queue; `done` on the main thread.
