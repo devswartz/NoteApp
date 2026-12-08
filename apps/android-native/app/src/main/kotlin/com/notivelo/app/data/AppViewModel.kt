@@ -31,6 +31,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
@@ -65,7 +66,16 @@ class AppViewModel(
     /** Fingerprint unlock of locked notes: the device check is the activity's BiometricPrompt (set by Root). */
     private val biometric = BiometricUnlock(backend, store, DeviceBiometrics)
     override val extras = com.notivelo.app.ui.workspace.ExtrasController(backend, viewModelScope, io, _state, ::expire, { ws, page -> if (page != null) openPage(page) else reloadWorkspaces(ws) }, { viewModelScope.launch { openPageHandle(_state.value.pageId) } }, biometric)
-    override val account = com.notivelo.app.ui.settings.AccountController(backend, store, viewModelScope, io, _state, ::expire, ::reloadWorkspaces, ::reloadTree, ::reloadTeamsAndTags, biometric)
+    override val account = com.notivelo.app.ui.settings.AccountController(backend, store, viewModelScope, io, _state, ::expire, ::reloadWorkspaces, ::reloadTree, ::reloadTeamsAndTags, biometric, ::followLink)
+
+    /** In-app links opened from inside the app (the mention notice): the same router as links from outside (MainActivity). */
+    private val links by lazy { com.notivelo.app.ui.palette.DeepLinkFollower(this) { _state.update { it.copy(notice = "You don’t have access to that workspace.") } } }
+
+    private fun followLink(link: String) {
+        val l = com.notivelo.app.ui.palette.DeepLink.parse(link) ?: return
+        links.set(l)
+        viewModelScope.launch { _state.first { links.onState(it) } }
+    }
 
     override val unified = com.notivelo.app.ui.workspace.UnifiedController(backend, com.notivelo.app.ui.share.Calls(viewModelScope, io, ::expire), _state, ::focusWorkspace, ::reloadTree)
 
@@ -274,6 +284,7 @@ class AppViewModel(
         startSyncLoop()
         syncNow()
         checkForUpdate()
+        account.catchUpMentions()
     }
 
     // New version (row 66)
@@ -1201,6 +1212,7 @@ class AppViewModel(
     fun onForeground() {
         foreground = true
         syncNow()
+        account.catchUpMentions()
     }
 
     fun onBackground() {

@@ -28,6 +28,8 @@ class AccountController(
     private val onTreeChanged: () -> Unit = {},
     private val onTeamsChanged: () -> Unit = {},
     internal val biometric: com.notivelo.app.data.BiometricUnlock? = null,
+    /** Follows an in-app link (`/w/<ws>/p/<page>`) through the deep-link router: the mention notice's Open. */
+    private val onOpenLink: (String) -> Unit = {},
 ) : AccountActions {
     init {
         state.update { it.copy(account = it.account.copy(theme = store.theme ?: "hybrid", accent = store.accent ?: Accents.DEFAULT)) }
@@ -281,13 +283,16 @@ class AccountController(
 
     // Inbox
 
-    private val inboxCalls = InboxCalls(this, onSignedOut)
+    private val inboxCalls = InboxCalls(this, onSignedOut, store, onOpenLink)
     override fun refreshUnread() = inboxCalls.refreshUnread()
     override fun openInbox() = inboxCalls.open()
     override fun closeInbox() = inboxCalls.close()
     override fun markNotificationRead(id: String) = inboxCalls.markRead(id)
     override fun markAllNotificationsRead() = inboxCalls.markAllRead()
     override fun loadMoreNotifications() = inboxCalls.loadMore()
+    override fun catchUpMentions() = inboxCalls.catchUp()
+    override fun openMention() = inboxCalls.openMention()
+    override fun dismissMention() = inboxCalls.dismissMention()
 
     // Workspaces
 

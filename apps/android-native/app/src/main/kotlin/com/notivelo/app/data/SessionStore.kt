@@ -30,6 +30,10 @@ interface SessionStore {
     var favourites: String?
         get() = null
         set(value) {}
+
+    /** The `createdAt` of the last @mention catch-up this device showed (ISO), per account ([userId]). */
+    fun mentionMarker(userId: String): String? = null
+    fun setMentionMarker(userId: String, iso: String) {}
 }
 
 /** [SessionStore] on EncryptedSharedPreferences (AES-256, key in the Android Keystore). */
@@ -64,6 +68,8 @@ class EncryptedSessionStore(context: Context) : SessionStore {
     override var dismissedUpdate: String?
         get() = prefs.getString("dismissedUpdate", null)
         set(v) = put("dismissedUpdate", v)
+    override fun mentionMarker(userId: String): String? = prefs.getString("mentionSeen:$userId", null)
+    override fun setMentionMarker(userId: String, iso: String) = put("mentionSeen:$userId", iso)
 
     private companion object {
         const val FILE = "notivelo_session"

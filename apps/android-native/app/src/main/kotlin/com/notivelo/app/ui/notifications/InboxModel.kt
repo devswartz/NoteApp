@@ -16,6 +16,8 @@ data class InboxState(
     /** The cursor for the next older page; none when everything is loaded. */
     val nextBefore: String? = null,
     val loadingMore: Boolean = false,
+    /** The missed-@mention catch-up notice (MentionRules), until opened or closed. */
+    val mention: MentionNotice? = null,
 )
 
 /** What the bell shows and does, read from the shells' call sites through [LocalInbox] (they have no access to the account state). */

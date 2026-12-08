@@ -54,6 +54,11 @@ interface AccountActions {
     fun markAllNotificationsRead() {}
     fun loadMoreNotifications() {}
 
+    /** Missed @mentions (no push on Android): ask on sign-in and on return to the front (throttled); the notice's Open and close. */
+    fun catchUpMentions() {}
+    fun openMention() {}
+    fun dismissMention() {}
+
     /** Workspaces: the workspace menu and its settings (General). [done] counts the calls that went through so a dialog can close itself. */
     fun openWorkspaceSettings(section: com.notivelo.app.data.SettingsSection) {}
     fun newWorkspaceDialog(open: Boolean) {}
