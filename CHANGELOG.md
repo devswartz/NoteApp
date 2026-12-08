@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.41
+
+### Added
+- **Groundwork for faster syncing in the apps.** The server now keeps an account-wide list of what changed (workspaces, notebooks, sections, pages and tasks, across every workspace you are in, including access you gained or lost), so the apps can fetch just the changes instead of reloading everything (`GET /api/changes`, #238). Nothing changes on screen yet. Database migration 034.
+
 ## v1.5.40
 ### Added
 - **Request access.** When you meet a notebook you can't open (a link to one of its pages, or, for owners and admins, a notebook you see by name only), ask for it. Its owner and everyone who manages it get a notification (and an email if email notifications are on) and can approve with View, Edit or Manage, or decline; you are told either way. Asking twice keeps one request, and requests are rate limited.
