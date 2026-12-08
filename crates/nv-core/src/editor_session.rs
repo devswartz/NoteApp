@@ -495,6 +495,11 @@ impl Drop for Live {
 struct Inner {
     ed: Editor,
     live: Option<Live>,
+    /// The box (`box:<id>` or `default`) and, open live, the page: for `task_place`.
+    field: String,
+    page_id: Option<String>,
+    /// The note's bulk selection of task lines.
+    task_picks: nv_editor::task_model::TaskPicks,
     revision: u64,
     text_revision: u64,
     /// The last view text, the tree it was built from, and the revision it was checked at.
@@ -654,10 +659,18 @@ pub struct EditorSession {
 }
 
 impl EditorSession {
-    fn new(ed: Editor, live: Option<Live>) -> Arc<EditorSession> {
+    fn new(
+        ed: Editor,
+        live: Option<Live>,
+        field: String,
+        page_id: Option<String>,
+    ) -> Arc<EditorSession> {
         let inner = Inner {
             ed,
             live,
+            field,
+            page_id,
+            task_picks: Default::default(),
             revision: 1,
             text_revision: 0,
             view: None,
@@ -752,7 +765,7 @@ impl EditorSession {
         let doc = nv_model::doc_from_update(&update).map_err(invalid)?;
         check_field(&doc, &field)?;
         let ed = Editor::open(doc, &field, Box::new(Host(tasks, None)), clock);
-        Ok(EditorSession::new(ed, None))
+        Ok(EditorSession::new(ed, None, field, None))
     }
 
     /// `open_live` with the clock undo groups by. Not in the foreign API.
@@ -778,14 +791,141 @@ impl EditorSession {
             .apply_update(u)
             .map_err(invalid)?;
         check_field(&doc, &field)?;
-        let ed = Editor::open(doc, &field, Box::new(Host(tasks, Some(page_id))), clock);
-        let session = EditorSession::new(ed, Some(live));
+        let ed = Editor::open(
+            doc,
+            &field,
+            Box::new(Host(tasks, Some(page_id.clone()))),
+            clock,
+        );
+        let session = EditorSession::new(ed, Some(live), field, Some(page_id));
         // Join the page's undo: this session's steps are stamped from its counter from now on.
         locked(&session.inner)
             .ed
             .set_page_seq(page_undo.seq.clone());
         page_undo.register(&session);
         Ok(session)
+    }
+}
+
+/// The task model in a box (docs/design/task-model.md; `nv_editor::task_model`): where pasted
+/// tasks go, the tasks a selection covers, link chips, subtask ↔ checklist item, the note's bulk
+/// selection of task lines. The moves and copies themselves are the Core's (`move_tasks`,
+/// `paste_task_clip`); the server puts the lines in and a live box gets them.
+#[uniffi::export]
+impl EditorSession {
+    /// Where tasks pasted (or dropped) at the caret go, with this box (and, open live, its page;
+    /// else set `page_id`). Pass it to `Core::paste_task_clip` or `Core::move_tasks`.
+    pub fn task_place(&self) -> crate::TaskPlace {
+        self.read(|i| {
+            let s = i.ed.task_place();
+            let box_id = i.field.strip_prefix("box:").map(str::to_string);
+            crate::TaskPlace {
+                page_id: if s.parent_task_id.is_some() {
+                    None
+                } else {
+                    i.page_id.clone()
+                },
+                box_id: if s.parent_task_id.is_some() {
+                    None
+                } else {
+                    box_id
+                },
+                index: s.index.map(|x| x as u32),
+                after_task_id: s.after_task_id,
+                parent_task_id: s.parent_task_id,
+            }
+        })
+    }
+
+    /// The task lines the selection (and picks) cover, top-level ones in order; a caret in a
+    /// task's title counts. For Cmd/Ctrl+X/C on tasks and the line menu.
+    pub fn selected_task_ids(&self) -> Vec<String> {
+        self.read(|i| i.ed.selected_task_ids())
+    }
+
+    /// Every task line in the box, in order (subtasks too).
+    pub fn box_task_ids(&self) -> Vec<String> {
+        self.read(|i| nv_editor::tasks::task_ids(&i.ed.doc))
+    }
+
+    /// The selection's whole blocks as editor JSON (a task clipboard's `fragment_json`).
+    pub fn selection_json(&self) -> String {
+        self.read(|i| i.ed.selection_json().to_string())
+    }
+
+    /// Paste editor JSON blocks at the caret (a task clipboard's `fragment_without_tasks`).
+    pub fn paste_fragment_json(&self, json: String) -> bool {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(&json) else {
+            return false;
+        };
+        self.edit(|ed| ed.paste_json(&v))
+    }
+
+    /// "Copy link" pasted: a `taskLink` chip per task at the caret. The view draws a chip
+    /// (`ViewAtom` kind `taskLink`, label the task id) with the task's live title and a tick box.
+    pub fn insert_task_links(&self, task_ids: Vec<String>) -> bool {
+        self.edit(|ed| ed.insert_task_links(&task_ids))
+    }
+
+    /// "Make checklist item": the task line becomes a checklist line (`checked`: the task was
+    /// done); its task goes to Trash with the usual delete (Undo brings it back).
+    pub fn task_to_checklist_item(&self, task_id: String, checked: bool) -> bool {
+        self.edit(|ed| ed.task_to_checklist_item(&task_id, checked))
+    }
+
+    /// "Make subtask": the checklist line at the caret (in a task's notes) becomes a subtask
+    /// line, a new task. Returns its id.
+    pub fn checklist_item_to_subtask(&self) -> Option<String> {
+        self.edit(|ed| ed.checklist_item_to_subtask())
+    }
+
+    /// The line's "Add subtask": an empty subtask line at the end of the task's notes, its
+    /// title focused. Returns its id.
+    pub fn add_subtask(&self, parent_task_id: String) -> Option<String> {
+        self.edit(|ed| ed.add_subtask(&parent_task_id))
+    }
+
+    /// Take task lines out without deleting their tasks (after `Core::detach_tasks` or a move
+    /// away, for a box that isn't live; a live box gets the server's change).
+    pub fn drop_task_lines(&self, task_ids: Vec<String>) -> bool {
+        self.edit(|ed| ed.drop_task_lines(&task_ids))
+    }
+
+    /// The note's bulk selection: the selected task lines, in order (lines gone are dropped).
+    pub fn task_picks(&self) -> Vec<String> {
+        self.read(|i| {
+            let doc = i.ed.doc.clone();
+            i.task_picks.prune(&doc);
+            i.task_picks.ids.clone()
+        })
+    }
+
+    /// Cmd/Ctrl-click a task's tick-box gutter, or a tap in selection mode: in or out.
+    pub fn task_pick_toggle(&self, task_id: String) {
+        self.with_picks(|p, doc| p.toggle(doc, &task_id));
+    }
+
+    /// Shift-click: every task line from the last one clicked to this one.
+    pub fn task_pick_extend(&self, task_id: String) {
+        self.with_picks(|p, doc| p.extend_to(doc, &task_id));
+    }
+
+    /// "Select all tasks" (Cmd/Ctrl+Shift+A, box menu).
+    pub fn task_pick_all(&self) {
+        self.with_picks(|p, doc| p.all(doc));
+    }
+
+    pub fn task_pick_clear(&self) {
+        self.with_picks(|p, _| p.clear());
+    }
+}
+
+impl EditorSession {
+    fn with_picks(&self, f: impl FnOnce(&mut nv_editor::task_model::TaskPicks, &Node)) {
+        let mut inner = self.lock();
+        let doc = inner.ed.doc.clone();
+        f(&mut inner.task_picks, &doc);
+        inner.revision += 1;
     }
 }
 

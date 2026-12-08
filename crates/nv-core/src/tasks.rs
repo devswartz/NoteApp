@@ -23,6 +23,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use nv_api::ApiError;
 use nv_store::{Store, TaskOp};
+use nv_sync::SentTask;
 use serde_json::{json, Value};
 
 use crate::client::task;
@@ -130,6 +131,8 @@ pub(crate) struct TaskState {
     deleted: Mutex<HashMap<String, Vec<nv_api::Task>>>,
     /// The last task write the server refused.
     error: Mutex<Option<String>>,
+    /// The task model's state (`task_model.rs`): the server's features, the pending cut.
+    pub(crate) model: crate::task_model::ModelState,
 }
 
 impl TaskState {
@@ -139,13 +142,14 @@ impl TaskState {
             .unwrap_or_else(|e| e.into_inner())
             .clear();
         *self.error.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        self.model.clear();
     }
 }
 
 /// What a write did.
-enum Wrote {
-    /// The server has it (and answered with this task, for a create or an edit).
-    Sent(Option<Box<nv_api::Task>>),
+pub(crate) enum Wrote {
+    /// The server has it (and answered this).
+    Sent(SentTask),
     /// Kept in the store's queue, applied to the stored tasks.
     Queued,
 }
@@ -250,6 +254,7 @@ fn apply_locally(store: &Store, workspace_id: &str, task_id: &str, op: &TaskOp, 
         TaskOp::Delete => {
             let _ = store.remove_task(task_id);
         }
+        other => crate::task_model::apply_placement_locally(store, other, user_id),
     }
 }
 
@@ -262,8 +267,130 @@ fn refused(e: &ApiError) -> bool {
     }
 }
 
+/// The task a create or an edit answered with.
+fn sent_task(s: SentTask) -> Option<nv_api::Task> {
+    match s {
+        SentTask::Task(t) => Some(*t),
+        _ => None,
+    }
+}
+
+/// Keep what the server answered to a sent change in the store.
+pub(crate) fn stored_sent(store: &Store, task_id: &str, sent: SentTask) {
+    match sent {
+        SentTask::Task(t) => {
+            let _ = store.put_task(&t);
+        }
+        SentTask::Deleted => {
+            let _ = store.remove_task(task_id);
+        }
+        SentTask::Placed { tasks, gone, remap } => {
+            let _ = nv_sync::apply_placed(store, &tasks, &gone, &remap);
+        }
+    }
+}
+
 impl Core {
-    fn user_id(&self) -> String {
+    /// `restore_task`; `place_line` false when the editor's own undo has put the line back.
+    pub(crate) fn restore_task_from_trash(
+        &self,
+        trash_id: &str,
+        place_line: bool,
+    ) -> Result<bool, CoreError> {
+        let group = self
+            .tasks
+            .deleted
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(trash_id);
+        let put_back = |g: &Option<Vec<nv_api::Task>>| {
+            if let (Some(s), Some(g)) = (&self.store, g) {
+                for t in g {
+                    let _ = s.put_task(t);
+                }
+            }
+        };
+        // A delete still waiting to be sent: take it back, and that's all.
+        if let Some(store) = &self.store {
+            let _one = self.tasks.order.lock().unwrap_or_else(|e| e.into_inner());
+            let waiting = store
+                .task_ops()
+                .unwrap_or_default()
+                .into_iter()
+                .rev()
+                .find(|q| q.task_id == trash_id && matches!(q.op, TaskOp::Delete));
+            if let Some(q) = waiting {
+                if store.cancel_task_op(q.seq).unwrap_or(false) {
+                    put_back(&group);
+                    return Ok(true);
+                }
+            }
+        }
+        let ws = group
+            .as_ref()
+            .and_then(|g| g.first())
+            .map(|t| t.workspace_id.clone())
+            .unwrap_or_default();
+        let op = TaskOp::Restore {
+            trash_id: trash_id.to_string(),
+            place_line,
+            tasks: group.clone().unwrap_or_default(),
+        };
+        match self.task_write(&ws, trash_id, None, op) {
+            Ok(_) => {
+                put_back(&group);
+                Ok(true)
+            }
+            // No task Trash on this server (or not in it): make it again from its fields.
+            Err(CoreError::Server {
+                status: 404 | 405, ..
+            }) => match group {
+                Some(g) => {
+                    self.recreate(g)?;
+                    Ok(true)
+                }
+                None => Ok(false),
+            },
+            Err(e) => {
+                if let Some(g) = group {
+                    self.tasks
+                        .deleted
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .insert(trash_id.to_string(), g);
+                }
+                Err(e)
+            }
+        }
+    }
+
+    /// Create deleted tasks again with their ids and fields (servers without task Trash).
+    fn recreate(&self, group: Vec<nv_api::Task>) -> Result<(), CoreError> {
+        // Parents come before their subtasks in the group.
+        for t in group {
+            let new = nv_api::NewTask {
+                id: Some(t.id.clone()),
+                title: t.title.clone(),
+                description: Some(t.description.clone()),
+                due_date: t.due_date.clone(),
+                priority: Some(t.priority),
+                page_id: t.page_id.clone(),
+                parent_id: t.parent_id.clone(),
+                due_time: t.due_time.clone(),
+                recurrence: t.recurrence.clone(),
+                reminder_at: t.reminder_at.clone(),
+                assignee_id: t.assignee_id.clone(),
+                team_id: t.team_id.clone(),
+                tag_ids: Some(t.tag_ids.clone()),
+                // A restored standalone task keeps who could see it.
+                audience: t.audience.clone(),
+            };
+            self.create(&t.workspace_id, new, t.status == "done")?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn user_id(&self) -> String {
         self.api.user().map(|u| u.id).unwrap_or_default()
     }
 
@@ -282,16 +409,8 @@ impl Core {
         workspace_id: &str,
         task_id: &str,
         op: &TaskOp,
-    ) -> Result<Option<nv_api::Task>, ApiError> {
-        match op {
-            TaskOp::Create { task } => self.api.create_task(workspace_id, task).map(Some),
-            TaskOp::Update { patch } => self.api.update_task(task_id, patch).map(Some),
-            TaskOp::Delete => match self.api.delete_task(task_id) {
-                // Gone already (deleted elsewhere, or a retry after the first one arrived).
-                Err(ApiError::Http { status: 404, .. }) | Ok(()) => Ok(None),
-                Err(e) => Err(e),
-            },
-        }
+    ) -> Result<SentTask, ApiError> {
+        crate::task_model::send_task_op(&self.api, workspace_id, task_id, op)
     }
 
     /// Send queued writes in order, with `order` held. Stops at the first one the server can't
@@ -315,17 +434,13 @@ impl Core {
         let mut left = ops.len() as u32;
         for q in ops {
             match self.send_op(&q.workspace_id, &q.task_id, &q.op) {
-                Ok(Some(t)) => {
-                    let _ = store.put_task(&t);
-                }
-                Ok(None) => {
-                    let _ = store.remove_task(&q.task_id);
+                Ok(sent) => {
+                    self.tasks.model.record_sent(&q.op, &sent);
+                    stored_sent(store, &q.task_id, sent);
                 }
                 Err(e) if refused(&e) => {
                     self.task_failed(&format!("queued change to task {}", q.task_id), &e);
-                    if matches!(q.op, TaskOp::Create { .. }) {
-                        let _ = store.remove_task(&q.task_id);
-                    }
+                    crate::task_model::undo_refused_locally(store, &q.task_id, &q.op);
                 }
                 Err(e) => {
                     return match CoreError::from(e) {
@@ -343,7 +458,7 @@ impl Core {
     /// One write: after the queue, straight to the server, or into the queue when the server
     /// can't be reached (or earlier writes still wait). `page_id` is the task's page, for the
     /// store's locked-page rule.
-    fn task_write(
+    pub(crate) fn task_write(
         &self,
         workspace_id: &str,
         task_id: &str,
@@ -358,7 +473,7 @@ impl Core {
             }
         } else {
             match self.send_op(workspace_id, task_id, &op) {
-                Ok(t) => return Ok(Wrote::Sent(t.map(Box::new))),
+                Ok(t) => return Ok(Wrote::Sent(t)),
                 Err(e) => CoreError::from(e),
             }
         };
@@ -435,7 +550,7 @@ impl Core {
         // A task the store doesn't know can't be queued: send it, or fail.
         if known.is_none() {
             let _one = self.tasks.order.lock().unwrap_or_else(|e| e.into_inner());
-            let t = self.send_op("", task_id, &op)?;
+            let t = sent_task(self.send_op("", task_id, &op)?);
             if let (Some(s), Some(t)) = (&self.store, &t) {
                 let _ = s.put_task(t);
             }
@@ -443,7 +558,7 @@ impl Core {
         }
         match self.task_write(&ws, task_id, page.as_deref(), op)? {
             Wrote::Sent(t) => {
-                let t = t.map(|t| *t);
+                let t = sent_task(t);
                 if let (Some(s), Some(t)) = (&self.store, &t) {
                     let _ = s.put_task(t);
                 }
@@ -474,7 +589,7 @@ impl Core {
             },
         )? {
             Wrote::Sent(t) => {
-                let t = t.map(|t| *t);
+                let t = sent_task(t);
                 if let (Some(s), Some(t)) = (&self.store, &t) {
                     let _ = s.put_task(t);
                 }
@@ -534,9 +649,10 @@ impl Core {
         let result = if removed.is_empty() {
             // Not stored (no store, or a task this device hasn't listed): send it, or fail.
             let _one = self.tasks.order.lock().unwrap_or_else(|e| e.into_inner());
-            self.send_op("", &task_id, &TaskOp::Delete)
-                .map(|_| ())
-                .map_err(CoreError::from)
+            match self.send_op("", &task_id, &TaskOp::Delete) {
+                Ok(_) | Err(ApiError::Http { status: 404, .. }) => Ok(()),
+                Err(e) => Err(CoreError::from(e)),
+            }
         } else {
             self.task_write(&ws, &task_id, page.as_deref(), TaskOp::Delete)
                 .map(|_| ())
@@ -559,49 +675,24 @@ impl Core {
         }
     }
 
-    /// Whether `restore_task` can bring this task back (this Core deleted it, knowing its fields).
+    /// Whether `restore_task` can bring this task back: this Core deleted it (knowing its
+    /// fields), or the server keeps deleted tasks in its Trash (task-model servers).
     pub fn can_restore_task(&self, task_id: String) -> bool {
         self.tasks
             .deleted
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .contains_key(&task_id)
+            || self.task_trash_known()
     }
 
-    /// Bring back a task this Core deleted, with its subtasks, the same ids and fields (done
-    /// ones done again), as the web app's undo does. False when it can't (`can_restore_task`).
+    /// Bring back a deleted task with its subtasks (Undo; Restore in Trash): from the server's
+    /// Trash with its ids, creator, reminders, history and its line back where it was. A delete
+    /// still waiting to be sent is simply cancelled. Servers without task Trash: created again
+    /// with the same ids and fields (done ones done again), when this Core deleted it. False
+    /// when it can't. Queued offline.
     pub fn restore_task(&self, task_id: String) -> Result<bool, CoreError> {
-        let Some(group) = self
-            .tasks
-            .deleted
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(&task_id)
-        else {
-            return Ok(false);
-        };
-        // Parents come before their subtasks in the group.
-        for t in group {
-            let new = nv_api::NewTask {
-                id: Some(t.id.clone()),
-                title: t.title.clone(),
-                description: Some(t.description.clone()),
-                due_date: t.due_date.clone(),
-                priority: Some(t.priority),
-                page_id: t.page_id.clone(),
-                parent_id: t.parent_id.clone(),
-                due_time: t.due_time.clone(),
-                recurrence: t.recurrence.clone(),
-                reminder_at: t.reminder_at.clone(),
-                assignee_id: t.assignee_id.clone(),
-                team_id: t.team_id.clone(),
-                tag_ids: Some(t.tag_ids.clone()),
-                // A restored standalone task keeps who could see it.
-                audience: t.audience.clone(),
-            };
-            self.create(&t.workspace_id, new, t.status == "done")?;
-        }
-        Ok(true)
+        self.restore_task_from_trash(&task_id, true)
     }
 
     /// One task as stored on this device (local, instant), with queued changes applied. None
@@ -785,7 +876,8 @@ impl PageTasks {
                             continue;
                         }
                         Job::Restore { id, title } => {
-                            let r = match core.restore_task(id.clone()) {
+                            // The editor's undo has put the line back already.
+                            let r = match core.restore_task_from_trash(&id, false) {
                                 Ok(true) => Ok(()),
                                 // Not known to the Core (no store): make it again by its title.
                                 Ok(false) => create(id.clone(), title.clone(), false),

@@ -205,7 +205,11 @@ impl Client {
     }
 
     /// Set the notes of a task without a line (PUT /tasks/:id/notes; 409 for a task on a page).
-    pub fn put_task_notes(&self, task_id: &str, notes: &[Value]) -> Result<TaskNotesJson, ApiError> {
+    pub fn put_task_notes(
+        &self,
+        task_id: &str,
+        notes: &[Value],
+    ) -> Result<TaskNotesJson, ApiError> {
         self.call(
             "PUT",
             &format!("/tasks/{}/notes", encode_component(task_id)),
@@ -217,7 +221,11 @@ impl Client {
     /// page. `anchor` is where the line was when the editor has already taken it out (`{box,
     /// path, parentTaskId, node}`). Older servers delete for good and answer without a Trash
     /// entry: `trash_id` is then empty.
-    pub fn trash_task(&self, task_id: &str, anchor: Option<&Value>) -> Result<TaskTrashed, ApiError> {
+    pub fn trash_task(
+        &self,
+        task_id: &str,
+        anchor: Option<&Value>,
+    ) -> Result<TaskTrashed, ApiError> {
         let b = anchor.map(|a| json!({ "anchor": a }));
         let v: Value = self.call(
             "DELETE",

@@ -307,11 +307,7 @@ impl<S: FeedServer> FeedSync<S> {
                     self.store.remove_task(&q.task_id)?;
                     out.sent += 1;
                 }
-                Ok(SentTask::Placed {
-                    tasks,
-                    gone,
-                    remap,
-                }) => {
+                Ok(SentTask::Placed { tasks, gone, remap }) => {
                     apply_placed(&self.store, &tasks, &gone, &remap)?;
                     out.sent += 1;
                 }

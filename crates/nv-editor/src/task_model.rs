@@ -511,7 +511,11 @@ mod tests {
         ed.finish();
         assert_eq!(task_ids(&ed.doc), vec!["q"]);
         assert!(
-            !rec.0.lock().unwrap().iter().any(|c| c.starts_with("delete")),
+            !rec.0
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|c| c.starts_with("delete")),
             "a moved line's task isn't deleted"
         );
     }
@@ -546,7 +550,11 @@ mod html_tests {
         let p = &blocks[0];
         let link = p.content.iter().find(|n| n.is(super::TASK_LINK)).unwrap();
         assert_eq!(link.attr("taskId").as_str(), Some("t1"));
-        assert_eq!(p.text_content().replace(' ', ""), "seeok", "the label isn't text");
+        assert_eq!(
+            p.text_content().replace(' ', ""),
+            "seeok",
+            "the label isn't text"
+        );
         assert!(html_of(&blocks).contains("data-task-id=\"t1\""));
     }
 }

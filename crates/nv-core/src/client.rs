@@ -174,6 +174,12 @@ pub struct Task {
     /// Last, with a default, so code that builds a `Task` by hand keeps compiling.
     #[uniffi(default = None)]
     pub assigned_by: Option<String>,
+    /// The box its line is in on its page (task-model servers; none from older ones).
+    #[uniffi(default = None)]
+    pub box_id: Option<String>,
+    /// It has notes (on its page, or on the task when it has no line).
+    #[uniffi(default = false)]
+    pub has_notes: bool,
 }
 
 pub(crate) fn user(u: nv_api::User) -> User {
@@ -188,6 +194,8 @@ pub(crate) fn user(u: nv_api::User) -> User {
 
 pub(crate) fn task(t: nv_api::Task) -> Task {
     Task {
+        box_id: t.box_id.clone(),
+        has_notes: t.has_notes,
         done: t.status == "done",
         checklist_done: t.checklist.as_ref().map(|c| c.done),
         checklist_total: t.checklist.as_ref().map(|c| c.total),

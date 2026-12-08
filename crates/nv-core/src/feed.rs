@@ -191,17 +191,7 @@ impl FeedServer for ApiFeed {
         task_id: &str,
         op: &TaskOp,
     ) -> Result<SentTask, FeedError> {
-        let t = match op {
-            TaskOp::Create { task } => self.api.create_task(workspace_id, task),
-            TaskOp::Update { patch } => self.api.update_task(task_id, patch),
-            TaskOp::Delete => {
-                return match self.api.delete_task(task_id) {
-                    Ok(()) | Err(ApiError::Http { status: 404, .. }) => Ok(SentTask::Deleted),
-                    Err(e) => Err(feed_error(e)),
-                }
-            }
-        };
-        t.map(|t| SentTask::Task(Box::new(t))).map_err(feed_error)
+        crate::task_model::send_task_op(&self.api, workspace_id, task_id, op).map_err(feed_error)
     }
 
     fn send_tree_op(&self, q: &QueuedTreeOp) -> Result<SentNode, FeedError> {

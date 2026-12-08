@@ -247,6 +247,27 @@ impl Editor {
         parts.join("\n\n")
     }
 
+    /// The selection's blocks as editor JSON (an array; whole top-level blocks, as the HTML
+    /// copy takes them): a task clipboard's `fragment`.
+    pub fn selection_json(&self) -> serde_json::Value {
+        let (from, to) = self.range();
+        serde_json::Value::Array(
+            self.slice_blocks(from, to)
+                .iter()
+                .map(Node::to_json)
+                .collect(),
+        )
+    }
+
+    /// Paste editor JSON blocks (a task clipboard's text around its tasks) at the caret.
+    pub fn paste_json(&mut self, v: &serde_json::Value) -> bool {
+        let blocks: Vec<Node> = v
+            .as_array()
+            .map(|a| a.iter().filter_map(|b| Node::from_json(b).ok()).collect())
+            .unwrap_or_default();
+        !blocks.is_empty() && self.paste_blocks(blocks)
+    }
+
     /// The blocks a range covers (whole blocks; for the HTML copy).
     fn slice_blocks(&self, from: usize, to: usize) -> Vec<Node> {
         let mut out = Vec::new();
