@@ -1,12 +1,15 @@
 // Phones (docs/design/tasks-page.md §6): the Tasks views' top bar. ☰ · the view's name ▾ (built-in views, saved
 // views, "Save this view") · search · ⋯ (Group, Sort, Completed, Reset, Print). Phones have no ribbon.
 import { useNavigate } from 'react-router-dom';
-import { Bookmark, ChevronDown, Menu, MoreHorizontal, Search, Users } from 'lucide-react';
+import { Bookmark, ChevronDown, ClipboardPaste, Menu, MoreHorizontal, Search, Users } from 'lucide-react';
 import { ui, useStore } from '../../store.ts';
 import { Dropdown, MenuItem, MenuLabel, MenuSeparator } from '../../components/ui.tsx';
 import { NotificationBell } from '../../components/sharing/NotificationBell.tsx';
 import { savedViewPath, useSavedViews } from './savedViews.ts';
-import { currentSetup, taskView, useTaskView } from './taskViewState.ts';
+import { currentSetup, subtaskFold, taskView, useSubtaskFold, useTaskView } from './taskViewState.ts';
+import { useCanPaste, useTaskClip } from '../../store/taskClipboard.ts';
+import { topIds } from '../../lib/taskClip.ts';
+import { pasteIntoList } from './taskActions.ts';
 import { BASES, BASE_LABELS, sameSetup } from './viewSetup.ts';
 import { GROUP_OPTIONS, SORT_OPTIONS, saveOpenView, saveViewAs, useCanSaveOver } from './ViewActions.tsx';
 import { openMobileSearch } from './FilterBar.tsx';
@@ -20,6 +23,9 @@ export function TasksTopBar({ wsId }: { wsId: string }) {
   const dirty = !sameSetup(currentSetup(state), state.opened);
   const canEdit = useStore((s) => s.workspaces.find((w) => w.id === s.wsId)?.role !== 'viewer');
   const title = saved?.name ?? BASE_LABELS[state.base];
+  const canPaste = useCanPaste();
+  const clipCount = useTaskClip((s) => (s.clip ? topIds(s.clip).length : 0));
+  const subsAll = useSubtaskFold((s) => s.all);
   return (
     <header className="mobile-top tasks-top">
       <button className="btn-ghost icon-btn touch" onClick={() => ui.setSidebar(true)} aria-label="Open menu">
@@ -76,6 +82,14 @@ export function TasksTopBar({ wsId }: { wsId: string }) {
         </button>
         <Dropdown buttonClass="btn-ghost icon-btn touch" title="View options" placement="bottom-end" trigger={<MoreHorizontal size={20} />}>
           <div className="menu">
+            {canEdit && canPaste && (
+              <>
+                <MenuItem icon={<ClipboardPaste size={15} />} onSelect={pasteIntoList}>
+                  Paste {clipCount === 1 ? 'task' : `${clipCount} tasks`}
+                </MenuItem>
+                <MenuSeparator />
+              </>
+            )}
             <MenuLabel>Group by</MenuLabel>
             {GROUP_OPTIONS.map(([g, l]) => (
               <MenuItem key={g} keepOpen checked={state.group === g} onSelect={() => taskView.setGroup(g)}>
@@ -92,6 +106,9 @@ export function TasksTopBar({ wsId }: { wsId: string }) {
             <MenuSeparator />
             <MenuItem checked={state.showCompleted} onSelect={() => taskView.setShowCompleted(!state.showCompleted)}>
               Completed
+            </MenuItem>
+            <MenuItem checked={subsAll} onSelect={() => subtaskFold.setAll(!subsAll)}>
+              Expand subtasks
             </MenuItem>
             <MenuItem disabled={!dirty} onSelect={taskView.reset}>
               Reset view

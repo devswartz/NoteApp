@@ -1,6 +1,6 @@
 import { memo, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { FileText, AlignLeft, CalendarClock, Check, CornerDownRight, ListChecks, Plus, RotateCcw, SquareCheck } from 'lucide-react';
+import { FileText, AlignLeft, CalendarClock, Check, ChevronDown, ChevronRight, CornerDownRight, ListChecks, Plus, RotateCcw, SquareCheck } from 'lucide-react';
 import { SwipeRow } from './shell/SwipeRow.tsx';
 import { TaskIndicators } from './notifications/TaskIndicators.tsx';
 import { createTask, toast, toggleTask, ui, updateTask, useStore, useTask, useSubtasks, useUnified } from '../store.ts';
@@ -10,7 +10,9 @@ import { addDays, today } from '../../shared/dates.ts';
 import type { PageMeta, Task } from '../../shared/types.ts';
 import { AssigneeChip, DueChip, PriorityChip, TaskCheckbox } from './TaskControls.tsx';
 import { TaskLabels } from './Labels.tsx';
-import type { Group } from '../lib/taskViews.ts';
+import { subtasksUnder, type Group } from '../lib/taskViews.ts';
+import { subtaskFold, useSubtasksOpen } from '../pages/tasks/taskViewState.ts';
+import { useIsCut } from '../store/taskClipboard.ts';
 import { parseQuickAdd } from '../../shared/quickadd.ts';
 import { selection, useSelection } from '../pages/tasks/selection.ts';
 import { RENAME_EVENT } from '../pages/tasks/commands.tsx';
@@ -30,10 +32,13 @@ export const TaskRow = memo(function TaskRow({
   showSource = true,
   draggable,
   selectable,
+  nested,
 }: {
   task: Task;
   showSource?: boolean;
   draggable?: boolean;
+  /** Listed under its parent's row (a subtask): indented, without the "↳ parent" chip. */
+  nested?: boolean;
   /** A selection box left of the tick (the task views). */
   selectable?: boolean;
 }) {
@@ -64,6 +69,8 @@ export const TaskRow = memo(function TaskRow({
   const subs = useSubtasks(task.id);
   const subsDone = subs?.filter((x) => x.status === 'done').length ?? 0;
   const parent = useTask(task.parentId);
+  const subsOpen = useSubtasksOpen(task.id);
+  const cut = useIsCut(task.id);
   const done = task.status === 'done';
   // The R shortcut (pages/tasks/commands.tsx) asks the focused row to rename itself.
   useEffect(() => {
@@ -74,6 +81,7 @@ export const TaskRow = memo(function TaskRow({
     return () => el.removeEventListener(RENAME_EVENT, start);
   }, [canEdit]);
   return (
+    <>
     <SwipeRow
       disabled={!canEdit || editing}
       right={{ label: done ? 'Reopen' : 'Complete', icon: done ? <RotateCcw size={18} /> : <Check size={18} />, tone: 'success', onTrigger: () => toggleTask(task.id) }}
@@ -82,7 +90,7 @@ export const TaskRow = memo(function TaskRow({
       <div
         ref={rowRef}
         data-task-id={task.id}
-        className={`task-row ${done ? 'is-done' : ''} ${lingering ? 'is-lingering' : ''} ${selected ? 'is-selected' : ''}`}
+        className={`task-row ${done ? 'is-done' : ''} ${lingering ? 'is-lingering' : ''} ${selected ? 'is-selected' : ''} ${cut ? 'is-cut' : ''} ${nested ? 'is-subtask-row' : ''}`}
         onMouseDown={(e) => {
           if (e.shiftKey && canEdit) e.preventDefault(); // no text selection on Shift-click
         }}
@@ -172,18 +180,34 @@ export const TaskRow = memo(function TaskRow({
             <DueChip task={task} readOnly={!canEdit} onChange={(dueDate) => void updateTask(task.id, { dueDate })} />
             <PriorityChip task={task} readOnly={!canEdit} onChange={(priority) => void updateTask(task.id, { priority })} />
             <TaskLabels task={task} />
-            {subs && subs.length > 0 && (
-              <span className={`chip ${subsDone === subs.length ? 'chip-active' : ''}`} title={`${subsDone} of ${subs.length} subtasks done`}>
-                <ListChecks size={12} /> {subsDone}/{subs.length}
-              </span>
-            )}
+            {subs && subs.length > 0 && !nested &&
+              (selectable ? (
+                // The task views: the subtasks are listed under the row, folded by default ("▸ 3 subtasks").
+                <button
+                  type="button"
+                  className={`chip chip-btn chip-subtasks ${subsDone === subs.length ? 'chip-active' : ''}`}
+                  aria-expanded={subsOpen}
+                  title={`${subsDone} of ${subs.length} subtasks done · ${subsOpen ? 'hide' : 'show'} them`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    subtaskFold.toggle(task.id);
+                  }}
+                >
+                  {subsOpen ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+                  <ListChecks size={12} /> {subsOpen ? `${subsDone}/${subs.length}` : `${subs.length} subtask${subs.length === 1 ? '' : 's'}`}
+                </button>
+              ) : (
+                <span className={`chip ${subsDone === subs.length ? 'chip-active' : ''}`} title={`${subsDone} of ${subs.length} subtasks done`}>
+                  <ListChecks size={12} /> {subsDone}/{subs.length}
+                </span>
+              ))}
             {task.checklist && task.checklist.total > 0 && (
               // A plain checklist written under the task in its page: only its count shows here, never its items.
               <span className={`chip chip-checklist ${task.checklist.done === task.checklist.total ? 'chip-active' : ''}`} title={`Checklist in the note: ${task.checklist.done} of ${task.checklist.total} ticked`}>
                 <SquareCheck size={12} /> {task.checklist.done}/{task.checklist.total}
               </span>
             )}
-            {parent && (
+            {parent && !nested && (
               <button
                 className="chip chip-btn chip-parent"
                 title={`Subtask of “${parent.title || 'Untitled'}”`}
@@ -216,6 +240,14 @@ export const TaskRow = memo(function TaskRow({
         </div>
       </div>
     </SwipeRow>
+    {subsOpen && !nested && selectable && subs && subs.length > 0 && (
+      <div className="task-subrows" role="group" aria-label={`Subtasks of “${task.title || 'Untitled task'}”`}>
+        {subtasksUnder(subs).map((s) => (
+          <TaskRow key={s.id} task={s} nested selectable={selectable} showSource={false} />
+        ))}
+      </div>
+    )}
+    </>
   );
 });
 

@@ -10,6 +10,16 @@ import {
   BookPlus,
   Bookmark,
   BookmarkPlus,
+  Building2,
+  ClipboardPaste,
+  Copy,
+  FolderInput,
+  Link2,
+  Link2Off,
+  ListIndentDecrease,
+  ListIndentIncrease,
+  ListTree,
+  Scissors,
   CalendarDays,
   CircleCheck,
   CalendarRange,
@@ -49,14 +59,31 @@ import { openNewNotebook } from './NewNotebookDialog.tsx';
 import { useNotesSelection, viewTarget } from './navState.ts';
 import { orderedTeams, teamLabel } from '../../lib/taskViews.ts';
 import { today } from '../../../shared/dates.ts';
-import { currentSetup, meOn, setDensity, taskView, useDensity, useTaskView } from '../../pages/tasks/taskViewState.ts';
+import { currentSetup, meOn, setDensity, subtaskFold, taskView, useDensity, useSubtaskFold, useTaskView } from '../../pages/tasks/taskViewState.ts';
 import { AddFilterMenu, KINDS, activeKinds, type Kind } from '../../pages/tasks/FilterChips.tsx';
 import { GROUP_OPTIONS, SORT_OPTIONS, SavedViewActions, saveOpenView, saveViewAs, useCanSaveOver, useIsWsAdmin } from '../../pages/tasks/ViewActions.tsx';
 import { savedViewPath, useSavedViews, type SavedView } from '../../pages/tasks/savedViews.ts';
 import { BASE_LABELS, lockedMe, sameSetup } from '../../pages/tasks/viewSetup.ts';
 import { viewFilterCount } from '../../pages/tasks/ListViews.tsx';
 import { actionTargets, useSelection } from '../../pages/tasks/selection.ts';
-import { commonTags, completeTasks, deleteTasks, setTags } from '../../pages/tasks/taskActions.ts';
+import {
+  anyPlaced,
+  anySubtask,
+  commonTags,
+  completeTasks,
+  copyLinks,
+  copySelected,
+  cutSelected,
+  deleteTasks,
+  detachSelected,
+  makeSubtaskOf,
+  moveSelectedToPage,
+  moveSelectedToWorkspace,
+  pasteIntoList,
+  promoteSelected,
+  setTags,
+} from '../../pages/tasks/taskActions.ts';
+import { useCanPaste } from '../../store/taskClipboard.ts';
 import { bulkUpdate, lookupTask, useTasks } from '../../store/tasks.ts';
 import { useUnified } from '../../store/unified.ts';
 import { AssigneeMenu, DueMenu, PriorityMenu } from '../TaskControls.tsx';
@@ -87,9 +114,8 @@ const VIEWER = 'Viewers can’t add to this workspace';
 const end = <span className="tb-spacer" />;
 
 // ───────────── Tasks ─────────────
-// docs/design/tasks-page.md §2: the panel is for going places, the ribbon is for doing things. New · Task (acts on the
-// selection, or the focused row) · View · Filter · Views. The Clipboard and Place groups come with task-model phases
-// 2 and 3 (they aren't shown until their actions exist).
+// docs/design/tasks-page.md §2: the panel is for going places, the ribbon is for doing things. New · Clipboard · Task ·
+// Place (these act on the selection, or the focused row) · View · Filter · Views. Viewers get Copy and Copy link only.
 
 const PICK_FIRST = 'Select tasks first (click the box left of a task)';
 
@@ -116,11 +142,31 @@ function TasksRibbon({ wsId }: { wsId: string }) {
   const tags = commonTags(targets);
   const openView = (v: SavedView) => navigate(savedViewPath(wsId, v));
   const label = BASE_LABELS[base];
+  const canPaste = useCanPaste();
+  const subsAll = useSubtaskFold((s) => s.all);
+  const allWs = useStore((s) => s.workspaces);
+  const editableWs = allWs.filter((w) => w.role !== 'viewer');
 
   return (
-    <RibbonFrame strip="New · Task · View · Filter · Views" section>
+    <RibbonFrame strip="New · Clipboard · Task · Place · View · Filter · Views" section>
       <Group label="New">
         <RibbonButton label="New task" text="New task" title="New task (Q)" icon={<Plus />} disabled={!canEdit && VIEWER} onClick={() => ui.openQuickAdd({})} />
+      </Group>
+      <Sep />
+      <Group label="Clipboard">
+        {canEdit && (
+          <RibbonButton
+            label="Paste"
+            text="Paste"
+            icon={<ClipboardPaste />}
+            disabled={!canPaste && 'Cut or copy tasks first'}
+            title="Paste (Ctrl+V): a cut task is taken off its page, a copy is a new task"
+            onClick={pasteIntoList}
+          />
+        )}
+        {canEdit && <RibbonButton label="Cut" text="Cut" icon={<Scissors />} disabled={noTargets} title="Cut (Ctrl+X): paste to move" onClick={() => cutSelected(targets)} />}
+        <RibbonButton label="Copy" text="Copy" icon={<Copy />} disabled={noTargets} title="Copy (Ctrl+C): paste makes a copy" onClick={() => copySelected(targets)} />
+        <RibbonButton label="Copy link" text="Copy link" icon={<Link2 />} disabled={noTargets} title="Copy link (Ctrl+Shift+C): paste into a note as a link" onClick={() => copyLinks(targets)} />
       </Group>
       {canEdit && (
         <>
@@ -146,7 +192,38 @@ function TasksRibbon({ wsId }: { wsId: string }) {
             <RibbonMenu label="Tags" text="Tags" compact icon={<Tag />} disabled={noTargets} bare>
               <TagMenu value={tags} onChange={(next) => setTags(targets, tags, next)} />
             </RibbonMenu>
-            <RibbonButton label="Delete" text="Delete" icon={<Trash2 />} disabled={noTargets} title="Move to Trash" onClick={() => deleteTasks(targets)} />
+            <RibbonButton label="Delete" text="Delete" icon={<Trash2 />} disabled={noTargets} title="Move to Trash (Delete)" onClick={() => deleteTasks(targets)} />
+          </Group>
+          <Sep />
+          <Group label="Place">
+            <RibbonButton label="Move to page" text="Move to page…" icon={<FolderInput />} disabled={noTargets} title="Move to page… (M)" onClick={() => moveSelectedToPage(targets)} />
+            <RibbonButton
+              label="Detach"
+              text="Detach"
+              icon={<Link2Off />}
+              disabled={noTargets || (!anyPlaced(targets) && 'Only tasks on a page can be taken off it')}
+              title="Break free from the page: the task keeps its notes"
+              onClick={() => detachSelected(targets)}
+            />
+            {editableWs.length > 1 && (
+              <RibbonMenu label="Workspace" text="Workspace" compact icon={<Building2 />} disabled={noTargets}>
+                <MenuLabel>Move to workspace</MenuLabel>
+                {editableWs.map((w) => (
+                  <MenuItem key={w.id} checked={targets.length > 0 && targets.every((id) => lookupTask(id)?.workspaceId === w.id)} onSelect={() => moveSelectedToWorkspace(targets, w.id)}>
+                    {w.name}
+                  </MenuItem>
+                ))}
+              </RibbonMenu>
+            )}
+            <RibbonButton label="Make subtask of" text="Make subtask of…" icon={<ListIndentIncrease />} disabled={noTargets} title="Make subtask of… (Tab: of the task above)" onClick={() => makeSubtaskOf(targets)} />
+            <RibbonButton
+              label="Promote"
+              text="Promote"
+              icon={<ListIndentDecrease />}
+              disabled={noTargets || (!anySubtask(targets) && 'Only subtasks can be promoted')}
+              title="Promote to a task of its own (Shift+Tab)"
+              onClick={() => promoteSelected(targets)}
+            />
           </Group>
         </>
       )}
@@ -173,6 +250,14 @@ function TasksRibbon({ wsId }: { wsId: string }) {
           active={showCompleted}
           title={showCompleted ? 'Hide completed tasks' : 'Show completed tasks at the bottom of the list'}
           onClick={() => taskView.setShowCompleted(!showCompleted)}
+        />
+        <RibbonButton
+          label="Expand subtasks"
+          text="Subtasks"
+          icon={<ListTree />}
+          active={subsAll}
+          title={subsAll ? 'Fold every task’s subtasks' : 'List every task’s subtasks under it'}
+          onClick={() => subtaskFold.setAll(!subsAll)}
         />
         <RibbonButton
           label="Compact"

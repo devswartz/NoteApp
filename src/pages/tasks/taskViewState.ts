@@ -107,3 +107,24 @@ export function setDensity(density: Density) {
     /* not remembered */
   }
 }
+
+/**
+ * Subtasks listed under their parent row (task-model §2): collapsed by default ("▸ 3 subtasks"); a parent's toggle
+ * opens its own, View ▸ Subtasks opens them all. For this session only.
+ */
+export const useSubtaskFold = create<{ flipped: Set<string>; all: boolean }>(() => ({ flipped: new Set(), all: false }));
+/** Is this parent's list of subtasks open? (a hook) */
+export const useSubtasksOpen = (id: string) => useSubtaskFold((s) => s.all !== s.flipped.has(id));
+export const subtaskFold = {
+  toggle(id: string) {
+    useSubtaskFold.setState((s) => {
+      const flipped = new Set(s.flipped);
+      if (flipped.has(id)) flipped.delete(id);
+      else flipped.add(id);
+      return { flipped };
+    });
+  },
+  setAll(all: boolean) {
+    useSubtaskFold.setState({ all, flipped: new Set() });
+  },
+};

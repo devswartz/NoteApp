@@ -384,6 +384,25 @@ export function productivity(all: Task[], me: string, now = new Date()): Product
   return { doneToday: perDay.get(t) ?? 0, left, streak, week };
 }
 
+/**
+ * Which of a view's tasks get a row of their own (docs/design/task-model.md §2, tasks-page.md §4):
+ *   - a task that isn't a subtask: yes;
+ *   - a subtask WITH a due date: yes, in its date group with "↳ Parent" (and it is listed under its parent too);
+ *   - a subtask WITHOUT a due date: only under its parent when the parent is in the list; when the parent isn't (a
+ *     filter matches the subtask and not its parent, or the parent is done), it gets its own row with ↳.
+ * Each task is one row at most, so group counts count each task once (the list under a parent isn't counted).
+ */
+export function ownRows(list: Task[]): Task[] {
+  const shown = new Set(list.map((t) => t.id));
+  return list.filter((t) => !t.parentId || !!t.dueDate || !shown.has(t.parentId));
+}
+
+/** A parent's subtasks as listed under it: open ones first (dated by date, then undated by age), then done ones. */
+export function subtasksUnder(subs: Task[]): Task[] {
+  const rank = (t: Task) => (t.status === 'done' ? 2 : t.dueDate ? 0 : 1);
+  return [...subs].sort((a, b) => rank(a) - rank(b) || (a.dueDate ?? '').localeCompare(b.dueDate ?? '') || a.createdAt.localeCompare(b.createdAt));
+}
+
 const subtaskCache = new WeakMap<Record<string, Task>, Map<string, Task[]>>();
 
 /** parentId → its subtasks (oldest first), cached per tasks map. */
