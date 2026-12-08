@@ -47,7 +47,12 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 |---|---|---|---|---|---|---|---|
 | Rail: Notes, Tasks, Calendar | ● ✓ | — | ● ✓ | ● ✓ | — | ● | `Rail.tsx`; phones use the tab bar |
 | Bottom tab bar (Notes, Today, +, My Tasks, Search) | — | ● ✓ | — | — | ● ✓ | ◐ | `MobileChrome.tsx`; web on narrow screens |
-| Workspace switcher (top of sidebar) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | |
+| Workspace switcher (top of sidebar) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | Apple (unified workspaces, 2026-12-07): removed; notebook list grouped by workspace and Settings → Workspaces replace it |
+| Unified workspaces: notebook list grouped by workspace (one tree from `sync_all`), "New notebook" per workspace, only-me lock | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | `docs/design/unified-workspaces.md`; Apple: `rewrite/unified-workspaces-apple`, CI build only |
+| Unified workspaces: Settings → Workspaces (list, default, People, Teams, Tags, Notebooks for admins, General, Activity, Trash) | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | Apple: `SettingsWorkspaces.swift` |
+| Unified workspaces: notebook Share dialog (person / Team / Everyone, View / Edit / Manage), opens after notebook create | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | Apple: `NotebookShareCard`, core grants calls |
+| Unified workspaces: one task list with workspace chips; search with workspace chips | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | Apple: `WorkspaceChips` |
+| Unified workspaces: standalone task audience (me + assignee default, Team, Everyone) on create and in the task sheet | ● ✓ | ● ✓ | ● ✓ | ● | ● | ● | Apple: quick add chips, task sheet "Who sees it" |
 | Create workspace | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `POST /workspaces` |
 | Notes panel: notebook picker, section tree, pages list | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `NotesPanel.tsx`; separate sections/pages panels from 1200 pt wide |
 | Section ribbons / colour tabs | ● ✓ | ◐ ✓ | ● ✓ | ● ✓ | ◐ ✓ | ● | `SectionRibbons.tsx` *(verify phone form)*; iPhone (left18, checked): the web phone has no section ribbon (AppShell renders AppRibbon only when not mobile), only the colour tab on section rows and the section header, which the iPhone draws (PhoneShell, 4 x 22 pt bar) |
