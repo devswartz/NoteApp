@@ -18,6 +18,8 @@ import { useFilterWords } from './tasks/FilterChips.tsx';
 import { saveOpenView, saveViewAs, useCanSaveOver } from './tasks/ViewActions.tsx';
 import { useUnified } from '../store/unified.ts';
 import { useIsMobile } from '../components/ui.tsx';
+import { ui } from '../store.ts';
+import { useListClipboard } from './tasks/clipboard.ts';
 
 /** Set by the old /tasks/completed link: All tasks opens with Status Completed. */
 let openCompleted = false;
@@ -26,11 +28,17 @@ export function TasksView() {
   const { view: viewParam, wsId } = useParams() as { view: string; wsId: string };
   const view = viewParam as ViewId;
   useTaskListCommands();
+  useListClipboard();
   useEffect(loadDensity, []);
   // Before the views' own effects: another workspace starts fresh.
   useLayoutEffect(() => taskView.forWorkspace(wsId), [wsId]);
   const [params] = useSearchParams();
   const savedParam = params.get('view');
+  // ?task=<id> (a copied task link, a notification): open that task's details.
+  const taskParam = params.get('task');
+  useEffect(() => {
+    if (taskParam) ui.openTask(taskParam);
+  }, [taskParam]);
   const base = baseOfView(view);
   const views = useSavedViews(wsId);
   const target = savedParam ? views.find((v) => v.id === savedParam) : undefined;

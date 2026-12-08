@@ -18,8 +18,8 @@
 # with it (job microsoft-store -> microsoft-store.yml), only for STORE releases: release.yml passes store=true and
 # store_commit=true, and the submission is committed (sent to certification) and followed to PreProcessing. Ordinary releases
 # build no Store package. A manual run with store=true and store_commit=false only prepares the draft (prepare-only).
-# A hand-pushed tag (the fallback in docs/RELEASING.md) prepares the draft without committing it.
-# (docs/store/windows-store-updates.md)
+# A hand-pushed tag (the fallback in docs/RELEASING.md) prepares the draft without committing it; a draft is submitted later
+# with microsoft-store.yml's commit action, never with Submit in Partner Center (docs/store/windows-store-updates.md).
 #
 # Dry run (builds, signs and writes latest.json as workflow artifacts, uploads nothing to any release):
 #   gh workflow run desktop.yml --ref <branch> -f native_only=true -f version=1.99.999

@@ -20,7 +20,8 @@ test.describe('bulk task actions', () => {
     await expect(taskRow(page, 'Bulk B')).toHaveClass(/\bis-selected\b/);
     await expect(taskRow(page, 'Bulk D')).not.toHaveClass(/\bis-selected\b/);
 
-    await bar.getByRole('button', { name: 'Set priority', exact: true }).click();
+    // Priority is under the bar's ⋯ (tasks-page.md §5).
+    await bar.getByRole('button', { name: 'More actions' }).click();
     await page.getByRole('menuitem', { name: 'Priority 1' }).click();
     await eventually(
       () => listTasks(request, user),

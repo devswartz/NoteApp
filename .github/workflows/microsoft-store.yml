@@ -6,7 +6,9 @@ name: Microsoft Store
 #   list-flights  read-only: package flights with their submissions.
 #   prepare-draft new submission cloned from the last published one (or, with reuse_pending, the pending draft updated):
 #                 the Store MSIX packages (x64 + arm64), the old packages removed (remove_old_packages), "What's new" from
-#                 the CHANGELOG section of notes_version. NOT submitted unless commit=true: Devon presses Submit in Partner Center.
+#                 the CHANGELOG section of notes_version. NOT submitted unless commit=true.
+#   commit        commits the pending draft as prepared (no new upload) = submits it for certification. Run it after Devon
+#                 approves. Do NOT press Submit in Partner Center: the uploaded packages are only processed by the API commit.
 #
 # Releases: desktop.yml calls this (workflow_call) after its windows-store job built the Store MSIX of the release
 # (version X.Y.Z -> X.Y.Z.0). Only STORE releases build it, and they pass commit=true: the submission is committed and
@@ -16,15 +18,16 @@ name: Microsoft Store
 # By hand, with the packages of a windows.yml store_package run or a desktop.yml run:
 #   gh workflow run microsoft-store.yml -f action=status
 #   gh workflow run microsoft-store.yml -f action=prepare-draft -f run_id=<run> -f notes_version=v1.5.30 -f reuse_pending=true
+#   gh workflow run microsoft-store.yml -f action=commit        (after Devon approves the draft)
 #
 # Secrets: MS_STORE_TENANT_ID, MS_STORE_CLIENT_ID, MS_STORE_CLIENT_SECRET, MS_STORE_APP_ID. Never printed (masked).
 on:
   workflow_dispatch:
     inputs:
       action:
-        description: status and list-flights are read-only; prepare-draft makes a submission (not submitted unless commit)
+        description: status and list-flights are read-only; prepare-draft makes a submission (not submitted unless commit); commit submits the pending draft
         type: choice
-        options: [status, list-flights, prepare-draft]
+        options: [status, list-flights, prepare-draft, commit]
         default: status
       run_id:
         description: 'prepare-draft: id of a successful windows.yml (store_package) or desktop.yml run whose artifacts hold the Store MSIX'
@@ -36,7 +39,7 @@ on:
         description: 'prepare-draft: set "What''s new" from this CHANGELOG.md version (e.g. v1.5.30; empty = leave it as it is)'
         default: ''
       flight_id:
-        description: 'prepare-draft: package flight id for a flight draft (empty = app submission)'
+        description: 'prepare-draft / commit: package flight id for a flight draft (empty = app submission)'
         default: ''
       remove_old_packages:
         description: 'prepare-draft: mark the packages already in the submission PendingDelete (replace them)'
@@ -47,7 +50,7 @@ on:
         type: boolean
         default: false
       commit:
-        description: 'prepare-draft: ALSO submit for certification (default: leave it for Submit in Partner Center)'
+        description: 'prepare-draft: ALSO submit for certification (default: leave the draft for review, then the commit action)'
         type: boolean
         default: false
   workflow_call:

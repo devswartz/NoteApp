@@ -58,6 +58,19 @@ function store(t: Task, home: Home) {
   if (u.tasks[t.id] || (home !== 'foreign' && u.tasksLoaded && inTaskFilter(t))) useUnified.setState((s) => ({ tasks: { ...s.tasks, [t.id]: t } }));
   if (home === 'foreign' || foreign?.get(t.id)) foreign?.put(t);
 }
+/**
+ * Tasks as the server returned them from a move, detach, duplicate or batch (task-model phase 3): into whichever lists
+ * hold them, or this workspace's / the cross-workspace list for new ones. Live events bring the same a moment later.
+ */
+export function absorbTasks(list: Task[]) {
+  for (const t of list) {
+    if (writes.isDeleted(t.id)) continue;
+    const { t: had, home } = lookup(t.id);
+    if (had && had.updatedAt > t.updatedAt) continue;
+    store(withUnsaved(t), had ? home : t.workspaceId === st().wsId ? 'own' : 'unified');
+  }
+}
+
 /** Drop a task from every list on this device. */
 function unstore(id: string) {
   if (st().tasks[id] || st().taskDetailId === id) removeTaskLocal(id);
@@ -419,6 +432,38 @@ export function restoreDeletedFromPage(id: string): boolean {
 /** Whether this task came back with its line by undo (so a redo that removes the line again deletes it again). */
 export const wasRestoredFromPage = (id: string) => restoredFromPage.has(id);
 
+/**
+ * Delete many tasks in ONE request (POST /tasks/batch, action delete): one Trash entry per workspace and one Undo that
+ * restores those entries (docs/design/task-model.md §5-§6). The bulk bars in notes and on the Tasks page use it.
+ */
 export async function bulkDelete(ids: string[]) {
-  await deleteTasksWithUndo(ids);
+  const live = ids.filter((id) => lookup(id).t);
+  if (!live.length) return;
+  if (live.length === 1) return deleteTasksWithUndo(live);
+  const all = allKnown();
+  const gone = new Map<string, { t: Task; home: Home }>();
+  for (const id of live) {
+    const { t, home } = lookup(id);
+    if (t) gone.set(id, { t, home });
+    for (const c of Object.values(all)) if (c.parentId === id) gone.set(c.id, { t: c, home });
+  }
+  for (const id of gone.keys()) {
+    writes.markDeleted(id);
+    unstore(id);
+  }
+  try {
+    const r = await post<{ trash?: { trashId: string; ids: string[] }[] }>('/tasks/batch', { action: 'delete', ids: live });
+    const entries = r.trash ?? [];
+    for (const e of entries) trashedWith.set(e.trashId, e.ids.filter((x) => x !== e.trashId));
+    const n = live.length;
+    toast(`${n} tasks moved to Trash`, {
+      action: { label: 'Undo', run: () => void Promise.all(entries.map((e) => restoreTrashedTask(e.trashId, { quiet: true }))) },
+    });
+  } catch (e) {
+    for (const [id, { t, home }] of gone) {
+      writes.undelete(id);
+      store(t, home);
+    }
+    errorToast(e);
+  }
 }

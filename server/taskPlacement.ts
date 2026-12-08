@@ -63,6 +63,11 @@ export interface PlaceTo {
   afterTaskId?: string;
   /** Into this task's notes: the tasks become its subtasks. */
   parentTaskId?: string;
+  /**
+   * Off any page, as tasks of their own in this workspace (phase 3: pasting into the Tasks view, "Promote" of a subtask
+   * without a line, the Workspace menu). Across workspaces it is a move like any other.
+   */
+  workspaceId?: string;
 }
 
 export function parseIds(v: unknown): string[] {
@@ -79,13 +84,14 @@ export function parseTo(v: unknown): PlaceTo {
     if (typeof o[k] !== 'string' || !o[k] || (o[k] as string).length > 100) throw new HttpError(400, `Invalid ${k}`);
     return o[k] as string;
   };
-  const to: PlaceTo = { pageId: str('pageId'), boxId: str('boxId'), afterTaskId: str('afterTaskId'), parentTaskId: str('parentTaskId') };
+  const to: PlaceTo = { pageId: str('pageId'), boxId: str('boxId'), afterTaskId: str('afterTaskId'), parentTaskId: str('parentTaskId'), workspaceId: str('workspaceId') };
   if (o.index !== undefined && o.index !== null) {
     if (!Number.isInteger(o.index) || (o.index as number) < 0 || (o.index as number) > 1_000_000) throw new HttpError(400, 'Invalid index');
     to.index = o.index as number;
   }
-  if (!!to.pageId === !!to.parentTaskId) throw new HttpError(400, 'Give either pageId or parentTaskId');
-  if (to.parentTaskId && to.boxId) throw new HttpError(400, 'boxId is for a page');
+  if ([to.pageId, to.parentTaskId, to.workspaceId].filter(Boolean).length !== 1) throw new HttpError(400, 'Give one of pageId, parentTaskId or workspaceId');
+  if (!to.pageId && to.boxId) throw new HttpError(400, 'boxId is for a page');
+  if (to.workspaceId && (to.index !== undefined || to.afterTaskId)) throw new HttpError(400, 'A task off any page has no position');
   return to;
 }
 
@@ -256,6 +262,10 @@ function mustEditPage(pageId: string, userId: string) {
 }
 
 function resolveDest(userId: string, to: PlaceTo, docs: Docs): Dest {
+  if (to.workspaceId) {
+    if (!atLeast(roleIn(to.workspaceId, userId), 'member')) throw new HttpError(403, 'Only workspace members can move tasks there');
+    return { kind: 'none', workspaceId: to.workspaceId, audience: 'workspace', teamId: null };
+  }
   if (to.parentTaskId) {
     const parent = getTask(to.parentTaskId);
     if (!parent || !taskVisible(parent.id, userId)) throw new HttpError(404, 'Parent task not found');
@@ -509,6 +519,15 @@ export function moveTasks(userId: string, ids: string[], to: PlaceTo): MoveResul
             audience = dest.parent.audience ?? 'workspace';
             if (audience === 'team') teamId = dest.parent.teamId;
           }
+        } else {
+          // Off any page: as a detach, never seen by more people than before (a team only within its workspace).
+          const parent = task.parentId ? getTask(task.parentId) : null;
+          audience = task.pageId ? detachAudience(task.pageId) : (parent?.audience ?? task.audience ?? 'workspace');
+          if (audience === 'team') {
+            const team = parent && !task.pageId ? parent.teamId : task.teamId;
+            if (team && task.workspaceId === dest.workspaceId) teamId = team;
+            else audience = 'private';
+          }
         }
         const upd = db.prepare(
           `UPDATE tasks SET page_id = @pageId, box_id = @box, audience = @audience, private_owner_only = @priv,
@@ -516,9 +535,10 @@ export function moveTasks(userId: string, ids: string[], to: PlaceTo): MoveResul
         );
         for (const id of rows)
           upd.run({ id, pageId, box, audience, priv: audience === 'workspace' ? 0 : 1, setTeam: teamId !== undefined ? 1 : 0, teamId: teamId ?? null, ts });
-        // Its notes travel in its line (onto the page, or into the parent's notes), so none stay on the row.
-        db.prepare('UPDATE tasks SET parent_id = ?, notes = NULL WHERE id = ?').run(parentId, task.id);
+        // Its notes travel in its line (onto the page, or into the parent's notes), so none stay on the row; off any
+        // page, they go onto the row (as a detach).
         const own = line.node.content ?? [];
+        db.prepare('UPDATE tasks SET parent_id = ?, notes = ? WHERE id = ?').run(parentId, dest.kind === 'none' ? notesValue(own) : null, task.id);
         const c = checklistCols(own);
         db.prepare('UPDATE tasks SET checklist_done = ?, checklist_total = ? WHERE id = ?').run(c.done, c.total, task.id);
       }
