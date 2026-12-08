@@ -112,10 +112,24 @@ revoke step was removed from `apple-release.yml` altogether, and Apple test runs
 `apple-release.yml` now checks before the archive that the allow-listed certificate is still in the account and **stops**
 otherwise, so a release never mints a certificate.
 
+### Cause: main's mobile.yml revoked them by name
+
+`main`'s `mobile.yml` job `ios` still ran the **old** `scripts/ios-revoke-ci-certs.mjs` (revoke every "Created via API"
+development certificate, no allow-list, "keeping 0") before and after each Capacitor TestFlight upload, and `release.yml`
+dispatched it with `testflight=true` on every release. This was the open item in `docs/audit/certificate-creation.md` ("main:
+mobile.yml (2 steps) … would revoke the reusable certificate"). Evidence from the run logs:
+
+- Run 47851351739 (v1.5.16, 2026-12-07 15:13Z): "5 development certificate(s) in the account; 5 "Created via API"; keeping 0",
+  revoking 58XN6473L5, **68KYHBPJTB**, **LV7AD7JG99**, LW98B7Q8A4 and **N7HU9J9R49**.
+- Every release since (v1.5.17 … v1.5.35, 2026-12-07/08) revoked each certificate that existed at that moment the same way
+  (e.g. v1.5.35, run 48068836339: UQ2F4K6CZ7, TFGVC2F4N9). The test run's 1BCA7BFE… (made ~13:30Z on 2026-12-08) was gone by
+  the next such run (v1.5.36, run 48071453105).
+
+This change removes both steps (the `ios` job no longer signs, uploads or revokes), so `main` has no revoke step left.
+
 ### What Devon must do before the next release with Apple
 
-1. Wait for the investigation into the disappearing development certificates (on 2026-12-05 it was Casa's `cert-cleanup.mjs`;
-   see `docs/audit/certificate-creation.md`).
+1. Merge this change first (it removes the cause, below), and don't release from `main` before that.
 2. Make the one replacement development certificate with `apple-dev-cert.yml` exactly as in `docs/audit/certificate-creation.md`
    ("One-time setup" and "Replacement certificate"): remove the stale `APPLE_DEV_CERTIFICATE`, `APPLE_DEV_CERTIFICATE_PASSWORD`
    secrets and the `APPLE_DEV_CERTIFICATE_SERIAL` variable first (the workflow's guard refuses otherwise), run it, set the two
