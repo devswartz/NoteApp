@@ -75,3 +75,4 @@ Unified workspaces (phase 5): no workspace switcher, notebooks grouped by worksp
 Prototype build 2026-12-08 (train 1): rewrite/native with unified workspaces on Apple and Android, plus task fold arrow, Tab sets parent, Make Link and Enter on a parent makes a task; TestFlight 1.99.x.
 
 Prototype build 2026-12-08 (train 2): ink mode clean page with the pen tools in the ribbon and zoom reset on exit, links bubble on tap, a tap right of a line puts the caret at the line end; TestFlight 1.99.x.
+
