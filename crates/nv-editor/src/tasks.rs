@@ -413,7 +413,8 @@ impl Editor {
             }
             "Backspace" => {
                 if title.is_empty() {
-                    return self.make_plain_line(p);
+                    // Nested: one level out (never deleted); at the top level a plain line.
+                    return self.title_backspace_at_start();
                 }
                 let mut t = title;
                 t.pop();
@@ -432,40 +433,134 @@ impl Editor {
         }
     }
 
-    /// Tab on a task line (its title, or the line selected): into the notes of the task line just
-    /// above, as a subtask. Shift+Tab: out of its parent's notes, just after the parent. The
-    /// parent's id goes to the task store at the next `sync_tasks`. False when there is no task
-    /// above (or no parent). A selected line stays selected.
+    /// Tab on a task line (its title, the line selected, or the caret at its start): one level in,
+    /// under the line just above. Under a task line it goes into that task's notes, as a subtask;
+    /// under a list it goes under the list's last item. Shift+Tab: one level out: out of its parent
+    /// task's notes (just after the parent), or out of a bullet's item (just after the item,
+    /// splitting the list there; the lines that were under it in the item come along as its
+    /// notes). The parent's id goes to the task store at the next `sync_tasks`. False when there
+    /// is nothing to go under or out of. A selected line stays selected; a caret at its start
+    /// stays there. (taskChildren.ts `indentTask` / `outdentTask`.)
     pub fn nest_task_line(&mut self, p: usize, indent: bool) -> bool {
         let Some(id) = crate::editor::node_after(&self.doc, p)
             .and_then(|n| n.attr("taskId").as_str().map(str::to_string))
         else {
             return false;
         };
+        let caret_at_start = self.focus == Focus::Doc && self.sel == Selection::caret(p);
         let r = self.resolve(p);
         let parent = r.path.clone();
         let i = r.index;
         if indent {
-            if i == 0 || !self.doc.at(&parent).content[i - 1].is(TASK) {
+            if i == 0 {
                 return false;
             }
-            let kids = &mut self.doc.at_mut(&parent).content;
-            let me = kids.remove(i);
-            kids[i - 1].content.push(me);
+            let prev = &self.doc.at(&parent).content[i - 1];
+            if prev.is(TASK) {
+                let kids = &mut self.doc.at_mut(&parent).content;
+                let me = kids.remove(i);
+                kids[i - 1].content.push(me);
+            } else if prev.is_list() && prev.content.last().is_some_and(Node::is_list_item) {
+                let kids = &mut self.doc.at_mut(&parent).content;
+                let me = kids.remove(i);
+                let list = &mut kids[i - 1];
+                list.content.last_mut().unwrap().content.push(me);
+            } else {
+                return false;
+            }
         } else {
-            if r.depth() == 0 || !self.doc.at(&parent).is(TASK) {
+            let holder = self.doc.at(&parent);
+            if r.depth() > 0 && holder.is(TASK) {
+                let mut path = parent.clone();
+                path.push(i);
+                self.move_child_out(&path, 0);
+            } else if holder.is_list_item() && parent.len() >= 2 {
+                self.lift_task_out_of_item(&parent, i);
+            } else {
                 return false;
             }
-            let mut path = parent.clone();
-            path.push(i);
-            self.move_child_out(&path, 0);
         }
         if matches!(self.sel, Selection::Node { .. }) {
             if let Some(np) = task_pos(&self.doc, &id) {
                 self.sel = Selection::Node { pos: np };
             }
+        } else if caret_at_start {
+            if let Some(np) = task_pos(&self.doc, &id) {
+                self.sel = Selection::caret(np);
+            }
         }
         true
+    }
+
+    /// The task line at index `i` of the list item at `item`: out of the item, just after it in
+    /// the item's list's parent, the list split around it (`outdentTask`).
+    fn lift_task_out_of_item(&mut self, item: &[usize], i: usize) {
+        let list_path = &item[..item.len() - 1];
+        let k = item[item.len() - 1];
+        let outer = &list_path[..list_path.len() - 1];
+        let li = list_path[list_path.len() - 1];
+        let it = self.doc.at_mut(item);
+        let tail: Vec<Node> = it.content.drain(i + 1..).collect();
+        let mut task = it.content.remove(i);
+        task.content.extend(tail);
+        let list = self.doc.at_mut(list_path);
+        let after: Vec<Node> = list.content.drain(k + 1..).collect();
+        let mut out = vec![task];
+        if !after.is_empty() {
+            let mut rest = list.copy(after);
+            if list.is("orderedList") {
+                rest = rest
+                    .with_attr("start", json!(1))
+                    .with_attr("continued", json!(true));
+            }
+            out.push(rest);
+        }
+        let kids = &mut self.doc.at_mut(outer).content;
+        for (n, node) in out.into_iter().enumerate() {
+            kids.insert(li + 1 + n, node);
+        }
+    }
+
+    /// Whether a task line sits inside another line (a task's notes, a bullet's item): Shift+Tab
+    /// and Backspace at its start take it one level out.
+    pub fn task_line_nested(&self, p: usize) -> bool {
+        let r = self.resolve(p);
+        r.depth() > 0 && {
+            let holder = self.doc.at(&r.path);
+            holder.is(TASK) || (holder.is_list_item() && r.path.len() >= 2)
+        }
+    }
+
+    /// Backspace with the caret at the start of a task line's title (right after its circle): a
+    /// nested task goes one level out (never deleted); at the top level an empty title becomes a
+    /// plain line, as before, and a named task stays as it is. The caret stays in the title.
+    pub fn title_backspace_at_start(&mut self) -> bool {
+        let Focus::TaskTitle(id) = self.focus.clone() else {
+            return false;
+        };
+        let Some(p) = task_pos(&self.doc, &id) else {
+            return false;
+        };
+        if self.task_line_nested(p) {
+            return self.nest_task_line(p, false);
+        }
+        if self.tasks.title(&id).unwrap_or_default().is_empty() {
+            return self.make_plain_line(p);
+        }
+        false
+    }
+
+    /// The task line the caret is at the start of (Focus::Doc, caret right before a task's
+    /// node: an object line's start in the view), as its position.
+    pub fn caret_at_task_start(&self) -> Option<usize> {
+        if self.focus != Focus::Doc {
+            return None;
+        }
+        let Selection::Text { anchor, head } = self.sel else {
+            return None;
+        };
+        (anchor == head && crate::editor::node_after(&self.doc, head).is_some_and(|n| n.is(TASK)))
+            .then_some(head)
     }
 
     /// Tab / Shift+Tab with a task line selected as a node (`nest_task_line`).
@@ -657,5 +752,70 @@ mod tests {
             "folded: a sibling after the subtree"
         );
         assert_eq!(task_parents(&ed.doc)["new"], None);
+    }
+
+    fn shape(ed: &Editor) -> String {
+        crate::notation::serialize(&ed.doc, None, &|_, v| v.clone())
+            .replace('\n', "")
+            .trim_end_matches("<paragraph></paragraph>")
+            .to_string()
+    }
+
+    #[test]
+    fn tab_in_a_title_goes_under_a_list_above_and_shift_tab_splits_it_back_out() {
+        let src = "<bulletList><listItem><paragraph>x</paragraph></listItem><listItem><paragraph>y</paragraph></listItem></bulletList><taskRef taskId=\"a\"/><paragraph/>";
+        let (mut ed, _) = editor(src);
+        ed.focus = Focus::TaskTitle("a".into());
+        assert!(ed.key("Tab"));
+        assert_eq!(
+            shape(&ed),
+            "<bulletList><listItem><paragraph>x</paragraph></listItem><listItem><paragraph>y</paragraph><taskRef taskId=\"a\"></taskRef></listItem></bulletList>"
+        );
+        // Out again, with the next item split into a list of its own below it.
+        let src = "<bulletList><listItem><paragraph>x</paragraph><taskRef taskId=\"a\"/><paragraph>under</paragraph></listItem><listItem><paragraph>y</paragraph></listItem></bulletList><paragraph/>";
+        let (mut ed, rec) = editor(src);
+        ed.focus = Focus::TaskTitle("a".into());
+        assert!(ed.command("titleBackspaceAtStart", &json!({})).unwrap());
+        ed.finish();
+        let out = shape(&ed);
+        assert!(out.starts_with("<bulletList><listItem><paragraph>x</paragraph></listItem></bulletList><taskRef taskId=\"a\"><paragraph>under</paragraph></taskRef><bulletList><listItem><paragraph>y</paragraph></listItem></bulletList>"), "{out}");
+        assert_eq!(ed.focus, Focus::TaskTitle("a".into()));
+        assert!(
+            rec.0.lock().unwrap().is_empty(),
+            "no parent task either side"
+        );
+        // Top level, named: Backspace at the start leaves it alone (never deleted).
+        assert!(!ed.command("titleBackspaceAtStart", &json!({})).unwrap());
+        assert!(task_pos(&ed.doc, "a").is_some());
+    }
+
+    #[test]
+    fn backspace_at_the_start_of_a_subtask_title_outdents_it_and_empty_top_level_becomes_a_line() {
+        let (mut ed, rec) =
+            editor("<taskRef taskId=\"a\"><taskRef taskId=\"b\"/></taskRef><paragraph/>");
+        ed.finish();
+        ed.focus = Focus::TaskTitle("b".into());
+        assert!(ed.command("titleBackspaceAtStart", &json!({})).unwrap());
+        ed.finish();
+        assert_eq!(task_parents(&ed.doc)["b"], None);
+        assert_eq!(rec.0.lock().unwrap().last().unwrap().1, None);
+    }
+
+    #[test]
+    fn caret_at_a_task_line_start_tab_shift_tab_and_backspace() {
+        let (mut ed, _) = editor("<taskRef taskId=\"a\"/><taskRef taskId=\"b\"/><paragraph/>");
+        ed.finish();
+        let p = task_pos(&ed.doc, "b").unwrap();
+        ed.sel = Selection::caret(p);
+        assert!(ed.key("Tab"));
+        assert_eq!(task_parents(&ed.doc)["b"].as_deref(), Some("a"));
+        assert_eq!(ed.sel, Selection::caret(task_pos(&ed.doc, "b").unwrap()));
+        assert!(ed.key("Backspace"));
+        assert_eq!(task_parents(&ed.doc)["b"], None);
+        assert_eq!(ed.sel, Selection::caret(task_pos(&ed.doc, "b").unwrap()));
+        assert!(ed.key("Tab"));
+        assert!(ed.key("Shift+Tab"));
+        assert_eq!(task_parents(&ed.doc)["b"], None);
+        assert!(task_pos(&ed.doc, "b").is_some());
     }
 }

@@ -55,6 +55,11 @@ impl Editor {
             if chord == "Escape" {
                 return self.dismiss_suggestion();
             }
+            // Any open menu (/, [[, @): Tab never indents and Shift+Tab never outdents. The apps
+            // pick their own menus' rows on Tab as on Enter before the key gets here.
+            if chord == "Tab" || chord == "Shift+Tab" {
+                return true;
+            }
         }
         // Escape drops the picks and turns the selection into a caret (linePicks.clear(pageId, true)).
         if chord == "Escape" && !self.picks().is_empty() {
@@ -64,7 +69,11 @@ impl Editor {
         let handled = match chord.as_str() {
             "Enter" => self.enter(),
             "Shift+Enter" => self.hard_break(),
-            "Backspace" => self.backspace(),
+            "Backspace" => match self.caret_at_task_start() {
+                // At a nested task line's start: one level out, never deleting it.
+                Some(p) if self.task_line_nested(p) => self.nest_task_line(p, false),
+                _ => self.backspace(),
+            },
             "Delete" => self.delete_forward(),
             "Tab" => self.tab(),
             "Shift+Tab" => self.shift_tab(),
@@ -99,6 +108,11 @@ impl Editor {
     /// Tab: list nesting (in a list it's always the list's, even with nothing to nest under).
     pub fn tab(&mut self) -> bool {
         if self.go_to_cell(true) {
+            return true;
+        }
+        if let Some(p) = self.caret_at_task_start() {
+            // The caret at a task line's start: the line goes one level in (or stays put).
+            self.nest_task_line(p, true);
             return true;
         }
         if self.nest_selected_task(true) || self.indent_into_task() {
@@ -157,6 +171,10 @@ impl Editor {
 
     pub fn shift_tab(&mut self) -> bool {
         if self.go_to_cell(false) {
+            return true;
+        }
+        if let Some(p) = self.caret_at_task_start() {
+            self.nest_task_line(p, false);
             return true;
         }
         if self.nest_selected_task(false) {
@@ -240,6 +258,29 @@ mod tests {
             let mut ed = editor(src, "two");
             assert!(!ed.can_indent_at(ed.sel.head().unwrap()), "{src}");
             assert!(!ed.key("Tab"), "{src}");
+        }
+    }
+
+    #[test]
+    fn with_a_menu_open_tab_picks_and_never_nests_and_shift_tab_does_nothing() {
+        let src = "<bulletList><listItem><paragraph>one</paragraph></listItem><listItem><paragraph>two</paragraph></listItem></bulletList>";
+        for trigger in ["/", "[[", "@"] {
+            let mut ed = editor(src, "two");
+            if let Some(h) = ed.sel.head() {
+                ed.sel = Selection::caret(h + 3);
+            }
+            ed.insert_text(" ");
+            ed.insert_text(trigger);
+            ed.finish();
+            assert!(ed.suggestion().is_some(), "{trigger} opens a menu");
+            let before = show(&ed);
+            assert!(ed.key("Shift+Tab"), "{trigger}");
+            assert_eq!(show(&ed), before, "{trigger}: Shift+Tab does nothing");
+            assert!(ed.key("Tab"), "{trigger}");
+            assert!(
+                !show(&ed).contains("</paragraph><bulletList>"),
+                "{trigger}: Tab never nests"
+            );
         }
     }
 }
