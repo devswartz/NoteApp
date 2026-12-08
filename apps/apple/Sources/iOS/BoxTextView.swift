@@ -1383,6 +1383,8 @@ final class BoxTextView: UIView, UITextInput {
         let len = text.length
         if p.y < 0 { return BoxTextPosition(0) }
         if p.y > layoutManager.usageBoundsForTextContainer.maxY { return BoxTextPosition(len) }
+        // Right of a line's last glyph: the end of that line (TextKit only hit-tests the glyphs).
+        if let end = LineHit.endOffset(at: p, layout: layoutManager, storage: contentStorage, text: text) { return BoxTextPosition(end) }
         let selections = layoutManager.textSelectionNavigation.textSelections(
             interactingAt: p, inContainerAt: layoutManager.documentRange.location,
             anchors: [], modifiers: [], selecting: false, bounds: .zero)

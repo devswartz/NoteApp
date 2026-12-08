@@ -438,6 +438,8 @@ final class MacBoxView: NSTextView, EditorTarget {
         let p = CGPoint(x: point.x - textContainerInset.width, y: point.y - textContainerInset.height)
         if p.y < 0 { return 0 }
         if p.y > lm.usageBoundsForTextContainer.maxY { return len }
+        // Right of a line's last glyph: the end of that line (TextKit only hit-tests the glyphs).
+        if let end = LineHit.endOffset(at: p, layout: lm, storage: cs, text: text) { return end }
         let selections = lm.textSelectionNavigation.textSelections(
             interactingAt: p, inContainerAt: lm.documentRange.location,
             anchors: [], modifiers: [], selecting: false, bounds: .zero)
