@@ -49,11 +49,16 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 
 /// The schema version this build writes. Add an upgrade step to `UPGRADES` with every bump.
-pub const SCHEMA_VERSION: u32 = 4;
+pub const SCHEMA_VERSION: u32 = 5;
 
 /// One step per version: `UPGRADES[n]` takes a database from version `n` to `n + 1`.
-const UPGRADES: &[fn(&Transaction) -> rusqlite::Result<()>] =
-    &[upgrade_to_1, upgrade_to_2, upgrade_to_3, upgrade_to_4];
+const UPGRADES: &[fn(&Transaction) -> rusqlite::Result<()>] = &[
+    upgrade_to_1,
+    upgrade_to_2,
+    upgrade_to_3,
+    upgrade_to_4,
+    upgrade_to_5,
+];
 
 /// Version 1: workspaces, tree nodes, tasks, page documents, and when each list was stored.
 fn upgrade_to_1(tx: &Transaction) -> rusqlite::Result<()> {
@@ -125,6 +130,18 @@ fn upgrade_to_3(tx: &Transaction) -> rusqlite::Result<()> {
          );
          -- The editor looks tasks up by id alone (`task`).
          CREATE INDEX tasks_id ON tasks (id);",
+    )
+}
+
+/// Version 5 (unified workspaces): what `GET /tree` says about each workspace beyond its tree
+/// (the caller's role on each notebook, "only me", the default workspace, admins' other
+/// notebooks), as a `nv_api::WorkspaceExtras` JSON.
+fn upgrade_to_5(tx: &Transaction) -> rusqlite::Result<()> {
+    tx.execute_batch(
+        "CREATE TABLE ws_extras (
+             workspace_id TEXT PRIMARY KEY,
+             json TEXT NOT NULL
+         );",
     )
 }
 
@@ -648,6 +665,7 @@ impl Store {
                  DELETE FROM task_ops WHERE workspace_id NOT IN (SELECT id FROM workspaces);
                  DELETE FROM tree_ops WHERE workspace_id NOT IN (SELECT id FROM workspaces);
                  DELETE FROM feed WHERE workspace_id NOT IN (SELECT id FROM workspaces);
+                 DELETE FROM ws_extras WHERE workspace_id NOT IN (SELECT id FROM workspaces);
                  DELETE FROM page_docs WHERE workspace_id IS NOT NULL
                      AND workspace_id NOT IN (SELECT id FROM workspaces);
                  DELETE FROM stored WHERE workspace_id <> ''
@@ -781,6 +799,36 @@ impl Store {
             )
             .optional()?
             == Some(1))
+    }
+
+    /// Keep what `GET /tree` said about a workspace beyond its tree (replaces what was kept).
+    pub fn put_workspace_extras(
+        &self,
+        workspace_id: &str,
+        extras: &nv_api::WorkspaceExtras,
+    ) -> Result<()> {
+        let json = to_json(extras)?;
+        self.write(|tx| {
+            tx.execute(
+                "INSERT OR REPLACE INTO ws_extras (workspace_id, json) VALUES (?1, ?2)",
+                params![workspace_id, json],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// What `GET /tree` last said about a workspace beyond its tree; None if never stored (a
+    /// server without unified workspaces, or no account-wide read yet).
+    pub fn workspace_extras(&self, workspace_id: &str) -> Result<Option<nv_api::WorkspaceExtras>> {
+        let json: Option<String> = self
+            .conn()
+            .query_row(
+                "SELECT json FROM ws_extras WHERE workspace_id = ?1",
+                [workspace_id],
+                |r| r.get(0),
+            )
+            .optional()?;
+        json.map(|j| from_json(&j)).transpose()
     }
 
     /// Replace a workspace's tasks. Locked tasks are stored as sent (already redacted).
@@ -990,6 +1038,7 @@ impl Store {
                  DELETE FROM tree_ops;
                  DELETE FROM feed;
                  DELETE FROM stored;
+                 DELETE FROM ws_extras;
                  DELETE FROM meta WHERE key = 'account';",
             )?;
             Ok(())

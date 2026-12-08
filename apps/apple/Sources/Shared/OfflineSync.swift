@@ -21,31 +21,22 @@ extension SessionModel {
         _ = local { $0.setSyncListener(listener: hub) }
     }
 
-    /// Send what is queued and pull the workspace's changes; afterwards the screens draw from the store. One at a time: asked
+    /// Send what is queued and pull every workspace's changes; afterwards the screens draw from the store. One at a time: asked
     /// while one runs, it runs once more after it. A full reload already syncs, so this waits for it.
     func syncNow() {
-        guard !preview, phase == .signedIn, let ws = workspaceId else { return }
+        guard !preview, phase == .signedIn, !workspaces.isEmpty else { return }
         if syncing || loading {
             syncAgain = syncing
             return
         }
         syncing = true
+        let list = workspaces
         let unlocked = locksOpen
-        call(localFirst: true, { core -> (SyncSummary, Tree?, [CoreTask]?, PendingChanges) in
-            let s = try core.syncWorkspace(workspaceId: ws)
-            let tree = s.treeChanged || !s.remapped.isEmpty ? core.cachedTree(workspaceId: ws) : nil
-            // Unlocked locked pages: the store has their tasks redacted, so the task list comes from the server instead.
-            let tasks = s.tasksChanged && !unlocked ? core.cachedTasks(workspaceId: ws) : nil
-            return (s, tree, tasks, core.pendingChanges())
-        }) { result in
+        call(localFirst: true, { try $0.uwSyncAll(list, unlocked: unlocked) }) { result in
             self.syncing = false
             switch result {
-            case let .success((summary, tree, tasks, pending)):
-                self.pendingCount = Int(pending.total)
-                self.showStored(tree: tree, tasks: tasks, workspace: ws)
-                if summary.tasksChanged && unlocked { self.refreshTasks() }
-                self.synced(summary, workspace: ws)
-                if !summary.offline { self.prefetchPages(ws) }
+            case let .success(r):
+                self.showSynced(r)
             case .failure:
                 // Signed out ends the session in `call`; a store failure is in `Core.syncError()` and the next sync tries again.
                 break
@@ -59,31 +50,23 @@ extension SessionModel {
 
     /// After unlocking or relocking the locked pages: the task list changes without a feed entry, so a full refetch.
     func resyncNow() {
-        guard !preview, phase == .signedIn, let ws = workspaceId else { return }
-        call(localFirst: true, { core -> (SyncSummary, Tree?, PendingChanges) in
-            let s = try core.resyncWorkspace(workspaceId: ws)
-            return (s, core.cachedTree(workspaceId: ws), core.pendingChanges())
-        }) { result in
-            guard case let .success((summary, tree, pending)) = result else {
+        guard !preview, phase == .signedIn, !workspaces.isEmpty else { return }
+        let list = workspaces
+        let unlocked = locksOpen
+        call(localFirst: true, { try $0.uwSyncAll(list, full: true, unlocked: unlocked) }) { result in
+            guard case let .success(r) = result else {
                 self.refreshTasks()
                 return
             }
-            self.pendingCount = Int(pending.total)
-            self.showStored(tree: tree, tasks: nil, workspace: ws)
-            self.refreshTasks()
-            self.synced(summary, workspace: ws)
+            self.showSynced(r)
+            if unlocked { self.refreshTasks() }
         }
     }
 
     /// What a sync found, besides the lists: ids, gone pages and workspaces, refusals, pages whose edits wait.
-    func synced(_ s: SyncSummary, workspace ws: String) {
+    func synced(_ s: SyncSummary) {
         coreOffline = s.offline
         if !s.remapped.isEmpty { idsRemapped(s.remapped) }
-        if s.forgotten {
-            ShellBridge.shared.shell?.say("This workspace is no longer available.")
-            forgetWorkspace(ws)
-            return
-        }
         if !s.lockedPages.isEmpty || !s.removedPages.isEmpty {
             ShellBridge.shared.shell?.pagesGone(locked: s.lockedPages, removed: s.removedPages, self)
         }
@@ -125,13 +108,10 @@ extension SessionModel {
         guard !remaps.isEmpty else { return }
         var ids: [String: String] = [:]
         for r in remaps { ids[r.localId] = r.serverId }
-        guard let ws = workspaceId else {
-            ShellBridge.shared.shell?.remap(ids)
-            return
-        }
-        // The stored tree first (it has the new ids), then the screens follow: a page reopened under its new id finds its row.
-        call(localFirst: true, { $0.cachedTree(workspaceId: ws) }) { result in
-            if case let .success(tree?) = result { self.showStored(tree: tree, tasks: nil, workspace: ws) }
+        // The stored trees first (they have the new ids), then the screens follow: a page reopened under its new id finds its row.
+        let list = workspaces
+        call(localFirst: true, { $0.uwCachedTrees(list) }) { result in
+            if case let .success(trees) = result, !trees.isEmpty { self.setTrees(trees) }
             ShellBridge.shared.shell?.remap(ids)
         }
     }

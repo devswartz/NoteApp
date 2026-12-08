@@ -27,6 +27,11 @@ struct QuickAddCard: View {
     @State private var dueOverride: String?
     @State private var dueCleared = false
     @State private var priorityOverride: UInt8?
+    /// A standalone task's workspace when picked here (else: the single workspace chip on, or the default workspace).
+    @State private var wsPick: String?
+    /// Who sees a standalone task: you and the assignee (the default), a Team, or everyone in the workspace.
+    @State private var audience: UWAudience = .private
+    @State private var audienceTeam: String?
     @FocusState private var focused: Bool
     let theme = Theme.shared
 
@@ -36,12 +41,13 @@ struct QuickAddCard: View {
         let due = finalDue(q)
         let priority = priorityOverride ?? q.priority ?? 4
         let me = session.shownUser
+        let people = session.members(in: target).isEmpty ? session.members : session.members(in: target)
+        let teamList = session.teams(in: target)
         let mentioned: WorkspaceMember? = q.assignee.flatMap { m in
-            resolveMember(mention: m, members: session.members, me: me?.id ?? "").flatMap { id in session.members.first { $0.id == id } }
+            resolveMember(mention: m, members: people, me: me?.id ?? "").flatMap { id in people.first { $0.id == id } }
         }
-        let teamName: String? = q.team.flatMap { t in
-            resolveTeam(text: t, teams: session.teams).flatMap { id in session.teams.first { $0.id == id }?.name }
-        }
+        let typedTeam: String? = audience == .team ? audienceTeam : q.team.flatMap { t in resolveTeam(text: t, teams: teamList) }
+        let teamName: String? = typedTeam.flatMap { id in teamList.first { $0.id == id }?.name }
         let pageTitle = seed.pageId.flatMap { id in session.shownTree?.pages.first { $0.id == id }?.title }
         let ready = !q.title.trimmingCharacters(in: .whitespaces).isEmpty && !busy
         VStack(alignment: .leading, spacing: 0) {
@@ -86,6 +92,9 @@ struct QuickAddCard: View {
                 }
                 if let pageTitle {
                     chip("file-text", pageTitle.isEmpty ? "Untitled" : pageTitle, active: false, p)
+                } else if !session.preview {
+                    if session.workspaces.count > 1 { workspaceChip(p) }
+                    audienceChip(teamList, p)
                 }
             }
             .padding(.bottom, 12)
@@ -187,14 +196,73 @@ struct QuickAddCard: View {
         .fixedSize()
     }
 
+    // MARK: Workspace and audience (standalone tasks)
+
+    /// Where the task goes: the page's workspace; else the one picked here, the single workspace chip of the task list, or the
+    /// default workspace.
+    private var target: String? {
+        if let page = seed.pageId { return session.workspaceOf(page: page) ?? session.workspaceId }
+        if let wsPick { return wsPick }
+        if shell.tv.workspaces.count == 1, let only = shell.tv.workspaces.first { return only }
+        return session.defaultWorkspaceId ?? session.workspaceId
+    }
+
+    private func workspaceChip(_ p: Palette) -> some View {
+        let name = session.workspaceNamed(target)?.name ?? "Workspace"
+        return Menu {
+            ForEach(session.workspaces.filter { $0.role != "viewer" }, id: \.id) { ws in
+                Button {
+                    wsPick = ws.id
+                    if audience == .team { audience = .private; audienceTeam = nil }
+                } label: {
+                    if ws.id == target { Label(ws.name, systemImage: "checkmark") } else { Text(ws.name) }
+                }
+            }
+        } label: {
+            chipLabel("building-complex", name, active: wsPick != nil, p)
+        }
+        .plainMenu()
+        .accessibilityLabel("Workspace: \(name)")
+    }
+
+    private func audienceLabel(_ teams: [TaskTeam]) -> (icon: String, text: String) {
+        switch audience {
+        case .private: return ("lock", "Only me and the assignee")
+        case .team: return ("users-round", teams.first { $0.id == audienceTeam }?.name ?? "Team")
+        case .workspace: return ("globe", "Everyone in \(session.workspaceNamed(target)?.name ?? "the workspace")")
+        }
+    }
+
+    private func audienceChip(_ teams: [TaskTeam], _ p: Palette) -> some View {
+        let label = audienceLabel(teams)
+        return Menu {
+            Button { audience = .private; audienceTeam = nil } label: { Label("Only me and the assignee", systemImage: "lock") }
+            if !teams.isEmpty {
+                SwiftUI.Section("Team") {
+                    ForEach(teams, id: \.id) { t in
+                        Button { audience = .team; audienceTeam = t.id } label: { Label(t.name, systemImage: "person.2") }
+                    }
+                }
+            }
+            Button { audience = .workspace; audienceTeam = nil } label: {
+                Label("Everyone in \(session.workspaceNamed(target)?.name ?? "the workspace")", systemImage: "globe")
+            }
+        } label: {
+            chipLabel(label.icon, label.text, active: audience != .private, p)
+        }
+        .plainMenu()
+        .accessibilityLabel("Who sees it: \(label.text)")
+    }
+
     // MARK: Adding
 
     private func submit(_ q: QuickAddResult, keepOpen: Bool) {
         var title = q.title
         let me = session.shownUser?.id
         var assignee = me
+        let people = session.members(in: target).isEmpty ? session.members : session.members(in: target)
         if let mention = q.assignee {
-            if let id = resolveMember(mention: mention, members: session.members, me: me ?? "") {
+            if let id = resolveMember(mention: mention, members: people, me: me ?? "") {
                 assignee = id
             } else {
                 title += " @" + mention
@@ -202,8 +270,9 @@ struct QuickAddCard: View {
         }
         var teamId: String?
         if let t = q.team {
-            if let id = resolveTeam(text: t, teams: session.teams) { teamId = id } else { title += " +" + t }
+            if let id = resolveTeam(text: t, teams: session.teams(in: target)) { teamId = id } else { title += " +" + t }
         }
+        if audience == .team, let team = audienceTeam { teamId = team }
         title = title.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !title.isEmpty else { return }
         // The web's convenience: a time with no day is today.
@@ -212,7 +281,7 @@ struct QuickAddCard: View {
         let fields = SessionModel.NewTaskFields(
             title: title, description: desc.trimmingCharacters(in: .whitespacesAndNewlines), priority: priorityOverride ?? q.priority ?? 4,
             dueDate: due, dueTime: dueCleared ? nil : q.dueTime, recurrence: q.recurrence, assigneeId: assignee, teamId: teamId,
-            tagNames: q.tags, pageId: seed.pageId)
+            tagNames: q.tags, pageId: seed.pageId, workspaceId: target, audience: audience)
         busy = true
         session.addTask(fields) { error in
             busy = false
@@ -248,6 +317,10 @@ extension SessionModel {
         var teamId: String?
         var tagNames: [String] = []
         var pageId: String?
+        /// The workspace it goes to (nil: the page's, else the open one).
+        var workspaceId: String?
+        /// Who sees it when it is on no page (unified workspaces; default: you and the assignee).
+        var audience: UWAudience = .private
     }
 
     /// Make a task (`Core.createTaskWith`; missing tags are made first with `createTag`). Offline the core keeps it and
@@ -257,7 +330,7 @@ extension SessionModel {
             done("Tasks can’t be added in the preview.")
             return
         }
-        guard let ws = workspaceId else {
+        guard let ws = f.workspaceId ?? workspaceOf(page: f.pageId) ?? workspaceId else {
             done("Pick a workspace first.")
             return
         }
@@ -269,7 +342,9 @@ extension SessionModel {
                 description: f.description.isEmpty ? nil : f.description, priority: f.priority,
                 dueDate: f.dueDate, dueTime: f.dueTime, recurrence: f.recurrence, reminderAt: nil,
                 assigneeId: f.assigneeId, teamId: f.teamId, tagIds: tagIds.isEmpty ? nil : tagIds)
-            return try core.createTaskWith(workspaceId: ws, task: input)
+            // Tasks on a page follow the page; a standalone task gets its audience.
+            if f.pageId != nil { return try core.createTaskWith(workspaceId: ws, task: input) }
+            return try core.uwCreateTask(ws, input, audience: f.audience)
         }) { result in
             switch result {
             case let .success(created):

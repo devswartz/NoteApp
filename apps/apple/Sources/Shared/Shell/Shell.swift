@@ -134,12 +134,18 @@ final class Shell {
     var settingsSection: String?
     /// Settings shows the workspace's sections (General, Teams, Tags, Activity) instead of the person's.
     var settingsWorkspace = false
+    /// Settings > Workspaces: nil shows the list; a workspace id its detail ("" = the open workspace).
+    var wsDetail: String?
+    /// The detail's tab: people, teams, tags, notebooks, general; "activity" shows the workspace's Activity.
+    var wsTab = "people"
     /// The page panel shows the page's tasks instead of its comments.
     var pageTasksTab = false
     /// Where Settings' Back goes.
     var routeBeforeSettings: Route = .notes
     /// Sections open in the tree.
     var expanded: Set<String> = []
+    /// Workspace groups folded away in the notebook list (unified workspaces).
+    var collapsedWorkspaces: Set<String> = []
     var recentOpen = false
     /// Favourite pages, kept on this device ("<account>|<workspace>" → page ids), and whether their sidebar group is open.
     var favourites: [String: [String]] = [:]
@@ -341,12 +347,21 @@ final class Shell {
     }
 
     func openSettings(_ section: String? = nil, workspace: Bool = false) {
-        settingsWorkspace = workspace
+        // The workspace's own settings (General, Members, Teams, Tags, Activity) now live in Settings > Workspaces.
+        settingsWorkspace = false
         menu = nil
         searchOpen = false
         taskDetailId = nil
         if route != .settings { routeBeforeSettings = route }
-        settingsSection = section
+        if workspace {
+            let tabs = ["workspace": "general", "members": "people", "teams": "teams", "tags": "tags", "activity": "activity"]
+            wsDetail = ""
+            wsTab = tabs[section ?? ""] ?? "people"
+            settingsSection = "workspaces"
+        } else {
+            if section == "workspaces" { wsDetail = nil }
+            settingsSection = section
+        }
         route = .settings
         drawerOpen = false
     }
@@ -364,6 +379,18 @@ extension SessionModel {
     var shownUser: User? { preview ? LookData.user : user }
     var shownWorkspaces: [Workspace] { preview ? LookData.workspaces : workspaces }
     var shownWorkspace: Workspace? { preview ? LookData.workspace : workspace }
+
+    /// The notebook list's groups: one per workspace (in workspace order), its notebooks by position. Workspaces without a
+    /// tree yet show empty, so their "New notebook" is reachable.
+    var notebookGroups: [(workspace: Workspace, notebooks: [Notebook])] {
+        if preview {
+            return [(workspace: LookData.workspace, notebooks: shownTree.map { TreeIndex($0).notebooks } ?? [])]
+        }
+        return workspaces.map { ws -> (workspace: Workspace, notebooks: [Notebook]) in
+            let nbs = workspaceTrees.first { $0.workspace.id == ws.id }?.tree.notebooks.sorted { $0.position < $1.position } ?? []
+            return (workspace: ws, notebooks: nbs)
+        }
+    }
 
     /// Open tasks written on a page (the sidebar's count chips, the top bar's badge).
     func openTaskCount(page id: String) -> Int {
@@ -561,7 +588,7 @@ struct AppShell: View {
     /// Look states that show a menu open (CI screenshots).
     private func openLookMenu() {
         let menus: [String: Shell.Menu] = [
-            "menu-account": .account, "menu-workspace": .workspace, "menu-notebook-picker": .notebookPicker,
+            "menu-account": .account, "menu-notebook-picker": .notebookPicker,
             "menu-notebook": .notebookOptions, "menu-page-options": .pageOptions,
             "menu-section": .section("corpus"), "menu-page-row": .pageRow(LookData.pageId("canvas-boxes")),
             "ribbon-menu-block": .blockType, "ribbon-menu-text-colour": .textColor, "ribbon-menu-highlight": .highlight,

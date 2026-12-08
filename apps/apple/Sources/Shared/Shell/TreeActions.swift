@@ -9,7 +9,17 @@ import SwiftUI
 /// In corpus mode (the CI look shots) the dialogs open and their buttons end in the "isn't in the native preview" toast.
 extension SessionModel {
     /// Members and up may change the tree; a viewer only reads it. Corpus mode has no server.
-    var canEditTree: Bool { !preview && workspace != nil && workspace?.role != "viewer" }
+    /// The open workspace allows edits, and the open notebook isn't View only (unified workspaces' notebook roles).
+    var canEditTree: Bool {
+        !preview && workspace != nil && workspace?.role != "viewer" && role(notebook: openNotebookId) != .view
+    }
+
+    /// Whether this task can be ticked and edited: its workspace's role (viewers can't), whatever workspace is open.
+    func canEdit(task: CoreTask) -> Bool {
+        if preview { return true }
+        let ws = task.workspaceId.isEmpty ? workspace : workspaces.first(where: { $0.id == task.workspaceId })
+        return ws?.role != "viewer"
+    }
 }
 
 enum TreeKind: String, Equatable {
@@ -146,8 +156,11 @@ extension Shell {
         dialog = TreeDialog(body: .prompt(title: title, label: "Name", placeholder: "", confirm: "Create"), op: op)
     }
 
-    func newNotebook(_ session: SessionModel) {
+    /// A new notebook in this workspace (the "New notebook" under its header; else the open workspace). It is private to
+    /// you; the Share dialog opens right after it is made.
+    func newNotebook(_ session: SessionModel, in workspace: String? = nil) {
         menu = nil
+        if let workspace { session.focusWorkspace(workspace) }
         let op = TreeOp.newNotebook(template: "blank")
         guard available(op, session) else { return }
         dialog = TreeDialog(body: .newNotebook, op: op)
@@ -364,15 +377,15 @@ extension Shell {
                 // Offline (or behind queued changes): the notebook alone, made on the device. Its "General" section comes from the
                 // server with the next sync, so the starting structure and the first page aren't made then.
                 if !SessionModel.canWriteDirect(core) {
-                    return [try core.queueCreateNotebook(workspaceId: ws, name: text, color: "", visibility: "")]
+                    return [try core.queueCreateNotebook(workspaceId: ws, name: text, color: "", visibility: "private")]
                 }
                 // The server makes the notebook with one section ("General"); the starting structure is ours.
                 let nb: NewNotebook
                 do {
-                    nb = try core.createNotebook(workspaceId: ws, name: text, color: nil, visibility: nil)
+                    nb = try core.createNotebook(workspaceId: ws, name: text, color: nil, visibility: "private")
                 } catch let e as CoreError {
                     guard case .Network = e else { throw e }
-                    return [try core.queueCreateNotebook(workspaceId: ws, name: text, color: "", visibility: "")]
+                    return [try core.queueCreateNotebook(workspaceId: ws, name: text, color: "", visibility: "private")]
                 }
                 if t.id != "blank", let first = t.sections.first {
                     try core.renameSection(sectionId: nb.sectionId, name: first)
@@ -390,6 +403,11 @@ extension Shell {
                     if ids.count == 3 {
                         self.expanded.insert(ids[1])
                         self.open(page: ids[2])
+                        // New notebooks are private to their creator: who else gets it is chosen next.
+                        let made = ids[0]
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+                            if self.sheet == nil && self.dialog == nil { self.sheet = .shareNotebook(made) }
+                        }
                     } else {
                         self.route = .notes
                         self.say("Notebook made on this device. Its sections arrive when it has synced.")

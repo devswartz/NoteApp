@@ -177,6 +177,10 @@ struct TasksScreen: View {
                     Spacer(minLength: 0)
                 }
                 Text(list.subtitle).font(.web(14)).foregroundStyle(p.textMuted.color).frame(height: 21).padding(.top, 4)
+                if !session.preview && session.workspaces.count > 1 {
+                    WorkspaceChips(selected: Bindable(tv).workspaces, workspaces: session.workspaces)
+                        .padding(.top, phone ? 14 : 16)
+                }
                 if list != .all {
                     if phone {
                         // The ribbon's filter buttons, as one button (Add filter) with a chip for each filter that is on.
@@ -431,7 +435,7 @@ struct TaskRowView: View {
         SwipeRow(
             right: .init(label: done ? "Reopen" : "Complete", icon: done ? "rotate-ccw" : "check", success: true) { toggleDone() },
             left: .init(label: "Tomorrow", icon: "calendar-clock") { moveToTomorrow() },
-            disabled: task.locked || session.workspace?.role == "viewer" || session.preview || shell.bulk.active
+            disabled: task.locked || !session.canEdit(task: task) || session.preview || shell.bulk.active
         ) { rowBody }
         #else
         rowBody
@@ -506,7 +510,7 @@ struct TaskRowView: View {
     /// F2 as SwiftUI names keys: the function-key code point.
     private static let f2 = KeyEquivalent(Character(UnicodeScalar(0xF705)!))
 
-    private var canEditTask: Bool { !task.locked && !session.preview && session.workspace?.role != "viewer" }
+    private var canEditTask: Bool { !task.locked && !session.preview && session.canEdit(task: task) }
 
     private var canEditTitle: Bool { canEditTask && !shell.bulk.active }
 
@@ -594,7 +598,7 @@ struct TaskRowView: View {
 
     /// A long-press on a touch screen starts selecting several tasks, with this one picked.
     private func startSelecting() {
-        guard !task.locked, !session.preview, session.workspace?.role != "viewer" else { return }
+        guard !task.locked, !session.preview, session.canEdit(task: task) else { return }
         Haptics.tap()
         shell.bulk.active = true
         shell.bulk.ids.insert(task.id)
@@ -602,6 +606,12 @@ struct TaskRowView: View {
 
     /// Tick or untick (with the "Task completed" Undo toast).
     private func toggleDone() { shell.toggleDone(task, session) }
+
+    /// The task's workspace, when tasks of several workspaces show (no single workspace chip on).
+    private var workspaceLabel: String? {
+        guard !session.preview, session.workspaces.count > 1, shell.tv.workspaces.count != 1 else { return nil }
+        return session.workspaces.first { $0.id == task.workspaceId }?.name
+    }
 
     /// The task's team (the lists carry none: the stored full copy has it).
     private var rowTeam: TaskTeam? {
@@ -617,7 +627,7 @@ struct TaskRowView: View {
             session.shownTree?.pages.first(where: { $0.id == id })?.title ?? LookData.otherPageTitles[id]
         }
         let team = rowTeam
-        if due != nil || task.priority < 4 || pageTitle != nil || team != nil {
+        if due != nil || task.priority < 4 || pageTitle != nil || team != nil || workspaceLabel != nil {
             FlowLayout(spacing: phone ? 9 : 6, lineSpacing: 6) {
                 Color.clear.frame(width: 0, height: 18)
                 if let due {
@@ -630,6 +640,7 @@ struct TaskRowView: View {
                 if task.priority < 4 {
                     Icon("flag-filled", 13, priorityColor(task.priority, p).color)
                 }
+                if let ws = workspaceLabel { WorkspaceTag(name: ws) }
                 if let team {
                     let c = PlatformColor(css: team.color).color
                     HStack(spacing: 4) {

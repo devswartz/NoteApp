@@ -95,6 +95,7 @@ fn task(id: &str, locked: bool) -> Task {
         page_id: Some("p1".into()),
         parent_id: None,
         team_id: None,
+        audience: None,
         tag_ids: vec!["t1".into()],
         checklist: Some(nv_api::Checklist { done: 1, total: 2 }),
         completed_at: None,
@@ -838,4 +839,34 @@ fn tree_ops_on_locked_pages_are_refused_and_remap_rewrites_references() {
     s.remap_id("p1", "p7").unwrap();
     assert_eq!(s.tree_ops().unwrap()[0].node_id, "p7");
     assert_eq!(s.tree("w1").unwrap().unwrap().pages[0].id, "p7");
+}
+
+#[test]
+fn workspace_extras_are_kept_and_go_with_their_workspace() {
+    let s = Store::open_in_memory().unwrap();
+    s.put_workspaces(&[workspace("w1"), workspace("w2")])
+        .unwrap();
+    assert_eq!(s.workspace_extras("w1").unwrap(), None);
+    let mut extras = nv_api::WorkspaceExtras {
+        is_default: true,
+        ..Default::default()
+    };
+    extras.notebooks.insert(
+        "n1".into(),
+        nv_api::NotebookAccess {
+            my_role: "view".into(),
+            only_me: false,
+        },
+    );
+    s.put_workspace_extras("w1", &extras).unwrap();
+    s.put_workspace_extras("w2", &Default::default()).unwrap();
+    assert_eq!(s.workspace_extras("w1").unwrap(), Some(extras));
+    // Leaving a workspace drops its extras; forgetting one too; clearing drops all.
+    s.put_workspaces(&[workspace("w2")]).unwrap();
+    assert_eq!(s.workspace_extras("w1").unwrap(), None);
+    s.forget_workspace("w2").unwrap();
+    assert_eq!(s.workspace_extras("w2").unwrap(), None);
+    s.put_workspace_extras("w3", &Default::default()).unwrap();
+    s.clear().unwrap();
+    assert_eq!(s.workspace_extras("w3").unwrap(), None);
 }

@@ -115,6 +115,8 @@ final class TaskViewState {
     /// Section ids: tasks on a page in one of them or in a section nested under one.
     var sections: Set<String> = []
     var includeSubteams = true
+    /// The workspace chips (unified workspaces): empty = every workspace.
+    var workspaces: Set<String> = []
     /// The kinds flipped to "is not" (they match tasks that have none of the values): Assignee, Team, Priority, Source
     /// (the web's `Pick.not`).
     var negated: Set<TaskFilterKind> = []
@@ -191,7 +193,9 @@ final class TaskViewState {
     // MARK: Filtering
 
     /// `list` with the conditions applied (not Status: the caller picks open or done tasks first).
-    func filter(_ list: [CoreTask], session: SessionModel, includeSearch: Bool = false) -> [CoreTask] {
+    func filter(_ all: [CoreTask], session: SessionModel, includeSearch: Bool = false) -> [CoreTask] {
+        let picked = workspaces
+        let list = picked.isEmpty ? all : all.filter { picked.contains($0.workspaceId) }
         let me = session.shownUser?.id
         let today = SessionModel.todayString
         let weekEnd = SessionModel.dayString(Calendar.current.date(byAdding: .day, value: 7, to: Date()) ?? Date())

@@ -15,6 +15,7 @@ struct SettingsSection: Identifiable {
 
     static let all: [SettingsSection] = [
         SettingsSection(id: "profile", title: "Profile", description: "How you appear to your team, and how you sign in.", icon: "user", group: "Account"),
+        SettingsSection(id: "workspaces", title: "Workspaces", description: "Every workspace you’re in: people, Teams, tags, notebooks, and which one is your default.", icon: "building-complex", group: "Account"),
         SettingsSection(id: "appearance", title: "Appearance", description: "How the app looks on this device.", icon: "palette", group: "Account"),
         SettingsSection(id: "security", title: "Security", description: "Locked notes, and locking the app on this device.", icon: "lock", group: "Account"),
         SettingsSection(id: "notifications", title: "Notifications", description: "How and when you hear about due tasks.", icon: "bell", group: "Account"),
@@ -37,15 +38,18 @@ struct SettingsScreen: View {
     @State private var serverAdmin = false
     let theme = Theme.shared
 
-    private var workspaceScope: Bool { shell.settingsWorkspace }
-    private var groups: [String] { workspaceScope ? ["Workspace"] : ["Account", "App"] }
+    /// The workspace sections moved into Settings > Workspaces (unified workspaces): only the person's and the app's are listed.
+    private var workspaceScope: Bool { false }
+    private var groups: [String] { ["Account", "App"] }
     private var sections: [SettingsSection] {
         SettingsSection.all.filter { groups.contains($0.group) && ($0.id != "admin" || serverAdmin) }
     }
-    private var pageTitle: String { workspaceScope ? "\(session.shownWorkspace?.name ?? "Workspace") settings" : "Settings" }
+    private var pageTitle: String { "Settings" }
 
     private var current: SettingsSection? {
-        let id = phone ? shell.settingsSection : (shell.settingsSection ?? sections.first?.id)
+        var id = phone ? shell.settingsSection : (shell.settingsSection ?? sections.first?.id)
+        // Old workspace section ids (links, look states) open Settings > Workspaces.
+        if let old = id, ["workspace", "members", "teams", "tags", "activity"].contains(old) { id = "workspaces" }
         return sections.first { $0.id == id }
     }
 
@@ -139,6 +143,7 @@ struct SettingsScreen: View {
 
     private func content(_ section: SettingsSection, _ p: Palette) -> some View {
         VStack(alignment: .leading, spacing: 0) {
+            if section.id != "workspaces" || shell.wsDetail == nil {
             VStack(alignment: .leading, spacing: 4) {
                 Text(section.title).font(.web(phone ? 24 : 20, 700)).tracking(-0.4).foregroundStyle(p.text.color)
                 if !section.description.isEmpty {
@@ -146,7 +151,9 @@ struct SettingsScreen: View {
                 }
             }
             .padding(.bottom, 24).padding(.top, phone ? 4 : 0)
+            }
             switch section.id {
+            case "workspaces": WorkspacesSettings()
             case "profile": ProfileSettings()
             case "appearance": AppearanceSettings()
             case "notifications": NotificationSettingsSection()

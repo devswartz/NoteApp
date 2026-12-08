@@ -13,23 +13,26 @@ extension SessionModel {
     /// A tree write: `work` runs on the core queue. After every write the core fetches the workspace's tree again and
     /// stores it, so the stored tree is taken as the new one (without a store it is fetched here). The `queue*` writes (M7)
     /// change the stored tree at once and send when they can, so this also runs while the app opened offline.
-    func changeTree<T>(_ work: @escaping (Core, String) throws -> T, then done: @escaping (Result<T, Error>) -> Void) {
-        guard let ws = workspaceId else {
+    func changeTree<T>(workspace: String? = nil, _ work: @escaping (Core, String) throws -> T,
+                       then done: @escaping (Result<T, Error>) -> Void) {
+        guard let ws = workspace ?? workspaceId else {
             done(.failure(CancellationError()))
             return
         }
-        call(localFirst: true, { core -> (T, Tree?, PendingChanges) in
+        // A write may touch any workspace's tree (a move, a delete): every stored tree is read back afterwards.
+        let list = workspaces
+        call(localFirst: true, { core -> (T, UWAccount?, PendingChanges) in
             let value = try work(core, ws)
-            return (value, core.cachedTree(workspaceId: ws) ?? (try? core.tree(workspaceId: ws)), core.pendingChanges())
+            return (value, core.uwCurrentAccount(list), core.pendingChanges())
         }) { result in
             switch result {
-            case let .success((value, tree, pending)):
-                if ws == self.workspaceId, let tree { self.tree = tree }
+            case let .success((value, account, pending)):
+                if let account, !account.trees.isEmpty { self.showAccount(account) }
                 self.pendingCount = Int(pending.total)
                 done(.success(value))
             case let .failure(e):
-                // A write the server refused for good was dropped and the workspace refetched: show the stored tree again.
-                if ws == self.workspaceId, let tree = self.local({ $0.cachedTree(workspaceId: ws) }) ?? nil { self.tree = tree }
+                // A write the server refused for good was dropped and the workspace refetched: show the stored trees again.
+                if let trees = self.local({ $0.uwCachedTrees(list) }), !trees.isEmpty { self.setTrees(trees) }
                 done(.failure(e))
             }
         }

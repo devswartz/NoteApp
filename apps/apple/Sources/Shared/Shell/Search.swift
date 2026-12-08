@@ -42,12 +42,27 @@ enum SearchLogic {
         }
     }
 
-    static func groups(query q: String, session: SessionModel) -> [(title: String, hits: [SearchHit])] {
-        let tree = session.shownTree ?? Tree(notebooks: [], sections: [], pages: [])
+    /// `workspaces`: the palette's workspace chips (empty: every workspace).
+    static func groups(query q: String, session: SessionModel, workspaces chips: Set<String> = []) -> [(title: String, hits: [SearchHit])] {
+        let full = session.shownTree ?? Tree(notebooks: [], sections: [], pages: [])
         let needle = q.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        // Several workspaces showing: each page's crumb starts with its workspace ("Work · Notebook › Section").
+        let named = !session.preview && session.workspaces.count > 1 && chips.count != 1
+        let tree: Tree = {
+            guard !chips.isEmpty, !session.preview else { return full }
+            let nbs = full.notebooks.filter { chips.contains(session.workspaceOf(notebook: $0.id) ?? "") }
+            let ids = Set(nbs.map(\.id))
+            let secs = full.sections.filter { ids.contains($0.notebookId) }
+            let secIds = Set(secs.map(\.id))
+            return Tree(notebooks: nbs, sections: secs, pages: full.pages.filter { secIds.contains($0.sectionId) })
+        }()
+        func wsPrefix(_ sectionId: String) -> String {
+            guard named, let ws = session.workspaceNamed(session.workspaceOf(section: sectionId)) else { return "" }
+            return ws.name + " · "
+        }
         func pageHit(_ p: PageMeta) -> SearchHit {
             SearchHit(id: "p:\(p.id)", kind: .page(p.id), icon: "file-text", title: p.title.isEmpty ? "Untitled" : p.title,
-                      sub: crumb(p.sectionId, tree))
+                      sub: wsPrefix(p.sectionId) + crumb(p.sectionId, tree))
         }
         if needle.isEmpty {
             let recent = tree.pages.filter { !$0.locked }.sorted { $0.updatedAt > $1.updatedAt }.prefix(6)
@@ -84,13 +99,15 @@ enum SearchLogic {
             let seen = Set(pages.map { $0.id })
             for hit in remote?.pages ?? [] where !seen.contains("p:\(hit.pageId)") {
                 let snippet = hit.snippet.map { $0.matched ? "«\($0.text)»" : $0.text }.joined()
-                let sub = [hit.path, snippet].filter { !$0.isEmpty }.joined(separator: " · ")
+                let path = named ? (session.searchPageWorkspace[hit.pageId].map { $0 + " · " } ?? "") + hit.path : hit.path
+                let sub = [path, snippet].filter { !$0.isEmpty }.joined(separator: " · ")
                 pages.append(SearchHit(id: "p:\(hit.pageId)", kind: .page(hit.pageId), icon: "file-text",
                                        title: hit.title.isEmpty ? "Untitled" : hit.title, sub: sub.isEmpty ? nil : sub))
             }
-            var found = session.shownTasks.filter { !$0.locked && $0.title.lowercased().contains(needle) }
+            let inChips: (CoreTask) -> Bool = { chips.isEmpty || chips.contains($0.workspaceId) }
+            var found = session.shownTasks.filter { !$0.locked && inChips($0) && $0.title.lowercased().contains(needle) }
             for hit in remote?.tasks ?? [] where !found.contains(where: { $0.id == hit.task.id }) {
-                if let local = session.shownTasks.first(where: { $0.id == hit.task.id }) { found.append(local) }
+                if let local = session.shownTasks.first(where: { $0.id == hit.task.id }), inChips(local) { found.append(local) }
             }
             let ordered = found.filter { !session.isDone($0) } + found.filter { session.isDone($0) }
             tasks = ordered.prefix(8).map { taskHit(id: $0.id, title: $0.title, due: $0.dueDate, done: session.isDone($0)) }
@@ -129,6 +146,8 @@ struct SearchLayer: View {
     @Environment(\.phoneLayout) private var phone
     @State private var index = 0
     @State private var contentHeight: CGFloat = 0
+    /// The workspace chips under the field (empty: every workspace).
+    @State private var wsChips: Set<String> = []
     @FocusState private var focused: Bool
     let theme = Theme.shared
 
@@ -144,7 +163,7 @@ struct SearchLayer: View {
     }
 
     private func palette(_ p: Palette) -> some View {
-        let groups = SearchLogic.groups(query: shell.searchQuery, session: session)
+        let groups = SearchLogic.groups(query: shell.searchQuery, session: session, workspaces: wsChips)
         let flat = groups.flatMap { $0.hits }
         let w: CGFloat = phone ? width : min(620, width - 32)
         let radii: RectangleCornerRadii = phone
@@ -173,6 +192,12 @@ struct SearchLayer: View {
             .padding(.horizontal, 16)
             .frame(height: 53, alignment: .top)
             .overlay(alignment: .bottom) { Rectangle().fill(p.border.color).frame(height: 1) }
+
+            if !session.preview && session.workspaces.count > 1 {
+                WorkspaceChips(selected: $wsChips, workspaces: session.workspaces)
+                    .padding(.horizontal, 12).padding(.vertical, 8)
+                    .overlay(alignment: .bottom) { Rectangle().fill(p.border.color).frame(height: 1) }
+            }
 
             ScrollViewReader { proxy in
                 ScrollView {
@@ -217,7 +242,12 @@ struct SearchLayer: View {
         .shadowLg(p)
         .onChange(of: shell.searchQuery) {
             index = 0
-            session.search(shell.searchQuery)
+            session.search(shell.searchQuery, workspaces: Array(wsChips))
+        }
+        .onChange(of: wsChips) {
+            index = 0
+            session.clearSearch()
+            session.search(shell.searchQuery, workspaces: Array(wsChips))
         }
         .onDisappear { session.clearSearch() }
         .onAppear { if LookData.state == nil { DispatchQueue.main.asyncAfter(deadline: .now() + 0.15) { focused = true } } }

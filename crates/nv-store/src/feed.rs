@@ -462,7 +462,15 @@ impl Store {
                   OR page_id IN (SELECT id FROM nodes WHERE kind = 'page' AND workspace_id = ?1)",
                 [workspace_id],
             )?;
-            for table in ["nodes", "tasks", "task_ops", "tree_ops", "feed", "stored"] {
+            for table in [
+                "nodes",
+                "tasks",
+                "task_ops",
+                "tree_ops",
+                "feed",
+                "stored",
+                "ws_extras",
+            ] {
                 tx.execute(
                     &format!("DELETE FROM {table} WHERE workspace_id = ?1"),
                     [workspace_id],

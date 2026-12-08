@@ -302,6 +302,10 @@ pub struct Task {
     pub parent_id: Option<String>,
     #[serde(default)]
     pub team_id: Option<String>,
+    /// Who sees it while standalone: workspace, team or private (unified servers; none from
+    /// older servers, which means workspace).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audience: Option<String>,
     #[serde(default)]
     pub tag_ids: Vec<String>,
     #[serde(default)]
@@ -351,6 +355,9 @@ pub struct NewTask {
     pub team_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tag_ids: Option<Vec<String>>,
+    /// workspace, team (with `team_id`) or private; none: the server's default (workspace).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audience: Option<String>,
 }
 
 /// `Some(None)` is sent as `null`, `Some(Some(v))` as `v` (`None` is skipped before this runs).
