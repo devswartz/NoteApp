@@ -4,7 +4,9 @@
 // One config value: APP_NAME in the environment (the server at run time; `vite build` at build time, which hands it
 // to the web bundle as VITE_APP_NAME). It names the product in emails, the MCP server, page titles and headers.
 const env = (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env;
-export const APP_NAME: string = env?.APP_NAME?.trim() || import.meta.env?.VITE_APP_NAME || 'Notivelo';
+/** The default product name (build scripts read this line: apps/desktop/scripts/tauri.mjs, apps/mobile/scripts/identity.mjs). */
+export const DEFAULT_APP_NAME = 'Notivelo';
+export const APP_NAME: string = env?.APP_NAME?.trim() || import.meta.env?.VITE_APP_NAME || DEFAULT_APP_NAME;
 /** APP_NAME as an identifier (the MCP server name, User-Agent): lower case, letters, digits and dashes. */
 export const APP_SLUG: string = APP_NAME.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '') || 'app';
 /** `code` of the 403 the API returns to a signed-in user whose email isn't confirmed yet. */
