@@ -24,6 +24,8 @@ export interface Group {
   assigneeId?: string | null;
   /** Team the group represents (group by team): new tasks added inside it get this team. */
   teamId?: string | null;
+  /** The workspace the group sits under (My Tasks, Group by workspace & page): a heading above its first group. */
+  workspace?: { id: string; label: string };
   /** A short line of numbers after the count (Group by assignee or team: open, overdue, done this week). */
   note?: string;
   noteDanger?: boolean;
@@ -48,7 +50,7 @@ export function sortTasks(list: Task[], by: SortKey = 'due'): Task[] {
 }
 
 export type SortKey = 'due' | 'priority' | 'created' | 'title';
-export type GroupKey = 'none' | 'due' | 'assignee' | 'note' | 'priority' | 'team';
+export type GroupKey = 'none' | 'due' | 'assignee' | 'note' | 'priority' | 'team' | 'place';
 
 /** Open tasks, plus ones completed a moment ago (so the check animation is visible). */
 export function visibleOpen(tasks: Record<string, Task>, lingering: Record<string, true>): Task[] {
@@ -66,30 +68,101 @@ export function todayGroups(list: Task[], me: string): Group[] {
   return groups;
 }
 
-export function upcomingGroups(list: Task[], days = 14): Group[] {
+/** Upcoming covers tomorrow through this many days ahead (today belongs to Today). */
+export const UPCOMING_DAYS = 14;
+
+/** The days Upcoming covers: tomorrow … today + UPCOMING_DAYS. */
+export function upcomingDays(t = today(), days = UPCOMING_DAYS): string[] {
+  return Array.from({ length: days }, (_, i) => addDays(t, i + 1));
+}
+
+/**
+ * A built-in view's starting set (tasks-page.md §4), before any filter:
+ *   Today: mine, due today or earlier (the only view with Overdue);
+ *   Upcoming: mine, due tomorrow through 14 days ahead;
+ *   My Tasks: mine, any date or none;
+ *   All tasks / Team: everything.
+ */
+export function inBase(base: string, me: string, t = today()): (x: Task) => boolean {
+  if (base === 'today') return (x) => isMine(x, me) && !!x.dueDate && x.dueDate <= t;
+  if (base === 'upcoming') {
+    const last = addDays(t, UPCOMING_DAYS);
+    return (x) => isMine(x, me) && !!x.dueDate && x.dueDate > t && x.dueDate <= last;
+  }
+  if (base === 'my') return (x) => isMine(x, me);
+  return () => true;
+}
+
+/** How many rows a built-in view lists as it opens (the panel's count): its open tasks, each once (ownRows). */
+export function baseCount(base: string, open: Task[], me: string, t = today()): number {
+  return ownRows(open.filter((x) => x.status === 'open').filter(inBase(base, me, t))).length;
+}
+
+/** Upcoming: one group per day that has tasks, tomorrow first ("Tomorrow", then "Wed, Dec 10"). */
+export function upcomingGroups(list: Task[], days = UPCOMING_DAYS): Group[] {
   const t = today();
   const groups: Group[] = [];
-  const overdue = sortTasks(list.filter((x) => x.dueDate && x.dueDate < t));
-  if (overdue.length) groups.push({ key: 'overdue', label: 'Overdue', tone: 'danger', tasks: overdue });
-  for (let i = 0; i < days; i++) {
-    const d = addDays(t, i);
-    const label = i < 2 ? `${describeDue(d)} · ${longDate(d)}` : longDate(d);
+  for (const d of upcomingDays(t, days)) {
     const tasks = sortTasks(list.filter((x) => x.dueDate === d));
-    if (tasks.length) groups.push({ key: d, label, dueDate: d, tasks });
+    if (tasks.length) groups.push({ key: d, label: d === addDays(t, 1) ? 'Tomorrow' : longDate(d), dueDate: d, tasks });
   }
-  const later = sortTasks(list.filter((x) => x.dueDate && x.dueDate >= addDays(t, days)));
-  if (later.length) groups.push({ key: 'later', label: 'Later', tasks: later });
   return groups;
+}
+
+/** Due date (undated last), then priority, then time and age: the order inside a My Tasks group. */
+export const byDueThenPriority = (a: Task, b: Task) =>
+  (a.dueDate ?? '9999').localeCompare(b.dueDate ?? '9999') ||
+  a.priority - b.priority ||
+  (a.dueTime ?? '99').localeCompare(b.dueTime ?? '99') ||
+  a.createdAt.localeCompare(b.createdAt);
+
+export interface PlaceContext {
+  /** Workspaces in display order. */
+  workspaces: { id: string; name: string }[];
+  notebooks: { id: string; name: string }[];
+  sections: { id: string; notebookId: string }[];
+  pages: { id: string; sectionId: string; title: string }[];
+}
+
+/**
+ * My Tasks: grouped by workspace (in the user's order), then by notebook › page (by name), with the tasks on no
+ * page last in each workspace ("Standalone"). Inside a group: due date (undated last), then priority, unless another
+ * sort is picked.
+ */
+export function placeGroups(list: Task[], ctx: PlaceContext, sort: SortKey = 'due'): Group[] {
+  const pages = new Map(ctx.pages.map((p) => [p.id, p]));
+  const sectionNb = new Map(ctx.sections.map((s) => [s.id, s.notebookId]));
+  const nbName = new Map(ctx.notebooks.map((n) => [n.id, n.name]));
+  const wsRank = new Map(ctx.workspaces.map((w, i) => [w.id, i]));
+  const wsName = new Map(ctx.workspaces.map((w) => [w.id, w.name]));
+  const map = new Map<string, Group & { rank: [number, number, string] }>();
+  for (const t of list) {
+    const page = t.pageId ? pages.get(t.pageId) : undefined;
+    const nb = page ? nbName.get(sectionNb.get(page.sectionId) ?? '') : undefined;
+    const pageKey = page ? page.id : t.pageId ? '~page' : '~none';
+    const key = `${t.workspaceId}:${pageKey}`;
+    let g = map.get(key);
+    if (!g) {
+      const label = page ? `${nb ? `${nb} › ` : ''}${page.title || 'Untitled'}` : t.pageId ? 'Other pages' : 'Standalone';
+      const rank: [number, number, string] = [wsRank.get(t.workspaceId) ?? 1e6, page ? 0 : t.pageId ? 1 : 2, label.toLocaleLowerCase()];
+      map.set(key, (g = { key, label, rank, tasks: [], workspace: { id: t.workspaceId, label: wsName.get(t.workspaceId) ?? 'Shared with you' } }));
+    }
+    g.tasks.push(t);
+  }
+  return [...map.values()]
+    .sort((a, b) => a.rank[0] - b.rank[0] || a.workspace!.id.localeCompare(b.workspace!.id) || a.rank[1] - b.rank[1] || a.rank[2].localeCompare(b.rank[2]) || a.key.localeCompare(b.key))
+    .map(({ rank: _rank, ...g }) => ({ ...g, tasks: sort === 'due' ? [...g.tasks].sort(byDueThenPriority) : sortTasks(g.tasks, sort) }));
 }
 
 export function groupBy(
   list: Task[],
   key: GroupKey,
   sort: SortKey,
-  ctx: { members: { id: string; name: string }[]; tree: Tree; teams?: Team[] },
+  ctx: { members: { id: string; name: string }[]; tree: Tree; teams?: Team[]; place?: PlaceContext },
 ): Group[] {
   const sorted = sortTasks(list, sort);
   if (key === 'none') return [{ key: 'all', label: '', tasks: sorted }];
+  if (key === 'place') return placeGroups(list, ctx.place ?? { workspaces: [], notebooks: ctx.tree.notebooks, sections: ctx.tree.sections, pages: ctx.tree.pages }, sort);
   const map = new Map<string, Group>();
   const add = (k: string, label: string, t: Task, extra: Partial<Group> = {}) => {
     let g = map.get(k);

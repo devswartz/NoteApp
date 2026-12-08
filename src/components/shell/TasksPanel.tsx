@@ -3,9 +3,10 @@
 import type { ReactNode } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { Bookmark, CalendarRange, ChevronDown, ChevronUp, Inbox, ListChecks, Plus, Sun, Users } from 'lucide-react';
-import { ui, useStore, useTasks } from '../../store.ts';
+import { ui, useStore } from '../../store.ts';
 import { Badge, Kbd, MenuItem, MenuSeparator, useContextMenu } from '../ui.tsx';
-import { isMine } from '../../lib/taskViews.ts';
+import { baseCount, isMine } from '../../lib/taskViews.ts';
+import { useOpen } from '../../pages/tasks/common.tsx';
 import { today } from '../../../shared/dates.ts';
 import { moveSavedView, savedViewPath, useSavedViews, type SavedView } from '../../pages/tasks/savedViews.ts';
 import { SavedViewActions, saveViewAs, useIsWsAdmin } from '../../pages/tasks/ViewActions.tsx';
@@ -17,7 +18,6 @@ import { dragProps, dropClass, dropProps, useDnd } from './treeDnd.ts';
 
 export function TasksPanel({ wsId, canEdit }: { wsId: string; canEdit: boolean }) {
   const user = useStore((s) => s.user!);
-  const tasks = useTasks();
   const views = useSavedViews(wsId);
   const { pathname, search } = useLocation();
   const navigate = useNavigate();
@@ -26,12 +26,13 @@ export function TasksPanel({ wsId, canEdit }: { wsId: string; canEdit: boolean }
   // The open view is filtered (or otherwise changed from how it opens): its row gets a dot.
   const dirty = useTaskView((s) => !sameSetup(currentSetup(s), s.opened));
 
+  // Each count is what the view lists as it opens (same starting set, same rows: taskViews.ts baseCount).
   const t = today();
-  const in7 = new Date(Date.now() + 7 * 86400_000).toISOString().slice(0, 10);
-  const mine = Object.values(tasks).filter((x) => x.status === 'open' && isMine(x, user.id));
-  const todayCount = mine.filter((x) => x.dueDate && x.dueDate <= t).length;
-  const overdue = mine.some((x) => x.dueDate && x.dueDate < t);
-  const upcomingCount = mine.filter((x) => x.dueDate && x.dueDate > t && x.dueDate <= in7).length;
+  const open = useOpen().filter((x) => x.status === 'open');
+  const todayCount = baseCount('today', open, user.id, t);
+  const myCount = baseCount('my', open, user.id, t);
+  const upcomingCount = baseCount('upcoming', open, user.id, t);
+  const overdue = open.some((x) => isMine(x, user.id) && x.dueDate && x.dueDate < t);
   const at = (view: string) => pathname.endsWith(`/tasks/${view}`) && !viewParam;
 
   return (
@@ -49,7 +50,7 @@ export function TasksPanel({ wsId, canEdit }: { wsId: string; canEdit: boolean }
         )}
         <div className="sb-section">
           <NavItem to={`/w/${wsId}/tasks/today`} active={at('today')} filtered={at('today') && dirty} icon={<Sun size={16} />} label="Today" count={todayCount} danger={overdue} />
-          <NavItem to={`/w/${wsId}/tasks/my`} active={at('my')} filtered={at('my') && dirty} icon={<Inbox size={16} />} label="My Tasks" count={mine.length} />
+          <NavItem to={`/w/${wsId}/tasks/my`} active={at('my')} filtered={at('my') && dirty} icon={<Inbox size={16} />} label="My Tasks" count={myCount} />
           <NavItem to={`/w/${wsId}/tasks/upcoming`} active={at('upcoming')} filtered={at('upcoming') && dirty} icon={<CalendarRange size={16} />} label="Upcoming" count={upcomingCount} />
           <NavItem to={`/w/${wsId}/tasks/all`} active={at('all')} filtered={at('all') && dirty} icon={<ListChecks size={16} />} label="All tasks" />
           <NavItem to={`/w/${wsId}/tasks/team`} active={at('team')} filtered={at('team') && dirty} icon={<Users size={16} />} label="Team" />

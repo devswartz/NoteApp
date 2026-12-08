@@ -11,15 +11,19 @@ import {
   activeFilterKeys,
   applyFilters,
   groupBy,
+  inBase,
   isMine,
   memberStats,
   ownRows,
   productivity,
   sortTasks,
   todayGroups,
+  upcomingDays,
   upcomingGroups,
+  UPCOMING_DAYS,
   type Filters,
   type Group,
+  type PlaceContext,
 } from '../../lib/taskViews.ts';
 import { addDays, parseISODate, today } from '../../../shared/dates.ts';
 import type { Task } from '../../../shared/types.ts';
@@ -31,16 +35,7 @@ import { useUnified } from '../../store/unified.ts';
 import { useMyWorkspaces } from './WorkspaceChips.tsx';
 import { useFilterWords } from './FilterChips.tsx';
 
-/** The view's starting set (before any filter). */
-export function inBase(base: BaseId, me: string): (t: Task) => boolean {
-  const t = today();
-  if (base === 'today') return (x) => isMine(x, me) && !!x.dueDate && x.dueDate <= t;
-  if (base === 'my') return (x) => isMine(x, me);
-  if (base === 'upcoming') return (x) => !!x.dueDate;
-  return () => true;
-}
-
-/** The filters as they apply to a view: Today and My Tasks are mine by their base, so Assignee doesn't apply there. */
+/** The filters as they apply to a view: Today, Upcoming and My Tasks are mine by their base, so Assignee doesn't apply there. */
 export const effectiveFilters = (base: BaseId, f: Filters): Filters => (lockedMe(base) ? { ...f, assignee: NO_PICK } : f);
 
 export interface ViewModel {
@@ -83,6 +78,7 @@ function useGroups(m: ViewModel): Group[] {
   const sort = useTaskView((s) => s.sort);
   const group = useTaskView((s) => s.group);
   const tasks = useTasks();
+  const place = usePlaceContext();
   return useMemo(() => {
     const sorted = (gs: Group[]) => (sort === 'due' ? gs : gs.map((g) => ({ ...g, tasks: sortTasks(g.tasks, sort) })));
     let groups: Group[];
@@ -90,7 +86,7 @@ function useGroups(m: ViewModel): Group[] {
     const rows = ownRows(m.list);
     if (group === 'due' && m.base === 'today') groups = sorted(todayGroups(rows, me));
     else if (group === 'due' && m.base === 'upcoming') groups = sorted(upcomingGroups(rows));
-    else groups = groupBy(rows, group, sort, { members, tree, teams });
+    else groups = groupBy(rows, group, sort, { members, tree, teams, place });
     if (group === 'assignee' || group === 'team') {
       // The old Team cards' numbers, in each group's header.
       const all = Object.values(tasks);
@@ -108,7 +104,7 @@ function useGroups(m: ViewModel): Group[] {
       });
     }
     return groups;
-  }, [m.list, m.base, group, sort, me, members, tree, teams, tasks]);
+  }, [m.list, m.base, group, sort, me, members, tree, teams, tasks, place]);
 }
 
 /** The finished tasks that belong to a view (its Completed section, or Status: Completed). */
@@ -123,7 +119,7 @@ function useDoneFilter(base: BaseId): (list: Task[]) => Task[] {
       base === 'today'
         ? (x: Task) => isMine(x, me) && !!x.completedAt && today(new Date(x.completedAt)) === t
         : base === 'upcoming'
-          ? (x: Task) => !!x.dueDate
+          ? (x: Task) => isMine(x, me) && !!x.dueDate && x.dueDate > t && x.dueDate <= upcomingDays(t).at(-1)!
           : base === 'my'
             ? (x: Task) => isMine(x, me)
             : () => true;
@@ -134,6 +130,7 @@ function useDoneFilter(base: BaseId): (list: Task[]) => Task[] {
 
 export function ViewBody({ m }: { m: ViewModel }) {
   const groups = useGroups(m);
+  const group = useTaskView((s) => s.group);
   const status = useTaskView((s) => s.filters.status);
   const showCompleted = useTaskView((s) => s.showCompleted);
   const doneFilter = useDoneFilter(m.base);
@@ -143,9 +140,72 @@ export function ViewBody({ m }: { m: ViewModel }) {
   const empty = !m.list.length;
   return (
     <>
-      {empty ? <EmptyView m={m} /> : <TaskGroups groups={groups} emptyText="" addable={m.base !== 'all' && m.base !== 'team'} hideEmptyGroups selectable />}
+      {!empty && m.base === 'upcoming' && group === 'due' && <WeekStrip list={m.list} />}
+      {empty ? (
+        <EmptyView m={m} />
+      ) : (
+        <TaskGroups
+          groups={groups}
+          emptyText=""
+          addable={m.base !== 'all' && m.base !== 'team' && group !== 'place'}
+          hideEmptyGroups
+          selectable
+          collapseKey={group === 'place' ? 'place' : undefined}
+        />
+      )}
       {(showCompleted || status === 'any') && <CompletedList filter={doneFilter} filtering={m.narrowed} heading="Completed" collapsible={status !== 'any'} />}
     </>
+  );
+}
+
+/** The workspaces, notebooks, sections and pages My Tasks groups by: every workspace's (/tree), else this one's. */
+function usePlaceContext(): PlaceContext {
+  const workspaces = useMyWorkspaces();
+  const utree = useUnified((s) => s.tree);
+  const tree = useStore((s) => s.tree);
+  return useMemo(() => {
+    const notebooks = [...(utree?.workspaces.flatMap((w) => w.notebooks) ?? []), ...tree.notebooks];
+    return {
+      workspaces,
+      notebooks: notebooks.map((n) => ({ id: n.id, name: n.name })),
+      sections: [...(utree?.sections ?? []), ...tree.sections],
+      pages: [...(utree?.pages ?? []), ...tree.pages],
+    };
+  }, [workspaces, utree, tree]);
+}
+
+/** Upcoming's strip: the next 14 days with a count under each; a click scrolls to that day. */
+function WeekStrip({ list }: { list: Task[] }) {
+  const t = today();
+  const counts = useMemo(() => {
+    const m = new Map<string, number>();
+    for (const x of ownRows(list)) if (x.dueDate) m.set(x.dueDate, (m.get(x.dueDate) ?? 0) + 1);
+    return m;
+  }, [list]);
+  const dayName = new Intl.DateTimeFormat(undefined, { weekday: 'narrow' });
+  return (
+    <div className="week-strip" role="list" aria-label={`Tasks per day, the next ${UPCOMING_DAYS} days`} data-testid="week-strip">
+      {upcomingDays(t).map((d) => {
+        const n = counts.get(d) ?? 0;
+        const date = parseISODate(d);
+        return (
+          <button
+            key={d}
+            type="button"
+            role="listitem"
+            className={`week-day ${n ? 'has-tasks' : ''} ${date.getDay() === 0 || date.getDay() === 6 ? 'is-weekend' : ''}`}
+            disabled={!n}
+            title={`${n} task${n === 1 ? '' : 's'}`}
+            data-day={d}
+            onClick={() => document.querySelector(`.task-group[data-group="${d}"]`)?.scrollIntoView({ block: 'start', behavior: 'smooth' })}
+          >
+            <span className="week-day-name">{dayName.format(date)}</span>
+            <span className="week-day-num">{date.getDate()}</span>
+            <span className="week-day-count">{n || ''}</span>
+          </button>
+        );
+      })}
+    </div>
   );
 }
 
@@ -210,7 +270,7 @@ function EmptyView({ m }: { m: ViewModel }) {
         />
       );
     case 'upcoming':
-      return <Empty emoji="📅" title="Nothing scheduled" text="Tasks with a due date in the next two weeks show here." action={newTask} />;
+      return <Empty emoji="📅" title="Nothing scheduled" text="Your tasks due from tomorrow through the next two weeks show here." action={newTask} />;
     case 'my':
       return <Empty emoji="📥" title="Nothing assigned to you" action={newTask} />;
     default:

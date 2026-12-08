@@ -1,4 +1,4 @@
-import { memo, useEffect, useRef, useState } from 'react';
+import { Fragment, memo, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { FileText, AlignLeft, CalendarClock, Check, ChevronDown, ChevronRight, CornerDownRight, ListChecks, Plus, RotateCcw, SquareCheck } from 'lucide-react';
 import { SwipeRow } from './shell/SwipeRow.tsx';
@@ -418,6 +418,39 @@ export function resolveMember(mention: string, members: { id: string; name: stri
   return m?.id;
 }
 
+/** Collapsed group keys per list (collapseKey), remembered on this device. */
+const COLLAPSED = 'notivelo.tasks.collapsed';
+function readCollapsed(list: string): string[] {
+  try {
+    const all = JSON.parse(localStorage.getItem(COLLAPSED) ?? '{}') as Record<string, unknown>;
+    return Array.isArray(all[list]) ? (all[list] as unknown[]).filter((x): x is string => typeof x === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+function writeCollapsed(list: string, keys: string[]) {
+  try {
+    const all = JSON.parse(localStorage.getItem(COLLAPSED) ?? '{}') as Record<string, unknown>;
+    all[list] = keys.slice(-500);
+    localStorage.setItem(COLLAPSED, JSON.stringify(all));
+  } catch {
+    /* storage full or off: collapsing still works for this visit */
+  }
+}
+
+/** Collapsed groups of one list, remembered (no collapseKey: nothing collapses). */
+function useCollapsed(collapseKey: string | undefined) {
+  const [keys, setKeys] = useState<string[]>(() => (collapseKey ? readCollapsed(collapseKey) : []));
+  useEffect(() => setKeys(collapseKey ? readCollapsed(collapseKey) : []), [collapseKey]);
+  const toggle = (k: string) =>
+    setKeys((prev) => {
+      const next = prev.includes(k) ? prev.filter((x) => x !== k) : [...prev, k];
+      if (collapseKey) writeCollapsed(collapseKey, next);
+      return next;
+    });
+  return { collapsed: new Set(keys), toggle };
+}
+
 export function TaskGroups({
   groups,
   emptyText,
@@ -425,6 +458,7 @@ export function TaskGroups({
   addable = true,
   hideEmptyGroups,
   selectable,
+  collapseKey,
 }: {
   groups: Group[];
   emptyText: string;
@@ -433,38 +467,73 @@ export function TaskGroups({
   hideEmptyGroups?: boolean;
   /** Rows and group headers get selection boxes (the task views). */
   selectable?: boolean;
+  /** Group (and workspace) headers collapse, remembered on this device under this name. */
+  collapseKey?: string;
 }) {
   const total = groups.reduce((n, g) => n + g.tasks.length, 0);
   const shown = hideEmptyGroups ? groups.filter((g) => g.tasks.length || g.key === 'today') : groups;
   const selectedIds = useSelection((s) => s.ids);
   const canEdit = useStore((s) => s.workspaces.find((w) => w.id === s.wsId)?.role !== 'viewer');
+  const { collapsed, toggle } = useCollapsed(collapseKey);
+  const wsCounts = new Map<string, number>();
+  for (const g of shown) if (g.workspace) wsCounts.set(g.workspace.id, (wsCounts.get(g.workspace.id) ?? 0) + g.tasks.length);
   return (
     <div className={`task-groups ${selectable && selectedIds.size ? 'is-selecting' : ''}`}>
-      {shown.map((g) => {
+      {shown.map((g, i) => {
         const allOn = g.tasks.length > 0 && g.tasks.every((t) => selectedIds.has(t.id));
+        const ws = g.workspace;
+        const wsHead = ws && shown[i - 1]?.workspace?.id !== ws.id;
+        const wsKey = ws ? `ws:${ws.id}` : '';
+        if (ws && collapsed.has(wsKey) && !wsHead) return null;
+        const folded = collapsed.has(g.key);
+        const Chevron = folded ? ChevronRight : ChevronDown;
         return (
-          <section key={g.key} className="task-group" data-group={g.key}>
-            {g.label && (
-              <h3 className={`group-title ${g.tone === 'danger' ? 'danger' : ''}`}>
-                {selectable && canEdit && g.tasks.length > 0 && (
-                  <button
-                    type="button"
-                    className={`task-select group-select ${allOn ? 'is-on' : ''}`}
-                    aria-label={`Select every task in ${g.label}`}
-                    aria-pressed={allOn}
-                    onClick={() => selection.toggleMany(g.tasks.map((t) => t.id))}
-                  >
-                    {allOn && <Check size={12} strokeWidth={3} />}
+          <Fragment key={g.key}>
+            {wsHead && (
+              <h2 className="group-workspace" data-workspace={ws.id}>
+                {collapseKey ? (
+                  <button type="button" className="group-fold" aria-expanded={!collapsed.has(wsKey)} onClick={() => toggle(wsKey)}>
+                    {collapsed.has(wsKey) ? <ChevronRight size={15} /> : <ChevronDown size={15} />}
+                    <span>{ws.label}</span>
                   </button>
+                ) : (
+                  <span>{ws.label}</span>
                 )}
-                {g.label}
-                <span className="group-count">{g.tasks.length || ''}</span>
-                {g.note && <span className={`group-note ${g.noteDanger ? 'has-overdue' : ''}`}>{g.note}</span>}
-              </h3>
+                <span className="group-count">{wsCounts.get(ws.id) || ''}</span>
+              </h2>
             )}
-            <RowList tasks={g.tasks} showSource={showSource} selectable={selectable} />
-            {addable && g.key !== 'overdue' && g.key !== '!overdue' && <InlineAdd group={g} />}
-          </section>
+            {!(ws && collapsed.has(wsKey)) && (
+              <section className={`task-group ${ws ? 'in-workspace' : ''} ${folded ? 'is-folded' : ''}`} data-group={g.key}>
+                {g.label && (
+                  <h3 className={`group-title ${g.tone === 'danger' ? 'danger' : ''}`}>
+                    {selectable && canEdit && g.tasks.length > 0 && (
+                      <button
+                        type="button"
+                        className={`task-select group-select ${allOn ? 'is-on' : ''}`}
+                        aria-label={`Select every task in ${g.label}`}
+                        aria-pressed={allOn}
+                        onClick={() => selection.toggleMany(g.tasks.map((t) => t.id))}
+                      >
+                        {allOn && <Check size={12} strokeWidth={3} />}
+                      </button>
+                    )}
+                    {collapseKey ? (
+                      <button type="button" className="group-fold" aria-expanded={!folded} onClick={() => toggle(g.key)}>
+                        <Chevron size={14} />
+                        <span>{g.label}</span>
+                      </button>
+                    ) : (
+                      g.label
+                    )}
+                    <span className="group-count">{g.tasks.length || ''}</span>
+                    {g.note && <span className={`group-note ${g.noteDanger ? 'has-overdue' : ''}`}>{g.note}</span>}
+                  </h3>
+                )}
+                {!folded && <RowList tasks={g.tasks} showSource={showSource} selectable={selectable} />}
+                {!folded && addable && g.key !== 'overdue' && g.key !== '!overdue' && <InlineAdd group={g} />}
+              </section>
+            )}
+          </Fragment>
         );
       })}
       {total === 0 && !addable && <div className="empty">{emptyText}</div>}

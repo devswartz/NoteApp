@@ -398,3 +398,23 @@ button.cal-more:hover { color: var(--accent); }
   .bulk-bar > .btn-sm, .bulk-bar > .bulk-more { flex: 1 1 0; flex-direction: column; gap: 2px; font-size: 11px; height: auto; padding: 6px 2px; min-width: 0; }
   body:has(.bulk-bar) .fab { display: none; }
 }
+
+/* My Tasks: workspace headings above their page groups; collapsible group headers (remembered). */
+.group-workspace { display: flex; align-items: center; gap: 8px; margin: 18px 0 4px; font-size: 15px; font-weight: 700; }
+.group-workspace:first-child { margin-top: 0; }
+.group-fold { display: inline-flex; align-items: center; gap: 4px; font: inherit; color: inherit; padding: 0; background: none; border: 0; cursor: pointer; min-width: 0; }
+.group-fold > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.group-fold svg { color: var(--text-muted); flex: none; }
+.task-group.in-workspace { margin-left: 4px; }
+.task-group.is-folded { margin-bottom: 8px; }
+
+/* Upcoming: the next 14 days, a count under each. */
+.week-strip { display: grid; grid-template-columns: repeat(14, minmax(0, 1fr)); gap: 4px; margin: 0 0 16px; }
+.week-day { display: grid; justify-items: center; gap: 1px; padding: 6px 0 5px; border-radius: 8px; border: 1px solid var(--border); background: none; color: var(--text-2); font: inherit; cursor: pointer; }
+.week-day:disabled { cursor: default; opacity: 0.55; }
+.week-day.is-weekend { background: var(--bg-subtle); }
+.week-day.has-tasks:hover { background: var(--bg-hover); }
+.week-day-name { font-size: 10.5px; color: var(--text-muted); text-transform: uppercase; }
+.week-day-num { font-size: 13px; font-weight: 600; }
+.week-day-count { font-size: 11px; font-weight: 650; color: var(--accent); min-height: 14px; }
+@media (max-width: 760px) { .week-strip { grid-template-columns: repeat(7, minmax(0, 1fr)); } }

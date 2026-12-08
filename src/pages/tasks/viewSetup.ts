@@ -16,17 +16,18 @@ export interface ViewSetup {
   showCompleted: boolean;
 }
 
-const ME = { values: ['me'], not: false };
-
-/** How a built-in view opens. Today and My Tasks are "mine" by their base (a locked Me chip); Upcoming starts with a removable Me. */
+/**
+ * How a built-in view opens. Today, Upcoming and My Tasks are "mine" by their base (a locked Me chip). My Tasks is
+ * grouped by workspace and page, Today and Upcoming by date.
+ */
 export function viewDefaults(base: BaseId): ViewSetup {
-  const filters: Filters = { ...DEFAULT_FILTERS, assignee: base === 'upcoming' ? ME : NO_PICK };
-  const group: GroupKey = base === 'all' ? 'none' : base === 'team' ? 'assignee' : 'due';
+  const filters: Filters = { ...DEFAULT_FILTERS, assignee: NO_PICK };
+  const group: GroupKey = base === 'all' ? 'none' : base === 'team' ? 'assignee' : base === 'my' ? 'place' : 'due';
   return { filters, sort: 'due', group, showCompleted: false };
 }
 
-/** Today and My Tasks only ever show my tasks: their Me chip is locked and the Assignee filter doesn't apply. */
-export const lockedMe = (base: BaseId) => base === 'today' || base === 'my';
+/** Today, Upcoming and My Tasks only ever show my tasks: their Me chip is locked and the Assignee filter doesn't apply. */
+export const lockedMe = (base: BaseId) => base === 'today' || base === 'upcoming' || base === 'my';
 
 export const isBase = (v: unknown): v is BaseId => BASES.includes(v as BaseId);
 /** The base of a route's view id (Calendar and unknown ids have none). */
@@ -42,7 +43,7 @@ export function narrows(current: ViewSetup, opened: ViewSetup): boolean {
 }
 
 const SORTS: SortKey[] = ['due', 'priority', 'created', 'title'];
-const GROUPS: GroupKey[] = ['none', 'due', 'assignee', 'note', 'priority', 'team'];
+const GROUPS: GroupKey[] = ['none', 'due', 'assignee', 'note', 'priority', 'team', 'place'];
 export const sortOf = (v: unknown): SortKey => (SORTS.includes(v as SortKey) ? (v as SortKey) : 'due');
 export const groupOf = (v: unknown): GroupKey => (GROUPS.includes(v as GroupKey) ? (v as GroupKey) : 'none');
 
