@@ -14,14 +14,18 @@ namespace Notivelo.Windows.Views;
 /// (<c>prompt-input</c>, <c>prompt-ok</c>, <c>prompt-cancel</c>) are the plain name prompt's, which this replaces.</summary>
 internal static class NewNotebookDialog
 {
-    public static void Show(ShellHost h)
+    public static void Show(ShellHost h, string? workspaceId = null)
     {
+        var ws = workspaceId ?? h.Source.CurrentWorkspaceId;
+        var wsName = h.Source.Workspaces.FirstOrDefault(w => w.Id == ws)?.Name;
         var host = h.Overlay;
         Brush B(string k) => ThemeBrushes.Get(k, host);
         var template = Left11Rules.NotebookTemplate("blank");
         var touched = false;
         var panel = new StackPanel { Spacing = 12 };
         panel.Children.Add(Ui.Text("New notebook", 16, B("Text"), 650));
+        if (wsName is not null)
+            panel.Children.Add(Ui.Text($"In {wsName}. Only you can open it until you share it.", 13, B("TextMuted")).With(t => { t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.None; t.Margin = new Thickness(0, -6, 0, 0); }));
 
         var nameCol = new StackPanel { Spacing = 6 };
         nameCol.Children.Add(Ui.Text("Name", 13, B("Text2"), 500));
@@ -107,11 +111,16 @@ internal static class NewNotebookDialog
             var name = input.Text.Trim();
             if (busy || name.Length == 0) return;
             busy = true; ok.IsEnabled = false;
+            if (ws is not null && ws != h.Source.CurrentWorkspaceId) h.Source.SelectWorkspace(ws);   // the workspace whose "New notebook" was clicked
+            var before = h.Source.Notebooks.Select(n => n.Id).ToHashSet();
             var r = await h.Source.CreateNotebookFromTemplate(name, template);
             busy = false; ok.IsEnabled = true;
             if (!r.Ok) { error.Text = r.Error ?? "Couldn't make the notebook."; error.Visibility = Visibility.Visible; return; }
             layer.Close();
             if (r.Id is { } page) h.OpenPage(page);                // the first page
+            // new notebooks are private to their creator: the Share dialog opens right away
+            var made = h.Source.Notebooks.FirstOrDefault(n => !before.Contains(n.Id)) ?? h.Source.Notebooks.FirstOrDefault(n => n.Id == h.Source.CurrentNotebookId);
+            if (made is not null && h.Source.CanEditTree) NotebookShareDialog.Show(h, made.Id, made.Name, justCreated: true);
         }
         ok.Click += (_, _) => Go();
         cancel.Click += (_, _) => layer.Close();
