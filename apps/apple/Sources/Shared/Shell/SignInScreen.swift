@@ -1,3 +1,4 @@
+import AuthenticationServices
 import SwiftUI
 
 /// Sign in (src/pages/Login.tsx, LOOK.md 4.13): a card on `--bg-subtle` with an accent glow.
@@ -5,6 +6,8 @@ import SwiftUI
 struct SignInScreen: View {
     @Environment(SessionModel.self) private var session
     @Environment(\.openURL) private var openURL
+    /// ASWebAuthenticationSession, for "Sign in with <core>".
+    @Environment(\.webAuthenticationSession) private var webAuth
     @State var email = ""
     @State var password = ""
     /// "Create an account" (Login.tsx's register mode): a name as well, the server confirms the address by email.
@@ -54,6 +57,16 @@ struct SignInScreen: View {
             if session.phase == .restoring {
                 Text("Signing in…").font(.web(14)).foregroundStyle(p.textMuted.color).padding(.vertical, 40)
             } else {
+                if let coreName = session.coreSignInName, !registerMode {
+                    coreButton(coreName, p).padding(.top, 24)
+                    if session.passwordsAllowed {
+                        Text("or use your Notivelo password").font(.web(12.5)).foregroundStyle(p.textMuted.color)
+                            .frame(maxWidth: .infinity).padding(.top, 12)
+                    } else if let error = session.error {
+                        Text(error).font(.web(13)).foregroundStyle(p.danger.color).padding(.top, 12)
+                    }
+                }
+                if session.passwordsAllowed || registerMode {
                 VStack(alignment: .leading, spacing: 14) {
                     if registerMode {
                         field("Name", p) {
@@ -126,6 +139,7 @@ struct SignInScreen: View {
                 .font(.web(12.5))
                 .frame(maxWidth: .infinity)
                 .padding(.top, 20)
+                }
                 HStack(spacing: 0) {
                     Button { open("/privacy") } label: { Text("Privacy") }.buttonStyle(.plain)
                     Text(" · ")
@@ -144,6 +158,29 @@ struct SignInScreen: View {
         .background(p.bgElevated.color, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(p.border.color, lineWidth: 1))
         .shadowMd(p)
+        .task { session.loadSignInOptions() }
+    }
+
+    /// "Sign in with <core>": shown only when the server advertises the Universal Core (SessionModel.coreSignInName).
+    private func coreButton(_ name: String, _ p: Palette) -> some View {
+        Button {
+            Task {
+                guard !session.busy, let url = await session.beginCoreSignIn() else { return }
+                do {
+                    let callback = try await webAuth.authenticate(using: url, callbackURLScheme: SessionModel.coreCallbackScheme, preferredBrowserSession: .shared)
+                    session.finishCoreSignIn(callback: callback)
+                } catch {
+                    // Cancelled by the person (or the sheet couldn't open): stay on the sign-in screen.
+                }
+            }
+        } label: {
+            Text("Sign in with \(name)").font(.web(15, 500)).foregroundStyle(.white)
+                .frame(maxWidth: .infinity).frame(height: 40)
+                .background(p.accentSolid.color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .buttonStyle(PressStyle(radius: 8, pressed: Color.black.opacity(0.1)))
+        .disabled(session.busy)
+        .accessibilityIdentifier("core-sign-in")
     }
 
     private func field<F: View>(_ label: String, _ p: Palette, @ViewBuilder _ input: () -> F) -> some View {

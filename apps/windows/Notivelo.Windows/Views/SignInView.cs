@@ -35,7 +35,7 @@ internal sealed class SignInView : UserControl
         AutomationProperties.SetAutomationId(_email, "signin-email"); AutomationProperties.SetName(_email, "Email");
         AutomationProperties.SetAutomationId(_password, "signin-password"); AutomationProperties.SetName(_password, "Password");
         _password.KeyDown += (_, e) => { if (e.Key == VirtualKey.Enter) Submit(); };
-        Loaded += (_, _) => { Render(); DevAutoSignIn(); };
+        Loaded += (_, _) => { Render(); DevAutoSignIn(); _session.LoadSignInOptions(); };
         ActualThemeChanged += (_, _) => Render();
         _session.Changed += OnChanged;
         Unloaded += (_, _) => _session.Changed -= OnChanged;
@@ -91,7 +91,17 @@ internal sealed class SignInView : UserControl
         }
         else
         {
-            var form = new StackPanel { Spacing = 14, Margin = new Thickness(0, 24, 0, 18), IsHitTestVisible = !_session.Busy };
+            // "Sign in with <core>": only when the server advertises the Universal Core (AppSession.CoreSignIn.cs).
+            var passwords = _session.PasswordsAllowed || _register;
+            if (!_register && _session.CoreSignInName is { } coreName)
+            {
+                var sso = AuthParts.Accent(B, _session.Busy ? "Signing in…" : $"Sign in with {coreName}", !_session.Busy, "signin-core");
+                sso.Margin = new Thickness(0, 24, 0, 0);
+                sso.Click += (_, _) => _session.SignInWithCore();
+                card.Children.Add(sso);
+                if (passwords) card.Children.Add(Ui.Text("or use your Notivelo password", 12.5, B("TextMuted")).With(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.Margin = new Thickness(0, 12, 0, 0); }));
+            }
+            var form = new StackPanel { Spacing = 14, Margin = new Thickness(0, 24, 0, 18), IsHitTestVisible = !_session.Busy, Visibility = passwords ? Visibility.Visible : Visibility.Collapsed };
             Style(_name, ""); Style(_email, "");
             Style(_password, "");
             if (_register) form.Children.Add(Field("Name", _name));
@@ -105,6 +115,7 @@ internal sealed class SignInView : UserControl
 
             var go = AuthParts.Accent(B, _register ? (_session.Busy ? "Creatingâ€¦" : "Create account") : (_session.Busy ? "Signing inâ€¦" : "Sign in"), !_session.Busy, "signin-submit");
             go.Click += (_, _) => Submit();
+            go.Visibility = passwords ? Visibility.Visible : Visibility.Collapsed;
             card.Children.Add(go);
 
             if (_session.CanRetryRestore)
@@ -138,7 +149,7 @@ internal sealed class SignInView : UserControl
             var toggle = AuthParts.Link(B, _register ? "Sign in" : "Create an account", 12.5, "signin-toggle-mode");
             toggle.Click += (_, _) => { _register = !_register; _session.ClearError(); Render(); };
             newHere.Children.Add(toggle);
-            card.Children.Add(newHere);
+            if (passwords) card.Children.Add(newHere);
 
             var legal = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Center, Margin = new Thickness(0, 14, 0, 0) };
             legal.Children.Add(Link("Privacy", 12.5, "/privacy", true));

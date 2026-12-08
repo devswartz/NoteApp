@@ -172,6 +172,10 @@ fun SignInScreen(
     emailFocusedLook: Boolean = false,
     onRegister: (server: String, name: String, email: String, password: String) -> Unit = { _, _, _, _ -> },
     onClearError: () -> Unit = {},
+    /** "Sign in with <coreName>" (null: no button; the server doesn't advertise the Universal Core). */
+    coreName: String? = null,
+    onLoadCore: (server: String) -> Unit = {},
+    onCoreSignIn: (server: String, open: (String) -> Unit) -> Unit = { _, _ -> },
     /** Start in "Create your account" (the look states). */
     startRegistering: Boolean = false,
     allowServerChange: Boolean = serverChangeAllowed(),
@@ -188,6 +192,7 @@ fun SignInScreen(
     var advanced by rememberSaveable { mutableStateOf(false) }
     var registering by rememberSaveable { mutableStateOf(startRegistering) }
     val shownServer = if (allowServerChange) serverText else com.notivelo.app.data.DEFAULT_SERVER
+    androidx.compose.runtime.LaunchedEffect(shownServer) { onLoadCore(shownServer) }
     val submit = {
         if (!busy) {
             if (registering) onRegister(shownServer, name, email, password) else onSignIn(shownServer, email, password)
@@ -207,6 +212,10 @@ fun SignInScreen(
             Modifier.padding(top = 24.dp, bottom = 18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            if (coreName != null && !registering) {
+                AuthButton("Sign in with $coreName", primary = true, enabled = !busy, onClick = { onCoreSignIn(shownServer) { url -> openWeb(context, url) } })
+                WText("or use your Notivelo password", 12.5f * k, p.textMuted, Modifier.fillMaxWidth(), align = TextAlign.Center)
+            }
             if (advanced && allowServerChange) {
                 Field("Server", serverText, { serverText = it }, k, phone, KeyboardType.Uri, ImeAction.Next)
             }

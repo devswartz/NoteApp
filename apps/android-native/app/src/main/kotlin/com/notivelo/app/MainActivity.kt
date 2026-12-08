@@ -91,6 +91,11 @@ class MainActivity : FragmentActivity() {
     /** A link into the app (notivelo://, the web address): kept until signed in and the workspace's tree is read, then followed. */
     private fun followLinks(i: android.content.Intent?) {
         val data = i?.takeIf { it.action == android.content.Intent.ACTION_VIEW }?.dataString ?: return
+        // The browser coming back from "Sign in with <core>" (com.devswartz.notivelo:/oauth/callback?code=…).
+        if (data.startsWith(com.notivelo.app.ui.auth.CORE_CALLBACK_PREFIX)) {
+            model.auth.finishCoreSignIn(data)
+            return
+        }
         val link = com.notivelo.app.ui.palette.DeepLink.parse(data) ?: return
         links.set(link)
         lifecycleScope.launch { model.state.first { links.onState(it) } }

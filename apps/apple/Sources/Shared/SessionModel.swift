@@ -286,6 +286,67 @@ final class SessionModel {
         }
     }
 
+    // MARK: Sign in with the Universal Core (docs/design/core-auth-migration.md §6)
+
+    /// "Sign in with <name>": set only when the server advertises the core for the apps (`Core.signInOptions`).
+    private(set) var coreSignInName: String?
+    /// False once the server has switched to the core only (AUTH_MODE=oidc): the password form hides.
+    private(set) var passwordsAllowed = true
+    /// The app's registered redirect (the URL scheme in project.yml) for ASWebAuthenticationSession.
+    static let coreCallbackScheme = "com.devswartz.notivelo"
+    static let coreRedirectURI = "com.devswartz.notivelo:/oauth/callback"
+
+    /// Ask the server what the sign-in screen should offer. Quietly keeps the password form when offline.
+    func loadSignInOptions() {
+        let core = self.core
+        queue.async {
+            let o = try? core.signInOptions()
+            DispatchQueue.main.async {
+                guard core === self.core else { return }
+                self.coreSignInName = o?.coreName
+                self.passwordsAllowed = o?.passwords ?? true
+            }
+        }
+    }
+
+    /// Step 1: the URL to open in ASWebAuthenticationSession (nil, with `error` set, if it can't start).
+    func beginCoreSignIn() async -> URL? {
+        busy = true
+        error = nil
+        let core = self.core
+        let result: Result<CoreSignInStart, Error> = await withCheckedContinuation { cont in
+            queue.async { cont.resume(returning: Result { try core.beginCoreSignIn(redirectUri: Self.coreRedirectURI) }) }
+        }
+        busy = false
+        switch result {
+        case let .success(start): return URL(string: start.authorizeUrl)
+        case let .failure(e):
+            error = CoreBridge.message(e)
+            return nil
+        }
+    }
+
+    /// Step 2: the callback URL the browser came back with. Signs in like `signIn` (the token goes to the keychain).
+    func finishCoreSignIn(callback: URL) {
+        busy = true
+        error = nil
+        let core = self.core
+        queue.async {
+            let result = Result { try core.finishCoreSignIn(callbackUrl: callback.absoluteString) }
+            let latest = core.refreshToken()
+            DispatchQueue.main.async {
+                guard core === self.core else { return }
+                self.busy = false
+                switch result {
+                case let .success(s): self.didSignIn(s.user, token: latest ?? s.refreshToken)
+                case let .failure(e):
+                    if case let .Server(_, _, code)? = e as? CoreError, code == "access_denied" { return } // cancelled: say nothing
+                    self.error = CoreBridge.message(e)
+                }
+            }
+        }
+    }
+
     /// Create an account (`Core.register`) and sign in to it. The server then wants the address confirmed first
     /// (`needsEmailCheck`: the "Check your email" screen).
     func register(name: String, email: String, password: String) {

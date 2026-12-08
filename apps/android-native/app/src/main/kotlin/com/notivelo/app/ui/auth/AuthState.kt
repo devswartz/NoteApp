@@ -11,7 +11,13 @@ data class AuthState(
     val error: String? = null,
     /** Seconds until Resend works again (the web's 60 s). */
     val cooldown: Int = 0,
+    /** "Sign in with <coreName>": set only when the server advertises the Universal Core for the apps. */
+    val coreName: String? = null,
 )
+
+/** The app's registered redirect for core sign-in (the manifest's intent filter for this scheme). */
+const val CORE_REDIRECT_URI = "com.devswartz.notivelo:/oauth/callback"
+const val CORE_CALLBACK_PREFIX = "com.devswartz.notivelo:"
 
 /** Sign-up and email confirmation (see [AuthController]). */
 interface AuthActions {
@@ -20,6 +26,12 @@ interface AuthActions {
     fun recheckVerified() {}
     /** Drop the sign-in error (switching between Sign in and Create account). */
     fun clearError() {}
+    /** Ask [server] whether to show "Sign in with <core>" (AuthState.coreName). */
+    fun loadCoreSignIn(server: String) {}
+    /** Start a core sign-in; [open] shows the URL in the browser. */
+    fun startCoreSignIn(server: String, open: (String) -> Unit) {}
+    /** The browser came back to the app with [callbackUrl] (MainActivity). */
+    fun finishCoreSignIn(callbackUrl: String) {}
 }
 
 object NoAuthActions : AuthActions
