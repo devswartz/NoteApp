@@ -72,6 +72,10 @@ data class QuickExtras(
     val assignee: String? = ME,
     val teamId: String? = null,
     val tagIds: List<String> = emptyList(),
+    /** The workspace a standalone task goes to (null: the single workspace chip, else the default workspace). */
+    val workspaceId: String? = null,
+    /** Who sees it (unified workspaces): creator + assignee by default, a Team ([teamId]) or everyone in the workspace. */
+    val audience: com.notivelo.core.TaskAudience = com.notivelo.core.TaskAudience.PRIVATE,
 ) {
     /** The changes to make on the task [made] after it is created; none when the chips set nothing. */
     fun changesFor(made: Task): TaskChanges? {

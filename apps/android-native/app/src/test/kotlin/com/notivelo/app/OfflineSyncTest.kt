@@ -103,7 +103,7 @@ class OfflineSyncTest {
     fun aSessionSyncsAtLaunch() {
         model()
         assertTrue(backend.syncs.isNotEmpty())
-        assertTrue(backend.syncs.all { it == "sync:w1" })
+        assertTrue(backend.syncs.all { it.startsWith("sync:") })
     }
 
     @Test

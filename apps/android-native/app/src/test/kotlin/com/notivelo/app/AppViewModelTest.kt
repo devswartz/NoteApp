@@ -64,7 +64,10 @@ class AppViewModelTest {
         assertEquals("Demo User", s.user?.name)
         assertEquals(listOf("w1", "w2"), s.workspaces.map { it.id })
         assertEquals("w1", s.workspaceId)
-        assertEquals(tree1, s.tree)
+        // Unified workspaces: every workspace's notebooks show together, grouped by workspace.
+        assertEquals(listOf("nb1", "nb0", "nb2"), s.tree?.notebooks?.map { it.id })
+        assertEquals(listOf("w1", "w2"), s.workspaceTrees.map { it.workspace.id })
+        assertEquals("w2", s.notebookWs["nb2"])
         // The notebook shown is the first in the server's order.
         assertEquals("nb0", s.notebookId)
         // The refresh token rotated: the new one is stored.
@@ -143,22 +146,23 @@ class AppViewModelTest {
     }
 
     @Test
-    fun switchingWorkspaceLoadsItsTreeAndResetsTheNavigation() {
+    fun openingAnotherWorkspacesPageFocusesThatWorkspace() {
         store.refreshToken = "t"
         val vm = model()
         vm.openPage("p1")
         assertEquals("p1", vm.state.value.pageId)
         assertEquals("s1", vm.state.value.sectionId)
         assertEquals("nb1", vm.state.value.notebookId)
+        assertEquals("w1", vm.state.value.workspaceId)
 
-        vm.selectWorkspace("w2")
+        // No switching: the other workspace's page is in the same tree; opening it moves the focus there.
+        vm.openPage("p2")
         val s = vm.state.value
         assertEquals("w2", s.workspaceId)
-        assertEquals(tree2, s.tree)
         assertEquals("nb2", s.notebookId)
-        assertNull(s.pageId)
-        assertNull(s.sectionId)
+        assertEquals("p2", s.pageId)
         assertEquals("w2", store.workspaceId)
+        assertEquals(3, s.tree?.notebooks?.size)
     }
 
     @Test
