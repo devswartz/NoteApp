@@ -20,14 +20,15 @@ import {
   accessChanged,
   atLeast,
   mustAccess,
-  notebookAccess,
-  notebookAccessAny,
   requireRole,
-  roleIn,
   type GrantRole,
 } from '../access.ts';
 import { publish } from '../events.ts';
-import { assertPrincipalsIn, grantsOf, namedGrants, orphaned, parseGrant, putGrant, replaceGrants, syncVisibility, type GrantInput, type PrincipalKind } from '../grants.ts';
+import { parseGrant, type GrantInput, type PrincipalKind } from '../grants.ts';
+import * as grants from '../data/grants/repo.ts';
+import * as access from '../data/access/repo.ts';
+import { column, first, inTx, value } from '../platform/db/index.ts';
+import { withAccountScope, withOrgScope, type Db } from '../data/db.ts';
 import { lockersIn, viewTasks } from '../locks.ts';
 import { myWorkspaces, treeNotebooks, treePages, treeSections } from '../accountTree.ts';
 import { refreshTasksForNotebook } from '../tree.ts';
@@ -139,55 +140,61 @@ unifiedRoutes.get(
 // ───────────── Notebook grants ─────────────
 
 /** The notebook, for someone holding Manage on it. 404 without access, 403 without Manage. */
-function managed(req: Request) {
+async function managed(req: Request) {
   const id = param(req, 'id');
-  const a = mustAccess(notebookAccess(id, req.user.id));
+  const a = mustAccess(await withAccountScope(req.user.id, (db) => access.notebookAccess(db, id, req.user.id)));
   if (!a.manage) throw new HttpError(403, 'Only people who can manage this notebook can see or change who has access', 'not_manager');
   return a;
 }
 
-function grantsView(notebookId: string): NotebookGrants {
-  const nb = db.prepare('SELECT workspace_id AS workspaceId, created_by AS createdBy, visibility FROM notebooks WHERE id = ?').get(notebookId) as Pick<
-    NotebookGrants,
-    'workspaceId' | 'createdBy' | 'visibility'
-  >;
-  return { notebookId, ...nb, grants: namedGrants(notebookId) };
+async function grantsView(db: Db, notebookId: string): Promise<NotebookGrants> {
+  const nb = (await first<Pick<NotebookGrants, 'workspaceId' | 'createdBy' | 'visibility'>>(
+    db,
+    'SELECT workspace_id AS workspaceId, created_by AS createdBy, visibility FROM notebooks WHERE id = ?',
+    [notebookId],
+  ))!;
+  return { notebookId, ...nb, grants: await grants.namedGrants(db, notebookId) };
 }
 
 /** Effective access of every member of the workspace to the notebook (who to tell after a change). */
-function accessMap(workspaceId: string, notebookId: string): Map<string, string> {
+async function accessMap(db: Db, workspaceId: string, notebookId: string): Promise<Map<string, string>> {
   const m = new Map<string, string>();
-  for (const { user_id } of db.prepare('SELECT user_id FROM workspace_members WHERE workspace_id = ?').all(workspaceId) as { user_id: string }[]) {
-    const a = notebookAccessAny(notebookId, user_id);
-    m.set(user_id, a?.notebookRole ?? '');
+  for (const userId of await column<string>(db, 'SELECT user_id FROM workspace_members WHERE workspace_id = ?', [workspaceId])) {
+    const a = await access.notebookAccessAny(db, notebookId, userId);
+    m.set(userId, a?.notebookRole ?? '');
   }
   return m;
 }
 
-const nbName = (id: string) => (db.prepare('SELECT name FROM notebooks WHERE id = ?').pluck().get(id) as string | undefined) ?? '';
+const nbName = async (db: Db, id: string) => (await value<string>(db, 'SELECT name FROM notebooks WHERE id = ?', [id])) ?? '';
 
 /** Apply `next` as the notebook's grants, then tell everyone whose access changed. `req` only names who did it. */
-export function applyGrants(req: Pick<Request, 'user'>, notebookId: string, workspaceId: string, next: GrantInput[], summary: string) {
+export function applyGrants(req: Pick<Request, 'user'>, notebookId: string, workspaceId: string, next: GrantInput[], summary: string | ((db: Db) => Promise<string>)) {
+  return withOrgScope(workspaceId, (db) => applyGrantsIn(db, req, notebookId, workspaceId, next, summary));
+}
+
+async function applyGrantsIn(db: Db, req: Pick<Request, 'user'>, notebookId: string, workspaceId: string, next: GrantInput[], summary: string | ((db: Db) => Promise<string>)) {
   if (next.length > 500) throw new HttpError(400, 'Too many grants');
-  assertPrincipalsIn(workspaceId, next);
-  const current = grantsOf(notebookId);
+  await grants.assertPrincipalsIn(db, workspaceId, next);
+  const current = await grants.grantsOf(db, notebookId);
   const same =
     current.length === next.length &&
     next.every((g) => current.some((c) => c.principalKind === g.principalKind && c.principalId === g.principalId && c.role === g.role));
   // A notebook holding a locked page is its locker's alone (server/locks.ts): its grants can't change.
   if (!same && lockersIn(notebookId).length)
     throw new HttpError(400, 'This notebook has a locked page. Remove its lock, or move it out, before sharing the notebook.', 'has_locked_page');
-  const before = accessMap(workspaceId, notebookId);
-  const { changed, narrowed } = replaceGrants(notebookId, workspaceId, next, req.user.id);
-  if (!changed) return grantsView(notebookId);
-  const after = accessMap(workspaceId, notebookId);
+  const before = await accessMap(db, workspaceId, notebookId);
+  const { changed, narrowed } = await grants.replaceGrants(db, notebookId, workspaceId, next, req.user.id);
+  if (!changed) return grantsView(db, notebookId);
+  const after = await accessMap(db, workspaceId, notebookId);
   const affected = [...new Set([...before.keys(), ...after.keys()])].filter((u) => before.get(u) !== after.get(u));
   if (narrowed) accessChanged(); // open editors and sockets re-check themselves
   publish({ type: 'tree', workspaceId });
   if (affected.length) publish({ type: 'grants', workspaceId, notebookId }, { userIds: affected });
   refreshTasksForNotebook(notebookId);
-  recordActivity({ workspaceId, notebookId, private: true, actorId: req.user.id, verb: 'shared', targetType: 'notebook', targetId: notebookId, summary });
-  return grantsView(notebookId);
+  const text = typeof summary === 'string' ? summary : await summary(db);
+  recordActivity({ workspaceId, notebookId, private: true, actorId: req.user.id, verb: 'shared', targetType: 'notebook', targetId: notebookId, summary: text });
+  return grantsView(db, notebookId);
 }
 
 export const asInput = (g: { principalKind: PrincipalKind; principalId: string; role: GrantRole }): GrantInput => ({
@@ -198,39 +205,47 @@ export const asInput = (g: { principalKind: PrincipalKind; principalId: string; 
 
 unifiedRoutes.get(
   '/notebooks/:id/grants',
-  h((req) => grantsView(managed(req).notebookId)),
+  h(async (req) => {
+    const a = await managed(req);
+    return withOrgScope(a.workspaceId, (db) => grantsView(db, a.notebookId));
+  }),
 );
 
 unifiedRoutes.put(
   '/notebooks/:id/grants',
-  h((req) => {
-    const a = managed(req);
+  h(async (req) => {
+    const a = await managed(req);
     if (!Array.isArray(req.body.grants)) throw new HttpError(400, 'grants must be a list');
     const next = (req.body.grants as unknown[]).map(parseGrant);
-    return applyGrants(req, a.notebookId, a.workspaceId, next, `changed who can open notebook “${nbName(a.notebookId)}”`);
+    return applyGrants(req, a.notebookId, a.workspaceId, next, async (db) => `changed who can open notebook “${await nbName(db, a.notebookId)}”`);
   }),
 );
 
 unifiedRoutes.post(
   '/notebooks/:id/grants',
-  h((req) => {
-    const a = managed(req);
+  h(async (req) => {
+    const a = await managed(req);
     const g = parseGrant(req.body);
-    const next = [...grantsOf(a.notebookId).filter((c) => !(c.principalKind === g.principalKind && c.principalId === g.principalId)).map(asInput), g];
-    return applyGrants(req, a.notebookId, a.workspaceId, next, `shared notebook “${nbName(a.notebookId)}”`);
+    return withOrgScope(a.workspaceId, async (db) => {
+      const cur = await grants.grantsOf(db, a.notebookId);
+      const next = [...cur.filter((c) => !(c.principalKind === g.principalKind && c.principalId === g.principalId)).map(asInput), g];
+      return applyGrantsIn(db, req, a.notebookId, a.workspaceId, next, async (d) => `shared notebook “${await nbName(d, a.notebookId)}”`);
+    });
   }),
 );
 
 unifiedRoutes.delete(
   '/notebooks/:id/grants/:kind/:principalId',
-  h((req) => {
-    const a = managed(req);
+  h(async (req) => {
+    const a = await managed(req);
     const kind = param(req, 'kind');
     const pid = param(req, 'principalId');
-    const cur = grantsOf(a.notebookId);
-    if (!cur.some((c) => c.principalKind === kind && c.principalId === pid)) throw new HttpError(404, 'No such grant');
-    const next = cur.filter((c) => !(c.principalKind === kind && c.principalId === pid)).map(asInput);
-    return applyGrants(req, a.notebookId, a.workspaceId, next, `changed who can open notebook “${nbName(a.notebookId)}”`);
+    return withOrgScope(a.workspaceId, async (db) => {
+      const cur = await grants.grantsOf(db, a.notebookId);
+      if (!cur.some((c) => c.principalKind === kind && c.principalId === pid)) throw new HttpError(404, 'No such grant');
+      const next = cur.filter((c) => !(c.principalKind === kind && c.principalId === pid)).map(asInput);
+      return applyGrantsIn(db, req, a.notebookId, a.workspaceId, next, async (d) => `changed who can open notebook “${await nbName(d, a.notebookId)}”`);
+    });
   }),
 );
 
@@ -238,18 +253,25 @@ unifiedRoutes.delete(
 // was demoted to viewer). Refused while anyone can still manage it: admins see names, not content (decision 3).
 unifiedRoutes.post(
   '/notebooks/:id/take-over',
-  h((req) => {
+  h(async (req) => {
     const id = param(req, 'id');
-    const nb = db.prepare('SELECT workspace_id AS workspaceId, name FROM notebooks WHERE id = ?').get(id) as { workspaceId: string; name: string } | undefined;
-    const role: Role | null = nb ? roleIn(nb.workspaceId, req.user.id) : null;
-    if (!nb || !role) throw new HttpError(404, 'Not found');
-    if (!atLeast(role, 'admin')) throw new HttpError(403, 'Only workspace owners and admins can take over a notebook');
-    if (!orphaned(id, nb.workspaceId)) throw new HttpError(409, 'Someone can still manage this notebook. Ask them to share it with you.', 'has_manager');
-    if (lockersIn(id).length) throw new HttpError(400, 'This notebook has a locked page.', 'has_locked_page');
-    db.transaction(() => {
-      putGrant(id, 'user', req.user.id, 'manage', req.user.id);
-      syncVisibility(id);
-    })();
+    const nb = await withAccountScope(req.user.id, async (db) => {
+      const nb = await first<{ workspaceId: string; name: string }>(db, 'SELECT workspace_id AS workspaceId, name FROM notebooks WHERE id = ?', [id]);
+      const role: Role | null = nb ? await access.roleIn(db, nb.workspaceId, req.user.id) : null;
+      if (!nb || !role) throw new HttpError(404, 'Not found');
+      if (!atLeast(role, 'admin')) throw new HttpError(403, 'Only workspace owners and admins can take over a notebook');
+      return nb;
+    });
+    // Check and take over in one transaction (one uninterrupted run before).
+    await withOrgScope(nb.workspaceId, (db) =>
+      inTx(db, async (tx) => {
+        if (!(await grants.orphaned(tx, id, nb.workspaceId))) throw new HttpError(409, 'Someone can still manage this notebook. Ask them to share it with you.', 'has_manager');
+        // sync-in-tx: locks.ts lockersIn is not ported yet.
+        if (lockersIn(id).length) throw new HttpError(400, 'This notebook has a locked page.', 'has_locked_page');
+        await grants.putGrant(tx, id, 'user', req.user.id, 'manage', req.user.id);
+        await grants.syncVisibility(tx, id);
+      }),
+    );
     publish({ type: 'tree', workspaceId: nb.workspaceId });
     publish({ type: 'grants', workspaceId: nb.workspaceId, notebookId: id }, { userIds: [req.user.id] });
     refreshTasksForNotebook(id);
@@ -262,6 +284,6 @@ unifiedRoutes.post(
       targetId: id,
       summary: `took over notebook “${nb.name}”, which nobody could manage any more`,
     });
-    return grantsView(id);
+    return withOrgScope(nb.workspaceId, (db) => grantsView(db, id));
   }),
 );

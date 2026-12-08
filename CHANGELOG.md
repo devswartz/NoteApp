@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.51
+
+### Changed
+- **Postgres groundwork, part 4.** Workspaces, members, invites, access requests, notebook sharing and page shares go through the new data layer (still the same SQLite database). Nothing changes for users. No database migration.
+
 ## v1.5.50
 
 ### Changed
