@@ -102,7 +102,10 @@ jobs:
             tag_exists=true
           fi
           # Release notes: the CHANGELOG.md section of this version, which must exist and be finished.
-          git show "$sha:CHANGELOG.md" | awk -v h="## $tag" '$0==h{f=1;next} f&&/^## /{exit} f' > "$RUNNER_TEMP/notes.md"
+          # Via a file, not a pipe: awk stops at the next heading, and under pipefail git show then dies of SIGPIPE (141)
+          # once CHANGELOG.md is bigger than the pipe buffer (64 KB).
+          git show "$sha:CHANGELOG.md" > "$RUNNER_TEMP/CHANGELOG.md"
+          awk -v h="## $tag" '$0==h{f=1;next} f&&/^## /{exit} f' "$RUNNER_TEMP/CHANGELOG.md" > "$RUNNER_TEMP/notes.md"
           if ! grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"; then echo "::error::CHANGELOG.md has no '## $tag' section at ${sha::7}"; exit 1; fi
           if grep -q 'TODO' "$RUNNER_TEMP/notes.md"; then echo "::error::The '## $tag' section of CHANGELOG.md still has a TODO"; exit 1; fi
           prev=$(git describe --tags --abbrev=0 --match 'v[0-9]*.[0-9]*.[0-9]*' --exclude '*-*' --exclude "$tag" "$sha" 2>/dev/null || true)
