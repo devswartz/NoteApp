@@ -73,6 +73,12 @@ jobs:
 
       - run: npm run typecheck
 
+      # Open-source policy (docs/licences.md): fails on a banned or unreviewed licence in shipped packages.
+      - run: npm run licences
+
+      # String catalog rule (docs/i18n.md): no new hard-coded user-facing strings.
+      - run: npm run i18n
+
       - run: npm test
 
       - run: npm run build

@@ -7,7 +7,8 @@ import { fileURLToPath } from 'node:url';
 
 const mobile = join(dirname(fileURLToPath(import.meta.url)), '..');
 const config = readFileSync(join(mobile, '../../shared/config.ts'), 'utf8');
-const name = /export const APP_NAME = '([^']+)'/.exec(config)?.[1];
+// APP_NAME from the environment (the one config value), else shared/config.ts's DEFAULT_APP_NAME.
+const name = process.env.APP_NAME?.trim() || /export const DEFAULT_APP_NAME = '([^']+)'/.exec(config)?.[1];
 if (!name) throw new Error('APP_NAME not found in shared/config.ts');
 const xml = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
 const androidName = xml(name).replace(/'/g, "\\'");

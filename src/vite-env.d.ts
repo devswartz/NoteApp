@@ -17,4 +17,6 @@ interface ImportMetaEnv {
   readonly VITE_LEGACY_PROD_HOSTS?: string;
   /** "1" turns the ink feature flag on for everyone using this build (src/lib/flags.ts). */
   readonly VITE_FLAG_INK?: string;
+  /** The product name; vite.config.ts sets it from APP_NAME (shared/config.ts). */
+  readonly VITE_APP_NAME?: string;
 }
