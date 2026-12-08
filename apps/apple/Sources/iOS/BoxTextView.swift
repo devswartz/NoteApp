@@ -1574,8 +1574,8 @@ final class TaskTitleField: UITextField {
     var onTab: ((Bool) -> Void)?
 
     override var keyCommands: [UIKeyCommand]? {
-        let tab = UIKeyCommand(input: "	", modifierFlags: [], action: #selector(tabKey))
-        let back = UIKeyCommand(input: "	", modifierFlags: .shift, action: #selector(backtabKey))
+        let tab = UIKeyCommand(input: "\t", modifierFlags: [], action: #selector(tabKey))
+        let back = UIKeyCommand(input: "\t", modifierFlags: .shift, action: #selector(backtabKey))
         for c in [tab, back] { c.wantsPriorityOverSystemBehavior = true }
         return [tab, back] + (super.keyCommands ?? [])
     }
