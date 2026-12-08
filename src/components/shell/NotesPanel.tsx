@@ -2,25 +2,25 @@
 //   panel 1 (NotesPanel): notebook picker, favourites, recent pages and the
 //            selected notebook's section tree;
 //   panel 2 (PagesPanel): the pages of the selected section (new page, sort,
-//            drag to reorder).
+//            drag to reorder), then its subsections' pages under a header each.
 // On narrow windows and phones there is no panel 2: `folded` lists each
 // section's pages under it in the tree instead.
 import type { ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { ArrowDownUp, BookPlus, ChevronDown, Clock, FilePlus, Lock, Plus } from 'lucide-react';
+import { ArrowDownUp, BookPlus, ChevronDown, ChevronRight, Clock, FilePlus, Lock, Plus } from 'lucide-react';
 import { patch, post } from '../../api.ts';
 import { errorToast, useStore } from '../../store.ts';
 import { unifiedNotebook, unifiedSection, useUnified, workspaceOfPage } from '../../store/unified.ts';
 import { NotebookGroups } from './NotebookGroups.tsx';
 import { Dropdown, IconButton, MenuItem, MenuLabel, MenuSeparator, useContextMenu } from '../ui.tsx';
-import type { Notebook, PageMeta } from '../../../shared/types.ts';
+import type { Notebook, PageMeta, Section, Tree } from '../../../shared/types.ts';
 import { sidebar, useSidebar, type PageSort } from './sidebarState.ts';
 import { byPos, dragProps, dropClass, dropProps, moveNotebook, movePage, useDnd } from './treeDnd.ts';
 import { promptDialog } from './dialogs.tsx';
 import { openNewNotebook } from './NewNotebookDialog.tsx';
 import { SharedWithMe } from '../sharing/SharedWithMe.tsx';
 import { useShared } from '../sharing/sharedPages.ts';
-import { childSections, notebookTarget, splitNotebooks, type NotesSelection } from './navState.ts';
+import { childSections, notebookTarget, sectionTarget, splitNotebooks, type NotesSelection } from './navState.ts';
 import { NotebookMenu, PageRow, RenameInput, RowMenuButton, SectionNode, treeKeys, type NodeProps } from './notesRows.tsx';
 
 
@@ -263,6 +263,7 @@ export function PagesPanel({ sectionId, ...p }: NodeProps & { sectionId: string 
   const drop = useDnd((s) => s.drop);
   const section = tree.sections.find((s) => s.id === sectionId);
   const pages = section ? sortPages(tree.pages.filter((pg) => pg.sectionId === section.id), sort) : [];
+  const subs = section ? childSections(tree, section.notebookId, section.id).filter((s) => subtreeHasPages(tree, s.id)) : [];
   return (
     <>
       <div className="panel-head">
@@ -302,7 +303,9 @@ export function PagesPanel({ sectionId, ...p }: NodeProps & { sectionId: string 
             <PageRow key={pg.id} page={pg} draggable={sort === 'manual'} {...p} />
           ))}
         </div>
-        {section && !pages.length && (
+        {section &&
+          subs.map((s) => <SubsectionPages key={s.id} rootId={section.id} section={s} depth={0} sort={sort} {...p} />)}
+        {section && !pages.length && !subs.length && (
           <div className="panel-empty">
             <p className="muted small">No pages in this section yet.</p>
             {p.canEdit && (
@@ -317,6 +320,58 @@ export function PagesPanel({ sectionId, ...p }: NodeProps & { sectionId: string 
         {!section && <p className="muted small panel-empty">Choose a section to see its pages.</p>}
       </div>
     </>
+  );
+}
+
+/** Does this section, or any section under it, have pages? */
+export function subtreeHasPages(tree: Tree, sectionId: string): boolean {
+  if (tree.pages.some((pg) => pg.sectionId === sectionId)) return true;
+  return tree.sections.some((s) => s.parentId === sectionId && subtreeHasPages(tree, s.id));
+}
+
+/**
+ * A subsection's pages in the pages column of the section above it: a header like the sidebar's (colour bar, name;
+ * the name opens the subsection), collapsible and remembered per selected section, then its pages, then its own
+ * subsections the same way. Dropping a page on one of its rows moves the page into this subsection.
+ */
+function SubsectionPages({ rootId, section, depth, sort, ...p }: NodeProps & { rootId: string; section: Section; depth: number; sort: PageSort }) {
+  const tree = useStore((s) => s.tree);
+  const key = `subpages:${rootId}:${section.id}`;
+  const closed = useSidebar((s) => !!s.collapsed[key]);
+  const navigate = useNavigate();
+  const pages = sortPages(tree.pages.filter((pg) => pg.sectionId === section.id), sort);
+  const subs = childSections(tree, section.notebookId, section.id).filter((s) => subtreeHasPages(tree, s.id));
+  return (
+    <div className="sub-pages" role="group" aria-label={section.name} data-subsection={section.id}>
+      <div className="sub-pages-head" style={{ paddingLeft: 4 + depth * 12 }}>
+        <button
+          type="button"
+          className="sub-pages-chev"
+          aria-expanded={!closed}
+          aria-label={closed ? `Show ${section.name}` : `Hide ${section.name}`}
+          onClick={() => sidebar.toggleNode(key, !closed)}
+        >
+          {closed ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
+        </button>
+        <span className="sec-tab" style={{ background: section.color }} />
+        <button type="button" className="sub-pages-name truncate" title={`Open ${section.name}`} onClick={() => navigate(sectionTarget(p.wsId, section.id))}>
+          {section.name}
+        </button>
+        {closed && <span className="sb-count subtle">{pages.length || ''}</span>}
+      </div>
+      {!closed && (
+        <>
+          <div role="tree" aria-label={`Pages in ${section.name}`}>
+            {pages.map((pg) => (
+              <PageRow key={pg.id} page={pg} draggable={sort === 'manual'} indent={depth || undefined} {...p} />
+            ))}
+          </div>
+          {subs.map((s) => (
+            <SubsectionPages key={s.id} rootId={rootId} section={s} depth={depth + 1} sort={sort} {...p} />
+          ))}
+        </>
+      )}
+    </div>
   );
 }
 
