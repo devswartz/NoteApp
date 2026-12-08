@@ -111,6 +111,12 @@ export class TaskWrites<T, P extends object> {
     });
   }
 
+  /** Deleted by a request of its own (a batch): later patches are dropped, incoming copies ignored. */
+  markDeleted(id: string) {
+    this.deleted.add(id);
+    this.waiting.delete(id);
+  }
+
   /** A delete failed: the task exists after all. */
   undelete(id: string) {
     this.deleted.delete(id);

@@ -16,6 +16,7 @@ import { TaskDetail } from './TaskDetail.tsx';
 import { QuickAdd } from './QuickAdd.tsx';
 import { CommandPalette } from './CommandPalette.tsx';
 import { OfflineBanner, ShortcutsHelp } from './Overlays.tsx';
+import { TaskPlaceDialogHost } from './TaskPlaceDialog.tsx';
 import { useIsMobile } from './ui.tsx';
 import { platform } from '../platform/index.ts';
 import { AppRibbon } from './shell/SectionRibbons.tsx';
@@ -75,6 +76,7 @@ export function AppShell() {
       </div>
       {isMobile && <MobileTabBar wsId={wsId} />}
       <TaskDetail />
+      <TaskPlaceDialogHost />
       <QuickAdd />
       <CommandPalette />
       <ShortcutsHelp />
