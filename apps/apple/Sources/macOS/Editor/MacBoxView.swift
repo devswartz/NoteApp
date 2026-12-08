@@ -783,6 +783,15 @@ final class MacBoxView: NSTextView, EditorTarget {
         titleKey("Backspace", id)
     }
 
+    /// Backspace at the start of a named title: a nested task goes one level out (never deleted); at the top level nothing.
+    fileprivate func titleBackspaceAtStart() {
+        guard let editor, titleTask != nil else { return }
+        flushTitle()
+        _ = engine(edits: false) { (try? $0.command(name: "titleBackspaceAtStart", argsJson: "")) ?? false }
+        editor.edited()
+        if editor.session.state().focusTaskId == nil { refocus() }
+    }
+
     fileprivate func titleTab(outdent: Bool) {
         guard let id = titleTask else { return }
         flushTitle()
@@ -1465,6 +1474,10 @@ private final class TitleDelegate: NSObject, NSTextFieldDelegate {
         }
         if commandSelector == #selector(NSResponder.deleteBackward(_:)), textView.string.isEmpty {
             box?.titleEmptyBackspace()
+            return true
+        }
+        if commandSelector == #selector(NSResponder.deleteBackward(_:)), textView.selectedRange() == NSRange(location: 0, length: 0) {
+            box?.titleBackspaceAtStart()
             return true
         }
         // Tab: a subtask of the task above; Shift+Tab: a task of its own again (the engine sets parent_id).
