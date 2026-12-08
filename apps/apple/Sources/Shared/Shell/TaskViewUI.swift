@@ -64,7 +64,7 @@ struct TaskFilterMenu: View {
             }
         case .taskKinds:
             MenuCard(palette: p, width: 240) {
-                ForEach(TaskFilterKind.allCases.filter { $0 != .status || list == .all }, id: \.self) { k in
+                ForEach(TaskFilterKind.allCases.filter { ($0 != .status || list == .all) && $0 != .page }, id: \.self) { k in
                     MenuItem(palette: p, title: k.label, icon: k.icon, checked: false, trailingChevron: true) { shell.menu = Self.menu(for: k) }
                 }
             }
@@ -397,7 +397,7 @@ struct TaskFilterMenu: View {
         case .section: return .taskSection
         case .team: return .taskTeam
         case .priority: return .taskPriority
-        case .due, .source: return .taskMore
+        case .due, .source, .page: return .taskMore
         }
     }
 }
@@ -442,7 +442,8 @@ extension TaskFilterBar {
         // The web's chip is 28 pt high (x 24 pt wide); 36 pt each on a phone.
         let h: CGFloat = phone ? 36 : 28, xw: CGFloat = phone ? 36 : 24
         return HStack(spacing: 0) {
-            Button { shell.menu = TaskFilterMenu.menu(for: k) } label: {
+            // The Page filter has no menu of its own (it comes from a note's "Open in Tasks"): only its x removes it.
+            Button { if k != .page { shell.menu = TaskFilterMenu.menu(for: k) } } label: {
                 (Text(parts.key).font(.web(12, 600)).foregroundColor(p.text.color)
                     + Text(parts.joiner.isEmpty ? " " : " " + parts.joiner + " ").font(.web(12, parts.not ? 600 : 400)).foregroundColor((parts.not ? p.danger : p.textMuted).color)
                     + Text(parts.value).font(.web(12, 500)).foregroundColor((parts.not ? p.text : p.accent).color))

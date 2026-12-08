@@ -572,6 +572,15 @@ final class BoxTextView: UIView, UITextInput {
     }
 
     /// The task whose circle is under `p` (view coordinates): the circle left of the title.
+    /// The task line at `p` (view coordinates), anywhere across its row: selection mode picks it.
+    func taskLine(at p: CGPoint) -> String? {
+        for t in rendering.taskTitles {
+            guard let line = lineBox(t.offset) else { continue }
+            if CGRect(x: 0, y: line.top + 11, width: bounds.width, height: 34).contains(p) { return t.id }
+        }
+        return nil
+    }
+
     func taskCircle(at p: CGPoint) -> String? {
         for t in rendering.taskTitles {
             guard let line = lineBox(t.offset) else { continue }
@@ -584,9 +593,10 @@ final class BoxTextView: UIView, UITextInput {
         _ = beginTitleEdit(at: tap.location(in: self))
     }
 
-    /// A tap on a task line's title edits the title (its own field, as on the web).
+    /// A tap on a task line's title edits the title (its own field, as on the web). Not in selection mode (a tap picks the line).
     @discardableResult
     func beginTitleEdit(at p: CGPoint) -> Bool {
+        if let page = MediaHub.shared.pageId, NoteTasks.shared.selectMode(on: page) { return false }
         guard editor != nil, let id = titleHit(at: p) else { return false }
         runCommand("focusTitle", ["id": id])
         return true
@@ -1572,7 +1582,7 @@ final class BoxTextView: UIView, UITextInput {
 
     /// Cmd+V of a task clipboard: the text around the tasks goes in at the caret, then the server moves (a cut) or copies the
     /// tasks there and the live page brings their lines; "Copy link" pastes chips. False: not a task clipboard.
-    private func pasteTaskClip() -> Bool {
+    func pasteTaskClip() -> Bool {
         guard NoteTasks.shared.supported, let editor, let session = MediaHub.shared.session, let shell = MediaHub.shared.shell,
               let clip = TaskPasteboard.read() else { return false }
         if clip.op != .link, !clip.fragmentWithoutTasks.isEmpty {

@@ -509,6 +509,7 @@ struct AppShell: View {
         .onAppear {
             EditorFocus.shared.onTableMenu = { [weak shell] in shell?.menu = .tableMenu }
             EditorFocus.shared.onCodeMenu = { [weak shell] in shell?.menu = .codeLanguage }
+            EditorFocus.shared.onTaskMenu = { [weak shell] in shell?.menu = .taskSplit }
             theme.systemDark = scheme == .dark
             ShellBridge.shared.attach(shell, session)
             if mainScreenSize.width <= 760 { shell.configurePhoneLook() }

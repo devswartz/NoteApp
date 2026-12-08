@@ -27,7 +27,7 @@ struct ShellKeys: ViewModifier {
             .onKeyPress(.escape) {
                 // Esc cancels a pending task cut (nothing moves) and drops the note's task picks (TaskModel.swift).
                 let nt = NoteTasks.shared
-                if !shell.hasOverlay, !nt.cut.isEmpty || !nt.picked.isEmpty {
+                if !shell.hasOverlay, !nt.cut.isEmpty || !nt.picked.isEmpty || nt.sticky {
                     if !nt.cut.isEmpty { MediaHub.shared.session?.cancelTaskCut() }
                     nt.clearPicks()
                     return .handled

@@ -38,9 +38,14 @@ final class FloatingToolbarView: UIView {
     var onTable: (() -> Void)?
     var onCodeLanguage: (() -> Void)?
     private var hasCode = false
+    /// Phones: the Task menu (TaskMenu.swift) from the arrow beside Task (phones have no ribbon).
+    var onTaskMenu: (() -> Void)?
+    private var hasTaskMenu = false
 
-    func build(palette p: Palette, maxWidth: CGFloat = .greatestFiniteMagnitude, table: Bool = false, code: Bool = false) {
-        guard code != hasCode || p.bg != palette.bg || buttons.isEmpty || p.isDark != palette.isDark || maxWidth != limit || table != hasTable else { return }
+    func build(palette p: Palette, maxWidth: CGFloat = .greatestFiniteMagnitude, table: Bool = false, code: Bool = false, taskMenu: Bool = false) {
+        guard code != hasCode || p.bg != palette.bg || buttons.isEmpty || p.isDark != palette.isDark || maxWidth != limit || table != hasTable
+            || taskMenu != hasTaskMenu else { return }
+        hasTaskMenu = taskMenu
         hasTable = table
         hasCode = code
         palette = p
@@ -112,6 +117,21 @@ final class FloatingToolbarView: UIView {
         icon("highlighter", "Highlight") { [weak self] in self?.toggleSwatches("highlight") }
         separator()
         word("circle-check", "Task") { [weak self] in self?.run("convertToTask") }
+        if taskMenu {
+            // The ribbon's split arrow, here: an 18 pt chevron right after Task.
+            let b = UIButton(type: .custom)
+            b.setImage(UIImage.lucide("chevron-down", size: 14, color: p.text2), for: .normal)
+            b.layer.cornerRadius = 6
+            b.accessibilityLabel = "Task menu"
+            x -= 1
+            wrap(20)
+            b.frame = CGRect(x: x, y: y, width: 20, height: h)
+            b.addAction(UIAction { [weak self] _ in self?.onTaskMenu?() }, for: .touchUpInside)
+            bar.addSubview(b)
+            buttons.append((b, x))
+            x += 20
+            gap()
+        }
         word("message-square", "Comment") { [weak self] in self?.onComment?() }
         if table { word("table", "Table") { [weak self] in self?.onTable?() } }
         if code { word("code-xml", "Language") { [weak self] in self?.onCodeLanguage?() } }

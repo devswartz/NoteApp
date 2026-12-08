@@ -179,7 +179,7 @@ struct MenuLayer: View {
     private func isSheet(_ menu: Shell.Menu) -> Bool {
         guard phone else { return false }
         switch menu {
-        case .inbox, .notebookOptions, .section, .pageRow, .pageIcon, .tableMenu, .codeLanguage, .savedViews, .taskLine: return true
+        case .inbox, .notebookOptions, .section, .pageRow, .pageIcon, .tableMenu, .codeLanguage, .savedViews, .taskLine, .taskSplit: return true
         case .taskGroup, .taskSort, .taskKinds, .taskStatus, .taskAssignee, .taskAssignedBy, .taskTags, .taskNoTags, .taskNotebook, .taskSection, .taskTeam, .taskPriority, .taskMore: return true
         default: return false
         }
@@ -287,8 +287,12 @@ struct MenuLayer: View {
             let f = anchorFrame("rb-highlight")
             at(CGPoint(x: f.minX, y: f.maxY + 6), .topLeading, colorMenu(theme.page, highlight: true))
         case .taskSplit:
-            let f = anchorFrame("rb-task")
-            at(CGPoint(x: f.minX - 30, y: f.maxY + 6), .topLeading, taskMenu(p))
+            if phone {
+                sheet(TaskMenuCard(palette: p, pageId: openPageId))
+            } else {
+                let f = anchorFrame("rb-task")
+                at(CGPoint(x: f.minX - 30, y: f.maxY + 6), .topLeading, TaskMenuCard(palette: p, pageId: openPageId))
+            }
         case .pageColor:
             let f = anchorFrame("rb-page-colour")
             at(CGPoint(x: f.minX, y: f.maxY + 6), .topLeading, pageColorMenu(p))
@@ -530,6 +534,11 @@ struct MenuLayer: View {
         let tree = session.shownTree
         let index = tree.map(TreeIndex.init)
         return MenuCard(palette: p, width: 300, maxHeight: phone ? 492 : nil, scrolls: true) {
+            // Phones: the Task menu's items come first, under "Tasks" (docs/design/notes-task-dropdown.md; no shortcuts).
+            if phone, openPageId != nil {
+                TaskMenuList(palette: p, pageId: openPageId, heading: true)
+                MenuSeparator(palette: p)
+            }
             Group {
             MenuItem(palette: p, title: "Share…", icon: "user-plus") { if let id = openPageId { shell.openSheet(.sharePage(id), session, "Sharing") } }
             MenuSeparator(palette: p)
@@ -735,23 +744,6 @@ struct MenuLayer: View {
                     shell.menu = nil
                 }
             }
-        }
-    }
-
-    private func taskMenu(_ p: Palette) -> some View {
-        MenuCard(palette: p, width: 220, radius: 10, padding: 4) {
-            Button {
-                shell.menu = nil
-                focus.run("toggleChecklist")
-            } label: {
-                HStack(spacing: 8) {
-                    Icon("list-checks", 16, p.text2.color)
-                    Text("Plain checkbox").font(.web(14)).foregroundStyle(p.text.color)
-                    Spacer(minLength: 0)
-                }
-                .padding(.vertical, 6).padding(.horizontal, 10)
-            }
-            .buttonStyle(PressStyle(radius: 6, pressed: p.bgHover.color))
         }
     }
 

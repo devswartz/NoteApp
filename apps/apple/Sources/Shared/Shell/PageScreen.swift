@@ -13,10 +13,14 @@ struct TaskDecor: Equatable {
     var picked = false
     /// A subtask: no "Add subtask" chip (subtasks are one level deep).
     var subtask = false
+    /// Selection mode is on (the Task menu's "Select tasks"): the line shows its select box instead of the tick.
+    var selecting = false
+    /// Completed, on a page whose "Show completed tasks" is off: the line and its notes are hidden.
+    var hiddenDone = false
 
     static func == (a: TaskDecor, b: TaskDecor) -> Bool {
         a.priority == b.priority && a.assignee == b.assignee && a.checklist?.done == b.checklist?.done && a.checklist?.total == b.checklist?.total
-            && a.cut == b.cut && a.picked == b.picked && a.subtask == b.subtask
+            && a.cut == b.cut && a.picked == b.picked && a.subtask == b.subtask && a.selecting == b.selecting && a.hiddenDone == b.hiddenDone
     }
 }
 
@@ -61,7 +65,26 @@ struct PageScreen: View {
         }
         // The note's bulk bar while task lines are picked (task model, TaskModel.swift).
         .overlay(alignment: .bottom) {
-            if !NoteTasks.shared.picks(on: pageId).isEmpty { NoteBulkBar(palette: theme.chrome, pageId: pageId) }
+            let nt = NoteTasks.shared
+            if !nt.picks(on: pageId).isEmpty || (nt.sticky && nt.pickPage == pageId) { NoteBulkBar(palette: theme.chrome, pageId: pageId) }
+        }
+        // The Task menu's "Move to page…" (the bulk bar has its own).
+        .background {
+            Color.clear.sheet(isPresented: Binding(get: { NoteTasks.shared.moving != nil }, set: { if !$0 { NoteTasks.shared.moving = nil } })) {
+                TaskMovePicker(palette: theme.chrome, exclude: pageId) { page in
+                    let ids = NoteTasks.shared.moving ?? []
+                    NoteTasks.shared.moving = nil
+                    if let page, !ids.isEmpty { session.moveTasks(ids, toPage: page, shell: shell) }
+                }
+            }
+        }
+        // ⇧⌘A: every task line on the page (the Task menu's "Select all tasks on page").
+        .background {
+            Button("") {
+                if let all = TaskLineHub.pageTaskIds?(), !all.isEmpty { NoteTasks.shared.selectAll(all, page: pageId) }
+            }
+            .keyboardShortcut("a", modifiers: [.command, .shift])
+            .opacity(0).accessibilityHidden(true)
         }
         .onChange(of: pageId) { _, id in MediaHub.shared.pageId = id }
         // Following someone who left the page ends.
@@ -217,6 +240,8 @@ struct PageScreen: View {
         let me = session.shownUser
         let nt = NoteTasks.shared
         let picks = Set(nt.picks(on: pageId))
+        let selecting = nt.selectMode(on: pageId)
+        let hideDone = HideDoneTasks.shared.isOn(pageId)
         for t in session.shownTasks {
             var d = TaskDecor(priority: t.priority)
             if session.preview || (t.assigneeId != nil && t.assigneeId == me?.id) {
@@ -227,6 +252,8 @@ struct PageScreen: View {
             d.cut = nt.cut.contains(t.id)
             d.picked = picks.contains(t.id)
             d.subtask = t.parentId != nil
+            d.selecting = selecting
+            d.hiddenDone = hideDone && session.isDone(t)
             out[t.id] = d
         }
         if session.preview {
