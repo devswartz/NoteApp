@@ -4,6 +4,10 @@
 import { expect, test, type APIRequestContext } from '@playwright/test';
 import { PASSWORD, signInContext, tasksUrl, uniqueEmail, type TestUser } from './helpers.ts';
 
+// page.route can't see requests from a page the service worker controls (it claims fresh pages once installed), so
+// a stubbed /api/feedback would race the worker and reach the real server: run these without it.
+test.use({ serviceWorkers: 'block' });
+
 const ADMIN = 'feedback-admin@e2e.test';
 
 interface Mail {
