@@ -11,6 +11,7 @@ import { publish } from './events.ts';
 import { pageAccess } from './access.ts';
 import { onComment } from './routes/comments.ts';
 import { onPageMentions } from './collab.ts';
+import { clipPreview, pushMention } from './mentionPush.ts';
 import type { AppNotification, NotificationKind } from '../shared/types.ts';
 
 export interface NotifyInput {
@@ -88,6 +89,8 @@ export function notify(userId: string, n: NotifyInput): AppNotification | null {
   ).run({ ...row, userId });
   const notification = rowToNotification(row);
   publish({ type: 'notification', notification }, { userIds: [userId] });
+  // Mentions also go out as a push (Web Push, APNs, FCM, WNS); replies and the rest stay in-app.
+  if (notification.kind === 'mention') void pushMention(userId, notification);
   return notification;
 }
 
@@ -113,6 +116,18 @@ export const plainMentions = (text: string) => text.replace(MENTION_RE, '@$1');
 const pageTitle = (pageId: string) =>
   (db.prepare('SELECT title FROM pages WHERE id = ?').get(pageId) as { title: string } | undefined)?.title || 'Untitled';
 
+/**
+ * A short preview of where `userId` is mentioned on a page: the first line of its saved text
+ * (server/collab.ts extractPage writes mentions as "@Label") that mentions them by name.
+ */
+export function pageMentionPreview(pageId: string, userId: string): string {
+  const text = (db.prepare('SELECT text FROM pages WHERE id = ?').pluck().get(pageId) as string | null | undefined) ?? '';
+  const name = userName(userId);
+  if (!text || name === 'Someone') return '';
+  const line = text.split('\n').find((l) => l.includes(`@${name}`));
+  return line ? clipPreview(line) : '';
+}
+
 /** Notify people newly @mentioned on a page (called when a page is saved). Skips people who can't see the page. */
 export function notifyPageMentions(pageId: string, workspaceId: string, userIds: Iterable<string>, actorId: string | null) {
   const title = pageTitle(pageId);
@@ -123,6 +138,7 @@ export function notifyPageMentions(pageId: string, workspaceId: string, userIds:
       workspaceId,
       actorId,
       title: `${userName(actorId)} mentioned you in “${title}”`,
+      body: pageMentionPreview(pageId, uid),
       link: `/w/${workspaceId}/p/${pageId}`,
       data: { pageId },
     });
