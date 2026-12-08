@@ -246,3 +246,19 @@ the guard in `apple-dev-cert.yml` stopped counting run 47230767941, and run 4755
 approved replacement: **`N7HU9J9R49`**, serial `2A0C287B9729A9C3907E38A6BD52539A`, expiry stamp 2027-12-05T18:54:38. The two
 secrets and the variable (`N7HU9J9R49 2A0C287B9729A9C3907E38A6BD52539A`) are set from local files; the artifact and the local
 key directory were deleted. Casa must never revoke this certificate.
+
+## 2026-12-07/08: N7HU9J9R49 revoked by main's old mobile.yml; replacement 89KGPNJL39
+
+`main`'s `mobile.yml` (job `ios`) still ran the old name-based `scripts/ios-revoke-ci-certs.mjs` ("keeping 0") before and after
+every Capacitor TestFlight upload, and `release.yml` dispatched it on every release (the open item "main: mobile.yml (2 steps)"
+above). Run 47851351739 (v1.5.16, 2026-12-07 15:13Z) revoked 58XN6473L5, 68KYHBPJTB, LV7AD7JG99, LW98B7Q8A4 and **N7HU9J9R49**;
+every release after it revoked whatever "Created via API" certificate existed (v1.5.17 … v1.5.35). PR #235 removed the iOS upload
+and both revoke steps from `main` (and the old script); PR #234 retired the Capacitor iOS app from releases.
+
+Replacement (manager's instruction, 2026-12-08): the stale `APPLE_DEV_CERTIFICATE`, `APPLE_DEV_CERTIFICATE_PASSWORD` and
+`APPLE_DEV_CERTIFICATE_SERIAL` were deleted; `apple-dev-cert.yml` (branch `rewrite/ci-dev-cert-again`: run 47557424663 no longer
+counted, and the "Apple workflow running" guard dropped because no name-based revoke is left and the proof-based one is inert
+while the variable is unset) run **48092252598** created **`89KGPNJL39`**, serial `6DE56E429816B3967BFBF7C45E9E3C30`, expiry stamp
+2027-12-08T15:15:25. The two secrets and the variable (`89KGPNJL39 6DE56E429816B3967BFBF7C45E9E3C30`) were set from the decrypted
+bundle; the artifact and the local key directory were deleted. (Run 48089882664 before it stopped at that guard and created
+nothing.) Nothing was revoked.
