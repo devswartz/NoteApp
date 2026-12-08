@@ -84,6 +84,7 @@ fun BoxEditor(editing: EditingBox, env: PageEnv, ec: EditContext, modifier: Modi
                     v.onTaskTitle = { taskTitle = it; titleEdits++ }
                     v.onGrip = { grip = it }
                     v.onToggleTask = { id -> pageActions.toggleTask(id) }
+                    v.taskModel = pageActions.taskModel
                     v.onComment = { PageComments.startOnSelection() }
                     v.onOpenComment = { id -> PageComments.focus(id) }
                     v.onCreatePage = { title, done -> pageActions.createLinkedPage(title, done) }

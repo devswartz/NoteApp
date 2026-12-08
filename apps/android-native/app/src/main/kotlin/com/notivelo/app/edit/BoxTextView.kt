@@ -113,6 +113,9 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     /** A tap on a task line's circle: the host ticks the task (`setTaskDone`). */
     var onToggleTask: ((String) -> Unit)? = null
 
+    /** The task model (data/TaskModelOps.kt): Ctrl+X/C/V over task lines use the task clipboard; null or off: the text clipboard. */
+    var taskModel: com.notivelo.app.data.TaskModelActions? = null
+
     /** Spelling (Spelling.kt): the system checker's flagged words in this box, for the text revision they were checked at. */
     private var speller: BoxSpellChecker? = null
     private var spellIssues: List<SpellIssue> = emptyList()
@@ -345,6 +348,67 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         }
     }
 
+    /**
+     * Task model marks on a task line: picked for the note's bar (the accent wash and a 3 dp bar on the left, `.task-ref.is-picked`);
+     * cut (faded to 45 % with a dashed outline until pasted, `.task-ref.is-cut`; the caller restores the canvas after the line).
+     */
+    private fun drawTaskMarks(c: Canvas, l: LineBox) {
+        val id = l.line.taskId ?: return
+        val p = env.palette
+        val rect = RectF(l.x - 4f * d, l.top + 1f * d, width - 2 * padX, l.top + l.height - 1f * d)
+        if (id in env.picked) {
+            fill.style = Paint.Style.FILL
+            fill.color = px(p.accentSoft)
+            c.drawRoundRect(rect, 6f * d, 6f * d, fill)
+            fill.color = px(p.accent)
+            c.drawRect(rect.left, rect.top, rect.left + 3f * d, rect.bottom, fill)
+        }
+        if (id in env.cut) {
+            stroke.strokeWidth = 1.5f * d
+            stroke.color = px(p.textMuted)
+            stroke.pathEffect = android.graphics.DashPathEffect(floatArrayOf(4f * d, 3f * d), 0f)
+            c.drawRoundRect(rect, 6f * d, 6f * d, stroke)
+            stroke.pathEffect = null
+            c.saveLayerAlpha(rect.left - 2f * d, rect.top - 2f * d, rect.right + 2f * d, rect.bottom + 2f * d, (0.45f * 255).toInt())
+        }
+    }
+
+    /** Run a task-model edit on this box's engine (the line menu's Make checklist item, Add subtask) and redraw. */
+    fun engineEdit(work: (TextEngine) -> Unit) {
+        if (input.composing) input.engine.finishComposition()
+        work(input.engine)
+        input.refresh(false)
+        onEdited?.invoke()
+        invalidate()
+    }
+
+    /** Ctrl+X / Ctrl+C over task lines on a task-model server: the task clipboard (a cut leaves the lines, faded, until a paste). */
+    private fun clipTaskLines(cut: Boolean): Boolean {
+        val tm = taskModel ?: return false
+        if (!env.taskModel) return false
+        val ids = input.engine.selectedTaskIds()
+        if (ids.isEmpty()) return false
+        return tm.clip(if (cut) com.notivelo.core.TaskClipOp.CUT else com.notivelo.core.TaskClipOp.COPY, ids, env.pageId, input.engine.selectionJson())
+    }
+
+    /**
+     * Ctrl+V of a task clipboard: the text around the tasks goes in at the caret, then the server moves (a cut) or copies the tasks there
+     * and the live page brings their lines; "Copy link" pastes chips. False: not a task clipboard.
+     */
+    private fun pasteTaskClip(): Boolean {
+        val tm = taskModel ?: return false
+        if (!env.taskModel) return false
+        val clip = tm.readClip() ?: return false
+        if (input.composing) input.engine.finishComposition()
+        if (clip.op != com.notivelo.core.TaskClipOp.LINK && clip.fragmentWithoutTasks.isNotEmpty()) input.engine.pasteFragmentJson(clip.fragmentWithoutTasks)
+        val to = input.engine.taskPlace() ?: com.notivelo.core.TaskPlace()
+        if (to.parentTaskId == null && to.pageId == null) to.pageId = env.pageId
+        tm.paste(clip, to) { ids -> input.engine.insertTaskLinks(ids); input.refresh(false); onEdited?.invoke() }
+        input.refresh(false)
+        onEdited?.invoke()
+        return true
+    }
+
     private fun drawLine(c: Canvas, l: LineBox, g: BoxGeometry) {
         val p = env.palette
         val lay = l.layout
@@ -370,6 +434,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
                 val task = l.line.taskId?.let { env.tasks[it] }
                 val cx = l.x + 9f * d + 3f * d
                 val cy = l.top + l.height / 2f
+                drawTaskMarks(c, l)
                 stroke.strokeWidth = 1.6f * d
                 stroke.color = px(p.textMuted)
                 if (task?.done == true) {
@@ -388,6 +453,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
                     if (title.isEmpty()) textPaint.color = px(p.textMuted)
                     c.drawText(title.ifEmpty { "Task" }, l.x + 36f * d, cy - (textPaint.ascent() + textPaint.descent()) / 2f, textPaint)
                 }
+                if (l.line.taskId in env.cut) c.restore()
             }
             "fileAttachment" -> {
                 val rect = RectF(l.x, l.top + 0.5f * d, width - 2 * padX, l.top + l.height - 0.5f * d)
@@ -1101,6 +1167,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     private fun clipboard(): ClipboardManager? = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
 
     fun doCopy(): Boolean {
+        if (clipTaskLines(cut = false)) return true
         val data = input.engine.copy()
         if (data.text.isEmpty() && data.html.isEmpty()) return false
         clipboard()?.setPrimaryClip(ClipData.newHtmlText("Notivelo", data.text, data.html))
@@ -1108,6 +1175,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     }
 
     fun doCut(): Boolean {
+        if (clipTaskLines(cut = true)) return true
         val data = input.engine.cut()
         input.refresh(false)
         if (data.text.isEmpty() && data.html.isEmpty()) return false
@@ -1116,6 +1184,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     }
 
     fun doPaste(plain: Boolean = false): Boolean {
+        if (!plain && pasteTaskClip()) return true
         val clip = clipboard()?.primaryClip ?: return false
         if (clip.itemCount == 0) return false
         val item = clip.getItemAt(0)
@@ -1185,6 +1254,10 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         }
         if (menuShown != null && !ctrl && !event.isAltPressed && !event.isShiftPressed) {
             if (menuKeyDown(code)) return true
+        }
+        if (code == KeyEvent.KEYCODE_ESCAPE && env.cut.isNotEmpty() && taskModel != null) {
+            taskModel?.cancelCut()
+            return true
         }
         val chord = BoxInput.chordFor(code, event.metaState)
         val arrow = code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT || code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN

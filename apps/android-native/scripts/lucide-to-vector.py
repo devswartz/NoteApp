@@ -38,6 +38,7 @@ ICONS = {
     "between-horizontal-start": [], "between-horizontal-end": [], "between-vertical-start": [], "between-vertical-end": [],
     "panel-top": [], "table-cells-merge": [], "table-cells-split": [], "columns-3": [],
     "scissors": [], "copy-plus": [], "clipboard-paste": [], "grid-3x3": [],
+    "folder-input": [], "corner-down-right": [],
 }
 # Icons drawn filled as well (the priority flag): ic_<name>_filled.xml
 FILLED = ["flag"]

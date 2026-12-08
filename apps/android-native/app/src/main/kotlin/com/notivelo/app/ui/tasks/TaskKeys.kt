@@ -91,7 +91,25 @@ fun Modifier.taskListKeys(ids: List<String>, state: AppState, actions: ShellActi
     LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
     return this
         .onPreviewKeyEvent { e ->
-            if (!focused || e.type != KeyEventType.KeyDown || e.isMetaPressed) return@onPreviewKeyEvent false
+            if (!focused || e.type != KeyEventType.KeyDown) return@onPreviewKeyEvent false
+            // Task model: Ctrl+X / C / V on the selected rows (or the focused one); a paste here takes cut tasks off their pages and
+            // makes copies of their own. Esc ends a pending cut.
+            if ((e.isCtrlPressed || e.isMetaPressed) && state.taskModel.supported && (e.key == Key.X || e.key == Key.C || e.key == Key.V)) {
+                val picked = state.selection.filter { it in ids }.ifEmpty { listOfNotNull(TaskFocus.id?.takeIf { it in ids }) }
+                val tm = actions.taskModel
+                val done = when (e.key) {
+                    Key.X -> tm.clip(com.notivelo.core.TaskClipOp.CUT, picked, null)
+                    Key.C -> tm.clip(com.notivelo.core.TaskClipOp.COPY, picked, null)
+                    else -> tm.readClip()?.let { tm.paste(it, null); true } ?: false
+                }
+                if (done) actions.clearSelection()
+                return@onPreviewKeyEvent done
+            }
+            if (e.key == Key.Escape && state.taskModel.cut.isNotEmpty()) {
+                actions.taskModel.cancelCut()
+                return@onPreviewKeyEvent true
+            }
+            if (e.isMetaPressed) return@onPreviewKeyEvent false
             val name = TaskKeys.nameOf(e.key) ?: return@onPreviewKeyEvent false
             val act = TaskKeys.action(name, e.isCtrlPressed) ?: return@onPreviewKeyEvent false
             val id = TaskFocus.id?.takeIf { it in ids }

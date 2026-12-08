@@ -380,7 +380,29 @@ interface Backend {
 
     /** Change a standalone task's audience. */
     fun setTaskAudience(taskId: String, audience: com.notivelo.core.TaskAudience, teamId: String?): TaskDetail = throw BackendError.Other("Changing who sees a task is not available.")
+
+    // The task model (docs/design/task-model.md; the core's task_model.rs): where tasks are, the task clipboard, one Trash with Undo.
+    // Everything is gated on [taskModelSupported]; the defaults keep today's behaviour (no task model).
+
+    /** The server has the task model's calls (`tasks2` in `/api/health`); false until known (and offline before it was known). */
+    fun taskModelSupported(): Boolean = false
+    fun moveTasks(ids: List<String>, to: com.notivelo.core.TaskPlace): com.notivelo.core.TaskChangeResult = throw BackendError.Other(NO_TASK_MODEL)
+    fun detachTasks(ids: List<String>): com.notivelo.core.TaskChangeResult = throw BackendError.Other(NO_TASK_MODEL)
+    fun bulkTasks(ids: List<String>, action: com.notivelo.core.TaskBulkAction): com.notivelo.core.TaskChangeResult = throw BackendError.Other(NO_TASK_MODEL)
+    fun trashTasks(ids: List<String>): com.notivelo.core.TaskChangeResult = throw BackendError.Other(NO_TASK_MODEL)
+    fun undoTasks(undo: com.notivelo.core.TaskUndo): Unit = throw BackendError.Other(NO_TASK_MODEL)
+
+    /** Put tasks on the task clipboard (a cut stays where it is, faded, until a paste moves it). Write all three forms to the system clipboard. */
+    fun taskClipboard(op: com.notivelo.core.TaskClipOp, ids: List<String>, fromPageId: String?, fragmentJson: String?): com.notivelo.core.TaskClipData? = null
+    fun pendingCutTaskIds(): List<String> = emptyList()
+    fun cancelTaskCut() {}
+
+    /** A task clipboard read back from the system clipboard's JSON (our mime) or HTML (`data-nv-clip`); null: not ours. */
+    fun readTaskClip(json: String, html: String): com.notivelo.core.TaskClip? = null
+    fun pasteTaskClip(clip: com.notivelo.core.TaskClip, to: com.notivelo.core.TaskPlace?): com.notivelo.core.TaskPasteResult = throw BackendError.Other(NO_TASK_MODEL)
 }
+
+const val NO_TASK_MODEL = "This server can't move or copy tasks yet."
 
 /** What a sync did (the core's `SyncSummary`, in the app's terms). */
 data class SyncResult(
@@ -532,6 +554,8 @@ class CoreBackend(private val storePath: String) : Backend {
                 "has_locked_page" -> "This notebook has a locked page, so it can't be shared."
                 "unified_required" -> "This server can't share notebooks with Teams yet."
                 "has_manager" -> "Someone can still manage this notebook."
+                "tasks2_unsupported" -> NO_TASK_MODEL
+                "foreign_clip" -> "These tasks are from another account or server."
                 else -> e.details
             },
         )
@@ -561,6 +585,19 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun cachedTasks(workspaceId: String): List<Task>? = core?.cachedTasks(workspaceId)
 
     override fun setTaskDone(taskId: String, done: Boolean): Task = call { current().setTaskDone(taskId, done) }
+
+    override fun taskModelSupported(): Boolean = try { core?.taskModelSupported() == true } catch (e: Exception) { false }
+    override fun moveTasks(ids: List<String>, to: com.notivelo.core.TaskPlace) = call { current().moveTasks(ids, to) }
+    override fun detachTasks(ids: List<String>) = call { current().detachTasks(ids) }
+    override fun bulkTasks(ids: List<String>, action: com.notivelo.core.TaskBulkAction) = call { current().bulkTasks(ids, action) }
+    override fun trashTasks(ids: List<String>) = call { current().trashTasks(ids) }
+    override fun undoTasks(undo: com.notivelo.core.TaskUndo) = call { current().undoTasks(undo) }
+    override fun taskClipboard(op: com.notivelo.core.TaskClipOp, ids: List<String>, fromPageId: String?, fragmentJson: String?) =
+        core?.taskClipboard(op, ids, fromPageId, fragmentJson)
+    override fun pendingCutTaskIds(): List<String> = core?.pendingCutTaskIds().orEmpty()
+    override fun cancelTaskCut() { core?.cancelTaskCut() }
+    override fun readTaskClip(json: String, html: String): com.notivelo.core.TaskClip? = try { com.notivelo.core.readTaskClip(json, html) } catch (e: Exception) { null }
+    override fun pasteTaskClip(clip: com.notivelo.core.TaskClip, to: com.notivelo.core.TaskPlace?) = call { current().pasteTaskClip(clip, to) }
 
     override fun members(workspaceId: String): List<WorkspaceMember> = call { current().members(workspaceId) }
     override fun people(workspaceId: String): WorkspacePeople = call { current().workspacePeople(workspaceId) }

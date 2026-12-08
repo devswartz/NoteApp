@@ -167,6 +167,8 @@ data class AppState(
     val pages: com.notivelo.app.ui.pages.PagesState = com.notivelo.app.ui.pages.PagesState(),
     /** The notebook Share dialog and Settings > Workspaces (ui/workspace/Unified*.kt). */
     val unified: com.notivelo.app.ui.workspace.UnifiedState = com.notivelo.app.ui.workspace.UnifiedState(),
+    /** The task model: the server has it, the pending cut, the note's selection of task lines (data/TaskModelOps.kt). */
+    val taskModel: TaskModelState = TaskModelState(),
 ) {
     val workspace: Workspace? get() = workspaces.firstOrNull { it.id == workspaceId }
 
@@ -420,6 +422,9 @@ interface ShellActions {
 
     /** The tree's writes: create, rename, delete, duplicate, move, copy (see [com.notivelo.app.ui.pages.PagesActions]). */
     val pages: com.notivelo.app.ui.pages.PagesActions get() = com.notivelo.app.ui.pages.NoPagesActions
+
+    /** The task model: the task clipboard, the line menu, the note's and the task list's bars (see [TaskModelActions]). */
+    val taskModel: TaskModelActions get() = NoTaskModelActions
 }
 
 object NoActions : ShellActions

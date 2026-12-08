@@ -137,19 +137,21 @@ fun PageScreen(
         val inkNow = if (drawOk) state.ink else state.ink.copy(open = false)
         val today = LocalToday.current
         val media = LocalMedia.current
-        val env = remember(p, phone, state.tasks, state.tree, state.user, today, media) {
+        val tm = state.taskModel
+        val env = remember(p, phone, state.tasks, state.tree, state.user, today, media, tm, meta.id, state.preview) {
             PageEnv(
                 palette = p, phone = phone,
                 tasks = state.tasks.associateBy { it.id },
                 pageTitles = state.otherPageTitles + (state.tree?.pages?.associate { it.id to it.title.ifEmpty { "Untitled" } } ?: emptyMap()),
                 meId = state.user?.id, meName = state.user?.name ?: "", meColor = state.user?.color ?: "#6366f1",
                 today = today, media = media,
+                cut = tm.cut, picked = tm.picks(meta.id).toSet(), pageId = meta.id, taskModel = tm.supported && !state.preview && !meta.locked,
             )
         }
         val sub = "Edited ${relativeTime(meta.updatedAt, LocalNow.current)}" + if (state.preview) " by you" else ""
         val tint = info?.settings?.color ?: "none"
         val page = if (tint == "none") p else PagePalettes.tinted(p, tint)
-        val envTinted = if (page === p) env else PageEnv(page, phone, env.tasks, env.pageTitles, env.meId, env.meName, env.meColor, env.today, env.media)
+        val envTinted = if (page === p) env else env.with(page)
         val choices = remember(state.tree) {
             state.tree?.pages.orEmpty().filter { !it.locked && it.id != meta.id }.map { pg ->
                 val sec = index.section(pg.sectionId)
@@ -189,6 +191,8 @@ fun PageScreen(
             }
           }
           view?.following?.let { f -> FollowChip(f, actions::stopFollowing, Modifier.align(Alignment.TopCenter).padding(top = 8.dp)) }
+          // The note's selection of task lines and the task model's Undo toast (TaskModelUi.kt).
+          if (drawOk && !meta.locked) NoteTaskLayer(state, actions, meta.id, phone, Modifier.align(Alignment.BottomCenter).padding(bottom = if (phone && panelOk) 56.dp else 0.dp))
           if (phone && panelOk) PageSidePanel(state, meta, true, p, actions, Modifier.align(Alignment.BottomCenter))
         }
         if (!phone && panelOk) PageSidePanel(state, meta, false, p, actions)
@@ -580,17 +584,30 @@ private fun BoxView(boxId: String, content: BoxContent?, env: PageEnv, modifier:
     val sel = LocalBoxSelection.current
     val selNow by rememberUpdatedState(sel)
     val editingNow by rememberUpdatedState(ec.editing)
+    val envNow by rememberUpdatedState(env)
     val tap = Modifier.pointerInput(boxId) {
+        // The task line the press started on (TaskModelUi.kt): a long-press there starts the note's selection of task lines, and
+        // while lines are picked a tap on one picks or unpicks it.
+        var line: String? = null
         detectTapGestures(
+            onPress = { line = TaskLinePress.take() },
             onLongPress = { o ->
                 val s = selNow
-                if (s != null && BoxSelection.selectable(boxId)) {
+                val page = envNow.pageId
+                val l = line
+                if (l != null && page != null) {
+                    if (editingNow != null) actions.stopEditing()
+                    if (l !in envNow.picked) actions.taskModel.pick(l, page)
+                } else if (s != null && BoxSelection.selectable(boxId)) {
                     if (editingNow != null) actions.stopEditing()
                     s.longPressBox(boxId, o.x.toInt(), o.y.toInt())
                 }
             },
         ) { o ->
-            if (selNow?.tapBox(boxId) != true) actions.startEditing(boxId, o.x, o.y)
+            val l = line
+            val page = envNow.pageId
+            if (l != null && page != null && envNow.picked.isNotEmpty()) actions.taskModel.pick(l, page)
+            else if (selNow?.tapBox(boxId) != true) actions.startEditing(boxId, o.x, o.y)
         }
     }
     val selected = sel?.isSelected(boxId) == true

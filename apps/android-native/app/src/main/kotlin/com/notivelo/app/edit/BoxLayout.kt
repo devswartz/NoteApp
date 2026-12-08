@@ -506,6 +506,12 @@ object BoxLayoutBuilder {
                     val title = env.pageTitles[jsonField(a.attrsJson, "pageId") ?: ""] ?: a.label
                     AtomSpan(title, argb(p.text), 0, true, 1f * d, 0f)
                 }
+                "taskLink" -> {
+                    // "Copy link" chip (task model): the task's tick and live title (the web's TaskLink.tsx); label is the task id.
+                    val t = env.tasks[a.label] ?: jsonField(a.attrsJson, "taskId")?.let { env.tasks[it] }
+                    val label = if (t == null) "☐ Task" else (if (t.done) "☑ " else "☐ ") + t.title.ifEmpty { "Untitled task" }
+                    AtomSpan(label, argb(if (t?.done == true) p.textMuted else p.text), argb(p.bgSubtle), false, 4f * d, 4f * d)
+                }
                 else -> AtomSpan("◻", argb(p.textMuted), 0, false, 1f * d, 0f)
             }
             sp.setSpan(span, at, at + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)

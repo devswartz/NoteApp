@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
@@ -98,7 +99,15 @@ class PageEnv(
     val today: LocalDate = LocalDate.now(),
     /** Pictures of the page; null in the look scenes (images stay placeholders). */
     val media: com.notivelo.app.media.MediaCache? = null,
+    /** Task model: the pending cut (drawn faded, dashed) and the note's picked task lines (accent wash). */
+    val cut: Set<String> = emptySet(),
+    val picked: Set<String> = emptySet(),
+    /** The page these blocks are on (the line menu's Select, Copy's source); null in the look scenes. */
+    val pageId: String? = null,
+    /** The task model's calls are on (the server has `tasks2`) and the page can be edited here. */
+    val taskModel: Boolean = false,
 ) {
+    fun with(palette: Palette) = PageEnv(palette, phone, tasks, pageTitles, meId, meName, meColor, today, media, cut, picked, pageId, taskModel)
     /** 16, phones 16.5 (LOOK.md 2.3); headings are em-based and scale with it. */
     val body: Float get() = if (phone) 16.5f else 16f
 }
@@ -262,6 +271,14 @@ internal fun inlineString(children: List<ContentNode>, env: PageEnv, ctx: BlockC
                     withStyle(SpanStyle(color = p.text, fontWeight = FontWeight.Medium, textDecoration = TextDecoration.Underline)) {
                         append(" " + (env.pageTitles[node.str("pageId") ?: ""] ?: "Page"))
                     }
+                }
+                is NodeKind.Unknown -> if ((node.kind as NodeKind.Unknown).name == "taskLink") {
+                    // "Copy link" chip (task model): the task's tick and live title (the web's TaskLink.tsx).
+                    val t = env.tasks[node.str("taskId") ?: ""]
+                    val label = if (t == null) "☐ Task" else (if (t.done) "☑ " else "☐ ") + t.title.ifEmpty { "Untitled task" }
+                    withStyle(SpanStyle(color = if (t?.done == true) p.textMuted else p.text, background = p.bgSubtle)) { append(" $label ") }
+                } else {
+                    withStyle(SpanStyle(color = p.textMuted)) { append("◻") }
                 }
                 else -> withStyle(SpanStyle(color = p.textMuted)) { append("◻") }
             }
@@ -652,11 +669,29 @@ private fun TaskLine(n: ContentNode, env: PageEnv, ctx: BlockCtx) {
         }
         val done = task.done
         val priority = task.priority.toInt()
+        val cut = id in env.cut
+        val picked = id in env.picked
         Box {
             if (n.children.isNotEmpty()) {
                 LIcon(Ic.chevronDown, 14.dp, p.textMuted, Modifier.offset(x = (-20).dp, y = 10.dp))
             }
-            Row(Modifier.fillMaxWidth().height(34.dp), verticalAlignment = Alignment.CenterVertically) {
+            // Task model marks: picked for the note's bar (accent wash, 3 dp bar), cut (45 %, dashed outline) until pasted.
+            val marks = Modifier
+                .then(if (env.pageId != null) with(TaskLinePress) { Modifier.marksTaskLine(id) } else Modifier)
+                .drawBehind {
+                    if (picked) {
+                        drawRoundRect(p.accentSoft, Offset(-4.dp.toPx(), 1.dp.toPx()), Size(size.width + 4.dp.toPx(), size.height - 2.dp.toPx()), CornerRadius(6.dp.toPx()))
+                        drawRect(p.accent, Offset(-4.dp.toPx(), 1.dp.toPx()), Size(3.dp.toPx(), size.height - 2.dp.toPx()))
+                    }
+                    if (cut) {
+                        drawRoundRect(
+                            p.textMuted, Offset(-4.dp.toPx(), 1.dp.toPx()), Size(size.width + 4.dp.toPx(), size.height - 2.dp.toPx()), CornerRadius(6.dp.toPx()),
+                            style = Stroke(1.5.dp.toPx(), pathEffect = PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))),
+                        )
+                    }
+                }
+                .alpha(if (cut) 0.45f else 1f)
+            Row(Modifier.fillMaxWidth().height(34.dp).then(marks), verticalAlignment = Alignment.CenterVertically) {
                 // The circle ticks the task (the web's TaskRef checkbox); the box does not start editing.
                 val actions = LocalPageActions.current
                 TaskCircle(priority, done, p, 18.dp, Modifier.testTag("task-circle-$id").tappable { actions.toggleTask(id) })
@@ -715,6 +750,21 @@ private fun TaskLine(n: ContentNode, env: PageEnv, ctx: BlockCtx) {
                         Box(Modifier.size(25.dp, 22.dp), contentAlignment = Alignment.Center) { LIcon(Ic.listPlus, 13.dp, p.text2) }
                     }
                     Box(Modifier.size(24.dp, 22.dp), contentAlignment = Alignment.Center) { LIcon(Ic.maximize2, 13.dp, p.text2) }
+                    if (env.pageId != null) {
+                        // "Add subtask" (top-level tasks) and the line menu (the web's TaskRef: list-tree, ellipsis).
+                        if (task.parentId == null && !task.locked) {
+                            Box(Modifier.size(24.dp, 22.dp).testTag("task-add-subtask-$id").tappable { actions.taskModel.addSubtask(id) }, contentAlignment = Alignment.Center) {
+                                LIcon(Ic.listTree, 13.dp, p.text2)
+                            }
+                        }
+                        var menu by remember { mutableStateOf(false) }
+                        Box {
+                            Box(Modifier.size(24.dp, 22.dp).testTag("task-line-menu-$id").tappable { menu = true }, contentAlignment = Alignment.Center) {
+                                LIcon(Ic.ellipsis, 13.dp, p.text2)
+                            }
+                            com.notivelo.app.ui.tablet.Menu(menu, { menu = false }) { TaskLineMenuItems(task, env, actions) { menu = false } }
+                        }
+                    }
                 }
             }
         }
