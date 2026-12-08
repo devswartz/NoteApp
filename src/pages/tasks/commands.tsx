@@ -5,7 +5,7 @@ import { canEditWorkspace, toggleTask, updateTask, useStore } from '../../store.
 import { useCommands, type Command } from '../../hooks/useShortcuts.ts';
 import type { Priority } from '../../../shared/types.ts';
 import { actionTargets, selection, useSelection } from './selection.ts';
-import { deleteTasks } from './taskActions.ts';
+import { copyLinks, deleteTasks, indentUnderAbove, moveSelectedToPage, promoteSelected } from './taskActions.ts';
 
 const GROUP = 'Task lists';
 export const RENAME_EVENT = 'noteapp:rename-task';
@@ -56,6 +56,14 @@ export function useTaskListCommands() {
       ...c,
       when: () => !!focusedId() && (!c.edit || canEditWorkspace()),
     });
+    // Selection keys: on the selection, else the focused row, while the list has focus (or something is selected).
+    const onTargets = (c: Omit<Command, 'when' | 'group'> & { edit?: boolean }): Command => ({
+      group: GROUP,
+      palette: false,
+      help: false,
+      ...c,
+      when: () => (!!focusedId() || (c.keys !== 'tab' && c.keys !== 'shift+tab' && useSelection.getState().ids.size > 0)) && actionTargets().length > 0 && (!c.edit || canEditWorkspace()),
+    });
     const help = (id: string, title: string, keys: string | string[]): Command => ({ id: `tasks.list.help.${id}`, title, keys, group: GROUP, palette: false });
     const priority = ([1, 2, 3, 4] as Priority[]).map((p) =>
       onRow({ id: `tasks.list.priority${p}`, title: `Set priority ${p}`, keys: String(p), edit: true, help: false, run: () => void updateTask(focusedId()!, { priority: p }) }),
@@ -73,8 +81,19 @@ export function useTaskListCommands() {
       onRow({ id: 'tasks.list.extendDown', title: 'Extend the selection down', keys: ['shift+down', 'shift+j'], edit: true, run: () => extend(1) }),
       onRow({ id: 'tasks.list.extendUp', title: 'Extend the selection up', keys: ['shift+up', 'shift+k'], edit: true, run: () => extend(-1) }),
       onRow({ id: 'tasks.list.selectGroup', title: 'Select the task’s group', keys: 'shift+g', edit: true, run: selectGroup }),
-      onRow({ id: 'tasks.list.delete', title: 'Move to Trash', keys: ['delete', 'backspace'], edit: true, run: () => deleteTasks(actionTargets()) }),
+      onTargets({ id: 'tasks.list.delete', title: 'Move to Trash', keys: ['delete', 'backspace'], edit: true, run: () => deleteTasks(actionTargets()) }),
+      onTargets({ id: 'tasks.list.move', title: 'Move to page…', keys: 'm', edit: true, run: () => moveSelectedToPage(actionTargets()) }),
+      onTargets({ id: 'tasks.list.indent', title: 'Make subtask of the task above', keys: 'tab', edit: true, run: () => indentUnderAbove(actionTargets()) }),
+      onTargets({ id: 'tasks.list.promote', title: 'Promote to a task of its own', keys: 'shift+tab', edit: true, run: () => promoteSelected(actionTargets()) }),
+      onTargets({ id: 'tasks.list.copyLink', title: 'Copy link', keys: 'mod+shift+c', allowInInput: false, run: () => copyLinks(actionTargets()) }),
       ...priority,
+      help('cut', 'Cut (paste to move)', 'mod+x'),
+      help('copy', 'Copy (paste makes a copy)', 'mod+c'),
+      help('paste', 'Paste', 'mod+v'),
+      help('copyLink', 'Copy link', 'mod+shift+c'),
+      help('move', 'Move to page…', 'm'),
+      help('indent', 'Make subtask of the task above', 'tab'),
+      help('promote', 'Promote a subtask', 'shift+tab'),
       help('complete', 'Complete focused task', ['x', 'space']),
       help('date', 'Set due date', 'd'),
       help('assign', 'Assign', 'a'),
