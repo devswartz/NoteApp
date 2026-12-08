@@ -176,6 +176,15 @@ impl Editor {
             "hardBreak" => self.hard_break(),
             // A task line's "Add checklist" chip: `{id}` of the task.
             "addChecklist" => self.add_checklist_to_task(s(a, "id")),
+            // A checklist item's box: `{pos?, checked?}` (engine position, default the caret;
+            // without `checked` the tick flips).
+            "toggleChecked" => {
+                let pos = a["pos"]
+                    .as_u64()
+                    .map(|p| p as usize)
+                    .unwrap_or_else(|| self.range().0);
+                self.set_checked(pos, a["checked"].as_bool())
+            }
             "setFoldedTasks" => {
                 // The task lines the view shows folded (their notes and subtasks hidden): Enter
                 // at the end of one adds the new task after its whole subtree.
