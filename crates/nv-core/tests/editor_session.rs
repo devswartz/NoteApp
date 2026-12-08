@@ -1650,3 +1650,38 @@ fn indent_and_outdent_in_the_slash_menu_only_where_valid() {
     let doc = s.state().doc_json;
     assert_eq!(doc.matches("bulletList").count(), 1, "{doc}");
 }
+
+/// A single-column page's `default` box opened live before its text arrived (no stored copy):
+/// the text shows in the session once the page syncs.
+#[test]
+fn a_default_session_opened_empty_shows_the_text_that_arrives() {
+    let server = TestServer::start(&["acc"]);
+    let script = Script::default();
+    script.0.lock().unwrap().push_back(serde_json::json!({
+        "accessToken": "acc", "expiresIn": 900, "refreshToken": "ref",
+        "user": { "id": "u1", "email": "a@b.c", "name": "Ann", "color": "#123456", "emailVerified": true }
+    }));
+    let core = Core::with_transport(&server.base, Box::new(script), None);
+    core.sign_in("a@b.c".into(), "pw".into()).unwrap();
+    let ev = Arc::new(Events::default());
+    let live = core.open_live_page("page-1".into(), ev.clone()).unwrap();
+    let s = EditorSession::open_live(
+        live.clone(),
+        "default".into(),
+        Arc::new(FakeTasks::default()),
+    )
+    .unwrap();
+    assert_eq!(s.view_render().view.text, "");
+    wait_for("sync", || *ev.synced.lock().unwrap() == 1);
+    let (other, _) = open(page("document-page"), "default");
+    let want = other.view_render().view.text;
+    apply(
+        server.room.doc(),
+        &other.encode_update_since(Vec::new()).unwrap(),
+    );
+    wait_for("the text in the session", || {
+        s.view_render().view.text == want
+    });
+    assert_eq!(live.info().kind, PageKind::Document);
+    live.close();
+}

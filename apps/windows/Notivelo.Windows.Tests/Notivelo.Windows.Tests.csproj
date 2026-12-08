@@ -17,6 +17,8 @@
     <Compile Include="..\Notivelo.Windows\Data\AppSettings.cs" Link="Data\AppSettings.cs" />
     <Compile Include="..\Notivelo.Windows\Data\InkTool.cs" Link="Data\InkTool.cs" />
     <Compile Include="..\Notivelo.Windows\Data\Models.cs" Link="Data\Models.cs" />
+    <Compile Include="..\Notivelo.Windows\Data\ContentMapper.cs" Link="Data\ContentMapper.cs" />
+    <Compile Include="..\Notivelo.Windows\Data\PageBoxes.cs" Link="Data\PageBoxes.cs" />
     <Compile Include="..\Notivelo.Windows\Data\PageTools.cs" Link="Data\PageTools.cs" />
     <Compile Include="..\Notivelo.Windows\Data\People.cs" Link="Data\People.cs" />
     <Compile Include="..\Notivelo.Windows\Data\Presence.cs" Link="Data\Presence.cs" />

@@ -42,6 +42,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
     {
         _session = session;
         _user = user;
+        ContentMapper.Unknown ??= new Action<string>(what => Notivelo.Windows.Controls.BoxTextView.LogText("content shown as plain text", what));
         Workspace = new Workspace("Workspace", "W", Initials(user.Name, user.Email), user.Name, user.Email);
         Loading = true;
     }
@@ -814,20 +815,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
     private static PageColour ParseColour(string? c) => Enum.TryParse<PageColour>(c, true, out var v) ? v : PageColour.None;
     private static RuleLines ParseRules(string? r) => Enum.TryParse<RuleLines>(r, true, out var v) ? v : RuleLines.None;
 
-    private IReadOnlyList<CanvasBox> BoxesOf(N.PageInfo info)
-    {
-        var mapper = new ContentMapper(TaskLine, PageTitle);
-        // A document page is one wide box at the origin (as the web app shows an old single-column page).
-        var boxes = info.Kind == N.PageKind.Canvas
-            ? info.Boxes
-            : new[] { new N.PageBox("default", 0, 0, 686, 0, true) };
-        return boxes.Select(b =>
-        {
-            var content = info.Kind == N.PageKind.Canvas ? info.Content.FirstOrDefault(c => c.BoxId == b.Id) : info.Content.FirstOrDefault(c => c.BoxId is null);
-            return new CanvasBox(b.X, b.Y, b.W, b.Wide, mapper.Blocks(content?.Nodes ?? Array.Empty<N.ContentNode>()), info.Kind == N.PageKind.Canvas ? "box:" + b.Id : "default",
-                info.Kind == N.PageKind.Canvas ? b.Id : null, b.Z);
-        }).ToList();
-    }
+    private IReadOnlyList<CanvasBox> BoxesOf(N.PageInfo info) => PageBoxes.Of(info, new ContentMapper(TaskLine, PageTitle));
 
     // ---- tasks ------------------------------------------------------------------------------------------------
 
