@@ -63,6 +63,7 @@ export const GROUP_OPTIONS: [GroupKey, string][] = [
   ['assignee', 'Assignee'],
   ['team', 'Team'],
   ['note', 'Page'],
+  ['place', 'Workspace & page'],
   ['priority', 'Priority'],
 ];
 

@@ -1,5 +1,5 @@
 // The filter bar under every list view's title (docs/design/tasks-page.md §3.2): workspace chips, search, the Me chip
-// (locked in Today and My Tasks), one chip per condition, "+ Filter", and at the right "9 of 21 · Reset" once
+// (locked in Today, Upcoming and My Tasks), one chip per condition, "+ Filter", and at the right "9 of 21 · Reset" once
 // anything narrows the view. Phones get it as one horizontally scrolling strip with the count on its own line.
 import { useEffect, useRef } from 'react';
 import { create } from 'zustand';
@@ -48,7 +48,7 @@ function SearchBox({ autoFocus }: { autoFocus?: boolean }) {
   );
 }
 
-/** The locked "Assignee me" of Today and My Tasks: part of the view, so no ✕. */
+/** The locked "Assignee me" of Today, Upcoming and My Tasks: part of the view, so no ✕. */
 function LockedMe() {
   return (
     <span className="filter-chip is-locked" data-filter="me" title="This view always shows your tasks">

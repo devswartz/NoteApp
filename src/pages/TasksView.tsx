@@ -88,9 +88,9 @@ export function TasksView() {
 }
 
 const SUBTITLES: Record<BaseId, [string, string]> = {
-  today: ['Due today and overdue, assigned to you.', 'Due today and overdue, assigned to you.'],
-  my: ['Everything assigned to you, from every page.', 'Everything assigned to you, from every page.'],
-  upcoming: ['What’s coming up over the next two weeks.', 'What’s coming up over the next two weeks.'],
+  today: ['What to do now: overdue and due today, assigned to you.', 'What to do now: overdue and due today, assigned to you.'],
+  my: ['Everything that’s yours, by notebook and page, dated or not.', 'Everything that’s yours, by workspace and page, dated or not.'],
+  upcoming: ['What’s coming: your tasks due from tomorrow through the next two weeks.', 'What’s coming: your tasks due from tomorrow through the next two weeks.'],
   all: ['Every task in the workspace.', 'Every task across your workspaces.'],
   team: ['Who’s working on what across the workspace.', 'Who’s working on what across your workspaces.'],
 };

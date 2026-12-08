@@ -37,8 +37,9 @@ test('filter bar: "n of m · Reset", search in every view, the Completed toggle'
   // Leaving a view clears its ad-hoc filters and search.
   await page.getByRole('link', { name: /^Upcoming/ }).click();
   await expect(page.getByRole('searchbox', { name: 'Search tasks' })).toHaveValue('');
-  // Upcoming starts with a removable Me; removing it shows everyone's.
-  await expect(page.locator('.filter-chip[data-filter="assignee"]')).toBeVisible();
+  // Upcoming is mine by its base, like Today and My Tasks: a locked Me.
+  await expect(page.locator('.filter-chip.is-locked[data-filter="me"]')).toBeVisible();
+  await expect(page.locator('.filter-chip[data-filter="assignee"]')).toHaveCount(0);
 
   // Completed: off by default; on, a collapsed "Completed · 1" section at the bottom of the view.
   await page.getByRole('link', { name: /^Today/ }).click();
@@ -62,7 +63,7 @@ test('saved views: save any view, "modified · Save", Reset to the stored versio
   await seedTasks(request, user);
   await signInContext(context, user);
   await page.goto(tasksUrl(user.wsId, 'upcoming'));
-  await expect(taskRow(page, 'Send Q4 invoices')).toBeVisible();
+  await expect(taskRow(page, 'Review drawings for the new press brake')).toBeVisible();
   await addFilter(page, 'Tags', 'Urgent');
   // Save from Upcoming (not just All tasks).
   await ribbon(page).getByRole('button', { name: 'Save view' }).click();
@@ -75,12 +76,12 @@ test('saved views: save any view, "modified · Save", Reset to the stored versio
   await expect(page.locator('.sb-item[data-view-id]', { hasText: 'Urgent soon' })).toHaveClass(/is-active/);
 
   // Change it: "modified" with Save and Reset.
-  await page.getByRole('searchbox', { name: 'Search tasks' }).fill('drawings');
+  await page.getByRole('searchbox', { name: 'Search tasks' }).fill('invoices');
   await expect(page.getByRole('heading', { level: 1 })).toContainText('modified');
-  await expect(taskRow(page, 'Send Q4 invoices')).toHaveCount(0);
+  await expect(taskRow(page, 'Review drawings for the new press brake')).toHaveCount(0);
   await page.locator('.view-modified-actions').getByRole('button', { name: 'Reset' }).click();
   await expect(page.getByRole('heading', { level: 1 })).toHaveText('Urgent soon');
-  await expect(taskRow(page, 'Send Q4 invoices')).toBeVisible();
+  await expect(taskRow(page, 'Review drawings for the new press brake')).toBeVisible();
 
   // Save the change: it sticks (reload, and leaving and coming back).
   await ribbon(page).getByRole('button', { name: 'Sort' }).click();
