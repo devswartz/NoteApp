@@ -12,6 +12,7 @@ mod admin;
 mod files;
 mod inbox;
 mod locks;
+mod placement;
 mod saved_views;
 mod share;
 mod templates;
@@ -30,6 +31,7 @@ use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 
 pub use admin::*;
+pub use placement::*;
 pub use files::{sign_file_name, sign_upload_path, MAX_UPLOAD_BYTES};
 pub use types::*;
 pub use unified::*;

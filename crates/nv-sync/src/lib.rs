@@ -9,7 +9,9 @@ pub mod feed;
 pub mod live;
 pub mod protocol;
 
-pub use feed::{FeedError, FeedServer, FeedSync, PushReport, SentNode, SentTask, SyncReport};
+pub use feed::{
+    apply_placed, FeedError, FeedServer, FeedSync, PushReport, SentNode, SentTask, SyncReport,
+};
 pub use live::{
     open_socket, AuthError, Backoff, ConnectError, Hold, Listener, LiveDoc, Options, Outbox,
     Session, Status, HELD_REASON, HOLD_POLL,

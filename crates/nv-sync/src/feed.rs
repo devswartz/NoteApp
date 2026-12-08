@@ -78,6 +78,14 @@ pub enum SentTask {
     Task(Box<Task>),
     /// Deleted (or already gone).
     Deleted,
+    /// A placement change (move, detach, duplicate, bulk, restore): `tasks` as the server has
+    /// them now, `gone` no longer in the list (deleted, or local copies the server renamed), and
+    /// `remap` local ids → the server's, for the store and later queued changes.
+    Placed {
+        tasks: Vec<Task>,
+        gone: Vec<String>,
+        remap: Vec<(String, String)>,
+    },
 }
 
 /// The server's answer to a queued tree change.
@@ -299,6 +307,14 @@ impl<S: FeedServer> FeedSync<S> {
                     self.store.remove_task(&q.task_id)?;
                     out.sent += 1;
                 }
+                Ok(SentTask::Placed {
+                    tasks,
+                    gone,
+                    remap,
+                }) => {
+                    apply_placed(&self.store, &tasks, &gone, &remap)?;
+                    out.sent += 1;
+                }
                 Err(FeedError::Offline(_)) => {
                     out.offline = true;
                     out.waiting = total - i as u32;
@@ -497,4 +513,24 @@ impl<S: FeedServer> FeedSync<S> {
     ) -> Result<Option<i64>, FeedError> {
         Ok(self.store.queue_tree_op(workspace_id, kind, node_id, op)?)
     }
+}
+
+/// Store a placement change's answer (`SentTask::Placed`): the gone rows out, the tasks in, then
+/// local ids renamed in the store and in later queued changes.
+pub fn apply_placed(
+    store: &nv_store::Store,
+    tasks: &[Task],
+    gone: &[String],
+    remap: &[(String, String)],
+) -> nv_store::Result<()> {
+    for id in gone {
+        store.remove_task(id)?;
+    }
+    for t in tasks {
+        store.put_task(t)?;
+    }
+    for (local, server) in remap {
+        store.remap_id(local, server)?;
+    }
+    Ok(())
 }

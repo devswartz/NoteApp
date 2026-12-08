@@ -43,7 +43,9 @@ use std::path::Path;
 use std::sync::Mutex;
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use nv_api::{NewTask, Notebook, PageMeta, Section, Task, TrashedPage, Tree, Workspace};
+use nv_api::{
+    BatchAction, NewTask, Notebook, PageMeta, PlaceTo, Section, Task, TrashedPage, Tree, Workspace,
+};
 use rusqlite::{params, Connection, OptionalExtension, Transaction};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -173,8 +175,70 @@ pub enum TaskOp {
     Create { task: Box<NewTask> },
     /// PATCH /tasks/:id with these fields.
     Update { patch: serde_json::Value },
-    /// DELETE /tasks/:id.
+    /// DELETE /tasks/:id (to Trash on servers with task Trash).
     Delete,
+    /// POST /tasks/move (or /tasks/attach for tasks without a line, `attach`): paste after a cut,
+    /// drag, the bulk bar's "Move to page". The queue key is the first id.
+    Move {
+        ids: Vec<String>,
+        to: PlaceTo,
+        #[serde(default)]
+        attach: bool,
+    },
+    /// POST /tasks/detach ("Break free from page").
+    Detach { ids: Vec<String> },
+    /// POST /tasks/duplicate. The copies exist on this device under local ids (`copies`:
+    /// original → local id) until the server answers with its own; then `remap_id` renames them
+    /// in the store and in later queued changes.
+    Duplicate {
+        ids: Vec<String>,
+        #[serde(default)]
+        subtasks: bool,
+        #[serde(default)]
+        to: Option<PlaceTo>,
+        #[serde(default)]
+        copies: Vec<(String, String)>,
+    },
+    /// POST /tasks/batch with `complete`, `reopen`, `set` (`patch`) or `delete`. A queued bulk
+    /// delete has a local Trash id (`trash_ref`) that a queued restore may name; it is remapped
+    /// to the server's Trash id once sent.
+    Batch {
+        ids: Vec<String>,
+        action: BatchAction,
+        #[serde(default)]
+        patch: Option<serde_json::Value>,
+        #[serde(default)]
+        trash_ref: Option<String>,
+    },
+    /// POST /trash/task/:id/restore (Undo of a delete). `tasks` are the rows as they were, put
+    /// back on this device until the server's list has them again.
+    Restore {
+        trash_id: String,
+        #[serde(default = "yes")]
+        place_line: bool,
+        #[serde(default)]
+        tasks: Vec<Task>,
+    },
+    /// PUT /tasks/:id/notes (a task without a line).
+    Notes { notes: Vec<serde_json::Value> },
+}
+
+fn yes() -> bool {
+    true
+}
+
+impl TaskOp {
+    /// Every task id the change is about (the queue key first).
+    pub fn ids(&self) -> Vec<String> {
+        match self {
+            TaskOp::Move { ids, .. }
+            | TaskOp::Detach { ids }
+            | TaskOp::Duplicate { ids, .. }
+            | TaskOp::Batch { ids, .. } => ids.clone(),
+            TaskOp::Restore { tasks, .. } => tasks.iter().map(|t| t.id.clone()).collect(),
+            _ => Vec::new(),
+        }
+    }
 }
 
 /// A queued task change, as `task_ops` lists it.
@@ -925,6 +989,12 @@ impl Store {
             }
         }
         Ok(out)
+    }
+
+    /// Forget a queued change that hasn't been sent (an Undo that cancels it: a delete and its
+    /// restore both still waiting). True when it was there.
+    pub fn cancel_task_op(&self, seq: i64) -> Result<bool> {
+        self.write(|tx| Ok(tx.execute("DELETE FROM task_ops WHERE seq = ?1", [seq])? > 0))
     }
 
     /// The server has this task change (or refused it for good): forget it.
