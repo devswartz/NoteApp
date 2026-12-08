@@ -1,0 +1,386 @@
+# Release build of the NATIVE Apple apps (apps/apple, XcodeGen): iPhone/iPad and Mac, both on the App Store record
+# com.devswartz.notivelo (universal purchase), uploaded to App Store Connect with CFBundleShortVersionString = the release
+# version (1.5.36, not the 1.99.x of apple-native.yml's prototype builds). STORE releases then submit both for review.
+#
+# Started by release.yml on the release tag (workflow_dispatch --ref vX.Y.Z) when the Apple target changed
+# (scripts/release-plan.mjs), with native_ref = the exact native commit of the release and, for a store release,
+# submit=true and since=<last App Store submission>. Docs: docs/RELEASING.md, docs/STORE_RELEASES.md,
+# docs/store/apple-native-cutover.md.
+#
+# Native source, as desktop.yml picks it for Windows: the run's own commit once it has apps/apple/project.yml (rewrite/native
+# merged into main); otherwise the native_ref input, else the repository variable NATIVE_APPLE_REF, else rewrite/native.
+#
+# Signing (unchanged from apple-native.yml's TestFlight uploads, docs/audit/certificate-creation.md): Xcode automatic signing
+# with the App Store Connect API key; the archive is signed with the ONE imported development certificate (secrets
+# APPLE_DEV_CERTIFICATE*, N7HU9J9R49), so Xcode creates none; the app-store-connect export re-signs with the team's
+# cloud-managed Apple Distribution certificate. The revoke step only revokes a certificate this run provably created
+# (scripts/ios-revoke-ci-certs.mjs from the native source). No certificate or profile is created on purpose here.
+#
+# Build number: scripts/apple-build-number.mjs, the highest build number in App Store Connect with its third part bumped
+# (512.279 -> 512.279.1), the same for iOS and macOS. Higher than every earlier upload, lower than apple-native.yml's next.
+#
+# Dry runs (never submit; a manual run off a tag can't submit):
+#   gh workflow run apple-release.yml --ref <branch> -f version=1.5.99 -f internal_only=true          # TestFlight, internal only
+#   gh workflow run apple-release.yml --ref <branch> -f version=1.5.99 -f upload=false                 # archive + checks only
+name: Apple release
+
+on:
+  workflow_dispatch:
+    inputs:
+      native_ref:
+        description: 'Native source (commit or branch). Empty = the run commit if it has apps/apple, else vars.NATIVE_APPLE_REF or rewrite/native'
+        type: string
+        default: ''
+      version:
+        description: 'Version for a manual run off a tag (X.Y.Z). Tag runs use the tag.'
+        type: string
+        default: ''
+      upload:
+        description: Upload to App Store Connect (TestFlight). Off = archive, export and check only.
+        type: boolean
+        default: true
+      internal_only:
+        description: 'TestFlight internal testing only (such a build can never be submitted to the App Store). For tests.'
+        type: boolean
+        default: false
+      submit:
+        description: 'STORE release: after the upload, submit iOS and macOS for App Review (only on a release tag)'
+        type: boolean
+        default: false
+      since:
+        description: 'Store release: What''s New combines the CHANGELOG sections after this version (the last App Store submission)'
+        type: string
+        default: ''
+  # TEMPORARY, for the pre-merge test of this workflow (a new workflow can't be dispatched before it is on main). Only a
+  # pushed commit whose message contains [apple-release-test] runs, as version 1.5.99, TestFlight internal only, no submit.
+  # Removed before the pull request is merged.
+  push:
+    branches: ['casa/bce50084-release-pipeline']
+
+permissions:
+  contents: read
+  actions: read
+
+# One Apple release build at a time (build numbers come from App Store Connect), never cancelled half way.
+concurrency:
+  group: apple-release
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  RUST_TOOLCHAIN: '1.99.1' # as apple-native.yml / rust.yml on the native branch
+  BUNDLE_ID: com.devswartz.notivelo
+
+jobs:
+  build:
+    name: Native iOS + Mac (${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.version || 'test' }})
+    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[apple-release-test]')
+    runs-on: xcode-27
+    timeout-minutes: 90
+    outputs:
+      version: ${{ steps.src.outputs.version }}
+      build: ${{ steps.number.outputs.build }}
+      native_sha: ${{ steps.rec.outputs.sha }}
+      ios: ${{ steps.ios.outputs.uploaded }}
+      mac: ${{ steps.mac.outputs.uploaded }}
+    env:
+      HAS_ASC: ${{ secrets.ASC_KEY_P8 != '' && secrets.ASC_KEY_ID != '' && secrets.ASC_ISSUER_ID != '' && secrets.APPLE_TEAM_ID != '' }}
+      UPLOAD: ${{ github.event_name == 'push' || inputs.upload }}
+      INTERNAL_ONLY: ${{ github.event_name == 'push' || inputs.internal_only }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: run-commit
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /apps/apple/project.yml
+            /scripts/
+
+      - name: Pick the native source and version
+        id: src
+        env:
+          INPUT_REF: ${{ inputs.native_ref }}
+          VAR_REF: ${{ vars.NATIVE_APPLE_REF }}
+          INPUT_VERSION: ${{ inputs.version }}
+        run: |
+          if [ -z "$INPUT_REF" ] && [ -f run-commit/apps/apple/project.yml ]; then ref="$GITHUB_SHA"
+          else ref="${INPUT_REF:-${VAR_REF:-rewrite/native}}"; fi
+          if [ "$GITHUB_EVENT_NAME" = push ]; then ver=1.5.99
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then ver="${GITHUB_REF_NAME#v}"
+          else ver="$INPUT_VERSION"; fi
+          if ! [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error::version '$ver' is not X.Y.Z (tag runs use the tag; manual runs need -f version=)"; exit 1; fi
+          case "$ver" in 1.99.*) echo "::error::1.99.x is the prototype train of apple-native.yml; use the release version"; exit 1 ;; esac
+          # Keep the release-side scripts (apple-build-number, store) out of the way of the native checkout.
+          mv run-commit/scripts "$RUNNER_TEMP/release-scripts" && rm -rf run-commit
+          { echo "ref=$ref"; echo "version=$ver"; } >> "$GITHUB_OUTPUT"
+          echo "native source ref: $ref, version $ver"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.src.outputs.ref }}
+
+      - name: Record the source commit
+        id: rec
+        env:
+          REF: ${{ steps.src.outputs.ref }}
+          VER: ${{ steps.src.outputs.version }}
+        run: |
+          sha="$(git rev-parse HEAD)"
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+          test -f apps/apple/project.yml || { echo "::error::$REF has no apps/apple/project.yml"; exit 1; }
+          echo "native Apple source: $REF @ $sha, version $VER" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_[0-9]*.app | grep -iv beta | sort -V | tail -1)"
+          xcodebuild -version
+
+      # The built core package, keyed like apple-native.yml (a tag run can only read main's and its own caches).
+      - name: Core cache key
+        run: echo "CORE_KEY=core2-$( (git ls-tree -r HEAD crates Cargo.toml Cargo.lock; echo "$RUST_TOOLCHAIN") | shasum | cut -c1-20)" >> "$GITHUB_ENV"
+      - name: Core cache
+        id: corecache
+        uses: actions/cache/restore@v4
+        with:
+          path: target/apple/NotiveloCore
+          key: ${{ env.CORE_KEY }}
+      - name: Core cache check
+        id: core
+        run: |
+          if [ "${{ steps.corecache.outputs.cache-hit }}" = "true" ] && [ -f target/apple/NotiveloCore/Package.swift ] && [ -d target/apple/NotiveloCore/nv_coreFFI.xcframework ]; then
+            echo "cache-hit=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "cache-hit=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: dtolnay/rust-toolchain@master
+        if: steps.core.outputs.cache-hit != 'true'
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: aarch64-apple-ios, aarch64-apple-ios-sim, aarch64-apple-darwin
+      - name: Build the core
+        if: steps.core.outputs.cache-hit != 'true'
+        run: |
+          bash crates/nv-core/build-xcframework.sh
+          test -f target/apple/NotiveloCore/Package.swift
+      - name: Save the core cache
+        if: steps.core.outputs.cache-hit != 'true' && steps.corecache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: target/apple/NotiveloCore
+          key: ${{ env.CORE_KEY }}
+
+      - name: XcodeGen
+        run: |
+          brew install xcodegen
+          cd apps/apple && xcodegen generate
+
+      - name: Build number
+        id: number
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          if [ "$HAS_ASC" = true ]; then build="$(node "$RUNNER_TEMP/release-scripts/apple-build-number.mjs")"
+          else build="0.0.$GITHUB_RUN_NUMBER"; echo "::warning::no App Store Connect secrets; build number $build (nothing can be uploaded)"; fi
+          [[ "$build" =~ ^[0-9]+(\.[0-9]+){0,2}$ ]] || { echo "::error::bad build number '$build'"; exit 1; }
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "MARKETING_VERSION=${{ steps.src.outputs.version }}" >> "$GITHUB_ENV"
+          echo "BUILD_NUMBER=$build" >> "$GITHUB_ENV"
+          echo "Version ${{ steps.src.outputs.version }}, build $build" | tee -a "$GITHUB_STEP_SUMMARY"
+
+      # The ONE reusable development certificate (docs/audit/certificate-creation.md), exactly as apple-native.yml.
+      - name: Import the reusable development certificate
+        if: env.HAS_ASC == 'true'
+        env:
+          APPLE_DEV_CERTIFICATE: ${{ secrets.APPLE_DEV_CERTIFICATE }}
+          APPLE_DEV_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_DEV_CERTIFICATE_PASSWORD }}
+        run: |
+          if [ -z "$APPLE_DEV_CERTIFICATE" ]; then
+            echo "::error::APPLE_DEV_CERTIFICATE is not set. Release builds never let Xcode create a development certificate; see docs/audit/certificate-creation.md."
+            exit 1
+          fi
+          KEYCHAIN="$RUNNER_TEMP/devcert.keychain"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          echo "$APPLE_DEV_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/devcert.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/devcert.p12" -k "$KEYCHAIN" -P "$APPLE_DEV_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN" >/dev/null
+          rm -f "$RUNNER_TEMP/devcert.p12"
+          echo "DEV_KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" | grep -E '"(Apple Development|Mac Development|iPhone Developer): ' | head -1 | sed -E 's/.*"(.*)"/\1/')"
+          if [ -z "$IDENTITY" ]; then echo "::error::No valid development identity in APPLE_DEV_CERTIFICATE (expired or revoked?)"; exit 1; fi
+          SERIAL="$(security find-certificate -c "$IDENTITY" -p "$KEYCHAIN" | openssl x509 -noout -serial | sed 's/^serial=//')"
+          if [ -z "$SERIAL" ]; then echo "::error::Could not read the serial of the imported certificate"; exit 1; fi
+          echo "DEV_CERT_SERIAL=$SERIAL" >> "$GITHUB_ENV"
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          echo "::notice::Reusing the imported development certificate; Xcode will not create one."
+
+      - name: Record the certificates before the archive
+        if: env.HAS_ASC == 'true'
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: node scripts/ios-revoke-ci-certs.mjs snapshot "$RUNNER_TEMP/certs-before.json"
+
+      - name: Export options
+        if: env.HAS_ASC == 'true'
+        env:
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          internal=$([ "$INTERNAL_ONLY" = true ] && echo true || echo false)
+          for dest in export upload; do
+            cat > "$RUNNER_TEMP/ExportOptions-$dest.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>$dest</string>
+            <key>teamID</key><string>${APPLE_TEAM_ID}</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+            <key>testFlightInternalTestingOnly</key><$internal/>
+          </dict></plist>
+          PLIST
+          done
+          echo "TestFlight internal only: $internal"
+
+      - name: iPhone/iPad archive, check and upload
+        id: ios
+        if: env.HAS_ASC == 'true'
+        working-directory: apps/apple
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          KEY="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
+          printf '%s' "$ASC_KEY_P8" > "$KEY"
+          trap 'rm -f "$KEY"' EXIT
+          AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+          xcodebuild -project Notivelo.xcodeproj -scheme Notivelo -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Notivelo.xcarchive" \
+            "${AUTH[@]}" DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic \
+            MARKETING_VERSION="$MARKETING_VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" archive | tail -n 60
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Notivelo.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions-export.plist" -exportPath "$RUNNER_TEMP/export" "${AUTH[@]}" | tail -n 40
+          rm -rf "$RUNNER_TEMP/ipa" && mkdir "$RUNNER_TEMP/ipa" && unzip -q "$RUNNER_TEMP"/export/*.ipa -d "$RUNNER_TEMP/ipa"
+          APP="$(ls -d "$RUNNER_TEMP"/ipa/Payload/*.app | head -1)"
+          plist() { /usr/libexec/PlistBuddy -c "Print :$1" "$APP/Info.plist"; }
+          echo "iOS: $(plist CFBundleIdentifier) $(plist CFBundleShortVersionString) ($(plist CFBundleVersion))" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$(plist CFBundleIdentifier)" = "$BUNDLE_ID" ] || { echo "::error::bundle id is $(plist CFBundleIdentifier), not $BUNDLE_ID"; exit 1; }
+          [ "$(plist CFBundleShortVersionString)" = "$MARKETING_VERSION" ] || { echo "::error::version is $(plist CFBundleShortVersionString), not $MARKETING_VERSION"; exit 1; }
+          [ "$(plist CFBundleVersion)" = "$BUILD_NUMBER" ] || { echo "::error::build is $(plist CFBundleVersion), not $BUILD_NUMBER"; exit 1; }
+          for bundle in "$APP" "$APP"/PlugIns/*.appex; do
+            [ -d "$bundle" ] || continue
+            if ! codesign -dvv "$bundle" 2>&1 | grep -q "Authority=Apple Distribution"; then
+              echo "::error::$(basename "$bundle") is not signed with an Apple Distribution certificate"; exit 1
+            fi
+            echo "$(basename "$bundle"): $(codesign -d --entitlements - "$bundle" 2>/dev/null | grep -oE 'application-groups|aps-environment|associated-domains' | sort -u | tr '\n' ' ')"
+          done
+          if [ "$UPLOAD" = true ]; then
+            xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Notivelo.xcarchive" \
+              -exportOptionsPlist "$RUNNER_TEMP/ExportOptions-upload.plist" -exportPath "$RUNNER_TEMP/upload" "${AUTH[@]}" | tail -n 40
+            echo "uploaded=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Uploaded Notivelo iOS $MARKETING_VERSION ($BUILD_NUMBER) to App Store Connect."
+          fi
+
+      - name: Mac archive, check and upload
+        id: mac
+        if: env.HAS_ASC == 'true'
+        working-directory: apps/apple
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          KEY="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
+          printf '%s' "$ASC_KEY_P8" > "$KEY"
+          trap 'rm -f "$KEY"' EXIT
+          AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+          xcodebuild -project Notivelo.xcodeproj -scheme NotiveloMac -configuration Release \
+            -destination 'generic/platform=macOS' -archivePath "$RUNNER_TEMP/NotiveloMac.xcarchive" \
+            "${AUTH[@]}" DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic \
+            MARKETING_VERSION="$MARKETING_VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" archive | tail -n 60
+          rm -rf "$RUNNER_TEMP/export-mac"
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/NotiveloMac.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions-export.plist" -exportPath "$RUNNER_TEMP/export-mac" "${AUTH[@]}" | tail -n 40
+          PKG="$(ls "$RUNNER_TEMP"/export-mac/*.pkg | head -1)"
+          pkgutil --check-signature "$PKG" | head -n 6 || true
+          rm -rf "$RUNNER_TEMP/pkg-expanded" && pkgutil --expand-full "$PKG" "$RUNNER_TEMP/pkg-expanded"
+          APP="$(find "$RUNNER_TEMP/pkg-expanded" -maxdepth 3 -name '*.app' | head -1)"
+          plist() { /usr/libexec/PlistBuddy -c "Print :$1" "$APP/Contents/Info.plist"; }
+          echo "macOS: $(plist CFBundleIdentifier) $(plist CFBundleShortVersionString) ($(plist CFBundleVersion))" | tee -a "$GITHUB_STEP_SUMMARY"
+          [ "$(plist CFBundleIdentifier)" = "$BUNDLE_ID" ] || { echo "::error::bundle id is $(plist CFBundleIdentifier), not $BUNDLE_ID"; exit 1; }
+          [ "$(plist CFBundleShortVersionString)" = "$MARKETING_VERSION" ] || { echo "::error::version is $(plist CFBundleShortVersionString), not $MARKETING_VERSION"; exit 1; }
+          [ "$(plist CFBundleVersion)" = "$BUILD_NUMBER" ] || { echo "::error::build is $(plist CFBundleVersion), not $BUILD_NUMBER"; exit 1; }
+          if ! codesign -dvv "$APP" 2>&1 | grep -qE "Authority=(Apple Distribution|3rd Party Mac Developer Application)"; then
+            echo "::error::the Mac app is not signed with an Apple Distribution certificate"; exit 1
+          fi
+          codesign -d --entitlements - "$APP" 2>/dev/null | grep -q "com.apple.security.app-sandbox" || { echo "::error::the Mac app is not sandboxed"; exit 1; }
+          if [ "$UPLOAD" = true ]; then
+            xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/NotiveloMac.xcarchive" \
+              -exportOptionsPlist "$RUNNER_TEMP/ExportOptions-upload.plist" -exportPath "$RUNNER_TEMP/upload-mac" "${AUTH[@]}" | tail -n 40
+            echo "uploaded=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::Uploaded Notivelo macOS $MARKETING_VERSION ($BUILD_NUMBER) to App Store Connect."
+          fi
+
+      # Revokes only a certificate that is new on this run AND signs its archives (normally none: the imported one is used).
+      - name: Revoke the development certificate this run created
+        if: always() && env.HAS_ASC == 'true'
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          APPLE_DEV_CERTIFICATE_SERIAL: ${{ vars.APPLE_DEV_CERTIFICATE_SERIAL }}
+        run: |
+          [ -f "$RUNNER_TEMP/certs-before.json" ] || { echo "No snapshot; nothing done."; exit 0; }
+          DIR="$RUNNER_TEMP/archive-certs"
+          rm -rf "$DIR" && mkdir -p "$DIR"
+          for ARCHIVE in "$RUNNER_TEMP/Notivelo.xcarchive" "$RUNNER_TEMP/NotiveloMac.xcarchive"; do
+            for APP in "$ARCHIVE"/Products/Applications/*.app; do
+              [ -d "$APP" ] || continue
+              codesign -d --extract-certificates="$DIR/$(basename "$ARCHIVE" .xcarchive)-" "$APP" >/dev/null 2>&1 || true
+            done
+          done
+          node scripts/ios-revoke-ci-certs.mjs revoke "$RUNNER_TEMP/certs-before.json" "$DIR"
+
+      - name: Remove the development certificate keychain
+        if: always() && env.DEV_KEYCHAIN != ''
+        run: security delete-keychain "$DEV_KEYCHAIN" || true
+
+      - name: Recent App Store Connect builds
+        if: always() && env.HAS_ASC == 'true'
+        continue-on-error: true
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: |
+          if [ -f apps/apple/scripts/testflight-builds.mjs ]; then node apps/apple/scripts/testflight-builds.mjs 10; fi
+
+      - name: No App Store Connect secrets
+        if: env.HAS_ASC != 'true'
+        run: |
+          echo "::error::ASC_KEY_P8 / ASC_KEY_ID / ASC_ISSUER_ID / APPLE_TEAM_ID are not all set; nothing was built for the store."
+          exit 1
+
+  # STORE releases only: submit both App Store versions for review (store-submit.yml waits for the builds to process).
+  submit:
+    name: App Store submit
+    needs: build
+    if: inputs.submit && startsWith(github.ref, 'refs/tags/v') && needs.build.outputs.ios == 'true' && needs.build.outputs.mac == 'true' && !inputs.internal_only
+    uses: ./.github/workflows/store-submit.yml
+    with:
+      tag: ${{ github.ref_name }}
+      platforms: both
+      since: ${{ inputs.since }}
+    secrets: inherit

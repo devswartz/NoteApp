@@ -6,8 +6,8 @@
 //
 // Steps:
 //   1. Wait for the build of VERSION on PLATFORM (the newest one, by build number) to finish processing (state VALID),
-//      polling with backoff for BUILD_TIMEOUT_MIN minutes (default 90). The build numbers come from the uploading
-//      workflows' run numbers (mobile.yml, mac-app-store.yml), so the build is found by version string, not number.
+//      polling with backoff for BUILD_TIMEOUT_MIN minutes (default 90). The native builds come from apple-release.yml (same
+//      dotted build number for iOS and macOS, e.g. 512.279.1), so the build is found by version string, not number.
 //   2. Look at the platform's App Store versions:
 //      - VERSION already released, or pending release: nothing to do.
 //      - A version WAITING_FOR_REVIEW / IN_REVIEW: its review submission is cancelled so this build replaces it (it was
@@ -145,7 +145,8 @@ async function waitForBuild(app) {
       `/v1/builds?filter[app]=${app.id}&filter[preReleaseVersion.version]=${encodeURIComponent(VERSION)}` +
         `&filter[preReleaseVersion.platform]=${PLATFORM}&filter[expired]=false&fields[builds]=version,processingState,uploadedDate,usesNonExemptEncryption&limit=50`,
     );
-    builds.sort((a, b) => Number(b.attributes.version) - Number(a.attributes.version) || String(b.attributes.uploadedDate).localeCompare(String(a.attributes.uploadedDate)));
+    // Build numbers are dotted ("512.279.1", apple-release.yml), so compare them part by part, not as one Number.
+    builds.sort((a, b) => cmpVersion(b.attributes.version, a.attributes.version) || String(b.attributes.uploadedDate).localeCompare(String(a.attributes.uploadedDate)));
     const build = builds[0];
     const state = build ? `build ${build.attributes.version}: ${build.attributes.processingState}` : 'no build uploaded yet';
     if (state !== last) console.log(`${NAME} ${VERSION}: ${state}${builds.length > 1 ? ` (${builds.length} builds of this version; using the newest)` : ''}`);
@@ -155,7 +156,7 @@ async function waitForBuild(app) {
       fail(`${NAME} build ${build.attributes.version} of ${VERSION} is ${build.attributes.processingState} in App Store Connect; Apple emails the reason. Fix it and upload a new build, then run Store submit again for this tag.`);
     }
     if (Date.now() + wait > deadline) {
-      fail(`Timed out after ${BUILD_TIMEOUT_MS / 60000} minutes waiting for the ${NAME} ${VERSION} build (${state}). Check the ${PLATFORM === 'IOS' ? 'Mobile' : 'Mac App Store'} workflow for this tag, then run Store submit again by hand.`);
+      fail(`Timed out after ${BUILD_TIMEOUT_MS / 60000} minutes waiting for the ${NAME} ${VERSION} build (${state}). Check the Apple release workflow (apple-release.yml) for this tag, then run Store submit again by hand.`);
     }
     await sleep(wait);
     wait = Math.min(Math.round(wait * 1.5), POLL_MAX_MS);

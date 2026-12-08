@@ -14,9 +14,12 @@
 # Notivelo-Setup-<version>-x64.exe / -arm64.exe, minisign-signed with the same TAURI_SIGNING_* key, uploaded to the
 # same release and listed in latest.json as windows-native-x86_64 / windows-native-aarch64 (docs/audit/windows-direct-download.md).
 #
-# Also builds the Microsoft Store MSIX of the same source (job windows-store, version X.Y.Z.0) and prepares a NEW Store submission
-# with it (job microsoft-store -> microsoft-store.yml), NOT submitted: Devon presses Submit in Partner Center
-# (docs/store/windows-store-updates.md). Tag runs always; manual runs with store=true.
+# Also builds the Microsoft Store MSIX of the same source (job windows-store, version X.Y.Z.0) and makes a NEW Store submission
+# with it (job microsoft-store -> microsoft-store.yml), only for STORE releases: release.yml passes store=true and
+# store_commit=true, and the submission is committed (sent to certification) and followed to PreProcessing. Ordinary releases
+# build no Store package. A manual run with store=true and store_commit=false only prepares the draft (prepare-only).
+# A hand-pushed tag (the fallback in docs/RELEASING.md) prepares the draft without committing it.
+# (docs/store/windows-store-updates.md)
 #
 # Dry run (builds, signs and writes latest.json as workflow artifacts, uploads nothing to any release):
 #   gh workflow run desktop.yml --ref <branch> -f native_only=true -f version=1.99.999
@@ -44,9 +47,17 @@ on:
         type: string
         default: ''
       store:
-        description: 'Also build the Microsoft Store MSIX (version <version>.0) and prepare an UNSUBMITTED Store submission (tag runs always do)'
+        description: 'Also build the Microsoft Store MSIX (version <version>.0) and prepare a Store submission (store releases pass true)'
         type: boolean
         default: false
+      store_commit:
+        description: 'With store: also COMMIT the submission (send it to certification). Off = prepare-only draft.'
+        type: boolean
+        default: false
+      store_since:
+        description: 'With store: "What''s new" combines the CHANGELOG sections after this version (the last Store submission, e.g. v1.5.30)'
+        type: string
+        default: ''
 
 permissions:
   contents: write # create the draft release and upload assets
@@ -394,7 +405,8 @@ jobs:
   # Runs on release tags (not pre-release tags such as v1.2.3-beta.1), or by hand with store=true.
   windows-store:
     name: Windows Store package (x64 + arm64)
-    if: ${{ (startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')) || inputs.store }}
+    # Store releases (release.yml: store=true), manual runs with store=true, and hand-pushed release tags (draft only).
+    if: ${{ inputs.store || (github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') && !contains(github.ref_name, '-')) }}
     runs-on: windows-latest
     timeout-minutes: 60
     defaults:
@@ -507,17 +519,19 @@ jobs:
             store/store-source.txt
 
   # A NEW Microsoft Store submission (a clone of the last published one) with these packages instead of the old ones and
-  # "What's new" from CHANGELOG.md. NOT submitted: Devon presses Submit in Partner Center (docs/store/windows-store-updates.md).
-  # If an unsubmitted draft is still there (an earlier release nobody submitted), it is updated instead.
+  # "What's new" from CHANGELOG.md (every release since the last Store submission: store_since). Committed (sent to
+  # certification) only with store_commit (store releases); otherwise a draft (docs/store/windows-store-updates.md).
+  # If an uncommitted draft is still there (an earlier prepare-only run), it is updated instead.
   microsoft-store:
-    name: Microsoft Store draft
+    name: ${{ inputs.store_commit && 'Microsoft Store submission' || 'Microsoft Store draft' }}
     needs: windows-store
     uses: ./.github/workflows/microsoft-store.yml
     with:
       artifact: desktop-windows-store-msix
       notes_version: v${{ needs.windows-store.outputs.version }}
+      notes_since: ${{ inputs.store_since }}
       reuse_pending: true
-      commit: false
+      commit: ${{ inputs.store_commit == true }}
     secrets: inherit
     permissions:
       contents: read
