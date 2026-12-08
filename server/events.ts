@@ -147,7 +147,7 @@ function messageFor(userId: string, e: Entry): EventMessage | null {
   const { ev } = e;
   if (e.userIds) return e.userIds.includes(userId) ? { ...ev, seq: e.seq } : null;
   // User-targeted only: never broadcast (a notification without explicit recipients goes nowhere).
-  if (ev.type === 'workspaces' || ev.type === 'resync' || ev.type === 'notification' || ev.type === 'shared-pages') return null;
+  if (ev.type === 'workspaces' || ev.type === 'resync' || ev.type === 'notification' || ev.type === 'shared-pages' || ev.type === 'access-request' || ev.type === 'workspace-order') return null;
   const wsId = ev.type === 'task' ? ev.task.workspaceId : ev.workspaceId;
   // Comments go to whoever can see the page (members of its notebook, and page shares, #98);
   // withheld from anyone else, live and on replay.
@@ -192,7 +192,7 @@ export function publish(ev: ServerEvent, opts: { userIds?: string[] } = {}) {
   if (buffer.length > BUFFER_MAX) buffer.splice(0, buffer.length - BUFFER_MAX);
   let recipients: string[];
   if (opts.userIds) recipients = opts.userIds;
-  else if (ev.type === 'workspaces' || ev.type === 'resync' || ev.type === 'notification' || ev.type === 'shared-pages') recipients = [];
+  else if (ev.type === 'workspaces' || ev.type === 'resync' || ev.type === 'notification' || ev.type === 'shared-pages' || ev.type === 'access-request' || ev.type === 'workspace-order') recipients = [];
   else {
     recipients = membersOf(ev.type === 'task' ? ev.task.workspaceId : ev.workspaceId);
     const page = ev.type === 'task' ? ev.task.pageId : ev.type === 'comments' ? ev.pageId : null;

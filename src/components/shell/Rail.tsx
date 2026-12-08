@@ -13,7 +13,8 @@ import { platform } from '../../platform/index.ts';
 import { setThemePref, useTheme, type ThemePref } from '../../store/ui.ts';
 import { Avatar, Dropdown, MenuItem, MenuLabel, MenuSeparator, MOD } from '../ui.tsx';
 import { NotificationBell } from '../sharing/NotificationBell.tsx';
-import { promptDialog } from './dialogs.tsx';
+import { workspaceDialog } from './dialogs.tsx';
+import { WorkspaceIcon } from '../WorkspaceIcon.tsx';
 import { viewTarget } from './navState.ts';
 import type { RailView } from './sidebarState.ts';
 
@@ -94,12 +95,12 @@ export function WorkspaceSwitcher({ compact }: { compact?: boolean }) {
       trigger={
         compact ? (
           <>
-            <span className="ws-logo">{current?.name[0]?.toUpperCase() ?? '·'}</span>
+            <WorkspaceIcon ws={current} size={28} />
             <span className="sr-only">{current?.name}</span>
           </>
         ) : (
           <>
-            <span className="ws-logo">{current?.name[0]?.toUpperCase() ?? '·'}</span>
+            <WorkspaceIcon ws={current} size={24} />
             <span className="truncate">{current?.name ?? 'Workspace'}</span>
             <ChevronDown size={14} className="muted" />
           </>
@@ -109,7 +110,7 @@ export function WorkspaceSwitcher({ compact }: { compact?: boolean }) {
       {(close) => (
         <div className="menu" role="menu" style={{ minWidth: 240 }}>
           {workspaces.map((w) => (
-            <MenuItem key={w.id} icon={<span className="ws-logo sm">{w.name[0]?.toUpperCase()}</span>} checked={w.id === wsId} hint={w.role} onSelect={() => navigate(`/w/${w.id}`)}>
+            <MenuItem key={w.id} icon={<WorkspaceIcon ws={w} size={18} />} checked={w.id === wsId} hint={w.role} onSelect={() => navigate(`/w/${w.id}`)}>
               {w.name}
             </MenuItem>
           ))}
@@ -118,10 +119,10 @@ export function WorkspaceSwitcher({ compact }: { compact?: boolean }) {
             icon={<Plus size={15} />}
             onSelect={async () => {
               close();
-              const name = await promptDialog({ title: 'New team workspace', label: 'Name', confirmLabel: 'Create' });
-              if (!name) return;
+              const draft = await workspaceDialog({ title: 'New team workspace', confirmLabel: 'Create' });
+              if (!draft) return;
               try {
-                const { id } = await post<{ id: string }>('/workspaces', { name });
+                const { id } = await post<{ id: string }>('/workspaces', draft);
                 await loadWorkspaces();
                 navigate(`/w/${id}`);
               } catch (e) {

@@ -7,6 +7,7 @@ import { errorToast } from './toasts.ts';
 import { loadWorkspaces } from './workspace.ts';
 import { connectEvents, disconnectEvents } from './events.ts';
 import { detectUnified, resetUnified } from './unified.ts';
+import { resetAccessRequests } from './accessRequests.ts';
 import type { AuthSession, User, Workspace } from '../../shared/types.ts';
 import { platform } from '../platform/index.ts';
 
@@ -88,6 +89,7 @@ export async function signIn(mode: 'login' | 'register', body: Record<string, st
   }
   const workspaces = await get<Workspace[]>('/workspaces');
   resetUnified(!!last && last.id !== s.user.id);
+  resetAccessRequests();
   set({ user: s.user, workspaces });
   connectEvents();
   void detectUnified();
@@ -102,6 +104,7 @@ export async function signOut() {
     await clearLocalUserData();
     platform.kv.remove('noteapp.lastWs');
     resetUnified(true);
+    resetAccessRequests();
     set({ user: null, workspaces: [], wsId: null, tree: emptyTree, tasks: {}, members: [], treeLoaded: false, tasksLoaded: false });
   }
 }

@@ -2,6 +2,12 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.40
+### Added
+- **Request access.** When you meet a notebook you can't open (a link to one of its pages, or, for owners and admins, a notebook you see by name only), ask for it. Its owner and everyone who manages it get a notification (and an email if email notifications are on) and can approve with View, Edit or Manage, or decline; you are told either way. Asking twice keeps one request, and requests are rate limited.
+- **Your workspace order is kept with your account**, so every device shows the same order (it was kept per device).
+- **Workspace icons.** Give each workspace an icon (home, briefcase, church, school, team, heart, star, folder, or any emoji) and a colour, when you create it or in Settings → Workspaces → General. Notebooks now look like notebooks (a binder in the notebook's colour), so a workspace is never mistaken for one.
+
 ## v1.5.39
 
 ### Added

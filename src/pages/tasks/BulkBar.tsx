@@ -4,7 +4,6 @@
 import { useEffect } from 'react';
 import { useLocation } from 'react-router-dom';
 import {
-  Building2,
   CalendarDays,
   CheckCircle2,
   Copy,
@@ -41,6 +40,7 @@ import {
   setTags,
 } from './taskActions.ts';
 import { Dropdown, MenuItem, MenuLabel, MenuSeparator, useIsMobile } from '../../components/ui.tsx';
+import { WorkspaceIcon } from '../../components/WorkspaceIcon.tsx';
 import { AssigneeMenu, DueMenu, PriorityMenu } from '../../components/TaskControls.tsx';
 import { selection, useSelection } from './selection.ts';
 
@@ -124,7 +124,7 @@ export function BulkBar() {
                 <MenuSeparator />
                 <MenuLabel>Move to workspace</MenuLabel>
                 {workspaces.map((w) => (
-                  <MenuItem key={w.id} icon={<Building2 size={15} />} onSelect={() => moveSelectedToWorkspace(list, w.id)}>
+                  <MenuItem key={w.id} icon={<WorkspaceIcon ws={w} size={18} />} onSelect={() => moveSelectedToWorkspace(list, w.id)}>
                     {w.name}
                   </MenuItem>
                 ))}

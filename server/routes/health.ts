@@ -11,7 +11,7 @@ export const healthRoutes = Router();
  * "tasks2": the task model (docs/design/task-model.md, phase 2) — POST /tasks/move, /tasks/attach, /tasks/detach,
  * /tasks/duplicate, /tasks/batch, PUT /tasks/:id/notes, Task.boxId, and completing a parent completes its subtasks.
  */
-export const FEATURES = ['unified', 'tasks2'];
+export const FEATURES = ['unified', 'tasks2', 'access-requests', 'workspace-order'];
 
 healthRoutes.get('/health', (_req, res) => {
   try {

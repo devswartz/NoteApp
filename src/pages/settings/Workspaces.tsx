@@ -22,6 +22,7 @@ import type { AdminNotebook, NotebookGrant, Role, Workspace } from '../../../sha
 import { leaveWorkspace, newWorkspace, workspacesUrl, type WorkspaceTab } from './WorkspacesNav.tsx';
 import { moveToGap, setWorkspaceOrder, useSortedWorkspaces } from '../../store/workspaceOrder.ts';
 import { useListReorder } from '../../components/shell/useListReorder.tsx';
+import { NotebookGlyph, WorkspaceIcon, WorkspaceIconPicker } from '../../components/WorkspaceIcon.tsx';
 import './Workspaces.css';
 
 const TABS: WorkspaceTab[] = ['people', 'teams', 'tags', 'notebooks', 'general'];
@@ -29,12 +30,8 @@ const TABS: WorkspaceTab[] = ['people', 'teams', 'tags', 'notebooks', 'general']
 const ROLE_LABEL: Record<Role, string> = { owner: 'Owner', admin: 'Admin', member: 'Member', viewer: 'Viewer' };
 const isAdminRole = (r?: Role) => r === 'owner' || r === 'admin';
 
-function WsLogo({ name, size = 'md' }: { name: string; size?: 'md' | 'lg' }) {
-  return (
-    <span className={`wsx-logo ${size === 'lg' ? 'is-lg' : ''}`} aria-hidden>
-      {name[0]?.toUpperCase() ?? '·'}
-    </span>
-  );
+function WsLogo({ ws, size = 'md' }: { ws: Pick<Workspace, 'icon' | 'iconColor'>; size?: 'md' | 'lg' }) {
+  return <WorkspaceIcon ws={ws} size={size === 'lg' ? 44 : 30} className="wsx-logo" />;
 }
 
 function Card({ title, description, children, tone }: { title?: string; description?: ReactNode; children: ReactNode; tone?: 'danger' }) {
@@ -143,7 +140,7 @@ function WorkspaceList() {
                     <GripVertical size={15} aria-hidden="true" />
                   </span>
                 )}
-                <WsLogo name={w.name} />
+                <WsLogo ws={w} />
                 <div className="wsx-row-main">
                   <button type="button" className="wsx-row-name truncate" onClick={(e) => (e.stopPropagation(), open(w.id))}>
                     {w.name}
@@ -244,7 +241,7 @@ function WorkspaceDetail({ wsId, tab }: { wsId: string; tab: WorkspaceTab }) {
         <ChevronLeft size={18} /> Workspaces
       </Link>
       <header className="wsx-head">
-        <WsLogo name={ws.name} size="lg" />
+        <WsLogo ws={ws} size="lg" />
         <div className="wsx-head-main">
           <h1 id="settings-title" className="truncate">
             {ws.name}
@@ -345,7 +342,7 @@ function NotebooksTab({ wsId }: { wsId: string }) {
             const others = nb.grants.filter((g) => !(g.principalKind === 'user' && g.principalId === nb.createdBy));
             return (
               <div key={nb.id} className="member-row wsx-nb-row" data-notebook={nb.name}>
-                <span className="wsx-nb-dot" style={{ background: nb.color }} aria-hidden />
+                <NotebookGlyph color={nb.color} name={nb.name} className="wsx-nb-dot" />
                 <div className="grow wsx-nb-main">
                   <div className="setting-title truncate">
                     {nb.name}
@@ -416,6 +413,23 @@ function GeneralTab({ ws }: { ws: Workspace }) {
             </Button>
           )}
         </form>
+        <div className="setting-row wsx-setting wsx-icon-setting">
+          <div className="grow">
+            <div className="setting-title">Icon</div>
+            <div className="muted small">{isAdmin ? 'Shown wherever this workspace is named, so it never looks like a notebook.' : 'Only owners and admins can change it.'}</div>
+            <WorkspaceIconPicker
+              icon={ws.icon ?? null}
+              iconColor={ws.iconColor ?? null}
+              disabled={!isAdmin}
+              onChange={(v) =>
+                void patch(`/workspaces/${ws.id}`, v)
+                  .then(() => loadWorkspaces())
+                  .then(() => void loadUnifiedTree().catch(() => {}))
+                  .catch(errorToast)
+              }
+            />
+          </div>
+        </div>
         <p className="muted small">
           Your role: <strong>{ws.role}</strong> — {ROLE_HELP[ws.role]}
         </p>

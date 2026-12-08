@@ -18,6 +18,7 @@ import { notebooksByWorkspace, useUnified, workspaceOfPage } from '../store/unif
 import { useWorkspaceOrder } from '../store/workspaceOrder.ts';
 import { SharedWithMe } from '../components/sharing/SharedWithMe.tsx';
 import { PageKindIcon } from '../components/PageKindIcon.tsx';
+import { NotebookGlyph, WorkspaceIcon } from '../components/WorkspaceIcon.tsx';
 
 function useCreatePage(wsId: string) {
   const navigate = useNavigate();
@@ -64,11 +65,7 @@ function Screen({ title, back, icon, children, action }: { title: string; back?:
   );
 }
 
-const nbIcon = (n: Notebook) => (
-  <span className="nb-icon" aria-hidden="true" style={{ background: n.color }}>
-    {n.name[0]?.toUpperCase()}
-  </span>
-);
+const nbIcon = (n: Notebook, size = 22) => <NotebookGlyph color={n.color} name={n.name} size={size} />;
 
 function NotebooksScreen({ wsId }: { wsId: string }) {
   const tree = useStore((s) => s.tree);
@@ -101,7 +98,10 @@ function NotebooksScreen({ wsId }: { wsId: string }) {
         )}
         {notebooksByWorkspace(utree, wsOrder).map(({ workspace: w, notebooks }) => (
           <section key={w.id} className="task-group drill-ws-group" data-ws-id={w.id}>
-            <h3 className="group-title">{w.name}</h3>
+            <h3 className="group-title">
+              <WorkspaceIcon ws={w} size={22} />
+              {w.name}
+            </h3>
             {notebooks.map((n) => row(n, n.onlyMe))}
             {!notebooks.length && <p className="muted small">No notebooks you can open.</p>}
           </section>
@@ -141,7 +141,7 @@ function NotebookScreen({ wsId, nb }: { wsId: string; nb: Notebook }) {
   const tree = useStore((s) => s.tree);
   const sections = childSections(tree, nb.id, null);
   return (
-    <Screen title={nb.name} back={`/w/${wsId}/notes`} icon={nbIcon(nb)}>
+    <Screen title={nb.name} back={`/w/${wsId}/notes`} icon={nbIcon(nb, 28)}>
       <section className="task-group" aria-label="Sections">
         {sections.map((s) => (
           <SectionLink key={s.id} wsId={wsId} section={s} />

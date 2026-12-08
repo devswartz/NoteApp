@@ -7,15 +7,16 @@ import { Check } from 'lucide-react';
 import { setTaskWorkspaceFilter, useStore, useUnified } from '../../store.ts';
 import type { Workspace } from '../../../shared/types.ts';
 import { sortWorkspaces, useWorkspaceOrder } from '../../store/workspaceOrder.ts';
+import { WorkspaceIcon } from '../../components/WorkspaceIcon.tsx';
 import './WorkspaceChips.css';
 
 /** The user's workspaces in their own order (/tree when loaded, else GET /workspaces; workspaceOrder.ts). */
-export function useMyWorkspaces(): Pick<Workspace, 'id' | 'name'>[] {
+export function useMyWorkspaces(): Pick<Workspace, 'id' | 'name' | 'icon' | 'iconColor'>[] {
   const tree = useUnified((s) => s.tree);
   const list = useStore((s) => s.workspaces);
   const order = useWorkspaceOrder((s) => s.order);
   return useMemo(
-    () => sortWorkspaces(tree ? tree.workspaces : list, order).map((w) => ({ id: w.id, name: w.name })),
+    () => sortWorkspaces(tree ? tree.workspaces : list, order).map((w) => ({ id: w.id, name: w.name, icon: w.icon ?? null, iconColor: w.iconColor ?? null })),
     [tree, list, order],
   );
 }
@@ -32,6 +33,14 @@ export function useRowsNameWorkspace(): boolean {
   const show = useShowWorkspaces();
   const filter = useUnified((s) => s.taskWorkspaceFilter);
   return show && filter.length !== 1;
+}
+
+/** A workspace's icon and colour (/tree when loaded, else GET /workspaces). */
+export function useWorkspaceLook(wsId: string): Pick<Workspace, 'icon' | 'iconColor'> {
+  const fromTree = useUnified((s) => s.tree?.workspaces.find((w) => w.id === wsId));
+  const fromList = useStore((s) => s.workspaces.find((w) => w.id === wsId));
+  const w = fromTree ?? fromList;
+  return { icon: w?.icon ?? null, iconColor: w?.iconColor ?? null };
 }
 
 /** The name of a workspace, for row labels. */
@@ -86,7 +95,7 @@ export function WorkspaceChips({
             onClick={() => toggle(w.id)}
             title={w.name}
           >
-            {on && <Check size={12} aria-hidden />}
+            {on ? <Check size={12} aria-hidden /> : <WorkspaceIcon ws={w} size={16} />}
             <span className="ws-chip-name">{w.name}</span>
           </button>
         );
@@ -105,10 +114,12 @@ export function TaskWorkspaceChips({ className }: { className?: string }) {
 export function TaskWorkspaceLabel({ wsId }: { wsId: string }) {
   const show = useRowsNameWorkspace();
   const name = useWorkspaceName(wsId);
+  const look = useWorkspaceLook(wsId);
   if (!show || !name) return null;
   return (
     <span className="chip ws-label" title={`In ${name}`} data-testid="task-ws-label">
-      {name}
+      <WorkspaceIcon ws={look} size={13} />
+      <span className="ws-label-name">{name}</span>
     </span>
   );
 }

@@ -7,6 +7,10 @@ import { PASSWORD, signInContext, tasksUrl, uniqueEmail, type TestUser } from '.
 // and the app's worker takes control a moment after the first load: block it so the mocked responses always apply.
 test.use({ serviceWorkers: 'block' });
 
+// page.route can't see requests from a page the service worker controls (it claims fresh pages once installed), so
+// a stubbed /api/feedback would race the worker and reach the real server: run these without it.
+test.use({ serviceWorkers: 'block' });
+
 const ADMIN = 'feedback-admin@e2e.test';
 
 interface Mail {
