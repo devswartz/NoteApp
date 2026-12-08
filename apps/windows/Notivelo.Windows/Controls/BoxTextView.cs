@@ -379,7 +379,7 @@ internal sealed partial class BoxTextView : UserControl
                 codes++;
                 var top = y;
                 y += Ruled ? RuleUnit : ind.TopPad;                       // the bar with the language is one unit on a ruled page
-                BuildText(box, text, dev, w, doc);
+                SafeBuildText(box, text, dev, w, doc);
                 box.Y = y;
                 y += box.H + (Ruled ? 0 : ind.BottomPad);
                 if (Ruled) y = PadRuled(y);
@@ -390,7 +390,7 @@ internal sealed partial class BoxTextView : UserControl
             }
 
             if (Ruled && line.Kind == "heading") y += RuleUnit;     // a heading takes two units on a ruled page, its text on the second
-            BuildText(box, text, dev, w, doc);
+            SafeBuildText(box, text, dev, w, doc);
             box.Y = y;
             y += box.H;
 
@@ -431,6 +431,22 @@ internal sealed partial class BoxTextView : UserControl
     }
 
     /// <summary>The line's text layout: type scale, marks as ranges, atoms as spacing, and the backgrounds the marks ask for.</summary>
+    /// <summary>BuildText, or, when the line can't be laid out with its formatting, its plain text (logged): one line never blanks the box.</summary>
+    private void SafeBuildText(LineBox box, string text, CanvasDevice dev, double w, DocInfo doc)
+    {
+        try { BuildText(box, text, dev, w, doc); }
+        catch (Exception e)
+        {
+            Log("line " + box.Index + " (" + box.Line.Kind + ") shown as plain text", e);
+            box.Text?.Dispose();
+            box.Backs.Clear(); box.Atoms.Clear();
+            string s;
+            try { s = RunMap.TextOf(text, box.Line); } catch { s = ""; }
+            box.Text = new CanvasTextLayout(dev, s, Format(box.M, w), (float)w, float.MaxValue);
+            box.H = Math.Max(box.M.Pitch, box.Text.LayoutBounds.Height);
+        }
+    }
+
     private void BuildText(LineBox box, string text, CanvasDevice dev, double w, DocInfo doc)
     {
         var line = box.Line;
@@ -691,7 +707,7 @@ internal sealed partial class BoxTextView : UserControl
             lb.M = m;
             var cw = Math.Max(10, edge[Math.Min(cols, c.Col + c.ColSpan)] - edge[c.Col] - 2 * Metrics.CellPadX);
             lb.X = edge[c.Col] + Metrics.CellPadX; lb.W = cw;
-            if (line.IsText) BuildText(lb, text, dev, cw, new DocInfo()); else { lb.H = LineMetrics.BasePitch; }
+            if (line.IsText) SafeBuildText(lb, text, dev, cw, new DocInfo()); else { lb.H = LineMetrics.BasePitch; }
             var key = (c.Row, c.Col);
             spanOf.TryAdd(key, c);
             if (!perCell.TryGetValue(key, out var lst)) perCell[key] = lst = new List<LineBox>();
@@ -743,9 +759,11 @@ internal sealed partial class BoxTextView : UserControl
         try { File.AppendAllText(Path.Combine(Path.GetTempPath(), "notivelo-text.log"), $"{DateTime.Now:HH:mm:ss.fff} {m}{Environment.NewLine}"); } catch { }
     }
 
-    internal static void Log(string where, Exception e)
+    internal static void Log(string where, Exception e) => LogText(where, e.ToString());
+
+    internal static void LogText(string where, string what)
     {
-        try { File.AppendAllText(Path.Combine(Path.GetTempPath(), "notivelo-text.log"), $"{DateTime.Now:HH:mm:ss} {where}: {e}{Environment.NewLine}"); } catch { }
+        try { File.AppendAllText(Path.Combine(Path.GetTempPath(), "notivelo-text.log"), $"{DateTime.Now:HH:mm:ss} {where}: {what}{Environment.NewLine}"); } catch { }
     }
 
     private void OnDraw(CanvasControl sender, CanvasDrawEventArgs args)
