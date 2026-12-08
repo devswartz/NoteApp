@@ -42,6 +42,15 @@
 
   /* Each page starts on a new sheet. */
   .print-page + .print-page { break-before: page; }
+
+  /* PDF printouts (src/print/printoutSheets.ts): one sheet per printed page, at its own paper size (a named @page
+     with no margins), edge to edge, after the page's text. */
+  .print-sheet-style { display: none; }
+  .print-root:has(.print-sheet) { padding: 0; }
+  .print-root:has(.print-sheet) > .print-page { margin-inline: 1mm; }
+  .print-sheet { break-before: page; break-inside: avoid; overflow: hidden; margin: 0; padding: 0; background: #fff; print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .print-sheet img { display: block; width: 100%; height: 100%; max-width: none; }
+  .print-sheet + .print-page { break-before: page; }
   .print-page[data-page-color] { print-color-adjust: exact; -webkit-print-color-adjust: exact; background: var(--print-tint); box-decoration-break: clone; -webkit-box-decoration-break: clone; padding: 6mm; border-radius: 2mm; }
   .print-page[data-page-color='yellow'] { --print-tint: #fdf8e3; }
   .print-page[data-page-color='green'] { --print-tint: #eff7f0; }

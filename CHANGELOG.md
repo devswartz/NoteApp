@@ -2,6 +2,16 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.42
+
+### Added
+- **Import → PDF…** next to Import → Markdown (also in a section's menu, the page ⋯ menu and the command palette): makes a new page titled after the file, holding just the PDF as a printout.
+- **Settings → Printing → Page titles** (per device): Print page titles (the default), Don't print page titles, or Ask me every time (an "Include page title" box in the Print and Export dialog).
+
+### Fixed
+- **Inserting a PDF on an empty page** no longer leaves a large empty text box above it: the empty box goes and the printout sits at the top. Pages with printouts never show the "Type '/' for commands" hint.
+- **Print and Export as PDF on pages with printouts.** A page with notes prints them first, then each PDF page on a sheet of its own at its original size and orientation, with your ink and text on it. A page with only a title and a printout prints just the PDF's pages: no title sheet, no blank sheet. Export as PDF gives the same result as Print. No database migration.
+
 ## v1.5.41
 
 ### Added

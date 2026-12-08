@@ -15,6 +15,8 @@ interface ConfirmOpts {
   danger?: boolean;
   /** A third button, between Cancel and the confirm button (threeWayDialog: resolves 'alt'). */
   altLabel?: string;
+  /** A checkbox above the buttons (confirmWithCheck returns its state). */
+  check?: { label: string; initial?: boolean };
 }
 
 interface PromptOpts {
@@ -39,7 +41,7 @@ export interface WorkspaceDraft {
 }
 
 type Pending =
-  | { type: 'confirm'; opts: ConfirmOpts; resolve: (v: boolean | 'alt' | null) => void }
+  | { type: 'confirm'; opts: ConfirmOpts; resolve: (v: boolean | 'alt' | null, checked?: boolean) => void }
   | { type: 'prompt'; opts: PromptOpts; resolve: (v: string | null, checked?: boolean) => void }
   | { type: 'workspace'; opts: { title: string; confirmLabel?: string }; resolve: (v: WorkspaceDraft | null) => void };
 
@@ -58,6 +60,9 @@ export const chooseDialog = (opts: ConfirmOpts) => new Promise<boolean | null>((
 /** Confirm, the alternative (`altLabel`) or neither: 'confirm' | 'alt' | null (cancelled or dismissed). */
 export const threeWayDialog = (opts: ConfirmOpts & { altLabel: string }) =>
   new Promise<'confirm' | 'alt' | null>((resolve) => open({ type: 'confirm', opts, resolve: (v) => resolve(v === true ? 'confirm' : v === 'alt' ? 'alt' : null) }));
+/** Confirm with a checkbox (`opts.check`): the box's state when confirmed, null when cancelled or dismissed. */
+export const confirmWithCheck = (opts: ConfirmOpts & { check: NonNullable<ConfirmOpts['check']> }) =>
+  new Promise<{ checked: boolean } | null>((resolve) => open({ type: 'confirm', opts, resolve: (v, checked) => resolve(v === true ? { checked: !!checked } : null) }));
 export const promptDialog = (opts: PromptOpts) => new Promise<string | null>((resolve) => open({ type: 'prompt', opts, resolve }));
 /** A prompt with a checkbox (`opts.check`): the value and the box's state, or null when cancelled. */
 export const promptWithCheck = (opts: PromptOpts & { check: NonNullable<PromptOpts['check']> }) =>
@@ -75,7 +80,7 @@ export function DialogHost() {
   const value = typed.for === current ? typed.value : current?.type === 'prompt' ? (current.opts.initial ?? '') : '';
   const setValue = (v: string) => setTyped({ for: current, value: v });
   const [ticked, setTicked] = useState<{ for: Pending | null; on: boolean }>({ for: null, on: false });
-  const checked = ticked.for === current ? ticked.on : current?.type === 'prompt' ? !!current.opts.check?.initial : false;
+  const checked = ticked.for === current ? ticked.on : current && current.type !== 'workspace' ? !!current.opts.check?.initial : false;
   const [look, setLook] = useState<{ for: Pending | null; icon: string | null; iconColor: string | null }>({ for: null, icon: null, iconColor: null });
   if (!current) return null;
 
@@ -114,7 +119,7 @@ export function DialogHost() {
 
   const finish = (v: boolean | 'alt' | null) => {
     useDialogs.setState({ current: null });
-    if (current.type === 'confirm') current.resolve(v);
+    if (current.type === 'confirm') current.resolve(v, checked);
     else current.resolve(v === true && value.trim() ? (current.opts.password ? value : value.trim()) : null, checked);
   };
 
@@ -142,7 +147,14 @@ export function DialogHost() {
             </Button>
           </>
         }
-      />
+      >
+        {o.check && (
+          <label className="check-label dialog-check">
+            <input type="checkbox" checked={checked} onChange={(e) => setTicked({ for: current, on: e.target.checked })} />
+            <span>{o.check.label}</span>
+          </label>
+        )}
+      </Dialog>
     );
   }
 

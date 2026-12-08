@@ -47,6 +47,7 @@ import {
 } from 'lucide-react';
 import { Group, Ribbon, RibbonButton, RibbonFrame, RibbonMenu, Sep } from '../../editor/Toolbar.tsx';
 import { pickMarkdownFiles, setPendingImport } from '../../editor/exportPage.ts';
+import { importPdfAsPage } from '../../printout/importPdf.ts';
 import { post } from '../../api.ts';
 import { errorToast, toast, ui, useStore } from '../../store.ts';
 import { MenuItem, MenuLabel, MenuSeparator } from '../ui.tsx';
@@ -488,6 +489,7 @@ function NotesRibbon({ wsId }: { wsId: string }) {
             From OneNote…
           </MenuItem>
           <MenuItem onSelect={() => (sectionId ? void importMarkdown() : toast('Create a notebook first'))}>Markdown files…</MenuItem>
+          <MenuItem onSelect={() => void importPdfAsPage(sectionId, (id) => navigate(`/w/${wsId}/p/${id}`))}>PDF…</MenuItem>
         </RibbonMenu>
       </Group>
       {end}
