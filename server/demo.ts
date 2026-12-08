@@ -6,7 +6,7 @@ import { newId, now, pickColor } from './db.ts';
 import { inTx, run, value } from './platform/db/index.ts';
 import { withSystemScope, type Db } from './data/db.ts';
 import { createWorkspace } from './workspaces.ts';
-import { createTask } from './tasks.ts';
+import { createTask as createTaskIn } from './data/tasks/repo.ts';
 import { addDays, today } from '../shared/dates.ts';
 import { seedDemoContent } from './demoContent.ts';
 
@@ -73,16 +73,15 @@ export async function seedDemoIfEmpty(): Promise<boolean> {
       ['Follow-up', '#10b981'],
       ['Budget', '#8b5cf6'],
     ]);
-    // sync-in-tx: tasks.ts createTask is not ported yet.
-    createTask(demo, team, { title: 'Review the launch checklist', assigneeId: demo, dueDate: addDays(t, -1), priority: 1, teamId: teamIds.Staff });
-    createTask(demo, team, { title: 'Draft release notes', assigneeId: sam, dueDate: t, priority: 2, teamId: teamIds.Staff, tagIds: [tag.Waiting] });
-    createTask(demo, team, { title: 'Book the team retro', assigneeId: demo, dueDate: addDays(t, 2), dueTime: '10:00' });
-    createTask(demo, team, { title: 'Weekly status update', assigneeId: demo, dueDate: addDays(t, 4), recurrence: { freq: 'week', interval: 1 } });
-    createTask(sam, team, { title: 'Collect feedback from beta users', assigneeId: sam, dueDate: addDays(t, 7), tagIds: [tag['Follow-up']] });
-    createTask(demo, team, { title: 'Plan the elders’ retreat', assigneeId: sam, dueDate: addDays(t, 10), teamId: teamIds.Elders, tagIds: [tag.Budget] });
-    createTask(demo, team, { title: 'Visit new members', teamId: teamIds.Elders, dueDate: addDays(t, 5) });
-    createTask(sam, team, { title: 'Reply to the hall booking', assigneeId: demo, teamId: teamIds.Elders, tagIds: [tag.Waiting] });
-    createTask(demo, team, { title: 'Choose songs for Sunday', assigneeId: sam, dueDate: addDays(t, 3), teamId: teamIds.Worship });
+    await createTaskIn(tx, demo, team, { title: 'Review the launch checklist', assigneeId: demo, dueDate: addDays(t, -1), priority: 1, teamId: teamIds.Staff });
+    await createTaskIn(tx, demo, team, { title: 'Draft release notes', assigneeId: sam, dueDate: t, priority: 2, teamId: teamIds.Staff, tagIds: [tag.Waiting] });
+    await createTaskIn(tx, demo, team, { title: 'Book the team retro', assigneeId: demo, dueDate: addDays(t, 2), dueTime: '10:00' });
+    await createTaskIn(tx, demo, team, { title: 'Weekly status update', assigneeId: demo, dueDate: addDays(t, 4), recurrence: { freq: 'week', interval: 1 } });
+    await createTaskIn(tx, sam, team, { title: 'Collect feedback from beta users', assigneeId: sam, dueDate: addDays(t, 7), tagIds: [tag['Follow-up']] });
+    await createTaskIn(tx, demo, team, { title: 'Plan the elders’ retreat', assigneeId: sam, dueDate: addDays(t, 10), teamId: teamIds.Elders, tagIds: [tag.Budget] });
+    await createTaskIn(tx, demo, team, { title: 'Visit new members', teamId: teamIds.Elders, dueDate: addDays(t, 5) });
+    await createTaskIn(tx, sam, team, { title: 'Reply to the hall booking', assigneeId: demo, teamId: teamIds.Elders, tagIds: [tag.Waiting] });
+    await createTaskIn(tx, demo, team, { title: 'Choose songs for Sunday', assigneeId: sam, dueDate: addDays(t, 3), teamId: teamIds.Worship });
     // Notebooks and pages that show off the editor, tasks, links, comments and history.
     await seedDemoContent(tx, team, demo, sam);
   }));

@@ -4,7 +4,7 @@ import { newId, now } from './db.ts';
 import { run } from './platform/db/index.ts';
 import type { Db } from './data/db.ts';
 import { seedPageDoc } from './collab.ts';
-import { createTask } from './tasks.ts';
+import { createTask as createTaskIn } from './data/tasks/repo.ts';
 import { addDays, today } from '../shared/dates.ts';
 
 type Inline = string | { text: string; marks: Record<string, object> };
@@ -38,7 +38,7 @@ const code = (s: string) => ({ text: s, marks: { code: {} } });
 const ul = (...items: Inline[][]) => el('bulletList', {}, items.map((i) => el('listItem', {}, [p(...i)])));
 const taskRef = (id: string) => el('taskRef', { taskId: id }, []);
 
-/** Call inside the transaction that creates the workspace. createTask (domain 6) and seedPageDoc (domain 5) still run synchronously in it. */
+/** Call inside the transaction that creates the workspace. seedPageDoc (collab.ts, domain 5) still runs synchronously in it. */
 export async function seedWorkspace(db: Db, workspaceId: string, userId: string, personal: boolean) {
   const ts = now();
   const nbId = newId();
@@ -58,21 +58,21 @@ export async function seedWorkspace(db: Db, workspaceId: string, userId: string,
     [pageId, secId, userId, ts, ts, userId],
   );
 
-  // sync-in-tx: tasks.ts createTask and collab.ts seedPageDoc are not ported yet.
-  const t1 = createTask(userId, workspaceId, {
+  // sync-in-tx: collab.ts seedPageDoc (domain 5) is not ported yet.
+  const t1 = await createTaskIn(db, userId, workspaceId, {
     title: 'Try checking off this task — it also completes on the Tasks dashboard',
     pageId,
     assigneeId: userId,
     dueDate: today(),
     priority: 2,
   });
-  const t2 = createTask(userId, workspaceId, {
+  const t2 = await createTaskIn(db, userId, workspaceId, {
     title: 'Type /task on a new line to create a task',
     pageId,
     assigneeId: userId,
     dueDate: addDays(today(), 1),
   });
-  const t3 = createTask(userId, workspaceId, {
+  const t3 = await createTaskIn(db, userId, workspaceId, {
     title: 'Invite a teammate from Settings → Workspaces → People',
     pageId,
     dueDate: addDays(today(), 3),

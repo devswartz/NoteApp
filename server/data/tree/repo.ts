@@ -4,13 +4,13 @@
 import { all, column, first, run, value } from '../../platform/db/index.ts';
 import { HttpError, NOTEBOOK_GRANT_RANK, NOTEBOOK_VISIBLE, NOTEBOOK_VISIBLE_ANY, capGrant, type GrantRole } from '../../access.ts';
 import { publish } from '../../events.ts';
-import { rowToTask } from '../../tasks.ts';
+import { rowToTask, type TaskRow } from '../tasks/core.ts';
+import { runAsync } from '../../platform/db/dual.ts';
 import { MAX_SECTION_DEPTH } from '../../../shared/sections.ts';
 import type { Notebook, PageMeta, Section, TreeNotebook, Workspace } from '../../../shared/types.ts';
 import { ONLY_ME, type MyWorkspace } from '../../accountTree.ts';
 import type { Db } from '../db.ts';
 
-type TaskRow = Parameters<typeof rowToTask>[0];
 type Table = 'notebooks' | 'sections' | 'pages';
 const RANK_GRANT: GrantRole[] = ['view', 'view', 'edit', 'manage'];
 
@@ -22,7 +22,7 @@ export async function nextPos(exec: Db, table: Table, col: string, id: string): 
 /** Re-broadcast tasks whose visibility may have changed. */
 export async function refreshTasksForNotebook(exec: Db, notebookId: string) {
   const rows = await all<TaskRow>(exec, 'SELECT t.* FROM tasks t JOIN pages p ON p.id = t.page_id JOIN sections s ON s.id = p.section_id WHERE s.notebook_id = ?', [notebookId]);
-  for (const r of rows) publish({ type: 'task', task: rowToTask(r) });
+  for (const r of rows) publish({ type: 'task', task: await runAsync(exec, rowToTask(r)) });
 }
 
 /** Position that puts an item at `index` among its siblings (see server/tree.ts positionAt). */

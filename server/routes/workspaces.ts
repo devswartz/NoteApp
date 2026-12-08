@@ -24,7 +24,8 @@ import * as grants from '../data/grants/repo.ts';
 import { assertNoLockedPages, assertWorkspaceMayGrow } from '../locks.ts';
 import { refreshTasksForNotebook } from '../data/tree/repo.ts';
 import { publish } from '../events.ts';
-import { rowToTask, unassignOutsiders } from '../tasks.ts';
+import * as taskRepo from '../data/tasks/repo.ts';
+import type { TaskRow } from '../data/tasks/core.ts';
 import { removeFiles, templateFilePaths } from '../templates.ts';
 import {
   createWorkspace,
@@ -441,14 +442,14 @@ const pageLink = (base: string, pageId: string) => `${base}/shared/${pageId}`;
 async function sharesChanged(db: Db, pageId: string, userIds: string[], revoked: boolean) {
   if (revoked) accessChanged(); // revoked or downgraded: open editors close (4403) or go read-only
   // Unshared: they're unassigned from the page's tasks (#98 follow-up). A downgrade to view keeps it.
-  unassignOutsiders('t.page_id = ?', pageId);
+  await taskRepo.unassignOutsiders(db, 't.page_id = ?', pageId);
   publish({ type: 'shared-pages' }, { userIds });
   await refreshPageTasks(db, pageId); // its tasks appear for (or vanish from) the people affected
 }
 
 async function refreshPageTasks(db: Db, pageId: string) {
-  const rows = await repo.tasksOnPage<Parameters<typeof rowToTask>[0]>(db, pageId);
-  for (const r of rows) publish({ type: 'task', task: rowToTask(r) });
+  const rows = await repo.tasksOnPage<TaskRow>(db, pageId);
+  for (const r of rows) publish({ type: 'task', task: await taskRepo.rowToTask(db, r) });
 }
 
 workspaceRoutes.get(
@@ -593,12 +594,14 @@ workspaceRoutes.get(
     withAccountScope(req.user.id, async (db) => {
       const id = param(req, 'id');
       mustAccess(await pageAccess(db, id, req.user.id));
-      const rows = await all<Parameters<typeof rowToTask>[0]>(
+      const rows = await all<TaskRow>(
         db,
         `SELECT * FROM tasks t WHERE t.page_id = @id AND t.occurrence_of IS NULL AND ${TASK_VISIBLE} ORDER BY t.created_at LIMIT 1000`,
         { id, userId: req.user.id },
       );
-      return rows.map((r) => rowToTask(r));
+      const out = [];
+      for (const r of rows) out.push(await taskRepo.rowToTask(db, r));
+      return out;
     }),
   ),
 );
@@ -623,7 +626,7 @@ workspaceRoutes.get(
   '/shared-tasks',
   h(async (req) => {
     const rows = await withAccountScope(req.user.id, (db) =>
-      all<Parameters<typeof rowToTask>[0]>(
+      all<TaskRow>(
         db,
         `SELECT * FROM tasks t WHERE t.assignee_id = @userId AND t.page_id IS NOT NULL AND t.occurrence_of IS NULL
            AND (t.status = 'open' OR t.completed_at > @since)
@@ -633,7 +636,11 @@ workspaceRoutes.get(
         { userId: req.user.id, since: new Date(Date.now() - 30 * 864e5).toISOString() },
       ),
     );
-    return rows.map((r) => rowToTask(r));
+    return withAccountScope(req.user.id, async (db) => {
+      const out = [];
+      for (const r of rows) out.push(await taskRepo.rowToTask(db, r));
+      return out;
+    });
   }),
 );
 

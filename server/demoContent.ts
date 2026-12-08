@@ -12,7 +12,7 @@ import { newId, now } from './db.ts';
 import { first, run } from './platform/db/index.ts';
 import type { Db } from './data/db.ts';
 import { seedPageDoc } from './collab.ts';
-import { createTask } from './tasks.ts';
+import { createTask as createTaskIn } from './data/tasks/repo.ts';
 import { FILES_DIR } from './config.ts';
 import { addDays, today } from '../shared/dates.ts';
 
@@ -193,7 +193,7 @@ async function commentThread(db: Db, ws: string, pageId: string, threadId: strin
 
 // ───────── The showcase ─────────
 
-/** Call inside the seed transaction. createTask (domain 6) and the page fills (domain 5) still run synchronously in it. */
+/** Call inside the seed transaction. The page fills (collab.ts, domain 5) still run synchronously in it. */
 export async function seedDemoContent(db: Db, team: string, demo: string, sam: string) {
   const t = today();
   const fmt = (d: string) => new Date(`${d}T12:00:00`).toLocaleDateString('en-GB', { weekday: 'long', day: 'numeric', month: 'long' });
@@ -215,11 +215,11 @@ export async function seedDemoContent(db: Db, team: string, demo: string, sam: s
   const ideas = await page(db, personalSec, demo, 'Private ideas', '🔒', 1);
 
   // Tasks embedded in the meeting notes: assigned, due, priority, recurring, and a task with subtasks.
-  const notes = createTask(demo, team, { title: 'Send the meeting notes to the team', pageId: meeting, assigneeId: demo, dueDate: t, priority: 2 });
-  const pricing = createTask(demo, team, { title: 'Finalise launch pricing', pageId: meeting, assigneeId: sam, dueDate: addDays(t, 2), priority: 1 });
-  createTask(demo, team, { title: 'Check competitor pricing pages', parentId: pricing.id, assigneeId: sam, dueDate: addDays(t, 1) });
-  createTask(demo, team, { title: 'Draft three pricing options', parentId: pricing.id, assigneeId: sam, dueDate: addDays(t, 2) });
-  const standup = createTask(demo, team, {
+  const notes = await createTaskIn(db, demo, team, { title: 'Send the meeting notes to the team', pageId: meeting, assigneeId: demo, dueDate: t, priority: 2 });
+  const pricing = await createTaskIn(db, demo, team, { title: 'Finalise launch pricing', pageId: meeting, assigneeId: sam, dueDate: addDays(t, 2), priority: 1 });
+  await createTaskIn(db, demo, team, { title: 'Check competitor pricing pages', parentId: pricing.id, assigneeId: sam, dueDate: addDays(t, 1) });
+  await createTaskIn(db, demo, team, { title: 'Draft three pricing options', parentId: pricing.id, assigneeId: sam, dueDate: addDays(t, 2) });
+  const standup = await createTaskIn(db, demo, team, {
     title: 'Prepare the weekly sync agenda',
     pageId: meeting,
     assigneeId: demo,
@@ -227,8 +227,8 @@ export async function seedDemoContent(db: Db, team: string, demo: string, sam: s
     dueTime: '09:30',
     recurrence: { freq: 'week', interval: 1 },
   });
-  const launchTask = createTask(demo, team, { title: 'Write the launch announcement', pageId: launch, assigneeId: demo, dueDate: addDays(t, 5), priority: 3 });
-  const indexTask = createTask(sam, team, { title: 'Benchmark search on 10k pages', pageId: spec, assigneeId: sam, dueDate: addDays(t, 3) });
+  const launchTask = await createTaskIn(db, demo, team, { title: 'Write the launch announcement', pageId: launch, assigneeId: demo, dueDate: addDays(t, 5), priority: 3 });
+  const indexTask = await createTaskIn(db, sam, team, { title: 'Benchmark search on 10k pages', pageId: spec, assigneeId: sam, dueDate: addDays(t, 3) });
 
   // Roadmap: callout, table, toggle, links.
   fill(roadmap, [

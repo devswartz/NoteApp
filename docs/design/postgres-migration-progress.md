@@ -47,6 +47,34 @@ count) at most once a minute.
   not be, so every such call is marked `// sync-in-tx:` and must be ported before the flip.
 - `inTx` reuses the caller's transaction, so repository functions compose.
 
+### Dual-mode logic (for code that sync callers still need)
+
+Some logic is called both from code not ported yet (synchronous, sometimes inside a better-sqlite3 transaction) and
+from repositories. Instead of keeping two copies, write it once as a **dual-mode computation**
+(`server/platform/db/dual.ts`): a generator that yields its queries.
+
+```ts
+import { first, run, tx, type Q } from '../../platform/db/dual.ts';
+export function* rename(id: string, title: string): Q<void> {
+  yield* tx(function* () {                                  // a transaction, or a savepoint inside the caller's
+    if (!(yield* first('SELECT 1 AS x FROM tasks WHERE id = ?', [id]))) throw new HttpError(404, 'Not found');
+    yield* run('UPDATE tasks SET title = ? WHERE id = ?', [title, id]);
+  });
+}
+runSync(db, rename(id, t));            // the old synchronous export keeps its name and signature
+await runAsync(exec, rename(id, t));   // repositories
+```
+
+- Both runners execute the same statements in the same order (`tests/data-dual.test.ts`), including nested
+  transactions (better-sqlite3 savepoints = `SAVEPOINT` in async mode) and failures the logic catches.
+- Inside a computation, call other computations with `yield*`, never plain: a forgotten `yield*` creates the
+  generator and silently does nothing (TypeScript catches it only where the result is used). Plain synchronous code (publishing events, collab.ts page
+  edits, pure helpers) may be called between yields.
+- Used for: access checks (`server/data/access/core.ts`, run by both `access.ts` and `data/access/repo.ts`) and the
+  task domain (`server/data/tasks/{core,placement,trash}.ts`, run by `tasks.ts`/`taskPlacement.ts`/`taskTrash.ts`
+  and `data/tasks/repo.ts`). Domains 5, 7 and 13 can call these from either side.
+- When the last synchronous caller is gone, a computation can become a plain async function and `runSync` goes.
+
 ### Rules for new code
 
 - New SQL goes in a repository. Portable SQL: no SQLite-only functions in new queries unless wrapped in a helper with
@@ -181,10 +209,10 @@ Owner: who is porting it (the worker's casa id); claim a row before starting so 
 | 1 | Foundation (Kysely, dialect, guards), health | 403aa97b | Shipped | #246 | v1.5.46 | `GET /api/health` uses the repository (a system scope since domain 2) |
 | 2 | Users, auth, sessions, email verification | 403aa97b | Shipped | #249 | v1.5.48 | `server/auth.ts`, `routes/auth.ts`, `verification.ts` behind `data/{users,sessions,verification}`; small pieces of `data/{workspaces,locks,oauth}`. Both sockets hold messages during the async user lookup. Adds the ADR-068 scopes |
 | 3a | Raw SQL helpers, async access twins, teams/tags/task views | 403aa97b | Shipped | #250 | v1.5.50 | `server/platform/db/raw.ts`, `server/data/access/`, `server/data/teams/`, `routes/teams.ts` |
-| 3b | Workspaces, members, invites, access requests, grants, page shares | 403aa97b | In review | #252 | v1.5.51 | `routes/workspaces.ts`, `routes/accessRequests.ts`, the grants API in `routes/unified.ts`, invites and page shares in `workspaces.ts`, behind `data/{workspaces,grants,accessRequests}`. `grants.ts` keeps sync `grantsOf`/`putGrant` for tests |
-| 4 | Tree: notebooks, sections, page metadata, `/tree`, seed, demo | 403aa97b | In review | | | `routes/tree.ts`, `GET /tree` and the `?workspace=` filter in `routes/unified.ts`, `seed.ts`, `demo.ts`, `demoContent.ts`, `createWorkspace`, behind `data/tree`. Sync copies kept in `tree.ts` (`nextPos`, `positionAt`, `sectionSubtree`, `sectionPathNames`, `nextSectionPos`, `copyPage`, `detachPagesTasks`) and `accountTree.ts` (feed) for unported callers |
+| 3b | Workspaces, members, invites, access requests, grants, page shares | 403aa97b | Shipped | #252 | v1.5.51 | `routes/workspaces.ts`, `routes/accessRequests.ts`, the grants API in `routes/unified.ts`, invites and page shares in `workspaces.ts`, behind `data/{workspaces,grants,accessRequests}`. `grants.ts` keeps sync `grantsOf`/`putGrant` for tests |
+| 4 | Tree: notebooks, sections, page metadata, `/tree`, seed, demo | 403aa97b | Shipped | #254 | v1.5.53 | `routes/tree.ts`, `GET /tree` and the `?workspace=` filter in `routes/unified.ts`, `seed.ts`, `demo.ts`, `demoContent.ts`, `createWorkspace`, behind `data/tree`. Sync copies kept in `tree.ts` (`nextPos`, `positionAt`, `sectionSubtree`, `sectionPathNames`, `nextSectionPos`, `copyPage`, `detachPagesTasks`) and `accountTree.ts` (feed) for unported callers |
 | 5 | Pages / collab storage, search, links, public pages, versions | – | Not started | | | |
-| 6 | Tasks, placement, task notes, task trash | 403aa97b (next) | Not started | | | |
+| 6 | Tasks, placement, task notes, task trash | 403aa97b | In review | | | Dual-mode: `data/tasks/{core,placement,trash}.ts`; async in `data/tasks/repo.ts`, used by `routes/tasks.ts`, the `/tasks` calls in `routes/unified.ts`, seed/demo, workspaces, teams, tree. `tasks.ts`, `taskPlacement.ts`, `taskTrash.ts` are now thin sync runners (same exports) for collab, templates, OneNote, trash and MCP. Access checks are dual-mode too (`data/access/core.ts`), one copy for `access.ts` and `data/access/repo.ts` |
 | 7 | Trash | 403aa97b (after 4, 5, 6) | Not started | | | |
 | 8 | Feed | – | Not started | | | |
 | 9 | Flow | – | Not started | | | |
@@ -208,9 +236,17 @@ Things found while porting that the Postgres lane must handle. Each names the re
 - `workspaces.addMemberIfAbsent` uses `ON CONFLICT DO NOTHING` where the old SQL had `INSERT OR IGNORE`. Same result
   for duplicates; a CHECK failure on `role` would now throw instead of being skipped (roles come from validated invites).
 - `sync-in-tx` calls still to port before the flip: `DELETE /workspaces/:id` → `templates.templateFilePaths` (13b);
-  `POST /notebooks/:id/take-over` → `locks.lockersIn` (13a); `seed.seedWorkspace`, `demo.seedDemoIfEmpty`,
-  `demoContent` → `tasks.createTask` (6) and `collab.seedPageDoc` (5); section moves → `locks.lockersInSections`,
-  `assertLockedMayMoveTo` (13a).
+  `POST /notebooks/:id/take-over` → `locks.lockersIn` (13a); `seed.seedWorkspace`, `demoContent` →
+  `collab.seedPageDoc` (5); section moves → `locks.lockersInSections`, `assertLockedMayMoveTo` (13a);
+  `tasks/core.updateTask` (completing a recurring task) → `reminders/recurring.nextDueDate` (11, reads settings and
+  the occurrence count); task moves, detaches, duplicates, trash and restore → `collab.editPageDoc` /
+  `pageDocState` (5, page edits after the row transaction, as before); `syncPageTasks` → collab's `mayAttach` /
+  `mayDetach` callbacks (5).
+- Task domain SQL kept as SQLite text: `json_each(@ws)` in `tasks/core.listTasksIn/listCompletedIn`; `lower(name)`
+  tag matching in `placement.sameTag` (portable). `INSERT OR IGNORE` on `task_tags` became `ON CONFLICT DO NOTHING`.
+- The bulk bar's "set" step (`placement.batchTasks` → `updateMany`) holds events with `events.holdEvents`, which is
+  synchronous (a global, 13e): that one step still runs synchronously on the connection in async mode. Postgres needs
+  an AsyncLocalStorage-based hold in events.ts first.
 - SQLite-only SQL kept in raw queries: `json_each(@ws)` / `json_each(@ids)` in `tree.treeNotebooks/Sections/Pages`,
   `trashedPagesIn` (Postgres: `= ANY($1)`), `WITH RECURSIVE` in `tree.sectionSubtree/sectionHeight` (portable),
   `pages_fts` inserts in `demoContent` (FTS, plan §10).
@@ -225,6 +261,8 @@ Things found while porting that the Postgres lane must handle. Each names the re
   `LOWER(email) NOT IN (NULL)` for an empty list, which is never true. The port keeps this exactly
   (`users.unverifiedBefore` returns nothing for an empty list). Fixing it is a separate, deliberate change: it would
   start deleting week-old unconfirmed accounts in production.
+- Domain 6: no change in rules or order; the task logic is the same code for both runners. `listTasksIn` /
+  `listCompletedIn` are awaited after the `?workspace=` filter (they were synchronous calls before).
 - Domain 4: notebook and section creation, notebook and section moves (position + update) are one transaction each
   (one uninterrupted run before). `PATCH /sections/:id` still saves name and colour one by one before the move, and
   copying a section is still not one transaction (each page copy is its own), as before. `createWorkspace` and the

@@ -6,6 +6,7 @@ import crypto from 'node:crypto';
 import { escapeHtml, sendMail } from './mail.ts';
 import { publish } from './events.ts';
 import { unassignOutsiders } from './tasks.ts';
+import { unassignOutsiders as unassignOutsidersIn } from './data/tasks/repo.ts';
 import { APP_NAME } from '../shared/config.ts';
 import type { InviteInfo, Role } from '../shared/types.ts';
 import { withOrgScope, withSystemScope, type Db } from './data/db.ts';
@@ -190,7 +191,7 @@ export async function dropForeignPageShares(exec: Db, notebookId: string): Promi
   const users = await column<string>(exec, `SELECT DISTINCT user_id FROM page_shares WHERE page_id IN (${pagesOf}) AND created_by IS NOT ${creator}`, { nb: notebookId });
   const n = await run(exec, `DELETE FROM page_shares WHERE page_id IN (${pagesOf}) AND created_by IS NOT ${creator}`, { nb: notebookId });
   await run(exec, `DELETE FROM page_invites WHERE page_id IN (${pagesOf}) AND invited_by IS NOT ${creator}`, { nb: notebookId });
-  if (n) unassignOutsiders(`t.page_id IN (${pagesOf.replace('@nb', '?')})`, notebookId);
+  if (n) await unassignOutsidersIn(exec, `t.page_id IN (${pagesOf.replace('@nb', '?')})`, notebookId);
   if (users.length) publish({ type: 'shared-pages' }, { userIds: users });
   return n;
 }
