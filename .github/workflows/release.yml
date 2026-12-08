@@ -11,9 +11,9 @@
 #   android  mobile.yml         Android APK (the iOS job there is retired)
 # Every native build is pinned to the same native commit (native_sha). A STORE release (store=true) also submits the App
 # Store (iOS + Mac) and the Microsoft Store, with What's New combined from every release since the last store submission.
-# The last job (finish) follows the builds, publishes the GitHub release once its installers are in (the website's
-# downloads follow it), records what each target shipped (tags native-<target>-vX.Y.Z / store-<target>-vX.Y.Z) and writes
-# one summary row per target.
+# The last job hands over to release-finish.yml ("Release vX.Y.Z results"), which follows the builds, publishes the GitHub
+# release once its installers are in (the website's downloads follow it), records what each target shipped (tags
+# native-<target>-vX.Y.Z / store-<target>-vX.Y.Z) and writes one summary row per target.
 #
 # Before: the pull request that is released carries the version bump and its CHANGELOG section
 # (`node scripts/release-prep.mjs patch`). Run this right after merging: it waits for main's CI to publish the image.
@@ -317,39 +317,32 @@ jobs:
           echo "::error::$URL still runs '${got:-unreachable}' 20 minutes after :prod moved to $WANT. Check noteapp-update@prod.timer on the homelab (deploy/README.md)."
           exit 1
 
-  # Follows the builds, publishes the release when its installers are in, records what each target shipped, and writes the
-  # results per target under the plan (scripts/release-finish.sh). Waits up to 5 hours (App Review submission waits for
-  # Apple's build processing).
+  # Hands over to release-finish.yml, which follows the builds (up to 5 hours: App Review submission waits for Apple's
+  # processing), publishes the release when its installers are in, records what each target shipped and writes the results
+  # per target. A separate run, so this one ends in minutes and the next release isn't held up (concurrency group above).
   finish:
-    name: finish (publish, record, summary)
-    needs: [plan, promote, tag, apps, verify]
+    name: hand over to Release results
+    needs: [plan, promote, tag, apps]
     if: ${{ !cancelled() && needs.plan.result == 'success' && needs.tag.result == 'success' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 320
+    timeout-minutes: 5
     permissions:
-      contents: write # publish the release, create the native-*/store-* tags
-      actions: read
+      actions: write
     steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.plan.outputs.sha }}
-          sparse-checkout: scripts
-      - name: Follow the builds, publish, record
+      - name: Start release-finish.yml
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          TAG: ${{ needs.plan.outputs.tag }}
-          NATIVE_SHA: ${{ needs.plan.outputs.native_sha }}
-          PLAN_WINDOWS: ${{ needs.plan.outputs.windows }}
-          PLAN_APPLE: ${{ needs.plan.outputs.apple }}
-          PLAN_ANDROID: ${{ needs.plan.outputs.android }}
-          STORE: ${{ inputs.store == true }}
-          STORE_WINDOWS: ${{ needs.plan.outputs.store_windows }}
-          STORE_APPLE: ${{ needs.plan.outputs.store_apple }}
-          RUN_DESKTOP: ${{ needs.apps.outputs.desktop }}
-          RUN_APPLE: ${{ needs.apps.outputs.apple }}
-          RUN_MOBILE: ${{ needs.apps.outputs.mobile }}
-          PROMOTE: ${{ needs.promote.result }}
-          VERIFY: ${{ needs.verify.result }}
-          PREV_LATEST: ${{ needs.plan.outputs.prev_latest }}
-        run: bash scripts/release-finish.sh
+          STATE: >-
+            {"tag":"${{ needs.plan.outputs.tag }}","native_sha":"${{ needs.plan.outputs.native_sha }}",
+            "windows":"${{ needs.plan.outputs.windows }}","apple":"${{ needs.plan.outputs.apple }}","android":"${{ needs.plan.outputs.android }}",
+            "store":"${{ inputs.store == true }}","store_windows":"${{ needs.plan.outputs.store_windows }}","store_apple":"${{ needs.plan.outputs.store_apple }}",
+            "run_desktop":"${{ needs.apps.outputs.desktop }}","run_apple":"${{ needs.apps.outputs.apple }}","run_mobile":"${{ needs.apps.outputs.mobile }}",
+            "run_release":"${{ github.run_id }}","prev_latest":"${{ needs.plan.outputs.prev_latest }}"}
+        run: |
+          echo "$STATE" | jq . >/dev/null
+          gh workflow run release-finish.yml --ref main -f state="$STATE"
+          sleep 5
+          url=$(gh run list --workflow release-finish.yml --limit 1 --json url -q '.[0].url')
+          echo "### Results per target: [Release results run]($url)" >> "$GITHUB_STEP_SUMMARY"
+          echo "Release results: $url"

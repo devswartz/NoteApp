@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
-# Last job of a release (.github/workflows/release.yml, job "finish"; docs/RELEASING.md). Follows the app builds the release
+# Second half of a release (.github/workflows/release-finish.yml, started by release.yml; docs/RELEASING.md). Follows the app builds the release
 # started, publishes the GitHub release once its installers are in, records what each target shipped, and writes the
 # release summary: one row per target.
 #
 # Environment (from release.yml): GH_TOKEN, GH_REPO, TAG, NATIVE_SHA, PLAN_WINDOWS / PLAN_APPLE / PLAN_ANDROID,
 # STORE_WINDOWS / STORE_APPLE (true|false), RUN_DESKTOP / RUN_APPLE / RUN_MOBILE (run ids, empty = not started),
-# PROMOTE / VERIFY (job results), PREV_LATEST (the tag that was Latest before), TIMEOUT_MIN (default 300),
+# RUN_RELEASE (the Release run: its promote and verify jobs are the web row), PREV_LATEST (the tag that was Latest before), TIMEOUT_MIN (default 300),
 # DRY_RUN=1 (read only: no publish, no tags), GITHUB_STEP_SUMMARY (else stdout).
 #
 # Publishing: only when a target with installers (Windows, Android) built. The draft is published as Latest when Desktop's
@@ -27,7 +27,7 @@ SUMMARY="${GITHUB_STEP_SUMMARY:-/dev/stdout}"
 DRY="${DRY_RUN:-}"
 started=$(date +%s)
 
-declare -A RUN=([desktop]="${RUN_DESKTOP:-}" [apple]="${RUN_APPLE:-}" [mobile]="${RUN_MOBILE:-}")
+declare -A RUN=([desktop]="${RUN_DESKTOP:-}" [apple]="${RUN_APPLE:-}" [mobile]="${RUN_MOBILE:-}" [release]="${RUN_RELEASE:-}")
 declare -A JOBS STATUS URL
 
 refresh() { # refresh <key>: STATUS[key]=status/conclusion, JOBS[key]=lines "name|conclusion" (steps as "name > step|conclusion")
@@ -104,17 +104,17 @@ publish() {
 }
 
 # ---- follow the builds ----
-for k in desktop apple mobile; do refresh "$k"; done
+for k in desktop apple mobile release; do refresh "$k"; done
 publish_due() { [ "${PLAN_WINDOWS:-false}" = true ] || [ "${PLAN_ANDROID:-false}" = true ]; }
 while :; do
   if publish_due && [ -z "$published" ] && done_ desktop && done_ mobile; then publish; fi
-  if done_ desktop && done_ apple && done_ mobile; then break; fi
+  if done_ desktop && done_ apple && done_ mobile && done_ release; then break; fi
   if [ $(( $(date +%s) - started )) -gt $(( TIMEOUT_MIN * 60 )) ]; then
     echo "::warning::stopped following the builds after $TIMEOUT_MIN minutes; see their runs"
     break
   fi
   sleep 60
-  for k in desktop apple mobile; do done_ "$k" || refresh "$k"; done
+  for k in desktop apple mobile release; do done_ "$k" || refresh "$k"; done
 done
 if publish_due && [ -z "$published" ]; then published="NOT published: the builds did not finish in time"; fi
 
@@ -137,7 +137,8 @@ link() { [ -n "${URL[$1]:-}" ] && echo "[run](${URL[$1]})" || echo ""; }
   echo "| Target | Result | Details |"
   echo "|---|---|---|"
 } >> "$SUMMARY"
-row "Web / server (prod)" "$(mark "${PROMOTE:-}")" "image promoted; prod health check: $(mark "${VERIFY:-}")"
+[ -n "${RUN_RELEASE:-}" ] && { PROMOTE=$(job release 'promote image'); VERIFY=$(job release 'verify prod'); }
+row "Web / server (prod)" "$(mark "${PROMOTE:-}")" "image promoted; prod health check: $(mark "${VERIFY:-}") $(link release)"
 if [ "${PLAN_WINDOWS:-false}" = true ]; then
   row "Windows installer + portable" "$(mark "$(job desktop 'Windows native installer.*')")" "$(link desktop)"
   row "Desktop (Tauri macOS dmg, Windows) + auto-update" "$(mark "$(job desktop 'Draft release')")" "Tauri: macOS $(mark "$(job desktop 'macOS \(universal\)')"), Windows $(mark "$(job desktop 'Windows \(x64\)')")"

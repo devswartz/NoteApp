@@ -50,3 +50,5 @@ for _ in $(seq 1 30); do
 done
 echo "Release run: $(gh run view "$id" --json url -q .url)"
 [ "$watch" = 1 ] && gh run watch "$id" --exit-status --interval 10
+# The builds, store submissions and publishing continue in "Release results" (release-finish.yml), linked in the run summary.
+echo "Builds and results: $(gh run list --workflow release-finish.yml --limit 1 --json url -q '.[0].url')"

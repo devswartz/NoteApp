@@ -46,7 +46,7 @@ Each target is decided on its own (`scripts/release-plan.mjs`; the plan is the f
 
 - The **native source** is `rewrite/native` (repository variable `NATIVE_REF`) until it is merged into `main`, then the
   release commit itself. The plan pins its commit (`native_sha`) and every native build of the release uses exactly that
-  commit; when a build succeeds, `finish` records it as the tag `native-<target>-vX.Y.Z`, so the next release compares exactly.
+  commit; when a build succeeds, **Release results** records it as the tag `native-<target>-vX.Y.Z`, so the next release compares exactly.
   A target without such a tag yet: Apple builds; Windows and Android fall back to "native commits since the previous
   release's date".
 - `crates/` changes count for every native target.
@@ -69,7 +69,7 @@ store releases (every few days, or for an important fix). On a store release:
   characters; `scripts/store-whats-new.mjs --since`). A `## vX.Y.Z` section in `docs/store/whats-new.md` wins when there is one.
 - A store target that didn't change in this release is still built and submitted if it changed since its last store
   submission (so the store catches up with TestFlight / the website); unchanged since then: not submitted.
-- When a submission succeeds, `finish` records `store-<target>-vX.Y.Z`.
+- When a submission succeeds, **Release results** records `store-<target>-vX.Y.Z`.
 
 Ordinary releases never submit to any store. A Microsoft Store draft without committing it (prepare-only) is still possible
 by hand: `microsoft-store.yml` with `action=prepare-draft` and `commit=false` (`docs/store/windows-store-updates.md`).
@@ -86,7 +86,9 @@ by hand: `microsoft-store.yml` with `action=prepare-draft` and `commit=false` (`
 4. **start builds**: dispatches `desktop.yml`, `apple-release.yml` and `mobile.yml` on the tag for the planned targets,
    pinned to the native commit (and with the store inputs on a store release).
 5. **verify prod**: polls `https://app.notiveloapp.com/api/health` until it reports the commit.
-6. **finish** (`scripts/release-finish.sh`): follows the builds; once the installers are in, **publishes the release as
+6. **hand over**: starts **Release results** (`release-finish.yml`, run name "Release vX.Y.Z results") with the plan and the
+   run ids, so this run ends in minutes and the next release isn't held up. That run (`scripts/release-finish.sh`) follows the
+   builds for up to 5 hours; once the installers are in, **publishes the release as
    Latest** (files the release lacks, such as `Notivelo.apk` on a Windows-only release, are copied over from the previous
    Latest release first, so downloads and the updater always see a full set); records the `native-*`/`store-*` tags; and adds
    a **results table** to the summary: web, Windows installer + portable, desktop auto-update, Microsoft Store, TestFlight iOS
@@ -118,7 +120,7 @@ A web-only release is done in ~6 minutes; a release with Windows ~20 minutes; wi
 ### Website downloads
 
 The site's download mirror (homelab `sync-downloads.sh`, hourly) copies the installers of the **Latest** GitHub release.
-`finish` publishes the release as Latest as soon as the Windows (or Android) build is in; its log then says
+**Release results** publishes the release as Latest as soon as the Windows (or Android) build is in; its log then says
 `RELEASE PUBLISHED: vX.Y.Z is Latest` and GitHub sends the repository's `release` webhook with action `published` at that
 moment (a release published with `GITHUB_TOKEN` still fires webhooks; it only starts no workflows). That is the hook for an
 immediate sync: a webhook (or a poll of `releases/latest`) on the homelab can run `sync-downloads.sh` right away instead of
@@ -150,8 +152,8 @@ site have their own path-filtered workflows.
 ### After the release
 - Prod: `curl -s https://app.notiveloapp.com/api/health` (the Release run's **verify prod** job does this).
   Faster than the timer: `sudo systemctl start noteapp-update@prod.service` on the homelab.
-- Everything else is in the Release run's summary (plan at the top, results per target at the end). Nothing needs
-  publishing by hand: `finish` publishes the release when its installers are in.
+- The plan is in the Release run's summary; the results per target are in the **Release results** run it links to.
+  Nothing needs publishing by hand: that run publishes the release when its installers are in.
 - Store releases: App Review questions and rejections, and Microsoft Store certification failures, still need a person
   (`docs/STORE_RELEASES.md`, `docs/store/windows-store-updates.md`).
 

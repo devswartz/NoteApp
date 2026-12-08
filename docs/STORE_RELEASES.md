@@ -28,9 +28,9 @@ approval is needed: the store submissions start by themselves. Details of the Re
    the review information stay as they are.
 3. **Microsoft Store**: `desktop.yml` builds the Store MSIX and `microsoft-store.yml` makes the submission with What's New and
    **commits** it, following it to PreProcessing (`docs/store/windows-store-updates.md`).
-4. **Recorded**: when a store's submission succeeded, the Release run's `finish` job creates `store-apple-vX.Y.Z` /
+4. **Recorded**: when a store's submission succeeded, the **Release results** run (`release-finish.yml`) creates `store-apple-vX.Y.Z` /
    `store-windows-vX.Y.Z` (at the native commit), which the next store release compares against and takes its What's New from.
-5. **Results** are in the Release run's summary: one row per store (and per platform for the App Store).
+5. **Results** are in the Release results run's summary: one row per store (and per platform for the App Store).
 
 **A version still in review is replaced.** If a platform has a version Waiting for Review or In Review (the last store
 release, say), its review submission is cancelled and it is resubmitted with the new build and number. It never replaces a
