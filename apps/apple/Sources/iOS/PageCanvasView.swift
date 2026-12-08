@@ -154,6 +154,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         addSubview(surface)
         ink = InkController(scroll: self, surface: surface)
         ink.notify = { [weak self] in self?.notify?($0) }
+        ink.session.pasteImage = { [weak self] p in self?.pasteImageFromInk(at: p) }
         PageHistory.shared.notify = { [weak self] in self?.notify?($0) }
         PageHistory.shared.beginStep = { [weak self] in self?.beginHistoryStep() }
         surface.onReorder = { [weak self] in self?.ink.layout() }
@@ -740,7 +741,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
 
     /// A tap on empty canvas: a box 360 wide, 12 pt above the tap, in front (the web's click-to-create).
     /// On a live page the box exists on the server at once and is opened in the editor, so it can be typed in.
-    private func createBox(at p: CGPoint) {
+    private func createBox(at p: CGPoint, then: ((BoxTextView) -> Void)? = nil) {
         let x = max(Double(p.x - Self.originX), 0)
         let y = max(Double(p.y - originYNow - 12), 0)
         let front = (boxes.map(\.z).max() ?? 0) + 1
@@ -751,13 +752,24 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         view.setWidth(360)
         relayout()
         if geometry.savesToServer {
-            beginEditing(view, at: nil)
+            beginEditing(view, at: nil) { [weak view] in if let view { then?(view) } }
         } else {
             // No server (look states): the box is drawn as the web draws a new one, without an editor.
             editing = view
             view.chrome = true
             surface.bringSubviewToFront(view)
             EditorFocus.shared.set(nil)
+        }
+    }
+
+    /// The lasso's Paste Image on blank canvas: a box at the tap point, and the clipboard's picture uploaded into it.
+    private func pasteImageFromInk(at p: CGPoint) {
+        let providers = UIPasteboard.general.itemProviders.filter(PlatformMedia.wants)
+        guard !providers.isEmpty, host != nil else { return }
+        // Page point to the surface; the box's top is 12 pt above where it is made.
+        let at = CGPoint(x: p.x + ink.origin.x, y: p.y + ink.origin.y + 12)
+        createBox(at: at) { view in
+            PlatformMedia.load(providers) { MediaHub.shared.upload($0, into: view) }
         }
     }
 

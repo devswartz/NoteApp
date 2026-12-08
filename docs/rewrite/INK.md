@@ -3,7 +3,8 @@
 How handwriting works in the native apps (PARITY row 132, "Handwriting / ink"). The product plan
 and phases are in [docs/PLAN_INK.md](../PLAN_INK.md); this is the native design: one Rust ink
 core (`crates/nv-ink`), wrapped by nv-core for uniffi, and a thin drawing and input layer per
-platform. Status of the next steps: [status/notes/ink.md](status/notes/ink.md).
+platform. Status of the next steps: [status/notes/ink.md](status/notes/ink.md); smoothing, draw and hold, eraser modes and
+the lasso menu: [status/notes/ink-qol.md](status/notes/ink-qol.md).
 
 ## 1. What is shared and what is not
 
@@ -45,7 +46,9 @@ re-encodes byte for byte, and replays every step with `InkSet` to the same blobs
 | Module | What |
 |---|---|
 | `blob` | encode / decode / header, quantising |
-| `smooth` | `StrokeBuilder`: one-euro filter on x and y, points closer than 0.5 px dropped; `preview` with predicted points |
+| `smooth` | `StrokeBuilder`: one-euro filter on x and y, points closer than 0.5 px dropped; `preview` with predicted points; `Smoothing` levels Off/Light (the web's)/Medium/Strong with a raw live tip and a final fit (`fit`) for Medium and Strong |
+| `shape` | draw and hold: recognising a held stroke as a line, arrow, rectangle/square, ellipse/circle, triangle or polygon, and turning/scaling it while held (`StrokeBuilder::snap_shape`) |
+| `clip` | the ink clipboard bytes (copy on one page, paste on any page) |
 | `geom` | curve fit, pressure radius, outline pieces → path ops (Canvas, CGPath, Skia, Win2D), SVG `d`, triangles (Metal, GPU meshes) |
 | `hit` | point, path (stroke eraser) and lasso (fraction of points inside) |
 | `erase` | partial eraser split |
@@ -144,5 +147,5 @@ visible rect. The live stroke is drawn by the app above everything from `preview
 
 ## 7. Not in this core (later phases)
 
-Handwriting recognition and `inkText` (I7), shapes snapping (I5 rest), PDF markup (I6), audio
+Handwriting recognition and `inkText` (I7), PDF markup (I6), audio
 sync (I8), paper/page breaks (I4).

@@ -470,6 +470,45 @@ impl InkSet {
         change
     }
 
+    /// Strokes from blobs (the clipboard's, in drawing order) added shifted by (`dx`, `dy`), on
+    /// top of their layers in that order, with new ids. Unreadable blobs are skipped.
+    pub fn paste(
+        &self,
+        blobs: &[Vec<u8>],
+        dx: f32,
+        dy: f32,
+        new_id: &mut dyn FnMut() -> String,
+    ) -> InkChange {
+        let mut tops = [
+            top_z(self.layer_keys(Layer::Under)).map(str::to_string),
+            top_z(self.layer_keys(Layer::Over)).map(str::to_string),
+        ];
+        let mut change = InkChange::default();
+        for b in blobs {
+            let Ok(s) = crate::blob::decode(b) else {
+                continue;
+            };
+            if s.points.is_empty() {
+                continue;
+            }
+            let top = &mut tops[Layer::of(s.tool) as usize];
+            let z = z_after(top.as_deref());
+            *top = Some(z.clone());
+            let mut n = translate_stroke(&s, dx, dy);
+            n.z = z;
+            change.added.push((new_id(), encode(&n)));
+        }
+        change
+    }
+
+    /// The blobs of `ids` (readable ones) in drawing order, for the clipboard.
+    pub fn blobs_in_draw_order(&self, ids: &[String]) -> Vec<Vec<u8>> {
+        self.in_draw_order(ids)
+            .into_iter()
+            .map(|(e, _)| e.data.clone())
+            .collect()
+    }
+
     fn in_draw_order<'a>(&'a self, ids: &'a [String]) -> Vec<(&'a Entry, &'a Stroke)> {
         let mut v: Vec<(&Entry, &Stroke)> = self.readable(ids).collect();
         v.sort_by(|(a, _), (b, _)| cmp_draw(a.z(), &a.id, b.z(), &b.id));

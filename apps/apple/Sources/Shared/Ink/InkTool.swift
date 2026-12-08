@@ -11,7 +11,7 @@ final class InkTool {
     static let changed = Notification.Name("InkTool.changed")
 
     enum Kind: String {
-        case select, pen, highlighter, eraser, partialEraser, lasso
+        case select, pen, highlighter, eraser, lasso
     }
 
     struct Swatch: Equatable {
@@ -32,8 +32,12 @@ final class InkTool {
     static let penWidths: [Float] = [1.5, 2.5, 4]
     static let highlighterWidths: [Float] = [12, 18, 26]
     static let widthNames = ["Fine", "Medium", "Thick"]
-    /// The eraser's disc (page points).
+    /// The whole-stroke eraser's disc (page points).
     static let eraserRadius: Float = 8
+    /// The partial eraser's size slider (radius, page points).
+    static let eraserSizes: ClosedRange<Float> = 2...40
+    /// Stroke smoothing, core's levels (`InkStrokeBuilder.withSmoothing`).
+    static let smoothingNames = ["Off", "Light", "Medium", "Strong"]
     /// Highlighters are see-through (0x59).
     static let highlighterAlpha: Double = 0.35
 
@@ -47,16 +51,18 @@ final class InkTool {
     /// A finger draws too (the web's "Draw with a finger", off by default: a finger scrolls). Remembered on this device; the
     /// iPad's. The Mac's mouse and trackpad always draw while a pen tool is chosen.
     private(set) var fingerDrawing: Bool
-    /// Strokes the lasso holds, and what deletes them (set by the canvas that shows them).
+    /// The eraser cuts strokes where it passes (else it takes whole strokes). Remembered on this device.
+    private(set) var eraserPartial: Bool
+    /// The partial eraser's radius (page points). Remembered.
+    private(set) var eraserSize: Float
+    /// Stroke smoothing: 0 off, 1 light, 2 medium (default), 3 strong. Remembered.
+    private(set) var smoothing: Int
+    /// Draw and hold: a stroke held still at its end for half a second becomes a clean shape. Remembered; on by default.
+    private(set) var shapeSnap: Bool
+    /// Strokes the lasso holds.
     private(set) var selectionCount = 0
-    @ObservationIgnored var deleteSelection: (() -> Void)?
     /// Every selected stroke is a highlighter (the selection's colour and width choices then are the highlighter's).
     private(set) var selectionHighlighter = false
-    /// What the ink bar asks of the selection (set by the canvas that shows it): restyle, duplicate, order.
-    enum SelectionAction {
-        case color(UInt32), width(Float), duplicate, bringToFront, sendToBack
-    }
-    @ObservationIgnored var selectionAction: ((SelectionAction) -> Void)?
 
     private init() {
         let d = UserDefaults.standard
@@ -67,6 +73,11 @@ final class InkTool {
         let hw = d.object(forKey: "ink.hlWidth") as? Double
         highlighterWidth = hw.map { Float($0) } ?? Self.highlighterWidths[1]
         fingerDrawing = d.bool(forKey: "ink.finger")
+        eraserPartial = d.bool(forKey: "ink.eraserPartial")
+        let es = d.object(forKey: "ink.eraserSize") as? Double
+        eraserSize = es.map { Float($0) } ?? 8
+        smoothing = d.object(forKey: "ink.smoothing") as? Int ?? 2
+        shapeSnap = d.object(forKey: "ink.shapeSnap") as? Bool ?? true
     }
 
     /// A tool that takes the Pencil (everything but select).
@@ -98,6 +109,26 @@ final class InkTool {
         UserDefaults.standard.set(on, forKey: "ink.finger")
         post()
     }
+    func setEraserPartial(_ on: Bool) {
+        eraserPartial = on
+        UserDefaults.standard.set(on, forKey: "ink.eraserPartial")
+        post()
+    }
+    func setEraserSize(_ r: Float) {
+        eraserSize = min(max(r, Self.eraserSizes.lowerBound), Self.eraserSizes.upperBound)
+        UserDefaults.standard.set(Double(eraserSize), forKey: "ink.eraserSize")
+    }
+    func setSmoothing(_ level: Int) {
+        smoothing = min(max(level, 0), 3)
+        UserDefaults.standard.set(smoothing, forKey: "ink.smoothing")
+    }
+    func setShapeSnap(_ on: Bool) {
+        shapeSnap = on
+        UserDefaults.standard.set(on, forKey: "ink.shapeSnap")
+    }
+    /// The eraser's radius now (page points): the slider's for the partial eraser.
+    var eraseRadius: Float { eraserPartial ? eraserSize : Self.eraserRadius }
+
     func setSelectionCount(_ n: Int, highlighter: Bool = false) {
         if selectionCount != n { selectionCount = n }
         if selectionHighlighter != highlighter { selectionHighlighter = highlighter }

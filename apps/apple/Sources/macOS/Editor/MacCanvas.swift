@@ -221,6 +221,7 @@ final class MacCanvasView: NSView {
         surface.addSubview(ink.input)
         ink.onInking = { [weak self] in self?.stopEditing() }
         ink.zoom = { [weak self] in self?.scroll.magnification ?? 1 }
+        ink.session.pasteImage = { [weak self] p in self?.pasteImageFromInk(at: p) }
         ink.notify = { [weak self] in self?.notify?($0) }
         PageHistory.shared.notify = { [weak self] in self?.notify?($0) }
         PageHistory.shared.beginStep = { [weak self] in self?.beginHistoryStep() }
@@ -1042,7 +1043,7 @@ final class MacCanvasView: NSView {
 
     /// A click on empty canvas: a box 360 wide, 12 pt above the click, in front. On a live page the box exists on the server at
     /// once and is opened in the editor, so it can be typed in.
-    private func createBox(at p: CGPoint) {
+    private func createBox(at p: CGPoint, then: ((MacBoxView) -> Void)? = nil) {
         let x = max(Double(p.x - Self.originX), 0)
         let y = max(Double(p.y - originYNow - 12), 0)
         let front = (boxes.map(\.z).max() ?? 0) + 1
@@ -1053,7 +1054,7 @@ final class MacCanvasView: NSView {
         view.setWidth(360)
         relayout()
         if geometry.savesToServer {
-            beginEditing(view, at: nil)
+            beginEditing(view, at: nil) { [weak view] in if let view { then?(view) } }
         } else {
             // No server (corpus pages): the box is drawn as the web draws a new one, without an editor.
             editing = view
@@ -1061,6 +1062,15 @@ final class MacCanvasView: NSView {
             relayout()
             EditorFocus.shared.set(nil)
         }
+    }
+
+    /// The lasso's Paste Image on blank canvas: a box at the click, and the clipboard's picture uploaded into it.
+    private func pasteImageFromInk(at p: CGPoint) {
+        let items = PlatformMedia.pasteboardFiles(NSPasteboard.general)
+        guard !items.isEmpty, host != nil else { return }
+        // Page point to the surface (the ink's origin); the box's top is 12 pt above where it is made.
+        let at = CGPoint(x: p.x + ink.input.origin.x, y: p.y + ink.input.origin.y + 12)
+        createBox(at: at) { view in MediaHub.shared.upload(items, into: view) }
     }
 
     /// The server refused a box change (the store has taken it back): say so and draw the page as it is.
