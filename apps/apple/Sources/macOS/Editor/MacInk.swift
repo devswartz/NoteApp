@@ -29,8 +29,8 @@ final class MacInkView: NSView {
         didSet { if dimmed != oldValue { needsDisplay = true } }
     }
     /// Strokes the partial eraser is cutting (their pieces are drawn by `MacInkInput` meanwhile).
-    var hidden: Set<String> = [] {
-        didSet { if hidden != oldValue { needsDisplay = true } }
+    var cutting: Set<String> = [] {
+        didSet { if cutting != oldValue { needsDisplay = true } }
     }
     var moving: Set<String> = [] {
         didSet { if moving != oldValue { needsDisplay = true } }
@@ -88,7 +88,7 @@ final class MacInkView: NSView {
         guard !items.isEmpty, let ctx = NSGraphicsContext.current?.cgContext else { return }
         ctx.saveGState()
         ctx.translateBy(x: origin.x, y: origin.y)
-        for item in items where !hidden.contains(item.id) {
+        for item in items where !cutting.contains(item.id) {
             ctx.saveGState()
             if moving.contains(item.id) { ctx.concatenate(xform) }
             let color = InkGeometry.color(item.color, dark: dark)
@@ -333,8 +333,8 @@ final class MacInkController: NSObject, InkSessionView {
     }
 
     func inkErasePreview(hidden: Set<String>, pieces: [InkDrawItem]) {
-        under.hidden = hidden
-        over.hidden = hidden
+        under.cutting = hidden
+        over.cutting = hidden
         input.pieces = pieces.map { (InkGeometry.path($0.ops), InkGeometry.color($0.color, dark: input.dark)) }
     }
 
