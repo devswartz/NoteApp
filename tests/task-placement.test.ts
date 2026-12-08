@@ -450,3 +450,42 @@ test('workspace export → import keeps the notes of tasks off any page, subtask
   assert.match(notes.data.markdown, /carried over/);
   assert.equal(notes.data.notes[1].attrs.taskId, subCopy.id, 'the subtask line points at the imported subtask');
 });
+
+test('to a workspace (phase 3): off any page as a task of its own, notes onto the row; a copy too; across workspaces as a move', async () => {
+  const { u, ws, page } = await setup('To Workspace User');
+  const t = await newTask(u, ws, { title: 'Loose', pageId: page });
+  const sub = await newTask(u, ws, { title: 'Kid', parentId: t.id });
+  await writePage(page, (f) => f.push([para('A'), taskLine(t.id, [para('my notes'), taskLine(sub.id)])]));
+  // Bad shapes: two destinations, or a position for a task off any page.
+  assert.equal((await app.call('POST', '/tasks/move', u.token, { ids: [t.id], to: { pageId: page, workspaceId: ws } })).status, 400);
+  assert.equal((await app.call('POST', '/tasks/move', u.token, { ids: [t.id], to: { workspaceId: ws, index: 0 } })).status, 400);
+  // A copy pasted into the Tasks view: a new task of its own with the notes on its row; the original stays.
+  const c = await app.call('POST', '/tasks/duplicate', u.token, { ids: [t.id], to: { workspaceId: ws } });
+  assert.equal(c.status, 200, JSON.stringify(c.data));
+  const copy = await getT(c.data.ids[t.id]);
+  assert.equal(copy.pageId, null);
+  assert.equal(copy.hasNotes, true);
+  assert.equal((await getT(c.data.ids[sub.id])).parentId, copy.id);
+  assert.deepEqual(await outline(page), ['p:A', `task:${t.id}[p:my notes,task:${sub.id}[]]`]);
+  // A cut pasted there: the line leaves, the notes and the subtask go with it.
+  const m = await app.call('POST', '/tasks/move', u.token, { ids: [t.id], to: { workspaceId: ws } });
+  assert.equal(m.status, 200, JSON.stringify(m.data));
+  assert.deepEqual(await outline(page), ['p:A']);
+  const free = await getT(t.id);
+  assert.equal(free.pageId, null);
+  assert.equal(free.hasNotes, true);
+  assert.match((await app.call('GET', `/tasks/${t.id}/notes`, u.token)).data.markdown, /my notes/);
+  assert.equal((await getT(sub.id)).parentId, t.id);
+  // Promote a subtask without a line: it leaves its parent's notes and stands alone.
+  const p2 = await app.call('POST', '/tasks/move', u.token, { ids: [sub.id], to: { workspaceId: ws } });
+  assert.equal(p2.status, 200, JSON.stringify(p2.data));
+  assert.equal((await getT(sub.id)).parentId, null);
+  assert.doesNotMatch(String((await row(t.id)).notes ?? ''), new RegExp(sub.id));
+  // Another workspace: it goes there; a stranger to it can't.
+  const ws2 = (await app.call('POST', '/workspaces', u.token, { name: 'Elsewhere' })).data.id as string;
+  const x = await app.call('POST', '/tasks/move', u.token, { ids: [t.id], to: { workspaceId: ws2 } });
+  assert.equal(x.status, 200, JSON.stringify(x.data));
+  assert.equal((await getT(t.id)).workspaceId, ws2);
+  const other = await app.signUp('To Workspace Stranger');
+  assert.equal((await app.call('POST', '/tasks/move', other.token, { ids: [sub.id], to: { workspaceId: ws2 } })).status, 404);
+});

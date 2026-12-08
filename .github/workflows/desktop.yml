@@ -15,8 +15,8 @@
 # same release and listed in latest.json as windows-native-x86_64 / windows-native-aarch64 (docs/audit/windows-direct-download.md).
 #
 # Also builds the Microsoft Store MSIX of the same source (job windows-store, version X.Y.Z.0) and prepares a NEW Store submission
-# with it (job microsoft-store -> microsoft-store.yml), NOT submitted: Devon presses Submit in Partner Center
-# (docs/store/windows-store-updates.md). Tag runs always; manual runs with store=true.
+# with it (job microsoft-store -> microsoft-store.yml), NOT submitted: after Devon approves, the microsoft-store.yml commit
+# action submits it; never Submit in Partner Center (docs/store/windows-store-updates.md). Tag runs always; manual runs with store=true.
 #
 # Dry run (builds, signs and writes latest.json as workflow artifacts, uploads nothing to any release):
 #   gh workflow run desktop.yml --ref <branch> -f native_only=true -f version=1.99.999

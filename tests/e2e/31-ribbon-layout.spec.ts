@@ -99,7 +99,7 @@ test('collapsed stays collapsed across sections', async ({ page, context, reques
   await page.goto(tasksUrl(user.wsId, 'all'));
   const ribbon = page.getByRole('toolbar', { name: 'Ribbon' });
   await ribbon.getByRole('button', { name: 'Collapse the ribbon' }).click();
-  await expect(ribbon).toContainText('New · Task · View · Filter · Views');
+  await expect(ribbon).toContainText('New · Clipboard · Task · Place · View · Filter · Views');
   await page.goto(tasksUrl(user.wsId, 'calendar'));
   await expect(ribbon.getByRole('button', { name: 'Show the ribbon' })).toBeVisible();
   await expect(ribbon.getByRole('button', { name: 'Next month' })).toHaveCount(0);
