@@ -641,6 +641,11 @@ final class BoxTextView: UIView, UITextInput {
                 self.flushTitle()
                 self.titleKey("Backspace", id)
             }
+            field.onBackspaceAtStart = { [weak self] in
+                guard let self, let id = self.titleTask else { return }
+                self.flushTitle()
+                self.titleKey("BackspaceAtStart", id)
+            }
             // Tab / Shift+Tab (a hardware keyboard): a subtask of the task above, or a task of its own again.
             field.onTab = { [weak self] outdent in
                 guard let self, let id = self.titleTask else { return }
@@ -702,7 +707,12 @@ final class BoxTextView: UIView, UITextInput {
            let json = String(data: ids, encoding: .utf8) {
             _ = try? editor.session.command(name: "setFoldedTasks", argsJson: json)
         }
-        _ = engine(fromProtocol: false, edits: false) { $0.key(chord: chord) }
+        if chord == "BackspaceAtStart" {
+            // A nested task goes one level out; a top-level one stays as it is (never deleted).
+            _ = engine(fromProtocol: false, edits: false) { (try? $0.command(name: "titleBackspaceAtStart", argsJson: "")) ?? false }
+        } else {
+            _ = engine(fromProtocol: false, edits: false) { $0.key(chord: chord) }
+        }
         editor.edited()
         if editor.session.state().focusTaskId == nil {
             _ = becomeFirstResponder()
@@ -1682,8 +1692,17 @@ final class TaskTitleField: UITextField {
     @objc private func tabKey() { onTab?(false) }
     @objc private func backtabKey() { onTab?(true) }
 
+    /// Backspace with the caret at the start of a named title (a nested task goes one level out).
+    var onBackspaceAtStart: (() -> Void)?
+
     override func deleteBackward() {
-        if (text ?? "").isEmpty { onEmptyBackspace?() } else { super.deleteBackward() }
+        if (text ?? "").isEmpty {
+            onEmptyBackspace?()
+        } else if let r = selectedTextRange, r.isEmpty, offset(from: beginningOfDocument, to: r.start) == 0 {
+            onBackspaceAtStart?()
+        } else {
+            super.deleteBackward()
+        }
     }
 }
 
