@@ -53,12 +53,22 @@ function parseSince(req: IncomingMessage): { boot: string; seq: number } | null 
 }
 
 export function attachEvents(wss: WebSocketServer) {
-  wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
-    const auth = verifyAccessToken(tokenFromUpgrade(req));
+  wss.on('connection', (ws: WebSocket, req: IncomingMessage) => void onEventsConnection(ws, req));
+}
+
+async function onEventsConnection(ws: WebSocket, req: IncomingMessage) {
+  {
+    // Before the async user lookup, so a protocol error meanwhile can't go unhandled (then set again below, as before).
+    const early = () => ws.terminate();
+    ws.on('error', early);
+    const auth = await verifyAccessToken(tokenFromUpgrade(req));
+    ws.off('error', early);
     if (!auth) {
       ws.close(4401, 'Unauthorized');
       return;
     }
+    // Closed while the user was looked up: its 'close' has already fired, so don't register it anywhere.
+    if (ws.readyState !== ws.OPEN) return;
     if (!auth.user.emailVerified) {
       ws.close(4403, 'Email not verified');
       return;
@@ -88,7 +98,7 @@ export function attachEvents(wss: WebSocketServer) {
       clearTimeout(expiry);
     });
     ws.on('error', () => ws.terminate());
-  });
+  }
 }
 
 function catchUp(ws: WebSocket, userId: string, since: { boot: string; seq: number }) {

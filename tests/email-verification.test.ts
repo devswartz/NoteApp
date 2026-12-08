@@ -136,7 +136,7 @@ test('a token expires after 24 hours (and expired rows are cleaned up)', async (
   db.prepare('INSERT OR REPLACE INTO email_verifications (user_id, email, token_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?)').run(
     r.data.user.id, r.email, 'h', new Date().toISOString(), new Date(Date.now() - 1000).toISOString(),
   );
-  pruneEmailVerifications();
+  await pruneEmailVerifications();
   assert.equal(db.prepare('SELECT 1 FROM email_verifications WHERE user_id = ?').get(r.data.user.id), undefined);
   assert.ok(db.prepare('SELECT 1 FROM email_verifications WHERE user_id = ?').get(other.data.user.id));
 });

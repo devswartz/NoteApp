@@ -231,7 +231,11 @@ export function clearFileReadCache() {
  * Checks a signed upload link's query (u, e, s) for stored file `name`. Returns the signer's user
  * id, or a status: 401 without a signature, 403 for a bad or expired one or an unverified account.
  */
-export function verifyFileSignature(name: string, q: Record<string, unknown>, nowS = Math.floor(Date.now() / 1000)): { userId: string; sid: string | null } | { status: 401 | 403 } {
+export async function verifyFileSignature(
+  name: string,
+  q: Record<string, unknown>,
+  nowS = Math.floor(Date.now() / 1000),
+): Promise<{ userId: string; sid: string | null } | { status: 401 | 403 }> {
   const { u, e, s, l } = q;
   if (l !== undefined && (typeof l !== 'string' || !/^[0-9a-f]{24}$/.test(l))) return { status: 403 };
   if (typeof u !== 'string' || typeof e !== 'string' || typeof s !== 'string' || !u || !e || !s) return { status: 401 };
@@ -241,7 +245,7 @@ export function verifyFileSignature(name: string, q: Record<string, unknown>, no
   if (!/^[0-9a-f]{32}$/.test(s) || u.length > 100) return { status: 403 };
   const want = Buffer.from(signFileName(fileKeySecret(u, exp, l as string | undefined), name));
   if (!crypto.timingSafeEqual(want, Buffer.from(s))) return { status: 403 };
-  const user = getUser(u);
+  const user = await getUser(u);
   if (!user || !user.emailVerified) return { status: 403 };
   // A link signed for an unlocked sign-in (server/locks.ts): only while that sign-in is still unlocked.
   if (typeof l === 'string') {
@@ -292,7 +296,7 @@ const DENIED = 'This link has expired, or you do not have access to this file';
  * Serves /uploads/<id><ext> to someone who may see it (signed link: see the top of this file), with
  * headers that stop uploaded content from running on our origin.
  */
-export function serveUploads(req: Request, res: Response, next: NextFunction) {
+export async function serveUploads(req: Request, res: Response, next: NextFunction) {
   if (req.method !== 'GET' && req.method !== 'HEAD') return next();
   const m = /^\/([0-9a-f]{32})(\.[a-z0-9]{1,10})?$/.exec(req.path);
   if (!m) return res.status(404).type('text/plain').send('Not found');
@@ -300,7 +304,7 @@ export function serveUploads(req: Request, res: Response, next: NextFunction) {
   const stored = m[1] + ext;
   res.setHeader('X-Content-Type-Options', 'nosniff');
   res.setHeader('Cache-Control', 'no-store');
-  const signed = verifyFileSignature(stored, req.query as Record<string, unknown>);
+  const signed = await verifyFileSignature(stored, req.query as Record<string, unknown>);
   if ('status' in signed) {
     // An old unsigned link opened in a browser tab: the web app signs it for whoever is signed in there.
     if (signed.status === 401 && isNavigation(req)) return res.redirect(302, `/open-file/${stored}`);
