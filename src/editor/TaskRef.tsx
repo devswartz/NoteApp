@@ -52,6 +52,8 @@ import {
   firstLineOfTask,
   indentIntoTask,
   liftOutOfTask,
+  indentTask,
+  outdentTask,
   shiftTabBlock,
   tabBlock,
   unwrapTask,
@@ -250,6 +252,25 @@ export function focusTaskTitle(view: EditorView, taskPos: number): boolean {
   input.focus();
   input.setSelectionRange(input.value.length, input.value.length);
   return true;
+}
+
+/** After its line moved (Tab, Shift+Tab, Backspace at its start): the caret back in the task's title, where it was. */
+function refocusTitle(view: EditorView, taskId: string, caret: number) {
+  const place = () => {
+    const input = view.dom.querySelector<HTMLTextAreaElement>(`[data-task-id="${CSS.escape(taskId)}"] textarea.task-ref-title`);
+    if (!input) return false;
+    input.focus();
+    input.setSelectionRange(caret, caret);
+    return true;
+  };
+  // The moved line's view is drawn again by React: once it is there, the title gets the caret.
+  let tries = 0;
+  const again = () => {
+    if (!place() || (document.activeElement?.closest('[data-task-id]') as HTMLElement | null)?.dataset.taskId !== taskId) {
+      if (++tries < 10) requestAnimationFrame(again);
+    }
+  };
+  requestAnimationFrame(again);
 }
 
 /**
@@ -460,22 +481,28 @@ function TaskRefView({ node, editor, getPos, selected }: ReactNodeViewProps) {
       const newId = newTask(editor.extensionManager.extensions.find((x) => x.name === 'taskRef')!.options.pageId);
       pendingFocus = newId;
       editor.chain().insertContentAt(p + node.nodeSize, { type: 'taskRef', attrs: { taskId: newId } }).run();
+    } else if (e.key === 'Backspace' && p !== undefined && e.currentTarget.selectionStart === 0 && e.currentTarget.selectionEnd === 0 && outdentTask(editor.state, p)) {
+      // Backspace at the start of a nested task's title: one level out (never deletes it), like Shift+Tab.
+      e.preventDefault();
+      commit();
+      outdentTask(editor.state, p, editor.view.dispatch);
+      refocusTitle(editor.view, id, 0);
     } else if (e.key === 'Backspace' && !title && p !== undefined) {
       e.preventDefault();
       // Backspace in an empty task turns it into an ordinary empty line in its place (like a
       // checklist item), so you can switch between tasks and text without leaving the spot.
       toPlainLine(p);
     } else if (e.key === 'Tab' && editable && p !== undefined && !e.altKey && !e.ctrlKey && !e.metaKey) {
-      // Tab makes this task a subtask of the task just above it; Shift+Tab takes it back out.
+      // Tab: one level in, under the line above (a subtask of the task just above it; under a bullet list's last
+      // item). Shift+Tab: one level out (out of a task's notes or a bullet's item). Same from a task nested in a bullet.
       const { state } = editor;
-      const block = { pos: p, node: state.doc.nodeAt(p)!, $pos: state.doc.resolve(p) };
-      const ok = e.shiftKey ? liftOutOfTask(state, block) : indentIntoTask(state, block);
+      const move = e.shiftKey ? outdentTask : indentTask;
       e.preventDefault(); // stays in the title even when there's nothing to do (no jump out of the page)
-      if (!ok) return;
+      if (!move(state, p)) return;
       commit();
-      pendingFocus = id;
-      if (e.shiftKey) liftOutOfTask(state, block, editor.view.dispatch);
-      else indentIntoTask(state, block, editor.view.dispatch);
+      const caret = e.currentTarget.selectionStart ?? 0;
+      move(state, p, editor.view.dispatch);
+      refocusTitle(editor.view, id, caret);
     } else if (e.key === 'ArrowDown' || (e.key === 'Escape' && !e.defaultPrevented)) {
       e.preventDefault();
       commit();

@@ -7,6 +7,12 @@ All notable changes, by release. Pull request numbers refer to github.com/devswa
 ### Changed
 - **Today, Upcoming and My Tasks now each show their own tasks.** Today is what's overdue or due today. Upcoming is your tasks due from tomorrow through the next two weeks, a section per day with a strip of the 14 days on top (click a day to jump to it); it no longer repeats Overdue or Today. My Tasks is everything assigned to you, dated or not, grouped by workspace and then by notebook and page (tasks on no page under Standalone), with collapsible groups and the due date on each task. All three only show your tasks (the Me chip is locked), and the counts in the Tasks panel match what each view lists. No database migration.
 
+## v1.5.44
+
+### Fixed
+- **Tab with a menu open.** While the / command menu, a [[ page-link list or an @ mention list is open, Tab picks the highlighted item just like Enter instead of indenting the line; Shift+Tab does nothing. With no menu open, Tab and Shift+Tab indent and outdent as before.
+- **Tab, Shift+Tab and Backspace at the start of a task.** Tab moves a task one level in under the line above (under a task it becomes that task's subtask; under a bulleted list it goes under the last bullet), Shift+Tab moves it one level out, also for a task sitting under a bullet. Backspace at the start of a nested task's name moves it one level out; at the top level it does what it did before and never deletes a named task. The cursor stays in the task's name. No database migration.
+
 ## v1.5.42
 
 ### Added
