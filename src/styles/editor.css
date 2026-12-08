@@ -46,6 +46,23 @@
 .block-handle-grip:active { cursor: grabbing; }
 .ProseMirror .ProseMirror-selectednode:not(img):not(.task-ref) { outline: 2px solid var(--accent-soft); border-radius: 4px; }
 .ProseMirror-dropcursor, .prosemirror-dropcursor-block { background: var(--accent) !important; }
+/* Dragging a line (lineDrop.ts): one indicator at the exact place and indent, with a hint when the line goes under another. */
+.line-drop-indicator {
+  position: fixed; z-index: 1000; height: 2px; margin-top: -1px; pointer-events: none;
+  background: var(--accent); border-radius: 1px;
+}
+.line-drop-indicator::before {
+  content: ''; position: absolute; left: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%;
+  border: 2px solid var(--accent); background: var(--bg-elevated, #fff); box-sizing: border-box;
+}
+.line-drop-hint {
+  position: absolute; right: 0; bottom: 5px; padding: 1px 7px; border-radius: 999px; white-space: nowrap;
+  font-size: 12px; line-height: 18px; color: #fff; background: var(--accent); box-shadow: var(--shadow-sm);
+}
+.is-line-dragging .ProseMirror-dropcursor, .is-line-dragging .prosemirror-dropcursor-block { display: none !important; }
+/* Touch: a task's grip is always there to drag (no hover), and dragging it never scrolls the page. */
+@media (hover: none) { .task-ref-inner > .drag-handle { opacity: 0.45; touch-action: none; } }
+.ProseMirror.is-touch-dragging { touch-action: none; user-select: none; }
 /* The taskRef node has its own grip; hide its inline one when the block handle is active. */
 @media (hover: none) { .block-handle { display: none; } }
 

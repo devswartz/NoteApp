@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.28
+
+### Changed
+- **Dragging lines in a page drops where you point.** The pointer's height picks the gap between two lines anywhere across the box (the left margin and right of short lines too), and moving left or right only snaps the indent among the levels that fit there. A clear line shows the exact place and indent, with a hint when the line becomes a subtask or goes under a list line. A task dropped in the middle of a bullet list goes under the bullet above and the list stays intact; dropped under a task it becomes a subtask, on the server too. Tasks can be dragged by their grip on touch screens. The rules are in `docs/design/drag-drop-rules.md`.
+
 ## v1.5.27
 
 ### Changed

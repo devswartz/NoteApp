@@ -8,6 +8,7 @@ import { beginComment, useCommentBinding } from './collabComments.ts';
 import { DragHandle } from '@tiptap/extension-drag-handle-react';
 import { installHandleReach } from './handleReach.ts';
 import { listDropTransaction } from './listDrop.ts';
+import { LineDrop } from './lineDrop.ts';
 import StarterKit from '@tiptap/starter-kit';
 import { TableKit } from '@tiptap/extension-table';
 import { TaskItem, TaskList } from '@tiptap/extension-list';
@@ -218,6 +219,7 @@ export function usePageEditor(session: CollabSession, { pageId, workspaceId, use
       extensions: [
         ...documentExtensions(pageId),
         BlockMove, // Alt+Shift+↑/↓ moves blocks
+        LineDrop, // dragging a line: the pointer's height picks the gap, its x snaps the indent (lineDrop.ts)
         BlockExit, // Backspace/Enter on an empty last line leaves a toggle, callout or quote
         UndoTasks.configure({ field }), // undoing a convert-to-task removes the task it created; a deleted line's place goes with its delete
         SlashCommand,
