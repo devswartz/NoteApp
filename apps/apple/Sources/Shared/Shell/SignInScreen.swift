@@ -165,10 +165,17 @@ struct SignInScreen: View {
             if session.isStaging {
                 Text("Server: \(session.host)").font(.web(12, 600)).foregroundStyle(Color.orange)
             }
+            #if APP_STORE
+            // App Store builds (apple-release.yml compiles with APP_STORE): no "preview" wording and no hidden server switch.
+            Text(Self.versionLine)
+                .font(.web(11.5))
+                .foregroundStyle(p.textMuted.color)
+            #else
             Text("Native preview · \(Self.versionLine) · \(CoreBridge.statusLine)")
                 .font(.web(11.5))
                 .foregroundStyle(p.textMuted.color)
                 .onLongPressGesture(minimumDuration: 1.5) { session.toggleStaging() }
+            #endif
         }
     }
 
