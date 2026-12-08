@@ -2,6 +2,13 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.32
+
+### Changed
+- **Completing a task completes its open subtasks** (recurring subtasks are left alone) (#226).
+- **The AI connector can move, detach and duplicate tasks, and change several at once**: new `move_task`, `detach_task`, `duplicate_task` and `update_tasks` tools (#226).
+- Groundwork for moving tasks between pages and workspaces (server only; the apps don't use it yet): tasks can be moved, attached to and detached from pages, duplicated and changed in batches, and a task without a page keeps its notes. Existing tasks and pages are unchanged (#226).
+
 ## v1.5.31
 
 ### Changed
