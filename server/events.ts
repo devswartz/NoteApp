@@ -16,7 +16,8 @@ import { db } from './db.ts';
 import { pageAccess, pageLockedBy, taskVisible } from './access.ts';
 import { runAsViewer } from './viewer.ts';
 import { LOCKED_TASK_TITLE } from '../shared/config.ts';
-import { tokenFromUpgrade, verifyAccessToken } from './auth.ts';
+import { authenticateUpgrade, reauthenticate } from './identity/authenticate.ts';
+import { watchSocketSession } from './identity/sessions.ts';
 import type { EventMessage, ServerEvent } from '../shared/types.ts';
 
 /** Identifies this server process; sequence numbers are only comparable within one boot. */
@@ -54,7 +55,7 @@ function parseSince(req: IncomingMessage): { boot: string; seq: number } | null 
 
 export function attachEvents(wss: WebSocketServer) {
   wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
-    const auth = verifyAccessToken(tokenFromUpgrade(req));
+    const auth = authenticateUpgrade(req);
     if (!auth) {
       ws.close(4401, 'Unauthorized');
       return;
@@ -65,11 +66,30 @@ export function attachEvents(wss: WebSocketServer) {
     }
     socketSid.set(ws, auth.sid);
     addClient(auth.user.id, ws);
-    // Close when the access token lapses; the client refreshes, reconnects and catches up.
-    const expiry = setTimeout(() => {
+    // Close when the access token lapses; the client refreshes, reconnects and catches up. A client may instead send
+    // {"type":"auth","token":"<fresh token>"} before then (same user): the socket stays open until the new expiry.
+    const lapse = () => {
       ws.close(4401, 'Token expired');
       setTimeout(() => ws.readyState !== WebSocket.CLOSED && ws.terminate(), 2000).unref();
-    }, Math.max(0, auth.expiresAt - Date.now()));
+    };
+    let expiry = setTimeout(lapse, Math.max(0, auth.expiresAt - Date.now()));
+    // A web-session socket: re-checked with the core every minute (server/identity/sessions.ts).
+    const stopWatch = auth.bffSessionId ? watchSocketSession(auth.bffSessionId, () => ws.close(4401, 'Signed out')) : null;
+    ws.on('message', (data, isBinary) => {
+      if (isBinary) return;
+      let msg: { type?: unknown; token?: unknown };
+      try {
+        msg = JSON.parse(String(data));
+      } catch {
+        return;
+      }
+      if (msg?.type !== 'auth') return;
+      const next = reauthenticate({ userId: auth.user.id }, msg.token);
+      if (!next) return void ws.close(4401, 'Unauthorized');
+      clearTimeout(expiry);
+      expiry = setTimeout(lapse, Math.max(0, next.expiresAt - Date.now()));
+      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'auth_ok', expiresAt: next.expiresAt }));
+    });
     const since = parseSince(req);
     if (since) catchUp(ws, auth.user.id, since);
     // After any replay: the client adopts this as its cursor. If the socket drops before
@@ -86,6 +106,7 @@ export function attachEvents(wss: WebSocketServer) {
     ws.on('close', () => {
       clearInterval(ping);
       clearTimeout(expiry);
+      stopWatch?.();
     });
     ws.on('error', () => ws.terminate());
   });
@@ -104,9 +125,9 @@ function catchUp(ws: WebSocket, userId: string, since: { boot: string; seq: numb
 }
 
 /** Close every event socket of one user (their account was deleted). 4401 = unauthorized: the client can't get a session back. */
-export function closeUserEvents(userId: string) {
+export function closeUserEvents(userId: string, reason = 'Account deleted') {
   for (const ws of [...(clients.get(userId) ?? [])]) {
-    ws.close(4401, 'Account deleted');
+    ws.close(4401, reason);
     setTimeout(() => ws.readyState !== WebSocket.CLOSED && ws.terminate(), 2000).unref();
   }
 }
