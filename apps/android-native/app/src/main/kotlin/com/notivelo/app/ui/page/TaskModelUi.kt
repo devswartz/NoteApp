@@ -25,7 +25,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.isShiftPressed
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
@@ -56,16 +60,30 @@ import kotlinx.coroutines.delay
 object TaskLinePress {
     private var id: String? = null
 
+    /** The press was made with Shift held (a hardware keyboard): select mode picks a range. */
+    var shift = false
+        private set
+
+    /** Where each drawn task line is on screen (root px), for the page order of a Shift+click range. */
+    private val places = HashMap<String, Offset>()
+
     fun take(): String? = id.also { id = null }
+
+    /** The task lines of [ids] in the order they are drawn: top to bottom, then left to right (boxes side by side). */
+    fun order(ids: Collection<String>): List<String> =
+        ids.mapNotNull { i -> places[i]?.let { i to it } }.sortedWith(compareBy({ it.second.y }, { it.second.x })).map { it.first }
 
     fun Modifier.marksTaskLine(taskId: String): Modifier = pointerInput(taskId) {
         awaitPointerEventScope {
             while (true) {
                 val e = awaitPointerEvent(PointerEventPass.Initial)
-                if (e.changes.any { it.changedToDownIgnoreConsumed() }) id = taskId
+                if (e.changes.any { it.changedToDownIgnoreConsumed() }) {
+                    id = taskId
+                    shift = runCatching { e.keyboardModifiers.isShiftPressed }.getOrDefault(false)
+                }
             }
         }
-    }
+    }.onGloballyPositioned { places[taskId] = it.positionInRoot() }
 }
 
 /** The line's ⋯ menu: Cut, Copy, Copy link, Select, Break free, Promote, Make checklist item, Delete (the web's TaskRef menu). */
