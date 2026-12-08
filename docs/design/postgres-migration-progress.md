@@ -179,7 +179,7 @@ real ordering constraints.
 | 1 | Foundation (Kysely, dialect, guards), health | Shipped | #246 | v1.5.46 | `GET /api/health` uses the repository (a system scope since domain 2) |
 | 2 | Users, auth, sessions, email verification | Shipped | #249 | v1.5.48 | `server/auth.ts`, `routes/auth.ts`, `verification.ts` behind `data/{users,sessions,verification}`; small pieces of `data/{workspaces,locks,oauth}`. Both sockets hold messages during the async user lookup. Adds the ADR-068 scopes |
 | 3a | Raw SQL helpers, async access twins, teams/tags/task views | In review | | | `server/platform/db/raw.ts`, `server/data/access/`, `server/data/teams/`, `routes/teams.ts` |
-| 3b | Workspaces, members, invites, access requests, grants, page shares | Not started | | | |
+| 3b | Workspaces, members, invites, access requests, grants, page shares | In review | | | `routes/workspaces.ts`, `routes/accessRequests.ts`, the grants API in `routes/unified.ts`, invites and page shares in `workspaces.ts`, behind `data/{workspaces,grants,accessRequests}`. `grants.ts` keeps sync `grantsOf`/`putGrant`/`shareWithWorkspace`/`makePrivate` for tests and `routes/tree.ts` |
 | 4 | Tree: notebooks, sections, page metadata, seed | Not started | | | |
 | 5 | Pages / collab storage, search | Not started | | | |
 | 6 | Tasks, placement, task trash | Not started | | | |
@@ -201,8 +201,13 @@ Things found while porting that the Postgres lane must handle. Each names the re
 - `users.unverifiedBefore` breaks ties on `rowid` (insertion order). Postgres: order by id (UUIDv7) or `created_at` only.
 - `workspaces.addMemberIfAbsent` uses `ON CONFLICT DO NOTHING` where the old SQL had `INSERT OR IGNORE`. Same result
   for duplicates; a CHECK failure on `role` would now throw instead of being skipped (roles come from validated invites).
-- `sync-in-tx` calls still to port before the flip: `verification.acceptPendingInvites` → `grants.applyInviteGrants`,
-  `workspaces.acceptPendingPageInvites`; `/auth/register` → `workspaces.createWorkspace` (and the seed content).
+- `sync-in-tx` calls still to port before the flip: `/auth/register` and `POST /workspaces` → `workspaces.createWorkspace`
+  (and the seed content, domain 4); `DELETE /workspaces/:id` → `templates.templateFilePaths` (13b);
+  `POST /notebooks/:id/take-over` → `locks.lockersIn` (13a).
+- `COLLATE NOCASE` in queries: `workspaces.membersOf`, `routes/workspaces` team view, `teams.listTags` (and `tags.name` is a
+  NOCASE column: `teams.tagByName`, `tagNameTaken`). Postgres: `lower()` ordering / `citext`.
+- `teams.replaceTeamMembers`, `grants.setLegacyShares`, `grants.applyInviteGrants`, `workspaces.acceptPendingPageInvites`
+  use `ON CONFLICT DO NOTHING` where the old SQL had `INSERT OR IGNORE` (same for duplicates).
 
 ## Behaviour notes and bugs found (kept as they are)
 
@@ -210,6 +215,9 @@ Things found while porting that the Postgres lane must handle. Each names the re
   `LOWER(email) NOT IN (NULL)` for an empty list, which is never true. The port keeps this exactly
   (`users.unverifiedBefore` returns nothing for an empty list). Fixing it is a separate, deliberate change: it would
   start deleting week-old unconfirmed accounts in production.
+- Domain 3: check-then-write runs that were one synchronous run are one transaction each (tag by name, team/view
+  caps and positions, last-owner checks on role change and removal, page-share cap, take-over). Publishing after a
+  page share now happens after its transaction commits (it used to happen inside the same synchronous run).
 - Domain 2: a database error while issuing a verification token is now logged (`sendVerificationEmail` returns false)
   instead of an unhandled rejection. Both WebSocket endpoints (`/collab`, `/api/events`) look the user up
   asynchronously; `/collab` pauses the socket meanwhile so the client's first sync message isn't lost, and a socket

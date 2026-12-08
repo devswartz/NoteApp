@@ -20,9 +20,13 @@
 // notifying anyone again. Rate limits: at most REQUESTS_PER_HOUR new requests per requester per hour, and no new
 // request for a notebook within DECLINE_COOLDOWN_MS of a decline there (429 with Retry-After).
 import { Router, type Request, type Response } from 'express';
-import { db, newId, now } from '../db.ts';
-import { GRANT_RANK, notebookAccess, notebookAccessAny, roleIn, type GrantRole } from '../access.ts';
-import { grantsOf } from '../grants.ts';
+import { newId, now } from '../db.ts';
+import { GRANT_RANK, type GrantRole } from '../access.ts';
+import { notebookAccess, notebookAccessAny, roleIn } from '../data/access/repo.ts';
+import { grantsOf } from '../data/grants/repo.ts';
+import * as repo from '../data/accessRequests/repo.ts';
+import type { Row } from '../data/accessRequests/repo.ts';
+import { withAccountScope, type Db } from '../data/db.ts';
 import { notify, userName } from '../notifications.ts';
 import { getSettings } from '../reminders/settings.ts';
 import { escapeHtml, sendMail } from '../mail.ts';
@@ -39,35 +43,17 @@ export const REQUESTS_PER_HOUR = 10;
 export const DECLINE_COOLDOWN_MS = 24 * 3_600_000;
 const ROLES: GrantRole[] = ['view', 'edit', 'manage'];
 
-interface Row {
-  id: string;
-  notebook_id: string;
-  workspace_id: string;
-  requester_id: string;
-  role: GrantRole | null;
-  message: string;
-  status: AccessRequestStatus;
-  decided_by: string | null;
-  created_at: string;
-  decided_at: string | null;
-}
-
-const getRow = (id: string) => db.prepare('SELECT * FROM access_requests WHERE id = ?').get(id) as Row | undefined;
-const nbInfo = (id: string) =>
-  db.prepare('SELECT n.name, n.color, n.created_by AS createdBy, n.deleted_at AS deletedAt, w.name AS wsName FROM notebooks n JOIN workspaces w ON w.id = n.workspace_id WHERE n.id = ?').get(id) as
-    | { name: string; color: string; createdBy: string; deletedAt: string | null; wsName: string }
-    | undefined;
-
 /** The people who may decide requests for a notebook: its owner (while a member who can manage) and every Manage holder. */
-export function deciders(notebookId: string, workspaceId: string): string[] {
-  const members = db.prepare('SELECT user_id FROM workspace_members WHERE workspace_id = ?').pluck().all(workspaceId) as string[];
-  return members.filter((u) => notebookAccess(notebookId, u)?.manage);
+export async function deciders(db: Db, notebookId: string, workspaceId: string): Promise<string[]> {
+  const out: string[] = [];
+  for (const u of await repo.memberIds(db, workspaceId)) if ((await notebookAccess(db, notebookId, u))?.manage) out.push(u);
+  return out;
 }
 
-const canDecide = (r: Row, userId: string) => !!notebookAccess(r.notebook_id, userId)?.manage;
+const canDecide = async (db: Db, r: Row, userId: string) => !!(await notebookAccess(db, r.notebook_id, userId))?.manage;
 
-function view(r: Row, userId: string): AccessRequest {
-  const nb = nbInfo(r.notebook_id);
+async function view(db: Db, r: Row, userId: string): Promise<AccessRequest> {
+  const nb = await repo.nbInfo(db, r.notebook_id);
   return {
     id: r.id,
     notebookId: r.notebook_id,
@@ -77,7 +63,7 @@ function view(r: Row, userId: string): AccessRequest {
     workspaceName: nb?.wsName ?? '',
     requesterId: r.requester_id,
     requesterName: userName(r.requester_id),
-    requesterEmail: r.requester_id === userId ? undefined : ((db.prepare('SELECT email FROM users WHERE id = ?').pluck().get(r.requester_id) as string | undefined) ?? undefined),
+    requesterEmail: r.requester_id === userId ? undefined : ((await repo.userEmail(db, r.requester_id)) ?? undefined),
     role: r.role,
     message: r.message,
     status: r.status,
@@ -85,15 +71,15 @@ function view(r: Row, userId: string): AccessRequest {
     decidedByName: r.decided_by ? userName(r.decided_by) : null,
     createdAt: r.created_at,
     decidedAt: r.decided_at,
-    canDecide: r.status === 'pending' && canDecide(r, userId),
+    canDecide: r.status === 'pending' && (await canDecide(db, r, userId)),
     mine: r.requester_id === userId,
   };
 }
 
 /** The request, for its requester or someone who can decide it; 404 for everyone else. */
-function visible(req: Request): Row {
-  const r = getRow(param(req, 'id'));
-  if (!r || (r.requester_id !== req.user.id && !canDecide(r, req.user.id))) throw new HttpError(404, 'Not found');
+async function visible(db: Db, req: Request): Promise<Row> {
+  const r = await repo.getRow(db, param(req, 'id'));
+  if (!r || (r.requester_id !== req.user.id && !(await canDecide(db, r, req.user.id)))) throw new HttpError(404, 'Not found');
   return r;
 }
 
@@ -101,10 +87,10 @@ const requestLink = (r: Pick<Row, 'id' | 'workspace_id'>) => `/w/${r.workspace_i
 const notebookLink = (r: Pick<Row, 'notebook_id' | 'workspace_id'>) => `/w/${r.workspace_id}/notes?nb=${r.notebook_id}`;
 
 /** An email to `userId` when they have email notifications on (and a confirmed address). Never throws. */
-function emailIfWanted(userId: string, origin: string | undefined, subject: string, text: string, link: string, linkLabel: string) {
+async function emailIfWanted(db: Db, userId: string, origin: string | undefined, subject: string, text: string, link: string, linkLabel: string) {
   try {
     if (!getSettings(userId).emailEnabled) return;
-    const u = db.prepare('SELECT email, email_verified_at AS verified FROM users WHERE id = ?').get(userId) as { email: string; verified: string | null } | undefined;
+    const u = await repo.userEmailVerified(db, userId);
     if (!u?.verified) return;
     const base = publicUrl(origin);
     const url = `${base}${link}`;
@@ -129,18 +115,13 @@ function parseRole(raw: unknown, required: boolean): GrantRole | null {
 }
 
 /** The notebook a request names: by notebookId, or the notebook of pageId. */
-function targetNotebook(body: Record<string, unknown>): { notebookId: string; workspaceId: string } | null {
+async function targetNotebook(db: Db, body: Record<string, unknown>): Promise<{ notebookId: string; workspaceId: string } | null> {
   if (typeof body.notebookId === 'string' && body.notebookId) {
-    const r = db.prepare('SELECT id, workspace_id FROM notebooks WHERE id = ? AND deleted_at IS NULL').get(body.notebookId) as { id: string; workspace_id: string } | undefined;
+    const r = await repo.liveNotebook(db, body.notebookId);
     return r ? { notebookId: r.id, workspaceId: r.workspace_id } : null;
   }
   if (typeof body.pageId === 'string' && body.pageId) {
-    const r = db
-      .prepare(
-        `SELECT n.id, n.workspace_id, p.locked_by FROM pages p JOIN sections s ON s.id = p.section_id JOIN notebooks n ON n.id = s.notebook_id
-         WHERE p.id = ? AND p.deleted_at IS NULL AND n.deleted_at IS NULL`,
-      )
-      .get(body.pageId) as { id: string; workspace_id: string; locked_by: string | null } | undefined;
+    const r = await repo.livePageNotebook(db, body.pageId);
     // A locked page exists only for whoever locked it (server/locks.ts): nobody can ask for it.
     return r && !r.locked_by ? { notebookId: r.id, workspaceId: r.workspace_id } : null;
   }
@@ -154,163 +135,166 @@ function tooMany(res: Response, retryMs: number, message: string, code: string):
 
 accessRequestRoutes.post(
   '/access-requests',
-  h((req, res) => {
-    const me = req.user.id;
-    const body = (req.body ?? {}) as Record<string, unknown>;
-    const role = parseRole(body.role, false);
-    const message = typeof body.message === 'string' ? body.message.trim().slice(0, 500) : '';
-    const t = targetNotebook(body);
-    if (!t || !roleIn(t.workspaceId, me)) throw new HttpError(404, 'Not found');
-    if (notebookAccess(t.notebookId, me)) throw new HttpError(409, 'You can already open this notebook', 'has_access');
-
-    const existing = db.prepare("SELECT * FROM access_requests WHERE notebook_id = ? AND requester_id = ? AND status = 'pending'").get(t.notebookId, me) as Row | undefined;
-    if (existing) return { ...view(existing, me), deduped: true };
-
-    const declined = db
-      .prepare("SELECT decided_at FROM access_requests WHERE notebook_id = ? AND requester_id = ? AND status = 'declined' ORDER BY decided_at DESC LIMIT 1")
-      .pluck()
-      .get(t.notebookId, me) as string | undefined;
-    if (declined) {
-      const left = Date.parse(declined) + DECLINE_COOLDOWN_MS - Date.now();
-      if (left > 0) tooMany(res, left, 'Your last request for this notebook was declined. You can ask again tomorrow.', 'recently_declined');
-    }
-    const hourAgo = new Date(Date.now() - 3_600_000).toISOString();
-    const recent = db.prepare('SELECT created_at FROM access_requests WHERE requester_id = ? AND created_at > ? ORDER BY created_at').pluck().all(me, hourAgo) as string[];
-    if (recent.length >= REQUESTS_PER_HOUR) tooMany(res, Date.parse(recent[0]) + 3_600_000 - Date.now(), 'Too many access requests. Try again later.', 'rate_limited');
-
-    const row: Row = {
-      id: newId(),
-      notebook_id: t.notebookId,
-      workspace_id: t.workspaceId,
-      requester_id: me,
-      role,
-      message,
-      status: 'pending',
-      decided_by: null,
-      created_at: now(),
-      decided_at: null,
-    };
-    try {
-      db.prepare(
-        `INSERT INTO access_requests (id, notebook_id, workspace_id, requester_id, role, message, status, created_at)
-         VALUES (@id, @notebook_id, @workspace_id, @requester_id, @role, @message, @status, @created_at)`,
-      ).run(row);
-    } catch (e) {
-      // Two requests at once: the unique index keeps one pending; return it.
-      const again = db.prepare("SELECT * FROM access_requests WHERE notebook_id = ? AND requester_id = ? AND status = 'pending'").get(t.notebookId, me) as Row | undefined;
-      if (again) return { ...view(again, me), deduped: true };
-      throw e;
-    }
-
-    const nb = nbInfo(t.notebookId)!;
-    const who = userName(me);
-    const asked = role ? ` (${role === 'view' ? 'View' : role === 'edit' ? 'Edit' : 'Manage'})` : '';
-    const title = `${who} asks to open “${nb.name}”${asked}`;
-    for (const uid of deciders(t.notebookId, t.workspaceId)) {
-      notify(uid, { kind: 'access_request', workspaceId: t.workspaceId, actorId: me, title, body: message, link: requestLink(row), data: { requestId: row.id, notebookId: t.notebookId } });
-      emailIfWanted(uid, req.get('origin'), `${who} asks to open “${nb.name}”`, `${title} in ${nb.wsName}.${message ? ` “${message}”` : ''}`, requestLink(row), 'Approve or decline');
-    }
-    return view(row, me);
-  }),
+  h((req, res) => withAccountScope(req.user.id, (db) => createRequest(db, req, res))),
 );
+
+async function createRequest(db: Db, req: Request, res: Response) {
+  const me = req.user.id;
+  const body = (req.body ?? {}) as Record<string, unknown>;
+  const role = parseRole(body.role, false);
+  const message = typeof body.message === 'string' ? body.message.trim().slice(0, 500) : '';
+  const t = await targetNotebook(db, body);
+  if (!t || !(await roleIn(db, t.workspaceId, me))) throw new HttpError(404, 'Not found');
+  if (await notebookAccess(db, t.notebookId, me)) throw new HttpError(409, 'You can already open this notebook', 'has_access');
+
+  const existing = await repo.pendingFor(db, t.notebookId, me);
+  if (existing) return { ...(await view(db, existing, me)), deduped: true };
+
+  const declined = await repo.lastDeclinedAt(db, t.notebookId, me);
+  if (declined) {
+    const left = Date.parse(declined) + DECLINE_COOLDOWN_MS - Date.now();
+    if (left > 0) tooMany(res, left, 'Your last request for this notebook was declined. You can ask again tomorrow.', 'recently_declined');
+  }
+  const hourAgo = new Date(Date.now() - 3_600_000).toISOString();
+  const recent = await repo.createdSince(db, me, hourAgo);
+  if (recent.length >= REQUESTS_PER_HOUR) tooMany(res, Date.parse(recent[0]) + 3_600_000 - Date.now(), 'Too many access requests. Try again later.', 'rate_limited');
+
+  const row: Row = {
+    id: newId(),
+    notebook_id: t.notebookId,
+    workspace_id: t.workspaceId,
+    requester_id: me,
+    role,
+    message,
+    status: 'pending',
+    decided_by: null,
+    created_at: now(),
+    decided_at: null,
+  };
+  try {
+    await repo.insertRow(db, row);
+  } catch (e) {
+    // Two requests at once: the unique index keeps one pending; return it.
+    const again = await repo.pendingFor(db, t.notebookId, me);
+    if (again) return { ...(await view(db, again, me)), deduped: true };
+    throw e;
+  }
+
+  const nb = (await repo.nbInfo(db, t.notebookId))!;
+  const who = userName(me);
+  const asked = role ? ` (${role === 'view' ? 'View' : role === 'edit' ? 'Edit' : 'Manage'})` : '';
+  const title = `${who} asks to open “${nb.name}”${asked}`;
+  for (const uid of await deciders(db, t.notebookId, t.workspaceId)) {
+    notify(uid, { kind: 'access_request', workspaceId: t.workspaceId, actorId: me, title, body: message, link: requestLink(row), data: { requestId: row.id, notebookId: t.notebookId } });
+    await emailIfWanted(db, uid, req.get('origin'), `${who} asks to open “${nb.name}”`, `${title} in ${nb.wsName}.${message ? ` “${message}”` : ''}`, requestLink(row), 'Approve or decline');
+  }
+  return view(db, row, me);
+}
 
 accessRequestRoutes.get(
   '/access-requests',
-  h((req) => {
-    const me = req.user.id;
-    const outgoing = db.prepare('SELECT * FROM access_requests WHERE requester_id = ? ORDER BY created_at DESC LIMIT 100').all(me) as Row[];
-    // Pending requests for notebooks in my workspaces that I can manage.
-    const pending = db
-      .prepare(
-        `SELECT r.* FROM access_requests r JOIN workspace_members m ON m.workspace_id = r.workspace_id AND m.user_id = ?
-         WHERE r.status = 'pending' AND r.requester_id != ? ORDER BY r.created_at DESC LIMIT 500`,
-      )
-      .all(me, me) as Row[];
-    return { incoming: pending.filter((r) => canDecide(r, me)).map((r) => view(r, me)), outgoing: outgoing.map((r) => view(r, me)) };
-  }),
+  h((req) =>
+    withAccountScope(req.user.id, async (db) => {
+      const me = req.user.id;
+      const outgoing = await repo.outgoing(db, me);
+      // Pending requests for notebooks in my workspaces that I can manage.
+      const pending = await repo.pendingInMyWorkspaces(db, me);
+      const incoming: AccessRequest[] = [];
+      for (const r of pending) if (await canDecide(db, r, me)) incoming.push(await view(db, r, me));
+      const out: AccessRequest[] = [];
+      for (const r of outgoing) out.push(await view(db, r, me));
+      return { incoming, outgoing: out };
+    }),
+  ),
 );
 
 accessRequestRoutes.get(
   '/access-requests/:id',
-  h((req) => view(visible(req), req.user.id)),
+  h((req) => withAccountScope(req.user.id, async (db) => view(db, await visible(db, req), req.user.id))),
 );
 
 /** The pending request, for someone who can decide it (404 for others, 409 once decided). */
-function decidable(req: Request): Row {
-  const r = getRow(param(req, 'id'));
-  if (!r || !canDecide(r, req.user.id)) throw new HttpError(404, 'Not found');
+async function decidable(db: Db, req: Request): Promise<Row> {
+  const r = await repo.getRow(db, param(req, 'id'));
+  if (!r || !(await canDecide(db, r, req.user.id))) throw new HttpError(404, 'Not found');
   if (r.status !== 'pending') throw new HttpError(409, `This request was already ${r.status}`, 'already_decided');
   return r;
 }
 
-function settle(r: Row, status: AccessRequestStatus, by: string | null, role: GrantRole | null) {
-  db.prepare("UPDATE access_requests SET status = ?, decided_by = ?, decided_at = ?, role = COALESCE(?, role) WHERE id = ? AND status = 'pending'").run(status, by, now(), role, r.id);
+async function settle(db: Db, r: Row, status: AccessRequestStatus, by: string | null, role: GrantRole | null) {
+  await repo.settle(db, r.id, status, by, now(), role);
   // Everyone who could decide it sees it settled (their open request pages and inbox refresh).
-  publish({ type: 'access-request', id: r.id, status }, { userIds: [...new Set([r.requester_id, ...deciders(r.notebook_id, r.workspace_id)])] });
+  publish({ type: 'access-request', id: r.id, status }, { userIds: [...new Set([r.requester_id, ...(await deciders(db, r.notebook_id, r.workspace_id))])] });
 }
 
 accessRequestRoutes.post(
   '/access-requests/:id/approve',
-  h((req) => {
-    const r = decidable(req);
-    const role = parseRole(req.body?.role, true)!;
-    const me = req.user.id;
-    if (!roleIn(r.workspace_id, r.requester_id)) {
-      settle(r, 'cancelled', null, null);
-      throw new HttpError(409, `${userName(r.requester_id)} is no longer in this workspace`, 'not_member');
-    }
-    const nb = nbInfo(r.notebook_id)!;
-    // Keep a better personal grant they may have been given meanwhile.
-    const cur = grantsOf(r.notebook_id);
-    const had = cur.find((g) => g.principalKind === 'user' && g.principalId === r.requester_id);
-    const give: GrantRole = had && GRANT_RANK[had.role] > GRANT_RANK[role] ? had.role : role;
-    const next = [...cur.filter((g) => !(g.principalKind === 'user' && g.principalId === r.requester_id)).map(asInput), { principalKind: 'user' as const, principalId: r.requester_id, role: give }];
-    applyGrants(req, r.notebook_id, r.workspace_id, next, `gave ${userName(r.requester_id)} access to notebook “${nb.name}” (requested)`);
-    settle(r, 'approved', me, give);
-    const effective = notebookAccessAny(r.notebook_id, r.requester_id)?.notebookRole ?? give;
-    const can = effective === 'view' ? 'view' : effective === 'edit' ? 'edit' : 'manage';
-    const title = `${userName(me)} approved your request: you can now ${can} “${nb.name}”`;
-    notify(r.requester_id, { kind: 'access_request', workspaceId: r.workspace_id, actorId: me, title, link: notebookLink(r), data: { requestId: r.id, notebookId: r.notebook_id, status: 'approved' } });
-    emailIfWanted(r.requester_id, req.get('origin'), `You can now open “${nb.name}”`, `${title}.`, notebookLink(r), `Open ${nb.name}`);
-    return view(getRow(r.id)!, me);
-  }),
+  h((req) =>
+    withAccountScope(req.user.id, async (db) => {
+      const r = await decidable(db, req);
+      const role = parseRole(req.body?.role, true)!;
+      const me = req.user.id;
+      if (!(await roleIn(db, r.workspace_id, r.requester_id))) {
+        await settle(db, r, 'cancelled', null, null);
+        throw new HttpError(409, `${userName(r.requester_id)} is no longer in this workspace`, 'not_member');
+      }
+      const nb = (await repo.nbInfo(db, r.notebook_id))!;
+      // Keep a better personal grant they may have been given meanwhile.
+      const cur = await grantsOf(db, r.notebook_id);
+      const had = cur.find((g) => g.principalKind === 'user' && g.principalId === r.requester_id);
+      const give: GrantRole = had && GRANT_RANK[had.role] > GRANT_RANK[role] ? had.role : role;
+      const next = [...cur.filter((g) => !(g.principalKind === 'user' && g.principalId === r.requester_id)).map(asInput), { principalKind: 'user' as const, principalId: r.requester_id, role: give }];
+      await applyGrants(req, r.notebook_id, r.workspace_id, next, `gave ${userName(r.requester_id)} access to notebook “${nb.name}” (requested)`);
+      await settle(db, r, 'approved', me, give);
+      const effective = (await notebookAccessAny(db, r.notebook_id, r.requester_id))?.notebookRole ?? give;
+      const can = effective === 'view' ? 'view' : effective === 'edit' ? 'edit' : 'manage';
+      const title = `${userName(me)} approved your request: you can now ${can} “${nb.name}”`;
+      notify(r.requester_id, { kind: 'access_request', workspaceId: r.workspace_id, actorId: me, title, link: notebookLink(r), data: { requestId: r.id, notebookId: r.notebook_id, status: 'approved' } });
+      await emailIfWanted(db, r.requester_id, req.get('origin'), `You can now open “${nb.name}”`, `${title}.`, notebookLink(r), `Open ${nb.name}`);
+      return view(db, (await repo.getRow(db, r.id))!, me);
+    }),
+  ),
 );
 
 accessRequestRoutes.post(
   '/access-requests/:id/decline',
-  h((req) => {
-    const r = decidable(req);
-    const me = req.user.id;
-    const nb = nbInfo(r.notebook_id)!;
-    settle(r, 'declined', me, null);
-    const title = `${userName(me)} declined your request to open “${nb.name}”`;
-    notify(r.requester_id, { kind: 'access_request', workspaceId: r.workspace_id, actorId: me, title, link: requestLink(r), data: { requestId: r.id, notebookId: r.notebook_id, status: 'declined' } });
-    emailIfWanted(r.requester_id, req.get('origin'), `Your request to open “${nb.name}”`, `${title}.`, requestLink(r), 'See the request');
-    return view(getRow(r.id)!, me);
-  }),
+  h((req) =>
+    withAccountScope(req.user.id, async (db) => {
+      const r = await decidable(db, req);
+      const me = req.user.id;
+      const nb = (await repo.nbInfo(db, r.notebook_id))!;
+      await settle(db, r, 'declined', me, null);
+      const title = `${userName(me)} declined your request to open “${nb.name}”`;
+      notify(r.requester_id, { kind: 'access_request', workspaceId: r.workspace_id, actorId: me, title, link: requestLink(r), data: { requestId: r.id, notebookId: r.notebook_id, status: 'declined' } });
+      await emailIfWanted(db, r.requester_id, req.get('origin'), `Your request to open “${nb.name}”`, `${title}.`, requestLink(r), 'See the request');
+      return view(db, (await repo.getRow(db, r.id))!, me);
+    }),
+  ),
 );
 
 accessRequestRoutes.delete(
   '/access-requests/:id',
-  h((req) => {
-    const r = getRow(param(req, 'id'));
-    if (!r || r.requester_id !== req.user.id) throw new HttpError(404, 'Not found');
-    if (r.status !== 'pending') throw new HttpError(409, `This request was already ${r.status}`, 'already_decided');
-    settle(r, 'cancelled', null, null);
-    return { ok: true };
-  }),
+  h((req) =>
+    withAccountScope(req.user.id, async (db) => {
+      const r = await repo.getRow(db, param(req, 'id'));
+      if (!r || r.requester_id !== req.user.id) throw new HttpError(404, 'Not found');
+      if (r.status !== 'pending') throw new HttpError(409, `This request was already ${r.status}`, 'already_decided');
+      await settle(db, r, 'cancelled', null, null);
+      return { ok: true };
+    }),
+  ),
 );
 
 // ── The user's workspace order (stored with the account; GET /tree returns it as `workspaceOrder`) ──
 
 accessRequestRoutes.put(
   '/me/workspace-order',
-  h((req) => {
+  h(async (req) => {
     const order = req.body?.order;
     if (!Array.isArray(order) || order.length > 500 || !order.every((x) => typeof x === 'string' && x.length > 0 && x.length <= 64))
       throw new HttpError(400, 'order must be a list of workspace ids');
     const ids = [...new Set(order as string[])];
-    db.prepare('UPDATE users SET workspace_order = ? WHERE id = ?').run(JSON.stringify(ids), req.user.id);
+    await withAccountScope(req.user.id, (db) => repo.setWorkspaceOrder(db, req.user.id, JSON.stringify(ids)));
     publish({ type: 'workspace-order', order: ids }, { userIds: [req.user.id] });
     return { order: ids };
   }),
