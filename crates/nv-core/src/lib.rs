@@ -41,6 +41,7 @@ mod task_detail;
 mod tasks;
 mod templates;
 mod tree_edit;
+mod unified;
 mod versions;
 mod workspace_admin;
 pub use account::*;
@@ -69,6 +70,7 @@ pub use task_detail::*;
 pub use tasks::*;
 pub use templates::*;
 pub use tree_edit::*;
+pub use unified::*;
 pub use versions::*;
 pub use workspace_admin::*;
 

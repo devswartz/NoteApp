@@ -210,7 +210,7 @@ pub(crate) fn task(t: nv_api::Task) -> Task {
     }
 }
 
-fn workspace(w: nv_api::Workspace) -> Workspace {
+pub(crate) fn workspace(w: nv_api::Workspace) -> Workspace {
     Workspace {
         id: w.id,
         name: w.name,
@@ -219,7 +219,7 @@ fn workspace(w: nv_api::Workspace) -> Workspace {
     }
 }
 
-fn tree(t: nv_api::Tree) -> Tree {
+pub(crate) fn tree(t: nv_api::Tree) -> Tree {
     Tree {
         notebooks: t
             .notebooks
