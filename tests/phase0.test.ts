@@ -50,3 +50,20 @@ test('string catalog: t() fills placeholders and every key has English text', ()
 test('the notices screen and the i18n rule have no hard-coded user-facing text', () => {
   assert.deepEqual(hardCoded(fs.readFileSync('src/components/ThirdPartyNotices.tsx', 'utf8')), []);
 });
+
+test('feature registry: keys are {app}.{feature} or {app}.{resource}.{unit}, unique, and all granted on the free plan', async () => {
+  const { FEATURES, FEATURE_KEYS, freePlanValues, isFeatureKey } = await import('../shared/features.ts');
+  const { MAX_UPLOAD_BYTES } = await import('../server/routes/files.ts');
+  const { TRASH_DAYS } = await import('../server/trash.ts');
+  const keys = FEATURES.map((f) => f.key);
+  assert.equal(new Set(keys).size, keys.length);
+  for (const f of FEATURES) {
+    assert.ok(isFeatureKey(f.key), f.key);
+    assert.equal(f.key.split('.').length, f.kind === 'feature' ? 2 : 3, f.key);
+  }
+  const free = freePlanValues();
+  for (const [k, v] of Object.entries(free)) assert.ok(v === true || (typeof v === 'number' && v > 0), k);
+  assert.equal(FEATURE_KEYS.flow, 'notivelo.flow');
+  assert.equal(free['notivelo.upload.bytes'], MAX_UPLOAD_BYTES);
+  assert.equal(free['notivelo.trash.days'], TRASH_DAYS);
+});
