@@ -14,12 +14,13 @@ import { getUser } from '../auth.ts';
 import { HttpError, h } from '../http.ts';
 import { log } from '../log.ts';
 import { originFor } from '../oauth/config.ts';
-import { oidcEnabled, oidcSettings } from './config.ts';
+import { oidcEnabled, oidcHonoured, oidcSettings } from './config.ts';
 import { CoreError, fetchOrgs, getDiscovery, tokenRequest, verifyCoreJwt, type CoreClaims } from './core.ts';
 import { cookieAttrs, coreTokenRevoked, createBffSession, parseCookies, revokeCore, secureCookies, sessionCookieName, sessionFromCookieHeader, signOutSession } from './sessions.ts';
 import { resolveCoreUser, roleForCore, syncOrgMemberships, userIdForSub } from './users.ts';
 import { closeUserSockets } from './sessions.ts';
 import { publish } from '../events.ts';
+import { requestLog } from '../requests.ts';
 
 const LOGIN_TTL_S = 10 * 60;
 const BROWSER_COOKIE = 'nv_oidc';
@@ -28,6 +29,11 @@ const sha = (s: string) => crypto.createHash('sha256').update(s).digest('hex');
 
 function requireOidc(_req: Request, res: Response, next: () => void) {
   if (!oidcEnabled()) return void res.status(404).json({ error: 'Not found' });
+  next();
+}
+/** Endpoints that keep existing sign-ins honest (sign-out, back-channel logout, core webhooks): on while honoured. */
+function requireHonoured(_req: Request, res: Response, next: () => void) {
+  if (!oidcHonoured()) return void res.status(404).json({ error: 'Not found' });
   next();
 }
 
@@ -129,10 +135,10 @@ async function completeLogin(req: Request, res: Response) {
   }
 }
 
-/** The callback, mounted at the app root (server/app.ts): GET /auth/callback. */
+/** The callback, mounted at /auth by server/app.ts: GET /auth/callback (404 unless OIDC is on). */
 export function oidcCallbackRoutes() {
   const r = Router();
-  r.get(callbackPath, requireOidc, (req, res, next) => void completeLogin(req, res).catch(next));
+  r.get('/callback', requestLog, requireOidc, (req, res, next) => void completeLogin(req, res).catch(next));
   return r;
 }
 
@@ -144,7 +150,7 @@ oidcRoutes.get('/auth/oidc/callback', requireOidc, (req, res, next) => void comp
 
 oidcRoutes.post(
   '/auth/oidc/logout',
-  requireOidc,
+  requireHonoured,
   h(async (req, res) => {
     const sess = sessionFromCookieHeader(req.headers.cookie);
     let endSessionUrl: string | null = null;
@@ -168,7 +174,7 @@ oidcRoutes.post(
   }),
 );
 
-oidcRoutes.post('/auth/oidc/backchannel-logout', requireOidc, express.urlencoded({ extended: false, limit: '16kb' }), async (req, res) => {
+oidcRoutes.post('/auth/oidc/backchannel-logout', requireHonoured, express.urlencoded({ extended: false, limit: '16kb' }), async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const s = oidcSettings()!;
   const token = (req.body as { logout_token?: unknown })?.logout_token;
@@ -224,7 +230,7 @@ export function verifyCoreSignature(secret: string, header: string | undefined, 
   });
 }
 
-oidcRoutes.post('/core/webhooks', requireOidc, express.raw({ type: '*/*', limit: '64kb' }), (req, res) => {
+oidcRoutes.post('/core/webhooks', requireHonoured, express.raw({ type: '*/*', limit: '64kb' }), (req, res) => {
   const s = oidcSettings()!;
   const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
   if (!s.webhookSecret || !verifyCoreSignature(s.webhookSecret, req.get('core-signature'), raw)) return void res.status(401).json({ error: 'Invalid signature' });

@@ -29,6 +29,8 @@ import { templateRoutes } from './templates.ts';
 import { feedbackRoutes } from './feedback.ts';
 import { oauthApiRoutes } from '../oauth/routes.ts';
 import { oidcRoutes } from '../identity/routes.ts';
+import { webhookRoutes } from './webhooks.ts';
+import { taskApiRoutes } from '../taskApi.ts';
 
 import { adminRoutes } from './admin.ts';
 import { exportRoutes } from './export.ts';
@@ -81,7 +83,9 @@ api.use(notificationRoutes);
 api.use(activityRoutes);
 api.use(templateRoutes);
 api.use(feedbackRoutes);
-api.use(oauthApiRoutes); // AI connectors: consent decisions and Settings → Connected apps (server/oauth/routes.ts)
+api.use(oauthApiRoutes);
+api.use(webhookRoutes); // outbound task webhooks: subscriptions and delivery log (server/webhooks.ts)
+api.use('/v1', taskApiRoutes); // public task API v1 (server/taskApi.ts, docs/design/task-webhooks-api.md) // AI connectors: consent decisions and Settings → Connected apps (server/oauth/routes.ts)
 
 api.use(adminRoutes);
 

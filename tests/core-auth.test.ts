@@ -299,13 +299,37 @@ test('rollback: AUTH_MODE=oidc refuses passwords; AUTH_MODE=local turns OIDC off
   }
   try {
     assert.equal((await app.call('GET', '/auth/config')).data.oidc, undefined);
-    assert.equal((await fetch(`${app.origin}/api/auth/oidc/login`, { redirect: 'manual' })).status, 404);
-    assert.equal((await cookieCall(web.b, 'GET', '/me')).status, 401, 'cookies are ignored in local mode');
+    assert.equal((await fetch(`${app.origin}/api/auth/oidc/login`, { redirect: 'manual' })).status, 404, 'no new core sign-ins in local mode');
+    // No forced logouts: a web session made through the core is still honoured in local mode…
+    assert.equal((await cookieCall(web.b, 'GET', '/me')).status, 200, 'existing web sessions are honoured in local mode');
     assert.equal((await app.call('POST', '/auth/login', undefined, { email: pw.user.email, password: 'password123' })).status, 200);
+    // …unless the operator says otherwise.
+    process.env.OIDC_HONOUR_IN_LOCAL = '0';
+    assert.equal((await cookieCall(web.b, 'GET', '/me')).status, 401, 'OIDC_HONOUR_IN_LOCAL=0: cookies ignored');
   } finally {
+    delete process.env.OIDC_HONOUR_IN_LOCAL;
     process.env.AUTH_MODE = 'both';
   }
   assert.equal((await cookieCall(web.b, 'GET', '/me')).status, 200, 'the web session survives a rollback and roll-forward');
+});
+
+test('runtime flag: the mode flips at once without a restart, wins over AUTH_MODE, and clears back to it', async () => {
+  const { setRuntimeAuthMode, authMode } = await import('../server/identity/config.ts');
+  const pw = await app.signUp('Flip');
+  const login = () => app.call('POST', '/auth/login', undefined, { email: pw.user.email, password: 'password123' });
+  try {
+    setRuntimeAuthMode('oidc');
+    assert.equal(authMode(), 'oidc');
+    assert.equal((await login()).status, 403);
+    assert.equal((await app.call('GET', '/me', pw.token)).status, 200, 'existing app sessions are honoured after the switch');
+    setRuntimeAuthMode('both'); // instant rollback
+    assert.equal((await login()).status, 200);
+    setRuntimeAuthMode('local');
+    assert.equal((await app.call('GET', '/auth/config')).data.oidc, undefined);
+  } finally {
+    setRuntimeAuthMode(null);
+  }
+  assert.equal(authMode(), 'both', 'back to AUTH_MODE');
 });
 
 async function waitFor(cond: () => boolean, ms = 3000) {

@@ -8,6 +8,8 @@ import { collabStats } from '../collab.ts';
 import { eventStats } from '../events.ts';
 import { DB_FILE, VERSION } from '../config.ts';
 import { HttpError, h } from '../http.ts';
+import { authMode, oidcSettings, runtimeAuthMode, setRuntimeAuthMode } from '../identity/config.ts';
+import { log } from '../log.ts';
 
 export const adminRoutes = Router();
 
@@ -49,3 +51,18 @@ adminRoutes.get(
 
 /** GET /admin/me: lets the UI decide whether to show admin tools. */
 adminRoutes.get('/admin/me', h(() => ({ admin: true })));
+
+// Universal Core cutover (docs/design/core-auth-migration.md §9): read and flip AUTH_MODE at runtime, no restart. Existing
+// sign-ins keep working whatever the mode; oidc/both need OIDC configured. `mode: null` clears the flag (back to AUTH_MODE).
+adminRoutes.get('/admin/auth-mode', h(() => ({ mode: authMode(), runtime: runtimeAuthMode(), env: process.env.AUTH_MODE ?? null, oidcConfigured: !!oidcSettings() })));
+adminRoutes.put(
+  '/admin/auth-mode',
+  h((req) => {
+    const mode = req.body?.mode;
+    if (mode !== null && mode !== 'local' && mode !== 'both' && mode !== 'oidc') throw new HttpError(400, 'mode must be local, both, oidc or null');
+    if ((mode === 'both' || mode === 'oidc') && !oidcSettings()) throw new HttpError(409, 'OIDC is not configured (OIDC_ISSUER, OIDC_CLIENT_ID)');
+    setRuntimeAuthMode(mode);
+    log.info('auth mode changed', { by: req.user.id, mode });
+    return { mode: authMode(), runtime: runtimeAuthMode() };
+  }),
+);

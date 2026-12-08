@@ -13,7 +13,7 @@ import { startReminderScheduler } from './reminders/scheduler.ts';
 import { purgeExpired, TRASH_DAYS } from './trash.ts';
 import { pruneFeed, RETENTION_DAYS } from './feed.ts';
 import { APP_NAME } from '../shared/config.ts';
-import { checkIdentityConfig, oidcEnabled } from './identity/config.ts';
+import { checkIdentityConfig, oidcHonoured } from './identity/config.ts';
 import { refreshJwks } from './identity/core.ts';
 import { pruneIdentity } from './identity/sessions.ts';
 import { pruneWebhookDeliveries, startWebhookWorker } from './webhooks.ts';
@@ -24,7 +24,7 @@ if (identityProblem) {
   console.error(identityProblem);
   if (IS_PROD) process.exit(1);
 }
-if (oidcEnabled()) void refreshJwks(true); // warm the key cache so the first WebSocket with a core token connects
+if (oidcHonoured()) void refreshJwks(true); // warm the key cache so the first WebSocket with a core token connects
 
 if (IS_PROD && !PUBLIC_URL) console.warn('PUBLIC_URL is not set: links in emails (password reset, invites) will be broken');
 // Content changes SQL can't make (e.g. every page becomes a canvas); idempotent, after the schema migrations.

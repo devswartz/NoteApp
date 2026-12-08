@@ -4,19 +4,73 @@
 //   AUTH_MODE=local  (default) email + password only; nothing OIDC is reachable. Production today.
 //   AUTH_MODE=both   passwords and the core side by side: the migration window, and the rollback target.
 //   AUTH_MODE=oidc   the core only: password sign-in, sign-up and reset are refused.
-import { PUBLIC_URL } from '../config.ts';
+//
+// Zero-downtime switching (docs/design/core-auth-migration.md §9): the mode can be changed at runtime, without a
+// restart, by the runtime flag file <DATA_DIR>/auth-mode (one word: local, both or oidc), written by
+// PUT /api/admin/auth-mode or by an operator (`echo both > /data/auth-mode`). The file wins over AUTH_MODE; deleting it
+// returns to AUTH_MODE. It is re-read at most once a second.
+//
+// Existing sign-ins are honoured in every mode (no forced logouts at a switch): our own app tokens always work, and
+// while OIDC is configured, web sessions and core tokens keep working in `local` too (only *new* core sign-ins stop);
+// OIDC_HONOUR_IN_LOCAL=0 turns that off.
+import fs from 'node:fs';
+import path from 'node:path';
+import { DATA_DIR, PUBLIC_URL } from '../config.ts';
 
 export type AuthMode = 'local' | 'oidc' | 'both';
+const MODES: AuthMode[] = ['local', 'both', 'oidc'];
+const parseMode = (v: string | undefined | null): AuthMode | null => {
+  const m = (v ?? '').trim().toLowerCase();
+  return (MODES as string[]).includes(m) ? (m as AuthMode) : null;
+};
+
+export const authModeFile = () => process.env.AUTH_MODE_FILE || path.join(DATA_DIR, 'auth-mode');
+let cached: { at: number; file: string; mode: AuthMode | null } | null = null;
+
+/** The runtime flag (null = none). Cached for a second; a broken file is ignored (logged once by the caller's mode). */
+export function runtimeAuthMode(): AuthMode | null {
+  const file = authModeFile();
+  if (cached && cached.file === file && Date.now() - cached.at < 1000) return cached.mode;
+  let mode: AuthMode | null = null;
+  try {
+    mode = parseMode(fs.readFileSync(file, 'utf8'));
+  } catch {
+    mode = null;
+  }
+  cached = { at: Date.now(), file, mode };
+  return mode;
+}
+
+/** Set (or clear, with null) the runtime flag. Atomic (write + rename); takes effect at once in this process. */
+export function setRuntimeAuthMode(mode: AuthMode | null) {
+  const file = authModeFile();
+  if (mode === null) fs.rmSync(file, { force: true });
+  else {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    const tmp = `${file}.${process.pid}.tmp`;
+    fs.writeFileSync(tmp, `${mode}\n`);
+    fs.renameSync(tmp, file);
+  }
+  cached = null;
+}
 
 export function authMode(env: NodeJS.ProcessEnv = process.env): AuthMode {
-  const v = (env.AUTH_MODE ?? '').trim().toLowerCase();
-  return v === 'oidc' || v === 'both' ? v : 'local';
+  if (env === process.env) {
+    const rt = runtimeAuthMode();
+    if (rt) return rt;
+  }
+  return parseMode(env.AUTH_MODE) ?? 'local';
 }
 
 /** Email + password sign-in, sign-up, reset and change are allowed. */
 export const localEnabled = (env = process.env) => authMode(env) !== 'oidc';
-/** The core (web BFF, core access tokens, core-issued MCP tokens) is on and configured. */
+/** New core sign-ins (web BFF login, native linking) and advertising the core: AUTH_MODE both/oidc and configured. */
 export const oidcEnabled = (env = process.env) => authMode(env) !== 'local' && !!oidcSettings(env);
+/**
+ * Existing core credentials (web sessions, core access tokens, core-issued MCP tokens, back-channel logout) are
+ * accepted: in both/oidc, and in local too unless OIDC_HONOUR_IN_LOCAL=0, as long as OIDC is configured.
+ */
+export const oidcHonoured = (env = process.env) => !!oidcSettings(env) && (authMode(env) !== 'local' || env.OIDC_HONOUR_IN_LOCAL !== '0');
 
 export interface OidcSettings {
   issuer: string;

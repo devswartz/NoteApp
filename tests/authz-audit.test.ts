@@ -234,6 +234,9 @@ const ROWS: Row[] = [
   // ── Site admin (ADMIN_EMAILS): nobody in this table is one ──
   { method: 'GET', route: '/admin/stats', path: () => '/admin/stats', expect: { stranger: 403, viewer: 403, member: 403 } },
   { method: 'GET', route: '/admin/me', path: () => '/admin/me', expect: { stranger: 403, viewer: 403, member: 403 } },
+  // Universal Core cutover switch (server/routes/admin.ts): site admins only.
+  { method: 'GET', route: '/admin/auth-mode', path: () => '/admin/auth-mode', expect: { stranger: 403, viewer: 403, member: 403 } },
+  { method: 'PUT', route: '/admin/auth-mode', path: () => '/admin/auth-mode', body: () => ({ mode: 'local' }), expect: { stranger: 403, viewer: 403, member: 403 } },
 
   // ── Workspace ──
   { method: 'PATCH', route: '/workspaces/:id', path: (f) => `/workspaces/${f.ws}`, body: () => ({ name: 'Renamed' }), expect: ADMIN },
@@ -459,6 +462,23 @@ const ROWS: Row[] = [
   // random ids (anyone signed in who has the link may answer one, like an /oauth/authorize link); full flow in tests/oauth.test.ts.
   { method: 'GET', route: '/oauth/requests/:id', path: () => `/oauth/requests/${crypto.randomUUID()}`, expect: { stranger: 404, viewer: 404, member: 404 } },
   { method: 'POST', route: '/oauth/requests/:id', path: () => `/oauth/requests/${crypto.randomUUID()}`, body: () => ({ allow: true }), expect: { stranger: 404, viewer: 404, member: 404 } },
+  // Universal Core sign-in (server/identity/routes.ts): 404 for everyone while AUTH_MODE=local (the default, and this
+  // file); with OIDC on, the flows and their refusals are in tests/core-auth.test.ts and tests/core-auth-mcp.test.ts.
+  ...(['GET /auth/oidc/login', 'GET /auth/oidc/callback', 'POST /auth/oidc/logout', 'POST /auth/oidc/backchannel-logout', 'POST /auth/oidc/link', 'POST /core/webhooks'].map((mr) => {
+    const [method, route] = mr.split(' ');
+    return { method, route, path: () => route, body: method === 'POST' ? () => ({}) : undefined, expect: { anon: 404, stranger: 404, viewer: 404, member: 404, private: 404 } } satisfies Row;
+  })),
+  // Outbound webhooks (server/routes/webhooks.ts): workspace owners and admins only; full flow in tests/webhooks.test.ts.
+  { method: 'GET', route: '/workspaces/:id/webhooks', path: (f) => `/workspaces/${f.ws}/webhooks`, expect: ADMIN },
+  { method: 'POST', route: '/workspaces/:id/webhooks', path: (f) => `/workspaces/${f.ws}/webhooks`, body: () => ({ url: 'https://hooks.example.org/x' }), expect: ADMIN },
+  { method: 'PATCH', route: '/webhooks/:id', path: () => `/webhooks/${crypto.randomUUID()}`, body: () => ({ active: false }), expect: { viewer: 404, member: 404 } },
+  { method: 'DELETE', route: '/webhooks/:id', path: () => `/webhooks/${crypto.randomUUID()}`, expect: { viewer: 404, member: 404 } },
+  { method: 'POST', route: '/webhooks/:id/rotate-secret', path: () => `/webhooks/${crypto.randomUUID()}/rotate-secret`, expect: { viewer: 404, member: 404 } },
+  { method: 'GET', route: '/webhooks/:id/deliveries', path: () => `/webhooks/${crypto.randomUUID()}/deliveries`, expect: { viewer: 404, member: 404 } },
+  { method: 'POST', route: '/webhooks/:id/deliveries/:deliveryId/redeliver', path: () => `/webhooks/${crypto.randomUUID()}/deliveries/${crypto.randomUUID()}/redeliver`, expect: { viewer: 404, member: 404 } },
+  // Public task API v1 (server/taskApi.ts, mounted at /api/v1): the same rules as the app's task routes (tests/webhooks.test.ts).
+  { method: 'GET', route: '/tasks/:id', path: (f) => `/v1/tasks/${f.task}`, expect: shared(inPrivate(READ), 200) }, // the task is on the shared page
+  { method: 'POST', route: '/tasks', path: (f) => `/v1/tasks`, body: (f) => ({ workspace_id: f.ws, title: 'Via API' }), expect: { viewer: 403, member: 201 } },
   { method: 'GET', route: '/me/connected-apps', path: () => '/me/connected-apps', expect: { stranger: 200, viewer: 200, member: 200 } },
   { method: 'DELETE', route: '/me/connected-apps/:clientId', path: () => `/me/connected-apps/${crypto.randomUUID()}`, expect: { stranger: 404, viewer: 404, member: 404 } },
   // Locked pages (server/locks.ts; the content gate itself: tests/locked-pages.test.ts). The locked-notes password and
@@ -646,7 +666,9 @@ test('authz: nothing is mounted outside the audited /api router except uploads, 
   const { app: express, server } = createServer({ serveWeb: false });
   try {
     const names = (express as unknown as { router: { stack: { name: string }[] } }).router.stack.map((l) => l.name);
-    assert.deepEqual(names, ['securityHeaders', 'redirectOldHosts', 'flowHostRedirect', 'requestLog', '<anonymous>', 'router', 'router', 'requestLog', 'router', 'errorHandler', 'serveUploads', 'requestLog', 'router', 'requestLog', 'router']);
+    // The third 'router' is /auth (GET /auth/callback only: the Universal Core's redirect after a web sign-in; 404 unless
+    // AUTH_MODE enables OIDC; it creates a session only for a valid, browser-bound, single-use login state: tests/core-auth.test.ts).
+    assert.deepEqual(names, ['securityHeaders', 'redirectOldHosts', 'flowHostRedirect', 'requestLog', '<anonymous>', 'router', 'router', 'router', 'requestLog', 'router', 'errorHandler', 'serveUploads', 'requestLog', 'router', 'requestLog', 'router']);
   } finally {
     server.close();
   }
@@ -780,4 +802,6 @@ test('authz: the configured site admin can use the admin routes', async () => {
   const admin = await app.signUp('SiteAdmin', 'site-admin@example.com');
   assert.equal((await app.call('GET', '/admin/me', admin.token)).status, 200);
   assert.equal((await app.call('GET', '/admin/stats', admin.token)).status, 200);
+  assert.equal((await app.call('GET', '/admin/auth-mode', admin.token)).data.mode, 'local');
+  assert.equal((await app.call('PUT', '/admin/auth-mode', admin.token, { mode: 'oidc' })).status, 409, 'OIDC not configured here');
 });

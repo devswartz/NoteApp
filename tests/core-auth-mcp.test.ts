@@ -157,13 +157,17 @@ test('MCP: the core is the AS (DCR + resource indicator); /mcp accepts its JWT a
   } finally {
     process.env.AUTH_MODE = 'both';
   }
-  // Rollback to local: core tokens are refused, metadata points at our own AS.
+  // Rollback to local: metadata points at our own AS again, but connections made through the core keep working
+  // (no forced disconnects) unless OIDC_HONOUR_IN_LOCAL=0.
   process.env.AUTH_MODE = 'local';
   try {
     const m3 = await (await fetch(`${app.origin}/.well-known/oauth-protected-resource`)).json();
     assert.deepEqual(m3.authorization_servers, [PUBLIC]);
-    assert.equal((await mcp(rw, { jsonrpc: '2.0', id: 6, method: 'tools/list' })).status, 401);
+    assert.equal((await mcp(rw, { jsonrpc: '2.0', id: 6, method: 'tools/list' })).status, 200);
+    process.env.OIDC_HONOUR_IN_LOCAL = '0';
+    assert.equal((await mcp(rw, { jsonrpc: '2.0', id: 7, method: 'tools/list' })).status, 401);
   } finally {
+    delete process.env.OIDC_HONOUR_IN_LOCAL;
     process.env.AUTH_MODE = 'both';
   }
 });

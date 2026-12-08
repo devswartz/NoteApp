@@ -203,11 +203,26 @@ function membersOf(workspaceId: string): string[] {
  * per user for tasks), or only to `userIds`. Every publish is buffered with a
  * sequence number for catch-up after a reconnect.
  */
+/** Observers of every published event (outbound webhooks, server/webhooks.ts). They must not throw or block. */
+const listeners: ((ev: ServerEvent) => void)[] = [];
+export function onPublish(fn: (ev: ServerEvent) => void) {
+  listeners.push(fn);
+}
+
 export function publish(ev: ServerEvent, opts: { userIds?: string[] } = {}) {
   if (held) {
     held.push([ev, opts]);
     return;
   }
+  // Events aimed at specific users (userIds) are copies for outsiders; listeners see each change once.
+  if (!opts.userIds)
+    for (const fn of listeners) {
+      try {
+        fn(ev);
+      } catch (err) {
+        console.error('event listener failed', err);
+      }
+    }
   const entry: Entry = { seq: ++seq, ev, userIds: opts.userIds };
   buffer.push(entry);
   if (buffer.length > BUFFER_MAX) buffer.splice(0, buffer.length - BUFFER_MAX);

@@ -10,7 +10,7 @@
 // (parseScopes: unknown ignored, notes:write implies notes:read, nothing recognised → notes:read).
 import { verifyAccessToken as verifyLocalToken } from '../oauth/verify.ts';
 import { parseScopes } from '../oauth/config.ts';
-import { authMode, localEnabled, oidcEnabled, oidcSettings } from './config.ts';
+import { authMode, localEnabled, oidcEnabled, oidcHonoured, oidcSettings } from './config.ts';
 import { looksLikeCoreJwt, verifyCoreJwt } from './core.ts';
 import { coreTokenRevoked } from './sessions.ts';
 import { resolveCoreUser, userIdForSub } from './users.ts';
@@ -22,7 +22,7 @@ export async function verifyMcpToken(token: string): Promise<McpAuth> {
   if (typeof token !== 'string' || !token) return null;
   if (localEnabled() && token.startsWith('nvo_at_')) return verifyLocalToken(token);
   const s = oidcSettings();
-  if (!oidcEnabled() || !s || !looksLikeCoreJwt(token)) return null;
+  if (!oidcHonoured() || !s || !looksLikeCoreJwt(token)) return null;
   const v = await verifyCoreJwt(token, { audience: s.mcpResource, typ: 'access' });
   if (!v.ok || coreTokenRevoked(v.claims)) return null;
   const c = v.claims;

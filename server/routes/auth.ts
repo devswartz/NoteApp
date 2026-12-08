@@ -19,7 +19,7 @@ import { createWorkspace } from '../workspaces.ts';
 import { HttpError, h, str } from '../http.ts';
 import type { AuthSession } from '../../shared/types.ts';
 import { adminEmails } from '../admin.ts';
-import { localEnabled, oidcSettings } from '../identity/config.ts';
+import { authMode, localEnabled, oidcSettings } from '../identity/config.ts';
 import { oidcPublicConfig } from '../identity/routes.ts';
 import { refuse, takeAccountDelete, takeResend } from '../ratelimit.ts';
 import { deleteAccount, deletionPreview } from '../accounts.ts';
@@ -229,8 +229,8 @@ publicAuthRoutes.get(
   '/auth/config',
   h((req) => ({
     ...oidcPublicConfig(req),
-    /** False when AUTH_MODE=oidc: hide the password form, sign-up and reset. */
-    localPasswords: localEnabled(),
+    /** Only with the core on (AUTH_MODE oidc/both): false = hide the password form, sign-up and reset. Absent in local mode. */
+    ...(authMode() !== 'local' ? { localPasswords: localEnabled() } : {}),
     signupMode: signupMode(),
     signupOpen: signupMode() === 'open' || !db.prepare("SELECT 1 FROM users WHERE id <> 'deleted-user' LIMIT 1").get(),
     // Optional overrides for the /privacy and /terms pages (defaults live in src/pages/Legal.tsx).

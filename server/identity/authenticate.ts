@@ -13,7 +13,7 @@ import { getUser, tokenFromUpgrade, verifyAccessToken } from '../auth.ts';
 import { HttpError } from '../http.ts';
 import { PUBLIC_URL } from '../config.ts';
 import type { User } from '../../shared/types.ts';
-import { oidcEnabled, oidcSettings } from './config.ts';
+import { oidcHonoured, oidcSettings } from './config.ts';
 import { looksLikeCoreJwt, verifyCoreJwt, verifyCoreJwtSync, type CoreClaims, type VerifyResult } from './core.ts';
 import { claimsOf, coreTokenRevoked, ensureFresh, originAllowed, sessionClaims, sessionFromCookieHeader, touchSession, type SessionClaims } from './sessions.ts';
 import { ACCOUNT_NOT_LINKED, userIdForSub } from './users.ts';
@@ -55,7 +55,7 @@ export function authenticateTokenSync(token: string | null): AuthInfo | null {
   const app = verifyAccessToken(token);
   if (app) return { ...app, kind: 'app' };
   const s = oidcSettings();
-  if (!oidcEnabled() || !s || !looksLikeCoreJwt(token)) return null;
+  if (!oidcHonoured() || !s || !looksLikeCoreJwt(token)) return null;
   const r = fromCoreResult(verifyCoreJwtSync(token, { audience: s.audience, typ: 'access' }));
   return r instanceof HttpError ? null : r;
 }
@@ -67,13 +67,13 @@ export async function authenticateRequest(req: IncomingMessage & { method?: stri
     const app = verifyAccessToken(token);
     if (app) return { ...app, kind: 'app' };
     const s = oidcSettings();
-    if (oidcEnabled() && s && looksLikeCoreJwt(token)) {
+    if (oidcHonoured() && s && looksLikeCoreJwt(token)) {
       const r = fromCoreResult(await verifyCoreJwt(token, { audience: s.audience, typ: 'access' }));
       if (r) return r;
     }
     return new HttpError(401, NOT_SIGNED_IN);
   }
-  if (!oidcEnabled()) return new HttpError(401, NOT_SIGNED_IN);
+  if (!oidcHonoured()) return new HttpError(401, NOT_SIGNED_IN);
   const sess = sessionFromCookieHeader(req.headers.cookie);
   if (!sess) return new HttpError(401, NOT_SIGNED_IN);
   const safe = req.method === 'GET' || req.method === 'HEAD' || req.method === 'OPTIONS';
@@ -90,7 +90,7 @@ export async function authenticateRequest(req: IncomingMessage & { method?: stri
 export function authenticateUpgrade(req: IncomingMessage): AuthInfo | null {
   const token = tokenFromUpgrade(req);
   if (token) return authenticateTokenSync(token);
-  if (!oidcEnabled()) return null;
+  if (!oidcHonoured()) return null;
   const sess = sessionFromCookieHeader(req.headers.cookie);
   if (!sess || !originAllowed(req, ownOrigin(req))) return null;
   const user = getUser(sess.user_id);

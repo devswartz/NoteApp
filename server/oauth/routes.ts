@@ -141,6 +141,9 @@ export function oauthRoutes() {
   const form = express.urlencoded({ extended: false, limit: '16kb' });
   const json = express.json({ limit: '64kb' });
 
+  // With AUTH_MODE=oidc the Universal Core is the authorization server for connectors: ours is gone (server/identity/mcpResource.ts).
+  r.use((_req, res, next) => (localEnabled() ? next() : void res.status(404).json({ error: 'not_found' })));
+
   // Browser-based clients (e.g. MCP inspectors) call these cross-origin. No cookies are involved.
   r.use((req, res, next) => {
     if (req.path === '/authorize') return next();

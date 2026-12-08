@@ -6,7 +6,7 @@ import { recurrenceError } from '../shared/recurrence.ts';
 import { nextDueDate } from './reminders/recurring.ts';
 import type { Priority, Recurrence, Task, TaskAudience, TaskPatch } from '../shared/types.ts';
 
-interface TaskRow {
+export interface TaskRow {
   id: string;
   workspace_id: string;
   title: string;
