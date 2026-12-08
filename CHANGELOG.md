@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.39
+
+### Added
+- **Insert a PDF as a printout, to sign it or fill it in** (like OneNote's File Printout). Insert → *Insert PDF* on the ribbon, `/PDF printout`, or drop or paste a PDF onto a page: the PDF is attached and each of its pages is placed on the page at its real size, stacked and locked in place, with a chip above it that opens the original. Write on it with the pen (pages with a printout always show the pen tools) or click anywhere on it to type in a text box. **Export as PDF…** (page ⋯ menu) then gives you the original pages, at their original size, with your ink and text on them, ready to send. Unlock a printout from its chip to move or remove it. Up to 50 pages and 25 MB per PDF. No database migration.
+
 ## v1.5.38
 
 ### Fixed

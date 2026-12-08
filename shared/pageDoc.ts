@@ -8,6 +8,7 @@
 // Anything that reads a page's text, tasks, mentions or links goes through
 // pageFragments() so it sees every box, in reading order.
 import * as Y from 'yjs';
+import { replacePrintouts } from './printout.ts';
 
 export const DEFAULT_FIELD = 'default';
 export const BOXES_KEY = 'boxes';
@@ -204,6 +205,8 @@ export function replacePageContent(target: Y.Doc, source: Y.Doc, kind: 'canvas' 
     if (source.getMap(PAGE_SETTINGS_KEY).size > 0) setPageSettings(target, readPageSettings(source));
     // Handwriting is part of what a version restores (nothing to copy until there is ink).
     replaceInk(target, source);
+    // So are PDF printouts (shared/printout.ts).
+    replacePrintouts(target, source);
   }, origin);
 }
 

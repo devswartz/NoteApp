@@ -24,7 +24,7 @@ import { TemplatePicker } from '../editor/TemplatePicker.tsx';
 import { saveAsTemplate } from '../editor/userTemplates.ts';
 import { fillPendingTemplate } from '../editor/defaultTemplates.ts';
 import { VersionHistory } from '../editor/VersionHistory.tsx';
-import { exportMarkdown, importMarkdown, importMarkdownFiles, printPage, printSelectionOnly, takePendingImport } from '../editor/exportPage.ts';
+import { exportMarkdown, exportPdf, importMarkdown, importMarkdownFiles, printPage, printSelectionOnly, takePendingImport } from '../editor/exportPage.ts';
 import { usePrintSelection } from '../editor/boxSelection.ts';
 import { Outline } from '../editor/Outline.tsx';
 import { installPrintHandlers, printPageColour, setPrintPageColour } from '../print/print.ts';
@@ -789,7 +789,7 @@ function PageMenuItems({ pageId, wsId, onHistory, canManage, canShare, canEdit, 
           <MenuItem icon={<FileDown size={15} />} onSelect={() => source && void exportMarkdown(source, pageId).catch(errorToast)}>
             Export as Markdown
           </MenuItem>
-          <MenuItem icon={<FileDown size={15} />} onSelect={() => printPage()}>
+          <MenuItem icon={<FileDown size={15} />} onSelect={() => void exportPdf(canvas, pageId).catch(errorToast)}>
             Export as PDF…
           </MenuItem>
           <MenuItem icon={<Printer size={15} />} hint={keyLabel(MOD, 'P')} onSelect={() => printPage()}>
