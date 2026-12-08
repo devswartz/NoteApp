@@ -34,6 +34,7 @@ const pageLinkKey = new PluginKey('pageLinkSuggestion');
 
 export const PageLink = Node.create<PageLinkOptions>({
   name: 'pageLink',
+  priority: 1000, // ahead of the list-indent keymaps: Tab picks from the open [[ menu instead of indenting
   group: 'inline',
   inline: true,
   atom: true,
@@ -100,10 +101,11 @@ export const PageLink = Node.create<PageLinkOptions>({
             const n = Math.max(1, s.items.length);
             if (event.key === 'ArrowDown') return useMenu.setState({ index: (s.index + 1) % n }), true;
             if (event.key === 'ArrowUp') return useMenu.setState({ index: (s.index - 1 + n) % n }), true;
+            if (event.key === 'Tab' && event.shiftKey) return true; // Shift+Tab: nothing while the menu is open
             if (event.key === 'Enter' || event.key === 'Tab') {
               const item = s.items[s.index];
               if (item && s.pick) s.pick(item);
-              return !!item;
+              return !!item || event.key === 'Tab';
             }
             if (event.key === 'Escape') return useMenu.setState({ open: false }), true;
             return false;
