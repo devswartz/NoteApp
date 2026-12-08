@@ -12,6 +12,7 @@ import https from 'node:https';
 import dns from 'node:dns';
 import net from 'node:net';
 import { db, newId, now } from '../db.ts';
+import { APP_NAME } from '../../shared/config.ts';
 
 export interface OAuthClient {
   id: string;
@@ -258,7 +259,7 @@ const httpsFetcher: MetadataFetcher = (url) =>
   new Promise((resolve, reject) => {
     const fail = (msg: string) => reject(new OAuthError('invalid_client', msg));
     if (net.isIP(new URL(url).hostname.replace(/^\[|\]$/g, ''))) return fail('The client metadata URL must use a host name');
-    const req = https.get(url, { lookup: safeLookup, timeout: FETCH_TIMEOUT_MS, headers: { accept: 'application/json', 'user-agent': 'Notivelo-OAuth' } }, (res) => {
+    const req = https.get(url, { lookup: safeLookup, timeout: FETCH_TIMEOUT_MS, headers: { accept: 'application/json', 'user-agent': `${APP_NAME}-OAuth` } }, (res) => {
       if (res.statusCode !== 200) {
         res.resume();
         return fail(`Fetching the client metadata document returned HTTP ${res.statusCode}`);

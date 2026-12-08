@@ -7,6 +7,7 @@ import { set, st, useStore } from './state.ts';
 import { errorToast, toast } from './toasts.ts';
 import type { Task, TaskPatch } from '../../shared/types.ts';
 import { TaskWrites } from './taskWrites.ts';
+import { uuidv7 } from '../../shared/uuid.ts';
 import type { TaskLineAnchor } from '../editor/taskRefIds.ts';
 import { subtaskIndex } from '../lib/taskViews.ts';
 import { detectUnified, inTaskFilter, loadAllTasks, loadUnifiedTree, setUnifiedTaskEcho, unifiedTaskDeleted, useUnified } from './unified.ts';
@@ -175,8 +176,9 @@ export function removeTaskLocal(id: string) {
   });
 }
 
+/** Task ids are minted here (offline too): UUIDv7, as the server makes them. */
 export function newTaskId(): string {
-  return crypto.randomUUID();
+  return uuidv7();
 }
 
 /**

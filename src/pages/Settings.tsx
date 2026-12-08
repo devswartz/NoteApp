@@ -31,6 +31,8 @@ import { DeleteAccountCard } from '../components/DeleteAccount.tsx';
 import { ConnectedApps } from '../components/ConnectedApps.tsx';
 import { LockedNotesSettings } from '../components/LockedNotes.tsx';
 import { GetTheApps } from '../components/GetTheApps.tsx';
+import { ThirdPartyNotices } from '../components/ThirdPartyNotices.tsx';
+import { t } from '../i18n/index.ts';
 
 
 interface SectionDef {
@@ -266,29 +268,34 @@ function AboutSection() {
   useEffect(() => {
     get<{ ok: boolean; version?: string }>('/health')
       .then((r) => setServer(r.version ?? 'dev'))
-      .catch(() => setServer('unreachable'));
+      .catch(() => setServer(t('about.serverUnreachable')));
   }, []);
   return (
-    <Card>
-      <div className="about-head">
-        <img className="auth-icon" src="/icon.svg" alt="" width={34} height={34} />
-        <div>
-          <div className="setting-title">{APP_NAME}</div>
-          <div className="muted small">{APP_DESCRIPTION}</div>
+    <>
+      <Card>
+        <div className="about-head">
+          <img className="auth-icon" src="/icon.svg" alt="" width={34} height={34} />
+          <div>
+            <div className="setting-title">{APP_NAME}</div>
+            <div className="muted small">{APP_DESCRIPTION}</div>
+          </div>
         </div>
-      </div>
-      <dl className="about-list">
-        <dt>App version</dt>
-        <dd>{import.meta.env.VITE_APP_VERSION || 'dev'}</dd>
-        <dt>Server version</dt>
-        <dd>{server ?? '…'}</dd>
-        <dt>Platform</dt>
-        <dd>{detectPlatform()}</dd>
-        <dt>Legal</dt>
-        <dd className="about-links">
-          <Link to="/privacy">Privacy</Link> · <Link to="/terms">Terms</Link> · <Link to="/support">Support</Link>
-        </dd>
-      </dl>
-    </Card>
+        <dl className="about-list">
+          <dt>{t('about.appVersion')}</dt>
+          <dd>{import.meta.env.VITE_APP_VERSION || 'dev'}</dd>
+          <dt>{t('about.serverVersion')}</dt>
+          <dd>{server ?? '…'}</dd>
+          <dt>{t('about.platform')}</dt>
+          <dd>{detectPlatform()}</dd>
+          <dt>{t('about.legal')}</dt>
+          <dd className="about-links">
+            <Link to="/privacy">{t('about.privacy')}</Link> · <Link to="/terms">{t('about.terms')}</Link> · <Link to="/support">{t('about.support')}</Link>
+          </dd>
+        </dl>
+      </Card>
+      <Card>
+        <ThirdPartyNotices />
+      </Card>
+    </>
   );
 }

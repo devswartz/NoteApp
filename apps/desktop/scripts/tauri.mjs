@@ -19,8 +19,10 @@ const here = dirname(fileURLToPath(import.meta.url));
 const desktop = join(here, '..');
 const root = join(desktop, '..', '..');
 
-export function appName(source = readFileSync(join(root, 'shared/config.ts'), 'utf8')) {
-  const m = source.match(/export const APP_NAME\s*=\s*['"]([^'"]+)['"]/);
+/** The product name: APP_NAME from the environment, else shared/config.ts's default (its last `|| 'Name'`). */
+export function appName(source = readFileSync(join(root, 'shared/config.ts'), 'utf8'), env = process.env) {
+  if (env.APP_NAME?.trim()) return env.APP_NAME.trim();
+  const m = source.match(/export const APP_NAME(?::\s*string)?\s*=\s*(?:[^;\n]*\|\|\s*)?['"]([^'"]+)['"]/);
   if (!m) throw new Error('APP_NAME not found in shared/config.ts');
   return m[1];
 }

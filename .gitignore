@@ -9,3 +9,6 @@ playwright-report
 
 # Rust (crates/)
 /target
+
+# Generated at build time (scripts/licences.mjs notices)
+public/third-party-notices.json

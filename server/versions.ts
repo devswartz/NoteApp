@@ -7,8 +7,7 @@
 //   - before a restore, so a restore can itself be undone.
 // Retention: every snapshot from the last 24 h, then one per hour for 7 days, then
 // one per day, up to MAX_PER_PAGE.
-import crypto from 'node:crypto';
-import { db } from './db.ts';
+import { db, newId } from './db.ts';
 
 export const MIN_GAP_MS = 10 * 60 * 1000;
 const SWEEP_MS = 5 * 60 * 1000;
@@ -43,7 +42,7 @@ export function snapshot(pageId: string, reason: Reason = 'auto', at = Date.now(
     if (last.page_updated_at >= page.updated_at) return null;
     if (at - Date.parse(last.created_at) < MIN_GAP_MS) return null;
   }
-  const id = crypto.randomUUID();
+  const id = newId();
   db.prepare(
     'INSERT INTO page_versions (id, page_id, ydoc, title, author_id, reason, page_updated_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
   ).run(id, pageId, page.ydoc, page.title, page.updated_by, reason, page.updated_at, new Date(at).toISOString());
