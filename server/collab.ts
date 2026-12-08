@@ -4,7 +4,7 @@
 import type { IncomingMessage } from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
 import * as Y from 'yjs';
-import { DEFAULT_FIELD, INK_KEY, convertPageDoc, dropInvalidInk, inkSearchText, isStrokeValue, isContentField, mainFragment, observePageContent, pageFragments, upgradePageDoc } from '../shared/pageDoc.ts';
+import { DEFAULT_FIELD, INK_KEY, adoptDefaultContent, convertPageDoc, hasStrayDefault, dropInvalidInk, inkSearchText, isStrokeValue, isContentField, mainFragment, observePageContent, pageFragments, upgradePageDoc } from '../shared/pageDoc.ts';
 import crypto from 'node:crypto';
 import * as syncProtocol from 'y-protocols/sync';
 import * as awarenessProtocol from 'y-protocols/awareness';
@@ -18,6 +18,7 @@ import { keepUnlocked, searchableText } from './locks.ts';
 import { canMoveTask, syncPageTasks } from './tasks.ts';
 import { publish } from './events.ts';
 import { log } from './log.ts';
+import { snapshot } from './versions.ts';
 
 // Notes under a task: subtask parents and checklist counts follow the page (server/taskNotes.ts).
 import { placePageTasks, setChecklistCounts } from './tasks.ts';
@@ -456,7 +457,7 @@ function getRoom(pageId: string, workspaceId: string): Room {
   let room = rooms.get(pageId);
   if (room) return room;
   const doc = new Y.Doc({ gc: true });
-  const row = db.prepare('SELECT ydoc FROM pages WHERE id = ?').get(pageId) as { ydoc: Buffer | null } | undefined;
+  const row = db.prepare('SELECT ydoc, kind FROM pages WHERE id = ?').get(pageId) as { ydoc: Buffer | null; kind: string } | undefined;
   if (row?.ydoc) Y.applyUpdate(doc, new Uint8Array(row.ydoc));
   syncMetrics.migrationsCleared += clearPositionMigrations(doc); // saved with the page's next save
   const stored = sanitizePageDoc(doc); // a bad doc stored before this check existed
@@ -465,6 +466,13 @@ function getRoom(pageId: string, workspaceId: string): Room {
     log.warn('removed invalid nodes from a stored page', { pageId, count: stored });
   }
   upgradePageDoc(doc); // page format steps (shared/pageDoc.ts); a no-op for every page today
+  // One-time cleanup: text left in a canvas page's legacy `default` fragment moves into a real box (saved below).
+  let adopted = false;
+  if (row?.kind === 'canvas' && hasStrayDefault(doc)) {
+    snapshot(pageId, 'manual'); // the page as stored, in Version history
+    adopted = !!adoptDefaultContent(doc, newBoxId);
+    log.info('moved default text into a box', { pageId });
+  }
   const awareness = new awarenessProtocol.Awareness(doc);
   awareness.setLocalState(null);
   const r: Room = {
@@ -567,6 +575,7 @@ function getRoom(pageId: string, workspaceId: string): Room {
   });
 
   rooms.set(pageId, r);
+  if (adopted) scheduleSave(r);
   return r;
 }
 
@@ -616,9 +625,13 @@ export function closeUserCollab(userId: string) {
  * (the AI connector records its own, attributed to the app; it flushes pending edits first).
  */
 export function editPageDoc(pageId: string, fn: (doc: Y.Doc) => void, opts: { notifySaved?: boolean } = {}) {
+  const canvas = isCanvasPage(pageId);
   const room = rooms.get(pageId);
   if (room) {
-    room.doc.transact(() => fn(room.doc));
+    room.doc.transact(() => {
+      fn(room.doc);
+      if (canvas) adoptDefaultContent(room.doc, newBoxId);
+    });
     if (room.saveTimer) clearTimeout(room.saveTimer);
     persist(room, opts.notifySaved ?? true);
     return;
@@ -629,6 +642,7 @@ export function editPageDoc(pageId: string, fn: (doc: Y.Doc) => void, opts: { no
     if (!row) return;
     if (row.ydoc) Y.applyUpdate(doc, new Uint8Array(row.ydoc));
     fn(doc);
+    if (canvas) adoptDefaultContent(doc, newBoxId); // a write never leaves text where native apps can't see it
     const { text } = extractPage(doc);
     db.transaction(() => {
       db.prepare('UPDATE pages SET ydoc = ?, text = ? WHERE id = ?').run(Buffer.from(Y.encodeStateAsUpdate(doc)), text, pageId);
@@ -640,6 +654,34 @@ export function editPageDoc(pageId: string, fn: (doc: Y.Doc) => void, opts: { no
   } finally {
     doc.destroy();
   }
+}
+
+/** Is this page a canvas (`kind = 'canvas'`, every page since 2026-11-11)? Others are classic document pages. */
+export function isCanvasPage(pageId: string): boolean {
+  return (db.prepare('SELECT kind FROM pages WHERE id = ?').pluck().get(pageId) as string | undefined) === 'canvas';
+}
+
+/**
+ * The one-time cleanup of a canvas page's legacy `default` text (shared/pageDoc.ts adoptDefaultContent),
+ * done now rather than when the page is next opened: the page as it was goes to Version history first.
+ * Idempotent and cheap when there is nothing to move. Returns whether anything moved.
+ */
+export function tidyDefaultText(pageId: string): boolean {
+  if (!isCanvasPage(pageId)) return false;
+  const state = pageDocState(pageId);
+  if (!state) return false;
+  const probe = new Y.Doc();
+  try {
+    Y.applyUpdate(probe, state);
+    if (!hasStrayDefault(probe)) return false;
+  } finally {
+    probe.destroy();
+  }
+  flushAll();
+  snapshot(pageId, 'manual');
+  editPageDoc(pageId, () => {}, { notifySaved: false }); // editPageDoc moves it
+  log.info('moved default text into a box', { pageId });
+  return true;
 }
 
 /**

@@ -23,7 +23,7 @@ import {
   taskVisibleNoLocked as taskVisible,
   type Access,
 } from '../access.ts';
-import { editPageDoc, flushAll, pageDocState, newBoxId } from '../collab.ts';
+import { editPageDoc, flushAll, isCanvasPage, pageDocState, newBoxId, tidyDefaultText } from '../collab.ts';
 import { snapshot } from '../versions.ts';
 import { publish } from '../events.ts';
 import { createTask, getTask, updateTask } from '../tasks.ts';
@@ -36,7 +36,7 @@ import { pageActivityCtx, recordActivity, taskActivityCtx } from '../routes/acti
 import { sanitizeYDoc } from '../sanitizeDoc.ts';
 import { clip } from '../http.ts';
 import { log } from '../log.ts';
-import { BOXES_KEY, FIRST_BOX, FIRST_BOX_ID, boxField, boxGeoms, fragmentIsEmpty, newBoxMap, readingOrder, type BoxGeom } from '../../shared/pageDoc.ts';
+import { BOXES_KEY, DEFAULT_FIELD, FIRST_BOX, FIRST_BOX_ID, boxField, boxGeoms, fragmentIsEmpty, newBoxMap, readingOrder, type BoxGeom } from '../../shared/pageDoc.ts';
 import type { Priority, Task, TaskPatch } from '../../shared/types.ts';
 import type { PMNode as PMNodeJson, Todo } from '../onenoteHtml.ts';
 import { appendBlocks, capText, estimateBoxHeight, fillTasks, pageBoxes, prepareContent, READ_DEFAULT_CHARS, type Format } from './content.ts';
@@ -275,6 +275,35 @@ function newBoxPlacement(doc: Y.Doc): { id: string; geom: Omit<BoxGeom, 'id'> } 
   };
 }
 
+/** Where a write goes: a box (`geom` set when it has to be added to `boxes`), or a classic page's `default` fragment. */
+type Target = { id: string; field: string; geom: Omit<BoxGeom, 'id'> | null };
+
+const NO_BOX = 'This page has no box with that id (read_page lists them)';
+
+/**
+ * The box a write on `cur` goes into. `boxId` names a box; on a canvas page "default" (the id older
+ * read_page output gave legacy text) means the first box in reading order, or a new one when the page has
+ * none. Classic (non-canvas) pages keep their `default` fragment. No `boxId`: `none` decides (a new box,
+ * or the main one). Canvas pages must have been tidied first (tidyDefaultText), so `default` is empty.
+ */
+function resolveTarget(cur: Y.Doc, canvas: boolean, boxId: string | undefined, none: 'new' | 'main'): Target {
+  const boxes = readingOrder(boxGeoms(cur));
+  if (boxId && boxId !== DEFAULT_FIELD) {
+    if (!boxes.some((b) => b.id === boxId)) throw new HttpError(404, NO_BOX);
+    return { id: boxId, field: boxField(boxId), geom: null };
+  }
+  if (!canvas && (boxId === DEFAULT_FIELD || !boxes.length)) return { id: DEFAULT_FIELD, field: DEFAULT_FIELD, geom: null };
+  if ((boxId === DEFAULT_FIELD || none === 'main') && boxes.length) return { id: boxes[0].id, field: boxField(boxes[0].id), geom: null };
+  const placed = newBoxPlacement(cur);
+  return { id: placed.id, field: boxField(placed.id), geom: placed.geom };
+}
+
+/** Before a write: move any legacy `default` text of a canvas page into a box, then read the page. */
+function docForWrite(pageId: string): { cur: Y.Doc; canvas: boolean } {
+  tidyDefaultText(pageId);
+  return { cur: currentDoc(pageId), canvas: isCanvasPage(pageId) };
+}
+
 // ───────── Task output ─────────
 
 interface TaskOut {
@@ -446,6 +475,7 @@ export function readPage(ctx: McpCtx, pageId: string, maxChars = READ_DEFAULT_CH
   const meta = db
     .prepare('SELECT p.title, p.updated_at AS updatedAt, p.section_id AS sectionId, n.name AS notebookName FROM pages p JOIN sections s ON s.id = p.section_id JOIN notebooks n ON n.id = s.notebook_id WHERE p.id = ?')
     .get(pageId) as { title: string; updatedAt: string; sectionId: string; notebookName: string };
+  tidyDefaultText(pageId); // so the ids read here are real boxes every app shows
   const state = pageDocState(pageId);
   const doc = new Y.Doc();
   try {
@@ -572,25 +602,22 @@ export function appendBox(ctx: McpCtx, pageId: string, content: string, format: 
   const a = editablePage(pageId, ctx.userId);
   const prepared = prepareContent(content, format);
   if (!prepared.blocks.length) throw new HttpError(400, 'There is nothing to add');
-  const cur = currentDoc(pageId);
-  let target: { id: string; geom: Omit<BoxGeom, 'id'> | null };
+  const { cur, canvas } = docForWrite(pageId);
+  let target: Target;
   try {
-    if (boxId) {
-      if (!boxGeoms(cur).some((b) => b.id === boxId)) throw new HttpError(404, 'This page has no box with that id (read_page lists them)');
-      target = { id: boxId, geom: null };
-    } else target = newBoxPlacement(cur);
+    target = resolveTarget(cur, canvas, boxId, canvas ? 'new' : 'main');
   } finally {
     cur.destroy();
   }
   beforeEdit(pageId);
   const blocks = fillTasks(prepared.blocks, createTodos(ctx, a.workspaceId, pageId, prepared.todos));
   editPageDoc(pageId, (doc) => {
-    appendBlocks(doc.getXmlFragment(boxField(target.id)), blocks);
+    appendBlocks(doc.getXmlFragment(target.field), blocks);
     if (target.geom) doc.getMap(BOXES_KEY).set(target.id, newBoxMap(target.geom));
-    sanitizeYDoc(doc, {}, boxField(target.id));
+    sanitizeYDoc(doc, {}, target.field);
   }, QUIET);
   afterEdit(ctx, pageId, a, `edited ${q(pageTitle(pageId))}`);
-  return { page_id: pageId, box_id: target.id, new_box: !boxId };
+  return { page_id: pageId, box_id: target.id, new_box: !!target.geom };
 }
 
 const normTitle = (s: string) => s.replace(/\s*\(due \d{4}-\d{2}-\d{2}\)\s*$/, '').replace(/\s+/g, ' ').trim().toLowerCase();
@@ -599,11 +626,12 @@ export function replaceBoxContent(ctx: McpCtx, pageId: string, boxId: string, co
   const a = editablePage(pageId, ctx.userId);
   const prepared = prepareContent(content, format);
   if (!prepared.blocks.length) throw new HttpError(400, 'The new content is empty. Boxes cannot be deleted or emptied through an AI app.');
-  const cur = currentDoc(pageId);
+  const { cur, canvas } = docForWrite(pageId);
   let oldTasks: string[];
+  let target: Target;
   try {
-    if (!boxGeoms(cur).some((b) => b.id === boxId)) throw new HttpError(404, 'This page has no box with that id (read_page lists them)');
-    oldTasks = taskRefsIn(cur.getXmlFragment(boxField(boxId)));
+    target = resolveTarget(cur, canvas, boxId, 'main');
+    oldTasks = taskRefsIn(cur.getXmlFragment(target.field));
   } finally {
     cur.destroy();
   }
@@ -628,16 +656,17 @@ export function replaceBoxContent(ctx: McpCtx, pageId: string, boxId: string, co
   const blocks = fillTasks(prepared.blocks, createTodos(ctx, a.workspaceId, pageId, prepared.todos, reuse));
   let keptIds: string[] = kept;
   editPageDoc(pageId, (doc) => {
-    const frag = doc.getXmlFragment(boxField(boxId));
+    const frag = doc.getXmlFragment(target.field);
     const notes = keepTaskNotes(frag, blocks);
     keptIds = notes.kept;
     if (frag.length) frag.delete(0, frag.length);
     appendBlocks(frag, blocks);
     notes.apply(frag);
-    sanitizeYDoc(doc, {}, boxField(boxId));
+    if (target.geom) doc.getMap(BOXES_KEY).set(target.id, newBoxMap(target.geom));
+    sanitizeYDoc(doc, {}, target.field);
   }, QUIET);
   afterEdit(ctx, pageId, a, `edited ${q(pageTitle(pageId))}`);
-  return { page_id: pageId, box_id: boxId, kept_task_ids: keptIds };
+  return { page_id: pageId, box_id: target.id, kept_task_ids: keptIds };
 }
 
 export interface NewTask {
@@ -668,15 +697,11 @@ export function createTaskTool(ctx: McpCtx, n: NewTask) {
   } else workspaceId = n.workspaceId ?? defaultWorkspace(ctx.userId); // no workspace named: the user's default one
   if (n.workspaceId && n.workspaceId !== workspaceId) throw new HttpError(400, 'That page or parent task is not in that workspace');
   // Which box of the page the task goes into: the one asked for, else the page's main box (made if the page is blank).
-  let target: { id: string; geom: Omit<BoxGeom, 'id'> | null } | null = null;
+  let target: Target | null = null;
   if (page && n.pageId) {
-    const cur = currentDoc(n.pageId);
+    const { cur, canvas } = docForWrite(n.pageId);
     try {
-      const boxes = readingOrder(boxGeoms(cur));
-      if (n.boxId) {
-        if (!boxes.some((b) => b.id === n.boxId)) throw new HttpError(404, 'This page has no box with that id (read_page lists them)');
-        target = { id: n.boxId, geom: null };
-      } else target = boxes.length ? { id: boxes[0].id, geom: null } : newBoxPlacement(cur);
+      target = resolveTarget(cur, canvas, n.boxId, 'main');
     } finally {
       cur.destroy();
     }
@@ -695,7 +720,7 @@ export function createTaskTool(ctx: McpCtx, n: NewTask) {
   if (page && n.pageId && target) {
     const t = target;
     editPageDoc(n.pageId, (doc) => {
-      doc.getXmlFragment(boxField(t.id)).push([taskRefEl(task.id)]);
+      doc.getXmlFragment(t.field).push([taskRefEl(task.id)]);
       if (t.geom) doc.getMap(BOXES_KEY).set(t.id, newBoxMap(t.geom));
     }, QUIET);
     afterEdit(ctx, n.pageId, page, `edited ${q(pageTitle(n.pageId))}`);
