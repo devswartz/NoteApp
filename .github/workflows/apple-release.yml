@@ -54,11 +54,6 @@ on:
         description: 'Store release: What''s New combines the CHANGELOG sections after this version (the last App Store submission)'
         type: string
         default: ''
-  # TEMPORARY, for the pre-merge test of this workflow (a new workflow can't be dispatched before it is on main). Only a
-  # pushed commit whose message contains [apple-release-test] runs, as version 1.5.99, TestFlight internal only, no submit.
-  # Removed before the pull request is merged.
-  push:
-    branches: ['casa/bce50084-release-pipeline']
 
 permissions:
   contents: read
@@ -80,7 +75,6 @@ env:
 jobs:
   build:
     name: Native iOS + Mac (${{ startsWith(github.ref, 'refs/tags/v') && github.ref_name || inputs.version || 'test' }})
-    if: github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[apple-release-test]')
     runs-on: xcode-27
     timeout-minutes: 90
     outputs:
@@ -91,8 +85,8 @@ jobs:
       mac: ${{ steps.mac.outputs.uploaded }}
     env:
       HAS_ASC: ${{ secrets.ASC_KEY_P8 != '' && secrets.ASC_KEY_ID != '' && secrets.ASC_ISSUER_ID != '' && secrets.APPLE_TEAM_ID != '' }}
-      UPLOAD: ${{ github.event_name == 'push' || inputs.upload }}
-      INTERNAL_ONLY: ${{ github.event_name == 'push' || inputs.internal_only }}
+      UPLOAD: ${{ inputs.upload }}
+      INTERNAL_ONLY: ${{ inputs.internal_only }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -111,10 +105,7 @@ jobs:
         run: |
           if [ -z "$INPUT_REF" ] && [ -f run-commit/apps/apple/project.yml ]; then ref="$GITHUB_SHA"
           else ref="${INPUT_REF:-${VAR_REF:-rewrite/native}}"; fi
-          # TEMPORARY pre-merge test: the App Store pre-flight branch (removed with the push trigger).
-          if [ "$GITHUB_EVENT_NAME" = push ]; then ref=rewrite/apple-store-preflight; fi
-          if [ "$GITHUB_EVENT_NAME" = push ]; then ver=1.5.99
-          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then ver="${GITHUB_REF_NAME#v}"
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then ver="${GITHUB_REF_NAME#v}"
           else ver="$INPUT_VERSION"; fi
           if ! [[ "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then echo "::error::version '$ver' is not X.Y.Z (tag runs use the tag; manual runs need -f version=)"; exit 1; fi
           case "$ver" in 1.99.*) echo "::error::1.99.x is the prototype train of apple-native.yml; use the release version"; exit 1 ;; esac
@@ -233,6 +224,22 @@ jobs:
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
         run: node scripts/ios-revoke-ci-certs.mjs snapshot "$RUNNER_TEMP/certs-before.json"
+
+      # The imported certificate only stops Xcode from creating one if Apple still knows it: a certificate revoked in the
+      # account still looks valid in the runner's keychain. So check the allow-listed id (vars.APPLE_DEV_CERTIFICATE_SERIAL,
+      # "<id> <serial>") against the snapshot, and stop BEFORE the archive if it is gone: a release never mints certificates.
+      - name: The reusable development certificate is still in the account
+        if: env.HAS_ASC == 'true'
+        env:
+          APPLE_DEV_CERTIFICATE_SERIAL: ${{ vars.APPLE_DEV_CERTIFICATE_SERIAL }}
+        run: |
+          id="${APPLE_DEV_CERTIFICATE_SERIAL%% *}"
+          [ -n "$id" ] || { echo "::error::vars.APPLE_DEV_CERTIFICATE_SERIAL is not set (docs/audit/certificate-creation.md)"; exit 1; }
+          if ! node -e 'const b=require(process.argv[1]); process.exit(b.ids.includes(process.argv[2]) ? 0 : 1)' "$RUNNER_TEMP/certs-before.json" "$id"; then
+            echo "::error::The reusable development certificate $id is no longer in the Apple account (revoked or expired), so Xcode would create a new one. Not archiving. Make a replacement with apple-dev-cert.yml (docs/audit/certificate-creation.md)."
+            exit 1
+          fi
+          echo "Development certificate $id is in the account."
 
       - name: Export options
         if: env.HAS_ASC == 'true'

@@ -86,3 +86,34 @@ For that first submission there is no earlier store tag, so What's New would be 
 `## vX.Y.Z` section in `docs/store/whats-new.md` in the release PR instead ("All-new native app …"): a section there always wins.
 
 Pre-merge test: see the pull request ("Test runs").
+
+## Pre-merge test (2026-12-08)
+
+`apple-release.yml` was run from the pull request branch (temporary push trigger, since removed) as version **1.5.99**, TestFlight
+**internal only** (such a build can never be attached to an App Store version), native source `rewrite/apple-store-preflight`
+(`ac26c328`), compiled with `APP_STORE`:
+
+- Run 48069213143: success. Build number from App Store Connect: 185 builds, highest `175` → **`175.0.1`**. iOS
+  `com.devswartz.notivelo 1.5.99 (175.0.1)` and macOS `com.devswartz.notivelo 1.5.99 (175.0.1)` exported with Apple Distribution
+  (cloud signing), uploaded, iOS processed to VALID. So versioning, bundle ids, distribution signing and the `APP_STORE` build work.
+- Run 48065929704 (before it) failed on a line continuation in the workflow, fixed.
+
+**Certificate finding.** The reusable development certificate **N7HU9J9R49** is no longer in the Apple account (the revoke step:
+"The allow-listed certificate … is not in the account"), although the repository variable still names it. The imported copy
+still looked valid in the runner's keychain, so Xcode created a new development certificate for the archive (`Apple
+Development: Created via API`, serial `1BCA7BFE40092198681FBEA0C115C43B`), and the proof-based revoke step left it alone (fail
+closed). Nothing was revoked by hand. apple-native.yml `[testflight]` runs will do the same on every run until it is replaced.
+`apple-release.yml` now checks before the archive that the allow-listed certificate is still in the account and **stops**
+otherwise, so a release never mints a certificate.
+
+### What Devon must do before the next release with Apple
+
+1. Find out what revoked N7HU9J9R49 (on 2026-12-05 it was Casa's `cert-cleanup.mjs`; see `docs/audit/certificate-creation.md`).
+2. Make the one replacement development certificate with `apple-dev-cert.yml` exactly as in `docs/audit/certificate-creation.md`
+   ("One-time setup" and "Replacement certificate"): remove the stale `APPLE_DEV_CERTIFICATE`, `APPLE_DEV_CERTIFICATE_PASSWORD`
+   secrets and the `APPLE_DEV_CERTIFICATE_SERIAL` variable first (the workflow's guard refuses otherwise), run it, set the two
+   secrets and the variable from the decrypted bundle.
+3. Optionally revoke the leftover `1BCA7BFE…` certificate from the test run in the developer portal (it is this repository's;
+   nothing else uses it).
+
+Until then, releases skip nothing silently: the Apple row of the release results shows the failure, and the other targets ship.
