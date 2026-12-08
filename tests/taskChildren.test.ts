@@ -11,6 +11,8 @@ import {
   exitEmptyLastChild,
   firstLineOfTask,
   indentIntoTask,
+  indentTask,
+  outdentTask,
   liftOutOfTask,
   plainGoneTasks,
   shiftTabBlock,
@@ -250,4 +252,45 @@ test('typing in a task’s notes does not count as removing the task (undo of a 
   assert.deepEqual([...taskRefsDeletedBy(tr)], []);
   const whole = EditorState.create({ doc: d }).tr.delete(0, d.child(0).nodeSize);
   assert.deepEqual([...taskRefsDeletedBy(whole)], ['t1']);
+});
+
+/** Where the task with this id starts. */
+function taskPos(d: PMNode, id: string) {
+  let pos = -1;
+  d.descendants((n, q) => {
+    if (pos < 0 && n.type.name === 'taskRef' && n.attrs.taskId === id) pos = q;
+  });
+  assert.ok(pos >= 0, `task ${id}`);
+  return pos;
+}
+const move = (state: EditorState, fn: typeof indentTask, id: string) => apply(state, (st, dispatch) => fn(st, taskPos(st.doc, id), dispatch));
+
+test('Tab in a task title: a subtask of the task above, under the last bullet of a list above; nothing to go under, nothing happens', () => {
+  const s = at(doc(task('t1'), task('t2'), ul(li('a'), li('b')), task('t3')), 'a');
+  const r1 = move(s, indentTask, 't2');
+  assert.ok(r1.ok);
+  assert.equal(shape(r1.next.doc), 'T:t1{T:t2},[a,b],T:t3');
+  const r2 = move(r1.next, indentTask, 't3');
+  assert.equal(shape(r2.next.doc), 'T:t1{T:t2},[a,b{T:t3}]');
+  assert.equal(move(r2.next, indentTask, 't1').ok, false); // the first line
+  assert.equal(move(r2.next, indentTask, 't3').ok, false); // right under its bullet's text already
+  // A task nested under a bullet with a task above it in the same item: its subtask.
+  const r3 = move(at(doc(ul(li('a', task('t1'), task('t2')))), 'a'), indentTask, 't2');
+  assert.equal(shape(r3.next.doc), '[a{T:t1{T:t2}}]');
+});
+
+test('Shift+Tab / Backspace at the start of a nested task: one level out; out of a bullet the list splits around it; at the top level nothing', () => {
+  const r1 = move(at(doc(task('t1', task('t2', p('n')))), 'n'), outdentTask, 't2');
+  assert.equal(shape(r1.next.doc), 'T:t1,T:t2{n}');
+  assert.equal(move(r1.next, outdentTask, 't1').ok, false);
+  const d = doc(ul(li('a'), li('b', task('t1'), p('under')), li('c')));
+  const r2 = move(at(d, 'a'), outdentTask, 't1');
+  assert.ok(r2.ok);
+  assert.equal(shape(r2.next.doc), '[a,b],T:t1{under},[c]');
+  assert.equal(move(r2.next, outdentTask, 't1').ok, false);
+  // Back in: under the last bullet of the list above.
+  assert.equal(shape(move(r2.next, indentTask, 't1').next.doc), '[a,b{T:t1{under}}],[c]');
+  // Nested lists: out of the inner bullet, still under the outer one.
+  const r3 = move(at(doc(ul(li('a', ul(li('b', task('t1')))))), 'a'), outdentTask, 't1');
+  assert.equal(shape(r3.next.doc), '[a{[b],T:t1}]');
 });
