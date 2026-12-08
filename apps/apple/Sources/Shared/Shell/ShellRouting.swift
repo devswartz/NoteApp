@@ -8,6 +8,14 @@ struct ShellRouting: ViewModifier {
 
     func body(content: Content) -> some View {
         content
+            // Page-link pills in the canvases: Open goes to the page here; Copy link takes its web address.
+            .onAppear {
+                PageLinkActions.open = { [weak shell] id in shell?.open(page: id) }
+                PageLinkActions.address = { [weak shell, weak session] id in
+                    guard let shell, let session else { return nil }
+                    return shell.pageLink(id, session)
+                }
+            }
             // A link into the app (notivelo://…, or the web address of a page): to its workspace, then the page or list.
             .onChange(of: session.pendingLink, initial: true) { _, link in
                 guard let link, session.phase == .signedIn else { return }
