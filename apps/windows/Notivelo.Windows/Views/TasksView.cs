@@ -44,6 +44,11 @@ internal sealed partial class TasksView : ThemedControl
         var sub = Ui.Text(_source.TasksSubtitle(View), 14, B("TextMuted"), lineHeight: 21);
         sub.Margin = new Thickness(0, 4, 0, 20);
         root.Children.Add(sub);
+        if (WorkspaceChips.Row(_source.Workspaces, _source.TaskWorkspaceFilter, ids => _source.SetTaskWorkspaceFilter(ids), B, "tasks-ws") is { } chips)
+        {
+            chips.Margin = new Thickness(0, -6, 0, 18);
+            root.Children.Add(chips);
+        }
         if (View == TaskViewKind.Today) root.Children.Add(StatsCard());
 
         _bulkHost = new Border { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(16, 0, 16, 18), Visibility = Visibility.Collapsed };
@@ -219,6 +224,7 @@ internal sealed partial class TasksView : ThemedControl
             var pb = TaskParts.PriorityBrush(B, t.Priority);
             meta.Children.Add(new Icon("flag", 13, pb) { Fill = pb, VerticalAlignment = VerticalAlignment.Center });
         }
+        if (t.WorkspaceName is not null) meta.Children.Add(WorkspaceChips.Label(t.WorkspaceName, B));
         if (t.PageTitle is not null) meta.Children.Add(TaskParts.IconText("file-text", 13, t.PageTitle, 12, B("TextMuted"), B("TextMuted")));
         if (t.Team is not null) meta.Children.Add(TaskParts.IconText("users-round", 13, t.Team, 12, Ui.Hex("#0ea5e9"), B("TextMuted")));
         body.Children.Add(meta);

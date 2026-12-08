@@ -32,15 +32,18 @@ internal static class PeopleDialogs
 
     // ---------------------------------------------------------------- Members
 
-    public static void Members(ShellHost h)
+    public static void Members(ShellHost h) => MembersPanel(h, false);
+
+    /// <summary>The members panel: a dialog, or (<paramref name="embedded"/>) the People tab of Settings › Workspaces › a workspace (no header, no Done; the focused workspace).</summary>
+    public static StackPanel MembersPanel(ShellHost h, bool embedded)
     {
         var o = h.Overlay; var src = h.Source;
         var myRole = src.WorkspaceRole ?? "member";
         var canManage = PeopleRules.CanManage(myRole);
-        var wsName = src.Workspace.Name;
+        var wsName = src.Workspaces.FirstOrDefault(w => w.Id == src.FocusedWorkspaceId)?.Name ?? src.Workspace.Name;
         var panel = Named("members-dialog", "Members");
         OverlayHost.Layer? layer = null;
-        panel.Children.Add(Header(o, "Members", $"People in “{wsName}”." + (canManage ? " Invite someone by email, or change what a member can do." : ""), () => layer?.Close(), "members-x"));
+        if (!embedded) panel.Children.Add(Header(o, "Members", $"People in “{wsName}”." + (canManage ? " Invite someone by email, or change what a member can do." : ""), () => layer?.Close(), "members-x"));
 
         PeopleInfo? data = null; var busy = false; string? inviteUrl = null; var inviteRole = "member"; var confirmLeave = false;
         var inviteRow = new Grid { ColumnSpacing = 8, Visibility = canManage ? Visibility.Visible : Visibility.Collapsed };
@@ -58,14 +61,14 @@ internal static class PeopleDialogs
 
         var linkBox = new StackPanel(); var error = Note(o, "", true, "members-error"); error.Visibility = Visibility.Collapsed; var list = new StackPanel();
         panel.Children.Add(linkBox); panel.Children.Add(error);
-        panel.Children.Add(new ScrollViewer { MaxHeight = 320, Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        panel.Children.Add(embedded ? list : new ScrollViewer { MaxHeight = 320, Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
         var foot = new Grid(); foot.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         foot.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         var footL = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 }; var footR = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         foot.Children.Add(footL); Grid.SetColumn(footR, 1); foot.Children.Add(footR);
         foot.Margin = new Thickness(0, 6, 0, 0);
         panel.Children.Add(foot);
-        layer = Open(o, 520, panel, 80);
+        if (!embedded) layer = Open(o, 520, panel, 80);
 
         void Fail(string e) { busy = false; error.Text = e; error.Visibility = Visibility.Visible; DrawAll(); }
         void ClearError() => error.Visibility = Visibility.Collapsed;
@@ -168,8 +171,8 @@ internal static class PeopleDialogs
             else
             {
                 var leave = Dialogs.Btn(o, "Leave workspace", false, id: "members-leave"); leave.Click += (_, _) => { confirmLeave = true; ClearError(); DrawFoot(); };
-                var done = Dialogs.Btn(o, "Done", true, id: "members-done"); done.Click += (_, _) => layer.Close();
-                footL.Children.Add(leave); footR.Children.Add(done);
+                footL.Children.Add(leave);
+                if (!embedded) { var done = Dialogs.Btn(o, "Done", true, id: "members-done"); done.Click += (_, _) => layer?.Close(); footR.Children.Add(done); }
             }
         }
         void DrawAll() { DrawInvite(); DrawLink(); DrawList(); DrawFoot(); }
@@ -230,8 +233,9 @@ internal static class PeopleDialogs
             busy = true; ClearError(); DrawFoot();
             var r = await src.LeaveWorkspace();
             if (!r.Ok) { confirmLeave = false; Fail(r.Error!); return; }
-            layer.Close();
+            layer?.Close();
             h.Toast("You left the workspace");
+            if (embedded) h.OpenSettingsAt("workspaces");
         }
 
         roleBtn.Click += (_, _) => PopupMenu.Show(o, PeopleRules.RolesFor(myRole).Select(r =>
@@ -239,9 +243,10 @@ internal static class PeopleDialogs
         email.TextChanged += (_, _) => DrawInvite();
         email.KeyDown += (_, e) => { if (e.Key == VirtualKey.Enter) { e.Handled = true; _ = Invite(); } };
         invite.Click += (_, _) => _ = Invite();
-        email.Loaded += (_, _) => { if (canManage) email.Focus(FocusState.Programmatic); };
+        email.Loaded += (_, _) => { if (canManage && !embedded) email.Focus(FocusState.Programmatic); };
         DrawAll();
         _ = Reload();
+        return panel;
     }
 
     // ---------------------------------------------------------------- Join with an invite link

@@ -51,7 +51,7 @@ internal sealed partial class SettingsView
         var p = Page("Workspace", "The name everyone in it sees, and what you can do here.");
         var role = _source.WorkspaceRole ?? "member";
         var admin = IsAdmin;
-        var ws = _source.Workspace;
+        var ws = FocusedWs();
         var card = new StackPanel { Spacing = 12 };
         card.Children.Add(Ui.Text("Workspace name", 13, B("Text"), 600));
         var row = new Grid { ColumnSpacing = 10 };
@@ -103,14 +103,14 @@ internal sealed partial class SettingsView
 
         p.Children.Add(WorkspaceDataCard());
 
-        if (Notivelo.Windows.Text.OneNoteLinkRules.Offered(role) && _source.CurrentWorkspaceId is not null)
+        if (Notivelo.Windows.Text.OneNoteLinkRules.Offered(role) && _source.FocusedWorkspaceId is not null)
         {
             var imp = new StackPanel { Spacing = 10 };
             imp.Children.Add(Ui.Text("Import from OneNote", 14, B("Text"), 600));
             imp.Children.Add(Sentence("Sign in with Microsoft, pick notebooks, and they are imported into this workspace as private notebooks with their sections, pages, images, attachments and to-dos (as tasks). The import runs in the web app: sign in there if asked."));
             var open = Act("Open in your browser", "ws-onenote-open");
             open.HorizontalAlignment = HorizontalAlignment.Left;
-            var url = Notivelo.Windows.Text.OneNoteLinkRules.Url(_server, _source.CurrentWorkspaceId ?? "");
+            var url = Notivelo.Windows.Text.OneNoteLinkRules.Url(_server, _source.FocusedWorkspaceId ?? "");
             open.Click += async (_, _) => { try { await global::Windows.System.Launcher.LaunchUriAsync(new Uri(url)); } catch (Exception) { } };
             imp.Children.Add(open);
             p.Children.Add(Card(imp).With(c => c.Margin = new Thickness(0, 16, 0, 0)));

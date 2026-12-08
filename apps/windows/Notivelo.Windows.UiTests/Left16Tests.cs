@@ -111,8 +111,7 @@ public class Left16Tests
     [Fact]
     public void Workspace_settings_offers_export_and_import() => AppHost.Run(nameof(Workspace_settings_offers_export_and_import), h =>
     {
-        Press(h, "rail-workspace");
-        Press(h, "menu-workspace-settings");
+        UnifiedNav.WorkspaceTab(h, "general");
         Find(h, "ws-import");
         Find(h, "ws-export");
     });

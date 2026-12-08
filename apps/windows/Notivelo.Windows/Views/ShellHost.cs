@@ -87,18 +87,23 @@ internal sealed partial class TreeActions
 
     public void NotebookMenu(FrameworkElement anchor, Notebook nb)
     {
-        var items = new List<MenuEntry>
+        // unified workspaces: Share, Rename, colour and Delete need Manage on the notebook; View hides the editing entries
+        var manage = nb.Role == GrantLevel.Manage;
+        var items = new List<MenuEntry>();
+        if (nb.Role != GrantLevel.View) items.Add(new("New section", "folder-plus", () => NewSection(nb.Id, null)));
+        if (manage)
         {
-            new("New section", "folder-plus", () => NewSection(nb.Id, null)),
-            new("Rename", "pencil", () => RenameDialog(TreeKind.Notebook, nb.Id, nb.Name)),
-            new("Share with people…", "user-plus", () => NotebookShareDialog.Show(_h, nb.Id, nb.Name), Id: "menu-notebook-share"),
-            new(nb.IsPrivate ? "Share with workspace" : "Make private", "lock", () => SetPrivate(nb.Id, !nb.IsPrivate), Id: "menu-notebook-visibility"),
-        };
+            items.Add(new("Rename", "pencil", () => RenameDialog(TreeKind.Notebook, nb.Id, nb.Name)));
+            items.Add(new("Share…", "user-plus", () => NotebookShareDialog.Show(_h, nb.Id, nb.Name), Id: "menu-notebook-share"));
+        }
         items.Add(new("Print…", "printer", () => PrintNotebook(nb), Id: "menu-notebook-print"));
         AddMoveSteps(items, TreeKind.Notebook, nb.Id);
-        items.Add(MenuEntry.Colours(nb.ColorHex, c => Recolour(TreeKind.Notebook, nb.Id, c)));
-        items.Add(MenuEntry.Sep());
-        items.Add(new("Delete notebook", "trash", () => DeleteDialog(TreeKind.Notebook, nb.Id, nb.Name), Danger: true));
+        if (manage)
+        {
+            items.Add(MenuEntry.Colours(nb.ColorHex, c => Recolour(TreeKind.Notebook, nb.Id, c)));
+            items.Add(MenuEntry.Sep());
+            items.Add(new("Delete notebook", "trash", () => DeleteDialog(TreeKind.Notebook, nb.Id, nb.Name), Danger: true));
+        }
         PopupMenu.Show(O, items, anchor, endAlign: false, id: "menu-notebook");
     }
 
@@ -292,7 +297,17 @@ internal sealed partial class TreeActions
 
     // ---- actions ----
 
-    public void NewNotebook() => NewNotebookDialog.Show(_h);
+    /// <summary>"New notebook" under a workspace's header (the workspace is the one clicked; null: the one in hand).</summary>
+    public void NewNotebook(string? workspaceId = null) => NewNotebookDialog.Show(_h, workspaceId);
+
+    /// <summary>An owner/admin clicked a notebook they can't open (docs/design/screens/notebook-access-admin.png): it exists, who owns it, never what is in it.</summary>
+    public void OtherNotebookInfo(OtherNotebookInfo nb)
+    {
+        var wsName = _h.Source.Workspaces.FirstOrDefault(w => w.Id == nb.WorkspaceId)?.Name ?? "this workspace";
+        var owner = nb.OwnerName ?? "its owner";
+        Dialogs.Confirm(O, nb.Name, $"Notebook in {wsName} · not shared with you.\n\nOwner: {owner}\n\nAs an owner or admin of {wsName} you see that this notebook exists, not what is in it. Ask {owner} to share it with you.",
+            "OK", false, () => Task.FromResult<string?>(null));
+    }
 
     public void NewSection(string notebookId, string? parentId) =>
         Dialogs.Prompt(O, parentId is null ? "New section" : "New subsection", "Name", "", "Create", name => Run(S.CreateSection(notebookId, parentId, name)));

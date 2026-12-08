@@ -452,6 +452,48 @@ public interface INotesSource
     /// <summary>One read of the server's numbers (admins only); a sentence on failure.</summary>
     Task<PageToolResult<Notivelo.Native.AdminStats>> LoadServerStats() => Task.FromResult(PageToolResult<Notivelo.Native.AdminStats>.Fail("Not available."));
 
+    // ---- unified workspaces (phase 5): no switching. CurrentWorkspaceId is now the workspace of what is in hand (the open notebook), never picked by the user. ----
+    /// <summary>The notebook dropdown: one group per workspace (in workspace order) with its notebooks.</summary>
+    IReadOnlyList<WorkspaceGroup> NotebookGroups => Workspaces.Select(w => new WorkspaceGroup(w.Id, w.Name, w.Role, w.Id == DefaultWorkspaceId,
+        w.Id == CurrentWorkspaceId ? Notebooks : Array.Empty<Notebook>(), Array.Empty<OtherNotebookInfo>())).ToList();
+    /// <summary>Show a notebook of any workspace (the workspace in hand follows it).</summary>
+    void OpenNotebook(string workspaceId, string notebookId) { if (workspaceId != CurrentWorkspaceId) SelectWorkspace(workspaceId); SelectNotebook(notebookId); }
+    /// <summary>The workspace a page belongs to (null: not in any loaded tree).</summary>
+    string? WorkspaceOfPage(string pageId) => CurrentWorkspaceId;
+    /// <summary>Make the page's workspace the one in hand (opening a page from search, a task or a link).</summary>
+    void FollowPage(string pageId) { if (WorkspaceOfPage(pageId) is { } ws && ws != CurrentWorkspaceId) SelectWorkspace(ws); }
+    /// <summary>Where new standalone tasks land when no single workspace chip is on (Settings › Workspaces "Default").</summary>
+    string? DefaultWorkspaceId => Workspaces.FirstOrDefault()?.Id;
+    Task<string?> SetDefaultWorkspace(string workspaceId) => Task.FromResult<string?>("Not available.");
+    /// <summary>The account-wide calls are used (the server has "unified").</summary>
+    bool UnifiedServer => false;
+    /// <summary>Settings › Workspaces › one workspace: the workspace its People, Teams, Tags, Notebooks, General, Activity and Trash panels act on (null: the one in hand).</summary>
+    void FocusWorkspace(string? workspaceId) { }
+    string? FocusedWorkspaceId => CurrentWorkspaceId;
+    /// <summary>The task list's workspace chips (empty: all workspaces).</summary>
+    IReadOnlyList<string> TaskWorkspaceFilter => Array.Empty<string>();
+    void SetTaskWorkspaceFilter(IReadOnlyList<string> workspaceIds) { }
+    /// <summary>A new notebook in a workspace, private to its creator (the Share dialog opens next).</summary>
+    async Task<TreeResult> CreateNotebookIn(string workspaceId, string name)
+    {
+        if (workspaceId != CurrentWorkspaceId) SelectWorkspace(workspaceId);
+        return await CreateNotebook(name);
+    }
+    /// <summary>Search across workspaces (<paramref name="workspaceIds"/> empty: all).</summary>
+    Task<SearchOutcome?> SearchAllAsync(string query, IReadOnlyList<string> workspaceIds) => SearchAsync(query);
+    Task<PageToolResult<NotebookGrantsInfo>> LoadGrants(string notebookId) => Task.FromResult(PageToolResult<NotebookGrantsInfo>.Fail("Not available."));
+    Task<PageToolResult<NotebookGrantsInfo>> AddGrant(string notebookId, GrantKind kind, string principalId, GrantLevel role) => Task.FromResult(PageToolResult<NotebookGrantsInfo>.Fail("Not available."));
+    Task<PageToolResult<NotebookGrantsInfo>> RemoveGrant(string notebookId, GrantKind kind, string principalId) => Task.FromResult(PageToolResult<NotebookGrantsInfo>.Fail("Not available."));
+    Task<PageToolResult<ShareCandidatesInfo>> LoadShareCandidates(string workspaceId) => Task.FromResult(PageToolResult<ShareCandidatesInfo>.Fail("Not available."));
+    Task<PageToolResult<IReadOnlyList<AdminNotebookInfo>>> LoadAdminNotebooks(string workspaceId) => Task.FromResult(PageToolResult<IReadOnlyList<AdminNotebookInfo>>.Fail("This needs a newer server."));
+    Task<string?> TakeOverNotebook(string notebookId) => Task.FromResult<string?>("This needs a newer server.");
+    /// <summary>The id was made on this device and the server doesn't know it yet (a notebook made offline can't be shared until the sync remaps it).</summary>
+    bool IsLocalId(string id) => false;
+    /// <summary>The workspace a notebook belongs to.</summary>
+    string? WorkspaceOfNotebook(string notebookId) => NotebookGroups.FirstOrDefault(g => g.Notebooks.Any(n => n.Id == notebookId))?.Id;
+    /// <summary>Teams of any workspace (the New task audience picker).</summary>
+    Task<IReadOnlyList<TeamInfo>> TeamsOf(string workspaceId) => Task.FromResult(workspaceId == CurrentWorkspaceId ? Teams() : (IReadOnlyList<TeamInfo>)Array.Empty<TeamInfo>());
+
     TaskCounts GetTaskCounts();
     TodayStats GetTodayStats();
     string TasksSubtitle(TaskViewKind view);
