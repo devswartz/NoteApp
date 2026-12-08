@@ -11,7 +11,8 @@ import { errorToast, toast } from '../store.ts';
 import { uploadFile } from '../editor/upload.ts';
 import { newBoxId } from '../editor/canvasGeom.ts';
 import { GEOM_ORIGIN } from '../editor/canvasUndo.ts';
-import { MAX_PRINTOUT_MB, MAX_PRINTOUT_PAGES, addPrintoutPages, layoutPrintout } from '../../shared/printout.ts';
+import { MAX_PRINTOUT_MB, MAX_PRINTOUT_PAGES, addPrintoutPages, layoutPrintout, readPrintouts } from '../../shared/printout.ts';
+import { BOXES_KEY, DEFAULT_FIELD, boxField, boxGeoms, fragmentIsEmpty, pageInk } from '../../shared/pageDoc.ts';
 
 /** What the open canvas offers for inserting a printout. */
 export interface PrintoutTarget {
@@ -37,10 +38,19 @@ export const usePendingPrintouts = create<{ byPage: Record<string, PendingPrinto
 const targets = new Map<string, PrintoutTarget>();
 let current: string | null = null;
 
+/** A PDF picked before its page existed (Import → PDF…: pick, create the page, open it); inserted once the canvas registers. */
+const pendingImports = new Map<string, File>();
+export const setPendingPrintout = (pageId: string, file: File) => void pendingImports.set(pageId, file);
+
 /** The canvas registers while it is open; returns the unregister. */
 export function registerPrintoutTarget(t: PrintoutTarget): () => void {
   targets.set(t.pageId, t);
   current = t.pageId;
+  const waiting = pendingImports.get(t.pageId);
+  if (waiting) {
+    pendingImports.delete(t.pageId);
+    void insertPrintouts([waiting], t.pageId);
+  }
   return () => {
     if (targets.get(t.pageId) === t) targets.delete(t.pageId);
     if (current === t.pageId) current = null;
@@ -61,6 +71,16 @@ export async function pickPrintout(pageId?: string | null) {
 }
 
 let seq = 0;
+
+/**
+ * The page holds nothing but empty text boxes (a new page's first box, clicked into but never typed in):
+ * their ids, so an insert removes them and puts the printout at the top. Null when there is content.
+ */
+export function blankBoxes(doc: Y.Doc): string[] | null {
+  if (readPrintouts(doc).length || pageInk(doc).length || !fragmentIsEmpty(doc.getXmlFragment(DEFAULT_FIELD))) return null;
+  const ids = boxGeoms(doc).map((b) => b.id);
+  return ids.every((id) => fragmentIsEmpty(doc.getXmlFragment(boxField(id)))) ? ids : null;
+}
 
 /** Insert each PDF as a printout on the page (the open one by default). Returns how many were placed. */
 export async function insertPrintouts(files: File[], pageId?: string | null): Promise<number> {
@@ -83,7 +103,7 @@ async function insertOne(t: PrintoutTarget, file: File): Promise<boolean> {
   const { openPdf, renderPage } = await import('./render.ts');
   const { doc: pdf, sizes } = await openPdf(bytes.slice(), MAX_PRINTOUT_PAGES);
   if (!sizes.length) throw new Error(`“${file.name}” has no pages`);
-  const at = t.placeAt();
+  const at = blankBoxes(t.doc) ? { x: 0, y: 0 } : t.placeAt();
   const pending: PendingPrintout = { key: ++seq, name: file.name, done: 0, total: sizes.length, y: at.y };
   const show = (p: PendingPrintout | null) =>
     usePendingPrintouts.setState((s) => {
@@ -108,15 +128,31 @@ async function insertOne(t: PrintoutTarget, file: File): Promise<boolean> {
     }
     await Promise.all(uploads);
     const set = newBoxId();
-    const rects = layoutPrintout(sizes, at.x, at.y);
+    // Looked at again now: someone may have typed (or emptied the page) while the pages uploaded.
+    // A page with only empty boxes loses them, and the printout goes at the top (no blank box above it).
+    const blank = blankBoxes(t.doc);
+    const top = blank ? { x: 0, y: 0 } : t.placeAt();
+    const rects = layoutPrintout(sizes, top.x, top.y);
     t.stopCapturing();
-    addPrintoutPages(
-      t.doc,
-      rects.map((r, i) => ({ set, file: original.url, name: file.name, page: i + 1, pages: sizes.length, src: srcs[i]!, ...r, ...sizes[i]!, locked: true })),
-      newBoxId,
-      GEOM_ORIGIN,
-    );
+    t.doc.transact(() => {
+      if (blank) {
+        const boxes = t.doc.getMap<unknown>(BOXES_KEY);
+        for (const id of blank) {
+          boxes.delete(id);
+          const frag = t.doc.getXmlFragment(boxField(id));
+          if (frag.length) frag.delete(0, frag.length);
+        }
+      }
+      addPrintoutPages(
+        t.doc,
+        rects.map((r, i) => ({ set, file: original.url, name: file.name, page: i + 1, pages: sizes.length, src: srcs[i]!, ...r, ...sizes[i]!, locked: true })),
+        newBoxId,
+        GEOM_ORIGIN,
+      );
+    }, GEOM_ORIGIN);
     t.stopCapturing();
+    // The empty box may have had the focus: leave the page with none, so no caret blinks above the printout.
+    if (blank?.length && document.activeElement instanceof HTMLElement && document.activeElement.closest('.canvas-box')) document.activeElement.blur();
     const more = pdf.numPages > sizes.length ? ` (the first ${sizes.length} of ${pdf.numPages} pages)` : '';
     toast(`Inserted ${file.name} as a printout${more}`);
     return true;
