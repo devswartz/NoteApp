@@ -7,6 +7,7 @@ import { VerifyEmail } from './pages/VerifyEmail.tsx';
 import { AppShell } from './components/AppShell.tsx';
 import { Toasts } from './components/Overlays.tsx';
 import { DeepLinks } from './components/DeepLinks.tsx';
+import { MentionCatchUp } from './components/sharing/MentionCatchUp.tsx';
 import { AppUpdates } from './components/AppUpdates.tsx';
 import { Login } from './pages/Login.tsx';
 import { LegalPage } from './pages/Legal.tsx';
@@ -103,6 +104,7 @@ export function App() {
       </Routes>
       <Toasts />
       {user && <DeepLinks />}
+      {user && <MentionCatchUp />}
       <AppUpdates />
       {user && <ShareDialogHost />}
     </BrowserRouter>

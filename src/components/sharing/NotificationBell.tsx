@@ -8,7 +8,8 @@ import { formatDistanceToNow } from 'date-fns';
 import { AtSign, Bell, CheckCheck, KeyRound, MessageSquare, Share2, UserPlus, AlarmClock } from 'lucide-react';
 import { Avatar, Popover } from '../ui.tsx';
 import { useStore } from '../../store.ts';
-import { loadInbox, markAllRead, markRead, resetInbox, useInbox } from './inbox.ts';
+import { loadInbox, markAllRead, markRead, mentionsSeenKey, notificationHref, resetInbox, useInbox } from './inbox.ts';
+import { platform } from '../../platform/index.ts';
 import type { AppNotification } from '../../../shared/types.ts';
 import './inbox.css';
 
@@ -29,7 +30,8 @@ export function NotificationBell({ size = 18 }: { size?: number }) {
   const openItem = (n: AppNotification) => {
     void markRead(n.id);
     setOpen(false);
-    if (n.link) navigate(n.link);
+    const href = notificationHref(n);
+    if (href) navigate(href);
   };
 
   return (
@@ -40,7 +42,11 @@ export function NotificationBell({ size = 18 }: { size?: number }) {
         className="btn-ghost icon-btn bell-btn"
         aria-label={unread ? `Notifications, ${unread} unread` : 'Notifications'}
         title="Notifications"
-        onClick={() => setOpen((o) => !o)}
+        onClick={() => {
+          // Opening the inbox counts as seeing these mentions: the catch-up notice won't repeat them on this device.
+          if (!open && userId) platform.kv.set(mentionsSeenKey(userId), new Date().toISOString());
+          setOpen((o) => !o);
+        }}
       >
         <Bell size={size} />
         {unread > 0 && <span className="bell-badge">{unread > 99 ? '99+' : unread}</span>}
