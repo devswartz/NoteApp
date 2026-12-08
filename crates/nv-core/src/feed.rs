@@ -25,7 +25,7 @@ use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use nv_api::{encode_component as enc, ApiError};
-use nv_store::{ChangesPage, NodeKind, QueuedTreeOp, Store, TaskOp, TreeOp};
+use nv_store::{ChangesPage, FeedPage, NodeKind, QueuedTreeOp, Store, TaskOp, TreeOp};
 use nv_sync::{FeedError, FeedServer, FeedSync, PushReport, SentNode, SentTask, SyncReport};
 use serde_json::{json, Value};
 
@@ -40,7 +40,7 @@ pub(crate) struct ApiFeed {
 }
 
 /// How the sync needs to tell an `ApiError`.
-fn feed_error(e: ApiError) -> FeedError {
+pub(crate) fn feed_error(e: ApiError) -> FeedError {
     match e {
         ApiError::Network(m) => FeedError::Offline(m),
         ApiError::SignedOut => FeedError::SignedOut,
@@ -156,6 +156,28 @@ impl FeedServer for ApiFeed {
                 _ => Ok(false),
             },
         }
+    }
+
+    fn has_account_feed(&self) -> Result<bool, FeedError> {
+        match self.api.call::<Value>("GET", "/health", None) {
+            Ok(v) => Ok(v["features"]
+                .as_array()
+                .is_some_and(|f| f.iter().any(|x| x == "feed"))),
+            Err(e) => match feed_error(e) {
+                e @ (FeedError::Offline(_) | FeedError::SignedOut) => Err(e),
+                _ => Ok(false),
+            },
+        }
+    }
+
+    fn account_changes(&self, since: &str, limit: u32) -> Result<FeedPage, FeedError> {
+        self.api
+            .call(
+                "GET",
+                &format!("/changes?since={}&limit={limit}", enc(since)),
+                None,
+            )
+            .map_err(feed_error)
     }
 
     fn changes(
@@ -757,11 +779,17 @@ impl Core {
 
     /// When the workspace last pulled from the feed (Unix ms), or none.
     pub fn last_synced_at(&self, workspace_id: String) -> Option<i64> {
-        self.store
-            .as_ref()?
-            .feed_synced_at(&workspace_id)
-            .ok()
-            .flatten()
+        let store = self.store.as_ref()?;
+        let per_workspace = store.feed_synced_at(&workspace_id).ok().flatten();
+        // With the account-wide feed, one pull brings every workspace the store holds.
+        let account = store.account_synced_at().ok().flatten().filter(|_| {
+            store
+                .stored_at("tree", &workspace_id)
+                .ok()
+                .flatten()
+                .is_some()
+        });
+        per_workspace.max(account)
     }
 
     /// The last sync problem (a refused change, a store failure), for diagnostics; none when

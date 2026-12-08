@@ -919,3 +919,95 @@ fn placement_ops_queue_round_trip_and_cancel() {
     assert!(!s.cancel_task_op(ops[3].seq).unwrap());
     assert_eq!(s.task_ops().unwrap().len(), 3);
 }
+
+#[test]
+fn account_feed_applies_across_workspaces_and_keeps_queued_changes() {
+    let db = TempDb::new("account-feed");
+    {
+        let s = Store::open(&db.0).unwrap();
+        assert_eq!(s.account_cursor().unwrap(), None);
+        s.put_workspaces(&[
+            nv_api::Workspace {
+                id: "w1".into(),
+                name: "One".into(),
+                role: "owner".into(),
+                created_at: "2026".into(),
+            },
+            nv_api::Workspace {
+                id: "w2".into(),
+                name: "Two".into(),
+                role: "member".into(),
+                created_at: "2026".into(),
+            },
+        ])
+        .unwrap();
+        let mut t2 = task("t2", false);
+        t2.workspace_id = "w2".into();
+        t2.page_id = None;
+        s.put_tasks("w2", &[t2.clone()]).unwrap();
+        // A queued local change of t9 wins over the feed until it is sent.
+        s.queue_task_op("w1", "t9", None, &TaskOp::Delete)
+            .unwrap()
+            .unwrap();
+        let mut t1 = task("t1", false);
+        t1.page_id = None;
+        let mut t9 = task("t9", false);
+        t9.page_id = None;
+        let page: FeedPage = serde_json::from_value(serde_json::json!({
+            "cursor": "e.9", "hasMore": false,
+            "changes": [
+                {"seq": 1, "kind": "workspace", "id": "w3", "workspaceId": "w3", "op": "upsert",
+                 "data": {"id": "w3", "name": "Three", "role": "viewer", "createdAt": "2026", "isDefault": true}},
+                {"seq": 2, "kind": "notebook", "id": "n3", "workspaceId": "w3", "op": "upsert",
+                 "data": {"id": "n3", "workspaceId": "w3", "name": "N", "color": "", "visibility": "shared",
+                          "createdBy": "u2", "position": 1.0, "myRole": "view", "onlyMe": false}},
+                {"seq": 3, "kind": "task", "id": "t1", "workspaceId": "w1", "op": "upsert", "data": t1},
+                {"seq": 4, "kind": "task", "id": "t9", "workspaceId": "w1", "op": "upsert", "data": t9},
+                {"seq": 5, "kind": "workspace", "id": "w2", "workspaceId": "w2", "op": "remove"},
+                {"seq": 6, "kind": "comment", "id": "c1", "workspaceId": "w1", "op": "upsert", "data": {}}
+            ]
+        }))
+        .unwrap();
+        let a = s.apply_account_changes(&page).unwrap();
+        assert_eq!(a.forgotten, ["w2"]);
+        assert!(a.workspaces_changed);
+        assert_eq!((a.applied.pending, a.applied.ignored), (1, 1));
+        assert_eq!(
+            s.task("t1").unwrap().map(|t| t.workspace_id),
+            Some("w1".into())
+        );
+        assert!(
+            s.task("t9").unwrap().is_none(),
+            "the queued change kept the feed's version out"
+        );
+        assert!(s.tasks("w2").unwrap().unwrap_or_default().is_empty());
+        let ids: Vec<String> = s
+            .workspaces()
+            .unwrap()
+            .unwrap()
+            .into_iter()
+            .map(|w| w.id)
+            .collect();
+        assert_eq!(ids, ["w1", "w3"]);
+        let x = s.workspace_extras("w3").unwrap().unwrap();
+        assert!(x.is_default);
+        assert_eq!(x.notebooks["n3"].my_role, "view");
+        let n3 = serde_json::from_value::<FeedPage>(serde_json::json!({
+            "cursor": "e.10", "changes": [{"seq": 10, "kind": "notebook", "id": "n3", "workspaceId": "w3", "op": "remove"}]
+        }))
+        .unwrap();
+        s.apply_account_changes(&n3).unwrap();
+        assert!(s
+            .workspace_extras("w3")
+            .unwrap()
+            .unwrap()
+            .notebooks
+            .is_empty());
+    }
+    // The cursor was stored with the data, and survives a reopen; sign-out clears it.
+    let s = Store::open(&db.0).unwrap();
+    assert_eq!(s.account_cursor().unwrap().as_deref(), Some("e.10"));
+    assert!(s.account_synced_at().unwrap().is_some());
+    s.clear().unwrap();
+    assert_eq!(s.account_cursor().unwrap(), None);
+}

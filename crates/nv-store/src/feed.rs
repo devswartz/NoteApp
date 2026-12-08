@@ -371,6 +371,37 @@ fn apply_entry(
     Ok(true)
 }
 
+/// Delete everything stored for a workspace, queued changes included.
+fn forget_in(tx: &Transaction, workspace_id: &str) -> Result<()> {
+    tx.execute(
+        "DELETE FROM outbox WHERE page_id IN
+             (SELECT page_id FROM page_docs WHERE workspace_id = ?1)
+          OR page_id IN (SELECT id FROM nodes WHERE kind = 'page' AND workspace_id = ?1)",
+        [workspace_id],
+    )?;
+    tx.execute(
+        "DELETE FROM page_docs WHERE workspace_id = ?1
+          OR page_id IN (SELECT id FROM nodes WHERE kind = 'page' AND workspace_id = ?1)",
+        [workspace_id],
+    )?;
+    for table in [
+        "nodes",
+        "tasks",
+        "task_ops",
+        "tree_ops",
+        "feed",
+        "stored",
+        "ws_extras",
+    ] {
+        tx.execute(
+            &format!("DELETE FROM {table} WHERE workspace_id = ?1"),
+            [workspace_id],
+        )?;
+    }
+    tx.execute("DELETE FROM workspaces WHERE id = ?1", [workspace_id])?;
+    Ok(())
+}
+
 impl Store {
     /// The workspace's change-feed cursor; None before its first bootstrap (or after a reset).
     pub fn feed_cursor(&self, workspace_id: &str) -> Result<Option<String>> {
@@ -450,35 +481,7 @@ impl Store {
     /// The workspace is gone, or this account is no longer a member (the feed answered 404):
     /// delete everything stored for it, queued changes included.
     pub fn forget_workspace(&self, workspace_id: &str) -> Result<()> {
-        self.write(|tx| {
-            tx.execute(
-                "DELETE FROM outbox WHERE page_id IN
-                     (SELECT page_id FROM page_docs WHERE workspace_id = ?1)
-                  OR page_id IN (SELECT id FROM nodes WHERE kind = 'page' AND workspace_id = ?1)",
-                [workspace_id],
-            )?;
-            tx.execute(
-                "DELETE FROM page_docs WHERE workspace_id = ?1
-                  OR page_id IN (SELECT id FROM nodes WHERE kind = 'page' AND workspace_id = ?1)",
-                [workspace_id],
-            )?;
-            for table in [
-                "nodes",
-                "tasks",
-                "task_ops",
-                "tree_ops",
-                "feed",
-                "stored",
-                "ws_extras",
-            ] {
-                tx.execute(
-                    &format!("DELETE FROM {table} WHERE workspace_id = ?1"),
-                    [workspace_id],
-                )?;
-            }
-            tx.execute("DELETE FROM workspaces WHERE id = ?1", [workspace_id])?;
-            Ok(())
-        })
+        self.write(|tx| forget_in(tx, workspace_id))
     }
 
     /// Store one notebook (a local change, or the server's answer to one).
@@ -649,6 +652,272 @@ impl Store {
             )?;
             tx.execute("UPDATE outbox SET page_id = ?2 WHERE page_id = ?1", p)?;
             Ok(())
+        })
+    }
+}
+
+// ───────── The account-wide feed (`GET /api/changes`, server docs/design/account-feed.md) ─────────
+//
+// One cursor for the account (kept in `meta`), entries for every workspace the account is in,
+// each naming its workspace. Applied with the same rules as the per-workspace feed above, plus:
+// a workspace `upsert` stores the workspace (and its `isDefault`); a workspace `remove` forgets
+// everything stored for it; a notebook `upsert` also keeps its `myRole` / `onlyMe` in the
+// workspace's extras.
+
+const ACCOUNT_CURSOR: &str = "account_feed_cursor";
+const ACCOUNT_SYNCED: &str = "account_feed_synced_at";
+
+/// One page of `GET /api/changes` (shared/types.ts `FeedPage`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FeedPage {
+    pub cursor: String,
+    #[serde(default)]
+    pub has_more: bool,
+    #[serde(default)]
+    pub changes: Vec<FeedEntry>,
+}
+
+/// One record that changed (shared/types.ts `FeedEntry`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FeedEntry {
+    #[serde(default)]
+    pub seq: i64,
+    pub kind: FeedKind,
+    pub id: String,
+    /// The workspace the record lives in (for a workspace entry, itself).
+    #[serde(default)]
+    pub workspace_id: String,
+    pub op: ChangeOp,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FeedKind {
+    Workspace,
+    Notebook,
+    Section,
+    Page,
+    Task,
+    /// A kind this build doesn't know (a newer server): ignored.
+    #[serde(other)]
+    Other,
+}
+
+/// What `apply_account_changes` did.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct AccountApplied {
+    /// Tree and task changes, summed over the workspaces.
+    pub applied: Applied,
+    /// Workspaces added, renamed, or whose role or default changed.
+    pub workspaces_changed: bool,
+    /// Workspaces the account left (or that were deleted): everything stored for them is gone.
+    pub forgotten: Vec<String>,
+}
+
+/// The workspace header an account-feed workspace entry carries.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct FeedWorkspace {
+    id: String,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    role: String,
+    #[serde(default)]
+    created_at: String,
+    #[serde(default)]
+    is_default: bool,
+}
+
+fn extras_in(tx: &Transaction, workspace_id: &str) -> Result<nv_api::WorkspaceExtras> {
+    let json: Option<String> = tx
+        .query_row(
+            "SELECT json FROM ws_extras WHERE workspace_id = ?1",
+            [workspace_id],
+            |r| r.get(0),
+        )
+        .optional()?;
+    Ok(match json {
+        Some(j) => from_json(&j).unwrap_or_default(),
+        None => nv_api::WorkspaceExtras::default(),
+    })
+}
+
+fn put_extras_in(tx: &Transaction, workspace_id: &str, x: &nv_api::WorkspaceExtras) -> Result<()> {
+    tx.execute(
+        "INSERT OR REPLACE INTO ws_extras (workspace_id, json) VALUES (?1, ?2)",
+        params![workspace_id, to_json(x)?],
+    )?;
+    Ok(())
+}
+
+fn set_meta(tx: &Transaction, key: &str, value: &str) -> Result<()> {
+    tx.execute(
+        "INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)",
+        params![key, value],
+    )?;
+    Ok(())
+}
+
+impl Store {
+    /// The account's change-feed cursor; None before its first bootstrap (or after a reset).
+    pub fn account_cursor(&self) -> Result<Option<String>> {
+        Ok(self
+            .conn()
+            .query_row(
+                "SELECT value FROM meta WHERE key = ?1",
+                [ACCOUNT_CURSOR],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    /// When the account last pulled from the feed (ms since the epoch).
+    pub fn account_synced_at(&self) -> Result<Option<i64>> {
+        let v: Option<String> = self
+            .conn()
+            .query_row(
+                "SELECT value FROM meta WHERE key = ?1",
+                [ACCOUNT_SYNCED],
+                |r| r.get(0),
+            )
+            .optional()?;
+        Ok(v.and_then(|v| v.parse().ok()))
+    }
+
+    /// Keep the account's cursor after a full fetch (taken with `since=head` *before* it, so
+    /// the cursor never runs ahead of the data; a crash before this only means another
+    /// bootstrap).
+    pub fn set_account_cursor(&self, cursor: &str) -> Result<()> {
+        self.write(|tx| {
+            set_meta(tx, ACCOUNT_CURSOR, cursor)?;
+            set_meta(tx, ACCOUNT_SYNCED, &now_ms().to_string())
+        })
+    }
+
+    /// Forget the account's cursor: the next sync bootstraps (full fetch).
+    pub fn reset_account_feed(&self) -> Result<()> {
+        self.write(|tx| {
+            tx.execute(
+                "DELETE FROM meta WHERE key IN (?1, ?2)",
+                params![ACCOUNT_CURSOR, ACCOUNT_SYNCED],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// Apply one page of the account feed and store its cursor, in one transaction. Entries for
+    /// records with queued local changes are skipped (as `apply_changes`).
+    pub fn apply_account_changes(&self, page: &FeedPage) -> Result<AccountApplied> {
+        self.write(|tx| {
+            let (tasks, nodes) = pending_ids(tx)?;
+            let mut out = AccountApplied::default();
+            for e in &page.changes {
+                let ws = e.workspace_id.as_str();
+                match (e.kind, e.op) {
+                    (FeedKind::Workspace, ChangeOp::Upsert) => {
+                        let Some(w) = e
+                            .data
+                            .clone()
+                            .and_then(|d| serde_json::from_value::<FeedWorkspace>(d).ok())
+                        else {
+                            out.applied.ignored += 1;
+                            continue;
+                        };
+                        let ord: i64 = match tx
+                            .query_row("SELECT ord FROM workspaces WHERE id = ?1", [&w.id], |r| {
+                                r.get(0)
+                            })
+                            .optional()?
+                        {
+                            Some(o) => o,
+                            None => tx.query_row(
+                                "SELECT COALESCE(MAX(ord) + 1, 0) FROM workspaces",
+                                [],
+                                |r| r.get(0),
+                            )?,
+                        };
+                        let plain = nv_api::Workspace {
+                            id: w.id.clone(),
+                            name: w.name,
+                            role: w.role,
+                            created_at: w.created_at,
+                        };
+                        tx.execute(
+                            "INSERT OR REPLACE INTO workspaces (id, ord, json) VALUES (?1, ?2, ?3)",
+                            params![w.id, ord, to_json(&plain)?],
+                        )?;
+                        let mut x = extras_in(tx, &w.id)?;
+                        x.is_default = w.is_default;
+                        put_extras_in(tx, &w.id, &x)?;
+                        out.workspaces_changed = true;
+                        out.applied.applied += 1;
+                    }
+                    (FeedKind::Workspace, ChangeOp::Remove) => {
+                        forget_in(tx, &e.id)?;
+                        if !out.forgotten.contains(&e.id) {
+                            out.forgotten.push(e.id.clone());
+                        }
+                        out.workspaces_changed = true;
+                        out.applied.tree_changed = true;
+                        out.applied.tasks_changed = true;
+                        out.applied.applied += 1;
+                    }
+                    (FeedKind::Other, _) | (_, ChangeOp::Other) => out.applied.ignored += 1,
+                    (kind, op) => {
+                        let pending = if kind == FeedKind::Task {
+                            tasks.contains(&e.id)
+                        } else {
+                            nodes.contains(&e.id)
+                        };
+                        if pending {
+                            out.applied.pending += 1;
+                            continue;
+                        }
+                        // Keep the notebook's role and "only me" with the workspace's extras.
+                        if kind == FeedKind::Notebook && !ws.is_empty() {
+                            let mut x = extras_in(tx, ws)?;
+                            let access = e.data.as_ref().map(|d| nv_api::NotebookAccess {
+                                my_role: d["myRole"].as_str().unwrap_or("view").to_string(),
+                                only_me: d["onlyMe"].as_bool().unwrap_or(false),
+                            });
+                            match (op, access) {
+                                (ChangeOp::Upsert, Some(a)) => {
+                                    x.notebooks.insert(e.id.clone(), a);
+                                }
+                                _ => {
+                                    x.notebooks.remove(&e.id);
+                                }
+                            }
+                            put_extras_in(tx, ws, &x)?;
+                        }
+                        let entry = ChangeEntry {
+                            seq: e.seq,
+                            kind: match kind {
+                                FeedKind::Notebook => ChangeKind::Notebook,
+                                FeedKind::Section => ChangeKind::Section,
+                                FeedKind::Page => ChangeKind::Page,
+                                _ => ChangeKind::Task,
+                            },
+                            id: e.id.clone(),
+                            op,
+                            data: e.data.clone(),
+                        };
+                        if apply_entry(tx, ws, &entry, &mut out.applied)? {
+                            out.applied.applied += 1;
+                        } else {
+                            out.applied.ignored += 1;
+                        }
+                    }
+                }
+            }
+            set_meta(tx, ACCOUNT_CURSOR, &page.cursor)?;
+            set_meta(tx, ACCOUNT_SYNCED, &now_ms().to_string())?;
+            Ok(out)
         })
     }
 }

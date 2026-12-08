@@ -22,7 +22,7 @@ use nv_sync::{FeedError, PushReport};
 use serde_json::json;
 
 use crate::client::tree as tree_of;
-use crate::feed::core_error;
+use crate::feed::{core_error, feed_error};
 use crate::search::parse_snippet;
 use crate::task_detail::{detail, TaskDetail};
 use crate::{
@@ -663,15 +663,6 @@ impl Core {
             .into_iter()
             .map(|w| w.id)
             .collect();
-        let uses_feed = match feed.uses_feed() {
-            Ok(f) => f,
-            Err(FeedError::Offline(_)) => {
-                self.set_offline(true);
-                return offline(p, out);
-            }
-            Err(e) => return Err(core_error(e)),
-        };
-        let mut merged = SyncSummary::default();
         let net = |e: ApiError| -> Result<(), CoreError> {
             match CoreError::from(e) {
                 CoreError::Network { .. } => Ok(()),
@@ -679,77 +670,135 @@ impl Core {
                 e => Err(e),
             }
         };
-        // The account's workspace list (and, unified, everything GET /tree says).
-        let unified_tree = if unified {
-            match self.api.unified_tree() {
-                Ok(t) => Some(t),
-                Err(e) => {
-                    net(e)?;
+        let mut merged = SyncSummary::default();
+        // The account-wide change feed (server "feed", docs/design/account-feed.md): one cursor
+        // for every workspace; a full GET /tree + GET /tasks only to bootstrap or resync.
+        let account_feed = unified
+            && match feed.uses_account_feed() {
+                Ok(f) => f,
+                Err(FeedError::Offline(_)) => {
                     self.set_offline(true);
                     return offline(p, out);
+                }
+                Err(e) => return Err(core_error(e)),
+            };
+        if account_feed {
+            let force = force || !p.refused_workspaces.is_empty();
+            let pulled = feed.pull_account(force, || {
+                let t = self.api.unified_tree().map_err(feed_error)?;
+                let tasks = self.api.tasks_in(&[]).map_err(feed_error)?;
+                self.store_unified(&store, &t, Some(&tasks));
+                Ok(())
+            });
+            match pulled {
+                Ok(r) => {
+                    merge_summary(
+                        &mut merged,
+                        self.summary(PushReport::default(), Some(r.as_sync_report())),
+                    );
+                    merged.tree_changed |= r.applied.workspaces_changed;
+                    out.forgotten_workspace_ids = r.applied.forgotten.clone();
+                    out.workspace_ids = self
+                        .stored_workspaces()
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(|w| w.id)
+                        .collect();
+                }
+                Err(FeedError::Offline(_)) => {
+                    self.set_offline(true);
+                    return offline(p, out);
+                }
+                Err(FeedError::SignedOut) => return Err(CoreError::SignedOut),
+                Err(e) => {
+                    self.set_sync_error(format!("account sync: {e}"));
+                    return Err(core_error(e));
                 }
             }
         } else {
-            None
-        };
-        if let (Some(t), false) = (&unified_tree, uses_feed) {
-            // One request for every workspace's tasks too; trees and tasks replace what is stored.
-            let tasks = match self.api.tasks_in(&[]) {
-                Ok(ts) => ts,
-                Err(e) => {
-                    net(e)?;
+            let uses_feed = match feed.uses_feed() {
+                Ok(f) => f,
+                Err(FeedError::Offline(_)) => {
                     self.set_offline(true);
                     return offline(p, out);
                 }
+                Err(e) => return Err(core_error(e)),
             };
-            out.workspace_ids = self.store_unified(&store, t, Some(&tasks));
-            merged.tree_changed = true;
-            merged.tasks_changed = true;
-            merged.resynced = true;
-            merged.legacy = true;
-        } else {
-            let ids: Vec<String> = match &unified_tree {
-                Some(t) => self.store_unified(&store, t, None),
-                None => match self.api.workspaces() {
-                    Ok(ws) => {
-                        let _ = store.put_workspaces(&ws);
-                        ws.into_iter().map(|w| w.id).collect()
-                    }
+            // The account's workspace list (and, unified, everything GET /tree says).
+            let unified_tree = if unified {
+                match self.api.unified_tree() {
+                    Ok(t) => Some(t),
                     Err(e) => {
                         net(e)?;
                         self.set_offline(true);
                         return offline(p, out);
                     }
-                },
+                }
+            } else {
+                None
             };
-            for ws in &ids {
-                let pulled = if force || p.refused_workspaces.contains(ws) {
-                    feed.resync(ws)
-                } else {
-                    feed.pull(ws)
-                };
-                match pulled {
-                    Ok(r) => {
-                        self.overlay_after(ws, &r);
-                        if r.forgotten {
-                            out.forgotten_workspace_ids.push(ws.clone());
-                        } else {
-                            out.workspace_ids.push(ws.clone());
-                        }
-                        merge_summary(&mut merged, self.summary(PushReport::default(), Some(r)));
-                    }
-                    Err(FeedError::Offline(_)) => {
+            if let (Some(t), false) = (&unified_tree, uses_feed) {
+                // One request for every workspace's tasks too; trees and tasks replace what is stored.
+                let tasks = match self.api.tasks_in(&[]) {
+                    Ok(ts) => ts,
+                    Err(e) => {
+                        net(e)?;
                         self.set_offline(true);
                         return offline(p, out);
                     }
-                    Err(FeedError::SignedOut) => return Err(CoreError::SignedOut),
-                    Err(FeedError::NotFound) => {
-                        let _ = store.forget_workspace(ws);
-                        out.forgotten_workspace_ids.push(ws.clone());
-                    }
-                    Err(e) => {
-                        self.set_sync_error(format!("sync of workspace {ws}: {e}"));
-                        out.failed_workspace_ids.push(ws.clone());
+                };
+                out.workspace_ids = self.store_unified(&store, t, Some(&tasks));
+                merged.tree_changed = true;
+                merged.tasks_changed = true;
+                merged.resynced = true;
+                merged.legacy = true;
+            } else {
+                let ids: Vec<String> = match &unified_tree {
+                    Some(t) => self.store_unified(&store, t, None),
+                    None => match self.api.workspaces() {
+                        Ok(ws) => {
+                            let _ = store.put_workspaces(&ws);
+                            ws.into_iter().map(|w| w.id).collect()
+                        }
+                        Err(e) => {
+                            net(e)?;
+                            self.set_offline(true);
+                            return offline(p, out);
+                        }
+                    },
+                };
+                for ws in &ids {
+                    let pulled = if force || p.refused_workspaces.contains(ws) {
+                        feed.resync(ws)
+                    } else {
+                        feed.pull(ws)
+                    };
+                    match pulled {
+                        Ok(r) => {
+                            self.overlay_after(ws, &r);
+                            if r.forgotten {
+                                out.forgotten_workspace_ids.push(ws.clone());
+                            } else {
+                                out.workspace_ids.push(ws.clone());
+                            }
+                            merge_summary(
+                                &mut merged,
+                                self.summary(PushReport::default(), Some(r)),
+                            );
+                        }
+                        Err(FeedError::Offline(_)) => {
+                            self.set_offline(true);
+                            return offline(p, out);
+                        }
+                        Err(FeedError::SignedOut) => return Err(CoreError::SignedOut),
+                        Err(FeedError::NotFound) => {
+                            let _ = store.forget_workspace(ws);
+                            out.forgotten_workspace_ids.push(ws.clone());
+                        }
+                        Err(e) => {
+                            self.set_sync_error(format!("sync of workspace {ws}: {e}"));
+                            out.failed_workspace_ids.push(ws.clone());
+                        }
                     }
                 }
             }
