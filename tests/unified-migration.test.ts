@@ -309,7 +309,8 @@ test('migration 029 runs on a database that already has later migrations (030+) 
   assert.ok(all.some((m) => m.version > 29), 'a later migration exists (030-flow-history)');
   const db = new Database(':memory:');
   db.pragma('foreign_keys = ON');
-  migrate(db, all.filter((m) => m.version !== 29));
+  // Everything after 029 that doesn't build on it (034, the change feed, has triggers on 029's notebook_grants).
+  migrate(db, all.filter((m) => m.version !== 29 && m.version < 34));
   assert.ok((db.pragma('user_version', { simple: true }) as number) >= 30, 'user_version already past 029');
   assert.equal(db.prepare('SELECT 1 FROM schema_migrations WHERE version = 29').get(), undefined);
   const users = buildFixture(db);

@@ -18,6 +18,7 @@ import { teamRoutes } from './teams.ts';
 import { flowRoutes } from './flow.ts';
 import { searchRoutes } from './search.ts';
 import { unifiedRoutes } from './unified.ts';
+import { feedRoutes } from './feed.ts';
 import { accessRequestRoutes } from './accessRequests.ts';
 import { fileRoutes } from './files.ts';
 import { publicReminderRoutes, reminderRoutes } from './reminders.ts';
@@ -64,6 +65,7 @@ api.use(pageRoutes);
 api.use(pageLinkRoutes); // share links: /pages/:id/link
 api.use(lockRoutes); // locked pages: password, unlock/relock, lock a page (server/locks.ts)
 api.use(trashRoutes);
+api.use(feedRoutes); // GET /changes: the account-wide change feed (server/feed.ts)
 api.use(unifiedRoutes); // unified workspaces: /tree, /tasks, /search across workspaces, notebook grants (before taskRoutes)
 api.use(accessRequestRoutes); // request access to a notebook (migration 033), the user's workspace order
 api.use(taskRoutes);

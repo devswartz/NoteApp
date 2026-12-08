@@ -79,9 +79,9 @@ test('migration 033 is all or nothing, and a second run is a no-op', () => {
   db.exec(m033.sql.replace(/ALTER TABLE[^;]+;/g, ''));
 });
 
-test('migration 033 applies to an empty database and is the latest', () => {
+test('migration 033 applies to an empty database', () => {
   const all = loadMigrations();
-  assert.equal(all[all.length - 1].version, 33);
+  assert.ok(all.some((m) => m.version === 33));
   const db = new Database(':memory:');
   migrate(db, all);
   assert.ok(db.prepare("SELECT 1 FROM sqlite_master WHERE name = 'access_requests'").get());
