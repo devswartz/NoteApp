@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.48
+
+### Changed
+- **Postgres groundwork, part 2.** Sign-up, sign-in, sessions, password changes and email confirmation now go through the new data layer (still the same SQLite database), with the access scopes the move to Postgres needs. Nothing changes for users. No database migration.
+
 ## v1.5.47
 
 ### Added
