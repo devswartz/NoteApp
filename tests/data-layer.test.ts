@@ -4,7 +4,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import Database from 'better-sqlite3';
 import type { Generated } from 'kysely';
-import { createDb, createScopes, inTx, sql, type ScopeEvent } from '../server/platform/db/index.ts';
+import { all, column, createDb, createScopes, first, inTx, run, sql, value, type ScopeEvent } from '../server/platform/db/index.ts';
 
 interface T {
   t: { id: Generated<number>; v: string; flag: number | null };
@@ -176,4 +176,19 @@ test('scopes: on SQLite each hands over the root handle unchanged, reports itsel
   assert.throws(() => s.withSystemScope('', async () => 0), /needs a reason/);
   assert.throws(() => s.withOrgScope('', async () => 0), /needs ids/);
   assert.equal((await db.selectFrom('t').select('v').execute()).length, 2);
+});
+
+test('raw SQL helpers bind @name and ? parameters, never inside string literals', async () => {
+  const { db } = setup();
+  await assert.rejects(run(db, "INSERT INTO t (v, flag) VALUES (?, @flag)", ['x']), /no value for @flag/);
+  assert.equal(await run(db, "INSERT INTO t (v, flag) VALUES (@v, @flag), ('lit @x ?', 0)", { v: 'x', flag: 1 }), 2);
+  assert.deepEqual(await column(db, 'SELECT v FROM t ORDER BY id'), ['x', 'lit @x ?']);
+  assert.deepEqual(await first(db, 'SELECT v, flag FROM t WHERE v = ?', ['x']), { v: 'x', flag: 1 });
+  assert.equal(await value(db, 'SELECT COUNT(*) FROM t WHERE flag = @f', { f: 0 }), 1);
+  assert.deepEqual(await all(db, 'SELECT v FROM t WHERE v = ?', ['none']), []);
+  await assert.rejects(run(db, 'UPDATE t SET v = ? WHERE id = ?', ['only one']), /more \? than values/);
+  await assert.rejects(run(db, 'UPDATE t SET v = ?', ['a', 'b']), /more values than \?/);
+  // A value that looks like SQL stays a value.
+  await run(db, 'UPDATE t SET v = @v WHERE flag = 1', { v: "'; DROP TABLE t; --" });
+  assert.equal(await value(db, 'SELECT v FROM t WHERE flag = 1'), "'; DROP TABLE t; --");
 });
