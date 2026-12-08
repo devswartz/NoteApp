@@ -70,7 +70,7 @@ public sealed partial class ShellView : UserControl
         Grid.SetRowSpan(_overlay, 2);
         _host = new ShellHost(source, _overlay)
         {
-            OpenPage = id => { _overlay.CloseAll(); _pageId = id; _shownTrashed = _source.IsTrashedPage(id) ? id : null; _route = AppRoute.Notes; Refresh(); },
+            OpenPage = id => { _overlay.CloseAll(); _source.FollowPage(id); _pageId = id; _shownTrashed = _source.IsTrashedPage(id) ? id : null; _route = AppRoute.Notes; Refresh(); },
             OpenTask = id => TaskSheet.Show(_host!, id),
             OpenSearch = () => { if (!_overlay.IsOpen) SearchPalette.Show(_host!); },
             OpenTrash = () => TrashDialog.Show(_host!),

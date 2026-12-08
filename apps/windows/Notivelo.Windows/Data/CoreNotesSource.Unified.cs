@@ -55,7 +55,13 @@ internal sealed partial class CoreNotesSource
 
     public string? WorkspaceOfPage(string pageId) => _pageWs.GetValueOrDefault(pageId) ?? (_tree?.Pages.Any(p => p.Id == pageId) == true ? _wsId : null);
     public string? WorkspaceOfNotebook(string notebookId) => _trees.FirstOrDefault(kv => kv.Value.Notebooks.Any(n => n.Id == notebookId)).Key;
-    public void FollowPage(string pageId) { if (WorkspaceOfPage(pageId) is { } ws && ws != _wsId) SelectWorkspace(ws); }
+    /// <summary>A page of another workspace is opened (search, a task, a link): that workspace is the one in hand and its notebook shows in the sidebar.</summary>
+    public void FollowPage(string pageId)
+    {
+        if (WorkspaceOfPage(pageId) is not { } ws || ws == _wsId) return;
+        SelectWorkspace(ws);
+        if (_tree is { } t && t.Pages.FirstOrDefault(p => p.Id == pageId) is { } pg && t.Sections.FirstOrDefault(x => x.Id == pg.SectionId) is { } sec) SelectNotebook(sec.NotebookId);
+    }
 
     private N.PageMeta? AnyPage(string pageId) => _allPages.GetValueOrDefault(pageId);
 
