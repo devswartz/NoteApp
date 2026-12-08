@@ -33,7 +33,6 @@ import {
   Italic,
   Link2,
   List,
-  ListChecks,
   ListOrdered,
   ListTree,
   Minus,
@@ -53,6 +52,7 @@ import {
   Undo2,
 } from 'lucide-react';
 import { canConvert } from './TaskRef.tsx';
+import { RibbonTaskMenu } from './TaskMenu.tsx';
 import { listItemAt } from './smartLists.ts';
 import { indentIntoTask, liftOutOfTask, shiftTabBlock, tabBlock } from './taskChildren.ts';
 import { canInsertTask } from './taskGate.ts';
@@ -741,26 +741,13 @@ export function Ribbon() {
             { text: 'Task', disabled: s ? !s.taskAllowed : false },
           )}
           <ToolbarMenu
-            label="More list options"
-            title={off ? IDLE_HINT : 'Plain checkbox'}
-            className="rb-split-arrow"
-            disabled={off}
+            label="Task menu"
+            title={locked ? IDLE_HINT : 'More for tasks: select, cut, copy, paste, move, show completed…'}
+            className="rb-split-arrow rb-task-arrow"
+            disabled={locked || !page}
             trigger={<ChevronDown size={14} />}
           >
-            {(close) => (
-              <button
-                type="button"
-                className="tb-pop-item rb-rule-item"
-                title="A plain checkbox item: no due date or assignee, not on the Tasks dashboard"
-                onClick={() => {
-                  close();
-                  chain().toggleTaskList().run();
-                }}
-              >
-                <ListChecks size={16} />
-                Plain checkbox
-              </button>
-            )}
+            {(close) => <RibbonTaskMenu editor={off ? null : editor} pageId={page?.pageId ?? null} canEdit={!!page?.canEdit} close={close} />}
           </ToolbarMenu>
         </span>
       </Group>

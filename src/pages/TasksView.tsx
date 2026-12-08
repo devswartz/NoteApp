@@ -36,6 +36,7 @@ export function TasksView() {
   const savedParam = params.get('view');
   // ?task=<id> (a copied task link, a notification): open that task's details.
   const taskParam = params.get('task');
+  const pageParam = params.get('page');
   useEffect(() => {
     if (taskParam) ui.openTask(taskParam);
   }, [taskParam]);
@@ -52,16 +53,18 @@ export function TasksView() {
       navigate(savedViewPath(wsId, target), { replace: true });
       return;
     }
-    const key = `${wsId}|${base}|${target ? target.id : ''}`;
+    const key = `${wsId}|${base}|${target ? target.id : ''}|${pageParam ?? ''}`;
     if (openedKey.current === key && !openCompleted) return;
     openedKey.current = key;
     taskView.open(base, target ? { id: target.id, setup: setupOf(target), workspaces: target.workspaces } : undefined);
+    // ?page=<id> (a note's Task menu: "Open in Tasks"): the view narrowed to that page's tasks (a Page chip; Reset drops it).
+    if (pageParam) taskView.setFilters((f) => ({ ...f, pageId: { values: [pageParam], not: false } }));
     if (openCompleted) {
       openCompleted = false;
       taskView.setFilters((f) => ({ ...f, status: 'done' }));
       useTaskView.setState((s) => ({ opened: { ...s.opened, filters: { ...s.opened.filters, status: 'done' } } }));
     }
-  }, [wsId, base, target, navigate]);
+  }, [wsId, base, target, navigate, pageParam]);
   const m = useViewModel(base ?? 'all');
   const density = useDensity((s) => s.density);
   const isMobile = useIsMobile();

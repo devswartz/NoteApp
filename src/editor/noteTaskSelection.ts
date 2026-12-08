@@ -1,6 +1,8 @@
 // Bulk selection of task lines in a note (docs/design/task-model.md §5): Ctrl/Cmd-click (toggle) or Shift-click (range)
 // on a line's select box, a drag down the select boxes, "Select all tasks" (Ctrl/Cmd+Shift+A: the box you're in, then
 // the whole page), and long-press on a phone (selection mode: every line shows a round check, a tap toggles).
+// The ribbon's Task menu (and the phone's page menu) has "Select tasks": the same selection mode, entered with nothing
+// picked and kept until Done or Esc (sticky), on any device.
 // The selection is a set of task ids for one page, across its text boxes; the lines show it (class "is-picked") and
 // the note's bulk bar (NoteBulkBar.tsx) acts on it. Order is the lines' order on screen.
 import { create } from 'zustand';
@@ -10,11 +12,16 @@ interface NoteSelState {
   ids: Set<string>;
   /** The last line toggled without Shift: the anchor of a Shift-click range. */
   anchor: string | null;
-  /** Phone selection mode (long-press): taps on lines toggle them. */
+  /** Selection mode (long-press on a phone, or "Select tasks"): every line shows a select box, taps toggle. */
   mode: boolean;
+  /** Entered from "Select tasks": stays on with nothing picked, until Done or Esc. */
+  sticky: boolean;
 }
 
-export const useNoteSelection = create<NoteSelState>(() => ({ pageId: null, ids: new Set(), anchor: null, mode: false }));
+export const useNoteSelection = create<NoteSelState>(() => ({ pageId: null, ids: new Set(), anchor: null, mode: false, sticky: false }));
+
+/** Is this page in selection mode (lines show select boxes and taps toggle)? */
+export const useSelectMode = (pageId: string) => useNoteSelection((s) => s.pageId === pageId && s.mode);
 
 /** Is this line picked? (a hook for the line's node view) */
 export const useIsPicked = (id: string) => useNoteSelection((s) => s.ids.has(id));
@@ -24,6 +31,8 @@ export function lineIds(root: ParentNode = document): string[] {
   const seen = new Set<string>();
   const out: string[] = [];
   for (const el of root.querySelectorAll<HTMLElement>('.ProseMirror .task-ref[data-task-id]:not(.is-missing)')) {
+    // Completed tasks hidden on this page ("Show completed tasks" off) can't be picked.
+    if (el.closest('.hide-done-tasks .task-ref.is-done')) continue;
     const id = el.dataset.taskId!;
     if (!seen.has(id)) (seen.add(id), out.push(id));
   }
@@ -46,7 +55,8 @@ export const noteSelection = {
       const ids = new Set(s.pageId === pageId ? s.ids : []);
       if (ids.has(id)) ids.delete(id);
       else ids.add(id);
-      return { pageId, ids, anchor: id, mode: s.mode && ids.size > 0 };
+      const sticky = s.pageId === pageId && s.sticky;
+      return { pageId, ids, anchor: id, sticky, mode: s.pageId === pageId && s.mode && (sticky || ids.size > 0) };
     });
   },
   /** Shift-click: every line from the anchor to this one (on screen order), added to the selection. */
@@ -85,11 +95,17 @@ export const noteSelection = {
   },
   /** Long-press on a phone: selection mode with this line picked. */
   enterMode(pageId: string, id: string) {
-    useNoteSelection.setState({ pageId, ids: new Set([id]), anchor: id, mode: true });
+    useNoteSelection.setState({ pageId, ids: new Set([id]), anchor: id, mode: true, sticky: false });
+  },
+  /** "Select tasks" (the Task menu): selection mode on this page, nothing picked yet, until Done or Esc. */
+  startSelectMode(pageId: string) {
+    leaveText();
+    const s = useNoteSelection.getState();
+    useNoteSelection.setState({ pageId, ids: s.pageId === pageId ? s.ids : new Set(), anchor: null, mode: true, sticky: true });
   },
   clear() {
     const s = useNoteSelection.getState();
-    if (s.ids.size || s.mode) useNoteSelection.setState({ ids: new Set(), anchor: null, mode: false });
+    if (s.ids.size || s.mode) useNoteSelection.setState({ ids: new Set(), anchor: null, mode: false, sticky: false });
   },
   /** Drop lines no longer on screen (deleted, moved off the page). */
   prune() {
@@ -97,7 +113,7 @@ export const noteSelection = {
     if (!s.ids.size) return;
     const shown = new Set(lineIds());
     const ids = new Set([...s.ids].filter((id) => shown.has(id)));
-    if (ids.size !== s.ids.size) useNoteSelection.setState({ ids, mode: s.mode && ids.size > 0 });
+    if (ids.size !== s.ids.size) useNoteSelection.setState({ ids, mode: s.mode && (s.sticky || ids.size > 0) });
   },
   /** The selected ids in on-screen order. */
   ordered(): string[] {

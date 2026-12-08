@@ -15,6 +15,9 @@ import { loadComments, useComments } from '../editor/collabComments.ts';
 import type { PresenceUser, SaveState, SyncStatus } from '../editor/NoteEditor.tsx';
 import { CanvasEditor } from '../editor/CanvasEditor.tsx';
 import { NoteBulkBar } from '../editor/NoteBulkBar.tsx';
+import { TaskMenuItems } from '../editor/TaskMenu.tsx';
+import { syncHideDone, useHideDone } from '../editor/hideDoneTasks.ts';
+import { useActiveEditor } from '../editor/activeEditor.ts';
 import { copyTasks, cutTasks } from '../store/taskClipboard.ts';
 import { IconPicker } from '../editor/IconPicker.tsx';
 import { TemplatePicker } from '../editor/TemplatePicker.tsx';
@@ -109,6 +112,8 @@ export function PageView() {
   const [canvasHandle, setCanvasHandle] = useState<CanvasHandle | null>(null);
   const canvas = canvasHandle?.pageId === pageId ? canvasHandle : null;
   const isMobile = useIsMobile();
+  const hideDone = useHideDone(pageId);
+  useEffect(syncHideDone, []); // the shell's storage is ready now (see syncRibbonPrefs)
   // Tasks / comments panel (#99): never opens by itself. Desktop restores the
   // last choice on this device; phones always open a page as just the note.
   const storedPanel = usePagePanel((s) => s.panel);
@@ -296,7 +301,7 @@ export function PageView() {
   return (
     <div className={`page-layout ${panel && !isMobile ? 'with-panel' : ''}`}>
       <div
-        className={`page-scroll ${settings.rules === 'none' ? '' : 'has-rules'}`}
+        className={`page-scroll ${settings.rules === 'none' ? '' : 'has-rules'} ${hideDone ? 'hide-done-tasks' : ''}`}
         ref={setScroller}
         data-page-color={settings.color === 'none' ? undefined : settings.color}
         data-rules={settings.rules === 'none' ? undefined : settings.rules}
@@ -356,7 +361,7 @@ export function PageView() {
                 <UserPlus size={14} /> Share
               </button>
             )}
-            {(canEdit || info?.canShare) && (
+            {(canEdit || info?.canShare || isMobile) && (
               <PageMenu
                 pageId={pageId}
                 wsId={wsId}
@@ -370,6 +375,7 @@ export function PageView() {
                 locked={isLocked}
                 canLock={!!info?.canLock}
                 lockHint={info?.lockHint ?? null}
+                tasksOnly={!canEdit && !info?.canShare}
               />
             )}
           </div>
@@ -669,10 +675,15 @@ type PageMenuProps = {
   locked?: boolean;
   canLock?: boolean;
   lockHint?: string | null;
+  /** Phones, for someone who may only read the page: just the Tasks items. */
+  tasksOnly?: boolean;
 };
 
-function PageMenuItems({ pageId, wsId, onHistory, canManage, canShare, canEdit, title, canvas, locked, canLock, lockHint }: PageMenuProps) {
+function PageMenuItems({ pageId, wsId, onHistory, canManage, canShare, canEdit, title, canvas, locked, canLock, lockHint, tasksOnly }: PageMenuProps) {
   const tree = useStore((s) => s.tree);
+  // Phones have no ribbon: its Task menu is here, at the top (./editor/TaskMenu.tsx).
+  const isMobile = useIsMobile();
+  const active = useActiveEditor();
   const printable = usePrintSelection(pageId);
   const navigate = useNavigate();
   const current = tree.pages.find((p) => p.id === pageId);
@@ -720,6 +731,14 @@ function PageMenuItems({ pageId, wsId, onHistory, canManage, canShare, canEdit, 
   };
   return (
         <div className="menu page-menu">
+          {isMobile && !locked && (
+            <>
+              <TaskMenuItems editor={active && !active.isDestroyed && active.isEditable ? active : null} pageId={pageId} canEdit={canEdit} heading={<div className="menu-group-title">Tasks</div>} />
+              {!tasksOnly && <MenuSeparator />}
+            </>
+          )}
+          {!tasksOnly && (
+          <>
           {canShare && (
             <>
               <MenuItem icon={<UserPlus size={15} />} onSelect={() => openPageShareDialog(pageId, current?.title ?? title)}>
@@ -822,6 +841,8 @@ function PageMenuItems({ pageId, wsId, onHistory, canManage, canShare, canEdit, 
               Delete page
             </MenuItem>
             </>
+          )}
+          </>
           )}
         </div>
   );
