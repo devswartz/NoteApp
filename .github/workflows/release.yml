@@ -265,9 +265,11 @@ jobs:
           wf="$1"; shift
           since=$(date -u -d '-20 sec' +%Y-%m-%dT%H:%M:%SZ) # a little early: GitHub's clock vs the runner's
           gh workflow run "$wf" --ref "$TAG" "$@"
-          for _ in $(seq 1 30); do
-            id=$(gh run list --workflow "$wf" --branch "$TAG" --event workflow_dispatch --limit 5 --json databaseId,createdAt \
-                 -q "[.[] | select(.createdAt >= \"$since\")][0].databaseId // empty")
+          for _ in $(seq 1 75); do
+            # Filtered here, not with --branch: GitHub's branch filter misses runs still queued for a concurrency group
+            # (apple-release.yml's v1.5.38 run was never found that way).
+            id=$(gh run list --workflow "$wf" --event workflow_dispatch --limit 30 --json databaseId,createdAt,headBranch \
+                 -q "[.[] | select(.headBranch == \"$TAG\" and .createdAt >= \"$since\")][0].databaseId // empty")
             if [ -n "$id" ]; then echo "run=$id" >> "$GITHUB_OUTPUT"; echo "$wf: run $id"; exit 0; fi
             sleep 4
           done
