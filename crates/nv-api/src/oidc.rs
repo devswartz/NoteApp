@@ -17,6 +17,17 @@
 //! Tokens are stored like today: the app keeps `Client::session_refresh_token()` in the keychain. For a
 //! core sign-in that string is `oidc1.<core refresh token>`, so `restore` and refreshes know where to go
 //! and no app storage changes.
+//!
+//! **No build knows the core's domain.** The issuer, this platform's client id and the audience come from
+//! our server every time (`/api/auth/config`, the same data as `/.well-known/notivelo-auth`), then OIDC
+//! discovery runs against that issuer. A build made before the production domain exists keeps working
+//! after the swap. Only the redirect URIs are fixed per app.
+//!
+//! **Refresh discipline** (the core revokes the whole grant when a refresh token is presented twice, and
+//! has no grace: docs/design/core-contract-review.md R1): one refresh at a time (`Client::refreshing`); the
+//! new refresh token is adopted and handed to `on_rotated` (secure storage) before anything else, even
+//! before `GET /me`; a refresh is sent once, never retried automatically; none is sent while the device
+//! says it is offline; the core gets 30 s to answer; core access tokens are refreshed 2 minutes early.
 
 use std::collections::HashMap;
 use std::time::Duration;
@@ -54,8 +65,36 @@ pub struct OidcInfo {
     /// The native apps' public client id (none: the server isn't set up for native sign-in).
     #[serde(default)]
     pub client_id: Option<String>,
+    /// Per platform (`windows`, `apple`, `android`): where "Sign in with …" is rolled out, and the
+    /// client id there. Absent on older servers (then `client_id` applies everywhere).
+    #[serde(default)]
+    pub clients: Option<HashMap<String, String>>,
     #[serde(default = "default_scopes")]
     pub scopes: String,
+    /// The API's absolute URI, sent as RFC 8707 `resource` (the access token's `aud`).
+    #[serde(default)]
+    pub audience: Option<String>,
+}
+
+/// This build's platform, as the server names it in `oidc.clients`.
+pub fn native_platform() -> &'static str {
+    if cfg!(any(target_os = "ios", target_os = "macos")) {
+        "apple"
+    } else if cfg!(target_os = "android") {
+        "android"
+    } else {
+        "windows"
+    }
+}
+
+impl OidcInfo {
+    /// The client id for this platform; none while sign-in with the core isn't rolled out here.
+    pub fn platform_client_id(&self) -> Option<String> {
+        match &self.clients {
+            Some(map) => map.get(native_platform()).cloned(),
+            None => self.client_id.clone(),
+        }
+    }
 }
 
 fn default_scopes() -> String {
@@ -65,7 +104,9 @@ fn default_scopes() -> String {
 impl AuthConfig {
     /// Whether the app should show "Sign in with …".
     pub fn native_oidc(&self) -> Option<&OidcInfo> {
-        self.oidc.as_ref().filter(|o| o.client_id.is_some())
+        self.oidc
+            .as_ref()
+            .filter(|o| o.platform_client_id().is_some())
     }
 }
 
@@ -92,6 +133,8 @@ pub(crate) struct Endpoints {
     client_id: String,
     token_endpoint: String,
     revocation_endpoint: Option<String>,
+    /// RFC 8707 `resource` (our API's absolute URI), when the server names one.
+    resource: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -224,7 +267,7 @@ impl Client {
     }
 
     fn discover(&self, info: &OidcInfo) -> Result<Endpoints, ApiError> {
-        let client_id = info.client_id.clone().ok_or_else(|| {
+        let client_id = info.platform_client_id().ok_or_else(|| {
             http_error(
                 404,
                 "This server doesn't offer organisation sign-in in the apps",
@@ -246,6 +289,7 @@ impl Client {
             client_id,
             token_endpoint: d.token_endpoint,
             revocation_endpoint: d.revocation_endpoint,
+            resource: info.audience.clone(),
         })
     }
 
@@ -273,9 +317,10 @@ impl Client {
         }
         let endpoints = Endpoints {
             issuer: d.issuer.clone(),
-            client_id: info.client_id.clone().unwrap_or_default(),
+            client_id: info.platform_client_id().unwrap_or_default(),
             token_endpoint: d.token_endpoint.clone(),
             revocation_endpoint: d.revocation_endpoint.clone(),
+            resource: info.audience.clone(),
         };
         let verifier = random_b64(48)?;
         let state = random_b64(24)?;
@@ -290,6 +335,9 @@ impl Client {
             ("code_challenge", pkce_challenge(&verifier)),
             ("code_challenge_method", "S256".to_string()),
         ];
+        if let Some(r) = &endpoints.resource {
+            params.push(("resource", r.clone()));
+        }
         // The core issues refresh tokens (offline_access) only with explicit consent.
         if info
             .scopes
@@ -358,16 +406,17 @@ impl Client {
         let code = p.get("code").ok_or_else(|| {
             http_error(400, "The sign-in answer had no code.", Some("oidc_no_code"))
         })?;
-        let res = self.core_form(
-            &pending.endpoints.token_endpoint,
-            &form(&[
-                ("grant_type", "authorization_code"),
-                ("code", code),
-                ("redirect_uri", &pending.redirect_uri),
-                ("client_id", &pending.endpoints.client_id),
-                ("code_verifier", &pending.verifier),
-            ]),
-        )?;
+        let mut pairs = vec![
+            ("grant_type", "authorization_code"),
+            ("code", code.as_str()),
+            ("redirect_uri", pending.redirect_uri.as_str()),
+            ("client_id", pending.endpoints.client_id.as_str()),
+            ("code_verifier", pending.verifier.as_str()),
+        ];
+        if let Some(r) = &pending.endpoints.resource {
+            pairs.push(("resource", r.as_str()));
+        }
+        let res = self.core_form(&pending.endpoints.token_endpoint, &form(&pairs))?;
         let t = Self::token_answer(res)?;
         let id_token = t
             .id_token
@@ -424,25 +473,51 @@ impl Client {
         Ok(e)
     }
 
-    /// A refresh of a core session (`stored` is `oidc1.<token>`), with `refreshing` held.
+    /// A refresh of a core session (`stored` is `oidc1.<token>`), with `refreshing` held (single
+    /// flight). See the module docs, "Refresh discipline".
     pub(crate) fn oidc_refresh_locked(&self, stored: &str) -> Result<AuthSession, ApiError> {
+        // Offline: don't spend the refresh token on a request whose answer would likely be lost.
+        if !self.is_reachable() {
+            return Err(ApiError::Network(
+                "offline: the sign-in refreshes when the network is back".into(),
+            ));
+        }
         let rt = &stored[OIDC_PREFIX.len()..];
         let e = self.core_endpoints()?;
-        let res = self.core_form(
-            &e.token_endpoint,
-            &form(&[
-                ("grant_type", "refresh_token"),
-                ("refresh_token", rt),
-                ("client_id", &e.client_id),
-            ]),
-        )?;
+        let mut pairs = vec![
+            ("grant_type", "refresh_token"),
+            ("refresh_token", rt),
+            ("client_id", e.client_id.as_str()),
+        ];
+        if let Some(r) = &e.resource {
+            pairs.push(("resource", r.as_str()));
+        }
+        // Sent once. A network error leaves the stored token as it was; nothing retries it here.
+        let res = self.core_form(&e.token_endpoint, &form(&pairs))?;
         if res.status == 400 || res.status == 401 {
-            // invalid_grant: revoked, expired (60 d idle / 90 d absolute) or replayed. Signed out.
-            self.forget_if_current(stored);
-            return Err(ApiError::SignedOut);
+            let data: Value = serde_json::from_str(&res.body).unwrap_or(Value::Null);
+            let err = data["error"].as_str().unwrap_or("");
+            if res.status == 401 || err == "invalid_grant" || err == "invalid_client" {
+                // Revoked, expired (60 d idle / 90 d absolute), replayed, or a different core now
+                // (the domain was swapped): signed out. Discovery is redone at the next sign-in.
+                self.forget_if_current(stored);
+                *self.oidc.endpoints.lock().unwrap() = None;
+                return Err(ApiError::SignedOut);
+            }
+            // Anything else (a misconfigured request) keeps the session: it may work after a fix.
+            return Err(http_error(
+                res.status,
+                data["error_description"]
+                    .as_str()
+                    .unwrap_or("The sign-in provider refused the request"),
+                Some(err).filter(|e| !e.is_empty()),
+            ));
         }
         let t = Self::token_answer(res)?;
-        let refresh = t.refresh_token.clone().unwrap_or_else(|| rt.to_string());
+        let refresh = format!("{OIDC_PREFIX}{}", t.refresh_token.as_deref().unwrap_or(rt));
+        // Persist before use: the rotated token goes to memory and to secure storage (`on_rotated`)
+        // now, before `GET /me` or anything else that could fail and lose it.
+        self.adopt_tokens(&t.access_token, t.expires_in.unwrap_or(900), &refresh);
         let user = match self.user() {
             Some(u) => u,
             None => Self::decode(self.send("GET", "/me", Some(t.access_token.clone()), None)?)?,
@@ -450,10 +525,10 @@ impl Client {
         let s = AuthSession {
             access_token: t.access_token,
             expires_in: t.expires_in.unwrap_or(900),
-            refresh_token: format!("{OIDC_PREFIX}{refresh}"),
+            refresh_token: refresh,
             user,
         };
-        self.adopt(&s);
+        self.adopt(&s); // the user; the refresh token is the same, so `on_rotated` doesn't fire again
         Ok(s)
     }
 

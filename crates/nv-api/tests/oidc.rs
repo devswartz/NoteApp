@@ -261,3 +261,133 @@ fn callback_params_decode() {
         "RFC 7636 appendix B"
     );
 }
+
+// ── Contract v0 alignment: resource, per-platform client, refresh discipline (review R1) ──
+
+fn config_v0(clients: serde_json::Value) -> serde_json::Value {
+    json!({ "signupMode": "invite", "signupOpen": false, "localPasswords": true,
+            "oidc": { "name": "Church Platform", "issuer": ISS, "clientId": "notivelo-native", "clients": clients,
+                      "scopes": "openid email profile offline_access", "audience": "https://app.example/api" } })
+}
+
+#[test]
+fn resource_and_the_platform_client_come_from_the_server() {
+    let s = Script::default();
+    let c = Client::with_transport("https://app.example", Box::new(s.clone()));
+    let mut clients = serde_json::Map::new();
+    clients.insert(nv_api::native_platform().into(), json!("notivelo-here"));
+    s.reply(200, config_v0(serde_json::Value::Object(clients)))
+        .reply(200, discovery());
+    let start = c.oidc_begin(REDIRECT).unwrap();
+    let q = callback_params(&start.authorize_url);
+    assert_eq!(q["client_id"], "notivelo-here", "this platform's client id");
+    assert_eq!(
+        q["resource"], "https://app.example/api",
+        "RFC 8707 resource = our API"
+    );
+    s.reply(200, json!({ "access_token": "at1", "expires_in": 900, "refresh_token": "rt1", "id_token": "idt" }))
+        .reply(200, json!({ "user": user(), "outcome": "existing" }));
+    c.oidc_complete(&format!("{REDIRECT}?code=c&state={}", start.state))
+        .unwrap();
+    let token = form_of(&s.seen()[2]);
+    assert_eq!(token["resource"], "https://app.example/api");
+    assert_eq!(token["client_id"], "notivelo-here");
+    s.reply(
+        200,
+        json!({ "access_token": "at2", "expires_in": 900, "refresh_token": "rt2" }),
+    );
+    c.refresh().unwrap();
+    let r = form_of(&s.seen()[4]);
+    assert_eq!(r["resource"], "https://app.example/api");
+
+    // A platform not rolled out yet (absent from `clients`) gets no button.
+    let s2 = Script::default();
+    s2.reply(200, config_v0(json!({ "nowhere": "x" })));
+    let c2 = Client::with_transport("https://app.example", Box::new(s2.clone()));
+    assert!(c2.auth_config().unwrap().native_oidc().is_none());
+}
+
+#[test]
+fn the_rotated_token_is_persisted_before_anything_else_can_fail() {
+    let s = Script::default();
+    let c = Client::with_transport("https://app.example", Box::new(s.clone()));
+    let kept = Arc::new(Mutex::new(Vec::<String>::new()));
+    let k = kept.clone();
+    c.set_on_rotated(Some(Arc::new(move |t: &str| {
+        k.lock().unwrap().push(t.to_string())
+    })));
+    // Restore: the core rotates rt8 → rt9, then GET /me fails (the server is down).
+    s.reply(200, config())
+        .reply(200, discovery())
+        .reply(
+            200,
+            json!({ "access_token": "at9", "expires_in": 900, "refresh_token": "rt9" }),
+        )
+        .reply(503, json!({}))
+        .reply(503, json!({}))
+        .reply(503, json!({}));
+    assert!(c.restore("oidc1.rt8").is_err());
+    assert_eq!(
+        kept.lock().unwrap().as_slice(),
+        ["oidc1.rt9"],
+        "rt9 reached secure storage"
+    );
+    assert_eq!(
+        c.session_refresh_token().as_deref(),
+        Some("oidc1.rt9"),
+        "and rt8 is never sent again"
+    );
+}
+
+#[test]
+fn no_refresh_while_offline_and_only_invalid_grant_signs_out() {
+    let s = Script::default();
+    let c = Client::with_transport("https://app.example", Box::new(s.clone()));
+    c.resume_unchecked("oidc1.rt1", serde_json::from_value(user()).unwrap());
+    c.set_reachable(false);
+    assert!(matches!(c.refresh(), Err(ApiError::Network(_))));
+    assert!(s.seen().is_empty(), "the refresh token wasn't spent");
+    assert_eq!(c.session_refresh_token().as_deref(), Some("oidc1.rt1"));
+
+    c.set_reachable(true);
+    s.reply(200, config()).reply(200, discovery()).reply(
+        400,
+        json!({ "error": "invalid_request", "error_description": "bad resource" }),
+    );
+    assert!(matches!(
+        c.refresh(),
+        Err(ApiError::Http { status: 400, .. })
+    ));
+    assert_eq!(
+        c.session_refresh_token().as_deref(),
+        Some("oidc1.rt1"),
+        "a misconfiguration keeps the session"
+    );
+    s.reply(400, json!({ "error": "invalid_grant" }));
+    assert_eq!(c.refresh(), Err(ApiError::SignedOut));
+    assert!(c.session_refresh_token().is_none());
+}
+
+#[test]
+fn concurrent_callers_share_one_refresh() {
+    let s = Script::default();
+    let c = Client::with_transport("https://app.example", Box::new(s.clone()));
+    c.resume_unchecked("oidc1.rt1", serde_json::from_value(user()).unwrap());
+    s.reply(200, config()).reply(200, discovery()).reply(
+        200,
+        json!({ "access_token": "at2", "expires_in": 900, "refresh_token": "rt2" }),
+    );
+    let tokens: Vec<String> = std::thread::scope(|sc| {
+        let hs: Vec<_> = (0..8)
+            .map(|_| sc.spawn(|| c.access_token().unwrap()))
+            .collect();
+        hs.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    assert!(tokens.iter().all(|t| t == "at2"));
+    let forms = s
+        .seen()
+        .iter()
+        .filter(|x| matches!(x, Seen::Form { .. }))
+        .count();
+    assert_eq!(forms, 1, "one refresh, so rt1 is presented exactly once");
+}
