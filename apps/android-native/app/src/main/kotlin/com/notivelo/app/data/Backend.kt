@@ -340,61 +340,24 @@ interface Backend {
     // Unified workspaces (phase 5, data/Unified.kt). The defaults loop the per-workspace calls (what the core itself does against a server
     // without "unified"); [CoreBackend] uses the core's account-wide calls.
 
-    // [known] is the app's workspace list: the defaults loop over it; the core's calls cover every workspace themselves.
+    // The account-wide calls. null: not available here; the view model then loops the per-workspace calls ([UnifiedFallback]), as the
+    // core itself does against a server without "unified". [known] is the app's workspace list.
 
-    /** The combined tree as stored on this device (local, instant), or null. */
-    fun cachedAccount(known: List<Workspace>): AccountView? {
-        val trees = known.mapNotNull { w -> cachedTree(w.id)?.let { Unified.wsTree(w, it) } }
-        return if (trees.isEmpty()) null else AccountView(null, trees)
-    }
+    /** The combined tree as stored on this device (local, instant). */
+    fun cachedAccount(known: List<Workspace>): AccountView? = null
 
     /** The combined tree from the server (stored). */
-    fun account(known: List<Workspace>): AccountView = AccountView(null, known.map { w -> Unified.wsTree(w, tree(w.id)) })
+    fun account(known: List<Workspace>): AccountView? = null
 
     /** Send what is queued, then bring every workspace up to date ([full]: refetch everything). Offline is not an error. */
-    fun syncAll(full: Boolean, known: List<Workspace>): AccountSync {
-        var merged = SyncResult()
-        val forgotten = mutableListOf<String>()
-        for (w in known) {
-            val r = if (full) resyncWorkspace(w.id) else syncWorkspace(w.id)
-            if (r.forgotten) forgotten += w.id
-            merged = SyncResult(
-                treeChanged = merged.treeChanged || r.treeChanged, tasksChanged = merged.tasksChanged || r.tasksChanged,
-                offline = merged.offline || r.offline, waiting = r.waiting, refused = merged.refused + r.refused,
-                remapped = merged.remapped + r.remapped, lockedPages = merged.lockedPages + r.lockedPages,
-                removedPages = merged.removedPages + r.removedPages, queuedPages = merged.queuedPages + r.queuedPages,
-            )
-        }
-        return AccountSync(merged, forgotten)
-    }
+    fun syncAll(full: Boolean, known: List<Workspace>): AccountSync? = null
 
-    /** One task list over [workspaceIds] (empty: all): the stored copy (local, instant; null when nothing is stored) or the server's. */
-    fun cachedAccountTasks(workspaceIds: List<String>, known: List<Workspace>): List<AccountTaskRow>? {
-        val rows = known.filter { workspaceIds.isEmpty() || it.id in workspaceIds }
-            .flatMap { w -> cachedTasks(w.id).orEmpty().map { AccountTaskRow(it, null, w.name, com.notivelo.core.TaskAudience.WORKSPACE) } }
-        return if (rows.isEmpty()) null else rows.distinctBy { it.task.id }
-    }
-
-    fun accountTasks(workspaceIds: List<String>, known: List<Workspace>): List<AccountTaskRow> {
-        val rows = known.filter { workspaceIds.isEmpty() || it.id in workspaceIds }.flatMap { w ->
-            val details = try { taskDetails(w.id).associateBy { it.id } } catch (e: BackendError) { emptyMap() }
-            tasks(w.id).map { AccountTaskRow(it, details[it.id], w.name, com.notivelo.core.TaskAudience.WORKSPACE) }
-        }
-        return rows.distinctBy { it.task.id }
-    }
+    /** One task list over [workspaceIds] (empty: all): the stored copy (local) or the server's. */
+    fun cachedAccountTasks(workspaceIds: List<String>, known: List<Workspace>): List<AccountTaskRow>? = null
+    fun accountTasks(workspaceIds: List<String>, known: List<Workspace>): List<AccountTaskRow>? = null
 
     /** Search over [workspaceIds] (empty: all). Online only. */
-    fun searchAll(query: String, workspaceIds: List<String>, limit: Int, known: List<Workspace>): AccountSearch {
-        val pages = mutableListOf<com.notivelo.core.PageSearchHit>()
-        val tasks = mutableListOf<com.notivelo.core.TaskSearchHit>()
-        val where = mutableMapOf<String, String>()
-        for (w in known.filter { workspaceIds.isEmpty() || it.id in workspaceIds }) {
-            val r = search(w.id, query, limit)
-            for (p in r.pages) if (where.put(p.pageId, w.id) == null) pages += p
-            for (t in r.tasks) if (tasks.none { it.task.id == t.task.id }) tasks += t
-        }
-        return AccountSearch(SearchResults(pages, tasks), where)
-    }
+    fun searchAll(query: String, workspaceIds: List<String>, limit: Int, known: List<Workspace>): AccountSearch? = null
 
     /** Notebook grants (the Share dialog). */
     fun notebookGrants(notebookId: String): com.notivelo.core.NotebookGrants = throw BackendError.Other("Sharing notebooks is not available.")
@@ -837,14 +800,14 @@ class CoreBackend(private val storePath: String) : Backend {
 
     // Unified workspaces: the core's account-wide calls (it falls back to the per-workspace endpoints itself on older servers).
     override fun cachedAccount(known: List<Workspace>): AccountView? = core?.cachedAccountTree()?.let(Unified::fromAccount)
-    override fun account(known: List<Workspace>): AccountView = call { Unified.fromAccount(current().accountTree()) }
-    override fun syncAll(full: Boolean, known: List<Workspace>): AccountSync = call {
+    override fun account(known: List<Workspace>): AccountView? = call { Unified.fromAccount(current().accountTree()) }
+    override fun syncAll(full: Boolean, known: List<Workspace>): AccountSync? = call {
         val a = if (full) current().resyncAll() else current().syncAll()
         AccountSync(a.summary.toResult(), a.forgottenWorkspaceIds)
     }
     override fun cachedAccountTasks(workspaceIds: List<String>, known: List<Workspace>): List<AccountTaskRow>? = core?.cachedAccountTasks(workspaceIds)?.map(Unified::row)
-    override fun accountTasks(workspaceIds: List<String>, known: List<Workspace>): List<AccountTaskRow> = call { current().accountTasks(workspaceIds).map(Unified::row) }
-    override fun searchAll(query: String, workspaceIds: List<String>, limit: Int, known: List<Workspace>): AccountSearch = call {
+    override fun accountTasks(workspaceIds: List<String>, known: List<Workspace>): List<AccountTaskRow>? = call { current().accountTasks(workspaceIds).map(Unified::row) }
+    override fun searchAll(query: String, workspaceIds: List<String>, limit: Int, known: List<Workspace>): AccountSearch? = call {
         val r = current().searchAll(query, workspaceIds, limit.toUInt())
         AccountSearch(SearchResults(r.pages.map { it.hit }, r.tasks), r.pages.associate { it.hit.pageId to it.workspaceId })
     }

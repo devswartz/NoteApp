@@ -100,3 +100,55 @@ object Unified {
         TaskAudience.WORKSPACE -> "Everyone in the workspace"
     }
 }
+
+/** The account-wide calls made of the per-workspace ones (a backend without them: the test fakes, the offline test mode). */
+object UnifiedFallback {
+    fun cachedAccount(b: Backend, known: List<Workspace>): AccountView? {
+        val trees = known.mapNotNull { w -> b.cachedTree(w.id)?.let { Unified.wsTree(w, it) } }
+        return if (trees.isEmpty()) null else AccountView(null, trees)
+    }
+
+    fun account(b: Backend, known: List<Workspace>): AccountView = AccountView(null, known.map { w -> Unified.wsTree(w, b.tree(w.id)) })
+
+    fun syncAll(b: Backend, full: Boolean, known: List<Workspace>): AccountSync {
+        var merged = SyncResult()
+        val forgotten = mutableListOf<String>()
+        for (w in known) {
+            val r = if (full) b.resyncWorkspace(w.id) else b.syncWorkspace(w.id)
+            if (r.forgotten) forgotten += w.id
+            merged = SyncResult(
+                treeChanged = merged.treeChanged || r.treeChanged, tasksChanged = merged.tasksChanged || r.tasksChanged,
+                offline = merged.offline || r.offline, waiting = r.waiting, refused = (merged.refused + r.refused).distinct(),
+                remapped = merged.remapped + r.remapped, lockedPages = (merged.lockedPages + r.lockedPages).distinct(),
+                removedPages = (merged.removedPages + r.removedPages).distinct(), queuedPages = (merged.queuedPages + r.queuedPages).distinct(),
+            )
+        }
+        return AccountSync(merged, forgotten)
+    }
+
+    fun cachedAccountTasks(b: Backend, workspaceIds: List<String>, known: List<Workspace>): List<AccountTaskRow>? {
+        val rows = known.filter { workspaceIds.isEmpty() || it.id in workspaceIds }
+            .flatMap { w -> b.cachedTasks(w.id).orEmpty().map { AccountTaskRow(it, null, w.name, TaskAudience.WORKSPACE) } }
+        return if (rows.isEmpty()) null else rows.distinctBy { it.task.id }
+    }
+
+    fun accountTasks(b: Backend, workspaceIds: List<String>, known: List<Workspace>): List<AccountTaskRow> {
+        val rows = known.filter { workspaceIds.isEmpty() || it.id in workspaceIds }.flatMap { w ->
+            val details = try { b.taskDetails(w.id).associateBy { it.id } } catch (e: BackendError) { emptyMap() }
+            b.tasks(w.id).map { AccountTaskRow(it, details[it.id], w.name, TaskAudience.WORKSPACE) }
+        }
+        return rows.distinctBy { it.task.id }
+    }
+
+    fun searchAll(b: Backend, query: String, workspaceIds: List<String>, limit: Int, known: List<Workspace>): AccountSearch {
+        val pages = mutableListOf<com.notivelo.core.PageSearchHit>()
+        val tasks = mutableListOf<com.notivelo.core.TaskSearchHit>()
+        val where = mutableMapOf<String, String>()
+        for (w in known.filter { workspaceIds.isEmpty() || it.id in workspaceIds }) {
+            val r = b.search(w.id, query, limit)
+            for (p in r.pages) if (where.put(p.pageId, w.id) == null) pages += p
+            for (t in r.tasks) if (tasks.none { it.task.id == t.task.id }) tasks += t
+        }
+        return AccountSearch(SearchResults(pages, tasks), where)
+    }
+}

@@ -333,15 +333,15 @@ class AppViewModel(
         if (_state.value.tasks.isEmpty()) storedTasks(known)?.let { applyTaskRows(it) }
     }
 
-    private suspend fun storedAccount(known: List<Workspace>): AccountView? = try { blocking { backend.cachedAccount(known) } } catch (e: Exception) { null }
-    private suspend fun storedTasks(known: List<Workspace>): List<AccountTaskRow>? = try { blocking { backend.cachedAccountTasks(emptyList(), known) } } catch (e: Exception) { null }
+    private suspend fun storedAccount(known: List<Workspace>): AccountView? = try { blocking { backend.cachedAccount(known) ?: UnifiedFallback.cachedAccount(backend, known) } } catch (e: Exception) { null }
+    private suspend fun storedTasks(known: List<Workspace>): List<AccountTaskRow>? = try { blocking { backend.cachedAccountTasks(emptyList(), known) ?: UnifiedFallback.cachedAccountTasks(backend, emptyList(), known) } } catch (e: Exception) { null }
 
     /** The combined tree and the task list from the server, then every workspace's people, teams and tags. */
     private suspend fun loadAccount() {
         val known = _state.value.workspaces
         if (_state.value.tree == null) _state.update { it.copy(treeLoading = true) }
         try {
-            applyAccount(blocking { backend.account(known) })
+            applyAccount(blocking { backend.account(known) ?: UnifiedFallback.account(backend, known) })
             storeRefreshToken()
         } catch (e: BackendError.SignedOut) {
             expire()
@@ -420,7 +420,7 @@ class AppViewModel(
     private suspend fun loadTasks(ws: List<String>) {
         val known = _state.value.workspaces
         try {
-            val rows = blocking { backend.accountTasks(ws, known) }
+            val rows = blocking { backend.accountTasks(ws, known) ?: UnifiedFallback.accountTasks(backend, ws, known) }
             applyTaskRows(rows, ws)
         } catch (e: BackendError.SignedOut) {
             expire()
@@ -457,9 +457,8 @@ class AppViewModel(
         }
     }
 
-    /** One workspace's tasks with every field, its teams, tags and people (after a task was added there). */
+    /** A workspace's teams, tags and people again (after a task was added there). */
     private suspend fun loadTaskExtras(ws: String) {
-        loadTasks(listOf(ws))
         loadLookups(ws)
     }
 
@@ -476,7 +475,7 @@ class AppViewModel(
     fun reloadTree() {
         viewModelScope.launch {
             try {
-                applyAccount(blocking { backend.account(_state.value.workspaces) })
+                applyAccount(blocking { val k = _state.value.workspaces; backend.account(k) ?: UnifiedFallback.account(backend, k) })
             } catch (e: BackendError.SignedOut) {
                 expire()
             } catch (e: BackendError) {
@@ -943,7 +942,7 @@ class AppViewModel(
         searchJob = viewModelScope.launch {
             delay(SEARCH_DEBOUNCE_MS)
             try {
-                val found = blocking { backend.searchAll(q, chips, SEARCH_LIMIT, known) }
+                val found = blocking { backend.searchAll(q, chips, SEARCH_LIMIT, known) ?: UnifiedFallback.searchAll(backend, q, chips, SEARCH_LIMIT, known) }
                 _state.update { s ->
                     val now = s.search
                     if (now != null && now.query.trim() == q && s.searchWorkspaces.toList() == chips) s.copy(search = now.copy(results = found.results, busy = false, pageWorkspace = found.pageWorkspace)) else s
@@ -1176,7 +1175,7 @@ class AppViewModel(
         if (local != null) closeHandle()
         val known = _state.value.workspaces
         val r = try {
-            blocking { backend.syncAll(full, known) }
+            blocking { backend.syncAll(full, known) ?: UnifiedFallback.syncAll(backend, full, known) }
         } catch (e: BackendError.SignedOut) {
             expire()
             return
