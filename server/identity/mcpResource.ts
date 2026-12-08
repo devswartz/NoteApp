@@ -6,16 +6,16 @@
 //   AUTH_MODE=oidc   new connections through the core only; connections made with our AS before the switch keep
 //                    working (refresh + revoke stay open) until unused for 30 days.
 //
-// A core token must be signed by the core (JWKS), iss = OIDC_ISSUER, aud ∋ MCP_RESOURCE (default <PUBLIC_URL>/mcp),
-// not expired or revoked by back-channel logout. Its `scope` maps exactly as our own server parses scopes
+// A core token must be signed by the core (JWKS), iss = OIDC_ISSUER, aud ∋ MCP_RESOURCE (default <PUBLIC_URL>/mcp, an
+// absolute URI), not expired or revoked (MCP tokens have no `sid`: only an account-wide revocation reaches them). Its `scope` maps exactly as our own server parses scopes
 // (parseScopes: unknown ignored, notes:write implies notes:read, nothing recognised → notes:read).
 import { verifyAccessToken as verifyLocalToken } from '../oauth/verify.ts';
 import { parseScopes } from '../oauth/config.ts';
 import { authMode, oidcEnabled, oidcHonoured, oidcSettings } from './config.ts';
 import { looksLikeCoreJwt, verifyCoreJwt } from './core.ts';
 import { coreTokenRevoked } from './sessions.ts';
-import { resolveCoreUser, userIdForSub } from './users.ts';
-import { log } from '../log.ts';
+import { userIdForSub } from './users.ts';
+import { resolveUnknownSub } from './memberships.ts';
 
 type McpAuth = Awaited<ReturnType<typeof verifyLocalToken>>;
 
@@ -28,15 +28,9 @@ export async function verifyMcpToken(token: string): Promise<McpAuth> {
   const v = await verifyCoreJwt(token, { audience: s.mcpResource, typ: 'access' });
   if (!v.ok || coreTokenRevoked(v.claims)) return null;
   const c = v.claims;
-  let userId = userIdForSub(c.sub);
-  // A connector user who never signed in to Notivelo with the core: link by verified email when the token says it.
-  if (!userId && c.email && c.email_verified === true) {
-    try {
-      userId = (await resolveCoreUser({ sub: c.sub, email: c.email, emailVerified: true, name: c.name })).userId;
-    } catch (err) {
-      log.warn('mcp core user link failed', { err: err instanceof Error ? err.message : String(err) });
-    }
-  }
+  // A connector user who never signed in to Notivelo with the core: MCP tokens carry no email (contract §1 Q5) and
+  // userinfo refuses audience-bound tokens, so ask GET /v1/accounts/{sub} and link by verified email.
+  const userId = userIdForSub(c.sub) ?? (await resolveUnknownSub(c.sub));
   if (!userId) return null;
   const clientId = typeof c.client_id === 'string' ? c.client_id : 'core';
   return { userId, scopes: parseScopes(c.scope), clientId, clientName: clientId };

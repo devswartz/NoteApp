@@ -19,7 +19,7 @@ test('035 applies after 034 with existing data, adds only nullable columns and n
   const ext = cols('users').find((c) => c.name === 'external_sub');
   assert.ok(ext && ext.notnull === 0);
   assert.ok(cols('workspace_members').some((c) => c.name === 'via_org'));
-  for (const t of ['org_workspaces', 'oidc_login_states', 'bff_sessions', 'core_revocations', 'core_webhook_events', 'webhook_subscriptions', 'webhook_deliveries'])
+  for (const t of ['org_workspaces', 'oidc_login_states', 'bff_sessions', 'core_revocations', 'core_webhook_events', 'core_memberships', 'core_membership_syncs', 'core_entitlements', 'webhook_subscriptions', 'webhook_deliveries'])
     assert.ok(db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?").get(t), t);
   assert.equal((db.prepare('SELECT external_sub FROM users WHERE id = ?').get('u1') as { external_sub: null }).external_sub, null);
   // external_sub is unique when set

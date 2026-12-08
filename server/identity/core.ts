@@ -20,7 +20,11 @@ export interface Discovery {
   registration_endpoint?: string;
 }
 
-/** Claims we read from a core access token. Anything else is ignored. */
+/**
+ * Claims we read from core JWTs (core contract v0 §3). Notivelo's access tokens carry no org, role, ent or email:
+ * memberships and entitlements come from the core's /v1 API and webhooks, email and name from the ID token or
+ * GET /v1/accounts/{sub}. `sid` is in ID tokens and web/native access tokens, never in MCP tokens.
+ */
 export interface CoreClaims {
   iss: string;
   sub: string;
@@ -31,14 +35,10 @@ export interface CoreClaims {
   sid?: string;
   client_id?: string;
   scope?: string;
-  /** Active org. */
-  org?: string;
-  /** App role in the active org. */
-  role?: string;
-  /** Compact plan codes for the active org. */
-  ent?: string[] | string;
   acr?: string;
   amr?: string[];
+  auth_time?: number;
+  /** ID tokens only (email / profile scopes). */
   email?: string;
   email_verified?: boolean;
   name?: string;
@@ -60,6 +60,7 @@ export function resetCoreCache() {
   discovery = null;
   keys = null;
   jwksInFlight = null;
+  service = null;
 }
 
 async function getJson(url: string, init?: RequestInit): Promise<unknown> {
@@ -178,14 +179,6 @@ export async function verifyCoreJwt(token: string, opts: Parameters<typeof verif
   return verifyCoreJwtSync(token, opts);
 }
 
-/** Normalise `ent` (array or space-separated string) to a list of plan codes; undefined when absent. */
-export function entList(ent: CoreClaims['ent']): string[] | undefined {
-  if (ent === undefined || ent === null) return undefined;
-  if (Array.isArray(ent)) return ent.filter((e): e is string => typeof e === 'string');
-  if (typeof ent === 'string') return ent.split(/\s+/).filter(Boolean);
-  return [];
-}
-
 // ── Token endpoint (web BFF: confidential client) ──
 
 export interface CoreTokenSet {
@@ -229,22 +222,133 @@ export async function revokeAtCore(token: string, hint: 'refresh_token' | 'acces
   }
 }
 
-/** Org memberships of the token's user: [{ id, name, role }]. Null when the core can't be asked. */
-export async function fetchOrgs(accessToken: string): Promise<{ id: string; name: string | null; role: string }[] | null> {
+// ── The core's app API (contract §5): a client_credentials service token, then /v1 ──
+
+let service: { key: string; token: string; exp: number } | null = null;
+let serviceInFlight: Promise<string> | null = null;
+
+/** A service access token for the core's /v1 API (client_credentials, resource = coreApi). Cached until 60 s before expiry. */
+export function serviceToken(s: OidcSettings | null = oidcSettings()): Promise<string> {
+  if (!s) return Promise.reject(new CoreError('OIDC is not configured'));
+  const key = `${s.issuer} ${s.serviceClientId} ${s.coreApi}`;
+  if (service && service.key === key && service.exp - 60_000 > Date.now()) return Promise.resolve(service.token);
+  serviceInFlight ??= (async () => {
+    try {
+      const d = await getDiscovery(s);
+      const basic: Record<string, string> = s.serviceClientSecret
+        ? { authorization: `Basic ${Buffer.from(`${encodeURIComponent(s.serviceClientId)}:${encodeURIComponent(s.serviceClientSecret)}`).toString('base64')}` }
+        : {};
+      const body = new URLSearchParams({ grant_type: 'client_credentials', resource: s.coreApi, ...(s.serviceClientSecret ? {} : { client_id: s.serviceClientId }) });
+      const out = (await getJson(d.token_endpoint, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', ...basic }, body })) as CoreTokenSet;
+      if (!out || typeof out.access_token !== 'string') throw new CoreError('core service token: no access_token');
+      service = { key, token: out.access_token, exp: Date.now() + (out.expires_in ?? 300) * 1000 };
+      return out.access_token;
+    } finally {
+      serviceInFlight = null;
+    }
+  })();
+  return serviceInFlight;
+}
+
+/** GET <coreApi><path> with the service token; one retry with a new token on 401. */
+async function coreApiGet(path: string): Promise<unknown> {
   const s = oidcSettings();
-  if (!s) return null;
+  if (!s) throw new CoreError('OIDC is not configured');
   try {
-    const out = (await getJson(s.orgsEndpoint, { headers: { authorization: `Bearer ${accessToken}` } })) as unknown;
-    const list = Array.isArray(out) ? out : Array.isArray((out as { orgs?: unknown })?.orgs) ? (out as { orgs: unknown[] }).orgs : null;
-    if (!list) return null;
-    return list.flatMap((o) => {
-      const r = o as { id?: unknown; name?: unknown; role?: unknown; roles?: unknown };
-      if (typeof r.id !== 'string' || !r.id) return [];
-      const role = typeof r.role === 'string' ? r.role : Array.isArray(r.roles) && typeof r.roles[0] === 'string' ? (r.roles[0] as string) : 'member';
-      return [{ id: r.id, name: typeof r.name === 'string' ? r.name : null, role }];
-    });
+    return await getJson(`${s.coreApi}${path}`, { headers: { authorization: `Bearer ${await serviceToken(s)}` } });
   } catch (err) {
-    log.warn('core orgs fetch failed', { err: err instanceof Error ? err.message : String(err) });
-    return null;
+    if (!(err instanceof CoreError) || err.status !== 401) throw err;
+    service = null;
+    return getJson(`${s.coreApi}${path}`, { headers: { authorization: `Bearer ${await serviceToken(s)}` } });
+  }
+}
+
+/** One row of GET /v1/memberships (contract §5). Only orgs where Notivelo is installed are listed. */
+export interface CoreMembership {
+  org: string;
+  org_kind: 'team' | 'personal' | string;
+  org_name: string | null;
+  status: 'active' | 'suspended' | string;
+  org_role: 'owner' | 'admin' | 'member' | 'guest' | string;
+  roles: string[];
+  membership_version: number;
+  app_installation: 'enabled' | string;
+}
+
+/** The account's memberships for this app. Throws CoreError when the core can't be asked (callers keep the projection). */
+export async function fetchMemberships(sub: string): Promise<{ asOf: string | null; memberships: CoreMembership[] }> {
+  const out = (await coreApiGet(`/memberships?sub=${encodeURIComponent(sub)}`)) as { as_of?: unknown; memberships?: unknown } | null;
+  if (!out || !Array.isArray(out.memberships)) throw new CoreError('core memberships: unexpected answer');
+  const memberships = out.memberships.flatMap((m): CoreMembership[] => {
+    const r = m as Record<string, unknown>;
+    if (typeof r.org !== 'string' || !r.org) return [];
+    return [
+      {
+        org: r.org,
+        org_kind: typeof r.org_kind === 'string' ? r.org_kind : 'team',
+        org_name: typeof r.org_name === 'string' ? r.org_name : null,
+        status: typeof r.status === 'string' ? r.status : 'active',
+        org_role: typeof r.org_role === 'string' ? r.org_role : 'member',
+        roles: Array.isArray(r.roles) ? r.roles.filter((x): x is string => typeof x === 'string') : [],
+        membership_version: Number.isFinite(Number(r.membership_version)) ? Number(r.membership_version) : 0,
+        app_installation: typeof r.app_installation === 'string' ? r.app_installation : 'enabled',
+      },
+    ];
+  });
+  return { asOf: typeof out.as_of === 'string' ? out.as_of : null, memberships };
+}
+
+/** One org's entitlements for this app (GET /v1/entitlements?org=…, at most 50 orgs per call). */
+export interface CoreEntitlements {
+  org: string;
+  plan: string | null;
+  version: number;
+  values: Record<string, boolean | number | string>;
+}
+
+export async function fetchEntitlements(orgs: string[]): Promise<CoreEntitlements[]> {
+  const out: CoreEntitlements[] = [];
+  for (let i = 0; i < orgs.length; i += 50) {
+    const q = orgs.slice(i, i + 50).map((o) => `org=${encodeURIComponent(o)}`).join('&');
+    const r = (await coreApiGet(`/entitlements?${q}`)) as { entitlements?: unknown } | null;
+    if (!r || !Array.isArray(r.entitlements)) throw new CoreError('core entitlements: unexpected answer');
+    for (const e of r.entitlements as Record<string, unknown>[]) {
+      if (typeof e.org !== 'string') continue;
+      out.push({
+        org: e.org,
+        plan: typeof e.plan === 'string' ? e.plan : null,
+        version: Number(e.version) || 0,
+        values: e.values && typeof e.values === 'object' ? (e.values as CoreEntitlements['values']) : {},
+      });
+    }
+  }
+  return out;
+}
+
+/** GET /v1/accounts/{sub}: email and name for an unknown sub (access tokens carry neither). Null on 404. */
+export interface CoreAccount {
+  sub: string;
+  status: string;
+  email: string | null;
+  email_verified: boolean;
+  verified_by: string | null;
+  name: string | null;
+}
+
+export async function fetchAccount(sub: string): Promise<CoreAccount | null> {
+  try {
+    const r = (await coreApiGet(`/accounts/${encodeURIComponent(sub)}`)) as Record<string, unknown> | null;
+    if (!r || r.sub !== sub) return null;
+    return {
+      sub,
+      status: typeof r.status === 'string' ? r.status : 'active',
+      email: typeof r.email === 'string' ? r.email : null,
+      email_verified: r.email_verified === true,
+      verified_by: typeof r.verified_by === 'string' ? r.verified_by : null,
+      name: typeof r.name === 'string' ? r.name : null,
+    };
+  } catch (err) {
+    if (err instanceof CoreError && err.status === 404) return null;
+    throw err;
   }
 }

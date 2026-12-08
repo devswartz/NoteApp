@@ -8,6 +8,7 @@ import { publish } from '../events.ts';
 import { createWorkspace } from '../workspaces.ts';
 import { acceptPendingInvites } from '../verification.ts';
 import { oidcSettings } from './config.ts';
+import type { CoreMembership } from './core.ts';
 import type { Role } from '../../shared/types.ts';
 
 export interface CoreIdentity {
@@ -87,49 +88,50 @@ export async function resolveCoreUser(id: CoreIdentity): Promise<{ userId: strin
 
 // ── Orgs → workspaces ──
 
-export interface CoreOrg {
-  id: string;
-  name: string | null;
-  role: string;
-}
-
-/** Core app role → workspace role. Owners are only ever made by Notivelo itself (or for an empty workspace). */
-export function roleForCore(role: string): Role {
-  const r = role.toLowerCase();
-  if (r === 'owner' || r === 'admin') return 'admin';
-  if (r === 'viewer' || r === 'guest' || r === 'readonly' || r === 'read_only') return 'viewer';
+/** Core membership (org_role + app roles, contract §1 Q2) → workspace role. Owners are only ever made by Notivelo. */
+export function roleForCore(orgRole: string, roles: string[] = []): Role {
+  const r = orgRole.toLowerCase();
+  const app = roles.map((x) => x.toLowerCase());
+  if (r === 'owner' || r === 'admin' || app.includes('notivelo.admin')) return 'admin';
+  if (app.includes('notivelo.editor') || app.includes('notivelo.member')) return 'member';
+  if (r === 'guest' || app.includes('notivelo.viewer') || app.includes('notivelo.reader')) return 'viewer';
   return 'member';
 }
 
+/** Whether a membership row counts: active, and Notivelo enabled in that org. */
+export const membershipCounts = (m: Pick<CoreMembership, 'status' | 'app_installation'>) => m.status === 'active' && m.app_installation === 'enabled';
+
 /**
- * Reconcile a user's org-derived workspace memberships with the core's list: add or update a membership for every
- * mapped org, and remove org-derived memberships for orgs no longer listed. Memberships added inside Notivelo
- * (via_org NULL) are never changed. Returns the workspace ids the user was removed from.
+ * Reconcile a user's org-derived workspace memberships with the core's list (contract §5 reconcile rule): add or
+ * update a membership for every mapped org that is active with Notivelo enabled; remove every `via_org` membership
+ * whose org is absent or not active. Memberships added inside Notivelo (via_org NULL) are never changed. Personal
+ * orgs are never auto-created as workspaces (everyone has their own personal space here).
+ * Returns the workspace ids the user was added to (or changed in) and removed from.
  */
-export function syncOrgMemberships(userId: string, orgs: CoreOrg[]): { added: string[]; removed: string[] } {
+export function syncOrgMemberships(userId: string, memberships: CoreMembership[]): { added: string[]; removed: string[] } {
   const auto = oidcSettings()?.orgWorkspaces === 'auto';
   const added: string[] = [];
   const removed: string[] = [];
   const ts = now();
   db.transaction(() => {
     const seen = new Set<string>();
-    for (const org of orgs) {
-      let map = db.prepare('SELECT workspace_id FROM org_workspaces WHERE org_id = ?').get(org.id) as { workspace_id: string } | undefined;
-      if (!map && auto) {
-        const ws = createWorkspace(userId, (org.name || 'Organisation').slice(0, 100), false);
-        db.prepare('INSERT INTO org_workspaces (org_id, workspace_id, org_name, created_at) VALUES (?, ?, ?, ?)').run(org.id, ws, org.name, ts);
-        db.prepare('UPDATE workspace_members SET via_org = ? WHERE workspace_id = ? AND user_id = ?').run(org.id, ws, userId);
+    for (const m of memberships.filter(membershipCounts)) {
+      let map = db.prepare('SELECT workspace_id FROM org_workspaces WHERE org_id = ?').get(m.org) as { workspace_id: string } | undefined;
+      if (!map && auto && m.org_kind !== 'personal') {
+        const ws = createWorkspace(userId, (m.org_name || 'Organisation').slice(0, 100), false);
+        db.prepare('INSERT INTO org_workspaces (org_id, workspace_id, org_name, created_at) VALUES (?, ?, ?, ?)').run(m.org, ws, m.org_name, ts);
+        db.prepare('UPDATE workspace_members SET via_org = ? WHERE workspace_id = ? AND user_id = ?').run(m.org, ws, userId);
         map = { workspace_id: ws };
         added.push(ws);
       }
       if (!map) continue;
       seen.add(map.workspace_id);
-      const role = roleForCore(org.role);
+      const role = roleForCore(m.org_role, m.roles);
       const cur = db.prepare('SELECT role, via_org FROM workspace_members WHERE workspace_id = ? AND user_id = ?').get(map.workspace_id, userId) as
         | { role: Role; via_org: string | null }
         | undefined;
       if (!cur) {
-        db.prepare('INSERT INTO workspace_members (workspace_id, user_id, role, joined_at, via_org) VALUES (?, ?, ?, ?, ?)').run(map.workspace_id, userId, role, ts, org.id);
+        db.prepare('INSERT INTO workspace_members (workspace_id, user_id, role, joined_at, via_org) VALUES (?, ?, ?, ?, ?)').run(map.workspace_id, userId, role, ts, m.org);
         added.push(map.workspace_id);
       } else if (cur.via_org && cur.role !== role && cur.role !== 'owner') {
         db.prepare('UPDATE workspace_members SET role = ? WHERE workspace_id = ? AND user_id = ?').run(role, map.workspace_id, userId);

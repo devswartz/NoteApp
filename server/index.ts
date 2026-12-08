@@ -16,6 +16,7 @@ import { APP_NAME } from '../shared/config.ts';
 import { checkIdentityConfig, oidcHonoured } from './identity/config.ts';
 import { refreshJwks } from './identity/core.ts';
 import { pruneIdentity } from './identity/sessions.ts';
+import { startMembershipSweep } from './identity/memberships.ts';
 import { pruneWebhookDeliveries, startWebhookWorker } from './webhooks.ts';
 
 // Universal Core sign-in (docs/design/core-auth-migration.md): AUTH_MODE oidc/both must be fully configured.
@@ -72,6 +73,7 @@ setInterval(housekeeping, 6 * 3600_000).unref();
 const { server } = createServer();
 const stopReminders = startReminderScheduler();
 const stopWebhooks = startWebhookWorker(); // outbound task webhooks: deliveries and retries (server/webhooks.ts)
+const stopMembershipSweep = startMembershipSweep(); // hourly re-sync of core memberships (heals lost webhooks)
 server.listen(PORT, () => console.log(`${APP_NAME} ${VERSION} listening on http://localhost:${PORT} (data: ${DATA_DIR})`));
 
 // Graceful shutdown (contract: exit within 10 s of SIGTERM): stop accepting
@@ -89,6 +91,7 @@ function shutdown(signal: string) {
   try {
     stopReminders();
     stopWebhooks();
+    stopMembershipSweep();
     shutdownCollab();
     closeAllEvents();
     server.closeAllConnections();

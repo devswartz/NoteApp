@@ -47,12 +47,23 @@ async function authorize(params: Record<string, string>, redirect: string) {
   return new URL(done.url);
 }
 
-test('native: code + PKCE with the public client, custom-scheme redirect, link, API call, offline refresh', async () => {
-  const acct = core.addAccount({ email: `n-${crypto.randomUUID().slice(0, 8)}@church.example`, org: 'org-9', role: 'member', ent: ['notivelo.pro'] });
-  // PKCE is required.
-  const noPkce = await authorize({ client_id: core.nativeClientId, response_type: 'code', redirect_uri: NATIVE_REDIRECT, scope: 'openid email', login_hint: acct.sub, state: 's' }, NATIVE_REDIRECT);
-  assert.equal(noPkce.searchParams.get('error'), 'invalid_request');
+const claimsOf = (t: string) => JSON.parse(Buffer.from(t.split('.')[1], 'base64url').toString());
 
+test('discovery: bare-origin issuer, both well-known paths; userinfo refuses audience-bound tokens', async () => {
+  assert.equal(new URL(core.issuer).pathname, '/');
+  const oidc = await (await fetch(`${core.issuer}/.well-known/openid-configuration`)).json();
+  const oauth = await (await fetch(`${core.issuer}/.well-known/oauth-authorization-server`)).json();
+  assert.equal(oidc.issuer, core.issuer);
+  assert.equal(oauth.issuer, core.issuer);
+  assert.equal(oidc.client_id_metadata_document_supported, true);
+  assert.ok(oidc.grant_types_supported.includes('client_credentials'));
+  const acct = core.addAccount({ email: `ui-${crypto.randomUUID().slice(0, 8)}@church.example` });
+  const t = await nativeSignIn(acct);
+  const ui = await fetch(oidc.userinfo_endpoint, { headers: { authorization: `Bearer ${t.access_token}` } });
+  assert.equal(ui.status, 401, 'the library refuses an access token with an aud at userinfo (contract §1 Q5)');
+});
+
+async function nativeSignIn(acct: { sub: string }) {
   const { verifier, challenge } = pkce();
   const cb = await authorize(
     {
@@ -61,6 +72,7 @@ test('native: code + PKCE with the public client, custom-scheme redirect, link, 
       redirect_uri: NATIVE_REDIRECT,
       scope: 'openid email profile offline_access',
       prompt: 'consent',
+      resource: core.audience,
       code_challenge: challenge,
       code_challenge_method: 'S256',
       state: 'st',
@@ -71,82 +83,125 @@ test('native: code + PKCE with the public client, custom-scheme redirect, link, 
   );
   assert.equal(cb.searchParams.get('state'), 'st');
   assert.equal(cb.searchParams.get('iss'), core.issuer);
-  const t = await coreToken({ grant_type: 'authorization_code', client_id: core.nativeClientId, code: cb.searchParams.get('code')!, redirect_uri: NATIVE_REDIRECT, code_verifier: verifier });
+  const t = await coreToken({ grant_type: 'authorization_code', client_id: core.nativeClientId, code: cb.searchParams.get('code')!, redirect_uri: NATIVE_REDIRECT, code_verifier: verifier, resource: core.audience });
   assert.equal(t.status, 200, JSON.stringify(t.data));
-  assert.ok(t.data.refresh_token, 'offline_access + consent → refresh token');
-  assert.equal(t.data.expires_in, 900, '15 min native access tokens');
-  const header = JSON.parse(Buffer.from(t.data.access_token.split('.')[0], 'base64url').toString());
+  return t.data as { access_token: string; refresh_token: string; id_token: string; expires_in: number };
+}
+
+test('native: code + PKCE with the public client, absolute-URI audience, sid, link, API call, offline refresh; no reuse grace', async () => {
+  const acct = core.addAccount({ email: `n-${crypto.randomUUID().slice(0, 8)}@church.example` });
+  // PKCE is required.
+  const noPkce = await authorize({ client_id: core.nativeClientId, response_type: 'code', redirect_uri: NATIVE_REDIRECT, scope: 'openid email', login_hint: acct.sub, state: 's' }, NATIVE_REDIRECT);
+  assert.equal(noPkce.searchParams.get('error'), 'invalid_request');
+
+  const t = await nativeSignIn(acct);
+  assert.ok(t.refresh_token, 'offline_access + consent → refresh token');
+  assert.equal(t.expires_in, 900, '15 min native access tokens');
+  const header = JSON.parse(Buffer.from(t.access_token.split('.')[0], 'base64url').toString());
   assert.equal(header.alg, 'ES256');
-  const claims = JSON.parse(Buffer.from(t.data.access_token.split('.')[1], 'base64url').toString());
-  assert.equal(claims.aud, 'notivelo');
+  assert.equal(header.typ, 'at+jwt');
+  const claims = claimsOf(t.access_token);
+  assert.equal(claims.aud, `${PUBLIC}/api`, 'aud is an absolute URI');
   assert.equal(claims.sub, acct.sub);
-  assert.equal(claims.org, 'org-9');
-  assert.deepEqual(claims.ent, ['notivelo.pro']);
-  const idClaims = JSON.parse(Buffer.from(t.data.id_token.split('.')[1], 'base64url').toString());
-  assert.equal(idClaims.acr, 'urn:core:loa:pwd');
+  for (const k of ['org', 'org_role', 'role', 'roles', 'ent', 'orgs', 'email', 'name']) assert.equal(claims[k], undefined, `no ${k} in a Notivelo token`);
+  const idClaims = claimsOf(t.id_token);
+  assert.ok(idClaims.sid, 'sid in the ID token');
+  assert.equal(claims.sid, idClaims.sid, 'and the same sid in the native access token');
+  assert.equal(idClaims.acr, 'aal1');
   assert.deepEqual(idClaims.amr, ['pwd']);
+  assert.equal(idClaims.email, acct.email, 'email comes in the ID token');
 
-  assert.equal((await app.call('GET', '/me', t.data.access_token)).data.code, 'account_not_linked');
-  const link = await app.call('POST', '/auth/oidc/link', t.data.access_token, { idToken: t.data.id_token });
+  assert.equal((await app.call('GET', '/me', t.access_token)).data.code, 'account_not_linked');
+  const link = await app.call('POST', '/auth/oidc/link', t.access_token, { idToken: t.id_token });
   assert.equal(link.status, 200, JSON.stringify(link.data));
-  assert.equal((await app.call('GET', '/me', t.data.access_token)).data.email, acct.email);
+  assert.equal((await app.call('GET', '/me', t.access_token)).data.email, acct.email);
 
-  const r = await coreToken({ grant_type: 'refresh_token', client_id: core.nativeClientId, refresh_token: t.data.refresh_token });
+  const r = await coreToken({ grant_type: 'refresh_token', client_id: core.nativeClientId, refresh_token: t.refresh_token });
   assert.equal(r.status, 200);
-  assert.notEqual(r.data.refresh_token, t.data.refresh_token, 'rotated');
+  assert.notEqual(r.data.refresh_token, t.refresh_token, 'rotated');
+  assert.equal(claimsOf(r.data.access_token).sid, idClaims.sid, 'refreshed tokens keep the sid');
   assert.equal((await app.call('GET', '/me', r.data.access_token)).status, 200);
+
+  // No reuse grace (contract §4, §8.2): presenting the old refresh token again, even at once, revokes the grant,
+  // so the new one dies too. This is why the native client serialises refreshes and persists before use.
+  const again = await coreToken({ grant_type: 'refresh_token', client_id: core.nativeClientId, refresh_token: t.refresh_token });
+  assert.equal(again.data.error, 'invalid_grant');
+  const after = await coreToken({ grant_type: 'refresh_token', client_id: core.nativeClientId, refresh_token: r.data.refresh_token });
+  assert.equal(after.data.error, 'invalid_grant', 'the whole grant is gone');
 });
 
-test('MCP: the core is the AS (DCR + resource indicator); /mcp accepts its JWT and maps scopes', async () => {
+test('MCP: DCR with leniency, scope rules, refresh without offline_access; /mcp resolves an unknown sub through /v1/accounts', async () => {
   // Protected-resource metadata points at the core first, our own AS second (AUTH_MODE=both).
   const prm = await (await fetch(`${app.origin}/.well-known/oauth-protected-resource/mcp`)).json();
   assert.equal(prm.resource, `${PUBLIC}/mcp`);
   assert.deepEqual(prm.authorization_servers, [core.issuer, PUBLIC]);
 
   const acct = core.addAccount({ email: `mcp-${crypto.randomUUID().slice(0, 8)}@church.example` });
-  const user = await app.signUp('Connie', acct.email); // has a Notivelo account already; the token carries no email
-  const { linkHelper } = { linkHelper: async () => {
-    const idToken = core.sign({ sub: acct.sub, aud: core.nativeClientId, email: acct.email, email_verified: true }, { expiresIn: 600 });
-    return app.call('POST', '/auth/oidc/link', core.accessToken(acct), { idToken });
-  } };
-  assert.equal((await linkHelper()).data.outcome, 'linked');
+  // A Notivelo account that has never signed in with the core: the connector token carries no email, so /mcp asks
+  // GET /v1/accounts/{sub} and links by the verified email.
+  const user = await app.signUp('Connie', acct.email);
 
   const redirect = 'https://chatgpt.example/connector/callback';
-  const reg = await fetch(`${core.issuer}/reg`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ client_name: 'ChatGPT-like', redirect_uris: [redirect], token_endpoint_auth_method: 'none', grant_types: ['authorization_code'], response_types: ['code'] }) });
+  // Claude-style registration: extra grant types and a secret method are tolerated and answered with `none`.
+  const reg = await fetch(`${core.issuer}/reg`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ client_name: 'ChatGPT-like', redirect_uris: [redirect], token_endpoint_auth_method: 'client_secret_post', grant_types: ['authorization_code', 'urn:ietf:params:oauth:grant-type:jwt-bearer'], response_types: ['code'] }),
+  });
   const client = await reg.json();
   assert.equal(reg.status, 201, JSON.stringify(client));
+  assert.equal(client.token_endpoint_auth_method, 'none');
+  assert.ok(!client.client_secret);
 
-  async function connect(scope: string) {
+  async function connect(scope: string, clientId = client.client_id as string, cbUrl = redirect) {
     const { verifier, challenge } = pkce();
-    const cb = await authorize({ client_id: client.client_id, response_type: 'code', redirect_uri: redirect, scope, resource: `${PUBLIC}/mcp`, code_challenge: challenge, code_challenge_method: 'S256', login_hint: acct.sub, state: 'x' }, redirect);
-    const t = await coreToken({ grant_type: 'authorization_code', client_id: client.client_id, code: cb.searchParams.get('code')!, redirect_uri: redirect, code_verifier: verifier, resource: `${PUBLIC}/mcp` });
+    const cb = await authorize({ client_id: clientId, response_type: 'code', redirect_uri: cbUrl, scope, resource: `${PUBLIC}/mcp`, code_challenge: challenge, code_challenge_method: 'S256', login_hint: acct.sub, state: 'x' }, cbUrl);
+    assert.ok(cb.searchParams.get('code'), cb.toString());
+    const t = await coreToken({ grant_type: 'authorization_code', client_id: clientId, code: cb.searchParams.get('code')!, redirect_uri: cbUrl, code_verifier: verifier, resource: `${PUBLIC}/mcp` });
     assert.equal(t.status, 200, JSON.stringify(t.data));
-    return t.data.access_token as string;
+    return t.data as { access_token: string; refresh_token?: string; expires_in: number };
   }
   const mcp = (token: string, body: object) =>
     fetch(`${app.origin}/mcp`, { method: 'POST', headers: { authorization: `Bearer ${token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify(body) });
 
-  const rw = await connect('notes:write');
-  const aud = JSON.parse(Buffer.from(rw.split('.')[1], 'base64url').toString()).aud;
-  assert.equal(aud, `${PUBLIC}/mcp`);
+  const rwSet = await connect('openid profile notes:write');
+  const rw = rwSet.access_token;
+  const c = claimsOf(rw);
+  assert.equal(c.aud, `${PUBLIC}/mcp`);
+  assert.equal(c.scope, 'notes:read notes:write', 'unknown scopes ignored; write implies read');
+  assert.equal(c.sid, undefined, 'no sid in MCP tokens');
+  assert.equal(c.email, undefined, 'no email in MCP tokens');
+  assert.equal(rwSet.expires_in, 900);
+  assert.ok(rwSet.refresh_token, 'connectors get a refresh token without offline_access');
   const list = await mcp(rw, { jsonrpc: '2.0', id: 1, method: 'tools/call', params: { name: 'list_workspaces', arguments: {} } });
   assert.equal(list.status, 200);
   const out = await list.json();
   assert.ok(!out.result.isError, JSON.stringify(out));
   assert.match(out.result.content[0].text, new RegExp(user.wsId));
-  // write implies read; a write tool works with notes:write.
+  const { db } = await import('../server/db.ts');
+  assert.equal((db.prepare('SELECT external_sub FROM users WHERE id = ?').get(user.user.id) as { external_sub: string }).external_sub, acct.sub, 'linked through /v1/accounts');
   const create = await mcp(rw, { jsonrpc: '2.0', id: 2, method: 'tools/call', params: { name: 'create_task', arguments: { workspace_id: user.wsId, title: 'From the core' } } });
   assert.equal(create.status, 200);
 
-  // A read-only token: write tools get 403 insufficient_scope.
-  const ro = await connect('notes:read');
+  // No recognised scope → notes:read; write tools get 403 insufficient_scope.
+  const ro = (await connect('profile')).access_token;
+  assert.equal(claimsOf(ro).scope, 'notes:read');
   const denied = await mcp(ro, { jsonrpc: '2.0', id: 3, method: 'tools/call', params: { name: 'create_task', arguments: { workspace_id: user.wsId, title: 'nope' } } });
   assert.equal(denied.status, 403);
   assert.match(denied.headers.get('www-authenticate') ?? '', /insufficient_scope/);
 
+  // Refresh may narrow, never widen.
+  const roSet = await connect('notes:read');
+  const wider = await coreToken({ grant_type: 'refresh_token', client_id: client.client_id, refresh_token: roSet.refresh_token!, scope: 'notes:read notes:write' });
+  assert.equal(wider.data.error, 'invalid_scope');
+
   // A core token for the API audience is not an MCP token, and vice versa.
   assert.equal((await mcp(core.accessToken(acct), { jsonrpc: '2.0', id: 4, method: 'tools/list' })).status, 401);
   assert.equal((await app.call('GET', '/me', rw)).status, 401);
+  // An unknown sub whose email isn't verified at the core is not linked.
+  const unverified = core.addAccount({ email: user.user.email.replace('@', '+x@'), email_verified: false });
+  await app.signUp('Una', unverified.email);
+  assert.equal((await mcp(core.mcpAccessToken(unverified), { jsonrpc: '2.0', id: 8, method: 'tools/list' })).status, 401);
 
   // In oidc mode the metadata lists only the core, and the core's tokens still work.
   process.env.AUTH_MODE = 'oidc';
@@ -170,6 +225,28 @@ test('MCP: the core is the AS (DCR + resource indicator); /mcp accepts its JWT a
     delete process.env.OIDC_HONOUR_IN_LOCAL;
     process.env.AUTH_MODE = 'both';
   }
+});
+
+test('MCP: a CIMD client (Claude-style document with jwt-bearer) connects without registering', async () => {
+  const acct = core.addAccount({ email: `cimd-${crypto.randomUUID().slice(0, 8)}@church.example` });
+  await app.signUp('Cim', acct.email);
+  const id = 'https://claude.example/oauth/mcp-client-metadata';
+  const cb = 'https://claude.example/api/mcp/auth_callback';
+  core.addCimdDocument(id, {
+    client_name: 'Claude',
+    redirect_uris: [cb],
+    grant_types: ['authorization_code', 'refresh_token', 'urn:ietf:params:oauth:grant-type:jwt-bearer'],
+    response_types: ['code'],
+    token_endpoint_auth_method: 'none',
+  });
+  const { verifier, challenge } = pkce();
+  const res = await authorize({ client_id: id, response_type: 'code', redirect_uri: cb, scope: 'notes:write', resource: `${PUBLIC}/mcp`, code_challenge: challenge, code_challenge_method: 'S256', login_hint: acct.sub, state: 'c' }, cb);
+  assert.ok(res.searchParams.get('code'), res.toString());
+  const t = await coreToken({ grant_type: 'authorization_code', client_id: id, code: res.searchParams.get('code')!, redirect_uri: cb, code_verifier: verifier, resource: `${PUBLIC}/mcp` });
+  assert.equal(t.status, 200, JSON.stringify(t.data));
+  assert.equal(claimsOf(t.data.access_token).client_id, id);
+  const r = await fetch(`${app.origin}/mcp`, { method: 'POST', headers: { authorization: `Bearer ${t.data.access_token}`, 'content-type': 'application/json', accept: 'application/json, text/event-stream' }, body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list' }) });
+  assert.equal(r.status, 200);
 });
 
 test('zero downtime: a connection made with our own AS before the switch keeps working (and refreshing) in oidc mode', async () => {

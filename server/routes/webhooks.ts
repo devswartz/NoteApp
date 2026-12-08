@@ -11,7 +11,7 @@
 import { Router } from 'express';
 import { requireRole } from '../access.ts';
 import { HttpError, h, param } from '../http.ts';
-import { requireEntitlement } from '../identity/entitlements.ts';
+import { defaultWorkspaceOf, requireEntitlement } from '../identity/entitlements.ts';
 import {
   createSubscription,
   deleteSubscription,
@@ -27,7 +27,8 @@ import {
 import { db } from '../db.ts';
 
 export const webhookRoutes = Router();
-const gate = requireEntitlement('webhooks');
+// Gated by the workspace's org entitlements (default allow): /workspaces/:id/… directly, /webhooks/:id via its subscription.
+const gate = requireEntitlement('webhooks', (req) => defaultWorkspaceOf(req) ?? getSubscription(String(req.params.id ?? ''))?.workspaceId ?? null);
 
 const MAX_PER_WORKSPACE = 10;
 

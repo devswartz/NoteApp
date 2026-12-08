@@ -59,6 +59,35 @@ CREATE TABLE IF NOT EXISTS core_revocations (
 );
 CREATE INDEX IF NOT EXISTS core_revocations_sub ON core_revocations(sub);
 
+-- Our projection of the core's memberships (core contract v0 §5: GET /v1/memberships, refreshed by webhooks and an
+-- hourly sweep). Notivelo tokens carry no org claims; this is the membership source. One row per (sub, org).
+CREATE TABLE IF NOT EXISTS core_memberships (
+  sub TEXT NOT NULL,
+  org_id TEXT NOT NULL,
+  org_kind TEXT,
+  org_name TEXT,
+  status TEXT NOT NULL,
+  org_role TEXT NOT NULL,
+  roles TEXT NOT NULL,
+  membership_version INTEGER NOT NULL,
+  synced_at TEXT NOT NULL,
+  PRIMARY KEY (sub, org_id)
+);
+-- When each linked account's memberships were last fetched (the hourly sweep takes the oldest first).
+CREATE TABLE IF NOT EXISTS core_membership_syncs (
+  sub TEXT PRIMARY KEY,
+  synced_at TEXT NOT NULL
+);
+
+-- Per-org entitlements for Notivelo (GET /v1/entitlements, refreshed on entitlement.changed). values: JSON object.
+CREATE TABLE IF NOT EXISTS core_entitlements (
+  org_id TEXT PRIMARY KEY,
+  plan TEXT,
+  version INTEGER NOT NULL,
+  ent_values TEXT NOT NULL,
+  synced_at TEXT NOT NULL
+);
+
 -- Inbound core webhooks already handled (de-duplication by event id).
 CREATE TABLE IF NOT EXISTS core_webhook_events (
   id TEXT PRIMARY KEY,

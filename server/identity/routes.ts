@@ -6,7 +6,7 @@
 //   POST /api/auth/oidc/logout               web: end the cookie session; answers the core's end-session URL
 //   POST /api/auth/oidc/backchannel-logout   core → us: logout_token (OIDC Back-Channel Logout 1.0)
 //   POST /api/auth/oidc/link                 native: link/create the account for a core sign-in (bearer + ID token)
-//   POST /api/core/webhooks                  core → us: signed membership/user events
+//   POST /api/core/webhooks                  core → us: signed membership/account/entitlement events (contract §6)
 import crypto from 'node:crypto';
 import express, { Router, type Request, type Response } from 'express';
 import { db, now } from '../db.ts';
@@ -15,11 +15,11 @@ import { HttpError, h } from '../http.ts';
 import { log } from '../log.ts';
 import { originFor } from '../oauth/config.ts';
 import { oidcEnabled, oidcHonoured, oidcSettings } from './config.ts';
-import { CoreError, fetchOrgs, getDiscovery, tokenRequest, verifyCoreJwt, type CoreClaims } from './core.ts';
+import { CoreError, getDiscovery, tokenRequest, verifyCoreJwt, type CoreClaims } from './core.ts';
 import { cookieAttrs, coreTokenRevoked, createBffSession, parseCookies, revokeCore, secureCookies, sessionCookieName, sessionFromCookieHeader, signOutSession } from './sessions.ts';
-import { resolveCoreUser, roleForCore, syncOrgMemberships, userIdForSub } from './users.ts';
-import { closeUserSockets } from './sessions.ts';
-import { publish } from '../events.ts';
+import { resolveCoreUser } from './users.ts';
+import { refreshEntitlements, storedMembershipVersion, syncMembershipsForSub, trySyncMemberships } from './memberships.ts';
+import { storedEntitlementVersion } from './entitlements.ts';
 import { requestLog } from '../requests.ts';
 
 const LOGIN_TTL_S = 10 * 60;
@@ -68,6 +68,8 @@ async function beginLogin(req: Request, res: Response) {
     nonce,
     code_challenge: crypto.createHash('sha256').update(verifier).digest('base64url'),
     code_challenge_method: 'S256',
+    // RFC 8707: the access token's audience is our API (an absolute URI, contract §3).
+    resource: s.audience,
     // The core issues refresh tokens (offline_access) only with explicit consent.
     ...(scope.split(/\s+/).includes('offline_access') ? { prompt: 'consent' } : {}),
     ...(typeof req.query.login_hint === 'string' && req.query.login_hint.length < 200 ? { login_hint: req.query.login_hint } : {}),
@@ -113,15 +115,14 @@ async function completeLogin(req: Request, res: Response) {
     return loginError(res, 'login_failed');
   }
   try {
-    const tokens = await tokenRequest({ grant_type: 'authorization_code', code: q.code, redirect_uri: redirectUri(req), code_verifier: row.verifier }, s);
+    const tokens = await tokenRequest({ grant_type: 'authorization_code', code: q.code, redirect_uri: redirectUri(req), code_verifier: row.verifier, resource: s.audience }, s);
     if (!tokens.id_token) throw new CoreError('no id_token');
     const v = await verifyCoreJwt(tokens.id_token, { audience: s.clientId, typ: 'id' });
     if (!v.ok) throw new CoreError(`id_token ${v.reason}`);
     const c = v.claims;
     if (c.nonce !== row.nonce) throw new CoreError('id_token nonce mismatch');
     const { userId, outcome } = await resolveCoreUser({ sub: c.sub, email: c.email, emailVerified: c.email_verified, name: c.name });
-    const orgs = await fetchOrgs(tokens.access_token);
-    if (orgs) syncOrgMemberships(userId, orgs);
+    await trySyncMemberships(c.sub, userId);
     const cookie = await createBffSession({ userId, sub: c.sub, sid: c.sid ?? null, tokens, idClaims: c, userAgent: req.get('user-agent') ?? null });
     log.info('oidc login', { userId, outcome, kind: 'web' });
     res.setHeader('Set-Cookie', [clear, `${sessionCookieName()}=${cookie}; ${cookieAttrs(90 * 86400)}`]);
@@ -206,80 +207,110 @@ oidcRoutes.post(
     if (!v.ok || v.claims.sub !== a.claims.sub) throw new HttpError(401, 'The ID token does not match this sign-in');
     const c = v.claims;
     const { userId, outcome } = await resolveCoreUser({ sub: c.sub, email: c.email, emailVerified: c.email_verified, name: c.name });
-    const orgs = await fetchOrgs(access);
-    if (orgs) syncOrgMemberships(userId, orgs);
+    await trySyncMemberships(c.sub, userId);
     log.info('oidc login', { userId, outcome, kind: 'native' });
     return { user: getUser(userId), outcome };
   }),
 );
 
-// ── Core webhooks (membership and user events) ──
+// ── Core webhooks (contract §6) ──
+//
+// Envelope (thin, ids and versions only; we re-fetch): { id, type, specversion, source, time, app, org, subject,
+// sequence, data }. Signed `Core-Signature: t=<unix>,v1=<hex HMAC-SHA256(secret, t + "." + raw body)>` (several v1
+// during the core's secret rotation; we may hold two secrets during ours). Refused when |now − t| > 300 s.
+// De-duplicated on `id` (kept 72 h), and only recorded once handled: a failed re-fetch answers 503 so the core retries.
+//
+//   membership.added | membership.role_changed | membership.removed   subject = sub → re-fetch /v1/memberships, reconcile
+//   account.suspended                                                 subject = sub → revoke every sign-in, close sockets
+//   entitlement.changed                                               subject = org → re-fetch /v1/entitlements
+// Events whose data.membership_version / data.version is at or below what we hold are acknowledged and skipped.
+// Unknown types: 202, ignored.
 
 const WEBHOOK_TOLERANCE_S = 300;
 
-/** `Core-Signature: t=<unix>,v1=<hex HMAC-SHA256(secret, "<t>.<raw body>")>` (several v1 allowed, for secret rotation). */
-export function verifyCoreSignature(secret: string, header: string | undefined, raw: Buffer, nowS = Math.floor(Date.now() / 1000)): boolean {
+/** `Core-Signature: t=<unix>,v1=<hex>[,v1=<hex>…]` against any of `secrets`, constant-time, 300 s replay window. */
+export function verifyCoreSignature(secrets: string | string[], header: string | undefined, raw: Buffer, nowS = Math.floor(Date.now() / 1000)): boolean {
   if (!header) return false;
-  const parts = header.split(',').map((p) => p.trim().split('='));
-  const t = Number(parts.find(([k]) => k === 't')?.[1]);
-  if (!Number.isFinite(t) || Math.abs(nowS - t) > WEBHOOK_TOLERANCE_S) return false;
-  const want = crypto.createHmac('sha256', secret).update(`${t}.`).update(raw).digest();
-  return parts.some(([k, v]) => {
-    if (k !== 'v1' || !v || !/^[0-9a-f]{64}$/i.test(v)) return false;
-    return crypto.timingSafeEqual(Buffer.from(v, 'hex'), want);
+  const parts = header.split(',').map((p) => {
+    const i = p.indexOf('=');
+    return i < 0 ? [p.trim(), ''] : [p.slice(0, i).trim(), p.slice(i + 1).trim()];
   });
+  const ts = parts.filter(([k]) => k === 't');
+  if (ts.length !== 1 || !/^\d{1,12}$/.test(ts[0][1])) return false;
+  const t = Number(ts[0][1]);
+  if (Math.abs(nowS - t) > WEBHOOK_TOLERANCE_S) return false;
+  const sigs = parts.filter(([k, v]) => k === 'v1' && /^[0-9a-f]{64}$/i.test(v)).map(([, v]) => Buffer.from(v, 'hex'));
+  for (const secret of Array.isArray(secrets) ? secrets : [secrets]) {
+    if (!secret) continue;
+    const want = crypto.createHmac('sha256', secret).update(`${t}.`).update(raw).digest();
+    // Check every candidate (no early exit on the secret loop's result) so timing says nothing about which matched.
+    let ok = false;
+    for (const v of sigs) ok = crypto.timingSafeEqual(v, want) || ok;
+    if (ok) return true;
+  }
+  return false;
 }
 
-oidcRoutes.post('/core/webhooks', requireHonoured, express.raw({ type: '*/*', limit: '64kb' }), (req, res) => {
+interface CoreEvent {
+  id: string;
+  type: string;
+  org?: string;
+  subject?: string;
+  sequence?: number;
+  data: Record<string, unknown>;
+}
+
+const MEMBERSHIP_EVENTS = new Set(['membership.added', 'membership.removed', 'membership.role_changed']);
+const KNOWN_EVENTS = new Set([...MEMBERSHIP_EVENTS, 'account.suspended', 'entitlement.changed']);
+const UUIDish = /^[\w.:-]{1,200}$/;
+
+/** Handle one verified event. Throws when the core can't be asked (the caller answers 503 and the core retries). */
+async function handleCoreEvent(ev: CoreEvent): Promise<'done' | 'stale'> {
+  const d = ev.data;
+  if (MEMBERSHIP_EVENTS.has(ev.type)) {
+    const sub = ev.subject!;
+    const version = Number(d.membership_version);
+    if (ev.org && Number.isFinite(version) && version <= storedMembershipVersion(sub, ev.org)) return 'stale';
+    await syncMembershipsForSub(sub);
+    return 'done';
+  }
+  if (ev.type === 'account.suspended') {
+    revokeCore(ev.subject!, null, ev.type);
+    return 'done';
+  }
+  if (ev.type === 'entitlement.changed') {
+    const org = ev.subject!;
+    const version = Number(d.version);
+    if (Number.isFinite(version) && version <= storedEntitlementVersion(org)) return 'stale';
+    await refreshEntitlements([org]);
+    return 'done';
+  }
+  return 'done';
+}
+
+oidcRoutes.post('/core/webhooks', requireHonoured, express.raw({ type: '*/*', limit: '64kb' }), async (req, res) => {
   const s = oidcSettings()!;
   const raw = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
-  if (!s.webhookSecret || !verifyCoreSignature(s.webhookSecret, req.get('core-signature'), raw)) return void res.status(401).json({ error: 'Invalid signature' });
-  let ev: { id?: unknown; type?: unknown; data?: Record<string, unknown> };
+  if (!s.webhookSecrets.length || !verifyCoreSignature(s.webhookSecrets, req.get('core-signature'), raw)) return void res.status(401).json({ error: 'Invalid signature' });
+  let ev: Partial<CoreEvent>;
   try {
     ev = JSON.parse(raw.toString('utf8'));
   } catch {
     return void res.status(400).json({ error: 'Invalid JSON' });
   }
-  if (typeof ev.id !== 'string' || typeof ev.type !== 'string' || !ev.data || typeof ev.data !== 'object') return void res.status(400).json({ error: 'Invalid event' });
-  const fresh = db.prepare('INSERT OR IGNORE INTO core_webhook_events (id, type, received_at) VALUES (?, ?, ?)').run(ev.id.slice(0, 200), ev.type.slice(0, 100), now());
-  if (!fresh.changes) return void res.status(200).json({ ok: true, duplicate: true });
-  const d = ev.data;
-  const sub = typeof d.sub === 'string' ? d.sub : null;
-  switch (ev.type) {
-    case 'membership.created':
-    case 'membership.updated':
-    case 'membership.deleted': {
-      const orgId = typeof d.org_id === 'string' ? d.org_id : null;
-      const userId = sub ? userIdForSub(sub) : null;
-      if (!userId || !orgId) break;
-      const map = db.prepare('SELECT workspace_id FROM org_workspaces WHERE org_id = ?').get(orgId) as { workspace_id: string } | undefined;
-      if (!map) break;
-      if (ev.type === 'membership.deleted') {
-        const r = db.prepare("DELETE FROM workspace_members WHERE workspace_id = ? AND user_id = ? AND via_org = ? AND role <> 'owner'").run(map.workspace_id, userId, orgId);
-        if (r.changes) {
-          publish({ type: 'members', workspaceId: map.workspace_id });
-          publish({ type: 'workspaces' }, { userIds: [userId] });
-          closeUserSockets(userId, 'Membership removed'); // they reconnect and see only what they still may
-        }
-      } else {
-        const role = roleForCore(typeof d.role === 'string' ? d.role : 'member');
-        const cur = db.prepare('SELECT role, via_org FROM workspace_members WHERE workspace_id = ? AND user_id = ?').get(map.workspace_id, userId) as { role: string; via_org: string | null } | undefined;
-        if (!cur) db.prepare('INSERT INTO workspace_members (workspace_id, user_id, role, joined_at, via_org) VALUES (?, ?, ?, ?, ?)').run(map.workspace_id, userId, role, now(), orgId);
-        else if (cur.via_org && cur.role !== 'owner') db.prepare('UPDATE workspace_members SET role = ? WHERE workspace_id = ? AND user_id = ?').run(role, map.workspace_id, userId);
-        publish({ type: 'members', workspaceId: map.workspace_id });
-        publish({ type: 'workspaces' }, { userIds: [userId] });
-      }
-      break;
-    }
-    case 'user.logout':
-    case 'user.disabled':
-    case 'user.deleted':
-      if (sub) revokeCore(sub, typeof d.sid === 'string' ? d.sid : null, ev.type);
-      break;
-    default:
-      return void res.status(202).json({ ok: true, ignored: true });
+  if (typeof ev.id !== 'string' || !UUIDish.test(ev.id) || typeof ev.type !== 'string' || ev.type.length > 100) return void res.status(400).json({ error: 'Invalid event' });
+  if (!KNOWN_EVENTS.has(ev.type)) return void res.status(202).json({ ok: true, ignored: true });
+  if (typeof ev.subject !== 'string' || !UUIDish.test(ev.subject)) return void res.status(400).json({ error: 'Invalid event: subject' });
+  const data = ev.data && typeof ev.data === 'object' ? ev.data : {};
+  if (db.prepare('SELECT 1 FROM core_webhook_events WHERE id = ?').get(ev.id)) return void res.status(200).json({ ok: true, duplicate: true });
+  try {
+    const outcome = await handleCoreEvent({ id: ev.id, type: ev.type, org: typeof ev.org === 'string' ? ev.org : undefined, subject: ev.subject, data });
+    db.prepare('INSERT OR IGNORE INTO core_webhook_events (id, type, received_at) VALUES (?, ?, ?)').run(ev.id, ev.type, now());
+    res.status(200).json({ ok: true, ...(outcome === 'stale' ? { stale: true } : {}) });
+  } catch (err) {
+    log.warn('core webhook not handled; the core will retry', { type: ev.type, err: err instanceof Error ? err.message : String(err) });
+    res.status(503).json({ error: 'Temporarily unavailable' });
   }
-  res.status(200).json({ ok: true });
 });
 
 /** What /api/auth/config adds: the sign-in button for the core, and whether passwords still work. */

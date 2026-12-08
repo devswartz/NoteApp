@@ -4,6 +4,10 @@ Status: draft, 2026-12-08. Server work on `feat/core-auth` (from `main`), native
 `rewrite/core-auth-native` (from `rewrite/native`). Nothing here changes production while
 `AUTH_MODE` is unset (it defaults to `local`).
 
+**Aligned with the core team's "Core ↔ Notivelo contract v0"** (Church-Platform
+`docs/09-design/implementation/core-notivelo-contract-v0.md`, 2026-12-08). Our objections and requests are in
+`docs/design/core-contract-review.md`; the most important is the missing refresh-reuse grace (R1).
+
 The Universal Core ("core") is the Church Platform team's identity platform: an OIDC provider
 (panva `oidc-provider` 9.x) plus orgs, entitlements and audit. Core-preprod doesn't exist yet,
 so everything is built and tested against a mock provider (`tests/fixtures/mockCore.ts`) that is
@@ -164,7 +168,7 @@ Notivelo's `/mcp` becomes a **resource server** (`server/identity/mcpResource.ts
 * `scope` claim → app permissions with the same rules as `parseScopes` (`notes:write` implies
   `notes:read`; unknown ignored). A token with neither scope gets `notes:read` only if the core
   issued it for our audience **and** listed no scopes at all (mirrors our default); see open question.
-* `sub` → user via §5.4 (userinfo fallback for unlinked subs).
+* `sub` → user via §5.4; an unlinked `sub` is looked up with `GET /v1/accounts/{sub}` (MCP tokens carry no email).
 * RFC 9728 metadata (`/.well-known/oauth-protected-resource[/mcp]`) lists
   `authorization_servers: [MCP_AUTHORIZATION_SERVER]` (default `OIDC_ISSUER`). In `both` mode it
   lists the core first and our own origin second, and `/mcp` accepts both core JWTs and our
@@ -183,8 +187,8 @@ the `nvo_` connections until they lapse.
 |---|---|
 | Protocol | OIDC code flow + PKCE (S256 only). Native apps are public clients; the web is a **confidential client behind a BFF**. |
 | Web session | BFF: Notivelo keeps an HttpOnly cookie session; the browser never sees core tokens. Core access tokens for the BFF client live **5 min**. |
-| Native tokens | Native apps call the Notivelo API with **core access tokens** (`aud` = notivelo, **ES256**, `sub` a UUID), validated locally via JWKS. Access **15 min**; refresh (`offline_access`, `prompt=consent`) **60 d sliding / 90 d absolute**. |
-| Claims | Access token carries only `sub`, `org` (the active org), the app role, `ent` (compact plan codes for the active org), `acr`/`amr`. Full memberships and entitlements come from userinfo and core `/orgs`, `/entitlements`, plus **signed membership webhooks**. |
+| Native tokens | Native apps call the Notivelo API with **core access tokens** (`aud` = `https://app.notiveloapp.com/api`, an absolute URI requested with `resource`; **ES256**, `sub` a UUID), validated locally via JWKS. Access **15 min**; refresh (`offline_access`, `prompt=consent`) **60 d sliding / 90 d absolute**, rotated on every use, **no reuse grace** (contract §4; review R1). |
+| Claims | Notivelo tokens carry `sub`, `sid` (web and native, not MCP), `client_id`, `scope`, `acr`/`amr`/`auth_time`. **No** `org`, `role`, `ent` or email (contract §1 Q1, Q5). Memberships come from core `GET /v1/memberships` (a `client_credentials` service token) into our own projection, kept current by **signed webhooks** and an hourly sweep. Entitlements come from `GET /v1/entitlements`, and email and name for an unknown `sub` from `GET /v1/accounts/{sub}`. |
 | Accounts | bcrypt hashes are imported into the core. Notivelo maps users by `sub` (`users.external_sub`), falling back to linking by **verified email**. |
 | Logout | Back-channel logout supported; an introspection endpoint exists for urgent kills. |
 | WebSockets | Validate at connect, re-validate when the client sends a refreshed token, close on back-channel logout or a membership-removed event. |
@@ -209,7 +213,7 @@ Back-channel logout URI (web client): `https://app.notiveloapp.com/api/auth/oidc
 
 ```
                  ┌───────────────────────── Universal Core (OIDC, orgs, entitlements) ─────────────────────────┐
-                 │  /authorize  /token  /jwks  /userinfo  /orgs  /entitlements  introspection  back-channel logout │
+                 │  /auth  /token  /jwks  /v1/memberships  /v1/entitlements  /v1/accounts  webhooks  back-channel logout │
                  └──────▲───────────────────▲────────────────────────▲───────────────────────────┬────────────┘
      code+PKCE (conf.)  │                   │ code+PKCE (public)     │ JWKS (cached)             │ logout_token,
                         │                   │                        │                           │ membership webhooks
@@ -250,18 +254,19 @@ Two rules make every switch safe (§9):
 | `OIDC_ISSUER` | Core issuer URL; discovery at `<issuer>/.well-known/openid-configuration`. |
 | `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | Web BFF confidential client (secret never logged). |
 | `OIDC_NATIVE_CLIENT_ID` | Public client id the native apps use (advertised via `/api/auth/config`). |
-| `OIDC_AUDIENCE` | Expected `aud` of core access tokens sent to our API (default `notivelo`). |
+| `OIDC_AUDIENCE` | Expected `aud` of core access tokens sent to our API: an **absolute URI**, default `<PUBLIC_URL>/api`. Clients send it as `resource`. Startup refuses a relative value. |
 | `OIDC_PROVIDER_NAME` | Button label, e.g. "Church Platform" (default "Universal Core"). |
 | `OIDC_SCOPES` | Default `openid email profile offline_access`. |
 | `OIDC_ALLOWED_ALGS` | Default `ES256` (tests may add `RS256`). |
 | `OIDC_ORG_WORKSPACES` | `mapped` (default: only orgs in `org_workspaces` sync) \| `auto` (create a workspace for a new org). |
-| `CORE_WEBHOOK_SECRET` | HMAC secret for core membership webhooks. |
-| `ENTITLEMENTS_ENFORCE` | `1` enforces the `ent` gate; otherwise it only logs (default allow). |
+| `CORE_WEBHOOK_SECRET` | HMAC secret(s) for core webhooks; `new,old` during our own rotation. |
+| `CORE_API_URL` | The core's app API, default `<issuer>/v1`; also the `resource` of our service token. |
+| `CORE_SERVICE_CLIENT_ID` / `CORE_SERVICE_CLIENT_SECRET` | Service client for `client_credentials` (default: the web client's credentials). |
+| `ENTITLEMENTS_ENFORCE` | `1` enforces the entitlements gate; otherwise it only logs (default allow). |
 | `BFF_COOKIE_NAME` | Default `__Host-nv_session` when `PUBLIC_URL` is https, else `nv_session`. |
 | `AUTH_MODE_FILE` | Runtime flag file (default `<DATA_DIR>/auth-mode`); overrides `AUTH_MODE` without a restart (§9). |
 | `OIDC_HONOUR_IN_LOCAL` | `0` = in `local` mode refuse existing core credentials too (default: honour them). |
 | `MCP_RESOURCE` / `MCP_AUTHORIZATION_SERVER` | `aud` of connector tokens (default `<PUBLIC_URL>/mcp`) / the AS `/mcp` advertises (default `OIDC_ISSUER`). |
-| `OIDC_ORGS_ENDPOINT` | Core memberships endpoint (default `<issuer>/orgs`). |
 
 Startup refuses `AUTH_MODE=oidc|both` without `OIDC_ISSUER` and `OIDC_CLIENT_ID` in production.
 
@@ -270,13 +275,14 @@ Startup refuses `AUTH_MODE=oidc|both` without `OIDC_ISSUER` and `OIDC_CLIENT_ID`
 | Module | Role |
 |---|---|
 | `config.ts` | `authMode()` (env + runtime flag), `localEnabled()`, `oidcEnabled()` (new core sign-ins), `oidcHonoured()` (existing core credentials), `oidcSettings()`, startup check |
-| `core.ts` | discovery (1 h cache), JWKS (cached; unknown `kid` → refresh, at most every 30 s), sync + async JWT validation (alg allow-list, iss, aud, exp/nbf ±60 s, RFC 9068 `typ`, UUID `sub`), token endpoint, revocation, `/orgs` |
+| `core.ts` | discovery (1 h cache), JWKS (cached; unknown `kid` → refresh, at most every 30 s), sync + async JWT validation (alg allow-list, iss, aud, exp/nbf ±60 s, RFC 9068 `typ`, UUID `sub`), token endpoint, revocation, `client_credentials` service token (cached, single flight), `/v1/memberships`, `/v1/entitlements`, `/v1/accounts/{sub}` |
+| `memberships.ts` | the membership projection (`core_memberships`): sync per `sub` on sign-in, webhook and hourly sweep; unknown-sub resolution through `/v1/accounts` |
 | `authenticate.ts` | the one place that turns a request or socket upgrade into a user: app JWT → core JWT → web session cookie (+ CSRF Origin check) ; socket re-auth |
 | `sessions.ts` | BFF sessions (sealed core tokens, 5-min refresh, outage grace 1 h), socket watcher, back-channel revocations, socket kill |
-| `users.ts` | `sub` → user, link by verified email, provision; org → workspace reconciliation |
+| `users.ts` | `sub` → user, link by verified email, provision; memberships → workspace reconciliation |
 | `routes.ts` | `/api/auth/oidc/*`, `/auth/callback`, back-channel logout, native link, core webhooks, `/auth/config` additions |
 | `mcpResource.ts` | `/mcp` as a resource server for core JWTs; RFC 9728 metadata per mode |
-| `entitlements.ts` | `requireEntitlement()` (`ent` claim, default allow) |
+| `entitlements.ts` | `core_entitlements` cache and `requireEntitlement()` per workspace (default allow) |
 
 The "local provider" is the existing password code (`server/routes/auth.ts`), untouched except for the
 `local_auth_disabled` guard. `requireAuth` (`server/auth.ts`) now calls `authenticateRequest`; sockets
@@ -297,7 +303,7 @@ POST /api/auth/oidc/backchannel-logout      → logout_token (JWT, JWKS-validate
 
 `bff_sessions`: `id_hash` (SHA-256 of the cookie value), `user_id`, `core_sub`, `core_sid`,
 `refresh_enc` (core refresh token, AES-256-GCM under a key derived from `JWT_SECRET`),
-`access_expires_at` (5 min), `claims_json` (latest `org`, role, `ent`), `created_at`,
+`access_expires_at` (5 min), `claims` (latest `sid`, `acr`, `amr`), `created_at`,
 `last_seen_at`, `expires_at`, `revoked_at`.
 
 `requireAuth` accepts the cookie when no `Authorization` header is present. When the session's
@@ -317,12 +323,12 @@ password form in `oidc` mode.
 ### 5.4 Identity mapping and linking (`server/identity/users.ts`)
 
 Migration `035-core-identity.sql` (additive, idempotent): `users.external_sub` (unique where not
-null), `users.external_linked_at`, `users.entitlements` (last seen `ent`), `bff_sessions`,
+null), `users.external_linked_at`, `core_memberships`, `core_membership_syncs`, `core_entitlements`, `bff_sessions`,
 `oidc_login_states`, `org_workspaces`, `workspace_members.via_org`, `core_revocations`,
 `webhook_*` (see webhook doc). SQLite has no `ADD COLUMN IF NOT EXISTS`; idempotence comes from the
 migration runner (`schema_migrations`) plus `CREATE … IF NOT EXISTS` for tables and indexes.
 
-Mapping a core identity (`sub`, plus `email`, `email_verified`, `name` from the ID token or userinfo):
+Mapping a core identity (`sub`, plus `email`, `email_verified`, `name` from the ID token or `GET /v1/accounts/{sub}`):
 
 1. `users.external_sub = sub` → that user.
 2. Else, if `email_verified === true` and a user with that email exists and has no
@@ -334,27 +340,38 @@ Mapping a core identity (`sub`, plus `email`, `email_verified`, `name` from the 
    see open questions.
 4. Unverified email never links; it provisions a separate account only if the email is free.
 
-### 5.5 Orgs → workspaces
+### 5.5 Orgs → workspaces (membership projection; contract §1 Q1, §5)
 
 * `org_workspaces(org_id PK, workspace_id UNIQUE, created_at)`.
-* On every BFF login, on first sight of a native `sub`, and on a membership webhook, the server
-  fetches the user's memberships (userinfo `orgs` claim if present, else core `GET /orgs`) and
-  reconciles: for each mapped org, ensure a `workspace_members` row with `via_org = org_id` and the
-  mapped role (`owner`→`owner` only if the workspace has none, `admin`→`admin`, `member`→`member`,
-  `viewer|guest`→`viewer`); remove `via_org` memberships for orgs no longer listed. Memberships
-  added inside Notivelo (`via_org IS NULL`) are never touched. `OIDC_ORG_WORKSPACES=auto` creates
-  a workspace named after the org the first time a member signs in.
-* Removal publishes `members` events and closes that user's sockets (they reconnect and re-filter).
+* Tokens are **not** the membership source. `GET /v1/memberships?sub=` (service token) lists every org where
+  Notivelo is installed and the account is a member: `org`, `org_kind`, `org_name`, `status`, `org_role`,
+  `roles` (app roles), `membership_version`, `app_installation`. We store it in `core_memberships` (one row per
+  sub and org) and reconcile:
+  * on every web sign-in and native link (a failure doesn't block sign-in: the old projection stays);
+  * on `membership.added|removed|role_changed` webhooks (re-fetch; skipped when `membership_version` is at or below ours);
+  * in an **hourly sweep** (oldest first, at most 100 accounts a run), which heals lost webhooks.
+* Reconcile: for each mapped org whose membership is `active` with Notivelo `enabled`, ensure a `workspace_members`
+  row with `via_org = org` and the mapped role (`org_role` owner/admin or app role `notivelo.admin` → `admin`;
+  `notivelo.editor` → `member`; `guest` or `notivelo.viewer` → `viewer`; owners are only made by Notivelo).
+  Remove `via_org` memberships for orgs that are absent or not active. Memberships added inside Notivelo
+  (`via_org IS NULL`) are never touched. `OIDC_ORG_WORKSPACES=auto` creates a workspace for a new team org
+  (never for the core's personal org: everyone has their own personal space here).
+* Removal publishes `members` events, closes that user's event sockets (4401: they reconnect and re-filter) and
+  re-checks open pages (`accessChanged()`, collab closes with 4403).
 
 ### 5.6 Core access tokens on the API and sockets (native)
 
 `requireAuth` tries, in order: app JWT (HS256, ours) → core JWT (header `alg` in
-`OIDC_ALLOWED_ALGS`, `kid` in the cached JWKS, `iss` = issuer, `aud` contains `OIDC_AUDIENCE`, `exp`/
-`nbf` with 60 s skew, `sub` a UUID) → BFF cookie. A core token whose `sub` isn't linked yet is
-resolved once through userinfo (email + email_verified) and §5.4; failures → 401
-`account_not_linked`. Tokens whose (`sub`, `sid`) or `sub` is in `core_revocations` with
-`iat <= revoked_at` are refused, so a back-channel logout is effective immediately even before
-the 15-minute expiry. `req.auth` records `{ kind: 'app'|'core'|'bff', org, role, ent, sid }`.
+`OIDC_ALLOWED_ALGS`, `kid` in the cached JWKS, `iss` = issuer, `aud` contains `OIDC_AUDIENCE` (absolute URI),
+`exp`/`nbf` with 60 s skew, `sub` a UUID) → BFF cookie. A native token whose `sub` isn't linked yet gets 401
+`account_not_linked`: the app links with `POST /api/auth/oidc/link` (its ID token carries email). On `/mcp` an
+unknown `sub` is resolved through `GET /v1/accounts/{sub}` (MCP tokens carry no email, and userinfo refuses
+audience-bound tokens), with a 5-minute negative cache.
+
+Revocation (`core_revocations`, `iat <= revoked_at`): an account-wide entry (`account.suspended`, a logout without
+`sid`) refuses every token of the `sub`; a sid-scoped back-channel logout refuses tokens with that `sid`. MCP
+tokens have no `sid` and so outlive a browser sign-out (contract §1 Q4, §7). A web/native token *without* a `sid`
+is treated as part of every sign-in (review R4). `req.identity` records `{ kind: 'app'|'core'|'bff', claims: { sid, acr, amr } }`.
 
 Sockets (`/api/events`, `/collab`): same verification at connect. New client → server text
 message `{"type":"auth","token":"<fresh token>"}`: the server re-verifies, requires the same user,
@@ -364,21 +381,29 @@ membership-removed events close affected sockets with 4401/4403.
 
 ### 5.7 Entitlements gate (`server/identity/entitlements.ts`)
 
-`requireEntitlement(code)` middleware. Reads the `ent` claim (array of plan codes for the active
-org, or a space-separated string) from the core token, or from the BFF session's latest claims.
-Rules: no `ent` claim (local sessions, or the core doesn't send it) → **allow**;
-`ENTITLEMENTS_ENFORCE` unset → allow but log `entitlement_missing`; enforced and missing →
-403 `{code:'entitlement_required', entitlement}`. The feature → plan mapping is a table in code
-(`FEATURE_PLANS`), e.g. `flow: ['notivelo.pro','notivelo.team']`. First user: none (mounted on no
-route until product decides), plus a test route under the test hooks.
+Entitlements are per org (contract §5): `GET /v1/entitlements?org=` → `{ plan, version, values }`, cached in
+`core_entitlements` and fetched for mapped orgs on sign-in and on `entitlement.changed` (skipped when the version
+is at or below ours). `requireEntitlement(feature, workspaceOf)` finds the request's workspace, then its org, then
+the values. Feature → key table in code (`FEATURE_KEYS`, e.g. `webhooks` → `notivelo.webhooks`). Rules: a
+workspace not mapped to an org, or nothing fetched yet → **allow**; `ENTITLEMENTS_ENFORCE` unset → allow but log;
+enforced and the key not true → 403 `{code:'entitlement_required', entitlement}`. Mounted on the outbound-webhook
+routes (default allow).
 
-### 5.8 Core webhooks (inbound)
+### 5.8 Core webhooks (inbound; contract §6)
 
-`POST /api/core/webhooks`: body JSON `{id, type, created_at, data}`, header
-`Core-Signature: t=<unix>,v1=<hex hmac-sha256(secret, t + "." + body)>`, 5-minute tolerance,
-`id` de-duplicated. Types handled: `membership.created|updated|deleted` (re-sync that user's orgs,
-close sockets on removal), `user.deleted|disabled` (revoke all sessions, close sockets),
-`user.logout` (as back-channel logout). Unknown types → 202 ignored.
+`POST /api/core/webhooks`, envelope `{id, type, specversion, source, time, app, org, subject, sequence, data}`.
+Header `Core-Signature: t=<unix>,v1=<hex HMAC-SHA256(secret, t + "." + raw body)>`, with several `v1=` during the
+core's rotation (any match), constant-time compare, refused when `|now − t| > 300 s`. De-duplicated on `id` (kept
+72 h, longer than the core's ~24 h of retries), recorded only once handled: if a re-fetch fails we answer 503 and
+the core retries.
+
+| `type` | `subject` | Action |
+|---|---|---|
+| `membership.added`, `membership.role_changed`, `membership.removed` | sub | re-fetch `/v1/memberships`, reconcile (§5.5) |
+| `account.suspended` | sub | revoke every sign-in of the sub (web sessions, native and MCP tokens), close sockets |
+| `entitlement.changed` | org | re-fetch `/v1/entitlements` |
+
+Unknown types (including the old `membership.created|updated|deleted`, `user.*`) → 202 ignored.
 
 ## 6. Clients
 
@@ -394,7 +419,8 @@ close sockets on removal), `user.deleted|disabled` (revoke all sessions, close s
 
 ### Native (Rust core: `crates/nv-api`, `crates/nv-core`; branch `rewrite/core-auth-native`), as built
 
-* Flag: `GET /api/auth/config` → `oidc: { name, issuer, clientId, scopes }`. No `oidc` (or no native
+* Flag: `GET /api/auth/config` → `oidc: { name, issuer, clientId, scopes, audience }`; `audience` is sent as
+  RFC 8707 `resource` on authorize, code exchange and refresh. No `oidc` (or no native
   `clientId`) → the apps show only the password form, exactly as today; `localPasswords:false` hides it.
 * `nv-api::oidc` (Rust, no new crates: ring for PKCE/randomness, the existing ureq transport plus a
   `send_form` for the core's token/revocation endpoints): discovery, PKCE S256, `state`/`nonce`,
@@ -431,28 +457,30 @@ delivery log; `/api/v1/tasks`, documented and versioned).
 
 ## 8. Mock provider and tests
 
-`tests/fixtures/mockCore.ts` runs panva `oidc-provider` 9.16 in-process on a random port,
-configured like the core spike:
+`tests/fixtures/mockCore.ts` runs panva `oidc-provider` 9.16.1 in-process on a random port, configured to the
+contract's §9 checklist:
 
-* ES256 signing keys (generated per run), PKCE required, S256 only.
-* `sub` is a UUID; claims `email`, `email_verified`, `name`, `org`, `role`, `ent`, `acr`, `amr`;
-  `org`, `role`, `ent` also in JWT access tokens (`aud = notivelo` via resource indicators).
-* Clients: a confidential web client (`/auth/callback`, back-channel logout URI) and a public
-  native client (custom-scheme + loopback redirects).
-* `offline_access` issues refresh tokens only with `prompt=consent`; rotating refresh tokens.
-* Back-channel logout enabled; tests also sign `logout_token`s directly with the mock's key.
-* Also an AS for connectors: DCR (public clients), resource indicators issuing JWT access tokens
-  with `aud = <origin>/mcp` and `notes:read`/`notes:write` scopes.
-* Interactions are auto-completed for a test-chosen account (no HTML forms), plus `/orgs` and
-  `/entitlements` endpoints and a `sendWebhook` helper.
+1. `aud` is an absolute URI: `<app>/api` (web, native) and `<app>/mcp` (connectors), via resource indicators.
+2. No `org`, `role` or `ent` in Notivelo tokens. Mocked `GET /v1/memberships`, `/v1/entitlements` and
+   `/v1/accounts/{sub}` (contract §5 shapes) behind a `client_credentials` token with `aud = <issuer>/v1`.
+3. Org-scoped claim names (`org_role`, `roles`, `ent`) only in `orgScopedAccessToken` (other apps).
+4. `sid` in ID tokens and web/native access tokens; none in MCP tokens; logout tokens with
+   `backchannel_logout_session_required` (the native client registers our back-channel URI too: review R5).
+5. No email in access tokens; userinfo refuses audience-bound tokens (tested).
+6. Lifetimes web 300 s, native 900 s, MCP 900 s.
+7. `sendWebhook` / `webhookEvent` with the §6 envelope, the new types, `Core-Signature` with several `v1=`.
+8. CIMD (`ack: 'draft-03'`, documents served through the provider's `fetch` option), DCR leniency and scope
+   expansion as Koa middleware, refresh tokens without `offline_access` for connectors, no reuse grace (tested:
+   a reuse revokes the grant).
+9. Native client: `application_type: native`, loopback with any port, the two custom schemes.
+10. Bare-origin issuer; both well-known paths (tested).
 
-E2E tests (`tests/core-auth*.test.ts`, node test runner, real HTTP): web BFF login via the mock,
-account linking by verified email (and no link when unverified), native core token on REST and
-WS (re-auth message, back-channel logout closes the socket), `AUTH_MODE=both` rollback (local
-password login still works, OIDC too) and `AUTH_MODE=oidc` refusing password login, org →
-workspace sync and membership-removed webhook, the `ent` gate, migration idempotence, and MCP
-connect via the mock AS (DCR → authorize → token with `resource` → `/mcp` tools/call, scope mapping,
-protected-resource metadata).
+Interactions are auto-completed for a test-chosen account. Tests (`tests/core-auth*.test.ts`, node test runner,
+real HTTP): web BFF login, linking by verified email (and no link when unverified), native core token on REST and
+WS (re-auth message, back-channel logout closes the socket), sid-scoped logout (one sign-in only; MCP survives),
+`account.suspended`, membership projection + webhooks + sweep, entitlements per workspace, webhook signature and
+replay window and rotation, 503 → retry, `AUTH_MODE` rollback, the runtime flag, migration idempotence, and MCP
+via the mock AS (DCR leniency, CIMD, scope rules, refresh narrowing, unknown sub → `/v1/accounts`).
 
 ## 9. Zero-downtime cutover and rollback runbook
 
@@ -544,22 +572,5 @@ Roll forward again is the same flip; linked accounts keep `external_sub`, so not
 
 ## 10. Open questions for the core team
 
-1. Notivelo shows all of a user's workspaces at once, but the access token carries one active
-   `org`. Which `org` will native tokens carry, and can a token be org-less (personal)? We don't
-   want to re-login per org; we only use `org`/`ent` for the entitlement gate.
-2. Exact claim names/shapes: `role` vs `roles`, `ent` as array or space-separated string, and the
-   `/orgs` and `/entitlements` response shapes.
-3. Membership webhook signing: HMAC shared secret (what we built) or JWS signed with the JWKS?
-   Event names and retry policy.
-4. Is `email_verified` always present and true for imported users? (Linking depends on it.)
-5. Will the core send `sid` in access tokens and logout tokens, so we can end only one sign-in
-   rather than all of a user's sessions?
-6. Introspection for urgent kills: should we introspect on socket re-auth, or rely on
-   back-channel logout + 15 min expiry?
-7. Is the core the sign-up gate (invite-only) or should Notivelo still require an invite for a
-   first-time core user who isn't in any mapped org?
-8. Loopback redirects for Windows: confirm any-port matching (RFC 8252 §7.3) on the core.
-9. Connectors: does the core's AS issue `aud = https://app.notiveloapp.com/mcp` from the RFC 8707
-   `resource` parameter for DCR/CIMD clients, and does it apply our scope rules (§2)? What happens to a
-   token request with no recognised scope (we default to `notes:read`)?
-10. Does the core accept Client ID Metadata Documents (Claude, ChatGPT use them) as well as DCR?
+All ten were answered by the contract v0 (2026-12-08). What is still open, and our positions, are in
+`docs/design/core-contract-review.md` (R1–R9).

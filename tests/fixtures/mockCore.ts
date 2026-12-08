@@ -1,66 +1,115 @@
-// A stand-in for the Universal Core: panva oidc-provider 9.x configured like the core spike
-// (docs/design/core-auth-migration.md §8). For tests and CI only.
+// A stand-in for the Universal Core: panva oidc-provider 9.16 configured to the core ↔ Notivelo contract v0
+// (Church-Platform docs/09-design/implementation/core-notivelo-contract-v0.md; its §9 checklist, point by point).
+// For tests and CI only.
 //
-//   ES256 keys (generated per run), PKCE required (S256 only), `sub` a UUID, acr/amr in the ID token,
-//   JWT access tokens (RFC 9068) with `org`, `role`, `ent`; refresh tokens only for offline_access with
-//   prompt=consent, rotated; back-channel logout; DCR + resource indicators for AI connectors (aud = <app>/mcp);
-//   plus the core's /orgs endpoint and helpers to sign logout tokens and webhooks.
+//   1. Audiences are absolute URIs: <app>/api for web and native, <app>/mcp for connectors (RFC 8707 resource).
+//   2. No org, role or ent claims in Notivelo tokens. Memberships, entitlements and accounts come from
+//      GET /v1/memberships, /v1/entitlements and /v1/accounts/{sub} (contract §5 shapes) behind a client_credentials
+//      token whose aud is <issuer>/v1.
+//   3. Org-scoped tokens (other apps) use org_role (string), roles (array), ent (array): `orgScopedAccessToken`.
+//   4. sid in ID tokens and web/native access tokens; logout tokens with backchannel_logout_session_required;
+//      no sid in MCP tokens. (The native client also registers our back-channel URI; contract review R5.)
+//   5. No email in any access token; userinfo refuses audience-bound tokens (the library does this).
+//   6. Lifetimes: web 300 s, native 900 s, MCP 900 s, through getResourceServerInfo(ctx, resource, client).
+//   7. Webhooks: `sendWebhook` posts the §6 envelope with the new type names and Core-Signature (several v1 allowed).
+//   8. Connectors: CIMD (ack draft-03), DCR leniency, scope expansion, refresh tokens without offline_access,
+//      no reuse grace (the library revokes the grant on any reuse).
+//   9. Native client: application_type native, the three redirect URIs (loopback with any port).
+//  10. Issuer is a bare origin; discovery at both well-known paths (library default).
 //
-// Interactions are completed automatically for the account named by login_hint (email) or the default account,
-// (login_hint may also be a sub), so tests drive the whole flow with plain HTTP (see `Browser` below).
+// Interactions are completed automatically for the account named by login_hint (email or sub) or the default
+// account, so tests drive the whole flow with plain HTTP (see `Browser` below).
 import http from 'node:http';
 import crypto from 'node:crypto';
 import type { AddressInfo } from 'node:net';
 import jwt from 'jsonwebtoken';
 import Provider from 'oidc-provider';
 
+export interface MockMembership {
+  org: string;
+  org_kind?: 'team' | 'personal';
+  org_name?: string;
+  status?: 'active' | 'suspended';
+  org_role?: 'owner' | 'admin' | 'member' | 'guest';
+  roles?: string[];
+  membership_version?: number;
+  app_installation?: 'enabled' | 'disabled';
+}
+
 export interface MockAccount {
   sub: string;
   email: string;
   email_verified: boolean;
   name: string;
-  /** Active org and app role (go into access tokens). */
-  org?: string;
-  role?: string;
-  ent?: string[];
-  /** Full memberships, served by GET /orgs. */
-  orgs?: { id: string; name: string; role: string }[];
+  status?: 'active' | 'suspended';
+  verified_by?: 'mailbox_proof' | 'owner_attested' | 'imported_unproven';
+  /** Served by GET /v1/memberships?sub= (contract §5). */
+  memberships?: MockMembership[];
+}
+
+export interface MockEntitlements {
+  plan: string;
+  version: number;
+  values: Record<string, boolean | number | string>;
 }
 
 export interface MockCoreOptions {
-  /** The app's origin, for the web client's redirect and back-channel URIs (e.g. http://localhost:5173). */
+  /** The app's origin, for redirect, back-channel and resource URIs (e.g. http://localhost:5173). */
   appOrigin: string;
+  /** API audience of web/native access tokens. Default `${appOrigin}/api`. */
+  audience?: string;
   /** The MCP resource (aud of connector tokens). Default `${appOrigin}/mcp`. */
   mcpResource?: string;
   webClientId?: string;
   webClientSecret?: string;
   nativeClientId?: string;
-  /** API audience of web/native access tokens. */
-  audience?: string;
 }
 
 export const BACKCHANNEL_EVENT = 'http://schemas.openid.net/event/backchannel-logout';
-const API_RESOURCE = 'urn:notivelo:api';
+const MCP_SCOPES = ['notes:read', 'notes:write'];
+const LOOPBACK = /^http:\/\/(127\.0\.0\.1|localhost|\[::1\])(:\d+)?\//;
+
+/** Connector scope rules (contract §8.1): unknown ignored, none → notes:read, notes:write implies notes:read. */
+export function expandMcpScope(scope: string | undefined | null): string {
+  const asked = new Set((scope ?? '').split(/\s+/).filter((s) => MCP_SCOPES.includes(s)));
+  if (asked.has('notes:write')) asked.add('notes:read');
+  if (!asked.size) asked.add('notes:read');
+  return MCP_SCOPES.filter((s) => asked.has(s)).join(' ');
+}
+
+async function readRaw(req: http.IncomingMessage): Promise<string> {
+  const chunks: Buffer[] = [];
+  for await (const c of req) chunks.push(c as Buffer);
+  return Buffer.concat(chunks).toString('utf8');
+}
 
 export async function startMockCore(opts: MockCoreOptions) {
   const webClientId = opts.webClientId ?? 'notivelo-web';
   const webClientSecret = opts.webClientSecret ?? crypto.randomBytes(24).toString('base64url');
   const nativeClientId = opts.nativeClientId ?? 'notivelo-native';
-  const audience = opts.audience ?? 'notivelo';
+  const audience = opts.audience ?? `${opts.appOrigin}/api`;
   const mcpResource = opts.mcpResource ?? `${opts.appOrigin}/mcp`;
+  const firstParty = new Set([webClientId, nativeClientId]);
 
   const { privateKey, publicKey } = crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' });
   const kid = crypto.randomBytes(8).toString('hex');
   const jwk = { ...(privateKey.export({ format: 'jwk' }) as Record<string, string>), kid, alg: 'ES256', use: 'sig' };
 
   const accounts = new Map<string, MockAccount>();
+  const entitlements = new Map<string, MockEntitlements>();
+  /** CIMD documents the mock "fetches" (URL → document): tests can't serve https. */
+  const cimdDocs = new Map<string, Record<string, unknown>>();
   let defaultSub: string | null = null;
-  /** Access-token lifetimes per client (the BFF's are short). */
-  const ttl = { web: 300, native: 900, mcp: 3600 };
+  /** Access-token lifetimes per client class (contract §4). */
+  const ttl = { web: 300, native: 900, mcp: 900 };
+  /** Calls to /v1 (tests count them). */
+  const apiCalls: string[] = [];
 
   const server = http.createServer();
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+  // 10. A bare origin, no path.
   const issuer = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  const coreApi = `${issuer}/v1`;
 
   const provider = new Provider(issuer, {
     clients: [
@@ -69,7 +118,8 @@ export async function startMockCore(opts: MockCoreOptions) {
         client_secret: webClientSecret,
         redirect_uris: [`${opts.appOrigin}/auth/callback`],
         post_logout_redirect_uris: [`${opts.appOrigin}/login`],
-        grant_types: ['authorization_code', 'refresh_token'],
+        // client_credentials: the same client is our service client for /v1 (contract §5).
+        grant_types: ['authorization_code', 'refresh_token', 'client_credentials'],
         response_types: ['code'],
         token_endpoint_auth_method: 'client_secret_basic',
         id_token_signed_response_alg: 'ES256',
@@ -77,32 +127,45 @@ export async function startMockCore(opts: MockCoreOptions) {
         backchannel_logout_session_required: true,
       },
       {
+        // 9. The native public client.
         client_id: nativeClientId,
         application_type: 'native',
-        redirect_uris: ['com.devswartz.notivelo:/oauth/callback', 'notivelo://oauth/callback', 'http://127.0.0.1/oauth/callback'],
+        redirect_uris: ['http://127.0.0.1/oauth/callback', 'com.devswartz.notivelo:/oauth/callback', 'notivelo://oauth/callback'],
         grant_types: ['authorization_code', 'refresh_token'],
         response_types: ['code'],
         token_endpoint_auth_method: 'none',
         id_token_signed_response_alg: 'ES256',
+        // 4. With session_required the library puts sid in the ID token (client.includeSid()), and the server that
+        // enforces native tokens hears about logouts. Contract review R5 asks the core to register it like this.
+        backchannel_logout_uri: `${opts.appOrigin}/api/auth/oidc/backchannel-logout`,
+        backchannel_logout_session_required: true,
       },
     ],
     clientDefaults: { id_token_signed_response_alg: 'ES256', grant_types: ['authorization_code', 'refresh_token'], response_types: ['code'] },
     jwks: { keys: [jwk] },
     cookies: { keys: [crypto.randomBytes(16).toString('hex')] },
     pkce: { required: () => true },
-    scopes: ['openid', 'offline_access', 'email', 'profile', 'notes:read', 'notes:write'],
+    scopes: ['openid', 'offline_access', 'email', 'profile', ...MCP_SCOPES],
     claims: { openid: ['sub', 'acr', 'amr', 'auth_time', 'sid'], email: ['email', 'email_verified'], profile: ['name'] },
     conformIdTokenClaims: false,
+    // 8. Every use rotates; any reuse revokes the grant (library behaviour, no grace).
     rotateRefreshToken: true,
-    acrValues: ['urn:core:loa:pwd'],
+    acrValues: ['aal1', 'aal2', 'aal3'],
+    // 8. Connectors always get a refresh token (no offline_access needed); first-party clients need offline_access.
+    issueRefreshToken: async (_ctx: unknown, client: { clientId: string; grantTypeAllowed: (g: string) => boolean }, code: { scopes: Set<string> }) => {
+      if (!client.grantTypeAllowed('refresh_token')) return false;
+      return !firstParty.has(client.clientId) || code.scopes.has('offline_access');
+    },
     ttl: {
       AccessToken: (_ctx: unknown, _token: unknown, client: { clientId: string }) => (client.clientId === webClientId ? ttl.web : ttl.native),
-      RefreshToken: () => 60 * 86400,
-      IdToken: 3600,
+      // 60 d sliding for first-party clients, 30 d idle for connectors (contract §4).
+      RefreshToken: (_ctx: unknown, _token: unknown, client: { clientId: string }) => (firstParty.has(client.clientId) ? 60 : 30) * 86400,
+      ClientCredentials: 300,
+      IdToken: 300,
       AuthorizationCode: 120,
       Interaction: 600,
       Session: 86400,
-      Grant: 90 * 86400,
+      Grant: 365 * 86400,
     },
     features: {
       devInteractions: { enabled: false },
@@ -111,32 +174,69 @@ export async function startMockCore(opts: MockCoreOptions) {
       introspection: { enabled: true },
       rpInitiatedLogout: { enabled: true },
       registration: { enabled: true },
+      clientCredentials: { enabled: true },
+      // 8. CIMD, cached per max-age clamped to [300 s, 1 d] (Notivelo's own rule).
+      clientIdMetadataDocument: { enabled: true, ack: 'draft-03', cacheDuration: { min: 300, max: 86400 } },
       resourceIndicators: {
         enabled: true,
-        defaultResource: () => API_RESOURCE,
+        defaultResource: (_ctx: unknown, client: { clientId: string }) => (firstParty.has(client.clientId) ? audience : undefined),
         useGrantedResource: () => true,
         getResourceServerInfo: (_ctx: unknown, resource: string, client: { clientId: string }) => {
           const jwtFormat = { accessTokenFormat: 'jwt' as const, jwt: { sign: { alg: 'ES256' as const } } };
-          if (resource === API_RESOURCE)
+          // 1, 6. API: first-party clients only; web 300 s, native 900 s.
+          if (resource === audience && firstParty.has(client.clientId))
             return { scope: 'openid email profile offline_access', audience, accessTokenTTL: client.clientId === webClientId ? ttl.web : ttl.native, ...jwtFormat };
-          if (resource === mcpResource) return { scope: 'notes:read notes:write', audience: mcpResource, accessTokenTTL: ttl.mcp, ...jwtFormat };
+          if (resource === mcpResource) return { scope: MCP_SCOPES.join(' '), audience: mcpResource, accessTokenTTL: ttl.mcp, ...jwtFormat };
+          // The core's own app API, for our service client (client_credentials).
+          if (resource === coreApi && client.clientId === webClientId) return { scope: 'apps:read', audience: coreApi, accessTokenTTL: 300, ...jwtFormat };
           throw new Provider.errors.InvalidTarget();
         },
       },
     },
-    extraTokenClaims: async (_ctx: unknown, token: { accountId?: string; kind?: string }) => {
-      const a = token.accountId ? accounts.get(token.accountId) : undefined;
-      if (!a || token.kind !== 'AccessToken') return undefined;
-      return { ...(a.org ? { org: a.org } : {}), ...(a.role ? { role: a.role } : {}), ...(a.ent ? { ent: a.ent } : {}) };
+    // 4. sid in web and native access tokens (the library keeps it on the token model); never in MCP or service tokens.
+    extraTokenClaims: async (_ctx: unknown, token: { kind?: string; clientId?: string; sid?: string; aud?: string | string[]; resourceServer?: { audience?: string } }) => {
+      if (token.kind !== 'AccessToken' || !token.clientId || !firstParty.has(token.clientId)) return undefined;
+      if ((token.resourceServer?.audience ?? token.aud) !== audience) return undefined;
+      return token.sid ? { sid: token.sid } : undefined;
     },
     findAccount: async (_ctx: unknown, id: string) => {
       const a = accounts.get(id);
       if (!a) return undefined;
+      // 5. These go to the ID token (and userinfo with an opaque token), never into access tokens.
       return { accountId: id, claims: async () => ({ sub: a.sub, email: a.email, email_verified: a.email_verified, name: a.name }) };
+    },
+    // Lets tests hand the library CIMD documents for https URLs without a TLS server.
+    fetch: async (url: string | URL, init: RequestInit) => {
+      const doc = cimdDocs.get(String(url));
+      if (doc) return new Response(JSON.stringify(doc), { status: 200, headers: { 'content-type': 'application/json', 'cache-control': 'max-age=600' } });
+      return globalThis.fetch(url, init);
     },
     interactions: { url: (_ctx: unknown, interaction: { uid: string }) => `/interaction/${interaction.uid}` },
   } as never);
   provider.proxy = false;
+
+  // 8. DCR leniency and the connector scope rules, as Koa middleware in front of the library (contract §8.2).
+  provider.use(async (ctx: { path: string; method: string; req: http.IncomingMessage; request: { body?: unknown }; query: Record<string, string>; querystring: string; is: (t: string) => string | false }, next: () => Promise<void>) => {
+    if (ctx.path === '/reg' && ctx.method === 'POST' && ctx.is('application/json')) {
+      const body = JSON.parse((await readRaw(ctx.req)) || '{}') as Record<string, unknown>;
+      const redirects = Array.isArray(body.redirect_uris) ? (body.redirect_uris as string[]) : [];
+      body.grant_types = ['authorization_code', 'refresh_token']; // e.g. Claude's jwt-bearer is dropped
+      body.response_types = ['code'];
+      body.token_endpoint_auth_method = 'none';
+      delete body.client_secret;
+      if (redirects.length && redirects.every((u) => LOOPBACK.test(u))) body.application_type = 'native';
+      ctx.request.body = JSON.stringify(body);
+    }
+    if (ctx.path === '/auth' && ctx.query.resource === mcpResource) {
+      ctx.querystring = new URLSearchParams({ ...ctx.query, scope: expandMcpScope(ctx.query.scope) }).toString();
+    }
+    if (ctx.path === '/token' && ctx.method === 'POST' && ctx.is('application/x-www-form-urlencoded')) {
+      const form = new URLSearchParams(await readRaw(ctx.req));
+      if (form.get('resource') === mcpResource && form.has('scope')) form.set('scope', expandMcpScope(form.get('scope')));
+      ctx.request.body = form.toString();
+    }
+    await next();
+  });
 
   /** Finish any interaction at once: log in the hinted (or default) account and grant what was asked. */
   async function autoInteraction(req: http.IncomingMessage, res: http.ServerResponse) {
@@ -144,11 +244,10 @@ export async function startMockCore(opts: MockCoreOptions) {
       params: Record<string, string>;
       prompt: { name: string; details: { missingOIDCScope?: string[]; missingOIDCClaims?: string[]; missingResourceScopes?: Record<string, string[]> } };
       grantId?: string;
-      session?: { accountId?: string };
     };
     const hint = details.params.login_hint;
     const account = (hint ? accounts.get(hint) : undefined) ?? [...accounts.values()].find((a) => a.email === hint) ?? (defaultSub ? accounts.get(defaultSub) : undefined);
-    if (!account) {
+    if (!account || account.status === 'suspended') {
       res.writeHead(400).end('no account');
       return;
     }
@@ -156,37 +255,65 @@ export async function startMockCore(opts: MockCoreOptions) {
     const pd = details.prompt.details;
     if (pd.missingOIDCScope) grant!.addOIDCScope(pd.missingOIDCScope.join(' '));
     if (pd.missingOIDCClaims) grant!.addOIDCClaims(pd.missingOIDCClaims);
-    for (const [indicator, scopes] of Object.entries(pd.missingResourceScopes ?? {})) grant!.addResourceScope(indicator, scopes.join(' '));
+    for (const [indicator, scopes] of Object.entries(pd.missingResourceScopes ?? {}))
+      grant!.addResourceScope(indicator, indicator === mcpResource ? expandMcpScope(scopes.join(' ')) : scopes.join(' '));
     const grantId = await grant!.save();
     await provider.interactionFinished(
       req,
       res,
-      { login: { accountId: account.sub, acr: 'urn:core:loa:pwd', amr: ['pwd'] }, consent: { grantId } },
+      { login: { accountId: account.sub, acr: 'aal1', amr: ['pwd'] }, consent: { grantId } },
       { mergeWithLastSubmission: false },
     );
   }
 
-  const pubJwk = publicKey;
+  const json = (res: http.ServerResponse, status: number, body: unknown) => res.writeHead(status, { 'content-type': 'application/json' }).end(JSON.stringify(body));
+
+  /** 2. The core's app API (contract §5), behind a client_credentials token for aud <issuer>/v1. */
+  function coreApiHandler(req: http.IncomingMessage, res: http.ServerResponse, url: URL) {
+    const auth = req.headers.authorization ?? '';
+    try {
+      jwt.verify(auth.slice(7), publicKey, { algorithms: ['ES256'], issuer, audience: coreApi });
+    } catch {
+      return json(res, 401, { error: 'invalid_token' });
+    }
+    apiCalls.push(`${url.pathname}${url.search}`);
+    if (url.pathname === '/v1/memberships') {
+      const a = accounts.get(url.searchParams.get('sub') ?? '');
+      if (!a) return json(res, 404, { error: 'not_found' });
+      const memberships = (a.memberships ?? []).map((m) => ({
+          org: m.org,
+          org_kind: m.org_kind ?? 'team',
+          org_name: m.org_name ?? null,
+          status: m.status ?? 'active',
+          org_role: m.org_role ?? 'member',
+          roles: m.roles ?? ['notivelo.editor'],
+          membership_version: m.membership_version ?? 1,
+          app_installation: m.app_installation ?? 'enabled',
+        }));
+      return json(res, 200, { sub: a.sub, as_of: new Date().toISOString(), memberships });
+    }
+    if (url.pathname === '/v1/entitlements') {
+      const orgs = url.searchParams.getAll('org');
+      if (!orgs.length || orgs.length > 50) return json(res, 400, { error: 'invalid_request' });
+      return json(res, 200, { entitlements: orgs.flatMap((org) => (entitlements.has(org) ? [{ org, app: 'notivelo', ...entitlements.get(org)! }] : [])) });
+    }
+    const m = /^\/v1\/accounts\/([^/]+)$/.exec(url.pathname);
+    if (m) {
+      const a = accounts.get(decodeURIComponent(m[1]));
+      if (!a) return json(res, 404, { error: 'not_found' });
+      return json(res, 200, { sub: a.sub, status: a.status ?? 'active', email: a.email, email_verified: a.email_verified, verified_by: a.verified_by ?? (a.email_verified ? 'mailbox_proof' : 'imported_unproven'), name: a.name });
+    }
+    return json(res, 404, { error: 'not_found' });
+  }
+
   const handler = provider.callback();
   server.on('request', (req, res) => {
     const url = new URL(req.url ?? '/', issuer);
     if (url.pathname.startsWith('/interaction/')) {
-      autoInteraction(req, res).catch((e) => {
-        res.writeHead(500).end(String(e));
-      });
+      autoInteraction(req, res).catch((e) => res.writeHead(500).end(String(e)));
       return;
     }
-    if (url.pathname === '/orgs') {
-      const auth = req.headers.authorization ?? '';
-      try {
-        const c = jwt.verify(auth.slice(7), pubJwk, { algorithms: ['ES256'], issuer }) as { sub: string };
-        const a = accounts.get(c.sub);
-        res.writeHead(200, { 'content-type': 'application/json' }).end(JSON.stringify({ orgs: a?.orgs ?? [] }));
-      } catch {
-        res.writeHead(401).end();
-      }
-      return;
-    }
+    if (url.pathname.startsWith('/v1/')) return coreApiHandler(req, res, url);
     handler(req, res);
   });
 
@@ -195,6 +322,23 @@ export async function startMockCore(opts: MockCoreOptions) {
     accounts.set(a.sub, a);
     defaultSub ??= a.sub;
     return a;
+  }
+
+  /** Replace an account's membership in `org` (or remove it with null), bumping membership_version. Returns it. */
+  function setMembership(sub: string, org: string, m: Omit<MockMembership, 'org' | 'membership_version'> | null): number {
+    const a = accounts.get(sub)!;
+    const list = a.memberships ?? (a.memberships = []);
+    const i = list.findIndex((x) => x.org === org);
+    const version = (i >= 0 ? (list[i].membership_version ?? 1) : 0) + 1;
+    if (i >= 0) list.splice(i, 1);
+    if (m) list.push({ ...m, org, membership_version: version });
+    return version;
+  }
+
+  function setEntitlements(org: string, e: Omit<MockEntitlements, 'version'> & { version?: number }): number {
+    const version = e.version ?? (entitlements.get(org)?.version ?? 0) + 1;
+    entitlements.set(org, { plan: e.plan, values: e.values, version });
+    return version;
   }
 
   /** Sign a token as the core would (logout tokens, forged-claims tests). */
@@ -211,13 +355,57 @@ export async function startMockCore(opts: MockCoreOptions) {
     return sign({ aud: p.aud ?? webClientId, events: { [BACKCHANNEL_EVENT]: {} }, ...(p.sub ? { sub: p.sub } : {}), ...(p.sid ? { sid: p.sid } : {}) }, { typ: 'logout+jwt', expiresIn: 120 });
   }
 
-  /** An access token for the API as the core would issue it (aud notivelo, typ at+jwt). */
+  /** A native access token for the API, shaped like contract §3 (aud <app>/api, sid, no email, no org). */
   function accessToken(a: MockAccount, extra: Record<string, unknown> = {}, aud = audience) {
-    return sign({ sub: a.sub, aud, client_id: nativeClientId, scope: 'openid email profile offline_access', ...(a.org ? { org: a.org } : {}), ...(a.role ? { role: a.role } : {}), ...(a.ent ? { ent: a.ent } : {}), ...extra }, { typ: 'at+jwt', expiresIn: 900 });
+    return sign(
+      { sub: a.sub, aud, client_id: nativeClientId, scope: 'openid email profile offline_access', sid: `s-${a.sub.slice(0, 8)}`, acr: 'aal1', amr: ['pwd'], auth_time: Math.floor(Date.now() / 1000), ...extra },
+      { typ: 'at+jwt', expiresIn: ttl.native },
+    );
   }
 
-  function signWebhook(secret: string, body: string, t = Math.floor(Date.now() / 1000)) {
-    return `t=${t},v1=${crypto.createHmac('sha256', secret).update(`${t}.${body}`).digest('hex')}`;
+  /** 3. An org-scoped token as another app would get it (Notivelo never requests one). */
+  function orgScopedAccessToken(a: MockAccount, org: { org: string; org_role: string; roles: string[]; ent: string[]; membership_version: number }) {
+    return accessToken(a, { ...org });
+  }
+
+  /** An MCP connector token (contract §3): aud <app>/mcp, no sid, no email. */
+  function mcpAccessToken(a: MockAccount, scope = 'notes:read notes:write', clientId = 'https://claude.ai/oauth/mcp-client-metadata') {
+    return sign({ sub: a.sub, aud: mcpResource, client_id: clientId, scope }, { typ: 'at+jwt', expiresIn: ttl.mcp });
+  }
+
+  /** `Core-Signature` for `body`: one v1 per secret (the core sends `v1=<new>,v1=<old>` while rotating). */
+  function signWebhook(secrets: string | string[], body: string, t = Math.floor(Date.now() / 1000)) {
+    const v1 = (Array.isArray(secrets) ? secrets : [secrets]).map((s) => `v1=${crypto.createHmac('sha256', s).update(`${t}.${body}`).digest('hex')}`);
+    return `t=${t},${v1.join(',')}`;
+  }
+
+  let sequence = 0;
+  /** The §6 envelope. */
+  function webhookEvent(p: { type: string; subject: string; org?: string; data?: Record<string, unknown>; id?: string }) {
+    return {
+      id: p.id ?? `evt_${crypto.randomBytes(10).toString('hex')}`,
+      type: p.type,
+      specversion: '1.0',
+      source: issuer,
+      time: new Date().toISOString(),
+      app: 'notivelo',
+      ...(p.org ? { org: p.org } : {}),
+      subject: p.subject,
+      sequence: ++sequence,
+      data: p.data ?? {},
+    };
+  }
+
+  /** 7. POST a signed event to `url` (the app's /api/core/webhooks). Returns the HTTP status. */
+  async function sendWebhook(url: string, secrets: string | string[], ev: ReturnType<typeof webhookEvent> | Record<string, unknown>, opt: { t?: number; signature?: string } = {}) {
+    const raw = JSON.stringify(ev);
+    const res = await fetch(url, { method: 'POST', headers: { 'content-type': 'application/json', 'core-signature': opt.signature ?? signWebhook(secrets, raw, opt.t) }, body: raw });
+    return res.status;
+  }
+
+  /** Register a CIMD document the library will "fetch" for `url` (must be https; client_id must equal it). */
+  function addCimdDocument(url: string, doc: Record<string, unknown>) {
+    cimdDocs.set(url, { client_id: url, ...doc });
   }
 
   async function close() {
@@ -225,7 +413,32 @@ export async function startMockCore(opts: MockCoreOptions) {
     await new Promise<void>((r) => server.close(() => r()));
   }
 
-  return { issuer, provider, webClientId, webClientSecret, nativeClientId, audience, mcpResource, ttl, accounts, addAccount, sign, logoutToken, accessToken, signWebhook, close };
+  return {
+    issuer,
+    coreApi,
+    provider,
+    webClientId,
+    webClientSecret,
+    nativeClientId,
+    audience,
+    mcpResource,
+    ttl,
+    accounts,
+    apiCalls,
+    addAccount,
+    setMembership,
+    setEntitlements,
+    sign,
+    logoutToken,
+    accessToken,
+    orgScopedAccessToken,
+    mcpAccessToken,
+    signWebhook,
+    webhookEvent,
+    sendWebhook,
+    addCimdDocument,
+    close,
+  };
 }
 
 export type MockCore = Awaited<ReturnType<typeof startMockCore>>;

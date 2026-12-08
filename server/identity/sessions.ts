@@ -9,7 +9,7 @@ import { log } from '../log.ts';
 import { openSecret, sealSecret } from '../auth.ts';
 import { closeUserEvents } from '../events.ts';
 import { closeUserCollab } from '../collab.ts';
-import { CoreError, entList, revokeAtCore, tokenRequest, verifyCoreJwt, type CoreClaims, type CoreTokenSet } from './core.ts';
+import { CoreError, revokeAtCore, tokenRequest, verifyCoreJwt, type CoreClaims, type CoreTokenSet } from './core.ts';
 import { oidcSettings } from './config.ts';
 
 /** Absolute limit of a web session; the core's refresh token usually ends it first (60 d sliding / 90 d absolute). */
@@ -66,17 +66,19 @@ export interface BffSession {
   revoked_at: string | null;
 }
 
-/** The claims we keep from the latest core access token (for the entitlement gate). */
+/**
+ * The claims we keep from the latest core token: how the user signed in (for step-up later). Notivelo tokens carry
+ * no org, role or ent (core contract v0 §1 Q1): memberships and entitlements come from server/identity/memberships.ts.
+ */
 export interface SessionClaims {
-  org?: string;
-  role?: string;
-  ent?: string[];
   acr?: string;
   amr?: string[];
+  /** The core sign-in (`sid`); absent from MCP tokens. */
+  sid?: string;
 }
 
 export function claimsOf(c: Partial<CoreClaims>): SessionClaims {
-  return { org: c.org, role: c.role, ent: entList(c.ent), acr: c.acr, amr: Array.isArray(c.amr) ? c.amr : undefined };
+  return { acr: c.acr, amr: Array.isArray(c.amr) ? c.amr : undefined, ...(typeof c.sid === 'string' ? { sid: c.sid } : {}) };
 }
 
 async function accessClaims(tokens: CoreTokenSet): Promise<SessionClaims | null> {
@@ -163,16 +165,19 @@ async function doRefresh(s: BffSession): Promise<BffSession | null> {
     return null;
   }
   try {
-    const t = await tokenRequest({ grant_type: 'refresh_token', refresh_token: rt });
-    const claims = await accessClaims(t);
+    const aud = oidcSettings()?.audience;
+    const t = await tokenRequest({ grant_type: 'refresh_token', refresh_token: rt, ...(aud ? { resource: aud } : {}) });
+    // Persist the rotated refresh token before anything else can fail or wait: the core has no reuse grace, so
+    // presenting the old one again would revoke the whole grant (docs/design/core-contract-review.md, R1).
     const ts = new Date();
-    db.prepare('UPDATE bff_sessions SET refresh_enc = ?, access_expires_at = ?, claims = COALESCE(?, claims), last_seen_at = ? WHERE id = ? AND revoked_at IS NULL').run(
+    db.prepare('UPDATE bff_sessions SET refresh_enc = ?, access_expires_at = ?, last_seen_at = ? WHERE id = ? AND revoked_at IS NULL').run(
       t.refresh_token ? sealSecret(SEAL_REFRESH, t.refresh_token) : s.refresh_enc,
       new Date(ts.getTime() + (t.expires_in ?? DEFAULT_ACCESS_S) * 1000).toISOString(),
-      claims ? JSON.stringify(claims) : null,
       ts.toISOString(),
       s.id,
     );
+    const claims = await accessClaims(t);
+    if (claims) db.prepare('UPDATE bff_sessions SET claims = ? WHERE id = ?').run(JSON.stringify(claims), s.id);
     const fresh = db.prepare('SELECT * FROM bff_sessions WHERE id = ?').get(s.id) as BffSession | undefined;
     return fresh && !fresh.revoked_at ? fresh : null;
   } catch (err) {
@@ -249,12 +254,18 @@ export function revokeCore(sub: string, sid: string | null, reason: string): { u
   return { userId: user?.id ?? null, sessions: rows.length };
 }
 
-/** Whether a core access token was revoked after it was issued (back-channel logout of its sub or sid). */
-export function coreTokenRevoked(c: Pick<CoreClaims, 'sub' | 'sid' | 'iat'>): boolean {
+/**
+ * Whether a core access token was revoked after it was issued: an account-wide revocation of its `sub`, or a
+ * back-channel logout of its `sid`. MCP tokens carry no `sid` (contract §1 Q4) and so outlive a browser sign-out, as
+ * agreed. A web/native token that lacks a `sid` (the core's glue didn't add it) is treated as part of every sign-in
+ * of its `sub`, so a sid-scoped logout still reaches it.
+ */
+export function coreTokenRevoked(c: Pick<CoreClaims, 'sub' | 'sid' | 'iat' | 'client_id'>): boolean {
   const iat = new Date((Number(c.iat) || 0) * 1000).toISOString();
-  return !!db
-    .prepare('SELECT 1 FROM core_revocations WHERE sub = ? AND (sid IS NULL OR sid = ?) AND revoked_at >= ? LIMIT 1')
-    .get(c.sub, c.sid ?? null, iat);
+  if (c.sid) return !!db.prepare('SELECT 1 FROM core_revocations WHERE sub = ? AND (sid IS NULL OR sid = ?) AND revoked_at >= ? LIMIT 1').get(c.sub, c.sid, iat);
+  const s = oidcSettings();
+  const firstParty = !!s && !!c.client_id && (c.client_id === s.clientId || c.client_id === s.nativeClientId);
+  return !!db.prepare(`SELECT 1 FROM core_revocations WHERE sub = ? ${firstParty ? '' : 'AND sid IS NULL '}AND revoked_at >= ? LIMIT 1`).get(c.sub, iat);
 }
 
 /** Housekeeping: revocations outlive the longest core access token (15 min) by a margin; login states 10 min. */
@@ -264,6 +275,8 @@ export function pruneIdentity() {
   db.prepare('DELETE FROM oidc_login_states WHERE expires_at < ?').run(now());
   const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString();
   db.prepare('DELETE FROM bff_sessions WHERE expires_at < ? OR revoked_at < ?').run(now(), weekAgo);
+  // Webhook ids are kept 72 h: longer than the core's ~24 h retry window (contract §6: at least 48 h).
+  db.prepare('DELETE FROM core_webhook_events WHERE received_at < ?').run(new Date(Date.now() - 72 * 3600_000).toISOString());
 }
 
 /** Decode (not verify) a JWT's payload: only for tokens we just received from the core over TLS. */

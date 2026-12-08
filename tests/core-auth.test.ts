@@ -129,7 +129,7 @@ test('linking: a verified core email links the existing password account; an unv
 });
 
 test('native: core access token on REST after linking with the ID token; WS connect, re-auth and back-channel logout', async () => {
-  const acct = core.addAccount({ email: `native-${crypto.randomUUID().slice(0, 8)}@church.example`, org: 'org-1', role: 'member', ent: ['notivelo.pro'] });
+  const acct = core.addAccount({ email: `native-${crypto.randomUUID().slice(0, 8)}@church.example` });
   const token = core.accessToken(acct);
   // Not linked yet.
   const before = await app.call('GET', '/me', token);
@@ -143,8 +143,10 @@ test('native: core access token on REST after linking with the ID token; WS conn
   assert.equal(me.status, 200);
   assert.equal(me.data.email, acct.email);
   // A token for another audience, or forged with another key, is refused.
-  assert.equal((await app.call('GET', '/me', core.accessToken(acct, {}, 'someone-else'))).status, 401);
-  const forged = (await import('jsonwebtoken')).default.sign({ iss: core.issuer, sub: acct.sub, aud: 'notivelo' }, crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey, { algorithm: 'ES256', keyid: 'x', expiresIn: 600 });
+  assert.equal((await app.call('GET', '/me', core.accessToken(acct, {}, 'https://someone-else.example/api'))).status, 401);
+  // The old relative audience is refused too (contract §3: absolute URIs only).
+  assert.equal((await app.call('GET', '/me', core.accessToken(acct, {}, 'notivelo'))).status, 401);
+  const forged = (await import('jsonwebtoken')).default.sign({ iss: core.issuer, sub: acct.sub, aud: core.audience }, crypto.generateKeyPairSync('ec', { namedCurve: 'P-256' }).privateKey, { algorithm: 'ES256', keyid: 'x', expiresIn: 600 });
   assert.equal((await app.call('GET', '/me', forged)).status, 401);
 
   // Events socket with the core token.
@@ -199,6 +201,8 @@ test('web: an expired 5-minute core token is refreshed server-side; a refused re
   const me = await cookieCall(b, 'GET', '/me');
   const sess = () => db.prepare('SELECT * FROM bff_sessions WHERE user_id = ? ORDER BY created_at DESC').get(me.data.id) as { id: string; refresh_enc: string; access_expires_at: string; revoked_at: string | null };
   const s0 = sess();
+  assert.ok((s0 as unknown as { core_sid: string | null }).core_sid, 'the web session records the core sid (ID token)');
+  assert.ok(JSON.parse((db.prepare('SELECT claims FROM bff_sessions WHERE id = ?').get(s0.id) as { claims: string }).claims).sid, 'and the web access token carries it');
   db.prepare('UPDATE bff_sessions SET access_expires_at = ? WHERE id = ?').run(new Date(Date.now() - 1000).toISOString(), s0.id);
   assert.equal((await cookieCall(b, 'GET', '/me')).status, 200);
   const s1 = sess();
@@ -215,66 +219,170 @@ test('web: an expired 5-minute core token is refreshed server-side; a refused re
   assert.ok(sess().revoked_at);
 });
 
-test('orgs: memberships from the core map to workspaces; membership webhooks add and remove', async () => {
+const hook = (ev: Parameters<MockCore['webhookEvent']>[0], opt?: { t?: number; signature?: string; secrets?: string[] }) =>
+  core.sendWebhook(`${app.origin}/api/core/webhooks`, opt?.secrets ?? WEBHOOK_SECRET, core.webhookEvent(ev), opt);
+
+test('memberships: the /v1/memberships projection maps orgs to workspaces; webhooks re-fetch and reconcile', async () => {
   const owner = await app.signUp('Olga');
   const ws = owner.wsId;
   const { mapOrgToWorkspace } = await import('../server/identity/users.ts');
   mapOrgToWorkspace('org-grace', ws, 'Grace Church');
-  const acct = core.addAccount({ email: `m-${crypto.randomUUID().slice(0, 8)}@church.example`, orgs: [{ id: 'org-grace', name: 'Grace Church', role: 'admin' }, { id: 'org-unmapped', name: 'X', role: 'member' }] });
+  const acct = core.addAccount({
+    email: `m-${crypto.randomUUID().slice(0, 8)}@church.example`,
+    memberships: [
+      { org: 'org-grace', org_name: 'Grace Church', org_role: 'admin', membership_version: 1 },
+      { org: 'org-unmapped', org_name: 'X', org_role: 'member', membership_version: 1 },
+      { org: 'org-personal', org_kind: 'personal', org_role: 'owner', membership_version: 1 },
+    ],
+  });
+  const calls = core.apiCalls.length;
   const { b } = await webLogin(acct.email);
-  const list = await cookieCall(b, 'GET', '/workspaces');
-  const grace = list.data.find((w: { id: string }) => w.id === ws);
+  assert.ok(core.apiCalls.slice(calls).some((c) => c.startsWith(`/v1/memberships?sub=${acct.sub}`)), 'login fetched /v1/memberships with the service token');
+  const grace = (await cookieCall(b, 'GET', '/workspaces')).data.find((w: { id: string }) => w.id === ws);
   assert.ok(grace, 'member of the mapped workspace');
   assert.equal(grace.role, 'admin');
+  const proj = db.prepare('SELECT org_id FROM core_memberships WHERE sub = ? ORDER BY org_id').all(acct.sub) as { org_id: string }[];
+  assert.deepEqual(proj.map((r) => r.org_id), ['org-grace', 'org-personal', 'org-unmapped'], 'projection keeps every membership');
   const me = await cookieCall(b, 'GET', '/me');
 
-  const send = async (body: object, sig?: string) => {
-    const raw = JSON.stringify(body);
-    const res = await fetch(`${app.origin}/api/core/webhooks`, { method: 'POST', headers: { 'content-type': 'application/json', 'core-signature': sig ?? core.signWebhook(WEBHOOK_SECRET, raw) }, body: raw });
-    return res.status;
-  };
-  assert.equal(await send({ id: 'e1', type: 'membership.deleted', data: { sub: acct.sub, org_id: 'org-grace' } }, 't=1,v1=00'), 401, 'bad signature');
-  // Removal closes their sockets.
+  // Signature, replay window, unknown and old type names.
+  assert.equal(await hook({ type: 'membership.removed', subject: acct.sub, org: 'org-grace', data: { membership_version: 2 } }, { signature: 't=1,v1=00' }), 401, 'bad signature');
+  assert.equal(await hook({ type: 'membership.removed', subject: acct.sub, org: 'org-grace', data: { membership_version: 2 } }, { t: Math.floor(Date.now() / 1000) - 301 }), 401, 'outside the 300 s window');
+  assert.equal(await hook({ type: 'membership.deleted', subject: acct.sub, org: 'org-grace', data: {} }), 202, 'old type names are unknown now');
+  assert.equal(await hook({ type: 'something.else', subject: acct.sub, data: {} }), 202);
+
+  // Removal at the core, then membership.removed: re-fetch, reconcile, sockets closed.
   const sock = new WebSocket(`${app.wsOrigin}/api/events`, ['noteapp.v1'], { headers: { cookie: b.cookieHeader(PUBLIC), origin: PUBLIC } });
   await new Promise((r) => sock.once('message', r));
   const closed = new Promise<number>((r) => sock.once('close', (c) => r(c)));
-  assert.equal(await send({ id: 'e2', type: 'membership.deleted', data: { sub: acct.sub, org_id: 'org-grace' } }), 200);
+  const v2 = core.setMembership(acct.sub, 'org-grace', null);
+  const removed = core.webhookEvent({ type: 'membership.removed', subject: acct.sub, org: 'org-grace', data: { membership_version: v2, reason: 'ended' } });
+  assert.equal(await core.sendWebhook(`${app.origin}/api/core/webhooks`, WEBHOOK_SECRET, removed), 200);
   assert.equal(await closed, 4401);
   assert.ok(!(await cookieCall(b, 'GET', '/workspaces')).data.some((w: { id: string }) => w.id === ws));
-  assert.equal(await send({ id: 'e2', type: 'membership.deleted', data: { sub: acct.sub, org_id: 'org-grace' } }), 200, 'duplicate is fine');
-  assert.equal(await send({ id: 'e3', type: 'membership.created', data: { sub: acct.sub, org_id: 'org-grace', role: 'viewer' } }), 200);
-  const back = (await cookieCall(b, 'GET', '/workspaces')).data.find((w: { id: string }) => w.id === ws);
-  assert.equal(back.role, 'viewer');
-  assert.equal(await send({ id: 'e4', type: 'something.else', data: {} }), 202);
-  // A Notivelo-added membership is never removed by org sync.
+  assert.equal(await core.sendWebhook(`${app.origin}/api/core/webhooks`, WEBHOOK_SECRET, removed), 200, 'a retried delivery (same id) is fine');
+
+  // Re-added as a guest: viewer. Secret rotation at the core: `v1=<new>,v1=<old>`, we still hold the old one.
+  const v3 = core.setMembership(acct.sub, 'org-grace', { org_name: 'Grace Church', org_role: 'guest', roles: [] });
+  assert.equal(await hook({ type: 'membership.added', subject: acct.sub, org: 'org-grace', data: { membership_version: v3 } }, { secrets: ['the-new-secret', WEBHOOK_SECRET] }), 200);
+  assert.equal((await cookieCall(b, 'GET', '/workspaces')).data.find((w: { id: string }) => w.id === ws).role, 'viewer');
+  // An event at or below the version we hold is acknowledged and skipped (no re-fetch).
+  const before = core.apiCalls.length;
+  assert.equal(await hook({ type: 'membership.role_changed', subject: acct.sub, org: 'org-grace', data: { membership_version: v3 } }), 200);
+  assert.equal(core.apiCalls.length, before, 'stale event: no /v1 call');
+  // A suspended membership is not a membership (contract §5 reconcile rule).
+  const v4 = core.setMembership(acct.sub, 'org-grace', { org_role: 'admin', status: 'suspended' });
+  assert.equal(await hook({ type: 'membership.role_changed', subject: acct.sub, org: 'org-grace', data: { membership_version: v4 } }), 200);
+  assert.ok(!(await cookieCall(b, 'GET', '/workspaces')).data.some((w: { id: string }) => w.id === ws));
+
+  // The hourly sweep heals a lost webhook.
+  core.setMembership(acct.sub, 'org-grace', { org_role: 'member' });
+  const { sweepMemberships } = await import('../server/identity/memberships.ts');
+  assert.ok((await sweepMemberships(0)) >= 1);
+  assert.equal((await cookieCall(b, 'GET', '/workspaces')).data.find((w: { id: string }) => w.id === ws).role, 'member');
+
+  // A Notivelo-added membership is never removed by org sync; the workspace owner keeps theirs.
   const { syncOrgMemberships } = await import('../server/identity/users.ts');
-  const removed = syncOrgMemberships(me.data.id, []).removed;
-  assert.deepEqual(removed, [ws]);
+  assert.deepEqual(syncOrgMemberships(me.data.id, []).removed, [ws]);
   assert.deepEqual(syncOrgMemberships(owner.user.id, []).removed, [], 'owner of the workspace keeps it');
 });
 
-test('entitlements gate: default allow, enforced only with ENTITLEMENTS_ENFORCE=1', async () => {
-  const { entitled, requireEntitlement } = await import('../server/identity/entitlements.ts');
-  assert.equal(entitled('flow', undefined), true, 'no ent claim → allow');
-  assert.equal(entitled('flow', ['notivelo.pro']), true);
-  assert.equal(entitled('flow', ['notivelo.free']), false);
-  assert.equal(entitled('not-a-gated-feature', []), true);
-  const run = (ent: string[] | undefined) => {
+test('webhooks: account.suspended ends every sign-in of the sub, MCP included; a core outage answers 503 so the core retries', async () => {
+  const acct = core.addAccount({ email: `susp-${crypto.randomUUID().slice(0, 8)}@church.example` });
+  const idToken = core.sign({ sub: acct.sub, aud: core.nativeClientId, email: acct.email, email_verified: true }, { expiresIn: 600 });
+  assert.equal((await app.call('POST', '/auth/oidc/link', core.accessToken(acct), { idToken })).status, 200);
+  const native = core.accessToken(acct);
+  const mcp = core.mcpAccessToken(acct);
+  const { b } = await webLogin(acct.email);
+  const { verifyMcpToken } = await import('../server/identity/mcpResource.ts');
+  assert.ok(await verifyMcpToken(mcp));
+  await new Promise((r) => setTimeout(r, 1100)); // revocation is per second: let the tokens' iat be strictly earlier
+  assert.equal(await hook({ type: 'account.suspended', subject: acct.sub, data: {} }), 200);
+  assert.equal((await app.call('GET', '/me', native)).status, 401);
+  assert.equal((await cookieCall(b, 'GET', '/me')).status, 401);
+  assert.equal(await verifyMcpToken(mcp), null, 'connector tokens end too');
+
+  // /v1 unreachable: the event is not recorded, and 503 makes the core retry it.
+  const other = core.addAccount({ email: `out-${crypto.randomUUID().slice(0, 8)}@church.example` });
+  const ev = core.webhookEvent({ type: 'membership.added', subject: other.sub, org: 'org-x', data: { membership_version: 1 } });
+  const { resetCoreCache } = await import('../server/identity/core.ts');
+  process.env.CORE_API_URL = 'http://127.0.0.1:9/v1';
+  try {
+    resetCoreCache();
+    assert.equal(await core.sendWebhook(`${app.origin}/api/core/webhooks`, WEBHOOK_SECRET, ev), 503);
+  } finally {
+    delete process.env.CORE_API_URL;
+    resetCoreCache();
+  }
+  assert.equal(await core.sendWebhook(`${app.origin}/api/core/webhooks`, WEBHOOK_SECRET, ev), 200, 'the retry succeeds');
+});
+
+test('sid: a back-channel logout of one sign-in ends that one only; MCP tokens (no sid) survive it', async () => {
+  const acct = core.addAccount({ email: `sid-${crypto.randomUUID().slice(0, 8)}@church.example` });
+  const idToken = core.sign({ sub: acct.sub, aud: core.nativeClientId, email: acct.email, email_verified: true }, { expiresIn: 600 });
+  assert.equal((await app.call('POST', '/auth/oidc/link', core.accessToken(acct), { idToken })).status, 200);
+  const phone = core.accessToken(acct, { sid: 's-phone' });
+  const laptop = core.accessToken(acct, { sid: 's-laptop' });
+  const noSid = core.accessToken(acct, { sid: undefined });
+  const mcp = core.mcpAccessToken(acct);
+  await new Promise((r) => setTimeout(r, 1100));
+  const res = await fetch(`${app.origin}/api/auth/oidc/backchannel-logout`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/x-www-form-urlencoded' },
+    body: new URLSearchParams({ logout_token: core.logoutToken({ sub: acct.sub, sid: 's-phone', aud: core.nativeClientId }) }),
+  });
+  assert.equal(res.status, 200);
+  assert.equal((await app.call('GET', '/me', phone)).status, 401, 'that sign-in ended');
+  assert.equal((await app.call('GET', '/me', laptop)).status, 200, 'another sign-in goes on');
+  assert.equal((await app.call('GET', '/me', noSid)).status, 401, 'a first-party token without sid is treated as part of every sign-in');
+  const { verifyMcpToken } = await import('../server/identity/mcpResource.ts');
+  assert.ok(await verifyMcpToken(mcp), 'a connector grant outlives a browser sign-out');
+});
+
+test('entitlements: per workspace from /v1/entitlements; entitlement.changed re-fetches; default allow', async () => {
+  const { entitled, requireEntitlement, workspaceEntitlements } = await import('../server/identity/entitlements.ts');
+  assert.equal(entitled('webhooks', undefined), true, 'nothing known → allow');
+  assert.equal(entitled('webhooks', { 'notivelo.webhooks': true }), true);
+  assert.equal(entitled('webhooks', { 'notivelo.webhooks': false }), false);
+  assert.equal(entitled('webhooks', {}), false, 'a key missing from known values is false');
+  assert.equal(entitled('not-a-gated-feature', {}), true);
+
+  const owner = await app.signUp('Ent');
+  const { mapOrgToWorkspace } = await import('../server/identity/users.ts');
+  mapOrgToWorkspace('org-ent', owner.wsId, 'Ent Org');
+  const v1 = core.setEntitlements('org-ent', { plan: 'notivelo.plan.free', values: { 'notivelo.webhooks': false } });
+  assert.equal(await hook({ type: 'entitlement.changed', subject: 'org-ent', data: { version: v1 } }), 200);
+  assert.deepEqual(workspaceEntitlements(owner.wsId), { 'notivelo.webhooks': false });
+  const run = (wsId: string) => {
     let status = 0;
     let passed = false;
     const res = { status: (s: number) => ((status = s), { json: () => undefined }) };
-    requireEntitlement('flow')({ identity: { claims: { ent } }, user: { id: 'u' } } as never, res as never, () => (passed = true));
+    requireEntitlement('webhooks', () => wsId)({ params: {}, user: { id: 'u' } } as never, res as never, () => (passed = true));
     return passed ? 'next' : status;
   };
-  assert.equal(run(['notivelo.free']), 'next', 'not enforced: logs and allows');
+  assert.equal(run(owner.wsId), 'next', 'not enforced: logs and allows');
   process.env.ENTITLEMENTS_ENFORCE = '1';
   try {
-    assert.equal(run(['notivelo.free']), 403);
-    assert.equal(run(['notivelo.team']), 'next');
-    assert.equal(run(undefined), 'next');
+    assert.equal(run(owner.wsId), 403);
+    assert.equal((await app.call('GET', `/workspaces/${owner.wsId}/webhooks`, owner.token)).status, 403, 'wired on the webhooks routes');
+    const v2 = core.setEntitlements('org-ent', { plan: 'notivelo.plan.pro', values: { 'notivelo.webhooks': true, 'notivelo.seats': 10 } });
+    assert.equal(await hook({ type: 'entitlement.changed', subject: 'org-ent', data: { version: v2 } }), 200);
+    assert.equal(run(owner.wsId), 'next');
+    assert.equal(await hook({ type: 'entitlement.changed', subject: 'org-ent', data: { version: v1 } }), 200, 'an older version is skipped');
+    assert.equal(run(owner.wsId), 'next');
+    const other = await app.signUp('Unmapped');
+    assert.equal(run(other.wsId), 'next', 'a workspace not mapped to an org is not gated');
   } finally {
     delete process.env.ENTITLEMENTS_ENFORCE;
   }
+});
+
+test('config: audiences must be absolute URIs', async () => {
+  const { checkIdentityConfig, oidcSettings } = await import('../server/identity/config.ts');
+  assert.equal(oidcSettings()!.audience, `${PUBLIC}/api`, 'default: <PUBLIC_URL>/api');
+  const env = { ...process.env, AUTH_MODE: 'both', OIDC_AUDIENCE: 'notivelo' };
+  assert.match(checkIdentityConfig(env) ?? '', /OIDC_AUDIENCE must be an absolute/);
+  assert.equal(checkIdentityConfig({ ...env, OIDC_AUDIENCE: 'https://app.notiveloapp.com/api' }), null);
 });
 
 test('rollback: AUTH_MODE=oidc refuses passwords; AUTH_MODE=local turns OIDC off; both brings everything back', async () => {
