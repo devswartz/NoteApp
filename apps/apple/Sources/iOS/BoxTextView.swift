@@ -608,6 +608,12 @@ final class BoxTextView: UIView, UITextInput {
                 self.flushTitle()
                 self.titleKey("Backspace", id)
             }
+            // Tab / Shift+Tab (a hardware keyboard): a subtask of the task above, or a task of its own again.
+            field.onTab = { [weak self] outdent in
+                guard let self, let id = self.titleTask else { return }
+                self.flushTitle()
+                self.titleKey(outdent ? "Shift+Tab" : "Tab", id)
+            }
             addSubview(field)
             titleField = field
         }
@@ -1564,6 +1570,18 @@ final class BoxTextView: UIView, UITextInput {
 /// A task line's title field: Backspace in an empty one is the engine's (it turns the line plain).
 final class TaskTitleField: UITextField {
     var onEmptyBackspace: (() -> Void)?
+    /// Tab (false) or Shift+Tab (true) from a hardware keyboard.
+    var onTab: ((Bool) -> Void)?
+
+    override var keyCommands: [UIKeyCommand]? {
+        let tab = UIKeyCommand(input: "	", modifierFlags: [], action: #selector(tabKey))
+        let back = UIKeyCommand(input: "	", modifierFlags: .shift, action: #selector(backtabKey))
+        for c in [tab, back] { c.wantsPriorityOverSystemBehavior = true }
+        return [tab, back] + (super.keyCommands ?? [])
+    }
+
+    @objc private func tabKey() { onTab?(false) }
+    @objc private func backtabKey() { onTab?(true) }
 
     override func deleteBackward() {
         if (text ?? "").isEmpty { onEmptyBackspace?() } else { super.deleteBackward() }

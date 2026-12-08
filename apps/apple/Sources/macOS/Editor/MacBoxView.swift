@@ -698,6 +698,12 @@ final class MacBoxView: NSTextView, EditorTarget {
         titleKey("Backspace", id)
     }
 
+    fileprivate func titleTab(outdent: Bool) {
+        guard let id = titleTask else { return }
+        flushTitle()
+        titleKey(outdent ? "Shift+Tab" : "Tab", id)
+    }
+
     fileprivate func titleDidEnd() { flushTitle() }
 
     /// Send a pending title change to the server now.
@@ -1316,6 +1322,15 @@ private final class TitleDelegate: NSObject, NSTextFieldDelegate {
         }
         if commandSelector == #selector(NSResponder.deleteBackward(_:)), textView.string.isEmpty {
             box?.titleEmptyBackspace()
+            return true
+        }
+        // Tab: a subtask of the task above; Shift+Tab: a task of its own again (the engine sets parent_id).
+        if commandSelector == #selector(NSResponder.insertTab(_:)) {
+            box?.titleTab(outdent: false)
+            return true
+        }
+        if commandSelector == #selector(NSResponder.insertBacktab(_:)) {
+            box?.titleTab(outdent: true)
             return true
         }
         return false

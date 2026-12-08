@@ -76,7 +76,8 @@ pub trait TaskCallbacks: Send + Sync {
     fn set_title(&self, id: String, title: String);
 }
 
-struct Host(Arc<dyn TaskCallbacks>);
+/// The app's task store, and the page the box is on (for nesting changes, `set_parent`).
+struct Host(Arc<dyn TaskCallbacks>, Option<String>);
 
 impl TaskHost for Host {
     fn new_id(&mut self) -> String {
@@ -96,6 +97,11 @@ impl TaskHost for Host {
     }
     fn set_title(&mut self, id: &str, title: &str) {
         self.0.set_title(id.into(), title.into())
+    }
+    fn set_parent(&mut self, id: &str, parent: Option<&str>) {
+        if let Some(page) = &self.1 {
+            crate::tasks::set_parent_on_page(page, id, parent);
+        }
     }
 }
 
@@ -687,7 +693,7 @@ impl EditorSession {
     ) -> Result<Arc<EditorSession>, EditorError> {
         let doc = nv_model::doc_from_update(&update).map_err(invalid)?;
         check_field(&doc, &field)?;
-        let ed = Editor::open(doc, &field, Box::new(Host(tasks)), clock);
+        let ed = Editor::open(doc, &field, Box::new(Host(tasks, None)), clock);
         Ok(EditorSession::new(ed, None))
     }
 
@@ -699,6 +705,7 @@ impl EditorSession {
         clock: Clock,
     ) -> Result<Arc<EditorSession>, EditorError> {
         let page_undo = &page.page_undo;
+        let page_id = page.page_id();
         let page = page.doc().clone();
         // The session works on its own copy of the page, so the engine's tree never moves under
         // it mid-call: others' changes come in at its calls. Observe first, then copy: a change
@@ -713,7 +720,7 @@ impl EditorSession {
             .apply_update(u)
             .map_err(invalid)?;
         check_field(&doc, &field)?;
-        let ed = Editor::open(doc, &field, Box::new(Host(tasks)), clock);
+        let ed = Editor::open(doc, &field, Box::new(Host(tasks, Some(page_id))), clock);
         let session = EditorSession::new(ed, Some(live));
         // Join the page's undo: this session's steps are stamped from its counter from now on.
         locked(&session.inner)

@@ -101,7 +101,7 @@ impl Editor {
         if self.go_to_cell(true) {
             return true;
         }
-        if self.indent_into_task() {
+        if self.nest_selected_task(true) || self.indent_into_task() {
             return true;
         }
         if self.list_item_depth().is_some() {
@@ -157,6 +157,9 @@ impl Editor {
 
     pub fn shift_tab(&mut self) -> bool {
         if self.go_to_cell(false) {
+            return true;
+        }
+        if self.nest_selected_task(false) {
             return true;
         }
         if self.list_item_depth().is_none() && self.lift_out_of_task() {

@@ -61,6 +61,8 @@ pub struct Editor {
     pub tasks: Box<dyn crate::tasks::TaskHost>,
     /// Task ids in the doc after the last change (to see which lines went or came back).
     pub known_tasks: Vec<String>,
+    /// Each task line's parent task after the last change (to see what Tab or Shift+Tab moved).
+    pub known_parents: std::collections::HashMap<String, Option<String>>,
     /// The box's fragment in the page doc, with its undo history (none for a detached editor).
     pub binding: Option<crate::bind::Binding>,
     /// IME composition in progress (provisional text, not written to yrs until commit).
@@ -95,6 +97,7 @@ impl Editor {
             highlight: None,
             tasks: Box::new(crate::tasks::NoTasks::default()),
             known_tasks: Vec::new(),
+            known_parents: Default::default(),
             binding: None,
             composition: None,
             remote_cursors: Vec::new(),
@@ -105,6 +108,7 @@ impl Editor {
         };
         ed.last_sel = ed.sel.clone();
         ed.known_tasks = crate::tasks::task_ids(&ed.doc);
+        ed.known_parents = crate::tasks::task_parents(&ed.doc);
         ed.finish();
         ed
     }

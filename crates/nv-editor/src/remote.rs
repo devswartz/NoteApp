@@ -100,6 +100,7 @@ impl Editor {
         self.sel = sel.clone();
         self.last_sel = sel;
         self.known_tasks = crate::tasks::task_ids(&self.doc);
+        self.known_parents = crate::tasks::task_parents(&self.doc);
         if let Focus::TaskTitle(id) = &self.focus {
             if !self.known_tasks.contains(id) {
                 self.focus = Focus::Doc;
