@@ -267,13 +267,23 @@ export function listViews(wsId: string, userId: string): TaskView[] {
   ).map(toView);
 }
 
-/** The view's query: { filters: object, sort: string, group: string }, at most 8 KB. The client validates field values. */
+/**
+ * The view's query: { filters: object, sort: string, group: string } plus, since the Tasks page redesign, the view it
+ * starts from (base), its layout and the Completed toggle (showCompleted); at most 8 KB. The client validates field values.
+ */
 function viewQuery(v: unknown): string {
   if (!v || typeof v !== 'object' || Array.isArray(v)) throw new HttpError(400, 'Invalid view');
   const q = v as Record<string, unknown>;
   if (!q.filters || typeof q.filters !== 'object' || Array.isArray(q.filters) || typeof q.sort !== 'string' || typeof q.group !== 'string')
     throw new HttpError(400, 'Invalid view');
-  const json = JSON.stringify({ filters: q.filters, sort: q.sort.slice(0, 20), group: q.group.slice(0, 20) });
+  const json = JSON.stringify({
+    filters: q.filters,
+    sort: q.sort.slice(0, 20),
+    group: q.group.slice(0, 20),
+    ...(typeof q.base === 'string' ? { base: q.base.slice(0, 20) } : {}),
+    ...(typeof q.layout === 'string' ? { layout: q.layout.slice(0, 20) } : {}),
+    ...(typeof q.showCompleted === 'boolean' ? { showCompleted: q.showCompleted } : {}),
+  });
   if (json.length > 8192) throw new HttpError(400, 'That view is too large');
   return json;
 }

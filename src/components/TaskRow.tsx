@@ -29,10 +29,13 @@ export const TaskRow = memo(function TaskRow({
   task,
   showSource = true,
   draggable,
+  selectable,
 }: {
   task: Task;
   showSource?: boolean;
   draggable?: boolean;
+  /** A selection box left of the tick (the task views). */
+  selectable?: boolean;
 }) {
   const { wsId } = useParams();
   const localPage = useStore((s) => (task.pageId && s.wsId === task.workspaceId ? pageIndex(s.tree.pages).get(task.pageId) : undefined));
@@ -83,6 +86,7 @@ export const TaskRow = memo(function TaskRow({
         onMouseDown={(e) => {
           if (e.shiftKey && canEdit) e.preventDefault(); // no text selection on Shift-click
         }}
+        onFocus={() => selection.setFocus(task.id)}
         onClick={(e) => {
           if (editing) return;
           // Ctrl/⌘-click toggles, Shift-click selects a range (bulk actions).
@@ -92,6 +96,7 @@ export const TaskRow = memo(function TaskRow({
             else selection.toggle(task.id);
             return;
           }
+          selection.setFocus(task.id);
           if (useSelection.getState().ids.size) {
             selection.toggle(task.id);
             return;
@@ -109,6 +114,22 @@ export const TaskRow = memo(function TaskRow({
           e.dataTransfer.effectAllowed = 'move';
         }}
       >
+        {selectable && canEdit && (
+          <button
+            type="button"
+            className={`task-select ${selected ? 'is-on' : ''}`}
+            aria-label={`Select “${task.title || 'Untitled task'}”`}
+            aria-pressed={selected}
+            tabIndex={-1}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (e.shiftKey) selection.extendTo(task.id);
+              else selection.toggle(task.id);
+            }}
+          >
+            {selected && <Check size={12} strokeWidth={3} />}
+          </button>
+        )}
         <TaskCheckbox task={task} onToggle={() => toggleTask(task.id)} disabled={!canEdit} />
         <div className="task-main">
           {editing ? (
@@ -338,29 +359,49 @@ export function TaskGroups({
   showSource,
   addable = true,
   hideEmptyGroups,
+  selectable,
 }: {
   groups: Group[];
   emptyText: string;
   showSource?: boolean;
   addable?: boolean;
   hideEmptyGroups?: boolean;
+  /** Rows and group headers get selection boxes (the task views). */
+  selectable?: boolean;
 }) {
   const total = groups.reduce((n, g) => n + g.tasks.length, 0);
   const shown = hideEmptyGroups ? groups.filter((g) => g.tasks.length || g.key === 'today') : groups;
+  const selectedIds = useSelection((s) => s.ids);
+  const canEdit = useStore((s) => s.workspaces.find((w) => w.id === s.wsId)?.role !== 'viewer');
   return (
-    <div className="task-groups">
-      {shown.map((g) => (
-        <section key={g.key} className="task-group">
-          {g.label && (
-            <h3 className={`group-title ${g.tone === 'danger' ? 'danger' : ''}`}>
-              {g.label}
-              <span className="group-count">{g.tasks.length || ''}</span>
-            </h3>
-          )}
-          <RowList tasks={g.tasks} showSource={showSource} />
-          {addable && g.key !== 'overdue' && g.key !== '!overdue' && <InlineAdd group={g} />}
-        </section>
-      ))}
+    <div className={`task-groups ${selectable && selectedIds.size ? 'is-selecting' : ''}`}>
+      {shown.map((g) => {
+        const allOn = g.tasks.length > 0 && g.tasks.every((t) => selectedIds.has(t.id));
+        return (
+          <section key={g.key} className="task-group" data-group={g.key}>
+            {g.label && (
+              <h3 className={`group-title ${g.tone === 'danger' ? 'danger' : ''}`}>
+                {selectable && canEdit && g.tasks.length > 0 && (
+                  <button
+                    type="button"
+                    className={`task-select group-select ${allOn ? 'is-on' : ''}`}
+                    aria-label={`Select every task in ${g.label}`}
+                    aria-pressed={allOn}
+                    onClick={() => selection.toggleMany(g.tasks.map((t) => t.id))}
+                  >
+                    {allOn && <Check size={12} strokeWidth={3} />}
+                  </button>
+                )}
+                {g.label}
+                <span className="group-count">{g.tasks.length || ''}</span>
+                {g.note && <span className={`group-note ${g.noteDanger ? 'has-overdue' : ''}`}>{g.note}</span>}
+              </h3>
+            )}
+            <RowList tasks={g.tasks} showSource={showSource} selectable={selectable} />
+            {addable && g.key !== 'overdue' && g.key !== '!overdue' && <InlineAdd group={g} />}
+          </section>
+        );
+      })}
       {total === 0 && !addable && <div className="empty">{emptyText}</div>}
     </div>
   );
@@ -372,13 +413,13 @@ const PAGE = 150;
  * Renders task rows a page at a time, so views with thousands of tasks stay
  * fast. The rest appear behind a "Show more" button (keyboard reachable).
  */
-export function RowList({ tasks, showSource }: { tasks: Task[]; showSource?: boolean }) {
+export function RowList({ tasks, showSource, selectable }: { tasks: Task[]; showSource?: boolean; selectable?: boolean }) {
   const [limit, setLimit] = useState(PAGE);
   const shown = tasks.length > limit ? tasks.slice(0, limit) : tasks;
   return (
     <>
       {shown.map((t) => (
-        <TaskRow key={t.id} task={t} showSource={showSource} />
+        <TaskRow key={t.id} task={t} showSource={showSource} selectable={selectable} />
       ))}
       {tasks.length > limit && (
         <button className="inline-add show-more" onClick={() => setLimit((n) => n + PAGE * 2)}>

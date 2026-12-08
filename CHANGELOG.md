@@ -2,6 +2,26 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.31
+
+### Changed
+- **A filter bar under every task view.** Today, Upcoming, My Tasks, All tasks and Team share one bar: the workspace chips, a search box (search now works in every view), the Me chip (locked in Today and My Tasks), one chip per filter and "+ Filter". Once something narrows the view, the right end says "9 of 21 · Reset"; Reset puts the view back to how it opens. Leaving a view clears its filters and search; the workspace chips stay.
+- **The Tasks ribbon does things.** New · Task (Complete, Due, Assign, Priority, Tags, Delete, for the selected tasks or the one you clicked) · View (Group, Sort, Completed, Compact) · Filter (one Filter menu, Me, Reset) · Views (Saved views, Save, Print). Group and Sort work in every view.
+- **Saved views from any view.** A saved view keeps the view it started from, its filters, search, sort, grouping and Completed, and (if you tick "Remember workspaces") the workspace chips. Change one and its title says "modified" with Save and Reset beside it; others' shared views offer "Save as new".
+- **Team is All tasks grouped by person**, with each person's open, overdue and done-this-week numbers in their header.
+- **Completed is a toggle.** Turn it on in the ribbon (or the ⋯ menu on phones) to get a "Completed" section at the bottom of the view. "Status: Completed" in the Filter menu still lists only finished tasks.
+- **Today's progress is one line** beside the title ("3 done · 5 left · 🔥 4 days"); click it for the last 7 days.
+- **Compact rows**, one line per task, from the ribbon's Compact button (remembered on this device; phones stay comfortable).
+- **Selecting tasks is easier.** A box left of each task (on hover) and on each group's header; Shift+↑/↓ extends the selection, Shift+G selects a group, Delete moves tasks to Trash. The bulk bar adds Tags.
+- **On phones**, the view's name in the top bar opens a list of views and saved views (and "Save this view"); search and a ⋯ menu (Group, Sort, Completed, Reset, Print) sit beside it, and the filters are one strip that scrolls sideways with "9 of 21 tasks · Reset" under it.
+
+## v1.5.30
+### Changed
+- **Leaving a saved view clears its filters.** Opening My Tasks, Today, Upcoming, Team or plain All tasks from a saved view starts from that view's own defaults, and the workspace chips the saved view set go back to what you had.
+- **Upcoming only lists days that have tasks.** No more empty day headers; Overdue and Later still show when they have tasks.
+- **The Tasks ribbon no longer repeats the Tasks panel.** The Show group (Today, Upcoming, My Tasks, All tasks) is gone; those switches are in the panel.
+- **Saved views can be reordered.** Drag a view in the Tasks panel, or use Move up / Move down in its menu (the ⋯ button, right-click or long-press). The order is kept with the view, so for a shared view it is the same for everyone.
+
 ## v1.5.29
 
 ### Changed

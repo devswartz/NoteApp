@@ -174,52 +174,62 @@ export function taskRow(page: Page, title: string) {
 /** The ribbon (desktop and tablet; phones have none). */
 export const ribbon = (page: Page) => page.getByRole('toolbar', { name: 'Ribbon' });
 
-/** Filter kinds with their own ribbon button on Tasks; the rest are under "More filters". */
-const RIBBON_FILTERS = ['Assignee', 'Tags', 'Team', 'Priority'];
+/** Filter kind label → the chip's data-filter key. */
+const FILTER_KEYS: Record<string, string> = {
+  Status: 'status',
+  Team: 'teamId',
+  Assignee: 'assignee',
+  'Assigned by': 'assignedBy',
+  Tags: 'tagsAny',
+  'Without tags': 'tagsNone',
+  Due: 'due',
+  Priority: 'priority',
+  Source: 'source',
+  Notebook: 'notebookId',
+  Section: 'sectionId',
+};
+
+/** The filter bar's chip for a kind (by its label: "Tags", "Assignee", …). */
+export const filterChip = (page: Page, kind: string) => page.locator(`.filter-chip[data-filter="${FILTER_KEYS[kind] ?? kind}"]`);
 
 /**
- * All Tasks: filter by kind → value. Desktop: the ribbon's Filter group (the kind's button, or More
- * filters → kind). Phones: the filter bar's Add filter → kind.
+ * Open a filter kind's value list: its chip in the filter bar when it is on, else the ribbon's Filter menu (desktop)
+ * or the bar's "+ Filter" (phones) → kind.
  */
-export async function addFilter(page: Page, kind: string, value: string) {
+export async function openFilterKind(page: Page, kind: string) {
+  const chip = filterChip(page, kind).locator('.filter-chip-btn');
+  if (await chip.count()) return chip.click();
   const bar = ribbon(page);
-  if (await bar.isVisible()) {
-    if (RIBBON_FILTERS.includes(kind)) await bar.getByRole('button', { name: new RegExp(`^${kind} filter`) }).click();
-    else {
-      await bar.getByRole('button', { name: 'More filters' }).click();
-      await page.getByRole('menuitem', { name: kind, exact: true }).click();
-    }
-  } else {
-    await page.getByRole('button', { name: 'Add filter' }).click();
-    await page.getByRole('menuitem', { name: kind, exact: true }).click();
-  }
+  if (await bar.isVisible()) await bar.getByRole('button', { name: /^Filter/ }).click();
+  else await page.getByRole('button', { name: 'Add filter' }).click();
+  await page.getByRole('menuitem', { name: kind, exact: true }).click();
+}
+
+/** A task view: filter by kind → value. */
+export async function addFilter(page: Page, kind: string, value: string) {
+  await openFilterKind(page, kind);
   const esc = value.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   // Match the item's label exactly (people items also contain their avatar's initials).
   await page.locator('.popover [role="menuitem"], .popover [role="menuitemcheckbox"]').filter({ has: page.locator('.menu-label', { hasText: new RegExp(`^${esc}$`) }) }).first().click(); // (a person in two teams is listed under both)
   await page.keyboard.press('Escape'); // most kinds take several values and stay open
 }
 
-/** The Status filter (Open, Completed or All) of the task view that is open: the ribbon's Status menu, or on phones the chip / Add filter. */
+/** The Status filter (Open, Completed or All) of the task view that is open. */
 export async function setStatus(page: Page, status: 'Open' | 'Completed' | 'All') {
-  const bar = ribbon(page);
-  if (await bar.isVisible()) await bar.getByRole('button', { name: /^Status filter/ }).click();
-  else {
-    const chip = page.locator('.filter-chip[data-filter="status"] .filter-chip-btn');
-    if (await chip.count()) await chip.click();
-    else {
-      await page.getByRole('button', { name: 'Add filter' }).click();
-      await page.getByRole('menuitem', { name: 'Status', exact: true }).click();
-    }
-  }
+  await openFilterKind(page, 'Status');
   await page.getByRole('menuitem', { name: status, exact: true }).click();
 }
 
-/** Desktop: remove one filter from its ribbon menu. */
+/** Remove one filter: its chip's ✕. */
 export async function removeFilter(page: Page, kind: string) {
+  await page.getByRole('button', { name: `Remove ${kind} filter` }).click();
+}
+
+/** Back to how the view opens: the ribbon's Reset (desktop) or the filter bar's (phones). */
+export async function resetView(page: Page) {
   const bar = ribbon(page);
-  if (RIBBON_FILTERS.includes(kind)) await bar.getByRole('button', { name: new RegExp(`^${kind} filter`) }).click();
-  else throw new Error(`removeFilter: ${kind} has no ribbon button`);
-  await page.getByRole('menuitem', { name: `Remove ${kind} filter` }).click();
+  if (await bar.isVisible()) await bar.getByRole('button', { name: 'Reset', exact: true }).click();
+  else await page.getByTestId('filter-count').getByRole('button', { name: 'Reset' }).click();
 }
 
 /** Polls the API until `check` passes (for server-side effects such as the debounced page save). */

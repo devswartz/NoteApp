@@ -4,7 +4,8 @@
 import { canEditWorkspace, toggleTask, updateTask, useStore } from '../../store.ts';
 import { useCommands, type Command } from '../../hooks/useShortcuts.ts';
 import type { Priority } from '../../../shared/types.ts';
-import { selection, useSelection } from './selection.ts';
+import { actionTargets, selection, useSelection } from './selection.ts';
+import { deleteTasks } from './taskActions.ts';
 
 const GROUP = 'Task lists';
 export const RENAME_EVENT = 'noteapp:rename-task';
@@ -22,6 +23,26 @@ function move(dir: 1 | -1) {
   const next = list[i < 0 ? (dir > 0 ? 0 : list.length - 1) : Math.min(list.length - 1, Math.max(0, i + dir))];
   (next.querySelector<HTMLElement>('.task-title-btn') ?? next).focus();
   next.scrollIntoView({ block: 'nearest' });
+}
+
+/** Shift+↓/↑: select the focused row and the next one, moving focus there. */
+function extend(dir: 1 | -1) {
+  const from = focusedId();
+  if (!from) return;
+  if (!useSelection.getState().ids.has(from)) selection.toggle(from);
+  move(dir);
+  const to = focusedId();
+  if (to && to !== from && !useSelection.getState().ids.has(to)) {
+    useSelection.setState((s) => ({ ids: new Set([...s.ids, to]) }));
+  }
+}
+
+/** Shift+G: select every row in the focused row's group. */
+function selectGroup() {
+  const group = focusedRow()?.closest('.task-group');
+  if (!group) return;
+  const ids = [...group.querySelectorAll<HTMLElement>('.task-row[data-task-id]')].map((el) => el.dataset.taskId!);
+  selection.toggleMany(ids);
 }
 
 export function useTaskListCommands() {
@@ -49,6 +70,10 @@ export function useTaskListCommands() {
       onRow({ id: 'tasks.list.assign', title: 'Assign', keys: 'a', edit: true, run: () => focusedRow()?.querySelector<HTMLButtonElement>('.task-side .avatar-btn')?.click() }),
       onRow({ id: 'tasks.list.rename', title: 'Rename task', keys: ['r', 'f2'], edit: true, run: () => void focusedRow()?.dispatchEvent(new Event(RENAME_EVENT)) }),
       onRow({ id: 'tasks.list.select', title: 'Select task (bulk actions)', keys: 's', edit: true, run: () => selection.toggle(focusedId()!) }),
+      onRow({ id: 'tasks.list.extendDown', title: 'Extend the selection down', keys: ['shift+down', 'shift+j'], edit: true, run: () => extend(1) }),
+      onRow({ id: 'tasks.list.extendUp', title: 'Extend the selection up', keys: ['shift+up', 'shift+k'], edit: true, run: () => extend(-1) }),
+      onRow({ id: 'tasks.list.selectGroup', title: 'Select the task’s group', keys: 'shift+g', edit: true, run: selectGroup }),
+      onRow({ id: 'tasks.list.delete', title: 'Move to Trash', keys: ['delete', 'backspace'], edit: true, run: () => deleteTasks(actionTargets()) }),
       ...priority,
       help('complete', 'Complete focused task', ['x', 'space']),
       help('date', 'Set due date', 'd'),
@@ -56,6 +81,9 @@ export function useTaskListCommands() {
       help('priority', 'Set priority', ['1', '2', '3', '4']),
       help('rename', 'Rename task', 'r'),
       help('select', 'Select task (bulk actions)', 's'),
+      help('extend', 'Extend the selection', ['shift+down', 'shift+up']),
+      help('selectGroup', 'Select the task’s group', 'shift+g'),
+      help('delete', 'Move to Trash', 'delete'),
       help('open', 'Open task details', 'enter'),
       help('selectAll', 'Select all tasks', 'mod+a'),
       help('clear', 'Clear selection', 'esc'),

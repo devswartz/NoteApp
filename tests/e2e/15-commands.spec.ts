@@ -55,7 +55,7 @@ test('shortcuts are ignored while typing in an input', async ({ page, context, r
   const user = await createUser(request, 'Tia Typist');
   await signInContext(context, user);
   await page.goto(tasksUrl(user.wsId, 'all'));
-  const filter = page.getByPlaceholder('Filter tasks…');
+  const filter = page.getByPlaceholder('Search tasks');
   await filter.click();
   await page.keyboard.type('gq?n');
   await expect(filter).toHaveValue('gq?n');

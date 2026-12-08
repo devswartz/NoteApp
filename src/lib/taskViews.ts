@@ -24,6 +24,9 @@ export interface Group {
   assigneeId?: string | null;
   /** Team the group represents (group by team): new tasks added inside it get this team. */
   teamId?: string | null;
+  /** A short line of numbers after the count (Group by assignee or team: open, overdue, done this week). */
+  note?: string;
+  noteDanger?: boolean;
   tasks: Task[];
 }
 
@@ -71,7 +74,8 @@ export function upcomingGroups(list: Task[], days = 14): Group[] {
   for (let i = 0; i < days; i++) {
     const d = addDays(t, i);
     const label = i < 2 ? `${describeDue(d)} · ${longDate(d)}` : longDate(d);
-    groups.push({ key: d, label, dueDate: d, tasks: sortTasks(list.filter((x) => x.dueDate === d)) });
+    const tasks = sortTasks(list.filter((x) => x.dueDate === d));
+    if (tasks.length) groups.push({ key: d, label, dueDate: d, tasks });
   }
   const later = sortTasks(list.filter((x) => x.dueDate && x.dueDate >= addDays(t, days)));
   if (later.length) groups.push({ key: 'later', label: 'Later', tasks: later });

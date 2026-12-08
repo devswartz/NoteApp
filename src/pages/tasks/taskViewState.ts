@@ -1,48 +1,109 @@
-// How the task views are filtered, sorted and grouped. Shared by the views (in-page controls on
-// phones) and the ribbon (desktop and tablet), so both always show the same state.
-// All Tasks: filters + sort + group (saved views store these). My Tasks: its grouping.
-// Upcoming: mine or everyone. Reset when the workspace changes (filters name its teams and tags).
+// The task view that is open and how it is filtered, sorted and grouped. Shared by the page (filter bar, header),
+// the ribbon (desktop and tablet) and the phone's top bar, so all of them always show the same state.
+// Each view opens clean: a built-in view with its defaults (./viewSetup.ts), a saved view with what it stores.
+// Leaving a view drops its ad-hoc filters; the workspace chips are the user's scope and stay (a saved view that set
+// them puts the user's own back when it is left). Reset when the workspace changes (filters name its teams and tags).
 import { create } from 'zustand';
-import { DEFAULT_FILTERS, type Filters, type GroupKey, type SortKey } from '../../lib/taskViews.ts';
-import { setTaskWorkspaceFilter } from '../../store/unified.ts';
+import type { Filters, GroupKey, SortKey } from '../../lib/taskViews.ts';
+import { setTaskWorkspaceFilter, useUnified } from '../../store/unified.ts';
+import { platform } from '../../platform/index.ts';
+import { viewDefaults, type BaseId, type ViewSetup } from './viewSetup.ts';
 
-export type MyGroup = 'due' | 'note' | 'priority';
-
-interface TaskViewState {
+interface TaskViewState extends ViewSetup {
   wsId: string | null;
-  filters: Filters;
-  sort: SortKey;
-  group: GroupKey;
-  myGroup: MyGroup;
-  upcomingScope: 'mine' | 'all';
+  /** The open view's starting set. */
+  base: BaseId;
+  /** The saved view that is open (null: a built-in view). */
+  savedId: string | null;
+  /** How the open view opened: what Reset returns to, and what "modified" compares with. */
+  opened: ViewSetup;
+  /** The open saved view's remembered workspace chips (Reset puts them back); undefined: it follows the chips. */
+  savedWorkspaces?: string[];
+  /** The user's own workspace chips from before a saved view set them (restored when it is left); null: untouched. */
+  prevWorkspaces: string[] | null;
 }
 
-const initial = (wsId: string | null): TaskViewState => ({
-  wsId,
-  filters: DEFAULT_FILTERS,
-  sort: 'due',
-  group: 'none',
-  myGroup: 'due',
-  upcomingScope: 'mine',
-});
+const initial = (wsId: string | null): TaskViewState => {
+  const d = viewDefaults('today');
+  return { wsId, base: 'today', savedId: null, opened: d, ...d, prevWorkspaces: null };
+};
 
 export const useTaskView = create<TaskViewState>(() => initial(null));
+
+/** The setup on screen right now. */
+export const currentSetup = (s: ViewSetup = useTaskView.getState()): ViewSetup => ({ filters: s.filters, sort: s.sort, group: s.group, showCompleted: s.showCompleted });
+
+function restoreChips() {
+  const prev = useTaskView.getState().prevWorkspaces;
+  if (prev) setTaskWorkspaceFilter(prev);
+  useTaskView.setState({ prevWorkspaces: null });
+}
 
 export const taskView = {
   /** Start fresh for another workspace (no-op for the same one). */
   forWorkspace(wsId: string) {
     if (useTaskView.getState().wsId !== wsId) useTaskView.setState(initial(wsId));
   },
+  /** Open a view: a built-in one clean, or a saved one as stored (with its workspace chips, when it remembers them). */
+  open(base: BaseId, saved?: { id: string; setup: ViewSetup; workspaces?: string[] }) {
+    const setup = saved?.setup ?? viewDefaults(base);
+    if (saved?.workspaces) {
+      const s = useTaskView.getState();
+      // Remember the user's own chips once, so leaving the view puts them back.
+      useTaskView.setState({ prevWorkspaces: s.prevWorkspaces ?? useUnified.getState().taskWorkspaceFilter });
+      setTaskWorkspaceFilter(saved.workspaces);
+    } else restoreChips();
+    useTaskView.setState({ base, savedId: saved?.id ?? null, opened: setup, ...setup, savedWorkspaces: saved?.workspaces });
+  },
   setFilters: (f: Filters | ((f: Filters) => Filters)) => useTaskView.setState((s) => ({ filters: typeof f === 'function' ? f(s.filters) : f })),
+  setQuery: (q: string) => useTaskView.setState((s) => ({ filters: { ...s.filters, q } })),
   setSort: (sort: SortKey) => useTaskView.setState({ sort }),
   setGroup: (group: GroupKey) => useTaskView.setState({ group }),
-  setMyGroup: (myGroup: MyGroup) => useTaskView.setState({ myGroup }),
-  setUpcomingScope: (upcomingScope: 'mine' | 'all') => useTaskView.setState({ upcomingScope }),
-  /** Open a saved view: its filters, sort and group, and (unified workspaces) the workspace chips saved with it. */
-  apply: (v: { filters: Filters; sort: SortKey; group: GroupKey; workspaces?: string[] }) => {
-    useTaskView.setState({ filters: v.filters, sort: v.sort, group: v.group });
-    if (v.workspaces) setTaskWorkspaceFilter(v.workspaces);
+  setShowCompleted: (showCompleted: boolean) => useTaskView.setState({ showCompleted }),
+  /** The Me toggle: "Assignee: me" on or off (other people picked in the Assignee filter are dropped with it). */
+  toggleMe() {
+    useTaskView.setState((s) => {
+      const on = !s.filters.assignee.not && s.filters.assignee.values.includes('me');
+      return { filters: { ...s.filters, assignee: on ? { values: [], not: false } : { values: ['me'], not: false } } };
+    });
   },
-  /** A clean slate for All Tasks (keeps the other views' settings). */
-  reset: () => useTaskView.setState({ filters: DEFAULT_FILTERS, sort: 'due', group: 'none' }),
+  /** Back to how the view opened: its filters, search, group, sort and Completed; a saved view's own chips too. */
+  reset() {
+    const s = useTaskView.getState();
+    if (s.savedWorkspaces) setTaskWorkspaceFilter(s.savedWorkspaces);
+    useTaskView.setState({ ...s.opened });
+  },
+  /** The open saved view was saved (or saved as a new view): the current setup is now what it opens with. */
+  saved(id: string, workspaces?: string[]) {
+    useTaskView.setState((s) => ({ savedId: id, opened: currentSetup(s), savedWorkspaces: workspaces }));
+  },
 };
+
+/** "Me" is on: Assignee is exactly "me". */
+export const meOn = (f: Filters) => !f.assignee.not && f.assignee.values.length === 1 && f.assignee.values[0] === 'me';
+
+// ───────────── Density (per device) ─────────────
+
+export type Density = 'comfortable' | 'compact';
+const DENSITY_KEY = 'noteapp.tasks.density';
+
+export const useDensity = create<{ density: Density }>(() => ({ density: 'comfortable' }));
+let densityLoaded = false;
+/** Read the remembered density once the platform's storage is ready. */
+export function loadDensity() {
+  if (densityLoaded) return;
+  densityLoaded = true;
+  try {
+    if (platform.kv.get(DENSITY_KEY) === 'compact') useDensity.setState({ density: 'compact' });
+  } catch {
+    /* storage not ready: comfortable */
+  }
+}
+export function setDensity(density: Density) {
+  useDensity.setState({ density });
+  try {
+    platform.kv.set(DENSITY_KEY, density);
+  } catch {
+    /* not remembered */
+  }
+}

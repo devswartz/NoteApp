@@ -50,6 +50,8 @@ function lookup(id: string): { t: Task | undefined; home: Home } {
   if (u) return { t: u, home: 'unified' };
   return { t: foreign?.get(id), home: 'foreign' };
 }
+/** A task from any list this device holds (the workspace's, the cross-workspace list, a shared page's). */
+export const lookupTask = (id: string): Task | undefined => lookup(id).t;
 function store(t: Task, home: Home) {
   if (home === 'own' || st().tasks[t.id]) set((s) => ({ tasks: { ...s.tasks, [t.id]: t } }));
   const u = useUnified.getState();

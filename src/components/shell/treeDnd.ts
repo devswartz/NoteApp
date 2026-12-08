@@ -3,6 +3,7 @@
 //   section  → before/after a section (any notebook), or into a notebook
 //   notebook → before/after a notebook
 //   favorite → reorder favourites; a page dropped on the Favourites heading pins it
+//   view     → reorder the Tasks panel's saved views (before/after another)
 // Moves are optimistic: the local tree is updated at once, then the server's
 // /move endpoint (server/routes/tree.ts, pages.ts) is called; a `tree` event
 // or, on error, a reload brings the canonical order back.
@@ -15,7 +16,7 @@ import { canNestUnder, sectionDescendants } from '../../../shared/sections.ts';
 import { sidebar } from './sidebarState.ts';
 import { byPos, positionAt } from './treePosition.ts';
 
-export type DragKind = 'page' | 'section' | 'notebook' | 'favorite';
+export type DragKind = 'page' | 'section' | 'notebook' | 'favorite' | 'view';
 export type Where = 'before' | 'after' | 'inside';
 
 interface DndState {
@@ -44,6 +45,7 @@ export function dragProps(kind: DragKind, id: string, enabled: boolean) {
 
 /** Which drops a target of `kind` accepts from the current drag, and where. */
 function accepts(target: DragKind | 'favorites', drag: DragKind): Where[] {
+  if (target === 'view') return drag === 'view' ? ['before', 'after'] : [];
   if (target === 'page') return drag === 'page' ? ['before', 'after'] : [];
   if (target === 'section') return drag === 'section' ? ['before', 'after', 'inside'] : drag === 'page' ? ['inside'] : [];
   if (target === 'notebook') return drag === 'notebook' ? ['before', 'after', 'inside'] : drag === 'section' ? ['inside'] : [];
