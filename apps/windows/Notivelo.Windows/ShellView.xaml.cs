@@ -140,7 +140,6 @@ public sealed partial class ShellView : UserControl
         _sidebar.PageSelected += id => { _pageId = id; _route = AppRoute.Notes; Refresh(); };
         _page.TaskOpened += id => _host.OpenTask(id);
         _page.PageOpened += id => { _pageId = id; _shownTrashed = _source.IsTrashedPage(id) ? id : null; _route = AppRoute.Notes; Refresh(); };
-        _rail.WorkspaceSelected += id => { if (id == _source.CurrentWorkspaceId) return; _pageId = null; _source.SelectWorkspace(id); Refresh(); };
         // The source loads and syncs in the background and says so here (always on the UI thread).
         _source.Changed += (_, _) => Refresh();
         Unloaded += (_, _) => _source.OpenPage(null);
@@ -204,6 +203,7 @@ public sealed partial class ShellView : UserControl
     private void GoTo(AppRoute route)
     {
         if (route == AppRoute.Settings && _route != AppRoute.Settings) { _before = _route; _settings.CheckServerAdmin(); }
+        if (route != AppRoute.Settings) _source.FocusWorkspace(null);   // Settings › Workspaces' workspace only while Settings is open
         _route = route;
         Refresh();
     }

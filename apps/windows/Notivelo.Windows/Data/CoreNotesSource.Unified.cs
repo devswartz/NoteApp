@@ -26,7 +26,23 @@ internal sealed partial class CoreNotesSource
     /// <summary>Where Settings › Workspaces' panels act: the workspace opened there, else the one in hand.</summary>
     private string? AdminWs => _adminWs is { } a && _workspaces.Any(w => w.Id == a) ? a : _wsId;
     public string? FocusedWorkspaceId => AdminWs;
-    public void FocusWorkspace(string? workspaceId) => _adminWs = workspaceId;
+    private N.WorkspaceMember[]? _adminMembers;
+    public void FocusWorkspace(string? workspaceId)
+    {
+        if (workspaceId == _adminWs) return;
+        _adminWs = workspaceId; _adminMembers = null;
+        if (workspaceId is { } ws && ws != _wsId) _ = LoadFocusMembers(ws);
+    }
+
+    private async Task LoadFocusMembers(string ws)
+    {
+        try
+        {
+            var list = await _session.CallAsync(c => c.Members(ws));
+            if (ws == _adminWs && !_disposed) { _adminMembers = list; Raise(); }
+        }
+        catch (Exception) { }
+    }
 
     public IReadOnlyList<string> TaskWorkspaceFilter => _taskWs;
     public void SetTaskWorkspaceFilter(IReadOnlyList<string> workspaceIds)
