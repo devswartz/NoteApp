@@ -63,6 +63,8 @@ internal sealed partial class CoreNotesSource
         if (_tree is { } t && t.Pages.FirstOrDefault(p => p.Id == pageId) is { } pg && t.Sections.FirstOrDefault(x => x.Id == pg.SectionId) is { } sec) SelectNotebook(sec.NotebookId);
     }
 
+    public bool IsLocalId(string id) => IsLocalPage(id);
+
     private N.PageMeta? AnyPage(string pageId) => _allPages.GetValueOrDefault(pageId);
 
     private void RebuildIndex()

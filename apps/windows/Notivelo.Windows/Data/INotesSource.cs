@@ -487,6 +487,8 @@ public interface INotesSource
     Task<PageToolResult<ShareCandidatesInfo>> LoadShareCandidates(string workspaceId) => Task.FromResult(PageToolResult<ShareCandidatesInfo>.Fail("Not available."));
     Task<PageToolResult<IReadOnlyList<AdminNotebookInfo>>> LoadAdminNotebooks(string workspaceId) => Task.FromResult(PageToolResult<IReadOnlyList<AdminNotebookInfo>>.Fail("This needs a newer server."));
     Task<string?> TakeOverNotebook(string notebookId) => Task.FromResult<string?>("This needs a newer server.");
+    /// <summary>The id was made on this device and the server doesn't know it yet (a notebook made offline can't be shared until the sync remaps it).</summary>
+    bool IsLocalId(string id) => false;
     /// <summary>The workspace a notebook belongs to.</summary>
     string? WorkspaceOfNotebook(string notebookId) => NotebookGroups.FirstOrDefault(g => g.Notebooks.Any(n => n.Id == notebookId))?.Id;
     /// <summary>Teams of any workspace (the New task audience picker).</summary>

@@ -119,8 +119,17 @@ internal static class NewNotebookDialog
             layer.Close();
             if (r.Id is { } page) h.OpenPage(page);                // the first page
             // new notebooks are private to their creator: the Share dialog opens right away
-            var made = h.Source.Notebooks.FirstOrDefault(n => !before.Contains(n.Id)) ?? h.Source.Notebooks.FirstOrDefault(n => n.Id == h.Source.CurrentNotebookId);
-            if (made is not null && h.Source.CanEditTree) NotebookShareDialog.Show(h, made.Id, made.Name, justCreated: true);
+            Notebook? Made() => h.Source.Notebooks.FirstOrDefault(n => !before.Contains(n.Id) && n.Name == name) ?? h.Source.Notebooks.FirstOrDefault(n => !before.Contains(n.Id));
+            var made = Made() ?? h.Source.Notebooks.FirstOrDefault(n => n.Id == h.Source.CurrentNotebookId);
+            // the queued create has a local id until the sync sends it: send now and wait (a few tries) for the server's id, which the grants need
+            for (var i = 0; made is not null && h.Source.IsLocalId(made.Id) && i < 8; i++)
+            {
+                await h.Source.SyncNow(false);
+                if (i > 0) await Task.Delay(750);
+                made = Made() ?? made;
+            }
+            if (made is not null && h.Source.IsLocalId(made.Id)) h.Toast("Only you can open “" + made.Name + "”. Share it from its menu once you’re online.");
+            else if (made is not null && h.Source.CanEditTree) NotebookShareDialog.Show(h, made.Id, made.Name, justCreated: true);
         }
         ok.Click += (_, _) => Go();
         cancel.Click += (_, _) => layer.Close();
