@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.46
+
+### Changed
+- **Groundwork for moving the server to Postgres.** The server gets a new data layer (Kysely repositories) that still runs on the same SQLite database; the health check is the first part to use it. Nothing changes for users. No database migration.
+
 ## v1.5.45
 
 ### Changed
