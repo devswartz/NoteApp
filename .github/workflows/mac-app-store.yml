@@ -167,7 +167,8 @@ jobs:
           grep -q "$APPLE_TEAM_ID.com.devswartz.notivelo" "$RUNNER_TEMP/signed-entitlements.plist" || { echo "::error::wrong application-identifier"; exit 1; }
           if codesign -dvv "$APP" 2>&1 | grep -q 'Authority=Developer ID'; then echo "::error::signed with Developer ID, not Apple Distribution"; exit 1; fi
           # The updater must not be in the store binary (App Review 2.4.5).
-          if strings "$APP/Contents/MacOS/"* | grep -q 'tauri-plugin-updater-'; then echo "::error::the updater is compiled into the store build"; exit 1; fi
+          # grep without -q reads all of strings' output: with -q, a match would SIGPIPE strings and pipefail would hide it.
+          if strings "$APP/Contents/MacOS/"* | grep 'tauri-plugin-updater-' > /dev/null; then echo "::error::the updater is compiled into the store build"; exit 1; fi
 
       - name: Package (.pkg)
         if: env.HAS_MAS == 'true'
