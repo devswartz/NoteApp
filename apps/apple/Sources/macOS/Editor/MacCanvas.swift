@@ -843,6 +843,15 @@ final class MacCanvasView: NSView {
             onTaskToggle(id)
             return true
         }
+        // A checklist item's box (drawn, not a control): ticks or unticks the item, as the web's checkbox does. The caret
+        // doesn't move and a box that isn't edited stays so. Only where the page can be edited (not a viewer).
+        if let offset = box.checkbox(at: local) {
+            guard host != nil, onTaskToggle != nil else { return true }
+            withEngine(box) { box in
+                if box.taskCall({ $0.toggleChecked(offset: UInt32(offset)) }) == true { Haptics.tap() }
+            }
+            return true
+        }
         // A chip on a task line: the row is one picture, so its buttons are found by where BoxRender drew them.
         if let chip = box.taskChip(at: local) {
             if chip.kind == .more {
@@ -1307,6 +1316,27 @@ final class MacCanvasView: NSView {
             self.editors[id] = editor
             box.attach(editor)
             focus()
+        }
+    }
+
+    /// Run `work` with `box` open in the engine, without editing it (no caret, the box being edited stays so): a checklist
+    /// tick on any box. Opens the box in the engine the first time.
+    private func withEngine(_ box: MacBoxView, _ work: @escaping (MacBoxView) -> Void) {
+        if box.editor != nil {
+            work(box)
+            return
+        }
+        guard let host else { return }
+        let id = box.boxId
+        BoxEditor.open(boxId: id, host: host) { [weak self, weak box] result in
+            guard let self, let box, self.boxViews[id] === box else { return }
+            // Opened meanwhile (a second quick click): the work goes to that engine.
+            if box.editor == nil {
+                guard case let .success(editor) = result else { return }
+                self.editors[id] = editor
+                box.attach(editor)
+            }
+            work(box)
         }
     }
 

@@ -900,6 +900,8 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     /** A tap: focus, put the caret there (an object line's tap selects the node), show the keyboard. */
     fun tapAt(x: Float, y: Float) {
         stopActionMode()
+        // A checklist item's box ticks or unticks it: no caret move, no keyboard.
+        if (checkboxTapAt(x, y)) return
         if (!isFocused) requestFocus()
         if (codeHeaderAt(x, y)) return
         if (calloutEmojiTapAt(x, y)) return
@@ -914,6 +916,33 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         }
         openFileAt(x, y)
         showKeyboard()
+    }
+
+    /** The checklist item whose box is under (x, y) (view px): its line's offset in the view text, or null. The box is drawn,
+     *  not a control (drawMarker), so it is found here; it answers taps 44 dp tall and a little wider than drawn. */
+    fun checkboxAt(x: Float, y: Float): Int? {
+        val lx = x - padX
+        val ly = y - padY
+        var best: LineBox? = null
+        var bestDy = Float.MAX_VALUE
+        for (l in geo().lines) {
+            if (l.marker != MarkerKind.Check || l.layout == null) continue
+            val left = l.markerX + 3.2f * d
+            val dy = kotlin.math.abs(ly - (l.top + l.rowHeight / 2f))
+            // Items sit closer than 44 dp: the nearest box answers.
+            if (lx >= left - 12f * d && lx <= left + 15f * d + 5f * d && dy <= 22f * d && dy < bestDy) {
+                best = l
+                bestDy = dy
+            }
+        }
+        return best?.start
+    }
+
+    /** Tick or untick the checklist item whose box is under (x, y), saved and synced like any edit. False off a box. */
+    fun checkboxTapAt(x: Float, y: Float): Boolean {
+        val offset = checkboxAt(x, y) ?: return false
+        engineEdit { it.toggleChecked(offset) }
+        return true
     }
 
     /** A tap on a task line: the circle ticks the task, the title takes the keyboard (the engine's `focusTitle`). */

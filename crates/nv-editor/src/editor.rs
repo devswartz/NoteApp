@@ -1046,6 +1046,28 @@ impl Editor {
         true
     }
 
+    /// Tick or untick the checklist item (`taskItem`) around `pos` (the innermost one; the web's
+    /// TaskItem checkbox, which sets the item's `checked` attribute). `checked` None flips it.
+    /// The caret stays where it is. False outside checklist items or when nothing changes.
+    pub fn set_checked(&mut self, pos: usize, checked: Option<bool>) -> bool {
+        if pos > self.doc.content_size() {
+            return false;
+        }
+        let r = self.resolve(pos);
+        let Some(d) = r.find(&self.doc, |n| n.is("taskItem")) else {
+            return false;
+        };
+        let path = r.path_to(d);
+        let n = self.doc.at_mut(&path);
+        let now = n.attrs.get("checked") == Some(&json!(true));
+        let want = checked.unwrap_or(!now);
+        if want == now && n.attrs.contains_key("checked") {
+            return false;
+        }
+        n.attrs.insert("checked".into(), json!(want));
+        true
+    }
+
     pub fn toggle_code_block(&mut self) -> bool {
         let (from, _) = self.range();
         if self.resolve(from).parent(&self.doc).is("codeBlock") {

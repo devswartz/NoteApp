@@ -108,6 +108,8 @@ fun BoxEditor(editing: EditingBox, env: PageEnv, ec: EditContext, modifier: Modi
                     if (!look) {
                         v.post {
                             v.requestFocus()
+                            // A tap on a checklist item's box ticks it: no caret there, no keyboard.
+                            if (editing.tapX >= 0f && v.checkboxTapAt(editing.tapX, editing.tapY)) return@post
                             if (editing.tapX >= 0f) v.placeCaretAt(editing.tapX, editing.tapY)
                             v.showKeyboard()
                         }

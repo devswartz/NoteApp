@@ -1035,6 +1035,15 @@ impl EditorSession {
             .map_err(|_| EditorError::UnknownCommand { name })
     }
 
+    /// A tap or click on a checklist item's box: ticks or unticks the item whose line holds view
+    /// offset `offset` (a line's `offset` in `text_for_view()`), as the web's checkbox does (the
+    /// item's `checked` attribute, saved and synced like any edit). The caret doesn't move. False
+    /// when the offset is not on a checklist item.
+    pub fn toggle_checked(&self, offset: u32) -> bool {
+        let pos = self.read(|i| i.view().to_pos(offset as usize));
+        self.edit(|ed| ed.set_checked(pos, None))
+    }
+
     /// Drag a block (the web's drag handle): the block holding view offset `from` moves before
     /// (`after` false) or after the block holding view offset `to`, both offsets in
     /// `text_for_view()` (any offset on one of the block's lines, e.g. a line's `offset`). A block
