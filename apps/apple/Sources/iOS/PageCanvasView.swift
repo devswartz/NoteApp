@@ -99,6 +99,8 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     private var shownDecor: [String: TaskDecor] = [:]
     private var settings: PageSettings?
     private var boxes: [PageBox] = []
+    /// PDF printouts: page images under the boxes and the ink (`PrintoutLayer`).
+    private let printoutLayer = PrintoutLayer()
     private var boxViews: [String: BoxTextView] = [:]
     private var editors: [String: BoxEditor] = [:]
     private weak var host: PageEditHost?
@@ -404,6 +406,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             geometry = store
         }
         lastPage = page
+        printoutLayer.set(page.printouts, on: surface)
         let tasksChanged = page.tasks != shownTasks || page.pageTitles != shownTitles || decor != shownDecor
         shownTasks = page.tasks
         shownTitles = page.pageTitles
@@ -510,6 +513,10 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             maxX = max(maxX, frame.maxX)
             maxY = max(maxY, frame.maxY)
         }
+        if !stacked, let corner = printoutLayer.layout(origin: CGPoint(x: ox, y: oy)) {
+            maxX = max(maxX, corner.x)
+            maxY = max(maxY, corner.y)
+        }
         PageBottom.y = stacked || boxes.isEmpty ? nil : Double(maxY - oy)
         // Phones: "Add a text box" (margin-top 4, a hairline, padding-top 14; the button's own padding 4 8 4 2).
         let showAddBox = stacked && host != nil && onRename != nil
@@ -520,6 +527,11 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             let top = separators.last.map { $0 + 1 + 14 - 4 } ?? phoneOriginNow
             addBoxLabel.frame = CGRect(x: 20 - 2, y: top, width: fit.width + 10, height: fit.height + 8)
             maxY = max(maxY, addBoxLabel.frame.maxY)
+        }
+        // Phones: printed PDF pages full width under the boxes (no ink there, as for the rest of the stacked layout).
+        if stacked, !printoutLayer.isEmpty {
+            let visibleW = max(bounds.width > 0 ? bounds.width : 390, 160)
+            maxY = printoutLayer.layoutStacked(top: maxY + 16, left: 20, width: visibleW - 40)
         }
         surface.separators = separators
         surface.separatorColor = palette.border
@@ -540,6 +552,8 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         surface.center = CGPoint(x: size.width * zoomScale / 2, y: size.height * zoomScale / 2)
         if let settings { surface.configure(rules: settings.rules, originY: oy) }
         contentSize = CGSize(width: size.width * zoomScale, height: size.height * zoomScale)
+        printoutLayer.palette = palette
+        loadPrintouts()
         layoutHeader()
         applySelection()
         contentMaxY = maxY
@@ -557,7 +571,17 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         DispatchQueue.main.async { TemplateSpot.shared.set(pageId: id, bottom: bottom) }
     }
 
-    func scrollViewDidScroll(_ scrollView: UIScrollView) { reportContentBottom() }
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        reportContentBottom()
+        loadPrintouts()
+    }
+
+    /// Fetch the printed pages near what is on screen (surface coordinates), drop the far ones' pictures.
+    private func loadPrintouts() {
+        guard !printoutLayer.isEmpty else { return }
+        let z = max(zoomScale, 0.01)
+        printoutLayer.load(visible: CGRect(x: contentOffset.x / z, y: contentOffset.y / z, width: max(bounds.width, 1) / z, height: max(bounds.height, 1) / z))
+    }
 
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { surface }
 
@@ -577,6 +601,11 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         // With a pen tool chosen a finger only scrolls and zooms: it neither creates nor opens boxes.
         if InkTool.shared.inking { return }
         let p = tap.location(in: surface)
+        // A printout's chip: open the original PDF.
+        if let printout = printoutLayer.chip(at: p) {
+            PrintoutLayer.openOriginal(printout)
+            return
+        }
         if !blockHandle.isHidden, blockHandle.frame.insetBy(dx: -8, dy: -8).contains(p) { return }
         // The icon row ("Add icon", or the icon): the shell's icon picker.
         if !addIcon.isHidden, host != nil, let onIcon, addIcon.frame.insetBy(dx: -6, dy: -4).contains(p) {
