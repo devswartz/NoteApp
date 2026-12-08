@@ -71,6 +71,12 @@ class AppViewModel(
 
     override val pages = com.notivelo.app.ui.pages.PagesController(backend, viewModelScope, io, _state, store, { ws, t -> applyTree(ws, t, false) }, ::openPage, ::openSection, ::expire, { handle }, { _state.update { it.copy(notice = "Version restored") } }, ::useTemplate, ::reloadPage, onNotebookCreated = { id -> unified.openShare(id, justCreated = true) })
 
+    /** The task model (data/TaskModelOps.kt): the task clipboard, the line menu, the bars. */
+    override val taskModel = TaskModelController(backend, viewModelScope, io, _state, ::sayTask, { refreshTasks() }, ::withTaskLine)
+
+    /** The Undo of the last task-model change (the toast's Undo), when the toast shows it. */
+    private var taskUndo: com.notivelo.core.TaskUndo? = null
+
     // Sync state (see "Local-first sync" below): declared before init, which may already sync.
     private var syncing = false
     private var syncLoop: Job? = null
@@ -623,13 +629,70 @@ class AppViewModel(
     override fun undoBulk() {
         val steps = undoSteps
         undoSteps = emptyList()
+        val tu = taskUndo
+        taskUndo = null
         _state.update { it.copy(undoLabel = null) }
+        if (tu != null) taskModel.undo(tu)
         for ((id, c) in steps) updateTask(id, c)
     }
 
     override fun clearUndo() {
         undoSteps = emptyList()
+        taskUndo = null
         _state.update { it.copy(undoLabel = null) }
+    }
+
+    /** A task-model toast: with Undo when there is something to take back, else a plain notice. */
+    private fun sayTask(text: String, undo: com.notivelo.core.TaskUndo?) {
+        if (text.isEmpty()) return
+        if (undo == null || undo is com.notivelo.core.TaskUndo.Nothing) {
+            _state.update { it.copy(notice = text) }
+            return
+        }
+        undoSteps = emptyList()
+        taskUndo = undo
+        _state.update { it.copy(undoLabel = text) }
+    }
+
+    /**
+     * Run [work] on the box holding task line [id] on the open page: the box being edited, else each box opened in turn until one holds
+     * it. The line menu's "Add subtask" keeps that box open for editing (the new subtask's title takes the keyboard).
+     */
+    private fun withTaskLine(id: String, work: (TextEngine) -> Unit) {
+        val s = _state.value
+        val pid = s.pageId ?: return
+        val h = handle ?: return
+        val ed = s.page?.editing
+        if (ed != null && id in ed.engine.boxTaskIds()) {
+            if (!com.notivelo.app.edit.EditorFocus.editTaskLine(id, work)) work(ed.engine)
+            editPage(pid) { it.copy(rev = it.rev + 1) }
+            viewModelScope.launch { refreshFlags(pid) }
+            return
+        }
+        val task = s.tasks.firstOrNull { it.id == id }
+        val ws = task?.workspaceId?.takeIf { it.isNotEmpty() } ?: s.workspaceId ?: return
+        val info = s.page?.info ?: return
+        val boxes = (listOfNotNull(task?.boxId) + com.notivelo.app.ui.page.PageLayout.withDefault(info.boxes, info.content).map { it.id }).distinct().filter { it != ed?.boxId }
+        viewModelScope.launch {
+            for (b in boxes) {
+                val e = try { blocking { h.openEditor(b, ws) } } catch (x: Exception) { continue }
+                if (id !in e.boxTaskIds()) {
+                    blocking { try { e.close() } catch (x: Exception) { } }
+                    continue
+                }
+                work(e)
+                if (_state.value.pageId == pid && handle === h && e.render().focusTaskId != null) {
+                    // A new subtask line: edit that box, its title has the keyboard.
+                    val old = _state.value.page?.editing
+                    editPage(pid) { it.copy(editing = EditingBox(b, e), rev = it.rev + 1) }
+                    if (old != null) blocking { try { old.engine.close() } catch (x: Exception) { } }
+                } else {
+                    blocking { try { e.close() } catch (x: Exception) { } }
+                }
+                refreshFlags(pid)
+                return@launch
+            }
+        }
     }
 
     override fun addQuickTaskWith(text: String, dueDate: String?, extras: com.notivelo.app.ui.tasks.QuickExtras) {
@@ -1254,6 +1317,8 @@ class AppViewModel(
             _state.update { it.copy(page = null) }
             return
         }
+        taskModel.check()
+        if (_state.value.taskModel.pickPage != id) taskModel.clearPicks()
         val cached = blocking { backend.cachedPage(id) }
         _state.update { it.copy(page = PageView(id, cached)) }
         val locked = _state.value.tree?.pages?.firstOrNull { it.id == id }?.locked == true

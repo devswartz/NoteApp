@@ -146,6 +146,9 @@ object Ic {
     val copyPlus = R.drawable.ic_copy_plus
     val clipboardPaste = R.drawable.ic_clipboard_paste
     val grid3x3 = R.drawable.ic_grid_3x3
+    val folderInput = R.drawable.ic_folder_input
+    val cornerDownRight = R.drawable.ic_corner_down_right
+    val arrowUpLeft = R.drawable.ic_arrow_up_left
 }
 
 @Composable

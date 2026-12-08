@@ -147,6 +147,9 @@ internal sealed partial class TasksView
         if (_renameId is not null) return;   // a title is being typed: its letters are not keys (a late-focused box must not turn them into A/D/X...)
         if (FocusManager.GetFocusedElement(XamlRoot) is TextBox or PasswordBox or RichEditBox) return;
         var ctrl = KeyDownNow(VirtualKey.Control); var shift = KeyDownNow(VirtualKey.Shift);
+        // Ctrl+X / C / V: the task clipboard on the picked rows or the keyboard's row (task model)
+        if (ctrl && !shift && e.Key is VirtualKey.X or VirtualKey.C or VirtualKey.V && TaskClipKey(e.Key)) { e.Handled = true; return; }
+        if (e.Key == VirtualKey.Escape && !_sel.Active && NoteTasks.Cut.Count > 0) { TaskClipboard.CancelCut(_source); e.Handled = true; return; }
         var key = e.Key switch { VirtualKey.J => VirtualKey.Down, VirtualKey.K => VirtualKey.Up, VirtualKey.X or VirtualKey.S => VirtualKey.Space, VirtualKey.F2 => VirtualKey.R, _ => e.Key };
         if (ctrl && key != VirtualKey.A) return;
         var starts = key is VirtualKey.Down or VirtualKey.Up or VirtualKey.Space && !ctrl;
@@ -262,7 +265,7 @@ internal sealed partial class TasksView
         AutomationProperties.SetName(count, n == 0 ? "Select tasks" : n + " selected");
         AutomationProperties.SetItemStatus(count, "count=" + n);
         row.Children.Add(count);
-        row.Children.Add(BarButton(allDone ? "rotate-ccw" : "circle-check", allDone ? "Reopen" : "Complete", "bulk-complete", _ => BulkPatch(new TaskPatch(Done: !allDone), allDone ? "Reopened" : "Completed"), n > 0));
+        row.Children.Add(BarButton(allDone ? "rotate-ccw" : "circle-check", allDone ? "Reopen" : "Complete", "bulk-complete", _ => BulkComplete(!allDone), n > 0));
         var dateBtn = BarButton("calendar-days", "Date", "bulk-date", b => BarMenu(b, "bulk-date-menu", DateMenu()), n > 0);
         _dateButton = dateBtn;
         row.Children.Add(dateBtn);
@@ -275,6 +278,7 @@ internal sealed partial class TasksView
         var assignBtn = BarButton("user", "Assign", "bulk-assign", b => BarMenu(b, "bulk-assign-menu", AssignMenu()), n > 0);
         _assignButton = assignBtn;
         row.Children.Add(assignBtn);
+        AddTaskModelButtons(row, picked, n);
         row.Children.Add(BarButton("trash", "Delete", "bulk-delete", _ => BulkDelete(), n > 0, danger: true));
         row.Children.Add(BarButton("x", "Done", "bulk-done", _ => { _sel.Clear(); RebuildKeepScroll(); Focus(FocusState.Programmatic); }, true));
         var bar = new Border
@@ -381,10 +385,23 @@ internal sealed partial class TasksView
         RebuildKeepScroll();
     }
 
+    /// <summary>Complete or Reopen: on task-model servers one request with one Undo (that also reopens the subtasks a completed parent ticked).</summary>
+    private void BulkComplete(bool done)
+    {
+        if (!NoteTasks.Supported) { BulkPatch(new TaskPatch(Done: done), done ? "Completed" : "Reopened"); return; }
+        var ids = _sel.Ids.ToList();
+        if (ids.Count == 0) return;
+        TaskActions.Complete(Host, _source, ids, done);
+        _sel.Clear();
+        RebuildKeepScroll();
+    }
+
     private void BulkDelete()
     {
         var ids = _sel.Ids.ToList();
         if (ids.Count == 0 || Host is null) return;
+        // task-model servers: to Trash with Undo, no question
+        if (NoteTasks.Supported) { TaskActions.Delete(Host, _source, ids); _sel.Clear(); RebuildKeepScroll(); return; }
         Dialogs.Confirm(Host.Overlay, $"Delete {ids.Count} task{(ids.Count == 1 ? "" : "s")}?", "Their subtasks go too. This can't be undone.", "Delete", true, () =>
         {
             _source.BulkDeleteTasks(ids);

@@ -840,8 +840,12 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         var who = t.AssigneeId is null ? null : t.AssigneeId == _user.Id ? Workspace.UserInitials : _members.FirstOrDefault(m => m.Id == t.AssigneeId) is { } mm ? Initials(mm.Name, mm.Email) : null;
         return new TaskItem(t.Id, t.Title, t.Done, t.Priority >= 4 ? 0 : t.Priority, label, tone, false, string.IsNullOrEmpty(page) ? null : page, team,
             who, t.TagIds.Select(id => (_tags.FirstOrDefault(x => x.Id == id) ?? _tagsAll.GetValueOrDefault(id))?.Name).Where(n => n is not null).Select(n => n!).ToList(), (int)(t.ChecklistDone ?? 0), (int)(t.ChecklistTotal ?? 0),
-            UnifiedRules.ShowWorkspaceLabel(_workspaces.Length, _taskWs) ? _workspaces.FirstOrDefault(w => w.Id == t.WorkspaceId)?.Name : null);
+            UnifiedRules.ShowWorkspaceLabel(_workspaces.Length, _taskWs) ? _workspaces.FirstOrDefault(w => w.Id == t.WorkspaceId)?.Name : null,
+            t.ParentId, t.ParentId is { } pid ? _tasks.FirstOrDefault(x => x.Id == pid)?.Title : null, t.DueDate is not null, t.PageId, CanEditTask(t), t.BoxId);
     }
+
+    /// <summary>Whether the person may change this task (viewers can't; a locked task can't be changed here).</summary>
+    private bool CanEditTask(N.Task t) => !t.Locked && (_workspaces.FirstOrDefault(w => w.Id == t.WorkspaceId)?.Role ?? "member") != "viewer";
 
     private static (string? Label, DueTone Tone) DueText(DateOnly? due, DateOnly today)
     {
@@ -854,8 +858,9 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         return (d.ToString("d MMM", CultureInfo.CurrentCulture), DueTone.Later);
     }
 
-    /// <summary>Top-level tasks this person can see.</summary>
-    private IEnumerable<N.Task> Visible() => _tasks.Where(t => !t.Locked && t.ParentId is null && (_taskWs.Count == 0 || _taskWs.Contains(t.WorkspaceId)));
+    /// <summary>Top-level tasks this person can see.
+    /// Task model: a dated subtask is listed in its date group too (with "↳ Parent"); undated ones fold under their parent.</summary>
+    private IEnumerable<N.Task> Visible() => _tasks.Where(t => !t.Locked && (t.ParentId is null || (NoteTasks.Supported && t.DueDate is not null)) && (_taskWs.Count == 0 || _taskWs.Contains(t.WorkspaceId)));
     private IEnumerable<N.Task> Mine() => Visible().Where(t => t.AssigneeId == _user.Id);
 
     // ---- images and attachments: the core's upload_file / file_url / download_file (online only; each runs on the core's call queue, off the UI thread) ----

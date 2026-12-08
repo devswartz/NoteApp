@@ -34,7 +34,9 @@ import com.notivelo.app.look.pal
 import com.notivelo.app.ui.LocalToday
 import com.notivelo.app.ui.tappable
 import com.notivelo.core.Task
+import com.notivelo.core.TaskBulkAction
 import com.notivelo.core.TaskChanges
+import com.notivelo.core.TaskClipOp
 import kotlinx.coroutines.delay
 
 /** How long the "Completed · 3 tasks  Undo" toast stays (the web's UNDO_WINDOW_MS). */
@@ -118,15 +120,29 @@ private fun BulkBar(state: AppState, actions: ShellActions, ids: List<String>) {
         horizontalArrangement = Arrangement.spacedBy(2.dp),
     ) {
         WText("${ids.size} selected", 13f, p.text, Modifier.padding(horizontal = 8.dp), weight = 600, lineHeight = 1f)
+        // The task model (data/TaskModelOps.kt): Complete and Delete are one request with one Undo (Delete goes to the Trash), and
+        // Move…, Break free, Cut and Copy join the bar.
+        val tm = actions.taskModel
+        val on = state.taskModel.supported
         if (allDone) {
-            BarButton(Ic.rotateCw, "Reopen") { actions.bulkUpdate(TaskChanges(done = false), "Reopened") }
+            BarButton(Ic.rotateCw, "Reopen") {
+                if (on) { tm.bulk(ids, TaskBulkAction.REOPEN, "Reopened"); actions.clearSelection() } else actions.bulkUpdate(TaskChanges(done = false), "Reopened")
+            }
         } else {
-            BarButton(Ic.circleCheck, "Complete") { actions.bulkUpdate(TaskChanges(done = true), "Completed") }
+            BarButton(Ic.circleCheck, "Complete") {
+                if (on) { tm.bulk(ids, TaskBulkAction.COMPLETE, "Completed"); actions.clearSelection() } else actions.bulkUpdate(TaskChanges(done = true), "Completed")
+            }
         }
         BarButton(Ic.calendarDays, "Date") { picker = "date" }
         BarButton(Ic.userRound, "Assign") { picker = "assign" }
         BarButton(Ic.flag, "Priority") { picker = "priority" }
-        BarButton(Ic.trash, null, danger = true) { picker = "delete" }
+        if (on) {
+            BarButton(Ic.folderInput, "Move…") { picker = "move" }
+            BarButton(Ic.link2Off, "Break free") { tm.detach(ids); actions.clearSelection() }
+            BarButton(Ic.scissors, "Cut") { tm.clip(TaskClipOp.CUT, ids, null); actions.clearSelection() }
+            BarButton(Ic.copy, "Copy") { tm.clip(TaskClipOp.COPY, ids, null); actions.clearSelection() }
+        }
+        BarButton(Ic.trash, null, danger = true) { if (on) { tm.trash(ids); actions.clearSelection() } else picker = "delete" }
         Box(Modifier.size(36.dp).tappable { actions.clearSelection() }, contentAlignment = Alignment.Center) { LIcon(Ic.x, 16.dp, p.text2) }
     }
     val close = { picker = null }
@@ -139,7 +155,14 @@ private fun BulkBar(state: AppState, actions: ShellActions, ids: List<String>) {
             close()
             actions.bulkUpdate(if (who == null) TaskChanges(clearAssignee = true) else TaskChanges(assigneeId = who), "Reassigned")
         }, close)
-        "priority" -> PriorityPicker(4, { n ->
+        "move" -> com.notivelo.app.ui.page.TaskMovePicker(state, null) { page ->
+            close()
+            if (page != null) {
+                actions.taskModel.moveToPage(ids, page)
+                actions.clearSelection()
+            }
+        }
+                "priority" -> PriorityPicker(4, { n ->
             close()
             actions.bulkUpdate(TaskChanges(priority = n.toUByte()), "Priority set")
         }, close)

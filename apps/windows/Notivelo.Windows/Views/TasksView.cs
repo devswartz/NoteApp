@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Notivelo.Windows.Controls;
 using Notivelo.Windows.Data;
+using Notivelo.Windows.Text;
 
 namespace Notivelo.Windows.Views;
 
@@ -21,9 +22,14 @@ internal sealed partial class TasksView : ThemedControl
         // the list keeps the keyboard for bulk selecting (Down/Up, Space, Shift, Ctrl+A, Esc): the view itself is the focus stop, so a rebuild never loses it
         IsTabStop = true; UseSystemFocusVisuals = false;
         KeyDown += OnTasksKey;
+        // a pending cut or the server's task model draws the rows again (task model)
+        Loaded += (_, _) => NoteTasks.Changed += OnNoteTasks;
+        Unloaded += (_, _) => NoteTasks.Changed -= OnNoteTasks;
     }
 
-    public void SetView(TaskViewKind v) { View = v; EnsureTeams(); _source.LoadSavedViews(); Rebuild(); }
+    private void OnNoteTasks() { if (_list is not null) FillList(); }
+
+    public void SetView(TaskViewKind v) { View = v; EnsureTeams(); _source.LoadSavedViews(); _source.CheckTaskModel(); Rebuild(); }
 
     private static string Title(TaskViewKind v) => v switch
     {
@@ -140,10 +146,17 @@ internal sealed partial class TasksView : ThemedControl
         var head = new Grid { Padding = new Thickness(0, 8, 0, 6), BorderBrush = B("Border"), BorderThickness = new Thickness(0, 0, 0, 1) };
         var hs = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
         hs.Children.Add(Ui.Text(g.Title, 13.5, g.IsOverdue ? B("Danger") : B("Text"), 650));
-        hs.Children.Add(Ui.Text(g.Count.ToString(), 12, B("TextMuted"), 500));
+        // task model: an undated subtask whose parent is listed shows only under its parent; a dated one keeps its row, with "↳ Parent"
+        var rows = g.Tasks.Where(t => !NoteTaskPicks.HiddenUnderParent(t.ParentId, t.Dated, _listed)).ToList();
+        hs.Children.Add(Ui.Text((rows.Count == g.Tasks.Count ? g.Count : rows.Count).ToString(), 12, B("TextMuted"), 500));
         head.Children.Add(hs);
         if (g.Title.Length > 0) panel.Children.Add(head);
-        foreach (var t in g.Tasks) panel.Children.Add(Row(t));
+        foreach (var t in rows)
+        {
+            panel.Children.Add(Row(t));
+            if (t.ParentId is { } pid && t.ParentTitle is { } ptitle) panel.Children.Add(ParentLink(pid, ptitle));
+            if (NoteTasks.Supported && t.ParentId is null) Subtasks(panel, t);
+        }
         return panel;
     }
 
@@ -239,6 +252,6 @@ internal sealed partial class TasksView : ThemedControl
             Grid.SetColumn(av, o + 2);
             row.Children.Add(av);
         }
-        return row;
+        return NoteTasks.IsCut(t.Id) ? CutRow(row) : row;
     }
 }

@@ -432,6 +432,27 @@ public interface INotesSource
     }
     void BulkDeleteTasks(IReadOnlyList<string> ids) { foreach (var id in ids) DeleteTask(id); }
 
+    // ---- task model (docs/rewrite/status/notes/task-model-native.md; Data/TaskModel.cs): where tasks are, the task clipboard, one delete to Trash ----
+    /// <summary>Ask once whether the server has the task model (<c>Core.TaskModelSupported</c>); sets <see cref="NoteTasks.Supported"/>.</summary>
+    void CheckTaskModel() { }
+    /// <summary>Put tasks on the task clipboard (<c>Core.TaskClipboard</c>): the payload, HTML and text to write. A cut sets the pending cut.</summary>
+    Notivelo.Native.TaskClipData? ClipTasks(Notivelo.Native.TaskClipOp op, IReadOnlyList<string> ids, string? fromPageId, string? fragmentJson) => null;
+    /// <summary>Esc, or another app took the clipboard: the cut is off.</summary>
+    void CancelTaskCut() { }
+    /// <summary>Paste a task clipboard at a spot (a page, a task's notes) or nowhere (the Tasks view).</summary>
+    Task<TaskOutcome> PasteTasks(Notivelo.Native.TaskClip clip, Notivelo.Native.TaskPlace? to) => Task.FromResult(TaskOutcome.Fail("Not available."));
+    Task<TaskOutcome> MoveTasks(IReadOnlyList<string> ids, Notivelo.Native.TaskPlace to) => Task.FromResult(TaskOutcome.Fail("Not available."));
+    /// <summary>"Break free from page".</summary>
+    Task<TaskOutcome> DetachTasks(IReadOnlyList<string> ids) => Task.FromResult(TaskOutcome.Fail("Not available."));
+    /// <summary>The bulk bar's Complete or Reopen: one request, one Undo.</summary>
+    Task<TaskOutcome> BulkTasks(IReadOnlyList<string> ids, Notivelo.Native.TaskBulkAction action) => Task.FromResult(TaskOutcome.Fail("Not available."));
+    /// <summary>The one delete: to Trash, with Undo.</summary>
+    Task<TaskOutcome> TrashTasks(IReadOnlyList<string> ids) => Task.FromResult(TaskOutcome.Fail("Not available."));
+    /// <summary>The toast's Undo of a task change. Null: done; else a sentence.</summary>
+    Task<string?> UndoTasks(Notivelo.Native.TaskUndo undo) => Task.FromResult<string?>("Not available.");
+    /// <summary>A task's open subtasks (the task list's "▸ N subtasks").</summary>
+    IReadOnlyList<TaskItem> OpenSubtasks(string parentId) => Array.Empty<TaskItem>();
+
     // ---- left8: feedback, export my data and a page in the Trash (apple-left6's core calls; online only) ----
     /// <summary>"Send feedback" (1 to 4000 characters, five an hour): <paramref name="page"/> is the in-app path the person is on. Null: sent; else a sentence.</summary>
     Task<string?> SendFeedback(string message, string? page) => Task.FromResult<string?>("Sending feedback isn't available here.");

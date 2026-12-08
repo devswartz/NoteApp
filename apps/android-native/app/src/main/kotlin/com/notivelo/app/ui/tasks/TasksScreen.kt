@@ -22,10 +22,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -85,6 +87,8 @@ fun TasksScreen(state: AppState, actions: ShellActions, phone: Boolean, modifier
             else -> TaskView.fromGroups(shown.groups(list, state.everyone))
         }
     }
+    // The task model: ask once whether the server has it (Move, Break free, Cut, Copy, subtask folding).
+    LaunchedEffect(Unit) { actions.taskModel.check() }
     Box(modifier.taskListKeys(groups.flatMap { g -> g.tasks.filter { !it.locked }.map { it.id } }, state, actions)) {
     Column(
         Modifier
@@ -263,9 +267,19 @@ private fun TaskRowContent(task: Task, state: AppState, actions: ShellActions, p
     val priority = task.priority.toInt()
     val pageTitle = task.pageId?.let { id -> state.tree?.pages?.firstOrNull { it.id == id }?.title ?: state.otherPageTitles[id] }
     val selected = task.id in state.selection
+    // A pending cut (task model): faded, dashed, until pasted.
+    val cut = task.id in state.taskModel.cut
     Row(
         Modifier
             .fillMaxWidth()
+            .then(
+                if (cut) Modifier.alpha(0.45f).drawBehind {
+                    drawRoundRect(
+                        p.textMuted, cornerRadius = androidx.compose.ui.geometry.CornerRadius(6.dp.toPx()),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))),
+                    )
+                } else Modifier,
+            )
             .background(if (selected) p.accentSoft else Color.Transparent)
             .drawBehind { drawRect(p.border, Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx())) }
             .taskRowGestures(task, state, actions)

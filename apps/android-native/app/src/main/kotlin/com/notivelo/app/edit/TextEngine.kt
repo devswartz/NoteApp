@@ -86,6 +86,35 @@ interface TextEngine {
 
     /** Put a taken slice before or after the block holding [offset] (one undo step). */
     fun insertBlockAt(offset: Int, slice: BlockSlice, after: Boolean): Boolean = false
+
+    // The task model in a box (the core's `EditorSession` task calls; data/TaskModelOps.kt).
+
+    /** Where tasks pasted at the caret go (this box and, live, the page); null: not available. */
+    fun taskPlace(): com.notivelo.core.TaskPlace? = null
+
+    /** The task lines the selection covers, top-level ones in order (a caret in a task's title counts). */
+    fun selectedTaskIds(): List<String> = emptyList()
+
+    /** Every task line in the box, in order. */
+    fun boxTaskIds(): List<String> = emptyList()
+
+    /** The selection's whole blocks as editor JSON (a task clipboard's fragment). */
+    fun selectionJson(): String? = null
+
+    /** Paste editor JSON blocks at the caret (a task clipboard's text around the tasks). */
+    fun pasteFragmentJson(json: String): Boolean = false
+
+    /** "Copy link" pasted: a `taskLink` chip per task at the caret. */
+    fun insertTaskLinks(ids: List<String>): Boolean = false
+
+    /** "Make checklist item": the task line becomes a checklist line; its task goes to Trash. */
+    fun taskToChecklistItem(taskId: String, checked: Boolean): Boolean = false
+
+    /** "Add subtask": an empty subtask line at the end of the task's notes, its title focused. */
+    fun addSubtask(parentTaskId: String): String? = null
+
+    /** Take task lines out without deleting their tasks (a box that isn't live, after a move away). */
+    fun dropTaskLines(ids: List<String>): Boolean = false
 }
 
 /** [TextEngine] over a core session (`EditorSession.openLive` on a box of the open page). */
@@ -165,6 +194,16 @@ class CoreTextEngine(val session: EditorSession) : TextEngine {
     override fun takePicks(): BlockSlice? = safe(null) { session.takePicks() }
     override fun insertBlockAt(offset: Int, slice: BlockSlice, after: Boolean): Boolean =
         safe(false) { session.insertBlockAt(offset.toUInt(), slice, after) }
+
+    override fun taskPlace(): com.notivelo.core.TaskPlace? = safe(null) { session.taskPlace() }
+    override fun selectedTaskIds(): List<String> = safe(emptyList()) { session.selectedTaskIds() }
+    override fun boxTaskIds(): List<String> = safe(emptyList()) { session.boxTaskIds() }
+    override fun selectionJson(): String? = safe(null) { session.selectionJson() }
+    override fun pasteFragmentJson(json: String): Boolean = safe(false) { session.pasteFragmentJson(json) }
+    override fun insertTaskLinks(ids: List<String>): Boolean = safe(false) { session.insertTaskLinks(ids) }
+    override fun taskToChecklistItem(taskId: String, checked: Boolean): Boolean = safe(false) { session.taskToChecklistItem(taskId, checked) }
+    override fun addSubtask(parentTaskId: String): String? = safe(null) { session.addSubtask(parentTaskId) }
+    override fun dropTaskLines(ids: List<String>): Boolean = safe(false) { session.dropTaskLines(ids) }
 
     private inline fun <T> safe(fallback: T, f: () -> T): T = try {
         f()

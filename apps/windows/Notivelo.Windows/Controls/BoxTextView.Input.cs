@@ -10,6 +10,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Notivelo.Windows.Data;
 using Notivelo.Windows.Icons;
 using Notivelo.Windows.Text;
 using Windows.ApplicationModel.DataTransfer;
@@ -712,6 +713,7 @@ internal sealed partial class BoxTextView
         var altGr = ctrl && alt && Down((VirtualKey)165);   // right Alt (AltGr) with Ctrl
         if (altGr) { ctrl = false; alt = false; }
         if (_r!.Suggestion is null && !altGr && HandlePickKey(name, ctrl, alt, shift)) return true;
+        if (name == "Escape" && !ctrl && !alt && _r.Suggestion is null) TaskEscape();   // a pending task cut is off (the key goes on)
 
         if (ctrl && !alt)
         {
@@ -905,6 +907,8 @@ internal sealed partial class BoxTextView
         {
             if (_r!.View.Marked is not null) { _session.FinishComposition(); Render(); }
             if (Notivelo.Windows.Views.PageView.Current is { } pv && pv.PicksOnPage()) { PickClipboard(pv.PickViews(this), cut); return; }
+            if (ClipTaskLines(cut)) { Render(); return; }   // task lines: the task clipboard (task model)
+            if (NoteTasks.Cut.Count > 0) TaskClipboard.CancelCut(_source);   // another copy ends a pending cut
             var d = cut ? _session.Cut() : _session.Copy();
             WriteClipboard(d.Text, d.Html, cut);
             Render();
@@ -939,6 +943,7 @@ internal sealed partial class BoxTextView
         if (!Interactive) return;
         try
         {
+            if (!plain && await PasteTaskClipAsync()) return;   // a task clipboard: move, copy or link the tasks here (task model)
             var v = Clipboard.GetContent();
             if (await PasteMediaAsync(v)) return;
             string html = "", text = "";

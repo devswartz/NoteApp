@@ -61,6 +61,14 @@ object EditorFocus {
     /** Run an engine command on the edited box (a ribbon button); false when nothing is edited or the engine refused. */
     fun run(name: String, args: String = "{}"): Boolean = view?.runFormat(name, args) ?: false
 
+    /** A task-model edit on the edited box if it holds task line [taskId] (the line menu); false when it doesn't. */
+    fun editTaskLine(taskId: String, work: (TextEngine) -> Unit): Boolean {
+        val v = view ?: return false
+        if (taskId !in v.input.engine.boxTaskIds()) return false
+        v.engineEdit(work)
+        return true
+    }
+
     /** The ribbon's Link: the link editor on the selection. */
     fun openLinkEditor(): Boolean = view?.openLinkEditor() ?: false
 

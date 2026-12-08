@@ -35,6 +35,15 @@
 
 Newest first. The overseeing session folds this into `docs/rewrite/STATUS.md`.
 
+## 2026-12-08: task model on Windows (branch `casa/d03a62e1-task-model-native-window`, from `rewrite/native` 0dcfc7c8)
+Contract: `docs/rewrite/status/notes/task-model-native.md`; reference: Apple's `TaskModel.swift`. Everything is gated on `Core.TaskModelSupported()` (asked when a page or the task list opens; `NoteTasks.Supported`); against an older server the old behaviour stays.
+- Notes: right-click on a task line, or its new ⋯ chip, opens the line menu (Cut, Copy, Copy link, Select, Break free from page, Promote to a task, Make checklist item, Add subtask, Delete); a list-tree chip on top-level task lines adds a subtask (`EditorSession.AddSubtask`). Ctrl+X / Ctrl+C with a selection covering task lines put them on the task clipboard (`Core.TaskClipboard` with `SelectionJson`); Ctrl+V of a task clipboard pastes the text around them (`PasteFragmentJson`), then `PasteTaskClip` at `TaskPlace()` (page and box filled in); a link inserts `taskLink` chips. A cut draws the lines at 45 % with a dashed outline until a paste or Esc, or until something else is copied (Clipboard.ContentChanged). `taskLink` atoms are drawn as chips (tick + title); a click opens the task.
+- Selection mode: Ctrl/Shift-click on a task line's circle (or Select in the menu) picks it; while lines are picked a click on a circle or title toggles it, and the note bulk bar shows (n selected, All, Complete/Reopen, Move…, Break free, Cut, Copy, Delete, Done). Esc lets go.
+- Task list: the bulk bar gains Move…, Break free, Cut, Copy; Complete/Reopen is `BulkTasks` and Delete is `TrashTasks` (no question, Undo in the toast). Ctrl+X / C / V on the picked rows or the keyboard's row (a paste here detaches a cut, copies a copy). Undated subtasks fold under their parent ("▸ N subtasks"); dated ones also get their own row in their date group with "↳ Parent".
+- Clipboard: our payload under the registered format `Notivelo.TaskClip`, CF_HTML with `data-nv-clip`, and plain text. Toasts call `Core.UndoTasks(undo)`.
+- Files: `Data/TaskModel.cs`, `Data/CoreNotesSource.TaskModel.cs`, `Controls/TaskClipboard.cs`, `Controls/BoxTextView.TaskModel.cs`, `Views/TaskActions.cs` (toasts, Move to page picker), `Views/PageView.TaskModel.cs`, `Views/TasksView.TaskModel.cs`, `Text/TaskModelRules.cs` (+ `TaskModelRulesTests`). `Icons/IconData.cs` got `arrow-up-left` by hand (add it to the icon export so a regeneration keeps it).
+- Verified: local x64 Release build and the unit tests (738 passed). Not driven against a server; the sample source has no task model (all off there). Not built: drag-select in the margin, "Select all tasks" key, Place on page… in the task sheet, a notes editor for tasks without a line.
+
 ## 2026-12-06: windows-gaps (branch `rewrite/windows-gaps`)
 - PARITY 236: Notes ribbon Import > "From OneNote…" now opens the web importer link (same as Settings), the web link-out being the design (Devon). PARITY 218, 220, 252 marked ✗ (not built, Devon's decision). Verified by CI only.
 
