@@ -86,6 +86,7 @@ internal static class InboxPopover
     public static void Show(ShellHost host, FrameworkElement anchor)
     {
         var o = host.Overlay; var inbox = host.Inbox;
+        host.InboxOpened();
         Microsoft.UI.Xaml.Media.Brush B(string k) => ThemeBrushes.Get(k, o);
         var body = new StackPanel();
         var card = new Border

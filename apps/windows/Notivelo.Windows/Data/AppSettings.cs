@@ -34,6 +34,8 @@ internal static class AppSettings
         public Dictionary<string, List<string>> Favourites { get; set; } = new();
         /// <summary>View > Full width (native only, per device): the page's wide boxes use the window's width instead of the fixed 819 pt.</summary>
         public bool FullWidth { get; set; }
+        /// <summary>The missed-mention notice's "last shown" instant (an ISO <c>createdAt</c>) per server and account (MentionCatchUpRules.MarkerKey), on this device.</summary>
+        public Dictionary<string, string> MentionSeen { get; set; } = new();
     }
 
     private static readonly object Gate = new();
@@ -111,6 +113,9 @@ internal static class AppSettings
 
     public static List<string> Favourites(string workspaceId) => Load().Favourites.TryGetValue(workspaceId, out var l) ? new List<string>(l) : new List<string>();
     public static void SetFavourites(string workspaceId, List<string> pages) { if (pages.Count == 0) Load().Favourites.Remove(workspaceId); else Load().Favourites[workspaceId] = pages; Save(); }
+
+    public static string? MentionSeen(string key) => Load().MentionSeen.GetValueOrDefault(key);
+    public static void SetMentionSeen(string key, string iso) { Load().MentionSeen[key] = iso; Save(); }
 
     public static string? Workspace(string server) => Load().Workspaces.GetValueOrDefault(server);
 

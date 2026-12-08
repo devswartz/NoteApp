@@ -321,6 +321,10 @@ public interface INotesSource
     /// <summary>The bell's count; null when it can't be asked.</summary>
     Task<int?> UnreadCount() => Task.FromResult<int?>(null);
     Task MarkNotificationRead(string id) => Task.CompletedTask;
+    /// <summary>Unread @mentions newer than <paramref name="seenAfter"/> (the missed-mention notice), or null when there are none or it can't be asked. Online only.</summary>
+    Task<Notivelo.Windows.Text.MentionNotice?> MentionCatchUp(string? seenAfter) => Task.FromResult<Notivelo.Windows.Text.MentionNotice?>(null);
+    /// <summary>The server and account the missed-mention marker is kept under; null when there is no signed-in account.</summary>
+    string? MentionMarkerKey => null;
     Task MarkAllNotificationsRead() => Task.CompletedTask;
     /// <summary>The page bar's save state as last read; <see cref="RefreshSaveState"/> reads it again (a cheap call).</summary>
     SaveState SaveState => SaveState.Saved;

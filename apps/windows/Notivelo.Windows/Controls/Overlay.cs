@@ -60,7 +60,7 @@ internal sealed class OverlayHost : Grid
     public void CloseAll() { foreach (var l in _layers.ToList()) Remove(l); }
 
     /// <summary>A short notice at the bottom (a result such as "Restored to Corpus", or an error).</summary>
-    public void Toast(string text, Brush fg, Brush bg, Brush border, Action? undo = null, Brush? accent = null)
+    public void Toast(string text, Brush fg, Brush bg, Brush border, Action? undo = null, Brush? accent = null, string actionLabel = "Undo")
     {
         UIElement content = Ui.Text(text, 13, fg, 500);
         var t = new Border
@@ -70,12 +70,12 @@ internal sealed class OverlayHost : Grid
         };
         if (undo is not null)
         {
-            // a toast with Undo (Apple's say(_:undo:)): the text and a button; it stays a little longer
+            // a toast with Undo (Apple's say(_:undo:)), or another action such as the missed-mention notice's Open: the text and a button; it stays a little longer
             var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 14 };
             row.Children.Add(content);
-            var b = new Button { Style = Ui.Style("GhostButtonStyle"), Height = 24, Padding = new Thickness(8, 0, 8, 0), CornerRadius = new CornerRadius(6), Content = Ui.Text("Undo", 13, accent ?? fg, 650) };
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(b, "toast-undo");
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, "Undo");
+            var b = new Button { Style = Ui.Style("GhostButtonStyle"), Height = 24, Padding = new Thickness(8, 0, 8, 0), CornerRadius = new CornerRadius(6), Content = Ui.Text(actionLabel, 13, accent ?? fg, 650) };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(b, actionLabel == "Undo" ? "toast-undo" : "toast-action");
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(b, actionLabel);
             b.Click += (_, _) => { _toasts.Children.Remove(t); if (_layers.Count == 0 && _toasts.Children.Count == 0) Visibility = Visibility.Collapsed; undo(); };
             row.Children.Add(b);
             t.Child = row;
