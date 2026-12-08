@@ -22,6 +22,7 @@ import { SharedWithMe } from '../sharing/SharedWithMe.tsx';
 import { useShared } from '../sharing/sharedPages.ts';
 import { childSections, notebookTarget, sectionTarget, splitNotebooks, type NotesSelection } from './navState.ts';
 import { NotebookMenu, PageRow, RenameInput, RowMenuButton, SectionNode, treeKeys, type NodeProps } from './notesRows.tsx';
+import { NotebookGlyph } from '../WorkspaceIcon.tsx';
 
 
 export function NotesPanel({ sel, folded, isAdmin, ...p }: NodeProps & { sel: NotesSelection; folded: boolean; isAdmin: boolean }) {
@@ -154,11 +155,7 @@ function NotebookPicker({ nb, isMine, isAdmin, ...p }: NodeProps & { nb: Noteboo
         : {})}
     >
       <MenuItem
-        icon={
-          <span className="nb-icon" aria-hidden="true" style={{ background: n.color }}>
-            {n.name[0]?.toUpperCase()}
-          </span>
-        }
+        icon={<NotebookGlyph color={n.color} name={n.name} />}
         checked={n.id === nb?.id}
         hint={n.visibility === 'private' ? <Lock size={12} aria-label="Private notebook" /> : undefined}
         onSelect={() => navigate(notebookTarget(p.wsId, n.id))}
@@ -186,9 +183,7 @@ function NotebookPicker({ nb, isMine, isAdmin, ...p }: NodeProps & { nb: Noteboo
           trigger={
             <>
               {nb ? (
-                <span className="nb-icon" aria-hidden="true" style={{ background: nb.color }}>
-                  {nb.name[0]?.toUpperCase()}
-                </span>
+                <NotebookGlyph color={nb.color} name={nb.name} size={22} />
               ) : (
                 <BookPlus size={16} className="muted" />
               )}

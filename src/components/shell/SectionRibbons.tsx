@@ -50,6 +50,7 @@ import { pickMarkdownFiles, setPendingImport } from '../../editor/exportPage.ts'
 import { post } from '../../api.ts';
 import { errorToast, toast, ui, useStore } from '../../store.ts';
 import { MenuItem, MenuLabel, MenuSeparator } from '../ui.tsx';
+import { WorkspaceIcon } from '../WorkspaceIcon.tsx';
 import { LabelDot } from '../Labels.tsx';
 import { useOneNoteEnabled } from '../OneNoteImport.tsx';
 import { promptDialog } from './dialogs.tsx';
@@ -206,7 +207,7 @@ function TasksRibbon({ wsId }: { wsId: string }) {
               <RibbonMenu label="Workspace" compact icon={<Building2 />} disabled={noTargets}>
                 <MenuLabel>Move to workspace</MenuLabel>
                 {editableWs.map((w) => (
-                  <MenuItem key={w.id} checked={targets.length > 0 && targets.every((id) => lookupTask(id)?.workspaceId === w.id)} onSelect={() => moveSelectedToWorkspace(targets, w.id)}>
+                  <MenuItem key={w.id} icon={<WorkspaceIcon ws={w} size={18} />} checked={targets.length > 0 && targets.every((id) => lookupTask(id)?.workspaceId === w.id)} onSelect={() => moveSelectedToWorkspace(targets, w.id)}>
                     {w.name}
                   </MenuItem>
                 ))}

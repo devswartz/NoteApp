@@ -4,6 +4,7 @@ import { useMemo, useState } from 'react';
 import { Check, Search } from 'lucide-react';
 import { useStore } from '../../store.ts';
 import { Dialog, Input } from '../ui.tsx';
+import { NotebookGlyph } from '../WorkspaceIcon.tsx';
 import { byPos, movePage, moveSection } from './treeDnd.ts';
 import { canNestUnder, sectionPathLabel, sectionsInOrder } from '../../../shared/sections.ts';
 
@@ -66,9 +67,7 @@ export function MoveDialog({ item, onClose }: { item: { kind: 'page' | 'section'
                   `nb-${nb.id}`,
                   nb.id === current,
                   () => choose(nb.id, null),
-                  <span className="nb-icon" style={{ background: nb.color }}>
-                    {nb.name[0]?.toUpperCase()}
-                  </span>,
+                  <NotebookGlyph color={nb.color} name={nb.name} />,
                   'Top level',
                 )}
               {secs.map(({ section: s, level }) =>

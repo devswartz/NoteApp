@@ -63,10 +63,13 @@
   font-weight: 500;
   white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
-  display: inline-block;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   line-height: 18px;
 }
+.chip.ws-label .ws-label-name { overflow: hidden; text-overflow: ellipsis; }
+.chip.ws-label .ws-icon { box-shadow: none; background: transparent; }
 
 /* New task: where it goes and who sees it. */
 .qa-chips .chip.qa-ws,
@@ -100,4 +103,9 @@
 /* Search results: the workspace a page is in, when several are searched. */
 .palette-ws {
   font-weight: 500;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  vertical-align: bottom;
 }
+.palette-ws .ws-icon { box-shadow: none; }

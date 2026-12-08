@@ -1,19 +1,7 @@
 /* Settings → Workspaces (pages/settings/Workspaces.tsx). Uses the settings page's cards, rows and tabs. */
 
-.wsx-logo {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 30px;
-  height: 30px;
-  flex: none;
-  border-radius: 8px;
-  background: linear-gradient(135deg, #6366f1, #8b5cf6);
-  color: #fff;
-  font-size: 15px;
-  font-weight: 700;
-}
-.wsx-logo.is-lg { width: 44px; height: 44px; font-size: 21px; border-radius: 11px; }
+/* .wsx-logo: the workspace's icon tile (components/WorkspaceIcon.tsx). */
+.wsx-icon-setting .ws-icon-picker { margin-top: 10px; }
 
 .wsx-badge {
   display: inline-flex;
@@ -82,7 +70,7 @@
 
 /* Notebooks tab (owners/admins) */
 .wsx-nb-row { align-items: flex-start; }
-.wsx-nb-dot { width: 12px; height: 12px; border-radius: 4px; flex: none; margin-top: 5px; }
+.wsx-nb-dot { flex: none; margin-top: 2px; }
 .wsx-nb-main { min-width: 0; display: grid; gap: 2px; }
 .wsx-grants { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 4px; }
 
