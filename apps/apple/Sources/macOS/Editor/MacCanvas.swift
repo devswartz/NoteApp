@@ -815,9 +815,10 @@ final class MacCanvasView: NSView {
                 MediaHub.shared.open(m)
                 return true
             }
-            // A link in a box that is not being edited opens (http, https, mailto), as the web's read-only text does.
-            if let url = box.linkHref(at: local).flatMap(LinkURL.openable) {
-                NSWorkspace.shared.open(url)
+            // A link in a box that is not being edited opens (an address in the browser, a page pill here), as the web's
+            // read-only text does; in the box being edited a plain click edits and Cmd-click opens (MacBoxView.mouseDown).
+            if let target = box.linkTarget(at: local) {
+                PageLinkActions.follow(target)
                 return true
             }
             // Text with a comment: its thread opens in the comments panel (the editing carries on).

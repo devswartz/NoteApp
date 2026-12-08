@@ -565,6 +565,9 @@ final class BoxTextView: UIView, UITextInput {
     /// whose tap handles chips (PageCanvasView.tapped); everything else is the text's as before.
     override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
         if event?.type == .touches, isUserInteractionEnabled, !isHidden, taskChip(at: point) != nil { return nil }
+        // A link (address or page pill) is the page's too: a tap shows its Open / Copy link / Edit link bubble and a long press
+        // the same as a menu, instead of placing the caret in it. A tap beside the glyphs still reaches the text.
+        if event?.type == .touches, isUserInteractionEnabled, !isHidden, linkTarget(at: point) != nil { return nil }
         return super.hitTest(point, with: event)
     }
 
@@ -1332,14 +1335,13 @@ final class BoxTextView: UIView, UITextInput {
         return [sel.lo - 1, sel.lo].contains { $0 >= 0 && $0 < n && rendering.string.attribute(.nvHref, at: $0, effectiveRange: nil) != nil }
     }
 
-    /// The address of the link under `point` (this view's coordinates), if any.
-    func linkHref(at point: CGPoint) -> String? {
+    /// The link (address or page-link pill) under `point` (this view's coordinates) and the rect of the glyph hit.
+    func linkTarget(at point: CGPoint) -> (target: LinkTarget, rect: CGRect)? {
         guard rendering.length > 0, let p = closestPosition(to: point) as? BoxTextPosition else { return nil }
-        let str = rendering.string
-        // The glyph must really be under the finger: closestPosition snaps to the nearest edge.
-        for i in [p.offset, p.offset - 1] where i >= 0 && i < rendering.length {
-            guard let href = str.attribute(.nvHref, at: i, effectiveRange: nil) as? String else { continue }
-            if segments(i, i + 1, type: .standard).contains(where: { $0.insetBy(dx: -2, dy: -2).contains(point) }) { return href }
+        // The glyph must really be under the finger: closestPosition snaps to the nearest edge (a tap beside it places the caret).
+        for i in [p.offset, p.offset - 1] {
+            guard let target = LinkTarget.at(i, in: rendering.string) else { continue }
+            if let r = segments(i, i + 1, type: .standard).first(where: { $0.insetBy(dx: -2, dy: -2).contains(point) }) { return (target, r) }
         }
         return nil
     }
@@ -1395,6 +1397,8 @@ final class BoxTextView: UIView, UITextInput {
         let len = text.length
         if p.y < 0 { return BoxTextPosition(0) }
         if p.y > layoutManager.usageBoundsForTextContainer.maxY { return BoxTextPosition(len) }
+        // Right of a line's last glyph: the end of that line (TextKit only hit-tests the glyphs).
+        if let end = LineHit.endOffset(at: p, layout: layoutManager, storage: contentStorage, text: text) { return BoxTextPosition(end) }
         let selections = layoutManager.textSelectionNavigation.textSelections(
             interactingAt: p, inContainerAt: layoutManager.documentRange.location,
             anchors: [], modifiers: [], selecting: false, bounds: .zero)

@@ -468,6 +468,8 @@ final class MacBoxView: NSTextView, EditorTarget {
         let p = CGPoint(x: point.x - textContainerInset.width, y: point.y - textContainerInset.height)
         if p.y < 0 { return 0 }
         if p.y > lm.usageBoundsForTextContainer.maxY { return len }
+        // Right of a line's last glyph: the end of that line (TextKit only hit-tests the glyphs).
+        if let end = LineHit.endOffset(at: p, layout: lm, storage: cs, text: text) { return end }
         let selections = lm.textSelectionNavigation.textSelections(
             interactingAt: p, inContainerAt: lm.documentRange.location,
             anchors: [], modifiers: [], selecting: false, bounds: .zero)
@@ -536,7 +538,12 @@ final class MacBoxView: NSTextView, EditorTarget {
         // A plain press drops the picked lines (Picks.swift).
         if flags.isEmpty { PagePicks.clearAll(self) }
         if let onMouseDown, onMouseDown(self, event) { return }
-        if picking, mediaItem(at: convert(event.locationInWindow, from: nil)) == nil, linkHref(at: convert(event.locationInWindow, from: nil)) == nil {
+        // Cmd-click on a link opens it while editing (as on the web); a plain click puts the caret in it to edit.
+        if flags == [.command], editor != nil, let target = linkTarget(at: convert(event.locationInWindow, from: nil)) {
+            PageLinkActions.follow(target)
+            return
+        }
+        if picking, mediaItem(at: convert(event.locationInWindow, from: nil)) == nil, linkTarget(at: convert(event.locationInWindow, from: nil)) == nil {
             pickPress(event)
             return
         }
@@ -562,15 +569,13 @@ final class MacBoxView: NSTextView, EditorTarget {
         if isEditable { super.resetCursorRects() } else { addCursorRect(boxRect, cursor: .iBeam) }
     }
 
-    /// The address of the link under `point` (this view's coordinates), if any.
-    func linkHref(at point: CGPoint) -> String? {
+    /// The link (address or page-link pill) under `point` (this view's coordinates), if any.
+    func linkTarget(at point: CGPoint) -> LinkTarget? {
         guard rendering.length > 0 else { return nil }
         let o = closestOffset(to: point)
-        let str = rendering.string
-        // The glyph must really be under the pointer: the nearest position snaps to an edge.
-        for i in [o, o - 1] where i >= 0 && i < rendering.length {
-            guard let href = str.attribute(.nvHref, at: i, effectiveRange: nil) as? String else { continue }
-            if segments(i, i + 1, type: .standard).contains(where: { $0.insetBy(dx: -2, dy: -2).contains(point) }) { return href }
+        for i in [o, o - 1] {
+            guard let target = LinkTarget.at(i, in: rendering.string) else { continue }
+            if segments(i, i + 1, type: .standard).contains(where: { $0.insetBy(dx: -2, dy: -2).contains(point) }) { return target }
         }
         return nil
     }

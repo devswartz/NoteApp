@@ -195,6 +195,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         }
         addGestureRecognizer(boxPan)
         addInteraction(UIContextMenuInteraction(delegate: self))
+        addInteraction(linkBubble)
         // The page's own pan never waits on the box pan; `gestureRecognizerShouldBegin` and the box pan failing
         // at touch-down keep them apart: a pan that starts on a box's bar or handle is the box's.
         isScrollEnabled = true
@@ -620,9 +621,9 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             }
             return
         }
-        // A link in a box that is not being edited opens (http, https, mailto), as the web's read-only text does.
-        if box !== editing, let url = box.linkHref(at: tap.location(in: box)).flatMap(LinkURL.openable) {
-            UIApplication.shared.open(url)
+        // A link (an address or a page pill) shows its bubble: Open, Copy link, Edit link. A tap beside it edits as usual.
+        if !picking, let hit = box.linkTarget(at: tap.location(in: box)) {
+            showLinkBubble(box, hit.target, at: tap.location(in: box), rect: hit.rect)
             return
         }
         if picking {
@@ -1056,6 +1057,39 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         return (offset, rect, y > rect.midY)
     }
 
+    // MARK: Link bubble
+
+    /// The bubble a tapped link shows (UIKit's edit menu, the system look), anchored above the link.
+    private lazy var linkBubble = UIEditMenuInteraction(delegate: self)
+    private var bubbleLink: (box: BoxTextView, target: LinkTarget, point: CGPoint)?
+
+    private func showLinkBubble(_ box: BoxTextView, _ target: LinkTarget, at point: CGPoint, rect: CGRect) {
+        if linkEditor.isShown { hideLinkEditor(refocus: false) }
+        bubbleLink = (box, target, point)
+        let r = convert(rect, from: box)
+        let config = UIEditMenuConfiguration(identifier: "link", sourcePoint: CGPoint(x: r.midX, y: r.minY))
+        config.preferredArrowDirection = .down
+        linkBubble.presentEditMenu(with: config)
+    }
+
+    /// Open, Copy link and (where the page can be edited, for an address) Edit link: the Make Link editor on the whole link.
+    fileprivate func linkActions(_ box: BoxTextView, _ target: LinkTarget, at point: CGPoint) -> [UIAction] {
+        var items = [
+            UIAction(title: "Open", image: UIImage(systemName: "arrow.up.right.square")) { _ in PageLinkActions.follow(target) },
+            UIAction(title: "Copy link", image: UIImage(systemName: "link")) { [weak self] _ in
+                UIPasteboard.general.string = PageLinkActions.copyText(target)
+                self?.notify?("Link copied")
+            },
+        ]
+        if case .url = target, host != nil, onTaskToggle != nil {
+            items.append(UIAction(title: "Edit link", image: UIImage(systemName: "pencil")) { [weak self, weak box] _ in
+                guard let self, let box else { return }
+                self.beginEditing(box, at: point) { [weak self] in self?.showLinkEditor() }
+            })
+        }
+        return items
+    }
+
     // MARK: Link editor
 
     /// Show the link editor under the selection or caret of the box being edited (the toolbar and
@@ -1467,6 +1501,8 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         if g === singleTap || g === doubleTap, menu.covers(g.location(in: self)) { return false }
         // A task chip in the edited box is the page's tap, not the text's: BoxTextView passes those touches through (its hitTest).
         if g === singleTap, let box = editing, box.taskChip(at: g.location(in: box)) != nil { return true }
+        // So is a link in it (BoxTextView's hitTest passes them through too): the link bubble.
+        if g === singleTap, !InkTool.shared.inking, let box = editing, box.linkTarget(at: g.location(in: box)) != nil { return true }
         if g === singleTap || g === doubleTap, let box = editing, box.bounds.contains(g.location(in: box)) { return false }
         // A double tap on an image opens it (the box's own recognizer); it doesn't zoom the page.
         if g === doubleTap, let hit = box(at: g.location(in: surface)), hit.mediaItem(at: g.location(in: hit))?.kind == .image { return false }
@@ -1739,8 +1775,19 @@ final class TitleFieldDelegate: NSObject, UITextViewDelegate {
 extension PageScrollView: UIContextMenuInteractionDelegate {
     /// Long-press (or right-click) on a box that is not being edited: Copy, Cut, Duplicate, Paste, Delete.
     func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
-        guard host != nil, !InkTool.shared.inking else { return nil }
+        guard !InkTool.shared.inking else { return nil }
         let p = interaction.location(in: surface)
+        // A long press on a link: the same choices as its bubble.
+        if let box = box(at: p) {
+            let local = interaction.location(in: box)
+            if let hit = box.linkTarget(at: local) {
+                return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self, weak box] _ in
+                    guard let self, let box else { return nil }
+                    return UIMenu(children: self.linkActions(box, hit.target, at: local))
+                }
+            }
+        }
+        guard host != nil else { return nil }
         if let editing, editing.frame.contains(p) { return nil }
         let views = surface.subviews.reversed().compactMap { $0 as? BoxTextView }
         guard let view = views.first(where: { $0 !== editing && $0.frame.insetBy(dx: 0, dy: -26).contains(p) }) else { return nil }
@@ -1875,5 +1922,13 @@ enum PagePrinter {
         view.show(page, host: nil)
         view.layoutIfNeeded()
         return view.pdfData(colour: false)
+    }
+}
+
+extension PageScrollView: UIEditMenuInteractionDelegate {
+    func editMenuInteraction(_ interaction: UIEditMenuInteraction, menuFor configuration: UIEditMenuConfiguration,
+                             suggestedActions: [UIMenuElement]) -> UIMenu? {
+        guard interaction === linkBubble, let link = bubbleLink else { return nil }
+        return UIMenu(children: linkActions(link.box, link.target, at: link.point))
     }
 }

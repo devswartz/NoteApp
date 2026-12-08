@@ -90,6 +90,8 @@ extension NSAttributedString.Key {
     static let nvHref = NSAttributedString.Key("nvHref")
     /// A comment mark's thread id, on the text it covers.
     static let nvThread = NSAttributedString.Key("nvThread")
+    /// A page-link pill's page id (taps open the page).
+    static let nvPageLink = NSAttributedString.Key("nvPageLink")
 }
 
 struct BoxRendering {
@@ -850,7 +852,9 @@ struct BoxTextRenderer {
                                                  underline: false), size: size))
             case "pageLink":
                 let id = node.string("pageId") ?? ""
-                out.append(inlineAttachment(pill(pageTitles[id] ?? "Page", size: size, fg: palette.text, bg: .clear, underline: true, icon: "file-text"), size: size))
+                let pillText = NSMutableAttributedString(attributedString: inlineAttachment(pill(pageTitles[id] ?? "Page", size: size, fg: palette.text, bg: .clear, underline: true, icon: "file-text"), size: size))
+                if !id.isEmpty { pillText.addAttribute(.nvPageLink, value: id, range: NSRange(location: 0, length: pillText.length)) }
+                out.append(pillText)
             default:
                 // Any other inline atom is one U+FFFC in the engine's text.
                 out.append(inlineAttachment(pill("◻︎", size: size, fg: palette.textMuted, bg: .clear, underline: false), size: size))
