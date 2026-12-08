@@ -1,8 +1,12 @@
-// The left rail: the three views (Notes, Tasks, Calendar) at the top; search,
-// notifications, the workspace switcher and the user menu at the bottom.
+// The left rail: the three views (Notes, Tasks, Calendar) at the top; the sidebar
+// toggle, search, notifications and the user menu at the bottom. Unified workspaces
+// have no workspace switching (notebooks of every workspace are in the notebook
+// dropdown, workspaces are managed in Settings → Workspaces); the old workspace
+// switcher stays only for servers without them (unified !== true).
 // Each view button reopens the last place visited in that view (navState.ts).
 import { useNavigate } from 'react-router-dom';
-import { Activity, BookOpen, CalendarDays, ChevronDown, Contrast, Download, Keyboard, ListChecks, LogOut, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, Sun, Trash2 } from 'lucide-react';
+import { Activity, BookOpen, Building2, CalendarDays, ChevronDown, Contrast, Download, Keyboard, ListChecks, LogOut, Monitor, Moon, PanelLeftClose, PanelLeftOpen, Plus, Search, Settings, Sun, Trash2 } from 'lucide-react';
+import { useUnified } from '../../store/unified.ts';
 import { post } from '../../api.ts';
 import { errorToast, loadWorkspaces, signOut, ui, useStore } from '../../store.ts';
 import { platform } from '../../platform/index.ts';
@@ -22,6 +26,7 @@ const VIEWS: { id: RailView; label: string; icon: typeof BookOpen }[] = [
 export function Rail({ wsId, view }: { wsId: string; view: RailView | null }) {
   const navigate = useNavigate();
   const open = useStore((s) => s.sidebarOpen);
+  const unified = useUnified((s) => s.unified);
   return (
     <nav className="rail" aria-label="Views" onKeyDown={railKeys}>
       <div className="rail-views">
@@ -59,7 +64,7 @@ export function Rail({ wsId, view }: { wsId: string; view: RailView | null }) {
         <div className="rail-bell">
           <NotificationBell size={19} />
         </div>
-        <WorkspaceSwitcher compact />
+        {unified !== true && <WorkspaceSwitcher compact />}
         <UserMenu wsId={wsId} />
       </div>
     </nav>
@@ -165,6 +170,7 @@ export function ThemeToggle() {
 export function UserMenu({ wsId, full }: { wsId: string; full?: boolean }) {
   const user = useStore((s) => s.user!);
   const navigate = useNavigate();
+  const unified = useUnified((s) => s.unified === true);
   return (
     <Dropdown
       buttonClass={full ? 'sb-item user-menu-btn' : 'rail-btn rail-icon'}
@@ -189,6 +195,13 @@ export function UserMenu({ wsId, full }: { wsId: string; full?: boolean }) {
         <MenuItem icon={<Settings size={15} />} onSelect={() => navigate(`/w/${wsId}/settings?scope=personal`)}>
           Settings
         </MenuItem>
+        {unified && (
+          // Where the old workspace button's options live now (Settings → Workspaces: new, rename, members, Teams,
+          // Activity, Trash, leave, delete).
+          <MenuItem icon={<Building2 size={15} />} onSelect={() => navigate(workspacesSettings(wsId))}>
+            Workspaces
+          </MenuItem>
+        )}
         <MenuItem icon={<Keyboard size={15} />} hint="?" onSelect={() => ui.setShortcuts(true)}>
           Keyboard shortcuts
         </MenuItem>
@@ -204,4 +217,9 @@ export function UserMenu({ wsId, full }: { wsId: string; full?: boolean }) {
       </div>
     </Dropdown>
   );
+}
+
+/** Settings → Workspaces (chunk B), opened on a workspace's page when given. */
+export function workspacesSettings(wsId: string, open?: string) {
+  return `/w/${wsId}/settings?scope=workspaces${open ? `&ws=${encodeURIComponent(open)}` : ''}`;
 }

@@ -2,8 +2,7 @@
 //   GET    /api/pages/:id/link → { url }  (null when there's no link)
 //   PUT    /api/pages/:id/link → { url }  (makes one if there isn't one yet)
 //   DELETE /api/pages/:id/link → { url: null }  (the link stops working at once; turning it on again gives a new one)
-// Only people who may share the page (canSharePage: notebook-level edit access, and for a private notebook its
-// creator) manage links. Locked pages can't have one. The public page itself is server/publicPage.ts (GET /s/<token>).
+// Only people who may share the page (canSharePage: Manage on its notebook, migration 029) manage links. Locked pages can't have one. The public page itself is server/publicPage.ts (GET /s/<token>).
 import crypto from 'node:crypto';
 import { Router } from 'express';
 import { db, now } from '../db.ts';
@@ -16,7 +15,7 @@ export const pageLinkRoutes = Router();
 function mustShareByLink(pageId: string, userId: string) {
   const a = mustManage(pageAccess(pageId, userId));
   if (a.locked) throw new HttpError(409, 'Locked pages can’t be shared by link');
-  if (!canSharePage(a)) throw new HttpError(403, 'Only the notebook’s creator can share pages from a private notebook');
+  if (!canSharePage(a)) throw new HttpError(403, 'Only people who can manage this notebook can share its pages');
   return a;
 }
 

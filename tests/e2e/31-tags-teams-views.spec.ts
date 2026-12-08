@@ -1,7 +1,7 @@
 // Tags, teams, "assigned by" and server-side saved views (track 1): the tester's four example views,
 // quick add with #tag and +team, and the Settings → Teams list.
 import { expect, test, type Page } from '@playwright/test';
-import { addFilter, api, createTask, createTeam, createUser, eventually, removeFilter, ribbon, signInContext, taskRow, tasksUrl } from './helpers.ts';
+import { addFilter, api, createTask, createTeam, createUser, eventually, pickTaskWorkspace, removeFilter, ribbon, signInContext, taskRow, tasksUrl } from './helpers.ts';
 
 /** Desktop: the ribbon's Views group (Save view; Saved views names the current one). */
 async function saveView(page: Page, name: string) {
@@ -39,7 +39,8 @@ test('the four example views can be built, saved on the server and reopened', as
   await createTask(request, owner, ws, { title: 'Shepherd visit', teamId: shepherds.id, assigneeId: scott.id });
   await createTask(request, owner, ws, { title: 'Scott elders task', teamId: elders.id, assigneeId: scott.id });
   await createTask(request, owner, ws, { title: 'Scott staff task', teamId: staff.id, assigneeId: scott.id });
-  await createTask(request, scott, ws, { title: 'Scott self-assigned', assigneeId: scott.id });
+  // A standalone task is its creator's and assignee's alone unless widened (unified workspaces, decision 2): this one is for everyone.
+  await createTask(request, scott, ws, { title: 'Scott self-assigned', assigneeId: scott.id, audience: 'workspace' });
   await createTask(request, owner, ws, { title: 'Owner own task', assigneeId: owner.id });
   const done = await createTask(request, owner, ws, { title: 'Elders finished', teamId: elders.id });
   await api(request, 'PATCH', `/tasks/${done.id}`, owner.token, { status: 'done' });
@@ -142,6 +143,8 @@ test('quick add understands #tag and +team; task details show team, tags and ass
   await expect(page.getByRole('heading', { name: 'All tasks', level: 1 })).toBeVisible();
 
   await page.keyboard.press('q');
+  // A standalone task goes to the last-used (else the default) workspace: pick this one (unified workspaces).
+  await pickTaskWorkspace(page, 'Tags');
   await page.getByPlaceholder(/e\.g\./).fill('Call the printer #Waiting +staff @sam');
   await page.getByRole('dialog', { name: 'Quick add task' }).getByRole('button', { name: 'Add task' }).click();
   await eventually(
@@ -157,7 +160,7 @@ test('quick add understands #tag and +team; task details show team, tags and ass
 
   // Settings → Teams lists the team for everyone; members can't manage it.
   await page.goto(`/w/${ws}/settings?s=teams`);
-  await expect(page.getByRole('heading', { name: 'Teams', level: 1 })).toBeVisible();
+  await expect(page.getByRole('tab', { name: 'Teams', selected: true })).toBeVisible(); // (B) the old link opens Settings → Workspaces → Teams
   await expect(page.locator('.team-row[data-team="Staff"]')).toContainText('1 member');
   await page.goto(`/w/${ws}/settings?s=tags`);
   await expect(page.locator('[data-tag="Waiting"]')).toContainText('1 open task');

@@ -7,10 +7,11 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Copy, ExternalLink, Globe, Lock, Search, X } from 'lucide-react';
 import { create } from 'zustand';
-import { api, del, get, patch, post } from '../../api.ts';
-import { errorToast, toast, useStore } from '../../store.ts';
+import { api, del, get, patch, post, unifiedApi } from '../../api.ts';
+import { errorToast, toast, useStore, useUnified } from '../../store.ts';
+import { ROLE_LABEL } from './GrantsEditor.tsx';
 import { Avatar, Modal } from '../ui.tsx';
-import type { PageShares } from '../../../shared/types.ts';
+import type { NotebookGrant, PageShares } from '../../../shared/types.ts';
 import './sharing.css';
 
 const usePageShare = create<{ pageId: string | null; title: string }>(() => ({ pageId: null, title: '' }));
@@ -218,6 +219,8 @@ function PageShareDialog({ pageId, title }: { pageId: string; title: string }) {
         ))}
       </div>
 
+      <NotebookAccessNote pageId={pageId} />
+
       <PublicLinkSection pageId={pageId} />
 
       <div className="row gap-8" style={{ justifyContent: 'flex-end', marginTop: 16 }}>
@@ -226,6 +229,40 @@ function PageShareDialog({ pageId, title }: { pageId: string; title: string }) {
         </button>
       </div>
     </Modal>
+  );
+}
+
+/**
+ * Unified workspaces: who else can open this page because they can open its notebook (the notebook's grants).
+ * Only people who manage the notebook can read its grants; for anyone else (or older servers) nothing is shown.
+ */
+function NotebookAccessNote({ pageId }: { pageId: string }) {
+  const unified = useUnified((s) => s.unified) === true;
+  const me = useStore((s) => s.user?.id);
+  const notebookId = useStore((s) => {
+    const sectionId = s.tree.pages.find((p) => p.id === pageId)?.sectionId;
+    return s.tree.sections.find((x) => x.id === sectionId)?.notebookId ?? null;
+  });
+  const [grants, setGrants] = useState<NotebookGrant[] | null>(null);
+  useEffect(() => {
+    if (!unified || !notebookId) return;
+    let alive = true;
+    unifiedApi
+      .grants(notebookId)
+      .then((r) => alive && setGrants(r.grants))
+      .catch(() => {}); // not a manager of the notebook: say nothing
+    return () => {
+      alive = false;
+    };
+  }, [unified, notebookId]);
+  const others = grants?.filter((g) => !(g.principalKind === 'user' && g.principalId === me)) ?? [];
+  if (!others.length) return null;
+  const label = (g: NotebookGrant) =>
+    `${g.principalKind === 'workspace' ? `Everyone in ${g.name ?? 'the workspace'}` : g.principalKind === 'team' ? `${g.name ?? 'a Team'} (Team)` : (g.name ?? 'a former member')} · ${ROLE_LABEL[g.role]}`;
+  return (
+    <p className="muted small page-share-notebook" data-testid="page-share-notebook">
+      Also has access through the notebook: {others.map(label).join(', ')}
+    </p>
   );
 }
 

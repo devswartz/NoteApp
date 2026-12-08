@@ -1,7 +1,7 @@
 // Email verification × invites (`verify-email` project): an invited person who signs up must confirm their email
 // first; only then are their pending invites applied (server/verification.ts → consumeVerificationToken).
 import { expect, test, type APIRequestContext } from '@playwright/test';
-import { PASSWORD, api, uniqueEmail } from './helpers.ts';
+import { PASSWORD, api, expectWorkspaceInPicker, uniqueEmail } from './helpers.ts';
 
 // In ADMIN_EMAILS on the verify-email server, so it starts verified (see playwright.config.ts).
 const ADMIN = 'feedback-admin@e2e.test';
@@ -57,7 +57,6 @@ test('invited, signs up unverified → no access yet → confirms → invite app
   expect(after.members.find((m) => m.email === email)?.role).toBe('member');
   expect(after.invites.map((i) => i.email)).not.toContain(email);
 
-  await page.locator('.ws-switch').click();
-  await page.locator('.menu').getByRole('menuitem', { name: /Verified Team/ }).click();
-  await expect(page.locator('.ws-switch')).toContainText('Verified Team');
+  // The workspace joined is a group in the notebook dropdown.
+  await expectWorkspaceInPicker(page, 'Verified Team');
 });

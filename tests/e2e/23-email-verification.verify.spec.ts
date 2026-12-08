@@ -37,7 +37,7 @@ test('sign up → check your email → resend (cooldown, old link dead) → conf
   const email = uniqueEmail('verify');
   await register(page, 'Vera Verify', email);
   await expect(page.getByText(email)).toBeVisible();
-  await expect(page.locator('.sidebar, .ws-switch')).toHaveCount(0); // none of the app is reachable
+  await expect(page.locator('.sidebar, .rail')).toHaveCount(0); // none of the app is reachable
 
   const [first] = await waitForLinks(request, email, 1);
   await page.getByRole('button', { name: 'Resend email' }).click();
@@ -58,7 +58,7 @@ test('sign up → check your email → resend (cooldown, old link dead) → conf
   await page.goto(second);
   await expect(page.getByRole('heading', { name: 'Email confirmed' })).toBeVisible();
   await expect(page).toHaveURL(/\/w\//, { timeout: 15_000 });
-  await expect(page.locator('.ws-switch')).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Views' })).toBeVisible(); // the app shell's rail
 
   // Links are single use.
   const again = await browser.newContext();
@@ -82,7 +82,7 @@ test('"I\'ve verified, continue" re-checks: refused until the email is confirmed
 
   await page.getByRole('button', { name: "I've verified, continue" }).click();
   await expect(page).toHaveURL(/\/w\//);
-  await expect(page.locator('.ws-switch')).toBeVisible();
+  await expect(page.getByRole('navigation', { name: 'Views' })).toBeVisible(); // the app shell's rail
 });
 
 test('the link works when signed out, then sign in; unverified sign-in shows the check-your-email screen; sign out works', async ({ page, browser, request }) => {

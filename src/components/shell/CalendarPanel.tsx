@@ -4,7 +4,7 @@
 import { useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { ChevronLeft, ChevronRight } from 'lucide-react';
-import { useStore } from '../../store.ts';
+import { useStore, useTasks } from '../../store.ts';
 import { calendarDate, calendarWho, monthGrid } from '../../pages/tasks/CalendarView.tsx';
 import { parseISODate, toISODate, today } from '../../../shared/dates.ts';
 import { Group } from './NotesPanel.tsx';
@@ -12,7 +12,7 @@ import { useIsMobile } from '../ui.tsx';
 
 export function CalendarPanel({ wsId }: { wsId: string }) {
   const [params, setParams] = useSearchParams();
-  const tasks = useStore((s) => s.tasks);
+  const tasks = useTasks();
   const members = useStore((s) => s.members);
   const me = useStore((s) => s.user!.id);
   const selected = calendarDate(params);

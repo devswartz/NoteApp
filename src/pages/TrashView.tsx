@@ -1,4 +1,4 @@
-// Trash (/trash): what was deleted in the last 60 days. Restore puts it back; Delete forever removes it now.
+// Trash (/w/<ws>/trash): what was deleted in a workspace in the last 60 days (reached from Settings → Workspaces → <ws>). Restore puts it back; Delete forever removes it now.
 import { useCallback, useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { BookOpen, CheckSquare, FileText, Folder, Trash2 } from 'lucide-react';
@@ -6,6 +6,8 @@ import { del, get } from '../api.ts';
 import { errorToast, toast, useStore } from '../store.ts';
 import { restoreFromTrash } from '../lib/trash.ts';
 import { confirmDialog } from '../components/shell/dialogs.tsx';
+import { WorkspaceContext } from './settings/WorkspacesNav.tsx';
+import { useUnified } from '../store/unified.ts';
 import type { TrashItem } from '../../shared/types.ts';
 
 const ICON = { page: FileText, section: Folder, notebook: BookOpen, task: CheckSquare } as const;
@@ -31,14 +33,16 @@ function describe(i: TrashItem): string {
 
 export function TrashView() {
   const { wsId } = useParams() as { wsId: string };
-  const role = useStore((s) => s.workspaces.find((w) => w.id === wsId)?.role);
+  const ws = useStore((s) => s.workspaces.find((w) => w.id === wsId));
+  const role = ws?.role;
   const tree = useStore((s) => s.tree); // changes when something is restored or deleted
   const tasks = useStore((s) => s.tasks); // changes when a task is deleted or restored
+  const allTasks = useUnified((s) => s.tasks); // the same across workspaces (unified workspaces)
   const [items, setItems] = useState<TrashItem[] | null>(null);
   const load = useCallback(() => get<TrashItem[]>(`/workspaces/${wsId}/trash`).then(setItems).catch((e) => { errorToast(e); setItems([]); }), [wsId]);
   useEffect(() => {
     void load();
-  }, [load, tree, tasks]);
+  }, [load, tree, tasks, allTasks]);
 
   const forever = async (i: TrashItem) => {
     const ok = await confirmDialog({
@@ -75,6 +79,7 @@ export function TrashView() {
             </button>
           )}
         </header>
+        {ws && <WorkspaceContext ws={ws} />}
         <p className="muted">Deleted pages, sections, notebooks and tasks stay here for 60 days, then they are removed for good. A page’s tasks are in the Trash with it.</p>
         {items?.length === 0 && <p className="muted">Nothing in the Trash.</p>}
         <div className="trash-list">

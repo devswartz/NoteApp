@@ -30,17 +30,22 @@ export function ftsQuery(q: string): string {
 }
 
 export function search(workspaceId: string, userId: string, q: string, limit = 20): SearchResult {
+  return searchIn([workspaceId], userId, q, limit);
+}
+
+/** search() over several workspaces (callers pass only workspaces the user is a member of). Best match first overall. */
+export function searchIn(workspaceIds: string[], userId: string, q: string, limit = 20): SearchResult {
   const fts = ftsQuery(q);
-  if (!fts) return { pages: [], tasks: [] };
-  const p = { fts, workspaceId, userId, limit };
+  if (!fts || !workspaceIds.length) return { pages: [], tasks: [] };
+  const p = { fts, ws: JSON.stringify(workspaceIds), userId, limit };
   // Title matches weigh 10× text matches; recently edited pages win ties.
   const pages = db
     .prepare(
       `SELECT pg.id, pg.title, pg.icon,
          CASE WHEN length(f.text) > 0 THEN snippet(pages_fts, 2, '«', '»', '…', 14) ELSE '' END AS snippet,
-         n.name AS notebookName, s.name AS sectionName, s.id AS sectionId
+         n.name AS notebookName, s.name AS sectionName, s.id AS sectionId, n.workspace_id AS workspaceId
        FROM pages_fts f JOIN pages pg ON pg.id = f.page_id JOIN sections s ON s.id = pg.section_id JOIN notebooks n ON n.id = s.notebook_id
-       WHERE pages_fts MATCH @fts AND n.workspace_id = @workspaceId AND ${PAGE_VISIBLE}
+       WHERE pages_fts MATCH @fts AND n.workspace_id IN (SELECT value FROM json_each(@ws)) AND ${PAGE_VISIBLE}
        ORDER BY bm25(pages_fts, 0, 10, 1), pg.updated_at DESC LIMIT @limit`,
     )
     .all(p)
@@ -53,7 +58,7 @@ export function search(workspaceId: string, userId: string, q: string, limit = 2
     .prepare(
       `SELECT t.*, snippet(tasks_fts, 2, '«', '»', '…', 10) AS fts_snippet
        FROM tasks_fts f JOIN tasks t ON t.id = f.task_id
-       WHERE tasks_fts MATCH @fts AND t.workspace_id = @workspaceId AND t.occurrence_of IS NULL AND ${TASK_VISIBLE}
+       WHERE tasks_fts MATCH @fts AND t.workspace_id IN (SELECT value FROM json_each(@ws)) AND t.occurrence_of IS NULL AND ${TASK_VISIBLE}
        ORDER BY t.status = 'done', bm25(tasks_fts, 0, 10, 1), t.updated_at DESC LIMIT @limit`,
     )
     .all(p) as (Parameters<typeof rowToTask>[0] & { fts_snippet: string })[];

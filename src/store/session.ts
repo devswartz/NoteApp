@@ -6,6 +6,7 @@ import { LAST_USER_KEY } from './cache.ts';
 import { errorToast } from './toasts.ts';
 import { loadWorkspaces } from './workspace.ts';
 import { connectEvents, disconnectEvents } from './events.ts';
+import { detectUnified, resetUnified } from './unified.ts';
 import type { AuthSession, User, Workspace } from '../../shared/types.ts';
 import { platform } from '../platform/index.ts';
 
@@ -43,6 +44,7 @@ export async function bootstrap(): Promise<boolean> {
     /* no cached workspaces yet: the app shows its empty state until online */
   }
   connectEvents();
+  void detectUnified(); // account-wide calls available? (src/store/unified.ts)
   return true;
 }
 
@@ -85,8 +87,10 @@ export async function signIn(mode: 'login' | 'register', body: Record<string, st
     return;
   }
   const workspaces = await get<Workspace[]>('/workspaces');
+  resetUnified(!!last && last.id !== s.user.id);
   set({ user: s.user, workspaces });
   connectEvents();
+  void detectUnified();
 }
 
 export async function signOut() {
@@ -97,6 +101,7 @@ export async function signOut() {
     // Always wipe this device's copy of the user's data, even if a step above failed.
     await clearLocalUserData();
     platform.kv.remove('noteapp.lastWs');
+    resetUnified(true);
     set({ user: null, workspaces: [], wsId: null, tree: emptyTree, tasks: {}, members: [], treeLoaded: false, tasksLoaded: false });
   }
 }

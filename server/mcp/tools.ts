@@ -315,13 +315,35 @@ function taskOut(t: Task, userId: string): TaskOut {
 
 // ───────── Read tools ─────────
 
+/** The user's workspaces (ids), in list_workspaces order. */
+function myWorkspaceIds(userId: string): string[] {
+  return db
+    .prepare('SELECT w.id FROM workspaces w JOIN workspace_members m ON m.workspace_id = w.id WHERE m.user_id = ? ORDER BY w.created_at')
+    .pluck()
+    .all(userId) as string[];
+}
+
+/** Where a standalone task goes when no workspace is named: the user's default workspace (Settings), else their first. */
+function defaultWorkspace(userId: string): string {
+  const def = db
+    .prepare('SELECT u.default_workspace_id FROM users u JOIN workspace_members m ON m.workspace_id = u.default_workspace_id AND m.user_id = u.id WHERE u.id = ?')
+    .pluck()
+    .get(userId) as string | undefined;
+  const ws = def ?? myWorkspaceIds(userId)[0];
+  if (!ws) throw new HttpError(400, 'You are not in any workspace');
+  return ws;
+}
+
 export function listWorkspaces(ctx: McpCtx) {
-  const workspaces = db
-    .prepare(
-      `SELECT w.id, w.name, m.role FROM workspaces w JOIN workspace_members m ON m.workspace_id = w.id
-       WHERE m.user_id = ? ORDER BY w.created_at`,
-    )
-    .all(ctx.userId) as { id: string; name: string; role: string }[];
+  const def = db.prepare('SELECT default_workspace_id FROM users WHERE id = ?').pluck().get(ctx.userId) as string | null;
+  const workspaces = (
+    db
+      .prepare(
+        `SELECT w.id, w.name, m.role FROM workspaces w JOIN workspace_members m ON m.workspace_id = w.id
+         WHERE m.user_id = ? ORDER BY w.created_at`,
+      )
+      .all(ctx.userId) as { id: string; name: string; role: string }[]
+  ).map((w) => ({ ...w, default: w.id === def }));
   const shared = db
     .prepare(
       `SELECT p.id, p.title, w.name AS workspaceName FROM page_shares ps JOIN pages p ON p.id = ps.page_id
@@ -336,23 +358,30 @@ export function listWorkspaces(ctx: McpCtx) {
   return { workspaces, shared_pages: sharedPages };
 }
 
-export function listSections(ctx: McpCtx, workspaceId: string) {
-  requireRole(workspaceId, ctx.userId, 'viewer');
-  const p = { workspaceId, userId: ctx.userId };
+/** Notebooks and sections of one workspace, or (no workspace_id) of every workspace the user is in. */
+export function listSections(ctx: McpCtx, workspaceId?: string) {
+  if (workspaceId) requireRole(workspaceId, ctx.userId, 'viewer');
+  const wsIds = workspaceId ? [workspaceId] : myWorkspaceIds(ctx.userId);
+  const p = { ws: JSON.stringify(wsIds), userId: ctx.userId };
   const notebooks = db
-    .prepare(`SELECT n.id, n.name, n.visibility FROM notebooks n WHERE n.workspace_id = @workspaceId AND ${NOTEBOOK_VISIBLE} ORDER BY n.position`)
-    .all(p) as { id: string; name: string; visibility: string }[];
+    .prepare(
+      `SELECT n.id, n.name, n.visibility, n.workspace_id AS workspaceId, w.name AS workspaceName FROM notebooks n JOIN workspaces w ON w.id = n.workspace_id
+       WHERE n.workspace_id IN (SELECT value FROM json_each(@ws)) AND ${NOTEBOOK_VISIBLE} ORDER BY w.created_at, n.position`,
+    )
+    .all(p) as { id: string; name: string; visibility: string; workspaceId: string; workspaceName: string }[];
   const sections = db
     .prepare(
       `SELECT s.id, s.notebook_id AS notebookId, s.parent_id AS parentId, s.name FROM sections s JOIN notebooks n ON n.id = s.notebook_id
-       WHERE n.workspace_id = @workspaceId AND s.deleted_at IS NULL AND ${NOTEBOOK_VISIBLE} ORDER BY s.position LIMIT 2000`,
+       WHERE n.workspace_id IN (SELECT value FROM json_each(@ws)) AND s.deleted_at IS NULL AND ${NOTEBOOK_VISIBLE} ORDER BY s.position LIMIT 2000`,
     )
     .all(p) as { id: string; notebookId: string; parentId: string | null; name: string }[];
   return {
-    workspace_id: workspaceId,
+    workspace_id: workspaceId ?? null,
     notebooks: notebooks.map((n) => ({
       id: n.id,
       name: n.name,
+      workspace_id: n.workspaceId,
+      workspace_name: n.workspaceName,
       private: n.visibility === 'private',
       sections: sections
         .filter((s) => s.notebookId === n.id)
@@ -455,23 +484,27 @@ export interface TaskFilter {
 }
 
 export function listTasks(ctx: McpCtx, f: TaskFilter) {
-  let workspaceId: string;
+  // One page, one workspace, or (neither given) every workspace the user is in.
+  let workspaceId: string | null = null;
+  let wsIds: string[];
   if (f.pageId) {
     workspaceId = readablePage(f.pageId, ctx.userId).workspaceId;
     if (f.workspaceId && f.workspaceId !== workspaceId) throw new HttpError(400, 'That page is not in that workspace');
+    wsIds = [workspaceId];
   } else if (f.workspaceId) {
     requireRole(f.workspaceId, ctx.userId, 'viewer');
     workspaceId = f.workspaceId;
-  } else throw new HttpError(400, 'Give a workspace_id or a page_id');
+    wsIds = [workspaceId];
+  } else wsIds = myWorkspaceIds(ctx.userId);
   const where = [
-    't.workspace_id = @workspaceId',
+    't.workspace_id IN (SELECT value FROM json_each(@ws))',
     't.occurrence_of IS NULL',
     TASK_VISIBLE,
     ...(f.pageId ? ['t.page_id = @pageId'] : []),
     ...(f.status !== 'all' ? ['t.status = @status'] : []),
     ...(f.assignedToMe ? ['t.assignee_id = @userId'] : []),
   ].join(' AND ');
-  const p = { workspaceId, userId: ctx.userId, pageId: f.pageId ?? null, status: f.status, limit: f.limit + 1, offset: f.offset };
+  const p = { ws: JSON.stringify(wsIds), userId: ctx.userId, pageId: f.pageId ?? null, status: f.status, limit: f.limit + 1, offset: f.offset };
   const ids = (
     db
       .prepare(
@@ -628,8 +661,7 @@ export function createTaskTool(ctx: McpCtx, n: NewTask) {
   } else if (n.pageId) {
     page = editablePage(n.pageId, ctx.userId);
     workspaceId = page.workspaceId;
-  } else if (n.workspaceId) workspaceId = n.workspaceId;
-  else throw new HttpError(400, 'Give a workspace_id, a page_id or a parent_task_id');
+  } else workspaceId = n.workspaceId ?? defaultWorkspace(ctx.userId); // no workspace named: the user's default one
   if (n.workspaceId && n.workspaceId !== workspaceId) throw new HttpError(400, 'That page or parent task is not in that workspace');
   // Which box of the page the task goes into: the one asked for, else the page's main box (made if the page is blank).
   let target: { id: string; geom: Omit<BoxGeom, 'id'> | null } | null = null;

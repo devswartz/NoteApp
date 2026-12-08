@@ -4,10 +4,12 @@ import { del, post } from '../api.ts';
 import { errorToast, toast, useStore } from '../store.ts';
 import { threeWayDialog } from '../components/shell/dialogs.tsx';
 import { restoreTrashedTask } from '../store/tasks.ts';
+import { useUnified } from '../store/unified.ts';
 import type { TrashKind } from '../../shared/types.ts';
 
 /** Open top-level tasks on a page, as this tab knows them. */
-const openTasksOn = (pageId: string) => Object.values(useStore.getState().tasks).filter((t) => t.pageId === pageId && !t.parentId && t.status === 'open').length;
+const openTasksOn = (pageId: string) =>
+  Object.values({ ...useUnified.getState().tasks, ...useStore.getState().tasks }).filter((t) => t.pageId === pageId && !t.parentId && t.status === 'open').length;
 
 const plural = (n: number, one: string) => `${n} ${one}${n === 1 ? '' : 's'}`;
 

@@ -1,6 +1,6 @@
 // Priority 3: two users in two browser contexts — invite, accept, co-edit, live task assignment.
 import { expect, test, type Browser } from '@playwright/test';
-import { PASSWORD, addInlineTask, api, createPage, createTeam, createUser, focusEnd, openPage, signInContext, taskRow, tasksUrl, uniqueEmail, type TestUser } from './helpers.ts';
+import { PASSWORD, addInlineTask, api, createPage, createTeam, createUser, expectWorkspaceInPicker, focusEnd, openPage, pickTaskWorkspace, signInContext, taskRow, tasksUrl, uniqueEmail, type TestUser } from './helpers.ts';
 
 async function userPage(browser: Browser, user: TestUser) {
   const context = await browser.newContext();
@@ -30,9 +30,8 @@ test('invite by email → invitee signs up and lands in the team workspace', asy
   await b.getByLabel('Email').fill(inviteeEmail);
   await b.getByLabel('Password').fill(PASSWORD);
   await b.getByRole('button', { name: 'Create account' }).click();
-  await b.locator('.ws-switch').click();
-  await b.locator('.menu').getByRole('menuitem', { name: /Invite Team/ }).click();
-  await expect(b.locator('.ws-switch')).toContainText('Invite Team');
+  // The workspace joined is one more group in the notebook dropdown (no switching).
+  await expectWorkspaceInPicker(b, 'Invite Team');
 
   // The owner's member list turns the invite into a member, live.
   await expect(a.page.locator('.member-row', { hasText: 'Ivan Invitee' }).locator('select')).toHaveValue('member');
@@ -99,6 +98,8 @@ test('a task assigned by A appears for B live, without a reload', async ({ brows
   await expect(a.page.getByRole('heading', { name: 'Today', level: 1 })).toBeVisible();
   await a.page.keyboard.press('q');
   const qa = a.page.getByRole('dialog', { name: 'Quick add task' });
+  // A standalone task goes to the last-used (else the default) workspace: pick the team's (unified workspaces, D).
+  await pickTaskWorkspace(a.page, 'E2E Team');
   await qa.locator('.qa-input').fill('Sign the contract today @bobby');
   await qa.getByRole('button', { name: 'Add task' }).click();
   await expect(taskRow(b.page, 'Sign the contract')).toBeVisible();

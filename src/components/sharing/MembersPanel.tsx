@@ -2,12 +2,13 @@
 // and manage pending invites (copy link, resend, revoke). Owner: Collaboration & Access.
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Copy, LogOut, Mail, RotateCw, Trash2, UserMinus } from 'lucide-react';
-import { del, patch, post } from '../../api.ts';
-import { errorToast, loadWorkspaces, toast, useStore } from '../../store.ts';
-import { Avatar } from '../ui.tsx';
+import { BookOpen, Copy, LogOut, Mail, RotateCw, Trash2, UserMinus, UsersRound, X } from 'lucide-react';
+import { del, patch, post, unifiedApi } from '../../api.ts';
+import { errorToast, toast, useStore, useUnified } from '../../store.ts';
+import { Avatar, Dropdown, MenuItem, MenuLabel } from '../ui.tsx';
 import { confirmDialog, promptDialog } from '../shell/dialogs.tsx';
-import type { Role } from '../../../shared/types.ts';
+import { leaveWorkspace } from '../../pages/settings/WorkspacesNav.tsx';
+import type { GrantRole, Role } from '../../../shared/types.ts';
 import './sharing.css';
 
 export const ROLE_HELP: Record<Role, string> = {
@@ -42,6 +43,13 @@ export function MembersPanel() {
   const [role, setRole] = useState<Role>('member');
   const [busy, setBusy] = useState(false);
   const [lastLink, setLastLink] = useState<{ email: string; url: string } | null>(null);
+  // Unified workspaces: Teams to join and notebooks to give on joining (only ones the inviter manages).
+  const unified = useUnified((s) => s.unified) === true;
+  const teams = useStore((s) => s.teams);
+  const tree = useUnified((s) => s.tree);
+  const manageable = tree?.workspaces.find((w) => w.id === ws?.id)?.notebooks.filter((n) => n.myRole === 'manage') ?? [];
+  const [teamIds, setTeamIds] = useState<string[]>([]);
+  const [give, setGive] = useState<{ id: string; role: GrantRole }[]>([]);
   if (!ws) return null;
   const isAdmin = ws.role === 'owner' || ws.role === 'admin';
   const nameOf = (id?: string | null) => members.find((m) => m.id === id)?.name;
@@ -65,10 +73,15 @@ export function MembersPanel() {
             e.preventDefault();
             const to = email.trim().toLowerCase();
             setBusy(true);
-            post<InviteResult>(`/workspaces/${ws.id}/members`, { email: to, role })
+            const sent = unified
+              ? unifiedApi.invite(ws.id, { email: to, role, ...(teamIds.length ? { teamIds } : {}), ...(give.length ? { notebooks: give } : {}) })
+              : post<InviteResult>(`/workspaces/${ws.id}/members`, { email: to, role });
+            sent
               .then((r) => {
                 reportInvite(to, r);
                 setEmail('');
+                setTeamIds([]);
+                setGive([]);
               })
               .catch(errorToast)
               .finally(() => setBusy(false));
@@ -97,6 +110,76 @@ export function MembersPanel() {
           <button className="btn btn-primary" disabled={busy}>
             {busy ? 'Inviting…' : 'Invite'}
           </button>
+          {unified && (teams.length > 0 || manageable.length > 0) && (
+            <div className="row gap-8 wrap invite-extras">
+              {teams.length > 0 && (
+                <Dropdown buttonClass="btn btn-secondary btn-sm" trigger={<><UsersRound size={14} /> {teamIds.length ? `Teams (${teamIds.length})` : 'Add to Teams'}</>} title="Add to Teams">
+                  <div className="menu" role="menu">
+                    <MenuLabel>Add to Teams</MenuLabel>
+                    {teams.map((t) => {
+                      const on = teamIds.includes(t.id);
+                      return (
+                        <MenuItem key={t.id} keepOpen checked={on} onSelect={() => setTeamIds(on ? teamIds.filter((x) => x !== t.id) : [...teamIds, t.id])}>
+                          {t.name}
+                        </MenuItem>
+                      );
+                    })}
+                  </div>
+                </Dropdown>
+              )}
+              {manageable.length > 0 && (
+                <Dropdown buttonClass="btn btn-secondary btn-sm" trigger={<><BookOpen size={14} /> {give.length ? `Notebooks (${give.length})` : 'Give notebooks'}</>} title="Give notebooks">
+                  <div className="menu" role="menu">
+                    <MenuLabel>Notebooks you manage</MenuLabel>
+                    {manageable.map((n) => {
+                      const on = give.some((g) => g.id === n.id);
+                      return (
+                        <MenuItem key={n.id} keepOpen checked={on} onSelect={() => setGive(on ? give.filter((g) => g.id !== n.id) : [...give, { id: n.id, role: 'edit' }])}>
+                          {n.name}
+                        </MenuItem>
+                      );
+                    })}
+                  </div>
+                </Dropdown>
+              )}
+            </div>
+          )}
+          {unified && (teamIds.length > 0 || give.length > 0) && (
+            <div className="invite-gives">
+              {teamIds.map((id) => {
+                const t = teams.find((x) => x.id === id);
+                return (
+                  <span key={id} className="chip invite-give">
+                    <UsersRound size={12} /> {t?.name ?? 'Team'}
+                    <button type="button" className="invite-give-x" aria-label={`Don’t add to ${t?.name ?? 'team'}`} onClick={() => setTeamIds(teamIds.filter((x) => x !== id))}>
+                      <X size={12} />
+                    </button>
+                  </span>
+                );
+              })}
+              {give.map((g) => {
+                const n = manageable.find((x) => x.id === g.id);
+                return (
+                  <span key={g.id} className="chip invite-give">
+                    <BookOpen size={12} /> {n?.name ?? 'Notebook'}
+                    <select
+                      className="invite-give-role"
+                      aria-label={`Access to ${n?.name ?? 'notebook'}`}
+                      value={g.role}
+                      onChange={(e) => setGive(give.map((x) => (x.id === g.id ? { ...x, role: e.target.value as GrantRole } : x)))}
+                    >
+                      <option value="view">View</option>
+                      <option value="edit">Edit</option>
+                      <option value="manage">Manage</option>
+                    </select>
+                    <button type="button" className="invite-give-x" aria-label={`Don’t give ${n?.name ?? 'notebook'}`} onClick={() => setGive(give.filter((x) => x.id !== g.id))}>
+                      <X size={12} />
+                    </button>
+                  </span>
+                );
+              })}
+            </div>
+          )}
         </form>
       )}
       {isAdmin && <p className="muted small">{ROLE_HELP[role]}.</p>}
@@ -145,22 +228,15 @@ export function MembersPanel() {
                 title={m.id === user.id ? 'Leave workspace' : 'Remove member'}
                 aria-label={m.id === user.id ? 'Leave workspace' : `Remove ${m.name}`}
                 onClick={async () => {
-                  const leaving = m.id === user.id;
+                  if (m.id === user.id) return void leaveWorkspace(ws, user.id, navigate);
                   const ok = await confirmDialog({
-                    title: leaving ? 'Leave this workspace?' : `Remove ${m.name}?`,
-                    message: leaving ? 'You will lose access to its pages and tasks until someone adds you again.' : 'Their open tasks will become unassigned.',
-                    confirmLabel: leaving ? 'Leave' : 'Remove',
+                    title: `Remove ${m.name}?`,
+                    message: 'Their open tasks will become unassigned.',
+                    confirmLabel: 'Remove',
                     danger: true,
                   });
                   if (!ok) return;
-                  void del(`/workspaces/${ws.id}/members/${m.id}`)
-                    .then(async () => {
-                      if (m.id === user.id) {
-                        await loadWorkspaces();
-                        navigate('/');
-                      }
-                    })
-                    .catch(errorToast);
+                  void del(`/workspaces/${ws.id}/members/${m.id}`).catch(errorToast);
                 }}
               >
                 {m.id === user.id ? <LogOut size={16} /> : <UserMinus size={16} />}

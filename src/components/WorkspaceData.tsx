@@ -4,39 +4,18 @@ import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Download, Upload } from 'lucide-react';
 import { api, download } from '../api.ts';
-import { errorToast, loadWorkspaces, toast } from '../store.ts';
+import { errorToast, loadUnifiedTree, loadWorkspaces, toast } from '../store.ts';
 import { platform } from '../platform/index.ts';
 import { Button } from './ui.tsx';
 
 export function WorkspaceData({ wsId, canExport }: { wsId: string; canExport: boolean }) {
-  const [busy, setBusy] = useState<'export' | 'import' | null>(null);
-  const navigate = useNavigate();
+  const [busy, setBusy] = useState<'export' | null>(null);
 
   const doExport = async () => {
     setBusy('export');
     try {
       const { blob, filename } = await download(`/workspaces/${wsId}/export`);
       await platform.saveFile(filename ?? 'workspace.zip', blob);
-    } catch (e) {
-      errorToast(e);
-    } finally {
-      setBusy(null);
-    }
-  };
-
-  const doImport = async () => {
-    const [file] = await platform.pickFiles({ accept: '.zip,application/zip' });
-    if (!file) return;
-    setBusy('import');
-    try {
-      const r = await api<{ workspaceId: string; name: string }>('/workspaces/import', {
-        method: 'POST',
-        body: file,
-        headers: { 'Content-Type': 'application/zip' },
-      });
-      await loadWorkspaces();
-      toast(`Imported as “${r.name}”`);
-      navigate(`/w/${r.workspaceId}`);
     } catch (e) {
       errorToast(e);
     } finally {
@@ -51,10 +30,39 @@ export function WorkspaceData({ wsId, canExport }: { wsId: string; canExport: bo
           Export workspace
         </Button>
       )}
-      <Button icon={<Upload size={15} />} loading={busy === 'import'} disabled={!!busy} onClick={() => void doImport()}>
-        Import from export…
-      </Button>
+      <ImportWorkspaceButton disabled={!!busy} />
     </div>
+  );
+}
+
+/** "Import from export…": a workspace .zip becomes a new workspace, then its page in Settings → Workspaces opens. */
+export function ImportWorkspaceButton({ disabled }: { disabled?: boolean }) {
+  const [busy, setBusy] = useState(false);
+  const navigate = useNavigate();
+  const doImport = async () => {
+    const [file] = await platform.pickFiles({ accept: '.zip,application/zip' });
+    if (!file) return;
+    setBusy(true);
+    try {
+      const r = await api<{ workspaceId: string; name: string }>('/workspaces/import', {
+        method: 'POST',
+        body: file,
+        headers: { 'Content-Type': 'application/zip' },
+      });
+      await loadWorkspaces();
+      void loadUnifiedTree().catch(() => {});
+      toast(`Imported as “${r.name}”`);
+      navigate(`/w/${r.workspaceId}/settings?scope=workspaces&ws=${r.workspaceId}`);
+    } catch (e) {
+      errorToast(e);
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <Button icon={<Upload size={15} />} loading={busy} disabled={busy || disabled} onClick={() => void doImport()}>
+      Import from export…
+    </Button>
   );
 }
 

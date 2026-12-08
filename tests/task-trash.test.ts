@@ -173,3 +173,41 @@ test('restoring when the page is gone to Trash: the task comes back without a pa
   assert.equal(r.data.movedTo, 'Tasks');
   assert.equal((await tasks(u, ws)).find((x) => x.id === t.id)?.pageId, null);
 });
+
+test('unified workspaces: the Trash lists and restores only tasks the user could see (audience, notebook grants)', async () => {
+  const alice = await app.signUp('Trash Grants Alice');
+  const bob = await app.signUp('Trash Grants Bob');
+  const work = (await app.call('POST', '/workspaces', alice.token, { name: 'Trash Work' })).data.id as string;
+  await app.call('POST', `/workspaces/${work}/members`, alice.token, { email: bob.user.email, role: 'member' });
+  const shared = (await app.call('POST', `/workspaces/${work}/notebooks`, alice.token, { name: 'Shared NB', visibility: 'private' })).data as { id: string; sectionId: string };
+  await app.call('POST', `/notebooks/${shared.id}/grants`, alice.token, { principalKind: 'user', principalId: bob.user.id, role: 'edit' });
+  const secret = (await app.call('POST', `/workspaces/${work}/notebooks`, alice.token, { name: 'Secret NB', visibility: 'private' })).data as { id: string; sectionId: string };
+  const sharedPage = (await app.call('POST', `/sections/${shared.sectionId}/pages`, alice.token, { title: 'Shared page' })).data.id as string;
+  const secretPage = (await app.call('POST', `/sections/${secret.sectionId}/pages`, alice.token, { title: 'Secret page' })).data.id as string;
+
+  const everyone = await newTask(alice, work, { title: 'TG everyone', audience: 'workspace' });
+  const mine = await newTask(alice, work, { title: 'TG alice only', audience: 'private' });
+  const onShared = await newTask(alice, work, { title: 'TG on shared page', pageId: sharedPage });
+  const onSecret = await newTask(alice, work, { title: 'TG on secret page', pageId: secretPage });
+  for (const t of [everyone, mine, onShared, onSecret]) assert.ok([200, 204].includes((await app.call('DELETE', `/tasks/${t.id}`, alice.token)).status));
+
+  const aliceSees = (await trash(alice, work)).filter((i) => i.kind === 'task').map((i) => i.name);
+  for (const n of ['TG everyone', 'TG alice only', 'TG on shared page', 'TG on secret page']) assert.ok(aliceSees.includes(n), `alice sees ${n}`);
+  const bobSees = (await trash(bob, work)).filter((i) => i.kind === 'task').map((i) => i.name);
+  assert.ok(bobSees.includes('TG everyone') && bobSees.includes('TG on shared page'), 'bob sees what he could see');
+  for (const n of ['TG alice only', 'TG on secret page']) assert.ok(!bobSees.includes(n), `bob never sees ${n} in the Trash`);
+
+  // Restoring (and deleting forever) what he couldn't see is a 404, and leaves it in the Trash.
+  for (const t of [mine, onSecret]) {
+    assert.equal((await app.call('POST', `/trash/task/${t.id}/restore`, bob.token)).status, 404);
+    assert.equal((await app.call('DELETE', `/trash/task/${t.id}`, bob.token)).status, 404);
+  }
+  assert.equal((await trash(alice, work)).filter((i) => i.kind === 'task').length, 4);
+  // What he could see, he can restore; it comes back for the same people.
+  assert.equal((await app.call('POST', `/trash/task/${onShared.id}/restore`, bob.token)).status, 200);
+  assert.ok((await tasks(bob, work)).some((t) => t.id === onShared.id));
+  assert.equal((await app.call('POST', `/trash/task/${mine.id}/restore`, alice.token)).status, 200);
+  const back = (await tasks(alice, work)).find((t) => t.id === mine.id);
+  assert.equal(back?.audience, 'private');
+  assert.ok(!(await tasks(bob, work)).some((t) => t.id === mine.id), 'a private task stays private after a restore');
+});

@@ -3,8 +3,9 @@ import path from 'node:path';
 import { Router } from 'express';
 import { FILES_DIR } from '../config.ts';
 import { db, now } from '../db.ts';
-import { TASK_VISIBLE, accessChanged, atLeast, canSharePage, mustAccess, mustManage, notebookAccess, pageAccess, pagePeople, requireRole, roleIn } from '../access.ts';
+import { NOTEBOOK_VISIBLE_ANY, TASK_VISIBLE, accessChanged, atLeast, canSharePage, mustAccess, mustManage, notebookAccess, pageAccess, pagePeople, requireRole, roleIn } from '../access.ts';
 import { assertNoLockedPages, assertWorkspaceMayGrow } from '../locks.ts';
+import { adminNotebookList, applyInviteGrants, legacyShareIds, memberLeft, setLegacyShares } from '../grants.ts';
 import { refreshTasksForNotebook } from '../tree.ts';
 import { publish } from '../events.ts';
 import { rowToTask, unassignOutsiders } from '../tasks.ts';
@@ -35,15 +36,18 @@ const workspaceName = (id: string) => (db.prepare('SELECT name FROM workspaces W
 
 workspaceRoutes.get(
   '/workspaces',
-  h(
-    (req) =>
+  h((req) => {
+    // isDefault (unified workspaces): where new notebooks and standalone tasks land. Old clients ignore it.
+    const def = db.prepare('SELECT default_workspace_id FROM users WHERE id = ?').pluck().get(req.user.id) as string | null;
+    return (
       db
         .prepare(
           `SELECT w.id, w.name, m.role, w.created_at AS createdAt FROM workspaces w
            JOIN workspace_members m ON m.workspace_id = w.id WHERE m.user_id = ? ORDER BY w.created_at`,
         )
-        .all(req.user.id) as Workspace[],
-  ),
+        .all(req.user.id) as Workspace[]
+    ).map((w) => ({ ...w, isDefault: w.id === def }));
+  }),
 );
 
 workspaceRoutes.post(
@@ -119,6 +123,7 @@ workspaceRoutes.post(
     if (!EMAIL_RE.test(email)) throw new HttpError(400, 'Enter a valid email address');
     const role: Role = ROLES.includes(req.body.role) ? req.body.role : 'member';
     if (role === 'owner' && myRole !== 'owner') throw new HttpError(403, 'Only owners can add owners');
+    const grants = inviteGrants(wsId, req.user.id, req.body); // teams and notebooks to give on joining (unified workspaces)
     const base = publicUrl(req.get('origin'));
     const mail = { to: email, workspaceName: workspaceName(wsId), inviterName: userName(req.user.id), role };
     // An account that hasn't confirmed its email can't be added directly (its owner may not own the address):
@@ -126,14 +131,17 @@ workspaceRoutes.post(
     const user = db.prepare('SELECT id FROM users WHERE email = ? AND email_verified_at IS NOT NULL').get(email) as { id: string } | undefined;
     if (user) {
       if (roleIn(wsId, user.id)) throw new HttpError(409, 'That person is already a member');
-      db.prepare('INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)').run(wsId, user.id, role, now());
-      db.prepare('DELETE FROM workspace_invites WHERE workspace_id = ? AND email = ?').run(wsId, email);
+      db.transaction(() => {
+        db.prepare('INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)').run(wsId, user.id, role, now());
+        db.prepare('DELETE FROM workspace_invites WHERE workspace_id = ? AND email = ?').run(wsId, email);
+        applyInviteGrants(wsId, user.id, grants, req.user.id);
+      })();
       publish({ type: 'workspaces' }, { userIds: [user.id] });
       publish({ type: 'members', workspaceId: wsId });
       const r = await sendAddedEmail({ ...mail, link: `${base}/w/${wsId}` });
       return { status: 'added', emailed: r.sent };
     }
-    const token = upsertInvite(wsId, email, role, req.user.id);
+    const token = upsertInvite(wsId, email, role, req.user.id, grants);
     publish({ type: 'members', workspaceId: wsId });
     const inviteUrl = `${base}/invite/${token}`;
     const r = await sendInviteEmail({ ...mail, link: inviteUrl });
@@ -196,13 +204,18 @@ workspaceRoutes.post(
     if (req.user.email.toLowerCase() !== inv.email.toLowerCase())
       throw new HttpError(403, `This invite was sent to ${inv.email}. Sign in with that email address to accept it.`);
     db.transaction(() => {
-      if (!roleIn(inv.workspaceId, req.user.id))
+      if (!roleIn(inv.workspaceId, req.user.id)) {
         db.prepare('INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)').run(
           inv.workspaceId,
           req.user.id,
           inv.role,
           now(),
         );
+        const row = db.prepare('SELECT grants, invited_by FROM workspace_invites WHERE workspace_id = ? AND email = ?').get(inv.workspaceId, inv.email) as
+          | { grants: string | null; invited_by: string }
+          | undefined;
+        applyInviteGrants(inv.workspaceId, req.user.id, row?.grants ?? null, row?.invited_by ?? null); // teams and notebooks the invite named
+      }
       db.prepare('DELETE FROM workspace_invites WHERE workspace_id = ? AND email = ?').run(inv.workspaceId, inv.email);
     })();
     publish({ type: 'workspaces' }, { userIds: [req.user.id] });
@@ -210,6 +223,31 @@ workspaceRoutes.post(
     return { workspaceId: inv.workspaceId };
   }),
 );
+
+/**
+ * Unified workspaces: an invite (or a direct add) may name teams to join and notebooks to give, e.g. "join Work, in
+ * team Machine shop, with notebook Jobs". Body: `teamIds?: string[]`, `notebooks?: [{ id, role }]`. Teams must be the
+ * workspace's; each notebook must be one the inviter manages and that holds no locked page. Returns the JSON stored in
+ * workspace_invites.grants, or null when the body names nothing.
+ */
+function inviteGrants(wsId: string, userId: string, body: Record<string, unknown>): string | null {
+  const teamIds = body.teamIds ?? [];
+  const notebooks = body.notebooks ?? [];
+  if (!Array.isArray(teamIds) || teamIds.length > 100 || teamIds.some((t) => typeof t !== 'string')) throw new HttpError(400, 'teamIds must be a list of team ids');
+  if (!Array.isArray(notebooks) || notebooks.length > 200) throw new HttpError(400, 'notebooks must be a list of { id, role }');
+  for (const t of teamIds as string[])
+    if (!db.prepare('SELECT 1 FROM teams WHERE id = ? AND workspace_id = ?').get(t, wsId)) throw new HttpError(400, 'That team is not in this workspace');
+  const nbs = (notebooks as unknown[]).map((raw) => {
+    const n = raw as { id?: unknown; role?: unknown } | null;
+    if (!n || typeof n.id !== 'string' || !['view', 'edit', 'manage'].includes(n.role as string)) throw new HttpError(400, 'notebooks must be a list of { id, role }');
+    const a = notebookAccess(n.id, userId);
+    if (!a || a.workspaceId !== wsId) throw new HttpError(400, 'That notebook is not in this workspace');
+    if (!a.manage) throw new HttpError(403, 'You can only give notebooks you manage');
+    assertNoLockedPages(n.id);
+    return { id: n.id, role: n.role as 'view' | 'edit' | 'manage' };
+  });
+  return teamIds.length || nbs.length ? JSON.stringify({ teamIds, notebooks: nbs }) : null;
+}
 
 function ownerCount(wsId: string) {
   return (db.prepare("SELECT COUNT(*) AS n FROM workspace_members WHERE workspace_id = ? AND role = 'owner'").get(wsId) as { n: number }).n;
@@ -251,6 +289,7 @@ workspaceRoutes.delete(
       db.prepare("UPDATE tasks SET assignee_id = NULL, assigned_by = NULL WHERE workspace_id = ? AND assignee_id = ? AND status = 'open'").run(wsId, target);
       db.prepare('DELETE FROM team_members WHERE user_id = ? AND team_id IN (SELECT id FROM teams WHERE workspace_id = ?)').run(target, wsId);
       db.prepare('DELETE FROM notebook_shares WHERE user_id = ? AND notebook_id IN (SELECT id FROM notebooks WHERE workspace_id = ?)').run(target, wsId);
+      memberLeft(wsId, target); // their grants there go; notebooks nobody left can manage go to owners and admins
       db.prepare(
         `DELETE FROM page_shares WHERE user_id = ? AND page_id IN
            (SELECT p.id FROM pages p JOIN sections s ON s.id = p.section_id JOIN notebooks n ON n.id = s.notebook_id WHERE n.workspace_id = ?)`,
@@ -277,11 +316,9 @@ workspaceRoutes.delete(
 
 // ───────────── Sharing a private notebook with specific people ─────────────
 
-function notebookShares(notebookId: string): string[] {
-  return (db.prepare('SELECT user_id FROM notebook_shares WHERE notebook_id = ? ORDER BY created_at').all(notebookId) as { user_id: string }[]).map(
-    (r) => r.user_id,
-  );
-}
+// Old clients' view of notebook grants (migration 029; server/grants.ts): `userIds` are the personal grants on a
+// private notebook (everyone but the creator), and the old notebook_shares list on a shared one.
+const notebookShares = legacyShareIds;
 
 workspaceRoutes.get(
   '/notebooks/:id/shares',
@@ -296,26 +333,20 @@ workspaceRoutes.get(
   }),
 );
 
-// Replace the list of people a private notebook is shared with. Creator only.
+// Replace the list of people a private notebook is shared with: Manage holders (before migration 029: the creator).
+// Newcomers get an Edit grant; people taken off lose their personal grant.
 workspaceRoutes.put(
   '/notebooks/:id/shares',
   h((req) => {
     const id = param(req, 'id');
     const a = mustAccess(notebookAccess(id, req.user.id));
-    if (!a.isNotebookOwner) throw new HttpError(403, 'Only the notebook’s creator can change who it’s shared with');
+    if (!a.manage) throw new HttpError(403, 'Only the notebook’s creator can change who it’s shared with');
     const raw: unknown = req.body.userIds;
     if (!Array.isArray(raw) || raw.some((u) => typeof u !== 'string') || raw.length > 500) throw new HttpError(400, 'userIds must be a list of user ids');
     const wanted = new Set((raw as string[]).filter((u) => u !== req.user.id));
     if (wanted.size) assertNoLockedPages(id); // a notebook holding a locked page is shared with nobody
     for (const u of wanted) if (!roleIn(a.workspaceId, u)) throw new HttpError(400, 'You can only share with members of this workspace');
-    const before = new Set(notebookShares(id));
-    const removed = [...before].filter((u) => !wanted.has(u));
-    const added = [...wanted].filter((u) => !before.has(u));
-    db.transaction(() => {
-      for (const u of removed) db.prepare('DELETE FROM notebook_shares WHERE notebook_id = ? AND user_id = ?').run(id, u);
-      for (const u of added)
-        db.prepare('INSERT INTO notebook_shares (notebook_id, user_id, created_by, created_at) VALUES (?, ?, ?, ?)').run(id, u, req.user.id, now());
-    })();
+    const { added, removed } = setLegacyShares(id, wanted, req.user.id, req.user.id);
     if (removed.length || added.length) {
       if (removed.length) accessChanged(); // unshared people are disconnected from its pages
       publish({ type: 'tree', workspaceId: a.workspaceId });
@@ -325,11 +356,20 @@ workspaceRoutes.put(
   }),
 );
 
+// ───────────── Admins: every notebook's name, creator and grants (decision 3: never content) ─────────────
+
+workspaceRoutes.get(
+  '/workspaces/:id/notebooks/all',
+  h((req) => {
+    const wsId = param(req, 'id');
+    requireRole(wsId, req.user.id, 'admin');
+    return { notebooks: adminNotebookList(wsId, req.user.id, NOTEBOOK_VISIBLE_ANY) };
+  }),
+);
+
 // ───────────── Sharing a single page (#98, migration 013) ─────────────
 // A page share reaches one page only (see pageAccess in server/access.ts).
-// Who may share: anyone who can manage the page (edit access to its notebook);
-// in a private notebook, only the notebook's creator — the same rule as
-// sharing the notebook itself. Members share with members only; sharing with
+// Who may share: Manage holders on its notebook (canSharePage, migration 029). Members share with members only; sharing with
 // anyone outside the workspace (an account that isn't a member, or an email
 // invite) is for workspace owners and admins. A share stores what was asked
 // for (can_edit), for members and outsiders alike: an outsider with an edit
@@ -341,7 +381,7 @@ const MAX_PAGE_SHARES = 200;
 /** The page's access for a would-be sharer, or a 403/404. */
 function mustShare(pageId: string, userId: string) {
   const a = mustManage(pageAccess(pageId, userId));
-  if (!canSharePage(a)) throw new HttpError(403, 'Only the notebook’s creator can share pages from a private notebook');
+  if (!canSharePage(a)) throw new HttpError(403, 'Only people who can manage this notebook can share its pages');
   return a;
 }
 

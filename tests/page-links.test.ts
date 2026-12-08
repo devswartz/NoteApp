@@ -113,6 +113,10 @@ test('a link stops working when its creator loses access to the page', async () 
   const member = await app.signUp('Max');
   await app.call('POST', `/workspaces/${owner.wsId}/members`, owner.token, { email: member.user.email, role: 'member' });
   const { pageId } = await pageWithContent(owner);
+  // Share links need Manage on the notebook (migration 029): give the member that.
+  const { putGrant } = await import('../server/grants.ts');
+  const { db } = await import('../server/db.ts');
+  putGrant(db.prepare('SELECT s.notebook_id FROM pages p JOIN sections s ON s.id = p.section_id WHERE p.id = ?').pluck().get(pageId) as string, 'user', member.user.id, 'manage', null);
   const url = (await app.call('PUT', `/pages/${pageId}/link`, member.token)).data.url as string;
   assert.equal((await view(url)).status, 200);
   const removed = await app.call('DELETE', `/workspaces/${owner.wsId}/members/${member.user.id}`, owner.token);

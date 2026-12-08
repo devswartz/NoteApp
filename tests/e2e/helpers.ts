@@ -232,9 +232,23 @@ export async function railTo(page: Page, view: 'Notes' | 'Tasks' | 'Calendar') {
   await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: view, exact: true }).click();
 }
 
-/** Opens the Notes panel's notebook picker (my notebooks, then "Shared with me") and returns its menu. */
+/**
+ * Opens the Notes panel's notebook picker and returns its menu: every notebook grouped by workspace
+ * (`.nb-ws-group[data-ws-id]`, see workspaceGroup), then pages shared one by one. Goes to the Notes view first when
+ * the picker isn't on screen (desktop: the rail; phones: the Notes tab, then the drawer).
+ */
 export async function openNotebookPicker(page: Page) {
-  await page.locator('.nb-picker-btn').click();
+  const btn = page.locator('.nb-picker-btn');
+  await expect(page.locator('.rail, .tabbar').first()).toBeVisible(); // the app shell is up (desktop rail or phone tab bar)
+  if (await page.locator('.rail').isVisible()) {
+    if (!(await btn.isVisible())) await railTo(page, 'Notes');
+  } else if (!(await page.locator('.drawer-backdrop').isVisible())) {
+    // Phone: the picker is in the drawer, which shows the Notes panel once Notes is the current view.
+    if (!(await page.locator('.sb-panel[data-panel="notes"]').count())) await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Notes' }).click();
+    await page.getByRole('button', { name: 'Open menu' }).click();
+    await expect(page.locator('.drawer-backdrop')).toBeVisible();
+  }
+  await btn.click();
   const menu = page.locator('.nb-menu');
   await expect(menu).toBeVisible();
   return menu;
@@ -246,3 +260,79 @@ export function isoDay(offsetDays = 0) {
   d.setUTCDate(d.getUTCDate() + offsetDays);
   return d.toISOString().slice(0, 10);
 }
+
+// ── A (unified workspaces: notebook navigation) ──
+
+/** The notebook dropdown's group for a workspace (its header button is named after the workspace). */
+export function workspaceGroup(page: Page, workspaceName: string) {
+  return page.locator('.nb-menu .nb-ws-group').filter({ has: page.getByRole('button', { name: workspaceName, exact: true }) });
+}
+
+/**
+ * Opens the notebook dropdown until it lists the workspace (live updates may take a moment) and returns its group.
+ * The dropdown stays open.
+ */
+export async function expectWorkspaceInPicker(page: Page, workspaceName: string) {
+  await expect(async () => {
+    if (await page.locator('.nb-menu').isVisible()) await page.keyboard.press('Escape'); // reopen: the app may have navigated meanwhile
+    await openNotebookPicker(page);
+    await expect(workspaceGroup(page, workspaceName)).toBeVisible({ timeout: 2_000 });
+  }).toPass({ timeout: 15_000 });
+  return workspaceGroup(page, workspaceName);
+}
+
+// ── C: notebook sharing (unified workspaces) ──
+
+export type GrantRole = 'view' | 'edit' | 'manage';
+export interface Grant {
+  principalKind: 'user' | 'team' | 'workspace';
+  principalId: string;
+  role: GrantRole;
+  name?: string | null;
+}
+
+/** GET /notebooks/:id/grants (Manage only). */
+export const getGrants = (request: APIRequestContext, user: TestUser, notebookId: string) =>
+  api<{ grants: Grant[]; workspaceId: string; createdBy: string }>(request, 'GET', `/notebooks/${notebookId}/grants`, user.token);
+
+/** PUT /notebooks/:id/grants: replace every grant (keep a Manage holder). */
+export const putGrants = (request: APIRequestContext, user: TestUser, notebookId: string, grants: Grant[]) =>
+  api(request, 'PUT', `/notebooks/${notebookId}/grants`, user.token, { grants: grants.map(({ principalKind, principalId, role }) => ({ principalKind, principalId, role })) });
+
+/** A Team in a workspace with the given members (Teams API). */
+export const createWsTeam = (request: APIRequestContext, user: TestUser, wsId: string, name: string, memberIds: string[]) =>
+  api<{ id: string }>(request, 'POST', `/workspaces/${wsId}/teams`, user.token, { name, memberIds });
+
+/** Notebook ids `user` can see across workspaces (GET /tree). */
+export async function treeNotebookIds(request: APIRequestContext, user: TestUser) {
+  const t = await api<{ workspaces: { notebooks: { id: string }[] }[] }>(request, 'GET', '/tree', user.token);
+  return t.workspaces.flatMap((w) => w.notebooks.map((n) => n.id));
+}
+
+/**
+ * Opens the Share dialog of the notebook shown in the Notes panel (open one of its pages first) from its options menu
+ * ("Share…", formerly "Share with people…").
+ */
+export async function openNotebookShare(page: Page) {
+  await page.locator('.nb-picker').getByRole('button', { name: 'Notebook options' }).click();
+  await page.getByRole('menuitem', { name: /^Share( with people)?…$/ }).click();
+  const dialog = page.getByRole('dialog', { name: /^Share “/ });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+// ── D: tasks and search across workspaces (unified workspaces) ──
+
+/** Quick add: pick the workspace a standalone task goes to (the chip shows the workspace's name). */
+export async function pickTaskWorkspace(page: Page, name: string) {
+  await page.getByRole('dialog', { name: 'Quick add task' }).locator('.qa-ws').click();
+  await page.getByRole('menuitem', { name, exact: true }).click();
+}
+
+/** The task list's (or search's) workspace chips. */
+export const wsChips = (page: Page) => page.getByTestId('ws-chips');
+
+// ── Integration (unified workspaces phase 3) ──
+
+/** Screenshot options for docs/design/screens: menus and dialogs fully faded in, no toasts on top. */
+export const SHOT = { animations: 'disabled', style: '.toast, .toasts { display: none !important; }' } as const;

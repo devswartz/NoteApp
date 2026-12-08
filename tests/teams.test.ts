@@ -83,7 +83,7 @@ test('anyone who can edit creates tags; only owners and admins rename or delete 
 });
 
 test('assigned by is set by the server when the assignee changes and cleared when unassigned', async () => {
-  const created = (await app.call('POST', `/workspaces/${ws}/tasks`, owner.token, { title: 'Assign me', assigneeId: member.user.id })).data;
+  const created = (await app.call('POST', `/workspaces/${ws}/tasks`, owner.token, { title: 'Assign me', assigneeId: member.user.id, audience: 'workspace' })).data;
   assert.equal(created.assignedBy, owner.user.id);
   const unassigned = (await app.call('POST', `/workspaces/${ws}/tasks`, owner.token, { title: 'Nobody' })).data;
   assert.equal(unassigned.assignedBy, null);

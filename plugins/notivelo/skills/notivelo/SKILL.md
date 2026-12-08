@@ -5,11 +5,11 @@ description: Use when the user asks about their Notivelo notes, pages, notebooks
 
 # Working with Notivelo
 
-Notivelo is a notes and tasks app: workspaces hold notebooks, notebooks hold sections (which can nest), and sections hold pages. A page is made of text boxes. Tasks belong to a workspace and can sit on a page. The `notivelo` MCP server acts as the signed-in user and sees only what they can see.
+Notivelo is a notes and tasks app: workspaces hold notebooks, notebooks hold sections (which can nest), and sections hold pages. A page is made of text boxes. Tasks belong to a workspace and can sit on a page. A notebook is open only to the people, Teams or whole workspace it is shared with, so being in a workspace doesn't mean seeing all of its notebooks. The `notivelo` MCP server acts as the signed-in user and sees only what they can see, across all of their workspaces at once.
 
 ## Find before you act
 
-1. Search first: `search_pages` with a few distinctive words. Use `list_workspaces`, `list_sections` and `list_pages` to browse, or when a search finds nothing.
+1. Search first: `search_pages` with a few distinctive words (it searches every workspace unless you pass `workspace_id`). To browse, `list_sections` without a `workspace_id` lists every notebook the user can see, each with its workspace; then `list_pages`. `list_workspaces` names the workspaces and marks the user's default one.
 2. Read the page with `read_page` before writing to it. Each box starts with a `<!-- box: <id> -->` line. Those ids are what `append_box` and `replace_box_content` take.
 3. If more than one page or section matches, ask which one the user means. Don't guess.
 
@@ -18,7 +18,7 @@ Notivelo is a notes and tasks app: workspaces hold notebooks, notebooks hold sec
 - **New content:** `create_page` in the section the user names. Write the content as Markdown. Headings, lists and tables keep their formatting, and `- [ ]` lines become real tasks.
 - **Adding to a page:** `append_box`, either at the end of the page or at the end of one box. Use it for "add this to…" requests.
 - **Rewriting a box:** `replace_box_content` overwrites the whole box. Use it only when the user asked for a rewrite, and say which box you are replacing. Notivelo keeps the old version in the page's Version history, so tell the user they can restore it from there.
-- **Tasks:** use `create_task` for something to do, putting it on the page it belongs to when there is one. Use `list_tasks` or `get_task` to find an existing task, then `update_task` to tick, reopen, rename, reschedule, reprioritise or reassign it. Give due dates as real dates (for example `2026-11-20`), worked out from today's date, not words like "Friday".
+- **Tasks:** use `create_task` for something to do, putting it on the page it belongs to when there is one. A task on its own (no page) lands in the user's default workspace unless you pass `workspace_id`, and everyone in that workspace can see it; tell the user that when it matters. `list_tasks` without `workspace_id` or `page_id` lists tasks from every workspace (each names its `workspace_id`). Use `list_tasks` or `get_task` to find an existing task, then `update_task` to tick, reopen, rename, reschedule, reprioritise or reassign it. Give due dates as real dates (for example `2026-11-20`), worked out from today's date, not words like "Friday".
 
 - **Deleting a task:** `delete_task` moves a task and its subtasks to the Trash (kept 60 days). Call it only when the user asked to delete that task, and name it to them before you do. If they only want it out of the way, offer to tick it with `update_task` instead. When the task is on a page, its line and the notes under it leave the page with it.
 - **Restoring a task:** `restore_task` with the deleted task's id brings it back from the Trash with its subtasks, notes and reminders, and puts its line back on its page where it was (or makes it a task without a page if that page is gone). Use it when the user wants a delete undone. A task deleted together with its page comes back only when the page is restored in the app.

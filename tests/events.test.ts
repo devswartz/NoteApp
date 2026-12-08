@@ -69,7 +69,7 @@ test('bad tokens are closed with 4401', async () => {
 test('task and tree events reach other members live, with sequence numbers', async () => {
   const { owner, others } = await team(['Ada', 'Bo']);
   const b = await listen(others[0]);
-  await app.call('POST', `/workspaces/${owner.wsId}/tasks`, owner.token, { title: 'live one' });
+  await app.call('POST', `/workspaces/${owner.wsId}/tasks`, owner.token, { title: 'live one', audience: 'workspace' });
   await app.call('POST', `/workspaces/${owner.wsId}/notebooks`, owner.token, { name: 'New NB' });
   await waitFor(() => taskEvents(b).includes('live one') && b.msgs.some((m) => m.type === 'tree'), 2000, 'events');
   const seqs = b.msgs.filter((m) => m.type !== 'hello').map((m) => ('seq' in m ? m.seq : undefined));
@@ -80,15 +80,15 @@ test('task and tree events reach other members live, with sequence numbers', asy
 test('reconnecting with ?since= replays exactly what was missed', async () => {
   const { owner, others } = await team(['Cy', 'Di']);
   const first = await listen(others[0]);
-  await app.call('POST', `/workspaces/${owner.wsId}/tasks`, owner.token, { title: 'before drop' });
+  await app.call('POST', `/workspaces/${owner.wsId}/tasks`, owner.token, { title: 'before drop', audience: 'workspace' });
   await waitFor(() => taskEvents(first).includes('before drop'));
   // Cursor = last seq seen.
   const last = Math.max(...first.msgs.map((m) => ('seq' in m && typeof m.seq === 'number' ? m.seq : 0)));
   const since = `${first.hello()!.boot}:${last}`;
   first.ws.terminate(); // network loss
 
-  await app.call('POST', `/workspaces/${owner.wsId}/tasks`, owner.token, { title: 'while offline 1' });
-  await app.call('POST', `/workspaces/${owner.wsId}/tasks`, owner.token, { title: 'while offline 2' });
+  await app.call('POST', `/workspaces/${owner.wsId}/tasks`, owner.token, { title: 'while offline 1', audience: 'workspace' });
+  await app.call('POST', `/workspaces/${owner.wsId}/tasks`, owner.token, { title: 'while offline 2', audience: 'workspace' });
   await app.call('PATCH', `/workspaces/${owner.wsId}/members/${others[0].user.id}`, owner.token, { role: 'viewer' });
 
   const again = await listen(others[0], since);
@@ -146,7 +146,7 @@ test('team endpoint: members with open, overdue and due-today counts (visible ta
   const baseline = (await app.call('GET', `/workspaces/${owner.wsId}/team?today=2026-03-10`, owner.token)).data.find(
     (r: { id: string }) => r.id === owner.user.id,
   ).openTasks as number; // onboarding tasks
-  const add = (title: string, extra: object, who = owner) => app.call('POST', `/workspaces/${owner.wsId}/tasks`, who.token, { title, ...extra });
+  const add = (title: string, extra: object, who = owner) => app.call('POST', `/workspaces/${owner.wsId}/tasks`, who.token, { title, audience: 'workspace', ...extra }); // standalone tasks are private by default (migration 029)
   await add('k1', { assigneeId: kai.user.id, dueDate: '2026-01-01' });
   await add('k2', { assigneeId: kai.user.id, dueDate: '2026-03-10' });
   await add('k3', { assigneeId: kai.user.id });

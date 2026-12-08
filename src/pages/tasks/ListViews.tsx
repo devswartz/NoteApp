@@ -1,6 +1,6 @@
 // Today, My Tasks, Upcoming and Team views.
 import { useMemo, useState } from 'react';
-import { useStore } from '../../store.ts';
+import { useStore, useTasksLoaded, useTasks } from '../../store.ts';
 import { RowList, TaskGroups } from '../../components/TaskRow.tsx';
 import { Avatar, useIsMobile } from '../../components/ui.tsx';
 import { activeFilterKeys, groupBy, isMine, memberStats, productivity, sortTasks, todayGroups, upcomingGroups } from '../../lib/taskViews.ts';
@@ -12,7 +12,7 @@ import { WithStatus } from './CompletedView.tsx';
 export function TodayView() {
   const open = useOpen();
   const me = useStore((s) => s.user!.id);
-  const loaded = useStore((s) => s.tasksLoaded);
+  const loaded = useTasksLoaded();
   const filter = useViewFilter();
   const filtering = useTaskView((s) => activeFilterKeys({ ...s.filters, status: 'open' }).length > 0);
   const groups = useMemo(() => todayGroups(filter(open), me), [open, me, filter]);
@@ -41,7 +41,7 @@ export function MyView() {
   const me = useStore((s) => s.user!.id);
   const tree = useStore((s) => s.tree);
   const members = useStore((s) => s.members);
-  const loaded = useStore((s) => s.tasksLoaded);
+  const loaded = useTasksLoaded();
   // Grouping is in the ribbon on desktop and tablet (./taskViewState.ts); phones get the switch here.
   const group = useTaskView((s) => s.myGroup);
   const isMobile = useIsMobile();
@@ -78,7 +78,7 @@ export function UpcomingView() {
   const me = useStore((s) => s.user!.id);
   const scope = useTaskView((s) => s.upcomingScope);
   const isMobile = useIsMobile();
-  const loaded = useStore((s) => s.tasksLoaded);
+  const loaded = useTasksLoaded();
   const filter = useViewFilter();
   const groups = useMemo(() => upcomingGroups(filter(scope === 'mine' ? open.filter((t) => isMine(t, me)) : open)), [open, me, scope, filter]);
   if (!loaded) return <Loading />;
@@ -117,7 +117,7 @@ function ByTeam() {
   const members = useStore((s) => s.members);
   const tree = useStore((s) => s.tree);
   const teams = useStore((s) => s.teams);
-  const loaded = useStore((s) => s.tasksLoaded);
+  const loaded = useTasksLoaded();
   const filter = useViewFilter();
   const groups = useMemo(() => groupBy(filter(open), 'team', 'due', { members, tree, teams }), [open, members, tree, teams, filter]);
   if (!loaded) return <Loading />;
@@ -125,11 +125,11 @@ function ByTeam() {
 }
 
 function ByPerson() {
-  const tasks = useStore((s) => s.tasks);
+  const tasks = useTasks();
   const members = useStore((s) => s.members);
   const open = useOpen();
   const filter = useViewFilter();
-  const loaded = useStore((s) => s.tasksLoaded);
+  const loaded = useTasksLoaded();
   const [focus, setFocus] = useState<string | null | 'all'>('all');
   const all = useMemo(() => Object.values(tasks), [tasks]);
   const people: { id: string | null; name: string; color?: string }[] = [
@@ -194,7 +194,7 @@ function ByPerson() {
 
 /** Done today, what's left, completion streak and the last 7 days. */
 function ProductivityStrip() {
-  const tasks = useStore((s) => s.tasks);
+  const tasks = useTasks();
   const me = useStore((s) => s.user!.id);
   const p = useMemo(() => productivity(Object.values(tasks), me), [tasks, me]);
   const total = p.doneToday + p.left;

@@ -3,12 +3,14 @@ import { Link, useParams } from 'react-router-dom';
 import { FileText, AlignLeft, CalendarClock, Check, CornerDownRight, ListChecks, Plus, RotateCcw, SquareCheck } from 'lucide-react';
 import { SwipeRow } from './shell/SwipeRow.tsx';
 import { TaskIndicators } from './notifications/TaskIndicators.tsx';
-import { createTask, toast, toggleTask, ui, updateTask, useStore } from '../store.ts';
+import { createTask, toast, toggleTask, ui, updateTask, useStore, useTask, useSubtasks, useUnified } from '../store.ts';
+import { TaskWorkspaceLabel } from '../pages/tasks/WorkspaceChips.tsx';
+import { defaultPlacement, placeStandalone } from '../pages/tasks/newTask.ts';
 import { addDays, today } from '../../shared/dates.ts';
 import type { PageMeta, Task } from '../../shared/types.ts';
 import { AssigneeChip, DueChip, PriorityChip, TaskCheckbox } from './TaskControls.tsx';
 import { TaskLabels } from './Labels.tsx';
-import { subtaskIndex, type Group } from '../lib/taskViews.ts';
+import type { Group } from '../lib/taskViews.ts';
 import { parseQuickAdd } from '../../shared/quickadd.ts';
 import { selection, useSelection } from '../pages/tasks/selection.ts';
 import { RENAME_EVENT } from '../pages/tasks/commands.tsx';
@@ -33,13 +35,16 @@ export const TaskRow = memo(function TaskRow({
   draggable?: boolean;
 }) {
   const { wsId } = useParams();
-  const treePage = useStore((s) => (task.pageId ? pageIndex(s.tree.pages).get(task.pageId) : undefined));
+  const localPage = useStore((s) => (task.pageId && s.wsId === task.workspaceId ? pageIndex(s.tree.pages).get(task.pageId) : undefined));
+  // Unified workspaces: a task on a page in another workspace (one task list across workspaces) finds it in /tree.
+  const otherWsPage = useUnified((s) => (task.pageId && !localPage && s.tree ? pageIndex(s.tree.pages).get(task.pageId) : undefined));
+  const treePage = localPage ?? otherWsPage;
   // A page shared with me one by one (#98): not in the tree, but its tasks show under it.
   const sharedPage = useShared((s) => (task.pageId ? s.pages.find((p) => p.id === task.pageId) : undefined));
   // A page in the Trash: its tasks stay, and say so; the chip opens the page read-only with its Restore button.
   const trashedPage = useStore((s) => (task.pageId && !treePage ? s.tree.trashedPages?.find((p) => p.id === task.pageId) : undefined));
   const page = treePage ?? sharedPage ?? (trashedPage ? { ...trashedPage, title: `${trashedPage.title || 'Untitled'} · in Trash` } : undefined);
-  const pageHref = treePage ? `/w/${wsId}/p/${treePage.id}` : sharedPage ? sharedPagePath(sharedPage.workspaceId, sharedPage.id) : trashedPage ? `/w/${wsId}/p/${trashedPage.id}` : '';
+  const pageHref = treePage ? `/w/${otherWsPage ? task.workspaceId : wsId}/p/${treePage.id}` : sharedPage ? sharedPagePath(sharedPage.workspaceId, sharedPage.id) : trashedPage ? `/w/${wsId}/p/${trashedPage.id}` : '';
   // A member (not a viewer) of the task's own workspace, or anyone who may edit the page it lives
   // on through a page share (#98 follow-up).
   const memberCanEdit = useStore((s) => {
@@ -53,9 +58,9 @@ export const TaskRow = memo(function TaskRow({
   const clickTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const rowRef = useRef<HTMLDivElement>(null);
   const selected = useSelection((s) => s.ids.has(task.id));
-  const subs = useStore((s) => subtaskIndex(s.tasks).get(task.id));
+  const subs = useSubtasks(task.id);
   const subsDone = subs?.filter((x) => x.status === 'done').length ?? 0;
-  const parent = useStore((s) => (task.parentId ? s.tasks[task.parentId] : undefined));
+  const parent = useTask(task.parentId);
   const done = task.status === 'done';
   // The R shortcut (pages/tasks/commands.tsx) asks the focused row to rename itself.
   useEffect(() => {
@@ -171,6 +176,7 @@ export const TaskRow = memo(function TaskRow({
             )}
             {task.description && <AlignLeft size={13} className="muted" aria-label="Has description" />}
             <TaskIndicators task={task} />
+            <TaskWorkspaceLabel wsId={task.workspaceId} />
             {showSource && page && (
               <Link
                 to={`${pageHref}?task=${task.id}`}
@@ -243,6 +249,7 @@ export function InlineAdd({ group, defaults }: { group?: Group; defaults?: { pag
   const [value, setValue] = useState('');
   const members = useStore((s) => s.members);
   const me = useStore((s) => s.user!.id);
+  const wsId = useStore((s) => s.wsId);
   const canEdit = useStore((s) => s.workspaces.find((w) => w.id === s.wsId)?.role !== 'viewer');
   if (!canEdit) return null;
   if (!open)
@@ -256,7 +263,7 @@ export function InlineAdd({ group, defaults }: { group?: Group; defaults?: { pag
     if (!raw) return setOpen(false);
     const p = parseQuickAdd(raw);
     const assignee = p.assignee ? resolveMember(p.assignee, members, me) : undefined;
-    void createTask({
+    const input = {
       title: p.title || raw,
       dueDate: p.dueDate ?? group?.dueDate ?? null,
       dueTime: p.dueTime,
@@ -265,7 +272,16 @@ export function InlineAdd({ group, defaults }: { group?: Group; defaults?: { pag
       assigneeId: assignee ?? (group && 'assigneeId' in group ? group.assigneeId : defaults?.assigneeId ?? me),
       pageId: defaults?.pageId ?? null,
       ...(group?.teamId ? { teamId: group.teamId } : {}),
-    });
+    };
+    // A standalone task (unified workspaces) goes where new standalone tasks go (the last-used workspace), for the
+    // audience last used there. The @mention and the group's assignee and Team are this workspace's people: in
+    // another workspace only "me" (or nobody) carries over.
+    const placed = defaults?.pageId ? null : defaultPlacement();
+    if (placed && placed.workspaceId !== wsId && useUnified.getState().unified) {
+      if (input.assigneeId && input.assigneeId !== me) input.assigneeId = me;
+      delete (input as { teamId?: string | null }).teamId;
+    }
+    void createTask(...placeStandalone(input, placed));
     setValue('');
   };
   return (

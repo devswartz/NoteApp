@@ -1,7 +1,7 @@
 // User templates × privacy: a template that would carry a task not everyone in the workspace can see is saved
 // private to its creator (server/templates.ts → createTemplate), and other members never see it.
 import { expect, test, type APIRequestContext, type Page } from '@playwright/test';
-import { api, createPage, createTeam, createUser, eventually, listTasks, openPage, signInContext, type TestUser } from './helpers.ts';
+import { api, createPage, createTeam, createUser, createWsTeam, eventually, listTasks, openPage, putGrants, signInContext, type TestUser } from './helpers.ts';
 
 type Tpl = { id: string; name: string; visibility: 'workspace' | 'private'; taskCount: number };
 
@@ -58,5 +58,31 @@ test('a page in a shared notebook is saved as a workspace template that other me
     () => api<Tpl[]>(request, 'GET', `/workspaces/${teamId}/templates`, bob.token),
     (ts) => ts.find((t) => t.name === 'Onboarding kit')?.visibility === 'workspace',
     'Bob sees the workspace template',
+  );
+});
+
+// Unified workspaces: a notebook shared only with a Team (not "Everyone in <workspace>") still counts as private for
+// templates, so a template from it stays with its creator; Everyone in the workspace makes it a workspace template.
+test('a notebook shared with a Team only gives a private template; Everyone in the workspace gives a workspace one', async ({ page, context, request }) => {
+  const alice = await createUser(request, 'Alice Teams');
+  const bob = await createUser(request, 'Bob Teammate');
+  const teamId = await createTeam(request, alice, [{ user: bob, role: 'member' }]);
+  const crew = await createWsTeam(request, alice, teamId, 'Crew', [bob.id]);
+  const { notebookId, pageId } = await createPage(request, alice, { wsId: teamId, notebook: 'Crew book', page: 'Crew list', visibility: 'private' });
+  const me = { principalKind: 'user' as const, principalId: alice.id, role: 'manage' as const };
+  await putGrants(request, alice, notebookId, [me, { principalKind: 'team', principalId: crew.id, role: 'edit' }]);
+  await signInContext(context, alice);
+  await openPage(page, teamId, pageId);
+  await addPageTask(page, request, alice, teamId, pageId, 'Crew step');
+  expect(await saveAsTemplate(page, 'Crew kit')).toContain('only you will see the template');
+
+  await putGrants(request, alice, notebookId, [me, { principalKind: 'workspace', principalId: teamId, role: 'edit' }]);
+  await page.reload();
+  await expect(page.locator('.sync-live')).toBeAttached({ timeout: 15_000 });
+  expect(await saveAsTemplate(page, 'Everyone kit')).toContain('Everyone in this workspace will be able to see and use this template');
+  await eventually(
+    () => api<Tpl[]>(request, 'GET', `/workspaces/${teamId}/templates`, bob.token),
+    (ts) => ts.some((t) => t.name === 'Everyone kit') && !ts.some((t) => t.name === 'Crew kit'),
+    'Bob sees only the workspace template',
   );
 });

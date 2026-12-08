@@ -98,8 +98,7 @@ test('someone outside the workspace with a view share opens the link: that page 
   // Nothing else from that workspace: it isn't in her workspace list, and she can't share or manage the page.
   await expect(o.page.getByRole('button', { name: 'Share', exact: true })).toHaveCount(0);
   await expect(o.page.locator('.page-topbar').getByTitle('Page options')).toHaveCount(0);
-  await o.page.locator('.ws-switch').click();
-  await expect(o.page.locator('.menu').getByText('Closed Team')).toHaveCount(0);
+  expect((await api<{ name: string }[]>(request, 'GET', '/workspaces', olga.token)).map((w) => w.name)).not.toContain('Closed Team');
 
   await o.context.close();
 });
@@ -189,8 +188,7 @@ test('someone outside the workspace with an edit share co-edits that page and it
   await expect(e.page.locator('.page-menu')).not.toContainText('Delete page');
   await expect(e.page.locator('.page-menu')).not.toContainText('Move to');
   await e.page.keyboard.press('Escape');
-  await e.page.locator('.ws-switch').click();
-  await expect(e.page.locator('.menu').getByText('Host Team')).toHaveCount(0);
+  expect((await api<{ name: string }[]>(request, 'GET', '/workspaces', eddie.token)).map((w) => w.name)).not.toContain('Host Team');
 
   await a.context.close();
   await e.context.close();
