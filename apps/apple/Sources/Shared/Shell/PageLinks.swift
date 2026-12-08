@@ -61,6 +61,8 @@ struct DeepLink: Equatable {
 
     var workspaceId: String?
     var target: Target
+    /// A page link's `?thread=<id>` (a comment mention): that thread opens in the comments panel.
+    var thread: String? = nil
 
     static func parse(_ url: URL) -> DeepLink? {
         let isWeb = url.scheme == "http" || url.scheme == "https"
@@ -74,7 +76,9 @@ struct DeepLink: Equatable {
         let ws = parts[1]
         let rest = Array(parts.dropFirst(2))
         switch rest.first {
-        case "p" where rest.count > 1: return DeepLink(workspaceId: ws, target: .page(rest[1]))
+        case "p" where rest.count > 1:
+            let thread = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "thread" }?.value
+            return DeepLink(workspaceId: ws, target: .page(rest[1]), thread: thread)
         case "tasks":
             if let taskId { return DeepLink(workspaceId: ws, target: .task(taskId)) }
             return DeepLink(workspaceId: ws, target: .tasks(rest.count > 1 ? rest[1] : "today"))
@@ -102,7 +106,9 @@ extension Shell {
         menu = nil
         searchOpen = false
         switch link.target {
-        case let .page(id): open(page: id)
+        case let .page(id):
+            open(page: id)
+            if let thread = link.thread { CommentsModel.shared.reveal(thread, pageId: id) }
         case .notes: route = .notes
         case let .tasks(view): route = view == "calendar" ? .calendar : .tasks(TaskList(rawValue: view) ?? .today)
         case let .task(id):

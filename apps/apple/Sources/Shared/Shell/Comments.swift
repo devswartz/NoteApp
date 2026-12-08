@@ -38,7 +38,19 @@ final class CommentsModel {
     var openThreads: [CommentThread] { threads.filter { !$0.resolved } }
     var resolvedThreads: [CommentThread] { threads.filter { $0.resolved } }
 
+    /// A thread a link asked for (`?thread=`): opened once its page's threads are read.
+    @ObservationIgnored private var wanted: (thread: String, page: String)?
+
     // MARK: Page
+
+    /// Open a thread from a link (a mention): now if its page is shown and read, else once it is.
+    func reveal(_ threadId: String, pageId: String) {
+        if self.pageId == pageId, threads.contains(where: { $0.id == threadId }) {
+            focus(threadId)
+        } else {
+            wanted = (threadId, pageId)
+        }
+    }
 
     /// The page is shown: read its threads.
     func attach(_ session: SessionModel, pageId: String) {
@@ -77,6 +89,10 @@ final class CommentsModel {
                 self.threads = list
                 self.loaded = true
                 self.publish()
+                if let w = self.wanted, w.page == pid {
+                    self.wanted = nil
+                    if list.contains(where: { $0.id == w.thread }) { self.focus(w.thread) }
+                }
             case let .failure(e):
                 if !(e is CancellationError) {
                     self.loaded = true

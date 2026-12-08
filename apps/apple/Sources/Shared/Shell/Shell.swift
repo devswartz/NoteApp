@@ -519,6 +519,7 @@ struct AppShell: View {
                 if LookData.state == "inbox" { shell.inbox.seedLook() }
             } else {
                 shell.inbox.refresh(session, list: false)
+                MentionNotice.check(session, shell)
                 AppBadge.askOnce()
                 session.registerPush()
                 ErrorReports.shared.flush(session)
@@ -534,6 +535,8 @@ struct AppShell: View {
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active, !session.preview else { return }
             shell.inbox.refresh(session, list: shell.menu == .inbox)
+            // Mentions since this device last showed them (the Mac has no push; at most once per 30 s).
+            MentionNotice.check(session, shell)
             AppBadge.set(dueToday)
         }
         #if os(iOS)
@@ -546,6 +549,7 @@ struct AppShell: View {
         .onChange(of: session.user?.id) { _, _ in
             shell.inbox.reset()
             shell.inbox.refresh(session, list: false)
+            MentionNotice.check(session, shell)
         }
         // The app icon's badge follows the tasks due today or overdue.
         .onChange(of: dueToday, initial: true) { _, n in
