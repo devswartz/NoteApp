@@ -138,7 +138,8 @@ fun PageScreen(
         val today = LocalToday.current
         val media = LocalMedia.current
         val tm = state.taskModel
-        val env = remember(p, phone, state.tasks, state.tree, state.user, today, media, tm, meta.id, state.preview) {
+        val hideDone = meta.id in com.notivelo.app.ui.palette.LocalShellUi.current.hideDoneTasks
+        val env = remember(p, phone, state.tasks, state.tree, state.user, today, media, tm, meta.id, state.preview, hideDone) {
             PageEnv(
                 palette = p, phone = phone,
                 tasks = state.tasks.associateBy { it.id },
@@ -146,6 +147,7 @@ fun PageScreen(
                 meId = state.user?.id, meName = state.user?.name ?: "", meColor = state.user?.color ?: "#6366f1",
                 today = today, media = media,
                 cut = tm.cut, picked = tm.picks(meta.id).toSet(), pageId = meta.id, taskModel = tm.supported && !state.preview && !meta.locked,
+                selecting = tm.selectMode(meta.id), hideDone = hideDone,
             )
         }
         val sub = "Edited ${relativeTime(meta.updatedAt, LocalNow.current)}" + if (state.preview) " by you" else ""
@@ -276,6 +278,8 @@ private fun PageBar(state: AppState, meta: PageMeta, index: TreeIndex, phone: Bo
             }
             Box(Modifier.testTag("page-undo").size(32.dp).alpha(if (canUndo) 1f else 0.4f).then(if (canUndo) Modifier.tappable { actions.undoPage() } else Modifier), contentAlignment = Alignment.Center) { LIcon(Ic.undo2, 18.dp, p.text2) }
             Box(Modifier.testTag("page-redo").size(32.dp).alpha(if (canRedo) 1f else 0.4f).then(if (canRedo) Modifier.tappable { actions.redoPage() } else Modifier), contentAlignment = Alignment.Center) { LIcon(Ic.redo2, 18.dp, p.text2) }
+            // The page's ⋯ menu ("Page options"): on phones the note's Task menu comes first (the web's phone menu; phones have no ribbon).
+            PageOptionsButton(meta.id, state.page?.info != null && !state.preview && !meta.locked, p, actions, tasksFor = state)
         } else {
             if (notebook != null) {
                 Box(Modifier.size(8.dp).background(parseHex(notebook.color), CircleShape))
@@ -606,7 +610,7 @@ private fun BoxView(boxId: String, content: BoxContent?, env: PageEnv, modifier:
         ) { o ->
             val l = line
             val page = envNow.pageId
-            if (l != null && page != null && envNow.picked.isNotEmpty()) actions.taskModel.pick(l, page)
+            if (l != null && page != null && (envNow.picked.isNotEmpty() || envNow.selecting)) actions.taskModel.pick(l, page)
             else if (selNow?.tapBox(boxId) != true) actions.startEditing(boxId, o.x, o.y)
         }
     }

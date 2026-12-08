@@ -31,6 +31,15 @@ class ShellUi(private val prefs: ShellPrefs? = null) {
         prefs?.collapsedSubPages = collapsedSubPages
     }
 
+    /** Pages whose "Show completed tasks" is off (the note's Task menu): their completed task lines are hidden; kept on this device. */
+    var hideDoneTasks by mutableStateOf(prefs?.hideDoneTasks ?: emptySet())
+        private set
+
+    fun setHideDone(page: String, hide: Boolean) {
+        hideDoneTasks = if (hide) hideDoneTasks + page else hideDoneTasks - page
+        prefs?.hideDoneTasks = hideDoneTasks
+    }
+
     /** The optional app lock (palette: Lock app, Turn on / off app lock). */
     val appLock = AppLockState(prefs)
 
@@ -69,6 +78,10 @@ class ShellPrefs(private val context: android.content.Context) {
     var collapsedSubPages: Set<String>
         get() = try { prefs?.getStringSet("collapsedSubPages", null)?.toSet() ?: emptySet() } catch (e: Throwable) { emptySet() }
         set(v) { try { prefs?.edit()?.putStringSet("collapsedSubPages", v.toSet())?.apply() } catch (e: Throwable) { } }
+
+    var hideDoneTasks: Set<String>
+        get() = try { prefs?.getStringSet("hideDoneTasks", null)?.toSet() ?: emptySet() } catch (e: Throwable) { emptySet() }
+        set(v) { try { prefs?.edit()?.putStringSet("hideDoneTasks", v.toSet())?.apply() } catch (e: Throwable) { } }
 
     var appLock: Boolean
         get() = try { prefs?.getBoolean("appLock", false) ?: false } catch (e: Throwable) { false }

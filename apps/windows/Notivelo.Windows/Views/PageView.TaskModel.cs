@@ -87,7 +87,7 @@ internal sealed partial class PageView
     {
         var did = false;
         if (NoteTasks.Cut.Count > 0) { TaskClipboard.CancelCut(_source); did = true; }
-        if (NoteTasks.PicksOn(PageId).Count > 0) { NoteTasks.ClearPicks(); did = true; }
+        if (NoteTasks.PicksOn(PageId).Count > 0 || NoteTasks.SelectMode(PageId)) { NoteTasks.ClearPicks(); did = true; }
         return did;
     }
 
@@ -104,8 +104,22 @@ internal sealed partial class PageView
     {
         if (_noteBulkHost is not { } host) return;
         var ids = NoteTasks.PicksOn(PageId);
-        if (ids.Count == 0 || PageId is not { } page) { host.Child = null; host.Visibility = Visibility.Collapsed; return; }
+        var sticky = NoteTasks.SelectMode(PageId);
+        if ((ids.Count == 0 && !sticky) || PageId is not { } page) { host.Child = null; host.Visibility = Visibility.Collapsed; return; }
         host.Visibility = Visibility.Visible;
+        if (ids.Count == 0)
+        {
+            // the Task menu's "Select tasks" with nothing picked yet: a hint, Select all, Done
+            var empty = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Padding = new Thickness(8, 6, 8, 6) };
+            var hint = Ui.Text("Click tasks to select them", 13.5, B("TextMuted"), 500);
+            hint.Margin = new Thickness(6, 0, 10, 0); hint.VerticalAlignment = VerticalAlignment.Center;
+            AutomationProperties.SetAutomationId(hint, "note-bulk-count");
+            empty.Children.Add(hint);
+            empty.Children.Add(BarButton("check-check", "Select all", "note-bulk-all", () => NoteTasks.SelectAll(PageTaskIds(), page)));
+            empty.Children.Add(DoneButton());
+            host.Child = BarCard(empty);
+            return;
+        }
         var list = ids.Select(i => _source.FindTask(i)).Where(x => x is not null).Select(x => x!).ToList();
         var allDone = list.Count > 0 && list.All(x => x.Done);
         var on = NoteTasks.Supported;
@@ -115,7 +129,8 @@ internal sealed partial class PageView
         count.Margin = new Thickness(6, 0, 10, 0); count.VerticalAlignment = VerticalAlignment.Center;
         AutomationProperties.SetAutomationId(count, "note-bulk-count");
         row.Children.Add(count);
-        void Done() => NoteTasks.ClearPicks();
+        // after an action the lines are let go; the Task menu's selection mode stays on until Done or Esc
+        void Done() => NoteTasks.AfterAction();
         var all = PageTaskIds();
         if (all.Count > n) row.Children.Add(BarButton("square-check-big", "All", "note-bulk-all", () => NoteTasks.SelectAll(all, page)));
         row.Children.Add(BarButton(allDone ? "rotate-ccw" : "circle-check", allDone ? "Reopen" : "Complete", "note-bulk-complete", () =>
@@ -132,12 +147,32 @@ internal sealed partial class PageView
             row.Children.Add(BarButton("copy", "Copy", "note-bulk-copy", () => { TaskClipboard.Clip(_source, N.TaskClipOp.Copy, ids, page); Done(); }));
         }
         row.Children.Add(BarButton("trash", "Delete", "note-bulk-delete", () => { TaskActions.Delete(Host, _source, ids); Done(); }, danger: true));
-        row.Children.Add(BarButton("x", "Done", "note-bulk-done", Done));
+        row.Children.Add(sticky ? DoneButton() : BarButton("x", "Done", "note-bulk-done", NoteTasks.ClearPicks));
+        host.Child = BarCard(row);
+    }
+
+    private StackPanel BarCard(StackPanel row)
+    {
         var bar = new Border { Background = B("BgElevated"), BorderBrush = B("Border"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Child = row };
         var tagged = new StackPanel { Children = { bar } };
         AutomationProperties.SetAutomationId(tagged, "note-bulk-bar");
         AutomationProperties.SetName(tagged, "Selected task lines");
-        host.Child = tagged;
+        return tagged;
+    }
+
+    /// <summary>The web's primary "Done" (End selecting, Esc) while the Task menu's selection mode is on.</summary>
+    private Button DoneButton()
+    {
+        var b = new Button
+        {
+            Style = Ui.Style("SolidButtonStyle"), Height = 30, Padding = new Thickness(12, 0, 12, 0), CornerRadius = new CornerRadius(8), Margin = new Thickness(4, 0, 0, 0),
+            Background = B("AccentSolid"), Content = Ui.Text("Done", 13, B("TextOnAccent"), 600), VerticalAlignment = VerticalAlignment.Center,
+        };
+        AutomationProperties.SetAutomationId(b, "note-bulk-done");
+        AutomationProperties.SetName(b, "Done selecting");
+        ToolTipService.SetToolTip(b, "End selecting (Esc)");
+        b.Click += (_, _) => NoteTasks.ClearPicks();
+        return b;
     }
 
     private Button BarButton(string icon, string label, string id, Action click, bool danger = false)

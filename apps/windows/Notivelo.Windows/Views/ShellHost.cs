@@ -55,6 +55,8 @@ internal sealed class ShellHost
 
     /// <summary>Open a saved task view: All tasks with its filters, sort and group.</summary>
     public Action<SavedView> OpenSavedView { get; set; } = _ => { };
+    /// <summary>The note's Task menu "Open in Tasks": All tasks filtered to this page (a removable Page filter).</summary>
+    public Action<string> OpenTasksForPage { get; set; } = _ => { };
     /// <summary>"New view": All tasks from a clean slate, to build the filters and save them.</summary>
     public Action NewTasksView { get; set; } = () => { };
     /// <summary>"Save view": name the filters of All tasks as a view.</summary>

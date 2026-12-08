@@ -33,6 +33,8 @@ enum class TaskGrouping(val key: String, val label: String) {
 enum class FilterKind(val label: String, val negatable: Boolean) {
     Status("Status", false), Assignee("Assignee", true), AssignedBy("Assigned by", true), Tags("Tags", false), NoTags("Without tags", false),
     Team("Team", true), Priority("Priority", true), Due("Due", false), Source("Source", true), Notebook("Notebook", true), Section("Section", true),
+    /** One page's tasks: set by the note's Task menu ("Open in Tasks", the web's `?page=`), not in the filter menus. */
+    Page("Page", false),
 }
 
 /** One heading and its rows. [date]: the day it stands for; [canAdd]: "Add task" under it (with that day). */
@@ -68,6 +70,8 @@ data class TaskView(
     val source: Set<String> = emptySet(),
     val notebooks: Set<String> = emptySet(),
     val sections: Set<String> = emptySet(),
+    /** Page ids: the tasks on one of these pages (the Task menu's "Open in Tasks"). */
+    val pages: Set<String> = emptySet(),
     val includeSubteams: Boolean = true,
     /** The kinds flipped to "is not". */
     val negated: Set<FilterKind> = emptySet(),
@@ -89,6 +93,7 @@ data class TaskView(
         FilterKind.Source -> source.isNotEmpty()
         FilterKind.Notebook -> notebooks.isNotEmpty()
         FilterKind.Section -> sections.isNotEmpty()
+        FilterKind.Page -> pages.isNotEmpty()
     }
 
     /** The conditions that are on (search text is separate). */
@@ -113,6 +118,7 @@ data class TaskView(
             FilterKind.Source -> v.copy(source = emptySet())
             FilterKind.Notebook -> v.copy(notebooks = emptySet())
             FilterKind.Section -> v.copy(sections = emptySet())
+            FilterKind.Page -> v.copy(pages = emptySet())
         }
     }
 
@@ -129,6 +135,7 @@ data class TaskView(
         FilterKind.Source -> value in source
         FilterKind.Notebook -> value in notebooks
         FilterKind.Section -> value in sections
+        FilterKind.Page -> value in pages
     }
 
     /** Ticks or unticks a value (Status and Due pick one). */
@@ -146,6 +153,7 @@ data class TaskView(
             FilterKind.Source -> copy(source = source.flip())
             FilterKind.Notebook -> copy(notebooks = notebooks.flip())
             FilterKind.Section -> copy(sections = sections.flip())
+            FilterKind.Page -> copy(pages = pages.flip())
         }
     }
 
@@ -200,6 +208,7 @@ data class TaskView(
                 hit(FilterKind.Source, source) { v -> if (v == "notes") t.pageId != null else t.pageId == null } &&
                 hit(FilterKind.Notebook, notebooks) { v -> t.pageId?.let { pageNotebook[it] } == v } &&
                 hit(FilterKind.Section, sections) { v -> t.pageId?.let { pageSections[it] }?.contains(v) == true } &&
+                (pages.isEmpty() || t.pageId in pages) &&
                 (tags.isEmpty() || t.tagIds.any { it in tags }) &&
                 (noTags.isEmpty() || t.tagIds.none { it in noTags }) &&
                 hit(FilterKind.Team, teams) { v ->
@@ -249,6 +258,7 @@ data class TaskView(
         FilterKind.Source -> source.sorted().map { if (it == "notes") "On pages" else "Standalone" }
         FilterKind.Notebook -> notebooks.mapNotNull { id -> ctx.tree?.notebooks?.firstOrNull { it.id == id }?.name }.sorted()
         FilterKind.Section -> sections.mapNotNull { id -> ctx.tree?.sections?.firstOrNull { it.id == id }?.name }.sorted()
+        FilterKind.Page -> pages.map { id -> ctx.tree?.pages?.firstOrNull { it.id == id }?.title?.ifEmpty { "Untitled" } ?: "Page" }.sorted()
     }
 
     companion object {

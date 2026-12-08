@@ -1,5 +1,6 @@
 package com.notivelo.app.ui.tablet
 
+import com.notivelo.app.ui.page.TaskMenuRows
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
@@ -172,7 +173,11 @@ private fun NoteRibbon(m: RibbonMetrics, state: AppState, actions: ShellActions,
     // Text, Lists, Insert (edit/RibbonEdit.kt): on while a box is edited, run through EditorFocus; images and files go into that box.
     val editing = state.page?.editing
     val live = state.page?.info != null && !state.preview
-    NoteEditGroups(m, editing != null, EditorFocus.active ?: editing?.engine?.render()?.active) { file -> actions.pickMedia(if (file) MediaKind.File else MediaKind.Image) }
+    val pageId = state.pageId
+    // The note's Task menu under the Task arrow (ui/page/TaskMenu.kt); not in the look scenes.
+    val taskMenu: (@androidx.compose.runtime.Composable androidx.compose.foundation.layout.ColumnScope.(() -> Unit) -> Unit)? =
+        if (pageId != null && !state.preview) { close -> TaskMenuRows(state, actions, pageId, hints = true, close = close) } else null
+    NoteEditGroups(m, editing != null, EditorFocus.active ?: editing?.engine?.render()?.active, taskMenu) { file -> actions.pickMedia(if (file) MediaKind.File else MediaKind.Image) }
     RbSeparator(m)
     if (live) {
         // Draw (the web's ink bar): the pen bar opens under the ribbon. Not in the look scenes, which have no live page.

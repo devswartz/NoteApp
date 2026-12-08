@@ -82,6 +82,7 @@ public sealed partial class ShellView : UserControl
             OpenSavedView = v => { _overlay.CloseAll(); _tasks.OpenSavedView(v); _taskView = TaskViewKind.All; _route = AppRoute.Tasks; Refresh(); },
             NewTasksView = () => { _overlay.CloseAll(); _tasks.NewView(); _taskView = TaskViewKind.All; _route = AppRoute.Tasks; Refresh(); },
             SaveTasksView = () => _tasks.SaveView(),
+            OpenTasksForPage = id => { _overlay.CloseAll(); _tasks.ShowPage(id); _taskView = TaskViewKind.All; _route = AppRoute.Tasks; Refresh(); },
             TasksState = () => _tasks.StateOf(TaskViewKind.All),
         };
         WireLeft9();

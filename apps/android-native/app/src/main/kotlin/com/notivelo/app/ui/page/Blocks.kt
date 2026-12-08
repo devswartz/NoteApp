@@ -106,8 +106,12 @@ class PageEnv(
     val pageId: String? = null,
     /** The task model's calls are on (the server has `tasks2`) and the page can be edited here. */
     val taskModel: Boolean = false,
+    /** The Task menu's "Select tasks" mode is on: select boxes in place of the ticks, a tap on a line picks it. */
+    val selecting: Boolean = false,
+    /** The Task menu's "Show completed tasks" is off for this page: completed task lines and their notes are not drawn. */
+    val hideDone: Boolean = false,
 ) {
-    fun with(palette: Palette) = PageEnv(palette, phone, tasks, pageTitles, meId, meName, meColor, today, media, cut, picked, pageId, taskModel)
+    fun with(palette: Palette) = PageEnv(palette, phone, tasks, pageTitles, meId, meName, meColor, today, media, cut, picked, pageId, taskModel, selecting, hideDone)
     /** 16, phones 16.5 (LOOK.md 2.3); headings are em-based and scale with it. */
     val body: Float get() = if (phone) 16.5f else 16f
 }
@@ -662,6 +666,7 @@ private fun TaskLine(n: ContentNode, env: PageEnv, ctx: BlockCtx) {
     val p = env.palette
     val id = n.str("taskId") ?: ""
     val task = env.tasks[id]
+    if (task != null && task.done && env.hideDone) return
     Column {
         if (task == null) {
             MissingTask(env)
@@ -694,7 +699,19 @@ private fun TaskLine(n: ContentNode, env: PageEnv, ctx: BlockCtx) {
             Row(Modifier.fillMaxWidth().height(34.dp).then(marks), verticalAlignment = Alignment.CenterVertically) {
                 // The circle ticks the task (the web's TaskRef checkbox); the box does not start editing.
                 val actions = LocalPageActions.current
-                TaskCircle(priority, done, p, 18.dp, Modifier.testTag("task-circle-$id").tappable { actions.toggleTask(id) })
+                if (env.selecting && env.pageId != null) {
+                    // Selection mode (the Task menu's "Select tasks"): a select box in place of the tick (phones round, tablets square)
+                    val page = env.pageId
+                    val shape = if (env.phone) androidx.compose.foundation.shape.CircleShape else RoundedCornerShape(4.dp)
+                    Box(
+                        Modifier.testTag("task-select-$id").size(18.dp)
+                            .then(if (picked) Modifier.background(p.accent, shape) else Modifier.border(1.6.dp, p.textMuted, shape))
+                            .tappable { actions.taskModel.pick(id, page) },
+                        contentAlignment = Alignment.Center,
+                    ) { if (picked) LIcon(Ic.check, 12.dp, Color.White) }
+                } else {
+                    TaskCircle(priority, done, p, 18.dp, Modifier.testTag("task-circle-$id").tappable { actions.toggleTask(id) })
+                }
                 Spacer(Modifier.width(8.dp))
                 Text(
                     text = task.title,

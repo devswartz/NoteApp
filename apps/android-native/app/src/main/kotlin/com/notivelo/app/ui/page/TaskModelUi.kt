@@ -105,7 +105,7 @@ fun NoteTaskLayer(state: AppState, actions: ShellActions, pageId: String, phone:
     val ids = state.taskModel.picks(pageId)
     val undo = state.undoLabel
     Box(modifier.padding(start = 10.dp, end = 10.dp, bottom = 12.dp)) {
-        if (ids.isNotEmpty()) NoteBulkBar(state, actions, pageId, ids, phone)
+        if (ids.isNotEmpty() || state.taskModel.selectMode(pageId)) NoteBulkBar(state, actions, pageId, ids, phone)
         else if (undo != null) UndoToast(undo, actions)
     }
 }
@@ -152,43 +152,61 @@ private fun NoteBulkBar(state: AppState, actions: ShellActions, pageId: String, 
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
+        val sticky = state.taskModel.selectMode(pageId)
+        if (ids.isEmpty()) {
+            // The Task menu's "Select tasks" with nothing picked yet: a hint, Select all, Done.
+            WText(if (phone) "Tap tasks to select" else "Click tasks to select them", 13.5f, p.textMuted, Modifier.padding(horizontal = 8.dp), weight = 500, lineHeight = 1f)
+            BarButton(Ic.checkCheck, "Select all", false) { tm.pickAll(all, pageId) }
+            DoneButton { tm.clearPicks() }
+            return@Row
+        }
         WText("${ids.size} selected", 13.5f, p.text, Modifier.padding(horizontal = 8.dp), weight = 600, lineHeight = 1f)
         if (all.size > ids.size) BarButton(Ic.squareCheckBig, "All", phone) { tm.pickAll(all, pageId) }
         BarButton(if (allDone) Ic.rotateCcw else Ic.circleCheck, if (allDone) "Reopen" else "Complete", phone) {
             if (on) tm.bulk(ids, if (allDone) TaskBulkAction.REOPEN else TaskBulkAction.COMPLETE, if (allDone) "Reopened" else "Completed")
             else for (t in list) if (t.done == allDone) actions.toggleTask(t.id)
-            tm.clearPicks()
+            tm.afterAction()
         }
         if (on) {
             BarButton(Ic.folderInput, "Move…", phone) { moving = true }
             BarButton(Ic.link2Off, "Break free", phone) {
                 tm.detach(ids)
-                tm.clearPicks()
+                tm.afterAction()
             }
             BarButton(Ic.scissors, "Cut", phone) {
                 tm.clip(TaskClipOp.CUT, ids, pageId)
-                tm.clearPicks()
+                tm.afterAction()
             }
             BarButton(Ic.copy, "Copy", phone) {
                 tm.clip(TaskClipOp.COPY, ids, pageId)
-                tm.clearPicks()
+                tm.afterAction()
             }
         }
         BarButton(Ic.trash, "Delete", phone, danger = true) {
             if (on) tm.trash(ids) else ids.forEach { actions.deleteTask(it) }
-            tm.clearPicks()
+            tm.afterAction()
         }
-        BarButton(Ic.x, "Done", phone) { tm.clearPicks() }
+        if (sticky) DoneButton { tm.clearPicks() } else BarButton(Ic.x, "Done", phone) { tm.clearPicks() }
     }
     if (moving) {
         TaskMovePicker(state, pageId) { page ->
             moving = false
             if (page != null) {
                 tm.moveToPage(ids, page)
-                tm.clearPicks()
+                tm.afterAction()
             }
         }
     }
+}
+
+/** The bar's primary "Done" while the Task menu's selection mode is on (ends it, as Esc does). */
+@Composable
+private fun DoneButton(onClick: () -> Unit) {
+    val p = pal()
+    Box(
+        Modifier.padding(start = 4.dp).height(30.dp).background(p.accent, RoundedCornerShape(8.dp)).tappable(onClick).padding(horizontal = 12.dp).testTag("bulk-Done"),
+        contentAlignment = Alignment.Center,
+    ) { WText("Done", 13f, androidx.compose.ui.graphics.Color.White, weight = 600, lineHeight = 1f) }
 }
 
 /** A bar button: icon and label (phones: icon only), `.btn-ghost`. */

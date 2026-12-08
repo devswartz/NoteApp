@@ -21,6 +21,8 @@ internal static class AppSettings
         /// <summary>The Calendar ribbon's Tags filter (tasks with any of these tags) and Team filter (a team id, or "none"; a team includes its subteams).</summary>
         public List<string> CalendarTags { get; set; } = new();
         public string? CalendarTeam { get; set; }
+        /// <summary>Pages whose "Show completed tasks" is off (the note's Task menu), on this device.</summary>
+        public List<string> HideDoneTasks { get; set; } = new();
         /// <summary>Appearance, per device: the theme (hybrid, light, dark, system) and the accent colour key (blue ...).</summary>
         public string? Theme { get; set; }
         public string? Accent { get; set; }
@@ -74,6 +76,17 @@ internal static class AppSettings
     public static event Action? FullWidthChanged;
 
     public static bool Staging { get => Load().Staging; set { Load().Staging = value; Save(); } }
+
+    /// <summary>Pages whose completed task lines are hidden (the Task menu's "Show completed tasks", off).</summary>
+    public static IReadOnlyList<string> HideDoneTasks => Load().HideDoneTasks;
+
+    public static void SetHideDoneTasks(string page, bool hide)
+    {
+        var l = Load().HideDoneTasks;
+        l.Remove(page);
+        if (hide) l.Add(page);
+        Save();
+    }
 
     public static uint? PenColor { get => Load().PenColor; set { Load().PenColor = value; Save(); } }
     public static float? PenWidth { get => Load().PenWidth; set { Load().PenWidth = value; Save(); } }

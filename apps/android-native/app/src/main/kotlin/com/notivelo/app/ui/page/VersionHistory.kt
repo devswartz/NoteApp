@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -281,7 +282,7 @@ private fun VersionPreview(env: PageEnv, canRestore: Boolean, p: Palette, action
 
 /** The page bar's "Page options" (MoreHorizontal 18 in 32x32): a menu with Version history (live pages). */
 @Composable
-fun PageOptionsButton(pageId: String, enabled: Boolean, p: Palette, actions: ShellActions) {
+fun PageOptionsButton(pageId: String, enabled: Boolean, p: Palette, actions: ShellActions, tasksFor: com.notivelo.app.data.AppState? = null) {
     var open by androidx.compose.runtime.remember { mutableStateOf(false) }
     Box {
         Box(
@@ -297,7 +298,12 @@ fun PageOptionsButton(pageId: String, enabled: Boolean, p: Palette, actions: She
                 properties = androidx.compose.ui.window.PopupProperties(focusable = true),
             ) {
                 val shape = RoundedCornerShape(10.dp)
-                Column(Modifier.width(220.dp).background(p.bgElevated, shape).border(1.dp, p.border, shape).padding(6.dp)) {
+                Column(
+                    Modifier.width(if (tasksFor != null) 288.dp else 220.dp).heightIn(max = 560.dp).background(p.bgElevated, shape).border(1.dp, p.border, shape)
+                        .verticalScroll(androidx.compose.foundation.rememberScrollState()).padding(6.dp),
+                ) {
+                    // Phones: the note's Task menu comes first, under "Tasks" (docs/design/notes-task-dropdown.md; no shortcut hints).
+                    if (tasksFor != null) TaskMenuSection(tasksFor, actions, pageId) { open = false }
                     Row(
                         Modifier.fillMaxWidth().height(32.dp).tappable {
                             open = false

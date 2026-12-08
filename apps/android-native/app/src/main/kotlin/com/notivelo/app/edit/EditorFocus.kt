@@ -69,6 +69,20 @@ object EditorFocus {
         return true
     }
 
+    /**
+     * The Task menu's "current task" (docs/design/notes-task-dropdown.md): a selected task line or the one whose title has the keyboard, else
+     * the task whose notes the caret is in. Null when no box is edited or the caret is in no task.
+     */
+    fun currentTaskId(): String? {
+        val e = view?.input?.engine ?: return null
+        e.selectedTaskIds().firstOrNull()?.let { return it }
+        val place = e.taskPlace() ?: return null
+        return place.parentTaskId ?: place.afterTaskId
+    }
+
+    /** The Task menu's "Paste task" at the caret (the box's Ctrl+V of a task clipboard); false: nothing to paste or no box edited. */
+    fun pasteTaskClip(): Boolean = view?.pasteTaskClip() ?: false
+
     /** The ribbon's Link: the link editor on the selection. */
     fun openLinkEditor(): Boolean = view?.openLinkEditor() ?: false
 

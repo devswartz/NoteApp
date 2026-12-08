@@ -714,6 +714,7 @@ internal sealed partial class BoxTextView
         if (altGr) { ctrl = false; alt = false; }
         if (_r!.Suggestion is null && !altGr && HandlePickKey(name, ctrl, alt, shift)) return true;
         if (name == "Escape" && !ctrl && !alt && _r.Suggestion is null) TaskEscape();   // a pending task cut is off (the key goes on)
+        if (name == "a" && ctrl && shift && !alt && SelectAllTaskLines()) return true;   // Ctrl+Shift+A: every task line on the page (the Task menu's Select all)
 
         if (ctrl && !alt)
         {
