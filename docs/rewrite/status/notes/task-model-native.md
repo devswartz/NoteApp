@@ -54,8 +54,7 @@ trash_ref}`, `Restore{trash_id, tasks}`, `Notes`. Both senders (the Core's and t
 - Task list: bulk bar gains Move…, Break free, Cut, Copy; Complete and Delete are one request with Undo (Trash);
   Cmd+X/C/V on rows and the Mac Edit menu; undated subtasks fold under their parent ("▸ N subtasks"), dated ones keep
   their own row with "↳ Parent".
-- Not built: drag-select in the margin, long-press to enter selection mode, chips' live title rendering (`taskLink`
-  shows as an atom with the id until the box renderer draws it), "Select all tasks" key (⇧⌘A), Place on page… in the
+- Not built: drag-select in the margin, long-press to enter selection mode, tapping a chip, "Select all tasks" key (⇧⌘A), Place on page… in the
   task sheet, notes editor for tasks without a line.
 
 ## Windows and Android: what they need
