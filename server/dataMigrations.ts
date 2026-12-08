@@ -7,6 +7,7 @@ import { db } from './db.ts';
 import { clearPositionMigrations, newBoxId } from './collab.ts';
 import { snapshot } from './versions.ts';
 import { convertPageDoc } from '../shared/pageDoc.ts';
+import { taskPlaces } from './taskNotes.ts';
 
 const BATCH = 100;
 
@@ -89,10 +90,66 @@ export function clearStoredPositionMigrations(batch = BATCH): number {
   return cleaned;
 }
 
+/** Has the data step `name` finished (data_migrations, migration 032)? */
+const stepDone = (name: string) => !!db.prepare('SELECT 1 FROM data_migrations WHERE name = ?').get(name);
+const markDone = (name: string) => db.prepare('INSERT OR IGNORE INTO data_migrations (name, done_at) VALUES (?, ?)').run(name, new Date().toISOString());
+
+export const TASK_BOXES_STEP = '032-task-boxes';
+
+/**
+ * Fill the placement cache (tasks.box_id, migration 032) for tasks that were on a page before it existed: the box each
+ * task's line is in, read from the page's stored document (docs/design/task-model.md §7). Pages are only read, never
+ * written, and no other column changes, so every page and every task list stays exactly as it was. Subtask parents are
+ * deliberately NOT re-derived from nesting here (that would change some users' task lists); see the design notes in
+ * server/taskPlacement.ts. Each page is its own transaction and the step is recorded as done only at the end, so an
+ * interrupted run just runs again (re-running computes the same values). `stopAfter` (tests) throws after that many
+ * pages, like a crash. Returns how many tasks it changed.
+ */
+export function backfillTaskBoxes(batch = BATCH, stopAfter = Infinity): number {
+  if (stepDone(TASK_BOXES_STEP)) return 0;
+  const next = db.prepare('SELECT DISTINCT page_id AS id FROM tasks WHERE page_id IS NOT NULL AND page_id > ? ORDER BY page_id LIMIT ?');
+  const read = db.prepare('SELECT ydoc FROM pages WHERE id = ?');
+  const rows = db.prepare('SELECT id, box_id AS b FROM tasks WHERE page_id = ?');
+  const write = db.prepare('UPDATE tasks SET box_id = ? WHERE id = ? AND page_id = ?');
+  let changed = 0;
+  let pages = 0;
+  let after = '';
+  for (;;) {
+    const ids = (next.all(after, batch) as { id: string }[]).map((r) => r.id);
+    if (!ids.length) break;
+    after = ids[ids.length - 1]!;
+    for (const id of ids) {
+      if (pages++ >= stopAfter) throw new Error('backfillTaskBoxes: stopped (test)');
+      const doc = new Y.Doc();
+      try {
+        const row = read.get(id) as { ydoc: Buffer | null } | undefined;
+        if (!row?.ydoc?.length) continue;
+        Y.applyUpdate(doc, new Uint8Array(row.ydoc));
+        const box = new Map(taskPlaces(doc).map((p) => [p.id, p.box]));
+        db.transaction(() => {
+          for (const t of rows.all(id) as { id: string; b: string | null }[]) {
+            if (!box.has(t.id)) continue; // no line on its page: nothing to cache
+            const b = box.get(t.id) ?? null;
+            if (b !== t.b && write.run(b, t.id, id).changes) changed++;
+          }
+        })();
+      } catch (e) {
+        console.error(`Could not read the task boxes of page ${id}`, e);
+      } finally {
+        doc.destroy();
+      }
+    }
+  }
+  markDone(TASK_BOXES_STEP);
+  return changed;
+}
+
 /** Run every data migration; logs what each one changed. */
 export function runDataMigrations() {
   const pages = convertDocumentPages();
   if (pages) console.log(`Data migration: converted ${pages} document page${pages === 1 ? '' : 's'} to canvas pages (each kept as a version)`);
   const cleaned = clearStoredPositionMigrations();
   if (cleaned) console.log(`Data migration: removed editor position records from ${cleaned} page${cleaned === 1 ? '' : 's'}`);
+  const boxes = backfillTaskBoxes();
+  if (boxes) console.log(`Data migration: recorded the box of ${boxes} task${boxes === 1 ? '' : 's'} on pages`);
 }

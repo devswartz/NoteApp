@@ -343,6 +343,15 @@ export interface Task {
    * from older servers.
    */
   checklist?: { done: number; total: number } | null;
+  /**
+   * The canvas box its line is in on its page (migration 032, docs/design/task-model.md §1); null when it has no
+   * line there or no page. The page document is the truth; this is a cache for the Tasks views. Absent from older servers.
+   */
+  boxId?: string | null;
+  /** A task without a line on a page that has notes of its own (GET /tasks/:id/notes). Absent from older servers. */
+  hasNotes?: boolean;
+  /** The task a duplicate was made from (POST /tasks/duplicate). Absent from older servers. */
+  copiedFrom?: string | null;
   completedAt: string | null;
   completedBy: string | null;
   createdAt: string;

@@ -4,7 +4,7 @@
 //   - unwrapping a task element whose task can't be kept (a page copy, a template), so its notes stay
 // Owner: Tasks & Dashboard.
 import * as Y from 'yjs';
-import { pageFragments } from '../shared/pageDoc.ts';
+import { BOX_PREFIX, pageFragments } from '../shared/pageDoc.ts';
 import { block, type TaskLookup } from './markdown.ts';
 
 /** Where a task sits in a page: under which task (the outermost task block around it: subtasks are one level deep), or none. */
@@ -15,6 +15,14 @@ export interface TaskPlace {
   depth: number;
   /** Ticked / all items of the plain checklists in its own notes (not in its subtasks' notes). */
   checklist: { done: number; total: number };
+  /** The canvas box its line is in (the `box:<id>` fragment's id); null in a page's legacy `default` fragment. */
+  box: string | null;
+}
+
+/** The box id of a content fragment (`box:<id>` → id), null for the legacy `default` fragment. */
+export function fragmentBoxId(doc: Y.Doc, frag: Y.XmlFragment): string | null {
+  for (const [name, type] of doc.share) if ((type as unknown) === frag) return name.startsWith(BOX_PREFIX) ? name.slice(BOX_PREFIX.length) : null;
+  return null;
 }
 
 /** Checklist items (taskItem) under an element, not looking inside nested task blocks. */
@@ -35,7 +43,7 @@ function countChecklist(node: Y.XmlElement, acc = { done: 0, total: 0 }) {
 export function taskPlaces(doc: Y.Doc): TaskPlace[] {
   const out: TaskPlace[] = [];
   const seen = new Set<string>();
-  const walk = (node: Y.XmlFragment | Y.XmlElement, outer: string | null, depth: number) => {
+  const walk = (node: Y.XmlFragment | Y.XmlElement, outer: string | null, depth: number, box: string | null) => {
     for (const child of node.toArray()) {
       if (!(child instanceof Y.XmlElement)) continue;
       if (child.nodeName === 'taskRef') {
@@ -43,13 +51,13 @@ export function taskPlaces(doc: Y.Doc): TaskPlace[] {
         const ok = typeof id === 'string' && !!id;
         if (ok && !seen.has(id)) {
           seen.add(id);
-          out.push({ id, parent: outer, depth, checklist: countChecklist(child) });
+          out.push({ id, parent: outer, depth, checklist: countChecklist(child), box });
         }
-        walk(child, outer ?? (ok ? id : null), depth + 1);
-      } else walk(child, outer, depth);
+        walk(child, outer ?? (ok ? id : null), depth + 1, box);
+      } else walk(child, outer, depth, box);
     }
   };
-  for (const frag of pageFragments(doc)) walk(frag, null, 0);
+  for (const frag of pageFragments(doc)) walk(frag, null, 0, fragmentBoxId(doc, frag));
   // Ink (docs/PLAN_INK.md) holds no tasks, so it is deliberately not read here.
   return out;
 }

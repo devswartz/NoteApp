@@ -32,6 +32,10 @@ interface TaskRow {
   updated_at: string;
   /** In Trash since (migration 031); such rows are hidden from every read (TASK_VISIBLE). */
   deleted_at?: string | null;
+  /** Placement cache and unplaced notes (migration 032). */
+  box_id?: string | null;
+  notes?: string | null;
+  copied_from?: string | null;
 }
 
 /** Tag ids of one task (task_tags, migration 014). */
@@ -60,6 +64,9 @@ export function rowToTask(r: TaskRow, tagIds?: string[]): Task {
     tagIds: tagIds ?? taskTagIds(r.id),
     assignedBy: r.assigned_by ?? null,
     checklist: r.checklist_total ? { done: r.checklist_done ?? 0, total: r.checklist_total } : null,
+    boxId: r.page_id ? (r.box_id ?? null) : null,
+    hasNotes: !!r.notes,
+    copiedFrom: r.copied_from ?? null,
     completedAt: r.completed_at,
     completedBy: r.completed_by,
     createdAt: r.created_at,
@@ -472,6 +479,7 @@ export function updateTask(userId: string, id: string, input: TaskPatch): Task {
   const recurrence = patch.recurrence !== undefined ? patch.recurrence : task.recurrence;
 
   let reopenedChildren: string[] = [];
+  let completedChildren: string[] = [];
   db.transaction(() => {
     // Leaving a private note keeps the task private (entering a note clears it, above).
     if (patch.pageId === null && task.pageId) keepPrivateWhenDetaching('id = ?', id);
@@ -518,6 +526,14 @@ export function updateTask(userId: string, id: string, input: TaskPatch): Task {
     if (reopening) sets.push('completed_at = NULL', 'completed_by = NULL');
     params.userId = userId;
     if (sets.length || tagsChanged) db.prepare(`UPDATE tasks SET ${[...sets, 'updated_at = @ts'].join(', ')} WHERE id = @id`).run(params);
+    // Completing a parent completes its open subtasks too, silently (Devon, 2026-12-08; docs/design/task-model.md §2).
+    // A recurring subtask is left as it is: ticking it means "roll it forward", which is its own decision.
+    if (completing) {
+      const where = `parent_id = @id AND status = 'open' AND recurrence IS NULL AND deleted_at IS NULL AND occurrence_of IS NULL`;
+      completedChildren = (db.prepare(`SELECT id FROM tasks WHERE ${where}`).all({ id }) as { id: string }[]).map((r) => r.id);
+      if (completedChildren.length)
+        db.prepare(`UPDATE tasks SET status = 'done', completed_at = @ts, completed_by = @userId, updated_at = @ts WHERE ${where}`).run({ id, ts, userId });
+    }
   })();
 
   let updated = getTask(id)!;
@@ -527,7 +543,7 @@ export function updateTask(userId: string, id: string, input: TaskPatch): Task {
     // Off a shared page: someone who had it only through that page can't be its assignee any more.
     if (unassignOutsiders('t.id = ? OR t.parent_id = ?', id, id).includes(id)) updated = getTask(id)!;
   }
-  for (const c of reopenedChildren) publish({ type: 'task', task: getTask(c)! });
+  for (const c of [...reopenedChildren, ...completedChildren]) publish({ type: 'task', task: getTask(c)! });
   return updated;
 }
 
@@ -574,22 +590,25 @@ export function placePageTasks(pageId: string, places: { id: string; parent: str
 }
 
 /**
- * Called when a note is saved: store the ticked / total count of the plain checklists under each of its tasks
- * (server/taskNotes.ts), for the chip in the Tasks views. Only tasks living on this page; only changes are written.
+ * Called when a note is saved: store, for each task living on it, the ticked / total count of the plain checklists in
+ * its notes (server/taskNotes.ts; the chip in the Tasks views) and the box its line is in (tasks.box_id, migration 032:
+ * the placement cache). Only tasks living on this page; only changes are written. A task on this page whose line isn't
+ * in it (yet) keeps what it had.
  */
-export function setChecklistCounts(pageId: string, places: { id: string; checklist: { done: number; total: number } }[]) {
+export function setChecklistCounts(pageId: string, places: { id: string; checklist: { done: number; total: number }; box?: string | null }[]) {
   const stored = new Map(
-    (db.prepare('SELECT id, checklist_done AS d, checklist_total AS t FROM tasks WHERE page_id = ?').all(pageId) as { id: string; d: number | null; t: number | null }[]).map((r) => [r.id, r]),
+    (db.prepare('SELECT id, checklist_done AS d, checklist_total AS t, box_id AS b FROM tasks WHERE page_id = ?').all(pageId) as { id: string; d: number | null; t: number | null; b: string | null }[]).map((r) => [r.id, r]),
   );
   const changed: string[] = [];
   db.transaction(() => {
-    for (const { id, checklist } of places) {
+    for (const { id, checklist, box } of places) {
       const row = stored.get(id);
       if (!row) continue;
       const done = checklist.total ? checklist.done : null;
       const total = checklist.total || null;
-      if (row.d === done && row.t === total) continue;
-      db.prepare('UPDATE tasks SET checklist_done = ?, checklist_total = ? WHERE id = ?').run(done, total, id);
+      const boxId = box === undefined ? row.b : box;
+      if (row.d === done && row.t === total && row.b === boxId) continue;
+      db.prepare('UPDATE tasks SET checklist_done = ?, checklist_total = ?, box_id = ? WHERE id = ?').run(done, total, boxId, id);
       changed.push(id);
     }
   })();

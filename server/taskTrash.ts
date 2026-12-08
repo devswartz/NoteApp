@@ -166,68 +166,107 @@ export function trashTask(userId: string, id: string, opts: { clientAnchor?: Cli
     mustEditTask(task, userId);
     return { trashId: (db.prepare('SELECT trash_id FROM tasks WHERE id = ?').pluck().get(id) as string) ?? id, ids: [id], removedFromPage: false };
   }
+  const [r] = trashTasks(userId, [id], { clientAnchors: opts.clientAnchor ? { [id]: opts.clientAnchor } : undefined });
+  return r;
+}
+
+/** Throws unless `userId` may move this live task to Trash (as trashTask checks it). */
+export function mustTrash(userId: string, id: string): Task {
+  const task = getTask(id);
   if (!task || !db.prepare(`SELECT 1 FROM tasks t WHERE t.id = @id AND ${TASK_VISIBLE}`).get({ id, userId })) throw new HttpError(404, 'Task not found');
   if (db.prepare('SELECT 1 FROM tasks WHERE id = ? AND occurrence_of IS NOT NULL').get(id)) throw new HttpError(400, 'That is a completed occurrence of a recurring task');
   mustEditTask(task, userId);
+  return task;
+}
 
-  const kids = childIds(id).filter((c) => !isTrashed(c));
-  const roots = [id, ...kids];
-  const history = (
-    db.prepare(`SELECT id FROM tasks WHERE occurrence_of IN (${roots.map(() => '?').join(', ')}) AND deleted_at IS NULL`).all(...roots) as { id: string }[]
-  ).map((r) => r.id);
-  // Share holders outside the workspace saw it on its page: tell them directly (broadcasts skip them).
-  const outsiders = task.pageId
-    ? (
-        db
-          .prepare(
-            `SELECT ps.user_id FROM page_shares ps WHERE ps.page_id = ?
-               AND NOT EXISTS (SELECT 1 FROM workspace_members m WHERE m.workspace_id = ? AND m.user_id = ps.user_id)`,
-          )
-          .all(task.pageId, task.workspaceId) as { user_id: string }[]
-      ).map((r) => r.user_id)
-    : [];
-
-  // Where its line is (the server's copy of the page), else where the editor says it was.
-  let anchor: TaskAnchor | null = null;
-  let lineOnPage = false;
-  if (task.pageId && isLivePage(task.pageId)) {
-    const state = pageDocState(task.pageId);
-    if (state) {
-      const doc = new Y.Doc();
-      try {
-        Y.applyUpdate(doc, state);
-        const at = locate(doc, id);
-        if (at) {
-          anchor = { pageId: task.pageId, ...at };
-          lineOnPage = true;
+/**
+ * Move several live tasks to Trash at once (the bulk bar, POST /tasks/batch): every one is checked before anything
+ * changes, then they go as ONE Trash entry per workspace (trash_id = the first of them there), each with its own anchor,
+ * so one restore (= one Undo) puts them all, and their lines, back. A task whose parent is also listed goes with its
+ * parent. Returns one result per Trash entry.
+ */
+export function trashTasks(userId: string, ids: string[], opts: { clientAnchors?: Record<string, ClientAnchor> } = {}): TaskTrashed[] {
+  const tasks = [...new Set(ids)].map((id) => mustTrash(userId, id));
+  const listed = new Set(tasks.map((t) => t.id));
+  const tops = tasks.filter((t) => !(t.parentId && listed.has(t.parentId)));
+  const byWs = new Map<string, Task[]>();
+  for (const t of tops) byWs.set(t.workspaceId, [...(byWs.get(t.workspaceId) ?? []), t]);
+  const out: TaskTrashed[] = [];
+  for (const group of byWs.values()) {
+    const batchId = group[0].id;
+    const plan = group.map((task) => {
+      const id = task.id;
+      const kids = childIds(id).filter((c) => !isTrashed(c));
+      const roots = [id, ...kids];
+      const history = (
+        db.prepare(`SELECT id FROM tasks WHERE occurrence_of IN (${roots.map(() => '?').join(', ')}) AND deleted_at IS NULL`).all(...roots) as { id: string }[]
+      ).map((r) => r.id);
+      // Share holders outside the workspace saw it on its page: tell them directly (broadcasts skip them).
+      const outsiders = task.pageId
+        ? (
+            db
+              .prepare(
+                `SELECT ps.user_id FROM page_shares ps WHERE ps.page_id = ?
+                   AND NOT EXISTS (SELECT 1 FROM workspace_members m WHERE m.workspace_id = ? AND m.user_id = ps.user_id)`,
+              )
+              .all(task.pageId, task.workspaceId) as { user_id: string }[]
+          ).map((r) => r.user_id)
+        : [];
+      // Where its line is (the server's copy of the page), else where the editor says it was.
+      let anchor: TaskAnchor | null = null;
+      let lineOnPage = false;
+      if (task.pageId && isLivePage(task.pageId)) {
+        const state = pageDocState(task.pageId);
+        if (state) {
+          const doc = new Y.Doc();
+          try {
+            Y.applyUpdate(doc, state);
+            const at = locate(doc, id);
+            if (at) {
+              anchor = { pageId: task.pageId, ...at };
+              lineOnPage = true;
+            }
+          } finally {
+            doc.destroy();
+          }
         }
-      } finally {
-        doc.destroy();
+        anchor ??= parseClientAnchor(opts.clientAnchors?.[id], id, task.pageId);
+      }
+      return { task, roots, all: [...roots, ...history], outsiders, anchor, lineOnPage };
+    });
+    const ts = now();
+    db.transaction(() => {
+      const mark = db.prepare('UPDATE tasks SET deleted_at = ?, deleted_by = ?, trash_id = ?, trash_anchor = ? WHERE id = ?');
+      for (const p of plan) for (const tid of p.all) mark.run(ts, userId, batchId, tid === p.task.id && p.anchor ? JSON.stringify(p.anchor) : null, tid);
+    })();
+    // Lines still on their pages leave them, one edit per page.
+    const byPage = new Map<string, string[]>();
+    for (const p of plan) if (p.lineOnPage && p.anchor) byPage.set(p.anchor.pageId, [...(byPage.get(p.anchor.pageId) ?? []), p.task.id]);
+    for (const [pageId, lineIds] of byPage) {
+      editPageDoc(pageId, (doc) => {
+        for (const lid of lineIds) {
+          const el = findTaskElement(doc, lid);
+          const parent = el?.parent as Y.XmlElement | Y.XmlFragment | null | undefined;
+          if (!el || !parent) continue;
+          const idx = parent.toArray().indexOf(el);
+          if (idx >= 0) parent.delete(idx, 1);
+        }
+      });
+    }
+    for (const p of plan) {
+      for (const tid of p.all) {
+        publish({ type: 'task-deleted', id: tid, workspaceId: p.task.workspaceId });
+        if (p.outsiders.length) publish({ type: 'task-deleted', id: tid, workspaceId: p.task.workspaceId }, { userIds: p.outsiders });
       }
     }
-    anchor ??= parseClientAnchor(opts.clientAnchor, id, task.pageId);
+    out.push({ trashId: batchId, ids: plan.flatMap((p) => p.roots), removedFromPage: plan.some((p) => !!p.anchor?.node) });
   }
+  return out;
+}
 
-  const ts = now();
-  const all = [...roots, ...history];
-  db.transaction(() => {
-    const mark = db.prepare('UPDATE tasks SET deleted_at = ?, deleted_by = ?, trash_id = ?, trash_anchor = ? WHERE id = ?');
-    for (const tid of all) mark.run(ts, userId, id, tid === id && anchor ? JSON.stringify(anchor) : null, tid);
-  })();
-  if (lineOnPage && anchor) {
-    editPageDoc(anchor.pageId, (doc) => {
-      const el = findTaskElement(doc, id);
-      const parent = el?.parent as Y.XmlElement | Y.XmlFragment | null | undefined;
-      if (!el || !parent) return;
-      const idx = parent.toArray().indexOf(el);
-      if (idx >= 0) parent.delete(idx, 1);
-    });
-  }
-  for (const tid of all) {
-    publish({ type: 'task-deleted', id: tid, workspaceId: task.workspaceId });
-    if (outsiders.length) publish({ type: 'task-deleted', id: tid, workspaceId: task.workspaceId }, { userIds: outsiders });
-  }
-  return { trashId: id, ids: roots, removedFromPage: !!anchor?.node };
+/** The Trash entry (batch) a trashed task is in: its trash_id, or null when it isn't in Trash. */
+export function trashBatchOf(id: string): string | null {
+  return (db.prepare('SELECT trash_id FROM tasks WHERE id = ? AND deleted_at IS NOT NULL').pluck().get(id) as string | null | undefined) ?? null;
 }
 
 // ───────── Who may act on a trashed task ─────────
@@ -318,29 +357,49 @@ function insertLine(doc: Y.Doc, anchor: TaskAnchor) {
  * page is gone or in Trash it comes back as a standalone task; a subtask whose parent is in Trash comes back top-level.
  */
 export function restoreTask(userId: string, id: string, opts: { placeLine?: boolean } = {}): TaskRestored {
-  const root = mustActOnTask(id, userId);
-  const task = getTask(id)!;
-  const ids = (db.prepare('SELECT id FROM tasks WHERE trash_id = ? AND deleted_at IS NOT NULL').all(id) as { id: string }[]).map((r) => r.id);
-  const pageLive = !!task.pageId && isLivePage(task.pageId);
+  mustActOnTask(id, userId);
+  const rows = db
+    .prepare('SELECT id, page_id AS pageId, parent_id AS parentId, occurrence_of AS occ, trash_anchor AS anchor FROM tasks WHERE trash_id = ? AND deleted_at IS NOT NULL')
+    .all(id) as { id: string; pageId: string | null; parentId: string | null; occ: string | null; anchor: string | null }[];
+  const inBatch = new Set(rows.map((r) => r.id));
   let movedTo = '';
+  const lines: TaskAnchor[] = [];
   db.transaction(() => {
-    if (task.pageId && !pageLive) {
-      keepPrivateWhenDetaching('trash_id = ?', id);
-      db.prepare('UPDATE tasks SET page_id = NULL WHERE trash_id = ?').run(id);
-      movedTo = 'Tasks';
+    for (const r of rows) {
+      // Its page is gone or in Trash: it comes back without a page (as private as the page was).
+      if (r.pageId && !isLivePage(r.pageId)) {
+        keepPrivateWhenDetaching('id = ?', r.id);
+        db.prepare('UPDATE tasks SET page_id = NULL, box_id = NULL WHERE id = ?').run(r.id);
+        if (!r.occ) movedTo = 'Tasks';
+        continue;
+      }
+      // A batch root (a task deleted on its own, or one of a bulk delete) whose parent is in Trash or gone: top-level.
+      if (r.parentId && !inBatch.has(r.parentId) && (isTrashed(r.parentId) || !getTask(r.parentId))) db.prepare('UPDATE tasks SET parent_id = NULL WHERE id = ?').run(r.id);
+      if (!r.anchor) continue;
+      try {
+        const a = JSON.parse(r.anchor) as TaskAnchor;
+        if (a?.node && a.pageId === r.pageId) lines.push(a);
+      } catch {
+        /* a damaged anchor: the task comes back without its line */
+      }
     }
-    if (task.parentId && (isTrashed(task.parentId) || !getTask(task.parentId))) db.prepare('UPDATE tasks SET parent_id = NULL WHERE id = ?').run(id);
     db.prepare('UPDATE tasks SET deleted_at = NULL, deleted_by = NULL, trash_id = NULL, trash_anchor = NULL, updated_at = ? WHERE trash_id = ?').run(now(), id);
   })();
-  const anchor = root.anchor;
-  if (pageLive && anchor?.node && anchor.pageId === task.pageId && opts.placeLine !== false) {
-    editPageDoc(anchor.pageId, (doc) => {
-      if (findTaskElement(doc, id)) return; // already back (the editor's undo)
-      insertLine(doc, anchor);
-    });
+  if (opts.placeLine !== false) {
+    const byPage = new Map<string, TaskAnchor[]>();
+    for (const a of lines) byPage.set(a.pageId, [...(byPage.get(a.pageId) ?? []), a]);
+    for (const [pageId, anchors] of byPage) {
+      editPageDoc(pageId, (doc) => {
+        for (const a of anchors) {
+          const taskId = a.node?.attrs?.taskId;
+          if (typeof taskId !== 'string' || findTaskElement(doc, taskId)) continue; // already back (the editor's undo)
+          insertLine(doc, a);
+        }
+      });
+    }
   }
-  for (const tid of ids) {
-    const t = getTask(tid);
+  for (const r of rows) {
+    const t = getTask(r.id);
     if (t) publish({ type: 'task', task: t });
   }
   return { movedTo, task: getTask(id)! };
