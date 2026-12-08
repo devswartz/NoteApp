@@ -24,7 +24,7 @@ import { withAccountScope, withOrgScope, type Db } from '../data/db.ts';
 import { lockersIn, viewTasks } from '../locks.ts';
 import * as tree from '../data/tree/repo.ts';
 import { refreshTasksForNotebook } from '../data/tree/repo.ts';
-import { listCompletedIn, listTasksIn } from '../tasks.ts';
+import * as tasks from '../data/tasks/repo.ts';
 import { searchIn } from './search.ts';
 import { recordActivity } from './activity.ts';
 import { HttpError, h, param } from '../http.ts';
@@ -87,7 +87,10 @@ unifiedRoutes.get(
 
 unifiedRoutes.get(
   '/tasks',
-  h(async (req) => viewTasks(listTasksIn(await workspaceFilter(req), req.user.id), req.user.id)),
+  h(async (req) => {
+    const ws = await workspaceFilter(req);
+    return viewTasks(await withAccountScope(req.user.id, (db) => tasks.listTasksIn(db, ws, req.user.id)), req.user.id);
+  }),
 );
 
 unifiedRoutes.get(
@@ -95,7 +98,8 @@ unifiedRoutes.get(
   h(async (req) => {
     const before = typeof req.query.before === 'string' && req.query.before ? req.query.before : null;
     const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 100));
-    return viewTasks(listCompletedIn(await workspaceFilter(req), req.user.id, before, limit), req.user.id);
+    const ws = await workspaceFilter(req);
+    return viewTasks(await withAccountScope(req.user.id, (db) => tasks.listCompletedIn(db, ws, req.user.id, before, limit)), req.user.id);
   }),
 );
 
