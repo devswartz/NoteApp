@@ -237,6 +237,8 @@ const ROWS: Row[] = [
   // Universal Core cutover switch (server/routes/admin.ts): site admins only.
   { method: 'GET', route: '/admin/auth-mode', path: () => '/admin/auth-mode', expect: { stranger: 403, viewer: 403, member: 403 } },
   { method: 'PUT', route: '/admin/auth-mode', path: () => '/admin/auth-mode', body: () => ({ mode: 'local' }), expect: { stranger: 403, viewer: 403, member: 403 } },
+  { method: 'GET', route: '/admin/core-issuer', path: () => '/admin/core-issuer', expect: { stranger: 403, viewer: 403, member: 403 } },
+  { method: 'PUT', route: '/admin/core-issuer', path: () => '/admin/core-issuer', body: () => ({ issuer: null }), expect: { stranger: 403, viewer: 403, member: 403 } },
 
   // ── Workspace ──
   { method: 'PATCH', route: '/workspaces/:id', path: (f) => `/workspaces/${f.ws}`, body: () => ({ name: 'Renamed' }), expect: ADMIN },

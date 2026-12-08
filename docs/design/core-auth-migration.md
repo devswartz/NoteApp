@@ -480,8 +480,16 @@ Unknown types (including the old `membership.created|updated|deleted`, `user.*`)
 
 ### Native (Rust core: `crates/nv-api`, `crates/nv-core`; branch `rewrite/core-auth-native`), as built
 
-* Flag: `GET /api/auth/config` → `oidc: { name, issuer, clientId, scopes, audience }`; `audience` is sent as
-  RFC 8707 `resource` on authorize, code exchange and refresh. No `oidc` (or no native
+* Flag: `GET /api/auth/config` → `oidc: { name, issuer, clientId, clients, scopes, audience }` (the same data as
+  `/.well-known/notivelo-auth`); `audience` is sent as RFC 8707 `resource` on authorize, code exchange and refresh.
+  `clients` maps `windows`/`apple`/`android` to a client id: a build shows "Sign in with …" only when its own
+  platform is listed (the rollout dial `OIDC_NATIVE_PLATFORMS`). No build contains the core's domain.
+* Refresh discipline (the core has no reuse grace; review R1), in `nv-api`: one refresh at a time, and a 401 retry
+  reuses a token another thread already got; the rotated refresh token goes to `on_rotated` (secure storage)
+  before `GET /me` or anything else; a refresh POST is sent once and never retried automatically; no refresh while
+  `set_reachable(false)`; 30 s timeout for the core; core access tokens refresh 2 minutes early, and the held token
+  is used on a network error; only `invalid_grant`, `invalid_client` or 401 sign out (and forget the discovered
+  endpoints, so a swapped issuer is rediscovered at the next sign-in). No `oidc` (or no native
   `clientId`) → the apps show only the password form, exactly as today; `localPasswords:false` hides it.
 * `nv-api::oidc` (Rust, no new crates: ring for PKCE/randomness, the existing ureq transport plus a
   `send_form` for the core's token/revocation endpoints): discovery, PKCE S256, `state`/`nonce`,

@@ -30,7 +30,7 @@ import { testHookRoutes } from './testHooks.ts';
 import { testHooksEnabled } from './verification.ts';
 import { mcpRoutes } from './mcp/index.ts';
 import { publicPageRoutes } from './publicPage.ts';
-import { notiveloAuthWellKnown, oidcCallbackRoutes } from './identity/routes.ts';
+import { oidcCallbackRoutes } from './identity/routes.ts';
 
 export function createServer(opts: { serveWeb?: boolean } = {}) {
   const app = express();
@@ -54,7 +54,6 @@ export function createServer(opts: { serveWeb?: boolean } = {}) {
   });
   if (testHooksEnabled()) app.use('/api/__test', testHookRoutes); // e2e only; never in production (server/verification.ts)
   app.use('/api', api);
-  app.get('/.well-known/notivelo-auth', notiveloAuthWellKnown); // where the apps learn the core's issuer (server/identity/routes.ts)
   app.use('/.well-known', wellKnownRoutes()); // universal / app links for the mobile apps (docs/MOBILE.md), OAuth metadata
   app.use('/auth', oidcCallbackRoutes()); // GET /auth/callback: the core's redirect after a web sign-in (server/identity/routes.ts); 404 unless OIDC is on
   app.use('/oauth', requestLog, oauthRoutes(), errorHandler); // AI connector authorization server (server/oauth/routes.ts); /oauth/consent is a web app page
