@@ -31,11 +31,11 @@ export function cleanUrl(v: unknown): string | null {
   return out.slice(0, MAX.url);
 }
 
-function viewer(req: express.Request): string | null {
+async function viewer(req: express.Request): Promise<string | null> {
   const m = /^Bearer (\S+)$/i.exec(req.get('authorization') ?? '');
   if (!m) return null;
   try {
-    return verifyToken(m[1])?.id ?? null; // a bad or expired token is just anonymous
+    return (await verifyToken(m[1]))?.id ?? null; // a bad or expired token is just anonymous
   } catch {
     return null;
   }
@@ -50,7 +50,7 @@ clientErrorRoutes.post(
     return wait ? refuse(res, wait) : next();
   },
   express.json({ limit: CLIENT_ERROR_BODY_LIMIT }), // oversize -> 413 via the API error handler
-  (req, res, next) => {
+  async (req, res, next) => {
     try {
       const b = req.body as Record<string, unknown> | undefined;
       if (!b || typeof b !== 'object' || Array.isArray(b)) throw new HttpError(400, 'Expected a JSON object');
@@ -64,7 +64,7 @@ clientErrorRoutes.post(
         event: 'client_error',
         serverVersion: VERSION,
         clientVersion: trunc(b.version, MAX.version),
-        userId: viewer(req),
+        userId: await viewer(req),
         requestId: req.id,
         kind,
         message: stripUrlsInText(message).slice(0, MAX.message),

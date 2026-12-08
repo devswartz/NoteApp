@@ -16,7 +16,13 @@ import jwt from 'jsonwebtoken';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { db, newId, now } from './db.ts';
+import { newId, now } from './db.ts';
+import { inTx } from './platform/db/index.ts';
+import { withAccountScope, withSystemScope, type Db } from './data/db.ts';
+import * as users from './data/users/repo.ts';
+import * as sessions from './data/sessions/repo.ts';
+import * as lockRepo from './data/locks/repo.ts';
+import * as oauthRepo from './data/oauth/repo.ts';
 import { DATA_DIR, IS_PROD } from './config.ts';
 import type { AuthSession, User } from '../shared/types.ts';
 import { EMAIL_UNVERIFIED } from '../shared/config.ts';
@@ -67,13 +73,18 @@ export function signAccessToken(userId: string, sid?: string): string {
   return jwt.sign(sid ? { sub: userId, typ: 'access', sid } : { sub: userId, typ: 'access' }, SECRET, { expiresIn: ACCESS_TTL_S });
 }
 
-function insertRefreshToken(userId: string, familyId: string, userAgent: string | null): string {
+async function insertRefreshToken(exec: Db, userId: string, familyId: string, userAgent: string | null): Promise<string> {
   const token = crypto.randomBytes(32).toString('base64url');
   const ts = new Date();
-  db.prepare(
-    `INSERT INTO refresh_tokens (id, user_id, family_id, token_hash, created_at, expires_at, user_agent)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-  ).run(newId(), userId, familyId, hash(token), ts.toISOString(), new Date(ts.getTime() + REFRESH_TTL_DAYS * 864e5).toISOString(), userAgent?.slice(0, 200) ?? null);
+  await sessions.insertRefreshToken(exec, {
+    id: newId(),
+    userId,
+    familyId,
+    tokenHash: hash(token),
+    createdAt: ts.toISOString(),
+    expiresAt: new Date(ts.getTime() + REFRESH_TTL_DAYS * 864e5).toISOString(),
+    userAgent: userAgent?.slice(0, 200) ?? null,
+  });
   return token;
 }
 
@@ -98,20 +109,13 @@ export function fileKeyFor(userId: string, nowS = Math.floor(Date.now() / 1000),
 }
 
 /** Start a new sign-in (new token family). */
-export function issueSession(userId: string, userAgent: string | null = null): Omit<AuthSession, 'user'> {
+export async function issueSession(userId: string, userAgent: string | null = null): Promise<Omit<AuthSession, 'user'>> {
   const familyId = newId();
-  return session(userId, insertRefreshToken(userId, familyId, userAgent), familyId);
+  const token = await withAccountScope(userId, (db) => insertRefreshToken(db, userId, familyId, userAgent));
+  return session(userId, token, familyId);
 }
 
-interface RefreshRow {
-  id: string;
-  user_id: string;
-  family_id: string;
-  expires_at: string;
-  used_at: string | null;
-  revoked_at: string | null;
-  replacement_enc: string | null;
-}
+type RefreshRow = sessions.RefreshRow;
 
 // The replacement token is encrypted with a key only the holder of the old token can derive.
 const replayKey = (oldToken: string) => crypto.createHash('sha256').update(`noteapp-refresh-replay:${oldToken}`).digest();
@@ -135,27 +139,29 @@ function openReplacement(oldToken: string, sealed: string): string | null {
 }
 
 /** Exchange a refresh token for a new pair. Returns null if it is invalid, expired, revoked or replayed. */
-export function rotateRefreshToken(token: unknown, userAgent: string | null = null): (Omit<AuthSession, 'user'> & { userId: string }) | null {
+export async function rotateRefreshToken(token: unknown, userAgent: string | null = null): Promise<(Omit<AuthSession, 'user'> & { userId: string }) | null> {
   if (typeof token !== 'string' || !token) return null;
-  return db.transaction(() => {
-    const row = db.prepare('SELECT * FROM refresh_tokens WHERE token_hash = ?').get(hash(token)) as RefreshRow | undefined;
+  // One transaction, as before: two refreshes of the same token can't both rotate it.
+  // System scope: the account is known only once the token is found.
+  return withSystemScope('session refresh', (db) => inTx(db, async (tx) => {
+    const row = await sessions.findRefreshByHash(tx, hash(token));
     if (!row || row.revoked_at || row.expires_at < now()) return null;
-    if (!getUser(row.user_id)) return null;
+    if (!(await getUser(row.user_id, tx))) return null;
     if (row.used_at) {
       // Already rotated. Inside the grace window, hand back the current head of
       // the chain (no new chain); otherwise assume theft and end the sign-in.
       const inGrace = Date.now() - Date.parse(row.used_at) <= REUSE_GRACE_S * 1000;
-      const head = inGrace ? chainHead(token, row) : null;
+      const head = inGrace ? await chainHead(tx, token, row) : null;
       if (!head) {
-        revokeFamily(row.family_id);
+        await revokeFamily(tx, row.family_id);
         return null;
       }
       return { userId: row.user_id, ...session(row.user_id, head, row.family_id) };
     }
-    const next = insertRefreshToken(row.user_id, row.family_id, userAgent);
-    db.prepare('UPDATE refresh_tokens SET used_at = ?, replacement_enc = ? WHERE id = ?').run(now(), sealReplacement(token, next), row.id);
+    const next = await insertRefreshToken(tx, row.user_id, row.family_id, userAgent);
+    await sessions.markRotated(tx, row.id, now(), sealReplacement(token, next));
     return { userId: row.user_id, ...session(row.user_id, next, row.family_id) };
-  })();
+  }));
 }
 
 /**
@@ -164,7 +170,7 @@ export function rotateRefreshToken(token: unknown, userAgent: string | null = nu
  * holder of the replayed token can walk the chain. Null if any link is
  * missing, revoked or expired.
  */
-function chainHead(token: string, row: RefreshRow): string | null {
+async function chainHead(exec: Db, token: string, row: RefreshRow): Promise<string | null> {
   let current = token;
   let r: RefreshRow | undefined = row;
   for (let i = 0; i < 20 && r; i++) {
@@ -173,25 +179,22 @@ function chainHead(token: string, row: RefreshRow): string | null {
     const next = r.replacement_enc ? openReplacement(current, r.replacement_enc) : null;
     if (!next) return null;
     current = next;
-    r = db.prepare('SELECT * FROM refresh_tokens WHERE token_hash = ?').get(hash(current)) as RefreshRow | undefined;
+    r = await sessions.findRefreshByHash(exec, hash(current));
   }
   return null;
 }
 
-export function revokeFamily(familyId: string) {
-  db.prepare('UPDATE refresh_tokens SET revoked_at = ? WHERE family_id = ? AND revoked_at IS NULL').run(now(), familyId);
-  db.prepare('DELETE FROM lock_unlocks WHERE family_id = ?').run(familyId); // signing out locks that sign-in's locked pages
-  db.prepare('DELETE FROM lock_devices WHERE family_id = ?').run(familyId); // ...and forgets its Face ID / Touch ID secret
+export async function revokeFamily(exec: Db, familyId: string) {
+  await sessions.revokeFamilyTokens(exec, familyId, now());
+  // Signing out locks that sign-in's locked pages and forgets its Face ID / Touch ID secret.
+  await lockRepo.forgetFamily(exec, familyId);
 }
 
 /** Revoke every sign-in of a user (after a password change or reset), including connected AI apps (server/oauth/). */
-export function revokeAllForUser(userId: string) {
-  db.prepare('UPDATE refresh_tokens SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL').run(now(), userId);
-  db.prepare('DELETE FROM lock_unlocks WHERE user_id = ?').run(userId);
-  db.prepare('DELETE FROM lock_devices WHERE user_id = ?').run(userId);
-  const ts = now();
-  db.prepare('UPDATE oauth_tokens SET revoked_at = ? WHERE revoked_at IS NULL AND grant_id IN (SELECT id FROM oauth_grants WHERE user_id = ?)').run(ts, userId);
-  db.prepare('UPDATE oauth_grants SET revoked_at = ? WHERE user_id = ? AND revoked_at IS NULL').run(ts, userId);
+export async function revokeAllForUser(exec: Db, userId: string) {
+  await sessions.revokeUserTokens(exec, userId, now());
+  await lockRepo.forgetUser(exec, userId);
+  await oauthRepo.revokeAllGrantsOfUser(exec, userId, now());
 }
 
 // ── Password reset tokens ──
@@ -206,55 +209,68 @@ export function signResetToken(userId: string, passwordHash: string): string {
 }
 
 /** The user id if the reset token is valid for the user's current password, else null. */
-export function verifyResetToken(token: unknown): string | null {
+export async function verifyResetToken(token: unknown, exec?: Db): Promise<string | null> {
   if (typeof token !== 'string') return null;
+  let p: { sub: string; typ?: string; pwf?: string };
   try {
-    const p = jwt.verify(token, SECRET) as { sub: string; typ?: string; pwf?: string };
-    if (p.typ !== 'reset') return null;
-    const row = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(p.sub) as { password_hash: string } | undefined;
-    return row && passwordFingerprint(row.password_hash) === p.pwf ? p.sub : null;
+    p = jwt.verify(token, SECRET) as typeof p;
   } catch {
     return null;
   }
+  if (p.typ !== 'reset') return null;
+  let pwHash: string | undefined;
+  try {
+    pwHash = exec ? await users.passwordHash(exec, p.sub) : await withSystemScope('password reset', (db) => users.passwordHash(db, p.sub));
+  } catch {
+    return null; // as before: any failure reads as an invalid link
+  }
+  return pwHash !== undefined && passwordFingerprint(pwHash) === p.pwf ? p.sub : null;
 }
 
 /** Sign out: revoke the sign-in this refresh token belongs to. */
-export function revokeRefreshToken(token: unknown) {
+export async function revokeRefreshToken(token: unknown) {
   if (typeof token !== 'string' || !token) return;
-  const row = db.prepare('SELECT family_id FROM refresh_tokens WHERE token_hash = ?').get(hash(token)) as { family_id: string } | undefined;
-  if (row) revokeFamily(row.family_id);
+  await withSystemScope('sign-out', (db) =>
+    inTx(db, async (tx) => {
+      const row = await sessions.findRefreshByHash(tx, hash(token));
+      if (row) await revokeFamily(tx, row.family_id);
+    }),
+  );
 }
 
 /** Housekeeping: drop expired and long-revoked tokens. */
-export function pruneRefreshTokens() {
+export async function pruneRefreshTokens() {
   const cutoff = new Date(Date.now() - 7 * 864e5).toISOString();
-  db.prepare('DELETE FROM refresh_tokens WHERE expires_at < ? OR revoked_at < ?').run(now(), cutoff);
+  await withSystemScope('housekeeping', (db) => sessions.pruneRefreshTokens(db, now(), cutoff));
 }
 
 /** Verify an access token. `expiresAt` (ms) lets long-lived sockets close when it lapses. */
-export function verifyAccessToken(token: string | undefined | null): { user: User; expiresAt: number; sid: string | null } | null {
+export async function verifyAccessToken(token: string | undefined | null): Promise<{ user: User; expiresAt: number; sid: string | null } | null> {
   if (!token) return null;
+  let p: { sub: string; typ?: string; exp: number; sid?: unknown };
   try {
-    const p = jwt.verify(token, SECRET) as { sub: string; typ?: string; exp: number; sid?: unknown };
-    if (p.typ !== 'access') return null;
-    const user = getUser(p.sub);
-    return user ? { user, expiresAt: p.exp * 1000, sid: typeof p.sid === 'string' ? p.sid : null } : null;
+    p = jwt.verify(token, SECRET) as typeof p;
   } catch {
     return null;
   }
+  if (p.typ !== 'access') return null;
+  let user: User | null;
+  try {
+    user = await getUser(p.sub);
+  } catch {
+    return null; // as before: any failure reads as "not signed in"
+  }
+  return user ? { user, expiresAt: p.exp * 1000, sid: typeof p.sid === 'string' ? p.sid : null } : null;
 }
 
-export function verifyToken(token: string | undefined | null): User | null {
-  return verifyAccessToken(token)?.user ?? null;
+export async function verifyToken(token: string | undefined | null): Promise<User | null> {
+  return (await verifyAccessToken(token))?.user ?? null;
 }
 
-export function getUser(id: string): User | null {
-  const r = db.prepare('SELECT id, email, name, color, email_verified_at IS NOT NULL AS verified FROM users WHERE id = ?').get(id) as
-    | (Omit<User, 'emailVerified'> & { verified: number })
-    | undefined;
+export async function getUser(id: string, exec?: Db): Promise<User | null> {
+  const r = exec ? await users.findUser(exec, id) : await withAccountScope(id, (db) => users.findUser(db, id));
   if (!r) return null;
-  const { verified, ...user } = r;
-  return { ...user, emailVerified: !!verified };
+  return { id: r.id, email: r.email, name: r.name, color: r.color, emailVerified: r.email_verified_at !== null };
 }
 
 /**
@@ -301,9 +317,9 @@ export function requireVerifiedEmail(req: Request, res: Response, next: NextFunc
   res.status(403).json({ error: 'Confirm your email address to continue. Check your inbox for the link.', code: EMAIL_UNVERIFIED });
 }
 
-export function requireAuth(req: Request, res: Response, next: NextFunction) {
+export async function requireAuth(req: Request, res: Response, next: NextFunction) {
   const header = req.headers.authorization;
-  const auth = verifyAccessToken(header?.startsWith('Bearer ') ? header.slice(7) : null);
+  const auth = await verifyAccessToken(header?.startsWith('Bearer ') ? header.slice(7) : null);
   if (!auth) return res.status(401).json({ error: 'Not signed in' });
   req.user = auth.user;
   req.sid = auth.sid;

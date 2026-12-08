@@ -506,7 +506,7 @@ mcpRoutes.use(async (req, res, next) => {
     log.error('mcp token check failed', { err });
     auth = null;
   }
-  const user = auth ? getUser(auth.userId) : null;
+  const user = auth ? await getUser(auth.userId) : null;
   if (!auth || !user) return unauthorized(req, res, true);
   if (!user.emailVerified) return rpcError(res, 403, `Confirm your email address in ${APP_NAME} first`);
   const scopes = new Set<Scope>(auth.scopes.filter((s): s is Scope => s === 'notes:read' || s === 'notes:write'));

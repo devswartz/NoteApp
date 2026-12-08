@@ -40,9 +40,12 @@ export function createDb<T = unknown>(config: DbConfig): Kysely<T> {
  * Run `fn` in a transaction: a new one on the root handle, or the caller's when `exec` already is one (so
  * repository functions compose). Inside `fn`, await only database calls.
  */
-export function inTx<T, R>(exec: Kysely<T>, fn: (tx: Transaction<T>) => Promise<R>): Promise<R> {
-  if (exec.isTransaction) return fn(exec as Transaction<T>);
-  return exec.transaction().execute(fn);
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+export function inTx<E extends Kysely<any>, R>(exec: E, fn: (tx: E) => Promise<R>): Promise<R> {
+  // The transaction keeps the caller's type (a scoped handle stays scoped: server/platform/db/scope.ts).
+  if (exec.isTransaction) return fn(exec);
+  return exec.transaction().execute((tx) => fn(tx as unknown as E));
 }
 
 export { sql };
+export { createScopes, type Scoped, type Scopes, type ScopeEvent, type ScopeKind } from './scope.ts';

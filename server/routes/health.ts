@@ -1,6 +1,6 @@
 // Health check for the container/proxy (docs/DEPLOY_CONTRACT.md). No auth.
 import { Router } from 'express';
-import { rootDb } from '../data/db.ts';
+import { withSystemScope } from '../data/db.ts';
 import { ping } from '../data/health/repo.ts';
 import { VERSION } from '../config.ts';
 import { feedEnabled } from '../feed.ts';
@@ -19,7 +19,7 @@ const features = () => (feedEnabled() ? [...FEATURES, 'feed'] : FEATURES);
 
 healthRoutes.get('/health', async (_req, res) => {
   try {
-    await ping(rootDb());
+    await withSystemScope('health check', ping);
     res.json({ ok: true, version: VERSION, features: features() });
   } catch {
     res.status(503).json({ ok: false, version: VERSION });
