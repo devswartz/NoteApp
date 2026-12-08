@@ -75,7 +75,7 @@ import { taskRefIds } from './taskRefIds.ts';
 import { pasteTasks, readClipboardEvent } from '../store/taskClipboard.ts';
 import { hasContent, withoutTaskLines, type TaskClipPayload } from '../lib/taskClip.ts';
 import { pageUndoFor, pageUndoOf } from './pageUndo.ts';
-import { GEOM_ORIGIN, boxJSON, canvasUndoManager, pageSchema, writeBoxes, type CanvasHandle } from './canvasDoc.ts';
+import { GEOM_ORIGIN, boxJSON, canvasUndoManager, pageSchema, registerReadyBox, writeBoxes, type CanvasHandle } from './canvasDoc.ts';
 import { headingsOf } from './Outline.tsx';
 import { MOD, MenuItem, MenuSeparator, keyLabel, useContextMenu, useIsMobile } from '../components/ui.tsx';
 import { boxSelection, useBoxSelection } from './boxSelection.ts';
@@ -393,8 +393,16 @@ export function CanvasEditor({ pageId, workspaceId, user, canEdit, onStatus, onP
       });
     };
     doc.on('afterTransaction', onTr);
-    return () => doc.off('afterTransaction', onTr);
-  }, [ready, canEdit, doc, mount]);
+    // Tasks pasted into it go there on the server: it is stored first (taskClipboard.ts).
+    const unregister = registerReadyBox(pageId, boxField(FIRST_BOX_ID), () => {
+      const map = doc.getMap<unknown>(BOXES_KEY);
+      if (!map.size) doc.transact(() => map.set(FIRST_BOX_ID, newBoxMap(FIRST_BOX)), READY_ORIGIN);
+    });
+    return () => {
+      doc.off('afterTransaction', onTr);
+      unregister();
+    };
+  }, [ready, canEdit, doc, mount, pageId]);
 
   const runPending = (id: string, editor: Editor) => {
     const p = pending.current;

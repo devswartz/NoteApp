@@ -18,6 +18,7 @@ import type { EditorView } from '@tiptap/pm/view';
 import { blocksToHtml } from './clipboardOut.ts';
 import { blocksText } from './boxClipboard.ts';
 import { tasksAllowedOn } from './taskGate.ts';
+import { storeReadyBox } from './canvasDoc.ts';
 import { noteSelection } from './noteTaskSelection.ts';
 import { lookupTask } from '../store/tasks.ts';
 import { toast } from '../store/toasts.ts';
@@ -196,7 +197,9 @@ export function pastePayload(editor: Editor, p: TaskClipPayload, o: TaskClipboar
     const nodes = nodesFrom(view.state.schema, rest);
     if (nodes.length) view.dispatch(view.state.tr.replaceSelection(new Slice(Fragment.fromArray(nodes), 0, 0)).scrollIntoView());
   }
-  void pasteTasks(p, to);
+  // A blank page's offered first box is stored now; the server then needs a moment to have it.
+  const fresh = storeReadyBox(o.pageId, o.field);
+  void pasteTasks(p, to, { waitForBox: fresh || 'pageId' in to });
   return true;
 }
 

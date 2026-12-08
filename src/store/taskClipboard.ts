@@ -73,8 +73,9 @@ export function payloadFor(ids: string[], op: TaskClipOp, extra: { notes?: Map<s
 /** Remember a cut or copy here (a cut fades its tasks until pasted). Replaces any earlier one. */
 export function rememberClip(p: TaskClipPayload, text: string) {
   useTaskClip.setState({ clip: p, text: text.replace(/\r\n?/g, '\n'), cut: p.op === 'cut' ? new Set(p.tasks.map((t) => t.id)) : new Set() });
+  // Until this copy or cut event has reached the document (listeners run one after another, microtasks in between).
   ownCopy = true;
-  queueMicrotask(() => (ownCopy = false));
+  setTimeout(() => (ownCopy = false), 0);
 }
 
 /** Esc or a copy of something else: the cut is off, the lines stop fading (nothing has changed). */
@@ -92,12 +93,16 @@ if (typeof document !== 'undefined') {
   };
   document.addEventListener('copy', other);
   document.addEventListener('cut', other);
-  // Esc cancels a cut (not while a menu, dialog or field takes Esc for itself).
-  document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Escape' || e.defaultPrevented || !useTaskClip.getState().cut.size) return;
-    if ((e.target as HTMLElement | null)?.closest?.('[role="dialog"], [role="menu"], .popover')) return;
-    cancelCut();
-  });
+  // Esc cancels a cut (not while a menu or dialog is open: Esc closes that first).
+  window.addEventListener(
+    'keydown',
+    (e) => {
+      if (e.key !== 'Escape' || !useTaskClip.getState().cut.size) return;
+      if (document.querySelector('[role="dialog"], .popover, .slash-menu')) return;
+      cancelCut();
+    },
+    true,
+  );
 }
 
 /** Text and HTML for a payload (other apps get readable lines; we get the payload back). */
