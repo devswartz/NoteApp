@@ -88,6 +88,9 @@
   <ItemGroup>
     <Manifest Include="$(ApplicationManifest)" />
     <Content Include="Assets\**" />
+    <!-- Third-party notices (Settings → About), written before the build by scripts/notices.mjs (gitignored; the app says "couldn't be loaded" without it).
+         Copied next to the exe too, so the unpackaged/portable build has it, not only the MSIX. -->
+    <Content Update="Assets\third-party-notices.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- The Rust core: bindings compiled into the app, nv_core.dll for the build's RID copied next to the exe (and into the MSIX).
