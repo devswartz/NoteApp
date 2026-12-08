@@ -50,6 +50,10 @@ Each target is decided on its own (`scripts/release-plan.mjs`; the plan is the f
   A target without such a tag yet: Apple builds; Windows and Android fall back to "native commits since the previous
   release's date".
 - `crates/` changes count for every native target.
+- Web UI changes (`src/`) no longer rebuild Windows: the native Windows app doesn't contain the web UI. The old Tauri bundles
+  (macOS `.dmg`, Tauri Windows) that `desktop.yml` still builds alongside do, so they only pick up web changes when Windows
+  builds for another reason; use `--targets windows` to force it. Android still ships the Capacitor app (web UI inside), so its
+  rule includes the web UI.
 - A **server-only** fix only promotes the image: no Windows, Apple or Android build, and the GitHub release is published at once
   (not "Latest", so downloads don't change). An **Apple-only** change builds TestFlight only; a **Windows-only** change builds
   Windows only.

@@ -197,7 +197,8 @@ if (store) {
     }
     if (targetsArg !== 'auto') continue; // explicit targets: no store submission for a target left out
     const files = last ? nativeSince(t, last.sha) : null;
-    const mainSince = last ? lines(tryGit('diff', '--name-only', last.tag, head)).filter((f) => MAIN_RULES[t].some((r) => r.test(f))) : null;
+    // Main-side files since the RELEASE of that store submission (store-* tags point at the native commit, not at main).
+    const mainSince = last ? lines(tryGit('diff', '--name-only', `v${last.version}`, head) ?? '').filter((f) => MAIN_RULES[t].some((r) => r.test(f))) : null;
     if (!last || files === null || files.length || mainSince?.length) {
       p.build = true;
       p.store = true;
