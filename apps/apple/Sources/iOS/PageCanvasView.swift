@@ -503,6 +503,8 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     /// Box frames, the surface and the content size from the boxes' geometry and their text's
     /// height. Works at any zoom (the surface is sized through bounds and center).
     private var relaying = false
+    /// Each placed box's drawn y (page coordinates) from the last layout: its stored y, or lower when pushed (`PushDown`).
+    private var drawnY: [String: CGFloat] = [:]
 
     private func relayout() {
         guard !relaying else { return }
@@ -515,6 +517,17 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         // Phones: one under the other, padding 12 0, a hairline between (text 20 pt in).
         // The first of several boxes has 9 pt more above it than a lone box (a page's text).
         var y = phoneOriginNow - BoxTextView.pad.top + (boxes.count > 1 ? 9 : 0)
+        // Placed layout: a wide box squeezed by a narrow window pushes the boxes under it down (view only, `PushDown`).
+        var placed: [PushDown.Box] = []
+        if !stacked {
+            for box in boxes {
+                guard let view = boxViews[box.id] else { continue }
+                let w = width(of: box)
+                view.setWidth(w)
+                placed.append(PushDown.Box(id: box.id, x: CGFloat(box.x), y: CGFloat(box.y), w: w, h: view.contentHeight, squeezed: box.wide && w < CGFloat(box.w)))
+            }
+        }
+        drawnY = LookData.state == "page-wide-column-before" ? [:] : PushDown.ys(placed) // the look shot of the old layout
         for box in boxes {
             guard let view = boxViews[box.id] else { continue }
             let w = width(of: box)
@@ -525,7 +538,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
                 separators.append(frame.maxY + 12)
                 y = frame.maxY + 12 + 1 + 5
             } else {
-                frame = CGRect(x: ox + CGFloat(box.x), y: oy + CGFloat(box.y), width: w, height: view.contentHeight)
+                frame = CGRect(x: ox + CGFloat(box.x), y: oy + (drawnY[box.id] ?? CGFloat(box.y)), width: w, height: view.contentHeight)
             }
             frames.append((box.id, frame, stacked ? 0 : box.z))
             maxX = max(maxX, frame.maxX)
@@ -955,7 +968,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         guard !stacked else { return nil }
         // The top bar (12 high in the web, a bigger target here) and the width handle on the right edge.
         if CGRect(x: f.minX, y: f.minY - 26, width: f.width, height: 34).contains(p) {
-            return .move(id: b.id, start: p, x: b.x, y: b.y)
+            return .move(id: b.id, start: p, x: b.x, y: Double(drawnY[b.id] ?? CGFloat(b.y))) // from where it is drawn
         }
         if CGRect(x: f.maxX - 14, y: f.midY - 40, width: 28, height: 80).contains(p) {
             return .resize(id: b.id, start: p, w: Double(f.width))
