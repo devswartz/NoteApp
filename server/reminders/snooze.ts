@@ -3,10 +3,14 @@
 // 7 days, scoped to one user and task). POST /api/reminders/snooze with it
 // sets (or moves) one snooze reminder per user and task.
 import crypto from 'node:crypto';
-import { db, now } from '../db.ts';
-import { HttpError, TASK_VISIBLE } from '../access.ts';
+//
+// SQL: server/data/reminders/repo.ts. The token is the credential (no signed-in user), so snoozing runs in a
+// system scope; the token itself names the user.
+import { now } from '../db.ts';
+import { HttpError } from '../access.ts';
 import { addDays, todayIn, zonedTimeToUtc } from '../../shared/recurrence.ts';
-import { getSettings } from './settings.ts';
+import { withAccountScope, withSystemScope, type Db } from '../data/db.ts';
+import * as repo from '../data/reminders/repo.ts';
 import { syncReminders } from './store.ts';
 
 export const SNOOZE_OPTIONS = ['10m', '1h', 'tomorrow'] as const;
@@ -15,43 +19,41 @@ const TOKEN_TTL_MS = 7 * 864e5;
 
 const hash = (t: string) => crypto.createHash('sha256').update(t).digest('hex');
 
-export function createSnoozeToken(userId: string, taskId: string, nowMs = Date.now()): string {
+/** Stores a new snooze token for the user and task (in the caller's scope or transaction) and returns it. */
+export async function createSnoozeToken(exec: Db, userId: string, taskId: string, nowMs = Date.now()): Promise<string> {
   const token = crypto.randomBytes(24).toString('base64url');
-  db.prepare(
-    `INSERT INTO action_tokens (token_hash, purpose, user_id, task_id, expires_at, created_at) VALUES (?, 'snooze', ?, ?, ?, ?)`,
-  ).run(hash(token), userId, taskId, new Date(nowMs + TOKEN_TTL_MS).toISOString(), new Date(nowMs).toISOString());
+  await repo.insertSnoozeToken(exec, hash(token), userId, taskId, new Date(nowMs + TOKEN_TTL_MS).toISOString(), new Date(nowMs).toISOString());
   return token;
 }
 
 export const snoozeReminderId = (userId: string, taskId: string) => `snooze-${userId}-${taskId}`;
 
 /** When a snooze option fires: +10 min, +1 h, or tomorrow at the default reminder time. */
-export function snoozeUntil(option: SnoozeOption, userId: string, nowMs = Date.now()): Date {
+export async function snoozeUntil(option: SnoozeOption, userId: string, nowMs = Date.now(), exec?: Db): Promise<Date> {
   if (option === '10m') return new Date(nowMs + 10 * 60_000);
   if (option === '1h') return new Date(nowMs + 3600_000);
-  const s = getSettings(userId);
+  const s = exec ? await repo.getSettings(exec, userId) : await withAccountScope(userId, (e) => repo.getSettings(e, userId));
   return zonedTimeToUtc(addDays(todayIn(s.timeZone, nowMs), 1), s.defaultReminderTime, s.timeZone);
 }
 
-export function snooze(token: unknown, option: unknown, nowMs = Date.now()): { taskId: string; until: string } {
+export async function snooze(token: unknown, option: unknown, nowMs = Date.now()): Promise<{ taskId: string; until: string }> {
   if (typeof token !== 'string' || token.length > 100) throw new HttpError(400, 'Invalid token');
   if (!SNOOZE_OPTIONS.includes(option as SnoozeOption)) throw new HttpError(400, 'Invalid snooze option');
-  const row = db
-    .prepare(`SELECT user_id, task_id, expires_at FROM action_tokens WHERE token_hash = ? AND purpose = 'snooze'`)
-    .get(hash(token)) as { user_id: string; task_id: string; expires_at: string } | undefined;
-  if (!row || Date.parse(row.expires_at) < nowMs) throw new HttpError(404, 'This notification has expired');
-  if (!db.prepare(`SELECT 1 FROM tasks t WHERE t.id = @taskId AND t.status = 'open' AND ${TASK_VISIBLE}`).get({ taskId: row.task_id, userId: row.user_id }))
-    throw new HttpError(404, 'Task not found');
-  const until = snoozeUntil(option as SnoozeOption, row.user_id, nowMs).toISOString();
-  const id = snoozeReminderId(row.user_id, row.task_id);
-  db.prepare(
-    `INSERT INTO task_reminders (id, task_id, user_id, kind, at, synced_at, created_at) VALUES (@id, @taskId, @userId, 'at', @until, '', @ts)
-     ON CONFLICT (id) DO UPDATE SET at = @until, last_fired_at = NULL, next_fire_at = NULL, synced_at = ''`,
-  ).run({ id, taskId: row.task_id, userId: row.user_id, until, ts: now() });
-  syncReminders();
-  return { taskId: row.task_id, until };
+  const out = await withSystemScope('snooze', async (exec) => {
+    const row = await repo.snoozeToken(exec, hash(token));
+    if (!row || Date.parse(row.expires_at) < nowMs) throw new HttpError(404, 'This notification has expired');
+    if (!(await repo.openTaskVisible(exec, row.task_id, row.user_id))) throw new HttpError(404, 'Task not found');
+    const until = (await snoozeUntil(option as SnoozeOption, row.user_id, nowMs, exec)).toISOString();
+    const id = snoozeReminderId(row.user_id, row.task_id);
+    await repo.upsertSnoozeReminder(exec, { id, taskId: row.task_id, userId: row.user_id, until, ts: now() });
+    return { taskId: row.task_id, until };
+  });
+  await syncReminders();
+  return out;
 }
 
-export function pruneActionTokens(nowMs = Date.now()) {
-  db.prepare('DELETE FROM action_tokens WHERE expires_at < ?').run(new Date(nowMs).toISOString());
+export async function pruneActionTokens(nowMs = Date.now(), exec?: Db): Promise<void> {
+  const before = new Date(nowMs).toISOString();
+  if (exec) await repo.pruneActionTokens(exec, before);
+  else await withSystemScope('housekeeping', (e) => repo.pruneActionTokens(e, before));
 }

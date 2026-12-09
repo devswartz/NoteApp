@@ -6,7 +6,7 @@ import { HttpError, TASK_VISIBLE, atLeast } from '../../access.ts';
 import { pageAccess, pageShare, roleIn } from '../access/core.ts';
 import { publish } from '../../events.ts';
 import { recurrenceError } from '../../../shared/recurrence.ts';
-import { nextDueDate } from '../../reminders/recurring.ts';
+import { nextDueDate } from '../reminders/core.ts';
 import { all, column, first, run, tx, value, type Q } from '../../platform/db/dual.ts';
 import type { Priority, Recurrence, Task, TaskAudience, TaskPatch } from '../../../shared/types.ts';
 
@@ -497,8 +497,7 @@ export function* updateTask(userId: string, id: string, input: TaskPatch): Q<Tas
     if (tagsChanged) yield* setTaskTags(id, task.workspaceId, patch.tagIds!);
     // Recurring: the next due date in the completing user's time zone, or null
     // when the series has ended (until / count) and the task completes for good.
-    // sync-in-tx: reminders/recurring.ts nextDueDate (domain 11) reads synchronously.
-    const dueDate = completing && recurrence ? nextDueDate(recurrence, patch.dueDate ?? task.dueDate, id, userId) : null;
+    const dueDate = completing && recurrence ? yield* nextDueDate(recurrence, patch.dueDate ?? task.dueDate, id, userId) : null;
     if (completing && recurrence && dueDate) {
       // Record a completed occurrence for history, then roll the original
       // forward to its next due date and keep it open (docs/REMINDERS.md).

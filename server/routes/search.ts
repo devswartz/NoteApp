@@ -12,7 +12,7 @@ import { withOrgScope, type Db } from '../data/db.ts';
 import * as repo from '../data/search/repo.ts';
 import { sectionChain } from '../data/tree/repo.ts';
 import { rowToTask } from '../tasks.ts';
-import { viewTasks } from '../locks.ts';
+import { viewTasks } from '../data/locks/repo.ts';
 import { h, param } from '../http.ts';
 import type { SearchResult } from '../../shared/types.ts';
 
@@ -52,7 +52,7 @@ export async function searchIn(exec: Db, workspaceIds: string[], userId: string,
   });
   // Tasks on the caller's locked page match on their title only while unlocked; otherwise they are left out (a
   // "Locked task" hit would confirm what was searched for). Page bodies of locked pages are never indexed.
-  return { pages, tasks: viewTasks(tasks, userId).filter((t) => !t.locked) };
+  return { pages, tasks: (await viewTasks(exec, tasks, userId)).filter((t) => !t.locked) };
 }
 
 searchRoutes.get(
