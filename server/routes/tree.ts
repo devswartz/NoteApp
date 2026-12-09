@@ -11,7 +11,7 @@ import { publish } from '../events.ts';
 import { dropForeignPageShares } from '../workspaces.ts';
 import { trashNotebook, trashSection } from '../data/trash/repo.ts';
 import { copyPage, validColor } from '../tree.ts';
-import { assertLockedMayMoveTo, assertNoLockedPages, lockersInSections } from '../locks.ts';
+import * as locks from '../data/locks/repo.ts';
 import { HttpError, h, param, str } from '../http.ts';
 
 export const treeRoutes = Router();
@@ -74,7 +74,7 @@ treeRoutes.patch(
         // workspace, 'private' leaves the creator and the old "shared with" list.
         if (!a.isNotebookOwner || !a.manage) throw new HttpError(403, 'Only the notebook creator can change its visibility');
         if (!['shared', 'private'].includes(b.visibility)) throw new HttpError(400, 'Invalid visibility');
-        if (b.visibility === 'shared') assertNoLockedPages(id); // locked pages stay in a space only their owner can see
+        if (b.visibility === 'shared') await locks.assertNoLockedPages(db, id); // locked pages stay in a space only their owner can see
         const was = await tree.notebookVisibility(db, id);
         if (b.visibility === 'shared') await shareWithWorkspace(db, id, req.user.id);
         else await makePrivate(db, id);
@@ -176,8 +176,7 @@ async function moveSectionTo(tx: Db, id: string, a: { workspaceId: string; noteb
   await tree.checkSectionParent(tx, id, notebookId, parentId);
   const subtree = await tree.sectionSubtree(tx, id);
   // A section holding locked pages only goes where nobody but their owner can see them (server/locks.ts).
-  // sync-in-tx: locks.ts is not ported yet.
-  if (notebookId !== a.notebookId) assertLockedMayMoveTo(lockersInSections(subtree), notebookId);
+  if (notebookId !== a.notebookId) await locks.assertLockedMayMoveTo(tx, await locks.lockersInSections(tx, subtree), notebookId);
   await tree.setColumn(tx, 'sections', 'parent_id', id, parentId);
   if (notebookId !== a.notebookId) {
     for (const s of subtree) await tree.setColumn(tx, 'sections', 'notebook_id', s, notebookId);

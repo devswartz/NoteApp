@@ -21,12 +21,13 @@ import {
 } from '../data/access/repo.ts';
 import * as repo from '../data/workspaces/repo.ts';
 import * as grants from '../data/grants/repo.ts';
-import { assertNoLockedPages, assertWorkspaceMayGrow } from '../locks.ts';
+import * as locks from '../data/locks/repo.ts';
 import { refreshTasksForNotebook } from '../data/tree/repo.ts';
 import { publish } from '../events.ts';
 import * as taskRepo from '../data/tasks/repo.ts';
 import type { TaskRow } from '../data/tasks/core.ts';
-import { removeFiles, templateFilePaths } from '../templates.ts';
+import { removeFiles } from '../templates.ts';
+import { templateFilePaths } from '../data/templates/repo.ts';
 import {
   createWorkspace,
   findInvite,
@@ -122,8 +123,7 @@ workspaceRoutes.delete(
       // One transaction: the same reads and the delete ran as one uninterrupted run before.
       const { members, files } = await inTx(db, async (tx) => {
         const members = await memberIds(wsId, tx);
-        // sync-in-tx: templates.ts templateFilePaths is not ported yet.
-        const templateFiles = templateFilePaths(await repo.templateIdsIn(tx, wsId));
+        const templateFiles = await templateFilePaths(tx, await repo.templateIdsIn(tx, wsId));
         // Uploads of the workspace (page attachments and images): their rows go with it (ON DELETE CASCADE), so the bytes would be orphaned on disk for good.
         const uploads = (await repo.uploadsIn(tx, wsId)).map((f) => path.join(FILES_DIR, f.id + f.ext));
         await repo.deleteWorkspace(tx, wsId);
@@ -159,7 +159,7 @@ workspaceRoutes.post(
     const wsId = param(req, 'id');
     const step = await withOrgScope(wsId, async (db) => {
       const myRole = await requireRole(db, wsId, req.user.id, 'admin');
-      assertWorkspaceMayGrow(wsId); // a locked page in a one-person space would become visible to the newcomer
+      await locks.assertWorkspaceMayGrow(db, wsId); // a locked page in a one-person space would become visible to the newcomer
       const email = str(req.body.email, 'Email', 200).toLowerCase();
       if (!EMAIL_RE.test(email)) throw new HttpError(400, 'Enter a valid email address');
       const role: Role = ROLES.includes(req.body.role) ? req.body.role : 'member';
@@ -285,7 +285,7 @@ async function inviteGrants(db: Db, wsId: string, userId: string, body: Record<s
     const a = await notebookAccess(db, n.id, userId);
     if (!a || a.workspaceId !== wsId) throw new HttpError(400, 'That notebook is not in this workspace');
     if (!a.manage) throw new HttpError(403, 'You can only give notebooks you manage');
-    assertNoLockedPages(n.id);
+    await locks.assertNoLockedPages(db, n.id);
     nbs.push({ id: n.id, role: n.role as 'view' | 'edit' | 'manage' });
   }
   return teamIds.length || nbs.length ? JSON.stringify({ teamIds, notebooks: nbs }) : null;
@@ -385,7 +385,7 @@ workspaceRoutes.put(
     const raw: unknown = req.body.userIds;
     if (!Array.isArray(raw) || raw.some((u) => typeof u !== 'string') || raw.length > 500) throw new HttpError(400, 'userIds must be a list of user ids');
     const wanted = new Set((raw as string[]).filter((u) => u !== req.user.id));
-    if (wanted.size) assertNoLockedPages(id); // a notebook holding a locked page is shared with nobody
+    if (wanted.size) await withOrgScope(a.workspaceId, (db) => locks.assertNoLockedPages(db, id)); // a notebook holding a locked page is shared with nobody
     return withOrgScope(a.workspaceId, async (db) => {
       for (const u of wanted) if (!(await roleIn(db, a.workspaceId, u))) throw new HttpError(400, 'You can only share with members of this workspace');
       const { added, removed } = await grants.setLegacyShares(db, id, wanted, req.user.id, req.user.id);

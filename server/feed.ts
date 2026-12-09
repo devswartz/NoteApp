@@ -22,7 +22,7 @@ import { withSystemScope, type Db } from './data/db.ts';
 import * as repo from './data/feed/repo.ts';
 import { myWorkspaces, treeNotebooks, treePages, treeSections } from './data/tree/repo.ts';
 import { rowToTask } from './data/tasks/core.ts';
-import { viewTasks } from './locks.ts';
+import { viewTasks } from './data/locks/repo.ts';
 import type { MyWorkspace } from './accountTree.ts';
 import type { FeedEntry, FeedKind, FeedPage, Task } from '../shared/types.ts';
 
@@ -226,8 +226,7 @@ async function visibleTasks(exec: Db, userId: string, mine: MyWorkspace[], list:
   const listed = new Set(rows.filter((r) => r.status === 'open' || (r.completed_at !== null && r.completed_at > since)).map((r) => r.id));
   const all: Task[] = [];
   for (const r of rows) all.push(await runAsync(exec, rowToTask(r)));
-  // sync-in-tx: locks.viewTasks (page locks, domain 13a) not ported yet
-  return new Map(viewTasks(all, userId).map((t) => [t.id, { task: t, listed: listed.has(t.id) }]));
+  return new Map((await viewTasks(exec, all, userId)).map((t) => [t.id, { task: t, listed: listed.has(t.id) }]));
 }
 
 /**

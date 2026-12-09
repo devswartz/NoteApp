@@ -133,7 +133,7 @@ export function apnsChannel(send: ApnsSender = http2Send, config: () => ApnsConf
     },
     forget: (token) => {
       hostFor.delete(token);
-      forgetDeviceToken(token);
+      return forgetDeviceToken(token);
     },
   };
 }

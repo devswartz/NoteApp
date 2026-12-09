@@ -31,8 +31,8 @@ export interface DeliveryChannel {
   /** False when the channel isn't configured (env vars missing). It is then skipped. */
   available(): boolean;
   /** Where to send for this user: subscription endpoints, an email address, … Empty = skip. */
-  targets(userId: string): string[];
+  targets(userId: string): string[] | Promise<string[]>;
   send(target: string, notice: Notice): Promise<void>;
   /** Called after TargetGoneError, e.g. to delete an expired subscription. */
-  forget?(target: string): void;
+  forget?(target: string): void | Promise<unknown>;
 }

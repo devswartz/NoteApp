@@ -1,8 +1,12 @@
 // Web push delivery (VAPID, the web-push library) and per-device subscriptions.
 // Skipped when VAPID_PUBLIC_KEY / VAPID_PRIVATE_KEY aren't set.
 import webpush from 'web-push';
-import { db, newId, now } from '../db.ts';
+// SQL: server/data/reminders/repo.ts. Lookups by endpoint alone (delivery) run in a system scope.
+import { newId, now } from '../db.ts';
 import { HttpError } from '../access.ts';
+import { withAccountScope, withSystemScope } from '../data/db.ts';
+import * as repo from '../data/reminders/repo.ts';
+import { inTx } from '../platform/db/index.ts';
 import { TargetGoneError, type DeliveryChannel, type Notice } from './channels.ts';
 import type { PushSubscriptionInput } from '../../shared/types.ts';
 
@@ -41,14 +45,7 @@ export function isPushEndpoint(endpoint: string): boolean {
   }
 }
 
-interface SubRow {
-  id: string;
-  endpoint: string;
-  p256dh: string;
-  auth: string;
-}
-
-export function saveSubscription(userId: string, sub: PushSubscriptionInput, userAgent?: string) {
+export async function saveSubscription(userId: string, sub: PushSubscriptionInput, userAgent?: string) {
   if (
     !sub ||
     typeof sub.endpoint !== 'string' ||
@@ -62,24 +59,33 @@ export function saveSubscription(userId: string, sub: PushSubscriptionInput, use
     throw new HttpError(400, 'Invalid push subscription');
   // An endpoint belongs to one browser. If another user signs in there, the
   // old owner's row is removed so their reminders stop going to this browser.
-  const prev = db.prepare('SELECT user_id FROM push_subscriptions WHERE endpoint = ?').get(sub.endpoint) as { user_id: string } | undefined;
-  if (prev && prev.user_id !== userId) {
-    db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').run(sub.endpoint);
-    console.info('Push subscription re-registered by a different user; removed it from the previous user');
-  }
-  db.prepare(
-    `INSERT INTO push_subscriptions (id, user_id, endpoint, p256dh, auth, user_agent, created_at)
-     VALUES (@id, @userId, @endpoint, @p256dh, @auth, @ua, @ts)
-     ON CONFLICT (endpoint) DO UPDATE SET user_id = @userId, p256dh = @p256dh, auth = @auth, user_agent = @ua`,
-  ).run({ id: newId(), userId, endpoint: sub.endpoint, p256dh: sub.keys.p256dh, auth: sub.keys.auth, ua: userAgent?.slice(0, 300) ?? null, ts: now() });
+  // The endpoint may be another user's row until now: a system scope; check and writes in one transaction.
+  await withSystemScope('push delivery', (sys) =>
+    inTx(sys, async (exec) => {
+      const prev = await repo.pushOwner(exec, sub.endpoint);
+      if (prev && prev.user_id !== userId) {
+        await repo.deletePushEndpoint(exec, sub.endpoint);
+        console.info('Push subscription re-registered by a different user; removed it from the previous user');
+      }
+      await repo.upsertPushSubscription(exec, {
+        id: newId(),
+        userId,
+        endpoint: sub.endpoint,
+        p256dh: sub.keys.p256dh,
+        auth: sub.keys.auth,
+        ua: userAgent?.slice(0, 300) ?? null,
+        ts: now(),
+      });
+    }),
+  );
 }
 
-export function deleteSubscription(userId: string, endpoint: string) {
-  db.prepare('DELETE FROM push_subscriptions WHERE user_id = ? AND endpoint = ?').run(userId, endpoint);
+export async function deleteSubscription(userId: string, endpoint: string): Promise<void> {
+  await withAccountScope(userId, (exec) => repo.deleteUserPushEndpoint(exec, userId, endpoint));
 }
 
-export function countSubscriptions(userId: string): number {
-  return (db.prepare('SELECT COUNT(*) AS n FROM push_subscriptions WHERE user_id = ?').get(userId) as { n: number }).n;
+export function countSubscriptions(userId: string): Promise<number> {
+  return withAccountScope(userId, (exec) => repo.countPushSubscriptions(exec, userId));
 }
 
 /** The JSON the service worker (public/sw-push.js) receives. */
@@ -97,10 +103,9 @@ export function webPushChannel(send: typeof webpush.sendNotification = webpush.s
   return {
     name: 'push',
     available: () => vapidPublicKey() !== null,
-    targets: (userId) =>
-      (db.prepare('SELECT endpoint FROM push_subscriptions WHERE user_id = ?').all(userId) as { endpoint: string }[]).map((r) => r.endpoint),
+    targets: (userId) => withAccountScope(userId, (exec) => repo.pushEndpoints(exec, userId)),
     async send(endpoint, n: Notice) {
-      const row = db.prepare('SELECT * FROM push_subscriptions WHERE endpoint = ?').get(endpoint) as SubRow | undefined;
+      const row = await withSystemScope('push delivery', (exec) => repo.pushSubscription(exec, endpoint));
       if (!row) throw new TargetGoneError('Subscription removed');
       configure();
       const payload: PushPayload = { title: n.title, body: n.body, url: n.path, tag: n.tag, taskId: n.taskId, snoozeToken: n.snoozeToken };
@@ -111,10 +116,8 @@ export function webPushChannel(send: typeof webpush.sendNotification = webpush.s
         if (status === 404 || status === 410) throw new TargetGoneError(`Push endpoint gone (${status})`);
         throw e;
       }
-      db.prepare('UPDATE push_subscriptions SET last_success_at = ? WHERE endpoint = ?').run(now(), endpoint);
+      await withSystemScope('push delivery', (exec) => repo.markPushSuccess(exec, endpoint, now()));
     },
-    forget(endpoint) {
-      db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').run(endpoint);
-    },
+    forget: (endpoint) => withSystemScope('push delivery', (exec) => repo.deletePushEndpoint(exec, endpoint)),
   };
 }
