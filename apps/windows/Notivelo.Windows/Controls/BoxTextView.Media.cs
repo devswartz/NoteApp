@@ -330,7 +330,9 @@ internal sealed partial class BoxTextView
 
     private void UpdateCursor(Point p)
     {
-        var want = HandleAt(p) is { } h ? (h.Corner is 0 or 3 ? InputSystemCursorShape.SizeNorthwestSoutheast : InputSystemCursorShape.SizeNortheastSouthwest) : ColEdgeAt(p) is not null ? InputSystemCursorShape.SizeWestEast : InputSystemCursorShape.IBeam;
+        // selection mode: the whole task line is a pick target, so the pointer is the hand, never the I-beam
+        var want = Notivelo.Windows.Data.NoteTasks.SelectMode(PageId) && TaskLineAtPoint(p) ? InputSystemCursorShape.Hand
+            : HandleAt(p) is { } h ? (h.Corner is 0 or 3 ? InputSystemCursorShape.SizeNorthwestSoutheast : InputSystemCursorShape.SizeNortheastSouthwest) : ColEdgeAt(p) is not null ? InputSystemCursorShape.SizeWestEast : InputSystemCursorShape.IBeam;
         if (want == _cursorShape) return;
         _cursorShape = want;
         try { ProtectedCursor = InputSystemCursor.Create(want); } catch { }

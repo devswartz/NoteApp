@@ -258,12 +258,13 @@ internal fun Menu(expanded: Boolean, onDismiss: () -> Unit, content: @Composable
 }
 
 @Composable
-internal fun MenuRow(label: String, selected: Boolean, danger: Boolean = false, icon: Int? = null, onClick: () -> Unit) {
+internal fun MenuRow(label: String, selected: Boolean, danger: Boolean = false, icon: Int? = null, hint: String? = null, iconTint: androidx.compose.ui.graphics.Color? = null, leading: (@Composable () -> Unit)? = null, onClick: () -> Unit) {
     val p = pal()
     DropdownMenuItem(
         text = { WText(label, 14f, if (danger) p.danger else if (selected) p.accent else p.text, weight = if (selected) 600 else 400) },
         onClick = onClick,
-        leadingIcon = icon?.let { { LIcon(it, 15.dp, p.text2) } },
+        leadingIcon = leading ?: icon?.let { { LIcon(it, 15.dp, iconTint ?: p.text2) } },
+        trailingIcon = hint?.let { { WText(it, 12f, p.textMuted, lineHeight = 1f) } },
     )
 }
 

@@ -98,7 +98,7 @@ internal sealed partial class TasksView
 
     private Button SelectButton()
     {
-        var on = _sel.Active;
+        var on = _sel.Sticky;
         var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
         content.Children.Add(new Icon("square-check-big", 15, on ? B("Accent") : B("Text2")));
         content.Children.Add(Ui.Text(on ? "Done" : "Select", 13, on ? B("Accent") : B("Text2"), 500));
@@ -106,13 +106,26 @@ internal sealed partial class TasksView
         AutomationProperties.SetAutomationId(b, "tasks-select");
         AutomationProperties.SetName(b, on ? "Done selecting" : "Select tasks");
         AutomationProperties.SetItemStatus(b, on ? "selecting=1" : "selecting=0");
-        b.Click += (_, _) =>
-        {
-            if (_sel.Active) _sel.Clear(); else _sel.Begin();
-            RebuildKeepScroll();
-            Focus(FocusState.Programmatic);   // the keys (Down, Space ...) then go to the list
-        };
+        b.Click += (_, _) => ToggleSelectMode();
         return b;
+    }
+
+    /// <summary>"Select tasks" is on (the ribbon's Select tasks / Done selecting shows it).</summary>
+    public bool Selecting => _sel.Sticky;
+
+    /// <summary>The ribbon's Select tasks / Done selecting and the list's Select: sticky selecting (select boxes on every row, a click anywhere on a row picks it,
+    /// the bar shows "Click tasks to select them" until something is picked; actions keep the mode; Done or Esc ends it).</summary>
+    public void ToggleSelectMode()
+    {
+        if (_sel.Sticky) _sel.Clear();
+        else
+        {
+            if (_renameId is { } r) FinishRename(r, save: true, refocus: false);   // selecting suspends title editing
+            _sel.Clear();
+            _sel.BeginSticky();
+        }
+        RebuildKeepScroll();
+        Focus(FocusState.Programmatic);   // the keys (Down, Space ...) then go to the list
     }
 
     private void RebuildKeepScroll()
@@ -157,6 +170,8 @@ internal sealed partial class TasksView
         if (e.Handled) return;
         if (_renameId is not null) return;   // a title is being typed: its letters are not keys (a late-focused box must not turn them into A/D/X...)
         if (FocusManager.GetFocusedElement(XamlRoot) is TextBox or PasswordBox or RichEditBox) return;
+        if (e.Key == VirtualKey.Escape && CancelDrag()) { e.Handled = true; return; }   // Esc during a row drag: nothing moves
+        if (OrderKeyDown(e)) { e.Handled = true; return; }   // Alt+Up / Alt+Down: the row one place (manual order)
         var ctrl = KeyDownNow(VirtualKey.Control); var shift = KeyDownNow(VirtualKey.Shift);
         // Ctrl+X / C / V: the task clipboard on the picked rows or the keyboard's row (task model)
         if (ctrl && !shift && e.Key is VirtualKey.X or VirtualKey.C or VirtualKey.V && TaskClipKey(e.Key)) { e.Handled = true; return; }
@@ -196,10 +211,10 @@ internal sealed partial class TasksView
                 if (_sel.Cursor is { } renaming && _byId.ContainsKey(renaming)) { StartRename(renaming); e.Handled = true; }
                 break;
             case VirtualKey.A:
-                if (PickCursorIfNone()) { RefreshSelection(); if (_assignButton is { } a) BarMenu(a, "bulk-assign-menu", AssignMenu()); e.Handled = true; }
+                if (PickCursorIfNone()) { RefreshSelection(); InvokeBarButton("assign"); e.Handled = true; }
                 break;
             case VirtualKey.D:
-                if (PickCursorIfNone()) { RefreshSelection(); if (_dateButton is { } d) BarMenu(d, "bulk-date-menu", DateMenu()); e.Handled = true; }
+                if (PickCursorIfNone()) { RefreshSelection(); InvokeBarButton("due"); e.Handled = true; }
                 break;
             case VirtualKey.Escape:
                 _sel.Clear(); RebuildKeepScroll(); Focus(FocusState.Programmatic); e.Handled = true; break;
@@ -218,100 +233,38 @@ internal sealed partial class TasksView
         return true;
     }
 
-    private Button? _dateButton, _assignButton;
+    /// <summary>The bar's Due and Assign buttons of the current build (the D and A keys open their menus).</summary>
+    private readonly Dictionary<string, Button> _barButtons = new();
 
-    private List<MenuEntry> AssignMenu()
+    private void InvokeBarButton(string key)
     {
-        var items = new List<MenuEntry>();
-        if (_source.UserId is { } me) items.Add(new("Me", "user", () => BulkPatch(new TaskPatch(AssigneeId: me), "Reassigned"), Id: "bulk-assign-me"));
-        items.Add(new("Unassigned", "user-minus", () => BulkPatch(new TaskPatch(ClearAssignee: true), "Reassigned"), Id: "bulk-assign-none"));
-        foreach (var m in _source.Members().Where(m => m.Id != _source.UserId && m.Role != "viewer"))
+        if (!_barButtons.TryGetValue(key, out var b)) return;
+        // after the redraw the button is new and not laid out yet: open its menu once it is
+        void Open()
         {
-            var id = m.Id;
-            items.Add(new(m.Name.Length > 0 ? m.Name : m.Email, null, () => BulkPatch(new TaskPatch(AssigneeId: id), "Reassigned"), Id: "bulk-assign-" + id));
+            if (Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.CreatePeerForElement(b) is Microsoft.UI.Xaml.Automation.Peers.ButtonAutomationPeer peer) peer.Invoke();
         }
-        return items;
+        if (b.IsLoaded) Open(); else b.Loaded += (_, _) => Open();
     }
 
-    private List<MenuEntry> DateMenu() => new()
-    {
-        new("Today", "sun", () => BulkDate(0, "Moved to today"), Id: "bulk-date-today"),
-        new("Tomorrow", "calendar-clock", () => BulkDate(1, "Moved to tomorrow"), Id: "bulk-date-tomorrow"),
-        new("Next week", "calendar-range", () => BulkDate(7, "Moved to next week"), Id: "bulk-date-nextweek"),
-        new("No date", "x", () => BulkPatch(new TaskPatch(ClearDue: true), "Date removed"), Id: "bulk-date-none"),
-    };
+    // ---- the bar (TaskBulkBar, the same bar as a page's "Select tasks") ----
 
-    // ---- the bar ----
+    private bool _barSticky;
 
     private void UpdateBulkBar()
     {
         if (_bulkHost is null) return;
+        if (_barSticky != _sel.Sticky) { _barSticky = _sel.Sticky; DispatcherQueue.TryEnqueue(() => StateChanged?.Invoke()); }   // the ribbon's Select tasks / Done selecting
+        _barButtons.Clear();
         if (!_sel.Active) { _bulkHost.Child = null; _bulkHost.Visibility = Visibility.Collapsed; return; }
         _bulkHost.Visibility = Visibility.Visible;
-        _bulkHost.Child = BulkBar();
-    }
-
-    private Button BarButton(string icon, string label, string id, Action<Button> click, bool enabled, bool danger = false)
-    {
-        var fg = danger ? B("Danger") : B("Text2");
-        var content = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-        content.Children.Add(new Icon(icon, 15, fg));
-        content.Children.Add(Ui.Text(label, 13, fg, 500));
-        var b = new Button { Style = Ui.Style("GhostButtonStyle"), Height = 34, Padding = new Thickness(10, 0, 10, 0), CornerRadius = new CornerRadius(8), Content = content, IsEnabled = enabled };
-        AutomationProperties.SetAutomationId(b, id);
-        AutomationProperties.SetName(b, label);
-        b.Click += (_, _) => click(b);
-        return b;
-    }
-
-    private UIElement BulkBar()
-    {
-        var n = _sel.Count;
-        var picked = _sel.Ids.Select(i => _byId.GetValueOrDefault(i)).Where(t => t is not null).Select(t => t!).ToList();
-        var allDone = BulkRules.AllDone(picked);
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Padding = new Thickness(8, 6, 8, 6) };
-        var count = Ui.Text(n == 0 ? "Select tasks" : n + " selected", 13.5, B("Text"), 600);
-        count.Margin = new Thickness(6, 0, 10, 0); count.VerticalAlignment = VerticalAlignment.Center;
-        AutomationProperties.SetAutomationId(count, "bulk-count");
-        AutomationProperties.SetName(count, n == 0 ? "Select tasks" : n + " selected");
-        AutomationProperties.SetItemStatus(count, "count=" + n);
-        row.Children.Add(count);
-        row.Children.Add(BarButton(allDone ? "rotate-ccw" : "circle-check", allDone ? "Reopen" : "Complete", "bulk-complete", _ => BulkComplete(!allDone), n > 0));
-        var dateBtn = BarButton("calendar-days", "Date", "bulk-date", b => BarMenu(b, "bulk-date-menu", DateMenu()), n > 0);
-        _dateButton = dateBtn;
-        row.Children.Add(dateBtn);
-        row.Children.Add(BarButton("flag", "Priority", "bulk-priority", b =>
-        {
-            var items = new List<MenuEntry>();
-            for (var p = 1; p <= 4; p++) { var v = p; items.Add(new(TaskViewState.PriorityLabel(v), "flag", () => BulkPatch(new TaskPatch(Priority: v), "Priority set"), Id: "bulk-priority-" + v)); }
-            BarMenu(b, "bulk-priority-menu", items);
-        }, n > 0));
-        var assignBtn = BarButton("user", "Assign", "bulk-assign", b => BarMenu(b, "bulk-assign-menu", AssignMenu()), n > 0);
-        _assignButton = assignBtn;
-        row.Children.Add(assignBtn);
-        AddTaskModelButtons(row, picked, n);
-        row.Children.Add(BarButton("trash", "Delete", "bulk-delete", _ => BulkDelete(), n > 0, danger: true));
-        row.Children.Add(BarButton("x", "Done", "bulk-done", _ => { _sel.Clear(); RebuildKeepScroll(); Focus(FocusState.Programmatic); }, true));
-        var bar = new Border
-        {
-            Background = B("BgElevated"), BorderBrush = B("Border"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(14), Child = row,
-            Shadow = null,
-        };
-        // the id sits on a StackPanel (a Border has no UI Automation peer)
-        var tagged = new StackPanel { Children = { bar } };
-        AutomationProperties.SetAutomationId(tagged, "bulk-bar");
-        AutomationProperties.SetName(tagged, "Selected tasks");
-        AutomationProperties.SetItemStatus(tagged, "selected=" + n);
-        return tagged;
-    }
-
-    /// <summary>A menu opened above its bar button (the bar sits at the bottom edge).</summary>
-    private void BarMenu(FrameworkElement anchor, string id, List<MenuEntry> items)
-    {
-        if (Host is null) return;
-        var h = items.Sum(i => i.Height) + 14;
-        var tl = anchor.TransformToVisual(null).TransformPoint(new global::Windows.Foundation.Point(0, 0));
-        PopupMenu.Show(Host.Overlay, items, null, at: new global::Windows.Foundation.Point(tl.X, Math.Max(8, tl.Y - h - 6)), id: id, width: 220);
+        var ids = _order.Where(_sel.Contains).ToList();
+        var editable = ids.All(i => !_byId.TryGetValue(i, out var t) || t.Editable);
+        _bulkHost.Child = TaskBulkBar.Build(Host, _source, B, new TaskBulkSpec("bulk", ids, _sel.Sticky, _order.Count,
+            () => { _sel.SelectAll(_order); RefreshSelection(); },
+            () => { _sel.AfterAction(); RebuildKeepScroll(); Focus(FocusState.Programmatic); },
+            () => { _sel.Clear(); RebuildKeepScroll(); Focus(FocusState.Programmatic); },
+            null, editable), (k, b) => _barButtons[k] = b);
     }
 
     // ---- completing, renaming ----
@@ -383,27 +336,14 @@ internal sealed partial class TasksView
 
     // ---- the actions ----
 
-    private void BulkDate(int addDays, string said) => BulkPatch(new TaskPatch(DueDate: BulkRules.Day(DateOnly.FromDateTime(DateTime.Now), addDays)), said);
-
-    /// <summary>The same change on every picked task, a toast with Undo, and the selection ends (the web's BulkBar).</summary>
+    /// <summary>The same change on every picked task, a toast with Undo; the picks are let go ("Select tasks" mode stays).</summary>
     private void BulkPatch(TaskPatch patch, string said)
     {
         var ids = _sel.Ids.ToList();
         if (ids.Count == 0) return;
         var was = _source.BulkUpdateTasks(ids, patch);
         Host?.Toast(BulkRules.Said(said, ids.Count), false, was.Count == 0 ? null : () => { foreach (var (id, undo) in was) _source.UpdateTask(id, undo); });
-        _sel.Clear();
-        RebuildKeepScroll();
-    }
-
-    /// <summary>Complete or Reopen: on task-model servers one request with one Undo (that also reopens the subtasks a completed parent ticked).</summary>
-    private void BulkComplete(bool done)
-    {
-        if (!NoteTasks.Supported) { BulkPatch(new TaskPatch(Done: done), done ? "Completed" : "Reopened"); return; }
-        var ids = _sel.Ids.ToList();
-        if (ids.Count == 0) return;
-        TaskActions.Complete(Host, _source, ids, done);
-        _sel.Clear();
+        _sel.AfterAction();
         RebuildKeepScroll();
     }
 
@@ -412,12 +352,12 @@ internal sealed partial class TasksView
         var ids = _sel.Ids.ToList();
         if (ids.Count == 0 || Host is null) return;
         // task-model servers: to Trash with Undo, no question
-        if (NoteTasks.Supported) { TaskActions.Delete(Host, _source, ids); _sel.Clear(); RebuildKeepScroll(); return; }
+        if (NoteTasks.Supported) { TaskActions.Delete(Host, _source, ids); _sel.AfterAction(); RebuildKeepScroll(); return; }
         Dialogs.Confirm(Host.Overlay, $"Delete {ids.Count} task{(ids.Count == 1 ? "" : "s")}?", "Their subtasks go too. This can't be undone.", "Delete", true, () =>
         {
             _source.BulkDeleteTasks(ids);
             Host?.Toast("Deleted " + ids.Count + " task" + (ids.Count == 1 ? "" : "s"));
-            _sel.Clear();
+            _sel.AfterAction();
             RebuildKeepScroll();
             return System.Threading.Tasks.Task.FromResult<string?>(null);
         });

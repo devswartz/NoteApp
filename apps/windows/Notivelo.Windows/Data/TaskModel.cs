@@ -46,9 +46,12 @@ internal static class NoteTasks
     {
         NoteTaskPicks.Toggle(_picked, ref _pickPageField, id, page);
         PickPage = _pickPageField;
+        _anchor = id;
         Raise();
     }
     private static string? _pickPageField;
+    /// <summary>The line toggled last (picked or let go): a Shift-click range starts there.</summary>
+    private static string? _anchor;
 
     /// <summary>"All" in the bar: every task line on the page.</summary>
     public static void SelectAll(IEnumerable<string> ids, string page)
@@ -64,6 +67,7 @@ internal static class NoteTasks
     {
         if (_picked.Count == 0 && !Sticky) return;
         _picked.Clear();
+        _anchor = null;
         Sticky = false;
         Raise();
     }
@@ -95,11 +99,12 @@ internal static class NoteTasks
     /// <summary>Shift-click in selection mode: every line from the last one picked to <paramref name="id"/> (page order) is picked.</summary>
     public static void Extend(string id, IReadOnlyList<string> all, string page)
     {
-        var last = PickPage == page && _picked.Count > 0 ? _picked[^1] : null;
+        var last = PickPage == page ? _anchor ?? (_picked.Count > 0 ? _picked[^1] : null) : null;
         var a = last is null ? -1 : all.ToList().IndexOf(last);
         var b = all.ToList().IndexOf(id);
         if (a < 0 || b < 0) { Toggle(id, page); return; }
         for (var i = Math.Min(a, b); i <= Math.Max(a, b); i++) if (!_picked.Contains(all[i])) _picked.Add(all[i]);
+        _anchor = id;
         Raise();
     }
 }

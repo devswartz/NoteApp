@@ -940,7 +940,7 @@ internal sealed partial class BoxTextView : UserControl
 
         DrawSpell(ds);
         DrawIme(ds, r);
-        if (ShowSelection || (_focused && _caretOn)) DrawCaret(ds, r);
+        if ((ShowSelection || (_focused && _caretOn)) && !TaskLinesLocked()) DrawCaret(ds, r);   // selection mode: no caret on a task line
         DrawRemoteCarets(ds, r);
     }
 
@@ -1106,6 +1106,7 @@ internal sealed partial class BoxTextView : UserControl
             if (!line.IsText || b.Text is null)
             {
                 if (line.Kind is "image" or "fileAttachment" && IsSelectedNode(b.Index)) continue;   // the outline and handles show it
+                if (line.Kind == "taskRef" && NoteTasks.SelectMode(PageId)) continue;   // selection mode: task lines are never shown selected (their select box shows the pick)
                 var rc = new Rect(b.X, b.Y, Math.Max(20, _width - b.X), Math.Max(1, b.H));
                 ds.FillRoundedRectangle(rc, 2, 2, fill);
                 continue;

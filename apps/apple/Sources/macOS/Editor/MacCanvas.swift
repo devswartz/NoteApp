@@ -631,6 +631,8 @@ final class MacCanvasView: NSView {
 
     /// Box frames, the surface and the scroll size from the boxes' geometry and their text's height.
     private var relaying = false
+    /// Each box's drawn y (page coordinates) from the last layout: its stored y, or lower when pushed (`PushDown`).
+    private var drawnY: [String: CGFloat] = [:]
 
     private func relayout() {
         guard !relaying else { return }
@@ -638,13 +640,22 @@ final class MacCanvasView: NSView {
         defer { relaying = false }
         let ox = Self.originX, oy = originYNow
         var maxX: CGFloat = 0, maxY: CGFloat = 0
+        // A wide box squeezed by a narrow window pushes the boxes under it down (view only, `PushDown`).
+        var placed: [PushDown.Box] = []
+        for box in boxes {
+            guard let view = boxViews[box.id] else { continue }
+            let w = width(of: box)
+            view.setWidth(w)
+            placed.append(PushDown.Box(id: box.id, x: CGFloat(box.x), y: CGFloat(box.y), w: w, h: view.contentHeight, squeezed: box.wide && w < CGFloat(box.w)))
+        }
+        drawnY = LookData.state == "page-wide-column-before" ? [:] : PushDown.ys(placed) // the look shot of the old layout
         for box in boxes {
             guard let view = boxViews[box.id] else { continue }
             let w = width(of: box)
             view.setWidth(w)
             view.zOrder = box.z
             view.raised = view === editing
-            let f = CGRect(x: ox + CGFloat(box.x), y: oy + CGFloat(box.y), width: w, height: view.contentHeight)
+            let f = CGRect(x: ox + CGFloat(box.x), y: oy + (drawnY[box.id] ?? CGFloat(box.y)), width: w, height: view.contentHeight)
             view.frame = CGRect(x: f.minX - MacBoxView.gutterLeft, y: f.minY - MacBoxView.gutterTop,
                                 width: f.width + MacBoxView.gutterLeft + MacBoxView.gutterRight, height: f.height + MacBoxView.gutterTop)
             maxX = max(maxX, f.maxX)
@@ -1220,7 +1231,7 @@ final class MacCanvasView: NSView {
         // A table's column edge (inside the box).
         if let e = box.tableEdge(at: box.convert(p, from: surface)) { return .column(id: b.id, col: e.col, start: p, w: e.width) }
         if CGRect(x: f.minX, y: f.minY - 16, width: f.width, height: 20).contains(p) {
-            return .move(id: b.id, start: p, x: b.x, y: b.y)
+            return .move(id: b.id, start: p, x: b.x, y: Double(drawnY[b.id] ?? CGFloat(b.y))) // from where it is drawn
         }
         if CGRect(x: f.maxX - 8, y: f.midY - 30, width: 16, height: 60).contains(p) {
             return .resize(id: b.id, start: p, w: Double(f.width))

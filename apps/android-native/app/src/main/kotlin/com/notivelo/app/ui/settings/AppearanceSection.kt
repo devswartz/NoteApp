@@ -18,6 +18,14 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.testTag
+import com.notivelo.app.data.NotebookOpen
+import com.notivelo.app.ui.tablet.Menu
+import com.notivelo.app.ui.tablet.MenuRow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -55,6 +63,38 @@ internal fun AppearanceSection(state: AppState, actions: ShellActions) {
         }
         RowGap()
         ThemePreviews(account.theme, account.accent, actions.account::setTheme)
+    }
+    SettingsCard {
+        SettingRow("When opening a notebook", "What a notebook shows when you pick it. Kept on this device.") {
+            NotebookOpenPicker(state.notebookOpen, actions::setNotebookOpen)
+        }
+    }
+}
+
+/** "Last page I had open" (default), "Notebook overview", "First page": a select (`.input` with a chevron) opening the app's menu. */
+@Composable
+private fun NotebookOpenPicker(value: NotebookOpen, onPick: (NotebookOpen) -> Unit) {
+    val p = pal()
+    var open by remember { mutableStateOf(false) }
+    val shape = RoundedCornerShape(8.dp)
+    Box {
+        Row(
+            Modifier.height(if (LocalPhone.current) 44.dp else 32.dp).background(p.bg, shape).border(1.dp, p.border, shape)
+                .tappable { open = true }.testTag("notebook-open").padding(horizontal = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            WText(value.label, 14f * bodyScale(), p.text, lineHeight = 1f)
+            LIcon(Ic.chevronDown, 14.dp, p.text2)
+        }
+        Menu(open, { open = false }) {
+            for (m in NotebookOpen.entries) {
+                MenuRow(m.label, m == value, icon = if (m == value) Ic.check else null) {
+                    open = false
+                    onPick(m)
+                }
+            }
+        }
     }
 }
 

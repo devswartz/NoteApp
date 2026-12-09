@@ -18,6 +18,8 @@ internal sealed class SidebarView : ThemedControl
     public TaskViewKind TaskView { get; private set; } = TaskViewKind.Today;
     public event Action<string>? PageSelected;
     public event Action<TaskViewKind>? TaskViewSelected;
+    /// <summary>A notebook was picked in the dropdown (workspace id, notebook id): the shell opens it to the page Settings › Opening says.</summary>
+    public event Action<string, string>? NotebookOpened;
     internal ShellHost? Host { get; set; }
     private Notebook? _nb;
 
@@ -193,7 +195,7 @@ internal sealed class SidebarView : ThemedControl
                 {
                     var id = n.Id;
                     var here = wsId == _source.CurrentWorkspaceId;
-                    items.Add(new MenuEntry(n.Name, Click: () => { _source.OpenNotebook(wsId, id); Rebuild(); }, TileColor: n.ColorHex, Check: id == nb.Id, Lock: n.OnlyMe, Id: "notebook-" + PopupMenu.Slug(n.Name),
+                    items.Add(new MenuEntry(n.Name, Click: () => { if (NotebookOpened is { } open) open(wsId, id); else { _source.OpenNotebook(wsId, id); Rebuild(); } }, TileColor: n.ColorHex, Check: id == nb.Id, Lock: n.OnlyMe, Id: "notebook-" + PopupMenu.Slug(n.Name),
                         DragId: _source.CanEditTree && here ? id : null, DropOn: here ? (from, after) => Host?.Tree.DropNotebook(from, id, after) : null, Lead: WsRowLead));
                 }
                 foreach (var other in g.Others)
@@ -204,6 +206,9 @@ internal sealed class SidebarView : ThemedControl
                 if (_source.CanEditTree && g.Role != "viewer")
                     items.Add(new MenuEntry("New notebook", "book-plus", () => Host?.Tree.NewNotebook(wsId), Id: groups.Count > 1 ? "new-notebook-" + PopupMenu.Slug(g.Name) : "new-notebook", Lead: WsRowLead));
             }
+            // the web's dropdown ends with "Manage workspaces…": Settings › Workspaces (the workspace list)
+            if (items.Count > 0) items.Add(MenuEntry.Sep());
+            items.Add(new MenuEntry("Manage workspaces…", "building-complex", () => Host?.OpenSettingsAt("workspaces"), Id: "menu-manage-workspaces"));
             PopupMenu.Show(Host.Overlay, items, picker, id: "menu-notebook-picker", width: 272);
         };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(picker, "notebook-picker");

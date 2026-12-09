@@ -150,6 +150,10 @@ fun PageScreen(
                 selecting = tm.selectMode(meta.id), hideDone = hideDone,
             )
         }
+        // Entering the Task menu's "Select tasks" suspends editing: the box being edited closes (no caret, no selected title, no
+        // keyboard), so every task line is drawn read-only with its select box. Done selecting: a tap edits again as usual.
+        val selectingNow = env.selecting
+        LaunchedEffect(selectingNow) { if (selectingNow && view?.editing != null) actions.stopEditing() }
         val sub = "Edited ${relativeTime(meta.updatedAt, LocalNow.current)}" + if (state.preview) " by you" else ""
         val tint = info?.settings?.color ?: "none"
         val page = if (tint == "none") p else PagePalettes.tinted(p, tint)
@@ -619,7 +623,11 @@ private fun BoxView(boxId: String, content: BoxContent?, env: PageEnv, modifier:
         ) { o ->
             val l = line
             val page = envNow.pageId
-            if (l != null && page != null && (envNow.picked.isNotEmpty() || envNow.selecting)) actions.taskModel.pick(l, page)
+            if (l != null && page != null && envNow.selecting && TaskLinePress.shift) {
+                // Shift+click in select mode: the range from the last pick, in the page's drawn order
+                val ids = envNow.tasks.values.filter { it.pageId == page && !it.locked }.map { it.id }
+                actions.taskModel.pickRange(TaskLinePress.order(ids), l, page)
+            } else if (l != null && page != null && (envNow.picked.isNotEmpty() || envNow.selecting)) actions.taskModel.pick(l, page)
             else if (selNow?.tapBox(boxId) != true) actions.startEditing(boxId, o.x, o.y)
         }
     }

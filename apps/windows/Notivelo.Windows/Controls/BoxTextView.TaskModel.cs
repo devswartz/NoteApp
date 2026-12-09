@@ -3,6 +3,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using Notivelo.Windows.Data;
+using Notivelo.Windows.Text;
 using N = Notivelo.Native;
 using VirtualKey = Windows.System.VirtualKey;
 
@@ -43,19 +44,66 @@ internal sealed partial class BoxTextView
         Render();
     }
 
-    /// <summary>Selection mode (the Task menu's "Select tasks"): a click anywhere on the line picks it or lets it go (Shift: every line from the last one
-    /// picked); the title doesn't open, the tick doesn't complete, the chips don't open (they stop taking the pointer).</summary>
+    /// <summary>Selection mode (the Task menu's "Select tasks"): a press anywhere on the line picks it or lets it go (Shift: every line from the last one
+    /// toggled, in page order); the title doesn't open, the tick doesn't complete, the chips don't open (they stop taking the pointer). The press never reaches
+    /// the box, so no caret goes into the line and nothing of it is selected; the pointer is the arrow-hand (UpdateCursor).</summary>
     private void TaskSelectRow(Grid row, string taskId)
     {
         if (!NoteTasks.SelectMode(PageId) || PageId is not { } page) return;
         row.Background ??= new SolidColorBrush(Microsoft.UI.Colors.Transparent);
         foreach (var c in row.Children.OfType<FrameworkElement>()) c.IsHitTestVisible = false;
-        row.Tapped += (_, e) =>
+        row.PointerPressed += (_, e) =>
         {
+            var pt = e.GetCurrentPoint(row);
+            if (!pt.Properties.IsLeftButtonPressed) return;   // a right press goes on to the line menu (RightTapped)
             e.Handled = true;
             if (Down(VirtualKey.Shift) && Notivelo.Windows.Views.PageView.Current is { } pv) NoteTasks.Extend(taskId, pv.PageTaskIds(), page);
             else NoteTasks.Toggle(taskId, page);
         };
+        row.Tapped += (_, e) => e.Handled = true;
+        row.DoubleTapped += (_, e) => e.Handled = true;
+    }
+
+    /// <summary>Selection mode is on and the selection (or the caret) is on a task line: editing is suspended there (no typing, no delete, no paste).</summary>
+    private bool TaskLinesLocked()
+    {
+        if (_disposed || _r is null || !NoteTasks.SelectMode(PageId)) return false;
+        try
+        {
+            if (_session.SelectedTaskIds().Length > 0) return true;
+            var lines = _r.View.Lines;
+            if (lines.Length == 0) return false;
+            var at = RunMap.LineAt(lines, (int)_r.View.Selection.Head);
+            return at >= 0 && at < lines.Length && lines[at].Kind == "taskRef";
+        }
+        catch (Exception) { return false; }
+    }
+
+    /// <summary>A view offset on a task line (the select-mode press guard).</summary>
+    private bool TaskLineAtOffset(int off)
+    {
+        if (_r is null || _r.View.Lines.Length == 0) return false;
+        var at = RunMap.LineAt(_r.View.Lines, off);
+        return at >= 0 && at < _r.View.Lines.Length && _r.View.Lines[at].Kind == "taskRef";
+    }
+
+    /// <summary>A task line under a point (the select-mode pointer).</summary>
+    private bool TaskLineAtPoint(global::Windows.Foundation.Point p) =>
+        _boxes.Any(b => !b.Hidden && b.Line.Kind == "taskRef" && p.Y >= b.Y && p.Y < b.Y + b.H && p.X >= b.X - 8);
+
+    /// <summary>Selection mode starts (or the page redraws in it): a selection over task lines is let go and the caret leaves them, so no task title shows
+    /// selected and nothing can be typed into them. Leaving the mode needs nothing: the lines edit again.</summary>
+    public void SuspendTaskLines()
+    {
+        if (!TaskLinesLocked()) return;
+        try
+        {
+            var sel = _r!.View.Selection;
+            var a = Math.Min(sel.Anchor, sel.Head);
+            _session.SetViewSelection(a, a);
+        }
+        catch (Exception e) { Log("select mode", e); }
+        Render();
     }
 
     /// <summary>Ctrl-click on a task line (or any click while lines are picked on this page) picks or unpicks it for the bulk bar. True when it did.</summary>

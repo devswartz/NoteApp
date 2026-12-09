@@ -52,11 +52,12 @@ internal sealed partial class SettingsView : ThemedControl
         nav.Children.Add(NavRow("notifications", "bell", "Notifications"));
         nav.Children.Add(NavRow("apps", "plug", "Connected apps"));
         nav.Children.Add(Ui.Text("App", 12, B("TextMuted"), 600).With(t => t.Margin = new Thickness(0, 18, 0, 7)));
+        nav.Children.Add(NavRow("opening", "book-open", L10n.OpeningTitle));
         nav.Children.Add(NavRow("about", "info", "About"));
         if (_serverAdmin) nav.Children.Add(NavRow("admin-stats", "layout-dashboard", "Admin stats"));
         root.Children.Add(nav);
 
-        var content = _section switch { "workspaces" => WorkspacesList(), { } w when w.StartsWith("ws-", StringComparison.Ordinal) => WorkspaceDetail(), "notifications" => Notifications(), "apps" => Apps(), "appearance" => Appearance(), "about" => About(), "admin-stats" when _serverAdmin => AdminStatsPage(), _ => Profile(_section == "password") };
+        var content = _section switch { "workspaces" => WorkspacesList(), { } w when w.StartsWith("ws-", StringComparison.Ordinal) => WorkspaceDetail(), "notifications" => Notifications(), "apps" => Apps(), "appearance" => Appearance(), "opening" => Opening(), "about" => About(), "admin-stats" when _serverAdmin => AdminStatsPage(), _ => Profile(_section == "password") };
         content.HorizontalAlignment = HorizontalAlignment.Stretch;
         Grid.SetColumn(content, 1);
         root.Children.Add(content);

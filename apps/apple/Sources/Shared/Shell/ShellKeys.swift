@@ -32,6 +32,11 @@ struct ShellKeys: ViewModifier {
                     nt.clearPicks()
                     return .handled
                 }
+                // Esc ends the Tasks screen's "Select tasks" mode (or a selection).
+                if !shell.hasOverlay, shell.bulk.active {
+                    shell.bulk.end()
+                    return .handled
+                }
                 guard !shell.hasOverlay, !typing, CanvasNav.shared.following != nil else { return .ignored }
                 CanvasNav.shared.stopFollowing()
                 return .handled

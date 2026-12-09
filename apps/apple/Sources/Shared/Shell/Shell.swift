@@ -103,6 +103,8 @@ final class Shell {
         case notesImport
         /// A task line's ⋯ menu in a note (task id, page id): cut, copy, link, select, break free … (TaskModel.swift).
         case taskLine(String, String)
+        /// A task row's chip picker (task id, which): due date, priority, assignee or tags, at the chip (`TaskRowInline.swift`).
+        case taskRow(String, TaskPick)
     }
 
     var route: Route
@@ -206,6 +208,10 @@ final class Shell {
     var recents: [String] = []
     /// The notebook shown in the sidebar when no page says which.
     var notebookId: String?
+    /// Launched into the Tasks view last open: the screen puts its filters back when it first appears (`NavMemory.swift`).
+    var launchTasks = false
+    /// Launched into the page or section last open: checked against the tree once it is known (`NavMemory.swift`).
+    @ObservationIgnored var launchCheck = false
     /// Frames of anchors (menu buttons, rows) in the shell's coordinate space.
     @ObservationIgnored var frames: [String: CGRect] = [:]
     @ObservationIgnored private var toastToken = 0
@@ -223,7 +229,7 @@ final class Shell {
             case "tasks-upcoming": route = .tasks(.upcoming)
             case "tasks-my": route = .tasks(.my)
             case "tasks-all", "empty-tasks-all", "saved-views": route = .tasks(.all)
-            case "bulk-select": route = .tasks(.my)
+            case "bulk-select", "tasks-select", "tasks-row-menu": route = .tasks(.my)
             case "empty-no-page", "notes-home", "empty-workspace-notes": route = .notes
             case "empty-section": route = .section("empty-section")
             // UI tests: a section's page list (the iPhone's Notes drill-down), for the swipe-left Delete.
@@ -261,6 +267,7 @@ final class Shell {
             if defaults.object(forKey: "sidebarOpen") != nil { sidebarOpen = defaults.bool(forKey: "sidebarOpen") }
             recents = defaults.stringArray(forKey: "recentPages") ?? []
             favourites = (defaults.dictionary(forKey: "favouritePages") as? [String: [String]]) ?? [:]
+            restoreLaunchRoute()
         }
     }
 
@@ -655,6 +662,11 @@ struct AppShell: View {
         if state == "bulk-select" {
             shell.bulk.active = true
             shell.bulk.ids = Set(LookData.tasks.filter { $0.dueDate != nil }.prefix(2).map { $0.id })
+        }
+        // "Select tasks" mode with nothing picked, and a task row's due-date menu open at its chip.
+        if state == "tasks-select" { shell.bulk.startSelectMode() }
+        if state == "tasks-row-menu", let t = LookData.tasks.first(where: { $0.dueDate != nil }) {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { shell.menu = .taskRow(t.id, .due) }
         }
         if state == "saved-views" {
             shell.views.load(session)

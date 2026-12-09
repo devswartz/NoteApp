@@ -78,6 +78,9 @@ interface TaskModelActions {
 
     // The note's selection of task lines.
     fun pick(id: String, page: String) {}
+
+    /** Shift+click in select mode: every line from the last pick to [id] in [order] (the page's task lines, top to bottom) is picked. */
+    fun pickRange(order: List<String>, id: String, page: String) = pick(id, page)
     fun pickAll(ids: List<String>, page: String) {}
     fun clearPicks() {}
 
@@ -107,6 +110,22 @@ object TaskModelRules {
 
     fun tail(r: TaskChangeResult): String =
         (if (r.queued) " · will sync when online" else "") + (if (r.changes.isEmpty()) "" else " · " + r.changes.joinToString(", "))
+
+    /**
+     * Shift+click: the lines from the last pick to [id] in [order] (both ends included) are added to the picks; with nothing picked yet,
+     * or either end not in [order], only [id] is toggled.
+     */
+    fun range(s: TaskModelState, order: List<String>, id: String, page: String): TaskModelState {
+        val base = if (s.pickPage == page) s.picked else emptyList()
+        val anchor = base.lastOrNull()
+        val a = anchor?.let { order.indexOf(it) } ?: -1
+        val b = order.indexOf(id)
+        if (a < 0 || b < 0) return toggle(s, id, page)
+        val span = order.subList(minOf(a, b), maxOf(a, b) + 1)
+        // the clicked line ends up last, so the next Shift+click ranges from it
+        val added = span.filter { it !in base && it != id } + id
+        return s.copy(pickPage = page, picked = base.filter { it != id } + added)
+    }
 
     /** Toggle [id] in the picks of [page] (picks of another page are dropped). */
     fun toggle(s: TaskModelState, id: String, page: String): TaskModelState {
@@ -279,6 +298,7 @@ class TaskModelController(
 
     override fun pick(id: String, page: String) = set { TaskModelRules.toggle(it, id, page) }
 
+    override fun pickRange(order: List<String>, id: String, page: String) = set { TaskModelRules.range(it, order, id, page) }
     override fun pickAll(ids: List<String>, page: String) = set { it.copy(pickPage = page, picked = ids) }
 
     override fun clearPicks() = set { it.copy(pickPage = null, picked = emptyList(), sticky = false) }

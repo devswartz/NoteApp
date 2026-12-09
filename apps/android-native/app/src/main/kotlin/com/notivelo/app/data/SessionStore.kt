@@ -31,6 +31,16 @@ interface SessionStore {
         get() = null
         set(value) {}
 
+    /** Where you were (NavMemory JSON): main area, notebook / section / page, Tasks view, each notebook's last page. Per device. */
+    var navMemory: String?
+        get() = null
+        set(value) {}
+
+    /** Settings › "When opening a notebook" (NotebookOpen key), per device. */
+    var notebookOpen: String?
+        get() = null
+        set(value) {}
+
     /** The `createdAt` of the last @mention catch-up this device showed (ISO), per account ([userId]). */
     fun mentionMarker(userId: String): String? = null
     fun setMentionMarker(userId: String, iso: String) {}
@@ -73,6 +83,12 @@ class EncryptedSessionStore(context: Context) : SessionStore {
     override var dismissedUpdate: String?
         get() = prefs.getString("dismissedUpdate", null)
         set(v) = put("dismissedUpdate", v)
+    override var navMemory: String?
+        get() = prefs.getString("navMemory", null)
+        set(v) = put("navMemory", v)
+    override var notebookOpen: String?
+        get() = prefs.getString("notebookOpen", null)
+        set(v) = put("notebookOpen", v)
     override fun mentionMarker(userId: String): String? = prefs.getString("mentionSeen:$userId", null)
     override fun setMentionMarker(userId: String, iso: String) = put("mentionSeen:$userId", iso)
     override var leftAt: Long?

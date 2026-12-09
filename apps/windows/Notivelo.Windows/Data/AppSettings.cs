@@ -28,6 +28,9 @@ internal static class AppSettings
         public string? Accent { get; set; }
         /// <summary>The task views' filters, sort and group, per view (a JSON <c>TaskViewState</c> each): kept on this device, the server stores none.</summary>
         public Dictionary<string, string> TaskViews { get; set; } = new();
+        /// <summary>The Tasks lists' manual orders kept on this device (task ids): built-in views by "ws:&lt;workspace&gt;:&lt;base&gt;", saved views the person may not change
+        /// by "view:&lt;id&gt;".</summary>
+        public Dictionary<string, List<string>> TaskOrders { get; set; } = new();
         /// <summary>The user last signed in per server (JSON of <c>OfflineStart.Kept</c>), so a cold start without network can open the shell from the stored data.</summary>
         public Dictionary<string, string> LastUsers { get; set; } = new();
         /// <summary>Favourites (pinned pages) per workspace id, in order: kept on this device, as the web keeps them in the browser.</summary>
@@ -38,6 +41,15 @@ internal static class AppSettings
         public Dictionary<string, string> MentionSeen { get; set; } = new();
         /// <summary>Catch up's return toast: per server and account, when the window was last in front (ISO), so a return after 8 h away (or a start) is known.</summary>
         public Dictionary<string, string> LastActive { get; set; } = new();
+        /// <summary>Where the app reopens (OpeningRules), on this device: the last main area ("notes", "tasks", "calendar"), the last Tasks view (a TaskViewKind name;
+        /// its filters, search, group and sort are in <see cref="TaskViews"/>), the last notebook and page, and the page last open in each notebook (notebook id → page id).</summary>
+        public string? LastArea { get; set; }
+        public string? LastTaskView { get; set; }
+        public string? LastNotebook { get; set; }
+        public string? LastPage { get; set; }
+        public Dictionary<string, string> NotebookPages { get; set; } = new();
+        /// <summary>Settings › Opening › "When opening a notebook": "last" (default), "overview" or "first".</summary>
+        public string? NotebookOpening { get; set; }
     }
 
     private static readonly object Gate = new();
@@ -109,6 +121,9 @@ internal static class AppSettings
     public static string? TaskView(string view) => Load().TaskViews.GetValueOrDefault(view);
     public static void SetTaskView(string view, string json) { Load().TaskViews[view] = json; Save(); }
 
+    public static List<string>? TaskOrder(string key) => Load().TaskOrders.TryGetValue(key, out var l) ? new List<string>(l) : null;
+    public static void SetTaskOrder(string key, IEnumerable<string> ids) { Load().TaskOrders[key] = ids.ToList(); Save(); }
+
     public static string? LastUser(string server) => Load().LastUsers.GetValueOrDefault(server);
     public static void SetLastUser(string server, string json) { Load().LastUsers[server] = json; Save(); }
     public static void ClearLastUser(string server) { if (Load().LastUsers.Remove(server)) Save(); }
@@ -120,6 +135,22 @@ internal static class AppSettings
     public static void SetMentionSeen(string key, string iso) { Load().MentionSeen[key] = iso; Save(); }
     public static string? LastActive(string key) => Load().LastActive.GetValueOrDefault(key);
     public static void SetLastActive(string key, string iso) { Load().LastActive[key] = iso; Save(); }
+
+    // ---- where the app reopens (written only when it changes: the shell sets these on every redraw) ----
+
+    public static string? LastArea { get => Load().LastArea; set { if (Load().LastArea != value) { Load().LastArea = value; Save(); } } }
+    public static string? LastTaskView { get => Load().LastTaskView; set { if (Load().LastTaskView != value) { Load().LastTaskView = value; Save(); } } }
+    public static string? LastNotebook { get => Load().LastNotebook; set { if (Load().LastNotebook != value) { Load().LastNotebook = value; Save(); } } }
+    public static string? LastPage { get => Load().LastPage; set { if (Load().LastPage != value) { Load().LastPage = value; Save(); } } }
+    public static string? NotebookPage(string notebookId) => Load().NotebookPages.GetValueOrDefault(notebookId);
+    public static void SetNotebookPage(string notebookId, string pageId)
+    {
+        var d = Load().NotebookPages;
+        if (d.TryGetValue(notebookId, out var was) && was == pageId) return;
+        d[notebookId] = pageId;
+        Save();
+    }
+    public static string? NotebookOpening { get => Load().NotebookOpening; set { Load().NotebookOpening = value; Save(); } }
 
     public static string? Workspace(string server) => Load().Workspaces.GetValueOrDefault(server);
 

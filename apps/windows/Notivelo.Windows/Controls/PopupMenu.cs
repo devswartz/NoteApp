@@ -11,7 +11,7 @@ namespace Notivelo.Windows.Controls;
 /// <remarks><c>Lead</c>: extra left inset in px (the notebook dropdown indents a workspace's rows under its header).</remarks>
 internal sealed record MenuEntry(string Text, string? Icon = null, Action? Click = null, bool Danger = false, string? Hint = null, bool Separator = false,
     string? TileColor = null, bool Check = false, bool Lock = false, bool Heading = false, Func<Func<string, Brush>, Action, UIElement>? Custom = null, double CustomHeight = 0, string? Id = null,
-    string? DragId = null, Action<string, bool>? DropOn = null, int Indent = 0, bool Partial = false, string? DisabledWhy = null,
+    string? DragId = null, Action<string, bool>? DropOn = null, int Indent = 0, bool Partial = false, string? DisabledWhy = null, string? IconTone = null, bool IconFilled = false,
     double Lead = 0)
 {
     public static MenuEntry Sep() => new("", Separator: true);
@@ -86,8 +86,9 @@ internal static class PopupMenu
         };
     }
 
-    /// <summary>Open the menu under <paramref name="anchor"/> (end-aligned for "..." buttons) or, with <paramref name="at"/>, at a point in the host's coordinates.</summary>
-    public static void Show(OverlayHost host, IReadOnlyList<MenuEntry> items, FrameworkElement? anchor, bool endAlign = false, Point? at = null, string? id = null, double width = 252)
+    /// <summary>Open the menu under <paramref name="anchor"/> (end-aligned for "..." buttons; <paramref name="above"/>: over it, for the bulk bars at the bottom edge)
+    /// or, with <paramref name="at"/>, at a point in the host's coordinates.</summary>
+    public static void Show(OverlayHost host, IReadOnlyList<MenuEntry> items, FrameworkElement? anchor, bool endAlign = false, Point? at = null, string? id = null, double width = 252, bool above = false)
     {
         Brush B(string k) => ThemeBrushes.Get(k, host);
         var list = new StackPanel();
@@ -114,7 +115,12 @@ internal static class PopupMenu
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            if (it.Icon is not null) g.Children.Add(new Icon(it.Icon, 15, it.Danger ? B("Danger") : B("TextMuted")) { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center });
+            if (it.Icon is not null)
+            {
+                // a tinted icon (the priority menu's coloured flags): IconTone is a theme brush key, IconFilled fills the shape with it
+                var tone = it.Danger ? B("Danger") : it.IconTone is { } k ? B(k) : B("TextMuted");
+                g.Children.Add(new Icon(it.Icon, 15, tone) { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, Fill = it.IconFilled ? tone : null });
+            }
             if (it.TileColor is not null)
                 g.Children.Add(new Border
                 {
@@ -174,7 +180,7 @@ internal static class PopupMenu
         {
             var tl = anchor!.TransformToVisual(null).TransformPoint(new Point(0, 0));
             x = endAlign ? tl.X + anchor.ActualWidth - width : tl.X;
-            y = tl.Y + anchor.ActualHeight + 6;
+            y = above ? Math.Max(8, tl.Y - height - 6) : tl.Y + anchor.ActualHeight + 6;
         }
         x = Math.Max(8, Math.Min(x, hw - width - 8));
         if (y + height > hh - 8) y = Math.Max(8, hh - height - 8);

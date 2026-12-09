@@ -807,6 +807,13 @@ struct TaskActionMenu: View {
     private func viewOptions(_ p: Palette) -> some View {
         let tv = shell.tv
         MenuCard(palette: p, width: 300) {
+            if session.preview || session.canEditTree {
+                MenuItem(palette: p, title: shell.bulk.sticky ? "Done selecting" : "Select tasks", icon: "square-check-big") {
+                    close()
+                    shell.bulk.toggleSelectMode()
+                }
+                MenuSeparator(palette: p)
+            }
             MenuItem(palette: p, title: "Group: " + tv.group.label, icon: "layers", trailingChevron: true) { shell.menu = .taskGroup }
             MenuItem(palette: p, title: "Sort: " + tv.sort.label, icon: "arrow-up-down", trailingChevron: true) { shell.menu = .taskSort }
             MenuItem(palette: p, title: "Show completed", icon: "eye", checked: tv.showCompleted) { tv.showCompleted.toggle(); close() }

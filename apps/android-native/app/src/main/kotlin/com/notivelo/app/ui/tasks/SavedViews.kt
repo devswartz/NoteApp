@@ -2,7 +2,7 @@ package com.notivelo.app.ui.tasks
 
 /*
  * Saved views (`savedViewsCore.ts`, the server's `/workspaces/:id/task-views`): a view is a name and a query, the JSON object
- * `{"filters": {...}, "sort": "...", "group": "..."}` the web stores (`taskViews.ts` Filters). Unknown fields are dropped and bad
+ * `{"filters": {...}, "sort": "...", "group": "...", "order": [...]}` the web stores (`taskViews.ts` Filters). Unknown fields are dropped and bad
  * values defaulted when reading (`normalizeFilters`); a view saved before Status existed reads as Open, or Completed when it
  * was made from the old Completed view (`migrateFilters`).
  */
@@ -25,7 +25,21 @@ object ViewQuery {
             "tagsNone" to Json.arr(v.noTags.sorted().map { Json.str(it) }),
             "status" to Json.str(v.status.key),
         )
-        return Json.obj("filters" to filters, "sort" to Json.str(v.sort.key), "group" to Json.str(v.group.key))
+        val base = arrayOf("filters" to filters, "sort" to Json.str(v.sort.key), "group" to Json.str(v.group.key))
+        return if (v.order.isEmpty()) Json.obj(*base) else Json.obj(*base, "order" to Json.arr(v.order.take(ManualOrder.MAX).map { Json.str(it) }))
+    }
+
+    /**
+     * A drop in a saved view: the stored query [json] with sort "manual" and `order` (at most [ManualOrder.MAX] ids); every other field,
+     * known or not, is kept as stored. Null when the stored query is not a JSON object.
+     */
+    fun withOrder(json: String, order: List<String>): String? {
+        val root = Json.parse(json) as? Map<*, *> ?: return null
+        val out = LinkedHashMap<String, Any?>()
+        for ((k, v) in root) if (k is String) out[k] = v
+        out["sort"] = TaskSort.Manual.key
+        out["order"] = order.take(ManualOrder.MAX)
+        return Json.write(out)
     }
 
     /** The view a query describes, over [base] (search text and My Tasks grouping are kept from it). */
@@ -72,6 +86,7 @@ object ViewQuery {
             q = (f["q"] as? String)?.takeIf { it.length <= 200 } ?: "",
             sort = TaskSort.entries.firstOrNull { it.key == root["sort"] } ?: TaskSort.Due,
             group = TaskGrouping.entries.firstOrNull { it.key == root["group"] } ?: TaskGrouping.None,
+            order = (root["order"] as? List<*>)?.filterIsInstance<String>()?.filter { it.length <= 200 }?.take(ManualOrder.MAX) ?: emptyList(),
         )
     }
 
@@ -100,6 +115,18 @@ object Json {
     }
 
     fun arr(items: List<String>): String = items.joinToString(",", "[", "]")
+
+    /** Any value [parse] returns (maps, lists, strings, numbers, booleans, null) as JSON text. */
+    fun write(v: Any?): String = when (v) {
+        null -> "null"
+        is String -> str(v)
+        is Boolean -> v.toString()
+        is Double -> if (!v.isFinite()) "null" else if (v == Math.floor(v) && kotlin.math.abs(v) < 1e15) v.toLong().toString() else v.toString()
+        is Number -> write(v.toDouble())
+        is Map<*, *> -> v.entries.joinToString(",", "{", "}") { (k, x) -> str(k.toString()) + ":" + write(x) }
+        is Collection<*> -> v.joinToString(",", "[", "]") { write(it) }
+        else -> str(v.toString())
+    }
     fun obj(vararg fields: Pair<String, String>): String = fields.joinToString(",", "{", "}") { (k, v) -> str(k) + ":" + v }
 
     /** Objects as maps, arrays as lists, strings, numbers as Double, booleans, null; null for text that is not JSON. */

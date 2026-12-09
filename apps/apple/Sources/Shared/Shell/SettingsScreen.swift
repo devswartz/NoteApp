@@ -17,6 +17,7 @@ struct SettingsSection: Identifiable {
         SettingsSection(id: "profile", title: "Profile", description: "How you appear to your team, and how you sign in.", icon: "user", group: "Account"),
         SettingsSection(id: "workspaces", title: "Workspaces", description: "Every workspace you’re in: people, Teams, tags, notebooks, and which one is your default.", icon: "building-complex", group: "Account"),
         SettingsSection(id: "appearance", title: "Appearance", description: "How the app looks on this device.", icon: "palette", group: "Account"),
+        SettingsSection(id: "opening", title: L10n.openingTitle, description: L10n.openingDescription, icon: "book-open", group: "Account"),
         SettingsSection(id: "security", title: "Security", description: "Locked notes, and locking the app on this device.", icon: "lock", group: "Account"),
         SettingsSection(id: "notifications", title: "Notifications", description: "How and when you hear about due tasks.", icon: "bell", group: "Account"),
         SettingsSection(id: "connected", title: "Connected apps", description: "AI assistants and other apps you’ve allowed to use your notes.", icon: "plug", group: "Account"),
@@ -156,6 +157,7 @@ struct SettingsScreen: View {
             case "workspaces": WorkspacesSettings()
             case "profile": ProfileSettings()
             case "appearance": AppearanceSettings()
+            case "opening": OpeningSettings()
             case "notifications": NotificationSettingsSection()
             case "security": SecuritySettings()
             case "connected": ConnectedAppsSection()
@@ -278,6 +280,45 @@ struct AppearanceSettings: View {
                             .accessibilityLabel(a.label)
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+/// Settings → Opening: "When opening a notebook" (per device, `NavMemory.swift`).
+struct OpeningSettings: View {
+    @State private var choice = NotebookOpening.current
+    let theme = Theme.shared
+
+    var body: some View {
+        let p = theme.chrome
+        SettingsCard(title: L10n.openingNotebookTitle, detail: L10n.openingSavedOnDevice) {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(NotebookOpening.allCases, id: \.self) { option in
+                    let on = choice == option
+                    Button {
+                        choice = option
+                        NotebookOpening.current = option
+                    } label: {
+                        HStack(alignment: .top, spacing: 10) {
+                            ZStack {
+                                Circle().stroke((on ? p.accent : p.borderStrong).color, lineWidth: 1.5).frame(width: 16, height: 16)
+                                if on { Circle().fill(p.accent.color).frame(width: 8, height: 8) }
+                            }
+                            .padding(.top, 2)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(option.label + (option == .last ? " " + L10n.openingDefault : "")).font(.web(14, 500)).foregroundStyle(p.text.color)
+                                Text(option.detail).font(.web(13)).foregroundStyle(p.textMuted.color).fixedSize(horizontal: false, vertical: true)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.vertical, 8).padding(.horizontal, 8)
+                        .background(on ? p.bgActive.color : Color.clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+                        .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
         }

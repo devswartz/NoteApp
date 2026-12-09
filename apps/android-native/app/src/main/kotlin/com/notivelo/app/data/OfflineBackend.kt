@@ -172,6 +172,8 @@ class MemorySessionStore(
 ) : SessionStore {
     override var unlockDevice: String? = null
     override var dismissedUpdate: String? = null
+    override var navMemory: String? = null
+    override var notebookOpen: String? = null
     private val mentionMarkers = mutableMapOf<String, String>()
     override fun mentionMarker(userId: String): String? = mentionMarkers[userId]
     override fun setMentionMarker(userId: String, iso: String) { mentionMarkers[userId] = iso }

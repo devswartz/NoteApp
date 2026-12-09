@@ -116,10 +116,15 @@ struct PhoneShell: View {
     private func tabBar(_ p: Palette) -> some View {
         HStack(spacing: 0) {
             tab("Notes", "book-open", active: !isTasks && !isCalendar && !shell.searchOpen) {
-                shell.route = .notes
-                shell.phoneNotebook = nil
+                // From another area: back to the notebook, section or page last open. Within Notes: the top of Notes.
+                if isTasks || isCalendar || shell.route == .settings {
+                    shell.showNotes(session)
+                } else {
+                    shell.route = .notes
+                    shell.phoneNotebook = nil
+                }
             }
-            tab("Tasks", "list-checks", active: isTasks && !shell.searchOpen) { if !isTasks { shell.route = .tasks(.today) } }
+            tab("Tasks", "list-checks", active: isTasks && !shell.searchOpen) { if !isTasks { shell.showTasks(session) } }
             tab("Calendar", "calendar-days", active: isCalendar && !shell.searchOpen) { shell.route = .calendar }
             tab("Search", "search", active: shell.searchOpen) { shell.openSearch() }
         }
@@ -329,7 +334,7 @@ struct PhoneNotes: View {
                         }, trailing: {
                             if nb.visibility == "private" { Icon("lock", 13, p.textMuted.color) }
                             Icon("chevron-right", 17, p.textMuted.color)
-                        }) { shell.phoneNotebook = nb.id }
+                        }) { shell.openNotebook(nb.id, session, phone: true) }
                     }
                 } else if tree != nil {
                     Text("No notebooks yet.").font(.web(15)).foregroundStyle(p.textMuted.color)

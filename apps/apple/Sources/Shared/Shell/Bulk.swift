@@ -10,6 +10,9 @@ import SwiftUI
 @Observable
 final class BulkSelection {
     var active = false
+    /// "Select tasks" (the Tasks ribbon's New group, the phone's ⋯ menu): selection mode that stays on, with a select box on
+    /// every row and the bar showing even with nothing picked, until Done or Esc (the page's Select tasks, TaskModel.swift).
+    var sticky = false
     var ids: Set<String> = []
     /// The row toggled last (picked or let go): Shift-click selects from here.
     @ObservationIgnored var anchor: String?
@@ -33,10 +36,32 @@ final class BulkSelection {
         anchor = id
     }
 
+    /// After an action (or a plain clear): nothing picked. "Select tasks" mode stays on; a long-press selection ends.
     func clear() {
         ids = []
         anchor = nil
+        if !sticky { active = false }
+    }
+
+    /// Done, Esc, or leaving the view: no picks, and selection mode off.
+    func end() {
+        ids = []
+        anchor = nil
+        sticky = false
         active = false
+    }
+
+    /// "Select tasks": the mode starts with nothing picked.
+    func startSelectMode() {
+        ids = []
+        anchor = nil
+        sticky = true
+        active = true
+    }
+
+    /// The Tasks ribbon's Select button and the phone's menu item: on, or off again.
+    func toggleSelectMode() {
+        if sticky { end() } else { startSelectMode() }
     }
 
     /// Drop the ids of tasks that are gone.
@@ -78,68 +103,37 @@ struct BulkBar: View {
 
     private var picked: [CoreTask] { session.shownTasks.filter { shell.bulk.ids.contains($0.id) } }
 
+    /// The rows on screen that can be picked (Select all, All), in list order.
+    private var selectable: [String] {
+        let byId = Dictionary(session.shownTasks.map { ($0.id, $0) }, uniquingKeysWith: { a, _ in a })
+        var seen: Set<String> = []
+        return shell.printBlocks.flatMap { $0.tasks.map(\.id) }.filter { id in
+            guard seen.insert(id).inserted, let t = byId[id] else { return false }
+            return !t.locked && (session.preview || session.canEdit(task: t))
+        }
+    }
+
     var body: some View {
         let p = palette
         let list = picked
-        let allDone = !list.isEmpty && list.allSatisfy { session.isDone($0) }
         let n = list.count
+        let sticky = shell.bulk.sticky
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 4) {
-                Text(n == 0 ? "Select tasks" : "\(n) selected").font(.web(13.5, 600)).foregroundStyle(p.text.color).padding(.horizontal, 8)
-                barButton(p, allDone ? "rotate-ccw" : "circle-check", allDone ? "Reopen" : "Complete", enabled: n > 0) { complete(list, !allDone) }
-                Menu {
-                    Button("Today") { reschedule(list, SessionModel.todayString, "Moved to today") }
-                    Button("Tomorrow") { reschedule(list, Self.day(1), "Moved to tomorrow") }
-                    Button("Next week") { reschedule(list, Self.day(7), "Moved to next week") }
-                    Button("No date") { reschedule(list, nil, "Date removed") }
-                } label: { barLabel(p, "calendar-days", "Date") }
-                    .disabled(n == 0).opacity(n == 0 ? 0.4 : 1)
-                Menu {
-                    Button("Me") { assign(list, session.shownUser?.id) }
-                    Button("Unassigned") { assign(list, nil) }
-                    ForEach(session.shownMembers.filter { $0.id != session.shownUser?.id && $0.role != "viewer" }, id: \.id) { m in
-                        Button(m.name) { assign(list, m.id) }
+                if n == 0 && sticky {
+                    // "Select tasks" mode with nothing picked (as the page's bar): a hint, Select all, Done.
+                    Text(phone ? L10n.taskSelectTapToSelect : L10n.taskSelectClickToSelect).font(.web(13.5, 500)).foregroundStyle(p.textMuted.color)
+                        .padding(.horizontal, 8)
+                    barButton(p, "check-check", L10n.taskSelectSelectAll, enabled: true) { shell.bulk.ids = Set(selectable) }
+                } else {
+                    Text(n == 0 ? L10n.taskSelectSelectTasks : "\(n) selected").font(.web(13.5, 600)).foregroundStyle(p.text.color).padding(.horizontal, 8)
+                    if n > 0, selectable.count > n {
+                        barButton(p, "square-check-big", L10n.taskSelectAll, enabled: true) { shell.bulk.ids = Set(selectable) }
                     }
-                } label: { barLabel(p, "user", "Assign") }
-                    .disabled(n == 0).opacity(n == 0 ? 0.4 : 1)
-                Menu {
-                    ForEach([UInt8(1), 2, 3, 4], id: \.self) { v in
-                        Button(v == 4 ? "No priority" : "Priority \(v)") { setPriority(list, v) }
-                    }
-                } label: { barLabel(p, "flag", "Priority") }
-                    .disabled(n == 0).opacity(n == 0 ? 0.4 : 1)
-                // Tags: a tag every picked task has is ticked; picking adds it to all, or takes it off all.
-                Menu {
-                    ForEach(session.tags, id: \.id) { t in
-                        let on = !list.isEmpty && list.allSatisfy { $0.tagIds.contains(t.id) }
-                        Button { TaskActions.toggleTag(list, t.id, on: !on, shell, session) } label: {
-                            if on { Label(t.name, systemImage: "checkmark") } else { Text(t.name) }
-                        }
-                    }
-                } label: { barLabel(p, "tag", "Tags") }
-                    .disabled(n == 0 || session.tags.isEmpty).opacity(n == 0 || session.tags.isEmpty ? 0.4 : 1)
-                barButton(p, "calendar-clock", "Tomorrow", enabled: n > 0) { reschedule(list, Self.day(1), "Moved to tomorrow") }
-                // Task model (TaskModel.swift): where tasks are, and the clipboard.
-                if NoteTasks.shared.supported {
-                    barButton(p, "folder-input", "Move…", enabled: n > 0) { moving = true }
-                    barButton(p, "link-2-off", "Break free", enabled: list.contains { $0.pageId != nil }) {
-                        session.detachTasks(list.filter { $0.pageId != nil }.map(\.id), shell: shell)
-                        shell.bulk.clear()
-                    }
-                    barButton(p, "scissors", "Cut", enabled: n > 0) {
-                        session.clipTasks(.cut, list.map(\.id), fromPage: nil)
-                        shell.bulk.clear()
-                    }
-                    barButton(p, "copy", "Copy", enabled: n > 0) {
-                        session.clipTasks(.copy, list.map(\.id), fromPage: nil)
-                        shell.bulk.clear()
-                    }
+                    fieldActions(p, list)
+                    placeActions(p, list)
                 }
-                // To Trash with Undo on task-model servers (no question); older servers ask first.
-                barButton(p, "trash", "Delete", enabled: n > 0, danger: true) {
-                    if NoteTasks.shared.supported { delete(list) } else { confirmDelete = true }
-                }
-                barButton(p, "x", "Done", enabled: true) { shell.bulk.clear() }
+                doneButton(p, sticky)
             }
             .padding(.horizontal, 8)
         }
@@ -164,6 +158,103 @@ struct BulkBar: View {
         } message: {
             Text("Their subtasks go too. This can’t be undone.")
         }
+    }
+
+    /// Done: in "Select tasks" mode the web's primary button (ends the mode, as Esc does); else the plain one.
+    @ViewBuilder
+    private func doneButton(_ p: Palette, _ sticky: Bool) -> some View {
+        if sticky {
+            Button { shell.bulk.end() } label: {
+                Text(L10n.taskSelectDone).font(.web(13, 600)).foregroundStyle(Color.white)
+                    .padding(.horizontal, 12).frame(height: 30)
+                    .background(p.accent.color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(L10n.taskSelectDoneSelecting)
+            .padding(.leading, 4)
+        } else {
+            barButton(p, "x", L10n.taskSelectDone, enabled: true) { shell.bulk.end() }
+        }
+    }
+
+    /// Complete, Due, Assign, Priority, Tags.
+    @ViewBuilder
+    private func fieldActions(_ p: Palette, _ list: [CoreTask]) -> some View {
+        let n = list.count
+        let allDone = !list.isEmpty && list.allSatisfy { session.isDone($0) }
+        barButton(p, allDone ? "rotate-ccw" : "circle-check", allDone ? "Reopen" : "Complete", enabled: n > 0) { complete(list, !allDone) }
+        Menu {
+            Button("Today") { reschedule(list, SessionModel.todayString, "Moved to today") }
+            Button(L10n.taskBulkTomorrow) { reschedule(list, Self.day(1), "Moved to tomorrow") }
+            Button("Next week") { reschedule(list, Self.day(7), "Moved to next week") }
+            Button("No date") { reschedule(list, nil, "Date removed") }
+        } label: { barLabel(p, "calendar-days", "Due") }
+            .disabled(n == 0).opacity(n == 0 ? 0.4 : 1)
+        Menu {
+            Button("Me") { assign(list, session.shownUser?.id) }
+            Button("Unassigned") { assign(list, nil) }
+            ForEach(session.shownMembers.filter { $0.id != session.shownUser?.id && $0.role != "viewer" }, id: \.id) { m in
+                Button(m.name) { assign(list, m.id) }
+            }
+        } label: { barLabel(p, "user", "Assign") }
+            .disabled(n == 0).opacity(n == 0 ? 0.4 : 1)
+        Menu {
+            ForEach([UInt8(1), 2, 3, 4], id: \.self) { v in
+                Button(v == 4 ? "No priority" : "Priority \(v)") { setPriority(list, v) }
+            }
+        } label: { barLabel(p, "flag", "Priority") }
+            .disabled(n == 0).opacity(n == 0 ? 0.4 : 1)
+        // Tags: a tag every picked task has is ticked; picking adds it to all, or takes it off all.
+        Menu {
+            ForEach(session.tags, id: \.id) { t in
+                let on = !list.isEmpty && list.allSatisfy { $0.tagIds.contains(t.id) }
+                Button { TaskActions.toggleTag(list, t.id, on: !on, shell, session) } label: {
+                    if on { Label(t.name, systemImage: "checkmark") } else { Text(t.name) }
+                }
+            }
+        } label: { barLabel(p, "tag", "Tags") }
+            .disabled(n == 0 || session.tags.isEmpty).opacity(n == 0 || session.tags.isEmpty ? 0.4 : 1)
+    }
+
+    /// Move…, Cut, Copy (task model), Delete, and More (Tomorrow, Break free, Make subtask of…, Promote, Copy link).
+    @ViewBuilder
+    private func placeActions(_ p: Palette, _ list: [CoreTask]) -> some View {
+        let n = list.count
+        let ids = list.map(\.id)
+        let model = NoteTasks.shared.supported
+        if model {
+            barButton(p, "folder-input", "Move…", enabled: n > 0) { moving = true }
+            barButton(p, "scissors", "Cut", enabled: n > 0) {
+                session.clipTasks(.cut, ids, fromPage: nil)
+                shell.bulk.clear()
+            }
+            barButton(p, "copy", "Copy", enabled: n > 0) {
+                session.clipTasks(.copy, ids, fromPage: nil)
+                shell.bulk.clear()
+            }
+        }
+        // To Trash with Undo on task-model servers (no question); older servers ask first.
+        barButton(p, "trash", "Delete", enabled: n > 0, danger: true) {
+            if model { delete(list) } else { confirmDelete = true }
+        }
+        Menu {
+            Button(L10n.taskBulkTomorrow) { reschedule(list, Self.day(1), "Moved to tomorrow") }
+            if model {
+                Button(L10n.taskBulkBreakFree) {
+                    session.detachTasks(list.filter { $0.pageId != nil }.map(\.id), shell: shell)
+                    shell.bulk.clear()
+                }
+                .disabled(!list.contains { $0.pageId != nil })
+                Button(L10n.taskBulkMakeSubtaskOf) { shell.taskPick = .parent(ids) }
+                Button(L10n.taskBulkPromote) {
+                    session.promoteTasks(ids, shell: shell)
+                    shell.bulk.clear()
+                }
+                .disabled(!list.contains { $0.parentId != nil })
+                Button(L10n.taskBulkCopyLink) { TaskActions.clip(.link, ids, shell, session) }
+            }
+        } label: { barLabel(p, "ellipsis", "More") }
+            .disabled(n == 0).opacity(n == 0 ? 0.4 : 1)
     }
 
     private func barLabel(_ p: Palette, _ icon: String, _ title: String, danger: Bool = false) -> some View {

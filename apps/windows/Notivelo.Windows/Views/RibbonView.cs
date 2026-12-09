@@ -315,13 +315,18 @@ internal sealed class RibbonView : ThemedControl
     /// <summary>The Outline button was pressed (the button, to open the heading list under).</summary>
     public event Action<FrameworkElement>? OutlineRequested;
 
+    /// <summary>The Tasks view's "Select tasks" mode is on (the New group's Select tasks then reads Done selecting, pressed).</summary>
+    public Func<bool>? TasksSelecting { get; set; }
+
     private Group[] TasksGroups()
     {
         var st = TaskState?.Invoke();
         bool On(string k) => st is not null && st.IsOn(k);
+        var selecting = TasksSelecting?.Invoke() == true;
+        var select = selecting ? "Done selecting" : "Select tasks";
         return new Group[]
         {
-            new("New", new Item[] { new("plus", "New task", Word: "New task") }),
+            new("New", new Item[] { new("plus", "New task", Word: "New task"), new("square-check-big", select, TaskView == TaskViewKind.Team, Word: select, Pressed: selecting) }),
             new("Show", new Item[]
             {
                 new("sun", "Today", Pressed: TaskView == TaskViewKind.Today), new("calendar-range", "Upcoming", Pressed: TaskView == TaskViewKind.Upcoming),

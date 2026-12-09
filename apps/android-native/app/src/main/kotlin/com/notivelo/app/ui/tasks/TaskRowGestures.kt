@@ -14,14 +14,14 @@ import com.notivelo.app.look.pal
 import com.notivelo.core.Task
 
 /**
- * A task row's taps: a tap opens the task, a long-press picks it for the bulk bar (the iPhone app's long-press to select);
+ * A task row's taps (on empty row space: its parts act in place, TaskRow.kt): a tap opens the task, a long-press picks it for the bar;
  * while rows are picked, a tap picks or unpicks. Locked tasks do nothing. The row the keys act on ([TaskFocus]) has an accent outline.
  */
 @OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun Modifier.taskRowGestures(task: Task, state: AppState, actions: ShellActions): Modifier {
     val source = remember { MutableInteractionSource() }
-    val selecting = state.selection.isNotEmpty()
+    val selecting = state.selection.isNotEmpty() || state.taskSelectMode
     val keyed = TaskFocus.id == task.id
     return then(if (keyed) Modifier.border(2.dp, pal().accent) else Modifier).combinedClickable(
         interactionSource = source,

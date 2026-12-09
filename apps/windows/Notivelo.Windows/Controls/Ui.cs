@@ -117,3 +117,13 @@ internal abstract class ThemedControl : UserControl
         Content = Build();
     }
 }
+
+/// <summary>A grid with its own pointer shape (UIElement.ProtectedCursor is only settable from a subclass): the task rows use the hand while tasks are being
+/// selected (a press anywhere on the row picks it) and the move grip uses the four-way arrow.</summary>
+internal sealed class CursorGrid : Grid
+{
+    public InputSystemCursorShape? Shape
+    {
+        set { try { ProtectedCursor = value is { } s ? InputSystemCursor.Create(s) : null; } catch (Exception) { } }
+    }
+}

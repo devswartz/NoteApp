@@ -48,9 +48,21 @@ struct ShellRouting: ViewModifier {
                 default: break
                 }
             }
+            // Where things reopen next time (`NavMemory.swift`): the area, the Notes place, each notebook's last page.
+            .onChange(of: shell.route, initial: true) { _, route in
+                NavMemory.record(route, notebook: shell.notebookId, phoneNotebook: shell.phoneNotebook, session: session)
+            }
+            .onChange(of: shell.phoneNotebook) {
+                if shell.route == .notes { NavMemory.record(.notes, notebook: shell.notebookId, phoneNotebook: shell.phoneNotebook, session: session) }
+            }
+            .onChange(of: shell.notebookId) {
+                if shell.route == .notes { NavMemory.record(.notes, notebook: shell.notebookId, phoneNotebook: shell.phoneNotebook, session: session) }
+            }
+            // Launched into last time's page or section: still there once the tree is known?
+            .onChange(of: session.tree == nil, initial: true) { shell.checkLaunchRoute(session) }
             // Each task view opens clean (its own defaults); a saved view opens as stored. Leaving a view drops its filters.
             .onChange(of: shell.route) { old, new in
-                shell.bulk.clear()
+                shell.bulk.end()
                 if case let .tasks(list) = new, old != new {
                     if shell.views.opening {
                         shell.views.opening = false

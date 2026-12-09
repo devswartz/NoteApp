@@ -26,7 +26,7 @@ public static class SavedViewRules
 
     private static string StatusKey(TaskStatusFilter s) => s switch { TaskStatusFilter.Done => "done", TaskStatusFilter.Any => "any", _ => "open" };
     private static string DueKey(TaskDueFilter d) => d switch { TaskDueFilter.Overdue => "overdue", TaskDueFilter.Today => "today", TaskDueFilter.Week => "week", TaskDueFilter.None => "none", _ => "any" };
-    private static string SortKey(TaskSort s) => s switch { TaskSort.Priority => "priority", TaskSort.Created => "created", TaskSort.Title => "title", _ => "due" };
+    private static string SortKey(TaskSort s) => s switch { TaskSort.Priority => "priority", TaskSort.Created => "created", TaskSort.Title => "title", TaskSort.Manual => "manual", _ => "due" };
     private static string GroupKey(TaskGrouping g) => g switch
     {
         TaskGrouping.Due => "due", TaskGrouping.Assignee => "assignee", TaskGrouping.Team => "team", TaskGrouping.Page => "note", TaskGrouping.Priority => "priority", _ => "none",
@@ -111,7 +111,7 @@ public static class SavedViewRules
                     s.Status = st.GetString() switch { "done" => TaskStatusFilter.Done, "any" => TaskStatusFilter.Any, _ => TaskStatusFilter.Open };
             }
             if (root.TryGetProperty("sort", out var so) && so.ValueKind == JsonValueKind.String)
-                s.Sort = so.GetString() switch { "priority" => TaskSort.Priority, "created" => TaskSort.Created, "title" => TaskSort.Title, _ => TaskSort.Due };
+                s.Sort = so.GetString() switch { "priority" => TaskSort.Priority, "created" => TaskSort.Created, "title" => TaskSort.Title, "manual" => TaskSort.Manual, _ => TaskSort.Due };
             if (root.TryGetProperty("group", out var g) && g.ValueKind == JsonValueKind.String)
                 s.Group = g.GetString() switch
                 {
@@ -142,6 +142,50 @@ public static class SavedViewRules
         if (now == plain) return null;
         return views.FirstOrDefault(v => ToQueryJson(FromQueryJson(v.QueryJson)) == now);
     }
+
+    /// <summary>The saved view the list shows once its sort was switched to Manual on a view the person may not change (its order is then kept on this device):
+    /// the conditions are the same as the view's apart from the sort.</summary>
+    public static SavedView? MatchingButSort(IEnumerable<SavedView> views, TaskViewState state)
+    {
+        var plain = ToQueryJson(new TaskViewState { Group = TaskGrouping.None });
+        string Unsorted(TaskViewState s) { var was = s.Sort; s.Sort = TaskSort.Due; var j = ToQueryJson(s); s.Sort = was; return j; }
+        var now = Unsorted(state);
+        if (now == plain) return null;
+        return views.FirstOrDefault(v => Unsorted(FromQueryJson(v.QueryJson)) == now);
+    }
+
+    /// <summary>Most task ids a view's manual order holds (the server's limit).</summary>
+    public const int OrderMax = 1500;
+
+    /// <summary>The manual order kept in a saved query (<c>order</c>: task ids); null when it has none.</summary>
+    public static List<string>? OrderOf(string? queryJson)
+    {
+        if (string.IsNullOrWhiteSpace(queryJson)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(queryJson);
+            if (doc.RootElement.ValueKind != JsonValueKind.Object || !doc.RootElement.TryGetProperty("order", out var o) || o.ValueKind != JsonValueKind.Array) return null;
+            return o.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).Distinct().Take(OrderMax).ToList();
+        }
+        catch (JsonException) { return null; }
+    }
+
+    /// <summary>The stored query with sort "manual" and the new <c>order</c> (at most <see cref="OrderMax"/> ids). Every other field is kept as it is, also the
+    /// ones this app doesn't know (filters, base, layout, showCompleted ...).</summary>
+    public static string WithManualOrder(string? queryJson, IEnumerable<string> order)
+    {
+        System.Text.Json.Nodes.JsonObject root;
+        try { root = System.Text.Json.Nodes.JsonNode.Parse(string.IsNullOrWhiteSpace(queryJson) ? "{}" : queryJson) as System.Text.Json.Nodes.JsonObject ?? new(); }
+        catch (JsonException) { root = new(); }
+        root["sort"] = "manual";
+        var arr = new System.Text.Json.Nodes.JsonArray();
+        foreach (var id in order.Distinct().Take(OrderMax)) arr.Add(id);
+        root["order"] = arr;
+        return root.ToJsonString();
+    }
+
+    /// <summary>The person may change the view: their own, or a shared one when they are a workspace owner or admin.</summary>
+    public static bool CanChange(SavedView v, string? me, string? role) => v.OwnerId == me || v.Shared && role is "owner" or "admin";
 
     /// <summary>The views in the order the menus list them: the person's own, then shared ones, each by position then name.</summary>
     public static IReadOnlyList<SavedView> Ordered(IEnumerable<SavedView> views, string? me) =>
@@ -180,8 +224,20 @@ public sealed class TaskSelection
 
     public bool Contains(string id) => _ids.Contains(id);
 
-    /// <summary>Selecting begins (the Select button, a Ctrl or Shift click): rows then toggle instead of opening.</summary>
+    /// <summary>Selecting begins (a Ctrl or Shift click, the keys): rows then toggle instead of opening.</summary>
     public void Begin() => Active = true;
+
+    /// <summary>"Select tasks" mode (the ribbon's Select tasks, the list's Select): it stays on after an action and ends only with Done or Esc (the note's select mode).</summary>
+    public bool Sticky { get; private set; }
+
+    public void BeginSticky() { Active = true; Sticky = true; }
+
+    /// <summary>After a bulk action: the picks are let go; in "Select tasks" mode the mode stays (nothing picked), otherwise selecting ends.</summary>
+    public void AfterAction()
+    {
+        if (!Sticky) { Clear(); return; }
+        _ids.Clear(); Anchor = null;
+    }
 
     public void Toggle(string id) { if (!_ids.Remove(id)) _ids.Add(id); Anchor = id; Cursor = id; Active = true; }
 
@@ -199,7 +255,7 @@ public sealed class TaskSelection
 
     public void SelectAll(IEnumerable<string> order) { foreach (var i in order) _ids.Add(i); Active = true; }
 
-    public void Clear() { _ids.Clear(); Anchor = null; Cursor = null; Active = false; }
+    public void Clear() { _ids.Clear(); Anchor = null; Cursor = null; Active = false; Sticky = false; }
 
     /// <summary>Forget ids that are no longer listed (a filter changed, a task was deleted).</summary>
     public void Prune(IEnumerable<string> shown)
@@ -236,6 +292,27 @@ public static class BulkRules
     public static bool AllDone(IEnumerable<TaskItem> picked) { var l = picked.ToList(); return l.Count > 0 && l.All(t => t.Done); }
 
     public static string Said(string what, int count) => $"{what} · {count} task{(count == 1 ? "" : "s")}";
+
+    /// <summary>The bulk bar's count (the web's NoteBulkBar): "1 task", "3 tasks".</summary>
+    public static string Count(int n) => n + (n == 1 ? " task" : " tasks");
+
+    /// <summary>The tags every picked task has (the bulk Tags menu starts with these ticked).</summary>
+    public static List<string> CommonTags(IReadOnlyList<IReadOnlyList<string>> each)
+    {
+        if (each.Count == 0) return new List<string>();
+        var common = new List<string>(each[0]);
+        foreach (var l in each.Skip(1)) common.RemoveAll(t => !l.Contains(t));
+        return common;
+    }
+
+    /// <summary>A task's tags after a bulk tag change: <paramref name="added"/> join, <paramref name="removed"/> leave; the rest stay in order.</summary>
+    public static string[] ChangeTags(IReadOnlyList<string> own, IEnumerable<string> added, IEnumerable<string> removed)
+    {
+        var gone = removed.ToHashSet();
+        var l = own.Where(t => !gone.Contains(t)).ToList();
+        foreach (var a in added) if (!l.Contains(a)) l.Add(a);
+        return l.ToArray();
+    }
 }
 
 /// <summary>What changes a task back after a <see cref="TaskPatch"/> (the bulk bar's Undo): only the fields the patch touched, from the task as it was.</summary>

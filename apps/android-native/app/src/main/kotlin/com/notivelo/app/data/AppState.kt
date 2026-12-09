@@ -149,6 +149,12 @@ data class AppState(
     /** Task rows picked for the bulk bar; the toast of the last bulk write, which offers Undo. */
     val selection: Set<String> = emptySet(),
     val undoLabel: String? = null,
+    /** The Tasks screen's "Select tasks" mode (⋯ menu): select boxes on every row, a tap picks; stays on after an action until Done or back. */
+    val taskSelectMode: Boolean = false,
+    /** Notebook id → the page last open in it (per device, NavMemory). */
+    val lastPages: Map<String, String> = emptyMap(),
+    /** Settings › "When opening a notebook" (per device). */
+    val notebookOpen: NotebookOpen = NotebookOpen.LastPage,
     /** Your reminders per task, read when its detail opens. */
     val reminders: Map<String, List<com.notivelo.core.TaskReminder>> = emptyMap(),
 
@@ -397,11 +403,24 @@ interface ShellActions {
     fun updateSavedView(id: String) {}
     fun deleteSavedView(id: String) {}
 
+    /** A drop (or Move up / down) in a saved view you may change: its query gets sort "manual" and [order], saved at once (PATCH). */
+    fun saveViewOrder(id: String, order: List<String>) {}
+
     /** Bulk select: pick or unpick a row, clear; write every picked task (one Undo), delete them; the Undo toast. */
     fun toggleSelect(id: String) {}
     fun clearSelection() {}
     fun bulkUpdate(changes: TaskChanges, label: String) {}
     fun bulkDelete() {}
+
+    /** Write [changes] to [ids] with one Undo (the shared select bar: the Tasks screen's picks or a note's picked lines). */
+    fun bulkUpdateIds(ids: List<String>, changes: TaskChanges, label: String) {}
+
+    /** The Tasks screen's "Select tasks" mode: on (nothing picked yet), off (Done, back, Esc: the picks go too). */
+    fun startTaskSelect() {}
+    fun endTaskSelect() {}
+
+    /** Settings › "When opening a notebook". */
+    fun setNotebookOpen(mode: NotebookOpen) {}
     fun undoBulk() {}
     fun clearUndo() {}
 

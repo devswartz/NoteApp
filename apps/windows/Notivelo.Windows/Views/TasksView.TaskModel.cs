@@ -34,7 +34,7 @@ internal sealed partial class TasksView
                 if (ids.Count == 0) return false;
                 if (key == VirtualKey.X && ids.Any(i => _byId.TryGetValue(i, out var t) && !t.Editable)) { Host?.Toast("You can't move some of these tasks", true); return true; }
                 if (!TaskClipboard.Clip(_source, key == VirtualKey.X ? N.TaskClipOp.Cut : N.TaskClipOp.Copy, ids, null)) return false;
-                if (_sel.Active) { _sel.Clear(); RebuildKeepScroll(); }
+                if (_sel.Active) { _sel.AfterAction(); RebuildKeepScroll(); }
                 return true;
             }
             case VirtualKey.V:
@@ -50,7 +50,7 @@ internal sealed partial class TasksView
         var clip = await TaskClipboard.ReadAsync();
         if (clip is null) return;
         TaskActions.Paste(Host, _source, clip, null);
-        if (_sel.Active) { _sel.Clear(); RebuildKeepScroll(); }
+        if (_sel.Active) { _sel.AfterAction(); RebuildKeepScroll(); }
     }
 
     /// <summary>A pending cut: faded with a dashed outline until pasted.</summary>
@@ -104,18 +104,5 @@ internal sealed partial class TasksView
             if (r is FrameworkElement fe) fe.Margin = new Thickness(28, 0, 0, 0);
             panel.Children.Add(r);
         }
-    }
-
-    /// <summary>The bar's task-model buttons (Move…, Break free, Cut, Copy).</summary>
-    private void AddTaskModelButtons(StackPanel row, List<TaskItem> picked, int n)
-    {
-        if (!NoteTasks.Supported) return;
-        var ids = picked.Select(p => p.Id).ToList();
-        void Finish() { _sel.Clear(); RebuildKeepScroll(); }
-        row.Children.Add(BarButton("folder-input", "Move…", "bulk-move", _ => TaskActions.MoveTo(Host, _source, ids, Finish), n > 0));
-        var onPage = picked.Where(p => p.PageId is not null).Select(p => p.Id).ToList();
-        row.Children.Add(BarButton("link-2-off", "Break free", "bulk-break-free", _ => { TaskActions.Detach(Host, _source, onPage); Finish(); }, onPage.Count > 0));
-        row.Children.Add(BarButton("scissors", "Cut", "bulk-cut", _ => { TaskClipboard.Clip(_source, N.TaskClipOp.Cut, ids, null); Finish(); }, n > 0));
-        row.Children.Add(BarButton("copy", "Copy", "bulk-copy", _ => { TaskClipboard.Clip(_source, N.TaskClipOp.Copy, ids, null); Finish(); }, n > 0));
     }
 }

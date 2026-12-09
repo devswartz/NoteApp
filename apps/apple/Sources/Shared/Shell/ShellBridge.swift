@@ -82,7 +82,13 @@ final class ShellBridge {
 
     // MARK: Go
 
-    func showNotes() { shell?.route = .notes }
+    func showNotes() {
+        guard let shell, let session else { return }
+        switch shell.route {
+        case .page, .section, .notes, .trashedPage: shell.route = .notes
+        default: shell.showNotes(session)
+        }
+    }
     func showTasks(_ list: Shell.TaskList) { shell?.route = .tasks(list) }
     func showCalendar() { shell?.route = .calendar }
     func search() { shell?.openSearch() }

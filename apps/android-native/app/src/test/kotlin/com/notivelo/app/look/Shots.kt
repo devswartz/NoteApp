@@ -69,6 +69,10 @@ abstract class DataShots(config: DeviceConfig) : ShotsBase(config) {
     @Test fun quick_add() = shot("quick-add")
     @Test fun tasks_bulk() = shot("tasks-bulk")
     @Test fun tasks_undo() = shot("tasks-undo")
+    // No web reference yet (inline row menus and "Select tasks" on the Tasks screen, 2026-12-09): compare by eye.
+    @Test fun tasks_due_menu() = shot("tasks-due-menu")
+    @Test fun tasks_select() = shot("tasks-select")
+    @Test fun tasks_select_picked() = shot("tasks-select-picked")
 }
 
 /** Dark and Hybrid variants (iphone and ipad-landscape have them). */

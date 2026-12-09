@@ -24,7 +24,7 @@ internal static class TaskPickers
     /// <summary>Who to assign (the web's AssigneeMenu): you pinned first, then everyone under their teams (subteams nested; a person in two teams is under both; people in no team last),
     /// Unassigned at the bottom. Typing flattens the list and shows each person's teams. <paramref name="teamId"/>: that team (and its subteams) comes first. Viewers are left out
     /// unless they are the current assignee. The teams are read first (a core call), so the menu opens a moment after the click.</summary>
-    public static async void AssigneeMenu(OverlayHost o, INotesSource src, FrameworkElement anchor, string? current, Action<string?> pick, string? teamId = null)
+    public static async void AssigneeMenu(OverlayHost o, INotesSource src, FrameworkElement anchor, string? current, Action<string?> pick, string? teamId = null, bool above = false, bool endAlign = false)
     {
         var teams = (await src.LoadTeams()).Value ?? Array.Empty<TeamDetail>();
         var me = src.UserId;
@@ -115,7 +115,7 @@ internal static class TaskPickers
                 input.Loaded += (_, _) => { if (input.Visibility == Visibility.Visible) input.Focus(FocusState.Programmatic); };
                 return root;
             }, height),
-        }, anchor, id: "menu-pick-assignee", width: 300);
+        }, anchor, id: "menu-pick-assignee", width: 300, above: above, endAlign: endAlign);
     }
 
     private static string Initials(string name)
@@ -147,7 +147,7 @@ internal static class TaskPickers
     public static void Tags(OverlayHost o, INotesSource src, FrameworkElement anchor, IEnumerable<string> current, Action<TaskPatch> patch) =>
         TagsMenu(o, src, anchor, current, ids => patch(new TaskPatch(TagIds: ids)));
 
-    public static void TagsMenu(OverlayHost o, INotesSource src, FrameworkElement anchor, IEnumerable<string> current, Action<string[]> changed)
+    public static void TagsMenu(OverlayHost o, INotesSource src, FrameworkElement anchor, IEnumerable<string> current, Action<string[]> changed, bool above = false)
     {
         var sel = new List<string>(current);
         const double height = 292;
@@ -226,7 +226,7 @@ internal static class TaskPickers
                 Draw();
                 return root;
             }, height),
-        }, anchor, id: "menu-pick-tags", width: 280);
+        }, anchor, id: "menu-pick-tags", width: 280, above: above);
     }
 
     // ---- due date: a few days, then any day ----
@@ -234,43 +234,65 @@ internal static class TaskPickers
     public static void Due(OverlayHost o, FrameworkElement anchor, string? current, Action<TaskPatch> patch) =>
         DueMenu(o, anchor, current, day => patch(day is null ? new TaskPatch(ClearDue: true) : new TaskPatch(DueDate: day)));
 
-    public static void DueMenu(OverlayHost o, FrameworkElement anchor, string? current, Action<string?> pick)
+    /// <summary>The web's DueMenu: Today, Tomorrow, This weekend (not on a Saturday), Next week (each with its weekday), No date (when there is one), then a month to pick
+    /// any day. The current day is ticked.</summary>
+    public static void DueMenu(OverlayHost o, FrameworkElement anchor, string? current, Action<string?> pick, bool above = false)
     {
         var today = Today;
         var add = ((int)DayOfWeek.Monday - (int)today.DayOfWeek + 7) % 7;
         var nextMonday = today.AddDays(add == 0 ? 7 : add);
+        var weekend = today.AddDays(((int)DayOfWeek.Saturday - (int)today.DayOfWeek + 7) % 7);
+        MenuEntry Day(string label, string icon, DateOnly d, string id)
+        {
+            var day = TaskLogic.Day(d);
+            return new(label, icon, () => pick(day), Hint: d.ToString("ddd"), Check: current == day, Id: id);
+        }
         var items = new List<MenuEntry>
         {
-            new("Today", "sun", () => pick(TaskLogic.Day(today)), Hint: today.ToString("ddd"), Id: "pick-due-today"),
-            new("Tomorrow", "calendar-days", () => pick(TaskLogic.Day(today.AddDays(1))), Hint: today.AddDays(1).ToString("ddd"), Id: "pick-due-tomorrow"),
-            new("Next week", "calendar-range", () => pick(TaskLogic.Day(nextMonday)), Hint: nextMonday.ToString("ddd d MMM"), Id: "pick-due-nextweek"),
-            MenuEntry.Block((B, close) =>
-            {
-                var cv = new CalendarView
-                {
-                    SelectionMode = CalendarViewSelectionMode.Single, IsTodayHighlighted = true, Width = 300, MaxWidth = 300,
-                    FirstDayOfWeek = global::Windows.Globalization.DayOfWeek.Monday, CornerRadius = new CornerRadius(8),
-                };
-                if (TaskLogic.ParseDay(current) is { } cur)
-                {
-                    var dt = new DateTimeOffset(cur.Year, cur.Month, cur.Day, 12, 0, 0, TimeSpan.Zero);
-                    cv.SelectedDates.Add(dt); cv.SetDisplayDate(dt);
-                }
-                AutomationProperties.SetAutomationId(cv, "pick-due-calendar");
-                AutomationProperties.SetName(cv, "Pick a date");
-                cv.SelectedDatesChanged += (_, e) =>
-                {
-                    if (e.AddedDates.Count == 0) return;
-                    var d = e.AddedDates[0];
-                    close();
-                    pick(TaskLogic.Day(new DateOnly(d.Year, d.Month, d.Day)));
-                };
-                return new Border { Padding = new Thickness(0, 4, 0, 4), Child = cv };
-            }, 372),
-            MenuEntry.Sep(),
-            new("No date", "x", () => pick(null), Id: "pick-due-none"),
+            Day("Today", "sun", today, "pick-due-today"),
+            Day("Tomorrow", "sunrise", today.AddDays(1), "pick-due-tomorrow"),
         };
-        PopupMenu.Show(o, items, anchor, id: "menu-pick-due", width: 320);
+        if (weekend != today) items.Add(Day("This weekend", "calendar-days", weekend, "pick-due-weekend"));
+        items.Add(Day("Next week", "calendar-clock", nextMonday, "pick-due-nextweek"));
+        if (current is not null) items.Add(new("No date", "ban", () => pick(null), Id: "pick-due-none"));
+        items.Add(MenuEntry.Sep());
+        items.Add(MenuEntry.Block((B, close) =>
+        {
+            var cv = new CalendarView
+            {
+                SelectionMode = CalendarViewSelectionMode.Single, IsTodayHighlighted = true, Width = 300, MaxWidth = 300,
+                FirstDayOfWeek = global::Windows.Globalization.DayOfWeek.Monday, CornerRadius = new CornerRadius(8),
+            };
+            if (TaskLogic.ParseDay(current) is { } cur)
+            {
+                var dt = new DateTimeOffset(cur.Year, cur.Month, cur.Day, 12, 0, 0, TimeSpan.Zero);
+                cv.SelectedDates.Add(dt); cv.SetDisplayDate(dt);
+            }
+            AutomationProperties.SetAutomationId(cv, "pick-due-calendar");
+            AutomationProperties.SetName(cv, "Pick a date");
+            cv.SelectedDatesChanged += (_, e) =>
+            {
+                if (e.AddedDates.Count == 0) return;
+                var d = e.AddedDates[0];
+                close();
+                pick(TaskLogic.Day(new DateOnly(d.Year, d.Month, d.Day)));
+            };
+            return new Border { Padding = new Thickness(0, 4, 0, 4), Child = cv };
+        }, 372));
+        PopupMenu.Show(o, items, anchor, id: "menu-pick-due", width: 320, above: above);
+    }
+
+    /// <summary>The web's PriorityMenu: Priority 1-3 with their coloured filled flags and No priority, hints p1-p4, the current one ticked (4 = none).</summary>
+    public static void PriorityMenu(OverlayHost o, FrameworkElement anchor, int current, Action<int> pick, bool above = false)
+    {
+        var items = new List<MenuEntry>();
+        for (var p = 1; p <= 4; p++)
+        {
+            var v = p;
+            items.Add(new MenuEntry(p == 4 ? "No priority" : "Priority " + p, "flag", () => pick(v), Hint: "p" + p, Check: current == p, Id: "pick-priority-" + p,
+                IconTone: p switch { 1 => "P1", 2 => "P2", 3 => "P3", _ => "TextMuted" }, IconFilled: p < 4));
+        }
+        PopupMenu.Show(o, items, anchor, id: "menu-pick-priority", width: 220, above: above);
     }
 
     // ---- repeat: the web's presets anchored on the due date, and Custom… (CustomRepeatDialog) ----
