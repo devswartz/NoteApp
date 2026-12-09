@@ -105,7 +105,7 @@ export const connectedAppRows = (exec: Db, userId: string, ts: string) =>
          FROM oauth_grants g JOIN oauth_clients c ON c.id = g.client_id
         WHERE g.user_id = ? AND g.revoked_at IS NULL
           AND EXISTS (SELECT 1 FROM oauth_tokens t WHERE t.grant_id = g.id AND t.kind = 'refresh' AND t.revoked_at IS NULL AND t.expires_at > ?)
-        ORDER BY g.created_at`,
+        ORDER BY g.created_at, g.id`,
     [userId, ts],
   );
 

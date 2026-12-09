@@ -76,7 +76,7 @@ export function* backlinks(pageId: string, workspaceId: string, userId: string):
     `SELECT pg.id, pg.title, pg.icon, pg.updated_at AS updatedAt, s.name AS sectionName, n.name AS notebookName
        FROM pages pg JOIN sections s ON s.id = pg.section_id JOIN notebooks n ON n.id = s.notebook_id
        WHERE n.workspace_id = @workspaceId AND pg.id != @pageId AND ${PAGE_VISIBLE_NO_LOCKED}
-       ORDER BY pg.updated_at DESC`,
+       ORDER BY pg.updated_at DESC, pg.id`,
     { workspaceId, pageId, userId },
   );
   const out: Backlink[] = [];

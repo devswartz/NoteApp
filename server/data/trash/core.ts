@@ -237,16 +237,16 @@ export function* listTrash(workspaceId: string, userId: string, at = new Date())
   if (!role || !atLeast(role, 'member')) return [];
   type R = { kind: TrashKind; id: string };
   const rows = [
-    ...(yield* all<R>(`SELECT 'notebook' AS kind, n.id FROM notebooks n WHERE n.workspace_id = ? AND n.trash_id = n.id AND n.deleted_at IS NOT NULL`, [workspaceId])),
+    ...(yield* all<R>(`SELECT 'notebook' AS kind, n.id FROM notebooks n WHERE n.workspace_id = ? AND n.trash_id = n.id AND n.deleted_at IS NOT NULL ORDER BY n.id`, [workspaceId])),
     ...(yield* all<R>(
-      `SELECT 'section' AS kind, s.id FROM sections s JOIN notebooks n ON n.id = s.notebook_id WHERE n.workspace_id = ? AND s.trash_id = s.id AND s.deleted_at IS NOT NULL`,
+      `SELECT 'section' AS kind, s.id FROM sections s JOIN notebooks n ON n.id = s.notebook_id WHERE n.workspace_id = ? AND s.trash_id = s.id AND s.deleted_at IS NOT NULL ORDER BY s.id`,
       [workspaceId],
     )),
     ...(yield* all<R>(
-      `SELECT 'page' AS kind, p.id FROM pages p JOIN sections s ON s.id = p.section_id JOIN notebooks n ON n.id = s.notebook_id WHERE n.workspace_id = ? AND p.trash_id = p.id AND p.deleted_at IS NOT NULL`,
+      `SELECT 'page' AS kind, p.id FROM pages p JOIN sections s ON s.id = p.section_id JOIN notebooks n ON n.id = s.notebook_id WHERE n.workspace_id = ? AND p.trash_id = p.id AND p.deleted_at IS NOT NULL ORDER BY p.id`,
       [workspaceId],
     )),
-    ...(yield* all<R>(`SELECT 'task' AS kind, t.id FROM tasks t WHERE t.workspace_id = ? AND t.trash_id = t.id AND t.deleted_at IS NOT NULL`, [workspaceId])),
+    ...(yield* all<R>(`SELECT 'task' AS kind, t.id FROM tasks t WHERE t.workspace_id = ? AND t.trash_id = t.id AND t.deleted_at IS NOT NULL ORDER BY t.id`, [workspaceId])),
   ];
   const out: TrashItem[] = [];
   for (const r of rows) {

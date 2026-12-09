@@ -17,7 +17,7 @@ export interface OwnedPlan {
 export async function planOwned(exec: Db, userId: string): Promise<OwnedPlan[]> {
   const owned = await all<{ id: string; name: string }>(
     exec,
-    "SELECT w.id, w.name FROM workspaces w JOIN workspace_members m ON m.workspace_id = w.id WHERE m.user_id = ? AND m.role = 'owner' ORDER BY w.created_at, w.rowid",
+    "SELECT w.id, w.name FROM workspaces w JOIN workspace_members m ON m.workspace_id = w.id WHERE m.user_id = ? AND m.role = 'owner' ORDER BY w.created_at, w.id",
     [userId],
   );
   const out: OwnedPlan[] = [];
@@ -29,7 +29,7 @@ export async function planOwned(exec: Db, userId: string): Promise<OwnedPlan[]> 
     const admin = await first<{ id: string; name: string }>(
       exec,
       `SELECT m.user_id AS id, u.name FROM workspace_members m JOIN users u ON u.id = m.user_id
-       WHERE m.workspace_id = ? AND m.role = 'admin' AND m.user_id <> ? ORDER BY m.joined_at, m.rowid LIMIT 1`,
+       WHERE m.workspace_id = ? AND m.role = 'admin' AND m.user_id <> ? ORDER BY m.joined_at, m.user_id LIMIT 1`,
       [w.id, userId],
     );
     out.push(admin ? { ...w, outcome: 'promote', newOwnerId: admin.id, newOwnerName: admin.name } : { ...w, outcome: 'delete' });
@@ -40,7 +40,7 @@ export async function planOwned(exec: Db, userId: string): Promise<OwnedPlan[]> 
 export const workspacesNotOwned = (exec: Db, userId: string) =>
   all<{ id: string; name: string }>(
     exec,
-    "SELECT w.id, w.name FROM workspaces w JOIN workspace_members m ON m.workspace_id = w.id WHERE m.user_id = ? AND m.role <> 'owner' ORDER BY w.name",
+    "SELECT w.id, w.name FROM workspaces w JOIN workspace_members m ON m.workspace_id = w.id WHERE m.user_id = ? AND m.role <> 'owner' ORDER BY w.name, w.id",
     [userId],
   );
 

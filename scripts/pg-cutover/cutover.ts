@@ -358,7 +358,7 @@ async function api() {
       }
       const ws = (await both('/workspaces')).body as { id: string }[];
       for (const w of Array.isArray(ws) ? ws : []) {
-        for (const url of ['tree', 'tasks', 'tasks/completed', 'members', 'team', 'teams', 'templates', 'activity', 'trash', 'flow/graphs', 'search?q=a', 'search?q=the', 'flow/search?q=a'])
+        for (const url of ['tree', 'tasks', 'tasks/completed', 'members', 'team', 'teams', 'templates', 'activity', 'trash', 'tags', 'task-views', 'notebooks/all', 'reminders', 'webhooks', 'flow/graphs', 'search?q=a', 'search?q=the', 'flow/search?q=a'])
           await both(`/workspaces/${w.id}/${url}`);
         const tree = (await both(`/workspaces/${w.id}/tree`)).body as { pages?: { id: string }[]; notebooks?: unknown[] };
         for (const p of collectIds(tree, 'pages')) for (const url of ['', '/versions', '/comments']) await both(`/pages/${p}${url}`);

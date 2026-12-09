@@ -90,7 +90,7 @@ export const myWorkspaceRows = (exec: Db, userId: string) =>
   all<{ id: string; name: string; role: Role; createdAt: string; icon: string | null; iconColor: string | null }>(
     exec,
     `SELECT w.id, w.name, m.role, w.created_at AS createdAt, w.icon, w.icon_color AS iconColor FROM workspaces w
-     JOIN workspace_members m ON m.workspace_id = w.id WHERE m.user_id = ? ORDER BY w.created_at`,
+     JOIN workspace_members m ON m.workspace_id = w.id WHERE m.user_id = ? ORDER BY w.created_at, w.id`,
     [userId],
   );
 
@@ -108,7 +108,7 @@ export const membersOf = (exec: Db, wsId: string) =>
   all<{ id: string; email: string; name: string; color: string; role: Role }>(
     exec,
     `SELECT u.id, u.email, u.name, u.color, m.role FROM workspace_members m JOIN users u ON u.id = m.user_id
-     WHERE m.workspace_id = ? ORDER BY u.name COLLATE NOCASE`,
+     WHERE m.workspace_id = ? ORDER BY u.name COLLATE NOCASE, u.id`,
     [wsId],
   );
 
@@ -116,7 +116,7 @@ export const invitesOf = (exec: Db, wsId: string) =>
   all<{ email: string; role: Role; invitedBy: string; createdAt: string; expiresAt: string | null }>(
     exec,
     `SELECT email, role, invited_by AS invitedBy, created_at AS createdAt, expires_at AS expiresAt
-     FROM workspace_invites WHERE workspace_id = ? ORDER BY created_at`,
+     FROM workspace_invites WHERE workspace_id = ? ORDER BY created_at, email`,
     [wsId],
   );
 
@@ -237,14 +237,14 @@ export const pageSharesOf = (exec: Db, pageId: string, workspaceId: string) =>
     exec,
     `SELECT u.id AS userId, u.name, u.email, u.color, ps.can_edit AS canEdit,
        EXISTS (SELECT 1 FROM workspace_members m WHERE m.workspace_id = ? AND m.user_id = u.id) AS member
-     FROM page_shares ps JOIN users u ON u.id = ps.user_id WHERE ps.page_id = ? ORDER BY ps.created_at, u.name`,
+     FROM page_shares ps JOIN users u ON u.id = ps.user_id WHERE ps.page_id = ? ORDER BY ps.created_at, u.name, u.id`,
     [workspaceId, pageId],
   );
 
 export const pageInvitesOf = (exec: Db, pageId: string) =>
   all<{ email: string; canEdit: number; expiresAt: string | null; createdAt: string }>(
     exec,
-    'SELECT email, can_edit AS canEdit, expires_at AS expiresAt, created_at AS createdAt FROM page_invites WHERE page_id = ? ORDER BY created_at',
+    'SELECT email, can_edit AS canEdit, expires_at AS expiresAt, created_at AS createdAt FROM page_invites WHERE page_id = ? ORDER BY created_at, email',
     [pageId],
   );
 

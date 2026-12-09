@@ -385,11 +385,11 @@ export function listGraphs(userId: string, workspaceId?: string): Promise<FlowGr
   if (workspaceId)
     return inWorkspace(workspaceId, async (x) => {
       await requireRole(x, workspaceId, userId, 'viewer');
-      return (await all<GraphRow>(x, `${GRAPH_SELECT} WHERE g.workspace_id = ? ORDER BY g.name COLLATE NOCASE, g.created_at`, [workspaceId])).map(toGraph);
+      return (await all<GraphRow>(x, `${GRAPH_SELECT} WHERE g.workspace_id = ? ORDER BY g.name COLLATE NOCASE, g.created_at, g.id`, [workspaceId])).map(toGraph);
     });
   return asUser(userId, async (x) =>
     (
-      await all<GraphRow>(x, `${GRAPH_SELECT} JOIN workspace_members m ON m.workspace_id = g.workspace_id AND m.user_id = ? ORDER BY g.name COLLATE NOCASE, g.created_at`, [
+      await all<GraphRow>(x, `${GRAPH_SELECT} JOIN workspace_members m ON m.workspace_id = g.workspace_id AND m.user_id = ? ORDER BY g.name COLLATE NOCASE, g.created_at, g.id`, [
         userId,
       ])
     ).map(toGraph),
@@ -432,7 +432,7 @@ async function readGraph(x: Db, userId: string, graphId: string): Promise<FlowGr
     graph: toGraph((await graphRow(x, graphId))!),
     nodes: (await all<NodeRow>(x, 'SELECT * FROM flow_nodes WHERE graph_id = ? ORDER BY created_at, id', [graphId])).map(toNode),
     edges: (await all<EdgeRow>(x, 'SELECT * FROM flow_edges WHERE graph_id = ? ORDER BY created_at, id', [graphId])).map(toEdge),
-    layout: (await all<{ node_id: string; x: number; y: number; style: string }>(x, 'SELECT node_id, x, y, style FROM flow_layout WHERE graph_id = ?', [graphId])).map(
+    layout: (await all<{ node_id: string; x: number; y: number; style: string }>(x, 'SELECT node_id, x, y, style FROM flow_layout WHERE graph_id = ? ORDER BY node_id', [graphId])).map(
       (r): FlowLayout => {
         const style = json<Record<string, unknown>>(r.style, {});
         return { nodeId: r.node_id, x: r.x, y: r.y, ...(Object.keys(style).length ? { style } : {}) };
@@ -1332,7 +1332,7 @@ export function search(userId: string, input: unknown): Promise<FlowSearchHit[]>
            FROM flow_edges e JOIN flow_graphs g ON g.id = e.graph_id
            WHERE ${scope} AND (e.label LIKE @q ESCAPE '\\' OR e.description LIKE @q ESCAPE '\\' OR e.custom_type LIKE @q ESCAPE '\\')
              AND (@type IS NULL OR e.type = @type OR e.custom_type = @type) AND (@status IS NULL OR e.status = @status)
-         ) ORDER BY kind DESC, name COLLATE NOCASE LIMIT @limit OFFSET @offset`,
+         ) ORDER BY kind DESC, name COLLATE NOCASE, id LIMIT @limit OFFSET @offset`,
       args,
     );
     return rows.map(({ customType, ...h }) => ({ ...h, type: h.type === 'custom' && customType ? customType : h.type }));
@@ -1383,7 +1383,7 @@ export async function traverse(userId: string, nodeId: string, opts: unknown = {
   const { o, nodeRows, edgeRows } = await asUser(userId, async (x) => {
     const ctx = await nodeAccess(x, nodeId, userId, 'viewer');
     const o = parse(traverseZ, opts);
-    const nodeRows = await all<NodeRow>(x, 'SELECT * FROM flow_nodes WHERE graph_id = ?', [ctx.graphId]);
+    const nodeRows = await all<NodeRow>(x, 'SELECT * FROM flow_nodes WHERE graph_id = ? ORDER BY created_at, id', [ctx.graphId]);
     const edgeRows = await all<EdgeRow>(x, 'SELECT * FROM flow_edges WHERE graph_id = ? ORDER BY created_at, id', [ctx.graphId]);
     return { o, nodeRows, edgeRows };
   });
