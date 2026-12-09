@@ -16,7 +16,8 @@ import { backlinks } from '../data/pages/links.ts';
 import { nextPos, notebookVisibility, positionAt } from '../data/tree/repo.ts';
 import { tasksOnPage } from '../data/workspaces/repo.ts';
 import { trashPage } from '../data/trash/repo.ts';
-import { sectionDefaultTemplate, templateOfferedIn, visibleTemplate, type TemplateRow } from '../templates.ts';
+import { sectionDefaultTemplate, templateOfferedIn, visibleTemplate } from '../data/templates/repo.ts';
+import type { TemplateRow } from '../templates.ts';
 import { publish } from '../events.ts';
 import { editPageDoc, flushAll, newBoxId } from '../collab.ts';
 import { convertPageDoc } from '../../shared/pageDoc.ts';
@@ -26,15 +27,15 @@ import type { Access } from '../access.ts';
 import { HttpError, clip, h, param } from '../http.ts';
 import { dropForeignSharesOnPage } from '../workspaces.ts';
 import { startVersionSweep } from '../versions.ts';
-import { assertLockedMayMoveTo, NOT_PRIVATE, pagePrivateTo } from '../locks.ts';
+import { assertLockedMayMoveTo, NOT_PRIVATE, pagePrivateTo } from '../data/locks/repo.ts';
 
 export const pageRoutes = Router();
 
-function pendingTemplateFor(v: unknown, sectionId: string, workspaceId: string, userId: string, member: boolean): TemplateRow | null {
+async function pendingTemplateFor(db: Db, v: unknown, sectionId: string, workspaceId: string, userId: string, member: boolean): Promise<TemplateRow | null> {
   if (!member || typeof v !== 'string' || !v) return null;
-  if (v === 'default') return sectionDefaultTemplate(sectionId, workspaceId);
-  const t = visibleTemplate(v, userId);
-  if (!t || t.workspace_id !== workspaceId || !templateOfferedIn(t.id, sectionId)) throw new HttpError(400, 'That template isn’t offered in this section');
+  if (v === 'default') return sectionDefaultTemplate(db, sectionId, workspaceId);
+  const t = await visibleTemplate(db, v, userId);
+  if (!t || t.workspace_id !== workspaceId || !(await templateOfferedIn(db, t.id, sectionId))) throw new HttpError(400, 'That template isn’t offered in this section');
   return t;
 }
 startVersionSweep();
@@ -57,7 +58,9 @@ pageRoutes.post(
     // template id ("New page from template") from that one. Anything else (imports, quick add,
     // the share extension, the API) makes a blank page. The page only remembers the template;
     // its creator's client fills it once (POST /pages/:id/pending-template).
-    const pending = pendingTemplateFor(req.body?.template, sectionId, a.workspaceId, req.user.id, a.member && atLeast(a.role, 'member'));
+    const pending = await withAccountScope(req.user.id, (db) =>
+      pendingTemplateFor(db, req.body?.template, sectionId, a.workspaceId, req.user.id, a.member && atLeast(a.role, 'member')),
+    );
     // The position and the insert were one synchronous run: one transaction.
     await withOrgScope(a.workspaceId, (db) =>
       inTx(db, async (tx) =>
@@ -77,10 +80,12 @@ pageRoutes.get(
     // shows the lock screen. Everyone else gets 404, as for a page that doesn't exist.
     const a = mustAccess(await accessTo(id, req.user.id, { ignoreLock: true }));
     const open = !a.locked || !!(await accessTo(id, req.user.id));
-    const { page, pending } = await withOrgScope(a.workspaceId, async (db) => ({
+    const { page, pending, privateTo } = await withOrgScope(a.workspaceId, async (db) => ({
       page: await pages.pageMeta(db, id),
       // pendingTemplate: this page was just made from a template that its creator's client still has to fill in.
       pending: await pages.hasPendingTemplate(db, id, req.user.id),
+      // Only asked when it matters (canLock / lockHint below), as before.
+      privateTo: a.canEdit && !a.viaPageShare ? await pagePrivateTo(db, id, req.user.id) : false,
     }));
     // viaPageShare: opened through a page share (#98), so the client shows it under "Shared with me";
     // canManage: may move, copy or delete it; canShare: may share it (#98).
@@ -99,8 +104,8 @@ pageRoutes.get(
       locked: !!a.locked,
       open,
       // May lock it: only a page nobody else can see (server/locks.ts); else why not.
-      canLock: !a.locked && a.canEdit && !a.viaPageShare && !a.trashed && pagePrivateTo(id, req.user.id),
-      lockHint: !a.locked && !(a.canEdit && !a.viaPageShare && pagePrivateTo(id, req.user.id)) ? NOT_PRIVATE : null,
+      canLock: !a.locked && a.canEdit && !a.viaPageShare && !a.trashed && privateTo,
+      lockHint: !a.locked && !(a.canEdit && !a.viaPageShare && privateTo) ? NOT_PRIVATE : null,
     };
   }),
 );
@@ -244,8 +249,8 @@ pageRoutes.patch(
 async function movePageTo(tx: Db, id: string, a: Access, sectionId: string, userId: string): Promise<() => void> {
   const t = mustAccess(await sectionAccess(tx, sectionId, userId), true);
   if (t.workspaceId !== a.workspaceId) throw new HttpError(400, 'Cannot move between workspaces');
-  // sync-in-tx: locks.ts (13a) not ported yet. A locked page stays where only its owner can see it.
-  if (a.locked) assertLockedMayMoveTo([userId], t.notebookId);
+  // A locked page stays where only its owner can see it.
+  if (a.locked) await assertLockedMayMoveTo(tx, [userId], t.notebookId);
   await pages.setSection(tx, id, sectionId);
   if (t.notebookId === a.notebookId) return () => {};
   // Into a private notebook: page shares its creator didn't grant end (#98).

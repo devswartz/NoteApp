@@ -5,7 +5,7 @@ import { withAccountScope, withOrgScope } from '../data/db.ts';
 import * as tasks from '../data/tasks/repo.ts';
 import { parseIds, parseTo } from '../taskPlacement.ts';
 import { HttpError, h, param } from '../http.ts';
-import { viewTask, viewTasks } from '../locks.ts';
+import * as locks from '../data/locks/repo.ts';
 
 export const taskRoutes = Router();
 
@@ -14,7 +14,7 @@ taskRoutes.get(
   h((req) =>
     withOrgScope(param(req, 'id'), async (db) => {
       await requireRole(db, param(req, 'id'), req.user.id, 'viewer');
-      return viewTasks(await tasks.listTasks(db, param(req, 'id'), req.user.id), req.user.id); // tasks on a locked page: "Locked task" until unlocked
+      return await locks.viewTasks(db, await tasks.listTasks(db, param(req, 'id'), req.user.id), req.user.id); // tasks on a locked page: "Locked task" until unlocked
     }),
   ),
 );
@@ -24,7 +24,7 @@ taskRoutes.get(
   h((req) =>
     withOrgScope(param(req, 'id'), async (db) => {
       await requireRole(db, param(req, 'id'), req.user.id, 'viewer');
-      return viewTasks(await tasks.listCompleted(db, param(req, 'id'), req.user.id, (req.query.before as string) || null), req.user.id);
+      return await locks.viewTasks(db, await tasks.listCompleted(db, param(req, 'id'), req.user.id, (req.query.before as string) || null), req.user.id);
     }),
   ),
 );
@@ -43,16 +43,16 @@ taskRoutes.post(
       const batch = typeof id === 'string' && (await tasks.isTrashed(db, id)) ? await tasks.trashBatchOf(db, id) : null;
       if (batch && (await tasks.taskTrashRoot(db, batch))?.workspaceId === param(req, 'id')) {
         await tasks.restoreTask(db, req.user.id, batch);
-        return viewTask((await tasks.getTask(db, id))!, req.user.id);
+        return await locks.viewTask(db, (await tasks.getTask(db, id))!, req.user.id);
       }
-      return viewTask(await tasks.createTask(db, req.user.id, param(req, 'id'), { ...req.body, title }), req.user.id);
+      return await locks.viewTask(db, await tasks.createTask(db, req.user.id, param(req, 'id'), { ...req.body, title }), req.user.id);
     }),
   ),
 );
 
 taskRoutes.patch(
   '/tasks/:id',
-  h((req) => withAccountScope(req.user.id, async (db) => viewTask(await tasks.updateTask(db, req.user.id, param(req, 'id'), req.body), req.user.id))),
+  h((req) => withAccountScope(req.user.id, async (db) => await locks.viewTask(db, await tasks.updateTask(db, req.user.id, param(req, 'id'), req.body), req.user.id))),
 );
 
 // A task's notes (for the task panel's "From the note", and the notes editor of a task without a line): read from its
@@ -65,7 +65,7 @@ taskRoutes.get(
       const id = param(req, 'id');
       const task = await tasks.getTask(db, id);
       if (!task || !(await taskVisible(db, id, req.user.id))) throw new HttpError(404, 'Task not found');
-      if (viewTask(task, req.user.id).locked) return { markdown: '', notes: [], placed: true };
+      if ((await locks.viewTask(db, task, req.user.id)).locked) return { markdown: '', notes: [], placed: true };
       return tasks.readTaskNotes(db, req.user.id, task);
     }),
   ),
@@ -88,7 +88,7 @@ taskRoutes.post(
   h((req) =>
     withAccountScope(req.user.id, async (db) => {
       const r = await tasks.moveTasks(db, req.user.id, parseIds(req.body?.ids), parseTo(req.body?.to));
-      return { tasks: viewTasks(r.tasks, req.user.id), changes: r.changes };
+      return { tasks: await locks.viewTasks(db, r.tasks, req.user.id), changes: r.changes };
     }),
   ),
 );
@@ -98,14 +98,14 @@ taskRoutes.post(
   h((req) =>
     withAccountScope(req.user.id, async (db) => {
       const r = await tasks.moveTasks(db, req.user.id, parseIds(req.body?.ids), parseTo(req.body?.to));
-      return { tasks: viewTasks(r.tasks, req.user.id), changes: r.changes };
+      return { tasks: await locks.viewTasks(db, r.tasks, req.user.id), changes: r.changes };
     }),
   ),
 );
 // Detach from the page ("Break free from page"): { ids }. The line leaves, its notes go onto the task.
 taskRoutes.post(
   '/tasks/detach',
-  h((req) => withAccountScope(req.user.id, async (db) => ({ tasks: viewTasks(await tasks.detachTasks(db, req.user.id, parseIds(req.body?.ids)), req.user.id) }))),
+  h((req) => withAccountScope(req.user.id, async (db) => ({ tasks: await locks.viewTasks(db, await tasks.detachTasks(db, req.user.id, parseIds(req.body?.ids)), req.user.id) }))),
 );
 // Duplicate (copy then paste): { ids, subtasks?: boolean (default true), to?: as for move }. Without `to`, each copy
 // goes right after its original.
@@ -114,7 +114,7 @@ taskRoutes.post(
   h((req) =>
     withAccountScope(req.user.id, async (db) => {
       const r = await tasks.duplicateTasks(db, req.user.id, parseIds(req.body?.ids), { subtasks: req.body?.subtasks !== false, to: req.body?.to ? parseTo(req.body.to) : undefined });
-      return { tasks: viewTasks(r.tasks, req.user.id), ids: r.ids, changes: r.changes };
+      return { tasks: await locks.viewTasks(db, r.tasks, req.user.id), ids: r.ids, changes: r.changes };
     }),
   ),
 );
@@ -125,7 +125,7 @@ taskRoutes.post(
   h((req) =>
     withAccountScope(req.user.id, async (db) => {
       const r = await tasks.batchTasks(db, req.user.id, (req.body ?? {}) as Record<string, unknown>);
-      return { ...r, tasks: viewTasks(r.tasks, req.user.id) };
+      return { ...r, tasks: await locks.viewTasks(db, r.tasks, req.user.id) };
     }),
   ),
 );

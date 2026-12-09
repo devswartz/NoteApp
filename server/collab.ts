@@ -19,7 +19,8 @@ import * as store from './data/pages/core.ts';
 import { tokenFromUpgrade, verifyAccessToken } from './auth.ts';
 import { onAccessChange, pageAccess, taskVisible } from './access.ts';
 import { runAsViewer } from './viewer.ts';
-import { keepUnlocked } from './locks.ts';
+import { keepUnlocked } from './data/locks/repo.ts';
+import { withAccountScope } from './data/db.ts';
 import { canMoveTask, syncPageTasks } from './tasks.ts';
 import { publish } from './events.ts';
 import { log } from './log.ts';
@@ -793,7 +794,8 @@ async function onCollabConnection(conn: WebSocket, req: IncomingMessage) {
           // Typing in an unlocked locked page counts as activity: it stays unlocked (checked at most every 30 s).
           if (sub !== syncProtocol.messageYjsSyncStep1 && state.locked && Date.now() - state.lastKeepAlive > 30_000) {
             state.lastKeepAlive = Date.now();
-            keepUnlocked(user.id, state.sid);
+            const sid = state.sid;
+            withAccountScope(user.id, (db) => keepUnlocked(db, user.id, sid)).catch((err) => log.warn('keep unlocked failed', { err: String(err) }));
           }
           const guard = sub !== syncProtocol.messageYjsSyncStep1 && !state.member ? extractPage(room.doc).taskIds : null;
           const started = process.hrtime.bigint();
