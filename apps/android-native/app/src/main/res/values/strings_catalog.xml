@@ -11,4 +11,6 @@
     <string name="about_thirdPartyNoText">No licence file in the package; licence: %1$s.</string>
     <string name="about_thirdPartyShow" formatted="false">Show notices</string>
     <string name="about_thirdPartyUnavailable" formatted="false">The notices couldn’t be loaded. They are generated when the app is built.</string>
+    <string name="signIn_orPassword" formatted="false">or use your Notivelo password</string>
+    <string name="signIn_withCore">Sign in with %1$s</string>
 </resources>

@@ -21,4 +21,8 @@ enum L10n {
     }
     static var aboutThirdPartyShow: String { NSLocalizedString("about.thirdPartyShow", value: "Show notices", comment: "") }
     static var aboutThirdPartyUnavailable: String { NSLocalizedString("about.thirdPartyUnavailable", value: "The notices couldn’t be loaded. They are generated when the app is built.", comment: "") }
+    static var signInOrPassword: String { NSLocalizedString("signIn.orPassword", value: "or use your Notivelo password", comment: "") }
+    static func signInWithCore(name: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("signIn.withCore", value: "Sign in with %1$@", comment: ""), name.description)
+    }
 }

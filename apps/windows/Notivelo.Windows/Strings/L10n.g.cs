@@ -35,4 +35,6 @@ public static class L10n
     public static string AboutThirdPartyNoText(object licence) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("about_thirdPartyNoText", "No licence file in the package; licence: {0}."), licence);
     public static string AboutThirdPartyShow => Get("about_thirdPartyShow", "Show notices");
     public static string AboutThirdPartyUnavailable => Get("about_thirdPartyUnavailable", "The notices couldn’t be loaded. They are generated when the app is built.");
+    public static string SignInOrPassword => Get("signIn_orPassword", "or use your Notivelo password");
+    public static string SignInWithCore(object name) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("signIn_withCore", "Sign in with {0}"), name);
 }

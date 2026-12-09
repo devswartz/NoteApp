@@ -8,5 +8,7 @@
   "about.thirdPartyCount": "{count} packages",
   "about.thirdPartyFilter": "Filter packages",
   "about.thirdPartyNoText": "No licence file in the package; licence: {licence}.",
-  "about.thirdPartyBy": "by {author}"
+  "about.thirdPartyBy": "by {author}",
+  "signIn.withCore": "Sign in with {name}",
+  "signIn.orPassword": "or use your Notivelo password"
 }

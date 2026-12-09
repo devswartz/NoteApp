@@ -15,4 +15,6 @@
   <data name="about_thirdPartyNoText" xml:space="preserve"><value>No licence file in the package; licence: {0}.</value></data>
   <data name="about_thirdPartyShow" xml:space="preserve"><value>Show notices</value></data>
   <data name="about_thirdPartyUnavailable" xml:space="preserve"><value>The notices couldn’t be loaded. They are generated when the app is built.</value></data>
+  <data name="signIn_orPassword" xml:space="preserve"><value>or use your Notivelo password</value></data>
+  <data name="signIn_withCore" xml:space="preserve"><value>Sign in with {0}</value></data>
 </root>

@@ -60,7 +60,7 @@ struct SignInScreen: View {
                 if let coreName = session.coreSignInName, !registerMode {
                     coreButton(coreName, p).padding(.top, 24)
                     if session.passwordsAllowed {
-                        Text("or use your Notivelo password").font(.web(12.5)).foregroundStyle(p.textMuted.color)
+                        Text(L10n.signInOrPassword).font(.web(12.5)).foregroundStyle(p.textMuted.color)
                             .frame(maxWidth: .infinity).padding(.top, 12)
                     } else if let error = session.error {
                         Text(error).font(.web(13)).foregroundStyle(p.danger.color).padding(.top, 12)
@@ -174,7 +174,7 @@ struct SignInScreen: View {
                 }
             }
         } label: {
-            Text("Sign in with \(name)").font(.web(15, 500)).foregroundStyle(.white)
+            Text(L10n.signInWithCore(name: name)).font(.web(15, 500)).foregroundStyle(.white)
                 .frame(maxWidth: .infinity).frame(height: 40)
                 .background(p.accentSolid.color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
         }
