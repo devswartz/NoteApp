@@ -29,13 +29,17 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { HttpError, h, param } from '../http.ts';
 import { DATA_DIR, FILES_DIR } from '../config.ts';
-import { db, now } from '../db.ts';
-import { PAGE_VISIBLE, onAccessChange, pageAccess, requireRole, roleIn, sessionUnlocked } from '../access.ts';
+import { db as sqlite, now } from '../db.ts';
+import { onAccessChange } from '../access.ts';
+import { withAccountScope, withOrgScope, type Db } from '../data/db.ts';
+import { pageAccess, requireRole } from '../data/access/repo.ts';
+import * as repo from '../data/files/repo.ts';
+import * as core from '../data/files/core.ts';
+import { runSync } from '../platform/db/dual.ts';
 import { currentViewer, runAsViewer } from '../viewer.ts';
 import { sidForLockTag } from '../locks.ts';
 import { fileKeyFor, fileKeySecret, getUser } from '../auth.ts';
 import { FILE_KEY_MAX_S, signFileName } from '../../shared/fileLinks.ts';
-import { visibleTemplate } from '../templates.ts';
 import type { UploadedFile } from '../../shared/types.ts';
 
 // Dev databases created before DATA_DIR kept files in data/uploads.
@@ -116,16 +120,14 @@ function mimeOf(ext: string): string {
   return (SAFE_TYPES[ext] ?? 'application/octet-stream').split(';')[0];
 }
 
-function store(req: Request, workspaceId: string | null, pageId: string | null): UploadedFile {
+async function store(exec: Db, req: Request, workspaceId: string | null, pageId: string | null): Promise<UploadedFile> {
   if (!Buffer.isBuffer(req.body) || !req.body.length) throw new HttpError(400, 'Empty upload');
   const name = cleanName(req);
   const ext = storedExt(name);
   const mime = mimeOf(ext);
   const id = crypto.randomBytes(16).toString('hex');
   fs.writeFileSync(path.join(UPLOAD_DIR, id + ext), req.body);
-  db.prepare(
-    'INSERT INTO files (id, workspace_id, page_id, name, ext, mime, size, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-  ).run(id, workspaceId, pageId, name, ext, mime, req.body.length, req.user.id, now());
+  await repo.insertFile(exec, { id, workspaceId, pageId, name, ext, mime, size: req.body.length, createdBy: req.user.id, createdAt: now() });
   return { id, url: `/uploads/${id}${ext}`, name, mime, size: req.body.length };
 }
 
@@ -134,29 +136,21 @@ fileRoutes.post(
   raw,
   h((req) => {
     const workspaceId = param(req, 'id');
-    let pageId: string | null = null;
-    if (typeof req.query.pageId === 'string' && req.query.pageId) {
-      // Into a page: whoever may edit it (a page share with edit counts, #98).
-      const a = pageAccess(req.query.pageId, req.user.id);
-      if (!a || a.workspaceId !== workspaceId) throw new HttpError(404, 'Page not found');
-      if (!a.canEdit) throw new HttpError(403, 'You have view-only access');
-      pageId = req.query.pageId;
-    } else requireRole(workspaceId, req.user.id, 'member');
-    return store(req, workspaceId, pageId);
+    return withOrgScope(workspaceId, async (db) => {
+      let pageId: string | null = null;
+      if (typeof req.query.pageId === 'string' && req.query.pageId) {
+        // Into a page: whoever may edit it (a page share with edit counts, #98).
+        const a = await pageAccess(db, req.query.pageId, req.user.id);
+        if (!a || a.workspaceId !== workspaceId) throw new HttpError(404, 'Page not found');
+        if (!a.canEdit) throw new HttpError(403, 'You have view-only access');
+        pageId = req.query.pageId;
+      } else await requireRole(db, workspaceId, req.user.id, 'member');
+      return store(db, req, workspaceId, pageId);
+    });
   }),
 );
 
-export interface FileMeta {
-  id: string;
-  workspace_id: string | null;
-  page_id: string | null;
-  template_id?: string | null;
-  name: string;
-  ext: string;
-  mime: string;
-  size: number;
-  created_by: string;
-}
+export type FileMeta = core.FileMeta;
 
 /**
  * Who may see a file's metadata. A file attached to a page is visible exactly to the people who can
@@ -164,12 +158,8 @@ export interface FileMeta {
  * otherwise to workspace members, or for legacy workspace-less uploads only to the uploader.
  */
 export function fileVisible(row: FileMeta, userId: string): boolean {
-  // A file on a locked page (server/locks.ts): its owner only, on a sign-in that has it unlocked (pageAccess checks the
-  // current viewer: for upload links, the sign-in named by the link's lock tag, if any).
-  if (row.page_id) return !!pageAccess(row.page_id, userId);
-  if (row.template_id) return !!visibleTemplate(row.template_id, userId);
-  if (row.workspace_id) return roleIn(row.workspace_id, userId) !== null;
-  return row.created_by === userId;
+  // Synchronous runner for code not ported yet (routes/templates.ts, 13b); the rules are in data/files/core.ts.
+  return runSync(sqlite, core.fileVisible(row, userId));
 }
 
 // ── Who may read a file's bytes ──
@@ -188,13 +178,29 @@ onAccessChange(() => readCache.clear()); // a role, membership, share or move ch
  * whenever access is taken away anywhere.
  */
 export function canReadFile(fileId: string, userId: string, sid: string | null = viewerSid(userId)): boolean {
+  // Synchronous runner for code not ported yet (userExport.ts, 13d).
   const key = `${fileId}:${userId}:${sid ?? ''}`;
-  const hit = readCache.get(key);
-  if (hit && Date.now() - hit.at < READ_CACHE_MS) return hit.ok;
-  const row = db.prepare('SELECT * FROM files WHERE id = ?').get(fileId) as FileMeta | undefined;
+  const hit = cachedRead(key);
+  if (hit !== undefined) return hit;
   // As that sign-in: files on the user's locked pages only while it has them unlocked. Locking, relocking and an
   // unlock lapsing all call accessChanged(), which empties the cache, so links stop working at once.
-  const ok = runAsViewer({ userId, sid }, () => (!!row && fileVisible(row, userId)) || referencedInVisiblePage(fileId, userId, sessionUnlocked(userId, sid)));
+  return remember(key, runAsViewer({ userId, sid }, () => runSync(sqlite, core.canReadFile(fileId, userId, sid))));
+}
+
+/** canReadFile through the repository (same rules, same cache). */
+export async function canReadFileAsync(exec: Db, fileId: string, userId: string, sid: string | null): Promise<boolean> {
+  const key = `${fileId}:${userId}:${sid ?? ''}`;
+  const hit = cachedRead(key);
+  if (hit !== undefined) return hit;
+  return remember(key, await runAsViewer({ userId, sid }, () => repo.canReadFile(exec, fileId, userId, sid)));
+}
+
+function cachedRead(key: string): boolean | undefined {
+  const hit = readCache.get(key);
+  return hit && Date.now() - hit.at < READ_CACHE_MS ? hit.ok : undefined;
+}
+
+function remember(key: string, ok: boolean): boolean {
   // Only "yes" is cached: a new share or membership doesn't announce itself (accessChanged is for losing access).
   if (ok) {
     if (readCache.size >= READ_CACHE_MAX) readCache.clear();
@@ -208,19 +214,6 @@ const viewerSid = (userId: string) => {
   const v = currentViewer();
   return v && v.userId === userId ? v.sid : null;
 };
-
-/** True if a page `userId` can open (or one of its saved versions) contains the file id. Their locked pages count only while `unlocked`. */
-function referencedInVisiblePage(fileId: string, userId: string, unlocked: boolean): boolean {
-  const needle = Buffer.from(fileId); // Yjs stores attribute strings as plain UTF-8 inside the update
-  return !!db
-    .prepare(
-      `SELECT 1 FROM pages pg JOIN sections s ON s.id = pg.section_id JOIN notebooks n ON n.id = s.notebook_id
-       WHERE ${PAGE_VISIBLE} AND (pg.locked_by IS NULL OR @unlocked = 1)
-         AND (instr(pg.ydoc, @needle) > 0 OR EXISTS (SELECT 1 FROM page_versions v WHERE v.page_id = pg.id AND instr(v.ydoc, @needle) > 0))
-       LIMIT 1`,
-    )
-    .get({ userId, needle, unlocked: unlocked ? 1 : 0 });
-}
 
 /** Tests only. */
 export function clearFileReadCache() {
@@ -264,18 +257,20 @@ fileRoutes.get(
 
 fileRoutes.get(
   '/files/:id',
-  h((req) => {
-    const row = db.prepare('SELECT * FROM files WHERE id = ?').get(param(req, 'id')) as FileMeta | undefined;
-    // Always 404, never 403, so ids can't be probed.
-    if (!row || !fileVisible(row, req.user.id)) throw new HttpError(404, 'Not found');
-    return { id: row.id, url: `/uploads/${row.id}${row.ext}`, name: row.name, mime: row.mime, size: row.size } satisfies UploadedFile;
-  }),
+  h((req) =>
+    withAccountScope(req.user.id, async (db) => {
+      const row = await repo.fileById(db, param(req, 'id'));
+      // Always 404, never 403, so ids can't be probed.
+      if (!row || !(await repo.fileVisible(db, row, req.user.id))) throw new HttpError(404, 'Not found');
+      return { id: row.id, url: `/uploads/${row.id}${row.ext}`, name: row.name, mime: row.mime, size: row.size } satisfies UploadedFile;
+    }),
+  ),
 );
 
 fileRoutes.post(
   '/uploads',
   raw,
-  h((req) => store(req, null, null)),
+  h((req) => withAccountScope(req.user.id, (db) => store(db, req, null, null))),
 );
 
 /** Turn express.raw's "too large" error into a clear 413. */
@@ -313,11 +308,11 @@ export async function serveUploads(req: Request, res: Response, next: NextFuncti
       .type('text/plain')
       .send(signed.status === 401 ? 'Sign in to open this file' : DENIED);
   }
-  if (!canReadFile(m[1], signed.userId, signed.sid)) return res.status(403).type('text/plain').send(DENIED);
+  const { userId, sid } = signed;
+  if (!(await withAccountScope(userId, (db) => canReadFileAsync(db, m[1], userId, sid)))) return res.status(403).type('text/plain').send(DENIED);
   const file = path.join(UPLOAD_DIR, stored);
   if (!fs.existsSync(file)) return res.status(404).type('text/plain').send('Not found');
-  const row = db.prepare('SELECT name FROM files WHERE id = ?').get(m[1]) as { name: string } | undefined;
-  const name = row?.name ?? `file${ext}`;
+  const name = (await withAccountScope(userId, (db) => repo.fileName(db, m[1]))) ?? `file${ext}`;
   res.setHeader('Content-Security-Policy', "sandbox; default-src 'none'; img-src 'self'; media-src 'self'; style-src 'unsafe-inline'");
   res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin'); // images are embedded by the native shells
   // Private (never in a shared cache), and only while the link itself is valid.

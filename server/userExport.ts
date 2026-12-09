@@ -23,7 +23,8 @@ import { notebookAccess, pageAccess } from './data/access/repo.ts';
 import * as repo from './data/export/repo.ts';
 import { FILES_DIR, PUBLIC_URL, VERSION } from './config.ts';
 import { pageMarkdown, safeName } from './export.ts';
-import { canReadFile } from './routes/files.ts';
+import { canReadFileAsync } from './routes/files.ts';
+import { currentViewer } from './viewer.ts';
 import { writeZip, type ZipEntry } from './zip.ts';
 import { APP_NAME } from '../shared/config.ts';
 import { sectionAncestry } from '../shared/sections.ts';
@@ -75,8 +76,10 @@ async function exportIn(db: Db, userId: string): Promise<{ zip: Buffer; filename
   const skipped: Row[] = [];
   const fileEntries: ZipEntry[] = [];
   let bytes = 0;
+  const viewer = currentViewer();
+  const sid = viewer && viewer.userId === userId ? viewer.sid : null; // as canReadFile's default
   for (const f of uploaded) {
-    if (!canReadFile(f.id, userId)) continue; // uploads (domain 10) not ported yet: synchronous, outside any transaction
+    if (!(await canReadFileAsync(db, f.id, userId, sid))) continue;
     const disk = path.join(FILES_DIR, `${f.id}${f.ext}`);
     if (!fs.existsSync(disk)) continue;
     const meta = { id: f.id, name: f.name, mime: f.mime, size: f.size, createdAt: f.created_at, path: `files/${f.id}${f.ext}` };

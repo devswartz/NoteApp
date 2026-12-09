@@ -3,53 +3,36 @@
 // date (assigned to you, or unassigned ones you created), across workspaces
 // you belong to. The token is random; only its hash is stored, so the URL is
 // shown once when created and can be reset (which kills the old URL).
+//
+// SQL: server/data/reminders/repo.ts. The feed itself has no signed-in user (the token is the credential): a system scope.
 import crypto from 'node:crypto';
-import { db, now } from '../db.ts';
-import { TASK_ON_LOCKED_PAGE, TASK_VISIBLE } from '../access.ts';
-import { LOCKED_TASK_TITLE } from '../../shared/config.ts';
+import { now } from '../db.ts';
+import { withAccountScope, withSystemScope } from '../data/db.ts';
+import * as repo from '../data/reminders/repo.ts';
 import { addDays } from '../../shared/recurrence.ts';
 import { APP_NAME } from '../../shared/config.ts';
-import { getSettings } from './settings.ts';
 import type { Recurrence } from '../../shared/types.ts';
 
 const hash = (t: string) => crypto.createHash('sha256').update(t).digest('hex');
 
 /** Creates (or replaces) the user's feed token. Returns the path, relative to the API base. */
-export function resetCalendarFeed(userId: string): string {
+export async function resetCalendarFeed(userId: string): Promise<string> {
   const token = crypto.randomBytes(24).toString('base64url');
-  db.prepare(
-    `INSERT INTO calendar_feeds (user_id, token_hash, created_at) VALUES (?, ?, ?)
-     ON CONFLICT (user_id) DO UPDATE SET token_hash = excluded.token_hash, created_at = excluded.created_at`,
-  ).run(userId, hash(token), now());
+  await withAccountScope(userId, (exec) => repo.upsertCalendarFeed(exec, userId, hash(token), now()));
   return `/calendar/${token}.ics`;
 }
 
-export function calendarFeedEnabled(userId: string): boolean {
-  return !!db.prepare('SELECT 1 FROM calendar_feeds WHERE user_id = ?').get(userId);
+export function calendarFeedEnabled(userId: string): Promise<boolean> {
+  return withAccountScope(userId, (exec) => repo.calendarFeedExists(exec, userId));
 }
 
-export function disableCalendarFeed(userId: string) {
-  db.prepare('DELETE FROM calendar_feeds WHERE user_id = ?').run(userId);
+export async function disableCalendarFeed(userId: string): Promise<void> {
+  await withAccountScope(userId, (exec) => repo.deleteCalendarFeed(exec, userId));
 }
 
-export function feedUser(token: string): string | null {
+export async function feedUser(token: string): Promise<string | null> {
   if (!/^[\w-]{20,100}$/.test(token)) return null;
-  const r = db.prepare('SELECT user_id FROM calendar_feeds WHERE token_hash = ?').get(hash(token)) as { user_id: string } | undefined;
-  return r?.user_id ?? null;
-}
-
-interface FeedTask {
-  id: string;
-  title: string;
-  description: string;
-  due_date: string;
-  due_time: string | null;
-  recurrence: string | null;
-  workspace_id: string;
-  page_id: string | null;
-  workspace_name: string;
-  updated_at: string;
-  done_count: number;
+  return withSystemScope('ics feed', (exec) => repo.calendarFeedUser(exec, hash(token)));
 }
 
 const esc = (s: string) => s.replace(/\\/g, '\\\\').replace(/;/g, '\;').replace(/,/g, '\\,').replace(/\r?\n/g, '\\n');
@@ -90,21 +73,11 @@ export function toRRule(rule: Recurrence, doneCount = 0): string | null {
   return parts.join(';');
 }
 
-export function buildCalendar(userId: string, publicUrl = (process.env.PUBLIC_URL ?? '').replace(/\/$/, '')): string {
-  const tz = getSettings(userId).timeZone;
-  const tasks = db
-    .prepare(
-      // A task on a locked page goes into the calendar as "Locked task", without its text (server/locks.ts).
-      `SELECT t.id, CASE WHEN ${TASK_ON_LOCKED_PAGE} THEN '${LOCKED_TASK_TITLE}' ELSE t.title END AS title,
-         CASE WHEN ${TASK_ON_LOCKED_PAGE} THEN '' ELSE t.description END AS description, t.due_date, t.due_time, t.recurrence, t.workspace_id, t.page_id, t.updated_at,
-         w.name AS workspace_name, (SELECT COUNT(*) FROM tasks o WHERE o.occurrence_of = t.id) AS done_count
-       FROM tasks t JOIN workspaces w ON w.id = t.workspace_id
-       WHERE t.status = 'open' AND t.due_date IS NOT NULL
-         AND (t.assignee_id = @userId OR (t.assignee_id IS NULL AND t.created_by = @userId))
-         AND ${TASK_VISIBLE}
-       ORDER BY t.due_date LIMIT 2000`,
-    )
-    .all({ userId }) as FeedTask[];
+export async function buildCalendar(userId: string, publicUrl = (process.env.PUBLIC_URL ?? '').replace(/\/$/, '')): Promise<string> {
+  const { tz, tasks } = await withSystemScope('ics feed', async (exec) => ({
+    tz: (await repo.getSettings(exec, userId)).timeZone,
+    tasks: await repo.calendarTasks(exec, userId),
+  }));
   const lines = ['BEGIN:VCALENDAR', 'VERSION:2.0', `PRODID:-//${APP_NAME}//Tasks//EN`, 'CALSCALE:GREGORIAN', 'METHOD:PUBLISH', `X-WR-CALNAME:${esc(`${APP_NAME} tasks`)}`, `X-WR-TIMEZONE:${tz}`, 'REFRESH-INTERVAL;VALUE=DURATION:PT30M', 'X-PUBLISHED-TTL:PT30M'];
   for (const t of tasks) {
     const path = t.page_id ? `/w/${t.workspace_id}/p/${t.page_id}?task=${t.id}` : `/w/${t.workspace_id}/tasks/today?task=${t.id}`;
