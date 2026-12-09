@@ -90,11 +90,12 @@ function shutdown(signal: string) {
     process.exit(1);
   }, 8000).unref();
   server.close();
+  let saved = true;
   try {
     stopReminders();
     stopWebhooks();
     stopMembershipSweep();
-    shutdownCollab();
+    saved = shutdownCollab(); // false: a page couldn't be saved (logged); exit non-zero so it shows
     closeAllEvents();
     server.closeAllConnections();
     db.close();
@@ -102,7 +103,7 @@ function shutdown(signal: string) {
     console.error('Error during shutdown', e);
     process.exit(1);
   }
-  process.exit(0);
+  process.exit(saved ? 0 : 1);
 }
 process.on('SIGTERM', () => shutdown('SIGTERM'));
 process.on('SIGINT', () => shutdown('SIGINT'));
