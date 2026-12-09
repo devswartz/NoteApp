@@ -6,7 +6,7 @@
 // useAutoTimeZone() stores the browser's time zone the first time a user
 // still has the default (UTC), so due times are interpreted locally.
 import { useEffect, useState } from 'react';
-import { Bell, Mail, Clock, Globe, Send, Moon, CalendarDays } from 'lucide-react';
+import { Bell, Mail, Clock, Globe, Send, Moon, CalendarDays, History, MessageSquareQuote, AtSign, BellRing, BookOpen } from 'lucide-react';
 import { notificationsApi, type PushInfo } from './api.ts';
 import { currentPush, pushSupported, subscribePush, unsubscribePush } from './push.ts';
 import { allTimeZones, browserTimeZone } from './timezones.ts';
@@ -14,6 +14,8 @@ import { platform } from '../../platform/index.ts';
 import { useStore } from '../../store.ts';
 import { apiUrl } from '../../api.ts';
 import type { NotificationSettings, QuietHours } from '../../../shared/types.ts';
+import { t } from '../../i18n/index.ts';
+import { loadFollow, refreshCatchUpCount, setFollowLevel, useCatchUp, type FollowLevel } from '../sharing/catchup.ts';
 import './notifications.css';
 
 const AUTO_TZ_KEY = 'noteapp.tzAutoSet';
@@ -176,6 +178,8 @@ export function NotificationSettingsPanel({ onError, onMessage }: { onError?: (e
         <Toggle label="Daily digest" checked={s.digestEnabled} disabled={!s.emailEnabled} onChange={(v) => void save({ digestEnabled: v })} />
       </div>
 
+      <CatchUpRows s={s} save={save} onError={fail} />
+
       <QuietHoursRows onError={fail} />
       <CalendarFeedRow onError={fail} />
 
@@ -183,6 +187,87 @@ export function NotificationSettingsPanel({ onError, onMessage }: { onError?: (e
         <Send size={14} /> Send a test notification
       </button>
     </section>
+  );
+}
+
+/**
+ * Catch up: on/off, the return summary, and pushes for @mentions and All-activity notebooks, plus the level of each
+ * followed notebook. Turning Catch up off hides its tab and summary everywhere (the server stops collecting too).
+ */
+function CatchUpRows({ s, save, onError }: { s: NotificationSettings; save: (p: Partial<NotificationSettings>) => unknown; onError: (e: unknown) => void }) {
+  const follow = useCatchUp((st) => st.follow);
+  useEffect(() => {
+    if (s.catchUp && !follow) void loadFollow();
+  }, [s.catchUp, follow]);
+  const saveCatchUp = async (p: Partial<NotificationSettings>) => {
+    await save(p);
+    void refreshCatchUpCount(); // shows or hides the bell's tab right away
+  };
+  const levels: { value: FollowLevel; label: string }[] = [
+    { value: 'all', label: t('follow.all') },
+    { value: 'catchup', label: t('follow.catchup') },
+    { value: 'muted', label: t('follow.muted') },
+  ];
+  const notebooks = follow?.filter((f) => f.scope === 'notebook') ?? [];
+  return (
+    <>
+      <h3 className="ns-group">{t('settings.catchUpTitle')}</h3>
+      <div className="ns-row">
+        <History size={16} />
+        <div className="ns-text">
+          <div>{t('settings.catchUp')}</div>
+          <div className="muted small">{t('settings.catchUpHint')}</div>
+        </div>
+        <Toggle label={t('settings.catchUp')} checked={s.catchUp} onChange={(v) => void saveCatchUp({ catchUp: v })} />
+      </div>
+      <div className="ns-row">
+        <MessageSquareQuote size={16} />
+        <div className="ns-text">
+          <div>{t('settings.catchUpToast')}</div>
+          <div className="muted small">{t('settings.catchUpToastHint')}</div>
+        </div>
+        <Toggle label={t('settings.catchUpToast')} checked={s.catchUp && s.catchUpToast} disabled={!s.catchUp} onChange={(v) => void saveCatchUp({ catchUpToast: v })} />
+      </div>
+      <div className="ns-row">
+        <AtSign size={16} />
+        <div className="ns-text">
+          <div>{t('settings.pushMentions')}</div>
+          <div className="muted small">{t('settings.pushMentionsHint')}</div>
+        </div>
+        <Toggle label={t('settings.pushMentions')} checked={s.pushMentions} onChange={(v) => void save({ pushMentions: v })} />
+      </div>
+      <div className="ns-row">
+        <BellRing size={16} />
+        <div className="ns-text">
+          <div>{t('settings.pushFollowed')}</div>
+          <div className="muted small">{t('settings.pushFollowedHint')}</div>
+        </div>
+        <Toggle label={t('settings.pushFollowed')} checked={s.pushFollowed} onChange={(v) => void save({ pushFollowed: v })} />
+      </div>
+      {s.catchUp && notebooks.length > 0 && (
+        <div className="ns-row ns-follow">
+          <BookOpen size={16} />
+          <div className="ns-text">
+            <div>{t('settings.followed')}</div>
+            <div className="muted small">{t('settings.followedHint')}</div>
+            <ul className="ns-follow-list">
+              {notebooks.map((f) => (
+                <li key={f.id}>
+                  <span className="ns-follow-name">{f.name}</span>
+                  <select className="input input-sm" aria-label={f.name} value={f.level} onChange={(e) => void setFollowLevel(f.id, e.target.value as FollowLevel).catch(onError)}>
+                    {levels.map((l) => (
+                      <option key={l.value} value={l.value}>
+                        {l.label}
+                      </option>
+                    ))}
+                  </select>
+                </li>
+              ))}
+            </ul>
+          </div>
+        </div>
+      )}
+    </>
   );
 }
 

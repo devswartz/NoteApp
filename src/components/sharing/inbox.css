@@ -24,3 +24,22 @@
 .activity-row:disabled { opacity: 1; }
 .activity-text { flex: 1; min-width: 0; }
 @media (max-width: 760px) { .activity-page { padding: 16px; } }
+/* Tabs (For you | Catch up) and the Catch up list (CatchUpList.tsx) */
+.inbox-tabs { padding: 0 8px; }
+.inbox-tabs .tab-btn { font-size: 13px; }
+.catchup-note { padding: 8px 8px 2px; }
+.catchup-scope { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 6px 8px 0; }
+.catchup-group + .catchup-group { margin-top: 6px; }
+.catchup-nb { display: flex; align-items: center; justify-content: space-between; min-height: 26px; padding: 4px 4px 0 8px; }
+.catchup-nb-name { font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted, #777); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.catchup-row { position: relative; display: flex; align-items: flex-start; border-radius: 8px; }
+.catchup-row:hover { background: var(--hover, rgba(127, 127, 127, 0.08)); }
+.catchup-row .catchup-open:hover { background: none; }
+.catchup-open { padding-right: 32px; }
+.catchup-title { display: inline-flex; align-items: center; gap: 4px; font-weight: 600; }
+.catchup-counts { color: var(--text-2, inherit); }
+.catchup-x { flex: none; width: 26px; height: 26px; padding: 0; display: inline-flex; align-items: center; justify-content: center; opacity: 0; color: var(--muted, #777); }
+.catchup-row > .catchup-x { position: absolute; top: 6px; right: 6px; }
+.catchup-row:hover .catchup-x, .catchup-nb:hover .catchup-x, .catchup-x:focus-visible { opacity: 1; }
+@media (pointer: coarse) { .catchup-x { opacity: 0.7; } }
+.catchup-more { width: 100%; justify-content: center; margin-top: 4px; }

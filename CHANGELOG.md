@@ -2,6 +2,15 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.65
+
+### Added
+- **Catch up (#276, #277).** The bell has two tabs, **For you** and **Catch up**. Catch up lists what changed in your notebooks and shared pages since you last looked, grouped by notebook and page, with counts and a snippet; mark a page, a notebook or everything read. A notebook's menu has **Follow ▸** (All activity, Catch-up only, Muted). After 8 hours away a return summary shows what changed. **Settings → Notifications → Catch up** turns it off (then nothing is collected or shown), turns the summary off, and sets push for @mentions and for notebooks on All activity. Catch up never counts toward the bell badge. Opening, editing or commenting on a page marks it seen.
+- **Database migration 036** (SQLite and Postgres, additive only): four new tables (`follow_levels`, `catchup_cursors`, `page_seen`, `page_clients`), `activity.page_id` and four settings columns. Applied at startup. The cutover tool's copy, verify, reverse and smoke handle it.
+
+### Fixed
+- **No overlapping boxes in a narrow window (#281).** A wide box squeezed by a narrow window no longer runs over the boxes below it: they are drawn lower (view only; saved positions never change).
+
 ## v1.5.64
 
 ### Added

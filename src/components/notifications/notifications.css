@@ -57,3 +57,12 @@
   .rp-custom { max-width: none; }
 }
 .task-ind { display: inline-flex; align-items: center; }
+/* Catch up group (NotificationSettingsPanel → CatchUpRows) */
+.ns-group { font-size: 13px; font-weight: 600; margin: 18px 0 2px; color: var(--text-2); }
+.ns-group + .ns-row { border-top: none; }
+.ns-follow { align-items: flex-start; }
+.ns-follow > svg { margin-top: 2px; }
+.ns-follow-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 6px; }
+.ns-follow-list li { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.ns-follow-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ns-follow-list .input { width: auto; }
