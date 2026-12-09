@@ -55,9 +55,12 @@ struct TaskFilterMenu: View {
             }
         case .taskSort:
             MenuCard(palette: p, width: 200) {
-                ForEach(TaskSort.allCases, id: \.self) { s in
-                    MenuItem(palette: p, title: s.label, checked: tv.sort == s) {
-                        tv.sort = s
+                // All tasks has every sort; the other lists their day order or Manual (TaskOrder.swift).
+                let l = list ?? .all
+                let now = TaskOrder.shared.sort(l, shell, session)
+                ForEach(TaskOrder.choices(l), id: \.self) { s in
+                    MenuItem(palette: p, title: s.label, checked: now == s) {
+                        TaskOrder.shared.pick(s, list: l, shell, session)
                         shell.menu = nil
                     }
                 }
@@ -520,11 +523,22 @@ struct TaskBlocksView: View {
     let blocks: [TaskBlock]
     var emptyText = ""
     let palette: Palette
+    /// The list whose rows can be put in manual order (a grip at the left of each row, Option+↑/↓, Move up / down); nil: not.
+    var reorder: Shell.TaskList? = nil
     @Environment(SessionModel.self) private var session
     @Environment(Shell.self) private var shell
+    @Environment(\.phoneLayout) private var phone
     @FocusState private var focusedRow: String?
     /// Parents whose subtasks are shown under them (collapsed by default).
     @State private var openSubs: Set<String> = []
+    /// Manual order: the row frames, the drag going on, the row under the pointer (Mac: its grip shows), the grip's menu.
+    @State private var rowFrames: [String: CGRect] = [:]
+    @State private var drag: TaskRowDrag?
+    @GestureState private var dragging = false
+    @State private var hovered: String?
+    @State private var gripMenu: String?
+    @State private var escape = TaskDragEscape()
+    static let space = "task-blocks"
 
     /// Task model: an undated subtask whose parent is in the list shows only under its parent; a dated one also has its own
     /// row in its group, with a "↳ Parent" link (docs/design/task-model.md §2).
@@ -549,7 +563,7 @@ struct TaskBlocksView: View {
                         .overlay(alignment: .bottom) { Rectangle().fill(p.border.color).frame(height: 1) }
                     }
                     ForEach(rows, id: \.id) { t in
-                        TaskRowView(task: t)
+                        orderable(TaskRowView(task: t), t.id, p)
                         if let pid = t.parentId, let parent = session.shownTasks.first(where: { $0.id == pid }) {
                             parentLink(parent, p)
                         }
@@ -569,13 +583,136 @@ struct TaskBlocksView: View {
                 }
             }
         }
-        .environment(\.taskRowNav, TaskRowNav(ids: blocks.flatMap { visible($0, shown).map(\.id) }, focus: $focusedRow))
+        .coordinateSpace(name: Self.space)
+        .onPreferenceChange(TaskRowFrames.self) { rowFrames = $0 }
+        .overlay(alignment: .topLeading) {
+            if let d = drag, !d.cancelled, let r = dropRect(d) { TaskDropLine(rect: r, color: p.accent.color) }
+        }
+        .onChange(of: dragging) { _, on in
+            // A cancelled touch (or a lost drag) drops nothing.
+            if !on, drag != nil { endDrag(drop: false) }
+        }
+        .environment(\.taskRowNav, TaskRowNav(ids: blocks.flatMap { visible($0, shown).map(\.id) }, focus: $focusedRow,
+                                               shift: reorder == nil ? nil : { id, delta in stepRow(id, delta) }))
         .onAppear { shell.registerPrintable(blocks) }
         .onChange(of: blocks.map { $0.key + $0.tasks.map(\.id).joined() }) { shell.registerPrintable(blocks) }
     }
 }
 
 extension TaskBlocksView {
+    /// The shown rows of each group (top-level rows, as the order keeps them).
+    var groups: [[String]] {
+        let shown = Set(blocks.flatMap { $0.tasks.map(\.id) })
+        return blocks.map { visible($0, shown).map(\.id) }
+    }
+
+    func stepRow(_ id: String, _ delta: Int) {
+        guard let list = reorder else { return }
+        TaskOrder.shared.step(id, by: delta, in: groups, list: list, shell, session)
+    }
+
+    /// A row with its frame reported and, in a list that can be ordered, its grip and Move up / Move down.
+    @ViewBuilder
+    func orderable(_ row: TaskRowView, _ id: String, _ p: Palette) -> some View {
+        if reorder != nil {
+            let place = groups.first { $0.contains(id) }.flatMap { r in r.firstIndex(of: id).map { (i: $0, n: r.count) } }
+            let canUp = (place?.i ?? 0) > 0
+            let canDown = place.map { $0.i < $0.n - 1 } ?? false
+            row
+                .background(GeometryReader { geo in Color.clear.preference(key: TaskRowFrames.self, value: [id: geo.frame(in: .named(Self.space))]) })
+                .overlay(alignment: .leading) { grip(id, canUp: canUp, canDown: canDown, p) }
+                .onHover { on in
+                    if on { hovered = id } else if hovered == id { hovered = nil }
+                }
+                #if os(macOS)
+                .contextMenu {
+                    Button("Move up") { stepRow(id, -1) }.disabled(!canUp)
+                    Button("Move down") { stepRow(id, 1) }.disabled(!canDown)
+                }
+                #endif
+        } else {
+            row
+        }
+    }
+
+    /// The drag grip, in the gutter left of the row: on hover on the Mac, always on touch screens. A drag (6 pt slop) moves
+    /// the row; a click or tap opens Move up / Move down.
+    func grip(_ id: String, canUp: Bool, canDown: Bool, _ p: Palette) -> some View {
+        #if os(macOS)
+        let shown = hovered == id || drag?.id == id || gripMenu == id
+        #else
+        let shown = true
+        #endif
+        return Icon("grip-vertical", 14, p.textMuted.color)
+            .frame(width: phone ? 12 : 16, height: 28)
+            .contentShape(Rectangle())
+            .opacity(shown ? 1 : 0)
+            .offset(x: phone ? 0 : -18)
+            .highPriorityGesture(
+                DragGesture(minimumDistance: 6, coordinateSpace: .named(Self.space))
+                    .updating($dragging) { _, state, _ in state = true }
+                    .onChanged { v in dragMoved(id, v.location.y) }
+                    .onEnded { _ in endDrag(drop: true) }
+            )
+            .onTapGesture { gripMenu = id }
+            .popover(isPresented: Binding(get: { gripMenu == id }, set: { if !$0 { gripMenu = nil } })) {
+                VStack(alignment: .leading, spacing: 2) {
+                    MenuItem(palette: p, title: "Move up", icon: "chevron-up", disabled: !canUp) { gripMenu = nil; stepRow(id, -1) }
+                    MenuItem(palette: p, title: "Move down", icon: "chevron-down", disabled: !canDown) { gripMenu = nil; stepRow(id, 1) }
+                }
+                .padding(6).frame(width: 180)
+                .presentationCompactAdaptation(.popover)
+            }
+            .accessibilityLabel("Reorder")
+    }
+
+    /// The pointer's height alone picks the gap: the row under it (or the nearest one in the group), its top half the gap
+    /// above, its bottom half the gap below.
+    func dragMoved(_ id: String, _ y: CGFloat) {
+        let g = groups
+        guard let gi = g.firstIndex(where: { $0.contains(id) }) else { return }
+        if drag == nil {
+            drag = TaskRowDrag(id: id, group: gi, gap: nil)
+            escape.start { drag?.cancelled = true }
+        }
+        guard drag?.cancelled == false else { return }
+        let rows = g[gi]
+        var best: (i: Int, d: CGFloat)?
+        for (i, rid) in rows.enumerated() {
+            guard let f = rowFrames[rid] else { continue }
+            let d = y < f.minY ? f.minY - y : (y > f.maxY ? y - f.maxY : 0)
+            if let b = best, b.d <= d { continue }
+            best = (i, d)
+        }
+        guard let b = best, let f = rowFrames[rows[b.i]] else { return }
+        drag?.gap = y < f.midY ? b.i : b.i + 1
+    }
+
+    func endDrag(drop: Bool) {
+        escape.stop()
+        guard let d = drag else { return }
+        drag = nil
+        guard drop, !d.cancelled, let gap = d.gap, let list = reorder else { return }
+        TaskOrder.shared.move(d.id, toGap: gap, in: groups, list: list, shell, session)
+    }
+
+    /// Where the indicator goes: the top of the row after the gap, or the bottom of the group's last row.
+    func dropRect(_ d: TaskRowDrag) -> CGRect? {
+        let g = groups
+        guard let gap = d.gap, d.group < g.count else { return nil }
+        let rows = g[d.group]
+        guard !rows.isEmpty, let first = rows.lazy.compactMap({ rowFrames[$0] }).first else { return nil }
+        let y: CGFloat
+        if gap < rows.count, let f = rowFrames[rows[gap]] {
+            y = f.minY
+        } else if let f = rowFrames[rows[rows.count - 1]] {
+            y = f.maxY
+        } else {
+            return nil
+        }
+        return CGRect(x: first.minX, y: y, width: first.width, height: 0)
+    }
+
     /// "↳ Parent task" under a subtask's own row: opens the parent.
     func parentLink(_ parent: CoreTask, _ p: Palette) -> some View {
         Button { shell.openTask(parent.id) } label: {
@@ -643,11 +780,12 @@ struct TeamTasks: View {
 
     @ViewBuilder
     private func teams(_ p: Palette) -> some View {
-        let blocks = TaskViewState.grouped(shell.tv.filter(open, session: session), by: .team, sort: .due, session: session)
+        let blocks = TaskOrder.shared.arranged(TaskViewState.grouped(shell.tv.filter(open, session: session), by: .team, sort: .due, session: session),
+                                               list: .team, shell, session)
         if blocks.isEmpty {
             Text("No open tasks.").font(.web(14)).foregroundStyle(p.textMuted.color).frame(maxWidth: .infinity).padding(.vertical, 40)
         } else {
-            TaskBlocksView(blocks: blocks, palette: p).padding(.top, 20)
+            TaskBlocksView(blocks: blocks, palette: p, reorder: .team).padding(.top, 20)
         }
     }
 

@@ -426,6 +426,10 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         lastPage = page
         printoutLayer.set(page.printouts, on: surface)
         let tasksChanged = page.tasks != shownTasks || page.pageTitles != shownTitles || decor != shownDecor
+        // Selection mode came on: editing stops (no caret or keyboard, no title field taking first responder and selecting
+        // its title); task lines can't be edited until it ends.
+        let selectingNow = decor.values.contains { $0.selecting }
+        if selectingNow, !shownDecor.values.contains(where: { $0.selecting }), editing != nil { stopEditing(drop: false) }
         shownTasks = page.tasks
         shownTitles = page.pageTitles
         shownDecor = decor
@@ -630,7 +634,12 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         if let page = MediaHub.shared.pageId, NoteTasks.shared.selectMode(on: page) {
             for view in boxViews.values {
                 if let id = view.taskLine(at: view.convert(p, from: surface)) {
-                    NoteTasks.shared.toggle(id, page: page)
+                    // Shift-tap (a hardware keyboard): every line from the one toggled last.
+                    if tap.modifierFlags.contains(.shift), let all = TaskLineHub.pageTaskIds?() {
+                        NoteTasks.shared.extend(to: id, in: all, page: page)
+                    } else {
+                        NoteTasks.shared.toggle(id, page: page)
+                    }
                     return
                 }
             }

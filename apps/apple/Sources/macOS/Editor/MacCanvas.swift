@@ -546,6 +546,14 @@ final class MacCanvasView: NSView {
         }
         lastPage = page
         let tasksChanged = page.tasks != shownTasks || page.pageTitles != shownTitles || decor != shownDecor
+        // Selection mode came on or went off: editing stops as it starts (no caret, no title field taking the keyboard and
+        // selecting its title), and the task lines' cursor changes between the I-beam and the arrow.
+        let selectingNow = decor.values.contains { $0.selecting }
+        if selectingNow != shownDecor.values.contains(where: { $0.selecting }) {
+            if selectingNow, editing != nil { stopEditing(drop: false) }
+            if selectingNow, let r = window?.firstResponder as? NSView, r.isDescendant(of: self) { window?.makeFirstResponder(nil) }
+            for view in boxViews.values { window?.invalidateCursorRects(for: view) }
+        }
         shownTasks = page.tasks
         shownTitles = page.pageTitles
         shownDecor = decor

@@ -229,7 +229,7 @@ struct TasksScreen: View {
                     }
                     emptyState(p).padding(.top, list == .today ? 36 : 20)
                 } else {
-                    TaskBlocksView(blocks: blocks, palette: p).padding(.top, 20)
+                    TaskBlocksView(blocks: blocks, palette: p, reorder: list).padding(.top, 20)
                 }
             }
             .padding(.top, phone ? 20 : 36).padding(.horizontal, phone ? 16 : 40).padding(.bottom, phone ? 96 : 120)
@@ -242,11 +242,17 @@ struct TasksScreen: View {
         .onAppear {
             session.refreshTasks()
             if !session.teams.isEmpty { session.loadAllDetails() }
+            TaskOrder.shared.restore(list, shell, session)
         }
+        .onChange(of: list) { _, l in TaskOrder.shared.restore(l, shell, session) }
     }
 
     /// The groups of the lists that have them (Today, My Tasks, Upcoming).
     private func listBlocks(_ buckets: TaskBuckets, _ tv: TaskViewState) -> [TaskBlock] {
+        TaskOrder.shared.arranged(dayBlocks(buckets, tv), list: list, shell, session)
+    }
+
+    private func dayBlocks(_ buckets: TaskBuckets, _ tv: TaskViewState) -> [TaskBlock] {
         let filter: ([CoreTask]) -> [CoreTask] = { tv.filter($0, session: session) }
         switch list {
         case .today:
@@ -266,7 +272,7 @@ struct TasksScreen: View {
     private func allBody(_ p: Palette, _ tv: TaskViewState) -> some View {
         let open = session.shownTasks.filter { !session.isDone($0) && !$0.locked }
         let filtered = tv.status == .done ? [] : tv.filter(open, session: session, includeSearch: true)
-        let blocks = TaskViewState.grouped(filtered, by: tv.group, sort: tv.sort, session: session)
+        let blocks = TaskViewState.grouped(filtered, by: tv.group, sort: tv.sort, order: TaskOrder.shared.order(for: .all, shell, session), session: session)
         let finished = session.shownTasks.filter { session.isDone($0) && !$0.locked }
         let done = (tv.status == .open ? [] : tv.filter(finished, session: session, includeSearch: true))
             .sorted { ($0.completedAt ?? "") > ($1.completedAt ?? "") }
@@ -280,7 +286,7 @@ struct TasksScreen: View {
                     .autocorrectionDisabled()
                 if phone {
                     SelectMenu(palette: p, label: "Sort", value: tv.sort.label) {
-                        ForEach(TaskSort.allCases, id: \.self) { s in Button(s.label) { tv.sort = s } }
+                        ForEach(TaskSort.allCases, id: \.self) { s in Button(s.label) { TaskOrder.shared.pick(s, list: .all, shell, session) } }
                     }
                     SelectMenu(palette: p, label: "Group", value: tv.group.label) {
                         ForEach(TaskGrouping.allCases, id: \.self) { g in Button(g.label) { tv.group = g; if g == .team { session.loadAllDetails() } } }
@@ -308,7 +314,7 @@ struct TasksScreen: View {
                 if blocks.allSatisfy({ $0.tasks.isEmpty }) {
                     if tv.status == .open { emptyState(p).padding(.top, 20) }
                 } else {
-                    TaskBlocksView(blocks: blocks, palette: p).padding(.top, 14)
+                    TaskBlocksView(blocks: blocks, palette: p, reorder: .all).padding(.top, 14)
                 }
             }
             if tv.status != .open {
@@ -506,7 +512,7 @@ struct TaskRowView: View {
             if task.locked || renaming { return }
             if shell.bulk.active || TaskRowView.modifierSelects() {
                 shell.bulk.active = true
-                shell.bulk.toggle(task.id)
+                if TaskRowView.shiftHeld(), let nav { shell.bulk.extend(to: task.id, in: nav.ids) } else { shell.bulk.toggle(task.id) }
             } else {
                 shell.openTask(task.id)
             }
@@ -536,6 +542,12 @@ struct TaskRowView: View {
         if press.modifiers == .command, [KeyEquivalent("x"), KeyEquivalent("c"), KeyEquivalent("v")].contains(key), !renaming {
             let ids = shell.bulk.ids.isEmpty ? [task.id] : Array(shell.bulk.ids)
             return TaskListClipboard.key(key, ids: ids, canEdit: canEditTask, session: session, shell: shell) ? .handled : .ignored
+        }
+        // Option+↑/↓: the row moves one place (manual order).
+        if key == .upArrow || key == .downArrow, press.modifiers.contains(.option), press.modifiers.isDisjoint(with: [.command, .control, .shift]),
+           !renaming, let shift = nav?.shift {
+            shift(task.id, key == .upArrow ? -1 : 1)
+            return .handled
         }
         if key == KeyEquivalent("a"), press.modifiers == .command {
             guard canEditTask, !renaming, let nav else { return .ignored }
