@@ -224,8 +224,20 @@ public sealed class TaskSelection
 
     public bool Contains(string id) => _ids.Contains(id);
 
-    /// <summary>Selecting begins (the Select button, a Ctrl or Shift click): rows then toggle instead of opening.</summary>
+    /// <summary>Selecting begins (a Ctrl or Shift click, the keys): rows then toggle instead of opening.</summary>
     public void Begin() => Active = true;
+
+    /// <summary>"Select tasks" mode (the ribbon's Select tasks, the list's Select): it stays on after an action and ends only with Done or Esc (the note's select mode).</summary>
+    public bool Sticky { get; private set; }
+
+    public void BeginSticky() { Active = true; Sticky = true; }
+
+    /// <summary>After a bulk action: the picks are let go; in "Select tasks" mode the mode stays (nothing picked), otherwise selecting ends.</summary>
+    public void AfterAction()
+    {
+        if (!Sticky) { Clear(); return; }
+        _ids.Clear(); Anchor = null;
+    }
 
     public void Toggle(string id) { if (!_ids.Remove(id)) _ids.Add(id); Anchor = id; Cursor = id; Active = true; }
 
@@ -243,7 +255,7 @@ public sealed class TaskSelection
 
     public void SelectAll(IEnumerable<string> order) { foreach (var i in order) _ids.Add(i); Active = true; }
 
-    public void Clear() { _ids.Clear(); Anchor = null; Cursor = null; Active = false; }
+    public void Clear() { _ids.Clear(); Anchor = null; Cursor = null; Active = false; Sticky = false; }
 
     /// <summary>Forget ids that are no longer listed (a filter changed, a task was deleted).</summary>
     public void Prune(IEnumerable<string> shown)
@@ -280,6 +292,27 @@ public static class BulkRules
     public static bool AllDone(IEnumerable<TaskItem> picked) { var l = picked.ToList(); return l.Count > 0 && l.All(t => t.Done); }
 
     public static string Said(string what, int count) => $"{what} · {count} task{(count == 1 ? "" : "s")}";
+
+    /// <summary>The bulk bar's count (the web's NoteBulkBar): "1 task", "3 tasks".</summary>
+    public static string Count(int n) => n + (n == 1 ? " task" : " tasks");
+
+    /// <summary>The tags every picked task has (the bulk Tags menu starts with these ticked).</summary>
+    public static List<string> CommonTags(IReadOnlyList<IReadOnlyList<string>> each)
+    {
+        if (each.Count == 0) return new List<string>();
+        var common = new List<string>(each[0]);
+        foreach (var l in each.Skip(1)) common.RemoveAll(t => !l.Contains(t));
+        return common;
+    }
+
+    /// <summary>A task's tags after a bulk tag change: <paramref name="added"/> join, <paramref name="removed"/> leave; the rest stay in order.</summary>
+    public static string[] ChangeTags(IReadOnlyList<string> own, IEnumerable<string> added, IEnumerable<string> removed)
+    {
+        var gone = removed.ToHashSet();
+        var l = own.Where(t => !gone.Contains(t)).ToList();
+        foreach (var a in added) if (!l.Contains(a)) l.Add(a);
+        return l.ToArray();
+    }
 }
 
 /// <summary>What changes a task back after a <see cref="TaskPatch"/> (the bulk bar's Undo): only the fields the patch touched, from the task as it was.</summary>

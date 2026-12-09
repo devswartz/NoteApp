@@ -171,6 +171,8 @@ internal sealed partial class TasksView : ThemedControl
         var normal = new SolidColorBrush(Colors.Transparent);
         var picked = _sel.Contains(t.Id);
         var cursor = _sel.Active && _sel.Cursor == t.Id;
+        // the row's items act in place, except while selecting: then a click anywhere on the row picks it (TasksView.Inline)
+        var live = !_sel.Active;
         var rest = picked ? B("AccentSoft") : normal;
         // the hand while selecting: a press anywhere on the row picks it
         var row = new CursorGrid
@@ -183,10 +185,15 @@ internal sealed partial class TasksView : ThemedControl
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         if (_sel.Active) row.Shape = Microsoft.UI.Input.InputSystemCursorShape.Hand;
+        var hover = new HoverParts();
         var sub = B("BgSubtle");
-        row.PointerEntered += (_, _) => { if (!picked) row.Background = sub; };
-        row.PointerExited += (_, _) => row.Background = rest;
+        var over = false; var focused = false;
+        row.PointerEntered += (_, _) => { over = true; if (!picked) row.Background = sub; hover.Set(true); };
+        row.PointerExited += (_, _) => { over = false; row.Background = rest; hover.Unpin(); hover.Set(focused); };
+        row.GotFocus += (_, _) => { focused = true; hover.Set(true); };
+        row.LostFocus += (_, _) => { focused = false; hover.Set(over); };
 
         if (o == 1)
         {
@@ -199,66 +206,53 @@ internal sealed partial class TasksView : ThemedControl
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(box, (picked ? "Deselect: " : "Select: ") + t.Title);
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(box, picked ? "selected=1" : "selected=0");
             box.Tapped += (_, e) => e.Handled = true;
-            box.Click += (_, _) => { _sel.Toggle(t.Id); RefreshSelection(); };
+            box.Click += (_, _) =>
+            {
+                if (KeyDownNow(global::Windows.System.VirtualKey.Shift)) _sel.ExtendTo(t.Id, _order); else _sel.Toggle(t.Id);
+                RefreshSelection();
+            };
             row.Children.Add(box);
         }
 
-        // the check circle ticks the task (written through the core's update_task); a click elsewhere on the row opens the detail sheet (or, while selecting, picks it)
+        // the check circle ticks the task (written through the core's update_task); while selecting it is inert and the click picks the row
         var circle = new Button
         {
             Style = Ui.Style("GhostButtonStyle"), Width = 26, Height = 26, Padding = new Thickness(0), CornerRadius = new CornerRadius(13), VerticalAlignment = VerticalAlignment.Top,
-            Margin = new Thickness(-4, -3, 0, 0), Content = TaskParts.Circle(B, t.Priority, t.Done),
+            Margin = new Thickness(-4, -3, 0, 0), Content = TaskParts.Circle(B, t.Priority, t.Done), IsHitTestVisible = live && t.Editable,
         };
         Grid.SetColumn(circle, o);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(circle, "task-circle-" + t.Id);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(circle, (t.Done ? "Mark not done: " : "Mark done: ") + t.Title);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(circle, t.Done ? "done=1" : "done=0");
         circle.Tapped += (_, e) => e.Handled = true;
-        circle.Click += (_, _) => ToggleDone(t);
+        circle.Click += (_, _) => { if (t.Editable) ToggleDone(t); };
         row.Children.Add(circle);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(row, "task-row-" + t.Id);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(row, t.Title);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(row, picked ? "selected=1" : "selected=0");
-        // one handler: while selecting a click picks the row (it must not also open the task)
+        // one handler: the row's empty space opens the task; while selecting a click picks the row (it must not also open the task)
         row.Tapped += (_, _) => RowTapped(t.Id);
         row.RightTapped += (_, e) => { if (!CanOrder) return; e.Handled = true; RowMenu(t.Id, row, e.GetPosition(row)); };
         _rows[t.Id] = row;
 
-        var body = new StackPanel();
+        var body = new StackPanel { IsHitTestVisible = live };
         if (_renameId == t.Id) body.Children.Add(RenameBox(t));
-        else
-        {
-            var title = Ui.Text(t.Title, 14, t.Done ? B("TextMuted") : B("Text"), lineHeight: 19.6);
-            title.TextWrapping = TextWrapping.Wrap;
-            if (t.Done) title.TextDecorations = TextDecorations.Strikethrough;
-            body.Children.Add(title);
-        }
-
-        var meta = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6, Margin = new Thickness(0, 3, 0, 0), MinHeight = 22 };
-        if (t.DueLabel is not null)
-        {
-            var tone = TaskParts.ToneBrush(B, t.Tone);
-            meta.Children.Add(TaskParts.IconText("calendar-days", 13, t.DueLabel, 12, tone, tone));
-        }
-        if (t.Priority > 0)
-        {
-            var pb = TaskParts.PriorityBrush(B, t.Priority);
-            meta.Children.Add(new Icon("flag", 13, pb) { Fill = pb, VerticalAlignment = VerticalAlignment.Center });
-        }
-        if (t.WorkspaceName is not null) meta.Children.Add(WorkspaceChips.Label(t.WorkspaceName, B));
-        if (t.PageTitle is not null) meta.Children.Add(TaskParts.IconText("file-text", 13, t.PageTitle, 12, B("TextMuted"), B("TextMuted")));
-        if (t.Team is not null) meta.Children.Add(TaskParts.IconText("users-round", 13, t.Team, 12, Ui.Hex("#0ea5e9"), B("TextMuted")));
-        body.Children.Add(meta);
+        else body.Children.Add(TitlePart(t, live));
+        body.Children.Add(MetaLine(t, live, hover));
         Grid.SetColumn(body, o + 1);
         row.Children.Add(body);
 
-        if (t.Assignee is not null)
+        if (AssigneeChip(t, live, hover) is { } av)
         {
-            var av = Ui.Avatar(t.Assignee, 20);
-            av.VerticalAlignment = VerticalAlignment.Top;
-            av.Margin = new Thickness(0, 2, 0, 0);
+            av.IsHitTestVisible = live;
             Grid.SetColumn(av, o + 2);
             row.Children.Add(av);
+        }
+        if (live)
+        {
+            var open = OpenButton(t, hover);
+            Grid.SetColumn(open, o + 3);
+            row.Children.Add(open);
         }
         AddGrip(row, t);
         return NoteTasks.IsCut(t.Id) ? CutRow(row) : row;

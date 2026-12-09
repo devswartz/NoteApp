@@ -175,7 +175,7 @@ public class LookShots
                 var r = w.BoundingRectangle;       // a click on the scrim at the window's bottom right closes what Escape didn't
                 if (Exists("menu-account") || Exists("menu-workspace") || Exists("menu-section") || Exists("menu-notebook-picker") || Exists("prompt-input")
                     || Exists("search-input") || Exists("quickadd-card") || Exists("task-sheet") || Exists("trash-dialog") || Exists("confirm-ok")
-                    || Exists("version-dialog") || Exists("members-dialog") || Exists("join-dialog") || Exists("share-dialog") || Exists("icon-picker") || Exists("lock-dialog") || Exists("menu-page") || Exists("shortcuts-sheet") || Exists("notebook-share-dialog") || Exists("menu-notebook") || Exists("inbox-popover") || Exists("feedback-dialog") || Exists("delete-account-dialog") || Exists("menu-priority") || Exists("menu-saved-views") || Exists("menu-view") || Exists("menu-block") || Exists("menu-outline") || Exists("bulk-date-menu"))
+                    || Exists("version-dialog") || Exists("members-dialog") || Exists("join-dialog") || Exists("share-dialog") || Exists("icon-picker") || Exists("lock-dialog") || Exists("menu-page") || Exists("shortcuts-sheet") || Exists("notebook-share-dialog") || Exists("menu-notebook") || Exists("inbox-popover") || Exists("feedback-dialog") || Exists("delete-account-dialog") || Exists("menu-priority") || Exists("menu-saved-views") || Exists("menu-view") || Exists("menu-block") || Exists("menu-outline") || Exists("bulk-date-menu") || Exists("menu-pick-due") || Exists("menu-pick-tags") || Exists("menu-pick-priority") || Exists("menu-pick-assignee") || Exists("bulk-more-menu"))
                     FlaUI.Core.Input.Mouse.Click(new System.Drawing.Point((int)r.Right - 12, (int)r.Bottom - 12));
             }
             catch { }
@@ -455,9 +455,42 @@ public class LookShots
         {
             Find("rail-tasks")!.Click(); Settle(500); Invoke("ribbon-all-tasks"); Settle(500);
             Invoke("tasks-select"); Find("bulk-bar"); Invoke("task-select-t-launch"); Invoke("task-select-t-welcome"); Settle(700); Snap("bulk-bar");
-            Invoke("bulk-date"); Find("bulk-date-menu"); Settle(400); Snap("bulk-date-menu");
+            Invoke("bulk-due"); Find("menu-pick-due"); Settle(400); Snap("bulk-date-menu");
             h.Press(ESCAPE); Settle(300);
             try { Invoke("bulk-done"); } catch (Exception) { }
         });
+        // tasks-inline-persist: a task row's chips open their menus in place; the ribbon's Select tasks mode (empty bar, then two picked); Settings › Opening
+        Step("task-row-due", () =>
+        {
+            Find("rail-tasks")!.Click(); Settle(500); Invoke("ribbon-all-tasks"); Settle(500);
+            Invoke("task-due-t-launch"); Find("menu-pick-due"); Settle(500); Snap("task-row-due-menu");
+        });
+        Step("task-row-tags", () =>
+        {
+            Find("rail-tasks")!.Click(); Settle(500); Invoke("ribbon-all-tasks"); Settle(500);
+            Find("task-priority-t-launch")!.Focus(); Settle(400);   // the keyboard on the row shows its empty chips (no tags yet: the faint tag chip)
+            Invoke("task-tags-t-launch"); Find("menu-pick-tags"); Settle(500); Snap("task-row-tags-menu");
+        });
+        Step("task-row-priority", () =>
+        {
+            Find("rail-tasks")!.Click(); Settle(500); Invoke("ribbon-all-tasks"); Settle(500);
+            Invoke("task-priority-t-launch"); Find("menu-pick-priority"); Settle(500); Snap("task-row-priority-menu");
+        });
+        Step("task-row-rename", () =>
+        {
+            Find("rail-tasks")!.Click(); Settle(500); Invoke("ribbon-all-tasks"); Settle(500);
+            Find("task-title-t-welcome")!.Click(); Find("task-rename-input"); Settle(500); Snap("task-row-rename");
+            h.Press(ESCAPE); Settle(300);
+        });
+        Step("tasks-select-mode", () =>
+        {
+            Find("rail-tasks")!.Click(); Settle(500); Invoke("ribbon-all-tasks"); Settle(500);
+            Invoke("ribbon-select-tasks"); Find("bulk-bar"); Settle(600); Snap("tasks-select-empty");
+            Find("task-row-t-launch")!.Click(); Settle(300); Find("task-row-t-welcome")!.Click(); Settle(600); Snap("tasks-select-picked");
+            Invoke("bulk-more"); Find("bulk-more-menu"); Settle(400); Snap("tasks-select-more");
+            h.Press(ESCAPE); Settle(300);
+            try { Invoke("bulk-done"); } catch (Exception) { }
+        });
+        Step("settings-opening", () => { OpenSettings("opening"); Snap("settings-opening"); });
     }
 }

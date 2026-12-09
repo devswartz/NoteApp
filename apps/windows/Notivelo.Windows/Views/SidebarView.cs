@@ -18,6 +18,8 @@ internal sealed class SidebarView : ThemedControl
     public TaskViewKind TaskView { get; private set; } = TaskViewKind.Today;
     public event Action<string>? PageSelected;
     public event Action<TaskViewKind>? TaskViewSelected;
+    /// <summary>A notebook was picked in the dropdown (workspace id, notebook id): the shell opens it to the page Settings › Opening says.</summary>
+    public event Action<string, string>? NotebookOpened;
     internal ShellHost? Host { get; set; }
     private Notebook? _nb;
 
@@ -193,7 +195,7 @@ internal sealed class SidebarView : ThemedControl
                 {
                     var id = n.Id;
                     var here = wsId == _source.CurrentWorkspaceId;
-                    items.Add(new MenuEntry(n.Name, Click: () => { _source.OpenNotebook(wsId, id); Rebuild(); }, TileColor: n.ColorHex, Check: id == nb.Id, Lock: n.OnlyMe, Id: "notebook-" + PopupMenu.Slug(n.Name),
+                    items.Add(new MenuEntry(n.Name, Click: () => { if (NotebookOpened is { } open) open(wsId, id); else { _source.OpenNotebook(wsId, id); Rebuild(); } }, TileColor: n.ColorHex, Check: id == nb.Id, Lock: n.OnlyMe, Id: "notebook-" + PopupMenu.Slug(n.Name),
                         DragId: _source.CanEditTree && here ? id : null, DropOn: here ? (from, after) => Host?.Tree.DropNotebook(from, id, after) : null));
                 }
                 foreach (var other in g.Others)

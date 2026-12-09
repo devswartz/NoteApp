@@ -39,6 +39,15 @@ internal static class AppSettings
         public bool FullWidth { get; set; }
         /// <summary>The missed-mention notice's "last shown" instant (an ISO <c>createdAt</c>) per server and account (MentionCatchUpRules.MarkerKey), on this device.</summary>
         public Dictionary<string, string> MentionSeen { get; set; } = new();
+        /// <summary>Where the app reopens (OpeningRules), on this device: the last main area ("notes", "tasks", "calendar"), the last Tasks view (a TaskViewKind name;
+        /// its filters, search, group and sort are in <see cref="TaskViews"/>), the last notebook and page, and the page last open in each notebook (notebook id → page id).</summary>
+        public string? LastArea { get; set; }
+        public string? LastTaskView { get; set; }
+        public string? LastNotebook { get; set; }
+        public string? LastPage { get; set; }
+        public Dictionary<string, string> NotebookPages { get; set; } = new();
+        /// <summary>Settings › Opening › "When opening a notebook": "last" (default), "overview" or "first".</summary>
+        public string? NotebookOpening { get; set; }
     }
 
     private static readonly object Gate = new();
@@ -122,6 +131,22 @@ internal static class AppSettings
 
     public static string? MentionSeen(string key) => Load().MentionSeen.GetValueOrDefault(key);
     public static void SetMentionSeen(string key, string iso) { Load().MentionSeen[key] = iso; Save(); }
+
+    // ---- where the app reopens (written only when it changes: the shell sets these on every redraw) ----
+
+    public static string? LastArea { get => Load().LastArea; set { if (Load().LastArea != value) { Load().LastArea = value; Save(); } } }
+    public static string? LastTaskView { get => Load().LastTaskView; set { if (Load().LastTaskView != value) { Load().LastTaskView = value; Save(); } } }
+    public static string? LastNotebook { get => Load().LastNotebook; set { if (Load().LastNotebook != value) { Load().LastNotebook = value; Save(); } } }
+    public static string? LastPage { get => Load().LastPage; set { if (Load().LastPage != value) { Load().LastPage = value; Save(); } } }
+    public static string? NotebookPage(string notebookId) => Load().NotebookPages.GetValueOrDefault(notebookId);
+    public static void SetNotebookPage(string notebookId, string pageId)
+    {
+        var d = Load().NotebookPages;
+        if (d.TryGetValue(notebookId, out var was) && was == pageId) return;
+        d[notebookId] = pageId;
+        Save();
+    }
+    public static string? NotebookOpening { get => Load().NotebookOpening; set { Load().NotebookOpening = value; Save(); } }
 
     public static string? Workspace(string server) => Load().Workspaces.GetValueOrDefault(server);
 

@@ -120,13 +120,13 @@ public class Left4Tests
         Find(h, "bulk-bar");
         h.Press(DOWN); h.Press(SPACE);                                  // the first row (Review the launch checklist)
         h.Press(DOWN); h.Press(SPACE);                                  // the second (Try checking off this task)
-        AppHost.Wait(() => NameOf(h, "bulk-count") == "2 selected" ? "x" : null, "two tasks picked by the keyboard");
+        AppHost.Wait(() => NameOf(h, "bulk-count") == "2 tasks" ? "x" : null, "two tasks picked by the keyboard");
         Assert.Equal("selected=1", Status(h, "task-select-t-launch"));
         Assert.Equal("selected=1", Status(h, "task-select-t-welcome"));
         Press(h, "bulk-complete");
         AppHost.Wait(() => Status(h, "task-circle-t-launch") == "done=1" && Status(h, "task-circle-t-welcome") == "done=1" ? "x" : null, "both tasks done");
         Assert.Equal("done=0", Status(h, "task-circle-t-notes"));        // the third was not picked
-        Assert.True(Gone(h, "bulk-bar"));                                // the selection ended
+        AppHost.Wait(() => NameOf(h, "bulk-count") == "Click tasks to select them" ? "x" : null, "the picks let go, Select tasks still on");
         Press(h, "toast-undo");
         AppHost.Wait(() => Status(h, "task-circle-t-launch") == "done=0" && Status(h, "task-circle-t-welcome") == "done=0" ? "x" : null, "Undo reopened both");
     });
@@ -141,9 +141,8 @@ public class Left4Tests
         h.Chord(SHIFT, DOWN);                                           // and Shift extends the pick down
         AppHost.Wait(() => Status(h, "bulk-bar").StartsWith("selected=") && int.Parse(Status(h, "bulk-bar")[9..]) >= 2 ? "x" : null, "a range picked");
         Press(h, "bulk-priority");
-        Press(h, "bulk-priority-1");
-        AppHost.Wait(() => Gone(h, "bulk-bar") ? "x" : null, "the bar closed after the change");
-        Press(h, "tasks-select");
+        Press(h, "pick-priority-1");
+        AppHost.Wait(() => Status(h, "bulk-bar") == "selected=0" ? "x" : null, "the picks let go after the change (the mode stays)");
         Press(h, "task-select-t-nodate");
         Press(h, "bulk-delete");
         Press(h, "confirm-ok");

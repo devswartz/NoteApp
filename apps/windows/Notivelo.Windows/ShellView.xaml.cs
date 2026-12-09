@@ -57,6 +57,7 @@ public sealed partial class ShellView : UserControl
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(_trayProbe, "tray-state");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(_trayProbe, "Tray");
         _pageId = source.InitialPageId;
+        RestoreStart();   // the last area, Tasks view and page on this device (ShellView.Opening)
         _rail = new RailView(source, signOut);
         _sidebar = new SidebarView(source);
         _page = new PageView(source);
@@ -116,6 +117,8 @@ public sealed partial class ShellView : UserControl
         _rail.RouteChanged += r => GoTo(r);
         _ribbon.Invoked += OnRibbon;
         _ribbon.TaskState = () => _tasks.State;
+        _ribbon.TasksSelecting = () => _tasks.Selecting;
+        _sidebar.NotebookOpened += OpenNotebook;
         _ribbon.MenuRequested += (tip, anchor) =>
         {
             if (_route == AppRoute.Calendar) _calendar.ShowMenu(tip, anchor, _ribbon.Refresh);
@@ -264,6 +267,7 @@ public sealed partial class ShellView : UserControl
             case "Week" or "Month" when _route == AppRoute.Calendar: _calendar.SetWeek(tip == "Week"); _ribbon.Refresh(); break;
             case "Mine" or "Everyone" when _route == AppRoute.Calendar: _calendar.SetEveryone(tip == "Everyone"); _ribbon.Refresh(); break;
             case "Clear filters" when _route == AppRoute.Tasks: _tasks.ClearFilters(); break;
+            case "Select tasks" or "Done selecting" when _route == AppRoute.Tasks: _tasks.ToggleSelectMode(); break;
             case "Save view" when _route == AppRoute.Tasks: _tasks.SaveView(); break;
             case "Back" when _route == AppRoute.Settings: GoTo(_before == AppRoute.Settings ? AppRoute.Notes : _before); break;
         }
@@ -370,6 +374,7 @@ public sealed partial class ShellView : UserControl
 
     private void Refresh()
     {
+        if (_restorePending) RestoreNotes();
         if (_devPage is not null && _pageId is null)
         {
             var hit = _source.RecentPages(500).FirstOrDefault(r => r.Page.Title.Contains(_devPage, StringComparison.OrdinalIgnoreCase));
@@ -396,6 +401,7 @@ public sealed partial class ShellView : UserControl
         SettingsHost.Visibility = _route == AppRoute.Settings ? Visibility.Visible : Visibility.Collapsed;
         if (_route == AppRoute.Calendar) _calendar.Refresh();
         ApplyBreakpoints(ActualWidth);
+        RememberPlace();
     }
 
     /// <summary>Ctrl+K (and Ctrl+Shift+F, Apple's Search shortcut) open the search palette. A focused box handles Ctrl+K itself (the link editor) and never lets it get here.</summary>
