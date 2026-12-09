@@ -74,6 +74,19 @@ public sealed partial class SampleNotesSource : INotesSource
                 new(500, 330, 260, false, new BoxBlock[] { new(BlockKind.Heading2, "Right lower"), new(BlockKind.Paragraph, "Box c") }),
             }, 1, 0);
 
+        // Narrow-window look shot (LookShots.NarrowWindow, NOTIVELO_SAMPLE_PAGE=narrow): a column of wide boxes as the AI connector makes them, each placed just under
+        // the one above at a wide window; a narrow window with Full width on wraps them taller and pushes the lower ones down (NarrowRules). Not in the page tree.
+        static BoxBlock P(string t) => new(BlockKind.Paragraph, t);
+        static BoxBlock N(string t, string m) => new(BlockKind.ListItem, t, Marker: m);
+        _pages["narrow"] = new NotePage("narrow", "Workspace Discussion", "Edited 5m ago by you", "Look reference", "#ec4899", new[] { "Corpus" },
+            PageColour.None, RuleLines.None, new CanvasBox[]
+            {
+                new(0, 0, 686, true, new[] { P("Just brainstorming a bit here, let me lay out how a shared workspace could work for a team that keeps notes together. Everything in a workspace is visible to its members, so it should never hold personal or unrelated information.") }),
+                new(0, 110, 686, true, new[] { new BoxBlock(BlockKind.Heading2, "QUESTIONS"), N("Who can see a page in a shared workspace, and can a notebook be kept private?", "1."), N("What happens to tasks assigned to someone who leaves?", "2."), N("Can a guest comment without editing?", "3.") }),
+                new(0, 270, 686, true, new[] { new BoxBlock(BlockKind.ListItem, "Members see every shared notebook; private ones stay private.", Marker: "•"), new BoxBlock(BlockKind.ListItem, "Their tasks stay, unassigned, for an admin to hand on.", Marker: "•") }),
+                new(0, 350, 686, true, new[] { new BoxBlock(BlockKind.Heading2, "ANSWERS"), P("Viewers can comment; only editors change the text.") }),
+            }, 0, 0);
+
         if (offline)
             _pages["uitest"] = new NotePage("uitest", "UI test", "Edited just now", "Look reference", "#ec4899", new[] { "Corpus" },
                 PageColour.None, RuleLines.None, new CanvasBox[]

@@ -510,6 +510,12 @@ badge), "Share" secondary small button (UserPlus 14 + "Share", 28 high), "Page o
   minus 40 pt on the right (stored w 686 is only a fallback). New box by click: 360 wide, 12 pt above
   the click; min 120, max 2400 wide. Measured at 1180 wide with the sidebar open: wide box x 321
   (window), w 819; text x 332.
+- **Narrow windows** (`pushDown` in `src/editor/canvasGeom.ts`; every platform the same, 2026-12-09): a
+  wide box drawn narrower than its normal width (web/Apple: stored w; Windows: 819) wraps taller, so the
+  boxes under it are drawn pushed down. View only, saved positions never change. In reading order (y, x,
+  id), a box is drawn 16 pt under any box that starts above it, shares columns with it (drawn widths),
+  ends below its top, and is squeezed or was itself pushed. Nothing moves when no wide box is squeezed.
+  Dragging a pushed box moves it from where it is drawn. Phones (≤ 760) keep the stacked reading order.
 
 #### 4.5.2 Box chrome
 
