@@ -26,6 +26,7 @@ import { APP_NAME } from '../../shared/config.ts';
 import type { ConnectedApp, OAuthConsentInfo } from '../../shared/types.ts';
 import { SCOPES, canonicalResource, originFor, parseScopes, resourceFor, scopeList, type Scope } from './config.ts';
 import { OAuthError, getStoredClient, redirectMatches, registerClient, resolveClient } from './clients.ts';
+import { withAccountScope, withSystemScope, type Db } from '../data/db.ts';
 import { localEnabled } from '../identity/config.ts';
 import { mcpAuthorizationServers, mcpResourceId } from '../identity/mcpResource.ts';
 import { approveRequest, connectedApps, createRequest, denyRequest, exchangeCode, openRequest, refresh, revokeClientForUser, revokeToken } from './store.ts';
@@ -158,11 +159,11 @@ export function oauthRoutes() {
     res.status(204).end();
   });
 
-  r.post('/register', json, (req, res) => {
+  r.post('/register', json, async (req, res) => {
     if (rateLimited(req, res, 'register')) return;
     try {
       noStore(res);
-      res.status(201).json(registerClient(req.body));
+      res.status(201).json(await withSystemScope('oauth register', (db) => registerClient(db, req.body)));
     } catch (e) {
       oauthError(res, e);
     }
@@ -208,7 +209,8 @@ export function oauthRoutes() {
         const resourceParam = single(q.resource, 'resource');
         if (resourceParam !== null && canonicalResource(resourceParam) !== ownResource) return back('invalid_target', `resource must be ${ownResource}`);
         const scopes = parseScopes(single(q.scope, 'scope'));
-        const id = createRequest({ clientId: client.id, redirectUri, scopes, state, codeChallenge: challenge, resource: ownResource });
+        const c = client;
+        const id = await withSystemScope('oauth authorize', (db) => createRequest(db, { clientId: c.id, redirectUri, scopes, state, codeChallenge: challenge, resource: ownResource }));
         res.setHeader('Cache-Control', 'no-store');
         res.redirect(302, `/oauth/consent?request=${encodeURIComponent(id)}`);
       } catch (e) {
@@ -220,21 +222,22 @@ export function oauthRoutes() {
     }
   });
 
-  r.post('/token', form, json, (req, res) => {
+  r.post('/token', form, json, async (req, res) => {
     if (rateLimited(req, res, 'token')) return;
     try {
       const body = (req.body ?? {}) as Record<string, unknown>;
       const clientId = clientIdOf(req);
-      if (!clientId || !getStoredClient(clientId)) throw new OAuthError('invalid_client', 'Unknown client', 401);
-      const resourceRaw = single(body.resource, 'resource');
-      const resource = resourceRaw === null ? null : canonicalResource(resourceRaw);
-      if (resourceRaw !== null && !resource) throw new OAuthError('invalid_target', 'resource must be an absolute URI without a fragment');
-      let tokens;
-      if (body.grant_type === 'authorization_code' && !localEnabled()) throw new OAuthError('unsupported_grant_type', 'New connections are made through the organisation sign-in');
-      if (body.grant_type === 'authorization_code')
-        tokens = exchangeCode({ code: body.code, clientId, redirectUri: body.redirect_uri, verifier: body.code_verifier, resource });
-      else if (body.grant_type === 'refresh_token') tokens = refresh({ token: body.refresh_token, clientId, scope: body.scope, resource });
-      else throw new OAuthError('unsupported_grant_type', 'grant_type must be authorization_code or refresh_token');
+      const tokens = await withSystemScope('oauth token', async (db) => {
+        if (!clientId || !(await getStoredClient(db, clientId))) throw new OAuthError('invalid_client', 'Unknown client', 401);
+        const resourceRaw = single(body.resource, 'resource');
+        const resource = resourceRaw === null ? null : canonicalResource(resourceRaw);
+        if (resourceRaw !== null && !resource) throw new OAuthError('invalid_target', 'resource must be an absolute URI without a fragment');
+        if (body.grant_type === 'authorization_code' && !localEnabled()) throw new OAuthError('unsupported_grant_type', 'New connections are made through the organisation sign-in');
+        if (body.grant_type === 'authorization_code')
+          return exchangeCode(db, { code: body.code, clientId, redirectUri: body.redirect_uri, verifier: body.code_verifier, resource });
+        if (body.grant_type === 'refresh_token') return refresh(db, { token: body.refresh_token, clientId, scope: body.scope, resource });
+        throw new OAuthError('unsupported_grant_type', 'grant_type must be authorization_code or refresh_token');
+      });
       noStore(res);
       res.json(tokens);
     } catch (e) {
@@ -242,10 +245,10 @@ export function oauthRoutes() {
     }
   });
 
-  r.post('/revoke', form, json, (req, res) => {
+  r.post('/revoke', form, json, async (req, res) => {
     if (rateLimited(req, res, 'token')) return;
     try {
-      revokeToken((req.body ?? {}).token, clientIdOf(req));
+      await withSystemScope('oauth token', (db) => revokeToken(db, (req.body ?? {}).token, clientIdOf(req)));
       noStore(res);
       res.status(200).json({});
     } catch (e) {
@@ -260,10 +263,10 @@ export function oauthRoutes() {
 
 export const oauthApiRoutes = Router();
 
-function requestInfo(id: string, origin: string): OAuthConsentInfo {
-  const r = openRequest(id);
+async function requestInfo(db: Db, id: string, origin: string): Promise<OAuthConsentInfo> {
+  const r = await openRequest(db, id);
   if (!r) throw new HttpError(404, 'This request has expired or was already answered. Go back to the app and connect again.');
-  const client = getStoredClient(r.client_id);
+  const client = await getStoredClient(db, r.client_id);
   if (!client) throw new HttpError(404, 'This app is no longer registered. Go back to the app and connect again.');
   const host = (u: string | null) => {
     try {
@@ -283,45 +286,49 @@ function requestInfo(id: string, origin: string): OAuthConsentInfo {
 
 oauthApiRoutes.get(
   '/oauth/requests/:id',
-  h((req) => requestInfo(param(req, 'id'), originFor(req))),
+  // A pending request belongs to no user until it is answered, so the consent screen reads and answers it in a system
+  // scope; the signed-in user is passed explicitly.
+  h((req) => withSystemScope('oauth consent', (db) => requestInfo(db, param(req, 'id'), originFor(req)))),
 );
 
 oauthApiRoutes.post(
   '/oauth/requests/:id',
-  h((req) => {
-    const id = param(req, 'id');
-    const r = openRequest(id);
-    if (!r) throw new HttpError(404, 'This request has expired or was already answered. Go back to the app and connect again.');
-    const origin = originFor(req);
-    const body = (req.body ?? {}) as { allow?: unknown; scopes?: unknown };
-    if (body.allow !== true) {
-      denyRequest(id);
-      return { redirect: withParams(r.redirect_uri, { error: 'access_denied', error_description: 'The user declined', state: r.state, iss: origin }) };
-    }
-    // The user may allow less than was asked (e.g. read only), never more.
-    const asked = scopeList(r.scopes);
-    const chosen = Array.isArray(body.scopes) ? parseScopes(body.scopes.filter((s) => typeof s === 'string').join(' ')) : asked;
-    const granted = chosen.filter((s) => asked.includes(s)) as Scope[];
-    if (!granted.length) throw new HttpError(400, 'Choose at least one permission');
-    try {
-      const code = approveRequest(r, req.user.id, granted);
-      return { redirect: withParams(r.redirect_uri, { code, state: r.state, iss: origin }) };
-    } catch (e) {
-      if (e instanceof OAuthError) throw new HttpError(e.status === 409 ? 409 : 400, e.description);
-      throw e;
-    }
-  }),
+  h((req) =>
+    withSystemScope('oauth consent', async (db) => {
+      const id = param(req, 'id');
+      const r = await openRequest(db, id);
+      if (!r) throw new HttpError(404, 'This request has expired or was already answered. Go back to the app and connect again.');
+      const origin = originFor(req);
+      const body = (req.body ?? {}) as { allow?: unknown; scopes?: unknown };
+      if (body.allow !== true) {
+        await denyRequest(db, id);
+        return { redirect: withParams(r.redirect_uri, { error: 'access_denied', error_description: 'The user declined', state: r.state, iss: origin }) };
+      }
+      // The user may allow less than was asked (e.g. read only), never more.
+      const asked = scopeList(r.scopes);
+      const chosen = Array.isArray(body.scopes) ? parseScopes(body.scopes.filter((s) => typeof s === 'string').join(' ')) : asked;
+      const granted = chosen.filter((s) => asked.includes(s)) as Scope[];
+      if (!granted.length) throw new HttpError(400, 'Choose at least one permission');
+      try {
+        const code = await approveRequest(db, r, req.user.id, granted);
+        return { redirect: withParams(r.redirect_uri, { code, state: r.state, iss: origin }) };
+      } catch (e) {
+        if (e instanceof OAuthError) throw new HttpError(e.status === 409 ? 409 : 400, e.description);
+        throw e;
+      }
+    }),
+  ),
 );
 
 oauthApiRoutes.get(
   '/me/connected-apps',
-  h((req): ConnectedApp[] => connectedApps(req.user.id)),
+  h((req): Promise<ConnectedApp[]> => withAccountScope(req.user.id, (db) => connectedApps(db, req.user.id))),
 );
 
 oauthApiRoutes.delete(
   '/me/connected-apps/:clientId',
-  h((req) => {
-    const n = revokeClientForUser(req.user.id, param(req, 'clientId'));
+  h(async (req) => {
+    const n = await withAccountScope(req.user.id, (db) => revokeClientForUser(db, req.user.id, param(req, 'clientId')));
     if (!n) throw new HttpError(404, 'That app isn’t connected');
     return { ok: true };
   }),

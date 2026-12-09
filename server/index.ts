@@ -46,8 +46,8 @@ const housekeeping = async () => {
     console.error('identity cleanup crashed', e);
   }
   try {
-    pruneOAuth();
-    pruneClients();
+    await pruneOAuth();
+    await pruneClients();
   } catch (e) {
     console.error('oauth cleanup crashed', e);
   }
