@@ -7,13 +7,16 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-/** The task views (the web's Tasks sidebar; Team is not in the native preview). */
-enum class TaskList(val title: String, val subtitle: String) {
-    Today("Today", "Due today and overdue, assigned to you."),
-    My("My Tasks", "Everything assigned to you — from every page."),
-    Upcoming("Upcoming", "What’s coming up over the next two weeks."),
-    All("All tasks", "Every task in the workspace. Filter by status, sort and group."),
-    Team("Team", "Who’s working on what across the workspace."),
+/**
+ * The task views (the web's Tasks panel and the bases of `viewSetup.ts`): [key] is the base a saved view stores. Team is All tasks
+ * grouped by assignee.
+ */
+enum class TaskList(val key: String, val title: String, val subtitle: String) {
+    Today("today", "Today", "What to do now: overdue and due today, assigned to you."),
+    My("my", "My Tasks", "Everything that’s yours, by workspace and page, dated or not."),
+    Upcoming("upcoming", "Upcoming", "What’s coming: your tasks due from tomorrow through the next two weeks."),
+    All("all", "All tasks", "Every task across your workspaces."),
+    Team("team", "Team", "Who’s working on what across your workspaces."),
 }
 
 /** The bottom tabs (phone) and rail buttons (tablet). */
@@ -85,7 +88,8 @@ class TaskBuckets(
     fun list(l: TaskList, everyone: Boolean = false): List<Task> = when (l) {
         TaskList.Today -> mine.filter { it.dueDate != null && (Due.days(it.dueDate, today) ?: 1) <= 0 }
         TaskList.My -> mine
-        TaskList.Upcoming -> (if (everyone) open else mine).filter { t -> Due.days(t.dueDate, today)?.let { it <= 14 } ?: false }
+        // Tomorrow through 14 days ahead: overdue and today belong to Today (v1.5.45).
+        TaskList.Upcoming -> (if (everyone) open else mine).filter { t -> Due.days(t.dueDate, today)?.let { it in 1..14 } ?: false }
         TaskList.All -> open
         TaskList.Team -> open
     }
@@ -93,8 +97,6 @@ class TaskBuckets(
     /** The count beside a view in the sidebar (All has none). */
     fun count(l: TaskList): Int = when (l) {
         TaskList.All, TaskList.Team -> 0
-        // The sidebar counts what is still ahead (tomorrow to two weeks), not what is overdue or due today.
-        TaskList.Upcoming -> mine.count { t -> Due.days(t.dueDate, today)?.let { it in 1..14 } ?: false }
         else -> list(l).size
     }
 

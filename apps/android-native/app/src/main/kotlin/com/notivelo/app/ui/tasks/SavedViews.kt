@@ -1,16 +1,25 @@
 package com.notivelo.app.ui.tasks
 
+import com.notivelo.app.data.TaskList
+
+/**
+ * A saved view's stored query, read: the view it starts from, its setup, the workspace chips it remembers (null: it follows the
+ * current chips) and the row density it was saved with (null: the device's).
+ */
+data class SavedSetup(val base: TaskList, val view: TaskView, val workspaces: Set<String>? = null, val density: String? = null)
+
 /*
- * Saved views (`savedViewsCore.ts`, the server's `/workspaces/:id/task-views`): a view is a name and a query, the JSON object
- * `{"filters": {...}, "sort": "...", "group": "..."}` the web stores (`taskViews.ts` Filters). Unknown fields are dropped and bad
- * values defaulted when reading (`normalizeFilters`); a view saved before Status existed reads as Open, or Completed when it
- * was made from the old Completed view (`migrateFilters`).
+ * Saved views (`savedViewsCore.ts`, `viewSetup.ts`, the server's `/workspaces/:id/task-views`): a view is a name and a query, the JSON
+ * object `{"base": "my", "layout": "list", "filters": {...}, "sort": "...", "group": "...", "showCompleted": false}` the web stores
+ * (`taskViews.ts` Filters; `filters.workspaces` only when "Remember workspaces" was ticked). Unknown fields are dropped and bad values
+ * defaulted when reading (`normalizeFilters`); views saved before bases existed are All tasks, their Status "All" becomes the
+ * Completed toggle, and a view saved before Status existed reads as Open, or Completed when it was made from the old Completed view.
  */
 object ViewQuery {
-    fun encode(v: TaskView): String {
+    fun encode(v: TaskView, base: TaskList = TaskList.All, workspaces: Set<String>? = null, density: String? = null): String {
         fun pick(values: Collection<String>, not: Boolean) = Json.obj("values" to Json.arr(values.sorted().map { Json.str(it) }), "not" to if (not) "true" else "false")
         val n = v.negated
-        val filters = Json.obj(
+        val fields = mutableListOf(
             "q" to Json.str(v.q),
             "assignee" to pick(v.assignee, FilterKind.Assignee in n),
             "assignedBy" to pick(v.assignedBy, FilterKind.AssignedBy in n),
@@ -19,18 +28,29 @@ object ViewQuery {
             "source" to pick(v.source, FilterKind.Source in n),
             "notebookId" to pick(v.notebooks, FilterKind.Notebook in n),
             "sectionId" to pick(v.sections, FilterKind.Section in n),
+            "pageId" to pick(v.pages, false),
             "teamId" to pick(v.teams, FilterKind.Team in n),
             "includeSubteams" to if (v.includeSubteams) "true" else "false",
             "tagsAny" to Json.arr(v.tags.sorted().map { Json.str(it) }),
             "tagsNone" to Json.arr(v.noTags.sorted().map { Json.str(it) }),
             "status" to Json.str(v.status.key),
         )
-        return Json.obj("filters" to filters, "sort" to Json.str(v.sort.key), "group" to Json.str(v.group.key))
+        if (workspaces != null) fields += "workspaces" to Json.arr(workspaces.sorted().map { Json.str(it) })
+        val root = mutableListOf(
+            "base" to Json.str(base.key),
+            "layout" to Json.str("list"),
+            "filters" to Json.obj(*fields.toTypedArray()),
+            "sort" to Json.str(v.sort.key),
+            "group" to Json.str(v.group.key),
+            "showCompleted" to if (v.showCompleted) "true" else "false",
+        )
+        if (density != null) root += "density" to Json.str(density)
+        return Json.obj(*root.toTypedArray())
     }
 
-    /** The view a query describes, over [base] (search text and My Tasks grouping are kept from it). */
-    fun decode(json: String, base: TaskView = TaskView()): TaskView {
-        val root = Json.parse(json) as? Map<*, *> ?: return base.clearedAll().copy(q = "", sort = TaskSort.Due, group = TaskGrouping.None)
+    /** A stored query read back (see [SavedSetup]); text that is not a query reads as plain All tasks. */
+    fun read(json: String): SavedSetup {
+        val root = Json.parse(json) as? Map<*, *> ?: return SavedSetup(TaskList.All, TaskView())
         val f = root["filters"] as? Map<*, *> ?: emptyMap<String, Any?>()
         val negated = mutableSetOf<FilterKind>()
         fun strings(x: Any?): Set<String> = (x as? List<*>)?.filterIsInstance<String>()?.filter { it.length <= 200 }?.take(50)?.toSet() ?: emptySet()
@@ -38,24 +58,33 @@ object ViewQuery {
             val raw = f[key]
             val values: Set<String> = when (raw) {
                 is String -> if (raw == "any" || raw.length > 200) emptySet() else setOf(raw)
-                is Map<*, *> -> strings(raw["values"]).also { if (raw["not"] == true && it.isNotEmpty()) negated += kind }
+                is Map<*, *> -> strings(raw["values"]).also { if (raw["not"] == true && it.isNotEmpty() && kind.negatable) negated += kind }
                 else -> emptySet()
             }
             val kept = if (allowed != null) values.filter { it in allowed }.toSet() else values
             if (kept.isEmpty()) negated -= kind
             return kept
         }
+        val base = TaskList.entries.firstOrNull { it.key == root["base"] } ?: TaskList.All
         val assignee = pick("assignee", FilterKind.Assignee)
         val assignedBy = pick("assignedBy", FilterKind.AssignedBy)
         val priority = pick("priority", FilterKind.Priority, setOf("1", "2", "3", "4")).map { it.toInt() }.toSet()
         val source = pick("source", FilterKind.Source, setOf("notes", "standalone"))
         val notebooks = pick("notebookId", FilterKind.Notebook)
         val sections = pick("sectionId", FilterKind.Section)
+        val pages = pick("pageId", FilterKind.Page)
         val teams = pick("teamId", FilterKind.Team)
         val statusRaw = f["status"] as? String
         val completed = listOf(root["view"], root["base"], root["from"], f["view"], f["base"], f["from"]).any { it == "completed" }
-        val status = TaskStatusFilter.entries.firstOrNull { it.key == statusRaw } ?: if (completed) TaskStatusFilter.Done else TaskStatusFilter.Open
-        return base.copy(
+        var status = TaskStatusFilter.entries.firstOrNull { it.key == statusRaw } ?: if (completed) TaskStatusFilter.Done else TaskStatusFilter.Open
+        var showCompleted = root["showCompleted"] == true
+        if (status == TaskStatusFilter.Any) {
+            status = TaskStatusFilter.Open
+            showCompleted = true
+        }
+        val group = TaskGrouping.entries.firstOrNull { it.key == root["group"] }
+            ?: if (root["group"] == null && base != TaskList.All) TaskViews.defaults(base).group else TaskGrouping.None
+        val view = TaskView(
             status = status,
             assignee = assignee,
             assignedBy = assignedBy,
@@ -67,18 +96,26 @@ object ViewQuery {
             source = source,
             notebooks = notebooks,
             sections = sections,
+            pages = pages,
             includeSubteams = f["includeSubteams"] as? Boolean ?: true,
             negated = negated,
             q = (f["q"] as? String)?.takeIf { it.length <= 200 } ?: "",
             sort = TaskSort.entries.firstOrNull { it.key == root["sort"] } ?: TaskSort.Due,
-            group = TaskGrouping.entries.firstOrNull { it.key == root["group"] } ?: TaskGrouping.None,
+            group = group,
+            showCompleted = showCompleted,
         )
+        val workspaces = (f["workspaces"] as? List<*>)?.filterIsInstance<String>()?.toSet()
+        val density = (root["density"] as? String)?.takeIf { it == "compact" || it == "comfortable" }
+        return SavedSetup(base, view, workspaces, density)
     }
 
-    /** Same conditions, sort and group (value order doesn't matter; My Tasks grouping is not part of a view). */
-    fun same(a: TaskView, b: TaskView): Boolean = a.copy(myGroup = TaskGrouping.Due) == b.copy(myGroup = TaskGrouping.Due)
+    /** The setup a query describes. */
+    fun decode(json: String): TaskView = read(json).view
 
-    /** All tasks with nothing set: not worth saving, and not mistaken for a view. */
+    /** Same conditions, search, sort, group and Completed (value order doesn't matter). */
+    fun same(a: TaskView, b: TaskView): Boolean = a == b
+
+    /** All tasks with nothing set: not worth saving. */
     fun isPlain(v: TaskView): Boolean = same(v, TaskView())
 }
 

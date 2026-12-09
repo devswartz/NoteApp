@@ -168,6 +168,8 @@ interface Backend {
     fun createTaskView(workspaceId: String, name: String, queryJson: String, shared: Boolean): com.notivelo.core.TaskViewInfo =
         throw BackendError.Other("Saved views are not available.")
     fun updateTaskViewQuery(id: String, queryJson: String): com.notivelo.core.TaskViewInfo = throw BackendError.Other("Saved views are not available.")
+    /** The view's place in the list (Move up / Move down). */
+    fun updateTaskViewPosition(id: String, position: Double): com.notivelo.core.TaskViewInfo = throw BackendError.Other("Saved views are not available.")
     fun deleteTaskView(id: String) {}
 
     /** Your reminders on a task (per person), add one, remove one. Online only. */
@@ -719,6 +721,7 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun createTaskView(workspaceId: String, name: String, queryJson: String, shared: Boolean): com.notivelo.core.TaskViewInfo =
         call { current().createTaskView(workspaceId, name, queryJson, shared) }
     override fun updateTaskViewQuery(id: String, queryJson: String): com.notivelo.core.TaskViewInfo = call { current().updateTaskView(id = id, queryJson = queryJson) }
+    override fun updateTaskViewPosition(id: String, position: Double): com.notivelo.core.TaskViewInfo = call { current().updateTaskView(id = id, position = position) }
     override fun deleteTaskView(id: String) = call { current().deleteTaskView(id) }
     override fun taskReminders(taskId: String): List<com.notivelo.core.TaskReminder> = call { current().taskReminders(taskId) }
     override fun addReminder(taskId: String, spec: com.notivelo.core.ReminderSpec): com.notivelo.core.TaskReminder = call { current().addReminder(taskId, spec) }

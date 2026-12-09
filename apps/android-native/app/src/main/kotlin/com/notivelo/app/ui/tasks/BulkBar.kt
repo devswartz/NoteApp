@@ -58,6 +58,9 @@ object BulkUndo {
             clearDueTime = time && before.dueTime == null,
             assigneeId = if (who) before.assigneeId else null,
             clearAssignee = who && before.assigneeId == null,
+            tagIds = c.tagIds?.let { before.tagIds },
+            parentId = if (c.parentId != null || c.clearParent) before.parentId else null,
+            clearParent = (c.parentId != null || c.clearParent) && before.parentId == null,
         )
     }
 

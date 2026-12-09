@@ -592,8 +592,25 @@ class AppViewModel(
         refreshTasks()
     }
 
+    /**
+     * A built-in view opens clean every time (tasks-page.md §3.3): its defaults, no filters or search, no selection. Workspace chips
+     * stay, unless a saved view set them: then the ones you had come back.
+     */
     override fun selectTaskList(list: TaskList) {
-        _state.update { it.copy(tab = Tab.Tasks, taskList = list, settings = null) }
+        val d = com.notivelo.app.ui.tasks.TaskViews.defaults(list)
+        _state.update {
+            it.copy(
+                tab = Tab.Tasks, taskList = list, settings = null, taskView = d, openedView = d, openViewId = null,
+                taskWorkspaces = it.viewChipsBefore ?: it.taskWorkspaces, viewChipsBefore = null, selection = emptySet(),
+            )
+        }
+    }
+
+    override fun resetTaskView() {
+        _state.update { s ->
+            val stored = s.savedViews.firstOrNull { it.id == s.openViewId }?.let { com.notivelo.app.ui.tasks.ViewQuery.read(it.queryJson).workspaces }
+            s.copy(taskView = s.openedView, taskWorkspaces = stored?.filter { w -> s.workspaces.any { it.id == w } }?.toSet() ?: s.taskWorkspaces)
+        }
     }
 
     override fun setEveryone(everyone: Boolean) {
@@ -627,9 +644,15 @@ class AppViewModel(
         _state.update { it.copy(selection = emptySet()) }
     }
 
-    override fun bulkUpdate(changes: TaskChanges, label: String) {
+    override fun setSelection(ids: Set<String>) {
+        _state.update { it.copy(selection = ids) }
+    }
+
+    override fun bulkUpdate(changes: TaskChanges, label: String) = updateTasks(com.notivelo.app.ui.tasks.BulkUndo.selectable(_state.value), changes, label)
+
+    override fun updateTasks(ids: List<String>, changes: TaskChanges, label: String) {
         val s = _state.value
-        val ids = com.notivelo.app.ui.tasks.BulkUndo.selectable(s)
+        val ids = ids.filter { id -> s.tasks.any { it.id == id && !it.locked } }
         if (ids.isEmpty()) return
         undoSteps = ids.mapNotNull { id -> s.tasks.firstOrNull { it.id == id }?.let { id to com.notivelo.app.ui.tasks.BulkUndo.reverse(it, changes) } }
         _state.update { it.copy(selection = emptySet(), undoLabel = com.notivelo.app.ui.tasks.BulkUndo.label(label, ids.size)) }
@@ -801,37 +824,74 @@ class AppViewModel(
         }
     }
 
+    /**
+     * A saved view opens exactly as stored (tasks-page.md §3.3): in the view it starts from (old views: All tasks), with its setup;
+     * a view that remembers workspaces sets the chips (the ones you had come back when you leave it).
+     */
     override fun openSavedView(id: String) {
         val v = _state.value.savedViews.firstOrNull { it.id == id } ?: return
-        _state.update {
-            it.copy(tab = Tab.Tasks, taskList = TaskList.All, openViewId = id, settings = null, membersScreen = null,
-                taskView = com.notivelo.app.ui.tasks.ViewQuery.decode(v.queryJson, it.taskView))
+        val setup = com.notivelo.app.ui.tasks.ViewQuery.read(v.queryJson)
+        _state.update { s ->
+            val mine = s.viewChipsBefore ?: s.taskWorkspaces
+            val chips = setup.workspaces?.filter { w -> s.workspaces.any { it.id == w } }?.toSet()
+            s.copy(
+                tab = Tab.Tasks, taskList = setup.base, openViewId = id, settings = null, membersScreen = null,
+                taskView = setup.view, openedView = setup.view, selection = emptySet(),
+                taskWorkspaces = chips ?: mine, viewChipsBefore = if (chips != null) mine else null,
+            )
         }
     }
 
-    override fun saveView(name: String, shared: Boolean) {
+    override fun saveView(name: String, shared: Boolean, rememberWorkspaces: Boolean, density: String?) {
         val s = _state.value
         val ws = s.workspaceId ?: return
         if (name.isBlank()) return
-        val query = com.notivelo.app.ui.tasks.ViewQuery.encode(s.taskView)
+        val view = s.taskView
+        val query = com.notivelo.app.ui.tasks.ViewQuery.encode(view, s.taskList, if (rememberWorkspaces) s.taskWorkspaces else null, density)
         viewModelScope.launch {
             try {
                 val made = blocking { backend.createTaskView(ws, name.trim().take(60), query, shared) }
-                _state.update { if (it.workspaceId == ws) it.copy(savedViews = it.savedViews + made, openViewId = made.id, tab = Tab.Tasks, taskList = TaskList.All) else it }
+                _state.update {
+                    if (it.workspaceId != ws) it
+                    else it.copy(
+                        savedViews = it.savedViews + made, openViewId = made.id, tab = Tab.Tasks, openedView = view,
+                        viewChipsBefore = if (rememberWorkspaces) it.viewChipsBefore ?: it.taskWorkspaces else it.viewChipsBefore,
+                    )
+                }
             } catch (e: BackendError) {
                 _state.update { it.copy(notice = "Could not save the view.") }
             }
         }
     }
 
-    override fun updateSavedView(id: String) {
-        val query = com.notivelo.app.ui.tasks.ViewQuery.encode(_state.value.taskView)
+    /** Save over the open view: its base and setup now, and the chips when it remembers workspaces. */
+    override fun updateSavedView(id: String, density: String?) {
+        val s = _state.value
+        val before = s.savedViews.firstOrNull { it.id == id } ?: return
+        val stored = com.notivelo.app.ui.tasks.ViewQuery.read(before.queryJson)
+        val view = s.taskView
+        val query = com.notivelo.app.ui.tasks.ViewQuery.encode(view, s.taskList, if (stored.workspaces != null) s.taskWorkspaces else null, density ?: stored.density)
         viewModelScope.launch {
             try {
                 val saved = blocking { backend.updateTaskViewQuery(id, query) }
-                _state.update { st -> st.copy(savedViews = st.savedViews.map { if (it.id == id) saved else it }) }
+                _state.update { st -> st.copy(savedViews = st.savedViews.map { if (it.id == id) saved else it }, openedView = if (st.openViewId == id) view else st.openedView) }
             } catch (e: BackendError) {
                 _state.update { it.copy(notice = "Could not update the view.") }
+            }
+        }
+    }
+
+    /** Move up / Move down: a position between the neighbours (the web's `moveSavedView`), shown at once, put back if refused. */
+    override fun moveSavedView(id: String, by: Int) {
+        val before = _state.value.savedViews
+        val position = com.notivelo.app.ui.tasks.TaskViews.moved(before.map { it.id to it.position }, id, by) ?: return
+        _state.update { st -> st.copy(savedViews = st.savedViews.map { if (it.id == id) it.copy(position = position) else it }.sortedBy { it.position }) }
+        viewModelScope.launch {
+            try {
+                val saved = blocking { backend.updateTaskViewPosition(id, position) }
+                _state.update { st -> st.copy(savedViews = st.savedViews.map { if (it.id == id) saved else it }.sortedBy { it.position }) }
+            } catch (e: BackendError) {
+                _state.update { it.copy(savedViews = before, notice = "Could not move the view.") }
             }
         }
     }

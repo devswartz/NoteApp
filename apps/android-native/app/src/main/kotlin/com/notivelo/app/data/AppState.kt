@@ -141,11 +141,15 @@ data class AppState(
     val membersScreen: MembersState? = null,
     /** The Calendar view: month or week, the day shown, whose tasks, Status. */
     val calendar: CalendarState = CalendarState(),
-    /** How the task views are filtered, sorted and grouped (kept while the app runs). */
-    val taskView: com.notivelo.app.ui.tasks.TaskView = com.notivelo.app.ui.tasks.TaskView(),
-    /** Saved views of All tasks (own and shared), and the one All tasks was opened from. */
+    /** How the task view on screen is filtered, sorted and grouped (cleared when you leave the view; tasks-page.md §3). */
+    val taskView: com.notivelo.app.ui.tasks.TaskView = com.notivelo.app.ui.tasks.TaskViews.defaults(TaskList.Today),
+    /** How that view opens (a built-in view's defaults, or what the saved view stores): Reset goes back to it, "modified" compares with it. */
+    val openedView: com.notivelo.app.ui.tasks.TaskView = com.notivelo.app.ui.tasks.TaskViews.defaults(TaskList.Today),
+    /** Saved views (own and shared), in order, and the one on screen. */
     val savedViews: List<com.notivelo.core.TaskViewInfo> = emptyList(),
     val openViewId: String? = null,
+    /** The workspace chips you had before a saved view that remembers workspaces set them (they come back when you leave it). */
+    val viewChipsBefore: Set<String>? = null,
     /** Task rows picked for the bulk bar; the toast of the last bulk write, which offers Undo. */
     val selection: Set<String> = emptySet(),
     val undoLabel: String? = null,
@@ -393,14 +397,24 @@ interface ShellActions {
 
     /** Saved views: open one in All tasks, save the current filters as a new one, overwrite one with them, delete one. */
     fun openSavedView(id: String) {}
-    fun saveView(name: String, shared: Boolean) {}
-    fun updateSavedView(id: String) {}
+    /** Save the view on screen as a new one; [rememberWorkspaces]: it stores the workspace chips; [density]: "compact" or "comfortable". */
+    fun saveView(name: String, shared: Boolean, rememberWorkspaces: Boolean = false, density: String? = null) {}
+    /** Save the open saved view's setup over what it stored. */
+    fun updateSavedView(id: String, density: String? = null) {}
+    /** Move a saved view one place up (-1) or down (1). */
+    fun moveSavedView(id: String, by: Int) {}
+    /** The view back to how it opens (its filters, search, group, sort, Completed; a saved view's own workspace chips). */
+    fun resetTaskView() {}
     fun deleteSavedView(id: String) {}
 
     /** Bulk select: pick or unpick a row, clear; write every picked task (one Undo), delete them; the Undo toast. */
     fun toggleSelect(id: String) {}
     fun clearSelection() {}
     fun bulkUpdate(changes: TaskChanges, label: String) {}
+    /** The same change on [ids] (the ribbon's Task group, keys on the focused row), with one Undo. */
+    fun updateTasks(ids: List<String>, changes: TaskChanges, label: String) {}
+    /** Replace the task rows picked for the bulk bar (a group's select box, Shift+arrows). */
+    fun setSelection(ids: Set<String>) {}
     fun bulkDelete() {}
     fun undoBulk() {}
     fun clearUndo() {}
