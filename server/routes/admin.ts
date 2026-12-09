@@ -1,7 +1,8 @@
 // Instance admin endpoints. Owner: Foundation.
 import { Router } from 'express';
 import fs from 'node:fs';
-import { db } from '../db.ts';
+import { withSystemScope } from '../data/db.ts';
+import * as adminRepo from '../data/admin/repo.ts';
 import { isInstanceAdmin } from '../admin.ts';
 import { requestStats } from '../requests.ts';
 import { collabStats } from '../collab.ts';
@@ -11,13 +12,13 @@ import { HttpError, h } from '../http.ts';
 
 export const adminRoutes = Router();
 
-adminRoutes.use('/admin', (req, _res, next) => next(isInstanceAdmin(req.user) ? undefined : new HttpError(403, 'Admins only')));
+adminRoutes.use('/admin', async (req, _res, next) => next((await isInstanceAdmin(req.user)) ? undefined : new HttpError(403, 'Admins only')));
 
 /** GET /admin/stats: basic health and usage numbers for whoever runs the server. */
 adminRoutes.get(
   '/admin/stats',
-  h(() => {
-    const count = (sql: string, ...params: unknown[]) => (db.prepare(sql).get(...params) as { n: number }).n;
+  h(async (req) => {
+    const counts = await withSystemScope('admin stats', (db) => adminRepo.stats(db, new Date().toISOString()));
     const fileSize = (f: string) => {
       try {
         return fs.statSync(f).size;
@@ -32,14 +33,7 @@ adminRoutes.get(
       memoryMb: { rss: Math.round(mem.rss / 1e6), heapUsed: Math.round(mem.heapUsed / 1e6) },
       db: {
         bytes: DB_FILE === ':memory:' ? 0 : fileSize(DB_FILE) + fileSize(`${DB_FILE}-wal`),
-        users: count("SELECT COUNT(*) AS n FROM users WHERE id <> 'deleted-user'"),
-        workspaces: count('SELECT COUNT(*) AS n FROM workspaces'),
-        notebooks: count('SELECT COUNT(*) AS n FROM notebooks'),
-        pages: count('SELECT COUNT(*) AS n FROM pages'),
-        tasksOpen: count("SELECT COUNT(*) AS n FROM tasks WHERE status = 'open'"),
-        tasksDone: count("SELECT COUNT(*) AS n FROM tasks WHERE status = 'done'"),
-        // Live refresh tokens = signed-in devices (dates are ISO strings, so compare with an ISO now).
-        activeSessions: count('SELECT COUNT(*) AS n FROM refresh_tokens WHERE revoked_at IS NULL AND used_at IS NULL AND expires_at > ?', new Date().toISOString()),
+        ...counts,
       },
       sockets: { collab: collabStats(), events: eventStats() },
       requests: requestStats(),

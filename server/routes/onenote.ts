@@ -62,7 +62,7 @@ oneNoteRoutes.get('/import/onenote', h(() => ({ enabled: true })));
 /** POST /import/onenote/start {workspaceId} → {url}: open it in the browser to sign in with Microsoft. */
 oneNoteRoutes.post(
   '/import/onenote/start',
-  h((req) => {
+  h(async (req) => {
     const ws = req.body?.workspaceId;
     if (typeof ws !== 'string' || !ws) throw new HttpError(400, 'workspaceId is required');
     return startFlow(req.user.id, ws);
@@ -87,7 +87,7 @@ oneNoteRoutes.get(
 /** POST /import/onenote/connections/:id/import {notebookIds, confirmedAccount: true} → the job (202). One OneNote import at a time server-wide (its own slot), rate limited per user. */
 oneNoteRoutes.post(
   '/import/onenote/connections/:id/import',
-  h((req, res) => {
+  h(async (req, res) => {
     const id = param(req, 'id');
     const conn = connectionFor(id, req.user.id);
     if (req.body?.confirmedAccount !== true) throw new HttpError(400, 'Confirm the Microsoft account first');
@@ -100,7 +100,7 @@ oneNoteRoutes.post(
     }
     try {
       res.status(202);
-      return startJob(conn, id, [...new Set(ids as string[])], done);
+      return await startJob(conn, id, [...new Set(ids as string[])], done);
     } catch (e) {
       done();
       throw e;
