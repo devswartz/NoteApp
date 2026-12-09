@@ -29,16 +29,16 @@ test('device tokens: register, move to the account that signs in, delete', async
   assert.equal((await app.call('POST', '/notifications/devices', undefined, { platform: 'ios', token })).status, 401);
   assert.equal((await app.call('POST', '/notifications/devices', a.token, { platform: 'ios', token: 'short' })).status, 400);
   const { deviceTokens } = await import('../server/reminders/devices.ts');
-  assert.deepEqual(deviceTokens(a.user.id, 'ios'), [token]);
+  assert.deepEqual(await deviceTokens(a.user.id, 'ios'), [token]);
   // The same install signs in as B: the token follows B, A stops getting B's device.
   assert.equal((await app.call('POST', '/notifications/devices', b.token, { platform: 'ios', token })).status, 200);
-  assert.deepEqual(deviceTokens(a.user.id, 'ios'), []);
-  assert.deepEqual(deviceTokens(b.user.id, 'ios'), [token]);
+  assert.deepEqual(await deviceTokens(a.user.id, 'ios'), []);
+  assert.deepEqual(await deviceTokens(b.user.id, 'ios'), [token]);
   // A can't delete B's token.
   await app.call('DELETE', '/notifications/devices', a.token, { token });
-  assert.deepEqual(deviceTokens(b.user.id, 'ios'), [token]);
+  assert.deepEqual(await deviceTokens(b.user.id, 'ios'), [token]);
   assert.equal((await app.call('DELETE', '/notifications/devices', b.token, { token })).status, 200);
-  assert.deepEqual(deviceTokens(b.user.id, 'ios'), []);
+  assert.deepEqual(await deviceTokens(b.user.id, 'ios'), []);
 });
 
 test('APNs: sandbox (Xcode) and production (TestFlight) tokens both delivered; the working host is remembered', async () => {
@@ -67,7 +67,7 @@ test('APNs: sandbox (Xcode) and production (TestFlight) tokens both delivered; t
   assert.deepEqual(hostsFor(prodToken), [APNS_HOSTS.production]);
   assert.deepEqual(hostsFor(devToken), [APNS_HOSTS.production, APNS_HOSTS.sandbox], 'retried on sandbox');
   assert.deepEqual(hostsFor(deadToken), [APNS_HOSTS.production, APNS_HOSTS.sandbox]);
-  assert.ok(!apns.targets(u.user.id).includes(deadToken), 'a token bad in both environments is forgotten');
+  assert.ok(!(await apns.targets(u.user.id)).includes(deadToken), 'a token bad in both environments is forgotten');
 
   reqs.length = 0;
   const r2 = await deliver(notice('env-2'), [apns]);

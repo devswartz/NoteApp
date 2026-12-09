@@ -11,7 +11,8 @@
 // "Push for mentions" setting needs a migration: see docs/design/mention-push.md.
 import { deliver, type DeliveryReport } from './reminders/deliver.ts';
 import { defaultChannels } from './reminders/scheduler.ts';
-import { pageLockedBy } from './access.ts';
+import { pageLockedBy } from './data/access/repo.ts';
+import { withAccountScope } from './data/db.ts';
 import type { DeliveryChannel, Notice } from './reminders/channels.ts';
 import type { AppNotification } from '../shared/types.ts';
 
@@ -39,12 +40,12 @@ export const clipPreview = (s: string, max = MENTION_PREVIEW_MAX) => {
 };
 
 /** The push for one stored mention notification, or null if none should go out. */
-export function mentionNotice(userId: string, n: AppNotification): Notice | null {
+export async function mentionNotice(userId: string, n: AppNotification): Promise<Notice | null> {
   if (n.kind !== 'mention') return null;
   const pageId = typeof n.data?.pageId === 'string' ? n.data.pageId : null;
   const threadId = typeof n.data?.threadId === 'string' ? n.data.threadId : null;
   // A locked page (server/locks.ts) exists only for whoever locked it, and a push never shows its content.
-  const lockedBy = pageLockedBy(pageId);
+  const lockedBy = await withAccountScope(userId, (db) => pageLockedBy(db, pageId));
   if (lockedBy && lockedBy !== userId) return null;
   const base = n.link || '/';
   const path = threadId ? `${base}${base.includes('?') ? '&' : '?'}thread=${encodeURIComponent(threadId)}` : base;
@@ -61,9 +62,10 @@ export function mentionNotice(userId: string, n: AppNotification): Notice | null
 
 /** Send the push for a mention notification. Never throws; failures are logged by deliver(). */
 export function pushMention(userId: string, n: AppNotification): Promise<DeliveryReport | null> {
-  const notice = mentionNotice(userId, n);
-  if (!notice) return Promise.resolve(null);
-  const p = deliver(notice, activeChannels()).catch((e: unknown) => {
+  const p = (async () => {
+    const notice = await mentionNotice(userId, n);
+    return notice ? deliver(notice, activeChannels()) : null;
+  })().catch((e: unknown) => {
     console.warn(`Mention push failed: ${e instanceof Error ? e.message : String(e)}`);
     return null;
   });
