@@ -42,12 +42,12 @@ internal sealed partial class CoreNotesSource
         return r;
     }
 
-    public async Task<string?> UpdateSavedView(string id, string? name = null, string? queryJson = null, bool? shared = null)
+    public async Task<string?> UpdateSavedView(string id, string? name = null, string? queryJson = null, bool? shared = null, double? position = null)
     {
         string? clean = null;
         if (name is not null && (clean = SavedViewRules.CleanName(name)) is null) return "Give the view a name.";
         var ws = _wsId;
-        var r = await Tool(async () => Map(await _session.CallAsync(c => c.UpdateTaskView(id, clean, queryJson, shared, null))));
+        var r = await Tool(async () => Map(await _session.CallAsync(c => c.UpdateTaskView(id, clean, queryJson, shared, position))));
         if (!r.Ok) return r.Error;
         if (ws == _wsId && r.Value is { } v) { _views = SavedViews.Select(x => x.Id == id ? v : x).OrderBy(x => x.Position).ToList(); Raise(); }
         return null;

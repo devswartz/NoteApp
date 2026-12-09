@@ -419,7 +419,7 @@ public interface INotesSource
     void LoadSavedViews(bool force = false) { }
     Task<PageToolResult<SavedView>> CreateSavedView(string name, string queryJson, bool shared) => Task.FromResult(PageToolResult<SavedView>.Fail("Saved views aren't available here."));
     /// <summary>Change a view's name, query or sharing (null: keep). Null result: done; else a sentence.</summary>
-    Task<string?> UpdateSavedView(string id, string? name = null, string? queryJson = null, bool? shared = null) => Task.FromResult<string?>("Saved views aren't available here.");
+    Task<string?> UpdateSavedView(string id, string? name = null, string? queryJson = null, bool? shared = null, double? position = null) => Task.FromResult<string?>("Saved views aren't available here.");
     Task<string?> DeleteSavedView(string id) => Task.FromResult<string?>("Saved views aren't available here.");
     /// <summary>Pages with a [[link]] to this page, newest edit first.</summary>
     Task<PageToolResult<IReadOnlyList<BacklinkItem>>> LoadBacklinks(string pageId) => Task.FromResult(PageToolResult<IReadOnlyList<BacklinkItem>>.Fail("Backlinks aren't available here."));

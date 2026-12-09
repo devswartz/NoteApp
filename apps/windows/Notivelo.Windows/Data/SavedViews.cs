@@ -29,16 +29,32 @@ public static class SavedViewRules
     private static string SortKey(TaskSort s) => s switch { TaskSort.Priority => "priority", TaskSort.Created => "created", TaskSort.Title => "title", _ => "due" };
     private static string GroupKey(TaskGrouping g) => g switch
     {
-        TaskGrouping.Due => "due", TaskGrouping.Assignee => "assignee", TaskGrouping.Team => "team", TaskGrouping.Page => "note", TaskGrouping.Priority => "priority", _ => "none",
+        TaskGrouping.Due => "due", TaskGrouping.Assignee => "assignee", TaskGrouping.Team => "team", TaskGrouping.Page => "note", TaskGrouping.Priority => "priority", TaskGrouping.Place => "place", _ => "none",
+    };
+
+    /// <summary>The web's base ids (viewSetup.ts BaseId).</summary>
+    public static string BaseKey(TaskViewKind k) => k switch
+    {
+        TaskViewKind.Today => "today", TaskViewKind.Upcoming => "upcoming", TaskViewKind.MyTasks => "my", TaskViewKind.Team => "team", _ => "all",
+    };
+
+    public static TaskViewKind BaseOf(string? key) => key switch
+    {
+        "today" => TaskViewKind.Today, "upcoming" => TaskViewKind.Upcoming, "my" => TaskViewKind.MyTasks, "team" => TaskViewKind.Team, _ => TaskViewKind.All,
     };
 
     /// <summary>The web's JSON for the conditions of a task view (a fixed key order, so two equal states give the same text).</summary>
-    public static string ToQueryJson(TaskViewState s)
+    public static string ToQueryJson(TaskViewState s) => ToQueryJson(s, null, null);
+
+    /// <summary>The query a saved view stores (the web's queryOf): with <paramref name="baseView"/> also its base, layout and Completed toggle; with
+    /// <paramref name="workspaces"/> the workspace chips it remembers (filters.workspaces).</summary>
+    public static string ToQueryJson(TaskViewState s, TaskViewKind? baseView, IReadOnlyList<string>? workspaces)
     {
         using var ms = new MemoryStream();
         using (var w = new Utf8JsonWriter(ms))
         {
             w.WriteStartObject();
+            if (baseView is { } b) { w.WriteString("base", BaseKey(b)); w.WriteString("layout", "list"); }
             w.WriteStartObject("filters");
             void Values(string name, IEnumerable<string> values, bool not = false)
             {
@@ -53,6 +69,7 @@ public static class SavedViewRules
             Values("assignedBy", s.AssignedBy, s.AssignedByNot);
             Values("assignee", s.Assignee, s.AssigneeNot);
             Values("notebookId", s.Notebooks, s.NotebookNot);
+            if (s.Pages.Count > 0) Values("pageId", s.Pages);
             Values("priority", s.Priority.Select(p => p.ToString()), s.PriorityNot);
             w.WriteString("due", DueKey(s.Due));
             w.WriteString("q", s.Q.Trim());
@@ -66,8 +83,15 @@ public static class SavedViewRules
             foreach (var t in s.TagsNone.OrderBy(x => x, StringComparer.Ordinal)) w.WriteStringValue(t);
             w.WriteEndArray();
             Values("teamId", s.Teams, s.TeamNot);
+            if (workspaces is not null)
+            {
+                w.WriteStartArray("workspaces");
+                foreach (var ws in workspaces) w.WriteStringValue(ws);
+                w.WriteEndArray();
+            }
             w.WriteEndObject();
             w.WriteString("group", GroupKey(s.Group));
+            if (baseView is not null) w.WriteBoolean("showCompleted", s.ShowCompleted);
             w.WriteString("sort", SortKey(s.Sort));
             w.WriteEndObject();
         }
@@ -101,6 +125,7 @@ public static class SavedViewRules
                 s.Priority = Pick("priority").Select(p => int.TryParse(p, out var n) ? n : 0).Where(n => n is >= 1 and <= 4).ToHashSet();
                 s.Source = Pick("source").Where(x => x is "notes" or "standalone").ToHashSet();
                 s.Teams = Pick("teamId").ToHashSet();
+                s.Pages = Pick("pageId").ToHashSet();
                 if (f.TryGetProperty("tagsAny", out var ta) && ta.ValueKind == JsonValueKind.Array) s.Tags = ta.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToHashSet();
                 if (f.TryGetProperty("tagsNone", out var tn) && tn.ValueKind == JsonValueKind.Array) s.TagsNone = tn.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToHashSet();
                 if (f.TryGetProperty("includeSubteams", out var sub) && sub.ValueKind is JsonValueKind.True or JsonValueKind.False) s.IncludeSubteams = sub.GetBoolean();
@@ -115,11 +140,41 @@ public static class SavedViewRules
             if (root.TryGetProperty("group", out var g) && g.ValueKind == JsonValueKind.String)
                 s.Group = g.GetString() switch
                 {
-                    "due" => TaskGrouping.Due, "assignee" => TaskGrouping.Assignee, "team" => TaskGrouping.Team, "note" => TaskGrouping.Page, "priority" => TaskGrouping.Priority, _ => TaskGrouping.None,
+                    "due" => TaskGrouping.Due, "assignee" => TaskGrouping.Assignee, "team" => TaskGrouping.Team, "note" => TaskGrouping.Page, "priority" => TaskGrouping.Priority, "place" => TaskGrouping.Place, _ => TaskGrouping.None,
                 };
         }
         catch (JsonException) { return new TaskViewState { Group = TaskGrouping.None }; }
         return s;
+    }
+
+    /// <summary>What a saved query opens (the web's setupFromQuery): its base (views saved before bases existed are All tasks), its setup (Status "All" becomes the
+    /// Completed toggle; a missing group is the base's own) and the workspace chips it remembers (null: it follows the chips).</summary>
+    public static (TaskViewKind Base, TaskViewState Setup, IReadOnlyList<string>? Workspaces) Read(string? json)
+    {
+        var s = FromQueryJson(json);
+        var b = TaskViewKind.All;
+        var groupGiven = false;
+        IReadOnlyList<string>? ws = null;
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(json))
+            {
+                using var doc = JsonDocument.Parse(json);
+                var root = doc.RootElement;
+                if (root.ValueKind == JsonValueKind.Object)
+                {
+                    if (root.TryGetProperty("base", out var bv) && bv.ValueKind == JsonValueKind.String) b = BaseOf(bv.GetString());
+                    groupGiven = root.TryGetProperty("group", out var g) && g.ValueKind == JsonValueKind.String;
+                    if (root.TryGetProperty("showCompleted", out var sc) && sc.ValueKind == JsonValueKind.True) s.ShowCompleted = true;
+                    if (root.TryGetProperty("filters", out var f) && f.ValueKind == JsonValueKind.Object && f.TryGetProperty("workspaces", out var w) && w.ValueKind == JsonValueKind.Array)
+                        ws = w.EnumerateArray().Where(x => x.ValueKind == JsonValueKind.String).Select(x => x.GetString()!).ToList();
+                }
+            }
+        }
+        catch (JsonException) { }
+        if (s.Status == TaskStatusFilter.Any) { s.Status = TaskStatusFilter.Open; s.ShowCompleted = true; }
+        if (!groupGiven && b != TaskViewKind.All) s.Group = TaskPageRules.Defaults(b).Group;
+        return (b, s, ws);
     }
 
     /// <summary>Copy the conditions of <paramref name="from"/> onto <paramref name="to"/> (opening a saved view on All tasks).</summary>
@@ -128,6 +183,7 @@ public static class SavedViewRules
         to.AssignedBy = new(from.AssignedBy); to.AssignedByNot = from.AssignedByNot;
         to.AssigneeNot = from.AssigneeNot; to.PriorityNot = from.PriorityNot; to.TeamNot = from.TeamNot; to.SourceNot = from.SourceNot; to.Notebooks = new(from.Notebooks); to.NotebookNot = from.NotebookNot; to.Sections = new(from.Sections); to.SectionNot = from.SectionNot; to.Status = from.Status; to.Assignee = new(from.Assignee); to.Tags = new(from.Tags); to.TagsNone = new(from.TagsNone); to.Teams = new(from.Teams); to.Priority = new(from.Priority);
         to.Due = from.Due; to.Source = new(from.Source); to.IncludeSubteams = from.IncludeSubteams; to.Q = from.Q; to.Sort = from.Sort; to.Group = from.Group;
+        to.Pages = new(from.Pages); to.ShowCompleted = from.ShowCompleted;
         to.UpcomingEveryone = false; to.TeamFocus = null;
     }
 
@@ -143,9 +199,9 @@ public static class SavedViewRules
         return views.FirstOrDefault(v => ToQueryJson(FromQueryJson(v.QueryJson)) == now);
     }
 
-    /// <summary>The views in the order the menus list them: the person's own, then shared ones, each by position then name.</summary>
+    /// <summary>The views in the order the panel and menus list them (the web's): by position (Move up / Move down and drag change it), then name.</summary>
     public static IReadOnlyList<SavedView> Ordered(IEnumerable<SavedView> views, string? me) =>
-        views.OrderBy(v => v.OwnerId == me ? 0 : 1).ThenBy(v => v.Position).ThenBy(v => v.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
+        views.OrderBy(v => v.Position).ThenBy(v => v.Name, StringComparer.CurrentCultureIgnoreCase).ToList();
 
     /// <summary>A name that is not taken yet: "Name", then "Name 2", "Name 3"...</summary>
     public static string FreeName(IEnumerable<SavedView> views, string wanted)

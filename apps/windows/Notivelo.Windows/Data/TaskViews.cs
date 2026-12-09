@@ -9,12 +9,13 @@ namespace Notivelo.Windows.Data;
 public enum TaskStatusFilter { Open, Done, Any }
 public enum TaskDueFilter { Any, Overdue, Today, Week, None }
 public enum TaskSort { Due, Priority, Created, Title }
-public enum TaskGrouping { None, Due, Assignee, Team, Page, Priority }
+/// <summary><see cref="Place"/>: workspace, then notebook › page, Standalone last (My Tasks).</summary>
+public enum TaskGrouping { None, Due, Assignee, Team, Page, Priority, Place }
 
 /// <summary>A task with what the filters read (the list row alone carries labels). <see cref="Priority"/> is the core's 1 urgent .. 4 none.</summary>
 public sealed record TaskFact(
     TaskItem Item, int Priority, string? Due, string? DueTime, string? AssigneeId, string? TeamId, IReadOnlyList<string> TagIds, string? PageId,
-    string CreatedAt, string? CompletedAt, string Description, string? AssignedBy = null)
+    string CreatedAt, string? CompletedAt, string Description, string? AssignedBy = null, string? WorkspaceId = null)
 {
     public bool Done => Item.Done;
 }
@@ -103,6 +104,17 @@ public sealed class TaskViewState
     public bool TeamByTeam { get; set; }
     /// <summary>Team by person: the one person shown ("none": unassigned); null: everyone.</summary>
     public string? TeamFocus { get; set; }
+    /// <summary>The Completed toggle: a "Completed" section at the bottom of the view.</summary>
+    public bool ShowCompleted { get; set; }
+
+    /// <summary>A copy (the view as it opened, what Reset returns to).</summary>
+    public TaskViewState Clone()
+    {
+        var c = (TaskViewState)MemberwiseClone();
+        c.Assignee = new(Assignee); c.Tags = new(Tags); c.TagsNone = new(TagsNone); c.Teams = new(Teams); c.Priority = new(Priority);
+        c.Notebooks = new(Notebooks); c.Sections = new(Sections); c.AssignedBy = new(AssignedBy); c.Source = new(Source); c.Pages = new(Pages);
+        return c;
+    }
 
     public static readonly string[] Kinds = { "status", "assignee", "tags", "team", "priority", "due", "source", "notags", "notebook", "section", "assignedby", "page" };
 
@@ -160,7 +172,7 @@ public sealed class TaskViewState
     public static string SortLabel(TaskSort s) => s switch { TaskSort.Due => "Due date", TaskSort.Priority => "Priority", TaskSort.Created => "Newest", _ => "Name" };
     public static string GroupLabel(TaskGrouping g) => g switch
     {
-        TaskGrouping.None => "None", TaskGrouping.Due => "Due date", TaskGrouping.Assignee => "Assignee", TaskGrouping.Team => "Team", TaskGrouping.Page => "Page", _ => "Priority",
+        TaskGrouping.None => "None", TaskGrouping.Due => "Due date", TaskGrouping.Assignee => "Assignee", TaskGrouping.Team => "Team", TaskGrouping.Page => "Page", TaskGrouping.Place => "Workspace & page", _ => "Priority",
     };
     public static string PriorityLabel(int p) => p >= 4 ? "No priority" : p switch { 1 => "Urgent", 2 => "High", _ => "Medium" };
     public static string KindLabel(string k) => k switch
@@ -201,12 +213,12 @@ public static class TaskViewLogic
 
     private static string Day(DateOnly d) => d.ToString("yyyy-MM-dd", Inv);
 
-    /// <summary>The open tasks a view lists before the conditions: Today (mine, due today or earlier), My Tasks (mine), Upcoming (the next seven days; everyone's or mine),
-    /// All and Team (everyone's).</summary>
+    /// <summary>The open tasks a view lists before the conditions: Today (mine, due today or earlier), My Tasks (mine), Upcoming (tomorrow through 14 days ahead;
+    /// mine, or everyone's with <paramref name="everyone"/>), All and Team (everyone's).</summary>
     public static IReadOnlyList<TaskFact> Base(TaskViewKind view, IEnumerable<TaskFact> all, TaskContext ctx, bool everyone = false)
     {
         var open = all.Where(t => !t.Done).ToList();
-        var today = Day(ctx.Today); var week = Day(ctx.Today.AddDays(7));
+        var today = Day(ctx.Today); var week = Day(ctx.Today.AddDays(TaskPageRules.UpcomingDays));
         bool Mine(TaskFact t) => t.AssigneeId is not null && t.AssigneeId == ctx.Me;
         return view switch
         {
@@ -307,12 +319,12 @@ public static class TaskViewLogic
     public static IReadOnlyList<TaskGroup> Grouped(IEnumerable<TaskFact> list, TaskGrouping key, TaskSort sort, TaskContext ctx, bool perDay = false)
     {
         var items = Sorted(list, sort);
-        if (key == TaskGrouping.None) return items.Count == 0 ? Array.Empty<TaskGroup>() : new[] { new TaskGroup("", items.Count, false, items.Select(t => t.Item).ToList()) };
+        if (key is TaskGrouping.None or TaskGrouping.Place) return items.Count == 0 ? Array.Empty<TaskGroup>() : new[] { new TaskGroup("", items.Count, false, items.Select(t => t.Item).ToList()) };
         var order = new List<string>();
-        var blocks = new Dictionary<string, (string Title, bool Overdue, List<TaskItem> Tasks)>();
-        void Add(string k, string title, TaskFact t, bool overdue = false)
+        var blocks = new Dictionary<string, (string Title, bool Overdue, List<TaskItem> Tasks, string? Ref)>();
+        void Add(string k, string title, TaskFact t, bool overdue = false, string? reference = null)
         {
-            if (!blocks.ContainsKey(k)) { blocks[k] = (title, overdue, new List<TaskItem>()); order.Add(k); }
+            if (!blocks.ContainsKey(k)) { blocks[k] = (title, overdue, new List<TaskItem>(), reference); order.Add(k); }
             blocks[k].Tasks.Add(t.Item);
         }
         var today = Day(ctx.Today);
@@ -332,14 +344,14 @@ public static class TaskViewLogic
                     else Add("~none", "No date", t);
                     break;
                 case TaskGrouping.Assignee:
-                    if (ctx.Members.FirstOrDefault(m => m.Id == t.AssigneeId) is { } m) Add("a" + m.Name + m.Id, m.Name, t); else Add("~", "Unassigned", t);
+                    if (ctx.Members.FirstOrDefault(m => m.Id == t.AssigneeId) is { } m) Add("a" + m.Name + m.Id, m.Name, t, reference: m.Id); else Add("~", "Unassigned", t, reference: "");
                     break;
                 case TaskGrouping.Priority:
                     Add(t.Priority.ToString(Inv), t.Priority >= 4 ? "No priority" : "Priority " + t.Priority, t);
                     break;
                 case TaskGrouping.Team:
-                    if (t.TeamId is { } id && teams.ToList().FindIndex(x => x.Id == id) is var i and >= 0) Add("t" + i.ToString("D5", Inv), teams[i].Label, t);
-                    else Add("~", "No team", t);
+                    if (t.TeamId is { } id && teams.ToList().FindIndex(x => x.Id == id) is var i and >= 0) Add("t" + i.ToString("D5", Inv), teams[i].Label, t, reference: id);
+                    else Add("~", "No team", t, reference: "");
                     break;
                 case TaskGrouping.Page:
                     if (t.PageId is { } pid && ctx.PageTitle(pid) is { } title) Add("p" + title + pid, title.Length == 0 ? "Untitled" : title, t);
@@ -349,7 +361,7 @@ public static class TaskViewLogic
         }
         static int Rank(string k) => k.StartsWith('!') ? 0 : k.StartsWith('~') ? 2 : 1;
         return order.OrderBy(k => Rank(k)).ThenBy(k => k, StringComparer.Ordinal)
-            .Select(k => new TaskGroup(blocks[k].Title, blocks[k].Tasks.Count, blocks[k].Overdue, blocks[k].Tasks)).ToList();
+            .Select(k => new TaskGroup(blocks[k].Title, blocks[k].Tasks.Count, blocks[k].Overdue, blocks[k].Tasks, blocks[k].Ref ?? k)).ToList();
     }
 
     /// <summary>One person's open, overdue and done-this-week numbers on the Team cards.</summary>

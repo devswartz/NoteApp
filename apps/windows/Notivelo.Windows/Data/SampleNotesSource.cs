@@ -230,7 +230,8 @@ public sealed partial class SampleNotesSource : INotesSource
             .Where(p => query.Length == 0 || p.Item2.Contains(query, StringComparison.OrdinalIgnoreCase)).ToList();
     public NotePage? GetPage(string pageId) => Overlay(_pages.GetValueOrDefault(pageId) ?? _trashedPages.GetValueOrDefault(pageId));
 
-    public TaskCounts GetTaskCounts() => new(3, true, 15, 7);
+    /// <summary>The panel's counts from the same rules as the views (TaskPageRules), over the sample's tasks.</summary>
+    public TaskCounts GetTaskCounts() => TaskPageRules.Counts(TaskFacts(), new TaskContext("u1", DateOnly.FromDateTime(DateTime.Now), Array.Empty<MemberInfo>(), Array.Empty<TeamInfo>(), _ => null));
 
     public TodayStats GetTodayStats() => new(1, 3, 1, new[] { false, false, false, false, false, false, true }, 0.25);
 

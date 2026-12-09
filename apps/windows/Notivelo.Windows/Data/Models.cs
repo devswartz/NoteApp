@@ -49,13 +49,16 @@ public sealed record TaskItem(
     string? PageTitle, string? Team, string? Assignee, IReadOnlyList<string> Tags, int ChecklistDone, int ChecklistTotal, string? WorkspaceName = null,
     string? ParentId = null, string? ParentTitle = null, bool Dated = false, string? PageId = null, bool Editable = true, string? BoxId = null);
 
-public sealed record TaskGroup(string Title, int Count, bool IsOverdue, IReadOnlyList<TaskItem> Tasks);
+/// <summary>A group of task rows. <see cref="Key"/>: what the group stands for (a day yyyy-MM-dd, an assignee or team id, "" for none; the strip and the group's
+/// select box read it); <see cref="Note"/>: the numbers after the count (grouped by assignee or team); <see cref="Workspace"/>: My Tasks' workspace heading.</summary>
+public sealed record TaskGroup(string Title, int Count, bool IsOverdue, IReadOnlyList<TaskItem> Tasks, string? Key = null, string? Note = null, bool NoteDanger = false, string? Workspace = null);
 
 public enum TaskViewKind { Today, MyTasks, Upcoming, All, Team }
 
 public sealed record TaskCounts(int Today, bool TodayOverdue, int MyTasks, int Upcoming);
 
-public sealed record TodayStats(int DoneToday, int Left, int DayStreak, IReadOnlyList<bool> WeekDone, double Progress);
+/// <summary>Today's progress. <see cref="WeekCounts"/>: tasks finished per day, the last 7 days, oldest first (null from sources that only know done or not).</summary>
+public sealed record TodayStats(int DoneToday, int Left, int DayStreak, IReadOnlyList<bool> WeekDone, double Progress, IReadOnlyList<int>? WeekCounts = null);
 
 // ---- parity B: tree actions, Trash, search, task detail ----
 

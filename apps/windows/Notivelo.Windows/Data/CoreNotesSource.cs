@@ -896,15 +896,9 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         catch (Exception e) { return MediaResult<MediaBytes>.Fail(ErrorText.Media(e, Path.GetFileName(stored))); }
     }
 
-    public TaskCounts GetTaskCounts()
-    {
-        var today = Today();
-        var open = Mine().Where(t => !t.Done).ToList();
-        var todayList = open.Where(t => Due(t) is { } d && d <= today).ToList();
-        var week = today.AddDays(7);
-        return new TaskCounts(todayList.Count, todayList.Any(t => Due(t)! < today), open.Count,
-            open.Count(t => Due(t) is { } d && d > today && d <= week));
-    }
+    /// <summary>The Tasks panel's counts: what Today, My Tasks and Upcoming list as they open (the same rules as the views: TaskPageRules).</summary>
+    public TaskCounts GetTaskCounts() =>
+        TaskPageRules.Counts(TaskFacts(), new TaskContext(_user.Id, Today(), Array.Empty<MemberInfo>(), Array.Empty<TeamInfo>(), _ => null));
 
     public TodayStats GetTodayStats()
     {
@@ -917,7 +911,9 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         var streak = 0;
         for (var d = days.Contains(today) ? today : today.AddDays(-1); days.Contains(d); d = d.AddDays(-1)) streak++;
         var week = Enumerable.Range(0, 7).Select(i => days.Contains(today.AddDays(i - 6))).ToList();
-        return new TodayStats(done, left, streak, week, done + left == 0 ? 0 : (double)done / (done + left));
+        var perDay = mine.Where(t => t.Done).Select(Completed).Where(d => d is not null).GroupBy(d => d!.Value).ToDictionary(g => g.Key, g => g.Count());
+        var counts = Enumerable.Range(0, 7).Select(i => perDay.GetValueOrDefault(today.AddDays(i - 6))).ToList();
+        return new TodayStats(done, left, streak, week, done + left == 0 ? 0 : (double)done / (done + left), counts);
     }
 
     public string TasksSubtitle(TaskViewKind view) => view switch

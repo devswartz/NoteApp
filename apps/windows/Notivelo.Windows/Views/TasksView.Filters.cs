@@ -8,36 +8,74 @@ using Notivelo.Windows.Text;
 
 namespace Notivelo.Windows.Views;
 
-/// <summary>The task views' filters, sort and groups (Apple's TaskViewState / TaskViewUI): chosen from the Tasks ribbon's menus, kept per view on this device,
-/// applied here over the tasks the source has loaded (<see cref="TaskViewLogic"/>). The default state shows the view's own lists untouched.</summary>
+/// <summary>The view's setup and the filter bar (docs/design/tasks-page.md §3, the web's taskViewState.ts and FilterBar.tsx): each view opens clean (a built-in
+/// view with its defaults, a saved view as stored); filters, search, group, sort and Completed live while you stay in it; Reset puts back how it opened.
+/// The bar: workspace chips, search, the locked Me chip, one chip per filter, "+ Filter", and "9 of 21 · Reset" at the right once the view is narrowed.</summary>
 internal sealed partial class TasksView
 {
-    private readonly Dictionary<TaskViewKind, TaskViewState> _states = new();
+    private TaskViewState _opened = TaskPageRules.Defaults(TaskViewKind.Today);
+    private TaskViewState _now = TaskPageRules.Defaults(TaskViewKind.Today);
+    /// <summary>The saved view that is open (null: a built-in view), the chips it remembers, and the user's own chips from before it set them.</summary>
+    private string? _savedId;
+    private IReadOnlyList<string>? _savedWorkspaces;
+    private IReadOnlyList<string>? _prevWorkspaces;
     private StackPanel? _list;
-    private TextBlock? _count;
-    private TextBlock? _summary;
+    private Border? _countHost, _headHost;
     private string? _teamsAskedFor;
+    private TaskViewModel? _model;
 
-    /// <summary>A filter, sort or group was chosen: the ribbon draws its pressed states again.</summary>
+    /// <summary>A filter, sort, group, toggle or the open view changed: the ribbon and the panel draw again.</summary>
     public event Action? StateChanged;
+    /// <summary>The selection or the focused row changed: the ribbon's actions follow.</summary>
+    public event Action? TargetsChanged;
+    /// <summary>An empty state's "Plan ahead in Upcoming": the shell opens that view.</summary>
+    public event Action<TaskViewKind>? ViewRequested;
 
-    public TaskViewState State => StateOf(View);
+    public TaskViewState State => _now;
 
-    /// <summary>The conditions of a view (kept per view on this device).</summary>
-    public TaskViewState StateOf(TaskViewKind kind)
+    /// <summary>The setup on screen (the shell's TasksState: the panel's saved-view menus compare with it).</summary>
+    public TaskViewState StateOf(TaskViewKind kind) => kind == View ? _now : TaskPageRules.Defaults(kind);
+
+    /// <summary>The saved view that is open, if it still exists.</summary>
+    public SavedView? OpenSaved => _savedId is null ? null : _source.SavedViews.FirstOrDefault(v => v.Id == _savedId);
+
+    /// <summary>The open view differs from how it opened (the panel's dot).</summary>
+    public bool Dirty => !TaskPageRules.SameSetup(_now, _opened);
+
+    private void Changed() { StateChanged?.Invoke(); }
+
+    private void Apply() { Changed(); Rebuild(); }
+
+    /// <summary>Open a built-in view clean (its defaults); a saved view's workspace chips go back to the user's own.</summary>
+    public void OpenBuiltIn(TaskViewKind kind)
     {
-        if (!_states.TryGetValue(kind, out var s)) _states[kind] = s = TaskViewState.FromJson(AppSettings.TaskView(kind.ToString()));
-        return s;
+        RestoreChips();
+        View = kind; _savedId = null; _savedWorkspaces = null;
+        _opened = TaskPageRules.Defaults(kind); _now = _opened.Clone();
+        _sel.Clear(); _fresh = true;
+        EnsureTeams();
+        Changed();
     }
 
-    private void Save() { AppSettings.SetTaskView(View.ToString(), State.ToJson()); StateChanged?.Invoke(); }
+    private void RestoreChips()
+    {
+        if (_prevWorkspaces is { } prev) _source.SetTaskWorkspaceFilter(prev);
+        _prevWorkspaces = null;
+    }
 
-    private void Apply() { Save(); Rebuild(); }
+    /// <summary>Back to how the view opened: its filters, search, group, sort and Completed; a saved view's own chips too.</summary>
+    public void ResetView()
+    {
+        FilterPopover.Close();
+        if (_savedWorkspaces is { } ws) _source.SetTaskWorkspaceFilter(ws);
+        _now = _opened.Clone();
+        Apply();
+    }
 
     /// <summary>The team of each task (and the teams and tags) come from the core's full task list: asked once per workspace, when a view needs them.</summary>
     private void EnsureTeams()
     {
-        var s = State;
+        var s = _now;
         if (View != TaskViewKind.Team && s.Group != TaskGrouping.Team && s.Teams.Count == 0) return;
         if (_teamsAskedFor == _source.CurrentWorkspaceId) return;
         _teamsAskedFor = _source.CurrentWorkspaceId ?? "";
@@ -46,278 +84,316 @@ internal sealed partial class TasksView
 
     private TaskContext Context() => new(_source.UserId, DateOnly.FromDateTime(DateTime.Now), _source.Members(), _source.Teams(), id => _source.PageTitleOf(id), new TreeIndex(_source.Notebooks));
 
-    // ---- the controls row: search, Mine/Everyone on Upcoming, the count and the conditions in words ----
-
-    private UIElement ControlsRow()
+    /// <summary>The words of the active filters ("Tags: Urgent"), the view's locked Me left out.</summary>
+    private List<string> Words(TaskViewState s)
     {
-        var s = State;
-        var col = new StackPanel { Margin = new Thickness(0, 0, 0, 10), Spacing = 8 };
-        var row = new Grid { ColumnSpacing = 10 };
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        var q = new TextBox { Text = s.Q, PlaceholderText = "Filter tasks…", Height = 34, FontSize = 14, Padding = new Thickness(10, 6, 10, 6), CornerRadius = new CornerRadius(8), MaxWidth = 360, HorizontalAlignment = HorizontalAlignment.Left };
-        AutomationProperties.SetAutomationId(q, "tasks-search");
-        AutomationProperties.SetName(q, "Filter tasks");
-        q.TextChanged += (_, _) => { if (State.Q == q.Text) return; State.Q = q.Text; AppSettings.SetTaskView(View.ToString(), State.ToJson()); FillList(); StateChanged?.Invoke(); };
-        row.Children.Add(q);
-        if (View == TaskViewKind.Upcoming)
-        {
-            var seg = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Padding = new Thickness(2), Background = B("BgSubtle"), BorderBrush = B("Border"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8) };
-            foreach (var (label, every) in new[] { ("Mine", false), ("Everyone", true) })
-            {
-                var on = s.UpcomingEveryone == every;
-                var b = new Button { Style = Ui.Style("GhostButtonStyle"), Height = 28, Padding = new Thickness(10, 0, 10, 0), CornerRadius = new CornerRadius(6), Background = on ? B("Bg") : null, Content = Ui.Text(label, 13, on ? B("Text") : B("TextMuted"), 500) };
-                AutomationProperties.SetAutomationId(b, "tasks-upcoming-" + label.ToLowerInvariant());
-                AutomationProperties.SetName(b, label + (on ? " (selected)" : ""));
-                b.Click += (_, _) => { State.UpcomingEveryone = every; Apply(); };
-                seg.Children.Add(b);
-            }
-            Grid.SetColumn(seg, 1);
-            row.Children.Add(seg);
-        }
-        if (View != TaskViewKind.Team)
-        {
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            var sel = SelectButton();
-            Grid.SetColumn(sel, 2);
-            row.Children.Add(sel);
-        }
-        col.Children.Add(row);
+        var ctx = Context(); var tags = _source.Tags();
+        var e = TaskPageRules.Effective(View, s);
+        return e.ActiveKinds.Select(k => e.Summary(k, ctx, tags)).ToList();
+    }
 
-        var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-        if (ViewChip() is { } chip) line.Children.Add(chip);
-        _count = Ui.Text("", 13, B("TextMuted"));
-        AutomationProperties.SetAutomationId(_count, "tasks-count");
-        _summary = Ui.Text("", 13, B("TextMuted"));
-        _summary.TextTrimming = TextTrimming.CharacterEllipsis;
-        AutomationProperties.SetAutomationId(_summary, "tasks-filter-summary");
-        line.Children.Add(_count);
-        line.Children.Add(_summary);
-        if (s.AnyFilter)
+    // ---- the filter bar ----
+
+    private UIElement FilterBar()
+    {
+        var bar = new Grid { ColumnSpacing = 12, Margin = new Thickness(0, 0, 0, 14) };
+        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        bar.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        AutomationProperties.SetAutomationId(bar, "tasks-filter-bar");
+        var wrap = new WrapPanel { HorizontalSpacing = 6, VerticalSpacing = 6 };
+        if (WorkspaceChips.Row(_source.Workspaces, _source.TaskWorkspaceFilter, ids => _source.SetTaskWorkspaceFilter(ids), B, "tasks-ws") is { } chips)
         {
-            var clear = new Button { Style = Ui.Style("GhostButtonStyle"), Height = 24, Padding = new Thickness(8, 0, 8, 0), CornerRadius = new CornerRadius(6), Content = Ui.Text("Clear", 13, B("Text2"), 500) };
-            AutomationProperties.SetAutomationId(clear, "tasks-clear-filters");
-            AutomationProperties.SetName(clear, "Clear filters");
-            clear.Click += (_, _) => { State.ClearAll(); Apply(); };
-            line.Children.Add(clear);
+            wrap.Children.Add(chips);
+            wrap.Children.Add(new Border { Width = 1, Height = 18, Background = B("Border"), VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 2, 0) });
         }
-        col.Children.Add(line);
-        return col;
+        wrap.Children.Add(SearchBox());
+        if (TaskPageRules.LockedMe(View)) wrap.Children.Add(LockedMeChip());
+        var e = TaskPageRules.Effective(View, _now);
+        var ctx = Context(); var tags = _source.Tags();
+        foreach (var k in e.ActiveKinds) wrap.Children.Add(FilterChip(k, e.Summary(k, ctx, tags)));
+        var add = new Button
+        {
+            Style = Ui.Style("GhostButtonStyle"), Height = 26, Padding = new Thickness(8, 0, 10, 0), CornerRadius = new CornerRadius(6),
+            BorderBrush = B("Border"), BorderThickness = new Thickness(1), Content = IconWord("plus", "Filter", B("Text2")),
+        };
+        AutomationProperties.SetAutomationId(add, "tasks-add-filter");
+        AutomationProperties.SetName(add, "Add filter");
+        ToolTipService.SetToolTip(add, "Add a filter");
+        add.Click += (_, _) => FilterMenu(add);
+        wrap.Children.Add(add);
+        bar.Children.Add(wrap);
+        _countHost = new Border { VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 4, 0, 0) };
+        Grid.SetColumn(_countHost, 1);
+        bar.Children.Add(_countHost);
+        return bar;
+    }
+
+    private StackPanel IconWord(string icon, string word, Brush fg)
+    {
+        var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
+        sp.Children.Add(new Icon(icon, 13, fg) { VerticalAlignment = VerticalAlignment.Center });
+        sp.Children.Add(Ui.Text(word, 12.5, fg, 500));
+        return sp;
+    }
+
+    private UIElement SearchBox()
+    {
+        var q = new TextBox
+        {
+            Text = _now.Q, PlaceholderText = "Search tasks", Height = 28, MinHeight = 28, Width = 220, FontSize = 13, Padding = new Thickness(10, 4, 10, 4),
+            CornerRadius = new CornerRadius(6), VerticalAlignment = VerticalAlignment.Center,
+        };
+        AutomationProperties.SetAutomationId(q, "tasks-search");
+        AutomationProperties.SetName(q, "Search tasks");
+        q.TextChanged += (_, _) => { if (_now.Q == q.Text) return; _now.Q = q.Text; FillList(); Changed(); };
+        q.KeyDown += (_, e) => { if (e.Key == global::Windows.System.VirtualKey.Escape && q.Text.Length > 0) { e.Handled = true; q.Text = ""; } };
+        return q;
+    }
+
+    /// <summary>The locked "Assignee: me" of Today, Upcoming and My Tasks: part of the view, so no ✕.</summary>
+    private UIElement LockedMeChip()
+    {
+        var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5, Padding = new Thickness(8, 0, 8, 0), Height = 26 };
+        sp.Children.Add(Ui.Text("Assignee", 12.5, B("TextMuted"), 500).With(t => t.VerticalAlignment = VerticalAlignment.Center));
+        sp.Children.Add(Ui.Text("me", 12.5, B("Text"), 600).With(t => t.VerticalAlignment = VerticalAlignment.Center));
+        sp.Children.Add(new Icon("lock", 12, B("TextMuted")) { VerticalAlignment = VerticalAlignment.Center });
+        var b = new Border { Background = B("BgHover"), CornerRadius = new CornerRadius(6), Child = sp };
+        var tagged = new StackPanel { Children = { b } };
+        AutomationProperties.SetAutomationId(tagged, "tasks-chip-me-locked");
+        AutomationProperties.SetName(tagged, "Assignee me (always on in this view)");
+        ToolTipService.SetToolTip(tagged, "This view always shows your tasks");
+        return tagged;
+    }
+
+    /// <summary>One active filter: its words (click to edit it) and ✕ (take it off).</summary>
+    private UIElement FilterChip(string kind, string words)
+    {
+        var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 0 };
+        var edit = new Button
+        {
+            Style = Ui.Style("GhostButtonStyle"), Height = 26, Padding = new Thickness(8, 0, 4, 0), CornerRadius = new CornerRadius(6, 0, 0, 6),
+            Background = B("AccentSoft"), Content = Ui.Text(words, 12.5, B("Accent"), 500).With(t => { t.MaxWidth = 260; t.TextTrimming = TextTrimming.CharacterEllipsis; }),
+        };
+        AutomationProperties.SetAutomationId(edit, "tasks-chip-" + kind);
+        AutomationProperties.SetName(edit, words);
+        ToolTipService.SetToolTip(edit, words);
+        edit.Click += (_, _) => EditKind(kind, edit);
+        var x = new Button
+        {
+            Style = Ui.Style("GhostButtonStyle"), Width = 24, Height = 26, Padding = new Thickness(0), CornerRadius = new CornerRadius(0, 6, 6, 0),
+            Background = B("AccentSoft"), Content = new Icon("x", 12, B("Accent")),
+        };
+        AutomationProperties.SetAutomationId(x, "tasks-chip-x-" + kind);
+        AutomationProperties.SetName(x, "Remove filter: " + words);
+        x.Click += (_, _) => { FilterPopover.Close(); _now.Clear(kind); Apply(); };
+        row.Children.Add(edit); row.Children.Add(x);
+        return row;
+    }
+
+    /// <summary>"9 of 21 · Reset" (or just Reset when only the layout changed); nothing while the view is as it opened.</summary>
+    private void FillCount()
+    {
+        if (_countHost is null || _model is not { } m) return;
+        if (!m.Dirty) { _countHost.Child = null; return; }
+        var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
+        if (TaskPageRules.CountText(m) is { } text)
+        {
+            var t = Ui.Text(text, 13, B("TextMuted"), 500).With(x => x.VerticalAlignment = VerticalAlignment.Center);
+            AutomationProperties.SetAutomationId(t, "tasks-count");
+            AutomationProperties.SetName(t, text);
+            AutomationProperties.SetItemStatus(t, "count=" + m.List.Count);
+            sp.Children.Add(t);
+            sp.Children.Add(Ui.Text("·", 13, B("TextMuted")).With(x => x.VerticalAlignment = VerticalAlignment.Center));
+        }
+        var reset = new Button { Style = Ui.Style("GhostButtonStyle"), Height = 24, Padding = new Thickness(6, 0, 6, 0), CornerRadius = new CornerRadius(6), Content = Ui.Text("Reset", 13, B("Accent"), 600) };
+        AutomationProperties.SetAutomationId(reset, "tasks-reset");
+        AutomationProperties.SetName(reset, "Reset");
+        ToolTipService.SetToolTip(reset, "Back to how this view opens");
+        reset.Click += (_, _) => ResetView();
+        sp.Children.Add(reset);
+        _countHost.Child = sp;
+    }
+
+    // ---- the filter menu: one entry per condition kind, each opening its editor ----
+
+    private static readonly (string Kind, string Label, string Icon)[] FilterKinds =
+    {
+        ("assignee", "Assignee", "user"), ("tags", "Tags", "tag"), ("notags", "Without tags", "tag"), ("team", "Team", "users-round"), ("priority", "Priority", "flag"),
+        ("due", "Due", "calendar-days"), ("status", "Status", "eye"), ("source", "Source", "file-text"), ("assignedby", "Assigned by", "user-round"),
+        ("notebook", "Notebook", "book-open"), ("section", "Section", "folder"),
+    };
+
+    /// <summary>The Filter menu (ribbon and "+ Filter"): each condition kind; a ticked one is on.</summary>
+    public void FilterMenu(FrameworkElement anchor)
+    {
+        if (Host is null) return;
+        FilterPopover.Close();
+        var e = TaskPageRules.Effective(View, _now);
+        var items = new List<MenuEntry>();
+        foreach (var (kind, label, icon) in FilterKinds)
+        {
+            if (kind == "assignee" && TaskPageRules.LockedMe(View)) continue;
+            if (kind is "tags" or "notags" && _source.Tags().Count == 0) continue;
+            var k = kind;
+            items.Add(new MenuEntry(label, icon, () => EditKind(k, anchor), Check: e.IsOn(kind), Id: "menu-filter-" + kind));
+        }
+        PopupMenu.Show(Host.Overlay, items, anchor, id: "menu-filter", width: 240);
+    }
+
+    /// <summary>Edit one condition: the multi-pick ones open the popover that stays open while you tick; Due and Status are plain menus; Page only comes off.</summary>
+    private void EditKind(string kind, FrameworkElement anchor)
+    {
+        if (Host is null) return;
+        FilterPopover.Close();
+        var s = _now;
+        MenuEntry Pick(string text, bool on, Action act, string id) => new(text, null, () => { act(); Apply(); }, Check: on, Id: id);
+        switch (kind)
+        {
+            case "due":
+            {
+                var items = Enum.GetValues<TaskDueFilter>().Select(d => Pick(TaskViewState.DueLabel(d), s.Due == d, () => s.Due = d, "menu-due-" + d.ToString().ToLowerInvariant())).ToList();
+                PopupMenu.Show(Host.Overlay, items, anchor, id: "menu-due", width: 220);
+                return;
+            }
+            case "status":
+            {
+                var items = new List<MenuEntry>
+                {
+                    Pick("Open", s.Status != TaskStatusFilter.Done, () => s.Status = TaskStatusFilter.Open, "menu-status-open"),
+                    Pick("Completed (only finished tasks)", s.Status == TaskStatusFilter.Done, () => s.Status = TaskStatusFilter.Done, "menu-status-done"),
+                };
+                PopupMenu.Show(Host.Overlay, items, anchor, id: "menu-status", width: 260);
+                return;
+            }
+            case "page":
+                return;
+        }
+        var tip = kind switch
+        {
+            "assignee" => "Assignee", "tags" => "Tags", "notags" => "Without tags", "team" => "Team", "priority" => "Priority", "source" => "Source",
+            "assignedby" => "Assigned by", "notebook" => "Notebook", _ => "Section",
+        };
+        if (!ShowPopover(tip, anchor)) Host.Toast("There are no tags yet.", false);
     }
 
     // ---- the list ----
 
-    /// <summary>Fill the list under the controls (also while typing in the search box: only this part is drawn again).</summary>
+    /// <summary>Fill the list under the filter bar (also while typing in the search box: only this part, the count and the header are drawn again).</summary>
     private void FillList()
     {
         if (_list is null) return;
         _renameBox = null;
         FillListCore();
         if (_renameBox is null) { _renameId = null; _renameText = ""; }   // the row being renamed is not shown any more
+        FillCount();
+        FillHead();
     }
 
     private void FillListCore()
     {
         _list!.Children.Clear();
-        var s = State;
+        _groupEls.Clear();
+        var s = _now; var ctx = Context();
+        var facts = _source.TaskFacts();
+        _facts = facts.GroupBy(f => f.Item.Id).ToDictionary(g => g.Key, g => g.First());
+        var m = _model = TaskPageRules.Model(View, facts, ctx, s, _opened);
         IReadOnlyList<TaskGroup> groups;
-        UIElement? team = null;
-        if (View == TaskViewKind.Team) { groups = Array.Empty<TaskGroup>(); team = TeamBody(); }
-        else if (s.IsDefault) groups = _source.GetTaskGroups(View);
-        else groups = Computed();
-        var total = groups.Sum(g => g.Count);
+        var onlyDone = s.Status == TaskStatusFilter.Done;
+        IReadOnlyList<TaskFact> done = s.ShowCompleted || onlyDone ? TaskPageRules.Completed(View, facts, s, ctx) : Array.Empty<TaskFact>();
+        if (onlyDone) groups = TaskPageRules.CompletedGroups(done, ctx.Today);
+        else groups = TaskPageRules.Groups(View, m.List, s, ctx, _source.Workspaces, PlaceOf, facts);
         _listed = groups.SelectMany(g => g.Tasks).Select(t => t.Id).ToHashSet();
         _order = groups.SelectMany(g => g.Tasks).Where(t => !NoteTaskPicks.HiddenUnderParent(t.ParentId, t.Dated, _listed)).Select(t => t.Id).Distinct().ToList();
+        _groupIds = groups.Select(g => (IReadOnlyList<string>)g.Tasks.Select(t => t.Id).ToList()).ToList();
         _byId = new Dictionary<string, TaskItem>();
         foreach (var t in groups.SelectMany(g => g.Tasks)) _byId.TryAdd(t.Id, t);
+        if (!onlyDone) foreach (var t in done) _byId.TryAdd(t.Item.Id, t.Item);
         _rows.Clear();
-        _sel.Prune(_order);
-        if (team is not null && _sel.Active) _sel.Clear();
+        _sel.Prune(_order.Concat(s.ShowCompleted && _doneOpen ? done.Select(d => d.Item.Id) : Array.Empty<string>()));
         UpdateBulkBar();
-        if (_count is not null)
+        TargetsChanged?.Invoke();
+
+        if (_source.LoadError is { } err && m.List.Count == 0)
         {
-            var text = View == TaskViewKind.Team ? "" : $"{total} task{(total == 1 ? "" : "s")}";
-            _count.Text = text;
-            AutomationProperties.SetName(_count, text);
-            AutomationProperties.SetItemStatus(_count, "count=" + total);
-        }
-        if (_summary is not null)
-        {
-            var ctx = Context(); var tags = _source.Tags();
-            var text = string.Join(" · ", s.ActiveKinds.Where(k => k != "status" || View == TaskViewKind.All).Select(k => s.Summary(k, ctx, tags)));
-            _summary.Text = text;
-            AutomationProperties.SetName(_summary, text);
-        }
-        if (team is not null) { _list.Children.Add(team); return; }
-        foreach (var g in groups) _list.Children.Add(GroupBlock(g));
-        if (_source.LoadError is { } err && groups.Count == 0)
             _list.Children.Add(Ui.Text(err, 13.5, B("Danger")).With(t => { t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.None; t.Margin = new Thickness(0, 24, 0, 24); }));
-        else if (groups.Count == 0 && _source.Loading)
+            return;
+        }
+        if (groups.Count == 0 && _source.Loading)
+        {
             _list.Children.Add(Ui.Text("Loading…", 13.5, B("TextMuted")).With(t => t.Margin = new Thickness(0, 24, 0, 24)));
-        else if (groups.Count == 0)
-            _list.Children.Add(s.AnyFilter ? Ui.Text("No tasks match these filters.", 14, B("TextMuted")).With(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.Margin = new Thickness(0, 40, 0, 40); }) : EmptyState());
-    }
-
-    private IReadOnlyList<TaskGroup> Computed()
-    {
-        var s = State; var ctx = Context();
-        var facts = _source.TaskFacts();
-        var open = TaskViewLogic.Base(View, facts, ctx, s.UpcomingEveryone);
-        var shown = View == TaskViewKind.All && s.Status == TaskStatusFilter.Done ? Array.Empty<TaskFact>() : TaskViewLogic.Filter(open, s, ctx);
-        var groups = TaskViewLogic.Grouped(shown, s.Group, s.Sort, ctx, perDay: View == TaskViewKind.Upcoming).ToList();
-        if (View == TaskViewKind.All && s.Status != TaskStatusFilter.Open)
-        {
-            var done = TaskViewLogic.Filter(facts.Where(t => t.Done), s, ctx).OrderByDescending(t => t.CompletedAt, StringComparer.Ordinal).Select(t => t.Item).ToList();
-            if (done.Count > 0) groups.Add(new TaskGroup(s.Status == TaskStatusFilter.Any ? "Completed" : "", done.Count, false, done));
+            return;
         }
-        return groups;
-    }
-
-    // ---- Team: who is working on what (a card per person), or the open tasks by team ----
-
-    private UIElement TeamBody()
-    {
-        var s = State; var ctx = Context();
-        var all = _source.TaskFacts();
-        var hasTeams = ctx.Teams.Count > 0;
-        var byTeam = s.TeamByTeam && hasTeams;
-        var root = new StackPanel { Spacing = 14 };
-        if (hasTeams)
+        if (onlyDone)
         {
-            var seg = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Padding = new Thickness(2), Background = B("BgSubtle"), BorderBrush = B("Border"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8), HorizontalAlignment = HorizontalAlignment.Left };
-            foreach (var (label, t) in new[] { ("By person", false), ("By team", true) })
+            if (groups.Count == 0) _list.Children.Add(Empty(new EmptyLook(null, m.Narrowed ? "No tasks match" : "Nothing completed yet", null, m.Narrowed ? EmptyAction.Reset : EmptyAction.None)));
+            foreach (var g in groups) _list.Children.Add(GroupBlock(g));
+            return;
+        }
+        if (View == TaskViewKind.Upcoming && s.Group == TaskGrouping.Due && m.List.Count > 0) _list.Children.Add(WeekStrip(m.List, ctx.Today));
+        if (m.List.Count == 0)
+        {
+            var chipsHideAll = _source.TaskWorkspaceFilter.Count > 0 && _source.Workspaces.Count > 1 && facts.All(f => f.Done);
+            var names = _source.Workspaces.Where(w => _source.TaskWorkspaceFilter.Contains(w.Id)).Select(w => w.Name).ToList();
+            _list.Children.Add(Empty(TaskPageRules.Empty(m, Words(s), s.Q, names, chipsHideAll, CanEdit)));
+        }
+        else
+        {
+            var wsShown = groups.Select(g => g.Workspace).Distinct().Count() > 1;
+            string? lastWs = null;
+            foreach (var g in groups)
             {
-                var on = byTeam == t;
-                var b = new Button { Style = Ui.Style("GhostButtonStyle"), Height = 28, Padding = new Thickness(10, 0, 10, 0), CornerRadius = new CornerRadius(6), Background = on ? B("Bg") : null, Content = Ui.Text(label, 13, on ? B("Text") : B("TextMuted"), 500) };
-                AutomationProperties.SetAutomationId(b, "team-" + (t ? "by-team" : "by-person"));
-                AutomationProperties.SetName(b, label + (on ? " (selected)" : ""));
-                b.Click += (_, _) => { State.TeamByTeam = t; Apply(); };
-                seg.Children.Add(b);
+                if (wsShown && g.Workspace is { } w && w != lastWs)
+                {
+                    _list.Children.Add(Ui.Text(w.ToUpperInvariant(), 11.5, B("TextMuted"), 600, tracking: 0.04).With(t => t.Margin = new Thickness(0, 6, 0, 8)));
+                    lastWs = w;
+                }
+                _list.Children.Add(GroupBlock(g));
             }
-            root.Children.Add(seg);
         }
-        var open = all.Where(t => !t.Done).ToList();
-        if (byTeam)
-        {
-            var groups = TaskViewLogic.Grouped(TaskViewLogic.Filter(open, s, ctx), TaskGrouping.Team, TaskSort.Due, ctx);
-            if (groups.Count == 0) root.Children.Add(Ui.Text("No open tasks.", 14, B("TextMuted")).With(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.Margin = new Thickness(0, 30, 0, 30); }));
-            foreach (var g in groups) root.Children.Add(GroupBlock(g));
-            return root;
-        }
-        var people = ctx.Members.Where(m => m.Role != "viewer" || all.Any(t => t.AssigneeId == m.Id)).Select(m => (Id: m.Id, Name: m.Name.Length > 0 ? m.Name : m.Email, Color: (string?)m.Color)).ToList();
-        people.Add(("none", "Unassigned", null));
-        List<TaskFact> Theirs((string Id, string Name, string? Color) p) => all.Where(t => p.Id == "none" ? t.AssigneeId is null : t.AssigneeId == p.Id).ToList();
-        const int cols = 3;
-        var grid = new Grid { ColumnSpacing = 10, RowSpacing = 10 };
-        for (var c = 0; c < cols; c++) grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        for (var i = 0; i < people.Count; i++)
-        {
-            var p = people[i];
-            var (nOpen, nOver, nDone) = TaskViewLogic.PersonStats(Theirs(p), ctx);
-            var active = s.TeamFocus == p.Id;
-            var card = new StackPanel { Spacing = 8 };
-            var head = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
-            head.Children.Add(p.Color is null ? Ui.Avatar("?", 28, "#94a3b8") : Ui.Avatar(AccountRules.Initials(p.Name, ""), 28, p.Color));
-            head.Children.Add(Ui.Text(p.Name, 14, B("Text"), 650));
-            card.Children.Add(head);
-            var nums = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
-            nums.Children.Add(Ui.Text(nOpen + " open", 12.5, B("Text2")));
-            if (nOver > 0) nums.Children.Add(Ui.Text(nOver + " overdue", 12.5, B("Danger")));
-            nums.Children.Add(Ui.Text(nDone + " done this week", 12.5, B("Text2")));
-            card.Children.Add(nums);
-            var total = nOpen + nDone;
-            var bar = new Grid { Height = 4 };
-            bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(0.0001, total == 0 ? 0 : (double)nDone / total), GridUnitType.Star) });
-            bar.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(Math.Max(0.0001, total == 0 ? 1 : (double)nOpen / total), GridUnitType.Star) });
-            bar.Children.Add(new Border { Background = B("Success"), CornerRadius = new CornerRadius(2) });
-            var rest = new Border { Background = B("BgHover"), CornerRadius = new CornerRadius(2) };
-            Grid.SetColumn(rest, 1); bar.Children.Add(rest);
-            card.Children.Add(bar);
-            var btn = new Button
-            {
-                Style = Ui.Style("GhostButtonStyle"), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Padding = new Thickness(12),
-                CornerRadius = new CornerRadius(12), Background = B("BgElevated"), BorderBrush = active ? B("Accent") : B("Border"), BorderThickness = new Thickness(1), Content = card,
-            };
-            AutomationProperties.SetAutomationId(btn, "team-card-" + p.Id);
-            AutomationProperties.SetName(btn, $"{p.Name}, {nOpen} open" + (active ? " (selected)" : ""));
-            var id = p.Id;
-            btn.Click += (_, _) => { State.TeamFocus = State.TeamFocus == id ? null : id; Apply(); };
-            Grid.SetColumn(btn, i % cols); Grid.SetRow(btn, i / cols);
-            if (i % cols == 0) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-            grid.Children.Add(btn);
-        }
-        root.Children.Add(grid);
-        foreach (var p in people.Where(p => s.TeamFocus is null || s.TeamFocus == p.Id))
-        {
-            var rows = TaskViewLogic.Sorted(TaskViewLogic.Filter(Theirs(p).Where(t => !t.Done), s, ctx), TaskSort.Due);
-            if (s.TeamFocus is null && rows.Count == 0) continue;
-            var g = new TaskGroup(p.Name, rows.Count, false, rows.Select(t => t.Item).ToList());
-            var block = GroupBlock(g);
-            if (rows.Count == 0 && block is StackPanel sp) sp.Children.Add(Ui.Text("No open tasks.", 13, B("TextMuted")).With(t => t.Margin = new Thickness(6, 10, 0, 10)));
-            root.Children.Add(block);
-        }
-        return root;
+        if (s.ShowCompleted) _list.Children.Add(CompletedSection(done));
     }
 
-    // ---- the ribbon's menus ----
+    /// <summary>My Tasks' places: the notebook and title of a page this device knows.</summary>
+    private PlaceInfo PlaceOf(string pageId)
+    {
+        var tree = new TreeIndex(_source.Notebooks);
+        var title = _source.PageTitleOf(pageId);
+        var nb = tree.NotebookOfPage(pageId) is { } n ? tree.NotebookName(n) : null;
+        return new PlaceInfo(nb, title);
+    }
 
-    public void ClearFilters() { FilterPopover.Close(); State.ClearAll(); Apply(); }
+    private bool CanEdit => _source.Workspaces.Count == 0 || _source.Workspaces.Any(w => w.Role != "viewer");
+
+    // ---- the menus of the ribbon ----
+
+    public void ClearFilters() => ResetView();
 
     /// <summary>Open the menu of a Tasks ribbon button under it.</summary>
     public void ShowMenu(string tip, FrameworkElement anchor)
     {
         if (Host is null) return;
         FilterPopover.Close();
-        if (ShowPopover(tip, anchor)) return;
-        var s = State;
-        var items = new List<MenuEntry>();
-        MenuEntry Pick(string text, bool on, Action act, string id, string? icon = null) => new(text, icon, () => { act(); Apply(); }, Check: on, Id: id);
+        var s = _now;
+        MenuEntry Pick(string text, bool on, Action act, string id) => new(text, null, () => { act(); Apply(); }, Check: on, Id: id);
         switch (tip)
         {
             case "Group":
-                foreach (var g in Enum.GetValues<TaskGrouping>()) items.Add(Pick(TaskViewState.GroupLabel(g), s.Group == g, () => { s.Group = g; EnsureTeams(); }, "menu-group-" + g.ToString().ToLowerInvariant()));
-                break;
-            case "Sort":
-                foreach (var o in Enum.GetValues<TaskSort>()) items.Add(Pick(TaskViewState.SortLabel(o), s.Sort == o, () => s.Sort = o, "menu-sort-" + o.ToString().ToLowerInvariant()));
-                break;
-            case "Status":
-                foreach (var o in Enum.GetValues<TaskStatusFilter>()) items.Add(Pick(TaskViewState.StatusLabel(o), s.Status == o, () => s.Status = o, "menu-status-" + o.ToString().ToLowerInvariant()));
-                break;
-            case "Tags":
-                var tags = _source.Tags();
-                if (tags.Count == 0) items.Add(new MenuEntry("No tags yet", Id: "menu-tags-none"));
-                foreach (var t in tags) items.Add(Pick(t.Name, s.Tags.Contains(t.Id), () => TaskViewState.Toggle(s.Tags, t.Id), "menu-tag-" + t.Id, "tag"));
-                break;
-            case "Team":
-                EnsureTeams();
-                items.Add(Pick("No team", s.Teams.Contains("none"), () => TaskViewState.Toggle(s.Teams, "none"), "menu-team-none"));
-                foreach (var t in _source.Teams()) items.Add(Pick(t.Label, s.Teams.Contains(t.Id), () => TaskViewState.Toggle(s.Teams, t.Id), "menu-team-" + t.Id));
-                items.Add(MenuEntry.Sep());
-                items.Add(Pick("Include subteams", s.IncludeSubteams, () => s.IncludeSubteams = !s.IncludeSubteams, "menu-team-subteams"));
-                break;
-            case "Priority":
-                for (var p = 1; p <= 4; p++)
-                {
-                    var n = p;
-                    items.Add(Pick(TaskViewState.PriorityLabel(n), s.Priority.Contains(n), () => TaskViewState.Toggle(s.Priority, n), "menu-priority-" + n, "flag"));
-                }
-                break;
-            case "More filters":
-                items.Add(MenuEntry.Label("Due"));
-                foreach (var d in Enum.GetValues<TaskDueFilter>()) items.Add(Pick(TaskViewState.DueLabel(d), s.Due == d, () => s.Due = d, "menu-due-" + d.ToString().ToLowerInvariant()));
-                items.Add(MenuEntry.Sep());
-                items.Add(new MenuEntry("Source", "chevron-right", () => ShowPopover("Source", anchor), Id: "menu-more-source"));
-                items.Add(new MenuEntry("Assigned by", "chevron-right", () => ShowPopover("Assigned by", anchor), Id: "menu-more-assignedby"));
-                items.Add(new MenuEntry("Notebook", "chevron-right", () => ShowPopover("Notebook", anchor), Id: "menu-more-notebook"));
-                items.Add(new MenuEntry("Section", "chevron-right", () => ShowPopover("Section", anchor), Id: "menu-more-section"));
-                items.Add(new MenuEntry("Without tags", "chevron-right", () => { if (!ShowPopover("Without tags", anchor)) Host?.Toast("There are no tags yet.", false); }, Id: "menu-more-notags"));
-                break;
-            case "Clear filters":
-                FilterPopover.Close(); s.ClearAll(); Apply();
+            {
+                var order = new[] { TaskGrouping.None, TaskGrouping.Due, TaskGrouping.Assignee, TaskGrouping.Team, TaskGrouping.Page, TaskGrouping.Place, TaskGrouping.Priority };
+                var items = order.Select(g => Pick(TaskViewState.GroupLabel(g), s.Group == g, () => { s.Group = g; EnsureTeams(); }, "menu-group-" + g.ToString().ToLowerInvariant())).ToList();
+                PopupMenu.Show(Host.Overlay, items, anchor, id: "menu-group", width: 220);
                 return;
-            default: return;
+            }
+            case "Sort":
+            {
+                var items = Enum.GetValues<TaskSort>().Select(o => Pick(TaskViewState.SortLabel(o), s.Sort == o, () => s.Sort = o, "menu-sort-" + o.ToString().ToLowerInvariant())).ToList();
+                PopupMenu.Show(Host.Overlay, items, anchor, id: "menu-sort", width: 220);
+                return;
+            }
+            case "Filter": FilterMenu(anchor); return;
+            case "Saved views": ShowSavedViews(anchor); return;
+            case "Save view": SaveMenu(anchor); return;
+            default: TaskMenu(tip, anchor); return;
         }
-        PopupMenu.Show(Host.Overlay, items, anchor, id: "menu-" + PopupMenu.Slug(tip), width: 240);
     }
-
 }

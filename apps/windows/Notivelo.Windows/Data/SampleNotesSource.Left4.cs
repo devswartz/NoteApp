@@ -33,14 +33,14 @@ public sealed partial class SampleNotesSource
         return Tsk.FromResult(new PageToolResult<SavedView>(v));
     }
 
-    public Task<string?> UpdateSavedView(string id, string? name = null, string? queryJson = null, bool? shared = null)
+    public Task<string?> UpdateSavedView(string id, string? name = null, string? queryJson = null, bool? shared = null, double? position = null)
     {
         var i = _savedViews.FindIndex(v => v.Id == id);
         if (i < 0) return Tsk.FromResult<string?>("That view is gone.");
         var cur = _savedViews[i];
         string? clean = null;
         if (name is not null && (clean = SavedViewRules.CleanName(name)) is null) return Tsk.FromResult<string?>("Give the view a name.");
-        _savedViews[i] = cur with { Name = clean ?? cur.Name, QueryJson = queryJson ?? cur.QueryJson, Shared = shared ?? cur.Shared };
+        _savedViews[i] = cur with { Name = clean ?? cur.Name, QueryJson = queryJson ?? cur.QueryJson, Shared = shared ?? cur.Shared, Position = position ?? cur.Position };
         Log("view update " + _savedViews[i].Name);
         Raise();
         return Tsk.FromResult<string?>(null);
