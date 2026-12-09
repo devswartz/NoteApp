@@ -7,7 +7,7 @@ final class TapLineEndTests: XCTestCase {
     func testTapRightOfLineEndStaysOnThatLine() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launchArguments = ["-previewSignedIn", "YES", "-lookState", "templates", "-theme", "light"]
+        app.launchArguments = ["-previewSignedIn", "YES", "-lookState", "templates", "-theme", "light", "-traceTaps", "YES"]
         app.launch()
 
         let box = app.descendants(matching: .any).matching(identifier: "box:default").firstMatch
@@ -25,18 +25,25 @@ final class TapLineEndTests: XCTestCase {
         // Three equal lines fill the box between equal paddings: their middles are at about 1/6, 1/2 and 5/6 of its height.
         tapRight(of: box, at: 0.5)
         app.typeText("Z")
-        XCTAssertTrue(value(box).contains("SixZ"), "a tap right of the middle line did not end on it (value: \(value(box)))")
+        report("middle", box)
+        XCTAssertTrue(value(box).contains("SixZ"), "a tap right of the middle line did not end on it (\(trace(box)) value: \(flat(box)))")
 
         tapRight(of: box, at: 1.0 / 6)
         app.typeText("Y")
-        XCTAssertTrue(value(box).contains("HiY"), "a tap right of the first line did not end on it (value: \(value(box)))")
+        report("first", box)
+        XCTAssertTrue(value(box).contains("HiY"), "a tap right of the first line did not end on it (\(trace(box)) value: \(flat(box)))")
 
         tapRight(of: box, at: 5.0 / 6)
         app.typeText("Q")
-        XCTAssertTrue(value(box).contains("TenQ"), "a tap right of the last line did not end on it (value: \(value(box)))")
+        report("last", box)
+        XCTAssertTrue(value(box).contains("TenQ"), "a tap right of the last line did not end on it (\(trace(box)) value: \(flat(box)))")
     }
 
     private func value(_ box: XCUIElement) -> String { box.value as? String ?? "" }
+    private func flat(_ box: XCUIElement) -> String { value(box).replacingOccurrences(of: "\n", with: "⏎") }
+    /// What the tap asked the text view and what it answered (`-traceTaps`: the box's label), on one line.
+    private func trace(_ box: XCUIElement) -> String { box.label.replacingOccurrences(of: "\n", with: " ") }
+    private func report(_ line: String, _ box: XCUIElement) { print("TRACE \(line): \(trace(box)) => \(flat(box))") }
 
     /// A tap near the box's right edge (inside its padding-free text area), `fy` of the way down.
     private func tapRight(of box: XCUIElement, at fy: CGFloat) {

@@ -78,10 +78,13 @@ run() {
   elif ! wait "$pid"; then
     echo "::error::a UI test failed on the $label (or the tests could not run)"
     grep -E "error:|XCTAssert|failed|Test Case" "$log" | sort -u | head -n 30
+    grep -E "TRACE (middle|first|last)" "$log" | cut -c1-3000 | head -n 20
     tail -n 80 "$log"
     fail=1
   else
     grep -E "Test Case.*(passed|failed)" "$log" | head
+    # Traces the tests print (TapLineEndTests: what UIKit asked the text view for a tap, and what it answered).
+    grep -E "TRACE (middle|first|last)" "$log" | cut -c1-3000 | head -n 20
     echo "UI tests ok on the $label"
   fi
   xcrun simctl shutdown "$udid" || true
