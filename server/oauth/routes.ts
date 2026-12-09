@@ -172,7 +172,7 @@ export function oauthRoutes() {
       }
       let client;
       try {
-        client = await withSystemScope('oauth authorize', (db) => resolveClient(db, clientId));
+        client = await resolveClient(clientId);
       } catch (e) {
         if (e instanceof OAuthError) return consentError(res, 'invalid_client');
         throw e;

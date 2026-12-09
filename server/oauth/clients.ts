@@ -140,19 +140,24 @@ export function isMetadataUrl(id: string): boolean {
   }
 }
 
-/** Resolve a client for an authorization request, fetching (or refreshing) its metadata document if it is a URL. */
-export async function resolveClient(exec: Db, id: unknown): Promise<OAuthClient | null> {
+/**
+ * Resolve a client for an authorization request, fetching (or refreshing) its metadata document if it is a URL.
+ * Opens its own system scopes so the network fetch never runs inside one.
+ */
+export async function resolveClient(id: unknown): Promise<OAuthClient | null> {
   if (typeof id !== 'string' || !id) return null;
   if (!isMetadataUrl(id)) {
-    const c = await getStoredClient(exec, id);
+    const c = await withSystemScope('oauth authorize', (db) => getStoredClient(db, id));
     return c?.kind === 'dcr' ? c : null;
   }
-  const cached = await repo.cimdClientById(exec, id);
+  const cached = await withSystemScope('oauth authorize', (db) => repo.cimdClientById(db, id));
   if (cached && cached.expires_at && cached.expires_at > now()) return toClient(cached);
   const { body, maxAge } = await fetcher(id);
   const doc = parseMetadataDocument(id, body);
   const expires = new Date(Date.now() + Math.min(86_400, Math.max(300, maxAge ?? 3600)) * 1000).toISOString();
-  await repo.putCimdClient(exec, { id, name: doc.name, clientUri: doc.clientUri, redirectUris: JSON.stringify(doc.redirectUris), createdAt: now(), expiresAt: expires });
+  await withSystemScope('oauth authorize', (db) =>
+    repo.putCimdClient(db, { id, name: doc.name, clientUri: doc.clientUri, redirectUris: JSON.stringify(doc.redirectUris), createdAt: now(), expiresAt: expires }),
+  );
   return { id, kind: 'cimd', ...doc };
 }
 
