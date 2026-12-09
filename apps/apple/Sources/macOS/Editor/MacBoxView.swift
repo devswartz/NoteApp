@@ -484,8 +484,18 @@ final class MacBoxView: NSTextView, EditorTarget {
         return rects.reduce(first) { $0.union($1) }
     }
 
-    /// The caret's rect now (the canvas keeps it in view).
-    var caretNow: CGRect { caretRect(at: sel.hi) }
+    /// What the canvas keeps in view now: the focused task title's field while a title is typed in (the box's own selection
+    /// stays where it was left, often the box's end), else the caret (`CaretFollow`).
+    var caretNow: CGRect {
+        let title = titleField.flatMap { $0.currentEditor() != nil ? $0.frame : nil }
+        return CaretFollow.target(caret: caretRect(at: sel.hi), focusedTitle: title)
+    }
+
+    /// NSTextView scrolls its selection into view itself (after the text is set again, its selection is briefly at the end):
+    /// the canvas follows the caret instead (`keepCaretVisible`), so a long box is never scrolled to its bottom.
+    override func scrollRangeToVisible(_ range: NSRange) {
+        if editor == nil { super.scrollRangeToVisible(range) }
+    }
 
     // MARK: Hit tests
 
