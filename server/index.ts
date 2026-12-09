@@ -20,6 +20,7 @@ import { refreshJwks } from './identity/core.ts';
 import { pruneIdentity } from './identity/sessions.ts';
 import { startMembershipSweep } from './identity/memberships.ts';
 import { pruneWebhookDeliveries, startWebhookWorker } from './webhooks.ts';
+import type { AddressInfo } from 'node:net';
 
 // Universal Core sign-in (docs/design/core-auth-migration.md): AUTH_MODE oidc/both must be fully configured.
 const identityProblem = checkIdentityConfig();
@@ -76,7 +77,8 @@ const { server } = createServer();
 const stopReminders = startReminderScheduler();
 const stopWebhooks = startWebhookWorker(); // outbound task webhooks: deliveries and retries (server/webhooks.ts)
 const stopMembershipSweep = startMembershipSweep(); // hourly re-sync of core memberships (heals lost webhooks)
-server.listen(PORT, () => console.log(`${APP_NAME} ${VERSION} listening on http://localhost:${PORT} (data: ${DATA_DIR}; database: ${dbDescription()})`));
+// The bound port, not PORT: with PORT=0 (tests) the OS picks a free one and this line names it.
+server.listen(PORT, () => console.log(`${APP_NAME} ${VERSION} listening on http://localhost:${(server.address() as AddressInfo).port} (data: ${DATA_DIR}; database: ${dbDescription()})`));
 
 // Graceful shutdown (contract: exit within 10 s of SIGTERM): stop accepting
 // connections, save open documents, close sockets and the database.
