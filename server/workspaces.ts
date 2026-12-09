@@ -1,17 +1,16 @@
 // Workspace helpers used by more than one route module.
-import { db, newId, now } from './db.ts';
+import { newId, now } from './db.ts';
 import { seedWorkspace } from './seed.ts';
 import { IS_PROD } from './config.ts';
 import crypto from 'node:crypto';
 import { escapeHtml, sendMail } from './mail.ts';
 import { publish } from './events.ts';
-import { unassignOutsiders } from './tasks.ts';
 import { unassignOutsiders as unassignOutsidersIn } from './data/tasks/repo.ts';
 import { APP_NAME } from '../shared/config.ts';
 import type { InviteInfo, Role } from '../shared/types.ts';
 import { withOrgScope, withSystemScope, type Db } from './data/db.ts';
 import * as repo from './data/workspaces/repo.ts';
-import { column, inTx, run } from './platform/db/index.ts';
+import { column, inTx, run, value } from './platform/db/index.ts';
 
 /**
  * Create a workspace owned by `userId` and fill it with onboarding content. Pass the caller's transaction (sign-up,
@@ -201,12 +200,12 @@ export async function dropForeignPageShares(exec: Db, notebookId: string): Promi
  * notebook's creator didn't grant end, as if that notebook had just been made private. Returns
  * how many shares were removed; the caller calls accessChanged().
  */
-export function dropForeignSharesOnPage(pageId: string, notebookId: string): number {
-  const creator = (db.prepare('SELECT created_by FROM notebooks WHERE id = ?').get(notebookId) as { created_by: string }).created_by;
-  const users = (db.prepare('SELECT user_id FROM page_shares WHERE page_id = ? AND created_by IS NOT ?').all(pageId, creator) as { user_id: string }[]).map((r) => r.user_id);
-  const n = db.prepare('DELETE FROM page_shares WHERE page_id = ? AND created_by IS NOT ?').run(pageId, creator).changes;
-  db.prepare('DELETE FROM page_invites WHERE page_id = ? AND invited_by IS NOT ?').run(pageId, creator);
-  if (n) unassignOutsiders('t.page_id = ?', pageId);
+export async function dropForeignSharesOnPage(exec: Db, pageId: string, notebookId: string): Promise<number> {
+  const creator = (await value<string>(exec, 'SELECT created_by FROM notebooks WHERE id = ?', [notebookId]))!;
+  const users = await column<string>(exec, 'SELECT user_id FROM page_shares WHERE page_id = ? AND created_by IS NOT ?', [pageId, creator]);
+  const n = await run(exec, 'DELETE FROM page_shares WHERE page_id = ? AND created_by IS NOT ?', [pageId, creator]);
+  await run(exec, 'DELETE FROM page_invites WHERE page_id = ? AND invited_by IS NOT ?', [pageId, creator]);
+  if (n) await unassignOutsidersIn(exec, 't.page_id = ?', pageId);
   if (users.length) publish({ type: 'shared-pages' }, { userIds: users });
   return n;
 }
