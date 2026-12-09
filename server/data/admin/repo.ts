@@ -3,7 +3,7 @@ import { value } from '../../platform/db/index.ts';
 import type { Db } from '../db.ts';
 
 /** The first account ever created (the admin when ADMIN_EMAILS is unset). */
-export const firstUserId = (exec: Db) => value<string>(exec, 'SELECT id FROM users ORDER BY created_at, rowid LIMIT 1');
+export const firstUserId = (exec: Db) => value<string>(exec, 'SELECT id FROM users ORDER BY created_at, id LIMIT 1');
 
 const count = async (exec: Db, text: string, params: unknown[] = []) => (await value<number>(exec, text, params))!;
 

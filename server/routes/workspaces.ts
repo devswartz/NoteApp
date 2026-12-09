@@ -576,7 +576,7 @@ workspaceRoutes.get(
          FROM page_shares ps JOIN pages p ON p.id = ps.page_id JOIN sections s ON s.id = p.section_id
          JOIN notebooks n ON n.id = s.notebook_id JOIN workspaces w ON w.id = n.workspace_id
          LEFT JOIN users u ON u.id = ps.created_by
-         WHERE ps.user_id = ? AND p.deleted_at IS NULL AND (p.locked_by IS NULL OR p.locked_by = ps.user_id) ORDER BY ps.created_at DESC`,
+         WHERE ps.user_id = ? AND p.deleted_at IS NULL AND (p.locked_by IS NULL OR p.locked_by = ps.user_id) ORDER BY ps.created_at DESC, p.id`,
         [req.user.id],
       ),
     );
@@ -596,7 +596,7 @@ workspaceRoutes.get(
       mustAccess(await pageAccess(db, id, req.user.id));
       const rows = await all<TaskRow>(
         db,
-        `SELECT * FROM tasks t WHERE t.page_id = @id AND t.occurrence_of IS NULL AND ${TASK_VISIBLE} ORDER BY t.created_at LIMIT 1000`,
+        `SELECT * FROM tasks t WHERE t.page_id = @id AND t.occurrence_of IS NULL AND ${TASK_VISIBLE} ORDER BY t.created_at, t.id LIMIT 1000`,
         { id, userId: req.user.id },
       );
       const out = [];
@@ -632,7 +632,7 @@ workspaceRoutes.get(
            AND (t.status = 'open' OR t.completed_at > @since)
            AND NOT EXISTS (SELECT 1 FROM workspace_members m WHERE m.workspace_id = t.workspace_id AND m.user_id = @userId)
            AND ${TASK_VISIBLE}
-         ORDER BY t.created_at LIMIT 1000`,
+         ORDER BY t.created_at, t.id LIMIT 1000`,
         { userId: req.user.id, since: new Date(Date.now() - 30 * 864e5).toISOString() },
       ),
     );
@@ -684,7 +684,7 @@ workspaceRoutes.get(
          LEFT JOIN tasks t ON t.workspace_id = m.workspace_id AND t.assignee_id = m.user_id AND t.status = 'open'
            AND ${TASK_VISIBLE}
          WHERE m.workspace_id = @wsId
-         GROUP BY u.id, m.role ORDER BY u.name COLLATE NOCASE`,
+         GROUP BY u.id, m.role ORDER BY u.name COLLATE NOCASE, u.id`,
         { wsId, today, userId: req.user.id },
       );
     });

@@ -60,7 +60,7 @@ export const openTaskVisible = async (exec: Db, taskId: string, userId: string):
   !!(await first(exec, `SELECT 1 FROM tasks t WHERE t.id = @taskId AND t.status = 'open' AND ${TASK_VISIBLE}`, { taskId, userId }));
 
 export const ownTaskReminders = (exec: Db, taskId: string, userId: string) =>
-  all<ReminderRow>(exec, "SELECT * FROM task_reminders WHERE task_id = ? AND user_id = ? AND kind != 'legacy' ORDER BY created_at", [taskId, userId]);
+  all<ReminderRow>(exec, "SELECT * FROM task_reminders WHERE task_id = ? AND user_id = ? AND kind != 'legacy' ORDER BY created_at, id", [taskId, userId]);
 
 export const reminderIndexRows = (exec: Db, workspaceId: string, userId: string) =>
   all<{ task_id: string; next: string }>(
@@ -370,12 +370,12 @@ export const digestTasks = (exec: Db, userId: string, today: string) =>
          WHERE t.status = 'open' AND t.due_date IS NOT NULL AND t.due_date <= @today
            AND (t.assignee_id = @userId OR (t.assignee_id IS NULL AND t.created_by = @userId))
            AND ${TASK_VISIBLE}
-         ORDER BY t.due_date, COALESCE(t.due_time, '99:99'), t.priority`,
+         ORDER BY t.due_date, COALESCE(t.due_time, '99:99'), t.priority, t.id`,
     { userId, today },
   );
 
 export const memberWorkspaceIds = (exec: Db, userId: string) =>
-  column<string>(exec, 'SELECT workspace_id FROM workspace_members WHERE user_id = ? ORDER BY joined_at', [userId]);
+  column<string>(exec, 'SELECT workspace_id FROM workspace_members WHERE user_id = ? ORDER BY joined_at, workspace_id', [userId]);
 
 // ── Email ──
 

@@ -16,7 +16,7 @@ export const notifyComment = (exec: Db, e: CommentNotice) => runAsync(exec, core
 
 /** Newest first, before `before` (a created_at), at most `limit`. */
 export const listNotifications = (exec: Db, userId: string, before: string, limit: number) =>
-  all<NotificationRow>(exec, 'SELECT * FROM notifications WHERE user_id = ? AND created_at < ? ORDER BY created_at DESC, rowid DESC LIMIT ?', [
+  all<NotificationRow>(exec, 'SELECT * FROM notifications WHERE user_id = ? AND created_at < ? ORDER BY created_at DESC, id DESC LIMIT ?', [
     userId,
     before,
     limit,
@@ -35,7 +35,7 @@ export const markAllRead = (exec: Db, userId: string, ts: string) =>
 export const unreadForCount = (exec: Db, userId: string, cap: number) =>
   all<Pick<NotificationRow, 'id' | 'kind' | 'workspace_id' | 'data'>>(
     exec,
-    'SELECT id, kind, workspace_id, data FROM notifications WHERE user_id = ? AND read_at IS NULL ORDER BY created_at DESC LIMIT ?',
+    'SELECT id, kind, workspace_id, data FROM notifications WHERE user_id = ? AND read_at IS NULL ORDER BY created_at DESC, id DESC LIMIT ?',
     [userId, cap],
   );
 

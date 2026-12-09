@@ -34,15 +34,15 @@ export function toThread(r: ThreadRow, comments: Comment[]): CommentThread {
 export async function getThread(exec: Db, id: string): Promise<CommentThread | null> {
   const r = await first<ThreadRow>(exec, 'SELECT * FROM comment_threads WHERE id = ?', [id]);
   if (!r) return null;
-  return toThread(r, await all<Comment>(exec, `SELECT ${COMMENT_COLS} FROM comments WHERE thread_id = ? ORDER BY created_at, rowid`, [id]));
+  return toThread(r, await all<Comment>(exec, `SELECT ${COMMENT_COLS} FROM comments WHERE thread_id = ? ORDER BY created_at, id`, [id]));
 }
 
 /** A page's threads (oldest first) and all their comments (oldest first, ties: insertion order). */
 export async function pageThreads(exec: Db, pageId: string): Promise<{ threads: ThreadRow[]; comments: Comment[] }> {
-  const threads = await all<ThreadRow>(exec, 'SELECT * FROM comment_threads WHERE page_id = ? ORDER BY created_at', [pageId]);
+  const threads = await all<ThreadRow>(exec, 'SELECT * FROM comment_threads WHERE page_id = ? ORDER BY created_at, id', [pageId]);
   const comments = await all<Comment>(
     exec,
-    `SELECT ${COMMENT_COLS} FROM comments WHERE thread_id IN (SELECT id FROM comment_threads WHERE page_id = ?) ORDER BY created_at, rowid`,
+    `SELECT ${COMMENT_COLS} FROM comments WHERE thread_id IN (SELECT id FROM comment_threads WHERE page_id = ?) ORDER BY created_at, id`,
     [pageId],
   );
   return { threads, comments };

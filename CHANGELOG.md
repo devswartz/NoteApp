@@ -2,6 +2,14 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.59
+
+### Fixed
+- **Same order on SQLite and Postgres.** Lists with tied rows (tasks created or completed in the same millisecond, tags on a task, search hits, trashed pages, Flow layout and search, trash, teams, comments, notifications and others) now break ties on a unique key, so both databases, and every reload, show the same order. Tags on a task are listed by name. The cutover check found 46 such differences on prod data with v1.5.58; its CI rehearsal now seeds tied rows so it would catch them. Server-only, no database migration.
+
+### Changed
+- **Postgres cutover runbook** matches the prod host: `docker-compose.yml`, image `${NOTEAPP_TAG:-prod}`, port 3100, the `./data` bind mount, `-T </dev/null` for piped `docker compose` commands, the pg-prod prerequisites already done, and the temporary `CREATE` grant for the check's scratch schema.
+
 ## v1.5.58
 
 ### Added

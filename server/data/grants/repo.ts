@@ -46,7 +46,7 @@ export async function legacyShareIds(exec: Db, notebookId: string): Promise<stri
     : column<string>(
         exec,
         `SELECT ns.user_id AS id FROM notebook_shares ns WHERE ns.notebook_id = ? AND EXISTS (SELECT 1 FROM notebook_grants g
-           WHERE g.notebook_id = ns.notebook_id AND g.principal_kind = 'user' AND g.principal_id = ns.user_id) ORDER BY ns.created_at`,
+           WHERE g.notebook_id = ns.notebook_id AND g.principal_kind = 'user' AND g.principal_id = ns.user_id) ORDER BY ns.created_at, ns.notebook_id, ns.user_id`,
         [notebookId],
       );
 }
