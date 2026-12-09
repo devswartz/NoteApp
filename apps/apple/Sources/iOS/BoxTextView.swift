@@ -1,5 +1,6 @@
 import NotiveloCore
 import UIKit
+import UIKit.UIGestureRecognizerSubclass
 
 /// A position in a box's view text: a UTF-16 offset (EDITOR.md 10.1).
 final class BoxTextPosition: UITextPosition {
@@ -105,7 +106,12 @@ final class BoxTextView: UIView, UITextInput {
     private var handledPresses = Set<UIPress>()
 
     weak var inputDelegate: UITextInputDelegate?
-    lazy var tokenizer: UITextInputTokenizer = UITextInputStringTokenizer(textInput: self)
+    lazy var tokenizer: UITextInputTokenizer = {
+        guard BoxTextView.traceOn else { return UITextInputStringTokenizer(textInput: self) }
+        let t = TracingTokenizer(textInput: self)
+        t.log = { [weak self] in self?.trace($0) }
+        return t
+    }()
     var markedTextStyle: [NSAttributedString.Key: Any]?
 
     init(boxId: String) {
@@ -140,6 +146,8 @@ final class BoxTextView: UIView, UITextInput {
         mediaDouble.cancelsTouchesInView = false
         mediaDouble.delegate = self
         addGestureRecognizer(mediaDouble)
+        touchProbe.onTouch = { [weak self] t, phase, many in self?.noteTouch(t, phase, many) }
+        addGestureRecognizer(touchProbe)
         NotificationCenter.default.addObserver(self, selector: #selector(mediaLoaded(_:)), name: MediaCache.loaded, object: nil)
     }
 
@@ -166,6 +174,56 @@ final class BoxTextView: UIView, UITextInput {
     override var accessibilityValue: String? {
         get { shownText }
         set {}
+    }
+
+    override var accessibilityLabel: String? {
+        get { Self.traceOn ? "Text box TRACE " + tapTrace.joined(separator: " | ") : "Text box" }
+        set {}
+    }
+
+    // MARK: Taps on the text (UITextInteraction)
+
+    /// `-traceTaps YES` (TapLineEndTests): the tap path's calls and answers, read back as the box's accessibility label.
+    static let traceOn = UserDefaults.standard.bool(forKey: "traceTaps")
+    private var tapTrace: [String] = []
+
+    fileprivate func trace(_ s: @autoclosure () -> String) {
+        guard Self.traceOn else { return }
+        tapTrace.append(s())
+        if tapTrace.count > 80 { tapTrace.removeFirst(tapTrace.count - 80) }
+    }
+
+    /// The finger on the text: where it went down (view coordinates), when, when it lifted, and whether it moved (or
+    /// another finger joined). From `touchProbe`, which sees every touch whichever recognizer takes it.
+    private var touch: (point: CGPoint, began: TimeInterval, ended: TimeInterval?, moved: Bool)?
+    private let touchProbe = TouchProbe(target: nil, action: nil)
+
+    private func noteTouch(_ t: UITouch, _ phase: UITouch.Phase, _ many: Bool) {
+        let p = t.location(in: self)
+        switch phase {
+        case .began:
+            if Self.traceOn { tapTrace.removeAll() }
+            touch = (p, t.timestamp, nil, many)
+            trace("down \(Int(p.x)),\(Int(p.y)) sel \(sel.lo)-\(sel.hi)")
+        case .moved:
+            if let d = touch, many || hypot(p.x - d.point.x, p.y - d.point.y) > 10 { touch?.moved = true }
+        default:
+            touch?.ended = t.timestamp
+            trace("up \(Int(p.x)),\(Int(p.y))")
+        }
+    }
+
+    /// Where a caret UIKit sets (`selectedTextRange`) right after a tap goes: `o` kept on the row under the finger, and right
+    /// of that row's end, the row's end. UITextInteraction places a tap's caret itself (its own hit test and word snapping,
+    /// not only `closestPosition(to:)`), and right of a line's end it gave the offset after the break: the caret went to the
+    /// start of the NEXT line. Anything but a fresh, still tap (a drag, the loupe, a second finger) is left as UIKit set it.
+    private func tapCaret(_ o: Int) -> Int {
+        guard let t = touch, !t.moved else { return o }
+        let now = ProcessInfo.processInfo.systemUptime
+        guard now - t.began < 2, now - (t.ended ?? now) < 0.6 else { return o }
+        let local = CGPoint(x: t.point.x - inset.left, y: t.point.y - inset.top)
+        guard local.y >= 0, let row = LineHit.row(at: local, layout: layoutManager, storage: contentStorage, text: text) else { return o }
+        return local.x >= row.endX ? row.end : LineHit.clamp(o, to: row)
     }
 
     func tableState() -> TableState? { editor?.session.tableState() }
@@ -1185,6 +1243,7 @@ final class BoxTextView: UIView, UITextInput {
             return
         }
         if s == "\t", marked == nil, PagePicks.handle("Tab", in: self) { return }
+        trace("insert \(s.debugDescription) at \(sel.lo)-\(sel.hi)")
         engine(fromProtocol: true) { session in
             if s == "\n" {
                 // The Return key is a key in disguise: lists, tasks and tables apply.
@@ -1232,8 +1291,28 @@ final class BoxTextView: UIView, UITextInput {
     var selectedTextRange: UITextRange? {
         get { BoxTextRange(sel.lo, sel.hi) }
         set {
-            guard let r = newValue as? BoxTextRange, r.lo != sel.lo || r.hi != sel.hi else { return }
-            selectByPlatform(r, notify: false)
+            guard var r = newValue as? BoxTextRange else { return }
+            var moved = false
+            if r.isEmpty {
+                let o = tapCaret(r.lo)
+                trace("set \(r.lo) -> \(o)")
+                moved = o != r.lo
+                r = BoxTextRange(o, o)
+            } else {
+                trace("set \(r.lo)-\(r.hi)")
+            }
+            if r.lo != sel.lo || r.hi != sel.hi {
+                selectByPlatform(r, notify: false)
+                trace("sel \(sel.lo)-\(sel.hi)")
+            }
+            // UIKit set another caret than the one kept: once its tap is done, it reads the selection again (and draws it).
+            if moved {
+                DispatchQueue.main.async { [weak self] in
+                    guard let self, self.isFirstResponder else { return }
+                    self.inputDelegate?.selectionWillChange(self)
+                    self.inputDelegate?.selectionDidChange(self)
+                }
+            }
         }
     }
 
@@ -1487,31 +1566,40 @@ final class BoxTextView: UIView, UITextInput {
         let len = text.length
         if p.y < 0 { return BoxTextPosition(0) }
         if p.y > layoutManager.usageBoundsForTextContainer.maxY { return BoxTextPosition(len) }
-        // Right of a line's last glyph: the end of that line (TextKit only hit-tests the glyphs).
-        if let end = LineHit.endOffset(at: p, layout: layoutManager, storage: contentStorage, text: text) { return BoxTextPosition(end) }
+        // TextKit's hit test, kept on the tapped row (right of its end: that end), never the next line's start.
         let selections = layoutManager.textSelectionNavigation.textSelections(
             interactingAt: p, inContainerAt: layoutManager.documentRange.location,
             anchors: [], modifiers: [], selecting: false, bounds: .zero)
-        guard let loc = selections.first?.textRanges.first?.location else { return BoxTextPosition(len) }
-        let o = contentStorage.offset(from: contentStorage.documentRange.location, to: loc)
-        return BoxTextPosition(min(max(o, 0), len))
+        let hit = selections.first?.textRanges.first.map { contentStorage.offset(from: contentStorage.documentRange.location, to: $0.location) }
+        let o = LineHit.offset(at: p, hit: hit, layout: layoutManager, storage: contentStorage, text: text)
+        if Self.traceOn {
+            let row = LineHit.row(at: p, layout: layoutManager, storage: contentStorage, text: text)
+            let h: String = hit.map { String($0) } ?? "nil"
+            let rs: String = row.map { r in "\(r.lo)-\(r.end)@\(Int(r.endX))" } ?? "nil"
+            trace("closest \(Int(point.x)),\(Int(point.y)) hit \(h) row \(rs) = \(o)")
+        }
+        return BoxTextPosition(o)
     }
 
     func closestPosition(to point: CGPoint, within range: UITextRange) -> UITextPosition? {
         guard let r = range as? BoxTextRange, let p = closestPosition(to: point) as? BoxTextPosition else { return nil }
+        trace("within \(r.lo)-\(r.hi)")
         return BoxTextPosition(min(max(p.offset, r.lo), r.hi))
     }
 
     func characterRange(at point: CGPoint) -> UITextRange? {
         guard let p = closestPosition(to: point) as? BoxTextPosition else { return nil }
-        // Right of a line: the line's last character (its trailing edge is the line end), not the break after it
-        // (whose trailing edge is the next line's start).
+        // At a row's end (a tap right of it or over its last glyph): the row's last character (its trailing edge is the
+        // row end), not the break or wrap after it (whose trailing edge is the next line's start).
         let local = CGPoint(x: point.x - inset.left, y: point.y - inset.top)
-        if p.offset > 0, LineHit.endOffset(at: local, layout: layoutManager, storage: contentStorage, text: text) != nil {
+        if p.offset > 0, let row = LineHit.row(at: local, layout: layoutManager, storage: contentStorage, text: text),
+           p.offset == row.end, row.end > row.lo {
             let r = text.rangeOfComposedCharacterSequence(at: p.offset - 1)
+            trace("charRange \(r.location)")
             return BoxTextRange(r.location, NSMaxRange(r))
         }
         let o = min(p.offset, max(text.length - 1, 0))
+        trace("charRange \(o)")
         return BoxTextRange(o, min(o + 1, text.length))
     }
 
@@ -1759,4 +1847,69 @@ extension BoxTextView: UIGestureRecognizerDelegate, UITextFieldDelegate {
     }
 
     func textFieldDidEndEditing(_ f: UITextField) { titleDidEnd() }
+}
+
+/// Sees every touch on the box (never recognizes, never delays or cancels anything): the finger's path for `tapCaret`.
+final class TouchProbe: UIGestureRecognizer {
+    var onTouch: ((UITouch, UITouch.Phase, Bool) -> Void)?
+
+    override init(target: Any? = nil, action: Selector? = nil) {
+        super.init(target: target, action: action)
+        cancelsTouchesInView = false
+        delaysTouchesBegan = false
+        delaysTouchesEnded = false
+    }
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        if let t = touches.first { onTouch?(t, .began, (event.allTouches?.count ?? 1) > 1) }
+    }
+
+    override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+        if let t = touches.first { onTouch?(t, .moved, (event.allTouches?.count ?? 1) > 1) }
+    }
+
+    override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) {
+        if let t = touches.first { onTouch?(t, .ended, false) }
+        state = .failed
+    }
+
+    override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) {
+        if let t = touches.first { onTouch?(t, .moved, true) }
+        state = .failed
+    }
+
+    override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+    override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+}
+
+/// UIKit's word and line boundaries, logged (`-traceTaps`): which of them a tap's caret placement asks.
+final class TracingTokenizer: UITextInputStringTokenizer {
+    var log: ((String) -> Void)?
+
+    private func o(_ p: UITextPosition?) -> String { (p as? BoxTextPosition).map { String($0.offset) } ?? "nil" }
+    private func o(_ r: UITextRange?) -> String { (r as? BoxTextRange).map { "\($0.lo)-\($0.hi)" } ?? "nil" }
+
+    override func position(from position: UITextPosition, toBoundary granularity: UITextGranularity, inDirection direction: UITextDirection) -> UITextPosition? {
+        let r = super.position(from: position, toBoundary: granularity, inDirection: direction)
+        log?("tok.to(\(o(position)) g\(granularity.rawValue) d\(direction.rawValue))=\(o(r))")
+        return r
+    }
+
+    override func isPosition(_ position: UITextPosition, atBoundary granularity: UITextGranularity, inDirection direction: UITextDirection) -> Bool {
+        let r = super.isPosition(position, atBoundary: granularity, inDirection: direction)
+        log?("tok.at(\(o(position)) g\(granularity.rawValue) d\(direction.rawValue))=\(r)")
+        return r
+    }
+
+    override func isPosition(_ position: UITextPosition, withinTextUnit granularity: UITextGranularity, inDirection direction: UITextDirection) -> Bool {
+        let r = super.isPosition(position, withinTextUnit: granularity, inDirection: direction)
+        log?("tok.in(\(o(position)) g\(granularity.rawValue) d\(direction.rawValue))=\(r)")
+        return r
+    }
+
+    override func rangeEnclosingPosition(_ position: UITextPosition, with granularity: UITextGranularity, inDirection direction: UITextDirection) -> UITextRange? {
+        let r = super.rangeEnclosingPosition(position, with: granularity, inDirection: direction)
+        log?("tok.enc(\(o(position)) g\(granularity.rawValue) d\(direction.rawValue))=\(o(r))")
+        return r
+    }
 }

@@ -468,13 +468,12 @@ final class MacBoxView: NSTextView, EditorTarget {
         let p = CGPoint(x: point.x - textContainerInset.width, y: point.y - textContainerInset.height)
         if p.y < 0 { return 0 }
         if p.y > lm.usageBoundsForTextContainer.maxY { return len }
-        // Right of a line's last glyph: the end of that line (TextKit only hit-tests the glyphs).
-        if let end = LineHit.endOffset(at: p, layout: lm, storage: cs, text: text) { return end }
+        // TextKit's hit test, kept on the clicked row (right of its end: that end), never the next line's start.
         let selections = lm.textSelectionNavigation.textSelections(
             interactingAt: p, inContainerAt: lm.documentRange.location,
             anchors: [], modifiers: [], selecting: false, bounds: .zero)
-        guard let loc = selections.first?.textRanges.first?.location else { return len }
-        return min(max(cs.offset(from: cs.documentRange.location, to: loc), 0), len)
+        let hit = selections.first?.textRanges.first.map { cs.offset(from: cs.documentRange.location, to: $0.location) }
+        return LineHit.offset(at: p, hit: hit, layout: lm, storage: cs, text: text)
     }
 
     /// The selected text's bounds in this view's coordinates; nil for a caret (the floating toolbar).
@@ -553,7 +552,22 @@ final class MacBoxView: NSTextView, EditorTarget {
             if event.clickCount == 2 { MediaHub.shared.open(m) }
             return
         }
+        // NSTextView's own click places the caret (its hit test, not `closestOffset`): `clickCaret` keeps it on the row.
+        clickPoint = event.clickCount == 1 && flags.isEmpty ? convert(event.locationInWindow, from: nil) : nil
+        defer { clickPoint = nil }
         super.mouseDown(with: event)
+    }
+
+    /// Where a plain single click went down (this view's coordinates) while NSTextView tracks it.
+    private var clickPoint: CGPoint?
+
+    /// A caret NSTextView sets for a plain click (`o`) kept on the clicked row, and right of the row's end, that end: never
+    /// the start of the next line (the offset after the line's break or wrap).
+    private func clickCaret(_ o: Int) -> Int {
+        guard let c = clickPoint, let lm = textLayoutManager, let cs = textContentStorage else { return o }
+        let p = CGPoint(x: c.x - textContainerInset.width, y: c.y - textContainerInset.height)
+        guard p.y >= 0, let row = LineHit.row(at: p, layout: lm, storage: cs, text: text) else { return o }
+        return p.x >= row.endX ? row.end : LineHit.clamp(o, to: row)
     }
 
     /// A Cmd press: what was selected is kept as a pick, then the press makes the next selection as usual (a drag, a double
@@ -1079,6 +1093,10 @@ final class MacBoxView: NSTextView, EditorTarget {
     // MARK: Selection (NSTextView's layout-aware moves, sent to the engine)
 
     override func setSelectedRanges(_ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting stillSelectingFlag: Bool) {
+        var ranges = ranges
+        if !syncing, ranges.count == 1, let r = ranges.first?.rangeValue, r.location != NSNotFound, r.length == 0, clickPoint != nil {
+            ranges = [NSValue(range: NSRange(location: clickCaret(r.location), length: 0))]
+        }
         super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelectingFlag)
         guard !syncing, !stillSelectingFlag, editor != nil, let r = ranges.first?.rangeValue, r.location != NSNotFound else { return }
         let lo = r.location, hi = r.location + r.length
