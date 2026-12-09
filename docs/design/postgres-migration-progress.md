@@ -219,11 +219,11 @@ Owner: who is porting it (the worker's casa id); claim a row before starting so 
 | 10 | Uploads metadata | a3b63a88 | Merged | #260 | – | Dual-mode: `data/files/core.ts` (async in `data/files/repo.ts`), used by the upload routes, `GET /files/:id` and `/uploads` (`canReadFileAsync`, same cache). `routes/files.ts` keeps sync `fileVisible` (templates, 13b) and `canReadFile` (user export, 13d) as runners |
 | 11 | Reminders, notifications, calendar feed | 16a56d10 | Merged | #263 | – | `server/reminders/*`, `notifications.ts`, `mentionPush.ts`, `routes/{reminders,notifications}.ts` behind `data/reminders/repo.ts` and `data/notifications/repo.ts`. Dual-mode: `data/reminders/core.ts` (`getSettings`, `nextDueDate`, now yielded by `tasks/core.updateTask`) and `data/notifications/core.ts` (`notify`, mention/comment notifications). Sync runners kept with the same names: `reminders/settings.getSettings`, `reminders/recurring.nextDueDate`, `notifications.notify/userName/notifyPageMentions/pageMentionPreview`. `DeliveryChannel.targets`/`forget` may return promises |
 | 12 | OAuth | 47763628 | In progress | | | |
-| 13a | Locks | a3b63a88 | Merged | #261 | – | Dual-mode: `data/locks/core.ts` (async in `data/locks/repo.ts`), used by `routes/locks.ts`, `/uploads` link tags, and the lock checks/`viewTasks` in `routes/{tree,unified,workspaces,tasks,pages,search}.ts`. `locks.ts` is a thin sync runner (same exports); the feed (8) uses the async repo. Collab's keep-alive on edits runs async (fire and forget, logged on failure). The unlock sweep runs async (system scope `housekeeping`) |
-| 13b | Templates | e0820cea | In review | #262 | | Dual-mode: `data/templates/core.ts` (async in `data/templates/repo.ts`), used by `routes/templates.ts` and workspace delete (`routes/workspaces.ts`). `routes/pages.ts` (new page from a template) uses the async ones too. `templates.ts` is a thin sync runner (same exports) for `routes/files.ts` (10) and `export.ts` (13d). No release (flip rule: PR → green CI → merge) |
+| 13a | Locks | a3b63a88 | Merged | #261 | – | Dual-mode: `data/locks/core.ts` (async in `data/locks/repo.ts`), used by `routes/locks.ts`, `/uploads` link tags, and the lock checks/`viewTasks` in `routes/{tree,unified,workspaces,tasks,pages,search}.ts`. `locks.ts` is a thin sync runner (same exports) for the feed (8). Collab's keep-alive on edits runs async (fire and forget, logged on failure). The unlock sweep runs async (system scope `housekeeping`) |
+| 13b | Templates | e0820cea | Merged | #262 | – | Dual-mode: `data/templates/core.ts` (async in `data/templates/repo.ts`), used by `routes/templates.ts` and workspace delete (`routes/workspaces.ts`). `routes/pages.ts` (new page from a template) uses the async ones too. `templates.ts` is a thin sync runner (same exports) for `routes/files.ts` (10) and `export.ts` (13d). No release (flip rule: PR → green CI → merge) |
 | 13c | Comments, activity | e0820cea | Merged | #264 | – | `routes/comments.ts` behind `data/comments/repo.ts`. Activity: dual-mode lookups and writers in `data/activity/core.ts` (async in `data/activity/repo.ts`); the recorder middleware, page-save entries, `GET /workspaces/:id/activity` and the two writers in `routes/unified.ts` are async. `routes/activity.ts` keeps sync `recordActivity` / `pageActivityCtx` / `taskActivityCtx` for `mcp/tools.ts` (13e). No release (flip rule) |
-| 13d | Export, user export, account deletion | – | Not started | | | Last |
-| 13e | MCP tools, OneNote import, admin, data migrations, events | – | Not started | | | After 4–6 |
+| 13d | Export, user export, account deletion | 72f42a31 | In review | #265 | | `export.ts`, `userExport.ts`, `accounts.ts`, `routes/export.ts` behind `data/{export,accounts}`. `exportWorkspace`, `exportUserData`, `deleteAccount`, `deletionPreview` are async now |
+| 13e | MCP tools, OneNote import, admin, data migrations, events | 72f42a31 | In progress | | | |
 
 ## For the Postgres phase
 
@@ -298,6 +298,10 @@ Things found while porting that the Postgres lane must handle. Each names the re
 
 ## Behaviour notes and bugs found (kept as they are)
 
+- Domain 13d: the workspace export reads in one transaction (a consistent snapshot, as the synchronous run was);
+  import and account deletion are one `inTx` each, same statements in the same order. Import still writes attachment
+  bytes synchronously inside the transaction (no await), as before. "Export my data" reads without a transaction
+  (separate awaits), file checks through `canReadFileAsync` (same rules and cache).
 - Domain 13c: same rules, SQL and order. Comment create (id check + inserts) is one transaction (one uninterrupted
   run before). The activity recorder awaits its snapshot before the handler runs and writes after `finish` (as
   before); a page-save entry is written asynchronously after the save, and a failure there is now logged
@@ -344,6 +348,12 @@ Things found while porting that the Postgres lane must handle. Each names the re
   instead of an unhandled rejection. Both WebSocket endpoints (`/collab`, `/api/events`) look the user up
   asynchronously; `/collab` pauses the socket meanwhile so the client's first sync message isn't lost, and a socket
   that closed during the lookup is not registered.
+
+- Domain 13d: `accounts.planOwned` orders by `w.rowid` / `m.rowid` (ties; Postgres: `created_at, id` / `joined_at`
+  plus a key). Account deletion and its stand-in user, import's tags, task tags and template sections use
+  `ON CONFLICT DO NOTHING` where the old SQL had `INSERT OR IGNORE` (same for duplicates). Import inserts into
+  `pages_fts`; account deletion deletes from it (FTS, plan §10). `deleteAccount` runs in the deleted user's account
+  scope, also from housekeeping (it deletes whole workspaces: Postgres needs a system or definer path there).
 
 ## Not done yet (P1 items)
 
