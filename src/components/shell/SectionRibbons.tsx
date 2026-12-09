@@ -158,7 +158,6 @@ function TasksRibbon({ wsId }: { wsId: string }) {
         {canEdit && (
           <RibbonButton
             label={selectMode ? 'Done selecting' : 'Select tasks'}
-            text="Select"
             icon={<SquareCheck />}
             active={selectMode}
             title={selectMode ? 'Done selecting (Esc)' : 'Select tasks: click tasks to pick them, then act on them all at once'}
