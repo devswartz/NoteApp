@@ -252,15 +252,17 @@ Two rules make every switch safe (§9):
 |---|---|
 | `AUTH_MODE` | `local` \| `oidc` \| `both`; default `local`. |
 | `CORE_ISSUER` | **The one core value**: the issuer, a bare origin (`OIDC_ISSUER` is accepted as the older name). Endpoints and JWKS come from its discovery, the app API is `<issuer>/v1`, the apps learn it from us. Overridden at runtime by `<DATA_DIR>/core-issuer` (`PUT /api/admin/core-issuer`). |
-| `OIDC_CLIENT_ID` / `OIDC_CLIENT_SECRET` | Web BFF confidential client (default id `notivelo-web`; secret never logged). |
+| `OIDC_CLIENT_ID` | Web BFF confidential client id (default `notivelo-web`). The core authenticates it with `client_secret_basic`: the token and revocation calls send HTTP Basic, never the secret in the body. |
+| `OIDC_CLIENT_SECRET_FILE` | **The web client secret, from a file** (production: `/etc/notivelo/oidc-client-secret`, 0400, uid 1000, on the read-only `/etc/notivelo` mount). First line, trimmed, like `DATABASE_URL_FILE`; re-read within a second when replaced. Never logged; errors name the variable, not the value. |
+| `OIDC_CLIENT_SECRET` | The same secret inline (tests, dev). Prefer the file. If both are set they must be equal, or the server refuses to start (in every `AUTH_MODE`). |
 | `OIDC_NATIVE_CLIENT_ID` | Public client id of the native apps (default `notivelo-native`). |
 | `OIDC_NATIVE_PLATFORMS` | Where native "Sign in with …" is offered: `windows,apple,android` (default all). The rollout dial; no rebuild. |
 | `OIDC_NATIVE_CLIENT_ID_WINDOWS` / `_APPLE` / `_ANDROID` | Optional per-platform client ids (default `OIDC_NATIVE_CLIENT_ID`). |
 | `CORE_INTERNAL_URL` | Optional private base for **server-to-core** calls (discovery, JWKS, token, revocation, `/v1`), e.g. `http://192.168.12.189:8080`. A URL under the issuer is rewritten to it and sent with the public `Host`, `X-Forwarded-Host`, `X-Forwarded-Proto` (and, over https, SNI). Tokens are still validated against `CORE_ISSUER`, discovery must still name `CORE_ISSUER`, and browser redirects (authorize, end session) and the apps use the public issuer. `CORE_INTERNAL_HOST` overrides the Host sent (`-` = don't override). |
 | `CORE_ISSUER_FILE` | Runtime issuer file (default `<DATA_DIR>/core-issuer`). |
 | `OIDC_AUDIENCE` | Expected `aud` of core access tokens sent to our API: an **absolute URI**, default `<PUBLIC_URL>/api`. Clients send it as `resource`. Startup refuses a relative value. |
-| `OIDC_PROVIDER_NAME` | Button label, "Notivelo account" in production (default "Universal Core"). |
-| `OIDC_SCOPES` | Default `openid email profile offline_access`. |
+| `OIDC_PROVIDER_NAME` | Button label ("Sign in with …"): **`OIDC_PROVIDER_NAME="Notivelo account"`** in production and staging (default "Universal Core"). |
+| `OIDC_SCOPES` | Default `openid email profile offline_access`. With `offline_access` the authorize request (web BFF and native) also sends `prompt=consent`: the core issues refresh tokens only then. |
 | `OIDC_ALLOWED_ALGS` | Default `ES256` (tests may add `RS256`). |
 | `OIDC_ORG_WORKSPACES` | `mapped` (default: only orgs in `org_workspaces` sync) \| `auto` (create a workspace for a new org). |
 | `CORE_WEBHOOK_SECRET` | HMAC secret(s) for core webhooks; `new,old` during our own rotation. Unset: `/api/core/webhooks` refuses every delivery (401) and nothing else changes. |
@@ -272,7 +274,9 @@ Two rules make every switch safe (§9):
 | `OIDC_HONOUR_IN_LOCAL` | `0` = in `local` mode refuse existing core credentials too (default: honour them). |
 | `MCP_RESOURCE` / `MCP_AUTHORIZATION_SERVER` | `aud` of connector tokens (default `<PUBLIC_URL>/mcp`) / the AS `/mcp` advertises (default: the issuer). |
 
-Startup refuses `AUTH_MODE=oidc|both` without `CORE_ISSUER` (absolute) and `OIDC_CLIENT_SECRET` in production.
+Startup refuses `AUTH_MODE=oidc|both` without `CORE_ISSUER` (absolute) and the client secret (`OIDC_CLIENT_SECRET_FILE`
+or `OIDC_CLIENT_SECRET`) in production, and refuses any mode when the secret file is unreadable or empty or the two
+variables differ.
 
 **The issuer is configuration only.** Nothing in the server, the web app or the native apps hard-codes a core
 host: the server reads `CORE_ISSUER`, and the apps learn the issuer from `GET /.well-known/notivelo-auth` (or
@@ -290,7 +294,8 @@ AUTH_MODE=local
 # core-preprod (temporary hostname; production TBD). Bare origin, no path.
 CORE_ISSUER=https://id-preprod.devswartz.com
 OIDC_CLIENT_ID=notivelo-web-staging
-OIDC_CLIENT_SECRET=
+# The web client secret from a mounted file (first line, trimmed); never put it in .env.
+OIDC_CLIENT_SECRET_FILE=/etc/notivelo/oidc-client-secret
 OIDC_NATIVE_CLIENT_ID=notivelo-native
 # Rollout dial (Windows first, then Apple, then Android): widen this, no rebuild.
 OIDC_NATIVE_PLATFORMS=windows
@@ -585,7 +590,7 @@ How the design guarantees it:
 ### Phase 1: configure, still local
 
 3. Core team registers the clients/URIs of §3 and gives us issuer, web client id + secret, native client id,
-   webhook secret. Set `CORE_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET`, `OIDC_NATIVE_CLIENT_ID`,
+   webhook secret. Set `CORE_ISSUER`, `OIDC_CLIENT_ID`, `OIDC_CLIENT_SECRET_FILE`, `OIDC_NATIVE_CLIENT_ID`,
    `OIDC_PROVIDER_NAME`, `CORE_WEBHOOK_SECRET`, `MCP_RESOURCE` (default `<PUBLIC_URL>/mcp`) and release
    (rolling, as in step 1). Mode is still `local`: nothing is advertised; startup warms the JWKS cache.
 4. Import the core's `sub` ↔ user-id map (`users.external_sub`) for imported users, and map orgs to
@@ -741,15 +746,28 @@ Needs from Church Platform before the flip:
 - At core-prod: `notivelo-web` (confidential; redirect `https://app.notiveloapp.com/auth/callback`; back-channel
   logout `https://app.notiveloapp.com/api/auth/oidc/backchannel-logout`) and `notivelo-native` (the three fixed
   redirects of §3). No webhook URL and no `client_credentials` needed for core-v1.
-- The web client secret only, delivered as a root-only (600) secrets file on CT115 next to `pg-prod.url` (never in
-  chat or git).
+- The web client secret only, delivered as `/etc/notivelo/oidc-client-secret` on CT115 (0400, owner uid 1000, next to
+  `pg-prod.url`, so already inside the read-only `/etc/notivelo` mount; never in chat, git or `.env`).
 - The list of imported account ids and org (workspace) ids, if not all accounts were imported.
 
 Steps (production, `/opt/noteapp/prod/.env` on CT115; the release with this code is already deployed dark):
-1. Env (from the secrets file, values never echoed): `CORE_ISSUER=https://id.notiveloapp.com`,
-   `CORE_INTERNAL_URL=http://192.168.12.189:8080`, `OIDC_CLIENT_ID=notivelo-web`, `OIDC_CLIENT_SECRET=…`,
-   `OIDC_NATIVE_CLIENT_ID=notivelo-native`, `CORE_API_URL=off`, `OIDC_PROVIDER_NAME="Notivelo account"`, `AUTH_MODE=local`.
-   Omit `CORE_WEBHOOK_SECRET` (core-v1 sends no webhooks).
+1. Env (no secret values in `.env`):
+   ```
+   AUTH_MODE=local
+   CORE_ISSUER=https://id.notiveloapp.com
+   CORE_INTERNAL_URL=http://192.168.12.189:8080
+   OIDC_CLIENT_ID=notivelo-web
+   OIDC_CLIENT_SECRET_FILE=/etc/notivelo/oidc-client-secret
+   OIDC_NATIVE_CLIENT_ID=notivelo-native
+   OIDC_AUDIENCE=https://app.notiveloapp.com/api
+   CORE_API_URL=off
+   OIDC_PROVIDER_NAME="Notivelo account"
+   ```
+   `OIDC_AUDIENCE` is optional (it is the default for `PUBLIC_URL=https://app.notiveloapp.com`); it must match the
+   core's `aud`. Don't set `OIDC_CLIENT_SECRET` as well (if it differs the server refuses to start). Omit
+   `CORE_WEBHOOK_SECRET` (core-v1 sends no webhooks). `OIDC_NATIVE_PLATFORMS` defaults to all three platforms; set
+   `windows` to offer native core sign-in on Windows only.
+   Check the file is visible to the app: `docker compose exec -T app test -r /etc/notivelo/oidc-client-secret && echo ok`.
    Rolling restart. Check `GET /api/health`; from the container `curl -H 'Host: id.notiveloapp.com'
    http://192.168.12.189:8080/.well-known/openid-configuration` shows `"issuer":"https://id.notiveloapp.com"`.
 2. Map subs and orgs (site admin): `POST /api/admin/core-links` with
