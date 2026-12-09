@@ -37,7 +37,7 @@ export function* snapshot(pageId: string, reason: Reason = 'auto', at = Date.now
   );
   if (!page?.ydoc?.length) return null;
   const last = yield* first<{ page_updated_at: string; created_at: string; ydoc: Buffer }>(
-    'SELECT page_updated_at, created_at, ydoc FROM page_versions WHERE page_id = ? ORDER BY created_at DESC LIMIT 1',
+    'SELECT page_updated_at, created_at, ydoc FROM page_versions WHERE page_id = ? ORDER BY created_at DESC, id DESC LIMIT 1',
     [pageId],
   );
   if (last && last.ydoc.equals(page.ydoc)) return null; // identical content
@@ -62,7 +62,7 @@ export function* snapshot(pageId: string, reason: Reason = 'auto', at = Date.now
 
 /** Thin out old snapshots: keep everything < 24 h, one per hour < 7 d, one per day after; cap the total. */
 export function* prune(pageId: string, at = Date.now()): Q<void> {
-  const rows = yield* all<{ id: string; created_at: string }>('SELECT id, created_at FROM page_versions WHERE page_id = ? ORDER BY created_at DESC', [pageId]);
+  const rows = yield* all<{ id: string; created_at: string }>('SELECT id, created_at FROM page_versions WHERE page_id = ? ORDER BY created_at DESC, id DESC', [pageId]);
   const keep = new Set<string>();
   const buckets = new Set<string>();
   for (const r of rows) {
@@ -82,7 +82,7 @@ export function* prune(pageId: string, at = Date.now()): Q<void> {
 export function* listVersions(pageId: string): Q<VersionMeta[]> {
   return yield* all<VersionMeta>(
     `SELECT id, title, author_id AS authorId, reason, page_updated_at AS at, created_at AS createdAt
-       FROM page_versions WHERE page_id = ? ORDER BY created_at DESC`,
+       FROM page_versions WHERE page_id = ? ORDER BY created_at DESC, id DESC`,
     [pageId],
   );
 }

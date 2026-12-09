@@ -325,7 +325,7 @@ export function* createTemplate(opts: {
       throw new HttpError(413, `A template can include up to ${MAX_TEMPLATE_TASKS} tasks (${MAX_TEMPLATE_TASKS_TOTAL} with subtasks)`);
     const subs = (
       yield* all<{ id: string; title: string; description: string; priority: number }>(
-        'SELECT id, title, description, priority FROM tasks WHERE parent_id = ? AND deleted_at IS NULL ORDER BY created_at LIMIT ?',
+        'SELECT id, title, description, priority FROM tasks WHERE parent_id = ? AND deleted_at IS NULL ORDER BY created_at, id LIMIT ?',
         [id, MAX_SUBTASKS_PER_TASK],
       )
     ).filter((s) => !inDoc.has(s.id));

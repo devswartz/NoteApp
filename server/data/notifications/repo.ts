@@ -15,14 +15,14 @@ export const notifyComment = (exec: Db, e: CommentNotice) => runAsync(exec, core
 
 /** Newest first, before `before` (a created_at), at most `limit`. */
 export const listNotifications = (exec: Db, userId: string, before: string, limit: number) =>
-  all<NotificationRow>(exec, 'SELECT * FROM notifications WHERE user_id = ? AND created_at < ? ORDER BY created_at DESC, rowid DESC LIMIT ?', [
+  all<NotificationRow>(exec, 'SELECT * FROM notifications WHERE user_id = ? AND created_at < ? ORDER BY created_at DESC, id DESC LIMIT ?', [
     userId,
     before,
     limit,
   ]);
 
 export const unreadNotifications = (exec: Db, userId: string) =>
-  all<NotificationRow>(exec, 'SELECT * FROM notifications WHERE user_id = ? AND read_at IS NULL', [userId]);
+  all<NotificationRow>(exec, 'SELECT * FROM notifications WHERE user_id = ? AND read_at IS NULL ORDER BY created_at DESC, id DESC', [userId]);
 
 export const markRead = (exec: Db, id: string, userId: string, ts: string) =>
   run(exec, 'UPDATE notifications SET read_at = COALESCE(read_at, ?) WHERE id = ? AND user_id = ?', [ts, id, userId]);

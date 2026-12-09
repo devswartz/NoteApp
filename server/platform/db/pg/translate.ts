@@ -10,7 +10,7 @@
 //   INSERT OR REPLACE, REPLACE INTO→ INSERT … ON CONFLICT (pk) DO UPDATE SET every other column
 //   a IS b, a IS NOT b             → IS NOT DISTINCT FROM / IS DISTINCT FROM (SQLite's IS compares any values)
 //   LIKE                           → ILIKE (SQLite's LIKE ignores ASCII case)
-//   x COLLATE NOCASE               → lower(x)
+//   x COLLATE NOCASE               → lower(x) COLLATE "C"
 //   ORDER BY items                 → NULLS FIRST (ascending) / NULLS LAST (descending), SQLite's NULL ordering
 //   max(a, b, …), min(a, b, …)     → greatest / least (the scalar forms)
 //   ifnull(a, b)                   → coalesce(a, b)
@@ -294,7 +294,9 @@ export function translate(sqlite: string, catalog?: Catalog): Translated {
     }
     if (s < 0) continue;
     const operand = toks.slice(s, e + 1);
-    const repl: Tok[] = nocase ? [{ k: 'word', v: 'lower' }, { k: 'lp', v: '(' }, ...operand, { k: 'rp', v: ')' }] : operand;
+    // COLLATE "C" after lower(): byte order like SQLite's NOCASE, also for citext operands (whose lower() result would
+    // otherwise sort in the database's locale, where e.g. '-' and '_' are ignored).
+    const repl: Tok[] = nocase ? [{ k: 'word', v: 'lower' }, { k: 'lp', v: '(' }, ...operand, { k: 'rp', v: ')' }, { k: 'word', v: 'COLLATE "C"' }] : operand;
     toks.splice(s, c - s + 1, ...repl);
     i = s + repl.length - 1;
   }

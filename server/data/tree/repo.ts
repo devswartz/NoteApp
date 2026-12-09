@@ -183,7 +183,7 @@ export async function workspaceTree(exec: Db, workspaceId: string, userId: strin
         exec,
         `SELECT pg.id, pg.title FROM pages pg JOIN sections s ON s.id = pg.section_id JOIN notebooks n ON n.id = s.notebook_id
          WHERE n.workspace_id = @workspaceId AND pg.deleted_at IS NOT NULL AND ${NOTEBOOK_VISIBLE_ANY}
-           AND (pg.locked_by IS NULL OR pg.locked_by = @userId)`,
+           AND (pg.locked_by IS NULL OR pg.locked_by = @userId) ORDER BY pg.id`,
         p,
       )
     : [];
@@ -207,7 +207,7 @@ export async function myWorkspaces(exec: Db, userId: string): Promise<MyWorkspac
     await all<Workspace>(
       exec,
       `SELECT w.id, w.name, m.role, w.created_at AS createdAt, w.icon, w.icon_color AS iconColor FROM workspaces w
-       JOIN workspace_members m ON m.workspace_id = w.id WHERE m.user_id = ? ORDER BY w.created_at`,
+       JOIN workspace_members m ON m.workspace_id = w.id WHERE m.user_id = ? ORDER BY w.created_at, w.id`,
       [userId],
     )
   ).map((w) => ({ ...w, isDefault: w.id === def }));
@@ -263,7 +263,7 @@ export const trashedPagesIn = (exec: Db, userId: string, editableIds: string[]) 
     exec,
     `SELECT pg.id, pg.title FROM pages pg JOIN sections s ON s.id = pg.section_id JOIN notebooks n ON n.id = s.notebook_id
      WHERE n.workspace_id IN (SELECT value FROM json_each(@editable)) AND pg.deleted_at IS NOT NULL AND ${NOTEBOOK_VISIBLE_ANY}
-       AND (pg.locked_by IS NULL OR pg.locked_by = @userId)`,
+       AND (pg.locked_by IS NULL OR pg.locked_by = @userId) ORDER BY pg.id`,
     { userId, editable: JSON.stringify(editableIds) },
   );
 

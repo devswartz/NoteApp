@@ -10,13 +10,17 @@ Postgres. Expected downtime: 5–15 minutes (about 5 users). The SQLite file is 
 
 | | |
 |---|---|
-| Image | `ghcr.io/devswartz/noteapp:v1.5.58` (the first release with `DB_DRIVER`; its default is `sqlite`) |
-| Prod service | docker compose in `/opt/noteapp/prod`, service `app`, container `noteapp-prod`, runs as uid 1000 |
+| Image | `ghcr.io/devswartz/noteapp:${NOTEAPP_TAG:-prod}` (set in `docker-compose.yml`). For the night: **v1.5.59** or later (v1.5.58 brought `DB_DRIVER`, default `sqlite`; v1.5.59 makes tied rows come back in the same order on both databases: v1.5.58's dry run found 46 order differences) |
+| Prod service | `/opt/noteapp/prod/docker-compose.yml`, service `app`, container `noteapp-prod`, runs as uid 1000; host port **3100** |
 | Auto-update | `noteapp-update@prod.timer` (pulls and recreates every minute): **paused** for the cutover |
-| Data | named volume mounted at `/data` in the container: `/data/noteapp.db` (+ `-wal`, `-shm`), `/data/files/` |
-| Postgres | pg-prod: CT119, `192.168.12.188:5432`, PostgreSQL 17, database `productivity`, schema `notivelo` |
+| Data | bind mount `./data` (`/opt/noteapp/prod/data` on the host) at `/data` in the container: `noteapp.db` (+ `-wal`, `-shm`), `files/` |
+| Postgres | pg-prod: CT119, `192.168.12.188:5432`, PostgreSQL 17, database `productivity`, schema `notivelo` (exists, owned by the app role `notivelo_rt`; `citext` installed; `USAGE` on `public`: done) |
+| Scratch schemas | the dry run and `verify --api` / `api` create and drop throwaway schemas (`notivelo_dryrun`, `notivelo_apicheck_…`), which needs `CREATE` on the database: the pg-prod admin grants it to `notivelo_rt` only for those steps and revokes it after (steps 0.7, 6, R2) |
 | Secrets | `/etc/notivelo/pg-prod.url` (0400, uid 1000; has `sslmode=verify-full&sslrootcert=/etc/notivelo/pg-prod-ca.crt`), `/etc/notivelo/pg-prod-ca.crt` (0444) |
 | Tool | `node scripts/pg-cutover/cutover.mjs <command>`, inside the image. Exit code 0 and a last line `PASS …` = passed; `FAIL: …` = failed |
+
+**Piping:** every `docker compose exec` and `docker compose run` below has `-T` and `</dev/null` (without them, a
+command piped into `tee` waits for a terminal or swallows the rest of a pasted block). Keep them when you adapt a line.
 
 The server reads the URL from `DATABASE_URL_FILE` and honours `sslmode=verify-full` and `sslrootcert` from it (the
 server certificate must chain to `pg-prod-ca.crt` and name `192.168.12.188`). Uploaded files stay on the local disk
@@ -46,81 +50,86 @@ Expect `-r-------- 1 1000 … pg-prod.url` and `-r--r--r-- … pg-prod-ca.crt`.
 **0.2 The release is on prod.** (The timer pulls `:prod` within a minute or two of the release.)
 
 ```bash
-PORT=$(grep -E '^HOST_PORT=' .env | cut -d= -f2); PORT=${PORT:-3001}; echo $PORT
+PORT=3100
 curl -s http://127.0.0.1:$PORT/api/health; echo
 ```
 
-Expect `{"ok":true,"version":"3ca9021",…}` (v1.5.58; a later release shows another commit, which is fine).
+Expect `{"ok":true,"version":"<VERSION_SHA>",…}` (v1.5.59; a later release shows another commit, which is fine).
+v1.5.58 (`3ca9021`) is **not** enough: its `verify --api` fails on tied rows.
 
-**0.3 Compose change: mount `/etc/notivelo` read-only.** Back up the compose file, then add one line to the `app`
-service's `volumes:` list (keep the existing `data:/data` line):
-
-```bash
-cp -p compose.yaml compose.yaml.pre-pg
-```
-
-```yaml
-    volumes:
-      - data:/data
-      - /etc/notivelo:/etc/notivelo:ro      # Postgres URL + CA (docs/design/postgres-cutover-runbook.md)
-```
-
-Check:
+**0.3 The mounts (already in place; check only).** `/etc/notivelo` is mounted read-only and the data is the bind
+mount `./data`:
 
 ```bash
-docker compose config | grep -n '/etc/notivelo'
+docker compose config | grep -n -B2 -A2 'target: /etc/notivelo\|target: /data'
+docker compose exec -T app ls -l /etc/notivelo /data </dev/null
 ```
 
-Expect `source: /etc/notivelo`, `target: /etc/notivelo`, `read_only: true`.
+Expect `source: /etc/notivelo`, `target: /etc/notivelo`, `read_only: true`; `source: /opt/noteapp/prod/data`,
+`target: /data`; inside the container the two secret files and `noteapp.db`.
 
-**0.4 Pin the image** so the timer cannot change it during the cutover. Note the old value, then set the tag:
+**0.4 Pin the image** so the timer cannot change it during the cutover. `docker-compose.yml` uses
+`${NOTEAPP_TAG:-prod}`, so the tag may be unset in `.env`. Note the old line (or that there is none), keep a copy, then
+pin:
 
 ```bash
-grep -E '^NOTEAPP_TAG=' .env          # note this value (normally: prod) for step 9
-sed -i 's/^NOTEAPP_TAG=.*/NOTEAPP_TAG=v1.5.58/' .env
+grep -E '^NOTEAPP_TAG=' .env || echo "NOTEAPP_TAG not set (compose uses prod)"   # note this for step 9
 cp -p .env .env.pre-pg
+if grep -qE '^NOTEAPP_TAG=' .env; then sed -i 's/^NOTEAPP_TAG=.*/NOTEAPP_TAG=v1.5.59/' .env; else echo 'NOTEAPP_TAG=v1.5.59' >> .env; fi
+grep -E '^NOTEAPP_TAG=' .env
 ```
 
-**0.5 Recreate with the mount (still SQLite).**
+Expect `NOTEAPP_TAG=v1.5.59`.
+
+**0.5 Recreate on the pinned image (still SQLite).**
 
 ```bash
 docker compose up -d
 sleep 20; docker compose ps
-docker compose exec app ls -l /etc/notivelo
 docker compose logs app | grep listening | tail -1
+curl -s http://127.0.0.1:$PORT/api/health; echo
 ```
 
-Expect the container `healthy`, the two files listed (readable inside), and
-`… listening on http://localhost:3001 (data: /data; database: sqlite /data/noteapp.db)`.
+Expect the container `healthy`, `… listening on … (data: /data; database: sqlite /data/noteapp.db)` and the same
+version as in 0.2.
 
 **0.6 Connection check** (TLS verify-full, privileges, empty target):
 
 ```bash
-docker compose exec -e DATABASE_URL_FILE=/etc/notivelo/pg-prod.url app \
-  node scripts/pg-cutover/cutover.mjs check --require-tls --expect-empty
+docker compose exec -T -e DATABASE_URL_FILE=/etc/notivelo/pg-prod.url app \
+  node scripts/pg-cutover/cutover.mjs check --require-tls --expect-empty </dev/null
 ```
 
 Expect:
 
 ```
-postgres 17.x …, database productivity, user <role>
+postgres 17.x …, database productivity, user notivelo_rt
 tls on (TLSv1.3)
-create schema/extension privilege yes; citext installed      (or: citext available, not installed)
-schema "notivelo": absent; migrations none; users n/a
+create schema/extension privilege NO; citext installed
+schema "notivelo": exists; migrations none; users n/a
 PASS check
 ```
 
-If it says `FAIL: citext is not installed and this user cannot install it`, the pg-prod admin runs once, in database
-`productivity`: `CREATE EXTENSION citext WITH SCHEMA public;`. If the role may not create schemas, the admin creates
-schema `notivelo` owned by the role. A TLS error (`self-signed certificate`, `Hostname/IP does not match`) means the URL,
-the CA file or the server certificate is wrong: fix that first.
+(`privilege yes` while the `CREATE` grant below is in place.) The prerequisites are done on pg-prod: `citext`
+installed, schema `notivelo` owned by `notivelo_rt`, `USAGE` on `public`. If `check` says otherwise, stop and tell the
+Notivelo manager. A TLS error (`self-signed certificate`, `Hostname/IP does not match`) means the URL, the CA file or the
+server certificate is wrong: fix that first.
 
 **0.7 One dry run** (app keeps running; no downtime). An online snapshot of the live file, copied into a throwaway
-schema and verified, then dropped:
+schema and verified, then dropped.
+
+First the **pg-prod admin grants `CREATE` on the database** (the dry-run schema and `verify --api`'s scratch schema
+need it), in database `productivity`:
+
+```sql
+GRANT CREATE ON DATABASE productivity TO notivelo_rt;
+```
+
+Then:
 
 ```bash
 DRY=/opt/noteapp/prod/pg-dryrun-$(date +%Y%m%d-%H%M); mkdir -p $DRY; chown 1000:1000 $DRY
-R() { docker compose run --rm --no-deps -e DATABASE_URL_FILE=/etc/notivelo/pg-prod.url -v "$DRY:/cut" app "$@"; }
+R() { docker compose run -T --rm --no-deps -e DATABASE_URL_FILE=/etc/notivelo/pg-prod.url -v "$DRY:/cut" app "$@" </dev/null; }
 R node scripts/pg-cutover/cutover.mjs snapshot --from /data/noteapp.db --to /cut/snapshot.db
 R node scripts/pg-cutover/cutover.mjs copy --sqlite /cut/snapshot.db --schema notivelo_dryrun | tee $DRY/copy.log
 R node scripts/pg-cutover/cutover.mjs verify --sqlite /cut/snapshot.db --schema notivelo_dryrun --api | tee $DRY/verify.log
@@ -128,8 +137,15 @@ R node scripts/pg-cutover/cutover.mjs drop --schema notivelo_dryrun
 ```
 
 Expect `PASS snapshot`, `PASS copy`, then the pass criteria of step 6, then `PASS drop`. Note how long copy and verify
-took (in the logs) to estimate the night's downtime. If anything fails here, send the output to the Notivelo manager
-and do not go ahead with the night.
+took (in the logs) to estimate the night's downtime.
+
+Then the **pg-prod admin revokes `CREATE`** again (also if the dry run failed):
+
+```sql
+REVOKE CREATE ON DATABASE productivity FROM notivelo_rt;
+```
+
+If anything failed here, send the output to the Notivelo manager and do not go ahead with the night.
 
 ---
 
@@ -137,13 +153,13 @@ and do not go ahead with the night.
 
 ```bash
 cd /opt/noteapp/prod
-PORT=$(grep -E '^HOST_PORT=' .env | cut -d= -f2); PORT=${PORT:-3001}
+PORT=3100
 BK=/opt/noteapp/prod/pg-cutover-$(date +%Y%m%d-%H%M); mkdir -p $BK; chown 1000:1000 $BK; echo $BK
-R() { docker compose run --rm --no-deps -e DATABASE_URL_FILE=/etc/notivelo/pg-prod.url -v "$BK:/cut" app "$@"; }
+R() { docker compose run -T --rm --no-deps -e DATABASE_URL_FILE=/etc/notivelo/pg-prod.url -v "$BK:/cut" app "$@" </dev/null; }
 ```
 
-(`R` runs the tool in a one-off container from the same image, with the data volume, `/etc/notivelo` and the backup
-folder mounted at `/cut`. Keep this shell open: later steps use `$BK`, `$PORT` and `R`.)
+(`R` runs the tool in a one-off container from the same image, with `./data` at `/data`, `/etc/notivelo` and the
+backup folder mounted at `/cut`. Keep this shell open: later steps use `$BK`, `$PORT` and `R`.)
 
 ### 1. Pause the auto-update
 
@@ -167,9 +183,10 @@ Expect `noteapp-prod … Exited (0)`. Downtime starts here.
 
 ### 3. Backup of the SQLite files
 
+The data is the bind mount `./data`, so the backup is a plain copy on the host:
+
 ```bash
-docker compose run --rm --no-deps -v "$BK:/cut" app sh -c \
-  'cp -p /data/noteapp.db /cut/ && for f in /data/noteapp.db-wal /data/noteapp.db-shm; do [ -f "$f" ] && cp -p "$f" /cut/; done; ls -l /cut'
+cp -p data/noteapp.db $BK/ && for f in data/noteapp.db-wal data/noteapp.db-shm; do [ -f "$f" ] && cp -p "$f" $BK/; done; ls -l $BK
 sha256sum $BK/noteapp.db* | tee $BK/backup.sha256
 ```
 
@@ -196,9 +213,21 @@ Expect one line per table with its row count, then `copied … rows in … table
 
 ### 6. Verify (the PASS criteria)
 
+The **pg-prod admin grants `CREATE`** for the check's scratch schema (in database `productivity`):
+
+```sql
+GRANT CREATE ON DATABASE productivity TO notivelo_rt;
+```
+
 ```bash
 R node scripts/pg-cutover/cutover.mjs verify --sqlite /cut/snapshot.db --api | tee $BK/verify.log
-echo "exit $?"
+echo "exit ${PIPESTATUS[0]}"
+```
+
+Then the **pg-prod admin revokes it** (whatever the result):
+
+```sql
+REVOKE CREATE ON DATABASE productivity FROM notivelo_rt;
 ```
 
 **PASS only if all of these hold:**
@@ -240,16 +269,16 @@ Expect `noteapp-prod … Up … (healthy)`. Then:
 docker compose logs app | grep listening | tail -1
 ```
 
-Expect `… listening on http://localhost:3001 (data: /data; database: postgres 192.168.12.188:5432/productivity schema notivelo (sslmode verify-full))`.
+Expect `… listening on … (data: /data; database: postgres 192.168.12.188:5432/productivity schema notivelo (sslmode verify-full))`.
 
 ```bash
 curl -s http://127.0.0.1:$PORT/api/health; echo
 ```
 
-Expect `{"ok":true,"version":"3ca9021","features":[…]}`.
+Expect `{"ok":true,"version":"<VERSION_SHA>","features":[…]}` (the version from 0.2).
 
 ```bash
-docker compose exec app node scripts/pg-cutover/cutover.mjs smoke | tee $BK/smoke.log
+docker compose exec -T app node scripts/pg-cutover/cutover.mjs smoke </dev/null | tee $BK/smoke.log
 ```
 
 Expect `health 200 {"ok":true,…}`, then
@@ -268,16 +297,18 @@ page, edits a line, and ticks a task (the manual login check).
 
 ### 9. Resume the auto-update
 
-Put the tag back to the value noted in 0.4 (normally `prod`; since `:prod` is this release, nothing is pulled):
+Undo the pin from 0.4 (normally `:prod` is this release, so nothing is pulled). If 0.4 showed `NOTEAPP_TAG not set`,
+remove the line; otherwise put the noted value back:
 
 ```bash
-sed -i 's/^NOTEAPP_TAG=.*/NOTEAPP_TAG=prod/' .env
+sed -i '/^NOTEAPP_TAG=/d' .env                                # 0.4 said: not set
+# or: sed -i 's/^NOTEAPP_TAG=.*/NOTEAPP_TAG=prod/' .env        # 0.4 showed NOTEAPP_TAG=prod
 docker compose up -d                 # expect: no change (same image), or a quick recreate
 systemctl start noteapp-update@prod.timer
 systemctl is-active noteapp-update@prod.timer
 ```
 
-Expect `active`. Keep `$BK` (backup, snapshot, logs) and `compose.yaml.pre-pg` for 14 days.
+Expect `active`. Keep `$BK` (backup, snapshot, logs) and `.env.pre-pg` for 14 days.
 
 ---
 
@@ -289,6 +320,7 @@ The SQLite file was never changed. Start the app as it was:
 
 ```bash
 cd /opt/noteapp/prod
+PORT=3100
 docker compose start app                         # or: docker compose up -d
 sleep 25; docker compose ps; curl -s http://127.0.0.1:$PORT/api/health; echo
 systemctl start noteapp-update@prod.timer
@@ -303,6 +335,7 @@ Back to the SQLite file as it was at the fence (anything written on Postgres sin
 
 ```bash
 cd /opt/noteapp/prod
+PORT=3100
 systemctl stop noteapp-update@prod.timer
 sed -i '/^# Postgres (docs\/design\/postgres-cutover-runbook.md)/d; /^DB_DRIVER=/d; /^DATABASE_URL_FILE=/d' .env
 docker compose up -d
@@ -318,11 +351,15 @@ Expect `healthy`, `database: sqlite /data/noteapp.db`, `"ok":true`.
 A full reverse copy: Postgres → a fresh SQLite file, verified with the same engine (counts, checksums, per-user API
 equivalence), then swapped in.
 
+The `api` check needs the same temporary `CREATE` grant as step 6: the **pg-prod admin grants it** first
+(`GRANT CREATE ON DATABASE productivity TO notivelo_rt;`) and **revokes it** after the `api` line
+(`REVOKE CREATE ON DATABASE productivity FROM notivelo_rt;`).
+
 ```bash
 cd /opt/noteapp/prod
-PORT=$(grep -E '^HOST_PORT=' .env | cut -d= -f2); PORT=${PORT:-3001}
+PORT=3100
 RB=/opt/noteapp/prod/pg-rollback-$(date +%Y%m%d-%H%M); mkdir -p $RB; chown 1000:1000 $RB
-R() { docker compose run --rm --no-deps -e DATABASE_URL_FILE=/etc/notivelo/pg-prod.url -v "$RB:/cut" app "$@"; }
+R() { docker compose run -T --rm --no-deps -e DATABASE_URL_FILE=/etc/notivelo/pg-prod.url -v "$RB:/cut" app "$@" </dev/null; }
 systemctl stop noteapp-update@prod.timer
 docker compose stop app                                                       # the fence again
 R node scripts/pg-cutover/cutover.mjs reverse --out /cut/rollback.db | tee $RB/reverse.log
@@ -333,8 +370,8 @@ Expect `wrote /cut/rollback.db`, every table `=`, `PASS reverse`; then `… 0 di
 Only then swap the file in (the old SQLite files are moved aside, not deleted):
 
 ```bash
-docker compose run --rm --no-deps -v "$RB:/cut" app sh -c \
-  'mkdir -p /data/pre-rollback && mv /data/noteapp.db* /data/pre-rollback/ && cp /cut/rollback.db /data/noteapp.db && ls -l /data'
+mkdir -p data/pre-rollback && mv data/noteapp.db* data/pre-rollback/ && cp -p $RB/rollback.db data/noteapp.db \
+  && chown -R 1000:1000 data/noteapp.db data/pre-rollback && ls -l data
 sed -i '/^# Postgres (docs\/design\/postgres-cutover-runbook.md)/d; /^DB_DRIVER=/d; /^DATABASE_URL_FILE=/d' .env
 docker compose up -d
 sleep 25; docker compose ps; docker compose logs app | grep listening | tail -1
@@ -359,4 +396,11 @@ Expect `healthy`, `database: sqlite /data/noteapp.db`, `"ok":true`. Postgres is 
   text). Snippets are worded differently from SQLite's (same hits).
 - The tool: `scripts/pg-cutover/cutover.ts` (`check`, `snapshot`, `copy`, `verify [--api]`, `api`, `smoke`, `drop`,
   `reverse`). CI's `check (postgres)` job runs the whole test suite on Postgres 17, a TLS verify-full check, and the
-  copy → verify → API equivalence → reverse rehearsal on a seeded database.
+  copy → verify → API equivalence → reverse rehearsal on a seeded database. The seed has tied timestamps and
+  positions, several tags per task, trashed pages and a Flow graph with a saved layout, so a list without a full
+  `ORDER BY` tie-break fails the rehearsal (v1.5.58's queries gave 19 differences there).
+- Order: every list the API returns has a unique last `ORDER BY` key (usually `id`; UUIDv7 ids follow creation
+  order), so SQLite and Postgres give the same order. Tag ids on a task are in tag-name order, then id. `COLLATE
+  NOCASE` becomes `lower(x) COLLATE "C"` on Postgres (byte order, like SQLite). The verifier only evens out what the
+  engines really do differently: search snippet wording and the ranking of close search matches (hits compared in id
+  order); nothing else is normalised.
