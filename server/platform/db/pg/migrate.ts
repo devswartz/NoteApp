@@ -55,7 +55,9 @@ export function migratePg(db: PgCompatDatabase, opts: { dir: string; sqlite: Sql
   const now = () => new Date().toISOString();
   const q = (sql: string, params: unknown[] = []) => db.client.call({ sql, params, mode: 'query' });
 
-  q(`CREATE SCHEMA IF NOT EXISTS "${opts.schema.replace(/"/g, '""')}"`);
+  // CREATE SCHEMA IF NOT EXISTS needs CREATE on the database even when the schema exists (a restart without that
+  // grant crash-looped): create it only when it is missing.
+  if (!q('SELECT 1 FROM pg_namespace WHERE nspname = $1', [opts.schema]).rows.length) q(`CREATE SCHEMA IF NOT EXISTS "${opts.schema.replace(/"/g, '""')}"`);
   q('SELECT pg_advisory_lock(hashtext($1))', [`notivelo-migrate:${opts.schema}`]);
   try {
     db.client.call({ sql: compat, mode: 'simple' });
