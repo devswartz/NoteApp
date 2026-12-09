@@ -32,6 +32,10 @@ struct MacCanvas: NSViewRepresentable {
     var notify: ((String) -> Void)?
     /// A click on a task's circle on a page line (task id); nil: the page's tasks can't be ticked here.
     var onTaskToggle: ((String) -> Void)?
+    /// A click on a task line's chip (flag, due date, assignee, checklist count, open): the task sheet.
+    var onTaskChip: ((String, BoxTaskChip.Kind) -> Void)?
+    /// The ⋯ chip of a task line: its menu, at the chip (window coordinates, top-left origin).
+    var onTaskMenu: ((String, CGRect) -> Void)?
 
     func makeNSView(context: Context) -> MacCanvasView {
         MacCanvasView()
@@ -40,6 +44,8 @@ struct MacCanvas: NSViewRepresentable {
     func updateNSView(_ view: MacCanvasView, context: Context) {
         view.notify = notify
         view.onTaskToggle = onTaskToggle
+        view.onTaskChip = onTaskChip
+        view.onTaskMenu = onTaskMenu
         view.onZoom = onZoom
         view.onIcon = onIcon
         view.onRename = onRename
@@ -137,11 +143,17 @@ final class MacCanvasView: NSView {
     var onZoom: ((Double) -> Void)?
     /// Ticks or unticks the task whose circle was clicked (nil: circles are not clickable).
     var onTaskToggle: ((String) -> Void)?
+    /// Opens the task sheet for a chip on a task line (Add checklist is the canvas's own).
+    var onTaskChip: ((String, BoxTaskChip.Kind) -> Void)?
+    /// The ⋯ chip of a task line: its menu, at the chip (window coordinates, top-left origin).
+    var onTaskMenu: ((String, CGRect) -> Void)?
     private var shownID: String?
     private var shownTasks: [String: TaskLine] = [:]
     private var shownTitles: [String: String] = [:]
     private var shownDecor: [String: TaskDecor] = [:]
     private var settings: PageSettings?
+    /// PDF printouts: page images under the boxes and the ink (`PrintoutLayer`).
+    private let printoutLayer = PrintoutLayer()
     private var boxes: [PageBox] = []
     private var boxViews: [String: MacBoxView] = [:]
     private var editors: [String: BoxEditor] = [:]
@@ -175,6 +187,9 @@ final class MacCanvasView: NSView {
     private let ink = MacInkController()
     private let blockHandle = MacBlockHandle()
     private let dropLine = NSView()
+    /// The line drag's indicator extras: the ring at the line's start and the hint at its end (`LineDrop`).
+    private let dropRing = NSView()
+    private let dropHint = NSTextField(labelWithString: "")
     /// The offset of the block being dragged by its handle (nil: no drag).
     private var blockFrom: Int?
     private var inkNeeded = true
@@ -204,19 +219,22 @@ final class MacCanvasView: NSView {
 
     override init(frame: NSRect) {
         super.init(frame: frame)
+        // The line menu and the note bulk bar reach the boxes through here (TaskModel.swift).
+        TaskLineHub.edit = { [weak self] id, work in self?.editTask(id, work) }
+        TaskLineHub.pageTaskIds = { [weak self] in self?.boxViews.values.sorted { $0.frame.minY > $1.frame.minY }.flatMap { $0.taskIds() } ?? [] }
         scroll.hasVerticalScroller = true
         scroll.hasHorizontalScroller = true
         scroll.autohidesScrollers = true
         scroll.drawsBackground = false
         scroll.borderType = .noBorder
-        scroll.allowsMagnification = true
-        scroll.minMagnification = 0.5
-        scroll.maxMagnification = 3
+        applyZoomMode()
         scroll.documentView = surface
         surface.addSubview(ink.under)
         surface.addSubview(ink.over)
         surface.addSubview(ink.input)
         ink.onInking = { [weak self] in self?.stopEditing() }
+        ink.zoom = { [weak self] in self?.scroll.magnification ?? 1 }
+        ink.session.pasteImage = { [weak self] p in self?.pasteImageFromInk(at: p) }
         ink.notify = { [weak self] in self?.notify?($0) }
         PageHistory.shared.notify = { [weak self] in self?.notify?($0) }
         PageHistory.shared.beginStep = { [weak self] in self?.beginHistoryStep() }
@@ -240,6 +258,7 @@ final class MacCanvasView: NSView {
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(clipBoundsChanged), name: NSView.boundsDidChangeNotification, object: scroll.contentView)
         center.addObserver(self, selector: #selector(magnified), name: NSScrollView.didEndLiveMagnifyNotification, object: scroll)
+        center.addObserver(self, selector: #selector(inkToolChanged), name: InkTool.changed, object: nil)
         center.addObserver(self, selector: #selector(revealRequested(_:)), name: CanvasNav.revealNote, object: nil)
         center.addObserver(self, selector: #selector(userScrolled), name: NSScrollView.willStartLiveScrollNotification, object: scroll)
         center.addObserver(self, selector: #selector(commentsChanged), name: CommentsModel.changed, object: nil)
@@ -270,6 +289,7 @@ final class MacCanvasView: NSView {
 
     @objc private func clipBoundsChanged() {
         relayoutIfWidthChanged()
+        loadPrintouts()
         outlineScrolled()
     }
 
@@ -295,11 +315,69 @@ final class MacCanvasView: NSView {
 
     /// View ▸ Zoom In / Out / Actual Size: the shell's zoom, applied about the middle of what is in view.
     func setZoom(_ z: Double) {
+        guard ZoomPolicy.allowsZoom(inking: InkTool.shared.inking) else { return }
         let m = CGFloat(z)
         guard abs(scroll.magnification - m) > 0.004 else { return }
         let vis = scroll.contentView.bounds
         scroll.setMagnification(m, centeredAt: CGPoint(x: vis.midX, y: vis.midY))
         updateToolbar()
+    }
+
+    /// Zoom belongs to ink mode: pinch and View ▸ Zoom work only with a pen tool chosen; typing keeps plain scroll and selection, and
+    /// leaving ink puts the page back at 100%.
+    /// Leaving ink snaps back on its own: an animated return to 100% and the page left-aligned, about the part that was in view.
+    @objc private func inkToolChanged() {
+        let drawing = InkTool.shared.barOpen
+        if drawing != shownDrawing {
+            shownDrawing = drawing
+            // Drawing mode keeps the page clean: the empty boxes' "Type '/' for commands…" goes and comes back with typing.
+            for view in boxViews.values { view.needsDisplay = true }
+        }
+        let inking = InkTool.shared.inking
+        let target = ZoomPolicy.scale(scroll.magnification, inking: inking, mac: true)
+        guard !inking, abs(scroll.magnification - target) > 0.004 else {
+            if applyZoomMode() { magnified() }
+            return
+        }
+        // No pinch from here on; the 1…1 range is set once the animation has ended (it would clamp it at once).
+        scroll.allowsMagnification = false
+        let midY = scroll.contentView.bounds.midY
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = 0.25
+            ctx.allowsImplicitAnimation = true
+            scroll.animator().magnification = target
+        }, completionHandler: { [weak self] in
+            guard let self else { return }
+            self.applyZoomMode()
+            let clip = self.scroll.contentView
+            let docH = self.scroll.documentView?.frame.height ?? 0
+            let y = min(max(0, midY - clip.bounds.height / 2), max(0, docH - clip.bounds.height))
+            clip.scroll(to: NSPoint(x: 0, y: y))
+            self.scroll.reflectScrolledClipView(clip)
+            self.magnified()
+        })
+    }
+
+    /// Drawing mode as the box views were last drawn for.
+    private var shownDrawing = false
+
+    /// The mode's zoom (`ZoomPolicy`): magnification allowed and 0.5…3 in ink mode; while typing not allowed and locked to 1…1
+    /// (trackpad pinch, smart zoom and View ▸ Zoom then do nothing). Back to 100% first when leaving ink. True when it reset the zoom.
+    @discardableResult
+    private func applyZoomMode() -> Bool {
+        let inking = InkTool.shared.inking
+        let range = ZoomPolicy.range(inking: inking, mac: true)
+        let target = ZoomPolicy.scale(scroll.magnification, inking: inking, mac: true)
+        var reset = false
+        if abs(scroll.magnification - target) > 0.004 {
+            let vis = scroll.contentView.bounds
+            scroll.setMagnification(target, centeredAt: CGPoint(x: vis.midX, y: vis.midY))
+            reset = true
+        }
+        scroll.minMagnification = range.lowerBound
+        scroll.maxMagnification = range.upperBound
+        scroll.allowsMagnification = inking
+        return reset
     }
 
     /// A pinch ended: tell the shell (View ▸ Actual Size then goes back from here).
@@ -472,6 +550,7 @@ final class MacCanvasView: NSView {
         shownTitles = page.pageTitles
         shownDecor = decor
         settings = page.info.settings
+        printoutLayer.set(page.printouts, on: surface)
         let shown = page.boxes
         let contentOf = Dictionary(shown.map { ($0.box.id, $0.content) }, uniquingKeysWith: { a, _ in a })
         pageBoxes = shown.map { $0.box }
@@ -566,11 +645,18 @@ final class MacCanvasView: NSView {
         // Stacking order: higher z in front (the box being edited in front of all).
         surface.sortSubviews({ a, b, _ in
             func key(_ v: NSView) -> Double {
-                (v as? MacBoxView)?.sortKey ?? (v as? MacInkView)?.sortKey ?? (v as? MacInkInput)?.sortKey ?? -1
+                if let page = v as? PrintoutPageView { return page.sortKey }
+                if let chip = v as? PrintoutChip { return chip.sortKey }
+                return (v as? MacBoxView)?.sortKey ?? (v as? MacInkView)?.sortKey ?? (v as? MacInkInput)?.sortKey ?? -1
             }
             let ka = key(a), kb = key(b)
             return ka < kb ? .orderedAscending : (ka > kb ? .orderedDescending : .orderedSame)
         }, context: nil)
+        if let corner = printoutLayer.layout(origin: CGPoint(x: ox, y: oy)) {
+            maxX = max(maxX, corner.x)
+            maxY = max(maxY, corner.y)
+        }
+        PageBottom.y = boxes.isEmpty ? nil : Double(maxY - oy)
         let vis = visible
         let size = CGSize(width: max(maxX + 240, vis.width), height: max(maxY + 320, oy + 320, vis.height))
         if surface.frame.size != size { surface.setFrameSize(size) }
@@ -579,6 +665,14 @@ final class MacCanvasView: NSView {
         layoutHeader()
         applySelection()
         window?.invalidateCursorRects(for: surface)
+        printoutLayer.palette = palette
+        loadPrintouts()
+    }
+
+    /// Fetch the printed pages near what is on screen, drop the far ones' pictures.
+    private func loadPrintouts() {
+        guard !printoutLayer.isEmpty else { return }
+        printoutLayer.load(visible: scroll.contentView.documentVisibleRect)
     }
 
     // MARK: Selected box
@@ -692,6 +786,11 @@ final class MacCanvasView: NSView {
     private func surfaceMouseDown(_ event: NSEvent) {
         let p = surface.convert(event.locationInWindow, from: nil)
         if linkEditorShown { hideLinkEditor(refocus: false) }
+        // A printout's chip: open the original PDF.
+        if let printout = printoutLayer.chip(at: p) {
+            PrintoutLayer.openOriginal(printout)
+            return
+        }
         // The icon row (the icon, or "Add icon" while it shows): the shell's icon picker.
         if canEditIcon, let onIcon, surface.showAdd || surface.iconEmoji != nil, surface.iconRect.insetBy(dx: -6, dy: -4).contains(p) {
             onIcon(convert(surface.iconRect, from: surface))
@@ -718,6 +817,16 @@ final class MacCanvasView: NSView {
     /// text selection handles it.
     private func boxMouseDown(_ box: MacBoxView, _ event: NSEvent) -> Bool {
         let local = box.convert(event.locationInWindow, from: nil)
+        // Selection mode (the Task menu's "Select tasks"): a click anywhere on a task line picks it or lets it go (Shift: every
+        // line from the last one picked); the title doesn't take the keyboard, the tick doesn't complete, chips don't open.
+        if let page = MediaHub.shared.pageId, NoteTasks.shared.selectMode(on: page), let id = box.taskLine(at: local) {
+            if event.modifierFlags.contains(.shift), let all = TaskLineHub.pageTaskIds?() {
+                NoteTasks.shared.extend(to: id, in: all, page: page)
+            } else {
+                NoteTasks.shared.toggle(id, page: page)
+            }
+            return true
+        }
         // A task's fold arrow (in the gutter, outside the box's own text).
         if let id = box.foldTask(at: local) {
             BoxTextRenderer.toggleCollapsed(id)
@@ -726,7 +835,32 @@ final class MacCanvasView: NSView {
         }
         // A task's circle: ticks or unticks it.
         if let onTaskToggle, let id = box.taskCircle(at: local) {
+            // Cmd- or Shift-click on the circle picks the line for the bulk bar (the web's tick-box gutter).
+            if !event.modifierFlags.intersection([.command, .shift]).isEmpty, let page = MediaHub.shared.pageId {
+                NoteTasks.shared.toggle(id, page: page)
+                return true
+            }
             onTaskToggle(id)
+            return true
+        }
+        // A checklist item's box (drawn, not a control): ticks or unticks the item, as the web's checkbox does. The caret
+        // doesn't move and a box that isn't edited stays so. Only where the page can be edited (not a viewer).
+        if let offset = box.checkbox(at: local) {
+            guard host != nil, onTaskToggle != nil else { return true }
+            withEngine(box) { box in
+                if box.taskCall({ $0.toggleChecked(offset: UInt32(offset)) }) == true { Haptics.tap() }
+            }
+            return true
+        }
+        // A chip on a task line: the row is one picture, so its buttons are found by where BoxRender drew them.
+        if let chip = box.taskChip(at: local) {
+            if chip.kind == .more {
+                let r = box.convert(chip.rect, to: nil)
+                let h = window?.contentView?.bounds.height ?? 0
+                onTaskMenu?(chip.id, CGRect(x: r.minX, y: h - r.maxY, width: r.width, height: r.height))
+                return true
+            }
+            taskChipClicked(box, chip.id, chip.kind)
             return true
         }
         if linkEditorShown { hideLinkEditor(refocus: false) }
@@ -746,9 +880,10 @@ final class MacCanvasView: NSView {
                 MediaHub.shared.open(m)
                 return true
             }
-            // A link in a box that is not being edited opens (http, https, mailto), as the web's read-only text does.
-            if let url = box.linkHref(at: local).flatMap(LinkURL.openable) {
-                NSWorkspace.shared.open(url)
+            // A link in a box that is not being edited opens (an address in the browser, a page pill here), as the web's
+            // read-only text does; in the box being edited a plain click edits and Cmd-click opens (MacBoxView.mouseDown).
+            if let target = box.linkTarget(at: local) {
+                PageLinkActions.follow(target)
                 return true
             }
             // Text with a comment: its thread opens in the comments panel (the editing carries on).
@@ -759,6 +894,43 @@ final class MacCanvasView: NSView {
         if let thread = box.commentThread(at: local) { CommentsModel.shared.focus(thread) }
         // A click on a task line's title edits the title.
         return box.beginTitleEdit(at: local)
+    }
+
+    /// "Add checklist" puts an empty checklist at the top of the task's notes (the core's `addChecklist`), editing the box;
+    /// the other chips open the task sheet (on their picker).
+    private func taskChipClicked(_ box: MacBoxView, _ id: String, _ kind: BoxTaskChip.Kind) {
+        if kind == .addSubtask {
+            // A new empty subtask line at the end of the task's notes, its title focused (the web's ListTree button).
+            guard host != nil, onTaskToggle != nil else { return }
+            if BoxTextRenderer.collapsedTasks.contains(id) { BoxTextRenderer.toggleCollapsed(id) }
+            beginEditing(box, at: nil) { [weak box] in
+                guard let box else { return }
+                if box.taskCall({ $0.addSubtask(parentTaskId: id) }) == nil { box.rerender() }
+            }
+            return
+        }
+        guard kind == .addChecklist else {
+            onTaskChip?(id, kind)
+            return
+        }
+        // Editing tasks is allowed where ticking them is (a page that saves, not a viewer).
+        guard host != nil, onTaskToggle != nil else { return }
+        if BoxTextRenderer.collapsedTasks.contains(id) { BoxTextRenderer.toggleCollapsed(id) }
+        beginEditing(box, at: nil) { [weak box] in
+            guard let box else { return }
+            if !box.command("addChecklist", "{\"id\":\"\(id)\"}") { box.rerender() }
+        }
+    }
+
+    // MARK: Task lines (TaskModel.swift)
+
+    /// Run `work` on the session of the box holding task `id`, editing that box.
+    private func editTask(_ id: String, _ work: @escaping (EditorSession) -> Void) {
+        guard host != nil, let box = boxViews.values.first(where: { $0.taskIds().contains(id) }) else { return }
+        beginEditing(box, at: nil) { [weak box] in
+            guard let box else { return }
+            _ = box.taskCall { work($0) }
+        }
     }
 
     // MARK: Ink
@@ -956,7 +1128,7 @@ final class MacCanvasView: NSView {
 
     /// A click on empty canvas: a box 360 wide, 12 pt above the click, in front. On a live page the box exists on the server at
     /// once and is opened in the editor, so it can be typed in.
-    private func createBox(at p: CGPoint) {
+    private func createBox(at p: CGPoint, then: ((MacBoxView) -> Void)? = nil) {
         let x = max(Double(p.x - Self.originX), 0)
         let y = max(Double(p.y - originYNow - 12), 0)
         let front = (boxes.map(\.z).max() ?? 0) + 1
@@ -967,7 +1139,7 @@ final class MacCanvasView: NSView {
         view.setWidth(360)
         relayout()
         if geometry.savesToServer {
-            beginEditing(view, at: nil)
+            beginEditing(view, at: nil) { [weak view] in if let view { then?(view) } }
         } else {
             // No server (corpus pages): the box is drawn as the web draws a new one, without an editor.
             editing = view
@@ -975,6 +1147,15 @@ final class MacCanvasView: NSView {
             relayout()
             EditorFocus.shared.set(nil)
         }
+    }
+
+    /// The lasso's Paste Image on blank canvas: a box at the click, and the clipboard's picture uploaded into it.
+    private func pasteImageFromInk(at p: CGPoint) {
+        let items = PlatformMedia.pasteboardFiles(NSPasteboard.general)
+        guard !items.isEmpty, host != nil else { return }
+        // Page point to the surface (the ink's origin); the box's top is 12 pt above where it is made.
+        let at = CGPoint(x: p.x + ink.input.origin.x, y: p.y + ink.input.origin.y + 12)
+        createBox(at: at) { view in MediaHub.shared.upload(items, into: view) }
     }
 
     /// The server refused a box change (the store has taken it back): say so and draw the page as it is.
@@ -1138,6 +1319,27 @@ final class MacCanvasView: NSView {
         }
     }
 
+    /// Run `work` with `box` open in the engine, without editing it (no caret, the box being edited stays so): a checklist
+    /// tick on any box. Opens the box in the engine the first time.
+    private func withEngine(_ box: MacBoxView, _ work: @escaping (MacBoxView) -> Void) {
+        if box.editor != nil {
+            work(box)
+            return
+        }
+        guard let host else { return }
+        let id = box.boxId
+        BoxEditor.open(boxId: id, host: host) { [weak self, weak box] result in
+            guard let self, let box, self.boxViews[id] === box else { return }
+            // Opened meanwhile (a second quick click): the work goes to that engine.
+            if box.editor == nil {
+                guard case let .success(editor) = result else { return }
+                self.editors[id] = editor
+                box.attach(editor)
+            }
+            work(box)
+        }
+    }
+
     private func stopEditing(drop: Bool = true) {
         guard let box = editing else { return }
         host?.clearLocalCursor()
@@ -1275,8 +1477,14 @@ final class MacCanvasView: NSView {
     }
 
     private func blockMoved(to p: CGPoint) {
-        guard let box = editing, blockFrom != nil else { return }
+        guard let box = editing, let from = blockFrom else { return }
         let target = boxUnder(p) ?? box
+        // In its own box (gutter included) the line drops by the shared rules: height picks the gap, x snaps the level.
+        if target === box, !PagePicks.active(box), let t = box.lineDropTarget(from: from, at: surface.convert(p, to: box)) {
+            showLineDrop(box, t)
+            return
+        }
+        hideLineDropExtras()
         let t = blockTarget(target, surface.convert(p, to: target))
         dropLine.layer?.backgroundColor = palette.accent.cgColor
         let y = surface.convert(CGPoint(x: 0, y: t.after ? t.rect.maxY : t.rect.minY), from: target).y
@@ -1289,24 +1497,76 @@ final class MacCanvasView: NSView {
     private func blockEnded(at p: CGPoint) {
         if let box = editing, let from = blockFrom {
             let target = boxUnder(p) ?? box
-            let t = blockTarget(target, surface.convert(p, to: target))
-            dropBlock(from: box, at: from, onto: target, t.offset, t.after)
+            if target === box, !PagePicks.active(box), let lt = box.lineDropTarget(from: from, at: surface.convert(p, to: box)) {
+                if box.lineDrop(lt) {
+                    PageHistory.shared.refresh()
+                    notify?("Block moved")
+                }
+            } else {
+                let t = blockTarget(target, surface.convert(p, to: target))
+                dropBlock(from: box, at: from, onto: target, t.offset, t.after)
+            }
         }
         blockFrom = nil
         blockHandle.alphaValue = 1
         dropLine.isHidden = true
+        hideLineDropExtras()
         updateBlockHandle()
     }
 
+    /// The line drag's indicator (the web's .line-drop-indicator): a 2 pt accent line from where the line's text will start to the
+    /// box's right edge, a ring at its start, and the hint ("Subtask of …", "Under …") above its right end.
+    private func showLineDrop(_ box: MacBoxView, _ t: LineDropTarget) {
+        let r = surface.convert(box.boxRect, from: box)
+        let start = surface.convert(CGPoint(x: t.x, y: t.y), from: box)
+        dropLine.layer?.backgroundColor = palette.accent.cgColor
+        dropLine.layer?.cornerRadius = 1
+        dropLine.frame = CGRect(x: start.x, y: start.y - 1, width: max(24, r.maxX - start.x), height: 2)
+        dropLine.isHidden = false
+        surface.addSubview(dropLine, positioned: .above, relativeTo: nil)
+        dropRing.wantsLayer = true
+        dropRing.layer?.cornerRadius = 4
+        dropRing.layer?.borderWidth = 2
+        dropRing.layer?.borderColor = palette.accent.cgColor
+        dropRing.layer?.backgroundColor = palette.bgElevated.cgColor
+        dropRing.frame = CGRect(x: start.x - 4, y: start.y - 4, width: 8, height: 8)
+        dropRing.isHidden = false
+        surface.addSubview(dropRing, positioned: .above, relativeTo: nil)
+        guard let hint = t.hint else {
+            dropHint.isHidden = true
+            return
+        }
+        dropHint.stringValue = hint
+        dropHint.font = .systemFont(ofSize: 12)
+        dropHint.textColor = .white
+        dropHint.alignment = .center
+        dropHint.lineBreakMode = .byTruncatingTail
+        dropHint.drawsBackground = false
+        dropHint.wantsLayer = true
+        dropHint.layer?.backgroundColor = palette.accent.cgColor
+        dropHint.layer?.cornerRadius = 9
+        let w = min(dropHint.intrinsicContentSize.width + 14, max(60, dropLine.frame.width))
+        dropHint.frame = CGRect(x: dropLine.frame.maxX - w, y: start.y - 1 - 5 - 18, width: w, height: 18)
+        dropHint.isHidden = false
+        surface.addSubview(dropHint, positioned: .above, relativeTo: nil)
+    }
+
+    private func hideLineDropExtras() {
+        dropRing.isHidden = true
+        dropHint.isHidden = true
+    }
+
     /// Drop the block the handle holds (or the picked lines, while any are picked) before or after the block at `to` of `target`.
-    /// In the same box that is one move; into another box it is a take here and an insert there (two page-undo steps), and a
-    /// refused insert undoes the take.
+    /// In the same box that is one move; into another box it is a take here (from every box that has picks) and an insert there,
+    /// linked into one page-undo step, and a refused insert undoes the takes.
     private func dropBlock(from source: MacBoxView, at from: Int, onto target: MacBoxView, _ to: Int, _ after: Bool) {
         let picked = PagePicks.active(source)
-        if target === source {
+        let fromOthers = picked && PagePicks.picked(source, besides: target)
+        if !fromOthers && (target === source || picked && target.pickSession.map({ $0.pickCount() > 0 }) == true) {
+            // Everything picked is in the target box (or the block is the handle's, in the same box): one move there.
             var moved = false
             if picked {
-                moved = source.pickRun(edits: true) { s in s.pickMoveTo(to: UInt32(to), after: after) }
+                moved = target.pickRun(edits: true) { s in s.pickMoveTo(to: UInt32(to), after: after) }
             } else {
                 moved = source.moveBlock(from: from, to: to, after: after)
             }
@@ -1316,12 +1576,23 @@ final class MacCanvasView: NSView {
             }
             return
         }
-        guard let slice = picked ? source.takePicks() : source.takeBlock(at: from) else { return }
-        openForEdit(target) { [weak self, weak source] opened in
+        var taken: [PickBox] = []
+        let slice: BlockSlice
+        if picked {
+            guard let t = PagePicks.takeAll(source, except: target) else { return }
+            taken = t.boxes
+            slice = t.slice
+        } else {
+            guard let one = source.takeBlock(at: from) else { return }
+            taken = [source]
+            slice = one
+        }
+        openForEdit(target) { [weak self, taken] opened in
             if let opened, opened.insertBlock(slice, at: to, after: after) {
+                PagePicks.linkMove(self?.host, from: taken, into: opened)
                 self?.notify?("Block moved")
             } else {
-                source?.undoEdit()
+                for b in taken.reversed() { b.undoEdit() }
                 self?.notify?("Couldn’t move the block")
             }
             PageHistory.shared.refresh()

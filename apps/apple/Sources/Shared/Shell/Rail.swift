@@ -22,15 +22,6 @@ struct Rail: View {
             foot((shell.sidebarOpen ?? true) ? "panel-left-close" : "panel-left-open") { shell.toggleSidebar() }
             foot("search") { shell.openSearch() }
             BellButton(size: 19, box: 40, color: p.textMuted.color, ring: p.bgSidebar.color, anchorId: "rail-bell")
-            Button { shell.menu = .workspace } label: {
-                LetterTile(letter: session.shownWorkspace?.name ?? "W",
-                           fill: AnyShapeStyle(LinearGradient(colors: [PlatformColor(hex: 0x6366F1).color, PlatformColor(hex: 0x8B5CF6).color],
-                                                              startPoint: .topLeading, endPoint: .bottomTrailing)),
-                           size: 28, radius: 8, fontSize: 14)
-                    .frame(width: 40, height: 40)
-            }
-            .buttonStyle(PressStyle(radius: 9, pressed: p.bgPressed.color))
-            .anchor("rail-workspace", shell)
             Button { shell.menu = .account } label: {
                 AvatarView(name: session.shownUser?.name ?? "?", color: PlatformColor(css: session.shownUser?.color ?? "#6366f1"), size: 26)
                     .frame(width: 40, height: 40)

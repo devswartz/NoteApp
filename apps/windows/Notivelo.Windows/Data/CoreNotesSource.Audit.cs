@@ -13,22 +13,7 @@ internal sealed partial class CoreNotesSource
             t.TagIds, t.PageId, t.CreatedAt, t.CompletedAt, t.Description, t.AssignedBy)).ToList();
     }
 
-    public async void LoadTaskTeams()
-    {
-        var ws = _wsId;
-        if (ws is null) return;
-        try
-        {
-            var r = await _session.CallAsync(c => (All: Try(() => c.TaskDetails(ws)), Teams: Try(() => c.Teams(ws)), Tags: Try(() => c.Tags(ws))));
-            if (ws != _wsId || _disposed) return;
-            if (r.All is not null) foreach (var d in r.All) _details[d.Id] = d;
-            if (r.Teams is not null) _teams = r.Teams;
-            if (r.Tags is not null) _tags = r.Tags;
-            _tasksVersion++;
-            Raise();
-        }
-        catch (Exception) { }
-    }
+    public void LoadTaskTeams() => _ = LoadAllTeamsAndTags();
 
     // ---- inbox ----
 
@@ -51,6 +36,18 @@ internal sealed partial class CoreNotesSource
     }
 
     public async Task MarkNotificationRead(string id) { try { await _session.CallAsync(c => { c.MarkNotificationRead(id); return 0; }); } catch (Exception) { } }
+    public async Task<Notivelo.Windows.Text.MentionNotice?> MentionCatchUp(string? seenAfter)
+    {
+        try
+        {
+            var m = await _session.CallAsync(c => c.MentionCatchUp(seenAfter));
+            return m is null ? null : new Notivelo.Windows.Text.MentionNotice(m.Count, m.NotificationId, m.Title, m.PageTitle, m.Link, m.PageId, m.CreatedAt, m.Unread);
+        }
+        catch (Exception) { return null; }
+    }
+
+    public string? MentionMarkerKey => UserId is { Length: > 0 } id ? Notivelo.Windows.Text.MentionCatchUpRules.MarkerKey(_session.ServerUrl, id) : null;
+
     public async Task MarkAllNotificationsRead() { try { await _session.CallAsync(c => { c.MarkAllNotificationsRead(); return 0; }); } catch (Exception) { } }
 
     // ---- save state ----
@@ -68,6 +65,7 @@ internal sealed partial class CoreNotesSource
             _save = AuditRules.SaveOf(IsOffline, updates, pages);
         }
         catch (Exception) { _save = AuditRules.SaveOf(IsOffline, 0, 0); }
+        await RefreshPending();   // M7: the waiting count for the pill and the save status's tooltip
     }
 
     // ---- public share link ----

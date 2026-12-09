@@ -38,6 +38,7 @@ import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import com.notivelo.app.ui.page.CommentQuote
 
 /**
  * One text box of a live page, editable (EDITOR.md 10.5): the engine's frame (`view_render`) laid out with
@@ -70,6 +71,9 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     /** The box's text changed (typing, paste, someone else's edit): the host reads the undo state again. */
     var onEdited: (() -> Unit)? = null
 
+    /** The selection (view offsets: anchor, head) changed or the text moved under it: for the others' screens. */
+    var onSelection: ((Int, Int) -> Unit)? = null
+
     /** The menu opened, changed or closed (null): the host shows the popup. */
     var onMenu: ((MenuModel?) -> Unit)? = null
 
@@ -81,6 +85,47 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
 
     /** An image was pasted from the clipboard (a content Uri): the host uploads it. */
     var onPasteImage: ((android.net.Uri) -> Unit)? = null
+
+    /** Phones: the floating formatting bar over a selection is wanted; the host shows it from [onBar]. */
+    var floatingBar = false
+
+    /** The bar's place and active state, or null when it is not shown (no selection, code block, focus lost). */
+    var onBar: ((BarSpec?) -> Unit)? = null
+
+    /** The link editor was asked for (Ctrl+K, the bar's or the ribbon's Link): the host shows it; null closes it. */
+    var onLinkEditor: ((LinkRequest?) -> Unit)? = null
+
+    /** Open link in the link editor: the host opens the address. */
+    var onOpenLink: ((String) -> Unit)? = null
+
+    /** A task line's title has the keyboard: the host puts a field over it (null: none has). */
+    var onTaskTitle: ((TaskTitleRequest?) -> Unit)? = null
+
+    /** Comment on the selection (the selection menu's Comment, tablets; phones have it on the floating bar). */
+    var onComment: (() -> Unit)? = null
+
+    /** `[[` › Create "title": the host makes the page and calls back with its id. */
+    var onCreatePage: ((String, (String) -> Unit) -> Unit)? = null
+
+    /** A tap on commented text: the host shows its thread. */
+    var onOpenComment: ((String) -> Unit)? = null
+
+    /** A tap on a task line's circle: the host ticks the task (`setTaskDone`). */
+    var onToggleTask: ((String) -> Unit)? = null
+
+    /** The task model (data/TaskModelOps.kt): Ctrl+X/C/V over task lines use the task clipboard; null or off: the text clipboard. */
+    var taskModel: com.notivelo.app.data.TaskModelActions? = null
+
+    /** Spelling (Spelling.kt): the system checker's flagged words in this box, for the text revision they were checked at. */
+    private var speller: BoxSpellChecker? = null
+    private var spellIssues: List<SpellIssue> = emptyList()
+
+    /** Titles typed here that the task list has not caught up with yet (task id to title). */
+    private val localTitles = HashMap<String, String>()
+    private var taskTitleSig: String? = null
+
+    private var barShown: BarSpec? = null
+    private var barSig = ""
 
     private var unlistenMedia: (() -> Unit)? = null
     private val bitmapPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
@@ -160,6 +205,8 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         input = BoxInput(engine)
         wire(input)
         builtRevision = null
+        spellIssues = emptyList()
+        checkSpelling()
         requestLayout()
         invalidate()
         syncIme()
@@ -216,8 +263,15 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
             fill.color = px(p.accent.copy(alpha = 0.22f))
             canvas.drawPath(g.selectionPath(a, z, 6f * d), fill)
         }
+        drawPicks(canvas, g)
 
         for (l in g.lines) drawLine(canvas, l, g)
+        dropLineY?.let { y ->
+            fill.style = Paint.Style.FILL
+            fill.color = px(p.accent)
+            canvas.drawRect(0f, y - d, w, y + d, fill)
+        }
+        drawSpelling(canvas, g, a == z && input.composing, z)
 
         if (r.view.text.isEmpty() && g.lines.isNotEmpty()) {
             textPaint.reset()
@@ -243,7 +297,8 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
                 fill.color = px(p.accent)
                 canvas.drawRect(cr.left - 0.75f * d, cr.top + 2f * d, cr.left + 0.75f * d, cr.bottom - 2f * d, fill)
             }
-            if (z > a) drawHandles(canvas, g, a, z)
+            val imgLine = selectedImageLine()
+            if (imgLine != null) drawImageHandle(canvas, imgLine) else if (z > a) drawHandles(canvas, g, a, z)
         }
         canvas.restore()
     }
@@ -279,18 +334,79 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
                     val cx = 13f * d + 14f * d
                     val cy = b.top + 13f * d + 14f * d
                     textPaint.textAlign = Paint.Align.CENTER
-                    c.drawText("💡", cx, cy - (textPaint.ascent() + textPaint.descent()) / 2f, textPaint)
+                    c.drawText(calloutEmojiOf(b, g), cx, cy - (textPaint.ascent() + textPaint.descent()) / 2f, textPaint)
                 } else if (b.kind == BlockKind.Code) {
                     textPaint.textSize = 12f * d
                     textPaint.color = px(p.text2)
                     val base = b.top + 9f * d - textPaint.ascent() + (12f * 1.3f * d - (textPaint.descent() - textPaint.ascent())) / 2f
-                    c.drawText("Plain text", 14f * d, base, textPaint)
+                    c.drawText(codeHeaderLabel(b, g), 14f * d, base, textPaint)
                     textPaint.textAlign = Paint.Align.RIGHT
                     c.drawText("Copy", w - 14f * d, base, textPaint)
                 }
             }
             else -> {}
         }
+    }
+
+    /**
+     * Task model marks on a task line: picked for the note's bar (the accent wash and a 3 dp bar on the left, `.task-ref.is-picked`);
+     * cut (faded to 45 % with a dashed outline until pasted, `.task-ref.is-cut`; the caller restores the canvas after the line).
+     */
+    private fun drawTaskMarks(c: Canvas, l: LineBox) {
+        val id = l.line.taskId ?: return
+        val p = env.palette
+        val rect = RectF(l.x - 4f * d, l.top + 1f * d, width - 2 * padX, l.top + l.height - 1f * d)
+        if (id in env.picked) {
+            fill.style = Paint.Style.FILL
+            fill.color = px(p.accentSoft)
+            c.drawRoundRect(rect, 6f * d, 6f * d, fill)
+            fill.color = px(p.accent)
+            c.drawRect(rect.left, rect.top, rect.left + 3f * d, rect.bottom, fill)
+        }
+        if (id in env.cut) {
+            stroke.strokeWidth = 1.5f * d
+            stroke.color = px(p.textMuted)
+            stroke.pathEffect = android.graphics.DashPathEffect(floatArrayOf(4f * d, 3f * d), 0f)
+            c.drawRoundRect(rect, 6f * d, 6f * d, stroke)
+            stroke.pathEffect = null
+            c.saveLayerAlpha(rect.left - 2f * d, rect.top - 2f * d, rect.right + 2f * d, rect.bottom + 2f * d, (0.45f * 255).toInt())
+        }
+    }
+
+    /** Run a task-model edit on this box's engine (the line menu's Make checklist item, Add subtask) and redraw. */
+    fun engineEdit(work: (TextEngine) -> Unit) {
+        if (input.composing) input.engine.finishComposition()
+        work(input.engine)
+        input.refresh(false)
+        onEdited?.invoke()
+        invalidate()
+    }
+
+    /** Ctrl+X / Ctrl+C over task lines on a task-model server: the task clipboard (a cut leaves the lines, faded, until a paste). */
+    private fun clipTaskLines(cut: Boolean): Boolean {
+        val tm = taskModel ?: return false
+        if (!env.taskModel) return false
+        val ids = input.engine.selectedTaskIds()
+        if (ids.isEmpty()) return false
+        return tm.clip(if (cut) com.notivelo.core.TaskClipOp.CUT else com.notivelo.core.TaskClipOp.COPY, ids, env.pageId, input.engine.selectionJson())
+    }
+
+    /**
+     * Ctrl+V of a task clipboard: the text around the tasks goes in at the caret, then the server moves (a cut) or copies the tasks there
+     * and the live page brings their lines; "Copy link" pastes chips. False: not a task clipboard.
+     */
+    internal fun pasteTaskClip(): Boolean {
+        val tm = taskModel ?: return false
+        if (!env.taskModel) return false
+        val clip = tm.readClip() ?: return false
+        if (input.composing) input.engine.finishComposition()
+        if (clip.op != com.notivelo.core.TaskClipOp.LINK && clip.fragmentWithoutTasks.isNotEmpty()) input.engine.pasteFragmentJson(clip.fragmentWithoutTasks)
+        val to = input.engine.taskPlace() ?: com.notivelo.core.TaskPlace()
+        if (to.parentTaskId == null && to.pageId == null) to.pageId = env.pageId
+        tm.paste(clip, to) { ids -> input.engine.insertTaskLinks(ids); input.refresh(false); onEdited?.invoke() }
+        input.refresh(false)
+        onEdited?.invoke()
+        return true
     }
 
     private fun drawLine(c: Canvas, l: LineBox, g: BoxGeometry) {
@@ -318,6 +434,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
                 val task = l.line.taskId?.let { env.tasks[it] }
                 val cx = l.x + 9f * d + 3f * d
                 val cy = l.top + l.height / 2f
+                drawTaskMarks(c, l)
                 stroke.strokeWidth = 1.6f * d
                 stroke.color = px(p.textMuted)
                 if (task?.done == true) {
@@ -329,7 +446,14 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
                 }
                 textPaint.color = px(if (task?.done == true) p.textMuted else p.text)
                 textPaint.isStrikeThruText = task?.done == true
-                c.drawText(task?.title ?: "Task", l.x + 36f * d, cy - (textPaint.ascent() + textPaint.descent()) / 2f, textPaint)
+                // The title being typed is in the field over the line (BoxEditor), not drawn twice.
+                val id = l.line.taskId
+                if (id == null || id != input.render.focusTaskId) {
+                    val title = TaskLines.title(id?.let { localTitles[it] }, task)
+                    if (title.isEmpty()) textPaint.color = px(p.textMuted)
+                    c.drawText(title.ifEmpty { "Task" }, l.x + 36f * d, cy - (textPaint.ascent() + textPaint.descent()) / 2f, textPaint)
+                }
+                if (l.line.taskId in env.cut) c.restore()
             }
             "fileAttachment" -> {
                 val rect = RectF(l.x, l.top + 0.5f * d, width - 2 * padX, l.top + l.height - 0.5f * d)
@@ -353,7 +477,9 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
                     val size = com.notivelo.app.media.MediaSizing.imageSize(
                         BoxLayoutBuilder.jsonNumber(json, "width"), BoxLayoutBuilder.jsonNumber(json, "height"), img.naturalW, img.naturalH, l.width / d,
                     )
-                    val rect = RectF(l.x, l.top, l.x + size.first * d, l.top + size.second * d)
+                    val rw = resizing?.takeIf { it.line == l.index }?.widthDp
+                    val shown = if (rw != null) ImageResize.size(rw, img.naturalW, img.naturalH) else size
+                    val rect = RectF(l.x, l.top, l.x + shown.first * d, l.top + shown.second * d)
                     c.save()
                     val clip = Path()
                     clip.addRoundRect(rect, 8f * d, 8f * d, Path.Direction.CW)
@@ -511,8 +637,13 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     // Touch -------------------------------------------------------------------------------------------------------------
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (pickTouch(event)) return true
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                if (isFocused && startImageResize(event.x, event.y)) {
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                    return true
+                }
                 val h = if (isFocused || lookFocused) handleAt(event.x, event.y) else 0
                 if (h != 0) {
                     dragging = h
@@ -522,14 +653,28 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
                     return true
                 }
             }
-            MotionEvent.ACTION_MOVE -> if (dragging != 0) {
+            MotionEvent.ACTION_MOVE -> if (resizing != null) {
+                val r = resizing!!
+                resizing = ImageResize.Drag(r.line, r.pos, r.startDp, r.availDp, r.downX, ImageResize.width(r.startDp, (event.x - r.downX) / d, r.availDp), r.naturalW, r.naturalH)
+                invalidate()
+                return true
+            } else if (dragging != 0) {
                 val g = geo()
                 // The finger holds the drop, which hangs below the line: aim at the line above the finger.
                 val o = g.offsetAt(event.x - padX, event.y - padY - handleR - 4f * d)
                 input.setSelection(dragFixed, o)
                 return true
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (dragging != 0) {
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> if (resizing != null) {
+                val r = resizing!!
+                resizing = null
+                if (event.actionMasked == MotionEvent.ACTION_UP && r.widthDp != r.startDp) {
+                    val (n, a) = ImageResize.command(r.pos, r.widthDp, r.naturalW, r.naturalH)
+                    runFormat(n, a)
+                }
+                invalidate()
+                return true
+            } else if (dragging != 0) {
                 dragging = 0
                 showActionMode()
                 return true
@@ -538,13 +683,403 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         return gestures.onTouchEvent(event)
     }
 
+    // Image resize: a selected picture shows a corner handle; dragging it sets the width (one setImageWidth at the end) ----------
+
+    private var resizing: ImageResize.Drag? = null
+
+    /** The image line the selection is (a tapped picture is node-selected), if any. */
+    private fun selectedImageLine(): LineBox? {
+        if (input.selStart == input.selEnd) return null
+        return geo().lines.firstOrNull { it.layout == null && it.line.kind == "image" && it.start == input.selStart && it.end == input.selEnd }
+    }
+
+    /** The picture's rect (box px, no padding) and its natural size, once it is loaded. */
+    private fun imageRect(l: LineBox): Triple<RectF, Int, Int>? {
+        val json = l.line.attrsJson ?: return null
+        val img = env.media?.peek(BoxLayoutBuilder.jsonField(json, "src").orEmpty()) ?: return null
+        val size = com.notivelo.app.media.MediaSizing.imageSize(
+            BoxLayoutBuilder.jsonNumber(json, "width"), BoxLayoutBuilder.jsonNumber(json, "height"), img.naturalW, img.naturalH, l.width / d,
+        )
+        val rw = resizing?.takeIf { it.line == l.index }?.widthDp
+        val shown = if (rw != null) ImageResize.size(rw, img.naturalW, img.naturalH) else size
+        return Triple(RectF(l.x, l.top, l.x + shown.first * d, l.top + shown.second * d), img.naturalW, img.naturalH)
+    }
+
+    /** The web's selected image: a 2 dp accent outline and a corner handle (bottom right). */
+    private fun drawImageHandle(c: Canvas, l: LineBox) {
+        val (rect, _, _) = imageRect(l) ?: return
+        stroke.strokeWidth = 2f * d
+        stroke.color = px(env.palette.accent)
+        c.drawRoundRect(rect, 8f * d, 8f * d, stroke)
+        fill.style = Paint.Style.FILL
+        fill.color = px(env.palette.accent)
+        c.drawCircle(rect.right, rect.bottom, 7f * d, fill)
+        fill.color = px(env.palette.bg)
+        c.drawCircle(rect.right, rect.bottom, 3.5f * d, fill)
+    }
+
+    /** A touch on the selected picture's corner handle starts a resize. */
+    private fun startImageResize(x: Float, y: Float): Boolean {
+        val l = selectedImageLine() ?: return false
+        val (rect, nw, nh) = imageRect(l) ?: return false
+        if (hypot(x - padX - rect.right, y - padY - rect.bottom) > 24f * d) return false
+        val w = rect.width() / d
+        resizing = ImageResize.Drag(l.index, l.line.pos.toInt(), w, l.width / d, x, w, nw, nh)
+        return true
+    }
+
+
+    // Picked lines (LinePicks) and the block grip (BlockDrag) -----------------------------------------------------------------
+
+    /** The picks and the live selection as drawn; empty when nothing is picked. */
+    private var pickDraw: List<IntRange> = emptyList()
+    private var pickPress = false
+
+    /** The block the grip drags (drawn in the accent tint) and the drop line in this box (content px). */
+    private var dragExtent: IntRange? = null
+    private var dropLineY: Float? = null
+
+    /** Where the grip goes: the caret's block (or the first pick's); null hides it. */
+    var onGrip: ((GripSpec?) -> Unit)? = null
+
+    private fun updatePicks() {
+        pickDraw = if (input.engine.pickCount() > 0) input.engine.pickRanges().filter { !it.isEmpty() } else emptyList()
+    }
+
+    private fun updateGrip() {
+        val cb = onGrip ?: return
+        val at = pickDraw.firstOrNull()?.first ?: input.render.view.selection.head.toInt()
+        val from = input.engine.blockExtent(at)?.first ?: at
+        val l = geo().lineAt(from)
+        cb(if (l == null) null else GripSpec(from, l.top + padY, l.rowHeight.toFloat()))
+    }
+
+    private fun drawPicks(c: Canvas, g: BoxGeometry) {
+        val ext = dragExtent
+        if (pickDraw.isEmpty() && ext == null) return
+        fill.style = Paint.Style.FILL
+        fill.color = px(env.palette.accent.copy(alpha = 0.28f))
+        for (r in pickDraw) c.drawPath(g.selectionPath(r.first, r.last + 1, 6f * d), fill)
+        if (ext != null && pickDraw.isEmpty()) c.drawPath(g.selectionPath(ext.first, maxOf(ext.first, ext.last + 1), 6f * d), fill)
+    }
+
+    /** Ctrl-tap (hardware keyboard) picks or unpicks the line; a plain press drops the picks. True when the touch is taken. */
+    private fun pickTouch(e: MotionEvent): Boolean {
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                pickPress = isFocused && LinePicks.pickGesture(e.metaState)
+                if (!pickPress && pickDraw.isNotEmpty()) {
+                    input.engine.pickClear(false)
+                    input.refresh(false)
+                    updatePicks()
+                    invalidate()
+                }
+                return pickPress
+            }
+            MotionEvent.ACTION_MOVE -> return pickPress
+            MotionEvent.ACTION_UP -> if (pickPress) {
+                pickPress = false
+                input.engine.pickToggleLine(geo().offsetAt(e.x - padX, e.y - padY))
+                input.refresh(false)
+                updatePicks()
+                invalidate()
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> if (pickPress) {
+                pickPress = false
+                return true
+            }
+        }
+        return false
+    }
+
+    private fun toLocal(wx: Float, wy: Float): Pair<Float, Float> {
+        val loc = IntArray(2)
+        getLocationInWindow(loc)
+        return (wx - loc[0]) to (wy - loc[1])
+    }
+
+    /** The caret to the start of this box's [index]th non-empty heading (the page outline); false when there is none. */
+    fun caretToHeading(index: Int): Boolean {
+        val v = input.render.view
+        val l = v.lines.filter { it.kind == "heading" && v.text.substring(it.offset.toInt(), minOf(v.text.length, (it.offset + it.len).toInt())).isNotBlank() }
+            .getOrNull(index) ?: return false
+        input.setSelection(l.offset.toInt(), l.offset.toInt())
+        return true
+    }
+
+    /** The grip's drag starts: the block (or the picks) shows as taken. */
+    fun beginBlockDrag(from: Int) {
+        dragExtent = if (pickDraw.isEmpty()) input.engine.blockExtent(from) ?: (from until from) else null
+        invalidate()
+    }
+
+    /** The finger at window px [wx], [wy]: the drop line follows it while it is over this box. True when over this box. */
+    fun dragOver(wx: Float, wy: Float): Boolean {
+        val (x, y) = toLocal(wx, wy)
+        val inside = x >= 0f && y >= 0f && x <= width && y <= height
+        dropLineY = if (inside) BlockDrag.dropSpot(geo(), input.engine, y - padY)?.lineY else null
+        invalidate()
+        return inside
+    }
+
+    fun endBlockDrag() {
+        dragExtent = null
+        dropLineY = null
+        invalidate()
+    }
+
+    /** Drop in this box at window px: the block holding [from] (or the picks) moves there. One undo step. */
+    fun dropHere(from: Int, wx: Float, wy: Float): Boolean {
+        val (_, y) = toLocal(wx, wy)
+        val spot = BlockDrag.dropSpot(geo(), input.engine, y - padY) ?: return false
+        val e = input.engine
+        val done = if (e.pickCount() > 0) e.pickMoveTo(spot.offset, spot.after) else e.moveBlock(from, spot.offset, spot.after)
+        input.refresh(false)
+        return done
+    }
+
+    private var codeLanguages: List<com.notivelo.core.CodeLanguage> = emptyList()
+
+    /** The code block header's words: the language the core reports on the block's first line. */
+    private fun codeHeaderLabel(b: BlockBox, g: BoxGeometry): String {
+        val lang = g.lines.getOrNull(b.firstLine)?.line?.codeLanguage
+        if (lang.isNullOrEmpty()) return "Plain text"
+        if (codeLanguages.isEmpty()) codeLanguages = input.engine.codeLanguages()
+        return CodeLang.name(lang, codeLanguages)
+    }
+
+    private fun calloutEmojiOf(b: BlockBox, g: BoxGeometry): String = g.lines.getOrNull(b.firstLine)?.line?.calloutEmoji ?: "💡"
+
+    /** The emoji picker was asked for (a tap on a callout's emoji): the host shows it at ([x], [y]) px in this view; null closes it. */
+    var onEmojiMenu: ((EmojiMenuRequest?) -> Unit)? = null
+
+    private fun calloutEmojiTapAt(x: Float, y: Float): Boolean {
+        val cb = onEmojiMenu ?: return false
+        val g = geo()
+        val bx = x - padX
+        val by = y - padY
+        val b = g.blocks.firstOrNull { it.kind == BlockKind.Callout && by >= it.top && by <= it.top + 52f * d && bx <= 52f * d } ?: return false
+        val first = g.lines.getOrNull(b.firstLine) ?: return false
+        input.setSelection(first.start, first.start)
+        val cur = first.line.calloutEmoji ?: "💡"
+        cb(EmojiMenuRequest(cur, (padX + 8f * d).roundToInt(), (b.top + padY + 44f * d).roundToInt()))
+        return true
+    }
+
+    /** The picker's choice: `setCalloutEmoji` on the caret's callout. */
+    fun pickCalloutEmoji(e: String) {
+        onEmojiMenu?.invoke(null)
+        runFormat("setCalloutEmoji", "{\"emoji\":${Suggestions.jsonString(e)}}")
+    }
+
+    /** The code language menu was asked for (a tap on a code block's header): the host shows it at ([x], [y]) px in this view; null closes it. */
+    var onCodeLanguageMenu: ((CodeMenuRequest?) -> Unit)? = null
+
+    /** A tap on a code block's language (its header's left part, box px): the caret goes into the block and the menu opens. */
+    private fun codeHeaderAt(x: Float, y: Float): Boolean {
+        val cb = onCodeLanguageMenu ?: return false
+        val g = geo()
+        val bx = x - padX
+        val by = y - padY
+        val b = g.blocks.firstOrNull { it.kind == BlockKind.Code && by >= it.top && by <= it.top + 30f * d && bx <= 160f * d } ?: return false
+        val first = g.lines.getOrNull(b.firstLine) ?: return false
+        input.setSelection(first.start, first.start)
+        val lang = input.engine.codeLanguage() ?: return false
+        if (codeLanguages.isEmpty()) codeLanguages = input.engine.codeLanguages()
+        cb(CodeMenuRequest(lang, codeLanguages, (padX + 8f * d).roundToInt(), (b.top + padY + 30f * d).roundToInt()))
+        return true
+    }
+
+    /** The menu's pick: `setCodeLanguage` on the caret's block. */
+    fun pickCodeLanguage(id: String) {
+        onCodeLanguageMenu?.invoke(null)
+        CodeLang.command(id).let { (n, a) -> runFormat(n, a) }
+    }
+
     /** A tap: focus, put the caret there (an object line's tap selects the node), show the keyboard. */
     fun tapAt(x: Float, y: Float) {
         stopActionMode()
+        // A checklist item's box ticks or unticks it: no caret move, no keyboard.
+        if (checkboxTapAt(x, y)) return
         if (!isFocused) requestFocus()
+        if (codeHeaderAt(x, y)) return
+        if (calloutEmojiTapAt(x, y)) return
+        if (taskTapAt(x, y)) return
         placeCaretAt(x, y)
+        commentAt(input.selStart)?.let { id -> onOpenComment?.invoke(id) }
+        // A tap on a misspelt word selects it and offers the checker's suggestions in the selection menu.
+        val miss = if (input.selStart == input.selEnd) Spelling.at(spellIssues, input.selStart) else null
+        if (miss != null && miss.suggestions.isNotEmpty()) {
+            input.setSelection(miss.from, miss.to)
+            showActionMode()
+        }
         openFileAt(x, y)
         showKeyboard()
+    }
+
+    /** The checklist item whose box is under (x, y) (view px): its line's offset in the view text, or null. The box is drawn,
+     *  not a control (drawMarker), so it is found here; it answers taps 44 dp tall and a little wider than drawn. */
+    fun checkboxAt(x: Float, y: Float): Int? {
+        val lx = x - padX
+        val ly = y - padY
+        var best: LineBox? = null
+        var bestDy = Float.MAX_VALUE
+        for (l in geo().lines) {
+            if (l.marker != MarkerKind.Check || l.layout == null) continue
+            val left = l.markerX + 3.2f * d
+            val dy = kotlin.math.abs(ly - (l.top + l.rowHeight / 2f))
+            // Items sit closer than 44 dp: the nearest box answers.
+            if (lx >= left - 12f * d && lx <= left + 15f * d + 5f * d && dy <= 22f * d && dy < bestDy) {
+                best = l
+                bestDy = dy
+            }
+        }
+        return best?.start
+    }
+
+    /** Tick or untick the checklist item whose box is under (x, y), saved and synced like any edit. False off a box. */
+    fun checkboxTapAt(x: Float, y: Float): Boolean {
+        val offset = checkboxAt(x, y) ?: return false
+        engineEdit { it.toggleChecked(offset) }
+        return true
+    }
+
+    /** A tap on a task line: the circle ticks the task, the title takes the keyboard (the engine's `focusTitle`). */
+    private fun taskTapAt(x: Float, y: Float): Boolean {
+        val g = geo()
+        val line = g.lineAt(g.offsetAt(x - padX, y - padY)) ?: return false
+        if (line.line.kind != "taskRef") return false
+        val ly = y - padY
+        if (ly < line.top || ly > line.top + line.height) return false
+        val id = line.line.taskId ?: return false
+        when (TaskLines.hit(x - padX - line.x, d)) {
+            TaskLines.Hit.Circle -> onToggleTask?.invoke(id) ?: return false
+            TaskLines.Hit.Title -> {
+                if (onTaskTitle == null) return false
+                runFormat("focusTitle", "{\"id\":\"${id.replace("\"", "")}\"}")
+            }
+        }
+        return true
+    }
+
+    /** The flagged word the selection is exactly on (the selection menu then offers its suggestions). */
+    private fun spellMenuIssue(): SpellIssue? = spellIssues.firstOrNull { it.from == input.selStart && it.to == input.selEnd }
+
+    /** A suggestion picked: it replaces the word (one undo step, the marks kept), the caret after it. */
+    private fun replaceMisspelt(index: Int): Boolean {
+        val issue = spellMenuIssue() ?: return false
+        val word = issue.suggestions.getOrNull(index) ?: return false
+        stopActionMode()
+        if (input.composing) input.engine.finishComposition()
+        if (!input.engine.replaceRange(issue.from, issue.to, word)) return false
+        spellIssues = spellIssues - issue
+        input.refresh(false)
+        input.setSelection(issue.from + word.length, issue.from + word.length)
+        onEdited?.invoke()
+        return true
+    }
+
+    /** Red wavy underlines under the flagged words (not the word being typed). */
+    private fun drawSpelling(c: Canvas, g: BoxGeometry, typing: Boolean, caret: Int) {
+        val shown = Spelling.visible(spellIssues, caret, typing)
+        if (shown.isEmpty()) return
+        stroke.strokeWidth = 1.2f * d
+        stroke.color = px(env.palette.danger)
+        val n = input.text.length
+        for (i in shown) {
+            if (i.to > n) continue
+            val a = g.caretRect(i.from)
+            val b = g.caretRect(i.to)
+            if (b.left <= a.left || kotlin.math.abs(a.top - b.top) > 1f) continue
+            val y = a.bottom - 1.5f * d
+            val path = android.graphics.Path()
+            val step = 2f * d
+            var x = a.left
+            path.moveTo(x, y)
+            var up = true
+            while (x < b.left) {
+                val nx = kotlin.math.min(x + step, b.left)
+                path.lineTo(nx, if (up) y - 1.5f * d else y)
+                up = !up
+                x = nx
+            }
+            c.drawPath(path, stroke)
+        }
+    }
+
+    /** Ask the checker about the box's text again (after the text changed; it waits for a pause). */
+    private fun checkSpelling() {
+        val r = input.render
+        speller?.check(r.view.text, r.view.lines, r.textRevision.toLong())
+    }
+
+    /** The comment thread anchored on the text at [offset], if any (the innermost: the last mark of the run). */
+    private fun commentAt(offset: Int): String? {
+        val l = geo().lineAt(offset) ?: return null
+        val rel = offset - l.start
+        val run = l.line.runs.firstOrNull { rel >= it.from.toInt() && rel < (it.from + it.len).toInt() } ?: return null
+        return run.marks.lastOrNull { it.kind == com.notivelo.core.ViewMarkKind.COMMENT }?.value
+    }
+
+    /** Tell the host where the focused task title is (each frame; only when it moved or changed). */
+    private fun updateTaskTitle() {
+        val cb = onTaskTitle ?: return
+        TaskLines.settle(localTitles, env.tasks)
+        val id = input.render.focusTaskId
+        val line = id?.let { t -> geo().lines.firstOrNull { it.line.kind == "taskRef" && it.line.taskId == t } }
+        if (id == null || line == null) {
+            if (taskTitleSig != null) {
+                taskTitleSig = null
+                cb(null)
+                if (isAttachedToWindow) post { requestFocus(); showKeyboard() }
+            }
+            return
+        }
+        val left = padX + line.x + 36f * d
+        val req = TaskTitleRequest(
+            id, localTitles[id] ?: env.tasks[id]?.title ?: "",
+            left.roundToInt(), (padY + line.top).roundToInt(), (width - padX - left).roundToInt(), line.height.roundToInt(),
+        )
+        val sig = "$id:${req.x}:${req.y}:${req.width}:${req.height}"
+        if (sig == taskTitleSig) return
+        taskTitleSig = sig
+        cb(req)
+    }
+
+    /** The title field's text changed: the task's new title. */
+    fun setTaskTitle(text: String) {
+        val id = input.render.focusTaskId ?: return
+        localTitles[id] = text
+        if (input.engine.replaceTitle(text)) onEdited?.invoke()
+        input.refresh(false)
+    }
+
+    /**
+     * Comment: the selection gets the new thread's anchor (`setComment`, as the web marks it before the first comment is
+     * written; cancelling takes it off again). The quote is the selected text, or null when nothing is selected.
+     */
+    fun startComment(threadId: String): String? {
+        val quote = CommentQuote.of(input.selectedText()) ?: return null
+        if (!runFormat("setComment", "{\"threadId\":\"${threadId.replace("\"", "")}\"}")) return null
+        return quote
+    }
+
+    /** Enter, Backspace (empty title, or at its start: `BackspaceAtStart`), Tab, Shift+Tab or Escape in the title field. */
+    fun taskTitleKey(chord: String) {
+        val id = input.render.focusTaskId ?: return
+        if (chord == "Escape") {
+            // Back to the box's text, after the task line.
+            val line = geo().lines.firstOrNull { it.line.kind == "taskRef" && it.line.taskId == id }
+            if (line != null) input.setSelection(line.end, line.end)
+            return
+        }
+        if (chord == "BackspaceAtStart") {
+            runFormat("titleBackspaceAtStart") // refreshes and reports the edit itself
+            return
+        }
+        input.sendChord(chord)
+        onEdited?.invoke()
     }
 
     /** A tap on a file card opens its file (the node is selected too). */
@@ -612,6 +1147,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
                     menu.add(0, android.R.id.copy, 1, android.R.string.copy)
                     menu.add(0, android.R.id.paste, 2, android.R.string.paste)
                     menu.add(0, android.R.id.selectAll, 3, android.R.string.selectAll)
+                    if (onComment != null && !floatingBar) menu.add(0, COMMENT_ITEM, 4, "Comment")
                     return true
                 }
 
@@ -619,6 +1155,9 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
                     val has = input.selStart != input.selEnd
                     menu.findItem(android.R.id.cut)?.isVisible = has
                     menu.findItem(android.R.id.copy)?.isVisible = has
+                    menu.findItem(COMMENT_ITEM)?.isVisible = has
+                    menu.removeGroup(SPELL_GROUP)
+                    spellMenuIssue()?.suggestions?.forEachIndexed { i, w -> menu.add(SPELL_GROUP, SPELL_ITEM + i, 10 + i, w) }
                     return true
                 }
 
@@ -640,6 +1179,11 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
                         (min(a.left, z.left) + padX).toInt(), (a.top + padY).toInt(),
                         (max(a.left, z.left) + padX).toInt() + 1, (z.bottom + padY).toInt(),
                     )
+                    // The formatting bar hangs over (or under) the selection: the Cut / Copy / Paste bar goes beyond it.
+                    barShown?.let { b ->
+                        val room = ((barHeightDp() + 6f) * d).toInt()
+                        if (b.place.below) outRect.bottom += room else outRect.top -= room
+                    }
                 }
             },
             ActionMode.TYPE_FLOATING,
@@ -656,6 +1200,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     private fun clipboard(): ClipboardManager? = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
 
     fun doCopy(): Boolean {
+        if (clipTaskLines(cut = false)) return true
         val data = input.engine.copy()
         if (data.text.isEmpty() && data.html.isEmpty()) return false
         clipboard()?.setPrimaryClip(ClipData.newHtmlText("Notivelo", data.text, data.html))
@@ -663,6 +1208,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     }
 
     fun doCut(): Boolean {
+        if (clipTaskLines(cut = true)) return true
         val data = input.engine.cut()
         input.refresh(false)
         if (data.text.isEmpty() && data.html.isEmpty()) return false
@@ -671,6 +1217,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     }
 
     fun doPaste(plain: Boolean = false): Boolean {
+        if (!plain && pasteTaskClip()) return true
         val clip = clipboard()?.primaryClip ?: return false
         if (clip.itemCount == 0) return false
         val item = clip.getItemAt(0)
@@ -695,6 +1242,8 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         android.R.id.copy -> doCopy()
         android.R.id.paste -> doPaste()
         android.R.id.pasteAsPlainText -> doPaste(plain = true)
+        COMMENT_ITEM -> onComment?.let { stopActionMode(); it(); true } ?: false
+        in SPELL_ITEM until SPELL_ITEM + 5 -> replaceMisspelt(id - SPELL_ITEM)
         android.R.id.undo -> onPageUndo?.let { it(false); true } ?: input.engine.undo().also { input.refresh(false) }
         android.R.id.redo -> onPageUndo?.let { it(true); true } ?: input.engine.redo().also { input.refresh(false) }
         else -> false
@@ -711,6 +1260,16 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         if (event.action != KeyEvent.ACTION_DOWN) return false
         val code = event.keyCode
         val ctrl = event.isCtrlPressed || event.isMetaPressed
+        if (menuShown == null && pickDraw.isNotEmpty()) {
+            val op = LinePicks.keyOp(code, ctrl, event.isAltPressed, event.isShiftPressed)
+            if (op != null) {
+                val done = LinePicks.run(input.engine, op) { data -> clipboard()?.setPrimaryClip(ClipData.newHtmlText("Notivelo", data.text, data.html)) }
+                input.refresh(false)
+                updatePicks()
+                invalidate()
+                if (done) return true
+            }
+        }
         if (ctrl && !event.isAltPressed) {
             val pageUndo = onPageUndo
             if (pageUndo != null) {
@@ -720,6 +1279,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
                 }
             }
             when (code) {
+                KeyEvent.KEYCODE_K -> if (!event.isShiftPressed && onLinkEditor != null) return openLinkEditor()
                 KeyEvent.KEYCODE_C -> return doCopy()
                 KeyEvent.KEYCODE_X -> return doCut()
                 KeyEvent.KEYCODE_V -> return doPaste(plain = event.isShiftPressed)
@@ -727,6 +1287,22 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         }
         if (menuShown != null && !ctrl && !event.isAltPressed && !event.isShiftPressed) {
             if (menuKeyDown(code)) return true
+        }
+        if (code == KeyEvent.KEYCODE_ESCAPE && (env.cut.isNotEmpty() || env.selecting || env.picked.isNotEmpty()) && taskModel != null) {
+            // a pending cut is off; the picked lines are let go and the Task menu's selection mode ends
+            if (env.cut.isNotEmpty()) taskModel?.cancelCut()
+            if (env.selecting || env.picked.isNotEmpty()) taskModel?.clearPicks()
+            return true
+        }
+        // Ctrl+Shift+A: every task line on the page (the Task menu's "Select all tasks on page")
+        val pickPage = env.pageId
+        if (code == KeyEvent.KEYCODE_A && ctrl && event.isShiftPressed && taskModel != null && pickPage != null) {
+            val page: String = pickPage
+            val all = env.tasks.values.filter { it.pageId == page && !it.locked }.map { it.id }
+            if (all.isNotEmpty()) {
+                taskModel?.pickAll(all, page)
+                return true
+            }
         }
         val chord = BoxInput.chordFor(code, event.metaState)
         val arrow = code == KeyEvent.KEYCODE_DPAD_LEFT || code == KeyEvent.KEYCODE_DPAD_RIGHT || code == KeyEvent.KEYCODE_DPAD_UP || code == KeyEvent.KEYCODE_DPAD_DOWN
@@ -873,11 +1449,16 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         val relayout = next.textRevision != prev.textRevision
         if (relayout) onEdited?.invoke()
         if (relayout) {
+            spellIssues = emptyList()
+            checkSpelling()
+        }
+        if (relayout) {
             val old = geometry?.height
             geometry = null
             val g = geo()
             if (old == null || old != g.height) requestLayout()
         }
+        if (next.view.selection != prev.view.selection || relayout) onSelection?.invoke(next.view.selection.anchor.toInt(), next.view.selection.head.toInt())
         caretOn = true
         if (isFocused) {
             removeCallbacks(blink)
@@ -890,12 +1471,139 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
             syncIme()
         }
         updateMenu()
+        updateBar()
+        updateTaskTitle()
+        updatePicks()
+        updateGrip()
+        EditorFocus.publish(this)
         actionMode?.let { m ->
             if (next.view.selection.anchor == next.view.selection.head) stopActionMode() else m.invalidateContentRect()
         }
         if (isFocused) {
             val c = geo().caretRect(next.view.selection.head.toInt())
             requestRectangleOnScreen(Rect(c.left.roundToInt(), (c.top - 8 * d).roundToInt(), c.left.roundToInt() + 2, (c.bottom + padY + 12 * d).roundToInt()), false)
+        }
+    }
+
+    // The floating formatting bar ----------------------------------------------------------------------------------------------
+
+    private fun barMaxWidthDp(): Float = resources.displayMetrics.widthPixels / d - 16f
+
+    private fun barHeightDp(): Float = FloatingBar.size(FloatingBar.rows(barMaxWidthDp()), barMaxWidthDp()).second
+
+    /** Text typed at the caret as if from the keyboard (input rules and menus apply): the ribbon's Link to page types `[[`. */
+    fun typeText(t: String): Boolean {
+        val done = input.commitText(t, 1)
+        if (!isFocused) refocusAfterPopup()
+        return done
+    }
+
+    /**
+     * The ribbon's Divider: a typed "/" opens the slash menu and its Divider is picked, so the rule goes in as from the menu.
+     * When the menu does not open here (the caret is inside a word) the "/" is taken back.
+     */
+    fun insertDivider(): Boolean {
+        input.commitText("/", 1)
+        if (input.engine.command("pickSlash", "{\"title\":\"Divider\"}")) {
+            input.refresh(false)
+            onEdited?.invoke()
+            return true
+        }
+        input.sendChord("Backspace")
+        return false
+    }
+
+    /** Run an engine command from a bar or ribbon button on the selection, then read the frame again and tell the page. */
+    fun runFormat(name: String, args: String = "{}"): Boolean {
+        if (input.composing) input.engine.finishComposition()
+        val done = input.engine.command(name, args)
+        input.refresh(false)
+        onEdited?.invoke()
+        return done
+    }
+
+    /** Over a non-empty selection that is not in a code block (LOOK.md 4.6): work out where the bar goes and tell the host. */
+    internal fun updateBar() {
+        val cb = onBar ?: return
+        val r = input.render
+        val show = floatingBar && (isFocused || lookFocused) && input.selStart != input.selEnd && !r.active.inCode && !input.composing
+        if (!show) {
+            if (barShown != null) {
+                barShown = null
+                barSig = ""
+                cb(null)
+            }
+            return
+        }
+        val g = geo()
+        val a = g.caretRect(input.selStart)
+        val z = g.caretRect(input.selEnd)
+        val oneLine = a.top == z.top
+        val left = if (oneLine) min(a.left, z.left) + padX else padX
+        val right = if (oneLine) max(a.left, z.left) + padX else width - padX
+        val maxW = barMaxWidthDp()
+        val (bw, bh) = FloatingBar.size(FloatingBar.rows(maxW), maxW)
+        val loc = IntArray(2)
+        val frame = Rect()
+        getLocationOnScreen(loc)
+        getWindowVisibleDisplayFrame(frame)
+        val place = FloatingBar.place(
+            left, a.top + padY, right, z.bottom + padY, bw * d, bh * d, loc[0].toFloat(), loc[1].toFloat(),
+            resources.displayMetrics.widthPixels.toFloat(), frame.top + 96f * d, 8f * d, 8f * d, 28f * d,
+        )
+        val sig = "${place.x},${place.y},${place.below}|" + r.active.marks.joinToString(",") { "${it.kind}${it.value}" } +
+            "|${r.active.block}${r.active.headingLevel}${r.active.inQuote}"
+        if (sig == barSig) return
+        barSig = sig
+        val spec = BarSpec(place, r.active, bw)
+        barShown = spec
+        cb(spec)
+    }
+
+    // The link editor -------------------------------------------------------------------------------------------------------------------
+
+    /**
+     * Open the link editor on the selection, or on the whole link around the caret (selected first, so the engine's `editLink` and
+     * `unsetLink` work on it). The host places the card under the selection's last line from the [LinkRequest].
+     */
+    fun openLinkEditor(): Boolean {
+        val cb = onLinkEditor ?: return false
+        if (input.composing) input.finishComposingText()
+        val pre = LinkEdit.prefill(input.render)
+        if (pre.widened) input.setSelection(pre.from, pre.to)
+        val g = geo()
+        val a = g.caretRect(pre.from)
+        val z = g.caretRect(pre.to)
+        cb(LinkRequest(pre, (a.left + padX).roundToInt(), (z.bottom + padY).roundToInt(), (a.top + padY).roundToInt()))
+        return true
+    }
+
+    /** The editor's Apply (Enter): `editLink` with the two fields, then the keyboard comes back to the box. */
+    fun applyLink(text: String, href: String) {
+        onLinkEditor?.invoke(null)
+        LinkEdit.apply(text, href)?.let { (n, a) -> runFormat(n, a) }
+        refocusAfterPopup()
+    }
+
+    /** Remove link: the link's stretch is selected, `unsetLink` takes the mark off it. */
+    fun removeLink() {
+        onLinkEditor?.invoke(null)
+        runFormat("unsetLink")
+        refocusAfterPopup()
+    }
+
+    /** Escape, a tap outside or Back: close without applying. */
+    fun cancelLinkEditor() {
+        onLinkEditor?.invoke(null)
+        refocusAfterPopup()
+    }
+
+    private fun refocusAfterPopup() {
+        post {
+            if (isAttachedToWindow) {
+                requestFocus()
+                showKeyboard()
+            }
         }
     }
 
@@ -955,12 +1663,44 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     fun pickRow(i: Int) {
         val m = menuShown ?: return
         val row = m.rows.getOrNull(i) ?: return
+        if (m.kind == SuggestionTrigger.PAGE_LINK) {
+            Suggestions.createTitle(row)?.let { title ->
+                createLinkedPage(title)
+                return
+            }
+        }
         val (name, args) = Suggestions.pickCommand(m.kind, row)
         if (input.composing) input.engine.finishComposition()
         input.engine.command(name, args)
         input.refresh(false)
         // The engine only removes the typed "/image"; the pickers are the host's.
         if (m.kind == SuggestionTrigger.SLASH) mediaFor(row.id)
+    }
+
+    /**
+     * `[[` › Create "title" (the web's `pickPage` for a new title): the typed `[[title` goes, the host makes a page beside this
+     * one, then a link to it goes in where the `[[` was, with a space after it.
+     */
+    private fun createLinkedPage(title: String) {
+        val s = input.render.suggestion ?: return
+        val cb = onCreatePage ?: return
+        if (input.composing) input.engine.finishComposition()
+        val at = s.viewFrom.toInt()
+        input.engine.replaceRange(at, s.viewTo.toInt(), "")
+        input.engine.dismissSuggestion()
+        input.refresh(false)
+        onEdited?.invoke()
+        cb(title) { pageId ->
+            post {
+                if (!isAttachedToWindow) return@post
+                val o = at.coerceIn(0, input.text.length)
+                input.setSelection(o, o)
+                input.engine.command("insertPageLink", "{\"pageId\":${Suggestions.jsonString(pageId)}}")
+                input.engine.insertText(" ")
+                input.refresh(false)
+                onEdited?.invoke()
+            }
+        }
     }
 
     private fun mediaFor(id: String?) {
@@ -1035,12 +1775,23 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
             if (input.composing) input.finishComposingText()
             stopActionMode()
             updateMenu(force = true)
+            updateBar()
         }
         invalidate()
     }
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        if (!lookFocused) EditorFocus.attach(this)
+        if (!lookFocused && speller == null) {
+            speller = BoxSpellChecker(context) { rev, list ->
+                if (rev == input.render.textRevision.toLong()) {
+                    spellIssues = list
+                    invalidate()
+                }
+            }
+            checkSpelling()
+        }
         // Pictures finishing their load change the lines' heights: lay out again.
         unlistenMedia = env.media?.addListener {
             builtRevision = null
@@ -1058,6 +1809,10 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     }
 
     override fun onDetachedFromWindow() {
+        EditorFocus.detach(this)
+        speller?.close()
+        speller = null
+        spellIssues = emptyList()
         unlistenMedia?.invoke()
         unlistenMedia = null
         removeCallbacks(blink)
@@ -1065,3 +1820,10 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         super.onDetachedFromWindow()
     }
 }
+
+/** The selection menu's Comment item (tablets). */
+private const val COMMENT_ITEM = 0x4e0c01
+
+/** The selection menu's spelling suggestions (up to 5). */
+private const val SPELL_GROUP = 0x4e0c10
+private const val SPELL_ITEM = 0x4e0c20

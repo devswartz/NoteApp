@@ -1,0 +1,121 @@
+# PDF printouts (Insert → PDF)
+
+Status: web shipped in v1.5.39; native Apple on branch `rewrite/pdf-printout`; Windows and Android to follow.
+
+Like OneNote's **Insert → File Printout**: a PDF's pages are placed on a canvas page as page-sized
+images, so people can sign with ink or fill in a form with text boxes on top, then **Export as PDF**
+to send it back. Real form filling (AcroForm fields) is out of scope for now (see "Later").
+
+## What people do
+
+- **Insert:** ribbon Insert → *Insert PDF*, the slash menu (`/PDF printout`), or drop / paste a `.pdf`
+  onto a page (onto empty canvas or into a text box). The ribbon's *File attachment* still attaches a
+  PDF as a file card.
+- The PDF is uploaded once as an attachment (the existing uploads). Each page is rendered to an image,
+  uploaded, and placed on the canvas at its real size (US Letter = 816 × 1056 page px), stacked
+  vertically under what is already on the page, with a small **header chip** over the first page:
+  the file name (opens the original), "Printout · N pages", a lock button, and (unlocked) Remove.
+- Printouts are **locked** by default: they ignore the pointer, so a click on a page starts a text
+  box there and the pen draws on it. **Unlock** (chip) to drag the printout (all its pages move
+  together) or remove it. Insert, move, lock and remove are each one undo step.
+- **Ink:** a page with a printout shows the pen toolbar even while the `ink` flag is off, so
+  signing works for everyone (desktop and tablet web; the stacked phone layout has no ink, as before).
+- **Export as PDF…** (page ⋯ menu) on a page with printouts downloads a PDF of the printed pages at
+  their **original size**, with the ink and the text boxes flattened onto them. Pages without
+  printouts keep the print dialog.
+
+## Storage (every client)
+
+A root `printouts` Y.Map in the page's Y.Doc (`shared/printout.ts`, mirrored by
+`crates/nv-model/src/printout.rs` on the native branch), one entry per printed page:
+
+| key | value |
+|---|---|
+| `set` | id shared by the pages of one insert (move, lock and remove go by set) |
+| `file` | `/uploads/<id>.pdf`, the original |
+| `name` | original file name |
+| `page`, `pages` | 1-based page number; how many pages the set shows |
+| `src` | `/uploads/<id>.png` or `.jpg`, the rendered page |
+| `x`, `y`, `w`, `h` | canvas rectangle, page px (1 page px = 1 CSS px = ¾ pt) |
+| `pw`, `ph` | page size as displayed (rotation applied), PDF points |
+| `locked` | `false` when unlocked; absent or `true` means locked |
+
+- Not a content field: `pageFragments()`, search, Markdown and the AI connector skip it; it is drawn
+  **under** every box and stroke (z below all boxes). Ink stays in `ink`, text in boxes: nothing new
+  there, so the export, sync and version history work unchanged.
+- Only stored upload paths are accepted for `file` and `src` (`isPrintoutValue`): a page can't make
+  clients load outside images. The server drops invalid entries when a page loads or is imported
+  (`dropInvalidPrintouts`), like invalid ink. Version restore copies printouts (`replacePrintouts`).
+- No page-format version bump: older apps don't know the map and leave it alone (Yjs keeps unknown
+  roots); they just don't show the pages. No database migration: images and the PDF are ordinary
+  uploads tied to the page (`files.page_id`), so the existing file permissions apply.
+
+## Rendering: client-side pdf.js at insert time, images for everyone
+
+Options considered:
+1. **pdf.js in the browser, every time a page is viewed.** Sharp at any zoom, but every client
+   (and every native app) needs a PDF renderer, and big PDFs cost CPU on every open.
+2. **Server renders PNGs at upload.** Native apps get images for free, but the server needs a PDF
+   rasteriser (poppler or a canvas binding in the Docker image), takes CPU on the homelab for every
+   upload, and a malicious PDF runs inside the server.
+3. **The inserting client renders once and uploads the images (chosen).** The same "images for
+   free" for every reader as option 2, without server changes, Docker changes or server-side PDF
+   parsing. pdf.js (legacy build, lazy-loaded, ~140 kB gz plus its worker) runs only on insert; viewers
+   just load images. Native apps insert with their own renderer (PDFKit on Apple) and write the
+   same entries, so every app reads every other app's printouts.
+
+Images: 2 image px per page px (a Letter page is 1632 × 2112), longest side capped at 4096 px; PNG,
+or JPEG (q 0.88) when the PNG would exceed 1.5 MB (scans, photos). pdf.js data files (standard fonts,
+CMaps, JPEG 2000/JBIG2 decoders) are bundled and fetched only when a PDF needs them.
+
+## Size limits and large PDFs
+
+- PDF up to **25 MB** (the upload limit) and up to **50 pages** per insert; a longer PDF prints its
+  first 50 pages and says so (the chip links the whole file).
+- Insert renders **one page at a time** (a single canvas freed after each page; iPad Safari has a
+  small canvas budget) while up to three uploads run; a progress chip shows "n of N pages".
+- Viewing is **lazy**: each page is an `<img loading="lazy" decoding="async">` with its size known,
+  so the surface lays out at once and only pages near the viewport are fetched and decoded.
+- Password-protected PDFs are refused with a message (remove the password first).
+
+## Export
+
+`src/printout/exportPdf.ts` (pure, pdf-lib, unit-tested) builds the PDF; `exportPage.ts` gathers the
+inputs in the browser:
+- **Pages:** each printed page embedded from the **original PDF** as vector content (text stays sharp
+  and selectable), at its displayed size, `/Rotate` undone so overlays line up. If the original can't
+  be read (encrypted, damaged), the rendered image is used instead.
+- **Ink:** each stroke's outline from the ink engine (`nv-ink`, the same shapes as on screen) as a
+  filled path in the stroke's stored colour, highlighters first.
+- **Text:** read from the screen, one run per line where the browser drew it (so wrapping, headings
+  and spacing match), in Helvetica (regular/bold/italic) at the same size and colour. Boxes not on
+  screen (phone layout, not yet mounted) fall back to plain lines from the page doc. Characters
+  outside WinAnsi become `?` (a later version can embed a Unicode font).
+
+## Native
+
+- **Apple (iPad, iPhone, Mac)** (branch `rewrite/pdf-printout`): `nv-model::printout` reads, validates,
+  sanitises and restores the map; nv-core exports `read_printouts(update)`, `LivePage.printouts()` and
+  `LivePage.set_printout_locked(set, locked)`. `PrintoutLayer` (Sources/Shared) draws each page image
+  (`src`, through `MediaCache` like any image) under the text boxes and the ink on the iPad/iPhone
+  canvas (`PageCanvasView`) and the Mac canvas (`MacCanvasView`), loading only pages within a screen
+  of the visible area and dropping the others' pictures, with the header chip (tap/click opens the
+  original). Pages ignore touches, clicks and the Pencil, so Apple Pencil ink and text boxes go on
+  top unchanged. Phones show the pages full width under the stacked boxes.
+  Not yet native: insert (PDFKit render → upload → write entries), the chip's lock/remove and moving
+  an unlocked printout, and export (PDFKit/CoreGraphics; the web's export works on any page).
+- **Windows (WinUI) and Android:** follow-ups. They need: read `printouts` through nv-core (already
+  there), draw the images under boxes and ink with lazy loading (Windows `Image` with
+  `DecodePixelWidth`; Android Coil/`BitmapRegionDecoder`), the chip with lock/unlock, and later insert
+  via `Windows.Data.Pdf` / `android.graphics.pdf.PdfRenderer` and export.
+
+## Limits and later
+
+- **AcroForm filling (later option):** read the PDF's form fields (pdf-lib `getForm()`), show
+  real inputs at their rectangles, write the values into the original's fields on export. Overlay
+  text boxes already work for every form, including scans.
+- Phone (stacked) layout shows the pages full width under the text boxes, without ink or overlay
+  positions; export still places everything correctly.
+- Ctrl+P / Print still prints boxes only; Export as PDF is the way to send a printout.
+- Workspace export/import remaps printout `file`/`src` like image links (`rewritePrintoutUrls`).
+- Printing a 50-page PDF uploads 51 files; deleting a printout leaves its uploads (as with images).

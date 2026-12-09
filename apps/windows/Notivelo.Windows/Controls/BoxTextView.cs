@@ -316,9 +316,19 @@ internal sealed partial class BoxTextView : UserControl
             guideTop = -1;
         }
 
+        // "Show completed tasks" off for this page (the Task menu): a completed task line and every line of its notes are hidden
+        var hideDone = HideDoneTasks.IsOn(PageId);
+        var hideDepth = -1;
         for (var i = 0; i < lines.Length; i++)
         {
             var line = lines[i];
+            if (hideDone)
+            {
+                var depth = line.Containers.Count(c => c == "taskRef");
+                if (hideDepth >= 0 && depth > hideDepth) { _boxes[i].Hidden = true; continue; }
+                hideDepth = -1;
+                if (line.Kind == "taskRef" && line.TaskId is { } doneId && _source.FindTask(doneId)?.Done == true) { hideDepth = depth; _boxes[i].Hidden = true; continue; }
+            }
             if (guideTop >= 0 && (line.Kind == "taskRef" || !line.Containers.Contains("taskRef"))) CloseGuide();
             Trace($"line {i} {line.Kind} {string.Join('/', line.Containers)}");
             var box = _boxes[i];
@@ -379,7 +389,7 @@ internal sealed partial class BoxTextView : UserControl
                 codes++;
                 var top = y;
                 y += Ruled ? RuleUnit : ind.TopPad;                       // the bar with the language is one unit on a ruled page
-                BuildText(box, text, dev, w, doc);
+                SafeBuildText(box, text, dev, w, doc);
                 box.Y = y;
                 y += box.H + (Ruled ? 0 : ind.BottomPad);
                 if (Ruled) y = PadRuled(y);
@@ -390,7 +400,7 @@ internal sealed partial class BoxTextView : UserControl
             }
 
             if (Ruled && line.Kind == "heading") y += RuleUnit;     // a heading takes two units on a ruled page, its text on the second
-            BuildText(box, text, dev, w, doc);
+            SafeBuildText(box, text, dev, w, doc);
             box.Y = y;
             y += box.H;
 
@@ -431,6 +441,22 @@ internal sealed partial class BoxTextView : UserControl
     }
 
     /// <summary>The line's text layout: type scale, marks as ranges, atoms as spacing, and the backgrounds the marks ask for.</summary>
+    /// <summary>BuildText, or, when the line can't be laid out with its formatting, its plain text (logged): one line never blanks the box.</summary>
+    private void SafeBuildText(LineBox box, string text, CanvasDevice dev, double w, DocInfo doc)
+    {
+        try { BuildText(box, text, dev, w, doc); }
+        catch (Exception e)
+        {
+            Log("line " + box.Index + " (" + box.Line.Kind + ") shown as plain text", e);
+            box.Text?.Dispose();
+            box.Backs.Clear(); box.Atoms.Clear();
+            string s;
+            try { s = RunMap.TextOf(text, box.Line); } catch { s = ""; }
+            box.Text = new CanvasTextLayout(dev, s, Format(box.M, w), (float)w, float.MaxValue);
+            box.H = Math.Max(box.M.Pitch, box.Text.LayoutBounds.Height);
+        }
+    }
+
     private void BuildText(LineBox box, string text, CanvasDevice dev, double w, DocInfo doc)
     {
         var line = box.Line;
@@ -495,6 +521,17 @@ internal sealed partial class BoxTextView : UserControl
                     d.Label = title is { Length: > 0 } ? title : d.Missing ? "Missing page" : "Untitled";
                     d.Emoji = Get("emoji");
                     cw = TextWidth(d.Label, m.Size, d.Missing ? 400 : 500) + 6 + (d.Emoji is { Length: > 0 } ? TextWidth(d.Emoji, m.Size * 0.95, 400) + 3 : 0);
+                }
+                else if (a.Kind == "taskLink")
+                {
+                    // "Copy link" chip (task model): the task's tick and title, no placement (the web's TaskLink.tsx)
+                    var tid = Get("taskId") ?? a.Label;
+                    var task = _source.FindTask(tid);
+                    d.PageId = tid;
+                    d.Missing = task is null;
+                    d.Me = task?.Done ?? false;
+                    d.Label = (d.Me ? "☑ " : "☐ ") + (task is null ? "Task" : task.Title.Length == 0 ? "Untitled task" : task.Title);
+                    cw = TextWidth(d.Label, m.Size * 0.95, 400) + 12;
                 }
                 else
                 {
@@ -638,7 +675,20 @@ internal sealed partial class BoxTextView : UserControl
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(circle, "task-line-circle-" + taskId);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(circle, wasDone ? "Mark not done" : "Mark done");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(circle, wasDone ? "done=1" : "done=0");
-        circle.Click += (_, _) => _source.UpdateTask(taskId, new TaskPatch(Done: !wasDone));
+        // Ctrl-click on the circle, or any click while task lines are picked on this page, picks the line for the bulk bar (task model)
+        circle.Click += (_, _) => { if (TaskPickClick(taskId)) return; _source.UpdateTask(taskId, new TaskPatch(Done: !wasDone)); };
+        if (NoteTasks.SelectMode(PageId))
+        {
+            // selection mode (the Task menu's "Select tasks"): a select box in place of the tick, and the whole line picks (TaskSelectRow)
+            var picked = PageId is { } pg && NoteTasks.IsPicked(pg, taskId);
+            circle.Content = new Border
+            {
+                Width = 16, Height = 16, CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(picked ? 0 : 1.6),
+                BorderBrush = B("TextMuted"), Background = picked ? B("Accent") : null,
+                Child = picked ? new Icon("check", 11, new SolidColorBrush(Microsoft.UI.Colors.White)) { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } : null,
+            };
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(circle, picked ? "Selected" : "Select");
+        }
         g.Children.Add(circle);
         var title = Ui.Text(t.Title.Length == 0 ? "Untitled task" : t.Title, 16, t.Done ? B("TextMuted") : B("Text"), lineHeight: 24);
         title.TextWrapping = TextWrapping.Wrap;
@@ -660,14 +710,29 @@ internal sealed partial class BoxTextView : UserControl
             meta.Children.Add(Chip(TaskParts.IconText("calendar-days", 13, due, 11.5, TaskParts.ToneBrush(B, t.Tone), TaskParts.ToneBrush(B, t.Tone), 400)));
         if (t.Assignee is { } who) meta.Children.Add(Ui.Avatar(who, 20));
         meta.Children.Add(new Icon("list-plus", 13, B("Text2")) { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(4, 0, 0, 0) });
+        // the line menu (cut, copy, link, select, break free …), as the web's TaskRef ⋯
+        var more = Ui.IconButton("ellipsis", 13, 24, 24, "Task actions", 6);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(more, "task-line-more-" + taskId);
+        more.Click += (_, _) => Notivelo.Windows.Views.PageView.Current?.ShowTaskLineMenu(this, taskId, more, null);
+        meta.Children.Add(more);
         var open = Ui.IconButton("maximize-2", 13, 24, 24, "Open task details", 6);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(open, "task-line-open-" + taskId);
         open.Click += (_, _) => TaskOpened?.Invoke(taskId);
         meta.Children.Add(open);
-        title.Tapped += (_, _) => TaskOpened?.Invoke(taskId);
+        // "Add subtask" on top-level tasks (subtasks are one level deep): a new empty subtask line at the end of the task's notes
+        if (t.ParentId is null && t.Editable && !ReadOnly)
+        {
+            var addSub = Ui.IconButton("list-tree", 13, 24, 24, "Add subtask", 6);
+            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(addSub, "task-line-add-subtask-" + taskId);
+            addSub.Click += (_, _) => AddSubtaskLine(taskId);
+            meta.Children.Add(addSub);
+        }
+        title.Tapped += (_, _) => { if (!TaskPickClick(taskId, always: false)) TaskOpened?.Invoke(taskId); };
         Grid.SetColumn(meta, 2);
         g.Children.Add(meta);
-        return g;
+        g.RightTapped += (_, e) => { e.Handled = true; Notivelo.Windows.Views.PageView.Current?.ShowTaskLineMenu(this, taskId, g, e.GetPosition(g)); };
+        TaskSelectRow(g, taskId);
+        return DecorateTaskRow(g, taskId, B);
     }
 
     /// <summary>A table as a unit: equal columns, a row as tall as its tallest cell, header row shaded. A merged cell (colspan, rowspan) covers its slots.</summary>
@@ -691,7 +756,7 @@ internal sealed partial class BoxTextView : UserControl
             lb.M = m;
             var cw = Math.Max(10, edge[Math.Min(cols, c.Col + c.ColSpan)] - edge[c.Col] - 2 * Metrics.CellPadX);
             lb.X = edge[c.Col] + Metrics.CellPadX; lb.W = cw;
-            if (line.IsText) BuildText(lb, text, dev, cw, new DocInfo()); else { lb.H = LineMetrics.BasePitch; }
+            if (line.IsText) SafeBuildText(lb, text, dev, cw, new DocInfo()); else { lb.H = LineMetrics.BasePitch; }
             var key = (c.Row, c.Col);
             spanOf.TryAdd(key, c);
             if (!perCell.TryGetValue(key, out var lst)) perCell[key] = lst = new List<LineBox>();
@@ -743,9 +808,11 @@ internal sealed partial class BoxTextView : UserControl
         try { File.AppendAllText(Path.Combine(Path.GetTempPath(), "notivelo-text.log"), $"{DateTime.Now:HH:mm:ss.fff} {m}{Environment.NewLine}"); } catch { }
     }
 
-    internal static void Log(string where, Exception e)
+    internal static void Log(string where, Exception e) => LogText(where, e.ToString());
+
+    internal static void LogText(string where, string what)
     {
-        try { File.AppendAllText(Path.Combine(Path.GetTempPath(), "notivelo-text.log"), $"{DateTime.Now:HH:mm:ss} {where}: {e}{Environment.NewLine}"); } catch { }
+        try { File.AppendAllText(Path.Combine(Path.GetTempPath(), "notivelo-text.log"), $"{DateTime.Now:HH:mm:ss} {where}: {what}{Environment.NewLine}"); } catch { }
     }
 
     private void OnDraw(CanvasControl sender, CanvasDrawEventArgs args)
@@ -871,6 +938,7 @@ internal sealed partial class BoxTextView : UserControl
             }
         }
 
+        DrawSpell(ds);
         DrawIme(ds, r);
         if (ShowSelection || (_focused && _caretOn)) DrawCaret(ds, r);
         DrawRemoteCarets(ds, r);
@@ -968,6 +1036,18 @@ internal sealed partial class BoxTextView : UserControl
                 }
                 using (var l = new CanvasTextLayout(ds, a.Label, fmt, 1000, 100)) ds.DrawTextLayout(l, (float)x, (float)b.Y + (float)a.Rect.Y, a.Missing ? C("TextMuted") : C("Text"));
                 ds.FillRectangle(new Rect(rc.X, b.Y + a.Rect.Y + a.Rect.Height - 5, rc.Width, 1), C("BorderStrong"));
+                break;
+            }
+            case "taskLink":
+            {
+                ds.FillRoundedRectangle(rc, 4, 4, C("BgSubtle"));
+                using var tf = new CanvasTextFormat
+                {
+                    FontFamily = "Segoe UI", FontSize = (float)(size * 0.95), FontWeight = new FontWeight(400), WordWrapping = CanvasWordWrapping.NoWrap,
+                    LineSpacingMode = CanvasLineSpacingMode.Uniform, LineSpacing = (float)b.M.Pitch, LineSpacingBaseline = (float)Baseline(b.M.Pitch, size, false),
+                };
+                using var l = new CanvasTextLayout(ds, a.Label, tf, 1000, 100);
+                ds.DrawTextLayout(l, (float)(rc.X + 6), (float)b.Y + (float)a.Rect.Y, a.Me || a.Missing ? C("TextMuted") : C("Text"));
                 break;
             }
             default:

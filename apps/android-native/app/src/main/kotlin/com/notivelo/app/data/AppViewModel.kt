@@ -3,7 +3,14 @@ package com.notivelo.app.data
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.notivelo.app.edit.BoxClipboard
 import com.notivelo.app.edit.EditingBox
+import com.notivelo.app.edit.TextEngine
+import com.notivelo.app.ui.page.PageBacklinks
+import com.notivelo.app.ui.page.PageTemplates
+import com.notivelo.app.ui.page.SavedTemplates
+import com.notivelo.app.ink.InkOp
+import com.notivelo.app.ink.InkPick
 import com.notivelo.app.ink.InkSettings
 import com.notivelo.app.ink.InkStrokeSpec
 import com.notivelo.app.media.MediaKind
@@ -14,16 +21,29 @@ import com.notivelo.core.TaskChanges
 import java.time.LocalDate
 import com.notivelo.core.SignedIn
 import com.notivelo.core.Tree
+import com.notivelo.core.Workspace
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.drop
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** Typing in the search palette waits this long before asking the core. */
+const val SEARCH_DEBOUNCE_MS = 200L
+
+/** How often an app that opened offline asks the server again. */
+const val OFFLINE_RETRY_MS = 15_000L
+private const val SEARCH_LIMIT = 20
 
 /**
  * The session and the notes tree. Core calls block, so they run on [io]; results land in [state].
@@ -35,18 +55,64 @@ class AppViewModel(
     private val store: SessionStore,
     private val io: CoroutineDispatcher = Dispatchers.IO,
     private val media: MediaHooks = NoMediaHooks,
+    private val updates: UpdateSource = NoUpdateSource,
     private val today: () -> LocalDate = { LocalDate.now() },
 ) : ViewModel(), ShellActions {
     private val _state = MutableStateFlow(AppState(server = store.server))
     val state: StateFlow<AppState> = _state.asStateFlow()
 
     private var handle: PageHandle? = null
+    override val auth = com.notivelo.app.ui.auth.AuthController(backend, store, viewModelScope, io, _state, ::enter, ::expire)
+    /** Fingerprint unlock of locked notes: the device check is the activity's BiometricPrompt (set by Root). */
+    private val biometric = BiometricUnlock(backend, store, DeviceBiometrics)
+    override val extras = com.notivelo.app.ui.workspace.ExtrasController(backend, viewModelScope, io, _state, ::expire, { ws, page -> if (page != null) openPage(page) else reloadWorkspaces(ws) }, { viewModelScope.launch { openPageHandle(_state.value.pageId) } }, biometric)
+    override val account = com.notivelo.app.ui.settings.AccountController(backend, store, viewModelScope, io, _state, ::expire, ::reloadWorkspaces, ::reloadTree, ::reloadTeamsAndTags, biometric, ::followLink)
+
+    /** In-app links opened from inside the app (the mention notice): the same router as links from outside (MainActivity). */
+    private val links by lazy { com.notivelo.app.ui.palette.DeepLinkFollower(this) { _state.update { it.copy(notice = "You don’t have access to that workspace.") } } }
+
+    private fun followLink(link: String) {
+        val l = com.notivelo.app.ui.palette.DeepLink.parse(link) ?: return
+        links.set(l)
+        viewModelScope.launch { _state.first { links.onState(it) } }
+    }
+
+    override val unified = com.notivelo.app.ui.workspace.UnifiedController(backend, com.notivelo.app.ui.share.Calls(viewModelScope, io, ::expire), _state, ::focusWorkspace, ::reloadTree)
+
+    override val pages = com.notivelo.app.ui.pages.PagesController(backend, viewModelScope, io, _state, store, { ws, t -> applyTree(ws, t, false) }, ::openPage, ::openSection, ::expire, { handle }, { _state.update { it.copy(notice = "Version restored") } }, ::useTemplate, ::reloadPage, onNotebookCreated = { id -> unified.openShare(id, justCreated = true) })
+
+    /** The task model (data/TaskModelOps.kt): the task clipboard, the line menu, the bars. */
+    override val taskModel = TaskModelController(backend, viewModelScope, io, _state, ::sayTask, { refreshTasks() }, ::withTaskLine)
+
+    /** The Undo of the last task-model change (the toast's Undo), when the toast shows it. */
+    private var taskUndo: com.notivelo.core.TaskUndo? = null
+
+    // Sync state (see "Local-first sync" below): declared before init, which may already sync.
+    private var syncing = false
+    private var syncLoop: Job? = null
+    private var foreground = true
+
+    /** A page made offline (the server doesn't know its id yet) that is open live; it is closed while a sync may reach the server. */
+    private var localOpen: String? = null
 
     init {
         restore()
         // A page is open live while it is the one chosen; leaving it closes the connection.
         viewModelScope.launch {
             _state.map { it.pageId }.distinctUntilChanged().collect { openPageHandle(it) }
+        }
+        // The focused workspace follows what is open: remembered for the next launch, its saved views read.
+        viewModelScope.launch {
+            _state.map { it.workspaceId }.distinctUntilChanged().drop(1).collect { ws ->
+                if (ws != null && _state.value.phase == Phase.SignedIn) {
+                    store.workspaceId = ws
+                    loadSavedViews(ws)
+                }
+            }
+        }
+        // Unlocking or relocking locked pages changes what the tasks show without a feed entry: refetch the workspace (m7-uniffi item 7).
+        viewModelScope.launch {
+            _state.map { it.extras.unlocked }.distinctUntilChanged().drop(1).collect { syncNow(full = true) }
         }
     }
 
@@ -68,10 +134,47 @@ class AppViewModel(
                 store.refreshToken = null
                 _state.update { it.copy(phase = Phase.SignedOut, error = null) }
             } catch (e: BackendError) {
-                // Keep the token: the next launch (or Retry) tries again.
-                _state.update { it.copy(phase = Phase.SignedOut, error = "Can't reach the server. Check your connection.") }
+                // Keep the token: the next launch (or Retry) tries again. With a saved workspace list the app opens from it and keeps trying.
+                val cached = try { blocking { backend.cachedWorkspaces() } } catch (x: Exception) { null }
+                if (cached.isNullOrEmpty()) {
+                    _state.update { it.copy(phase = Phase.SignedOut, error = "Can't reach the server. Check your connection.") }
+                } else {
+                    _state.update { it.copy(phase = Phase.SignedIn, server = store.server, error = null, offlineStart = true) }
+                    applyWorkspaces(cached)
+                    showStored()
+                    listenForSync()
+                    startSyncLoop()
+                    retryJob?.cancel()
+                    retryJob = viewModelScope.launch {
+                        while (_state.value.offlineStart && _state.value.phase == Phase.SignedIn) {
+                            delay(OFFLINE_RETRY_MS)
+                            if (_state.value.offlineStart) tryReconnect()
+                        }
+                    }
+                }
             }
         }
+    }
+
+    private var retryJob: Job? = null
+
+    /** One attempt to reach the server from an offline start: on success the session is entered as after a normal launch. */
+    private suspend fun tryReconnect() {
+        val token = store.refreshToken ?: return
+        try {
+            val signedIn = blocking { backend.restore(store.server, token) }
+            _state.update { it.copy(offlineStart = false) }
+            enter(signedIn)
+        } catch (e: BackendError.SignedOut) {
+            expire()
+        } catch (e: BackendError) {
+            // Still offline: the next try follows.
+        }
+    }
+
+    override fun retryConnection() {
+        // An offline start tries to sign in again; a session that lost the server syncs (which sends what waits).
+        if (_state.value.offlineStart) viewModelScope.launch { tryReconnect() } else syncNow()
     }
 
     fun signIn(server: String, email: String, password: String) {
@@ -106,7 +209,71 @@ class AppViewModel(
             }
             store.refreshToken = null
             store.workspaceId = null
-            _state.value = AppState(phase = Phase.SignedOut, server = store.server)
+            _state.value = AppState(phase = Phase.SignedOut, server = store.server, account = _state.value.account.signedOut())
+        }
+    }
+
+    // Settings
+
+    override fun openSettings() {
+        _state.update { it.copy(settings = SettingsState(), membersScreen = null, taskDetailId = null, unified = it.unified.copy(settingsWs = null)) }
+    }
+
+    override fun openSettingsSection(section: SettingsSection?) {
+        _state.update { s -> s.settings?.let { s.copy(settings = it.copy(section = section, notices = false)) } ?: s }
+    }
+
+    override fun showThirdPartyNotices(show: Boolean) {
+        setSettings { it.copy(notices = show) }
+    }
+
+    override fun openCalendarFeed() {
+        _state.update { it.copy(settings = SettingsState(section = SettingsSection.Notifications), membersScreen = null, taskDetailId = null) }
+    }
+
+    override fun closeSettings() {
+        _state.update { it.copy(settings = null) }
+    }
+
+    /** The phone's back: a section to the list of sections, the list to the app. */
+    override fun settingsBack() {
+        _state.update { s ->
+            val open = s.settings ?: return@update s
+            if (open.trashedPage != null) return@update s.copy(settings = open.copy(trashedPage = null))
+            if (open.notices) return@update s.copy(settings = open.copy(notices = false))
+            s.copy(settings = if (open.section != null) open.copy(section = null) else null)
+        }
+    }
+
+    private fun setSettings(f: (SettingsState) -> SettingsState) {
+        _state.update { s -> s.settings?.let { s.copy(settings = f(it)) } ?: s }
+    }
+
+    /** Says what went wrong in the toast (the session ending signs out instead). */
+    private fun report(e: BackendError) {
+        when (e) {
+            is BackendError.SignedOut -> expire()
+            is BackendError.Offline -> _state.update { it.copy(notice = "Can't reach the server. Check your connection.") }
+            is BackendError.Other -> _state.update { it.copy(notice = e.message ?: "Something went wrong.") }
+        }
+    }
+
+    override fun saveProfile(name: String, color: String) {
+        val s = _state.value
+        val user = s.user ?: return
+        if (s.settings?.saving == true) return
+        val (newName, newColor) = profileChanges(user, name, color) ?: return
+        setSettings { it.copy(saving = true) }
+        viewModelScope.launch {
+            try {
+                val saved = blocking { backend.updateProfile(newName, newColor) }
+                _state.update { it.copy(user = saved, notice = "Profile updated") }
+                setSettings { it.copy(saving = false) }
+                storeRefreshToken()
+            } catch (e: BackendError) {
+                setSettings { it.copy(saving = false) }
+                report(e)
+            }
         }
     }
 
@@ -116,101 +283,233 @@ class AppViewModel(
             it.copy(phase = Phase.SignedIn, signingIn = false, error = null, user = signedIn.user)
         }
         loadWorkspaces()
+        auth.flushReports()
+        extras.loadShared()
+        listenForSync()
+        startSyncLoop()
+        syncNow()
+        checkForUpdate()
+        account.catchUpMentions()
     }
 
-    // Workspaces and the tree
+    // New version (row 66)
+    private var updateChecked = false
+
+    /** Once per launch, after sign-in: read the feed and offer a newer version unless that one was closed already. A failed read says nothing. */
+    private fun checkForUpdate() {
+        if (updateChecked) return
+        updateChecked = true
+        viewModelScope.launch {
+            val offer = withContext(io) { try { UpdateRules.pick(updates.feed(), updates.currentVersion) } catch (e: Exception) { null } }
+            if (offer != null && store.dismissedUpdate != offer.version) _state.update { it.copy(update = offer) }
+        }
+    }
+
+    override fun dismissUpdate() {
+        val offer = _state.value.update ?: return
+        store.dismissedUpdate = offer.version
+        _state.update { it.copy(update = null) }
+    }
+
+    // Workspaces and the combined tree (unified workspaces, data/Unified.kt): every workspace's notebooks and tasks show together;
+    // [AppState.workspaceId] is only the focused workspace (the one of what is open), never switched by hand.
 
     private suspend fun loadWorkspaces() {
         val cached = blocking { backend.cachedWorkspaces() }
-        if (!cached.isNullOrEmpty()) applyWorkspaces(cached)
+        if (!cached.isNullOrEmpty()) {
+            applyWorkspaces(cached)
+            showStored()
+        }
         try {
             val fresh = blocking { backend.workspaces() }
             applyWorkspaces(fresh)
             storeRefreshToken()
         } catch (e: BackendError.SignedOut) {
             expire()
+            return
         } catch (e: BackendError) {
             if (cached.isNullOrEmpty()) _state.update { it.copy(error = "Can't load your workspaces.") }
+            return
         }
+        loadAccount()
     }
 
-    private suspend fun applyWorkspaces(list: List<com.notivelo.core.Workspace>) {
-        val current = _state.value.workspaceId
-        val wanted = listOfNotNull(current, store.workspaceId).firstOrNull { id -> list.any { it.id == id } }
-        val id = wanted ?: list.firstOrNull()?.id
-        _state.update { it.copy(workspaces = list) }
-        if (id != null && id != current) switchTo(id)
-    }
-
-    override fun selectWorkspace(id: String) {
-        if (id == _state.value.workspaceId) return
-        store.workspaceId = id
-        viewModelScope.launch { switchTo(id) }
-    }
-
-    private suspend fun switchTo(id: String) {
-        _state.update {
-            it.copy(
-                workspaceId = id, tree = null, taskCounts = emptyMap(), tasks = emptyList(), members = emptyList(), details = emptyMap(), teams = emptyList(), tags = emptyList(), quickAdd = null, taskDetailId = null, treeLoading = true,
-                notebookId = null, phoneNotebookId = null, sectionId = null, pageId = null,
+    /** A new workspace list: the focused and default workspaces kept when still there, trees of workspaces that are gone dropped. */
+    private fun applyWorkspaces(list: List<Workspace>, defaultId: String? = null) {
+        _state.update { s ->
+            val ids = list.map { it.id }.toSet()
+            val def = listOfNotNull(defaultId, s.defaultWorkspaceId).firstOrNull { it in ids } ?: list.firstOrNull()?.id
+            val focus = listOfNotNull(s.workspaceId, store.workspaceId, def).firstOrNull { it in ids } ?: list.firstOrNull()?.id
+            val trees = s.workspaceTrees.mapNotNull { t -> list.firstOrNull { it.id == t.workspace.id }?.let { w -> t.copy(workspace = w) } }
+            withTrees(
+                s.copy(workspaces = list, defaultWorkspaceId = def, workspaceId = focus, taskWorkspaces = s.taskWorkspaces.filter { it in ids }.toSet(), searchWorkspaces = s.searchWorkspaces.filter { it in ids }.toSet()),
+                trees, s.treeLoading,
             )
         }
-        val cached = blocking { backend.cachedTree(id) }
-        if (cached != null) applyTree(id, cached, loading = true)
+    }
+
+    /** The trees and tasks stored on this device, shown at once (before the server answers; all there is offline). */
+    private suspend fun showStored() {
+        val known = _state.value.workspaces
+        if (_state.value.tree == null) storedAccount(known)?.let { applyAccount(it, loading = true) }
+        if (_state.value.tasks.isEmpty()) storedTasks(known)?.let { applyTaskRows(it) }
+    }
+
+    private suspend fun storedAccount(known: List<Workspace>): AccountView? = try { blocking { backend.cachedAccount(known) ?: UnifiedFallback.cachedAccount(backend, known) } } catch (e: Exception) { null }
+    private suspend fun storedTasks(known: List<Workspace>): List<AccountTaskRow>? = try { blocking { backend.cachedAccountTasks(emptyList(), known) ?: UnifiedFallback.cachedAccountTasks(backend, emptyList(), known) } } catch (e: Exception) { null }
+
+    /** The combined tree and the task list from the server, then every workspace's people, teams and tags. */
+    private suspend fun loadAccount() {
+        val known = _state.value.workspaces
+        if (_state.value.tree == null) _state.update { it.copy(treeLoading = true) }
         try {
-            val tree = blocking { backend.tree(id) }
-            applyTree(id, tree, loading = false)
+            applyAccount(blocking { backend.account(known) ?: UnifiedFallback.account(backend, known) })
             storeRefreshToken()
         } catch (e: BackendError.SignedOut) {
             expire()
             return
         } catch (e: BackendError) {
-            _state.update { if (it.workspaceId == id) it.copy(treeLoading = false) else it }
+            _state.update { it.copy(treeLoading = false) }
         }
-        try {
-            val tasks = blocking { backend.tasks(id) }
-            _state.update { if (it.workspaceId == id) it.copy(tasks = tasks, taskCounts = openTaskCounts(tasks)) else it }
-        } catch (e: BackendError) {
-            // Counts are a nicety.
-        }
-        loadTaskExtras(id)
+        loadTasks(emptyList())
+        for (w in _state.value.workspaces) loadLookups(w.id)
+        _state.value.workspaceId?.let { loadSavedViews(it) }
     }
 
-    /** Team, repeat rule, tags, teams and people: from the full task records and the workspace's lists. Online only; quiet when it fails. */
-    private suspend fun loadTaskExtras(ws: String) {
-        try {
-            val d = blocking { backend.taskDetails(ws) }
-            _state.update { if (it.workspaceId == ws) it.copy(details = d.associateBy { x -> x.id }) else it }
-        } catch (e: BackendError) {
-        }
-        try {
-            val t = blocking { backend.teams(ws) }
-            _state.update { if (it.workspaceId == ws) it.copy(teams = t) else it }
-        } catch (e: BackendError) {
-        }
-        try {
-            val t = blocking { backend.tags(ws) }
-            _state.update { if (it.workspaceId == ws) it.copy(tags = t) else it }
-        } catch (e: BackendError) {
-        }
-        loadMembers(ws)
-    }
-
-    /** Applies a tree if [id] is still the workspace shown; keeps the choice of notebook/section/page when they still exist. */
-    private fun applyTree(id: String, tree: Tree, loading: Boolean) {
+    /** The combined tree (stored or from the server): the default workspace and each workspace's tree. */
+    private fun applyAccount(a: AccountView, loading: Boolean = false) {
         _state.update { s ->
-            if (s.workspaceId != id) return@update s
-            val index = TreeIndex(tree)
-            val notebook = index.resolveNotebook(s.notebookId)
+            val list = s.workspaces.ifEmpty { a.trees.map { it.workspace } }
+            val ids = list.map { it.id }.toSet()
+            val def = a.defaultWorkspaceId?.takeIf { it in ids } ?: s.defaultWorkspaceId?.takeIf { it in ids } ?: list.firstOrNull()?.id
+            val focus = listOfNotNull(s.workspaceId, store.workspaceId, def).firstOrNull { it in ids } ?: list.firstOrNull()?.id
+            withTrees(s.copy(workspaces = list, defaultWorkspaceId = def, workspaceId = focus), a.trees.filter { it.workspace.id in ids }, loading)
+        }
+    }
+
+    /** Show these workspaces' trees as one; keeps the open notebook, section and page when they still exist. */
+    private fun withTrees(s: AppState, trees: List<WsTree>, loading: Boolean): AppState {
+        val order = s.workspaces.withIndex().associate { it.value.id to it.index }
+        val sorted = trees.sortedBy { order[it.workspace.id] ?: Int.MAX_VALUE }
+        val map = sorted.flatMap { t -> t.tree.notebooks.map { it.id to t.workspace.id } }.toMap()
+        val tree = Unified.combine(sorted) ?: return s.copy(workspaceTrees = sorted, notebookWs = map, tree = null, treeLoading = loading)
+        val index = TreeIndex(tree)
+        val focusTree = sorted.firstOrNull { it.workspace.id == s.workspaceId }?.tree
+        val kept = index.notebook(s.notebookId)
+        val notebook = kept ?: focusTree?.let { TreeIndex(it).resolveNotebook(null) } ?: index.resolveNotebook(null)
+        return s.copy(
+            tree = tree,
+            workspaceTrees = sorted,
+            notebookWs = map,
+            treeLoading = loading,
+            notebookId = notebook?.id,
+            // The focus moves only with a notebook picked here (the old one is gone or none was open); else it stays where it was put.
+            workspaceId = if (kept != null) s.workspaceId ?: map[kept.id] else notebook?.let { map[it.id] } ?: s.workspaceId,
+            phoneNotebookId = s.phoneNotebookId?.takeIf { index.notebook(it) != null },
+            sectionId = s.sectionId?.takeIf { index.section(it) != null },
+            pageId = s.pageId?.takeIf { index.page(it) != null },
+        )
+    }
+
+    /** Focus a workspace (deep links, invites, Settings > Workspaces): no reload, every workspace already shows. */
+    override fun selectWorkspace(id: String) = focusWorkspace(id)
+
+    fun focusWorkspace(id: String) {
+        if (id == _state.value.workspaceId || _state.value.workspaces.none { it.id == id }) return
+        _state.update { s ->
+            val nb = s.notebookId?.takeIf { s.notebookWs[it] == id } ?: s.workspaceTrees.firstOrNull { it.workspace.id == id }?.tree?.let { TreeIndex(it).resolveNotebook(null)?.id }
+            s.copy(workspaceId = id, notebookId = nb ?: s.notebookId)
+        }
+    }
+
+    /** After a workspace was created, deleted or left: read the list again (and focus [select]), then every tree. */
+    fun reloadWorkspaces(select: String?) {
+        viewModelScope.launch {
+            try {
+                val fresh = blocking { backend.workspaces() }
+                applyWorkspaces(fresh)
+                if (select != null) focusWorkspace(select)
+                loadAccount()
+            } catch (e: BackendError.SignedOut) {
+                expire()
+            } catch (e: BackendError) {
+                report(e)
+            }
+        }
+    }
+
+    /** The task list (all workspaces when [ws] is empty, else those workspaces' tasks are replaced). */
+    private suspend fun loadTasks(ws: List<String>) {
+        val known = _state.value.workspaces
+        try {
+            val rows = blocking { backend.accountTasks(ws, known) ?: UnifiedFallback.accountTasks(backend, ws, known) }
+            applyTaskRows(rows, ws)
+        } catch (e: BackendError.SignedOut) {
+            expire()
+        } catch (e: BackendError) {
+            // The list on screen stays.
+        }
+    }
+
+    /** Show task rows; with [only] (workspace ids) the other workspaces' tasks stay as they are. */
+    private fun applyTaskRows(rows: List<AccountTaskRow>, only: List<String> = emptyList()) {
+        _state.update { s ->
+            val kept = if (only.isEmpty()) emptyList() else s.tasks.filter { it.workspaceId !in only }
+            val tasks = kept + rows.map { it.task }.filter { t -> kept.none { it.id == t.id } }
+            val info = (if (only.isEmpty()) emptyMap() else s.taskInfo) + rows.associate { it.task.id to TaskInfo(it.workspaceName, it.audience) }
+            s.copy(tasks = tasks, taskCounts = openTaskCounts(tasks), taskInfo = info, details = s.details + rows.mapNotNull { r -> r.detail?.let { r.task.id to it } })
+        }
+    }
+
+    /** A workspace's teams, tags and people (task chips, pickers, the `@` menu). Quiet when it fails. */
+    private suspend fun loadLookups(ws: String) {
+        val teams = try { blocking { backend.teams(ws) } } catch (e: Exception) { null }
+        val tags = try { blocking { backend.tags(ws) } } catch (e: Exception) { null }
+        val people = try { blocking { backend.members(ws) } } catch (e: Exception) { null }
+        _state.update { s ->
+            val tb = if (teams != null) s.teamsBy + (ws to teams) else s.teamsBy
+            val gb = if (tags != null) s.tagsBy + (ws to tags) else s.tagsBy
+            val mb = if (people != null) s.membersBy + (ws to people) else s.membersBy
             s.copy(
-                tree = tree,
-                treeLoading = loading,
-                notebookId = notebook?.id,
-                phoneNotebookId = s.phoneNotebookId?.takeIf { index.notebook(it) != null },
-                sectionId = s.sectionId?.takeIf { index.section(it) != null },
-                pageId = s.pageId?.takeIf { index.page(it) != null },
+                teamsBy = tb, tagsBy = gb, membersBy = mb,
+                teams = tb.values.flatten().distinctBy { it.id },
+                tags = gb.values.flatten().distinctBy { it.id },
+                members = mb.values.flatten().distinctBy { it.id },
             )
         }
+    }
+
+    /** A workspace's teams, tags and people again (after a task was added there). */
+    private suspend fun loadTaskExtras(ws: String) {
+        loadLookups(ws)
+    }
+
+    /** One workspace's tree changed (a tree write, a sync): the combined tree follows. */
+    private fun applyTree(id: String, tree: Tree, loading: Boolean) {
+        _state.update { s ->
+            val w = s.workspaceNamed(id) ?: return@update s
+            val old = s.workspaceTrees.firstOrNull { it.workspace.id == id }
+            withTrees(s, s.workspaceTrees.filter { it.workspace.id != id } + Unified.wsTree(w, tree, old), loading)
+        }
+    }
+
+    /** The tree changed on the server (something was restored from the Trash, a grant changed): read every tree again. */
+    fun reloadTree() {
+        viewModelScope.launch {
+            try {
+                applyAccount(blocking { val k = _state.value.workspaces; backend.account(k) ?: UnifiedFallback.account(backend, k) })
+            } catch (e: BackendError.SignedOut) {
+                expire()
+            } catch (e: BackendError) {
+                // The old tree stays.
+            }
+        }
+    }
+
+    /** Teams or tags changed: read the focused workspace's lists again. */
+    fun reloadTeamsAndTags() {
+        val ws = _state.value.workspaceId ?: return
+        viewModelScope.launch { loadLookups(ws) }
     }
 
     private suspend fun storeRefreshToken() {
@@ -221,17 +520,17 @@ class AppViewModel(
 
     private fun expire() {
         store.refreshToken = null
-        _state.value = AppState(phase = Phase.SignedOut, server = store.server)
+        _state.value = AppState(phase = Phase.SignedOut, server = store.server, account = _state.value.account.signedOut())
     }
 
     // Navigation
 
     override fun selectNotebook(id: String) {
-        _state.update { it.copy(notebookId = id, sectionId = null, pageId = null) }
+        _state.update { it.copy(notebookId = id, sectionId = null, pageId = null, membersScreen = null, workspaceId = it.notebookWs[id] ?: it.workspaceId) }
     }
 
     override fun openPhoneNotebook(id: String) {
-        _state.update { it.copy(tab = Tab.Notes, phoneNotebookId = id, notebookId = id, sectionId = null, pageId = null) }
+        _state.update { it.copy(tab = Tab.Notes, phoneNotebookId = id, notebookId = id, sectionId = null, pageId = null, settings = null, membersScreen = null, workspaceId = it.notebookWs[id] ?: it.workspaceId) }
     }
 
     override fun openSection(id: String) {
@@ -240,10 +539,13 @@ class AppViewModel(
             val section = index?.section(id)
             s.copy(
                 tab = Tab.Notes,
+                settings = null,
+                membersScreen = null,
                 sectionId = id,
                 pageId = null,
                 notebookId = section?.notebookId ?: s.notebookId,
                 phoneNotebookId = section?.notebookId ?: s.phoneNotebookId,
+                workspaceId = section?.notebookId?.let { s.notebookWs[it] } ?: s.workspaceId,
             )
         }
     }
@@ -255,10 +557,13 @@ class AppViewModel(
             val section = index?.section(page?.sectionId)
             s.copy(
                 tab = Tab.Notes,
+                settings = null,
+                membersScreen = null,
                 pageId = id,
                 sectionId = page?.sectionId ?: s.sectionId,
                 notebookId = section?.notebookId ?: s.notebookId,
                 phoneNotebookId = section?.notebookId ?: s.phoneNotebookId,
+                workspaceId = section?.notebookId?.let { s.notebookWs[it] } ?: s.workspaceId,
             )
         }
     }
@@ -277,22 +582,271 @@ class AppViewModel(
     }
 
     override fun goNotes() {
-        _state.update { it.copy(tab = Tab.Notes, phoneNotebookId = null, sectionId = null, pageId = null) }
+        _state.update { it.copy(tab = Tab.Notes, phoneNotebookId = null, sectionId = null, pageId = null, settings = null, membersScreen = null) }
     }
 
     // Tasks
 
     override fun goTasks() {
-        _state.update { it.copy(tab = Tab.Tasks) }
+        _state.update { it.copy(tab = Tab.Tasks, settings = null, membersScreen = null) }
         refreshTasks()
     }
 
     override fun selectTaskList(list: TaskList) {
-        _state.update { it.copy(tab = Tab.Tasks, taskList = list) }
+        _state.update { it.copy(tab = Tab.Tasks, taskList = list, settings = null) }
     }
 
     override fun setEveryone(everyone: Boolean) {
         _state.update { it.copy(everyone = everyone) }
+    }
+
+    // Calendar
+
+    override fun goCalendar() {
+        _state.update { it.copy(tab = Tab.Calendar, settings = null, membersScreen = null) }
+        refreshTasks()
+    }
+
+    override fun setCalendar(calendar: CalendarState) {
+        _state.update { it.copy(calendar = calendar) }
+    }
+
+    override fun setTaskView(view: com.notivelo.app.ui.tasks.TaskView) {
+        _state.update { it.copy(taskView = view) }
+    }
+
+    // Bulk select
+
+    private var undoSteps: List<Pair<String, TaskChanges>> = emptyList()
+
+    override fun toggleSelect(id: String) {
+        _state.update { it.copy(selection = if (id in it.selection) it.selection - id else it.selection + id) }
+    }
+
+    override fun clearSelection() {
+        _state.update { it.copy(selection = emptySet()) }
+    }
+
+    override fun bulkUpdate(changes: TaskChanges, label: String) {
+        val s = _state.value
+        val ids = com.notivelo.app.ui.tasks.BulkUndo.selectable(s)
+        if (ids.isEmpty()) return
+        undoSteps = ids.mapNotNull { id -> s.tasks.firstOrNull { it.id == id }?.let { id to com.notivelo.app.ui.tasks.BulkUndo.reverse(it, changes) } }
+        _state.update { it.copy(selection = emptySet(), undoLabel = com.notivelo.app.ui.tasks.BulkUndo.label(label, ids.size)) }
+        for (id in ids) updateTask(id, changes)
+    }
+
+    override fun bulkDelete() {
+        val ids = com.notivelo.app.ui.tasks.BulkUndo.selectable(_state.value)
+        _state.update { it.copy(selection = emptySet()) }
+        for (id in ids) deleteTask(id)
+    }
+
+    override fun undoBulk() {
+        val steps = undoSteps
+        undoSteps = emptyList()
+        val tu = taskUndo
+        taskUndo = null
+        _state.update { it.copy(undoLabel = null) }
+        if (tu != null) taskModel.undo(tu)
+        for ((id, c) in steps) updateTask(id, c)
+    }
+
+    override fun clearUndo() {
+        undoSteps = emptyList()
+        taskUndo = null
+        _state.update { it.copy(undoLabel = null) }
+    }
+
+    /** A task-model toast: with Undo when there is something to take back, else a plain notice. */
+    private fun sayTask(text: String, undo: com.notivelo.core.TaskUndo?) {
+        if (text.isEmpty()) return
+        if (undo == null || undo is com.notivelo.core.TaskUndo.Nothing) {
+            _state.update { it.copy(notice = text) }
+            return
+        }
+        undoSteps = emptyList()
+        taskUndo = undo
+        _state.update { it.copy(undoLabel = text) }
+    }
+
+    /**
+     * Run [work] on the box holding task line [id] on the open page: the box being edited, else each box opened in turn until one holds
+     * it. The line menu's "Add subtask" keeps that box open for editing (the new subtask's title takes the keyboard).
+     */
+    private fun withTaskLine(id: String, work: (TextEngine) -> Unit) {
+        val s = _state.value
+        val pid = s.pageId ?: return
+        val h = handle ?: return
+        val ed = s.page?.editing
+        if (ed != null && id in ed.engine.boxTaskIds()) {
+            if (!com.notivelo.app.edit.EditorFocus.editTaskLine(id, work)) work(ed.engine)
+            editPage(pid) { it.copy(rev = it.rev + 1) }
+            viewModelScope.launch { refreshFlags(pid) }
+            return
+        }
+        val task = s.tasks.firstOrNull { it.id == id }
+        val ws = task?.workspaceId?.takeIf { it.isNotEmpty() } ?: s.workspaceId ?: return
+        val info = s.page?.info ?: return
+        val boxes = (listOfNotNull(task?.boxId) + com.notivelo.app.ui.page.PageLayout.withDefault(info.boxes, info.content).map { it.id }).distinct().filter { it != ed?.boxId }
+        viewModelScope.launch {
+            for (b in boxes) {
+                val e = try { blocking { h.openEditor(b, ws) } } catch (x: Exception) { continue }
+                if (id !in e.boxTaskIds()) {
+                    blocking { try { e.close() } catch (x: Exception) { } }
+                    continue
+                }
+                work(e)
+                if (_state.value.pageId == pid && handle === h && e.render().focusTaskId != null) {
+                    // A new subtask line: edit that box, its title has the keyboard.
+                    val old = _state.value.page?.editing
+                    editPage(pid) { it.copy(editing = EditingBox(b, e), rev = it.rev + 1) }
+                    if (old != null) blocking { try { old.engine.close() } catch (x: Exception) { } }
+                } else {
+                    blocking { try { e.close() } catch (x: Exception) { } }
+                }
+                refreshFlags(pid)
+                return@launch
+            }
+        }
+    }
+
+    override fun addQuickTaskWith(text: String, dueDate: String?, extras: com.notivelo.app.ui.tasks.QuickExtras) {
+        val s = _state.value
+        // A standalone task: the workspace picked in the sheet, else the single workspace chip, else the default workspace.
+        val ws = extras.workspaceId?.takeIf { w -> s.workspaces.any { it.id == w } } ?: s.newTaskWorkspaceId ?: return
+        val me = s.user?.id ?: return
+        if (text.isBlank()) return
+        val team = extras.teamId.takeIf { extras.audience == com.notivelo.core.TaskAudience.TEAM }
+        val audience = if (extras.audience == com.notivelo.core.TaskAudience.TEAM && team == null) com.notivelo.core.TaskAudience.PRIVATE else extras.audience
+        viewModelScope.launch {
+            try {
+                val made = blocking { backend.quickAddFor(ws, text.trim(), today().toString(), me, dueDate, null, audience, team) }
+                _state.update { it.copy(quickAdd = null, taskInfo = it.taskInfo + (made.id to TaskInfo(it.workspaceNamed(ws)?.name.orEmpty(), audience))) }
+                setTasks { list -> list + made }
+                extras.changesFor(made)?.let { updateTask(made.id, it) }
+                loadTaskExtras(ws)
+            } catch (e: BackendError) {
+                _state.update { it.copy(quickAdd = null, notice = "Could not add the task.") }
+            }
+        }
+    }
+
+    // Reminders and new tags (task detail)
+
+    override fun loadReminders(taskId: String) {
+        viewModelScope.launch {
+            try {
+                val list = blocking { backend.taskReminders(taskId) }
+                _state.update { it.copy(reminders = it.reminders + (taskId to list)) }
+            } catch (e: BackendError) {
+            }
+        }
+    }
+
+    override fun addReminder(taskId: String, minutesBefore: Int) {
+        viewModelScope.launch {
+            try {
+                val made = blocking { backend.addReminder(taskId, com.notivelo.core.ReminderSpec.Before(minutesBefore.toUInt())) }
+                _state.update { it.copy(reminders = it.reminders + (taskId to (it.reminders[taskId].orEmpty() + made))) }
+            } catch (e: BackendError) {
+                _state.update { it.copy(notice = "Could not add the reminder.") }
+            }
+        }
+    }
+
+    override fun deleteReminder(taskId: String, reminderId: String) {
+        val before = _state.value.reminders[taskId].orEmpty()
+        _state.update { it.copy(reminders = it.reminders + (taskId to before.filter { r -> r.id != reminderId })) }
+        viewModelScope.launch {
+            try {
+                blocking { backend.deleteReminder(reminderId) }
+            } catch (e: BackendError) {
+                _state.update { it.copy(reminders = it.reminders + (taskId to before), notice = "Could not remove the reminder.") }
+            }
+        }
+    }
+
+    override fun createTag(taskId: String, name: String) {
+        val s = _state.value
+        val clean = name.trim().removePrefix("#").trim()
+        if (clean.isEmpty()) return
+        val task = s.tasks.firstOrNull { it.id == taskId } ?: return
+        // Tags belong to the task's workspace.
+        val ws = task.workspaceId.ifEmpty { s.workspaceId ?: return }
+        val existing = s.tagsIn(ws).firstOrNull { it.name.equals(clean, ignoreCase = true) }
+        if (existing != null) {
+            if (existing.id !in task.tagIds) updateTask(taskId, TaskChanges(tagIds = task.tagIds + existing.id))
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val tag = blocking { backend.createTag(ws, clean, com.notivelo.app.ui.tasks.TagColors.next(s.tagsIn(ws).size)) }
+                _state.update { it.copy(tags = it.tags + tag, tagsBy = it.tagsBy + (ws to (it.tagsBy[ws].orEmpty() + tag))) }
+                val now = _state.value.tasks.firstOrNull { it.id == taskId } ?: return@launch
+                updateTask(taskId, TaskChanges(tagIds = now.tagIds + tag.id))
+            } catch (e: BackendError) {
+                _state.update { it.copy(notice = "Could not create the tag.") }
+            }
+        }
+    }
+
+    // Saved views
+
+    private suspend fun loadSavedViews(ws: String) {
+        try {
+            val views = blocking { backend.taskViews(ws) }.sortedBy { it.position }
+            _state.update { if (it.workspaceId == ws) it.copy(savedViews = views) else it }
+        } catch (e: BackendError) {
+        }
+    }
+
+    override fun openSavedView(id: String) {
+        val v = _state.value.savedViews.firstOrNull { it.id == id } ?: return
+        _state.update {
+            it.copy(tab = Tab.Tasks, taskList = TaskList.All, openViewId = id, settings = null, membersScreen = null,
+                taskView = com.notivelo.app.ui.tasks.ViewQuery.decode(v.queryJson, it.taskView))
+        }
+    }
+
+    override fun saveView(name: String, shared: Boolean) {
+        val s = _state.value
+        val ws = s.workspaceId ?: return
+        if (name.isBlank()) return
+        val query = com.notivelo.app.ui.tasks.ViewQuery.encode(s.taskView)
+        viewModelScope.launch {
+            try {
+                val made = blocking { backend.createTaskView(ws, name.trim().take(60), query, shared) }
+                _state.update { if (it.workspaceId == ws) it.copy(savedViews = it.savedViews + made, openViewId = made.id, tab = Tab.Tasks, taskList = TaskList.All) else it }
+            } catch (e: BackendError) {
+                _state.update { it.copy(notice = "Could not save the view.") }
+            }
+        }
+    }
+
+    override fun updateSavedView(id: String) {
+        val query = com.notivelo.app.ui.tasks.ViewQuery.encode(_state.value.taskView)
+        viewModelScope.launch {
+            try {
+                val saved = blocking { backend.updateTaskViewQuery(id, query) }
+                _state.update { st -> st.copy(savedViews = st.savedViews.map { if (it.id == id) saved else it }) }
+            } catch (e: BackendError) {
+                _state.update { it.copy(notice = "Could not update the view.") }
+            }
+        }
+    }
+
+    override fun deleteSavedView(id: String) {
+        val before = _state.value.savedViews
+        if (before.none { it.id == id }) return
+        _state.update { st -> st.copy(savedViews = st.savedViews.filter { it.id != id }, openViewId = if (st.openViewId == id) null else st.openViewId) }
+        viewModelScope.launch {
+            try {
+                blocking { backend.deleteTaskView(id) }
+            } catch (e: BackendError) {
+                _state.update { it.copy(savedViews = before, notice = "Could not delete the view.") }
+            }
+        }
     }
 
     override fun openTask(id: String?) {
@@ -304,16 +858,8 @@ class AppViewModel(
     }
 
     private fun refreshTasks() {
-        val ws = _state.value.workspaceId ?: return
-        viewModelScope.launch {
-            try {
-                val tasks = blocking { backend.tasks(ws) }
-                _state.update { if (it.workspaceId == ws) it.copy(tasks = tasks, taskCounts = openTaskCounts(tasks)) else it }
-                loadTaskExtras(ws)
-            } catch (e: BackendError) {
-                // The list on screen stays.
-            }
-        }
+        if (_state.value.workspaces.isEmpty()) return
+        viewModelScope.launch { loadTasks(emptyList()) }
     }
 
     /** Ticks a task at once and asks the server; a refusal puts it back and says so. */
@@ -322,13 +868,20 @@ class AppViewModel(
         if (before.locked) return
         val done = !before.done
         setTasks { it.withDone(id, done, java.time.Instant.now().toString()) }
+        // The web's "Task completed" toast with Undo (not for repeating tasks, which move on to their next date).
+        val offerUndo = done && _state.value.details[id]?.recurrence == null
+        if (offerUndo) {
+            undoSteps = listOf(id to TaskChanges(done = false))
+            _state.update { it.copy(undoLabel = "Task completed") }
+        }
         viewModelScope.launch {
             try {
                 val saved = blocking { backend.setTaskDone(id, done) }
                 setTasks { list -> list.map { if (it.id == id) saved else it } }
             } catch (e: BackendError) {
                 setTasks { list -> list.map { if (it.id == id) before else it } }
-                _state.update { it.copy(notice = "Could not update the task.") }
+                if (offerUndo) undoSteps = emptyList()
+                _state.update { it.copy(notice = "Could not update the task.", undoLabel = if (offerUndo) null else it.undoLabel) }
             }
         }
     }
@@ -375,12 +928,12 @@ class AppViewModel(
     override fun addSubtask(parentId: String, title: String) {
         val s = _state.value
         val parent = s.tasks.firstOrNull { it.id == parentId } ?: return
-        val ws = s.workspaceId ?: return
+        val ws = parent.workspaceId.ifEmpty { s.workspaceId ?: return }
         if (title.isBlank()) return
         viewModelScope.launch {
             try {
                 val made = blocking { backend.createSubtask(ws, parentId, parent.pageId, title.trim()) }
-                if (_state.value.workspaceId == ws) setTasks { list -> list + made }
+                setTasks { list -> list + made }
             } catch (e: BackendError) {
                 _state.update { it.copy(notice = "Could not add the subtask.") }
             }
@@ -395,9 +948,136 @@ class AppViewModel(
         _state.update { it.copy(quickAdd = null) }
     }
 
+    override fun newTaskFrom(text: String) {
+        _state.update { it.copy(search = null, quickAdd = QuickAddState(text = text)) }
+    }
+
+    override fun saveSharedNote(title: String, bodyJson: String?) {
+        val ws = _state.value.workspaceId ?: return
+        val section = _state.value.tree?.let { com.notivelo.app.system.ShareIntake.inboxSection(it) }
+        if (section == null) {
+            _state.update { it.copy(notice = "There is no section to save the note in.") }
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val id = blocking { backend.createPage(section, title) }
+                try {
+                    applyTree(ws, blocking { backend.treeAfterWrite(ws) }, loading = false)
+                    refreshPending()
+                } catch (e: BackendError.SignedOut) {
+                    throw e
+                } catch (e: BackendError) {
+                }
+                openPage(id)
+                if (bodyJson != null) {
+                    // The page's live handle comes once it is open: then the text goes in as one wide box (a document template).
+                    val h = kotlinx.coroutines.withTimeoutOrNull(20_000) {
+                        while (!(_state.value.page?.pageId == id && handle != null)) delay(100)
+                        handle
+                    }
+                    if (h != null && _state.value.pageId == id) {
+                        try {
+                            blocking { h.insertTemplateContent(bodyJson, "document", "", "") }
+                            reloadPage(id)
+                        } catch (e: Exception) {
+                            _state.update { it.copy(notice = "The note was made, but its text could not be added.") }
+                            return@launch
+                        }
+                    }
+                }
+                _state.update { it.copy(notice = "Saved to Inbox") }
+            } catch (e: BackendError.SignedOut) {
+                expire()
+            } catch (e: BackendError) {
+                _state.update { it.copy(notice = if (e is BackendError.Offline) "You're offline. The note was not saved." else e.message ?: "Could not save the note.") }
+            }
+        }
+    }
+
+    // Search
+
+    private var searchJob: Job? = null
+
+    override fun openSearch() {
+        _state.update { it.copy(search = SearchState(), taskDetailId = null) }
+    }
+
+    override fun closeSearch() {
+        searchJob?.cancel()
+        _state.update { it.copy(search = null) }
+    }
+
+    /** Types into the palette: the core is asked once typing pauses for [SEARCH_DEBOUNCE_MS]; an answer for an older query is dropped. */
+    override fun setSearchQuery(query: String) {
+        val known = _state.value.workspaces
+        if (known.isEmpty()) return
+        if (_state.value.search == null) return
+        val chips = _state.value.searchWorkspaces.toList()
+        searchJob?.cancel()
+        val q = query.trim()
+        _state.update { s -> s.search?.let { s.copy(search = it.copy(query = query, results = if (q.isEmpty()) null else it.results, busy = q.isNotEmpty())) } ?: s }
+        if (q.isEmpty()) return
+        searchJob = viewModelScope.launch {
+            delay(SEARCH_DEBOUNCE_MS)
+            try {
+                val found = blocking { backend.searchAll(q, chips, SEARCH_LIMIT, known) ?: UnifiedFallback.searchAll(backend, q, chips, SEARCH_LIMIT, known) }
+                _state.update { s ->
+                    val now = s.search
+                    if (now != null && now.query.trim() == q && s.searchWorkspaces.toList() == chips) s.copy(search = now.copy(results = found.results, busy = false, pageWorkspace = found.pageWorkspace)) else s
+                }
+            } catch (e: BackendError.SignedOut) {
+                expire()
+            } catch (e: BackendError) {
+                _state.update { s -> s.copy(search = s.search?.takeIf { it.query.trim() == q }?.copy(busy = false) ?: s.search, notice = "Could not search.") }
+            }
+        }
+    }
+
+    /** The search palette's workspace chips (empty: all): the search runs again. */
+    override fun setSearchWorkspaces(ids: Set<String>) {
+        _state.update { it.copy(searchWorkspaces = ids) }
+        _state.value.search?.let { setSearchQuery(it.query) }
+    }
+
+    /** The task views' workspace chips (empty: all workspaces). */
+    override fun setTaskWorkspaces(ids: Set<String>) {
+        _state.update { it.copy(taskWorkspaces = ids, selection = emptySet()) }
+    }
+
+    /** Settings > Workspaces "Default": shown at once, then saved on the server; a refusal puts it back. */
+    override fun setDefaultWorkspace(id: String) {
+        val before = _state.value.defaultWorkspaceId
+        if (before == id) return
+        _state.update { it.copy(defaultWorkspaceId = id) }
+        viewModelScope.launch {
+            try {
+                blocking { backend.setDefaultWorkspace(id) }
+            } catch (e: BackendError) {
+                _state.update { it.copy(defaultWorkspaceId = before) }
+                report(e)
+            }
+        }
+    }
+
+    /** Who sees a standalone task (the task detail's "Who sees it"). */
+    override fun setTaskAudience(taskId: String, audience: com.notivelo.core.TaskAudience, teamId: String?) {
+        val before = _state.value.taskInfo[taskId]
+        _state.update { it.copy(taskInfo = it.taskInfo + (taskId to TaskInfo(before?.workspaceName.orEmpty(), audience))) }
+        viewModelScope.launch {
+            try {
+                val d = blocking { backend.setTaskAudience(taskId, audience, teamId) }
+                _state.update { it.copy(details = it.details + (taskId to d)) }
+            } catch (e: BackendError) {
+                _state.update { s -> s.copy(taskInfo = if (before != null) s.taskInfo + (taskId to before) else s.taskInfo - taskId) }
+                report(e)
+            }
+        }
+    }
+
     override fun addQuickTask(text: String) {
         val s = _state.value
-        val ws = s.workspaceId ?: return
+        val ws = s.newTaskWorkspaceId ?: return
         val me = s.user?.id ?: return
         if (text.isBlank()) return
         val due = s.quickAdd?.dueDate
@@ -405,7 +1085,7 @@ class AppViewModel(
             try {
                 val made = blocking { backend.quickAdd(ws, text.trim(), today().toString(), me, due, null) }
                 _state.update { it.copy(quickAdd = null) }
-                if (_state.value.workspaceId == ws) setTasks { list -> list + made }
+                setTasks { list -> list + made }
                 loadTaskExtras(ws)
             } catch (e: BackendError) {
                 _state.update { it.copy(quickAdd = null, notice = "Could not add the task.") }
@@ -415,6 +1095,228 @@ class AppViewModel(
 
     private fun setTasks(f: (List<com.notivelo.core.Task>) -> List<com.notivelo.core.Task>) {
         _state.update { val t = f(it.tasks); it.copy(tasks = t, taskCounts = openTaskCounts(t)) }
+    }
+
+    // Members screen
+
+    override fun openMembers() {
+        val ws = _state.value.workspaceId ?: return
+        _state.update { it.copy(membersScreen = MembersState(), settings = null, taskDetailId = null) }
+        viewModelScope.launch {
+            try {
+                val people = blocking { backend.people(ws) }
+                updateMembers(ws) { it.copy(people = people) }
+            } catch (e: Exception) {
+                membersFailed(ws, e, "Could not load the members.")
+            }
+        }
+    }
+
+    override fun closeMembers() {
+        _state.update { it.copy(membersScreen = null) }
+    }
+
+    override fun inviteMember(email: String, role: String) = peopleCall("Could not send the invite.") { ws ->
+        val to = email.trim().lowercase()
+        val r = blocking { backend.inviteMember(ws, to, role) }
+        val people = blocking { backend.people(ws) }
+        updateMembers(ws) { it.copy(people = people, busy = false, links = it.links.withLink(to, r.inviteUrl), linkFor = if (r.inviteUrl != null) to else null, sent = it.sent + 1) }
+        _state.update { it.copy(notice = MemberRules.invitedToast(r, to)) }
+    }
+
+    override fun resendInvite(email: String) = peopleCall("Could not send the invite.") { ws ->
+        val r = blocking { backend.resendInvite(ws, email) }
+        val people = blocking { backend.people(ws) }
+        updateMembers(ws) { it.copy(people = people, busy = false, links = it.links.withLink(email, r.inviteUrl), linkFor = if (r.inviteUrl != null) email else it.linkFor) }
+        _state.update { it.copy(notice = MemberRules.resentToast(r, email)) }
+    }
+
+    override fun setMemberRole(userId: String, role: String) = peopleCall("Could not change the role.") { ws ->
+        blocking { backend.setMemberRole(ws, userId, role) }
+        val people = blocking { backend.people(ws) }
+        updateMembers(ws) { it.copy(people = people, busy = false) }
+    }
+
+    override fun removeMember(userId: String) = peopleCall("Could not remove the member.") { ws ->
+        blocking { backend.removeMember(ws, userId) }
+        val people = blocking { backend.people(ws) }
+        updateMembers(ws) { it.copy(people = people, busy = false) }
+        _state.update { it.copy(notice = "Member removed") }
+    }
+
+    override fun revokeInvite(email: String) = peopleCall("Could not cancel the invite.") { ws ->
+        blocking { backend.revokeInvite(ws, email) }
+        val people = blocking { backend.people(ws) }
+        updateMembers(ws) { it.copy(people = people, busy = false, links = it.links - email, linkFor = it.linkFor?.takeIf { f -> f != email }) }
+    }
+
+    private fun Map<String, String>.withLink(email: String, url: String?) = if (url == null) this - email else this + (email to url)
+
+    /** Run one Members write: marks the screen busy, the [call] ends it with the new people; failures show on the screen. */
+    private fun peopleCall(failure: String, call: suspend (workspaceId: String) -> Unit) {
+        val s = _state.value
+        val ws = s.workspaceId ?: return
+        val screen = s.membersScreen
+        if (screen == null || screen.busy) return
+        updateMembers(ws) { it.copy(busy = true, error = null) }
+        viewModelScope.launch {
+            try {
+                call(ws)
+            } catch (e: Exception) {
+                membersFailed(ws, e, failure)
+            }
+        }
+    }
+
+    private fun updateMembers(ws: String, f: (MembersState) -> MembersState) {
+        _state.update { s -> val m = s.membersScreen; if (m != null && s.workspaceId == ws) s.copy(membersScreen = f(m)) else s }
+    }
+
+    private fun membersFailed(ws: String, e: Exception, failure: String) {
+        if (e is BackendError.SignedOut) return expire()
+        val message = when (e) {
+            is BackendError.Offline -> "You're offline."
+            is BackendError.Other -> e.message?.takeIf { it.isNotBlank() } ?: failure
+            else -> failure
+        }
+        updateMembers(ws) { it.copy(busy = false, error = message) }
+    }
+    // Local-first sync (M7, docs/rewrite/status/notes/m7-uniffi.md): the core keeps the tree, tasks and page edits on the device and
+    // sends what is queued; the app syncs on launch, workspace switch, foreground, network back, after unlocking, and on a timer.
+    private fun listenForSync() {
+        try {
+            backend.setSyncListener(
+                onRemapped = { ids -> viewModelScope.launch { applyRemap(ids) } },
+                onOffline = { off -> viewModelScope.launch { _state.update { if (it.syncOffline == off) it else it.copy(syncOffline = off) } } },
+            )
+        } catch (e: Exception) {
+            // No core yet: the next sign-in registers it.
+        }
+    }
+
+    private fun startSyncLoop() {
+        if (syncLoop?.isActive == true) return
+        syncLoop = viewModelScope.launch {
+            var waited = 0L
+            while (isActive) {
+                delay(OfflineSync.PENDING_MS)
+                waited += OfflineSync.PENDING_MS
+                if (!foreground) continue
+                if (waited >= OfflineSync.EVERY_MS) {
+                    waited = 0L
+                    syncNow(timer = true)
+                } else if (_state.value.syncOffline || _state.value.waiting > 0) {
+                    // Task writes queue too: keep the "waiting" count current between syncs.
+                    refreshPending()
+                }
+            }
+        }
+    }
+
+    /** The app came to the front (MainActivity's onStart): sync now. */
+    fun onForeground() {
+        foreground = true
+        syncNow()
+        account.catchUpMentions()
+    }
+
+    fun onBackground() {
+        foreground = false
+    }
+
+    /** The device's network came back (MainActivity's network callback): an offline start tries the server, a session syncs. */
+    fun onNetworkBack() {
+        if (_state.value.offlineStart) retryConnection() else syncNow()
+    }
+
+    /**
+     * Sync the open workspace (send what is queued, pull the change feed) unless one is running. The timer leaves alone a session
+     * that is offline with a page made offline open (syncing would close its editor every time); the other triggers don't.
+     */
+    fun syncNow(full: Boolean = false, timer: Boolean = false) {
+        val s = _state.value
+        if (s.workspaces.isEmpty()) return
+        if (s.phase != Phase.SignedIn || syncing) return
+        if (timer && s.syncOffline && localOpen != null && localOpen == s.pageId) return
+        syncing = true
+        viewModelScope.launch {
+            try {
+                sync(full)
+            } finally {
+                syncing = false
+            }
+        }
+    }
+
+    /** Sync every workspace at once (`sync_all`): send what is queued, pull, then draw from the store. */
+    private suspend fun sync(full: Boolean) {
+        // The server refuses a live connection to an id it does not know (and the core then drops the page's copy): close first.
+        val local = localOpen?.takeIf { it == _state.value.pageId && handle != null }
+        if (local != null) closeHandle()
+        val known = _state.value.workspaces
+        val r = try {
+            blocking { backend.syncAll(full, known) ?: UnifiedFallback.syncAll(backend, full, known) }
+        } catch (e: BackendError.SignedOut) {
+            expire()
+            return
+        } catch (e: BackendError) {
+            null
+        }
+        if (r != null) applySync(r)
+        val pending = try { blocking { backend.pendingChanges() } } catch (e: Exception) { r?.result?.waiting ?: 0 }
+        _state.update { it.copy(syncOffline = r?.result?.offline ?: it.syncOffline, waiting = pending) }
+        // Still offline (the id did not change): edit it again.
+        if (local != null && _state.value.pageId == local && handle == null) openPageHandle(local)
+    }
+
+    private suspend fun applySync(a: AccountSync) {
+        val r = a.result
+        if (r.remapped.isNotEmpty()) _state.update { OfflineSync.remap(it, r.remapped) }
+        if (a.forgotten.isNotEmpty()) {
+            _state.update { it.copy(notice = if (a.forgotten.size == 1) "A workspace is no longer available." else "Some workspaces are no longer available.") }
+            reloadWorkspaces(null)
+            return
+        }
+        val s = _state.value
+        OfflineSync.closeNotice(s.pageId, r, s.extras.unlocked)?.let { msg -> _state.update { it.copy(pageId = null, notice = msg) } }
+        if (r.treeChanged || r.remapped.isNotEmpty()) storedAccount(_state.value.workspaces)?.let { applyAccount(it) }
+        if (r.tasksChanged) {
+            storedTasks(_state.value.workspaces)?.let { applyTaskRows(it) }
+            if (!r.offline) _state.value.workspaceId?.let { loadLookups(it) }
+        }
+        OfflineSync.refusedNotice(r.refused)?.let { msg -> _state.update { it.copy(notice = msg) } }
+        val flush = OfflineSync.pagesToFlush(r, _state.value.pageId)
+        if (flush.isNotEmpty()) {
+            viewModelScope.launch {
+                for (p in flush) try { blocking { backend.flushPageEdits(p) } } catch (e: Exception) { }
+            }
+        }
+    }
+
+    /** Ids made offline switched to the server's (the core's listener): follow them, and draw the stored tree that has them. */
+    private suspend fun applyRemap(ids: Map<String, String>) {
+        if (ids.isEmpty()) return
+        if (localOpen != null && ids.containsKey(localOpen)) localOpen = null
+        _state.update { OfflineSync.remap(it, ids) }
+        storedAccount(_state.value.workspaces)?.let { applyAccount(it) }
+    }
+
+    /** After a tree or task write: what waits to be sent, and whether the core found the server unreachable. */
+    fun refreshPending() {
+        viewModelScope.launch {
+            val (n, off) = try { blocking { backend.pendingChanges() to backend.isOffline() } } catch (e: Exception) { return@launch }
+            _state.update { if (it.waiting == n && it.syncOffline == off) it else it.copy(waiting = n, syncOffline = off) }
+        }
+    }
+
+    /** Ends the open page's live connection but keeps it on screen (what is stored is shown until it opens again). */
+    private suspend fun closeHandle() {
+        val old = handle ?: return
+        handle = null
+        watchJob?.cancel()
+        _state.value.page?.editing?.let { e -> blocking { try { e.engine.close() } catch (x: Exception) { } } }
+        _state.update { s -> s.page?.let { s.copy(page = it.copy(editing = null)) } ?: s }
+        blocking { try { old.close() } catch (e: Exception) { } }
     }
 
     // The open page
@@ -432,10 +1334,24 @@ class AppViewModel(
             _state.update { it.copy(page = null) }
             return
         }
+        taskModel.check()
+        if (_state.value.taskModel.pickPage != id) taskModel.clearPicks()
         val cached = blocking { backend.cachedPage(id) }
         _state.update { it.copy(page = PageView(id, cached)) }
         val locked = _state.value.tree?.pages?.firstOrNull { it.id == id }?.locked == true
-        if (locked) return
+        if (locked && !_state.value.extras.unlocked) return
+        // A page made offline: edit it live only while offline (its edits wait on the device). Online, send it first: the sync gives it
+        // the server's id and it opens under that one (the server refuses a connection to an id it does not know).
+        if (blocking { backend.isLocalNode(id) }) {
+            if (!blocking { backend.isOffline() }) {
+                editPage(id) { it.copy(status = PageStatus.Connecting) }
+                syncNow()
+                return
+            }
+            localOpen = id
+        } else if (localOpen == id) {
+            localOpen = null
+        }
         val events = object : PageEvents {
             override fun onStatus(status: PageStatus) {
                 viewModelScope.launch { editPage(id) { it.copy(status = status) } }
@@ -449,6 +1365,7 @@ class AppViewModel(
             val h = blocking { backend.openPage(id, events) }
             if (_state.value.pageId == id) {
                 handle = h
+                startPageWatch(id, h)
             } else {
                 blocking { h.close() }
             }
@@ -459,9 +1376,90 @@ class AppViewModel(
         }
     }
 
+    private var watchJob: kotlinx.coroutines.Job? = null
+    private var lastSpot: String? = null
+
+    override fun follow(person: PagePerson) {
+        val pid = _state.value.pageId ?: return
+        lastSpot = null
+        editPage(pid) { it.copy(following = Follow.toggle(it.following, person), reveal = null) }
+    }
+
+    override fun stopFollowing() {
+        val pid = _state.value.pageId ?: return
+        lastSpot = null
+        editPage(pid) { if (it.following == null) it else it.copy(following = null) }
+    }
+
+    /**
+     * While the page is open: show this person to the others once the page is connected, then read how many edits are unsent (the
+     * bar's Saved / Saving), who else is here and where their carets are, until the page or its handle changes. The core's page lock
+     * is held while a call runs, so these go through [blocking].
+     */
+    private fun startPageWatch(id: String, h: PageHandle) {
+        watchJob?.cancel()
+        watchJob = viewModelScope.launch {
+            var announced = false
+            while (isActive && _state.value.pageId == id && handle === h) {
+                val view = _state.value.page
+                if (view?.status == PageStatus.Synced && !announced) {
+                    val canEdit = _state.value.workspace?.role != "viewer" && _state.value.tree?.pages?.firstOrNull { it.id == id }?.let { p -> _state.value.tree?.sections?.firstOrNull { it.id == p.sectionId }?.notebookId }.let { _state.value.canEdit(it) }
+                    blocking { try { h.announcePresence(canEdit) } catch (e: Exception) { } }
+                    announced = true
+                } else if (view?.status != PageStatus.Synced) {
+                    announced = false
+                }
+                val me = _state.value.user?.id
+                val read = blocking {
+                    try { Triple(h.unsentUpdates(), h.presence(), h.remoteCursors()) } catch (e: Exception) { Triple(0, emptyList<String>(), emptyList()) }
+                }
+                val people = Presence.people(read.second, me)
+                val carets = read.third
+                editPage(id) { v ->
+                    val following = Follow.stillHere(v.following, people)
+                    val spot = Follow.caretOf(following, carets)
+                    val reveal = if (spot != null && Follow.spot(spot) != lastSpot) {
+                        lastSpot = Follow.spot(spot)
+                        Reveal(spot.boxId, spot.head.toInt(), (v.reveal?.n ?: 0) + 1)
+                    } else {
+                        v.reveal
+                    }
+                    if (following == null) lastSpot = null
+                    if (v.unsent == read.first && v.people == people && v.carets == carets && v.following == following && v.reveal == reveal) v
+                    else v.copy(unsent = read.first, people = people, carets = carets, following = following, reveal = reveal)
+                }
+                showCarets(carets)
+                delay(Presence.pollMillis(people.size, read.first))
+            }
+        }
+    }
+
+    /** The edited box draws the others' carets in it (its own session holds them). */
+    private fun showCarets(carets: List<com.notivelo.core.BoxCursor>) {
+        val e = _state.value.page?.editing ?: return
+        val mine = carets.filter { it.boxId == e.boxId }.map { com.notivelo.core.RemoteCursor(it.userId, it.anchor, it.head) }
+        try { e.engine.setRemoteCursors(mine) } catch (x: Exception) { }
+    }
+
+    override fun cursorMoved(boxId: String, anchor: Int, head: Int) {
+        val h = handle ?: return
+        viewModelScope.launch { blocking { try { h.setLocalCursor(boxId, anchor, head) } catch (e: Exception) { } } }
+    }
+
     // Editing a box: a core session on it (others' edits come into it, its edits go into the page)
 
+    /** The open page's notebook was given to you with View only (unified workspaces): no editing; says so once per tap. */
+    private fun viewOnly(): Boolean {
+        val s = _state.value
+        val page = s.tree?.pages?.firstOrNull { it.id == s.pageId } ?: return false
+        val nb = s.tree?.sections?.firstOrNull { it.id == page.sectionId }?.notebookId ?: return false
+        if (s.canEdit(nb)) return false
+        _state.update { it.copy(notice = "You can view this notebook but not edit it.") }
+        return true
+    }
+
     override fun startEditing(boxId: String, tapX: Float, tapY: Float) {
+        if (viewOnly()) return
         // A finger tap on text with the pen bar open (finger drawing off) is a wish to type: the bar closes.
         closeInkBar()
         viewModelScope.launch { openEditing(boxId, tapX, tapY) }
@@ -503,10 +1501,12 @@ class AppViewModel(
     }
 
     override fun stopEditing() {
+        stopFollowing()
         val pid = _state.value.pageId ?: return
         val e = _state.value.page?.editing ?: return
         val h = handle
         editPage(pid) { it.copy(editing = null) }
+        if (h != null) viewModelScope.launch { blocking { try { h.clearLocalCursor() } catch (x: Exception) { } } }
         viewModelScope.launch {
             val empty = h != null && isEmpty(e)
             blocking { try { e.engine.close() } catch (x: Exception) { } }
@@ -518,10 +1518,11 @@ class AppViewModel(
     // Boxes: create, move, resize (one core call each, so one undo step each)
 
     private fun closeInkBar() {
-        if (_state.value.ink.open) _state.update { it.copy(ink = it.ink.copy(open = false)) }
+        if (_state.value.ink.open) _state.update { it.copy(ink = it.ink.copy(open = false), page = it.page?.copy(inkPick = InkPick.None)) }
     }
 
     override fun createBox(x: Double, y: Double) {
+        if (viewOnly()) return
         closeInkBar()
         val pid = _state.value.pageId ?: return
         val h = handle ?: return
@@ -551,6 +1552,303 @@ class AppViewModel(
 
     override fun resizeBox(id: String, width: Double) = boxWrite("Could not resize the box.") { h ->
         h.resizeBox(id, width)
+    }
+
+    // Page title and icon (the page header): shown at once in the tree, then the server, then the tree as the server has it
+
+    override fun renamePage(id: String, title: String) = pageMetaWrite(id, "Could not rename the page.", { it.copy(title = title) }) {
+        backend.renamePage(id, title)
+    }
+
+    override fun setPageIcon(id: String, icon: String?) = pageMetaWrite(id, "Could not change the icon.", { it.copy(icon = icon) }) {
+        backend.setPageIcon(id, icon)
+    }
+
+    private fun pageMetaWrite(id: String, failure: String, change: (com.notivelo.core.PageMeta) -> com.notivelo.core.PageMeta, call: () -> Unit) {
+        val ws = _state.value.workspaceId ?: return
+        _state.update { s ->
+            val tree = s.tree ?: return@update s
+            s.copy(tree = tree.copy(pages = tree.pages.map { if (it.id == id) change(it) else it }))
+        }
+        viewModelScope.launch {
+            try {
+                blocking { call() }
+            } catch (e: BackendError) {
+                _state.update { it.copy(notice = failure) }
+            }
+            try {
+                val tree = blocking { backend.treeAfterWrite(ws) }
+                applyTree(ws, tree, loading = false)
+                refreshPending()
+            } catch (e: BackendError) {
+            }
+        }
+    }
+
+    override fun reloadTasks() = refreshTasks()
+
+    override fun comments(op: com.notivelo.app.ui.page.CommentOp) {
+        if (op is com.notivelo.app.ui.page.CommentOp.Unmark) {
+            unmarkComment(op.threadId)
+            return
+        }
+        viewModelScope.launch {
+            try {
+                val r = blocking { com.notivelo.app.ui.page.PageComments.run(backend, op) }
+                com.notivelo.app.ui.page.PageComments.apply(r)
+                if (r is com.notivelo.app.ui.page.CommentResult.Removed) unmarkComment(r.threadId)
+            } catch (e: BackendError) {
+                // A list that can't load (offline) stays empty without a notice; the badge shows nothing.
+                if (op !is com.notivelo.app.ui.page.CommentOp.Load) {
+                    _state.update { it.copy(notice = com.notivelo.app.ui.page.PageComments.failure(op)) }
+                }
+            }
+        }
+    }
+
+    override fun versions(op: com.notivelo.app.ui.page.VersionOp) {
+        val h = handle
+        viewModelScope.launch {
+            try {
+                val r = blocking { com.notivelo.app.ui.page.PageVersions.run(backend, h, op) }
+                com.notivelo.app.ui.page.PageVersions.apply(op, r, this@AppViewModel)
+                if (op is com.notivelo.app.ui.page.VersionOp.Restore) {
+                    _state.update { it.copy(notice = "Restored the version.") }
+                    _state.value.pageId?.let { reloadPage(it) }
+                }
+            } catch (e: BackendError) {
+                com.notivelo.app.ui.page.PageVersions.failed(op)
+                val msg = when (op) {
+                    is com.notivelo.app.ui.page.VersionOp.Load -> "Could not load the versions."
+                    is com.notivelo.app.ui.page.VersionOp.Preview -> "Could not load this version."
+                    is com.notivelo.app.ui.page.VersionOp.Restore -> "Could not restore the version."
+                }
+                _state.update { it.copy(notice = msg) }
+            }
+        }
+    }
+
+    override fun exportMarkdown() {
+        val s = _state.value
+        val h = handle ?: return
+        val title = s.tree?.pages?.firstOrNull { it.id == s.pageId }?.title?.ifEmpty { "Untitled" } ?: "Untitled"
+        val tasks = com.notivelo.app.ui.page.PageExport.taskLines(s.tasks)
+        viewModelScope.launch {
+            try {
+                val md = blocking { com.notivelo.app.ui.page.PageExport.markdown(h.document(), title, tasks) }
+                com.notivelo.app.ui.page.PageExport.ready = title to md
+            } catch (e: Exception) {
+                _state.update { it.copy(notice = "Could not export the page.") }
+            }
+        }
+    }
+
+    override fun exportPdf() {
+        val s = _state.value
+        val h = handle ?: return
+        val title = s.tree?.pages?.firstOrNull { it.id == s.pageId }?.title?.ifEmpty { "Untitled" } ?: "Untitled"
+        val tasks = com.notivelo.app.ui.page.PageExport.taskLines(s.tasks)
+        viewModelScope.launch {
+            try {
+                val md = blocking { com.notivelo.app.ui.page.PageExport.markdown(h.document(), title, tasks) }
+                com.notivelo.app.ui.page.PageExport.readyPdf = title to md
+            } catch (e: Exception) {
+                _state.update { it.copy(notice = "Could not export the page.") }
+            }
+        }
+    }
+
+    override fun moveBlockToBox(targetBoxId: String, from: Int, locate: (TextEngine) -> Pair<Int, Boolean>?) {
+        val s = _state.value
+        val pid = s.pageId ?: return
+        val h = handle ?: return
+        val ws = s.workspaceId ?: return
+        val src = s.page?.editing ?: return
+        if (src.boxId == targetBoxId) return
+        viewModelScope.launch {
+            try {
+                val tgt = blocking { h.openEditor(targetBoxId, ws) }
+                val spot = locate(tgt)
+                // Take from the edited box, put in the target, one page undo step; a refused insert puts the take back.
+                val moved = spot != null && blocking {
+                    val e = src.engine
+                    val slice = (if (e.pickCount() > 0) e.takePicks() else e.takeBlock(from)) ?: return@blocking false
+                    if (tgt.insertBlockAt(spot.first, slice, spot.second)) {
+                        h.linkUndoSteps(listOf(e, tgt))
+                        true
+                    } else {
+                        e.undo()
+                        false
+                    }
+                }
+                if (!moved || _state.value.pageId != pid || handle !== h) {
+                    blocking { tgt.close() }
+                    return@launch
+                }
+                // The target box is edited next, with the caret in the moved block (as the Apple app).
+                editPage(pid) { it.copy(editing = EditingBox(targetBoxId, tgt)) }
+                blocking { try { src.engine.close() } catch (x: Exception) { } }
+                refreshFlags(pid)
+            } catch (e: Exception) {
+                _state.update { it.copy(notice = "Could not move the block.") }
+            }
+        }
+    }
+
+    override fun createLinkedPage(title: String, done: (String) -> Unit) {
+        val s = _state.value
+        val pid = s.pageId ?: return
+        val section = s.tree?.pages?.firstOrNull { it.id == pid }?.sectionId ?: return
+        val ws = s.workspaceId ?: return
+        viewModelScope.launch {
+            try {
+                val id = blocking { backend.createLinkedPage(section, title) }
+                done(id)
+                // The new page shows in the tree (and the `[[` menu) after the tree is read again.
+                try {
+                    refreshPending()
+                    applyTree(ws, blocking { backend.treeAfterWrite(ws) }, loading = false)
+                } catch (e: BackendError) {
+                }
+            } catch (e: BackendError) {
+                _state.update { it.copy(notice = "Could not create the page.") }
+            }
+        }
+    }
+
+    /** Take a thread's anchor off every box of the open page (the edited box through its view, the others through a session each). */
+    private fun unmarkComment(threadId: String) {
+        val page = _state.value.page ?: return
+        val h = handle ?: return
+        val ws = _state.value.workspaceId ?: return
+        val args = "{\"threadId\":\"${threadId.replace("\"", "")}\"}"
+        val editing = page.editing
+        if (editing != null && !com.notivelo.app.edit.EditorFocus.run("unsetComment", args)) editing.engine.command("unsetComment", args)
+        val info = page.info ?: return
+        val others = com.notivelo.app.ui.page.PageLayout.withDefault(info.boxes, info.content).map { it.id }.filter { it != editing?.boxId }.distinct()
+        if (others.isEmpty()) return
+        viewModelScope.launch {
+            blocking {
+                for (id in others) {
+                    try {
+                        val e = h.openEditor(id, ws)
+                        try {
+                            e.command("unsetComment", args)
+                        } finally {
+                            e.close()
+                        }
+                    } catch (e: Exception) {
+                        // A box that can't be opened keeps the anchor; the web leaves orphan anchors unstyled.
+                    }
+                }
+            }
+        }
+    }
+
+    override fun loadBacklinks(pageId: String) {
+        viewModelScope.launch {
+            try {
+                val links = blocking { backend.backlinks(pageId) }
+                PageBacklinks.put(pageId, links)
+            } catch (e: BackendError) {
+            }
+        }
+    }
+
+    override fun setPageSettings(color: String?, rules: String?) = boxWrite("Could not change the page.") { h -> h.setPageSettings(color, rules) }
+
+    // Templates on an empty page (ui/page/Templates.kt): the content goes in with one LivePage call (one undo step)
+
+    override fun loadTemplates() {
+        val ws = _state.value.workspaceId ?: return
+        viewModelScope.launch {
+            try {
+                val list = blocking { backend.templates(ws) }
+                SavedTemplates.put(ws, list)
+            } catch (e: BackendError) {
+            }
+        }
+    }
+
+    override fun useBuiltinTemplate(id: String) {
+        val t = PageTemplates.builtin(id) ?: return
+        startFromTemplate(t.name) {
+            val (long, short, _) = PageTemplates.now()
+            TemplateFill(t.contentJson(long), "canvas", t.title(long, short), t.icon)
+        }
+    }
+
+    override fun useTemplate(templateId: String) {
+        val pid = _state.value.pageId ?: return
+        val info = SavedTemplates.list.firstOrNull { it.id == templateId }
+        startFromTemplate(info?.name ?: "template") {
+            val c = backend.useTemplate(templateId, pid)
+            val (long, _, time) = PageTemplates.now()
+            TemplateFill(c.contentJson, c.kind, PageTemplates.filled(c.title, long, time), c.icon ?: info?.icon)
+        }
+    }
+
+    private class TemplateFill(val json: String, val kind: String, val title: String, val icon: String?)
+
+    private fun startFromTemplate(name: String, content: () -> TemplateFill) {
+        val pid = _state.value.pageId ?: return
+        val h = handle ?: return
+        if (templateBusy) return
+        templateBusy = true
+        viewModelScope.launch {
+            try {
+                val fill = blocking { content() }
+                val (long, _, time) = PageTemplates.now()
+                blocking { h.insertTemplateContent(fill.json, fill.kind, long, time) }
+                reloadPage(pid)
+                // The template's tasks were made on the server for this page: read the tasks again so their lines show as tasks.
+                refreshTasks()
+                // Title and icon from the template, only when the page has none.
+                val meta = _state.value.tree?.pages?.firstOrNull { it.id == pid }
+                if (meta != null && meta.title.isEmpty() && fill.title.isNotEmpty()) renamePage(pid, fill.title)
+                if (meta != null && meta.icon.isNullOrEmpty() && !fill.icon.isNullOrEmpty()) setPageIcon(pid, fill.icon)
+                _state.update { it.copy(notice = "Started from $name") }
+            } catch (e: Exception) {
+                _state.update { it.copy(notice = (e as? BackendError)?.message ?: "Could not use the template.") }
+            } finally {
+                templateBusy = false
+            }
+        }
+    }
+
+    private var templateBusy = false
+
+    // Whole boxes: copy, cut, paste, duplicate, delete (edit/BoxClipboard.kt holds the clip; one core call per box change)
+
+    override fun copyBoxes(ids: List<String>, cut: Boolean) {
+        if (ids.isEmpty()) return
+        val pid = _state.value.pageId ?: return
+        val h = handle ?: return
+        viewModelScope.launch {
+            try {
+                val json = blocking { h.boxesJson(ids) }
+                if (cut) blocking { ids.forEach { h.deleteBoxWithContent(it) } }
+                BoxClipboard.put(json)
+            } catch (e: Exception) {
+                _state.update { it.copy(notice = if (cut) "Could not cut the boxes." else "Could not copy the boxes.") }
+            }
+            if (cut) reloadPage(pid)
+        }
+    }
+
+    override fun pasteBoxes(x: Double?, y: Double?) {
+        val json = BoxClipboard.current() ?: return
+        boxWrite("Could not paste the boxes.") { h -> h.pasteBoxes(json, x, y) }
+    }
+
+    override fun duplicateBoxes(ids: List<String>) {
+        if (ids.isEmpty()) return
+        boxWrite("Could not duplicate the boxes.") { h -> h.duplicateBoxes(ids) }
+    }
+
+    override fun deleteBoxes(ids: List<String>) {
+        if (ids.isEmpty()) return
+        boxWrite("Could not delete the boxes.") { h -> ids.forEach { h.deleteBoxWithContent(it) } }
     }
 
     private fun boxWrite(failure: String, call: (PageHandle) -> Unit) {
@@ -653,11 +1951,11 @@ class AppViewModel(
 
     override fun toggleDraw() {
         stopEditing()
-        _state.update { it.copy(ink = it.ink.copy(open = !it.ink.open)) }
+        _state.update { it.copy(ink = it.ink.copy(open = !it.ink.open), page = it.page?.copy(inkPick = InkPick.None)) }
     }
 
     override fun setInk(ink: InkSettings) {
-        _state.update { it.copy(ink = ink) }
+        _state.update { s -> s.copy(ink = ink, page = if (ink.kind == com.notivelo.app.ink.InkKind.Select && ink.open) s.page else s.page?.copy(inkPick = InkPick.None)) }
     }
 
     override fun addInkStroke(stroke: InkStrokeSpec) = boxWrite("Could not save the stroke.") { h ->
@@ -666,6 +1964,45 @@ class AppViewModel(
 
     override fun eraseInk(track: FloatArray, partial: Boolean) = boxWrite("Could not erase.") { h ->
         h.eraseInk(track, InkSettings.ERASER_RADIUS, partial)
+    }
+
+    // Select tool: the pick lives on the page's view; edits go through the ink model and the core's one write path.
+
+    override fun inkLasso(polygon: FloatArray) = inkPickCall("Could not select.", false) { it.inkLasso(polygon) }
+
+    override fun inkTap(x: Float, y: Float) = inkPickCall("Could not select.", false) { it.inkTap(x, y, 8f) }
+
+    override fun inkClearPick() {
+        val pid = _state.value.pageId ?: return
+        editPage(pid) { if (it.inkPick.ids.isEmpty()) it else it.copy(inkPick = InkPick.None) }
+    }
+
+    override fun inkApply(op: InkOp) {
+        val ids = _state.value.page?.inkPick?.ids.orEmpty()
+        if (ids.isEmpty()) return
+        inkPickCall("Could not change the strokes.", true) { it.inkApply(ids, op) }
+    }
+
+    private fun inkPickCall(failure: String, write: Boolean, call: (PageHandle) -> InkPick) {
+        val pid = _state.value.pageId ?: return
+        val h = handle ?: return
+        viewModelScope.launch {
+            var pick: InkPick? = null
+            try {
+                pick = blocking { call(h) }
+            } catch (e: BackendError) {
+                _state.update { it.copy(notice = failure) }
+            }
+            if (write) reloadPage(pid)
+            if (pick != null) editPage(pid) { it.copy(inkPick = pick) }
+        }
+    }
+
+    /** A pick whose strokes are no longer on the page (undone, erased, a remote edit) is dropped. */
+    private fun keepPick(pv: PageView): PageView {
+        if (pv.inkPick.ids.isEmpty()) return pv
+        val have = pv.ink.mapTo(HashSet()) { it.id }
+        return if (pv.inkPick.ids.all { it in have }) pv else pv.copy(inkPick = InkPick.None)
     }
 
     // Page undo: the core's one stack (text of boxes opened live, ink, boxes). While a box is edited this is still the one to call:
@@ -722,7 +2059,7 @@ class AppViewModel(
         var gone: EditingBox? = null
         editPage(pid) { pv ->
             var next = pv.copy(canUndo = snap.canUndo, canRedo = snap.canRedo, rev = pv.rev + 1)
-            if (snap.info != null) next = next.copy(info = snap.info, ink = snap.ink ?: pv.ink)
+            if (snap.info != null) next = keepPick(next.copy(info = snap.info, ink = snap.ink ?: pv.ink))
             val e = pv.editing
             if (snap.info != null && e != null && e.boxId != "default" && snap.info.boxes.none { it.id == e.boxId }) {
                 gone = e
@@ -736,15 +2073,14 @@ class AppViewModel(
     private class Reloaded(val info: PageInfo?, val ink: List<InkShape>?, val canUndo: Boolean, val canRedo: Boolean)
 
     private suspend fun loadMembers(workspaceId: String) {
-        if (_state.value.members.isNotEmpty()) return
-        val people = try { blocking { backend.members(workspaceId) } } catch (e: Exception) { return }
-        if (_state.value.workspaceId == workspaceId) _state.update { it.copy(members = people) }
+        if (_state.value.membersBy.containsKey(workspaceId)) return
+        loadLookups(workspaceId)
     }
 
     private suspend fun applyPage(id: String, info: PageInfo) {
         val h = handle ?: return
         val (fresh, ink) = blocking { info to h.ink() }
-        editPage(id) { it.copy(info = fresh, ink = ink) }
+        editPage(id) { keepPick(it.copy(info = fresh, ink = ink)) }
         refreshFlags(id)
     }
 
@@ -757,8 +2093,8 @@ class AppViewModel(
         const val NEW_BOX_WIDTH = 360.0
     }
 
-    class Factory(private val backend: Backend, private val store: SessionStore, private val media: MediaHooks = NoMediaHooks) : ViewModelProvider.Factory {
+    class Factory(private val backend: Backend, private val store: SessionStore, private val media: MediaHooks = NoMediaHooks, private val updates: UpdateSource = NoUpdateSource) : ViewModelProvider.Factory {
         @Suppress("UNCHECKED_CAST")
-        override fun <T : ViewModel> create(modelClass: Class<T>): T = AppViewModel(backend, store, media = media) as T
+        override fun <T : ViewModel> create(modelClass: Class<T>): T = AppViewModel(backend, store, media = media, updates = updates) as T
     }
 }

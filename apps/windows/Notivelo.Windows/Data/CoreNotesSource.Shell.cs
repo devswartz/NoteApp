@@ -9,14 +9,14 @@ internal sealed partial class CoreNotesSource
     private bool _netDown;
 
     /// <summary>The open page cannot connect, or the tree could not be loaded or changed for want of a network.</summary>
-    public bool IsOffline => _netDown || _session.Unconfirmed || (_openId is not null && _state == PageState.Offline);
+    public bool IsOffline => _netDown || _coreOffline || _session.Unconfirmed || (_openId is not null && (_state == PageState.Offline || _pageOffline));
 
     /// <summary>The session came back after a cold start without network: load the workspaces, the tree and the tasks from the server.</summary>
     public void GoLive()
     {
         if (_disposed) return;
         _netDown = false;
-        Start();
+        Start();   // SelectWorkspace below syncs the feed (pushing what was queued meanwhile)
         if (_wsId is { } id) SelectWorkspace(id);
         Raise();
     }
@@ -31,16 +31,16 @@ internal sealed partial class CoreNotesSource
         return (null, null);
     });
 
-    public Task<TreeResult> MoveTo(TreeKind kind, string id, string notebookId, string? parentId, int? index) => Change(c =>
+    public Task<TreeResult> MoveTo(TreeKind kind, string id, string notebookId, string? parentId, int? index) => Queue(c =>
     {
         uint? at = index is { } i ? (uint)Math.Max(0, i) : null;
         switch (kind)
         {
-            case TreeKind.Page: if (parentId is not null) c.MovePage(id, parentId, at); break;
-            case TreeKind.Section: c.MoveSection(id, notebookId, parentId, at); break;
-            default: c.MoveNotebook(id, at); break;
+            case TreeKind.Page: if (parentId is not null) c.QueueMovePage(id, parentId, at); break;
+            case TreeKind.Section: c.QueueMoveSection(id, notebookId, parentId, at); break;
+            default: c.QueueMoveNotebook(id, at); break;
         }
-        return (null, null);
+        return null;
     });
 
     private static NotebookSharesInfo Map(N.NotebookShares s) => new(s.Visibility == "private", s.CreatedBy, s.UserIds);

@@ -46,8 +46,11 @@ public sealed partial class ShellView : UserControl
     private static bool _toldHotkey;
     private static readonly bool ForceOffline = Environment.GetEnvironmentVariable("NOTIVELO_FORCE_OFFLINE") == "1";
 
+    private readonly string? _server;
+
     public ShellView(INotesSource source, Action? signOut = null, string? server = null)
     {
+        _server = server;
         _source = source;
         ThemeBrushes.ApplyAccent(AppSettings.Accent);
         InitializeComponent();
@@ -67,7 +70,7 @@ public sealed partial class ShellView : UserControl
         Grid.SetRowSpan(_overlay, 2);
         _host = new ShellHost(source, _overlay)
         {
-            OpenPage = id => { _overlay.CloseAll(); _pageId = id; _shownTrashed = _source.IsTrashedPage(id) ? id : null; _route = AppRoute.Notes; Refresh(); },
+            OpenPage = id => { _overlay.CloseAll(); _source.FollowPage(id); _pageId = id; _shownTrashed = _source.IsTrashedPage(id) ? id : null; _route = AppRoute.Notes; Refresh(); },
             OpenTask = id => TaskSheet.Show(_host!, id),
             OpenSearch = () => { if (!_overlay.IsOpen) SearchPalette.Show(_host!); },
             OpenTrash = () => TrashDialog.Show(_host!),
@@ -79,6 +82,7 @@ public sealed partial class ShellView : UserControl
             OpenSavedView = v => { _overlay.CloseAll(); _tasks.OpenSavedView(v); _taskView = TaskViewKind.All; _route = AppRoute.Tasks; Refresh(); },
             NewTasksView = () => { _overlay.CloseAll(); _tasks.NewView(); _taskView = TaskViewKind.All; _route = AppRoute.Tasks; Refresh(); },
             SaveTasksView = () => _tasks.SaveView(),
+            OpenTasksForPage = id => { _overlay.CloseAll(); _tasks.ShowPage(id); _taskView = TaskViewKind.All; _route = AppRoute.Tasks; Refresh(); },
             TasksState = () => _tasks.StateOf(TaskViewKind.All),
         };
         WireLeft9();
@@ -89,6 +93,10 @@ public sealed partial class ShellView : UserControl
         Action<string> sourceNotice = t => DispatcherQueue.TryEnqueue(() => _host.Toast(t));
         Loaded += (_, _) => _source.Notice += sourceNotice;
         Unloaded += (_, _) => _source.Notice -= sourceNotice;
+        // M7: a page made offline got the server's id; the shown page follows (before the tree redraw drops the old id)
+        Action<string, string> remapped = (from, to) => { if (_pageId == from) _pageId = to; if (_shownTrashed == from) _shownTrashed = to; };
+        Loaded += (_, _) => _source.PageIdRemapped += remapped;
+        Unloaded += (_, _) => _source.PageIdRemapped -= remapped;
         Loaded += (_, _) => BoxTextView.Notice += notice;
         Unloaded += (_, _) => BoxTextView.Notice -= notice;
 
@@ -118,10 +126,12 @@ public sealed partial class ShellView : UserControl
         _ribbon.PageSettingChosen += OnPageSetting;
         _ribbon.OutlineRequested += anchor => _page.ShowOutline(anchor);
         // the bell: the unread count on sign-in, when the window comes to the front and every minute
-        Action activated = () => DispatcherQueue.TryEnqueue(() => _host.Inbox.Refresh(false));
+        Action activated = () => DispatcherQueue.TryEnqueue(() => { _host.Inbox.Refresh(false); _ = _source.SyncNow(false); });   // M7: pull the change feed on activation
         Loaded += (_, _) => { MainWindow.WindowActivated += activated; _inboxTimer.Start(); _host.Inbox.Refresh(false); };
         Unloaded += (_, _) => { MainWindow.WindowActivated -= activated; _inboxTimer.Stop(); TaskbarBadge.Set(0); MainWindow.SetTodayCount(0); };
         _inboxTimer.Tick += (_, _) => _host.Inbox.Refresh(false);
+        // missed @mentions: a notice on sign-in or restore and when the window comes to the front
+        WireMentionCatchUp();
         // reminder toasts: planned from the core's reminders on sign-in, every 5 minutes and when the task list changed
         _reminderTimer.Tick += (_, _) => _ = ReminderToasts.SyncAsync(_source);
         Action<Dictionary<string, string>, IDictionary<string, string>> toastTapped = (a, input) => DispatcherQueue.TryEnqueue(() => OnReminderToast(a, input));
@@ -133,7 +143,6 @@ public sealed partial class ShellView : UserControl
         _sidebar.PageSelected += id => { _pageId = id; _route = AppRoute.Notes; Refresh(); };
         _page.TaskOpened += id => _host.OpenTask(id);
         _page.PageOpened += id => { _pageId = id; _shownTrashed = _source.IsTrashedPage(id) ? id : null; _route = AppRoute.Notes; Refresh(); };
-        _rail.WorkspaceSelected += id => { if (id == _source.CurrentWorkspaceId) return; _pageId = null; _source.SelectWorkspace(id); Refresh(); };
         // The source loads and syncs in the background and says so here (always on the UI thread).
         _source.Changed += (_, _) => Refresh();
         Unloaded += (_, _) => _source.OpenPage(null);
@@ -196,7 +205,8 @@ public sealed partial class ShellView : UserControl
     /// <summary>Show a route. Settings keeps the sidebar of the route it was opened from and the ribbon's back arrow returns to it.</summary>
     private void GoTo(AppRoute route)
     {
-        if (route == AppRoute.Settings && _route != AppRoute.Settings) _before = _route;
+        if (route == AppRoute.Settings && _route != AppRoute.Settings) { _before = _route; _settings.CheckServerAdmin(); }
+        if (route != AppRoute.Settings) _source.FocusWorkspace(null);   // Settings › Workspaces' workspace only while Settings is open
         _route = route;
         Refresh();
     }
@@ -310,13 +320,15 @@ public sealed partial class ShellView : UserControl
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, VerticalAlignment = VerticalAlignment.Center };
         row.Children.Add(new Border { Width = 7, Height = 7, CornerRadius = new CornerRadius(3.5), Background = ThemeBrushes.Get("Warn", ElementTheme.Dark), VerticalAlignment = VerticalAlignment.Center });
-        row.Children.Add(Ui.Text(ShellRules.OfflineText, 11.5, ThemeBrushes.Get("TextMuted", ElementTheme.Dark), 500).With(t => t.VerticalAlignment = VerticalAlignment.Center));
+        _offlineText = Ui.Text(ShellRules.OfflineText, 11.5, ThemeBrushes.Get("TextMuted", ElementTheme.Dark), 500).With(t => t.VerticalAlignment = VerticalAlignment.Center);
+        row.Children.Add(_offlineText);
         var x = Ui.IconButton("x", 12, 22, 22, "Dismiss");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(x, "offline-pill-x");
         x.Click += (_, _) => { _pillDismissed = true; UpdateOffline(); };
         row.Children.Add(x);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(row, "offline-pill");
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(row, ShellRules.OfflineText);
+        _offlineRow = row;
         _offlinePill.Child = row;
         _offlinePill.Padding = new Thickness(12, 4, 4, 4);
         _offlinePill.CornerRadius = new CornerRadius(16);
@@ -338,7 +350,17 @@ public sealed partial class ShellView : UserControl
         if (off && _offlineSince is null) _offlineSince = DateTime.UtcNow;
         if (!off) { _offlineSince = null; _pillDismissed = false; }
         _offlinePill.Visibility = ShellRules.ShowOfflinePill(_offlineSince, DateTime.UtcNow, _pillDismissed, ForceOffline) ? Visibility.Visible : Visibility.Collapsed;
+        // M7: how many changes wait for the connection
+        var text = OfflineRules.PillText(_source.PendingChanges);
+        if (_offlineText is { } tb && tb.Text != text)
+        {
+            tb.Text = text;
+            if (_offlineRow is { } r) Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(r, text);
+        }
     }
+
+    private TextBlock? _offlineText;
+    private StackPanel? _offlineRow;
 
     // Dev hook (NOTIVELO_PAGE=<part of a title>): open that page as soon as the tree has loaded.
     /// <summary>The page the person opened from the Trash (or from a task): it stays shown, read-only, though it is no longer in the tree.</summary>
@@ -474,7 +496,7 @@ public sealed partial class ShellView : UserControl
     private void ApplyBreakpoints(double width)
     {
         var mode = width >= 1280 ? RibbonMode.Full : width > 1023 ? RibbonMode.Compact : RibbonMode.Smallest;
-        _ribbon.Update(_route, mode, _taskView, _route != AppRoute.Notes || _pageId is not null);
+        _ribbon.Update(_route, mode, _taskView, _route != AppRoute.Notes || _pageId is not null, width);
         UpdateInkBar();
     }
 

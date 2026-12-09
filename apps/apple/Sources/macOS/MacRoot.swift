@@ -28,8 +28,10 @@ struct MacRoot: View {
     }
 }
 
-/// Configures the hosting NSWindow: transparent title bar over the content (full-size content view), no title, dragged by
-/// its background, painted in the chrome colour so there is no seam while resizing.
+/// Configures the hosting NSWindow: transparent title bar over the content (full-size content view), no title, painted in
+/// the chrome colour so there is no seam while resizing. The window is dragged by the ribbon's background (`WindowDragArea`),
+/// not by any background: with `isMovableByWindowBackground` the SwiftUI content (one non-opaque NSHostingView, so
+/// `mouseDownCanMoveWindow` is true everywhere) moved the window instead of the sidebar's resize edge and the tree's drags.
 struct WindowChrome: NSViewRepresentable {
     let background: NSColor
 
@@ -61,7 +63,7 @@ struct WindowChrome: NSViewRepresentable {
         window.titlebarAppearsTransparent = true
         window.titleVisibility = .hidden
         window.styleMask.insert(.fullSizeContentView)
-        window.isMovableByWindowBackground = true
+        window.isMovableByWindowBackground = false
         window.backgroundColor = background
         window.minSize = NSSize(width: 960, height: 600)
         // Corpus preview (CI screenshots): 1024 x 740 at the top left of the screen's usable area, so the whole window is in the shot.
@@ -87,4 +89,35 @@ extension WindowInsets {
         }
         if abs(leading - inset) > 0.5 { leading = inset }
     }
+}
+
+/// The ribbon's background on the Mac: drags the window (the title bar is hidden under the ribbon), a double click zooms or
+/// minimises as the system setting says, and a click that does not move the window runs `onClick`.
+struct WindowDragArea: NSViewRepresentable {
+    var onClick: (() -> Void)?
+
+    final class DragView: NSView {
+        var onClick: (() -> Void)?
+        override var mouseDownCanMoveWindow: Bool { true }
+        override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        override func mouseDown(with event: NSEvent) {
+            guard let window else { return }
+            if event.clickCount == 2 {
+                let action = UserDefaults.standard.string(forKey: "AppleActionOnDoubleClick") ?? "Maximize"
+                if action == "Minimize" { window.performMiniaturize(nil) } else if action != "None" { window.performZoom(nil) }
+                return
+            }
+            let before = window.frame.origin
+            window.performDrag(with: event)
+            if window.frame.origin == before { onClick?() }
+        }
+    }
+
+    func makeNSView(context: Context) -> DragView {
+        let view = DragView()
+        view.onClick = onClick
+        return view
+    }
+
+    func updateNSView(_ view: DragView, context: Context) { view.onClick = onClick }
 }

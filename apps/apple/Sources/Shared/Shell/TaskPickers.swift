@@ -3,7 +3,19 @@ import SwiftUI
 
 /// The pickers of the task detail sheet (TaskControls.tsx, Labels.tsx, notifications/RecurrencePicker.tsx and
 /// ReminderPicker.tsx): each opens as a menu card under its row, in the web's menu style (LOOK.md 4.9).
-enum TaskPick: Hashable { case assignee, team, tags, due, priority, repeatRule, reminder }
+enum TaskPick: Hashable {
+    case assignee, team, tags, due, priority, repeatRule, reminder
+
+    /// The picker a chip on a page's task line opens (nil: the sheet alone).
+    init?(chip: BoxTaskChip.Kind) {
+        switch chip {
+        case .assignee: self = .assignee
+        case .due: self = .due
+        case .priority: self = .priority
+        case .open, .addChecklist, .checklist, .more, .addSubtask: return nil
+        }
+    }
+}
 
 struct PickFrameKey: PreferenceKey {
     static let defaultValue: [TaskPick: CGRect] = [:]
@@ -177,14 +189,14 @@ struct AssigneePick: View {
         VStack(alignment: .leading, spacing: 0) {
             if all.count > 6 { PickField(palette: p, prompt: "Search people…", text: $q) }
             if !query.isEmpty {
-                let teamsOf: (String) -> [String] = { id in session.teams.filter { $0.memberIds.contains(id) }.map { $0.name } }
+                let teamsOf: (String) -> [String] = { id in session.teams(in: session.workspaceId).filter { $0.memberIds.contains(id) }.map { $0.name } }
                 let matches = all.filter { m in "\(m.name) \(m.email) \(teamsOf(m.id).joined(separator: " "))".lowercased().contains(query) }
                     .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
                 ForEach(matches, id: \.id) { m in row(m, me, teams: teamsOf(m.id).isEmpty ? nil : teamsOf(m.id).joined(separator: ", ")) }
                 if matches.isEmpty { Text("No matches.").font(.web(12.5)).foregroundStyle(p.textMuted.color).padding(10) }
             } else {
                 if let me, let mine = byId[me] { row(mine, me) }
-                let teams = orderedTeams(session.teams)
+                let teams = orderedTeams(session.teams(in: session.workspaceId))
                 let own = teams.filter { $0.team.id == teamId || ($0.team.parentId != nil && $0.team.parentId == teamId) }
                 let ordered = own + teams.filter { t in !own.contains(where: { $0.team.id == t.team.id }) }
                 ForEach(ordered) { entry in
@@ -196,7 +208,7 @@ struct AssigneePick: View {
                         }
                     }
                 }
-                let inTeam = Set(session.teams.flatMap { $0.memberIds })
+                let inTeam = Set(session.teams(in: session.workspaceId).flatMap { $0.memberIds })
                 let rest = all.filter { !inTeam.contains($0.id) && $0.id != me }
                 if !rest.isEmpty {
                     MenuLabel(palette: p, text: "Assign to")
@@ -220,13 +232,13 @@ struct TeamPick: View {
     var body: some View {
         let p = palette
         VStack(alignment: .leading, spacing: 0) {
-            if session.teams.isEmpty {
+            if session.teams(in: session.workspaceId).isEmpty {
                 Text("No teams yet. Owners and admins add them in Settings → Teams.")
                     .font(.web(12.5)).foregroundStyle(p.textMuted.color).padding(10)
                     .frame(maxWidth: .infinity, alignment: .leading)
             } else {
                 MenuLabel(palette: p, text: "Team")
-                ForEach(orderedTeams(session.teams)) { entry in
+                ForEach(orderedTeams(session.teams(in: session.workspaceId))) { entry in
                     PickRow(palette: p, title: entry.team.name, checked: value == entry.team.id, indent: CGFloat(entry.depth) * 12,
                             lead: { colorDot(entry.team.color) }, action: { onPick(entry.team.id) })
                 }
@@ -249,8 +261,8 @@ struct TagsPick: View {
     var body: some View {
         let p = palette
         let query = q.replacingOccurrences(of: "^#+", with: "", options: .regularExpression).trimmingCharacters(in: .whitespaces)
-        let shown = session.tags.filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
-        let exact = session.tags.contains { $0.name.caseInsensitiveCompare(query) == .orderedSame }
+        let shown = session.tags(in: session.workspaceId).filter { query.isEmpty || $0.name.localizedCaseInsensitiveContains(query) }
+        let exact = session.tags(in: session.workspaceId).contains { $0.name.caseInsensitiveCompare(query) == .orderedSame }
         VStack(alignment: .leading, spacing: 0) {
             PickField(palette: p, prompt: "Find or create a tag…", text: $q, maxLength: 40, onSubmit: { submit(query, shown, exact) })
             ForEach(shown, id: \.id) { t in
@@ -347,6 +359,113 @@ struct DuePick: View {
                 .frame(width: width - 12)
                 .onChange(of: date) { _, d in onPick(s(d)) }
         }
+    }
+}
+
+/// A phone's due-date picker, one bottom sheet (TaskSheet presents it with a drag indicator): the quick choices as a row
+/// of buttons, the month calendar, then Clear and Done. It all fits on the large detent; on the medium one it scrolls.
+struct DueSheet: View {
+    let palette: Palette
+    let value: String?
+    let onPick: (String?) -> Void
+    let onCancel: () -> Void
+    @State private var date: Date
+    @State private var touched = false
+
+    init(palette: Palette, value: String?, onPick: @escaping (String?) -> Void, onCancel: @escaping () -> Void) {
+        self.palette = palette
+        self.value = value
+        self.onPick = onPick
+        self.onCancel = onCancel
+        _date = State(initialValue: Due.date(value) ?? Date())
+    }
+
+    private func s(_ d: Date) -> String { SessionModel.dayString(d) }
+    private func day(_ offset: Int) -> Date { Calendar.current.date(byAdding: .day, value: offset, to: Calendar.current.startOfDay(for: Date())) ?? Date() }
+
+    private func quick(_ title: String, _ d: Date) -> some View {
+        let p = palette
+        let on = value == s(d)
+        return Button { onPick(s(d)) } label: {
+            VStack(spacing: 1) {
+                Text(title).font(.web(13.5, 500)).foregroundStyle((on ? p.accent : p.text).color)
+                Text(Due.format(d, "EEE")).font(.web(11.5)).foregroundStyle(p.textMuted.color)
+            }
+            .lineLimit(1).minimumScaleFactor(0.8)
+            .frame(maxWidth: .infinity, minHeight: 48)
+            .background((on ? p.accentSoft : p.bgHover).color, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+    }
+
+    var body: some View {
+        let p = palette
+        let cal = Calendar.current
+        let toSaturday = (7 - cal.component(.weekday, from: day(0))) % 7
+        let toMonday = (9 - cal.component(.weekday, from: day(0))) % 7
+        ScrollView {
+            VStack(spacing: 12) {
+                Text("Due date").font(.web(17, 600)).foregroundStyle(p.text.color).frame(maxWidth: .infinity, alignment: .leading)
+                HStack(spacing: 6) {
+                    quick("Today", day(0))
+                    quick("Tomorrow", day(1))
+                    if toSaturday != 0 { quick("Weekend", day(toSaturday)) }
+                    quick("Next week", day(toMonday == 0 ? 7 : toMonday))
+                }
+                DatePicker("Due date", selection: $date, displayedComponents: .date)
+                    .datePickerStyle(.graphical)
+                    .labelsHidden()
+                    .tint(p.accent.color)
+                    .onChange(of: date) { _, _ in touched = true }
+                HStack(spacing: 10) {
+                    Button { onPick(nil) } label: {
+                        Text("Clear").font(.web(15, 500)).foregroundStyle((value == nil ? p.textMuted : p.text).color)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(p.bgHover.color, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .disabled(value == nil)
+                    Button { if touched || value != nil { onPick(s(date)) } else { onCancel() } } label: {
+                        Text("Done").font(.web(15, 600)).foregroundStyle(Color.white)
+                            .frame(maxWidth: .infinity, minHeight: 44)
+                            .background(p.accentSolid.color, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 22)
+            .padding(.bottom, 12)
+        }
+    }
+}
+
+/// A phone's picker as a bottom sheet (priority, assignee): a title and Done, then the picker's rows.
+struct PickSheet<Content: View>: View {
+    let palette: Palette
+    let title: String
+    let onDone: () -> Void
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        let p = palette
+        VStack(spacing: 0) {
+            HStack {
+                Text(title).font(.web(17, 600)).foregroundStyle(p.text.color)
+                Spacer()
+                Button(action: onDone) { Text("Done").font(.web(15, 600)).foregroundStyle(p.accent.color).frame(minWidth: 44, minHeight: 44) }
+                    .buttonStyle(.plain)
+            }
+            .padding(.leading, 16).padding(.trailing, 8).padding(.top, 12)
+            ScrollView {
+                VStack(alignment: .leading, spacing: 0) { content() }
+                    .padding(.horizontal, 6)
+                    .padding(.bottom, 16)
+            }
+            .dismissKeyboardOnScroll()
+        }
+        .environment(\.menuPadding, 6)
     }
 }
 

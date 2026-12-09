@@ -31,6 +31,10 @@ struct PageCanvasView: UIViewRepresentable {
     var notify: ((String) -> Void)?
     /// A tap on a task's circle on a page line (task id); nil: the page's tasks can't be ticked here.
     var onTaskToggle: ((String) -> Void)?
+    /// A tap on a task line's chip (flag, due date, assignee, checklist count, open): the task sheet.
+    var onTaskChip: ((String, BoxTaskChip.Kind) -> Void)?
+    /// The ⋯ chip of a task line: its menu, at the chip (window coordinates).
+    var onTaskMenu: ((String, CGRect) -> Void)?
 
     func makeUIView(context: Context) -> PageScrollView {
         PageScrollView()
@@ -40,6 +44,8 @@ struct PageCanvasView: UIViewRepresentable {
         view.stacked = stacked
         view.notify = notify
         view.onTaskToggle = onTaskToggle
+        view.onTaskChip = onTaskChip
+        view.onTaskMenu = onTaskMenu
         BoxTextRenderer.phoneChips = stacked
         view.onIcon = onIcon
         view.onRename = onRename
@@ -68,6 +74,8 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     private var titleAttrs: [NSAttributedString.Key: Any] = [:]
     private let subLabel = UILabel()
     private let addIcon = UILabel()
+    /// Phones: "Add a text box" under the stacked boxes (the web's `.canvas-add-box`, CanvasEditor.tsx), for those who can edit.
+    private let addBoxLabel = UILabel()
     private var palette = Palette.light
     private var paletteKey = ""
     var decor: [String: TaskDecor] = [:]
@@ -91,6 +99,8 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     private var shownDecor: [String: TaskDecor] = [:]
     private var settings: PageSettings?
     private var boxes: [PageBox] = []
+    /// PDF printouts: page images under the boxes and the ink (`PrintoutLayer`).
+    private let printoutLayer = PrintoutLayer()
     private var boxViews: [String: BoxTextView] = [:]
     private var editors: [String: BoxEditor] = [:]
     private weak var host: PageEditHost?
@@ -105,14 +115,23 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     private weak var menuOwner: BoxTextView?
     private let doubleTap = UITapGestureRecognizer()
     private let boxPan = BoxDragRecognizer()
+    /// A long press on the text of a box that is not being edited: edit it with the word under the finger selected (the
+    /// standard iOS long press). Never selects the whole box: that is the box's top bar or edge (`boxMenuZone`).
+    private let textPress = TextPressRecognizer()
     private let toolbar = FloatingToolbarView()
+    private let pickBar = PickBarView()
     private let blockHandle = UIImageView()
     private let dropLine = UIView()
+    /// The line drag's indicator extras: the ring at the line's start and the hint at its end (`LineDrop`).
+    private let dropRing = UIView()
+    private let dropHint = UILabel()
     /// The offset of the block being dragged by its handle (nil: no drag).
     private var blockFrom: Int?
     private let linkEditor = LinkEditorView()
     var notify: ((String) -> Void)?
     var onTaskToggle: ((String) -> Void)?
+    var onTaskChip: ((String, BoxTaskChip.Kind) -> Void)?
+    var onTaskMenu: ((String, CGRect) -> Void)?
     private var geometry: BoxGeometryStore = LocalBoxGeometry()
     private var needsGeometry = true
     private var lastPage: PageSnapshot?
@@ -136,11 +155,11 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     override init(frame: CGRect) {
         super.init(frame: frame)
         delegate = self
-        minimumZoomScale = 0.25
-        maximumZoomScale = 4
-        bouncesZoom = true
+        syncZoomMode()
         alwaysBounceVertical = true
-        keyboardDismissMode = .none
+        // Dragging the page down pulls the keyboard away with the finger (Notes, Messages); no Done button, and a tap on empty
+        // space still places the caret or starts a box.
+        keyboardDismissMode = .interactive
         backgroundColor = .clear
         contentInsetAdjustmentBehavior = .never
         surface.contentMode = .redraw
@@ -148,11 +167,16 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         surface.backgroundColor = .clear
         addSubview(surface)
         ink = InkController(scroll: self, surface: surface)
+        // The line menu and the note bulk bar reach the boxes through here (TaskModel.swift).
+        TaskLineHub.edit = { [weak self] id, work in self?.editTask(id, work) }
+        TaskLineHub.pageTaskIds = { [weak self] in self?.boxViews.values.sorted { $0.frame.minY < $1.frame.minY }.flatMap { $0.taskIds() } ?? [] }
         ink.notify = { [weak self] in self?.notify?($0) }
+        ink.session.pasteImage = { [weak self] p in self?.pasteImageFromInk(at: p) }
         PageHistory.shared.notify = { [weak self] in self?.notify?($0) }
         PageHistory.shared.beginStep = { [weak self] in self?.beginHistoryStep() }
         surface.onReorder = { [weak self] in self?.ink.layout() }
         NotificationCenter.default.addObserver(self, selector: #selector(inkToolChanged), name: InkTool.changed, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(pickModeChanged), name: PickMode.changed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(revealRequested(_:)), name: CanvasNav.revealNote, object: nil)
         subLabel.numberOfLines = 1
         titleField.isScrollEnabled = false
@@ -170,6 +194,8 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         surface.addSubview(titleHint)
         surface.addSubview(subLabel)
         surface.addSubview(addIcon)
+        addBoxLabel.isHidden = true
+        surface.addSubview(addBoxLabel)
         doubleTap.addTarget(self, action: #selector(toggleZoom(_:)))
         doubleTap.numberOfTapsRequired = 2
         addGestureRecognizer(doubleTap)
@@ -186,7 +212,15 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             return self.moveHit(touch.location(in: self.surface)) != nil
         }
         addGestureRecognizer(boxPan)
+        textPress.addTarget(self, action: #selector(textPressed(_:)))
+        textPress.minimumPressDuration = 0.45
+        textPress.accepts = { [weak self] touch in
+            guard let self else { return false }
+            return self.pressTarget(touch.location(in: self.surface)) != nil
+        }
+        addGestureRecognizer(textPress)
         addInteraction(UIContextMenuInteraction(delegate: self))
+        addInteraction(linkBubble)
         // The page's own pan never waits on the box pan; `gestureRecognizerShouldBegin` and the box pan failing
         // at touch-down keep them apart: a pan that starts on a box's bar or handle is the box's.
         isScrollEnabled = true
@@ -202,6 +236,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         toolbar.onComment = { [weak self] in self?.startComment() }
         toolbar.onTable = { EditorFocus.shared.onTableMenu?() }
         toolbar.onCodeLanguage = { EditorFocus.shared.onCodeMenu?() }
+        toolbar.onTaskMenu = { EditorFocus.shared.onTaskMenu?() }
         NotificationCenter.default.addObserver(self, selector: #selector(commentsChanged), name: CommentsModel.changed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(fullWidthChanged), name: FullWidth.changed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(commentUnset(_:)), name: CommentsModel.unset, object: nil)
@@ -221,8 +256,19 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     @available(*, unavailable)
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
+    override func didMoveToWindow() {
+        super.didMoveToWindow()
+        if window == nil {
+            PickMode.set(false); PageBottom.y = nil   // the page closed: leave "Select lines"
+            // Leaving the page puts the keyboard away.
+            stopEditing()
+            _ = titleField.resignFirstResponder()
+        }
+    }
+
     override func layoutSubviews() {
         super.layoutSubviews()
+        placePickBar()
         if abs(bounds.width - laidOutWidth) > 0.5 {
             laidOutWidth = bounds.width
             relayout()
@@ -355,6 +401,8 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             lookDone = false
             zoomScale = 1
             contentOffset = .zero
+            // Setting the zoom scale makes UIScrollView re-check zooming (it turns its pinch back on): lock the range again.
+            syncZoomMode()
         }
         if self.host !== host {
             self.host = host
@@ -376,6 +424,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             geometry = store
         }
         lastPage = page
+        printoutLayer.set(page.printouts, on: surface)
         let tasksChanged = page.tasks != shownTasks || page.pageTitles != shownTitles || decor != shownDecor
         shownTasks = page.tasks
         shownTitles = page.pageTitles
@@ -482,6 +531,26 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             maxX = max(maxX, frame.maxX)
             maxY = max(maxY, frame.maxY)
         }
+        if !stacked, let corner = printoutLayer.layout(origin: CGPoint(x: ox, y: oy)) {
+            maxX = max(maxX, corner.x)
+            maxY = max(maxY, corner.y)
+        }
+        PageBottom.y = stacked || boxes.isEmpty ? nil : Double(maxY - oy)
+        // Phones: "Add a text box" (margin-top 4, a hairline, padding-top 14; the button's own padding 4 8 4 2).
+        let showAddBox = stacked && host != nil && onRename != nil
+        addBoxLabel.isHidden = !showAddBox
+        if showAddBox {
+            addBoxLabel.attributedText = addBoxText()
+            let fit = addBoxLabel.sizeThatFits(CGSize(width: 400, height: 60))
+            let top = separators.last.map { $0 + 1 + 14 - 4 } ?? phoneOriginNow
+            addBoxLabel.frame = CGRect(x: 20 - 2, y: top, width: fit.width + 10, height: fit.height + 8)
+            maxY = max(maxY, addBoxLabel.frame.maxY)
+        }
+        // Phones: printed PDF pages full width under the boxes (no ink there, as for the rest of the stacked layout).
+        if stacked, !printoutLayer.isEmpty {
+            let visibleW = max(bounds.width > 0 ? bounds.width : 390, 160)
+            maxY = printoutLayer.layoutStacked(top: maxY + 16, left: 20, width: visibleW - 40)
+        }
         surface.separators = separators
         surface.separatorColor = palette.border
         surface.separatorInset = 20
@@ -501,11 +570,44 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         surface.center = CGPoint(x: size.width * zoomScale / 2, y: size.height * zoomScale / 2)
         if let settings { surface.configure(rules: settings.rules, originY: oy) }
         contentSize = CGSize(width: size.width * zoomScale, height: size.height * zoomScale)
+        printoutLayer.palette = palette
+        loadPrintouts()
         layoutHeader()
         applySelection()
+        contentMaxY = maxY
+        reportContentBottom()
+    }
+
+    /// The bottom of the boxes (and "Add a text box") in the surface, from the last layout.
+    private var contentMaxY: CGFloat = 0
+
+    /// Tell the template picker where the content ends on screen (zoom and scroll applied), so it sits below it (`TemplateSpot`).
+    /// After the current SwiftUI update: this runs inside `updateUIView` too.
+    private func reportContentBottom() {
+        guard let id = shownID else { return }
+        let bottom = contentMaxY * zoomScale - contentOffset.y
+        DispatchQueue.main.async { TemplateSpot.shared.set(pageId: id, bottom: bottom) }
+    }
+
+    func scrollViewDidScroll(_ scrollView: UIScrollView) {
+        reportContentBottom()
+        loadPrintouts()
+    }
+
+    /// Fetch the printed pages near what is on screen (surface coordinates), drop the far ones' pictures.
+    private func loadPrintouts() {
+        guard !printoutLayer.isEmpty else { return }
+        let z = max(zoomScale, 0.01)
+        printoutLayer.load(visible: CGRect(x: contentOffset.x / z, y: contentOffset.y / z, width: max(bounds.width, 1) / z, height: max(bounds.height, 1) / z))
     }
 
     func viewForZooming(in scrollView: UIScrollView) -> UIView? { surface }
+
+    /// Typing mode: whatever started a zoom (a recognizer UIKit turned back on), the page stays at 100%.
+    func scrollViewDidZoom(_ scrollView: UIScrollView) {
+        guard !ZoomPolicy.allowsZoom(inking: InkTool.shared.inking), abs(zoomScale - 1) > 0.001 else { return }
+        zoomScale = 1
+    }
 
     func scrollViewDidEndZooming(_ scrollView: UIScrollView, with view: UIView?, atScale scale: CGFloat) { updateToolbar() }
     func scrollViewWillBeginDragging(_ scrollView: UIScrollView) { CanvasNav.shared.userMoved() }
@@ -513,14 +615,34 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     // MARK: Editing
 
     @objc private func tapped(_ tap: UITapGestureRecognizer) {
+        if pickBar.superview != nil, pickBar.frame.contains(tap.location(in: self)) { return }
         // With a pen tool chosen a finger only scrolls and zooms: it neither creates nor opens boxes.
         if InkTool.shared.inking { return }
         let p = tap.location(in: surface)
+        // A printout's chip: open the original PDF.
+        if let printout = printoutLayer.chip(at: p) {
+            PrintoutLayer.openOriginal(printout)
+            return
+        }
         if !blockHandle.isHidden, blockHandle.frame.insetBy(dx: -8, dy: -8).contains(p) { return }
+        // Selection mode (the Task menu's "Select tasks", a phone's long-press): a tap anywhere on a task line picks it or
+        // lets it go; the title doesn't take the keyboard, the tick doesn't complete, chips don't open.
+        if let page = MediaHub.shared.pageId, NoteTasks.shared.selectMode(on: page) {
+            for view in boxViews.values {
+                if let id = view.taskLine(at: view.convert(p, from: surface)) {
+                    NoteTasks.shared.toggle(id, page: page)
+                    return
+                }
+            }
+        }
         // The icon row ("Add icon", or the icon): the shell's icon picker.
         if !addIcon.isHidden, host != nil, let onIcon, addIcon.frame.insetBy(dx: -6, dy: -4).contains(p) {
             let r = convert(addIcon.frame, from: surface)
             onIcon(CGRect(x: r.minX - contentOffset.x, y: r.minY - contentOffset.y, width: r.width, height: r.height))
+            return
+        }
+        if !addBoxLabel.isHidden, addBoxLabel.frame.insetBy(dx: -6, dy: -8).contains(p) {
+            addBoxBelow()
             return
         }
         // A task's fold arrow (in the gutter, outside the box's own frame).
@@ -535,9 +657,36 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         if let onTaskToggle {
             for view in boxViews.values {
                 if let id = view.taskCircle(at: view.convert(p, from: surface)) {
+                    // Selection mode (a phone's "Select"): the circle picks the line instead of ticking it.
+                    if NoteTasks.shared.selecting, let page = MediaHub.shared.pageId {
+                        NoteTasks.shared.toggle(id, page: page)
+                        return
+                    }
                     onTaskToggle(id)
                     return
                 }
+            }
+        }
+        // A checklist item's box (drawn, not a control): ticks or unticks the item, as the web's checkbox does. The caret
+        // doesn't move, the keyboard doesn't come up, and a box being edited stays so. Only where the page can be edited.
+        for view in boxViews.values {
+            if let offset = view.checkbox(at: view.convert(p, from: surface)) {
+                guard host != nil, onTaskToggle != nil else { return }
+                withEngine(view) { box in
+                    if box.taskCall({ $0.toggleChecked(offset: UInt32(offset)) }) == true { Haptics.tap() }
+                }
+                return
+            }
+        }
+        // A chip on a task line: the row is one picture, so its buttons are found by where BoxRender drew them.
+        for view in boxViews.values {
+            if let chip = view.taskChip(at: view.convert(p, from: surface)) {
+                if chip.kind == .more {
+                    onTaskMenu?(chip.id, view.convert(chip.rect, to: nil))
+                    return
+                }
+                taskChipTapped(view, chip.id, chip.kind)
+                return
             }
         }
         if linkEditor.isShown { hideLinkEditor(refocus: false) }
@@ -548,8 +697,10 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         }
         if selected != nil { select(nil) }
         // A plain tap drops the picked lines; with Cmd held (a hardware keyboard) a tap picks the line (Picks.swift).
-        let picking = tap.modifierFlags.contains(.command) && !stacked && host != nil
+        // The page menu's "Select lines" (an iPad without a keyboard) makes every tap a pick.
+        let picking = (tap.modifierFlags.contains(.command) || PickMode.on) && !stacked && host != nil
         if !picking, let any = boxViews.values.first { PagePicks.clearAll(any) }
+        if PickMode.on, picking, box(at: p) == nil { return }
         guard let box = box(at: p) else {
             if editing != nil || stacked || host == nil || p.y < originYNow || toolbar.covers(tap.location(in: self)) {
                 stopEditing()
@@ -558,9 +709,9 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             }
             return
         }
-        // A link in a box that is not being edited opens (http, https, mailto), as the web's read-only text does.
-        if box !== editing, let url = box.linkHref(at: tap.location(in: box)).flatMap(LinkURL.openable) {
-            UIApplication.shared.open(url)
+        // A link (an address or a page pill) shows its bubble: Open, Copy link, Edit link. A tap beside it edits as usual.
+        if !picking, let hit = box.linkTarget(at: tap.location(in: box)) {
+            showLinkBubble(box, hit.target, at: tap.location(in: box), rect: hit.rect)
             return
         }
         if picking {
@@ -576,6 +727,84 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         // Text with a comment: its thread opens in the comments panel (the editing carries on).
         if let thread = box.commentThread(at: tap.location(in: box)) { CommentsModel.shared.focus(thread) }
         beginEditing(box, at: tap.location(in: box))
+    }
+
+    /// "Add checklist" puts an empty checklist at the top of the task's notes (the core's `addChecklist`), editing the box;
+    /// the other chips open the task sheet (on their picker).
+    private func taskChipTapped(_ box: BoxTextView, _ id: String, _ kind: BoxTaskChip.Kind) {
+        if kind == .addSubtask {
+            // A new empty subtask line at the end of the task's notes, its title focused (the web's ListTree button).
+            guard host != nil, onTaskToggle != nil else { return }
+            if BoxTextRenderer.collapsedTasks.contains(id) { BoxTextRenderer.toggleCollapsed(id) }
+            beginEditing(box, at: nil) { [weak box] in
+                guard let box else { return }
+                if box.taskCall({ $0.addSubtask(parentTaskId: id) }) == nil { box.rerender() }
+            }
+            return
+        }
+        guard kind == .addChecklist else {
+            onTaskChip?(id, kind)
+            return
+        }
+        // Editing tasks is allowed where ticking them is (a page that saves, not a viewer).
+        guard host != nil, onTaskToggle != nil else { return }
+        if BoxTextRenderer.collapsedTasks.contains(id) { BoxTextRenderer.toggleCollapsed(id) }
+        beginEditing(box, at: nil) { [weak box] in
+            guard let box else { return }
+            if !box.command("addChecklist", "{\"id\":\"\(id)\"}") { box.rerender() }
+        }
+    }
+
+    // MARK: Task lines (TaskModel.swift)
+
+    /// Run `work` on the session of the box holding task `id`, editing that box.
+    private func editTask(_ id: String, _ work: @escaping (EditorSession) -> Void) {
+        guard host != nil, let box = boxViews.values.first(where: { $0.taskIds().contains(id) }) else { return }
+        beginEditing(box, at: nil) { [weak box] in
+            guard let box else { return }
+            _ = box.taskCall { work($0) }
+        }
+    }
+
+    // MARK: Select lines
+
+    /// "Select lines" turned on or off: the bar shows (or goes) and leaving the mode drops the picks.
+    @objc private func pickModeChanged() {
+        if PickMode.on {
+            pickBar.build(palette: palette)
+            pickBar.onAction = { [weak self] in self?.pickAction($0) }
+            if pickBar.superview == nil { addSubview(pickBar) }
+            placePickBar()
+            bringSubviewToFront(pickBar)
+            notify?("Tap lines to select them")
+        } else {
+            pickBar.removeFromSuperview()
+            if let any = boxViews.values.first(where: { $0.editor != nil }) { PagePicks.clearAll(any) }
+        }
+    }
+
+    /// The bar at the foot of the part of the page the keyboard leaves visible.
+    private func placePickBar() {
+        guard pickBar.superview != nil else { return }
+        pickBar.place(in: CGRect(x: contentOffset.x, y: contentOffset.y, width: bounds.width, height: max(bounds.height - contentInset.bottom, 100)))
+    }
+
+    /// A pick bar button: what the keys do while lines are picked.
+    private func pickAction(_ name: String) {
+        guard let any = boxViews.values.first(where: { $0.editor != nil }) else {
+            PickMode.set(false)
+            return
+        }
+        switch name {
+        case "done":
+            PickMode.set(false)
+        case "copy":
+            if let c = PagePicks.copy(any) { BoxTextView.put(c) }
+        case "cut":
+            if let c = PagePicks.cut(any) { BoxTextView.put(c) }
+        default:
+            _ = PagePicks.handle(name, in: any)
+        }
     }
 
     // MARK: Comments
@@ -620,7 +849,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
 
     /// A tap on empty canvas: a box 360 wide, 12 pt above the tap, in front (the web's click-to-create).
     /// On a live page the box exists on the server at once and is opened in the editor, so it can be typed in.
-    private func createBox(at p: CGPoint) {
+    private func createBox(at p: CGPoint, then: ((BoxTextView) -> Void)? = nil) {
         let x = max(Double(p.x - Self.originX), 0)
         let y = max(Double(p.y - originYNow - 12), 0)
         let front = (boxes.map(\.z).max() ?? 0) + 1
@@ -631,7 +860,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         view.setWidth(360)
         relayout()
         if geometry.savesToServer {
-            beginEditing(view, at: nil)
+            beginEditing(view, at: nil) { [weak view] in if let view { then?(view) } }
         } else {
             // No server (look states): the box is drawn as the web draws a new one, without an editor.
             editing = view
@@ -639,6 +868,36 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             surface.bringSubviewToFront(view)
             EditorFocus.shared.set(nil)
         }
+    }
+
+    /// The lasso's Paste Image on blank canvas: a box at the tap point, and the clipboard's picture uploaded into it.
+    private func pasteImageFromInk(at p: CGPoint) {
+        let providers = UIPasteboard.general.itemProviders.filter(PlatformMedia.wants)
+        guard !providers.isEmpty, host != nil else { return }
+        // Page point to the surface; the box's top is 12 pt above where it is made.
+        let at = CGPoint(x: p.x + ink.origin.x, y: p.y + ink.origin.y + 12)
+        createBox(at: at) { view in
+            PlatformMedia.load(providers) { MediaHub.shared.upload($0, into: view) }
+        }
+    }
+
+    /// Phones' "Add a text box": a new box 24 px under the lowest one (the web's `boxBelow`; heights as drawn here), opened
+    /// in the editor. Stacked, it shows last.
+    private func addBoxBelow() {
+        let bottom = boxes.reduce(0.0) { m, b in max(m, b.y + Double(boxViews[b.id]?.contentHeight ?? 40)) }
+        let y = boxes.isEmpty ? 0 : bottom + 24
+        createBox(at: CGPoint(x: Self.originX, y: originYNow + 12 + CGFloat(y)))
+    }
+
+    private func addBoxText() -> NSAttributedString {
+        let s = NSMutableAttributedString()
+        if let plus = UIImage.lucide("plus", size: 15, color: palette.textMuted) {
+            let a = NSTextAttachment(image: plus)
+            a.bounds = CGRect(x: 0, y: -2.5, width: 15, height: 15)
+            s.append(NSAttributedString(attachment: a))
+        }
+        s.append(NSAttributedString(string: "  Add a text box", attributes: [.font: WebType.ui(13), .foregroundColor: palette.textMuted]))
+        return s
     }
 
     /// The server refused a box change (the store has taken it back): say so and draw the page as it is.
@@ -806,9 +1065,15 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             isScrollEnabled = false
             blockHandle.alpha = 0.6
         case .changed:
-            guard blockFrom != nil else { return }
+            guard let from = blockFrom else { return }
             // The box under the finger: a block can be dropped in another box too.
             let target = self.box(at: p) ?? box
+            // In its own box (gutter included) the line drops by the shared rules: height picks the gap, x snaps the level.
+            if target === box, !PagePicks.active(box), let t = box.lineDropTarget(from: from, at: surface.convert(p, to: box)) {
+                showLineDrop(box, t)
+                return
+            }
+            hideLineDropExtras()
             let t = blockTarget(target, surface.convert(p, to: target))
             dropLine.backgroundColor = UIColor(cgColor: palette.accent.cgColor)
             let y = surface.convert(CGPoint(x: 0, y: t.after ? t.rect.maxY : t.rect.minY), from: target).y
@@ -818,8 +1083,15 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         case .ended:
             if let from = blockFrom {
                 let target = self.box(at: p) ?? box
-                let t = blockTarget(target, surface.convert(p, to: target))
-                dropBlock(from: box, at: from, onto: target, t.offset, t.after)
+                if target === box, !PagePicks.active(box), let lt = box.lineDropTarget(from: from, at: surface.convert(p, to: box)) {
+                    if box.lineDrop(lt) {
+                        PageHistory.shared.refresh()
+                        notify?("Block moved")
+                    }
+                } else {
+                    let t = blockTarget(target, surface.convert(p, to: target))
+                    dropBlock(from: box, at: from, onto: target, t.offset, t.after)
+                }
             }
             endBlockDrag()
         default:
@@ -837,23 +1109,72 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         surface.bringSubviewToFront(dropLine)
     }
 
+    /// The line drag's indicator (the web's .line-drop-indicator): a 2 pt accent line from where the line's text will start to the
+    /// box's right edge, a ring at its start, and the hint ("Subtask of …", "Under …") above its right end.
+    private func showLineDrop(_ box: BoxTextView, _ t: LineDropTarget) {
+        if dropRing.superview == nil {
+            dropRing.isUserInteractionEnabled = false
+            dropHint.isUserInteractionEnabled = false
+            surface.addSubview(dropRing)
+            surface.addSubview(dropHint)
+        }
+        let start = surface.convert(CGPoint(x: t.x, y: t.y), from: box)
+        let accent = UIColor(cgColor: palette.accent.cgColor)
+        dropLine.backgroundColor = accent
+        dropLine.layer.cornerRadius = 1
+        dropLine.frame = CGRect(x: start.x, y: start.y - 1, width: max(24, box.frame.maxX - start.x), height: 2)
+        dropLine.isHidden = false
+        surface.bringSubviewToFront(dropLine)
+        dropRing.layer.cornerRadius = 4
+        dropRing.layer.borderWidth = 2
+        dropRing.layer.borderColor = palette.accent.cgColor
+        dropRing.backgroundColor = UIColor(cgColor: palette.bgElevated.cgColor)
+        dropRing.frame = CGRect(x: start.x - 4, y: start.y - 4, width: 8, height: 8)
+        dropRing.isHidden = false
+        surface.bringSubviewToFront(dropRing)
+        guard let hint = t.hint else {
+            dropHint.isHidden = true
+            return
+        }
+        dropHint.text = hint
+        dropHint.font = .systemFont(ofSize: 12)
+        dropHint.textColor = .white
+        dropHint.textAlignment = .center
+        dropHint.lineBreakMode = .byTruncatingTail
+        dropHint.backgroundColor = accent
+        dropHint.layer.cornerRadius = 9
+        dropHint.clipsToBounds = true
+        let w = min(dropHint.intrinsicContentSize.width + 14, max(60, dropLine.frame.width))
+        dropHint.frame = CGRect(x: dropLine.frame.maxX - w, y: start.y - 1 - 5 - 18, width: w, height: 18)
+        dropHint.isHidden = false
+        surface.bringSubviewToFront(dropHint)
+    }
+
+    private func hideLineDropExtras() {
+        dropRing.isHidden = true
+        dropHint.isHidden = true
+    }
+
     private func endBlockDrag() {
         blockFrom = nil
         isScrollEnabled = true
         blockHandle.alpha = 1
         dropLine.isHidden = true
+        hideLineDropExtras()
         updateBlockHandle()
     }
 
     /// Drop the block the handle holds (or the picked lines, while any are picked) before or after the block at `to` of `target`.
-    /// In the same box that is one move; into another box it is a take here and an insert there (two page-undo steps), and a
-    /// refused insert undoes the take.
+    /// In the same box that is one move; into another box it is a take here (from every box that has picks) and an insert there,
+    /// linked into one page-undo step, and a refused insert undoes the takes.
     private func dropBlock(from source: BoxTextView, at from: Int, onto target: BoxTextView, _ to: Int, _ after: Bool) {
         let picked = PagePicks.active(source)
-        if target === source {
+        let fromOthers = picked && PagePicks.picked(source, besides: target)
+        if !fromOthers && (target === source || picked && target.pickSession.map({ $0.pickCount() > 0 }) == true) {
+            // Everything picked is in the target box (or the block is the handle's, in the same box): one move there.
             var moved = false
             if picked {
-                moved = source.pickRun(edits: true) { s in s.pickMoveTo(to: UInt32(to), after: after) }
+                moved = target.pickRun(edits: true) { s in s.pickMoveTo(to: UInt32(to), after: after) }
             } else {
                 moved = source.moveBlock(from: from, to: to, after: after)
             }
@@ -863,12 +1184,23 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             }
             return
         }
-        guard let slice = picked ? source.takePicks() : source.takeBlock(at: from) else { return }
-        openForEdit(target) { [weak self, weak source] opened in
+        var taken: [PickBox] = []
+        let slice: BlockSlice
+        if picked {
+            guard let t = PagePicks.takeAll(source, except: target) else { return }
+            taken = t.boxes
+            slice = t.slice
+        } else {
+            guard let one = source.takeBlock(at: from) else { return }
+            taken = [source]
+            slice = one
+        }
+        openForEdit(target) { [weak self, taken] opened in
             if let opened, opened.insertBlock(slice, at: to, after: after) {
+                PagePicks.linkMove(self?.host, from: taken, into: opened)
                 self?.notify?("Block moved")
             } else {
-                source?.undoEdit()
+                for b in taken.reversed() { b.undoEdit() }
                 self?.notify?("Couldn’t move the block")
             }
             PageHistory.shared.refresh()
@@ -903,6 +1235,39 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         let offset = box.offset(at: CGPoint(x: max(p.x, 4), y: y))
         let rect = box.lineRect(at: offset)
         return (offset, rect, y > rect.midY)
+    }
+
+    // MARK: Link bubble
+
+    /// The bubble a tapped link shows (UIKit's edit menu, the system look), anchored above the link.
+    private lazy var linkBubble = UIEditMenuInteraction(delegate: self)
+    private var bubbleLink: (box: BoxTextView, target: LinkTarget, point: CGPoint)?
+
+    private func showLinkBubble(_ box: BoxTextView, _ target: LinkTarget, at point: CGPoint, rect: CGRect) {
+        if linkEditor.isShown { hideLinkEditor(refocus: false) }
+        bubbleLink = (box, target, point)
+        let r = convert(rect, from: box)
+        let config = UIEditMenuConfiguration(identifier: "link", sourcePoint: CGPoint(x: r.midX, y: r.minY))
+        config.preferredArrowDirection = .down
+        linkBubble.presentEditMenu(with: config)
+    }
+
+    /// Open, Copy link and (where the page can be edited, for an address) Edit link: the Make Link editor on the whole link.
+    fileprivate func linkActions(_ box: BoxTextView, _ target: LinkTarget, at point: CGPoint) -> [UIAction] {
+        var items = [
+            UIAction(title: "Open", image: UIImage(systemName: "arrow.up.right.square")) { _ in PageLinkActions.follow(target) },
+            UIAction(title: "Copy link", image: UIImage(systemName: "link")) { [weak self] _ in
+                UIPasteboard.general.string = PageLinkActions.copyText(target)
+                self?.notify?("Link copied")
+            },
+        ]
+        if case .url = target, host != nil, onTaskToggle != nil {
+            items.append(UIAction(title: "Edit link", image: UIImage(systemName: "pencil")) { [weak self, weak box] _ in
+                guard let self, let box else { return }
+                self.beginEditing(box, at: point) { [weak self] in self?.showLinkEditor() }
+            })
+        }
+        return items
     }
 
     // MARK: Link editor
@@ -959,7 +1324,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             return
         }
         if toolbar.superview == nil { addSubview(toolbar) }
-        toolbar.build(palette: palette, maxWidth: stacked ? bounds.width - 16 : .greatestFiniteMagnitude, table: EditorFocus.shared.table != nil, code: EditorFocus.shared.codeLanguage != nil)
+        toolbar.build(palette: palette, maxWidth: stacked ? bounds.width - 16 : .greatestFiniteMagnitude, table: EditorFocus.shared.table != nil, code: EditorFocus.shared.codeLanguage != nil, taskMenu: stacked)
         let visible = CGRect(x: contentOffset.x, y: contentOffset.y, width: bounds.width, height: max(bounds.height - contentInset.bottom, 100))
         toolbar.isHidden = false
         toolbar.place(over: convert(rect, from: box), visible: visible)
@@ -1007,6 +1372,27 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             self.editors[id] = editor
             box.attach(editor)
             focus()
+        }
+    }
+
+    /// Run `work` with `box` open in the engine, without editing it (no caret, no keyboard; the box being edited stays so): a
+    /// checklist tick on any box. Opens the box in the engine the first time.
+    private func withEngine(_ box: BoxTextView, _ work: @escaping (BoxTextView) -> Void) {
+        if box.editor != nil {
+            work(box)
+            return
+        }
+        guard let host else { return }
+        let id = box.boxId
+        BoxEditor.open(boxId: id, host: host) { [weak self, weak box] result in
+            guard let self, let box, self.boxViews[id] === box else { return }
+            // Opened meanwhile (a second quick tap): the work goes to that engine.
+            if box.editor == nil {
+                guard case let .success(editor) = result else { return }
+                self.editors[id] = editor
+                box.attach(editor)
+            }
+            work(box)
         }
     }
 
@@ -1155,17 +1541,80 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         let overlap = hiding ? 0 : max(0, mine.maxY - end.minY)
         contentInset.bottom = overlap
         verticalScrollIndicatorInsets.bottom = overlap
+        placePickBar()
         if let box = editing { keepCaretVisible(box) }
+        // The keyboard was swiped away (`keyboardDismissMode = .interactive`): the box is no longer typed in, so it stops being
+        // edited (as a tap on empty space would), and the next tap on it brings the caret and the keyboard back.
+        if hiding {
+            DispatchQueue.main.async { [weak self] in
+                guard let self, let box = self.editing, !box.holdsKeyboard, !self.linkEditor.isShown else { return }
+                self.stopEditing()
+            }
+        }
     }
 
     // MARK: Ink and undo
 
     /// A pen tool was chosen: no box is being edited then, and the page takes the keyboard's and the three-finger undo
     /// (`PageUndoManager`, Cmd-Z below), which reach the ink through `EditorFocus`.
+    /// Zoom belongs to ink mode: with a pen tool chosen two fingers pinch the page (and a double tap zooms); typing keeps plain scroll and
+    /// text selection, and leaving ink puts the page back at 100%.
+    ///
+    /// Bugfix 1 only set `pinchGestureRecognizer.isEnabled = false`, once, at init. UIScrollView owns that recognizer and turns it
+    /// back on itself whenever it re-evaluates zooming (e.g. `zoomScale = 1` when a page is shown, a new zoom range), so pinch kept
+    /// zooming while typing. The range is the lock now: 1…1 while typing (UIKit does not zoom when min == max), set here on every
+    /// mode change and after every page change.
+    private func syncZoomMode() {
+        let inking = InkTool.shared.inking
+        let range = ZoomPolicy.range(inking: inking)
+        let scale = ZoomPolicy.scale(zoomScale, inking: inking)
+        // Back to 100% first (not animated: the range is locked right after), then the range.
+        if abs(zoomScale - scale) > 0.001 { setZoomScale(scale, animated: false) }
+        minimumZoomScale = range.lowerBound
+        maximumZoomScale = range.upperBound
+        bouncesZoom = inking
+        pinchGestureRecognizer?.isEnabled = inking
+    }
+
     @objc private func inkToolChanged() {
+        let drawing = InkTool.shared.barOpen
+        if drawing != shownDrawing {
+            shownDrawing = drawing
+            // Drawing mode keeps the page clean: the empty boxes' "Type '/' for commands…" goes and comes back with typing.
+            for view in boxViews.values { view.setNeedsDisplay() }
+            // Drawing mode puts the keyboard away.
+            if drawing {
+                if editing != nil { stopEditing() }
+                _ = titleField.resignFirstResponder()
+            }
+        }
+        if !InkTool.shared.inking, abs(zoomScale - 1) > 0.001 { snapBack() } else { syncZoomMode() }
         guard InkTool.shared.inking else { return }
         if editing != nil { stopEditing() }
         _ = becomeFirstResponder()
+    }
+
+    /// Drawing mode as the box views were last drawn for.
+    private var shownDrawing = false
+
+    /// Leaving ink snaps back on its own: an animated return to 100% with the page left-aligned again, the part that was in the
+    /// middle of the screen staying about there. Pinch is off at once; the 1…1 range lock (`syncZoomMode`) follows when the
+    /// animation ends, also if it is cut short, so UIKit's pinch can't come back on while typing.
+    private func snapBack() {
+        pinchGestureRecognizer?.isEnabled = false
+        bouncesZoom = false
+        let midY = (contentOffset.y + bounds.height / 2) / zoomScale
+        UIView.animate(withDuration: 0.3, delay: 0, options: [.curveEaseInOut, .beginFromCurrentState, .allowUserInteraction]) {
+            self.zoomScale = 1
+            let inset = self.adjustedContentInset
+            let height = self.surface.bounds.height
+            let maxY = max(-inset.top, height - self.bounds.height + inset.bottom)
+            self.contentOffset = CGPoint(x: -inset.left, y: min(max(-inset.top, midY - self.bounds.height / 2), maxY))
+        } completion: { _ in
+            self.syncZoomMode()
+            self.updateToolbar()
+            self.reportContentBottom()
+        }
     }
 
     override var canBecomeFirstResponder: Bool { true }
@@ -1256,6 +1705,41 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
 
     // MARK: Gestures
 
+    /// Where a long press means the whole box (its menu: Copy, Cut, Duplicate, Paste, Delete): the top bar above the box and a thin
+    /// band along its sides and foot. Inside it is the text's.
+    private func boxMenuZone(_ f: CGRect, _ p: CGPoint) -> Bool {
+        guard f.insetBy(dx: 0, dy: -26).contains(p) else { return false }
+        return p.y < f.minY + 4 || p.x < f.minX + 8 || p.x > f.maxX - 8 || p.y > f.maxY - 4
+    }
+
+    /// The box (not the one being edited) whose text a long press at `p` (surface coordinates) selects in: not its bar or edges,
+    /// nor a chip, tick, circle or link (those have their own taps and menus). Nil: the press isn't a text press.
+    private func pressTarget(_ p: CGPoint) -> BoxTextView? {
+        guard host != nil, !InkTool.shared.inking, !PickMode.on, drag == nil else { return nil }
+        if let page = MediaHub.shared.pageId, NoteTasks.shared.selectMode(on: page) { return nil }
+        guard let box = box(at: p), box !== editing, !boxMenuZone(box.frame, p) else { return nil }
+        let local = box.convert(p, from: surface)
+        if box.taskChip(at: local) != nil || box.checkbox(at: local) != nil || box.taskCircle(at: local) != nil
+            || box.linkTarget(at: local) != nil || box.mediaItem(at: local) != nil { return nil }
+        return box
+    }
+
+    @objc private func textPressed(_ press: UILongPressGestureRecognizer) {
+        guard press.state == .began else { return }
+        selectWordInBox(at: press.location(in: surface))
+    }
+
+    /// Edit the box at `p` (surface coordinates) with the word there selected and the edit menu shown.
+    private func selectWordInBox(at p: CGPoint) {
+        guard let box = pressTarget(p) else { return }
+        let local = box.convert(p, from: surface)
+        let onTitle = box.titleHit(at: local) != nil
+        beginEditing(box, at: local) { [weak box] in
+            guard let box, !onTitle else { return }
+            box.selectWord(at: local)
+        }
+    }
+
     override func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
         // Taps inside the box being edited are its text interaction's (caret, word selection).
         if g === boxPan { return moveHit(g.location(in: surface)) != nil }
@@ -1264,6 +1748,12 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         if g === singleTap || g === doubleTap, toolbar.covers(g.location(in: self)) { return false }
         if g === singleTap || g === doubleTap, linkEditor.covers(g.location(in: self)) { return false }
         if g === singleTap || g === doubleTap, menu.covers(g.location(in: self)) { return false }
+        // A task chip in the edited box is the page's tap, not the text's: BoxTextView passes those touches through (its hitTest).
+        if g === singleTap, let box = editing, box.taskChip(at: g.location(in: box)) != nil { return true }
+        // So is a checklist item's box (BoxTextView's hitTest passes those touches through too): the tick.
+        if g === singleTap, let box = editing, box.checkbox(at: g.location(in: box)) != nil { return true }
+        // So is a link in it (BoxTextView's hitTest passes them through too): the link bubble.
+        if g === singleTap, !InkTool.shared.inking, let box = editing, box.linkTarget(at: g.location(in: box)) != nil { return true }
         if g === singleTap || g === doubleTap, let box = editing, box.bounds.contains(g.location(in: box)) { return false }
         // A double tap on an image opens it (the box's own recognizer); it doesn't zoom the page.
         if g === doubleTap, let hit = box(at: g.location(in: surface)), hit.mediaItem(at: g.location(in: hit))?.kind == .image { return false }
@@ -1278,6 +1768,12 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
             PagePicks.addWord(box, at: o, in: box.pickText)
             return
         }
+        // A double tap on the text of a box not being edited selects the word there, as it does once the box is edited.
+        if !InkTool.shared.inking, pressTarget(tap.location(in: surface)) != nil {
+            selectWordInBox(at: tap.location(in: surface))
+            return
+        }
+        guard ZoomPolicy.allowsZoom(inking: InkTool.shared.inking) else { return }
         if zoomScale > 1.01 {
             setZoomScale(1, animated: true)
         } else {
@@ -1420,8 +1916,20 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
     }
 }
 
-/// The page surface: rule lines or grid, 28 points apart, as the web app draws them (LOOK.md 1.3):
-/// a 1 pt line on the last point of every band, the pattern starting 7 pt below the surface origin.
+/// The long press that selects a word in a box not yet being edited. Fails at touch-down anywhere else (`accepts`), so it never
+/// waits on or blocks the text's own gestures in the edited box, the page's pan, or a box's bar.
+final class TextPressRecognizer: UILongPressGestureRecognizer {
+    var accepts: ((UITouch) -> Bool)?
+
+    override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+        if let accepts, let touch = touches.first, !accepts(touch) {
+            state = .failed
+            return
+        }
+        super.touchesBegan(touches, with: event)
+    }
+}
+
 /// The pan that moves or resizes the box being edited. Fails at touch-down when the touch is not on its bar or handle
 /// (`accepts`), so it never competes with the page's own scrolling.
 final class BoxDragRecognizer: UIPanGestureRecognizer {
@@ -1436,6 +1944,8 @@ final class BoxDragRecognizer: UIPanGestureRecognizer {
     }
 }
 
+/// The page surface: rule lines or grid, 28 points apart, as the web app draws them (LOOK.md 1.3):
+/// a 1 pt line on the last point of every band, the pattern starting 7 pt below the surface origin.
 final class PageSurfaceView: UIView {
     static let rule: CGFloat = 28
     var ruleColor = Palette.light.pageRule
@@ -1535,11 +2045,23 @@ final class TitleFieldDelegate: NSObject, UITextViewDelegate {
 extension PageScrollView: UIContextMenuInteractionDelegate {
     /// Long-press (or right-click) on a box that is not being edited: Copy, Cut, Duplicate, Paste, Delete.
     func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
-        guard host != nil, !InkTool.shared.inking else { return nil }
+        guard !InkTool.shared.inking else { return nil }
         let p = interaction.location(in: surface)
+        // A long press on a link: the same choices as its bubble.
+        if let box = box(at: p) {
+            let local = interaction.location(in: box)
+            if let hit = box.linkTarget(at: local) {
+                return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self, weak box] _ in
+                    guard let self, let box else { return nil }
+                    return UIMenu(children: self.linkActions(box, hit.target, at: local))
+                }
+            }
+        }
+        guard host != nil else { return nil }
         if let editing, editing.frame.contains(p) { return nil }
         let views = surface.subviews.reversed().compactMap { $0 as? BoxTextView }
-        guard let view = views.first(where: { $0 !== editing && $0.frame.insetBy(dx: 0, dy: -26).contains(p) }) else { return nil }
+        // Only the box's top bar or its edges select the whole box: a long press on its text selects a word (`textPress`).
+        guard let view = views.first(where: { $0 !== editing && boxMenuZone($0.frame, p) }) else { return nil }
         select(view.boxId)
         return UIContextMenuConfiguration(identifier: nil, previewProvider: nil) { [weak self] _ in
             guard let self else { return nil }
@@ -1671,5 +2193,13 @@ enum PagePrinter {
         view.show(page, host: nil)
         view.layoutIfNeeded()
         return view.pdfData(colour: false)
+    }
+}
+
+extension PageScrollView: UIEditMenuInteractionDelegate {
+    func editMenuInteraction(_ interaction: UIEditMenuInteraction, menuFor configuration: UIEditMenuConfiguration,
+                             suggestedActions: [UIMenuElement]) -> UIMenu? {
+        guard interaction === linkBubble, let link = bubbleLink else { return nil }
+        return UIMenu(children: linkActions(link.box, link.target, at: link.point))
     }
 }

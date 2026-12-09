@@ -66,7 +66,7 @@ struct CalendarScreen: View {
     @State private var dropDay: String?
     let theme = Theme.shared
 
-    private var canEdit: Bool { session.workspace?.role != "viewer" }
+    private var canEdit: Bool { session.preview || session.workspaces.contains { $0.role != "viewer" } }
 
     private struct CalData {
         var byDay: [String: [CoreTask]] = [:]

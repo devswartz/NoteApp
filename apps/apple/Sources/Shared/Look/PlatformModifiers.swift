@@ -39,6 +39,16 @@ extension View {
 }
 
 extension View {
+    /// The Mac: this view's background (behind its buttons) drags the window, as a title bar does (`WindowDragArea`);
+    /// `onClick` runs for a click that did not move it. Nothing on iPad/iPhone.
+    @ViewBuilder func windowDragBackground(onClick: (() -> Void)? = nil) -> some View {
+        #if os(macOS)
+        background { WindowDragArea(onClick: onClick) }
+        #else
+        self
+        #endif
+    }
+
     /// A right-click (two-finger click) on the Mac, as the web's context menu on a tree row; nothing on iPad/iPhone (long press).
     @ViewBuilder func onSecondaryClick(_ action: @escaping () -> Void) -> some View {
         #if os(macOS)

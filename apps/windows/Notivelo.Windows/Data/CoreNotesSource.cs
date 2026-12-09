@@ -15,7 +15,14 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
     private N.User _user;
     private N.Workspace[] _workspaces = Array.Empty<N.Workspace>();
     private string? _wsId;
-    private N.Tree? _tree;
+    /// <summary>Every workspace's stored tree (unified workspaces: all of them are synced); <see cref="_tree"/> is the one in hand.</summary>
+    private readonly Dictionary<string, N.Tree> _trees = new();
+    private N.Tree? _tree
+    {
+        get => _wsId is { } w ? _trees.GetValueOrDefault(w) : null;
+        set { if (_wsId is not { } w) return; if (value is null) _trees.Remove(w); else _trees[w] = value; }
+    }
+    /// <summary>Every workspace's tasks (one list across workspaces; the chips filter <see cref="Visible"/>).</summary>
     private N.Task[] _tasks = Array.Empty<N.Task>();
     private IReadOnlyList<Notebook> _notebooks = Array.Empty<Notebook>();
     private string? _notebookId;
@@ -35,6 +42,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
     {
         _session = session;
         _user = user;
+        ContentMapper.Unknown ??= new Action<string>(what => Notivelo.Windows.Controls.BoxTextView.LogText("content shown as plain text", what));
         Workspace = new Workspace("Workspace", "W", Initials(user.Name, user.Email), user.Name, user.Email);
         Loading = true;
     }
@@ -60,25 +68,36 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
 
     // ---- loading ----------------------------------------------------------------------------------------------
 
-    /// <summary>Workspaces (the stored copy first), then the chosen workspace's tree and tasks.</summary>
+    /// <summary>Workspaces (the stored copy first), then the chosen workspace's tree and tasks. Opened from the store while the session is restored in the
+    /// background (<see cref="AppSession.Unconfirmed"/>): the stored copy only, no network (<see cref="GoLive"/> loads from the server once it is back).
+    /// Offline with a stored copy: the copy stays and the offline pill shows, not an error.</summary>
     public async void Start()
     {
+        StartSync();
         try
         {
             if (_workspaces.Length == 0)
             {
                 var cached = await Task.Run(() => _session.Core.CachedWorkspaces());
-                if (cached is { Length: > 0 } && !_disposed) { _workspaces = cached; PickWorkspace(); }
+                if (cached is { Length: > 0 } && !_disposed) { _workspaces = cached; await LoadAllStored(true); PickWorkspace(); }
             }
+            if (_session.Unconfirmed || _disposed) { Raise(); return; }
             var list = await _session.CallAsync(c => c.Workspaces());
             _workspaces = list;
             LoadError = list.Length == 0 ? "No workspaces yet. Create one in the web app." : null;
             Loading = false;
+            await LoadAllStored(true);
             PickWorkspace();
             Raise();
+            _ = SyncNow(false);   // every workspace at once (unified workspaces)
             _ = LoadPageToolsAsync();
         }
         catch (OperationCanceledException) { }
+        catch (Exception e) when (e is N.CoreException.Network && _workspaces.Length > 0)
+        {
+            NoteNetwork(e);   // the stored list stays; the offline pill says why
+            Raise();
+        }
         catch (Exception e)
         {
             Loading = false;
@@ -101,6 +120,8 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         if (pick.Id != _wsId || _tree is null) SelectWorkspace(pick.Id);
     }
 
+    /// <summary>Make <paramref name="id"/> the workspace in hand (the notebook dropdown, a page or task of that workspace). Not a switch: every workspace is synced and
+    /// the task list spans them all; this only decides which tree the sidebar's sections come from and where the per-workspace calls go.</summary>
     public async void SelectWorkspace(string id)
     {
         if (_disposed) return;
@@ -109,28 +130,39 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         AppSettings.SetWorkspace(_session.ServerUrl, id);
         var ws = _workspaces.FirstOrDefault(w => w.Id == id);
         if (ws is not null) Workspace = Workspace with { Name = ws.Name, Initial = ws.Name.Length > 0 ? ws.Name[..1].ToUpperInvariant() : "W" };
-        if (changed) { _members = Array.Empty<N.WorkspaceMember>(); _tree = null; _tasks = Array.Empty<N.Task>(); _notebookId = null; _notebooks = Array.Empty<Notebook>(); OpenPage(null); }
-        Loading = _tree is null;
+        if (changed)
+        {
+            _members = Array.Empty<N.WorkspaceMember>(); _teams = Array.Empty<N.TaskTeam>(); _tags = Array.Empty<N.TaskTag>(); _notebookId = null;
+            if (_openId is { } open && !(_tree?.Pages.Any(p => p.Id == open) ?? false)) OpenPage(null);
+        }
+        Rebuild();
+        Loading = _tree is null && _workspaces.Length > 0 && LoadError is null;
         Raise();
         try
         {
             if (_tree is null)
             {
-                var (t, ts) = await Task.Run(() => (_session.Core.CachedTree(id), _session.Core.CachedTasks(id)));
-                if (id == _wsId && _tree is null && t is not null) { _tree = t; _tasks = ts ?? Array.Empty<N.Task>(); Rebuild(); Raise(); }
+                var t = await Task.Run(() => _session.Core.CachedTree(id));
+                if (t is not null && !_disposed) { _trees[id] = t; if (id == _wsId) { Rebuild(); Loading = false; Raise(); } }
             }
-            var (tree, tasks) = await _session.CallAsync(c => (c.Tree(id), c.Tasks(id)));
-            if (id != _wsId) return;
-            _tree = tree; _tasks = tasks; _tasksVersion++; LoadError = null; Loading = false; _netDown = false;
-            Rebuild();
-            Raise();
+            if (id != _wsId || _session.Unconfirmed) { if (_tree is not null) Loading = false; Raise(); return; }
+            if (_tree is null)
+            {
+                var tree = await _session.CallAsync(c => c.Tree(id));
+                _trees[id] = tree;
+                if (id != _wsId) return;
+                LoadError = null; Loading = false; _netDown = false;
+                Rebuild();
+                Raise();
+            }
             _ = LoadMembersAsync(id);
         }
         catch (OperationCanceledException) { }
         catch (Exception e)
         {
             if (id != _wsId) return;
-            Loading = false; LoadError = ErrorText.Message(e); NoteNetwork(e);
+            Loading = false; NoteNetwork(e);
+            LoadError = e is N.CoreException.Network && _tree is not null ? null : ErrorText.Message(e);
             Raise();
         }
     }
@@ -147,6 +179,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
     private void Rebuild()
     {
         RefreshTrashedPages();
+        RebuildIndex();
         if (_tree is null) { _notebooks = Array.Empty<Notebook>(); return; }
         var open = _tasks.Where(t => !t.Done && t.PageId is not null).GroupBy(t => t.PageId!).ToDictionary(g => g.Key, g => g.Count());
         Section Build(N.Section s)
@@ -156,9 +189,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
             var kids = _tree.Sections.Where(c => c.ParentId == s.Id).OrderBy(c => c.Position).Select(Build).ToList();
             return new Section(s.Id, s.Name, s.Color, pages, kids);
         }
-        _notebooks = _tree.Notebooks.OrderBy(n => n.Position).Select(n => new Notebook(
-            n.Id, n.Name, n.Name.Length > 0 ? n.Name[..1].ToUpperInvariant() : "N", n.Color, n.Visibility == "private",
-            _tree.Sections.Where(s => s.NotebookId == n.Id && s.ParentId is null).OrderBy(s => s.Position).Select(Build).ToList())).ToList();
+        _notebooks = NotebooksOf(_wsId!, _tree, Build);
         if (_notebookId is null || _notebooks.All(n => n.Id != _notebookId)) _notebookId = _notebooks.FirstOrDefault()?.Id;
         // dev hook: NOTIVELO_NOTEBOOK=<part of a name> shows that notebook first (loopback servers only)
         if (Environment.GetEnvironmentVariable("NOTIVELO_NOTEBOOK") is { } nbHook && !_nbHookDone && _session.ServerUrl.Contains("127.0.0.1")
@@ -238,14 +269,19 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         var id = _openId;
         if (id is null || _live is not null || _disposed) return;
         if (PageLockedNow(id)) { _state = PageState.Locked; _stateMessage = null; Raise(); return; }   // the lock screen asks for the password first
+        // made offline: the server doesn't know the page yet, so it is not opened live (that would end it as "no access"); the sync's remap opens it
+        if (IsLocalPage(id)) { _state = PageState.Offline; _stateMessage = OfflineRules.LocalPageText; Raise(); return; }
         var gen = ++_gen;
         var listener = new Listener(this, gen);
+        _pageOffline = false;
         try
         {
-            var live = await _session.CallAsync(c => c.OpenPage(id, listener));
+            // beside the call queue: opening does not wait on the network (the page connects by itself), so a sync or a slow call never holds it up
+            var live = await _session.CallBesideAsync(c => c.OpenLivePage(id, listener));
             if (gen != _gen || _disposed) { CloseInBackground(live); return; }
             _live = live;
             StartPresence(live, gen);
+            ShowStored(live, gen);   // the stored copy at once (the core seeded the page with it)
             // Synced may have been heard before this hop (an empty page sends no change).
             if (_info is null && _state == PageState.Live) { _info = await Task.Run(() => live.Info()); Raise(); }
         }
@@ -275,28 +311,67 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
 
     private void DropConnection() { CloseLive(); }
 
-    private void Heard(N.SyncStatus status, int gen)
+    /// <summary>The open page is not connected (it keeps reconnecting by itself); edits stay on this device until it is.</summary>
+    private bool _pageOffline;
+
+    private void Heard(N.LiveStatus status, int gen)
     {
         if (gen != _gen || _disposed) return;
         switch (status)
         {
-            case N.SyncStatus.Synced:
-                _attempts = 0; _state = PageState.Live; _stateMessage = null;
-                if (_info is null && _live is { } live) { _ = ReadInfoAsync(live, gen); return; }
+            case N.LiveStatus.Synced:
+            {
+                var was = IsOffline;
+                _attempts = 0; _pageOffline = false; _state = PageState.Live; _stateMessage = null;
+                if (_info is null && _live is { } live) { _ = ReadInfoAsync(live, gen); if (was != IsOffline) Raise(); return; }
                 Raise();
                 break;
-            case N.SyncStatus.Closed c:
-                DropConnection();
-                if (c.Code == 4403 && _openId is { } lockedId && IsLockedPage(lockedId)) LockLapsed();
-                else if (c.Code == 4403) { _state = PageState.Ended; _stateMessage = "You no longer have access to this page."; Raise(); }
-                else if (c.Code == 4401 && _attempts < 3) { _attempts++; StartOpen(); }
-                else { _state = PageState.Offline; _stateMessage = c.Reason.Length == 0 ? $"Disconnected ({c.Code})." : c.Reason; Raise(); RetryLater(); }
+            }
+            case N.LiveStatus.Reconnecting:
+            {
+                var was = IsOffline;
+                _pageOffline = true;
+                // never in sync this time: show (and edit) the copy stored on this device, or say there is none
+                if (_state != PageState.Live && _live is { } live) ShowStored(live, gen);   // before the open returned: StartOpen shows it
+                if (was != IsOffline) Raise();
                 break;
-            case N.SyncStatus.Failed f:
+            }
+            case N.LiveStatus.Ended e:
                 DropConnection();
-                _state = PageState.Offline; _stateMessage = f.Message;
-                Raise(); RetryLater();
+                _pageOffline = false;
+                if (e.Reason == N.LiveEnd.Closed) return;
+                if (e.Reason == N.LiveEnd.NoAccess && _openId is { } lockedId && IsLockedPage(lockedId)) { LockLapsed(); return; }
+                _state = PageState.Ended;
+                _stateMessage = e.Reason == N.LiveEnd.NoAccess ? "You no longer have access to this page." : "You were signed out. Sign in again.";
+                Raise();
                 break;
+        }
+    }
+
+    /// <summary>Show the page from the copy stored on this device at once (also offline), editable: the core starts the live page from that copy (not queued,
+    /// not sent as an edit) and keeps it saved as it changes, so the app only decides when to show it. Without a stored copy or queued edits the page waits for
+    /// its first sync; once the connection is known to be down (<see cref="_pageOffline"/>) it says the page isn't on this device.</summary>
+    private async void ShowStored(N.LivePage live, int gen)
+    {
+        if (_openId is not { } id || _state == PageState.Live) return;
+        try
+        {
+            var (stored, unsent) = await Task.Run(() => (_session.Core.CachedPageDocument(id) is not null, live.UnsentUpdates()));
+            if (gen != _gen || _disposed || _state == PageState.Live) return;
+            if (!stored && unsent == 0)
+            {
+                if (_pageOffline) { _state = PageState.Offline; _stateMessage = OfflineRules.NotOnDeviceText; Raise(); }
+                return;
+            }
+            var info = await Task.Run(() => live.Info());
+            if (gen != _gen || _disposed || _state == PageState.Live) return;
+            _info = info; _state = PageState.Live; _stateMessage = null;
+            Raise();
+        }
+        catch (Exception e)
+        {
+            if (gen != _gen || _disposed || _state == PageState.Live) return;
+            if (_pageOffline) { _state = PageState.Offline; _stateMessage = ErrorText.Message(e); Raise(); }
         }
     }
 
@@ -310,12 +385,13 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
     {
         if (gen != _gen || _disposed) return;
         _info = page;
-        if (_state == PageState.Connecting) _state = PageState.Live;
+        // Live comes with Synced (OpenLivePage reports it after the first sync) or once the stored copy is shown (ShowStored): a change heard
+        // before either (queued edits put back at open) must not make the page editable without its stored copy
         Raise();
     }
 
     /// <summary>Hears a live page on the core's sync thread; changes are coalesced (a newer one replaces one still waiting for the UI thread).</summary>
-    private sealed class Listener : N.PageListener
+    private sealed class Listener : N.LivePageListener
     {
         private readonly CoreNotesSource _owner;
         private readonly int _gen;
@@ -324,7 +400,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
 
         public Listener(CoreNotesSource owner, int gen) { _owner = owner; _gen = gen; }
 
-        public void OnStatus(N.SyncStatus status)
+        public void OnStatus(N.LiveStatus status)
         {
             try { _owner._session.Post(() => { Flush(); _owner.Heard(status, _gen); }); } catch { }
         }
@@ -365,8 +441,8 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
     }
 
     public TaskItem? FindTask(string taskId) => TaskLine(taskId);
-    public string? PageTitleOf(string pageId) => _tree?.Pages.FirstOrDefault(p => p.Id == pageId)?.Title ?? _shared.FirstOrDefault(s => s.Id == pageId)?.Title;
-    public string? EmojiOfPage(string pageId) => _tree?.Pages.FirstOrDefault(p => p.Id == pageId)?.Icon is { Length: > 0 } i ? i : null;
+    public string? PageTitleOf(string pageId) => _tree?.Pages.FirstOrDefault(p => p.Id == pageId)?.Title ?? AnyPage(pageId)?.Title ?? _shared.FirstOrDefault(s => s.Id == pageId)?.Title;
+    public string? EmojiOfPage(string pageId) => (_tree?.Pages.FirstOrDefault(p => p.Id == pageId) ?? AnyPage(pageId))?.Icon is { Length: > 0 } i ? i : null;
     public string? UserId => OfflineStart.IsKnown(_user) ? _user.Id : null;
 
     /// <summary>The session answered after a start from the stored data with no kept user: fill the identity in.</summary>
@@ -504,14 +580,34 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         return InkCall(pageId, l => r = l.MoveInkStrokes(ids.ToArray(), dx, dy)) && r is not null ? r.Select(m => (m.OldId, m.NewId)).ToList() : null;
     }
 
+    /// <summary>One edit of the page's ink model, written as one transaction (<c>CommitInkEdit</c>); the ids of the strokes it made.</summary>
+    private IReadOnlyList<string>? CommitInk(string pageId, Func<N.InkPageModel, N.InkEdit> make)
+    {
+        if (LivePageOf(pageId) is not { } live) return null;
+        try
+        {
+            using var model = live.InkModel();
+            var edit = make(model);
+            live.CommitInkEdit(edit);
+            return edit.Added.Select(b => b.Id).ToList();
+        }
+        catch (Exception e) { System.Diagnostics.Debug.WriteLine("ink edit: " + e.Message); return null; }
+    }
+
+    public IReadOnlyList<string>? TransformInk(string pageId, IReadOnlyList<string> ids, float[] matrix) => CommitInk(pageId, m => m.Transform(ids.ToArray(), matrix, true));
+    public IReadOnlyList<string>? RestyleInk(string pageId, IReadOnlyList<string> ids, uint color) => CommitInk(pageId, m => m.Restyle(ids.ToArray(), color, null));
+    public IReadOnlyList<string>? DuplicateInk(string pageId, IReadOnlyList<string> ids, float dx, float dy) => CommitInk(pageId, m => m.Duplicate(ids.ToArray(), dx, dy));
+    public IReadOnlyList<string>? InkToFront(string pageId, IReadOnlyList<string> ids) => CommitInk(pageId, m => m.BringToFront(ids.ToArray()));
+    public IReadOnlyList<string>? InkToBack(string pageId, IReadOnlyList<string> ids) => CommitInk(pageId, m => m.SendToBack(ids.ToArray()));
+
     public async void CreateTask(string id, string title, bool done, string? pageId)
     {
-        var ws = _wsId;
+        var ws = (pageId is null ? null : WorkspaceOfPage(pageId)) ?? _wsId;
         if (ws is null) return;
         try
         {
             var made = await _session.CallAsync(c => c.CreateTaskWith(ws, new N.NewTaskInput(title, id, pageId, null, done)));
-            if (ws != _wsId) return;
+            if (_disposed) return;
             _tasks = _tasks.Where(t => t.Id != made.Id).Append(made).ToArray(); _tasksVersion++;
             Raise();
         }
@@ -520,7 +616,8 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
 
     public async Task<string?> AddTask(NewTask t)
     {
-        var ws = _wsId;
+        // a task on a page lands in the page's workspace; a standalone one in the chosen one (the single chip, else the default workspace)
+        var ws = (t.PageId is { } pg ? WorkspaceOfPage(pg) : null) ?? t.WorkspaceId ?? UnifiedRules.TaskWorkspace(_taskWs, DefaultWorkspaceId, Workspaces) ?? _wsId;
         if (ws is null) return "Not signed in.";
         try
         {
@@ -552,8 +649,8 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
             }
             var input = new N.NewTaskInput(title, null, t.PageId, null, false, t.Description.Length == 0 ? null : t.Description, t.Priority, t.DueDate, t.DueTime,
                 t.Recurrence, null, assignee, teamId, tagIds);
-            var made = await _session.CallAsync(c => c.CreateTaskWith(ws, input));
-            if (ws == _wsId) { _tasks = _tasks.Where(x => x.Id != made.Id).Append(made).ToArray(); _tasksVersion++; Raise(); }
+            var made = await CreateWithAudience(ws, input, t.PageId is null ? t.Audience : TaskAudienceKind.Workspace);
+            if (!_disposed) { _tasks = _tasks.Where(x => x.Id != made.Id).Append(made).ToArray(); _tasksVersion++; Raise(); }
             return null;
         }
         catch (Exception e) { return ErrorText.Message(e); }
@@ -570,14 +667,15 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
 
     public async void LoadTaskExtras(string? taskId)
     {
-        var ws = _wsId;
+        // the task's own workspace: its Team and tag pickers list that workspace's
+        var ws = (taskId is null ? null : _tasks.FirstOrDefault(t => t.Id == taskId)?.WorkspaceId) ?? _wsId;
         if (ws is null) return;
         try
         {
             var r = await _session.CallAsync(c => (
                 One: taskId is null ? null : Try(() => c.CachedTaskDetail(taskId)), All: taskId is null ? null : Try(() => c.TaskDetails(ws)),
                 Teams: Try(() => c.Teams(ws)), Tags: Try(() => c.Tags(ws)), Rem: taskId is null ? null : Try(() => c.TaskReminders(taskId))));
-            if (ws != _wsId || _disposed) return;
+            if (_disposed) return;
             if (r.One is not null && taskId is not null && !_details.ContainsKey(taskId)) _details[taskId] = r.One;
             if (r.All is not null) foreach (var d in r.All) _details[d.Id] = d;
             if (r.Teams is not null) _teams = r.Teams;
@@ -645,14 +743,14 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
 
     public async Task<string?> AddSubtask(string parentId, string title)
     {
-        var ws = _wsId;
         var parent = _tasks.FirstOrDefault(t => t.Id == parentId);
+        var ws = parent?.WorkspaceId ?? _wsId;
         title = title.Trim();
         if (ws is null || parent is null || title.Length == 0) return null;
         try
         {
             var made = await _session.CallAsync(c => c.CreateTaskWith(ws, new N.NewTaskInput(title, null, parent.PageId, parentId, false)));
-            if (ws == _wsId) { _tasks = _tasks.Where(t => t.Id != made.Id).Append(made).ToArray(); _tasksVersion++; Raise(); }
+            if (!_disposed) { _tasks = _tasks.Where(t => t.Id != made.Id).Append(made).ToArray(); _tasksVersion++; Raise(); }
             return null;
         }
         catch (Exception e) { return ErrorText.Message(e); }
@@ -717,20 +815,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
     private static PageColour ParseColour(string? c) => Enum.TryParse<PageColour>(c, true, out var v) ? v : PageColour.None;
     private static RuleLines ParseRules(string? r) => Enum.TryParse<RuleLines>(r, true, out var v) ? v : RuleLines.None;
 
-    private IReadOnlyList<CanvasBox> BoxesOf(N.PageInfo info)
-    {
-        var mapper = new ContentMapper(TaskLine, PageTitle);
-        // A document page is one wide box at the origin (as the web app shows an old single-column page).
-        var boxes = info.Kind == N.PageKind.Canvas
-            ? info.Boxes
-            : new[] { new N.PageBox("default", 0, 0, 686, 0, true) };
-        return boxes.Select(b =>
-        {
-            var content = info.Kind == N.PageKind.Canvas ? info.Content.FirstOrDefault(c => c.BoxId == b.Id) : info.Content.FirstOrDefault(c => c.BoxId is null);
-            return new CanvasBox(b.X, b.Y, b.W, b.Wide, mapper.Blocks(content?.Nodes ?? Array.Empty<N.ContentNode>()), info.Kind == N.PageKind.Canvas ? "box:" + b.Id : "default",
-                info.Kind == N.PageKind.Canvas ? b.Id : null, b.Z);
-        }).ToList();
-    }
+    private IReadOnlyList<CanvasBox> BoxesOf(N.PageInfo info) => PageBoxes.Of(info, new ContentMapper(TaskLine, PageTitle));
 
     // ---- tasks ------------------------------------------------------------------------------------------------
 
@@ -748,14 +833,19 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
     {
         var due = Due(t);
         var (label, tone) = DueText(due, today);
-        var page = t.PageId is null ? null : _tree?.Pages.FirstOrDefault(p => p.Id == t.PageId)?.Title;
+        var page = t.PageId is null ? null : AnyPage(t.PageId)?.Title;
         if (page is null && t.PageId is not null && IsTrashedPage(t.PageId)) page = (_trashed[t.PageId].Length == 0 ? "Untitled" : _trashed[t.PageId]) + " (in Trash)";
         var teamId = _details.GetValueOrDefault(t.Id)?.TeamId;
-        var team = teamId is null ? null : _teams.FirstOrDefault(x => x.Id == teamId)?.Name;
+        var team = teamId is null ? null : (_teams.FirstOrDefault(x => x.Id == teamId) ?? _teamsAll.GetValueOrDefault(teamId))?.Name;
         var who = t.AssigneeId is null ? null : t.AssigneeId == _user.Id ? Workspace.UserInitials : _members.FirstOrDefault(m => m.Id == t.AssigneeId) is { } mm ? Initials(mm.Name, mm.Email) : null;
         return new TaskItem(t.Id, t.Title, t.Done, t.Priority >= 4 ? 0 : t.Priority, label, tone, false, string.IsNullOrEmpty(page) ? null : page, team,
-            who, t.TagIds.Select(id => _tags.FirstOrDefault(x => x.Id == id)?.Name).Where(n => n is not null).Select(n => n!).ToList(), (int)(t.ChecklistDone ?? 0), (int)(t.ChecklistTotal ?? 0));
+            who, t.TagIds.Select(id => (_tags.FirstOrDefault(x => x.Id == id) ?? _tagsAll.GetValueOrDefault(id))?.Name).Where(n => n is not null).Select(n => n!).ToList(), (int)(t.ChecklistDone ?? 0), (int)(t.ChecklistTotal ?? 0),
+            UnifiedRules.ShowWorkspaceLabel(_workspaces.Length, _taskWs) ? _workspaces.FirstOrDefault(w => w.Id == t.WorkspaceId)?.Name : null,
+            t.ParentId, t.ParentId is { } pid ? _tasks.FirstOrDefault(x => x.Id == pid)?.Title : null, t.DueDate is not null, t.PageId, CanEditTask(t), t.BoxId);
     }
+
+    /// <summary>Whether the person may change this task (viewers can't; a locked task can't be changed here).</summary>
+    private bool CanEditTask(N.Task t) => !t.Locked && (_workspaces.FirstOrDefault(w => w.Id == t.WorkspaceId)?.Role ?? "member") != "viewer";
 
     private static (string? Label, DueTone Tone) DueText(DateOnly? due, DateOnly today)
     {
@@ -768,8 +858,9 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         return (d.ToString("d MMM", CultureInfo.CurrentCulture), DueTone.Later);
     }
 
-    /// <summary>Top-level tasks this person can see.</summary>
-    private IEnumerable<N.Task> Visible() => _tasks.Where(t => !t.Locked && t.ParentId is null);
+    /// <summary>Top-level tasks this person can see.
+    /// Task model: a dated subtask is listed in its date group too (with "↳ Parent"); undated ones fold under their parent.</summary>
+    private IEnumerable<N.Task> Visible() => _tasks.Where(t => !t.Locked && (t.ParentId is null || (NoteTasks.Supported && t.DueDate is not null)) && (_taskWs.Count == 0 || _taskWs.Contains(t.WorkspaceId)));
     private IEnumerable<N.Task> Mine() => Visible().Where(t => t.AssigneeId == _user.Id);
 
     // ---- images and attachments: the core's upload_file / file_url / download_file (online only; each runs on the core's call queue, off the UI thread) ----
@@ -834,7 +925,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         TaskViewKind.Today => "Due today and overdue, assigned to you.",
         TaskViewKind.MyTasks => "Everything assigned to you.",
         TaskViewKind.Upcoming => "The next seven days.",
-        TaskViewKind.All => "Every task in this workspace.",
+        TaskViewKind.All => _workspaces.Length > 1 ? "Every task across your workspaces. Filter by status, sort and group." : "Every task in this workspace.",
         _ => "Tasks assigned to your teams.",
     };
 
@@ -941,15 +1032,15 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
     public async Task<AccountResult<bool>> DisconnectApp(string clientId) => await Account(c => { c.DisconnectApp(clientId); return true; });
 
     /// <summary>One tree call on the core thread, then the tree again (Apple's changeTree): the views show the result when <see cref="Changed"/> fires.</summary>
-    private async Task<TreeResult> Change(Func<N.Core, (string? Id, string? Note)> call)
+    private async Task<TreeResult> Change(Func<N.Core, (string? Id, string? Note)> call, string? inWorkspace = null)
     {
-        var ws = _wsId;
+        var ws = inWorkspace ?? _wsId;
         if (ws is null) return new TreeResult(Error: "No workspace is open.");
         try
         {
             var (r, tree) = await _session.CallAsync(c => { var x = call(c); return (x, c.Tree(ws)); });
             _netDown = false;
-            if (ws == _wsId) { _tree = tree; Rebuild(); Raise(); }
+            _trees[ws] = tree; Rebuild(); Raise();
             return new TreeResult(r.Id, null, r.Note);
         }
         catch (OperationCanceledException) { return new TreeResult(Error: "Cancelled."); }
@@ -958,55 +1049,56 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
 
     public async Task<TreeResult> CreateNotebook(string name)
     {
-        var r = await Change(c => (c.CreateNotebook(_wsId!, name).Id, null));
+        var ws = _wsId;
+        var r = await Queue(c => c.QueueCreateNotebook(ws!, name, "", "private"));   // unified workspaces: private to you, the Share dialog opens next
         if (r.Ok && r.Id is not null && _notebooks.Any(n => n.Id == r.Id)) { _notebookId = r.Id; Raise(); }
         return r;
     }
 
-    public Task<TreeResult> CreateSection(string notebookId, string? parentId, string name) => Change(c => (c.CreateSection(notebookId, name, parentId), null));
+    public Task<TreeResult> CreateSection(string notebookId, string? parentId, string name) => Queue(c => c.QueueCreateSection(notebookId, parentId, name, ""));
     public async Task<TreeResult> CreatePage(string sectionId, string title)
     {
-        if (title.Length > 0) return await Change(c => (c.CreatePage(sectionId, title), null));
+        if (title.Length > 0) return await Queue(c => c.QueueCreatePage(sectionId, title));
         // the New page button: the section's default template (its own, else the nearest parent's) fills the page once it is open
         N.CreatedPage? created = null;
         var r = await Change(c => { created = c.CreatePageFromTemplate(sectionId, null, "default"); return (created.Id, null); });
-        if (!r.Ok) return await Change(c => (c.CreatePage(sectionId, title), null));
+        if (!r.Ok) return await Queue(c => c.QueueCreatePage(sectionId, title));   // offline (or refused): a plain page through the queue
         if (created?.PendingTemplate is not null && r.Id is not null) _pendingTemplate[r.Id] = "claim";
         return r;
     }
 
-    public Task<TreeResult> Rename(TreeKind kind, string id, string name) => Change(c =>
+    public Task<TreeResult> Rename(TreeKind kind, string id, string name) => Queue(c =>
     {
         switch (kind)
         {
-            case TreeKind.Notebook: c.RenameNotebook(id, name); break;
-            case TreeKind.Section: c.RenameSection(id, name); break;
-            default: c.RenamePage(id, name); break;
+            case TreeKind.Notebook: c.QueueRenameNotebook(id, name); break;
+            case TreeKind.Section: c.QueueRenameSection(id, name); break;
+            default: c.QueueRenamePage(id, name); break;
         }
-        return (null, null);
+        return null;
     });
 
     public Task<TreeResult> Duplicate(TreeKind kind, string id) => Change(c => (kind == TreeKind.Section ? c.CopySection(id) : c.CopyPage(id), null));
 
-    public Task<TreeResult> Move(TreeKind kind, string id, string notebookId, string? sectionId) => Change(c =>
+    public Task<TreeResult> Move(TreeKind kind, string id, string notebookId, string? sectionId) => Queue(c =>
     {
-        if (kind == TreeKind.Page) { if (sectionId is not null) c.MovePage(id, sectionId); }
-        else if (kind == TreeKind.Section) c.MoveSection(id, notebookId, sectionId);
-        return (null, null);
+        if (kind == TreeKind.Page) { if (sectionId is not null) c.QueueMovePage(id, sectionId, null); }
+        else if (kind == TreeKind.Section) c.QueueMoveSection(id, notebookId, sectionId, null);
+        return null;
     });
 
     public Task<TreeResult> Delete(TreeKind kind, string id)
     {
         if (kind == TreeKind.Page && _openId == id) OpenPage(null);
-        return Change(c =>
+        return Queue(c =>
         {
             switch (kind)
             {
-                case TreeKind.Notebook: c.DeleteNotebook(id); break;
-                case TreeKind.Section: c.DeleteSection(id); break;
-                default: c.DeletePage(id); break;
+                case TreeKind.Notebook: c.QueueDeleteNotebook(id); break;
+                case TreeKind.Section: c.QueueDeleteSection(id); break;
+                default: c.QueueDeletePage(id); break;
             }
-            return (null, null);
+            return null;
         });
     }
 
@@ -1014,7 +1106,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
 
     public async Task<TrashList> LoadTrash()
     {
-        var ws = _wsId;
+        var ws = AdminWs;
         if (ws is null) return new TrashList(Array.Empty<TrashItem>(), "No workspace is open.");
         try
         {
@@ -1027,9 +1119,9 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         catch (Exception e) { return new TrashList(Array.Empty<TrashItem>(), ErrorText.Message(e)); }
     }
 
-    public Task<TreeResult> Restore(TrashItem item) => Change(c => (null, c.RestoreFromTrash(_wsId!, KindOf(item.Kind), item.Id) is { } place ? "Restored to " + place : "Restored"));
-    public Task<TreeResult> DeleteForever(TrashItem item) => Change(c => { c.DeleteForever(_wsId!, KindOf(item.Kind), item.Id); return (null, null); });
-    public Task<TreeResult> EmptyTrash() => Change(c => { c.EmptyTrash(_wsId!); return (null, null); });
+    public Task<TreeResult> Restore(TrashItem item) { var ws = AdminWs; return Change(c => (null, c.RestoreFromTrash(ws!, KindOf(item.Kind), item.Id) is { } place ? "Restored to " + place : "Restored"), ws); }
+    public Task<TreeResult> DeleteForever(TrashItem item) { var ws = AdminWs; return Change(c => { c.DeleteForever(ws!, KindOf(item.Kind), item.Id); return (null, null); }, ws); }
+    public Task<TreeResult> EmptyTrash() { var ws = AdminWs; return Change(c => { c.EmptyTrash(ws!); return (null, null); }, ws); }
 
     public async Task<SearchOutcome?> SearchAsync(string query)
     {
@@ -1063,11 +1155,11 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         var t = _tasks.FirstOrDefault(x => x.Id == id);
         if (t is null || t.Locked) return null;
         var (label, tone) = DueText(Due(t), Today());
-        var page = t.PageId is null ? null : _tree?.Pages.FirstOrDefault(p => p.Id == t.PageId)?.Title;
+        var page = t.PageId is null ? null : AnyPage(t.PageId)?.Title;
         _details.TryGetValue(id, out var full);
         var subs = _tasks.Where(x => x.ParentId == id && !x.Locked).Select(x => new SubtaskInfo(x.Id, x.Title, x.Done, x.Priority)).ToList();
         var parent = t.ParentId is null ? null : _tasks.FirstOrDefault(x => x.Id == t.ParentId)?.Title;
-        var role = Workspaces.FirstOrDefault(w => w.Id == _wsId)?.Role;
+        var role = Workspaces.FirstOrDefault(w => w.Id == t.WorkspaceId)?.Role;
         return new TaskDetailItem(t.Id, t.Title, t.Description, t.Done, t.Priority, t.DueDate, label, tone, t.AssigneeId, NameOf(t.AssigneeId),
             t.PageId, t.PageId is null ? null : (string.IsNullOrEmpty(page) ? "Untitled" : page), "Created by " + (NameOf(full?.CreatedBy ?? _user.Id) ?? "a former member") + " Â· " + Ago(t.CreatedAt),
             t.DueTime, full?.TeamId, t.TagIds, full?.Recurrence, full?.Recurrence is { } rule ? TaskLogic.Describe(rule, t.DueDate) : null,
@@ -1079,8 +1171,8 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
     {
         var i = Array.FindIndex(_tasks, t => t.Id == id);
         if (i < 0) return;
-        var ws = _wsId;
         var old = _tasks[i];
+        var ws = old.WorkspaceId;
         var now = old with
         {
             Title = p.Title ?? old.Title, Description = p.Description ?? old.Description, Done = p.Done ?? old.Done,
@@ -1107,7 +1199,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         try
         {
             var d = await _session.CallAsync(c => c.UpdateTask(id, changes));
-            if (ws != _wsId) return;
+            if (_disposed) return;
             _details[id] = d;
             var j = Array.FindIndex(_tasks, t => t.Id == id);
             if (j < 0) return;
@@ -1126,8 +1218,8 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
             // refused or offline beyond what the core queues: show the list as the server has it
             try
             {
-                var fresh = await _session.CallAsync(c => c.Tasks(ws!));
-                if (ws == _wsId) { _tasks = fresh; _tasksVersion++; Raise(); }
+                var fresh = await _session.CallAsync(c => c.Tasks(ws));
+                if (!_disposed) { SetWorkspaceTasks(ws, fresh); _tasksVersion++; Raise(); }
             }
             catch (Exception) { }
         }
@@ -1136,6 +1228,7 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
     public void Dispose()
     {
         _disposed = true;
+        StopSync();
         CloseLive();
     }
 }

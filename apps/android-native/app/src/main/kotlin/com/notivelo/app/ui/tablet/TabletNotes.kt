@@ -54,7 +54,7 @@ fun TabletSidebar(state: AppState, index: TreeIndex?, actions: ShellActions, onN
     val notebook = index?.resolveNotebook(state.notebookId)
     Column(
         Modifier
-            .width(217.dp)
+            .fillMaxWidth()
             .fillMaxHeight()
             .background(p.bgSidebar)
             .rightRule(p.border),
@@ -73,24 +73,17 @@ fun TabletSidebar(state: AppState, index: TreeIndex?, actions: ShellActions, onN
                 }
                 Row(Modifier.padding(start = 18.dp, top = 2.dp)) {
                     WText("No notebooks yet. ", 12.5f, p.textMuted)
-                    WText("Create one", 12.5f, p.accent, Modifier.tappable { onNotYet("New notebook") }, weight = 500)
+                    WText("Create one", 12.5f, p.accent, Modifier.tappable { actions.pages.open(com.notivelo.app.ui.newNotebookDialog(state.defaultWorkspaceId ?: state.workspaceId)) }, weight = 500)
                 }
             } else {
-                NotebookHead(index, notebook, actions, onNotYet)
+                NotebookHead(state, index, notebook, actions, onNotYet)
                 Spacer(Modifier.height(3.dp))
-                Row(
-                    Modifier.padding(start = 18.dp).height(26.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    LIcon(Ic.clock, 12.dp, p.textMuted)
-                    WText("RECENT", 11.5f, p.textMuted, weight = 600, tracking = 0.04f)
-                    LIcon(Ic.chevronRight, 12.dp, p.textMuted)
-                }
+                com.notivelo.app.ui.pages.FavouritesAndRecent(state, index, actions, TreeMetrics.Tablet) { actions.openPage(it.id) }
+                com.notivelo.app.ui.workspace.SharedWithMeGroup(state, actions, false)
                 Spacer(Modifier.height(12.dp))
                 Row(Modifier.fillMaxWidth().height(26.dp).padding(start = 18.dp, end = 10.dp), verticalAlignment = Alignment.CenterVertically) {
                     WText("SECTIONS", 11.5f, p.textMuted, Modifier.weight(1f), weight = 600, tracking = 0.04f)
-                    Box(Modifier.size(24.dp).tappable { onNotYet("New section") }, contentAlignment = Alignment.Center) {
+                    Box(Modifier.size(24.dp).tappable { notebook?.let { actions.pages.open(com.notivelo.app.ui.pages.TreeDialog.Create(com.notivelo.app.ui.pages.NodeKind.Section, it.id, null)) } }, contentAlignment = Alignment.Center) {
                         LIcon(Ic.plus, 15.dp, p.text2)
                     }
                 }
@@ -111,7 +104,7 @@ fun TabletSidebar(state: AppState, index: TreeIndex?, actions: ShellActions, onN
 }
 
 @Composable
-private fun NotebookHead(index: TreeIndex, notebook: Notebook, actions: ShellActions, onNotYet: (String) -> Unit) {
+private fun NotebookHead(state: com.notivelo.app.data.AppState, index: TreeIndex, notebook: Notebook, actions: ShellActions, onNotYet: (String) -> Unit) {
     val p = pal()
     var open by remember { mutableStateOf(false) }
     Row(
@@ -126,21 +119,24 @@ private fun NotebookHead(index: TreeIndex, notebook: Notebook, actions: ShellAct
                 InitialTile(notebook.name, parseHex(notebook.color), 22.dp, 6.dp, 12f)
                 Spacer(Modifier.width(8.dp))
                 WText(notebook.name, 14f, p.text, Modifier.weight(1f), weight = 650)
-                if (notebook.visibility == "private") {
+                if (state.onlyMe(notebook.id)) {
                     LIcon(Ic.lock, 12.dp, p.textMuted)
                     Spacer(Modifier.width(6.dp))
                 }
                 LIcon(Ic.chevronDown, 14.dp, p.textMuted)
             }
             Menu(open, { open = false }) {
-                for (nb in index.notebooks) MenuRow(nb.name, nb.id == notebook.id) {
+                com.notivelo.app.ui.NotebookGroupsMenu(state, notebook.id, { id ->
                     open = false
-                    actions.selectNotebook(nb.id)
+                    actions.selectNotebook(id)
+                }) { ws ->
+                    open = false
+                    actions.pages.open(com.notivelo.app.ui.newNotebookDialog(ws))
                 }
             }
         }
         Spacer(Modifier.width(6.dp))
-        Box(Modifier.size(24.dp).tappable { onNotYet("Notebook options") }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(24.dp).tappable { actions.pages.open(com.notivelo.app.ui.pages.TreeDialog.Menu(com.notivelo.app.ui.pages.NodeKind.Notebook, notebook.id)) }, contentAlignment = Alignment.Center) {
             LIcon(Ic.ellipsis, 15.dp, p.text2)
         }
     }

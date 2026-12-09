@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Notivelo.Windows.Controls;
 using Notivelo.Windows.Data;
+using Notivelo.Windows.Text;
 
 namespace Notivelo.Windows.Views;
 
@@ -18,6 +19,7 @@ internal sealed partial class SettingsView : ThemedControl
     private readonly Action? _signOut;
     private readonly string? _server;
     private string _section = "profile";
+    private bool _noticesOpen;
 
     public SettingsView(INotesSource source, Func<ThemeMode> theme, Action<ThemeMode> setTheme, Action? signOut, string? server)
     {
@@ -25,7 +27,12 @@ internal sealed partial class SettingsView : ThemedControl
     }
 
     public void Refresh() => Rebuild();
-    public void Show(string section) { _section = section; Rebuild(); }
+    public void Show(string section)
+    {
+        if (section == "workspaces") _source.FocusWorkspace(null);
+        else if (section.StartsWith("ws-", StringComparison.Ordinal) && _source.FocusedWorkspaceId is null) _source.FocusWorkspace(_source.CurrentWorkspaceId);
+        _section = section; Rebuild();
+    }
 
     protected override UIElement Build()
     {
@@ -39,20 +46,17 @@ internal sealed partial class SettingsView : ThemedControl
         nav.Children.Add(Ui.Text("Settings", 20, B("Text"), 700, lineHeight: 28).With(t => t.Margin = new Thickness(0, 0, 0, 20)));
         nav.Children.Add(Ui.Text("Account", 12, B("TextMuted"), 600).With(t => t.Margin = new Thickness(0, 0, 0, 7)));
         nav.Children.Add(NavRow("profile", "user", "Profile"));
+        nav.Children.Add(NavRow("workspaces", "building-complex", "Workspaces"));
         nav.Children.Add(NavRow("appearance", "palette", "Appearance"));
         nav.Children.Add(NavRow("password", "lock", "Security"));
         nav.Children.Add(NavRow("notifications", "bell", "Notifications"));
         nav.Children.Add(NavRow("apps", "plug", "Connected apps"));
-        nav.Children.Add(Ui.Text("Workspace", 12, B("TextMuted"), 600).With(t => t.Margin = new Thickness(0, 18, 0, 7)));
-        nav.Children.Add(NavRow("ws-general", "building-complex", "General"));
-        nav.Children.Add(NavRow("ws-teams", "users-round", "Teams"));
-        nav.Children.Add(NavRow("ws-tags", "tag", "Tags"));
-        nav.Children.Add(NavRow("ws-activity", "activity", "Activity"));
         nav.Children.Add(Ui.Text("App", 12, B("TextMuted"), 600).With(t => t.Margin = new Thickness(0, 18, 0, 7)));
         nav.Children.Add(NavRow("about", "info", "About"));
+        if (_serverAdmin) nav.Children.Add(NavRow("admin-stats", "layout-dashboard", "Admin stats"));
         root.Children.Add(nav);
 
-        var content = _section switch { "ws-general" => WsGeneral(), "ws-teams" => WsTeams(), "ws-tags" => WsTags(), "ws-activity" => WsActivity(), "notifications" => Notifications(), "apps" => Apps(), "appearance" => Appearance(), "about" => About(), _ => Profile(_section == "password") };
+        var content = _section switch { "workspaces" => WorkspacesList(), { } w when w.StartsWith("ws-", StringComparison.Ordinal) => WorkspaceDetail(), "notifications" => Notifications(), "apps" => Apps(), "appearance" => Appearance(), "about" => About(), "admin-stats" when _serverAdmin => AdminStatsPage(), _ => Profile(_section == "password") };
         content.HorizontalAlignment = HorizontalAlignment.Stretch;
         Grid.SetColumn(content, 1);
         root.Children.Add(content);
@@ -61,7 +65,7 @@ internal sealed partial class SettingsView : ThemedControl
 
     private UIElement NavRow(string key, string icon, string label)
     {
-        var active = _section == key;
+        var active = _section == key || (key == "workspaces" && _section.StartsWith("ws-", StringComparison.Ordinal));
         var g = new Grid { ColumnSpacing = 9 };
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(15) });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -81,8 +85,8 @@ internal sealed partial class SettingsView : ThemedControl
     private StackPanel Page(string title, string sub)
     {
         var p = new StackPanel { Spacing = 0 };
-        p.Children.Add(Ui.Text(title, 19, B("Text"), 700, lineHeight: 28).With(t => t.Margin = new Thickness(0, 3, 0, 0)));
-        p.Children.Add(Ui.Text(sub, 13.5, B("TextMuted"), lineHeight: 20).With(t => { t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.None; t.Margin = new Thickness(0, 5, 0, 23); }));
+        if (!_inDetail) p.Children.Add(Ui.Text(title, 19, B("Text"), 700, lineHeight: 28).With(t => t.Margin = new Thickness(0, 3, 0, 0)));
+        p.Children.Add(Ui.Text(sub, 13.5, B("TextMuted"), lineHeight: 20).With(t => { t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.None; t.Margin = new Thickness(0, _inDetail ? 0 : 5, 0, _inDetail ? 16 : 23); }));
         return p;
     }
 
@@ -189,7 +193,29 @@ internal sealed partial class SettingsView : ThemedControl
         fb.Click += (_, _) => Host?.OpenFeedback();
         help.Children.Add(fb);
         p.Children.Add(Card(help).With(c => c.Margin = new Thickness(0, 17, 0, 0)));
+        p.Children.Add(Card(ThirdParty()).With(c => c.Margin = new Thickness(0, 17, 0, 0)));
         return p;
+    }
+
+    /// <summary>Third-party notices (the web's About → Third-party notices): a button that opens the package list (ThirdPartyNotices.cs) in place.</summary>
+    private UIElement ThirdParty()
+    {
+        var sp = new StackPanel { Spacing = 10 };
+        AutomationProperties.SetAutomationId(sp, "settings-third-party");
+        sp.Children.Add(Ui.Text(L10n.AboutThirdParty, 15, B("Text"), 700, lineHeight: 22));
+        sp.Children.Add(Ui.Text(L10n.AboutThirdPartyDescription(TrayRules.AppName), 13, B("TextMuted"), lineHeight: 18).With(t => { t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.None; }));
+        if (_noticesOpen) { sp.Children.Add(new ThirdPartyNotices { Margin = new Thickness(0, 6, 0, 0) }); return sp; }
+        var show = Dialogs.Btn(_h(), L10n.AboutThirdPartyShow, false, id: "settings-third-party-show");
+        show.HorizontalAlignment = HorizontalAlignment.Left;
+        show.Click += (_, _) =>
+        {
+            _noticesOpen = true;   // kept while Settings is rebuilt (theme changes); opened in place so the page keeps its scroll position
+            var at = sp.Children.IndexOf(show);
+            sp.Children.RemoveAt(at);
+            sp.Children.Insert(at, new ThirdPartyNotices { Margin = new Thickness(0, 6, 0, 0) });
+        };
+        sp.Children.Add(show);
+        return sp;
     }
 
     /// <summary>Legal: Privacy · Terms · Support, opened in the browser from the server in use (the web's About list).</summary>

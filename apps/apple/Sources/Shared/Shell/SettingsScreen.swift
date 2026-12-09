@@ -4,7 +4,8 @@ import SwiftUI
 /// Settings (src/pages/Settings.tsx, LOOK.md 3.2, `settings.png`): a section list (a side list on wide screens, a grouped
 /// list then a section on phones) and the open section's cards. Built here: Profile (name, avatar colour; Sign out),
 /// Appearance (theme and accent colour, per device), Notifications, Security (locked pages), Connected apps,
-/// Keyboard shortcuts and About (account sections in `SettingsAccount.swift`). The workspace sections are not built.
+/// Keyboard shortcuts and About (account sections in `SettingsAccount.swift`), and Admin stats for the server's admins
+/// (`SettingsAdminStats.swift`). The workspace sections are not built.
 struct SettingsSection: Identifiable {
     let id: String
     let title: String
@@ -14,6 +15,7 @@ struct SettingsSection: Identifiable {
 
     static let all: [SettingsSection] = [
         SettingsSection(id: "profile", title: "Profile", description: "How you appear to your team, and how you sign in.", icon: "user", group: "Account"),
+        SettingsSection(id: "workspaces", title: "Workspaces", description: "Every workspace you’re in: people, Teams, tags, notebooks, and which one is your default.", icon: "building-complex", group: "Account"),
         SettingsSection(id: "appearance", title: "Appearance", description: "How the app looks on this device.", icon: "palette", group: "Account"),
         SettingsSection(id: "security", title: "Security", description: "Locked notes, and locking the app on this device.", icon: "lock", group: "Account"),
         SettingsSection(id: "notifications", title: "Notifications", description: "How and when you hear about due tasks.", icon: "bell", group: "Account"),
@@ -24,6 +26,7 @@ struct SettingsSection: Identifiable {
         SettingsSection(id: "tags", title: "Tags", description: "Labels for tasks, shared across the workspace.", icon: "tag", group: "Workspace"),
         SettingsSection(id: "activity", title: "Activity", description: "Who changed what in this workspace, newest first.", icon: "activity", group: "Workspace"),
         SettingsSection(id: "shortcuts", title: "Keyboard shortcuts", description: "For a keyboard, and the Mac’s menus.", icon: "keyboard", group: "App"),
+        SettingsSection(id: "admin", title: "Admin stats", description: "How this server is doing. Only the server’s admins see this.", icon: "layout-dashboard", group: "App"),
         SettingsSection(id: "about", title: "About", description: "", icon: "info", group: "App"),
     ]
 }
@@ -32,15 +35,21 @@ struct SettingsScreen: View {
     @Environment(Shell.self) private var shell
     @Environment(SessionModel.self) private var session
     @Environment(\.phoneLayout) private var phone
+    @State private var serverAdmin = false
     let theme = Theme.shared
 
-    private var workspaceScope: Bool { shell.settingsWorkspace }
-    private var groups: [String] { workspaceScope ? ["Workspace"] : ["Account", "App"] }
-    private var sections: [SettingsSection] { SettingsSection.all.filter { groups.contains($0.group) } }
-    private var pageTitle: String { workspaceScope ? "\(session.shownWorkspace?.name ?? "Workspace") settings" : "Settings" }
+    /// The workspace sections moved into Settings > Workspaces (unified workspaces): only the person's and the app's are listed.
+    private var workspaceScope: Bool { false }
+    private var groups: [String] { ["Account", "App"] }
+    private var sections: [SettingsSection] {
+        SettingsSection.all.filter { groups.contains($0.group) && ($0.id != "admin" || serverAdmin) }
+    }
+    private var pageTitle: String { "Settings" }
 
     private var current: SettingsSection? {
-        let id = phone ? shell.settingsSection : (shell.settingsSection ?? sections.first?.id)
+        var id = phone ? shell.settingsSection : (shell.settingsSection ?? sections.first?.id)
+        // Old workspace section ids (links, look states) open Settings > Workspaces.
+        if let old = id, ["workspace", "members", "teams", "tags", "activity"].contains(old) { id = "workspaces" }
         return sections.first { $0.id == id }
     }
 
@@ -89,6 +98,14 @@ struct SettingsScreen: View {
             }
         }
         .noEdgeEffect()
+        .onAppear(perform: checkServerAdmin)
+    }
+
+    /// Admin stats shows only when the server says this user runs it; any error hides it.
+    private func checkServerAdmin() {
+        session.call({ try $0.isServerAdmin() }) { result in
+            if case let .success(yes) = result { serverAdmin = yes } else { serverAdmin = false }
+        }
     }
 
     // MARK: List
@@ -126,6 +143,7 @@ struct SettingsScreen: View {
 
     private func content(_ section: SettingsSection, _ p: Palette) -> some View {
         VStack(alignment: .leading, spacing: 0) {
+            if section.id != "workspaces" || shell.wsDetail == nil {
             VStack(alignment: .leading, spacing: 4) {
                 Text(section.title).font(.web(phone ? 24 : 20, 700)).tracking(-0.4).foregroundStyle(p.text.color)
                 if !section.description.isEmpty {
@@ -133,7 +151,9 @@ struct SettingsScreen: View {
                 }
             }
             .padding(.bottom, 24).padding(.top, phone ? 4 : 0)
+            }
             switch section.id {
+            case "workspaces": WorkspacesSettings()
             case "profile": ProfileSettings()
             case "appearance": AppearanceSettings()
             case "notifications": NotificationSettingsSection()
@@ -145,6 +165,7 @@ struct SettingsScreen: View {
             case "teams": TeamsSettings()
             case "tags": TagsSettings()
             case "activity": ActivitySettings()
+            case "admin": AdminStatsSettings()
             default: AboutSettings()
             }
         }
@@ -304,31 +325,35 @@ struct SecuritySettings: View {
                         button("Lock pages now", p) { session.lockNow() }
                     }
                 }
-                #if os(iOS)
                 if DeviceUnlock.available, has { faceRow(p) }
-                #endif
             }
         }
-        #if os(iOS)
         SettingsCard(title: "This device") {
-            SettingsRow(title: "Lock with \(lockMethod)",
-                        detail: AppLock.method == nil ? "Set up Face ID, a fingerprint or a passcode on this device to use this."
-                            : "Asks to unlock when the app opens or has been in the background for more than a minute.") {
+            SettingsRow(title: "Lock with \(lockMethod)", detail: lockDetail) {
                 Toggle("Lock with \(lockMethod)", isOn: Binding(get: { appLock.enabled }, set: { setAppLock($0) }))
                     .labelsHidden().tint(p.accentSolid.color)
                     .disabled(AppLock.method == nil || lockBusy)
             }
             if let lockError { Text(lockError).font(.web(12.5)).foregroundStyle(p.danger.color).padding(.top, 8) }
         }
-        #endif
     }
 
-    #if os(iOS)
     @State private var appLock = AppLock.shared
     @State private var lockBusy = false
     @State private var lockError: String?
-    @State private var faceOn = false
+    #if os(macOS)
+    private var lockMethod: String { AppLock.method ?? "Touch ID" }
+    private var lockDetail: String {
+        AppLock.method == nil ? "Set up Touch ID or a password on this Mac to use this."
+            : "Asks to unlock when the app opens, when the Mac sleeps or locks, and when the app has been hidden for more than a minute."
+    }
+    #else
     private var lockMethod: String { AppLock.method ?? "Face ID" }
+    private var lockDetail: String {
+        AppLock.method == nil ? "Set up Face ID, a fingerprint or a passcode on this device to use this."
+            : "Asks to unlock when the app opens or has been in the background for more than a minute."
+    }
+    #endif
 
     private func setAppLock(_ on: Bool) {
         lockBusy = true
@@ -339,14 +364,17 @@ struct SecuritySettings: View {
         }
     }
 
+    @State private var faceOn = false
+
     /// "Use Face ID for locked notes": on after the password unlock has made a device secret, off removes it here and on the server.
     private func faceRow(_ p: Palette) -> some View {
         let account = session.serverURL
         let on = faceOn || DeviceUnlock.has(account: account)
-        return SettingsRow(title: "Use Face ID for locked notes",
+        let title = "Use \(DeviceUnlock.name) for locked notes"
+        return SettingsRow(title: title,
                            detail: on || session.locksOpen ? "Open locked pages on this device without typing the password. Ends after 30 days, on sign-out, and when either password changes."
                                : "Unlock your locked notes with the password first.") {
-            Toggle("Use Face ID for locked notes", isOn: Binding(get: { on }, set: { want in
+            Toggle(title, isOn: Binding(get: { on }, set: { want in
                 if want {
                     session.registerDevice()
                     faceOn = true
@@ -362,7 +390,6 @@ struct SecuritySettings: View {
             .disabled(!on && !session.locksOpen)
         }
     }
-    #endif
 
     private func button(_ title: String, _ p: Palette, _ action: @escaping () -> Void) -> some View {
         Button(action: action) {

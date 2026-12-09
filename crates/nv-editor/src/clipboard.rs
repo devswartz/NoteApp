@@ -247,6 +247,27 @@ impl Editor {
         parts.join("\n\n")
     }
 
+    /// The selection's blocks as editor JSON (an array; whole top-level blocks, as the HTML
+    /// copy takes them): a task clipboard's `fragment`.
+    pub fn selection_json(&self) -> serde_json::Value {
+        let (from, to) = self.range();
+        serde_json::Value::Array(
+            self.slice_blocks(from, to)
+                .iter()
+                .map(Node::to_json)
+                .collect(),
+        )
+    }
+
+    /// Paste editor JSON blocks (a task clipboard's text around its tasks) at the caret.
+    pub fn paste_json(&mut self, v: &serde_json::Value) -> bool {
+        let blocks: Vec<Node> = v
+            .as_array()
+            .map(|a| a.iter().filter_map(|b| Node::from_json(b).ok()).collect())
+            .unwrap_or_default();
+        !blocks.is_empty() && self.paste_blocks(blocks)
+    }
+
     /// The blocks a range covers (whole blocks; for the HTML copy).
     fn slice_blocks(&self, from: usize, to: usize) -> Vec<Node> {
         let mut out = Vec::new();
@@ -454,6 +475,8 @@ pub fn parse_html(html: &str) -> Vec<Node> {
         spans: Vec<Vec<&'static str>>,
         /// Inside a file card's `<div>`, whose content is ignored.
         skip: bool,
+        /// Inside a task link chip's `<span>`: its label text is ignored.
+        skip_text_until_span: bool,
         /// Open tables: their rows of cells so far.
         tables: Vec<Vec<Vec<Node>>>,
         /// The open cell (`tableHeader` or `tableCell`) and its blocks so far.
@@ -468,6 +491,7 @@ pub fn parse_html(html: &str) -> Vec<Node> {
         item: Attrs::new(),
         spans: Vec::new(),
         skip: false,
+        skip_text_until_span: false,
         tables: Vec::new(),
         cell: None,
     };
@@ -567,8 +591,22 @@ pub fn parse_html(html: &str) -> Vec<Node> {
                 }
                 continue;
             }
+            // A "Copy link" chip (`span[data-type="task-link"]`): its text is a label, dropped.
+            if name == "span" && !closing && attr("data-type").as_deref() == Some("task-link") {
+                if let Some(id) = attr("data-task-id").filter(|i| !i.is_empty() && i.len() <= 100) {
+                    let mut a = Attrs::new();
+                    a.insert("taskId".into(), json!(id));
+                    let mut n = Node::new(crate::task_model::TASK_LINK, a, vec![]);
+                    n.marks = b.marks.clone();
+                    b.inline.push(n);
+                }
+                b.skip_text_until_span = true;
+                b.spans.push(Vec::new());
+                continue;
+            }
             if name == "span" {
                 if closing {
+                    b.skip_text_until_span = false;
                     for kind in b.spans.pop().unwrap_or_default() {
                         if let Some(i) = b.marks.iter().rposition(|x| x.kind == kind) {
                             b.marks.remove(i);
@@ -769,7 +807,7 @@ pub fn parse_html(html: &str) -> Vec<Node> {
                     last_space = false;
                 }
             }
-            if !t.is_empty() && !b.skip {
+            if !t.is_empty() && !b.skip && !b.skip_text_until_span {
                 let mut marks: Vec<Mark> = Vec::new();
                 for m in &b.marks {
                     marks = add_mark(&marks, m);
@@ -818,6 +856,10 @@ pub fn html_of(blocks: &[Node]) -> String {
             "pageLink" => format!(
                 "<a data-type=\"page-link\" data-page-id=\"{}\"></a>",
                 n.attr("pageId").as_str().unwrap_or("")
+            ),
+            "taskLink" => format!(
+                "<span data-type=\"task-link\" data-task-id=\"{}\" class=\"task-link\"></span>",
+                esc_html(n.attr("taskId").as_str().unwrap_or(""))
             ),
             _ => String::new(),
         }

@@ -28,6 +28,9 @@ class TreeIndex(tree: Tree) {
     fun sections(parent: Section): List<Section> = sectionsByParent["s:${parent.id}"].orEmpty()
     fun pages(section: Section): List<PageMeta> = pagesBySection[section.id].orEmpty()
 
+    /** Does this section, or any section under it, have pages? (The web's `subtreeHasPages`: a subsection is listed with its parent's pages only then.) */
+    fun subtreeHasPages(section: Section): Boolean = pages(section).isNotEmpty() || sections(section).any { subtreeHasPages(it) }
+
     /** The notebook a section (at any depth) belongs to. */
     fun notebookOf(section: Section): Notebook? = notebook(section.notebookId)
 

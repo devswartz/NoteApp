@@ -174,6 +174,12 @@ pub struct Task {
     /// Last, with a default, so code that builds a `Task` by hand keeps compiling.
     #[uniffi(default = None)]
     pub assigned_by: Option<String>,
+    /// The box its line is in on its page (task-model servers; none from older ones).
+    #[uniffi(default = None)]
+    pub box_id: Option<String>,
+    /// It has notes (on its page, or on the task when it has no line).
+    #[uniffi(default = false)]
+    pub has_notes: bool,
 }
 
 pub(crate) fn user(u: nv_api::User) -> User {
@@ -188,6 +194,8 @@ pub(crate) fn user(u: nv_api::User) -> User {
 
 pub(crate) fn task(t: nv_api::Task) -> Task {
     Task {
+        box_id: t.box_id.clone(),
+        has_notes: t.has_notes,
         done: t.status == "done",
         checklist_done: t.checklist.as_ref().map(|c| c.done),
         checklist_total: t.checklist.as_ref().map(|c| c.total),
@@ -210,7 +218,7 @@ pub(crate) fn task(t: nv_api::Task) -> Task {
     }
 }
 
-fn workspace(w: nv_api::Workspace) -> Workspace {
+pub(crate) fn workspace(w: nv_api::Workspace) -> Workspace {
     Workspace {
         id: w.id,
         name: w.name,
@@ -219,7 +227,7 @@ fn workspace(w: nv_api::Workspace) -> Workspace {
     }
 }
 
-fn tree(t: nv_api::Tree) -> Tree {
+pub(crate) fn tree(t: nv_api::Tree) -> Tree {
     Tree {
         notebooks: t
             .notebooks
@@ -324,6 +332,8 @@ struct StoreOutbox {
     page_id: String,
     /// Access ended (4403): keep nothing more.
     forbidden: Arc<AtomicBool>,
+    /// The page's stored copy follows local edits too.
+    saver: Arc<crate::offline::PageSaver>,
 }
 
 impl nv_sync::Outbox for StoreOutbox {
@@ -331,6 +341,8 @@ impl nv_sync::Outbox for StoreOutbox {
         if self.forbidden.load(Ordering::SeqCst) {
             return vec![None; updates.len()];
         }
+        // Called on the page's thread (or at close), outside any transaction on the document.
+        self.saver.touch();
         match self.store.queue_updates(&self.page_id, updates) {
             Ok(Some(keys)) => keys.into_iter().map(Some).collect(),
             _ => vec![None; updates.len()],
@@ -338,6 +350,22 @@ impl nv_sync::Outbox for StoreOutbox {
     }
     fn confirmed(&self, keys: &[i64]) {
         let _ = self.store.unqueue(&self.page_id, keys);
+    }
+}
+
+/// Put a page's stored copy (if any) into a new document.
+pub(crate) fn seed_from_store(store: &Option<Arc<Store>>, page_id: &str, doc: &nv_model::yrs::Doc) {
+    use nv_model::yrs::updates::decoder::Decode;
+    let Some(stored) = store
+        .as_ref()
+        .and_then(|s| s.page_doc(page_id).ok().flatten())
+    else {
+        return;
+    };
+    if let Ok(u) = nv_model::yrs::Update::decode_v1(&stored.doc) {
+        let _ = doc
+            .transact_mut_with(nv_sync::REMOTE_ORIGIN)
+            .apply_update(u);
     }
 }
 
@@ -363,6 +391,8 @@ pub struct Core {
     /// This sign-in may have its locked pages unlocked (set by the unlock calls and the status
     /// calls, cleared by locking and sign-out): see `locked.rs`.
     pub(crate) maybe_unlocked: AtomicBool,
+    /// Local-first sync of tree and tasks (M7, `feed.rs`).
+    pub(crate) feed: crate::feed::FeedState,
 }
 
 impl Core {
@@ -379,6 +409,7 @@ impl Core {
             backoff: Mutex::new(Backoff::default()),
             tasks: Default::default(),
             maybe_unlocked: AtomicBool::new(false),
+            feed: Default::default(),
         })
     }
 
@@ -404,21 +435,34 @@ impl Core {
         nv_sync::Options,
     ) {
         let doc = nv_model::new_doc();
+        // Start from the stored copy, so the page shows at once (also offline). Applied before
+        // the live doc observes the document: it is not a local edit and is not queued or sent
+        // as one (the first sync exchanges only what the server lacks).
+        seed_from_store(&self.store, page_id, &doc);
         let forbidden = Arc::new(AtomicBool::new(false));
+        let saver = self.store.clone().map(|store| {
+            crate::offline::PageSaver::new(page_id, doc.clone(), store, forbidden.clone())
+        });
         let relay = Arc::new(Relay {
             page_id: page_id.to_string(),
             doc: doc.clone(),
             store: self.store.clone(),
             forbidden: forbidden.clone(),
             sink,
+            local: self
+                .store
+                .as_ref()
+                .is_some_and(|s| crate::feed::is_local_in(s, page_id)),
+            saver: saver.clone(),
         });
         let options = nv_sync::Options {
             backoff: self.backoff.lock().unwrap().clone(),
-            outbox: self.store.clone().map(|store| {
+            outbox: self.store.clone().zip(saver).map(|(store, saver)| {
                 Arc::new(StoreOutbox {
                     store,
                     page_id: page_id.to_string(),
                     forbidden: forbidden.clone(),
+                    saver,
                 }) as Arc<dyn nv_sync::Outbox>
             }),
             restored: self
@@ -429,6 +473,24 @@ impl Core {
             auth_retries: 3,
         };
         (doc, forbidden, relay, options)
+    }
+
+    /// What `flush_page_edits` needs: a live page with no app listener.
+    pub(crate) fn flush_parts(
+        &self,
+        page_id: &str,
+    ) -> (
+        nv_model::yrs::Doc,
+        Arc<AtomicBool>,
+        Arc<dyn nv_sync::Listener>,
+        nv_sync::Options,
+    ) {
+        let (doc, forbidden, relay, options) = self.live_parts(page_id, Sink::Quiet);
+        (doc, forbidden, relay, options)
+    }
+
+    pub(crate) fn core_session(&self) -> Arc<dyn nv_sync::Session> {
+        Arc::new(CoreSession(self.api.clone()))
     }
 
     fn live_page(
@@ -448,6 +510,7 @@ impl Core {
             closed: AtomicBool::new(false),
             live: Mutex::new(Some(live)),
             ink_undo: Mutex::new(None),
+            ink_model: Mutex::new(None),
             page_undo: Default::default(),
             presence: Default::default(),
         })
@@ -502,6 +565,7 @@ impl Core {
             backoff: Mutex::new(Backoff::default()),
             tasks: Default::default(),
             maybe_unlocked: AtomicBool::new(false),
+            feed: Default::default(),
         })
     }
 
@@ -516,6 +580,7 @@ impl Core {
             backoff: Mutex::new(Backoff::default()),
             tasks: Default::default(),
             maybe_unlocked: AtomicBool::new(false),
+            feed: Default::default(),
         })
     }
 
@@ -571,6 +636,7 @@ impl Core {
     pub fn sign_out(&self) {
         self.api.logout();
         self.tasks.clear();
+        self.feed.clear();
         self.set_maybe_unlocked(false);
         if let Some(s) = &self.store {
             let _ = s.clear();
@@ -607,7 +673,10 @@ impl Core {
         Ok(tree(self.fetch(
             || self.api.tree(&workspace_id),
             |s, t| {
-                let _ = s.put_tree(&workspace_id, t);
+                // Not over queued offline tree changes (`sync_workspace` merges those).
+                if !self.tree_ops_queued(Some(&workspace_id)) {
+                    let _ = s.put_tree(&workspace_id, t);
+                }
             },
             |s| s.tree(&workspace_id).ok().flatten(),
         )?))
@@ -686,8 +755,15 @@ impl Core {
     /// has them: in the store (unless the page is locked or not in a stored tree), so ones made
     /// offline are sent the next time the page opens, even after a restart; opening a page with
     /// such edits applies them to the document first. Close it when the page leaves the screen.
-    /// With a store, the document is saved on this device each time it is in sync and when it
-    /// closes, unless the page is locked.
+    /// With a store, the document starts from the stored copy (shown at once, also offline; not
+    /// queued or sent as an edit) and is saved on this device as it changes (at most once a
+    /// second, and when it is in sync and when it closes), unless the page is locked.
+    ///
+    /// A page made offline (`is_local_node`) never connects under its local id: the server
+    /// doesn't know it (it would answer 4403). It reports `Reconnecting` (code none, reason
+    /// `nv_sync::HELD_REASON`) once and keeps its edits in the store; after
+    /// `on_ids_remapped` close it and open it again under the server's id (the remap moves the
+    /// stored copy and the edits kept until then to that id).
     pub fn open_live_page(
         &self,
         page_id: String,
@@ -695,13 +771,15 @@ impl Core {
     ) -> Result<Arc<LivePage>, CoreError> {
         self.refresh_lock_knowledge(self.page_workspace(&page_id));
         let (doc, forbidden, relay, options) = self.live_parts(&page_id, Sink::Live(listener));
-        let live = LiveDoc::start(
-            &self.api.collab_url(&page_id),
-            doc.clone(),
-            Arc::new(CoreSession(self.api.clone())),
-            relay,
-            options,
-        )?;
+        let url = self.api.collab_url(&page_id);
+        let session = Arc::new(CoreSession(self.api.clone()));
+        let live = if relay.local {
+            // Held for good: once remapped this id is stale (and would still get 4403).
+            let hold: Arc<dyn nv_sync::Hold> = Arc::new(|| true);
+            LiveDoc::start_held(&url, doc.clone(), session, relay, options, hold)?
+        } else {
+            LiveDoc::start(&url, doc.clone(), session, relay, options)?
+        };
         Ok(self.live_page(page_id, doc, forbidden, live))
     }
 
@@ -762,7 +840,8 @@ pub enum LiveEnd {
     /// `close()` was called.
     Closed,
     /// The server says this user can't open the page (any more): it was locked, deleted, or
-    /// shared away (close code 4403). Its stored copy and queued edits are deleted.
+    /// shared away (close code 4403). Its stored copy and queued edits are deleted, except for a
+    /// page made offline (`is_local_node`), whose edits are kept for when the server has it.
     NoAccess,
     /// The session couldn't be refreshed (the refresh token was rejected): sign in again.
     SignedOut,
@@ -805,6 +884,8 @@ pub trait PageListener: Send + Sync {
 enum Sink {
     Live(Arc<dyn LivePageListener>),
     Sync(Arc<dyn PageListener>),
+    /// No app listener (`flush_page_edits`).
+    Quiet,
 }
 
 struct Relay {
@@ -813,6 +894,10 @@ struct Relay {
     store: Option<Arc<Store>>,
     forbidden: Arc<AtomicBool>,
     sink: Sink,
+    /// The page was made offline (its id local) when it was opened: a 4403 keeps its edits.
+    local: bool,
+    /// Saves the document as it changes (none without a store).
+    saver: Option<Arc<crate::offline::PageSaver>>,
 }
 
 fn live_status(s: Status) -> LiveStatus {
@@ -858,6 +943,16 @@ fn sync_status(s: Status) -> Option<SyncStatus> {
     })
 }
 
+impl Relay {
+    fn is_local(&self) -> bool {
+        self.local
+            || self
+                .store
+                .as_ref()
+                .is_some_and(|s| crate::feed::is_local_in(s, &self.page_id))
+    }
+}
+
 impl nv_sync::Listener for Relay {
     fn on_status(&self, s: Status) {
         match &s {
@@ -865,6 +960,8 @@ impl nv_sync::Listener for Relay {
             Status::Synced if !self.forbidden.load(Ordering::SeqCst) => {
                 save_page(&self.store, &self.page_id, &self.doc)
             }
+            // A page made offline: the server just doesn't know its id yet. Keep everything.
+            Status::Closed { code: 4403, .. } if self.is_local() => {}
             // Access is gone (the page was locked, or moved out of reach): drop any copy.
             Status::Closed { code: 4403, .. } => {
                 self.forbidden.store(true, Ordering::SeqCst);
@@ -881,14 +978,21 @@ impl nv_sync::Listener for Relay {
                     l.on_status(s)
                 }
             }
+            Sink::Quiet => {}
         }
     }
     fn on_doc_changed(&self) {
-        let page = page_info(&Page::read(&self.doc));
-        match &self.sink {
-            Sink::Live(l) => l.on_change(page),
-            Sink::Sync(l) => l.on_change(page),
+        // Someone's edit (or the first sync): keep the stored copy current, so it is never
+        // older than the screen if the app is killed. (A no-op once access ended.)
+        if let Some(saver) = &self.saver {
+            saver.touch();
         }
+        let l: &dyn Fn(PageInfo) = match &self.sink {
+            Sink::Live(l) => &|p| l.on_change(p),
+            Sink::Sync(l) => &|p| l.on_change(p),
+            Sink::Quiet => return,
+        };
+        l(page_info(&Page::read(&self.doc)));
     }
 }
 
@@ -908,6 +1012,8 @@ pub struct LivePage {
     live: Mutex<Option<LiveDoc>>,
     /// Ink undo (see `ink.rs`), made at the first ink edit.
     pub(crate) ink_undo: Mutex<Option<nv_model::yrs::undo::UndoManager<u64>>>,
+    /// The ink model and its observer (`ink_model.rs`), made at the first `ink_model()`.
+    pub(crate) ink_model: Mutex<Option<crate::ink_model::ModelHold>>,
     /// Page-level undo: the shared stamp counter and the live text sessions (`page_undo.rs`).
     pub(crate) page_undo: crate::page_undo::PageUndo,
     /// What this client shows the others (see `announce_presence`, `set_local_cursor`).
@@ -1214,6 +1320,8 @@ mod tests {
             store: Some(store.clone()),
             forbidden: forbidden.clone(),
             sink: Sink::Sync(Arc::new(Quiet)),
+            local: false,
+            saver: None,
         };
         let live = LivePage {
             page_id: page_id.into(),
@@ -1225,6 +1333,7 @@ mod tests {
             closed: AtomicBool::new(true),
             live: Mutex::new(None),
             ink_undo: Mutex::new(None),
+            ink_model: Mutex::new(None),
             page_undo: Default::default(),
             presence: Default::default(),
         };
@@ -1286,6 +1395,41 @@ mod tests {
         live.close();
         relay.on_status(Status::Synced);
         assert_eq!(store.page_doc("p1").unwrap(), None);
+    }
+
+    #[test]
+    fn a_4403_on_a_page_made_offline_keeps_its_copy_and_edits() {
+        let store = Arc::new(Store::open_in_memory().unwrap());
+        store
+            .put_tree("w1", &tree_with(&[("local-1", false)]))
+            .unwrap();
+        // Made offline: its create is still queued, so the server doesn't know the id.
+        store
+            .queue_tree_op(
+                "w1",
+                nv_store::NodeKind::Page,
+                "local-1",
+                &nv_store::TreeOp::Create {
+                    body: serde_json::json!({ "title": "Draft", "sectionId": "s1" }),
+                },
+            )
+            .unwrap();
+        let (relay, live) = page(&store, "local-1");
+        relay.on_status(Status::Synced);
+        store
+            .queue_updates("local-1", &[live.document()])
+            .unwrap()
+            .unwrap();
+        relay.on_status(Status::Closed {
+            code: 4403,
+            reason: "unknown page".into(),
+        });
+        assert!(store.page_doc("local-1").unwrap().is_some());
+        assert_eq!(store.queued_updates("local-1").unwrap().len(), 1);
+        assert!(!relay.forbidden.load(Ordering::SeqCst));
+        // Still saved afterwards.
+        relay.on_status(Status::Synced);
+        assert!(store.page_doc("local-1").unwrap().is_some());
     }
 }
 

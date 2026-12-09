@@ -302,6 +302,10 @@ pub struct Task {
     pub parent_id: Option<String>,
     #[serde(default)]
     pub team_id: Option<String>,
+    /// Who sees it while standalone: workspace, team or private (unified servers; none from
+    /// older servers, which means workspace).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audience: Option<String>,
     #[serde(default)]
     pub tag_ids: Vec<String>,
     #[serde(default)]
@@ -318,6 +322,15 @@ pub struct Task {
     /// On the caller's locked page that this sign-in hasn't unlocked: title and text withheld.
     #[serde(default)]
     pub locked: bool,
+    /// The box its line is in on its page (task-model servers, `tasks2`; none from older ones).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub box_id: Option<String>,
+    /// Whether it has notes (on its page, or on the task when it has no line).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub has_notes: bool,
+    /// The task it was duplicated from.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copied_from: Option<String>,
 }
 
 /// A new task (POST /workspaces/:id/tasks). The id is the client's (a UUID), so a retried create
@@ -351,6 +364,9 @@ pub struct NewTask {
     pub team_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tag_ids: Option<Vec<String>>,
+    /// workspace, team (with `team_id`) or private; none: the server's default (workspace).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audience: Option<String>,
 }
 
 /// `Some(None)` is sent as `null`, `Some(Some(v))` as `v` (`None` is skipped before this runs).

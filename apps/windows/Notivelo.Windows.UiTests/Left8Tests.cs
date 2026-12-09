@@ -199,8 +199,7 @@ public class Left8Tests
 
     private static void OpenTrash(AppHost h)
     {
-        Press(h, "rail-workspace");
-        Press(h, "menu-trash");
+        UnifiedNav.Trash(h);
         Find(h, "trash-dialog");
     }
 

@@ -19,12 +19,14 @@ struct MacPageCanvas: View {
     var onRename: ((String, String) -> Void)?
     var notify: ((String) -> Void)?
     var onTaskToggle: ((String) -> Void)?
+    var onTaskChip: ((String, BoxTaskChip.Kind) -> Void)?
+    var onTaskMenu: ((String, CGRect) -> Void)?
     @Environment(Shell.self) private var shell
 
     var body: some View {
         MacCanvas(page: page, host: host, title: title, subline: subline, palette: palette, decor: decor,
                   zoom: shell.zoom, onZoom: { shell.zoom = $0 }, icon: icon, canEditIcon: canEditIcon, showAddIcon: showAddIcon,
-                  onIcon: onIcon, onRename: onRename, notify: notify, onTaskToggle: onTaskToggle)
+                  onIcon: onIcon, onRename: onRename, notify: notify, onTaskToggle: onTaskToggle, onTaskChip: onTaskChip, onTaskMenu: onTaskMenu)
             .background(palette.bg.color)
     }
 }

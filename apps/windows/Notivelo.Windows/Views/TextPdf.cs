@@ -67,6 +67,23 @@ internal static class TextPdf
     // no "dialog closed" event, so the view and its temp file are cleaned up when the next job starts (or the app ends); a 2x2 transparent view costs nothing meanwhile.
     private static WebView2? _dialogView; private static Panel? _dialogPanel; private static string? _dialogHtml;
 
+    /// <summary>The app is exiting: close the hidden print view and delete the job's HTML (the dialog has no close event, so nothing else would).</summary>
+    public static void DeleteTemp() => CleanDialog();
+
+    /// <summary>At launch: delete print-job HTML a crash or a killed process left in the temp folder (older than <see cref="PrintTempRules.MinAge"/>).</summary>
+    public static void SweepStale()
+    {
+        try
+        {
+            var now = DateTime.UtcNow;
+            foreach (var file in Directory.EnumerateFiles(Path.GetTempPath(), PrintTempRules.Prefix + "*.html"))
+            {
+                try { if (PrintTempRules.IsStale(Path.GetFileName(file), File.GetLastWriteTimeUtc(file), now)) File.Delete(file); } catch (Exception) { }
+            }
+        }
+        catch (Exception) { }
+    }
+
     private static void CleanDialog()
     {
         try { if (_dialogView is not null) { _dialogPanel?.Children.Remove(_dialogView); _dialogView.Close(); } } catch (Exception) { }

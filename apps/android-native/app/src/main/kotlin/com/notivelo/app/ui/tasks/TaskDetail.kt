@@ -63,7 +63,7 @@ import com.notivelo.app.ui.tappable
 import com.notivelo.core.TaskChanges
 
 /** What a property row opens. */
-private enum class Picking { Assignee, Team, Tags, Due, Time, Priority, Repeat }
+private enum class Picking { Assignee, Team, Tags, Due, Time, Priority, Repeat, RepeatCustom, Reminder, Audience }
 
 /**
  * A task's detail (the web's task sheet): the head with the page it is on, Delete and Close, the title with its circle, the
@@ -86,7 +86,9 @@ fun TaskDetailContent(state: AppState, actions: ShellActions, phone: Boolean, mo
     val tags = task.tagIds.mapNotNull { id -> state.tags.firstOrNull { it.id == id } }
     val who = state.person(task.assigneeId)
     val focus = LocalFocusManager.current
-    var picking by remember(task.id) { mutableStateOf<Picking?>(null) }
+    var picking by remember(task.id) {
+        mutableStateOf<Picking?>(when (TaskFocus.picker) { "due" -> Picking.Due; "assignee" -> Picking.Assignee; else -> null }.also { TaskFocus.picker = null })
+    }
     var confirmDelete by remember(task.id) { mutableStateOf(false) }
     var title by remember(task.id, task.title) { mutableStateOf(task.title) }
     var description by remember(task.id, task.description) { mutableStateOf(task.description) }
@@ -144,6 +146,39 @@ fun TaskDetailContent(state: AppState, actions: ShellActions, phone: Boolean, mo
                     WText("No team", fs, p.textMuted, lineHeight = 1.3f)
                 }
             }
+            // Unified workspaces: a standalone task's workspace and who sees it (a task on a page follows the page).
+            if (state.workspaces.size > 1) {
+                Prop(Ic.buildingComplex, "Workspace", phone, null) {
+                    WText(state.taskInfo[task.id]?.workspaceName?.takeIf { it.isNotEmpty() } ?: state.workspaceNamed(task.workspaceId)?.name ?: "", fs, p.text, lineHeight = 1.3f)
+                }
+            }
+            if (task.pageId == null) {
+                val audience = state.taskInfo[task.id]?.audience ?: com.notivelo.core.TaskAudience.WORKSPACE
+                Box {
+                    Prop(Ic.eye, "Who sees it", phone, { picking = Picking.Audience }) {
+                        val label = when (audience) {
+                            com.notivelo.core.TaskAudience.PRIVATE -> "Only creator and assignee"
+                            com.notivelo.core.TaskAudience.TEAM -> team?.let { "Team: " + it.name } ?: "A Team"
+                            com.notivelo.core.TaskAudience.WORKSPACE -> "Everyone in " + (state.workspaceNamed(task.workspaceId)?.name ?: "the workspace")
+                        }
+                        WText(label, fs, p.text, lineHeight = 1.3f)
+                    }
+                    com.notivelo.app.ui.tablet.Menu(picking == Picking.Audience, { picking = null }) {
+                        com.notivelo.app.ui.tablet.MenuRow("Only creator and assignee", audience == com.notivelo.core.TaskAudience.PRIVATE) {
+                            picking = null
+                            actions.setTaskAudience(task.id, com.notivelo.core.TaskAudience.PRIVATE, null)
+                        }
+                        if (team != null) com.notivelo.app.ui.tablet.MenuRow("Team: " + team.name, audience == com.notivelo.core.TaskAudience.TEAM) {
+                            picking = null
+                            actions.setTaskAudience(task.id, com.notivelo.core.TaskAudience.TEAM, team.id)
+                        }
+                        com.notivelo.app.ui.tablet.MenuRow("Everyone in " + (state.workspaceNamed(task.workspaceId)?.name ?: "the workspace"), audience == com.notivelo.core.TaskAudience.WORKSPACE) {
+                            picking = null
+                            actions.setTaskAudience(task.id, com.notivelo.core.TaskAudience.WORKSPACE, null)
+                        }
+                    }
+                }
+            }
             Prop(Ic.tag, "Tags", phone, { picking = Picking.Tags }) {
                 if (tags.isEmpty()) {
                     WText("No tags", fs, p.textMuted, lineHeight = 1.3f)
@@ -176,9 +211,16 @@ fun TaskDetailContent(state: AppState, actions: ShellActions, phone: Boolean, mo
                 }
             }
             Prop(Ic.repeat, "Repeat", phone, { picking = Picking.Repeat }) {
-                WText(TaskEdit.describeRepeat(detail?.recurrence), fs, if (detail?.recurrence == null) p.textMuted else p.text, lineHeight = 1.3f)
+                WText(repeatLabel(detail?.recurrence, task.dueDate), fs, if (detail?.recurrence == null) p.textMuted else p.text, lineHeight = 1.3f)
             }
-            Prop(Ic.bell, "Reminders", phone, null) {
+            androidx.compose.runtime.LaunchedEffect(task.id) { actions.loadReminders(task.id) }
+            for (r in state.reminders[task.id].orEmpty()) {
+                Prop(Ic.bell, "Reminder", phone, null) {
+                    WText(ReminderWords.describe(r), fs, p.text, lineHeight = 1.3f)
+                    Box(Modifier.size(32.dp).tappable { actions.deleteReminder(task.id, r.id) }, contentAlignment = Alignment.Center) { LIcon(Ic.x, 14.dp, p.text2) }
+                }
+            }
+            Prop(Ic.bell, "Reminders", phone, { picking = Picking.Reminder }) {
                 LIcon(Ic.plus, 14.dp, p.text2)
                 WText("Add reminder", if (phone) 15f else 13f, p.text2, weight = 600, lineHeight = 1.3f)
             }
@@ -235,13 +277,23 @@ fun TaskDetailContent(state: AppState, actions: ShellActions, phone: Boolean, mo
         }
     }
     when (picking) {
-        Picking.Assignee -> AssigneePicker(state, task.assigneeId, { id -> edit(if (id == null) TaskChanges(clearAssignee = true) else TaskChanges(assigneeId = id)) }, { picking = null })
-        Picking.Team -> TeamPicker(state.teams, detail?.teamId, { id -> edit(if (id == null) TaskChanges(clearTeam = true) else TaskChanges(teamId = id)) }, { picking = null })
-        Picking.Tags -> TagPicker(state, task.tagIds, { ids -> actions.updateTask(task.id, TaskChanges(tagIds = ids)) }, { picking = null })
+        Picking.Assignee -> AssigneePicker(state, task.assigneeId, { id -> edit(if (id == null) TaskChanges(clearAssignee = true) else TaskChanges(assigneeId = id)) }, { picking = null }, task.workspaceId)
+        Picking.Team -> TeamPicker(state.teamsIn(task.workspaceId), detail?.teamId, { id -> edit(if (id == null) TaskChanges(clearTeam = true) else TaskChanges(teamId = id)) }, { picking = null })
+        Picking.Tags -> TagPicker(state, task.tagIds, { ids -> actions.updateTask(task.id, TaskChanges(tagIds = ids)) }, { picking = null }, { name -> actions.createTag(task.id, name) }, task.workspaceId)
+        Picking.Reminder -> ReminderPicker(task.dueDate != null, { minutes ->
+            picking = null
+            actions.addReminder(task.id, minutes)
+        }) { picking = null }
         Picking.Due -> DuePicker(task.dueDate, today, { d -> edit(if (d == null) TaskChanges(clearDueDate = true, clearDueTime = true) else TaskChanges(dueDate = d.toString())) }, { picking = null })
         Picking.Time -> TimePicker(task.dueTime, { t -> edit(if (t == null) TaskChanges(clearDueTime = true) else TaskChanges(dueTime = t)) }, { picking = null })
         Picking.Priority -> PriorityPicker(priority, { n -> edit(TaskChanges(priority = n.toUByte())) }, { picking = null })
-        Picking.Repeat -> RepeatPicker(detail?.recurrence, { rule -> edit(if (rule == null) TaskChanges(clearRecurrence = true) else TaskChanges(recurrence = rule)) }, { picking = null })
+        Picking.Repeat -> RepeatPicker(detail?.recurrence, { rule -> edit(if (rule == null) TaskChanges(clearRecurrence = true) else TaskChanges(recurrence = rule)) }, { picking = null }, onCustom = { picking = Picking.RepeatCustom })
+        Picking.RepeatCustom -> RepeatEditor(
+            detail?.recurrence, repeatPreviewStart(task.dueDate, today),
+            { rule, start -> runCatching { com.notivelo.core.previewOccurrences(rule, start, 4u) }.getOrDefault(emptyList()) },
+            { rule -> edit(TaskChanges(recurrence = rule)) }, { picking = null },
+        )
+        Picking.Audience -> {}
         null -> {}
     }
     if (confirmDelete) {

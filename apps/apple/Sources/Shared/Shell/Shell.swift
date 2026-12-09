@@ -80,6 +80,10 @@ final class Shell {
         case taskGroup, taskSort, taskKinds, taskStatus, taskAssignee, taskAssignedBy, taskTags, taskNoTags, taskNotebook, taskSection, taskTeam, taskPriority, taskMore
         /// The Tasks ribbon's saved views list (and the phone's view options).
         case savedViews
+        /// The Notes ribbon's Import menu (From OneNote…, Markdown files…).
+        case notesImport
+        /// A task line's ⋯ menu in a note (task id, page id): cut, copy, link, select, break free … (TaskModel.swift).
+        case taskLine(String, String)
     }
 
     var route: Route
@@ -112,6 +116,8 @@ final class Shell {
     var searchQuery = ""
     /// The task whose detail sheet is open.
     var taskDetailId: String?
+    /// The picker the task sheet opens on (a page task line's flag, due date or assignee chip); taken when the sheet appears.
+    var taskDetailPick: TaskPick?
     /// The Calendar: the day it is on (YYYY-MM-DD), month or week, whose tasks.
     var calCursor = SessionModel.todayString
     var calMonth = true
@@ -130,12 +136,18 @@ final class Shell {
     var settingsSection: String?
     /// Settings shows the workspace's sections (General, Teams, Tags, Activity) instead of the person's.
     var settingsWorkspace = false
+    /// Settings > Workspaces: nil shows the list; a workspace id its detail ("" = the open workspace).
+    var wsDetail: String?
+    /// The detail's tab: people, teams, tags, notebooks, general; "activity" shows the workspace's Activity.
+    var wsTab = "people"
     /// The page panel shows the page's tasks instead of its comments.
     var pageTasksTab = false
     /// Where Settings' Back goes.
     var routeBeforeSettings: Route = .notes
     /// Sections open in the tree.
     var expanded: Set<String> = []
+    /// Workspace groups folded away in the notebook list (unified workspaces).
+    var collapsedWorkspaces: Set<String> = []
     var recentOpen = false
     /// Favourite pages, kept on this device ("<account>|<workspace>" → page ids), and whether their sidebar group is open.
     var favourites: [String: [String]] = [:]
@@ -143,6 +155,11 @@ final class Shell {
     /// The page outline beside long pages is hidden (the ribbon's Outline button), kept on this device.
     var outlineHidden = UserDefaults.standard.bool(forKey: "outlineHidden") {
         didSet { UserDefaults.standard.set(outlineHidden, forKey: "outlineHidden") }
+    }
+    /// Subsection headers folded away in a section's page list ("subpages:<section>:<subsection>", as the web's
+    /// sidebar state keys them), kept on this device.
+    var collapsedSubPages = Set(UserDefaults.standard.stringArray(forKey: "collapsedSubPages") ?? []) {
+        didSet { UserDefaults.standard.set(Array(collapsedSubPages), forKey: "collapsedSubPages") }
     }
     /// The page canvas's zoom (View ▸ Zoom In / Out / Actual Size on the Mac).
     var zoom = 1.0
@@ -182,6 +199,8 @@ final class Shell {
             case "bulk-select": route = .tasks(.my)
             case "empty-no-page", "notes-home", "empty-workspace-notes": route = .notes
             case "empty-section": route = .section("empty-section")
+            // UI tests: a section's page list (the iPhone's Notes drill-down), for the swipe-left Delete.
+            case "section-pages": route = .section("corpus")
             case "templates": route = .page(LookData.pageId("empty"))
             // The corpus page "blocks" has two headings (no strip); "canvas-boxes" has three, in three boxes, so the strip shows
             // ("document-page" keeps its headings in the legacy fragment, which the outline does not read).
@@ -272,9 +291,10 @@ final class Shell {
         }
     }
 
-    func openTask(_ id: String) {
+    func openTask(_ id: String, pick: TaskPick? = nil) {
         menu = nil
         searchOpen = false
+        taskDetailPick = pick
         taskDetailId = id
     }
 
@@ -334,12 +354,21 @@ final class Shell {
     }
 
     func openSettings(_ section: String? = nil, workspace: Bool = false) {
-        settingsWorkspace = workspace
+        // The workspace's own settings (General, Members, Teams, Tags, Activity) now live in Settings > Workspaces.
+        settingsWorkspace = false
         menu = nil
         searchOpen = false
         taskDetailId = nil
         if route != .settings { routeBeforeSettings = route }
-        settingsSection = section
+        if workspace {
+            let tabs = ["workspace": "general", "members": "people", "teams": "teams", "tags": "tags", "activity": "activity"]
+            wsDetail = ""
+            wsTab = tabs[section ?? ""] ?? "people"
+            settingsSection = "workspaces"
+        } else {
+            if section == "workspaces" { wsDetail = nil }
+            settingsSection = section
+        }
         route = .settings
         drawerOpen = false
     }
@@ -357,6 +386,18 @@ extension SessionModel {
     var shownUser: User? { preview ? LookData.user : user }
     var shownWorkspaces: [Workspace] { preview ? LookData.workspaces : workspaces }
     var shownWorkspace: Workspace? { preview ? LookData.workspace : workspace }
+
+    /// The notebook list's groups: one per workspace (in workspace order), its notebooks by position. Workspaces without a
+    /// tree yet show empty, so their "New notebook" is reachable.
+    var notebookGroups: [(workspace: Workspace, notebooks: [Notebook])] {
+        if preview {
+            return [(workspace: LookData.workspace, notebooks: shownTree.map { TreeIndex($0).notebooks } ?? [])]
+        }
+        return workspaces.map { ws -> (workspace: Workspace, notebooks: [Notebook]) in
+            let nbs = workspaceTrees.first { $0.workspace.id == ws.id }?.tree.notebooks.sorted { $0.position < $1.position } ?? []
+            return (workspace: ws, notebooks: nbs)
+        }
+    }
 
     /// Open tasks written on a page (the sidebar's count chips, the top bar's badge).
     func openTaskCount(page id: String) -> Int {
@@ -424,7 +465,7 @@ struct AppShell: View {
             Group {
                 #if os(iOS)
                 if width <= 760 {
-                    PhoneShell(width: width)
+                    PhoneShell(width: width).overlay { TreeDragPreview() }
                 } else {
                     desktop(width: width, chrome: chrome)
                 }
@@ -468,6 +509,7 @@ struct AppShell: View {
         .onAppear {
             EditorFocus.shared.onTableMenu = { [weak shell] in shell?.menu = .tableMenu }
             EditorFocus.shared.onCodeMenu = { [weak shell] in shell?.menu = .codeLanguage }
+            EditorFocus.shared.onTaskMenu = { [weak shell] in shell?.menu = .taskSplit }
             theme.systemDark = scheme == .dark
             ShellBridge.shared.attach(shell, session)
             if mainScreenSize.width <= 760 { shell.configurePhoneLook() }
@@ -498,8 +540,9 @@ struct AppShell: View {
         // The Today widget's snapshot follows the task list; shares from the Share Extension are taken once the app is in front
         // and the workspace is loaded (Sources/iOS/Extras.swift).
         .modifier(IOSExtras(shell: shell, session: session))
-        .modifier(AppLockOverlay())
         #endif
+        // The optional app lock (Settings > Security > This device), iPad, iPhone and Mac.
+        .modifier(AppLockOverlay())
         .onChange(of: session.user?.id) { _, _ in
             shell.inbox.reset()
             shell.inbox.refresh(session, list: false)
@@ -516,8 +559,12 @@ struct AppShell: View {
         }
         #else
         .modifier(MacAutoLock(session: session))
+        // The main menu's View commands reach this window's shell (MacCommands).
+        .focusedSceneValue(\.windowShell, shell)
         #endif
         .modifier(ShellRouting(shell: shell, session: session))
+        // Local-first sync (M7): to the front and every 45 s while in front (`OfflineSync.swift`).
+        .modifier(OfflineSyncDriver(session: session))
     }
 
     /// The iPad's and the Mac's layout: ribbon across the top, then rail, sidebar and the main area.
@@ -549,7 +596,7 @@ struct AppShell: View {
     /// Look states that show a menu open (CI screenshots).
     private func openLookMenu() {
         let menus: [String: Shell.Menu] = [
-            "menu-account": .account, "menu-workspace": .workspace, "menu-notebook-picker": .notebookPicker,
+            "menu-account": .account, "menu-notebook-picker": .notebookPicker,
             "menu-notebook": .notebookOptions, "menu-page-options": .pageOptions,
             "menu-section": .section("corpus"), "menu-page-row": .pageRow(LookData.pageId("canvas-boxes")),
             "ribbon-menu-block": .blockType, "ribbon-menu-text-colour": .textColor, "ribbon-menu-highlight": .highlight,

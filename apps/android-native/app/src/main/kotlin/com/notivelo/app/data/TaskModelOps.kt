@@ -1,0 +1,289 @@
+package com.notivelo.app.data
+
+import com.notivelo.app.edit.TaskClipboard
+import com.notivelo.app.edit.TextEngine
+import com.notivelo.core.Task
+import com.notivelo.core.TaskBulkAction
+import com.notivelo.core.TaskChangeResult
+import com.notivelo.core.TaskClip
+import com.notivelo.core.TaskClipOp
+import com.notivelo.core.TaskPasteKind
+import com.notivelo.core.TaskPlace
+import com.notivelo.core.TaskUndo
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+// The task model on Android (docs/design/task-model.md; the core's task_model.rs; Apple's TaskModel.swift):
+// - Cut works like Excel: the task lines and rows fade (dashed) and nothing changes until a paste, which is a server move. Esc, a new
+//   copy or cut, or another app taking the clipboard cancels it.
+// - Copy then paste duplicates; "Copy link" pastes a chip (`taskLink`); Break free detaches; Promote lifts a subtask out.
+// - One delete to Trash with Undo; a selection of task lines in a note (long-press, the line menu's Select), with a bar.
+// Against a server without `tasks2` the old behaviour stays (the text clipboard, per-task writes).
+
+/** This device's task-model state (never synced). */
+data class TaskModelState(
+    /** The server has the task model's calls (`tasks2`); false until known. */
+    val supported: Boolean = false,
+    /** The pending cut: these task lines and rows are drawn faded until a paste or Esc. */
+    val cut: Set<String> = emptySet(),
+    /** The note's selection of task lines: its page and the picked lines, in the order picked. */
+    val pickPage: String? = null,
+    val picked: List<String> = emptyList(),
+    /**
+     * The Task menu's "Select tasks" (docs/design/notes-task-dropdown.md): selection mode that stays on until Done or Esc. Every task line
+     * shows a select box, a tap on a line picks it, the bar shows with nothing picked, a bar action lets the lines go but keeps the mode.
+     */
+    val sticky: Boolean = false,
+) {
+    fun picks(page: String?): List<String> = if (page != null && pickPage == page) picked else emptyList()
+
+    /** Selection mode is on for this page. */
+    fun selectMode(page: String?): Boolean = sticky && page != null && pickPage == page
+}
+
+/** The task model's actions (the line menu, the note bar, the task list's bar, the clipboard keys). No-ops by default. */
+interface TaskModelActions {
+    /** Ask the server once whether it has the task model (cached by the core). */
+    fun check() {}
+
+    /** Put tasks on the clipboard; false when nothing was put there. [fragment]: the editor JSON of the copied range in a note. */
+    fun clip(op: TaskClipOp, ids: List<String>, fromPage: String?, fragment: String? = null): Boolean = false
+
+    /** Esc, or another copy: the cut is off; nothing changes. */
+    fun cancelCut() {}
+
+    /** The task clipboard on the system clipboard, if there is one of ours. */
+    fun readClip(): TaskClip? = null
+
+    /** Paste at [to] (a spot in a note or a task's notes), or where there is no page (null: the Tasks view). A link calls [linked]. */
+    fun paste(clip: TaskClip, to: TaskPlace?, linked: (List<String>) -> Unit = {}) {}
+
+    fun detach(ids: List<String>) {}
+    fun promote(ids: List<String>) {}
+    fun moveToPage(ids: List<String>, pageId: String) {}
+
+    /** Complete or Reopen: one request, one Undo. */
+    fun bulk(ids: List<String>, action: TaskBulkAction, label: String) {}
+
+    /** To the Trash, with Undo. */
+    fun trash(ids: List<String>) {}
+
+    /** "Make checklist item" (subtasks), "Add subtask" (top-level tasks): edits of the box holding the line. */
+    fun makeChecklistItem(id: String) {}
+    fun addSubtask(parentId: String) {}
+
+    // The note's selection of task lines.
+    fun pick(id: String, page: String) {}
+    fun pickAll(ids: List<String>, page: String) {}
+    fun clearPicks() {}
+
+    /** The Task menu's "Select tasks": the mode starts with nothing picked. */
+    fun startSelectMode(page: String) {}
+
+    /** After a bar or menu action on the picked lines: they are let go; the selection mode stays on. */
+    fun afterAction() = clearPicks()
+}
+
+object NoTaskModelActions : TaskModelActions
+
+/** Pure rules of the task model's words and lists (tested in TaskModelRulesTest). */
+object TaskModelRules {
+    fun what(n: Int) = if (n == 1) "Task" else "$n tasks"
+
+    /** The toast after a paste ("2 tasks moved · will sync when online"); empty for a link. */
+    fun pasted(kind: TaskPasteKind, n: Int, r: TaskChangeResult): String {
+        val text = when (kind) {
+            TaskPasteKind.MOVED -> "${what(n)} moved"
+            TaskPasteKind.DETACHED -> "${what(n)} taken off ${if (n == 1) "its page" else "their pages"}"
+            TaskPasteKind.DUPLICATED -> "${what(n)} copied"
+            TaskPasteKind.LINKED -> return ""
+        }
+        return text + tail(r)
+    }
+
+    fun tail(r: TaskChangeResult): String =
+        (if (r.queued) " · will sync when online" else "") + (if (r.changes.isEmpty()) "" else " · " + r.changes.joinToString(", "))
+
+    /** Toggle [id] in the picks of [page] (picks of another page are dropped). */
+    fun toggle(s: TaskModelState, id: String, page: String): TaskModelState {
+        val base = if (s.pickPage == page) s.picked else emptyList()
+        val next = if (id in base) base - id else base + id
+        return s.copy(pickPage = page, picked = next)
+    }
+
+    /**
+     * The task list's subtasks (task model §2): an undated subtask whose parent is listed shows only under its parent (folded); a dated
+     * one keeps its own row (with "↳ Parent").
+     */
+    fun visible(rows: List<Task>, shown: Set<String>): List<Task> = rows.filter { t -> !(t.dueDate == null && t.parentId != null && t.parentId in shown) }
+
+    /** A parent's open subtasks, for "▸ N subtasks". */
+    fun openSubtasks(all: List<Task>, parentId: String): List<Task> = all.filter { it.parentId == parentId && !it.done && !it.locked }
+}
+
+/** The task model's calls: core calls on [io], results in [state], toasts with Undo through [say]. */
+class TaskModelController(
+    private val backend: Backend,
+    private val scope: CoroutineScope,
+    private val io: CoroutineDispatcher,
+    private val state: MutableStateFlow<AppState>,
+    /** A toast; with an Undo when [undo] has something to take back. */
+    private val say: (text: String, undo: TaskUndo?) -> Unit,
+    private val refreshTasks: () -> Unit,
+    /** Run [work] on an engine of the box holding task [id] on the open page (the box being edited, else one opened for it). */
+    private val withLine: (id: String, work: (TextEngine) -> Unit) -> Unit,
+) : TaskModelActions {
+    private var checked = false
+
+    init {
+        TaskClipboard.onOtherCopy = { scope.launch { cancelCut() } }
+    }
+
+    private val tm get() = state.value.taskModel
+
+    private fun set(f: (TaskModelState) -> TaskModelState) = state.update { it.copy(taskModel = f(it.taskModel)) }
+
+    override fun check() {
+        if (checked && tm.supported) return
+        scope.launch {
+            val on = try { withContext(io) { backend.taskModelSupported() } } catch (e: Exception) { false }
+            checked = on
+            if (on != tm.supported) set { it.copy(supported = on) }
+        }
+    }
+
+    override fun clip(op: TaskClipOp, ids: List<String>, fromPage: String?, fragment: String?): Boolean {
+        if (!tm.supported || ids.isEmpty()) return false
+        val d = try { backend.taskClipboard(op, ids, fromPage, fragment) } catch (e: Exception) { null } ?: return false
+        TaskClipboard.put(d)
+        set { it.copy(cut = if (op == TaskClipOp.CUT) ids.toSet() else emptySet()) }
+        if (op == TaskClipOp.LINK) say("Link copied: paste it into a note", null)
+        return true
+    }
+
+    override fun cancelCut() {
+        if (tm.cut.isEmpty()) return
+        set { it.copy(cut = emptySet()) }
+        try { backend.cancelTaskCut() } catch (e: Exception) { }
+    }
+
+    override fun readClip(): TaskClip? {
+        if (!tm.supported) return null
+        val (json, html) = TaskClipboard.read() ?: return null
+        return backend.readTaskClip(json, html)
+    }
+
+    override fun paste(clip: TaskClip, to: TaskPlace?, linked: (List<String>) -> Unit) {
+        if (clip.op == TaskClipOp.LINK) {
+            linked(clip.taskIds)
+            return
+        }
+        scope.launch {
+            try {
+                val r = withContext(io) { backend.pasteTaskClip(clip, to) }
+                if (r.kind == TaskPasteKind.MOVED || r.kind == TaskPasteKind.DETACHED) set { it.copy(cut = emptySet()) }
+                say(TaskModelRules.pasted(r.kind, r.taskIds.size, r.result), r.result.undo)
+            } catch (e: BackendError) {
+                fail(e)
+            }
+            refreshTasks()
+        }
+    }
+
+    /** Run a task change (move, detach, bulk, trash) and say so with Undo. */
+    private fun change(text: String, work: () -> TaskChangeResult) {
+        scope.launch {
+            try {
+                val r = withContext(io) { work() }
+                say(text + TaskModelRules.tail(r), r.undo)
+            } catch (e: BackendError) {
+                fail(e)
+            }
+            refreshTasks()
+        }
+    }
+
+    private fun fail(e: BackendError) {
+        if (e is BackendError.SignedOut) return
+        state.update { it.copy(notice = e.message?.takeIf { m -> m.isNotBlank() } ?: "Could not change the tasks.") }
+    }
+
+    /** The toast's Undo. */
+    fun undo(undo: TaskUndo) {
+        scope.launch {
+            try {
+                withContext(io) { backend.undoTasks(undo) }
+            } catch (e: BackendError) {
+                fail(e)
+            }
+            refreshTasks()
+        }
+    }
+
+    override fun detach(ids: List<String>) {
+        if (ids.isEmpty()) return
+        change(if (ids.size == 1) "Task taken off the page" else "${ids.size} tasks taken off their pages") { backend.detachTasks(ids) }
+    }
+
+    override fun promote(ids: List<String>) {
+        val tasks = state.value.tasks
+        val subs = tasks.filter { it.id in ids && it.parentId != null }
+        val parent = subs.firstOrNull()?.let { s -> tasks.firstOrNull { it.id == s.parentId } }
+        if (parent == null) {
+            say("Only subtasks can be promoted", null)
+            return
+        }
+        val list = subs.filter { it.parentId == parent.id }.map { it.id }
+        val to = parent.pageId?.let { TaskPlace(pageId = it, boxId = parent.boxId, afterTaskId = parent.id) }
+        change(if (list.size == 1) "Promoted to a task of its own" else "${list.size} subtasks promoted") {
+            if (to != null) backend.moveTasks(list, to) else backend.detachTasks(list)
+        }
+    }
+
+    override fun moveToPage(ids: List<String>, pageId: String) {
+        if (ids.isEmpty()) return
+        val title = state.value.tree?.pages?.firstOrNull { it.id == pageId }?.title ?: state.value.otherPageTitles[pageId] ?: ""
+        change("${TaskModelRules.what(ids.size)} moved to ${title.ifEmpty { "Untitled" }}") { backend.moveTasks(ids, TaskPlace(pageId = pageId)) }
+    }
+
+    override fun bulk(ids: List<String>, action: TaskBulkAction, label: String) {
+        if (ids.isEmpty()) return
+        // Shown at once; the refresh brings the server's answer.
+        if (action == TaskBulkAction.COMPLETE || action == TaskBulkAction.REOPEN) {
+            val done = action == TaskBulkAction.COMPLETE
+            state.update { s -> s.copy(tasks = s.tasks.map { if (it.id in ids) it.copy(done = done) else it }) }
+        }
+        change("$label · ${ids.size} task${if (ids.size == 1) "" else "s"}") { backend.bulkTasks(ids, action) }
+    }
+
+    override fun trash(ids: List<String>) {
+        if (ids.isEmpty()) return
+        state.update { s -> s.copy(tasks = s.tasks.filter { it.id !in ids && it.parentId !in ids }) }
+        change(if (ids.size == 1) "Task deleted" else "${ids.size} tasks deleted") { backend.trashTasks(ids) }
+    }
+
+    override fun makeChecklistItem(id: String) {
+        val done = state.value.tasks.firstOrNull { it.id == id }?.done == true
+        withLine(id) { it.taskToChecklistItem(id, done) }
+        refreshTasks()
+    }
+
+    override fun addSubtask(parentId: String) {
+        withLine(parentId) { it.addSubtask(parentId) }
+        refreshTasks()
+    }
+
+    override fun pick(id: String, page: String) = set { TaskModelRules.toggle(it, id, page) }
+
+    override fun pickAll(ids: List<String>, page: String) = set { it.copy(pickPage = page, picked = ids) }
+
+    override fun clearPicks() = set { it.copy(pickPage = null, picked = emptyList(), sticky = false) }
+
+    override fun startSelectMode(page: String) = set { it.copy(pickPage = page, picked = if (it.pickPage == page) it.picked else emptyList(), sticky = true) }
+
+    override fun afterAction() = set { if (it.sticky) it.copy(picked = emptyList()) else it.copy(pickPage = null, picked = emptyList()) }
+}

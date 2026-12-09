@@ -61,6 +61,11 @@ pub struct Editor {
     pub tasks: Box<dyn crate::tasks::TaskHost>,
     /// Task ids in the doc after the last change (to see which lines went or came back).
     pub known_tasks: Vec<String>,
+    /// Each task line's parent task after the last change (to see what Tab or Shift+Tab moved).
+    pub known_parents: std::collections::HashMap<String, Option<String>>,
+    /// Task lines the view shows folded (`setFoldedTasks`): Enter in one's title adds the new
+    /// task after its subtree, not as its first subtask.
+    pub folded_tasks: Vec<String>,
     /// The box's fragment in the page doc, with its undo history (none for a detached editor).
     pub binding: Option<crate::bind::Binding>,
     /// IME composition in progress (provisional text, not written to yrs until commit).
@@ -95,6 +100,8 @@ impl Editor {
             highlight: None,
             tasks: Box::new(crate::tasks::NoTasks::default()),
             known_tasks: Vec::new(),
+            known_parents: Default::default(),
+            folded_tasks: Vec::new(),
             binding: None,
             composition: None,
             remote_cursors: Vec::new(),
@@ -105,6 +112,7 @@ impl Editor {
         };
         ed.last_sel = ed.sel.clone();
         ed.known_tasks = crate::tasks::task_ids(&ed.doc);
+        ed.known_parents = crate::tasks::task_parents(&ed.doc);
         ed.finish();
         ed
     }
@@ -1014,6 +1022,50 @@ impl Editor {
             }
         }
         changed
+    }
+
+    /// Set the `emoji` of the callout around the caret (the web's icon picker). False outside
+    /// callouts, for an empty emoji, or when nothing changes.
+    pub fn set_callout_emoji(&mut self, emoji: &str) -> bool {
+        let emoji = emoji.trim();
+        if emoji.is_empty() {
+            return false;
+        }
+        let (from, _) = self.range();
+        let r = self.resolve(from);
+        let Some(d) = r.find(&self.doc, |n| n.is("callout")) else {
+            return false;
+        };
+        let path = r.path_to(d);
+        let n = self.doc.at_mut(&path);
+        let want = json!(emoji);
+        if n.attrs.get("emoji") == Some(&want) {
+            return false;
+        }
+        n.attrs.insert("emoji".into(), want);
+        true
+    }
+
+    /// Tick or untick the checklist item (`taskItem`) around `pos` (the innermost one; the web's
+    /// TaskItem checkbox, which sets the item's `checked` attribute). `checked` None flips it.
+    /// The caret stays where it is. False outside checklist items or when nothing changes.
+    pub fn set_checked(&mut self, pos: usize, checked: Option<bool>) -> bool {
+        if pos > self.doc.content_size() {
+            return false;
+        }
+        let r = self.resolve(pos);
+        let Some(d) = r.find(&self.doc, |n| n.is("taskItem")) else {
+            return false;
+        };
+        let path = r.path_to(d);
+        let n = self.doc.at_mut(&path);
+        let now = n.attrs.get("checked") == Some(&json!(true));
+        let want = checked.unwrap_or(!now);
+        if want == now && n.attrs.contains_key("checked") {
+            return false;
+        }
+        n.attrs.insert("checked".into(), json!(want));
+        true
     }
 
     pub fn toggle_code_block(&mut self) -> bool {

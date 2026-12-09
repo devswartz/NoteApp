@@ -1,0 +1,654 @@
+//! Local-first sync state (M7, docs/rewrite/status/notes/m7-server.md): each workspace's
+//! change-feed cursor, applying a page of the feed (`GET /workspaces/:id/changes`) to the stored
+//! tree and tasks together with the new cursor in one transaction, a full resync, and the queue of
+//! tree changes (notebooks, sections, pages) made offline.
+//!
+//! Rules, on top of the store's (see the crate docs):
+//!
+//! - **The cursor never runs ahead of the data**: `apply_changes` and `resync_workspace` write the
+//!   rows and the cursor in the same transaction.
+//! - **Queued local changes win until they are sent**: a feed entry for a task with a queued
+//!   `TaskOp`, or a node with a queued `TreeOp`, is skipped (counted in `Applied::pending`). The
+//!   send itself makes a newer entry, which the next pull brings. When the server refuses a queued
+//!   change for good, the caller resyncs the workspace so the skipped state comes back.
+//! - **Locked pages**: a page entry with `locked: true` drops the page's stored document, queued
+//!   edits and queued task changes and redacts its stored tasks, as `mark_page_locked` does.
+//! - **Removes**: a notebook or section removes everything stored under it (sub-sections, pages,
+//!   their documents). A removed page loses its stored document; its queued edits stay for the
+//!   live sync to settle (as `put_tree` does for pages gone from the tree).
+
+use std::collections::HashSet;
+
+use nv_api::{Notebook, PageMeta, Section, Task, Tree};
+use rusqlite::{params, OptionalExtension, Transaction};
+use serde::{Deserialize, Serialize};
+
+use crate::{
+    from_json, now_ms, put_task_in, put_tasks_in, put_tree_in, redact_stored_tasks, remove_task_in,
+    to_json, Result, Store,
+};
+
+/// One page of `GET /workspaces/:id/changes` (shared/types.ts `ChangesPage`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChangesPage {
+    /// Opaque; pass as `since` next time.
+    pub cursor: String,
+    /// More entries wait: ask again at once with `cursor`.
+    #[serde(default)]
+    pub has_more: bool,
+    /// Who sees what changed in this range: refetch tree and tasks in full.
+    #[serde(default)]
+    pub reconcile: bool,
+    #[serde(default)]
+    pub changes: Vec<ChangeEntry>,
+}
+
+/// One record that changed, as it is now (shared/types.ts `ChangeEntry`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct ChangeEntry {
+    #[serde(default)]
+    pub seq: i64,
+    pub kind: ChangeKind,
+    pub id: String,
+    pub op: ChangeOp,
+    /// For `upsert`: the record as `GET /tree` (notebook, section, page) or `GET /tasks` shows it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub data: Option<serde_json::Value>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ChangeKind {
+    Notebook,
+    Section,
+    Page,
+    Task,
+    /// A kind this build doesn't know (a newer server): ignored.
+    #[serde(other)]
+    Other,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ChangeOp {
+    Upsert,
+    Remove,
+    #[serde(other)]
+    Other,
+}
+
+/// What `apply_changes` did, for the caller to refresh its screens.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Applied {
+    /// Entries written to the store.
+    pub applied: u32,
+    /// Entries skipped because a queued local change of the same record waits to be sent.
+    pub pending: u32,
+    /// Entries of unknown kinds or ops, or whose data couldn't be read.
+    pub ignored: u32,
+    /// Notebooks, sections or pages changed.
+    pub tree_changed: bool,
+    /// Tasks changed.
+    pub tasks_changed: bool,
+    /// Pages upserted or removed (an open page may need its title or state refreshed).
+    pub pages: Vec<String>,
+    /// Pages that arrived locked: their stored documents were dropped (close them if open).
+    pub locked_pages: Vec<String>,
+    /// Pages removed (deleted, in the Trash, or under a removed notebook or section).
+    pub removed_pages: Vec<String>,
+}
+
+/// A tree node kind, for queued tree changes.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NodeKind {
+    Notebook,
+    Section,
+    Page,
+}
+
+impl NodeKind {
+    pub fn as_str(self) -> &'static str {
+        match self {
+            NodeKind::Notebook => "notebook",
+            NodeKind::Section => "section",
+            NodeKind::Page => "page",
+        }
+    }
+    fn parse(s: &str) -> Option<NodeKind> {
+        match s {
+            "notebook" => Some(NodeKind::Notebook),
+            "section" => Some(NodeKind::Section),
+            "page" => Some(NodeKind::Page),
+            _ => None,
+        }
+    }
+}
+
+/// A tree change waiting for the server. The bodies are the REST request bodies (camelCase JSON),
+/// so the Core maps each to one `nv-api` call without knowing more.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "op", rename_all = "camelCase")]
+pub enum TreeOp {
+    /// POST (a notebook, a section in a notebook, a page in a section). The node's id is a local
+    /// one until the server answers with its own: then `remap_id` rewrites every later reference.
+    Create { body: serde_json::Value },
+    /// PATCH: rename, colour, icon, template settings.
+    Update { patch: serde_json::Value },
+    /// Moves (a page to another section, a section to another parent or notebook, a reorder).
+    Move { body: serde_json::Value },
+    /// DELETE (to the Trash).
+    Delete,
+}
+
+/// A queued tree change, as `tree_ops` lists it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct QueuedTreeOp {
+    /// Its key, for `unqueue_tree_op`; also the order the changes were made in.
+    pub seq: i64,
+    pub workspace_id: String,
+    pub kind: NodeKind,
+    pub node_id: String,
+    pub op: TreeOp,
+}
+
+/// Write one node row, keeping its place in the list (a new one goes last).
+fn upsert_node(
+    tx: &Transaction,
+    workspace_id: &str,
+    kind: &str,
+    id: &str,
+    locked: bool,
+    json: &str,
+) -> Result<()> {
+    let ord: i64 = match tx
+        .query_row(
+            "SELECT ord FROM nodes WHERE kind = ?1 AND id = ?2",
+            params![kind, id],
+            |r| r.get(0),
+        )
+        .optional()?
+    {
+        Some(o) => o,
+        None => tx.query_row(
+            "SELECT COALESCE(MAX(ord) + 1, 0) FROM nodes WHERE workspace_id = ?1 AND kind = ?2",
+            params![workspace_id, kind],
+            |r| r.get(0),
+        )?,
+    };
+    tx.execute(
+        "INSERT OR REPLACE INTO nodes (kind, id, workspace_id, ord, locked, json)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        params![kind, id, workspace_id, ord, locked as i64, json],
+    )?;
+    Ok(())
+}
+
+/// A page has become locked: drop what is stored of it and redact its tasks.
+fn lock_page(tx: &Transaction, page_id: &str) -> Result<()> {
+    tx.execute("DELETE FROM page_docs WHERE page_id = ?1", [page_id])?;
+    tx.execute("DELETE FROM outbox WHERE page_id = ?1", [page_id])?;
+    tx.execute("DELETE FROM task_ops WHERE page_id = ?1", [page_id])?;
+    redact_stored_tasks(tx, None)?;
+    Ok(())
+}
+
+/// Remove a notebook or section and everything stored under it; returns the pages removed.
+fn remove_subtree(
+    tx: &Transaction,
+    workspace_id: &str,
+    kind: &str,
+    id: &str,
+) -> Result<Vec<String>> {
+    // Sections under the notebook (all levels), or the section and its sub-sections.
+    let seed = match kind {
+        "notebook" => {
+            "SELECT id FROM nodes WHERE kind = 'section' AND workspace_id = ?1
+                 AND json_extract(json, '$.notebookId') = ?2"
+        }
+        _ => "SELECT id FROM nodes WHERE kind = 'section' AND workspace_id = ?1 AND id = ?2",
+    };
+    let sql = format!(
+        "WITH RECURSIVE secs(id) AS (
+             {seed}
+             UNION
+             SELECT n.id FROM nodes n JOIN secs ON json_extract(n.json, '$.parentId') = secs.id
+                 WHERE n.kind = 'section' AND n.workspace_id = ?1
+         )
+         SELECT id FROM secs"
+    );
+    let sections: Vec<String> = {
+        let mut st = tx.prepare(&sql)?;
+        let rows = st.query_map(params![workspace_id, id], |r| r.get(0))?;
+        rows.collect::<rusqlite::Result<_>>()?
+    };
+    let mut pages = Vec::new();
+    for s in &sections {
+        let mut st = tx.prepare(
+            "SELECT id FROM nodes WHERE kind = 'page' AND workspace_id = ?1
+                 AND json_extract(json, '$.sectionId') = ?2",
+        )?;
+        let rows = st.query_map(params![workspace_id, s], |r| r.get::<_, String>(0))?;
+        for p in rows {
+            pages.push(p?);
+        }
+    }
+    for p in &pages {
+        remove_page(tx, p)?;
+    }
+    for s in &sections {
+        tx.execute("DELETE FROM nodes WHERE kind = 'section' AND id = ?1", [s])?;
+    }
+    if kind == "notebook" {
+        tx.execute(
+            "DELETE FROM nodes WHERE kind = 'notebook' AND id = ?1",
+            [id],
+        )?;
+    }
+    Ok(pages)
+}
+
+fn remove_page(tx: &Transaction, page_id: &str) -> Result<()> {
+    tx.execute(
+        "DELETE FROM nodes WHERE kind = 'page' AND id = ?1",
+        [page_id],
+    )?;
+    tx.execute("DELETE FROM page_docs WHERE page_id = ?1", [page_id])?;
+    Ok(())
+}
+
+fn set_cursor(tx: &Transaction, workspace_id: &str, cursor: &str) -> Result<()> {
+    tx.execute(
+        "INSERT OR REPLACE INTO feed (workspace_id, cursor, synced_at) VALUES (?1, ?2, ?3)",
+        params![workspace_id, cursor, now_ms()],
+    )?;
+    Ok(())
+}
+
+/// Ids with queued local changes: (tasks, nodes).
+fn pending_ids(tx: &Transaction) -> Result<(HashSet<String>, HashSet<String>)> {
+    let collect = |sql: &str| -> Result<HashSet<String>> {
+        let mut st = tx.prepare(sql)?;
+        let rows = st.query_map([], |r| r.get::<_, String>(0))?;
+        Ok(rows.collect::<rusqlite::Result<_>>()?)
+    };
+    Ok((
+        collect("SELECT DISTINCT task_id FROM task_ops")?,
+        collect("SELECT DISTINCT node_id FROM tree_ops")?,
+    ))
+}
+
+/// Apply one entry; false when it was ignored (unknown kind or op, unreadable data).
+fn apply_entry(
+    tx: &Transaction,
+    workspace_id: &str,
+    e: &ChangeEntry,
+    out: &mut Applied,
+) -> Result<bool> {
+    let data = || e.data.clone().unwrap_or(serde_json::Value::Null);
+    match (e.kind, e.op) {
+        (ChangeKind::Notebook, ChangeOp::Upsert) => {
+            let Ok(mut n) = serde_json::from_value::<Notebook>(data()) else {
+                return Ok(false);
+            };
+            n.workspace_id = workspace_id.into();
+            upsert_node(tx, workspace_id, "notebook", &e.id, false, &to_json(&n)?)?;
+            out.tree_changed = true;
+        }
+        (ChangeKind::Section, ChangeOp::Upsert) => {
+            let Ok(s) = serde_json::from_value::<Section>(data()) else {
+                return Ok(false);
+            };
+            upsert_node(tx, workspace_id, "section", &e.id, false, &to_json(&s)?)?;
+            out.tree_changed = true;
+        }
+        (ChangeKind::Page, ChangeOp::Upsert) => {
+            let Ok(p) = serde_json::from_value::<PageMeta>(data()) else {
+                return Ok(false);
+            };
+            let was_locked = tx
+                .query_row(
+                    "SELECT locked FROM nodes WHERE kind = 'page' AND id = ?1",
+                    [&e.id],
+                    |r| r.get::<_, i64>(0),
+                )
+                .optional()?
+                == Some(1);
+            upsert_node(tx, workspace_id, "page", &e.id, p.locked, &to_json(&p)?)?;
+            // Back from the Trash.
+            tx.execute(
+                "DELETE FROM nodes WHERE kind = 'trashed_page' AND id = ?1",
+                [&e.id],
+            )?;
+            // Documents stored before the page was in a tree now belong to this workspace.
+            tx.execute(
+                "UPDATE page_docs SET workspace_id = ?2 WHERE page_id = ?1",
+                params![e.id, workspace_id],
+            )?;
+            if p.locked {
+                lock_page(tx, &e.id)?;
+                if !was_locked {
+                    out.locked_pages.push(e.id.clone());
+                }
+            }
+            out.pages.push(e.id.clone());
+            out.tree_changed = true;
+        }
+        (ChangeKind::Task, ChangeOp::Upsert) => {
+            let Ok(mut t) = serde_json::from_value::<Task>(data()) else {
+                return Ok(false);
+            };
+            if t.workspace_id.is_empty() {
+                t.workspace_id = workspace_id.into();
+            }
+            put_task_in(tx, &t)?;
+            out.tasks_changed = true;
+        }
+        (ChangeKind::Notebook | ChangeKind::Section, ChangeOp::Remove) => {
+            let kind = if e.kind == ChangeKind::Notebook {
+                "notebook"
+            } else {
+                "section"
+            };
+            let pages = remove_subtree(tx, workspace_id, kind, &e.id)?;
+            out.pages.extend(pages.iter().cloned());
+            out.removed_pages.extend(pages);
+            out.tree_changed = true;
+        }
+        (ChangeKind::Page, ChangeOp::Remove) => {
+            remove_page(tx, &e.id)?;
+            out.pages.push(e.id.clone());
+            out.removed_pages.push(e.id.clone());
+            out.tree_changed = true;
+        }
+        (ChangeKind::Task, ChangeOp::Remove) => {
+            remove_task_in(tx, &e.id)?;
+            out.tasks_changed = true;
+        }
+        _ => return Ok(false),
+    }
+    Ok(true)
+}
+
+impl Store {
+    /// The workspace's change-feed cursor; None before its first bootstrap (or after a reset).
+    pub fn feed_cursor(&self, workspace_id: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn()
+            .query_row(
+                "SELECT cursor FROM feed WHERE workspace_id = ?1",
+                [workspace_id],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    /// When the workspace last pulled from the feed (ms since the epoch).
+    pub fn feed_synced_at(&self, workspace_id: &str) -> Result<Option<i64>> {
+        Ok(self
+            .conn()
+            .query_row(
+                "SELECT synced_at FROM feed WHERE workspace_id = ?1",
+                [workspace_id],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    /// Forget the workspace's cursor: the next sync bootstraps it again (full fetch).
+    pub fn reset_feed(&self, workspace_id: &str) -> Result<()> {
+        self.write(|tx| {
+            tx.execute("DELETE FROM feed WHERE workspace_id = ?1", [workspace_id])?;
+            Ok(())
+        })
+    }
+
+    /// Apply one page of the feed to the workspace's stored tree and tasks and store its cursor,
+    /// in one transaction. Entries for records with queued local changes are skipped.
+    pub fn apply_changes(&self, workspace_id: &str, page: &ChangesPage) -> Result<Applied> {
+        self.write(|tx| {
+            let (tasks, nodes) = pending_ids(tx)?;
+            let mut out = Applied::default();
+            for e in &page.changes {
+                let pending = match e.kind {
+                    ChangeKind::Task => tasks.contains(&e.id),
+                    ChangeKind::Other => false,
+                    _ => nodes.contains(&e.id),
+                };
+                if pending {
+                    out.pending += 1;
+                } else if apply_entry(tx, workspace_id, e, &mut out)? {
+                    out.applied += 1;
+                } else {
+                    out.ignored += 1;
+                }
+            }
+            set_cursor(tx, workspace_id, &page.cursor)?;
+            Ok(out)
+        })
+    }
+
+    /// A full resync (bootstrap, `reconcile`, a cursor the server no longer knows): replace the
+    /// workspace's tree and tasks and store `cursor` (taken with `since=head` *before* the
+    /// fetches), in one transaction.
+    pub fn resync_workspace(
+        &self,
+        workspace_id: &str,
+        tree: &Tree,
+        tasks: &[Task],
+        cursor: &str,
+    ) -> Result<()> {
+        self.write(|tx| {
+            put_tree_in(tx, workspace_id, tree)?;
+            put_tasks_in(tx, workspace_id, tasks)?;
+            set_cursor(tx, workspace_id, cursor)?;
+            Ok(())
+        })
+    }
+
+    /// The workspace is gone, or this account is no longer a member (the feed answered 404):
+    /// delete everything stored for it, queued changes included.
+    pub fn forget_workspace(&self, workspace_id: &str) -> Result<()> {
+        self.write(|tx| {
+            tx.execute(
+                "DELETE FROM outbox WHERE page_id IN
+                     (SELECT page_id FROM page_docs WHERE workspace_id = ?1)
+                  OR page_id IN (SELECT id FROM nodes WHERE kind = 'page' AND workspace_id = ?1)",
+                [workspace_id],
+            )?;
+            tx.execute(
+                "DELETE FROM page_docs WHERE workspace_id = ?1
+                  OR page_id IN (SELECT id FROM nodes WHERE kind = 'page' AND workspace_id = ?1)",
+                [workspace_id],
+            )?;
+            for table in [
+                "nodes",
+                "tasks",
+                "task_ops",
+                "tree_ops",
+                "feed",
+                "stored",
+                "ws_extras",
+            ] {
+                tx.execute(
+                    &format!("DELETE FROM {table} WHERE workspace_id = ?1"),
+                    [workspace_id],
+                )?;
+            }
+            tx.execute("DELETE FROM workspaces WHERE id = ?1", [workspace_id])?;
+            Ok(())
+        })
+    }
+
+    /// Store one notebook (a local change, or the server's answer to one).
+    pub fn put_notebook(&self, notebook: &Notebook) -> Result<()> {
+        self.write(|tx| {
+            let ws = &notebook.workspace_id;
+            upsert_node(tx, ws, "notebook", &notebook.id, false, &to_json(notebook)?)?;
+            Ok(())
+        })
+    }
+
+    /// Store one section of a workspace.
+    pub fn put_section(&self, workspace_id: &str, section: &Section) -> Result<()> {
+        self.write(|tx| {
+            upsert_node(
+                tx,
+                workspace_id,
+                "section",
+                &section.id,
+                false,
+                &to_json(section)?,
+            )?;
+            Ok(())
+        })
+    }
+
+    /// Store one page's metadata (a locked one drops what is stored of the page).
+    pub fn put_page_meta(&self, workspace_id: &str, page: &PageMeta) -> Result<()> {
+        self.write(|tx| {
+            upsert_node(
+                tx,
+                workspace_id,
+                "page",
+                &page.id,
+                page.locked,
+                &to_json(page)?,
+            )?;
+            if page.locked {
+                lock_page(tx, &page.id)?;
+            }
+            Ok(())
+        })
+    }
+
+    /// Remove a stored node: a notebook or section with everything under it, or a page.
+    /// Returns the pages removed.
+    pub fn remove_node(&self, kind: NodeKind, id: &str) -> Result<Vec<String>> {
+        self.write(|tx| {
+            let ws: Option<String> = tx
+                .query_row(
+                    "SELECT workspace_id FROM nodes WHERE kind = ?1 AND id = ?2",
+                    params![kind.as_str(), id],
+                    |r| r.get(0),
+                )
+                .optional()?;
+            let Some(ws) = ws else {
+                return Ok(Vec::new());
+            };
+            match kind {
+                NodeKind::Page => {
+                    remove_page(tx, id)?;
+                    Ok(vec![id.to_string()])
+                }
+                k => remove_subtree(tx, &ws, k.as_str(), id),
+            }
+        })
+    }
+
+    /// Keep a tree change until the server has it; returns its key. A change to a page a stored
+    /// tree shows locked is refused (None, nothing kept).
+    pub fn queue_tree_op(
+        &self,
+        workspace_id: &str,
+        kind: NodeKind,
+        node_id: &str,
+        op: &TreeOp,
+    ) -> Result<Option<i64>> {
+        self.write(|tx| {
+            if kind == NodeKind::Page && crate::page_locked(tx, node_id)? {
+                return Ok(None);
+            }
+            tx.execute(
+                "INSERT INTO tree_ops (workspace_id, kind, node_id, op, queued_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5)",
+                params![workspace_id, kind.as_str(), node_id, to_json(op)?, now_ms()],
+            )?;
+            Ok(Some(tx.last_insert_rowid()))
+        })
+    }
+
+    /// Every queued tree change, oldest first. One that can't be read is left out.
+    pub fn tree_ops(&self) -> Result<Vec<QueuedTreeOp>> {
+        let conn = self.conn();
+        let mut st =
+            conn.prepare("SELECT seq, workspace_id, kind, node_id, op FROM tree_ops ORDER BY seq")?;
+        let rows = st.query_map([], |r| {
+            Ok((
+                r.get::<_, i64>(0)?,
+                r.get::<_, String>(1)?,
+                r.get::<_, String>(2)?,
+                r.get::<_, String>(3)?,
+                r.get::<_, String>(4)?,
+            ))
+        })?;
+        let mut out = Vec::new();
+        for row in rows {
+            let (seq, workspace_id, kind, node_id, op) = row?;
+            if let (Some(kind), Ok(op)) = (NodeKind::parse(&kind), from_json(&op)) {
+                out.push(QueuedTreeOp {
+                    seq,
+                    workspace_id,
+                    kind,
+                    node_id,
+                    op,
+                });
+            }
+        }
+        Ok(out)
+    }
+
+    /// The server has this tree change (or refused it for good): forget it.
+    pub fn unqueue_tree_op(&self, seq: i64) -> Result<()> {
+        self.write(|tx| {
+            tx.execute("DELETE FROM tree_ops WHERE seq = ?1", [seq])?;
+            Ok(())
+        })
+    }
+
+    /// A node created offline got its server id: rewrite the local id everywhere it is stored
+    /// (the node and its children, queued tree and task changes, tasks on the page, the page's
+    /// document and queued edits). Local ids are UUIDs, so a plain text replace is exact.
+    pub fn remap_id(&self, local_id: &str, server_id: &str) -> Result<()> {
+        if local_id.is_empty() || local_id == server_id {
+            return Ok(());
+        }
+        self.write(|tx| {
+            let p = params![local_id, server_id];
+            tx.execute(
+                "UPDATE nodes SET id = ?2 WHERE id = ?1
+                     AND NOT EXISTS (SELECT 1 FROM nodes n WHERE n.kind = nodes.kind AND n.id = ?2)",
+                p,
+            )?;
+            tx.execute("DELETE FROM nodes WHERE id = ?1", [local_id])?;
+            tx.execute(
+                "UPDATE nodes SET json = replace(json, ?1, ?2) WHERE instr(json, ?1) > 0",
+                p,
+            )?;
+            tx.execute(
+                "UPDATE tree_ops SET node_id = CASE WHEN node_id = ?1 THEN ?2 ELSE node_id END,
+                     op = replace(op, ?1, ?2)
+                 WHERE node_id = ?1 OR instr(op, ?1) > 0",
+                p,
+            )?;
+            tx.execute(
+                "UPDATE task_ops SET page_id = CASE WHEN page_id = ?1 THEN ?2 ELSE page_id END,
+                     task_id = CASE WHEN task_id = ?1 THEN ?2 ELSE task_id END,
+                     op = replace(op, ?1, ?2)
+                 WHERE page_id = ?1 OR task_id = ?1 OR instr(op, ?1) > 0",
+                p,
+            )?;
+            tx.execute(
+                "UPDATE tasks SET json = replace(json, ?1, ?2) WHERE instr(json, ?1) > 0",
+                p,
+            )?;
+            tx.execute(
+                "UPDATE OR REPLACE page_docs SET page_id = ?2 WHERE page_id = ?1",
+                p,
+            )?;
+            tx.execute("UPDATE outbox SET page_id = ?2 WHERE page_id = ?1", p)?;
+            Ok(())
+        })
+    }
+}

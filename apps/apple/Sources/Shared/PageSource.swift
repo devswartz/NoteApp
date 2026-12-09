@@ -45,6 +45,8 @@ struct PageSnapshot {
     var pageChoices: [PageChoice] = []
     /// People the `@` menu offers.
     var people: [PageMember] = []
+    /// PDF printouts: pages of a PDF shown as images under the boxes (`LivePage.printouts()`, docs/design/pdf-printout.md).
+    var printouts: [PagePrintout] = []
 
     /// The boxes in reading order with their content (core's typed box content).
     var boxes: [ShownBox] {
@@ -58,6 +60,38 @@ struct PageSnapshot {
             return [ShownBox(box: PageBox(id: "default", x: 0, y: 0, w: 686, z: 0, wide: true),
                              content: info.content.first { $0.boxId == nil }?.nodes ?? [])]
         }
+    }
+
+    /// True when the page has nothing on it: no text, task, ink, or non-text content (image, table, file...). An empty box the
+    /// person has just made still counts as empty; an old single-column page keeps its content in `default`, not in `info.boxes`,
+    /// so the box list alone is not a test.
+    ///
+    /// `typed`: what the box editors hold now (`BoxFill`), box id (`default` for the single-column fragment) → has content. The
+    /// stored `info` is the page as last read and does not see local typing; a box in here is judged by its editor instead.
+    /// Boxes not on the page any more are ignored (a deleted box's editor said nothing about the page).
+    var isBlank: Bool { isBlank(typed: [:]) }
+
+    func isBlank(typed: [String: Bool]) -> Bool {
+        guard info.taskIds.isEmpty, !info.hasInk else { return false }
+        func plain(_ n: ContentNode) -> Bool {
+            switch n.kind {
+            case .paragraph, .text, .hardBreak:
+                return n.children.allSatisfy(plain) && n.runs.allSatisfy { $0.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
+            default: return false
+            }
+        }
+        // The boxes on the page now (a box made a moment ago may have no content fragment yet), and the single-column fragment.
+        var onPage = Set(info.boxes.map(\.id))
+        for fragment in info.content { onPage.insert(fragment.boxId ?? "default") }
+        if info.kind == .document { onPage.insert("default") }
+        let judged = typed.filter { onPage.contains($0.key) }
+        if judged.values.contains(true) { return false }
+        let judgedByEditor = !judged.isEmpty
+        for fragment in info.content where judged[fragment.boxId ?? "default"] == nil {
+            if !fragment.nodes.allSatisfy(plain) { return false }
+        }
+        // The stored searchable text is a test only while no box is judged by its editor (it may hold text since deleted).
+        return judgedByEditor || info.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
     }
 
     /// The page as Markdown, from the core (the Mac preview shows this).
@@ -97,10 +131,10 @@ extension SessionModel {
     }
 }
 
-/// A page open live: `Core.openPage` with a listener; every change (anyone's edit, e.g. in the
-/// web app) replaces `info` and the view redraws. Reconnects with a growing delay when the
-/// connection drops; on 4401 (token expired) it reopens at once. As a `PageEditHost` it gives box
-/// editors the page document and sends their edits (`LivePage.applyUpdate`, on `editQueue`).
+/// A page open live: `Core.openLivePage` (local first) with a listener; every change (anyone's edit, e.g. in the
+/// web app) replaces `info` and the view redraws. The core reconnects by itself and keeps edits made offline on the device
+/// until the server has them. As a `PageEditHost` it gives box editors the page document and sends their edits
+/// (`LivePage.applyUpdate`, on `editQueue`).
 @Observable
 final class LivePageModel: PageSource {
     enum State: Equatable {
@@ -108,6 +142,8 @@ final class LivePageModel: PageSource {
         case live
         case offline(String)
         case ended(String)
+        /// Made offline: the server doesn't have the page yet, so it isn't opened live until the sync gives it the server's id.
+        case waiting
     }
 
     let pageId: String
@@ -127,6 +163,8 @@ final class LivePageModel: PageSource {
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var attempts = 0
     @ObservationIgnored private var isClosed = false
+    /// Whether the page was in sync since it opened.
+    @ObservationIgnored private var wasSynced = false
     /// Moves bytes between box editors and the live page, off the main thread: `LivePage` calls
     /// take the page's lock, which `close()` holds while it waits for the socket thread.
     @ObservationIgnored private let editQueue = DispatchQueue(label: "com.devswartz.notivelo.page-edits", qos: .userInitiated)
@@ -137,6 +175,9 @@ final class LivePageModel: PageSource {
     private(set) var tasksRevision = 0
     @ObservationIgnored var onRemoteChange: (() -> Void)?
     @ObservationIgnored var onSynced: (() -> Void)?
+    /// What the box editors hold now, ahead of `info`: local typing goes into the page without coming back as a change, so
+    /// `info` is the page as last read (on open, a box call, a remote change, a sync). Cleared whenever the page is read whole again.
+    @ObservationIgnored let fill = BoxFill()
 
     init(pageId: String, title: String, session: SessionModel) {
         self.pageId = pageId
@@ -163,7 +204,8 @@ final class LivePageModel: PageSource {
         #endif
         return PageSnapshot(id: pageId, title: title, info: info, tasks: lines,
                             pageTitles: session?.pageTitles ?? [:], document: document,
-                            pageChoices: session?.pageChoices(excluding: pageId) ?? [], people: session?.people ?? [])
+                            pageChoices: session?.pageChoices(excluding: pageId) ?? [], people: session?.people ?? [],
+                            printouts: live?.printouts() ?? [])
     }
 
     /// The page's outline (`LivePage.outline()`), read on the page's queue; `done` on the main thread.
@@ -175,6 +217,10 @@ final class LivePageModel: PageSource {
         }
     }
 
+    /// Open the page live, local first (M7): `Core.openLivePage` answers at once, also offline, and keeps reconnecting by itself.
+    /// Edits made meanwhile are kept on the device and sent when the page is back in sync (even after a restart). Until the
+    /// server's copy arrives the page shows the copy this device stored last time (the core starts from it). A page made offline that the
+    /// server doesn't have yet is not opened live (`.waiting`): it opens once the sync gave it the server's id.
     func open() {
         guard let session, live == nil, !isClosed else { return }
         generation += 1
@@ -182,16 +228,34 @@ final class LivePageModel: PageSource {
         let listener = Listener(model: self, generation: gen)
         if case .offline = state {} else { state = .connecting }
         let pageId = self.pageId
-        session.call({ try $0.openPage(pageId: pageId, listener: listener) }) { [weak self] result in
+        // Aside: not behind a sync or a slow server read on the core's serial queue. The core starts the page from its stored copy
+        // (also offline), so what it reads at once is shown at once.
+        session.call(localFirst: true, aside: true, { core -> (LivePage, PageInfo?)? in
+            if core.isLocalNode(nodeId: pageId) { return nil }
+            let page = try core.openLivePage(pageId: pageId, listener: listener)
+            let stored = core.cachedPageDocument(pageId: pageId) != nil ? page.info() : nil
+            return (page, stored)
+        }) { [weak self] result in
             guard let self, !self.isClosed, gen == self.generation else {
-                if case let .success(page) = result { Self.closeInBackground(page) }
+                if case let .success((page, _)?) = result { Self.closeInBackground(page) }
                 return
             }
             switch result {
-            case let .success(page):
+            case let .success((page, stored)?):
                 self.live = page
-                // Synced may have been heard before this hop (an empty page sends no change).
-                if self.info == nil, self.state == .live { self.info = page.info() }
+                if self.info == nil {
+                    if self.state == .live {
+                        // Synced may have been heard before this hop (an empty page sends no change).
+                        self.info = page.info()
+                    } else if let stored {
+                        // The copy this device stored: shown while the server's arrives (or the network is gone).
+                        self.info = stored
+                        self.fill.reset()
+                        self.onRemoteChange?()
+                    }
+                }
+            case .success(nil):
+                self.state = .waiting
             case let .failure(e):
                 if e is CancellationError { return }
                 if case let .Server(status, _, _)? = e as? CoreError, status == 403 || status == 404 {
@@ -212,6 +276,7 @@ final class LivePageModel: PageSource {
         generation += 1
         if let live { Self.closeInBackground(live) }
         live = nil
+        session?.refreshPending()
     }
 
     private static func closeInBackground(_ page: LivePage) {
@@ -233,35 +298,52 @@ final class LivePageModel: PageSource {
         generation += 1
     }
 
-    fileprivate func heard(_ status: SyncStatus, generation gen: Int) {
+    /// The live page's connection (`LiveStatus`). It reconnects by itself; edits keep working while it is offline.
+    fileprivate func heard(_ status: LiveStatus, generation gen: Int) {
         guard gen == generation, !isClosed else { return }
         switch status {
+        case let .connecting(attempt):
+            if attempt > 0 { wentOffline(nil) }
         case .connected:
             break
         case .synced:
             attempts = 0
+            wasSynced = true
             state = .live
-            if info == nil, let live { info = live.info() }
+            if let live {
+                info = live.info()
+                fill.reset()
+            }
             startPresence()
             onSynced?()
-        case let .closed(code, reason):
-            dropConnection()
-            switch code {
-            case 4403:
+            session?.refreshPending()
+        case let .reconnecting(_, _, code, reason):
+            // 4401: the access token expired; the core refreshes it and reconnects at once.
+            if code == 4401 { return }
+            wentOffline(reason)
+        case let .ended(reason, _):
+            switch reason {
+            case .closed:
+                break
+            case .noAccess:
+                dropConnection()
                 state = .ended("You no longer have access to this page.")
-            case 4401 where attempts < 3:
-                // The access token expired: open again (the core refreshes the session first).
-                attempts += 1
-                open()
-            default:
-                state = .offline(reason.isEmpty ? "Disconnected (\(code))." : reason)
-                retryLater()
+            case .signedOut:
+                dropConnection()
+                state = .ended("You were signed out. Sign in again.")
             }
-        case let .failed(message):
-            dropConnection()
-            state = .offline(message)
-            retryLater()
         }
+    }
+
+    /// The connection dropped (or never came): keep editing on the device; others' carets and avatars go.
+    private func wentOffline(_ reason: String?) {
+        presenceToken += 1
+        if !people.isEmpty { people = [] }
+        if !carets.isEmpty {
+            carets = []
+            onCursors?([])
+        }
+        state = .offline(reason ?? "")
     }
 
     /// Show this person to the others on the page, and read who is there every 3 seconds (on the edit queue: the core's page
@@ -298,6 +380,7 @@ final class LivePageModel: PageSource {
     fileprivate func changed(_ page: PageInfo, generation gen: Int) {
         guard gen == generation, !isClosed else { return }
         info = page
+        fill.reset()
         if state == .connecting { state = .live }
         onRemoteChange?()
     }
@@ -320,6 +403,7 @@ extension LivePageModel {
             case let .success((before, info)):
                 if let self, !self.isClosed, self.live === live {
                     self.info = info
+                    self.fill.reset()
                     self.onRemoteChange?()
                 }
                 done(.success(before))
@@ -417,7 +501,7 @@ extension LivePageModel: PageEditHost {
 
 /// Hears a live page on the core's sync thread and hands over to the main thread. Changes are
 /// coalesced: while one is waiting for the main thread, a newer one replaces it.
-private final class Listener: PageListener, @unchecked Sendable {
+private final class Listener: LivePageListener, @unchecked Sendable {
     private weak var model: LivePageModel?
     private let generation: Int
     private let lock = NSLock()
@@ -428,7 +512,7 @@ private final class Listener: PageListener, @unchecked Sendable {
         self.generation = generation
     }
 
-    func onStatus(status: SyncStatus) {
+    func onStatus(status: LiveStatus) {
         let gen = generation
         DispatchQueue.main.async { [weak self] in
             self?.flush()

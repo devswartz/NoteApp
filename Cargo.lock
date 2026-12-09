@@ -773,6 +773,7 @@ name = "nv-ink"
 version = "0.1.0"
 dependencies = [
  "proptest",
+ "serde_json",
  "wasm-bindgen",
 ]
 
@@ -798,9 +799,12 @@ dependencies = [
 name = "nv-sync"
 version = "0.1.0"
 dependencies = [
+ "nv-api",
  "nv-model",
+ "nv-store",
  "rustls",
  "rustls-platform-verifier",
+ "serde_json",
  "tungstenite",
  "yrs",
 ]

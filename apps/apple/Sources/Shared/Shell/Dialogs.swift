@@ -408,7 +408,14 @@ struct OfflineBanner: View {
     let theme = Theme.shared
 
     /// CI's `offline-banner` look state is offline from the start, with no wait.
-    private var offline: Bool { LookData.state == "offline-banner" || !session.online }
+    private var offline: Bool { LookData.state == "offline-banner" || session.isOffline }
+
+    /// The web's words, then (native, M7) how many changes made here are waiting to be sent.
+    private var words: String {
+        let n = session.pendingCount
+        let base = "Offline. Changes sync when you reconnect."
+        return n == 0 ? base : base + " \(n) waiting."
+    }
 
     var body: some View {
         let p = theme.chrome
@@ -417,7 +424,7 @@ struct OfflineBanner: View {
             if offline && (late || LookData.state == "offline-banner") && !dismissed {
                 HStack(spacing: 8) {
                     Circle().fill(p.warn.color).frame(width: 7, height: 7)
-                    Text("Offline. Changes sync when you reconnect.").font(.web(11.5)).foregroundStyle(p.textMuted.color).lineLimit(1)
+                    Text(words).font(.web(11.5)).foregroundStyle(p.textMuted.color).lineLimit(1)
                     Button { dismissed = true } label: {
                         Icon("x", 12, p.textMuted.color).frame(width: 20, height: 20)
                     }

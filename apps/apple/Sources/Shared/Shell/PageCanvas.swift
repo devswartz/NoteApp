@@ -20,16 +20,20 @@ struct PageCanvas: View {
     var notify: ((String) -> Void)?
     /// A tap on a task's circle (task id); nil: the tasks on this page can't be ticked.
     var onTaskToggle: ((String) -> Void)?
+    /// A tap on a task line's chip (flag, due date, assignee, checklist count, open); Add checklist is the canvas's own.
+    var onTaskChip: ((String, BoxTaskChip.Kind) -> Void)?
+    /// The ⋯ chip of a task line (task id, the chip in window coordinates): the line menu.
+    var onTaskMenu: ((String, CGRect) -> Void)?
 
     var body: some View {
         #if os(iOS)
         PageCanvasView(page: page, host: host, title: title, subline: subline, palette: palette,
-                       decor: decor, showAddIcon: showAddIcon, icon: icon, onIcon: onIcon, onRename: onRename, stacked: stacked, notify: notify, onTaskToggle: onTaskToggle)
+                       decor: decor, showAddIcon: showAddIcon, icon: icon, onIcon: onIcon, onRename: onRename, stacked: stacked, notify: notify, onTaskToggle: onTaskToggle, onTaskChip: onTaskChip, onTaskMenu: onTaskMenu)
             .ignoresSafeArea(.container, edges: .bottom)
             .ignoresSafeArea(.keyboard)
         #else
         MacPageCanvas(page: page, host: host, title: title, subline: subline, palette: palette, decor: decor, canEditIcon: onIcon != nil,
-                      showAddIcon: showAddIcon && onIcon == nil, icon: icon, onIcon: onIcon, onRename: onRename, notify: notify, onTaskToggle: onTaskToggle)
+                      showAddIcon: showAddIcon && onIcon == nil, icon: icon, onIcon: onIcon, onRename: onRename, notify: notify, onTaskToggle: onTaskToggle, onTaskChip: onTaskChip, onTaskMenu: onTaskMenu)
         #endif
     }
 }

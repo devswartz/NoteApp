@@ -14,19 +14,25 @@ use nv_model::yrs::{ReadTxn, StateVector, Transact};
 use nv_model::{DocKind, Page, TaskLine};
 
 mod account;
+mod admin_stats;
 #[cfg(target_os = "android")]
 mod android;
 mod box_clipboard;
 mod boxes;
+mod catch_up;
 mod client;
 mod content;
 mod editor_session;
+mod feed;
 mod files;
 mod inbox;
 pub mod ink;
+pub mod ink_model;
 mod locked;
 mod markdown_import;
+mod offline;
 mod page_undo;
+mod printouts;
 mod quickadd;
 mod recurrence;
 mod repeat_api;
@@ -34,33 +40,42 @@ mod saved_views;
 mod search;
 mod sharing;
 mod task_detail;
+mod task_model;
 mod tasks;
 mod templates;
 mod tree_edit;
+mod unified;
 mod versions;
 mod workspace_admin;
 pub use account::*;
+pub use admin_stats::*;
 pub use boxes::*;
+pub use catch_up::MentionCatchUp;
 pub use client::*;
 pub use content::*;
 pub use editor_session::*;
+pub use feed::{IdRemap, PendingChanges, QueuedTreeChange, SyncListener, SyncSummary};
 pub use files::*;
 pub use inbox::*;
 pub use ink::{
     ink_outline_ops, ink_outline_svg, ink_outline_triangles, read_ink, InkBounds, InkEraseResult,
     InkError, InkMovedStroke, InkStrokeBuilder, InkStrokeInfo,
 };
+pub use ink_model::*;
 pub use locked::*;
 pub use markdown_import::*;
+pub use offline::{PrefetchReport, ResumeOutcome, TokenListener};
 pub use quickadd::{QuickAddKind, QuickAddResult, QuickAddToken};
 pub use repeat_api::{preview_occurrences, step_after};
 pub use saved_views::*;
 pub use search::*;
 pub use sharing::*;
 pub use task_detail::*;
+pub use task_model::*;
 pub use tasks::*;
 pub use templates::*;
 pub use tree_edit::*;
+pub use unified::*;
 pub use versions::*;
 pub use workspace_admin::*;
 

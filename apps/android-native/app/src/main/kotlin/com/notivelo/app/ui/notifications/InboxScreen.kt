@@ -1,0 +1,216 @@
+package com.notivelo.app.ui.notifications
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBars
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupProperties
+import com.notivelo.app.data.AppState
+import com.notivelo.app.data.ShellActions
+import com.notivelo.app.look.Ic
+import com.notivelo.app.look.LIcon
+import com.notivelo.app.look.LocalPhone
+import com.notivelo.app.look.WText
+import com.notivelo.app.look.initialsColor
+import com.notivelo.app.look.initialsOf
+import com.notivelo.app.look.pal
+import com.notivelo.app.look.parseHex
+import com.notivelo.app.ui.relativeTime
+import com.notivelo.app.ui.tappable
+import com.notivelo.core.AppNotification
+import kotlinx.coroutines.delay
+import java.time.Instant
+
+/** The unread count is asked for again this often while the app is open. */
+private const val POLL_MS = 60_000L
+
+/** The bell: a [size] touch target with the icon and the red unread badge (`.bell-badge`); a tap opens the inbox. */
+@Composable
+fun BellButton(size: Int, icon: Int, modifier: Modifier = Modifier) {
+    val p = pal()
+    val inbox = LocalInbox.current
+    val badge = InboxRules.badge(inbox.unread)
+    Box(
+        modifier.size(size.dp).tappable(inbox.open).semantics { contentDescription = InboxRules.label(inbox.unread) },
+        contentAlignment = Alignment.Center,
+    ) {
+        LIcon(icon, 20.dp, p.text2)
+        if (badge != null) {
+            val shape = RoundedCornerShape(8.dp)
+            Box(
+                Modifier
+                    .align(Alignment.Center)
+                    .offset(x = 8.dp, y = (-9).dp)
+                    .background(p.bg, shape)
+                    .padding(2.dp)
+                    .background(Color(0xFFEF4444), shape)
+                    .widthIn(min = 16.dp)
+                    .padding(horizontal = 4.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                WText(badge, 10f, Color.White, weight = 600, lineHeight = 1.5f)
+            }
+        }
+    }
+}
+
+/** Asks for the unread count now and every minute while signed in (not in the look scenes), and shows the inbox when it is open. */
+@Composable
+fun InboxHost(state: AppState, actions: ShellActions) {
+    if (!state.preview) {
+        LaunchedEffect(state.user?.id) {
+            while (true) {
+                actions.account.refreshUnread()
+                delay(POLL_MS)
+            }
+        }
+    }
+    if (state.account.inbox.open) InboxPanel(state, actions)
+}
+
+/** The inbox popover (`.inbox-pop`: 380 wide, radius 12): a head with "Mark all read", then the notifications. Under the top bar on a phone, beside the rail on a tablet. */
+@Composable
+private fun InboxPanel(state: AppState, actions: ShellActions) {
+    val p = pal()
+    val phone = LocalPhone.current
+    val inbox = state.account.inbox
+    val density = LocalDensity.current
+    val top = with(density) { WindowInsets.statusBars.getTop(density) } + with(density) { 48.dp.roundToPx() }
+    val gap = with(density) { 8.dp.roundToPx() }
+    val shape = RoundedCornerShape(12.dp)
+    Popup(
+        alignment = if (phone) Alignment.TopCenter else Alignment.BottomStart,
+        offset = if (phone) IntOffset(0, top) else IntOffset(with(density) { 64.dp.roundToPx() } + gap, -with(density) { 96.dp.roundToPx() }),
+        onDismissRequest = actions.account::closeInbox,
+        properties = PopupProperties(focusable = true),
+    ) {
+        Column(
+            Modifier
+                .padding(horizontal = 12.dp)
+                .widthIn(max = 380.dp)
+                .fillMaxWidth()
+                .shadow(16.dp, shape, clip = false, ambientColor = p.shadowLg, spotColor = p.shadowLg)
+                .background(p.bgElevated, shape)
+                .border(1.dp, p.border, shape),
+        ) {
+            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                WText("Notifications", 14f, p.text, Modifier.weight(1f), weight = 600)
+                if (inbox.unread > 0) {
+                    Row(
+                        Modifier.tappable(actions.account::markAllNotificationsRead).padding(horizontal = 8.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        LIcon(Ic.checkCheck, 14.dp, p.text2)
+                        WText("Mark all read", 13f, p.text2, weight = 500, lineHeight = 1f)
+                    }
+                }
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(p.border))
+            InboxList(state, actions)
+        }
+    }
+}
+
+@Composable
+private fun InboxList(state: AppState, actions: ShellActions) {
+    val p = pal()
+    val inbox = state.account.inbox
+    val now = Instant.now()
+    when {
+        inbox.loading && inbox.items.isEmpty() -> WText("Loading…", 13f, p.textMuted, Modifier.padding(16.dp, 16.dp))
+        inbox.failed && inbox.items.isEmpty() -> Column(Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            WText("Could not load your notifications.", 13f, p.textMuted, maxLines = 2)
+            WText("Try again", 13f, p.accent, Modifier.tappable(actions.account::openInbox).padding(vertical = 6.dp), weight = 500)
+        }
+        inbox.items.isEmpty() -> WText(
+            "You’re all caught up. Mentions, replies and shares show up here.",
+            13f, p.textMuted, Modifier.padding(horizontal = 12.dp, vertical = 16.dp), lineHeight = 1.45f, maxLines = 3,
+        )
+        else -> LazyColumn(Modifier.heightIn(max = 460.dp).padding(4.dp)) {
+            items(inbox.items, key = { it.id }) { n ->
+                InboxRow(n, state, now) {
+                    actions.account.markNotificationRead(n.id)
+                    actions.account.closeInbox()
+                    when (val t = InboxRules.target(n)) {
+                        is InboxTarget.Page -> actions.openPage(t.id)
+                        is InboxTarget.Task -> actions.openTask(t.id)
+                        InboxTarget.None -> {}
+                    }
+                }
+            }
+            if (inbox.nextBefore != null) {
+                item {
+                    WText(
+                        if (inbox.loadingMore) "Loading…" else "Older notifications",
+                        13f, p.accent, Modifier.fillMaxWidth().tappable(actions.account::loadMoreNotifications).padding(12.dp), weight = 500,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** The glyph for a kind of notification (`ICON` in NotificationBell.tsx); a bell for the rest. */
+private fun iconFor(kind: String): Int = when (kind) {
+    "mention" -> Ic.atSign
+    "comment" -> Ic.messageSquare
+    "shared" -> Ic.link2
+    "invite", "assigned" -> Ic.userPlus
+    "reminder" -> Ic.clock
+    else -> Ic.bell
+}
+
+@Composable
+private fun InboxRow(n: AppNotification, state: AppState, now: Instant, onOpen: () -> Unit) {
+    val p = pal()
+    val actor = state.members.firstOrNull { it.id == n.actorId }
+    Row(
+        Modifier.fillMaxWidth().tappable(onOpen).padding(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        if (actor != null) {
+            val color = parseHex(actor.color)
+            Box(Modifier.size(28.dp).background(color, CircleShape), contentAlignment = Alignment.Center) {
+                WText(initialsOf(actor.name), 11.7f, initialsColor(color), weight = 600, lineHeight = 1f)
+            }
+        } else {
+            Box(Modifier.size(28.dp).background(p.bgHover, CircleShape), contentAlignment = Alignment.Center) {
+                LIcon(iconFor(n.kind), 15.dp, p.text2)
+            }
+        }
+        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            WText(n.title, 13f, p.text, weight = if (n.isRead) 400 else 600, lineHeight = 1.3f, maxLines = 2)
+            if (n.body.isNotBlank()) WText(n.body, 12f, p.textMuted, lineHeight = 1.3f)
+            WText(relativeTime(n.createdAt, now), 12f, p.textMuted, lineHeight = 1.3f)
+        }
+        if (!n.isRead) Box(Modifier.padding(top = 6.dp).size(8.dp).background(p.accent, CircleShape))
+    }
+}

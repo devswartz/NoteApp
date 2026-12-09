@@ -35,6 +35,7 @@ struct TaskSheet: View {
     @State private var subtask = ""
     @State private var picker: TaskPick?
     @State private var frames: [TaskPick: CGRect] = [:]
+    @State private var pickDetent: PresentationDetent = .medium
     @FocusState private var titleFocused: Bool
     @FocusState private var descFocused: Bool
     let theme = Theme.shared
@@ -51,7 +52,7 @@ struct TaskSheet: View {
     private func soon(_ what: String) { shell.notYet(what) }
     /// The task with every field (nil until the core has answered, and in corpus mode).
     private var full: TaskDetail? { session.details[task.id] }
-    private var canEdit: Bool { !task.locked && session.workspace?.role != "viewer" }
+    private var canEdit: Bool { !task.locked && session.canEdit(task: task) }
 
     private func change(_ c: TaskChanges) {
         guard canEdit else { return }
@@ -62,7 +63,14 @@ struct TaskSheet: View {
         guard canEdit else { return }
         titleFocused = false
         descFocused = false
+        pickDetent = pick == .due ? .large : .medium
         picker = picker == pick ? nil : pick
+    }
+
+    /// On a phone the due date, priority and assignee pickers are one bottom sheet of their own, not a menu card floating
+    /// over this sheet (the due card, with its month calendar, ran past the bottom of the screen).
+    private func inBottomSheet(_ pick: TaskPick) -> Bool {
+        phone && (pick == .due || pick == .priority || pick == .assignee)
     }
 
     var body: some View {
@@ -96,26 +104,85 @@ struct TaskSheet: View {
             if phone { Rectangle().fill(p.border.color).frame(height: 1) } else { Rectangle().fill(p.border.color).frame(width: 1) }
         }
         .shadowLg(p)
-        .onAppear { session.loadDetail(task.id) }
+        .sheet(isPresented: Binding(get: { picker.map { inBottomSheet($0) } ?? false }, set: { if !$0 { picker = nil } })) {
+            bottomPicker(p)
+        }
+        .onAppear {
+            // The task's workspace gives the pickers their people, tags and teams.
+            if !task.workspaceId.isEmpty { session.focusWorkspace(task.workspaceId) }
+            session.loadDetail(task.id)
+            // Opened from a chip on a page's task line: on that chip's picker.
+            if let pick = shell.taskDetailPick {
+                shell.taskDetailPick = nil
+                open(pick)
+            }
+        }
         .onDisappear { commitDesc() }
-        .onChange(of: task.id) { picker = nil }
+        .onChange(of: task.id) {
+            picker = nil
+            if !task.workspaceId.isEmpty { session.focusWorkspace(task.workspaceId) }
+        }
+        .onChange(of: shell.taskDetailPick) { _, pick in
+            guard let pick else { return }
+            shell.taskDetailPick = nil
+            picker = nil
+            open(pick)
+        }
     }
 
     // MARK: Pickers
 
     @ViewBuilder
     private func pickerLayer(_ p: Palette) -> some View {
-        if let pick = picker, let f = frames[pick] {
+        if let pick = picker, !inBottomSheet(pick), let f = frames[pick] {
             let wide = pick == .due || pick == .repeatRule || pick == .reminder
             let cardW = min(wide ? 340 : 280, size.width - 24)
             let x = min(max(f.minX + (phone ? 100 : 110), 12), size.width - cardW - 12)
-            let y = min(f.maxY + 2, size.height - 240)
+            // Room for the card under its row; else it moves up (the due card's calendar is about 470 tall), never off the sheet.
+            let want: CGFloat = pick == .due ? 470 : 240
+            let y = max(12, min(f.maxY + 2, size.height - want - 12))
             ZStack(alignment: .topLeading) {
                 Color.black.opacity(0.001).contentShape(Rectangle()).onTapGesture { picker = nil }
                 pickCard(pick, p, width: cardW, maxHeight: size.height - y - 12).offset(x: x, y: y)
             }
             .frame(width: size.width, height: size.height, alignment: .topLeading)
         }
+    }
+
+    /// A phone's picker sheet: a drag indicator, then the picker (the due date's quick choices, calendar, Clear and Done).
+    @ViewBuilder
+    private func bottomPicker(_ p: Palette) -> some View {
+        Group {
+            switch picker {
+            case .due?:
+                DueSheet(palette: p, value: task.dueDate, onPick: { day in
+                    change(TaskChanges(dueDate: day, clearDueDate: day == nil))
+                    picker = nil
+                }, onCancel: { picker = nil })
+            case .priority?:
+                PickSheet(palette: p, title: "Priority", onDone: { picker = nil }) {
+                    PriorityPick(palette: p, value: task.priority) { n in
+                        change(TaskChanges(priority: n))
+                        picker = nil
+                    }
+                }
+            case .assignee?:
+                PickSheet(palette: p, title: "Assignee", onDone: { picker = nil }) {
+                    AssigneePick(palette: p, value: task.assigneeId, teamId: full?.teamId) { id in
+                        change(TaskChanges(assigneeId: id, clearAssignee: id == nil))
+                        picker = nil
+                    }
+                }
+            default:
+                EmptyView()
+            }
+        }
+        .environment(session)
+        .environment(shell)
+        .environment(\.phoneLayout, true)
+        .presentationDetents([.medium, .large], selection: $pickDetent)
+        .presentationDragIndicator(.visible)
+        .presentationBackground(p.bgElevated.color)
     }
 
     @ViewBuilder
@@ -315,6 +382,9 @@ struct TaskSheet: View {
                 } else {
                     Text("No team").foregroundStyle(p.textMuted.color)
                 }
+            }
+            if task.pageId == nil && !session.preview {
+                prop("eye", "Who sees it", p) { AudienceMenu(task: task, teamId: full?.teamId, enabled: canEdit) }
             }
             prop("tag", "Tags", p, pick: .tags) {
                 if ownTags.isEmpty {
@@ -537,5 +607,66 @@ struct TaskSheet: View {
         .font(.web(12.5)).foregroundStyle(p.textMuted.color)
         .lineSpacing(4.5)
         .padding(.top, task.parentId == nil ? 21 : 18)
+    }
+}
+
+/// "Who sees it" on a standalone task (unified workspaces): you and the assignee, a Team, or everyone in the workspace
+/// (`set_task_audience`). Tasks on a page follow the page, so they have no such row.
+private struct AudienceMenu: View {
+    let task: CoreTask
+    let teamId: String?
+    let enabled: Bool
+    @Environment(SessionModel.self) private var session
+    @Environment(Shell.self) private var shell
+    @State private var shown: UWAudience?
+    let theme = Theme.shared
+
+    private var audience: UWAudience {
+        if let shown { return shown }
+        let id = task.id
+        let stored: UWAudience?? = session.local({ core in core.uwTaskAudience(id) })
+        return (stored ?? nil) ?? .workspace
+    }
+    private var teams: [TaskTeam] { session.teams(in: task.workspaceId.isEmpty ? session.workspaceId : task.workspaceId) }
+    private var wsName: String { session.workspaceNamed(task.workspaceId)?.name ?? "the workspace" }
+
+    private var label: String {
+        switch audience {
+        case .private: return "Only me and the assignee"
+        case .team: return "Team: " + (teams.first { $0.id == teamId }?.name ?? "a Team")
+        case .workspace: return "Everyone in \(wsName)"
+        }
+    }
+
+    var body: some View {
+        let p = theme.chrome
+        Menu {
+            Button("Only me and the assignee") { set(.private, team: nil) }
+            ForEach(teams, id: \.id) { t in
+                Button("Team: \(t.name)") { set(.team, team: t.id) }
+            }
+            Button("Everyone in \(wsName)") { set(.workspace, team: nil) }
+        } label: {
+            Text(label).foregroundStyle(p.text.color).lineLimit(1)
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .disabled(!enabled)
+    }
+
+    private func set(_ a: UWAudience, team: String?) {
+        let before = audience
+        shown = a
+        let id = task.id
+        session.call({ try $0.uwSetTaskAudience(id, a, teamId: team) }) { result in
+            switch result {
+            case .success:
+                session.loadDetail(id)
+            case let .failure(e):
+                shown = before
+                if !(e is CancellationError) { shell.say(SessionModel.plainMessage(e)) }
+            }
+        }
     }
 }

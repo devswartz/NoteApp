@@ -23,6 +23,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use nv_api::ApiError;
 use nv_store::{Store, TaskOp};
+use nv_sync::SentTask;
 use serde_json::{json, Value};
 
 use crate::client::task;
@@ -72,9 +73,44 @@ pub struct NewTaskInput {
     pub tag_ids: Option<Vec<String>>,
 }
 
-/// A new task id: a random UUID (version 4), lower case, as `crypto.randomUUID()` makes them.
+/// The server's body for a new task (`audience`: none leaves it to the server: workspace).
+pub(crate) fn new_task(task: NewTaskInput, audience: Option<String>) -> nv_api::NewTask {
+    nv_api::NewTask {
+        id: Some(task.id.unwrap_or_else(new_task_id)),
+        title: task.title,
+        page_id: task.page_id,
+        parent_id: task.parent_id,
+        description: task.description,
+        priority: task.priority,
+        due_date: task.due_date,
+        due_time: task.due_time,
+        recurrence: task.recurrence.as_ref().map(nv_api::Recurrence::from),
+        reminder_at: task.reminder_at,
+        assignee_id: task.assignee_id,
+        team_id: task.team_id,
+        tag_ids: task.tag_ids,
+        audience,
+    }
+}
+
+/// A new id for anything the core mints offline (tasks, comment threads): a UUIDv7 (RFC 9562),
+/// lower case, as the server's `newId` and the web's `uuidv7` (shared/uuid.ts) make them: 48 bits
+/// of Unix milliseconds, then random bits, so ids sort by creation time. Ids made before are
+/// UUIDv4 and stay valid; nothing may assume an id's version.
 #[uniffi::export]
 pub fn new_task_id() -> String {
+    let ms = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map(|d| d.as_millis() as u64)
+        .unwrap_or(0);
+    uuid_v7_at(ms)
+}
+
+/// The last millisecond and counter used, so ids made in the same millisecond (or after the clock
+/// steps back) still sort in order (RFC 9562, method 1: a counter in the 12-bit `rand_a` field).
+static V7_STATE: Mutex<(u64, u16)> = Mutex::new((0, 0));
+
+pub(crate) fn uuid_v7_at(now_ms: u64) -> String {
     let mut b = [0u8; 16];
     if getrandom::getrandom(&mut b).is_err() {
         // No system randomness (never seen): the standard library's randomly keyed hasher.
@@ -88,7 +124,27 @@ pub fn new_task_id() -> String {
             chunk.copy_from_slice(&h.to_le_bytes());
         }
     }
-    b[6] = (b[6] & 0x0f) | 0x40;
+    let (ms, seq) = {
+        let mut st = V7_STATE.lock().unwrap_or_else(|e| e.into_inner());
+        let mut ms = now_ms.max(st.0);
+        let seq = if ms == st.0 {
+            let next = st.1 + 1;
+            if next > 0x0fff {
+                ms += 1;
+                u16::from(b[6] & 0x07)
+            } else {
+                next
+            }
+        } else {
+            // Start in the lower half so there is room to count up.
+            (u16::from(b[6] & 0x07) << 8) | u16::from(b[7])
+        };
+        *st = (ms, seq);
+        (ms, seq)
+    };
+    b[..6].copy_from_slice(&ms.to_be_bytes()[2..]);
+    b[6] = 0x70 | ((seq >> 8) as u8 & 0x0f);
+    b[7] = seq as u8;
     b[8] = (b[8] & 0x3f) | 0x80;
     let hex: String = b.iter().map(|x| format!("{x:02x}")).collect();
     format!(
@@ -101,15 +157,40 @@ pub fn new_task_id() -> String {
     )
 }
 
+#[cfg(test)]
+mod uuid_v7_tests {
+    use super::*;
+
+    #[test]
+    fn v7_layout_time_and_order() {
+        let at = 1_796_731_200_000u64; // 2026-12-08T12:00:00Z
+        let id = uuid_v7_at(at);
+        assert_eq!(id.len(), 36);
+        assert_eq!(&id[14..15], "7");
+        assert!("89ab".contains(&id[19..20]));
+        let ms = u64::from_str_radix(&id.replace('-', "")[..12], 16).unwrap();
+        assert!(ms >= at);
+        let ids: Vec<String> = (0..5000).map(|_| uuid_v7_at(at + 1)).collect();
+        let mut sorted = ids.clone();
+        sorted.sort();
+        assert_eq!(sorted, ids, "same-millisecond ids still sort in order");
+        sorted.dedup();
+        assert_eq!(sorted.len(), ids.len());
+        assert_eq!(&new_task_id()[14..15], "7");
+    }
+}
+
 /// The Core's task-write state.
 #[derive(Default)]
 pub(crate) struct TaskState {
     /// Held across each write and across sending the queue: one at a time, in order.
-    order: Mutex<()>,
+    pub(crate) order: Mutex<()>,
     /// Tasks deleted through this Core, with their subtasks (task first), for `restore_task`.
     deleted: Mutex<HashMap<String, Vec<nv_api::Task>>>,
     /// The last task write the server refused.
     error: Mutex<Option<String>>,
+    /// The task model's state (`task_model.rs`): the server's features, the pending cut.
+    pub(crate) model: crate::task_model::ModelState,
 }
 
 impl TaskState {
@@ -119,19 +200,20 @@ impl TaskState {
             .unwrap_or_else(|e| e.into_inner())
             .clear();
         *self.error.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        self.model.clear();
     }
 }
 
 /// What a write did.
-enum Wrote {
-    /// The server has it (and answered with this task, for a create or an edit).
-    Sent(Option<Box<nv_api::Task>>),
+pub(crate) enum Wrote {
+    /// The server has it (and answered this).
+    Sent(SentTask),
     /// Kept in the store's queue, applied to the stored tasks.
     Queued,
 }
 
 /// Now as the server writes times (`new Date().toISOString()`).
-fn now_iso() -> String {
+pub(crate) fn now_iso() -> String {
     let d = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default();
@@ -167,6 +249,7 @@ fn optimistic(workspace_id: &str, new: &nv_api::NewTask, user_id: &str) -> Optio
         "assignedBy": new.assignee_id.as_ref().map(|_| user_id),
         "createdBy": user_id, "pageId": new.page_id, "parentId": new.parent_id, "teamId": new.team_id,
         "tagIds": new.tag_ids.clone().unwrap_or_default(), "completedAt": null,
+        "audience": new.audience,
         "createdAt": now_iso(), "updatedAt": "",
     }))
     .ok()
@@ -229,6 +312,7 @@ fn apply_locally(store: &Store, workspace_id: &str, task_id: &str, op: &TaskOp, 
         TaskOp::Delete => {
             let _ = store.remove_task(task_id);
         }
+        other => crate::task_model::apply_placement_locally(store, other, user_id),
     }
 }
 
@@ -241,13 +325,138 @@ fn refused(e: &ApiError) -> bool {
     }
 }
 
+/// The task a create or an edit answered with.
+fn sent_task(s: SentTask) -> Option<nv_api::Task> {
+    match s {
+        SentTask::Task(t) => Some(*t),
+        _ => None,
+    }
+}
+
+/// Keep what the server answered to a sent change in the store.
+pub(crate) fn stored_sent(store: &Store, task_id: &str, sent: SentTask) {
+    match sent {
+        SentTask::Task(t) => {
+            let _ = store.put_task(&t);
+        }
+        SentTask::Deleted => {
+            let _ = store.remove_task(task_id);
+        }
+        SentTask::Placed { tasks, gone, remap } => {
+            let _ = nv_sync::apply_placed(store, &tasks, &gone, &remap);
+        }
+    }
+}
+
 impl Core {
-    fn user_id(&self) -> String {
+    /// `restore_task`; `place_line` false when the editor's own undo has put the line back.
+    pub(crate) fn restore_task_from_trash(
+        &self,
+        trash_id: &str,
+        place_line: bool,
+    ) -> Result<bool, CoreError> {
+        let group = self
+            .tasks
+            .deleted
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(trash_id);
+        let put_back = |g: &Option<Vec<nv_api::Task>>| {
+            if let (Some(s), Some(g)) = (&self.store, g) {
+                for t in g {
+                    let _ = s.put_task(t);
+                }
+            }
+        };
+        // A delete still waiting to be sent: take it back, and that's all.
+        if let Some(store) = &self.store {
+            let _one = self.tasks.order.lock().unwrap_or_else(|e| e.into_inner());
+            let waiting = store
+                .task_ops()
+                .unwrap_or_default()
+                .into_iter()
+                .rev()
+                .find(|q| q.task_id == trash_id && matches!(q.op, TaskOp::Delete));
+            if let Some(q) = waiting {
+                if store.cancel_task_op(q.seq).unwrap_or(false) {
+                    put_back(&group);
+                    return Ok(true);
+                }
+            }
+        }
+        let ws = group
+            .as_ref()
+            .and_then(|g| g.first())
+            .map(|t| t.workspace_id.clone())
+            .unwrap_or_default();
+        let op = TaskOp::Restore {
+            trash_id: trash_id.to_string(),
+            place_line,
+            tasks: group.clone().unwrap_or_default(),
+        };
+        match self.task_write(&ws, trash_id, None, op) {
+            Ok(_) => {
+                put_back(&group);
+                Ok(true)
+            }
+            // No task Trash on this server (or not in it): make it again from its fields.
+            Err(CoreError::Server {
+                status: 404 | 405, ..
+            }) => match group {
+                Some(g) => {
+                    self.recreate(g)?;
+                    Ok(true)
+                }
+                None => Ok(false),
+            },
+            Err(e) => {
+                if let Some(g) = group {
+                    self.tasks
+                        .deleted
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .insert(trash_id.to_string(), g);
+                }
+                Err(e)
+            }
+        }
+    }
+
+    /// Create deleted tasks again with their ids and fields (servers without task Trash).
+    fn recreate(&self, group: Vec<nv_api::Task>) -> Result<(), CoreError> {
+        // Parents come before their subtasks in the group.
+        for t in group {
+            let new = nv_api::NewTask {
+                id: Some(t.id.clone()),
+                title: t.title.clone(),
+                description: Some(t.description.clone()),
+                due_date: t.due_date.clone(),
+                priority: Some(t.priority),
+                page_id: t.page_id.clone(),
+                parent_id: t.parent_id.clone(),
+                due_time: t.due_time.clone(),
+                recurrence: t.recurrence.clone(),
+                reminder_at: t.reminder_at.clone(),
+                assignee_id: t.assignee_id.clone(),
+                team_id: t.team_id.clone(),
+                tag_ids: Some(t.tag_ids.clone()),
+                // A restored standalone task keeps who could see it.
+                audience: t.audience.clone(),
+            };
+            self.create(&t.workspace_id, new, t.status == "done")?;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn user_id(&self) -> String {
         self.api.user().map(|u| u.id).unwrap_or_default()
     }
 
     fn task_failed(&self, what: &str, e: &ApiError) {
-        let msg = format!("{what}: {e}");
+        self.task_failed_msg(format!("{what}: {e}"));
+    }
+
+    fn task_failed_msg(&self, msg: String) {
         eprintln!("[nv-core] task write refused: {msg}");
         *self.tasks.error.lock().unwrap_or_else(|e| e.into_inner()) = Some(msg);
     }
@@ -258,16 +467,8 @@ impl Core {
         workspace_id: &str,
         task_id: &str,
         op: &TaskOp,
-    ) -> Result<Option<nv_api::Task>, ApiError> {
-        match op {
-            TaskOp::Create { task } => self.api.create_task(workspace_id, task).map(Some),
-            TaskOp::Update { patch } => self.api.update_task(task_id, patch).map(Some),
-            TaskOp::Delete => match self.api.delete_task(task_id) {
-                // Gone already (deleted elsewhere, or a retry after the first one arrived).
-                Err(ApiError::Http { status: 404, .. }) | Ok(()) => Ok(None),
-                Err(e) => Err(e),
-            },
-        }
+    ) -> Result<SentTask, ApiError> {
+        crate::task_model::send_task_op(&self.api, workspace_id, task_id, op)
     }
 
     /// Send queued writes in order, with `order` held. Stops at the first one the server can't
@@ -276,21 +477,28 @@ impl Core {
         let Some(store) = &self.store else {
             return Ok(0);
         };
-        let ops = store.task_ops().unwrap_or_default();
-        let mut left = ops.len() as u32;
-        for q in ops {
-            match self.send_op(&q.workspace_id, &q.task_id, &q.op) {
-                Ok(Some(t)) => {
-                    let _ = store.put_task(&t);
+        // Tree changes queued offline go first (a task may sit on a page made offline): the
+        // feed's push sends them, then these, in one order (`feed.rs`).
+        if self.tree_ops_queued(None) {
+            let p = self.push_locked()?;
+            for r in &p.refused {
+                if r.starts_with("task ") {
+                    self.task_failed_msg(format!("queued change to {r}"));
                 }
-                Ok(None) => {
-                    let _ = store.remove_task(&q.task_id);
+            }
+            return Ok(p.waiting);
+        }
+        // Read the queue again after each change: a sent duplicate renames local ids in the ones after it.
+        let mut left = store.task_ops().unwrap_or_default().len() as u32;
+        while let Some(q) = store.task_ops().unwrap_or_default().into_iter().next() {
+            match self.send_op(&q.workspace_id, &q.task_id, &q.op) {
+                Ok(sent) => {
+                    self.tasks.model.record_sent(&q.op, &sent);
+                    stored_sent(store, &q.task_id, sent);
                 }
                 Err(e) if refused(&e) => {
                     self.task_failed(&format!("queued change to task {}", q.task_id), &e);
-                    if matches!(q.op, TaskOp::Create { .. }) {
-                        let _ = store.remove_task(&q.task_id);
-                    }
+                    crate::task_model::undo_refused_locally(store, &q.task_id, &q.op);
                 }
                 Err(e) => {
                     return match CoreError::from(e) {
@@ -299,8 +507,11 @@ impl Core {
                     };
                 }
             }
-            let _ = store.unqueue_task_op(q.seq);
-            left -= 1;
+            // A queue the store can't shorten would be sent forever: stop here.
+            if store.unqueue_task_op(q.seq).is_err() {
+                return Ok(left);
+            }
+            left = left.saturating_sub(1);
         }
         Ok(left)
     }
@@ -308,7 +519,7 @@ impl Core {
     /// One write: after the queue, straight to the server, or into the queue when the server
     /// can't be reached (or earlier writes still wait). `page_id` is the task's page, for the
     /// store's locked-page rule.
-    fn task_write(
+    pub(crate) fn task_write(
         &self,
         workspace_id: &str,
         task_id: &str,
@@ -323,7 +534,7 @@ impl Core {
             }
         } else {
             match self.send_op(workspace_id, task_id, &op) {
-                Ok(t) => return Ok(Wrote::Sent(t.map(Box::new))),
+                Ok(t) => return Ok(Wrote::Sent(t)),
                 Err(e) => CoreError::from(e),
             }
         };
@@ -400,7 +611,7 @@ impl Core {
         // A task the store doesn't know can't be queued: send it, or fail.
         if known.is_none() {
             let _one = self.tasks.order.lock().unwrap_or_else(|e| e.into_inner());
-            let t = self.send_op("", task_id, &op)?;
+            let t = sent_task(self.send_op("", task_id, &op)?);
             if let (Some(s), Some(t)) = (&self.store, &t) {
                 let _ = s.put_task(t);
             }
@@ -408,7 +619,7 @@ impl Core {
         }
         match self.task_write(&ws, task_id, page.as_deref(), op)? {
             Wrote::Sent(t) => {
-                let t = t.map(|t| *t);
+                let t = sent_task(t);
                 if let (Some(s), Some(t)) = (&self.store, &t) {
                     let _ = s.put_task(t);
                 }
@@ -418,7 +629,7 @@ impl Core {
         }
     }
 
-    fn create(
+    pub(crate) fn create(
         &self,
         workspace_id: &str,
         new: nv_api::NewTask,
@@ -439,7 +650,7 @@ impl Core {
             },
         )? {
             Wrote::Sent(t) => {
-                let t = t.map(|t| *t);
+                let t = sent_task(t);
                 if let (Some(s), Some(t)) = (&self.store, &t) {
                     let _ = s.put_task(t);
                 }
@@ -464,23 +675,10 @@ impl Core {
         workspace_id: String,
         task: NewTaskInput,
     ) -> Result<Task, CoreError> {
-        let new = nv_api::NewTask {
-            id: Some(task.id.unwrap_or_else(new_task_id)),
-            title: task.title,
-            page_id: task.page_id,
-            parent_id: task.parent_id,
-            description: task.description,
-            priority: task.priority,
-            due_date: task.due_date,
-            due_time: task.due_time,
-            recurrence: task.recurrence.as_ref().map(nv_api::Recurrence::from),
-            reminder_at: task.reminder_at,
-            assignee_id: task.assignee_id,
-            team_id: task.team_id,
-            tag_ids: task.tag_ids,
-        };
+        let done = task.done;
+        let new = new_task(task, None);
         crate::task_detail::validate_new(&new)?;
-        self.create(&workspace_id, new, task.done)
+        self.create(&workspace_id, new, done)
             .map(crate::client::task)
     }
 
@@ -512,9 +710,10 @@ impl Core {
         let result = if removed.is_empty() {
             // Not stored (no store, or a task this device hasn't listed): send it, or fail.
             let _one = self.tasks.order.lock().unwrap_or_else(|e| e.into_inner());
-            self.send_op("", &task_id, &TaskOp::Delete)
-                .map(|_| ())
-                .map_err(CoreError::from)
+            match self.send_op("", &task_id, &TaskOp::Delete) {
+                Ok(_) | Err(ApiError::Http { status: 404, .. }) => Ok(()),
+                Err(e) => Err(CoreError::from(e)),
+            }
         } else {
             self.task_write(&ws, &task_id, page.as_deref(), TaskOp::Delete)
                 .map(|_| ())
@@ -537,47 +736,24 @@ impl Core {
         }
     }
 
-    /// Whether `restore_task` can bring this task back (this Core deleted it, knowing its fields).
+    /// Whether `restore_task` can bring this task back: this Core deleted it (knowing its
+    /// fields), or the server keeps deleted tasks in its Trash (task-model servers).
     pub fn can_restore_task(&self, task_id: String) -> bool {
         self.tasks
             .deleted
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .contains_key(&task_id)
+            || self.task_trash_known()
     }
 
-    /// Bring back a task this Core deleted, with its subtasks, the same ids and fields (done
-    /// ones done again), as the web app's undo does. False when it can't (`can_restore_task`).
+    /// Bring back a deleted task with its subtasks (Undo; Restore in Trash): from the server's
+    /// Trash with its ids, creator, reminders, history and its line back where it was. A delete
+    /// still waiting to be sent is simply cancelled. Servers without task Trash: created again
+    /// with the same ids and fields (done ones done again), when this Core deleted it. False
+    /// when it can't. Queued offline.
     pub fn restore_task(&self, task_id: String) -> Result<bool, CoreError> {
-        let Some(group) = self
-            .tasks
-            .deleted
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .remove(&task_id)
-        else {
-            return Ok(false);
-        };
-        // Parents come before their subtasks in the group.
-        for t in group {
-            let new = nv_api::NewTask {
-                id: Some(t.id.clone()),
-                title: t.title.clone(),
-                description: Some(t.description.clone()),
-                due_date: t.due_date.clone(),
-                priority: Some(t.priority),
-                page_id: t.page_id.clone(),
-                parent_id: t.parent_id.clone(),
-                due_time: t.due_time.clone(),
-                recurrence: t.recurrence.clone(),
-                reminder_at: t.reminder_at.clone(),
-                assignee_id: t.assignee_id.clone(),
-                team_id: t.team_id.clone(),
-                tag_ids: Some(t.tag_ids.clone()),
-            };
-            self.create(&t.workspace_id, new, t.status == "done")?;
-        }
-        Ok(true)
+        self.restore_task_from_trash(&task_id, true)
     }
 
     /// One task as stored on this device (local, instant), with queued changes applied. None
@@ -644,6 +820,36 @@ enum Job {
         id: String,
         title: String,
     },
+    /// The task line moved into another task's notes (`Some`) or out of them (`None`).
+    Parent {
+        id: String,
+        parent: Option<String>,
+    },
+}
+
+/// The live `PageTasks` by page id, so an editor session on that page can send nesting changes
+/// (`set_parent`) through the same ordered queue as its creates, without a new method on the
+/// apps' `TaskCallbacks` (the apps wrap the core's store in their own).
+static BY_PAGE: Mutex<Vec<(String, std::sync::Weak<PageTasks>)>> = Mutex::new(Vec::new());
+
+/// Tell the page's task store (`Core::page_tasks` for `page_id`) that a task line's parent task
+/// changed: Tab made it a subtask of `parent`, Shift+Tab (`None`) a task of its own. Queued in
+/// order after the page's creates; sent as the task's `parent_id`. Nothing without such a store.
+pub(crate) fn set_parent_on_page(page_id: &str, id: &str, parent: Option<&str>) {
+    let tasks = {
+        let mut list = BY_PAGE.lock().unwrap_or_else(|e| e.into_inner());
+        list.retain(|(_, w)| w.strong_count() > 0);
+        list.iter()
+            .rev()
+            .find(|(p, _)| p == page_id)
+            .and_then(|(_, w)| w.upgrade())
+    };
+    if let Some(t) = tasks {
+        t.send(Job::Parent {
+            id: id.to_string(),
+            parent: parent.map(str::to_string),
+        });
+    }
 }
 
 type Local = Arc<Mutex<HashMap<String, Option<String>>>>;
@@ -673,6 +879,7 @@ struct PageTasks {
 impl PageTasks {
     fn start(core: Arc<Core>, workspace_id: String, page_id: Option<String>) -> Arc<PageTasks> {
         let (tx, rx) = channel::<Job>();
+        let page = page_id.clone();
         let worker = core.clone();
         let local: Local = Arc::default();
         let mine = local.clone();
@@ -718,8 +925,20 @@ impl PageTasks {
                             let r = core.delete_task(id.clone());
                             (id, None, "delete", r)
                         }
+                        Job::Parent { id, parent } => {
+                            let changes = crate::task_detail::TaskChanges {
+                                clear_parent: parent.is_none(),
+                                parent_id: parent,
+                                ..Default::default()
+                            };
+                            let r = core.update_task(id.clone(), changes).map(|_| ());
+                            // Not a title change: leave this page's titles alone.
+                            fail(&core, format!("move task {id}"), r);
+                            continue;
+                        }
                         Job::Restore { id, title } => {
-                            let r = match core.restore_task(id.clone()) {
+                            // The editor's undo has put the line back already.
+                            let r = match core.restore_task_from_trash(&id, false) {
                                 Ok(true) => Ok(()),
                                 // Not known to the Core (no store): make it again by its title.
                                 Ok(false) => create(id.clone(), title.clone(), false),
@@ -735,12 +954,19 @@ impl PageTasks {
         if let Err(e) = spawned {
             eprintln!("[nv-core] no task thread: {e}");
         }
-        Arc::new(PageTasks {
+        let tasks = Arc::new(PageTasks {
             core,
             jobs: Mutex::new(tx),
             local,
             deleted: Mutex::default(),
-        })
+        });
+        if let Some(page) = page {
+            BY_PAGE
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push((page, Arc::downgrade(&tasks)));
+        }
+        tasks
     }
 
     fn send(&self, job: Job) {

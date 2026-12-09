@@ -8,17 +8,21 @@
 //! The client is blocking: the core calls it from its own threads, never the UI thread.
 
 mod account;
+mod admin;
 mod files;
 mod inbox;
 mod locks;
+mod placement;
 mod saved_views;
 mod share;
 mod templates;
 mod tree;
 pub mod types;
+mod unified;
 mod versions;
 mod workspace_admin;
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -26,8 +30,11 @@ use base64::Engine;
 use serde::de::DeserializeOwned;
 use serde_json::{json, Value};
 
+pub use admin::*;
 pub use files::{sign_file_name, sign_upload_path, MAX_UPLOAD_BYTES};
+pub use placement::*;
 pub use types::*;
+pub use unified::*;
 
 /// Why a request failed.
 #[derive(Debug, Clone, PartialEq)]
@@ -182,6 +189,12 @@ pub trait Transport: Send + Sync {
     /// Err only when no response arrived (network error).
     fn send(&self, req: &Request) -> Result<Response, String>;
 
+    /// As `send`, giving up after `timeout` (none: the transport's own limit). Transports that
+    /// script calls leave this alone.
+    fn send_within(&self, req: &Request, _timeout: Option<Duration>) -> Result<Response, String> {
+        self.send(req)
+    }
+
     /// Upload raw bytes (the answer is JSON, as for `send`). Transports that only script JSON
     /// calls leave this alone.
     fn upload(&self, _req: &UploadRequest<'_>) -> Result<Response, String> {
@@ -208,6 +221,17 @@ const MAX_DOWNLOAD_BYTES: u64 = 26 * 1024 * 1024;
 const MAX_EXPORT_BYTES: u64 = 512 * 1024 * 1024;
 /// Uploads and downloads of up to 25 MB get longer than JSON calls.
 const FILE_TIMEOUT: Duration = Duration::from_secs(180);
+/// Resolving the host and opening the connection, each.
+const CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+/// A whole request while the device says it has no network (`Client::set_reachable(false)`).
+const UNREACHABLE_TIMEOUT: Duration = Duration::from_secs(8);
+/// A whole `/auth/refresh` (the apps wait on it at launch, in the background).
+const REFRESH_TIMEOUT: Duration = Duration::from_secs(15);
+/// A failed try that took longer than this was a stalled network: not tried again.
+const STALLED: Duration = Duration::from_secs(5);
+
+/// Told the new refresh token each time it changes (`Client::set_on_rotated`).
+pub type OnRotated = Arc<dyn Fn(&str) + Send + Sync>;
 
 /// HTTP over ureq with rustls (ring), certificates checked by the system's verifier.
 pub struct UreqTransport {
@@ -225,6 +249,9 @@ impl Default for UreqTransport {
             .tls_config(tls)
             .http_status_as_error(false)
             .timeout_global(Some(Duration::from_secs(30)))
+            // A network that resolves or connects this slowly is as good as down: say so early.
+            .timeout_resolve(Some(CONNECT_TIMEOUT))
+            .timeout_connect(Some(CONNECT_TIMEOUT))
             .user_agent(concat!("notivelo-core/", env!("CARGO_PKG_VERSION")))
             .build()
             .into();
@@ -232,12 +259,24 @@ impl Default for UreqTransport {
     }
 }
 
+/// A request with its own time limit (none: the agent's).
+fn within<B>(r: ureq::RequestBuilder<B>, timeout: Option<Duration>) -> ureq::RequestBuilder<B> {
+    match timeout {
+        Some(t) => r.config().timeout_global(Some(t)).build(),
+        None => r,
+    }
+}
+
 impl Transport for UreqTransport {
     fn send(&self, req: &Request) -> Result<Response, String> {
+        self.send_within(req, None)
+    }
+
+    fn send_within(&self, req: &Request, timeout: Option<Duration>) -> Result<Response, String> {
         let auth = req.bearer.as_ref().map(|t| format!("Bearer {t}"));
         let res = match (req.method, &req.body) {
             ("GET", _) => {
-                let mut r = self.agent.get(&req.url);
+                let mut r = within(self.agent.get(&req.url), timeout);
                 if let Some(a) = &auth {
                     r = r.header("Authorization", a);
                 }
@@ -245,11 +284,11 @@ impl Transport for UreqTransport {
             }
             (m, body) => {
                 let mut r = match m {
-                    "POST" => self.agent.post(&req.url),
-                    "PATCH" => self.agent.patch(&req.url),
-                    "PUT" => self.agent.put(&req.url),
+                    "POST" => within(self.agent.post(&req.url), timeout),
+                    "PATCH" => within(self.agent.patch(&req.url), timeout),
+                    "PUT" => within(self.agent.put(&req.url), timeout),
                     _ => {
-                        let mut r = self.agent.delete(&req.url);
+                        let mut r = within(self.agent.delete(&req.url), timeout);
                         if let Some(a) = &auth {
                             r = r.header("Authorization", a);
                         }
@@ -387,6 +426,10 @@ pub struct Client {
     refreshing: Mutex<()>,
     /// Keys for signing file links (`files.rs`).
     file_keys: Mutex<files::FileKeys>,
+    /// Hears every new refresh token, at once (sign-in, restore, every refresh on any thread).
+    on_rotated: Mutex<Option<OnRotated>>,
+    /// The device says it has a network path (`set_reachable`). False: one short try per request.
+    reachable: AtomicBool,
 }
 
 const RETRYABLE: [u16; 3] = [502, 503, 504];
@@ -408,6 +451,39 @@ impl Client {
             }),
             refreshing: Mutex::new(()),
             file_keys: Default::default(),
+            on_rotated: Mutex::new(None),
+            reachable: AtomicBool::new(true),
+        }
+    }
+
+    /// Hear every new refresh token the moment it arrives (none: stop). Called on the thread
+    /// that refreshed (a live page's own thread too), possibly while other refreshes wait: keep
+    /// it short (write the token to secure storage) and don't call back into this client.
+    pub fn set_on_rotated(&self, f: Option<OnRotated>) {
+        *self.on_rotated.lock().unwrap() = f;
+    }
+
+    /// What the device says about its network (Apple's `NWPathMonitor`, Windows'
+    /// `NetworkInformation`). While false, every request is tried once with a short time limit,
+    /// so callers learn "offline" in seconds, not minutes. True by default.
+    pub fn set_reachable(&self, reachable: bool) {
+        self.reachable.store(reachable, Ordering::SeqCst);
+    }
+
+    pub fn is_reachable(&self) -> bool {
+        self.reachable.load(Ordering::SeqCst)
+    }
+
+    /// Take a kept sign-in without asking the server (offline at launch): the refresh token and
+    /// the user as last seen. Nothing is checked; the first call that needs the server refreshes
+    /// the session (`SignedOut` if the token no longer works). A session already held is kept.
+    pub fn resume_unchecked(&self, refresh_token: &str, user: User) {
+        let mut t = self.tokens.lock().unwrap();
+        if t.refresh.is_none() {
+            t.refresh = Some(refresh_token.to_string());
+        }
+        if t.user.is_none() {
+            t.user = Some(user);
         }
     }
 
@@ -428,13 +504,23 @@ impl Client {
     }
 
     fn adopt(&self, s: &AuthSession) {
-        let mut t = self.tokens.lock().unwrap();
-        t.access = Some((
-            s.access_token.clone(),
-            Instant::now() + Duration::from_secs(s.expires_in),
-        ));
-        t.refresh = Some(s.refresh_token.clone());
-        t.user = Some(s.user.clone());
+        let rotated = {
+            let mut t = self.tokens.lock().unwrap();
+            t.access = Some((
+                s.access_token.clone(),
+                Instant::now() + Duration::from_secs(s.expires_in),
+            ));
+            let rotated = t.refresh.as_deref() != Some(s.refresh_token.as_str());
+            t.refresh = Some(s.refresh_token.clone());
+            t.user = Some(s.user.clone());
+            rotated
+        };
+        if rotated {
+            let f = self.on_rotated.lock().unwrap().clone();
+            if let Some(f) = f {
+                f(&s.refresh_token);
+            }
+        }
     }
 
     fn set_user(&self, u: &User) {
@@ -464,13 +550,25 @@ impl Client {
             bearer,
             body: body.map(|b| b.to_string()),
         };
-        let tries = if method == "GET" { 3 } else { 1 };
+        let reachable = self.is_reachable();
+        let tries = if method == "GET" && reachable { 3 } else { 1 };
+        let timeout = if !reachable {
+            Some(UNREACHABLE_TIMEOUT)
+        } else if path == "/auth/refresh" {
+            Some(REFRESH_TIMEOUT)
+        } else {
+            None
+        };
         let mut i = 0;
         loop {
-            match self.transport.send(&req) {
+            let started = Instant::now();
+            match self.transport.send_within(&req, timeout) {
                 Ok(r) if i + 1 < tries && RETRYABLE.contains(&r.status) => {}
                 Ok(r) => return Ok(r),
-                Err(e) if i + 1 >= tries => return Err(ApiError::Network(e)),
+                // A stalled network: trying again would only stall again.
+                Err(e) if i + 1 >= tries || started.elapsed() > STALLED => {
+                    return Err(ApiError::Network(e));
+                }
                 Err(_) => {}
             }
             std::thread::sleep(Duration::from_millis(400 * 3u64.pow(i)));

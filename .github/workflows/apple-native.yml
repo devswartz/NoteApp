@@ -1,8 +1,16 @@
 name: Apple native
-# The native iPad/iPhone and Mac apps of the rewrite (apps/apple, XcodeGen). Builds both on every push to a rewrite branch
-# that touches them: the core, the iPad/iPhone simulator build and the Mac build (the gate, about 6 min; job `apple`, with the
-# TestFlight upload). The look side-by-sides, the scroll test and the typing shots run only for commits with [checks] (or by hand),
-# in a second job `checks` that runs in parallel and never blocks TestFlight. Uploads the iPad/iPhone build to TestFlight as 1.99.x (prototype builds, docs/rewrite/PLAN.md) when:
+# The native iPad/iPhone and Mac apps of the rewrite (apps/apple, XcodeGen). Every push to a rewrite branch that touches them runs
+# job `apple` only: the core, the iPad/iPhone simulator build and the Mac build, plus the TestFlight upload on request. No screenshot
+# or UI test runs by default. The built core (target/apple/NotiveloCore) is cached by a hash of crates/, Cargo.* and the
+# toolchain, so a Swift-only change skips the Rust build.
+# The slow job `checks` (Mac screenshots, look side-by-sides, scroll test, iPad typing shots; about 90 min) runs only when
+#   - the head commit message contains [looks], or
+#   - it is run by hand with "looks" ticked.
+# A commit with [uitests] runs the same job with only the UI and unit tests (scripts/scroll-test.sh; about 30 min): no Mac build,
+# Mac screenshots, look side-by-sides or typing shots.
+# It runs in parallel, is never a dependency of `apple`, and TestFlight never waits for it.
+# The old [checks] tag no longer starts it: it now means the same as a plain push (job `apple`; the build always runs).
+# Uploads the iPad/iPhone build to TestFlight as 1.99.x (prototype builds, docs/rewrite/PLAN.md) when:
 #   - a pushed commit message contains [testflight], or
 #   - it is run by hand with "testflight" ticked (manual runs need this file on the default branch).
 # Never submits anything to App Review. Signing works like mobile.yml: cloud-managed signing with the App Store Connect key.
@@ -13,15 +21,21 @@ on:
         description: Upload the iPad/iPhone build to TestFlight as 1.99.x
         type: boolean
         default: false
+      looks:
+        description: Also run the slow look/scroll/screenshot checks (job checks, about 90 min)
+        type: boolean
+        default: false
   push:
     branches: ['rewrite/**']
-    paths: ['apps/apple/**', 'crates/**', 'Cargo.*', '.github/workflows/apple-native.yml']
+    paths: ['apps/apple/**', 'crates/**', 'Cargo.*', '.github/workflows/apple-native.yml', 'scripts/ios-revoke-ci-certs.mjs']
 
 permissions:
   contents: read
   actions: read # gh run list, to read mobile.yml's build counter
 
 concurrency:
+  # Runs of one ref queue one after another; while one runs, a newer push replaces any run still waiting (GitHub keeps one pending
+  # run per group), so stale queued duplicates are dropped. A run that is already running is never cancelled.
   group: apple-native-${{ github.ref }}
   cancel-in-progress: false
 
@@ -37,29 +51,78 @@ jobs:
   apple:
     name: apple (iPad/iPhone + Mac build; TestFlight on request)
     runs-on: xcode-27
-    timeout-minutes: 60 # build gate plus the optional TestFlight upload; the slow checks run in the parallel `checks` job
+    timeout-minutes: 60 # build gate plus the optional TestFlight upload; the slow checks run in the optional parallel `checks` job
     env:
       HAS_ASC: ${{ secrets.ASC_KEY_P8 != '' && secrets.ASC_KEY_ID != '' && secrets.ASC_ISSUER_ID != '' && secrets.APPLE_TEAM_ID != '' }}
       UPLOAD: ${{ (github.event_name == 'workflow_dispatch' && inputs.testflight) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[testflight]')) }}
     steps:
       - uses: actions/checkout@v4
 
+      # Offline, no secrets: the certificate script parses, and without its inputs it does nothing (fail closed).
+      - name: Certificate script check
+        env:
+          ASC_KEY_P8: ''
+        run: |
+          node --check scripts/ios-revoke-ci-certs.mjs
+          for ARGS in "revoke /nonexistent /nonexistent" "revoke" "bogus"; do
+            OUT="$(node scripts/ios-revoke-ci-certs.mjs $ARGS)"
+            echo "$OUT"
+            echo "$OUT" | grep -qi 'nothing done' || { echo "::error::ios-revoke-ci-certs.mjs $ARGS did not fail closed"; exit 1; }
+          done
+
       - name: Xcode
         run: |
           sudo xcode-select -s "$(ls -d /Applications/Xcode_[0-9]*.app | grep -iv beta | sort -V | tail -1)"
           xcodebuild -version
 
+      # Runners are throw-away VMs, so caches go through GitHub's cache (readable by the same branch and main only).
+      # The built core package, keyed by everything that goes into it: a hit skips the toolchain, the Rust cache and the whole
+      # Rust build (5-16 min).
+      - name: Core cache key
+        run: echo "CORE_KEY=core2-$( (git ls-tree -r HEAD crates Cargo.toml Cargo.lock; echo "$RUST_TOOLCHAIN") | shasum | cut -c1-20)" >> "$GITHUB_ENV"
+      # Restore and save are separate steps: with the combined actions/cache, the save ran in the post-job phase, after
+      # Swatinem/rust-cache's post step had already cleaned target/, so a branch's first run saved an empty entry (935 B) and
+      # every later run "hit" it and failed on a missing Package.swift.
+      - name: Core cache
+        id: corecache
+        uses: actions/cache/restore@v4
+        with:
+          path: target/apple/NotiveloCore
+          key: ${{ env.CORE_KEY }}
+      # A hit only counts if the package is really there.
+      - name: Core cache check
+        id: core
+        run: |
+          if [ "${{ steps.corecache.outputs.cache-hit }}" = "true" ] && [ -f target/apple/NotiveloCore/Package.swift ] && [ -d target/apple/NotiveloCore/nv_coreFFI.xcframework ]; then
+            echo "cache-hit=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "cache-hit=false" >> "$GITHUB_OUTPUT"
+            echo "Core cache: miss or incomplete entry, building the core"
+          fi
+      # (A DerivedData cache was measured: the Swift builds only went 2.0 -> 1.7 and 1.5 -> 1.1 min while restore + save cost
+      # about 1.5 min, so there is none.)
       - uses: dtolnay/rust-toolchain@master
+        if: steps.core.outputs.cache-hit != 'true'
         with:
           toolchain: ${{ env.RUST_TOOLCHAIN }}
           targets: aarch64-apple-ios, aarch64-apple-ios-sim, aarch64-apple-darwin
       - uses: Swatinem/rust-cache@v2
+        if: steps.core.outputs.cache-hit != 'true'
         with:
           key: apple-native
 
       # The NotiveloCore Swift package (target/apple/NotiveloCore), linked by apps/apple/project.yml.
       - name: Build the core
-        run: bash crates/nv-core/build-xcframework.sh
+        if: steps.core.outputs.cache-hit != 'true'
+        run: |
+          bash crates/nv-core/build-xcframework.sh
+          test -f target/apple/NotiveloCore/Package.swift
+      - name: Save the core cache
+        if: steps.core.outputs.cache-hit != 'true' && steps.corecache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: target/apple/NotiveloCore
+          key: ${{ env.CORE_KEY }}
 
       - name: XcodeGen
         run: |
@@ -112,14 +175,59 @@ jobs:
           path: ${{ runner.temp }}/notivelo-mac.zip
           retention-days: 14
 
-      # Same certificate housekeeping as mobile.yml (scripts/ios-revoke-ci-certs.mjs, docs/IOS-SIGNING.md).
-      - name: Revoke leftover CI development certificates
+      # Reuse ONE development certificate instead of letting Xcode create a new "Created via API" one on every run
+      # (docs/audit/certificate-creation.md). Optional secrets: APPLE_DEV_CERTIFICATE (base64 .p12 of an "Apple Development"
+      # certificate made by apple-dev-cert.yml or on a Mac) and APPLE_DEV_CERTIFICATE_PASSWORD. Without them Xcode creates a
+      # certificate, revoked afterwards only if it is provably this run's (see the revoke step). Xcode reuses a valid development certificate whose private key is
+      # in the keychain, so the archives (iOS and Mac) then create none.
+      - name: Import the reusable development certificate
+        if: env.HAS_ASC == 'true' && env.UPLOAD == 'true'
+        env:
+          APPLE_DEV_CERTIFICATE: ${{ secrets.APPLE_DEV_CERTIFICATE }}
+          APPLE_DEV_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_DEV_CERTIFICATE_PASSWORD }}
+        run: |
+          if [ -z "$APPLE_DEV_CERTIFICATE" ]; then
+            echo "::warning::APPLE_DEV_CERTIFICATE is not set, so Xcode will create a new development certificate on this run (revoked afterwards only if it provably signs this run's archive). See docs/audit/certificate-creation.md."
+            exit 0
+          fi
+          KEYCHAIN="$RUNNER_TEMP/devcert.keychain"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          echo "$APPLE_DEV_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/devcert.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/devcert.p12" -k "$KEYCHAIN" -P "$APPLE_DEV_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          rm -f "$RUNNER_TEMP/devcert.p12"
+          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" | grep -E '"(Apple Development|Mac Development|iPhone Developer): ' | head -1 | sed -E 's/.*"(.*)"/\1/')"
+          if [ -z "$IDENTITY" ]; then
+            echo "::warning::No valid development identity in APPLE_DEV_CERTIFICATE; not using it."
+            security delete-keychain "$KEYCHAIN" || true
+            exit 0
+          fi
+          # The revoke step only touches a certificate that is new on this run and signs its archive; it also never touches
+          # vars.APPLE_DEV_CERTIFICATE_SERIAL or DEV_CERT_SERIAL here, read from the imported certificate (belt and braces).
+          SERIAL="$(security find-certificate -c "$IDENTITY" -p "$KEYCHAIN" | openssl x509 -noout -serial | sed 's/^serial=//')"
+          if [ -z "$SERIAL" ]; then
+            echo "::warning::Could not read the serial of the imported certificate, so the revoke step could not tell it apart. Not using it."
+            security delete-keychain "$KEYCHAIN" || true
+            exit 0
+          fi
+          echo "DEV_CERT_SERIAL=$SERIAL" >> "$GITHUB_ENV"
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          echo "DEV_KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+          echo "::notice::Reusing the imported development certificate ($IDENTITY); Xcode will not create one."
+
+      # Same certificate housekeeping as mobile.yml (scripts/ios-revoke-ci-certs.mjs, docs/IOS-SIGNING.md). The Apple team and
+      # its API key are shared with another project, so nothing is revoked by name: this records which certificates exist
+      # before the archive, and the step after it revokes only a certificate that is new AND signs this run's archive.
+      - name: Record the certificates before the archive
         if: env.HAS_ASC == 'true' && env.UPLOAD == 'true'
         env:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-        run: node scripts/ios-revoke-ci-certs.mjs
+        run: node scripts/ios-revoke-ci-certs.mjs snapshot "$RUNNER_TEMP/certs-before.json"
 
       - name: Archive and upload to TestFlight
         if: env.HAS_ASC == 'true' && env.UPLOAD == 'true'
@@ -232,13 +340,29 @@ jobs:
           rm -f "$KEY"
           echo "::notice::Uploaded Notivelo Mac $MARKETING_VERSION ($BUILD_NUMBER) to TestFlight (internal testing only)."
 
+      # Only a certificate that (a) did not exist before the archive and (b) is the one this run's archives are signed with
+      # (DER and serial) is revoked; with the imported certificate in use Xcode makes none, so normally nothing is.
       - name: Revoke the development certificate this run created
         if: always() && env.HAS_ASC == 'true' && env.UPLOAD == 'true'
         env:
           ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
           ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
           ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
-        run: node scripts/ios-revoke-ci-certs.mjs
+          APPLE_DEV_CERTIFICATE_SERIAL: ${{ vars.APPLE_DEV_CERTIFICATE_SERIAL }}
+        run: |
+          DIR="$RUNNER_TEMP/archive-certs"
+          rm -rf "$DIR" && mkdir -p "$DIR"
+          for ARCHIVE in "$RUNNER_TEMP/Notivelo.xcarchive" "$RUNNER_TEMP/NotiveloMac.xcarchive"; do
+            for APP in "$ARCHIVE"/Products/Applications/*.app; do
+              [ -d "$APP" ] || continue
+              codesign -d --extract-certificates="$DIR/$(basename "$ARCHIVE" .xcarchive)-" "$APP" >/dev/null 2>&1 || true
+            done
+          done
+          node scripts/ios-revoke-ci-certs.mjs revoke "$RUNNER_TEMP/certs-before.json" "$DIR"
+
+      - name: Remove the development certificate keychain
+        if: always() && env.DEV_KEYCHAIN != ''
+        run: security delete-keychain "$DEV_KEYCHAIN" || true
 
       # Read-only: Apple's processing state of the latest uploads (did earlier 1.99.x builds go through?).
       - name: Recent TestFlight builds
@@ -256,14 +380,16 @@ jobs:
   # The checks (look side-by-sides, Mac screenshots, scroll test, iPad typing shots): a SEPARATE job that runs in parallel with the
   # build + TestFlight job above and is NOT a dependency of it, so a TestFlight upload never waits on slow screenshots. It builds
   # the iPad/iPhone simulator app and the Mac app itself (same Xcode and runner setup as above), because the jobs do not share a
-  # machine. Only for commits with [checks], or by hand.
+  # machine. Only for commits with [looks], or by hand with looks=true.
   checks:
     name: checks (look, scroll test, typing and Mac screenshots)
-    if: ${{ github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[checks]') }}
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.looks) || (github.event_name == 'push' && (contains(github.event.head_commit.message, '[looks]') || contains(github.event.head_commit.message, '[uitests]'))) }}
     runs-on: xcode-27
     timeout-minutes: 150 # the slow image takes ~115 min for these steps
     env:
       CHECKS: 'true'
+      # 'false' for a [uitests] commit (without [looks]): the Mac build and the screenshot steps are skipped.
+      SHOTS: ${{ (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[looks]')) && 'true' || 'false' }}
     steps:
       - uses: actions/checkout@v4
 
@@ -299,6 +425,7 @@ jobs:
           tail -n 5 "$RUNNER_TEMP/ios-build.log"
 
       - name: Mac build
+        if: env.SHOTS == 'true'
         working-directory: apps/apple
         run: |
           xcodebuild -project Notivelo.xcodeproj -scheme NotiveloMac -configuration Debug \
@@ -309,7 +436,7 @@ jobs:
       # The Mac app, launched for real in corpus mode (-previewSignedIn YES, as iOS), and screenshots of the screen with
       # screencapture. Artifact "mac-shots": the PNGs and the app's stderr.
       - name: Mac screenshots
-        if: env.CHECKS == 'true'
+        if: env.SHOTS == 'true'
         continue-on-error: true
         timeout-minutes: 20
         run: |
@@ -354,13 +481,13 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-      # Checks (about 25 min), only for commits with [checks] or by hand (when chasing a visual bug): the look side-by-sides,
+      # Checks (about 25 min), only for commits with [looks] or by hand with looks=true (when chasing a visual bug): the look side-by-sides,
       # the scroll XCUITest and the typing screenshots. Every push gets the build gate above (core, iPad/iPhone, Mac).
       # The look step (docs/rewrite/LOOK.md): the native app in the states of docs/rewrite/look/reference/ at the same
       # viewports (iPad 820×1180 pt portrait and landscape, iPhone 390×844 pt), and side-by-side pictures (reference | native).
       # Artifacts "look-side-by-side" and "look-native". Corpus mode only: no network, no credentials.
       - name: Look (native screenshots, side-by-sides)
-        if: env.CHECKS == 'true'
+        if: env.SHOTS == 'true'
         continue-on-error: true
         timeout-minutes: 50
         run: bash apps/apple/scripts/look-shots.sh "$RUNNER_TEMP/dd-ios/Build/Products/Debug-iphonesimulator/Notivelo.app" "$RUNNER_TEMP/look"
@@ -385,11 +512,18 @@ jobs:
         if: env.CHECKS == 'true'
         timeout-minutes: 35
         run: bash apps/apple/scripts/scroll-test.sh "$RUNNER_TEMP/dd-uitest"
+      - uses: actions/upload-artifact@v4
+        if: always() && env.CHECKS == 'true'
+        with:
+          name: ui-test-logs
+          path: ${{ runner.temp }}/dd-uitest-scroll-*.log
+          if-no-files-found: ignore
+          retention-days: 14
 
       # Typing evidence: -demoEdit focuses the first box and types through the same UITextInput calls as the keyboard
       # (a "- " list rule, Return, and an open IME composition), on a corpus page edited locally (nothing is sent).
       - name: iPad typing screenshots
-        if: env.CHECKS == 'true'
+        if: env.SHOTS == 'true'
         continue-on-error: true
         timeout-minutes: 12
         run: |

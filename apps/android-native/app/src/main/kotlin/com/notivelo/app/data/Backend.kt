@@ -1,5 +1,9 @@
 package com.notivelo.app.data
 
+import com.notivelo.app.ink.InkFrame
+import com.notivelo.app.ink.InkOp
+import com.notivelo.app.ink.InkPick
+import com.notivelo.app.ink.InkSelect
 import com.notivelo.app.edit.CoreTextEngine
 import com.notivelo.app.edit.TextEngine
 import com.notivelo.core.Core
@@ -11,6 +15,7 @@ import com.notivelo.core.LivePageListener
 import com.notivelo.core.LiveStatus
 import com.notivelo.core.PageInfo
 import com.notivelo.core.readPage
+import com.notivelo.core.SearchResults
 import com.notivelo.core.SignedIn
 import com.notivelo.core.NewTaskInput
 import com.notivelo.core.Task
@@ -23,14 +28,29 @@ import com.notivelo.core.parseQuickAdd
 import com.notivelo.core.resolveMember
 import com.notivelo.core.resolveTeam
 import com.notivelo.core.Tree
+import com.notivelo.core.User
 import com.notivelo.core.Workspace
 import com.notivelo.core.WorkspaceMember
+import com.notivelo.core.InviteResult
+import com.notivelo.core.WorkspacePeople
 
 const val DEFAULT_SERVER = "https://app.notiveloapp.com"
 
 /** What the app needs from the server, in the core's own record types. Blocking: call from `Dispatchers.IO`. */
 interface Backend {
     fun signIn(server: String, email: String, password: String): SignedIn
+
+    /** Create an account and sign in to it (the server may refuse: sign-ups closed, address taken). The address is confirmed by email: see [resendVerification]. */
+    fun register(server: String, name: String, email: String, password: String): SignedIn = throw BackendError.Other("Creating an account is not available.")
+
+    /** Send the confirmation email again; true when the address was confirmed already (nothing sent). */
+    fun resendVerification(): Boolean = throw BackendError.Other("Email confirmation is not available.")
+
+    /** The signed-in user as the server has them now ("I've verified, continue" re-reads emailVerified). */
+    fun profile(): User = throw BackendError.Other("The profile is not available.")
+
+    /** Tell the server about a crash the app kept (`POST /client-errors`, only logged there). */
+    fun reportClientError(message: String, stack: String?, source: String?, version: String?, userAgent: String?) {}
 
     /** Resume a session from its refresh token. [BackendError.SignedOut] when it no longer works. */
     fun restore(server: String, refreshToken: String): SignedIn
@@ -43,8 +63,32 @@ interface Backend {
     fun tree(workspaceId: String): Tree
     fun tasks(workspaceId: String): List<Task>
 
+    /** The workspace's tasks as last stored on this device (local, instant), or null: what a cold start offline shows. */
+    fun cachedTasks(workspaceId: String): List<Task>? = null
+
     /** The workspace's people, for the `@` menu. Empty when unknown. */
     fun members(workspaceId: String): List<WorkspaceMember> = emptyList()
+
+    /** The workspace's members and (owners and admins only) pending invites: the Members screen. */
+    fun people(workspaceId: String): WorkspacePeople = throw BackendError.Other("Members are not available.")
+
+    /** Invite by email with a role (member when null). The result says if they were added or invited, and carries the invite link. */
+    fun inviteMember(workspaceId: String, email: String, role: String?): InviteResult = throw BackendError.Other("Invites are not available.")
+
+    /** Send a pending invite again with a fresh link. */
+    fun resendInvite(workspaceId: String, email: String): InviteResult = throw BackendError.Other("Invites are not available.")
+
+    /** Change a member's role (owner, admin, member, viewer) and take a member out of the workspace. */
+    fun setMemberRole(workspaceId: String, userId: String, role: String): Unit = throw BackendError.Other("Changing a role is not available.")
+    fun removeMember(workspaceId: String, userId: String): Unit = throw BackendError.Other("Removing a member is not available.")
+
+    /** Invite links: what a link or token is for, and accepting it as the signed-in user. */
+    fun inviteInfo(token: String): com.notivelo.core.InviteInfo = throw BackendError.Other("Invite links are not available.")
+    fun acceptInvite(token: String): com.notivelo.core.AcceptedInvite = throw BackendError.Other("Invite links are not available.")
+
+    /** Pages shared with you one by one, across workspaces (online only). */
+    fun sharedPages(): List<com.notivelo.core.SharedPageEntry> = emptyList()
+    fun revokeInvite(workspaceId: String, email: String) {}
 
     /** Tick or untick a task; returns it as the server has it. */
     fun setTaskDone(taskId: String, done: Boolean): Task
@@ -65,6 +109,9 @@ interface Backend {
     fun createSubtask(workspaceId: String, parentId: String, pageId: String?, title: String): Task =
         throw BackendError.Other("Adding tasks is not available.")
 
+    /** Search page titles and text and task titles, best match first in each list. Online only. */
+    fun search(workspaceId: String, query: String, limit: Int): SearchResults = SearchResults(emptyList(), emptyList())
+
     /** The first date of a repeat rule on or after [from] (YYYY-MM-DD), for a rule set on a task with no date. */
     fun firstOccurrence(rule: TaskRecurrence, from: String): String = from
 
@@ -78,10 +125,307 @@ interface Backend {
     /** The page as last stored on the device, if any (instant). */
     fun cachedPage(pageId: String): PageInfo?
 
+    /** Rename a page; set or clear (null) its icon (an emoji, cut to 16 characters by the server). The tree refreshes after. */
+    fun renamePage(pageId: String, title: String): Unit = throw BackendError.Other("Renaming pages is not available.")
+    fun setPageIcon(pageId: String, icon: String?): Unit = throw BackendError.Other("Page icons are not available.")
+
+    /** The pages that link to [pageId] with [[...]], newest edit first. Online only. */
+    fun backlinks(pageId: String): List<com.notivelo.core.BacklinkInfo> = emptyList()
+
+    /** The workspace's saved page templates; use one on a page (the server copies its tasks and files and answers its content). */
+    fun templates(workspaceId: String): List<com.notivelo.core.TemplateInfo> = emptyList()
+    fun useTemplate(templateId: String, pageId: String): com.notivelo.core.TemplateContent = throw BackendError.Other("Templates are not available.")
+
+    /** Rename a saved template, or delete it (its creator or an admin; the pages made from it are untouched). */
+    fun renameTemplate(templateId: String, name: String): Unit = throw BackendError.Other("Templates are not available.")
+    fun deleteTemplate(templateId: String): Unit = throw BackendError.Other("Templates are not available.")
+
+    /** Comment threads on a page (ui/page/Comments.kt): list, start, reply, resolve or reopen, edit, delete. */
+    fun pageComments(pageId: String): List<com.notivelo.core.CommentThread> = throw BackendError.Other("Comments are not available.")
+    fun addCommentThread(pageId: String, threadId: String, quote: String, body: String): com.notivelo.core.CommentThread = throw BackendError.Other("Comments are not available.")
+    fun replyToCommentThread(threadId: String, body: String): com.notivelo.core.CommentThread = throw BackendError.Other("Comments are not available.")
+    fun setCommentThreadResolved(threadId: String, resolved: Boolean): com.notivelo.core.CommentThread = throw BackendError.Other("Comments are not available.")
+    fun editComment(commentId: String, body: String): com.notivelo.core.CommentThread = throw BackendError.Other("Comments are not available.")
+    fun deleteComment(commentId: String): Boolean = throw BackendError.Other("Comments are not available.")
+    fun deleteCommentThread(threadId: String): Unit = throw BackendError.Other("Comments are not available.")
+
+    /** A page made from a `[[` link's "Create" row (edit/Suggestions.kt): a blank page titled [title] in [sectionId]; its id. */
+    fun createLinkedPage(sectionId: String, title: String): String = throw BackendError.Other("Creating a page is not available.")
+
+    /** Version history (ui/page/VersionHistory.kt): the page's saved versions, newest first; one version's boxes for the preview. */
+    fun pageVersions(pageId: String): List<com.notivelo.core.PageVersion> = throw BackendError.Other("Version history is not available.")
+    fun pageVersionContent(pageId: String, versionId: String): List<com.notivelo.core.BoxContent> = throw BackendError.Other("Version history is not available.")
+
     /** Open a page live: [events] are called on a core thread. [PageHandle.close] ends it. */
     fun openPage(pageId: String, events: PageEvents): PageHandle
     fun signOut()
+
+    /** Change the name and/or avatar colour (null leaves it); returns the user as the server has them. */
+    fun updateProfile(name: String?, color: String?): User = throw BackendError.Other("Editing the profile is not available.")
+
+    /** Saved views of All tasks: yours and the shared ones, in order; save one (the web's query JSON), overwrite its query, delete. Online only. */
+    fun taskViews(workspaceId: String): List<com.notivelo.core.TaskViewInfo> = emptyList()
+    fun createTaskView(workspaceId: String, name: String, queryJson: String, shared: Boolean): com.notivelo.core.TaskViewInfo =
+        throw BackendError.Other("Saved views are not available.")
+    fun updateTaskViewQuery(id: String, queryJson: String): com.notivelo.core.TaskViewInfo = throw BackendError.Other("Saved views are not available.")
+    fun deleteTaskView(id: String) {}
+
+    /** Your reminders on a task (per person), add one, remove one. Online only. */
+    fun taskReminders(taskId: String): List<com.notivelo.core.TaskReminder> = emptyList()
+    fun addReminder(taskId: String, spec: com.notivelo.core.ReminderSpec): com.notivelo.core.TaskReminder = throw BackendError.Other("Reminders are not available.")
+    fun deleteReminder(reminderId: String) {}
+
+    /** A new tag in the workspace (the task detail's "Create tag"). */
+    fun createTag(workspaceId: String, name: String, color: String): TaskTag = throw BackendError.Other("Tags are not available.")
+
+    // Account (Settings > Profile: password, your data, delete account)
+
+    /** The password changed: the other sessions are gone and this one has a fresh refresh token. */
+    fun changePassword(currentPassword: String, newPassword: String): SignedIn = throw BackendError.Other("Changing the password is not available.")
+
+    /** A zip of everything the user owns. */
+    fun exportMyData(): com.notivelo.core.DataExportFile = throw BackendError.Other("Exporting is not available.")
+
+    /** What deleting the account would do to the user's workspaces. */
+    fun accountDeletionPreview(): com.notivelo.core.AccountDeletionPreview = throw BackendError.Other("Deleting the account is not available.")
+
+    /** Deletes the account for good; the core signs out. */
+    fun deleteAccount(password: String): Unit = throw BackendError.Other("Deleting the account is not available.")
+
+    // Notification settings (Settings > Notifications)
+    fun notificationSettings(): com.notivelo.core.NotificationSettings = throw BackendError.Other("Notification settings are not available.")
+    fun updateNotificationSettings(change: com.notivelo.core.NotificationSettingsChange): com.notivelo.core.NotificationSettings = throw BackendError.Other("Notification settings are not available.")
+    fun quietHours(): List<com.notivelo.core.QuietHours> = emptyList()
+    fun setQuietHours(workspaceId: String, start: String, end: String): com.notivelo.core.QuietHours = throw BackendError.Other("Quiet hours are not available.")
+    fun clearQuietHours(workspaceId: String) {}
+    fun calendarFeedEnabled(): Boolean = false
+
+    /** Makes a new feed link (the old one stops); the full URL is only known now. */
+    fun resetCalendarFeed(): String = throw BackendError.Other("The calendar feed is not available.")
+    fun disableCalendarFeed() {}
+    fun sendTestNotification(): com.notivelo.core.TestNotificationResult = throw BackendError.Other("Test notifications are not available.")
+
+    // Connected apps (Settings > Connected apps)
+    fun connectedApps(): List<com.notivelo.core.ConnectedApp> = emptyList()
+    fun disconnectApp(clientId: String) {}
+
+    // Locked notes (Settings > Security)
+    fun lockedNotesStatus(): com.notivelo.core.LockedNotesStatus = throw BackendError.Other("Locked notes are not available.")
+    fun setLockedNotesPassword(password: String, currentPassword: String?): String? = throw BackendError.Other("Locked notes are not available.")
+    fun lockLockedNotes() {}
+
+    /** Activity on a locked page pushes the lapse back (about every minute); `unlocked` false: it lapsed. */
+    fun keepLockedNotesUnlocked(): com.notivelo.core.LockKeepalive = throw BackendError.Other("Locked pages are not available.")
+    fun startLockedNotesReset(accountPassword: String) {}
+    fun finishLockedNotesReset(code: String, newPassword: String) {}
+
+    // Inbox (the bell)
+    fun notifications(limit: UInt?, before: String?): com.notivelo.core.NotificationPage = throw BackendError.Other("The inbox is not available.")
+    fun unreadNotificationCount(): Int = 0
+    fun markNotificationRead(id: String) {}
+    fun markAllNotificationsRead() {}
+
+    /** Unread @mentions newer than [seenAfter] (this device's marker), for the catch-up notice; null when nothing is new. Online only. */
+    fun mentionCatchUp(seenAfter: String?): com.notivelo.core.MentionCatchUp? = null
+
+    // Workspaces (create, rename, delete, leave)
+    fun createWorkspace(name: String): String = throw BackendError.Other("Creating a workspace is not available.")
+    fun exportWorkspace(workspaceId: String): com.notivelo.core.DataExportFile = throw BackendError.Other("Exporting is not available.")
+    fun importWorkspace(zip: ByteArray): com.notivelo.core.ImportedWorkspaceInfo = throw BackendError.Other("Importing is not available.")
+    fun renameWorkspace(workspaceId: String, name: String) {}
+    fun deleteWorkspace(workspaceId: String) {}
+    fun leaveWorkspace(workspaceId: String) {}
+
+    // Trash
+    fun trash(workspaceId: String): List<com.notivelo.core.TrashEntry> = throw BackendError.Other("The Trash is not available.")
+    fun restoreFromTrash(workspaceId: String, kind: com.notivelo.core.TrashKind, id: String): String? = throw BackendError.Other("The Trash is not available.")
+    fun deleteForever(workspaceId: String, kind: com.notivelo.core.TrashKind, id: String) {}
+    fun emptyTrash(workspaceId: String): Int = 0
+
+    /** A page in the Trash read without opening it live (the core's `pageDocument`, then `readPage`). */
+    fun trashedPage(pageId: String): PageInfo = throw BackendError.Other("The Trash is not available.")
+
+    // Teams and tags
+    fun createTeam(workspaceId: String, name: String, color: String?, parentId: String?, memberIds: List<String>): com.notivelo.core.TaskTeam = throw BackendError.Other("Teams are not available.")
+    fun renameTeam(teamId: String, name: String): com.notivelo.core.TaskTeam = throw BackendError.Other("Teams are not available.")
+    fun recolorTeam(teamId: String, color: String): com.notivelo.core.TaskTeam = throw BackendError.Other("Teams are not available.")
+    fun setTeamMembers(teamId: String, userIds: List<String>): com.notivelo.core.TaskTeam = throw BackendError.Other("Teams are not available.")
+    fun deleteTeam(teamId: String) {}
+    fun renameTag(tagId: String, name: String): com.notivelo.core.TaskTag = throw BackendError.Other("Tags are not available.")
+    fun recolorTag(tagId: String, color: String): com.notivelo.core.TaskTag = throw BackendError.Other("Tags are not available.")
+    fun deleteTag(tagId: String) {}
+
+    // Activity
+    fun activity(workspaceId: String, limit: UInt?, before: Long?): List<com.notivelo.core.ActivityEntry> = throw BackendError.Other("Activity is not available.")
+
+    // Feedback
+    fun sendFeedback(message: String, page: String?, clientVersion: String, platform: String): Boolean = throw BackendError.Other("Feedback is not available.")
+
+    // Server admin (Settings > Admin stats): whether the signed-in user runs this server, and its health and usage numbers.
+    fun isServerAdmin(): Boolean = false
+    fun serverAdminStats(): com.notivelo.core.AdminStats = throw BackendError.Other("Admin stats are not available.")
+
+    // Tree edits (ui/pages): create, rename, delete to Trash, move, copy. Writes refresh the core's tree; the app reads it again with [tree].
+    fun createNotebook(workspaceId: String, name: String, color: String?, visibility: String?): com.notivelo.core.NewNotebook = throw BackendError.Other("Creating a notebook is not available.")
+    fun renameNotebook(notebookId: String, name: String): Unit = throw BackendError.Other("Renaming is not available.")
+    fun deleteNotebook(notebookId: String): Unit = throw BackendError.Other("Deleting is not available.")
+    fun createSection(notebookId: String, name: String, parentId: String?, color: String?): String = throw BackendError.Other("Creating a section is not available.")
+    fun renameSection(sectionId: String, name: String): Unit = throw BackendError.Other("Renaming is not available.")
+    fun deleteSection(sectionId: String): Unit = throw BackendError.Other("Deleting is not available.")
+    fun moveSection(sectionId: String, notebookId: String, parentId: String?, index: Int?): Unit = throw BackendError.Other("Moving is not available.")
+    fun copySection(sectionId: String, notebookId: String?): String = throw BackendError.Other("Copying is not available.")
+    fun createPage(sectionId: String, title: String?): String = throw BackendError.Other("Creating a page is not available.")
+    fun deletePage(pageId: String): Unit = throw BackendError.Other("Deleting is not available.")
+    fun movePage(pageId: String, sectionId: String?, index: Int?): Unit = throw BackendError.Other("Moving is not available.")
+    fun copyPage(pageId: String, sectionId: String?): String = throw BackendError.Other("Copying is not available.")
+
+    // Page sharing and version history (ui/share, ui/pages)
+    fun pageShares(pageId: String): com.notivelo.core.PageShares = throw BackendError.Other("Sharing is not available.")
+    fun sharePageWithMember(pageId: String, userId: String, canEdit: Boolean): com.notivelo.core.PageShareResult = throw BackendError.Other("Sharing is not available.")
+    fun sharePageByEmail(pageId: String, email: String, canEdit: Boolean): com.notivelo.core.PageShareResult = throw BackendError.Other("Sharing is not available.")
+    fun setPageShareEdit(pageId: String, userId: String, canEdit: Boolean): com.notivelo.core.PageShares = throw BackendError.Other("Sharing is not available.")
+    fun removePageShare(pageId: String, userId: String): com.notivelo.core.PageShares = throw BackendError.Other("Sharing is not available.")
+    fun revokePageInvite(pageId: String, email: String): com.notivelo.core.PageShares = throw BackendError.Other("Sharing is not available.")
+
+    /** The page's public link, null when sharing by link is off. */
+    fun pageShareLink(pageId: String): String? = throw BackendError.Other("Sharing is not available.")
+    fun createPageShareLink(pageId: String): String = throw BackendError.Other("Sharing is not available.")
+    fun deletePageShareLink(pageId: String): Unit = throw BackendError.Other("Sharing is not available.")
+
+    fun setNotebookColor(notebookId: String, color: String): Unit = throw BackendError.Other("Changing the colour is not available.")
+    fun setSectionColor(sectionId: String, color: String): Unit = throw BackendError.Other("Changing the colour is not available.")
+
+    /** "shared" or "private"; answers how many single-page shares ended. */
+    fun setNotebookVisibility(notebookId: String, visibility: String): Int = throw BackendError.Other("Changing who can see a notebook is not available.")
+
+    // Export and templates (ui/pages)
+    /** The page as Markdown; [tasks] says how to show each task embedded in it. */
+    fun pageMarkdown(pageId: String, title: String, tasks: Map<String, com.notivelo.core.TaskLineInput>): String = throw BackendError.Other("Exporting is not available.")
+    fun saveTemplate(pageId: String, name: String, contentJson: String): com.notivelo.core.TemplateInfo = throw BackendError.Other("Templates are not available.")
+    fun sectionDefaultTemplates(workspaceId: String): List<com.notivelo.core.SectionDefaultTemplate> = emptyList()
+    fun setSectionDefaultTemplate(sectionId: String, choice: com.notivelo.core.DefaultTemplateChoice): Unit = throw BackendError.Other("Templates are not available.")
+
+    // Locked pages
+    fun lockPage(pageId: String): Unit = throw BackendError.Other("Locked pages are not available.")
+    fun removePageLock(pageId: String, password: String): Unit = throw BackendError.Other("Locked pages are not available.")
+    fun unlockLockedNotes(password: String): String = throw BackendError.Other("Locked pages are not available.")
+
+    /** Fingerprint unlock (core: register once after a password unlock, then unlock with the kept secret; a refused secret is `device_revoked`). */
+    fun registerUnlockDevice(installId: String, label: String?): com.notivelo.core.NewUnlockDevice = throw BackendError.Other("Fingerprint unlock is not available.")
+    fun removeUnlockDevice(deviceId: String) {}
+    fun unlockLockedNotesWithDevice(deviceId: String, secret: String, installId: String): String = throw BackendError.Other("Fingerprint unlock is not available.")
+
+    // Local-first sync (M7, docs/rewrite/status/notes/m7-uniffi.md). Tree writes above go through the core's queue: they change the
+    // stored tree at once, work offline and are sent when the server can be reached.
+
+    /** Send what is queued, then bring the workspace up to date from the change feed. Offline is not an error: [SyncResult.offline]. */
+    fun syncWorkspace(workspaceId: String): SyncResult = SyncResult()
+
+    /** Send what is queued, then refetch the workspace in full (after unlocking or relocking locked pages). */
+    fun resyncWorkspace(workspaceId: String): SyncResult = syncWorkspace(workspaceId)
+
+    /** Whether the last sync found the server unreachable, and how many changes (tree and task) wait to be sent. */
+    fun isOffline(): Boolean = false
+    fun pendingChanges(): Int = 0
+
+    /** The node was made offline and the server does not know it yet: don't open it live, share or lock it. */
+    fun isLocalNode(nodeId: String): Boolean = false
+
+    /** Send the queued edits of a page that is not open (made offline); false when they could not be sent yet. */
+    fun flushPageEdits(pageId: String): Boolean = true
+
+    /** The tree as stored on the device after a write (it holds the queued changes); the server's tree when nothing is stored. */
+    fun treeAfterWrite(workspaceId: String): Tree = tree(workspaceId)
+
+    /** Ids of nodes made offline switch to the server's ([onRemapped], local → server); the connection drops or comes back. Called on a core thread. */
+    fun setSyncListener(onRemapped: (Map<String, String>) -> Unit, onOffline: (Boolean) -> Unit) {}
+
+    // Unified workspaces (phase 5, data/Unified.kt). The defaults loop the per-workspace calls (what the core itself does against a server
+    // without "unified"); [CoreBackend] uses the core's account-wide calls.
+
+    // The account-wide calls. null: not available here; the view model then loops the per-workspace calls ([UnifiedFallback]), as the
+    // core itself does against a server without "unified". [known] is the app's workspace list.
+
+    /** The combined tree as stored on this device (local, instant). */
+    fun cachedAccount(known: List<Workspace>): AccountView? = null
+
+    /** The combined tree from the server (stored). */
+    fun account(known: List<Workspace>): AccountView? = null
+
+    /** Send what is queued, then bring every workspace up to date ([full]: refetch everything). Offline is not an error. */
+    fun syncAll(full: Boolean, known: List<Workspace>): AccountSync? = null
+
+    /** One task list over [workspaceIds] (empty: all): the stored copy (local) or the server's. */
+    fun cachedAccountTasks(workspaceIds: List<String>, known: List<Workspace>): List<AccountTaskRow>? = null
+    fun accountTasks(workspaceIds: List<String>, known: List<Workspace>): List<AccountTaskRow>? = null
+
+    /** Search over [workspaceIds] (empty: all). Online only. */
+    fun searchAll(query: String, workspaceIds: List<String>, limit: Int, known: List<Workspace>): AccountSearch? = null
+
+    /** Notebook grants (the Share dialog). */
+    fun notebookGrants(notebookId: String): com.notivelo.core.NotebookGrants = throw BackendError.Other("Sharing notebooks is not available.")
+    fun addNotebookGrant(notebookId: String, kind: com.notivelo.core.GrantPrincipalKind, principalId: String, role: com.notivelo.core.GrantRole): com.notivelo.core.NotebookGrants =
+        throw BackendError.Other("Sharing notebooks is not available.")
+    fun removeNotebookGrant(notebookId: String, kind: com.notivelo.core.GrantPrincipalKind, principalId: String): com.notivelo.core.NotebookGrants =
+        throw BackendError.Other("Sharing notebooks is not available.")
+    fun shareCandidates(workspaceId: String): com.notivelo.core.ShareCandidates = throw BackendError.Other("Sharing notebooks is not available.")
+
+    /** Owners/admins: every notebook of the workspace (names, owners, grants; never content), and taking over one nobody manages. */
+    fun adminNotebooks(workspaceId: String): List<com.notivelo.core.AdminNotebook> = throw BackendError.Other("The notebook list is not available.")
+    fun takeOverNotebook(notebookId: String): com.notivelo.core.NotebookGrants = throw BackendError.Other("Taking over is not available.")
+
+    /** Where new standalone tasks and notebooks land when nothing else decides (Settings > Workspaces, "Default"). */
+    fun setDefaultWorkspace(workspaceId: String) {}
+
+    /** Quick add with who sees a standalone task ([teamId] with Team). Tasks on a page follow the page. */
+    fun quickAddFor(workspaceId: String, text: String, today: String, meId: String, dueDate: String?, pageId: String?, audience: com.notivelo.core.TaskAudience, teamId: String?): Task =
+        quickAdd(workspaceId, text, today, meId, dueDate, pageId)
+
+    /** Change a standalone task's audience. */
+    fun setTaskAudience(taskId: String, audience: com.notivelo.core.TaskAudience, teamId: String?): TaskDetail = throw BackendError.Other("Changing who sees a task is not available.")
+
+    // The task model (docs/design/task-model.md; the core's task_model.rs): where tasks are, the task clipboard, one Trash with Undo.
+    // Everything is gated on [taskModelSupported]; the defaults keep today's behaviour (no task model).
+
+    /** The server has the task model's calls (`tasks2` in `/api/health`); false until known (and offline before it was known). */
+    fun taskModelSupported(): Boolean = false
+    fun moveTasks(ids: List<String>, to: com.notivelo.core.TaskPlace): com.notivelo.core.TaskChangeResult = throw BackendError.Other(NO_TASK_MODEL)
+    fun detachTasks(ids: List<String>): com.notivelo.core.TaskChangeResult = throw BackendError.Other(NO_TASK_MODEL)
+    fun bulkTasks(ids: List<String>, action: com.notivelo.core.TaskBulkAction): com.notivelo.core.TaskChangeResult = throw BackendError.Other(NO_TASK_MODEL)
+    fun trashTasks(ids: List<String>): com.notivelo.core.TaskChangeResult = throw BackendError.Other(NO_TASK_MODEL)
+    fun undoTasks(undo: com.notivelo.core.TaskUndo): Unit = throw BackendError.Other(NO_TASK_MODEL)
+
+    /** Put tasks on the task clipboard (a cut stays where it is, faded, until a paste moves it). Write all three forms to the system clipboard. */
+    fun taskClipboard(op: com.notivelo.core.TaskClipOp, ids: List<String>, fromPageId: String?, fragmentJson: String?): com.notivelo.core.TaskClipData? = null
+    fun pendingCutTaskIds(): List<String> = emptyList()
+    fun cancelTaskCut() {}
+
+    /** A task clipboard read back from the system clipboard's JSON (our mime) or HTML (`data-nv-clip`); null: not ours. */
+    fun readTaskClip(json: String, html: String): com.notivelo.core.TaskClip? = null
+    fun pasteTaskClip(clip: com.notivelo.core.TaskClip, to: com.notivelo.core.TaskPlace?): com.notivelo.core.TaskPasteResult = throw BackendError.Other(NO_TASK_MODEL)
 }
+
+const val NO_TASK_MODEL = "This server can't move or copy tasks yet."
+
+/** What a sync did (the core's `SyncSummary`, in the app's terms). */
+data class SyncResult(
+    val treeChanged: Boolean = false,
+    val tasksChanged: Boolean = false,
+    val offline: Boolean = false,
+    /** Changes still waiting to be sent. */
+    val waiting: Int = 0,
+    /** Changes the server refused for good ("kind id: reason"); they were dropped and the workspace read again. */
+    val refused: List<String> = emptyList(),
+    /** Nodes made offline that got the server's id: local → server. */
+    val remapped: Map<String, String> = emptyMap(),
+    /** Pages that became locked (their stored document was dropped) or were removed: close them if open. */
+    val lockedPages: List<String> = emptyList(),
+    val removedPages: List<String> = emptyList(),
+    /** The workspace is gone or this account was removed from it; everything stored for it was deleted. */
+    val forgotten: Boolean = false,
+    /** Pages with page edits queued on this device. */
+    val queuedPages: List<String> = emptyList(),
+)
 
 interface PageEvents {
     fun onStatus(status: PageStatus)
@@ -93,6 +437,16 @@ interface PageHandle {
 
     /** The strokes in drawing order, with their outlines. */
     fun ink(): List<InkShape>
+
+    /** Local edits the server has not confirmed yet (0: everything is saved). */
+    fun unsentUpdates(): Int = 0
+
+    /** Live collaboration: show this person on the page, the presence states (JSON) of everyone, the others' carets, and this person's caret. */
+    fun announcePresence(canEdit: Boolean) {}
+    fun presence(): List<String> = emptyList()
+    fun remoteCursors(): List<com.notivelo.core.BoxCursor> = emptyList()
+    fun setLocalCursor(boxId: String, anchor: Int, head: Int) {}
+    fun clearLocalCursor() {}
 
     /** A text engine on one box of this page (`box:<id>`, or `default`): its edits go into the live page. */
     fun openEditor(boxId: String, workspaceId: String): TextEngine = throw UnsupportedOperationException("not editable")
@@ -106,17 +460,53 @@ interface PageHandle {
     /** Remove a box that holds nothing (the core refuses one with content). */
     fun deleteEmptyBox(id: String) {}
 
+    /**
+     * Whole boxes (the web's box clipboard, `LivePage.boxesJson` / `pasteBoxes` / `duplicateBoxes` / `deleteBoxWithContent`): the
+     * clip of [ids], paste a clip (its top-left at page px [x], [y], or nudged from where it was when null), duplicate, delete a box
+     * whatever it holds. One undo step each. Pasted and duplicated boxes keep the same tasks.
+     */
+    fun boxesJson(ids: List<String>): String = throw BackendError.Other("This page cannot be changed here.")
+    fun pasteBoxes(json: String, x: Double?, y: Double?): List<String> = throw BackendError.Other("This page cannot be changed here.")
+
+    /** A Markdown file as one new box (one undo step; [y] page px, null: first box or under the others). The file's `# Title` when it named the page ([namePage]), else null. */
+    fun importMarkdown(markdown: String, namePage: Boolean, y: Double?): String? = throw BackendError.Other("This page cannot be changed here.")
+    fun duplicateBoxes(ids: List<String>): List<String> = throw BackendError.Other("This page cannot be changed here.")
+    fun deleteBoxWithContent(id: String): Unit = throw BackendError.Other("This page cannot be changed here.")
+
+    /** The open page's boxes as a template body (JSON), for "Save as template". */
+    fun canvasTemplateJson(): String = throw BackendError.Other("This page cannot be changed here.")
+
+    /** The page colour (none, yellow, green, blue, purple, pink, grey) and/or rule lines (none, lines, grid); null leaves one alone. Not undoable (as the web). */
+    fun setPageSettings(color: String?, rules: String?): Unit = throw BackendError.Other("This page cannot be changed here.")
+
+    /** Restore a saved version into this open page (the current state is saved as "before restore" first). */
+    fun restoreVersion(versionId: String): Unit = throw BackendError.Other("This page cannot be changed here.")
+
+    /** The whole page as a Yjs update (Export as Markdown reads it with the core's `pageMarkdown`). */
+    fun document(): ByteArray = throw BackendError.Other("This page cannot be read here.")
+
+    /** A template's content into this page (`kind` canvas: its boxes; else one wide box), `{date}` / `{time}` filled. One undo step. */
+    fun insertTemplateContent(json: String, kind: String, date: String, time: String): List<String> = throw BackendError.Other("This page cannot be changed here.")
+
     /** Ink: one stroke from its samples (six numbers each: x, y, pressure, altitude, azimuth, t ms; page points), one undo step. [color] is 0xRRGGBBAA. */
     fun addInkStroke(tool: Int, color: Long, width: Float, pressure: Boolean, samples: DoubleArray) {}
 
     /** Ink: erase along a track (x, y pairs, page points) with a disc of [radius]; [partial] cuts strokes instead of deleting them. One undo step. */
     fun eraseInk(track: FloatArray, radius: Float, partial: Boolean) {}
 
+    /** Select tool: strokes inside a lasso (x y pairs, page points), the topmost stroke at a point, and one menu edit (a core edit, one undo step); each returns the selection now (edits: the new ids). */
+    fun inkLasso(polygon: FloatArray): InkPick = InkPick.None
+    fun inkTap(x: Float, y: Float, radius: Float): InkPick = InkPick.None
+    fun inkApply(ids: List<String>, op: InkOp): InkPick = InkPick.None
+
     /** The page's one undo stack (text, ink, boxes). */
     fun undo(): Boolean = false
     fun redo(): Boolean = false
     fun canUndo(): Boolean = false
     fun canRedo(): Boolean = false
+
+    /** The newest edits of [engines] (in the order made) undo and redo as one page step: a block taken from one box and put in another. */
+    fun linkUndoSteps(engines: List<TextEngine>): Boolean = false
     fun close()
 }
 
@@ -160,12 +550,31 @@ class CoreBackend(private val storePath: String) : Backend {
     private fun map(e: CoreException): BackendError = when (e) {
         is CoreException.SignedOut -> BackendError.SignedOut
         is CoreException.Network -> BackendError.Offline(e.message ?: "Network error")
-        is CoreException.Server -> BackendError.Other(e.details)
+        is CoreException.Server -> BackendError.Other(
+            when (e.code) {
+                "last_manager" -> "Someone must keep Manage on this notebook."
+                "not_manager" -> "Only people who can manage this notebook can change who has access."
+                "has_locked_page" -> "This notebook has a locked page, so it can't be shared."
+                "unified_required" -> "This server can't share notebooks with Teams yet."
+                "has_manager" -> "Someone can still manage this notebook."
+                "tasks2_unsupported" -> NO_TASK_MODEL
+                "foreign_clip" -> "These tasks are from another account or server."
+                else -> e.details
+            },
+        )
         else -> BackendError.Other(e.message ?: "Something went wrong")
     }
 
     override fun signIn(server: String, email: String, password: String): SignedIn =
         call { core(server).signIn(email, password) }
+
+    override fun register(server: String, name: String, email: String, password: String): SignedIn =
+        call { core(server).register(name, email, password) }
+
+    override fun resendVerification(): Boolean = call { current().resendVerification() }
+    override fun profile(): User = call { current().profile() }
+    override fun reportClientError(message: String, stack: String?, source: String?, version: String?, userAgent: String?) =
+        call { current().reportClientError("error", message, stack, source, version, userAgent) }
 
     override fun restore(server: String, refreshToken: String): SignedIn =
         call { core(server).restoreSession(refreshToken) }
@@ -176,13 +585,37 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun cachedTree(workspaceId: String): Tree? = core?.cachedTree(workspaceId)
     override fun tree(workspaceId: String): Tree = call { current().tree(workspaceId) }
     override fun tasks(workspaceId: String): List<Task> = call { current().tasks(workspaceId) }
+    override fun cachedTasks(workspaceId: String): List<Task>? = core?.cachedTasks(workspaceId)
 
     override fun setTaskDone(taskId: String, done: Boolean): Task = call { current().setTaskDone(taskId, done) }
 
+    override fun taskModelSupported(): Boolean = try { core?.taskModelSupported() == true } catch (e: Exception) { false }
+    override fun moveTasks(ids: List<String>, to: com.notivelo.core.TaskPlace) = call { current().moveTasks(ids, to) }
+    override fun detachTasks(ids: List<String>) = call { current().detachTasks(ids) }
+    override fun bulkTasks(ids: List<String>, action: com.notivelo.core.TaskBulkAction) = call { current().bulkTasks(ids, action) }
+    override fun trashTasks(ids: List<String>) = call { current().trashTasks(ids) }
+    override fun undoTasks(undo: com.notivelo.core.TaskUndo) = call { current().undoTasks(undo) }
+    override fun taskClipboard(op: com.notivelo.core.TaskClipOp, ids: List<String>, fromPageId: String?, fragmentJson: String?) =
+        core?.taskClipboard(op, ids, fromPageId, fragmentJson)
+    override fun pendingCutTaskIds(): List<String> = core?.pendingCutTaskIds().orEmpty()
+    override fun cancelTaskCut() { core?.cancelTaskCut() }
+    override fun readTaskClip(json: String, html: String): com.notivelo.core.TaskClip? = try { com.notivelo.core.readTaskClip(json, html) } catch (e: Exception) { null }
+    override fun pasteTaskClip(clip: com.notivelo.core.TaskClip, to: com.notivelo.core.TaskPlace?) = call { current().pasteTaskClip(clip, to) }
+
     override fun members(workspaceId: String): List<WorkspaceMember> = call { current().members(workspaceId) }
+    override fun people(workspaceId: String): WorkspacePeople = call { current().workspacePeople(workspaceId) }
+    override fun inviteMember(workspaceId: String, email: String, role: String?): InviteResult = call { current().inviteMember(workspaceId, email, role) }
+    override fun resendInvite(workspaceId: String, email: String): InviteResult = call { current().resendInvite(workspaceId, email) }
+    override fun setMemberRole(workspaceId: String, userId: String, role: String) = call { current().setMemberRole(workspaceId, userId, role) }
+    override fun removeMember(workspaceId: String, userId: String) = call { current().removeMember(workspaceId, userId) }
+    override fun inviteInfo(token: String) = call { current().inviteInfo(token) }
+    override fun acceptInvite(token: String) = call { current().acceptInvite(token) }
+    override fun sharedPages() = call { current().sharedPages() }
+    override fun revokeInvite(workspaceId: String, email: String) = call { current().revokeInvite(workspaceId, email) }
     override fun taskDetails(workspaceId: String): List<TaskDetail> = call { current().taskDetails(workspaceId) }
     override fun teams(workspaceId: String): List<TaskTeam> = call { current().teams(workspaceId) }
     override fun tags(workspaceId: String): List<TaskTag> = call { current().tags(workspaceId) }
+    override fun search(workspaceId: String, query: String, limit: Int): SearchResults = call { current().search(workspaceId, query, limit.toUInt()) }
     override fun updateTask(taskId: String, changes: TaskChanges): TaskDetail = call { current().updateTask(taskId, changes) }
     override fun deleteTask(taskId: String) = call { current().deleteTask(taskId) }
     override fun firstOccurrence(rule: TaskRecurrence, from: String): String = try { com.notivelo.core.firstOccurrence(rule, from) } catch (e: Exception) { from }
@@ -191,7 +624,14 @@ class CoreBackend(private val storePath: String) : Backend {
         current().createTaskWith(workspaceId, NewTaskInput(title = title, pageId = pageId, parentId = parentId))
     }
 
-    override fun quickAdd(workspaceId: String, text: String, today: String, meId: String, dueDate: String?, pageId: String?): Task = call {
+    override fun quickAdd(workspaceId: String, text: String, today: String, meId: String, dueDate: String?, pageId: String?): Task =
+        quickAddWith(workspaceId, text, today, meId, dueDate, pageId, null, null)
+
+    override fun quickAddFor(workspaceId: String, text: String, today: String, meId: String, dueDate: String?, pageId: String?, audience: com.notivelo.core.TaskAudience, teamId: String?): Task =
+        quickAddWith(workspaceId, text, today, meId, dueDate, pageId, audience, teamId)
+
+    /** [audience] null: today's create (no audience sent, the server takes Workspace). */
+    private fun quickAddWith(workspaceId: String, text: String, today: String, meId: String, dueDate: String?, pageId: String?, audience: com.notivelo.core.TaskAudience?, pickedTeam: String?): Task = call {
         val core = current()
         val r = parseQuickAdd(text, today)
         val people = try { core.members(workspaceId) } catch (e: CoreException) { emptyList() }
@@ -204,15 +644,34 @@ class CoreBackend(private val storePath: String) : Backend {
         val teamId = r.team?.let { resolveTeam(it, teams) }
         if (r.team != null && teamId == null) title += " +" + r.team
         val tagIds = r.tags.map { name -> known.firstOrNull { it.name.equals(name, ignoreCase = true) }?.id ?: core.createTag(workspaceId, name, "#6b7280").id }
-        core.createTaskWith(
-            workspaceId,
-            NewTaskInput(
-                title = title.trim(), pageId = pageId, dueDate = r.dueDate ?: dueDate, dueTime = r.dueTime,
-                priority = (r.priority ?: 4.toUByte()), recurrence = r.recurrence,
-                assigneeId = mentioned ?: meId, teamId = teamId, tagIds = tagIds.ifEmpty { null },
-            ),
+        val input = NewTaskInput(
+            title = title.trim(), pageId = pageId, dueDate = r.dueDate ?: dueDate, dueTime = r.dueTime,
+            priority = (r.priority ?: 4.toUByte()), recurrence = r.recurrence,
+            assigneeId = mentioned ?: meId, teamId = teamId ?: pickedTeam, tagIds = tagIds.ifEmpty { null },
         )
+        if (audience == null) core.createTaskWith(workspaceId, input) else core.createTaskWithAudience(workspaceId, input, audience)
     }
+
+    override fun renamePage(pageId: String, title: String) = call { current().queueRenamePage(pageId, title) }
+    override fun setPageIcon(pageId: String, icon: String?) = call { current().setPageIcon(pageId, icon) }
+    override fun backlinks(pageId: String): List<com.notivelo.core.BacklinkInfo> = call { current().backlinks(pageId) }
+    override fun templates(workspaceId: String): List<com.notivelo.core.TemplateInfo> = call { current().templates(workspaceId) }
+    override fun useTemplate(templateId: String, pageId: String): com.notivelo.core.TemplateContent = call { current().useTemplate(templateId, pageId) }
+    override fun renameTemplate(templateId: String, name: String) { call { current().updateTemplate(templateId, name, null, null) } }
+    override fun deleteTemplate(templateId: String) = call { current().deleteTemplate(templateId) }
+    override fun pageComments(pageId: String): List<com.notivelo.core.CommentThread> = call { current().pageComments(pageId) }
+    override fun addCommentThread(pageId: String, threadId: String, quote: String, body: String): com.notivelo.core.CommentThread =
+        call { current().addCommentThread(pageId, threadId, quote, body) }
+    override fun replyToCommentThread(threadId: String, body: String): com.notivelo.core.CommentThread = call { current().replyToCommentThread(threadId, body) }
+    override fun setCommentThreadResolved(threadId: String, resolved: Boolean): com.notivelo.core.CommentThread =
+        call { if (resolved) current().resolveCommentThread(threadId) else current().reopenCommentThread(threadId) }
+    override fun editComment(commentId: String, body: String): com.notivelo.core.CommentThread = call { current().editComment(commentId, body) }
+    override fun deleteComment(commentId: String): Boolean = call { current().deleteComment(commentId) }
+    override fun deleteCommentThread(threadId: String): Unit = call { current().deleteCommentThread(threadId) }
+    override fun createLinkedPage(sectionId: String, title: String): String = call { current().queueCreatePage(sectionId, title) }
+    override fun pageVersions(pageId: String): List<com.notivelo.core.PageVersion> = call { current().pageVersions(pageId) }
+    override fun pageVersionContent(pageId: String, versionId: String): List<com.notivelo.core.BoxContent> =
+        call { com.notivelo.core.pageContent(current().pageVersion(pageId, versionId).document) }
 
     override fun uploadFile(workspaceId: String, pageId: String?, filename: String, data: ByteArray): Uploaded = call {
         val f = current().uploadFile(workspaceId, pageId, filename, data)
@@ -253,7 +712,177 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun signOut() {
         core?.signOut()
     }
+
+    override fun updateProfile(name: String?, color: String?): User = call { current().updateProfile(name, color) }
+
+    override fun taskViews(workspaceId: String): List<com.notivelo.core.TaskViewInfo> = call { current().taskViews(workspaceId) }
+    override fun createTaskView(workspaceId: String, name: String, queryJson: String, shared: Boolean): com.notivelo.core.TaskViewInfo =
+        call { current().createTaskView(workspaceId, name, queryJson, shared) }
+    override fun updateTaskViewQuery(id: String, queryJson: String): com.notivelo.core.TaskViewInfo = call { current().updateTaskView(id = id, queryJson = queryJson) }
+    override fun deleteTaskView(id: String) = call { current().deleteTaskView(id) }
+    override fun taskReminders(taskId: String): List<com.notivelo.core.TaskReminder> = call { current().taskReminders(taskId) }
+    override fun addReminder(taskId: String, spec: com.notivelo.core.ReminderSpec): com.notivelo.core.TaskReminder = call { current().addReminder(taskId, spec) }
+    override fun deleteReminder(reminderId: String) = call { current().deleteReminder(reminderId) }
+    override fun createTag(workspaceId: String, name: String, color: String): TaskTag = call { current().createTag(workspaceId, name, color) }
+
+    override fun changePassword(currentPassword: String, newPassword: String): SignedIn = call { current().changePassword(currentPassword, newPassword) }
+    override fun exportMyData(): com.notivelo.core.DataExportFile = call { current().exportMyData() }
+    override fun accountDeletionPreview(): com.notivelo.core.AccountDeletionPreview = call { current().accountDeletionPreview() }
+    override fun deleteAccount(password: String): Unit = call { current().deleteAccount(password) }
+
+    override fun notificationSettings(): com.notivelo.core.NotificationSettings = call { current().notificationSettings() }
+    override fun updateNotificationSettings(change: com.notivelo.core.NotificationSettingsChange): com.notivelo.core.NotificationSettings = call { current().updateNotificationSettings(change) }
+    override fun quietHours(): List<com.notivelo.core.QuietHours> = call { current().quietHours() }
+    override fun setQuietHours(workspaceId: String, start: String, end: String): com.notivelo.core.QuietHours = call { current().setQuietHours(workspaceId, start, end) }
+    override fun clearQuietHours(workspaceId: String) = call { current().clearQuietHours(workspaceId) }
+    override fun calendarFeedEnabled(): Boolean = call { current().calendarFeedEnabled() }
+    override fun resetCalendarFeed(): String = call { current().resetCalendarFeed() }
+    override fun disableCalendarFeed() = call { current().disableCalendarFeed() }
+    override fun sendTestNotification(): com.notivelo.core.TestNotificationResult = call { current().sendTestNotification() }
+
+    override fun connectedApps(): List<com.notivelo.core.ConnectedApp> = call { current().connectedApps() }
+    override fun disconnectApp(clientId: String) = call { current().disconnectApp(clientId) }
+
+    override fun lockedNotesStatus(): com.notivelo.core.LockedNotesStatus = call { current().lockedNotesStatus() }
+    override fun setLockedNotesPassword(password: String, currentPassword: String?): String? = call { current().setLockedNotesPassword(password, currentPassword) }
+    override fun lockLockedNotes() = call { current().lockLockedNotes() }
+    override fun keepLockedNotesUnlocked() = call { current().keepLockedNotesUnlocked() }
+    override fun startLockedNotesReset(accountPassword: String) = call { current().startLockedNotesReset(accountPassword) }
+    override fun finishLockedNotesReset(code: String, newPassword: String) = call { current().finishLockedNotesReset(code, newPassword) }
+
+    override fun notifications(limit: UInt?, before: String?): com.notivelo.core.NotificationPage = call { current().notifications(limit, before) }
+    override fun unreadNotificationCount(): Int = call { current().unreadNotificationCount().toInt() }
+    override fun markNotificationRead(id: String) = call { current().markNotificationRead(id) }
+    override fun markAllNotificationsRead() = call { current().markAllNotificationsRead() }
+    override fun mentionCatchUp(seenAfter: String?): com.notivelo.core.MentionCatchUp? = call { current().mentionCatchUp(seenAfter) }
+
+    override fun createWorkspace(name: String): String = call { current().createWorkspace(name) }
+    override fun exportWorkspace(workspaceId: String): com.notivelo.core.DataExportFile = call { current().exportWorkspace(workspaceId) }
+    override fun importWorkspace(zip: ByteArray): com.notivelo.core.ImportedWorkspaceInfo = call { current().importWorkspace(zip) }
+    override fun renameWorkspace(workspaceId: String, name: String) = call { current().renameWorkspace(workspaceId, name) }
+    override fun deleteWorkspace(workspaceId: String) = call { current().deleteWorkspace(workspaceId) }
+    override fun leaveWorkspace(workspaceId: String) = call { current().leaveWorkspace(workspaceId) }
+
+    override fun trash(workspaceId: String): List<com.notivelo.core.TrashEntry> = call { current().trash(workspaceId) }
+    override fun restoreFromTrash(workspaceId: String, kind: com.notivelo.core.TrashKind, id: String): String? = call { current().restoreFromTrash(workspaceId, kind, id) }
+    override fun trashedPage(pageId: String): PageInfo = call { readPage(current().pageDocument(pageId)) }
+    override fun deleteForever(workspaceId: String, kind: com.notivelo.core.TrashKind, id: String) = call { current().deleteForever(workspaceId, kind, id) }
+    override fun emptyTrash(workspaceId: String): Int = call { current().emptyTrash(workspaceId).toInt() }
+
+    override fun createTeam(workspaceId: String, name: String, color: String?, parentId: String?, memberIds: List<String>): com.notivelo.core.TaskTeam = call { current().createTeam(workspaceId, name, color, parentId, memberIds) }
+    override fun renameTeam(teamId: String, name: String): com.notivelo.core.TaskTeam = call { current().renameTeam(teamId, name) }
+    override fun recolorTeam(teamId: String, color: String): com.notivelo.core.TaskTeam = call { current().recolorTeam(teamId, color) }
+    override fun setTeamMembers(teamId: String, userIds: List<String>): com.notivelo.core.TaskTeam = call { current().setTeamMembers(teamId, userIds) }
+    override fun deleteTeam(teamId: String) = call { current().deleteTeam(teamId) }
+    override fun renameTag(tagId: String, name: String): com.notivelo.core.TaskTag = call { current().renameTag(tagId, name) }
+    override fun recolorTag(tagId: String, color: String): com.notivelo.core.TaskTag = call { current().recolorTag(tagId, color) }
+    override fun deleteTag(tagId: String) = call { current().deleteTag(tagId) }
+
+    override fun activity(workspaceId: String, limit: UInt?, before: Long?): List<com.notivelo.core.ActivityEntry> = call { current().activity(workspaceId, limit, before) }
+
+    override fun sendFeedback(message: String, page: String?, clientVersion: String, platform: String): Boolean = call { current().sendFeedback(message, page, clientVersion, platform).delivered }
+
+    override fun isServerAdmin(): Boolean = call { current().isServerAdmin() }
+    override fun serverAdminStats(): com.notivelo.core.AdminStats = call { current().serverAdminStats() }
+
+    // Tree writes through the core's queue (M7): the stored tree changes at once, the change is sent now when online, later when not.
+    // A new notebook is made online first (the answer carries its "General" section); offline it is queued and has no section yet.
+    override fun createNotebook(workspaceId: String, name: String, color: String?, visibility: String?): com.notivelo.core.NewNotebook = try {
+        current().createNotebook(workspaceId, name, color, visibility)
+    } catch (e: CoreException.Network) {
+        com.notivelo.core.NewNotebook(id = call { current().queueCreateNotebook(workspaceId, name, color.orEmpty(), visibility.orEmpty()) }, sectionId = "")
+    } catch (e: CoreException) {
+        throw map(e)
+    }
+    override fun renameNotebook(notebookId: String, name: String) = call { current().queueRenameNotebook(notebookId, name) }
+    override fun deleteNotebook(notebookId: String) = call { current().queueDeleteNotebook(notebookId) }
+    override fun createSection(notebookId: String, name: String, parentId: String?, color: String?): String = call { current().queueCreateSection(notebookId, parentId, name, color.orEmpty()) }
+    override fun renameSection(sectionId: String, name: String) = call { current().queueRenameSection(sectionId, name) }
+    override fun deleteSection(sectionId: String) = call { current().queueDeleteSection(sectionId) }
+    override fun moveSection(sectionId: String, notebookId: String, parentId: String?, index: Int?) = call { current().queueMoveSection(sectionId, notebookId, parentId, index?.toUInt()) }
+    override fun copySection(sectionId: String, notebookId: String?): String = call { current().copySection(sectionId, notebookId, null) }
+    override fun createPage(sectionId: String, title: String?): String = call { current().queueCreatePage(sectionId, title.orEmpty()) }
+    override fun deletePage(pageId: String) = call { current().queueDeletePage(pageId) }
+    override fun movePage(pageId: String, sectionId: String?, index: Int?) = call { current().queueMovePage(pageId, sectionId, index?.toUInt()) }
+    override fun copyPage(pageId: String, sectionId: String?): String = call { current().copyPage(pageId, sectionId, null) }
+
+    override fun pageShares(pageId: String): com.notivelo.core.PageShares = call { current().pageShares(pageId) }
+    override fun sharePageWithMember(pageId: String, userId: String, canEdit: Boolean): com.notivelo.core.PageShareResult = call { current().sharePageWithMember(pageId, userId, canEdit) }
+    override fun sharePageByEmail(pageId: String, email: String, canEdit: Boolean): com.notivelo.core.PageShareResult = call { current().sharePageByEmail(pageId, email, canEdit) }
+    override fun setPageShareEdit(pageId: String, userId: String, canEdit: Boolean): com.notivelo.core.PageShares = call { current().setPageShareEdit(pageId, userId, canEdit) }
+    override fun removePageShare(pageId: String, userId: String): com.notivelo.core.PageShares = call { current().removePageShare(pageId, userId) }
+    override fun revokePageInvite(pageId: String, email: String): com.notivelo.core.PageShares = call { current().revokePageInvite(pageId, email) }
+    override fun pageShareLink(pageId: String): String? = call { current().pageShareLink(pageId)?.url }
+    override fun createPageShareLink(pageId: String): String = call { current().createPageShareLink(pageId).url }
+    override fun deletePageShareLink(pageId: String) = call { current().deletePageShareLink(pageId) }
+    override fun setNotebookColor(notebookId: String, color: String) = call { current().setNotebookColor(notebookId, color) }
+    override fun setSectionColor(sectionId: String, color: String) = call { current().setSectionColor(sectionId, color) }
+    override fun setNotebookVisibility(notebookId: String, visibility: String): Int = call { current().setNotebookVisibility(notebookId, visibility).toInt() }
+    override fun pageMarkdown(pageId: String, title: String, tasks: Map<String, com.notivelo.core.TaskLineInput>): String =
+        call { com.notivelo.core.pageMarkdown(current().pageDocument(pageId), title, tasks) }
+    override fun saveTemplate(pageId: String, name: String, contentJson: String): com.notivelo.core.TemplateInfo =
+        call { current().savePageAsTemplate(pageId, name, null, contentJson, "canvas", null) }
+    override fun sectionDefaultTemplates(workspaceId: String): List<com.notivelo.core.SectionDefaultTemplate> = call { current().sectionDefaultTemplates(workspaceId) }
+    override fun setSectionDefaultTemplate(sectionId: String, choice: com.notivelo.core.DefaultTemplateChoice) = call { current().setSectionDefaultTemplate(sectionId, choice) }
+    override fun lockPage(pageId: String) = call { current().lockPage(pageId) }
+    override fun removePageLock(pageId: String, password: String) = call { current().removePageLock(pageId, password) }
+    override fun unlockLockedNotes(password: String): String = call { current().unlockLockedNotes(password) }
+    override fun registerUnlockDevice(installId: String, label: String?) = call { current().registerUnlockDevice(installId, label) }
+    override fun removeUnlockDevice(deviceId: String) = call { current().removeUnlockDevice(deviceId) }
+    override fun unlockLockedNotesWithDevice(deviceId: String, secret: String, installId: String): String = call { current().unlockLockedNotesWithDevice(deviceId, secret, installId) }
+
+    override fun syncWorkspace(workspaceId: String): SyncResult = call { current().syncWorkspace(workspaceId).toResult() }
+    override fun resyncWorkspace(workspaceId: String): SyncResult = call { current().resyncWorkspace(workspaceId).toResult() }
+    override fun isOffline(): Boolean = core?.isOffline() ?: false
+    override fun pendingChanges(): Int = core?.pendingChanges()?.total?.toInt() ?: 0
+    override fun isLocalNode(nodeId: String): Boolean = core?.isLocalNode(nodeId) ?: false
+    override fun flushPageEdits(pageId: String): Boolean = call { current().flushPageEdits(pageId, 15_000u) }
+    override fun treeAfterWrite(workspaceId: String): Tree = core?.cachedTree(workspaceId) ?: tree(workspaceId)
+
+    // Unified workspaces: the core's account-wide calls (it falls back to the per-workspace endpoints itself on older servers).
+    override fun cachedAccount(known: List<Workspace>): AccountView? = core?.cachedAccountTree()?.let(Unified::fromAccount)
+    override fun account(known: List<Workspace>): AccountView? = call { Unified.fromAccount(current().accountTree()) }
+    override fun syncAll(full: Boolean, known: List<Workspace>): AccountSync? = call {
+        val a = if (full) current().resyncAll() else current().syncAll()
+        AccountSync(a.summary.toResult(), a.forgottenWorkspaceIds)
+    }
+    override fun cachedAccountTasks(workspaceIds: List<String>, known: List<Workspace>): List<AccountTaskRow>? = core?.cachedAccountTasks(workspaceIds)?.map(Unified::row)
+    override fun accountTasks(workspaceIds: List<String>, known: List<Workspace>): List<AccountTaskRow>? = call { current().accountTasks(workspaceIds).map(Unified::row) }
+    override fun searchAll(query: String, workspaceIds: List<String>, limit: Int, known: List<Workspace>): AccountSearch? = call {
+        val r = current().searchAll(query, workspaceIds, limit.toUInt())
+        AccountSearch(SearchResults(r.pages.map { it.hit }, r.tasks), r.pages.associate { it.hit.pageId to it.workspaceId })
+    }
+    override fun notebookGrants(notebookId: String) = call { current().notebookGrants(notebookId) }
+    override fun addNotebookGrant(notebookId: String, kind: com.notivelo.core.GrantPrincipalKind, principalId: String, role: com.notivelo.core.GrantRole) =
+        call { current().addNotebookGrant(notebookId, kind, principalId, role) }
+    override fun removeNotebookGrant(notebookId: String, kind: com.notivelo.core.GrantPrincipalKind, principalId: String) =
+        call { current().removeNotebookGrant(notebookId, kind, principalId) }
+    override fun shareCandidates(workspaceId: String) = call { current().shareCandidates(workspaceId) }
+    override fun adminNotebooks(workspaceId: String) = call { current().adminNotebooks(workspaceId) }
+    override fun takeOverNotebook(notebookId: String) = call { current().takeOverNotebook(notebookId) }
+    override fun setDefaultWorkspace(workspaceId: String) = call { current().setDefaultWorkspace(workspaceId) }
+    override fun setTaskAudience(taskId: String, audience: com.notivelo.core.TaskAudience, teamId: String?) = call { current().setTaskAudience(taskId, audience, teamId) }
+
+    override fun setSyncListener(onRemapped: (Map<String, String>) -> Unit, onOffline: (Boolean) -> Unit) {
+        current().setSyncListener(object : com.notivelo.core.SyncListener {
+            override fun onIdsRemapped(remaps: List<com.notivelo.core.IdRemap>) = onRemapped(remaps.associate { it.localId to it.serverId })
+            override fun onOfflineChanged(offline: Boolean) = onOffline(offline)
+        })
+    }
 }
+
+private fun com.notivelo.core.SyncSummary.toResult() = SyncResult(
+    treeChanged = treeChanged,
+    tasksChanged = tasksChanged,
+    offline = offline,
+    waiting = waiting.toInt(),
+    refused = refused,
+    remapped = remapped.associate { it.localId to it.serverId },
+    lockedPages = lockedPages,
+    removedPages = removedPages,
+    forgotten = forgotten,
+    queuedPages = queuedPages,
+)
 
 private class CorePageHandle(private val page: LivePage, private val core: Core, private val pageId: String) : PageHandle {
     override fun info(): PageInfo = page.info()
@@ -269,6 +898,21 @@ private class CorePageHandle(private val page: LivePage, private val core: Core,
     override fun resizeBox(id: String, w: Double) = boxCall { page.resizeBox(id, w) }
     override fun bringToFront(id: String) { boxCall { page.bringToFront(id) } }
     override fun deleteEmptyBox(id: String) = boxCall { page.deleteBox(id) }
+    override fun boxesJson(ids: List<String>): String = boxCall { page.boxesJson(ids) }
+    override fun pasteBoxes(json: String, x: Double?, y: Double?): List<String> = boxCall { page.pasteBoxes(json, x, y, emptyMap()) }
+    override fun importMarkdown(markdown: String, namePage: Boolean, y: Double?): String? = boxCall { page.importMarkdownFile(markdown, namePage, y).title }
+    override fun duplicateBoxes(ids: List<String>): List<String> = boxCall { page.duplicateBoxes(ids) }
+    override fun deleteBoxWithContent(id: String) = boxCall { page.deleteBoxWithContent(id) }
+    override fun canvasTemplateJson(): String = boxCall { page.canvasTemplateJson() }
+    override fun setPageSettings(color: String?, rules: String?) {
+        boxCall { page.setPageSettings(color, rules) }
+    }
+    override fun restoreVersion(versionId: String) {
+        boxCall { core.restoreVersion(page, versionId) }
+    }
+    override fun document(): ByteArray = boxCall { page.document() }
+    override fun insertTemplateContent(json: String, kind: String, date: String, time: String): List<String> =
+        boxCall { page.insertTemplateContent(json, kind, date, time) }
     override fun addInkStroke(tool: Int, color: Long, width: Float, pressure: Boolean, samples: DoubleArray) {
         boxCall { page.addInkStrokeFromSamples(tool.toUByte(), color.toUInt(), width, pressure, false, samples.toList()) }
     }
@@ -277,10 +921,22 @@ private class CorePageHandle(private val page: LivePage, private val core: Core,
         boxCall { page.eraseInk(track.toList(), radius, partial) }
     }
 
+    override fun unsentUpdates(): Int = page.unsentUpdates().toInt()
+    override fun announcePresence(canEdit: Boolean) = page.announcePresence(canEdit)
+    override fun presence(): List<String> = page.presence()
+    override fun remoteCursors(): List<com.notivelo.core.BoxCursor> = page.remoteCursors()
+    override fun setLocalCursor(boxId: String, anchor: Int, head: Int) = page.setLocalCursor(boxId, anchor.toUInt(), head.toUInt())
+    override fun clearLocalCursor() = page.clearLocalCursor()
+
     override fun undo(): Boolean = boxCall { page.undo() }
     override fun redo(): Boolean = boxCall { page.redo() }
     override fun canUndo(): Boolean = page.canUndo()
     override fun canRedo(): Boolean = page.canRedo()
+    override fun linkUndoSteps(engines: List<TextEngine>): Boolean = try {
+        page.linkUndoSteps(engines.mapNotNull { (it as? CoreTextEngine)?.session })
+    } catch (e: Exception) {
+        false
+    }
 
     private fun <T> boxCall(block: () -> T): T = try {
         block()
@@ -288,16 +944,54 @@ private class CorePageHandle(private val page: LivePage, private val core: Core,
         throw BackendError.Other(e.message ?: "The page could not be changed.")
     }
 
-    override fun ink(): List<InkShape> = page.inkStrokes().filter { it.readable }.mapNotNull { s ->
-        val ops = page.inkOutline(s.id)
-        if (ops.isEmpty()) {
-            null
-        } else {
-            val c = s.color.toLong()
-            // 0xRRGGBBAA as stored to ARGB.
-            val argb = (((c and 0xFF) shl 24) or ((c shr 8) and 0xFFFFFF)).toInt()
-            InkShape(s.id, s.tool.toInt() == 1, argb, ops.toFloatArray())
+    /** The ink model's draw lists, both layers (0 under the boxes: highlighters; 1 over: the rest), in drawing order. */
+    override fun ink(): List<InkShape> {
+        val model = page.inkModel()
+        val out = ArrayList<InkShape>()
+        for (layer in 0..1) {
+            for (item in model.drawList(layer.toUByte(), null, false)) {
+                if (item.ops.isEmpty()) continue
+                val c = item.color.toLong()
+                // 0xRRGGBBAA as stored to ARGB.
+                val argb = (((c and 0xFF) shl 24) or ((c shr 8) and 0xFFFFFF)).toInt()
+                out.add(InkShape(item.id, layer == 0, argb, item.ops.toFloatArray()))
+            }
         }
+        return out
+    }
+
+    private fun pickOf(ids: List<String>): InkPick {
+        if (ids.isEmpty()) return InkPick.None
+        val r = page.inkModel().selectionBounds(ids) ?: return InkPick.None
+        return InkPick(ids, InkFrame(r.minX, r.minY, r.maxX, r.maxY))
+    }
+
+    override fun inkLasso(polygon: FloatArray): InkPick = boxCall { pickOf(page.inkModel().hitLasso(polygon.toList(), 0.5f)) }
+
+    override fun inkTap(x: Float, y: Float, radius: Float): InkPick = boxCall { pickOf(page.inkModel().hitPoint(x, y, radius).take(1)) }
+
+    override fun inkApply(ids: List<String>, op: InkOp): InkPick = boxCall {
+        val model = page.inkModel()
+        val added = ArrayList<String>()
+        fun commit(edit: com.notivelo.core.InkEdit) {
+            page.commitInkEdit(edit)
+            for (b in edit.added) added.add(b.id)
+        }
+        when (op) {
+            is InkOp.Transform -> commit(model.transform(ids, op.matrix.toList(), true))
+            is InkOp.Recolor -> {
+                val mine = ids.toSet()
+                val have = model.strokes().filter { it.id in mine }.map { it.id to it.color.toLong() }
+                for ((alpha, group) in InkSelect.alphaGroups(have)) {
+                    commit(model.restyle(group, (((op.rgb.toLong() and 0xFFFFFF) shl 8) or alpha).toUInt(), null))
+                }
+            }
+            InkOp.Delete -> commit(model.delete(ids))
+            InkOp.Duplicate -> commit(model.duplicate(ids, 16f, 16f))
+            InkOp.ToFront -> commit(model.bringToFront(ids))
+            InkOp.ToBack -> commit(model.sendToBack(ids))
+        }
+        pickOf(added)
     }
 
     override fun close() {

@@ -53,10 +53,10 @@ public class ParityTests
         Invoke(h, "menu-delete-page");
         Invoke(h, "confirm-ok");
         AppHost.Wait(() => Gone(h, "page-more-lists") ? "x" : null, "the page gone from the tree");
-        Invoke(h, "rail-workspace");
-        Invoke(h, "menu-trash");
+        UnifiedNav.Trash(h);
         Invoke(h, "trash-restore-lists");
         Invoke(h, "trash-close");
+        Invoke(h, "ribbon-back");                            // the Trash is in Settings › Workspaces now
         Find(h, "page-more-lists");
     });
 

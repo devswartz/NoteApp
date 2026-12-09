@@ -79,6 +79,7 @@ object Ic {
     val arrowUpDown = R.drawable.ic_arrow_up_down
     val eye = R.drawable.ic_eye
     val user = R.drawable.ic_user
+    val info = R.drawable.ic_info
     val tag = R.drawable.ic_tag
     val usersRound = R.drawable.ic_users_round
     val users = R.drawable.ic_users
@@ -113,6 +114,41 @@ object Ic {
     val pen = R.drawable.ic_pen
     val eraser = R.drawable.ic_eraser
     val hand = R.drawable.ic_hand
+    val pilcrow = R.drawable.ic_pilcrow
+    val link2Off = R.drawable.ic_link_2_off
+    val externalLink = R.drawable.ic_external_link
+    val copy = R.drawable.ic_copy
+    val mail = R.drawable.ic_mail
+    val rotateCw = R.drawable.ic_rotate_cw
+    val userMinus = R.drawable.ic_user_minus
+    val moon = R.drawable.ic_moon
+    val contrast = R.drawable.ic_contrast
+    val monitor = R.drawable.ic_monitor
+    val palette = R.drawable.ic_palette
+    val plug = R.drawable.ic_plug
+    val keyboard = R.drawable.ic_keyboard
+    val send = R.drawable.ic_send
+    val buildingComplex = R.drawable.ic_building_complex
+    val activity = R.drawable.ic_activity
+    val checkCheck = R.drawable.ic_check_check
+    val globe = R.drawable.ic_globe
+    val star = R.drawable.ic_star
+    val rotateCcw = R.drawable.ic_rotate_ccw
+    val betweenHorizontalStart = R.drawable.ic_between_horizontal_start
+    val betweenHorizontalEnd = R.drawable.ic_between_horizontal_end
+    val betweenVerticalStart = R.drawable.ic_between_vertical_start
+    val betweenVerticalEnd = R.drawable.ic_between_vertical_end
+    val panelTop = R.drawable.ic_panel_top
+    val tableCellsMerge = R.drawable.ic_table_cells_merge
+    val tableCellsSplit = R.drawable.ic_table_cells_split
+    val columns3 = R.drawable.ic_columns_3
+    val scissors = R.drawable.ic_scissors
+    val copyPlus = R.drawable.ic_copy_plus
+    val clipboardPaste = R.drawable.ic_clipboard_paste
+    val grid3x3 = R.drawable.ic_grid_3x3
+    val folderInput = R.drawable.ic_folder_input
+    val cornerDownRight = R.drawable.ic_corner_down_right
+    val arrowUpLeft = R.drawable.ic_arrow_up_left
 }
 
 @Composable

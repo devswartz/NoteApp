@@ -2,7 +2,7 @@ package com.notivelo.app
 
 import android.content.pm.ApplicationInfo
 import android.os.Bundle
-import androidx.activity.ComponentActivity
+import androidx.fragment.app.FragmentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
@@ -31,15 +31,76 @@ import com.notivelo.app.media.MediaPickers
 import com.notivelo.app.media.openWithSystem
 import com.notivelo.app.ui.NotiveloRoot
 
-class MainActivity : ComponentActivity() {
+class MainActivity : FragmentActivity() {
     /** Debug builds only: `--es source offline` opens a sample page with no server (OfflineBackend; the UI tests use it). */
     private val offline: Boolean by lazy {
         applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 && intent.getStringExtra("source") == "offline"
     }
 
+    private fun versionName(): String = try { packageManager.getPackageInfo(packageName, 0).versionName ?: "0.0.0" } catch (e: Exception) { "0.0.0" }
+
     private val model: AppViewModel by viewModels {
         val app = application as NotiveloApp
-        if (offline) AppViewModel.Factory(OfflineBackend(), MemorySessionStore(refreshToken = "offline-token")) else AppViewModel.Factory(app.backend, app.store, app.media)
+        if (offline) AppViewModel.Factory(OfflineBackend(), MemorySessionStore(refreshToken = "offline-token")) else AppViewModel.Factory(app.backend, app.store, app.media, com.notivelo.app.data.HttpUpdateSource(versionName()))
+    }
+
+    /** Local-first sync (M7): sync when the app comes to the front and when the network comes back. Not for the offline test source. */
+    private var network: android.net.ConnectivityManager.NetworkCallback? = null
+
+    /** A debug look scene (`--es lookState ...`) has no session: no sync. */
+    private val lookMode: Boolean by lazy {
+        applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE != 0 && intent.getStringExtra("lookState") != null
+    }
+
+    override fun onStart() {
+        super.onStart()
+        if (offline || lookMode) return
+        model.onForeground()
+        if (network == null) {
+            val cm = getSystemService(android.net.ConnectivityManager::class.java) ?: return
+            val cb = object : android.net.ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(n: android.net.Network) {
+                    runOnUiThread { model.onNetworkBack() }
+                }
+            }
+            try {
+                cm.registerDefaultNetworkCallback(cb)
+                network = cb
+            } catch (e: Exception) {
+                // Too many callbacks or no permission: foreground and the timer still sync.
+            }
+        }
+    }
+
+    override fun onStop() {
+        super.onStop()
+        if (offline || lookMode) return
+        model.onBackground()
+        network?.let { cb -> try { getSystemService(android.net.ConnectivityManager::class.java)?.unregisterNetworkCallback(cb) } catch (e: Exception) { } }
+        network = null
+    }
+
+    /** Hardware shortcuts (Ctrl+K and the rest, ui/palette/ShellKeys.kt) get the key before any view, native text views included. */
+    override fun dispatchKeyEvent(event: android.view.KeyEvent): Boolean =
+        com.notivelo.app.ui.palette.ShellKeyDispatcher.handle(event) || super.dispatchKeyEvent(event)
+
+    private val links by lazy {
+        com.notivelo.app.ui.palette.DeepLinkFollower(model) { Toast.makeText(this, "You don’t have access to that workspace.", Toast.LENGTH_SHORT).show() }
+    }
+
+    /** A link into the app (notivelo://, the web address): kept until signed in and the workspace's tree is read, then followed. */
+    private fun followLinks(i: android.content.Intent?) {
+        val data = i?.takeIf { it.action == android.content.Intent.ACTION_VIEW }?.dataString ?: return
+        val link = com.notivelo.app.ui.palette.DeepLink.parse(data) ?: return
+        links.set(link)
+        lifecycleScope.launch { model.state.first { links.onState(it) } }
+    }
+
+    override fun onNewIntent(intent: android.content.Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        followLinks(intent)
+        if (!offline) com.notivelo.app.system.ShareIntake.take(intent)
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -61,12 +122,17 @@ class MainActivity : ComponentActivity() {
                 model.openPage(OfflineBackend.PAGE_ID)
             }
         }
+        followLinks(intent)
+        // Shared text (share sheet > Notivelo): ui/system/ShareHost.kt asks Add as task or Save as note.
+        if (!offline && look == null && savedInstanceState == null) com.notivelo.app.system.ShareIntake.take(intent)
+        // Reminders, badge, widget (system/): not for look scenes or the offline test source.
+        if (!offline && look == null) com.notivelo.app.system.SystemSync(this, model, app.backend, app.store).start()
         setContent {
             if (look != null) {
                 LookRoot(look)
             } else {
                 val state by model.state.collectAsStateWithLifecycle()
-                NotiveloTheme(mode) {
+                NotiveloTheme(com.notivelo.app.ui.settings.Accents.themeMode(state.account.theme), state.account.accent) {
                     SystemBars()
                     CompositionLocalProvider(LocalMedia provides (if (offline) null else app.media.cache)) {
                         NotiveloRoot(state = state, actions = model, onSignIn = model::signIn)

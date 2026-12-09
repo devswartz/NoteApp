@@ -11,6 +11,29 @@ interface SessionStore {
     var refreshToken: String?
     var workspaceId: String?
     var theme: String?
+    /** The accent colour id (Settings > Appearance), per device. */
+    var accent: String?
+        get() = null
+        set(value) {}
+
+    /** The key for fingerprint unlock of locked notes ([UnlockKey.encode]), encrypted, per device. */
+    var unlockDevice: String?
+        get() = null
+        set(value) {}
+
+    /** The version whose "new version available" toast was closed, so it is not offered again until a newer one comes out. */
+    var dismissedUpdate: String?
+        get() = null
+        set(value) {}
+
+    /** The favourite pages, per workspace (`ui/pages/Favourites.kt` writes and reads the text), per device. */
+    var favourites: String?
+        get() = null
+        set(value) {}
+
+    /** The `createdAt` of the last @mention catch-up this device showed (ISO), per account ([userId]). */
+    fun mentionMarker(userId: String): String? = null
+    fun setMentionMarker(userId: String, iso: String) {}
 }
 
 /** [SessionStore] on EncryptedSharedPreferences (AES-256, key in the Android Keystore). */
@@ -33,6 +56,20 @@ class EncryptedSessionStore(context: Context) : SessionStore {
     override var theme: String?
         get() = prefs.getString("theme", null)
         set(v) = put("theme", v)
+    override var accent: String?
+        get() = prefs.getString("accent", null)
+        set(v) = put("accent", v)
+    override var favourites: String?
+        get() = prefs.getString("favourites", null)
+        set(v) = put("favourites", v)
+    override var unlockDevice: String?
+        get() = prefs.getString("unlockDevice", null)
+        set(v) = put("unlockDevice", v)
+    override var dismissedUpdate: String?
+        get() = prefs.getString("dismissedUpdate", null)
+        set(v) = put("dismissedUpdate", v)
+    override fun mentionMarker(userId: String): String? = prefs.getString("mentionSeen:$userId", null)
+    override fun setMentionMarker(userId: String, iso: String) = put("mentionSeen:$userId", iso)
 
     private companion object {
         const val FILE = "notivelo_session"

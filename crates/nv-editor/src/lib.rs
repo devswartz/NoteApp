@@ -10,6 +10,7 @@ pub mod editor;
 pub mod input;
 pub mod insert;
 pub mod keymap;
+pub mod line_drop;
 pub mod link;
 pub mod markdown;
 pub mod media;
@@ -23,6 +24,7 @@ pub mod schema;
 pub mod selection;
 pub mod suggest;
 pub mod table;
+pub mod task_model;
 pub mod tasks;
 
 pub use editor::{Editor, Focus};

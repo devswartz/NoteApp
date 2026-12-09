@@ -37,7 +37,7 @@ internal sealed partial class PageView
 
     // ---- the drag ----
 
-    private Microsoft.UI.Xaml.Controls.Border? _dropLine;
+    private Microsoft.UI.Xaml.Controls.Border? _dropLine, _dropRing, _dropHint;
     private (BoxFrame Frame, int Line, bool Picks)? _dragSrc;
     private Point _dragStart;
     private bool _dragMoving, _suppressClick;
@@ -45,10 +45,63 @@ internal sealed partial class PageView
     private UIElement NewDropLine()
     {
         var l = new Microsoft.UI.Xaml.Controls.Border { Height = 2, CornerRadius = new CornerRadius(1), Visibility = Visibility.Collapsed, IsHitTestVisible = false, Background = B("Accent") };
-        Microsoft.UI.Xaml.Controls.Canvas.SetZIndex(l, 9000);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(l, "drop-line");
         _dropLine = l;
-        return l;
+        // the line drag's extras (the web's .line-drop-indicator): a ring at the line's start, the hint above its right end
+        _dropRing = new Microsoft.UI.Xaml.Controls.Border { Width = 8, Height = 8, CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(2), BorderBrush = B("Accent"), Background = B("BgElevated"), Visibility = Visibility.Collapsed, IsHitTestVisible = false };
+        _dropHint = new Microsoft.UI.Xaml.Controls.Border
+        {
+            Height = 18, Padding = new Thickness(7, 0, 7, 0), CornerRadius = new CornerRadius(9), Background = B("Accent"), Visibility = Visibility.Collapsed, IsHitTestVisible = false,
+            Child = new TextBlock { FontSize = 12, LineHeight = 18, Foreground = new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.White), VerticalAlignment = VerticalAlignment.Center, TextTrimming = TextTrimming.CharacterEllipsis },
+        };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(_dropHint, "drop-hint");
+        var layer = new Microsoft.UI.Xaml.Controls.Canvas { IsHitTestVisible = false };
+        layer.Children.Add(l); layer.Children.Add(_dropRing); layer.Children.Add(_dropHint);
+        Microsoft.UI.Xaml.Controls.Canvas.SetZIndex(layer, 9000);
+        return layer;
+    }
+
+    private void HideDropLine()
+    {
+        if (_dropLine is not null) _dropLine.Visibility = Visibility.Collapsed;
+        if (_dropRing is not null) _dropRing.Visibility = Visibility.Collapsed;
+        if (_dropHint is not null) _dropHint.Visibility = Visibility.Collapsed;
+    }
+
+    /// <summary>A drag of one block (no picks) inside its own box, the pointer over that box or its gutter: the shared line-drop rules (<see cref="BoxTextView.LineDropAt"/>) with the
+    /// indicator's place on the surface. Null: not in its box (another box, or away): the block drop decides.</summary>
+    private (LineDropTarget T, Point Origin, double Right)? LineTargetAt((BoxFrame Frame, int Line, bool Picks) src, Point p)
+    {
+        if (src.Picks || _surface is null) return null;
+        var v = src.Frame.View;
+        if (!v.IsLoaded || !v.Editable) return null;
+        Point tl;
+        try { tl = v.TransformToVisual(_surface).TransformPoint(new Point(0, 0)); } catch (Exception) { return null; }
+        if (p.X < tl.X - BoxTextView.LineDropGutter || p.X > tl.X + v.ActualWidth + 16 || p.Y < tl.Y - 16 || p.Y > tl.Y + v.ActualHeight + 16) return null;
+        // over another box: that box's drop (between boxes)
+        if (DropTargetAt(p) is { } other && !ReferenceEquals(other.Frame, src.Frame)) return null;
+        if (v.LineDropAt(src.Line, new Point(p.X - tl.X, p.Y - tl.Y)) is not { } t) return null;
+        return (t, tl, tl.X + v.ActualWidth);
+    }
+
+    private void ShowLineDrop((LineDropTarget T, Point Origin, double Right) d)
+    {
+        if (_dropLine is null || _dropRing is null || _dropHint is null) return;
+        double x = d.Origin.X + d.T.X, y = d.Origin.Y + d.T.Y, w = Math.Max(24, d.Right - x);
+        Microsoft.UI.Xaml.Controls.Canvas.SetLeft(_dropLine, x); Microsoft.UI.Xaml.Controls.Canvas.SetTop(_dropLine, y - 1);
+        _dropLine.Width = w; _dropLine.Visibility = Visibility.Visible;
+        Microsoft.UI.Xaml.Controls.Canvas.SetLeft(_dropRing, x - 4); Microsoft.UI.Xaml.Controls.Canvas.SetTop(_dropRing, y - 4);
+        _dropRing.Visibility = Visibility.Visible;
+        if (d.T.Hint is { } hint && _dropHint.Child is TextBlock tb)
+        {
+            tb.Text = hint;
+            _dropHint.MaxWidth = Math.Max(60, w);
+            _dropHint.Measure(new Size(double.PositiveInfinity, 18));
+            var hw = Math.Min(_dropHint.DesiredSize.Width, _dropHint.MaxWidth);
+            Microsoft.UI.Xaml.Controls.Canvas.SetLeft(_dropHint, x + w - hw); Microsoft.UI.Xaml.Controls.Canvas.SetTop(_dropHint, y - 1 - 5 - 18);
+            _dropHint.Visibility = Visibility.Visible;
+        }
+        else _dropHint.Visibility = Visibility.Collapsed;
     }
 
     private void BeginHandleDrag(PointerRoutedEventArgs e)
@@ -70,6 +123,9 @@ internal sealed partial class PageView
             _dragMoving = true;
             src.Frame.View.SetDragHighlight(src.Picks ? -1 : src.Line);
         }
+        if (LineTargetAt(src, p) is { } lt) { ShowLineDrop(lt); return; }
+        if (_dropRing is not null) _dropRing.Visibility = Visibility.Collapsed;
+        if (_dropHint is not null) _dropHint.Visibility = Visibility.Collapsed;
         if (DropTargetAt(p) is { } d)
         {
             Microsoft.UI.Xaml.Controls.Canvas.SetLeft(_dropLine, d.X); Microsoft.UI.Xaml.Controls.Canvas.SetTop(_dropLine, d.Y - 1);
@@ -83,11 +139,19 @@ internal sealed partial class PageView
         if (_dragSrc is not { } src) return;
         var moved = _dragMoving;
         _dragSrc = null; _dragMoving = false;
-        if (_dropLine is not null) _dropLine.Visibility = Visibility.Collapsed;
+        HideDropLine();
         src.Frame.View.SetDragHighlight(-1);
         if (!moved) return;
         _suppressClick = true;   // the press and release on the handle would otherwise open the block menu
-        if (cancelled || _surface is null || DropTargetAt(e.GetCurrentPoint(_surface).Position) is not { } d) return;
+        if (cancelled || _surface is null) return;
+        var at = e.GetCurrentPoint(_surface).Position;
+        if (LineTargetAt(src, at) is { } lt)
+        {
+            // in its own box: the shared line-drop rules (a refused drop there is "dropped where it was": nothing to say)
+            if (src.Frame.View.LineDrop(lt.T)) PlaceHandle();
+            return;
+        }
+        if (DropTargetAt(at) is not { } d) return;
         var ok = DropBlock(src.Frame.View, src.Line, src.Picks, d.Frame.View, d.Line, d.After);
         if (!ok.HasValue) return;
         if (!ok.Value) Host?.Toast("That block can't go there", true);

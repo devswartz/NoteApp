@@ -60,6 +60,15 @@ abstract class DataShots(config: DeviceConfig) : ShotsBase(config) {
     @Test fun edit_caret() = shot("edit-caret")
     @Test fun edit_selection() = shot("edit-selection")
     @Test fun slash_menu() = shot("slash-menu")
+    @Test fun search() = shot("search")
+    @Test fun palette_actions() = shot("palette-actions")
+    @Test fun offline_start() = shot("offline-start")
+    @Test fun tasks_calendar() = shot("tasks-calendar")
+    @Test fun calendar_week() = shot("calendar-week")
+    @Test fun tasks_team() = shot("tasks-team")
+    @Test fun quick_add() = shot("quick-add")
+    @Test fun tasks_bulk() = shot("tasks-bulk")
+    @Test fun tasks_undo() = shot("tasks-undo")
 }
 
 /** Dark and Hybrid variants (iphone and ipad-landscape have them). */
@@ -87,6 +96,14 @@ class PhoneShots : ThemedDataShots(phone) {
     @Test fun empty_workspace_notes() = shot("empty-workspace-notes")
     @Test fun empty_workspace_drawer() = shot("empty-workspace-drawer")
     @Test fun empty_section() = shot("empty-section")
+    @Test fun settings() = shot("settings")
+    @Test fun settings_list() = shot("settings-list")
+    @Test fun settings_appearance() = shot("settings-appearance")
+    @Test fun settings_security() = shot("settings-security")
+    @Test fun settings_shortcuts() = shot("settings-shortcuts")
+    @Test fun settings_about() = shot("settings-about")
+    @Test fun workspace_general() = shot("workspace-general")
+    @Test fun workspace_members() = shot("workspace-members")
 }
 
 class TabletPortraitShots : DataShots(tablet(false)) {
@@ -95,6 +112,13 @@ class TabletPortraitShots : DataShots(tablet(false)) {
     @Test fun empty_section() = shot("empty-section")
     @Test fun empty_workspace_notes() = shot("empty-workspace-notes")
     @Test fun sidebar() = shot("sidebar")
+    @Test fun settings() = shot("settings")
+    @Test fun workspace_members() = shot("workspace-members")
+    @Test fun settings_appearance() = shot("settings-appearance")
+    @Test fun settings_security() = shot("settings-security")
+    @Test fun settings_shortcuts() = shot("settings-shortcuts")
+    @Test fun settings_about() = shot("settings-about")
+    @Test fun workspace_general() = shot("workspace-general")
 }
 
 class TabletLandscapeShots : ThemedDataShots(tablet(true)) {
@@ -105,4 +129,10 @@ class TabletLandscapeShots : ThemedDataShots(tablet(true)) {
     @Test fun empty_section() = shot("empty-section")
     @Test fun empty_workspace_notes() = shot("empty-workspace-notes")
     @Test fun sidebar() = shot("sidebar")
+    @Test fun settings() = shot("settings")
+    @Test fun settings_appearance() = shot("settings-appearance")
+    @Test fun settings_security() = shot("settings-security")
+    @Test fun settings_shortcuts() = shot("settings-shortcuts")
+    @Test fun settings_about() = shot("settings-about")
+    @Test fun workspace_general() = shot("workspace-general")
 }

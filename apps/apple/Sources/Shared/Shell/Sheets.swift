@@ -9,7 +9,7 @@ import AppKit
 // The dialogs that need the server: sharing a page or a notebook, version history, the Trash, and the locked pages' password.
 // They look like the tree dialogs (`DialogCard`, `DialogField`, `DialogButton` in Dialogs.swift) and are shown by `DialogLayer`.
 // Core calls: pageShares, sharePageWithMember, sharePageByEmail, setPageShareEdit, removePageShare, revokePageInvite,
-// notebookShares, setNotebookShares, setNotebookVisibility, pageVersions, pageVersion, restoreVersion, trash,
+// the notebook grants (UnifiedAPI.swift: uwNotebookGrants, uwAddGrant, uwRemoveGrant, uwShareCandidates), pageVersions, pageVersion, restoreVersion, trash,
 // restoreFromTrash, deleteForever, emptyTrash, setLockedNotesPassword, lockPage, removePageLock.
 
 enum LockMode: Equatable {
@@ -430,127 +430,374 @@ struct PageShareCard: View {
 
 // MARK: Share a notebook
 
-/// The web's `ShareDialog`: who sees a notebook: the whole workspace, or only its creator and the people picked.
+/// The notebook's Share dialog (unified workspaces, docs/design/screens/share-dialog.png): who can open it, as grants to
+/// people, Teams or everyone in the workspace, each View / Edit / Manage. Changes apply at once (as on the web); only Manage
+/// holders can make them. Core calls through `UnifiedAPI.swift` (`uwNotebookGrants`, `uwAddGrant`, `uwRemoveGrant`,
+/// `uwShareCandidates`).
 struct NotebookShareCard: View {
     let notebookId: String
     let width: CGFloat
     let listHeight: CGFloat
     @Environment(Shell.self) private var shell
     @Environment(SessionModel.self) private var session
-    @State private var visibility = "shared"
-    @State private var userIds: [String] = []
+    @Environment(\.phoneLayout) private var phone
+    @State private var grants: [UWGrant] = []
     @State private var createdBy = ""
+    @State private var candidates: UWCandidates?
     @State private var loaded = false
+    @State private var refused = false
+    @State private var busy = false
     @State private var error: String?
+    @State private var query = ""
+    @State private var newRole: UWRole = .edit
+    @FocusState private var searching: Bool
     let theme = Theme.shared
 
-    private var isCreator: Bool { loaded && createdBy == session.user?.id }
+    private var workspaceId: String? { session.workspaceOf(notebook: notebookId) }
+    private var workspace: Workspace? { session.workspaceNamed(workspaceId) }
+    private var workspaceName: String { workspace?.name ?? candidates?.workspaceName ?? "this workspace" }
+    private var canManage: Bool { !refused && session.role(notebook: notebookId) == .manage }
+    private var rowHeight: CGFloat { phone ? 44 : 32 }
+
+    /// Grants to people and Teams, people first (the "Everyone" row is separate).
+    private var listed: [UWGrant] {
+        let people = grants.filter { $0.kind == .user }
+        let teams = grants.filter { $0.kind == .team }
+        return people + teams
+    }
+
+    private var everyoneRole: UWRole? { grants.first { $0.kind == .workspace }?.role }
 
     var body: some View {
-        let p = theme.chrome
         let name = session.shownTree?.notebooks.first { $0.id == notebookId }?.name ?? "notebook"
-        let others = session.members.filter { $0.id != createdBy }
-        DialogCard(title: "Share “\(name)”", description: "Choose who can see this notebook.", width: width, close: { shell.sheet = nil }) {
-            VStack(alignment: .leading, spacing: 10) {
-                choice("shared", "Everyone in the workspace", "Members can edit; viewers can read.", p)
-                choice("private", "Only people I pick", "Only \(isCreator ? "you" : "its creator") and the people you pick below.", p)
-                if visibility == "private" {
-                    if others.isEmpty {
-                        SheetNote(text: "No one else is in this workspace yet.")
-                    } else {
-                        ListBox(count: others.count, height: listHeight) {
-                            ForEach(others, id: \.id) { m in
-                                let on = userIds.contains(m.id)
-                                Button { toggle(m.id) } label: {
-                                    HStack(spacing: 8) {
-                                        PersonLine(name: m.name, email: m.email, color: m.color, chip: m.role == "viewer" ? "view only" : nil)
-                                        Mark(on: on, round: false, p: p)
-                                    }
-                                    .padding(.vertical, 4).padding(.horizontal, 6)
-                                    .contentShape(Rectangle())
-                                }
-                                .buttonStyle(PressStyle(radius: 6, pressed: p.bgHover.color))
-                                .disabled(!isCreator)
-                            }
-                        }
-                    }
-                }
-                if loaded && !isCreator { SheetNote(text: "Only the notebook’s creator can change who sees it.") }
-                if let error { SheetNote(text: error, danger: true) }
-            }
+        DialogCard(title: "Share “\(name)”",
+                   description: "In \(workspaceName). Only the people, Teams and everyone listed here can open it.",
+                   width: width, close: { shell.sheet = nil }) {
+            content
         } foot: {
+            DialogButton(title: "Cancel") { shell.sheet = nil }
             DialogButton(title: "Done", style: .primary) { shell.sheet = nil }
         }
         .onAppear(perform: load)
     }
 
-    private func choice(_ value: String, _ title: String, _ detail: String, _ p: Palette) -> some View {
-        let active = visibility == value
-        return Button { choose(value) } label: {
-            HStack(alignment: .top, spacing: 10) {
-                Mark(on: active, round: true, p: p)
-                VStack(alignment: .leading, spacing: 2) {
-                    Text(title).font(.web(14, 600)).foregroundStyle(p.text.color)
-                    Text(detail).font(.web(12)).foregroundStyle(p.textMuted.color).fixedSize(horizontal: false, vertical: true)
-                }
-                Spacer(minLength: 0)
+    @ViewBuilder private var content: some View {
+        let p = theme.chrome
+        VStack(alignment: .leading, spacing: 10) {
+            if canManage { addRow(p) }
+            if canManage && (searching || !query.isEmpty) { candidateList(p) }
+            if !loaded && error == nil {
+                SheetNote(text: "Loading who has access…")
+            } else {
+                grantList(p)
+                Rectangle().fill(p.border.color).frame(height: 1).padding(.vertical, 2)
+                everyoneRow(p)
             }
-            .padding(12)
-            .frame(maxWidth: .infinity, alignment: .leading)
-            .background(active ? p.accentSoft.color : p.bg.color, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-            .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(active ? p.accent.color : p.border.color, lineWidth: active ? 2 : 1))
+            if loaded && !canManage { SheetNote(text: "Only people with Manage can change who has access.") }
+            if let error { SheetNote(text: error, danger: true) }
         }
-        .buttonStyle(.plain)
-        .disabled(!isCreator)
-        .opacity(loaded && !isCreator ? 0.7 : 1)
     }
 
+    // MARK: Add people or Teams
+
+    private func addRow(_ p: Palette) -> some View {
+        HStack(spacing: 8) {
+            HStack(spacing: 8) {
+                Icon("search", 15, p.textMuted.color)
+                TextField("", text: $query, prompt: Text("Add people or Teams").foregroundStyle(p.textPlaceholder.color))
+                    .font(.web(14))
+                    .foregroundStyle(p.text.color)
+                    .tint(p.accent.color)
+                    .focused($searching)
+                    .autocorrectionDisabled()
+                    .onSubmit(addFirst)
+            }
+            .padding(.horizontal, 10)
+            .frame(height: phone ? 44 : 34)
+            .background(p.bg.color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(searching ? p.accent.color : p.border.color, lineWidth: 1))
+            roleMenu(newRole, includeNone: false, enabled: true, p) { role in
+                if let role { newRole = role }
+            }
+        }
+    }
+
+    private struct Candidate: Identifiable {
+        let kind: UWPrincipal
+        let principalId: String
+        let name: String
+        let detail: String
+        let color: String
+        var id: String { "\(kind.rawValue):\(principalId)" }
+    }
+
+    private var shownCandidates: [Candidate] {
+        guard let c = candidates else { return [] }
+        let taken = Set(grants.map(\.id))
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        var out: [Candidate] = []
+        for m in c.people where !taken.contains("user:\(m.id)") {
+            if q.isEmpty || m.name.lowercased().contains(q) || m.email.lowercased().contains(q) {
+                out.append(Candidate(kind: .user, principalId: m.id, name: m.name, detail: m.email, color: m.color))
+            }
+        }
+        for t in c.teams where !taken.contains("team:\(t.id)") {
+            if q.isEmpty || t.name.lowercased().contains(q) {
+                out.append(Candidate(kind: .team, principalId: t.id, name: t.name, detail: teamDetail(t.memberIds.count), color: t.color))
+            }
+        }
+        return out
+    }
+
+    @ViewBuilder private func candidateList(_ p: Palette) -> some View {
+        let list = shownCandidates
+        if candidates == nil {
+            SheetNote(text: "Loading people and Teams…")
+        } else if list.isEmpty {
+            SheetNote(text: query.isEmpty ? "Everyone in \(workspaceName) already has access." : "No one matches “\(query)”.")
+        } else {
+            ListBox(count: list.count, height: min(listHeight, 220)) {
+                ForEach(list) { c in
+                    Button { add(c) } label: { candidateRow(c, p) }
+                        .buttonStyle(PressStyle(radius: 6, pressed: p.bgHover.color))
+                        .disabled(busy)
+                }
+            }
+            .padding(4)
+            .background(p.bgSubtle.color, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).stroke(p.border.color, lineWidth: 1))
+        }
+    }
+
+    private func candidateRow(_ c: Candidate, _ p: Palette) -> some View {
+        HStack(spacing: 10) {
+            if c.kind == .team { teamTile(p) } else { AvatarView(name: c.name, color: PlatformColor(css: c.color), size: 28) }
+            VStack(alignment: .leading, spacing: 1) {
+                Text(c.name).font(.web(14)).foregroundStyle(p.text.color).lineLimit(1)
+                Text(c.detail).font(.web(12)).foregroundStyle(p.textMuted.color).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+        }
+        .padding(.horizontal, 6).frame(height: phone ? 48 : 40)
+        .contentShape(Rectangle())
+    }
+
+    // MARK: Who has access
+
+    @ViewBuilder private func grantList(_ p: Palette) -> some View {
+        let list = listed
+        if list.isEmpty {
+            SheetNote(text: "No one has been given access yet.")
+        } else {
+            ListBox(count: list.count, height: listHeight) {
+                ForEach(list) { g in grantRow(g, p) }
+            }
+        }
+    }
+
+    private func grantRow(_ g: UWGrant, _ p: Palette) -> some View {
+        HStack(spacing: 10) {
+            if g.kind == .team { teamTile(p) } else { AvatarView(name: personName(g), color: PlatformColor(css: personColor(g)), size: 30) }
+            VStack(alignment: .leading, spacing: 1) {
+                HStack(spacing: 4) {
+                    Text(g.kind == .team ? teamName(g) : personName(g)).font(.web(14, 500)).foregroundStyle(p.text.color).lineLimit(1)
+                    if let note = personNote(g) { Text(note).font(.web(13)).foregroundStyle(p.textMuted.color).lineLimit(1) }
+                }
+                Text(grantDetail(g)).font(.web(12)).foregroundStyle(p.textMuted.color).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            roleMenu(g.role, includeNone: false, enabled: canManage && !busy, p) { role in
+                if let role, role != g.role { change(g, to: role) }
+            }
+            if canManage {
+                Button { remove(g.kind, g.principalId) } label: {
+                    Icon("x", 15, p.textMuted.color).frame(width: phone ? 44 : 28, height: phone ? 44 : 28)
+                }
+                .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
+                .disabled(busy)
+                .accessibilityLabel("Remove access")
+            }
+        }
+        .padding(.vertical, 6)
+    }
+
+    private func everyoneRow(_ p: Palette) -> some View {
+        HStack(spacing: 10) {
+            Icon("globe", 16, p.textMuted.color)
+                .frame(width: 30, height: 30)
+                .background(p.bgSubtle.color, in: Circle())
+                .overlay(Circle().stroke(p.border.color, lineWidth: 1))
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Everyone in \(workspaceName)").font(.web(14, 500)).foregroundStyle(p.text.color).lineLimit(1)
+                Text("Every member, including people who join later").font(.web(12)).foregroundStyle(p.textMuted.color).lineLimit(2)
+            }
+            Spacer(minLength: 0)
+            roleMenu(everyoneRole, includeNone: true, enabled: canManage && !busy, p) { role in
+                setEveryone(role)
+            }
+            if canManage { Color.clear.frame(width: phone ? 44 : 28, height: 1) }
+        }
+        .padding(.vertical, 6)
+    }
+
+    private func teamTile(_ p: Palette) -> some View {
+        Icon("users", 15, .white)
+            .frame(width: 30, height: 30)
+            .background(p.accentSolid.color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+    }
+
+    /// A role picker: a bordered box with the role and a chevron (the web's select). `nil` reads "No access".
+    private func roleMenu(_ role: UWRole?, includeNone: Bool, enabled: Bool, _ p: Palette, pick: @escaping (UWRole?) -> Void) -> some View {
+        Menu {
+            ForEach(UWRole.allCases, id: \.self) { r in
+                Button { pick(r) } label: {
+                    if r == role { Label(r.label, systemImage: "checkmark") } else { Text(r.label) }
+                }
+            }
+            if includeNone {
+                Divider()
+                Button { pick(nil) } label: {
+                    if role == nil { Label("No access", systemImage: "checkmark") } else { Text("No access") }
+                }
+            }
+        } label: {
+            HStack(spacing: 6) {
+                Text(role?.label ?? "No access").font(.web(13.5, 500)).foregroundStyle(p.text.color).lineLimit(1)
+                Spacer(minLength: 0)
+                Icon("chevron-down", 13, p.textMuted.color)
+            }
+            .padding(.horizontal, 10)
+            .frame(width: 112, height: phone ? 44 : 32)
+            .background(p.bg.color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+            .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(p.border.color, lineWidth: 1))
+            .contentShape(Rectangle())
+        }
+        .menuStyle(.button)
+        .buttonStyle(.plain)
+        .menuIndicator(.hidden)
+        .fixedSize()
+        .disabled(!enabled)
+        .opacity(enabled ? 1 : 0.7)
+    }
+
+    // MARK: Names
+
+    private func member(_ id: String) -> WorkspaceMember? {
+        candidates?.people.first { $0.id == id } ?? session.member(id)
+    }
+
+    private func personName(_ g: UWGrant) -> String {
+        member(g.principalId)?.name ?? g.name ?? (g.principalId == session.user?.id ? session.user?.name ?? "You" : "Someone")
+    }
+
+    private func personColor(_ g: UWGrant) -> String {
+        member(g.principalId)?.color ?? (g.principalId == session.user?.id ? session.user?.color ?? "#6366f1" : "#6366f1")
+    }
+
+    private func personNote(_ g: UWGrant) -> String? {
+        guard g.kind == .user else { return nil }
+        let me = g.principalId == session.user?.id
+        let owner = !createdBy.isEmpty && g.principalId == createdBy
+        switch (me, owner) {
+        case (true, true): return "(you, owner)"
+        case (true, false): return "(you)"
+        case (false, true): return "(owner)"
+        default: return nil
+        }
+    }
+
+    private func team(_ g: UWGrant) -> TaskTeam? {
+        candidates?.teams.first { $0.id == g.principalId } ?? session.teams.first { $0.id == g.principalId }
+    }
+
+    private func teamName(_ g: UWGrant) -> String { team(g)?.name ?? g.name ?? "Team" }
+
+    private func teamDetail(_ count: Int) -> String { "Team · \(count) \(count == 1 ? "person" : "people")" }
+
+    private func grantDetail(_ g: UWGrant) -> String {
+        if g.kind == .team { return teamDetail(team(g)?.memberIds.count ?? 0) }
+        return member(g.principalId)?.email ?? (g.principalId == session.user?.id ? session.user?.email ?? "" : "")
+    }
+
+    // MARK: Server
+
     private func fail(_ e: Error) {
-        if !(e is CancellationError) { error = SessionModel.plainMessage(e) }
+        if e is CancellationError { return }
+        if case let .Server(status, _, _)? = e as? CoreError, status == 403 { refused = true }
+        error = SessionModel.plainMessage(e)
     }
 
     private func load() {
-        session.call({ try $0.notebookShares(notebookId: notebookId) }) { result in
+        guard let ws = workspaceId, let w = workspace else {
+            error = "This notebook’s workspace isn’t loaded yet."
+            return
+        }
+        let id = notebookId
+        session.call({ core in try core.uwNotebookGrants(id, workspaceId: ws) }) { result in
             switch result {
-            case let .success(s):
-                visibility = s.visibility
-                userIds = s.userIds
-                createdBy = s.createdBy
+            case let .success(g):
+                grants = g.grants
+                createdBy = g.createdBy
                 loaded = true
             case let .failure(e):
+                loaded = true
                 fail(e)
             }
         }
+        session.call({ core in try core.uwShareCandidates(w) }) { result in
+            if case let .success(c) = result { candidates = c }
+        }
     }
 
-    private func choose(_ value: String) {
-        guard isCreator, value != visibility else { return }
+    /// Run a grant write; its answer is the new list.
+    private func write(_ work: @escaping (Core, String) throws -> UWGrants) {
+        guard let ws = workspaceId, canManage else { return }
+        busy = true
         error = nil
-        session.changeTree({ core, _ in try core.setNotebookVisibility(notebookId: notebookId, visibility: value) }) { result in
+        session.call({ core in try work(core, ws) }) { result in
+            busy = false
             switch result {
-            case .success:
-                visibility = value
-                load()
+            case let .success(g):
+                grants = g.grants
+                createdBy = g.createdBy
+                session.syncNow()
             case let .failure(e):
                 fail(e)
             }
         }
     }
 
-    private func toggle(_ id: String) {
-        guard isCreator else { return }
-        var next = userIds
-        if let i = next.firstIndex(of: id) { next.remove(at: i) } else { next.append(id) }
-        userIds = next
-        error = nil
-        session.changeTree({ core, _ in try core.setNotebookShares(notebookId: notebookId, userIds: next) }) { result in
-            switch result {
-            case let .success(ids):
-                userIds = ids
-            case let .failure(e):
-                fail(e)
-                load()
-            }
+    private func add(_ c: Candidate) {
+        let grant = UWGrant(kind: c.kind, principalId: c.principalId, role: newRole, name: c.name)
+        let id = notebookId
+        query = ""
+        write { core, ws in try core.uwAddGrant(id, workspaceId: ws, grant) }
+    }
+
+    private func addFirst() {
+        if let first = shownCandidates.first, !query.isEmpty { add(first) }
+    }
+
+    private func change(_ g: UWGrant, to role: UWRole) {
+        var next = g
+        next.role = role
+        let id = notebookId
+        write { core, ws in try core.uwAddGrant(id, workspaceId: ws, next) }
+    }
+
+    private func remove(_ kind: UWPrincipal, _ principalId: String) {
+        let id = notebookId
+        write { core, ws in try core.uwRemoveGrant(id, workspaceId: ws, kind: kind, principalId: principalId) }
+    }
+
+    private func setEveryone(_ role: UWRole?) {
+        guard let ws = workspaceId, role != everyoneRole else { return }
+        if let role {
+            let id = notebookId
+            let grant = UWGrant(kind: .workspace, principalId: ws, role: role, name: nil)
+            write { core, ws in try core.uwAddGrant(id, workspaceId: ws, grant) }
+        } else {
+            remove(.workspace, ws)
         }
     }
 }

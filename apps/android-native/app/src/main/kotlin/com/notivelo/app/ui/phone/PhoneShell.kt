@@ -42,6 +42,8 @@ import com.notivelo.app.look.LocalPhone
 import com.notivelo.app.look.WText
 import com.notivelo.app.look.pal
 import com.notivelo.app.ui.NotYetToast
+import com.notivelo.app.ui.SearchPalette
+import com.notivelo.app.ui.settings.SettingsScreen
 import com.notivelo.app.ui.hairline
 import com.notivelo.app.ui.tappable
 import androidx.compose.runtime.CompositionLocalProvider
@@ -63,7 +65,7 @@ fun PhoneShell(
     val index = remember(state.tree) { state.tree?.let(::TreeIndex) }
     var toast by remember { mutableStateOf<String?>(null) }
     val notYet: (String) -> Unit = { toast = "$it is not in the native preview yet." }
-    val tasksTab = state.tab == Tab.Tasks
+    val tasksTab = state.tab != Tab.Notes
     val onPage = state.pageId != null && !tasksTab
     val inSection = state.sectionId != null && !onPage && !tasksTab
 
@@ -76,15 +78,17 @@ fun PhoneShell(
                     back = onPage,
                     onMenu = { onDrawerChange(true) },
                     onBack = actions::back,
+                    onSearch = actions::openSearch,
                     onNotYet = notYet,
                 )
                 Box(Modifier.weight(1f).fillMaxWidth()) {
-                    if (tasksTab) TasksScreen(state, actions, phone = true, onNotYet = notYet) else NotesContent(state, index, actions, notYet, scrollPx)
+                    if (state.tab == Tab.Calendar) com.notivelo.app.ui.calendar.CalendarScreen(state, actions, phone = true) else if (tasksTab) TasksScreen(state, actions, phone = true, onNotYet = notYet) else NotesContent(state, index, actions, notYet, scrollPx)
                     if (!onPage) Fab(Modifier.align(Alignment.BottomEnd)) { actions.newTask() }
                 }
-                TabBar(state.tab, actions, onNotYet = notYet)
+                TabBar(state.tab, state.search != null, actions, onNotYet = notYet)
             }
-            if (!drawerOpen && state.taskDetailId == null) {
+            if (state.settings != null) SettingsScreen(state, actions, phone = true)
+            if (!drawerOpen && state.taskDetailId == null && state.settings == null) {
                 // A swipe from the left edge opens the drawer (all at once: no following the finger yet).
                 var dragged by remember { mutableStateOf(0f) }
                 Box(
@@ -112,6 +116,7 @@ fun PhoneShell(
                         .clip(RoundedCornerShape(topStart = 16.dp, topEnd = 16.dp)),
                 ) { TaskDetailContent(state, actions, phone = true) }
             }
+            if (state.membersScreen != null) com.notivelo.app.ui.workspace.WorkspaceMembersScreen(state, actions, phone = true)
             if (drawerOpen) {
                 var closing by remember { mutableStateOf(0f) }
                 Box(
@@ -139,6 +144,8 @@ fun PhoneShell(
                     },
                 )
             }
+            SearchPalette(state, actions, phone = true)
+            com.notivelo.app.ui.palette.OfflinePill(state, actions, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 64.dp))
             NotYetToast(state.notice ?: toast, { toast = null; actions.clearNotice() }, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(bottom = 76.dp))
         }
     }
@@ -151,6 +158,7 @@ private fun TopBar(
     back: Boolean,
     onMenu: () -> Unit,
     onBack: () -> Unit,
+    onSearch: () -> Unit,
     onNotYet: (String) -> Unit,
 ) {
     val p = pal()
@@ -178,8 +186,8 @@ private fun TopBar(
                 }
             }
             Row(Modifier.width(88.dp), horizontalArrangement = Arrangement.End) {
-                IconButton44(Ic.bell, 20) { onNotYet("Notifications") }
-                IconButton44(Ic.search, 20) { onNotYet("Search") }
+                com.notivelo.app.ui.notifications.BellButton(44, Ic.bell)
+                IconButton44(Ic.search, 20, onSearch)
             }
         }
     }
@@ -193,7 +201,7 @@ private fun IconButton44(icon: Int, size: Int, onClick: () -> Unit) {
 }
 
 @Composable
-private fun TabBar(tab: Tab, actions: ShellActions, onNotYet: (String) -> Unit) {
+private fun TabBar(tab: Tab, searching: Boolean, actions: ShellActions, onNotYet: (String) -> Unit) {
     val p = pal()
     Row(
         Modifier
@@ -203,10 +211,10 @@ private fun TabBar(tab: Tab, actions: ShellActions, onNotYet: (String) -> Unit) 
             .navigationBarsPadding()
             .height(60.dp),
     ) {
-        TabItem("Notes", Ic.bookOpen, Ic.bookOpenS23, active = tab == com.notivelo.app.data.Tab.Notes, Modifier.weight(1f)) { actions.goNotes() }
-        TabItem("Tasks", Ic.listChecks, Ic.listChecksS23, active = tab == com.notivelo.app.data.Tab.Tasks, Modifier.weight(1f)) { actions.goTasks() }
-        TabItem("Calendar", Ic.calendarDays, Ic.calendarDaysS23, active = false, Modifier.weight(1f)) { onNotYet("Calendar") }
-        TabItem("Search", Ic.search, Ic.searchS23, active = false, Modifier.weight(1f)) { onNotYet("Search") }
+        TabItem("Notes", Ic.bookOpen, Ic.bookOpenS23, active = !searching && tab == com.notivelo.app.data.Tab.Notes, Modifier.weight(1f)) { actions.goNotes() }
+        TabItem("Tasks", Ic.listChecks, Ic.listChecksS23, active = !searching && tab == com.notivelo.app.data.Tab.Tasks, Modifier.weight(1f)) { actions.goTasks() }
+        TabItem("Calendar", Ic.calendarDays, Ic.calendarDaysS23, active = !searching && tab == com.notivelo.app.data.Tab.Calendar, Modifier.weight(1f)) { actions.goCalendar() }
+        TabItem("Search", Ic.search, Ic.searchS23, active = searching, Modifier.weight(1f)) { actions.openSearch() }
     }
 }
 

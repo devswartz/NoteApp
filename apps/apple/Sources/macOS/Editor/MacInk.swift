@@ -28,11 +28,15 @@ final class MacInkView: NSView {
     var dimmed: Set<String> = [] {
         didSet { if dimmed != oldValue { needsDisplay = true } }
     }
+    /// Strokes the partial eraser is cutting (their pieces are drawn by `MacInkInput` meanwhile).
+    var cutting: Set<String> = [] {
+        didSet { if cutting != oldValue { needsDisplay = true } }
+    }
     var moving: Set<String> = [] {
         didSet { if moving != oldValue { needsDisplay = true } }
     }
-    var shift = CGSize.zero {
-        didSet { if shift != oldValue { needsDisplay = true } }
+    var xform = CGAffineTransform.identity {
+        didSet { if xform != oldValue { needsDisplay = true } }
     }
     /// Where the view sorts among the surface's subviews (the boxes sort by z; these go to the ends).
     var sortKey: Double { under ? -Double.infinity : Double.greatestFiniteMagnitude }
@@ -84,9 +88,9 @@ final class MacInkView: NSView {
         guard !items.isEmpty, let ctx = NSGraphicsContext.current?.cgContext else { return }
         ctx.saveGState()
         ctx.translateBy(x: origin.x, y: origin.y)
-        for item in items {
+        for item in items where !cutting.contains(item.id) {
             ctx.saveGState()
-            if moving.contains(item.id) { ctx.translateBy(x: shift.width, y: shift.height) }
+            if moving.contains(item.id) { ctx.concatenate(xform) }
             let color = InkGeometry.color(item.color, dark: dark)
             ctx.addPath(item.path)
             ctx.setFillColor(dimmed.contains(item.id) ? (color.copy(alpha: color.alpha * 0.25) ?? color) : color)
@@ -126,11 +130,23 @@ final class MacInkInput: NSView {
     var guide: CGPath? {
         didSet { needsDisplay = true }
     }
-    var selection: CGRect? {
+    var handles: [CGPoint] = [] {
         didSet { needsDisplay = true }
     }
-    var shift = CGSize.zero {
-        didSet { if shift != oldValue { needsDisplay = true } }
+    /// Handle dot radius (page points): constant on screen at any zoom.
+    var handleRadius: CGFloat = 5 {
+        didSet { if handleRadius != oldValue { needsDisplay = true } }
+    }
+    /// The selection's outline (the lasso's loop as drawn).
+    var selection: CGPath? {
+        didSet { needsDisplay = true }
+    }
+    /// The partial eraser's pieces while it moves (outline, colour).
+    var pieces: [(path: CGPath, color: CGColor)] = [] {
+        didSet { needsDisplay = true }
+    }
+    var xform = CGAffineTransform.identity {
+        didSet { if xform != oldValue { needsDisplay = true } }
     }
     var sortKey: Double { .infinity }
 
@@ -159,16 +175,31 @@ final class MacInkInput: NSView {
         ctx.translateBy(x: origin.x, y: origin.y)
         let c = accent.cgColor
         if let selection {
-            let frame = CGPath(roundedRect: selection.insetBy(dx: -4, dy: -4).offsetBy(dx: shift.width, dy: shift.height),
-                               cornerWidth: 4, cornerHeight: 4, transform: nil)
-            ctx.addPath(frame)
-            ctx.setFillColor(c.copy(alpha: 0.06) ?? c)
-            ctx.fillPath()
-            ctx.addPath(frame)
+            ctx.saveGState()
+            ctx.concatenate(xform)
+            ctx.addPath(selection)
+            ctx.setFillColor(c.copy(alpha: 0.08) ?? c)
+            ctx.fillPath(using: .evenOdd)
+            ctx.addPath(selection)
+            ctx.setLineJoin(.round)
             ctx.setStrokeColor(c)
             ctx.setLineWidth(1.5)
             ctx.setLineDash(phase: 0, lengths: [5, 4])
             ctx.strokePath()
+            ctx.setLineDash(phase: 0, lengths: [])
+            for h in handles {
+                let dot = CGRect(x: h.x - handleRadius, y: h.y - handleRadius, width: handleRadius * 2, height: handleRadius * 2)
+                ctx.setFillColor(CGColor(gray: 1, alpha: 1))
+                ctx.fillEllipse(in: dot)
+                ctx.setStrokeColor(c)
+                ctx.strokeEllipse(in: dot)
+            }
+            ctx.restoreGState()
+        }
+        for piece in pieces {
+            ctx.addPath(piece.path)
+            ctx.setFillColor(piece.color)
+            ctx.fillPath(using: .winding)
         }
         if let live {
             ctx.addPath(live.path)
@@ -190,13 +221,15 @@ final class MacInkInput: NSView {
 /// Ink drawing on the Mac: the mouse or trackpad draws with the pen, highlighter, both erasers and the lasso (move, delete),
 /// as the iPad's Pencil does. The drawing is the shared `InkSession` (core's stroke builder and ink calls, undo); this owns
 /// the two stroke views and the input layer and draws what the session reports.
-final class MacInkController: InkSessionView {
+final class MacInkController: NSObject, InkSessionView {
     let under = MacInkView(under: true)
     let over = MacInkView(under: false)
     let input = MacInkInput()
     let session = InkSession()
     private let tool = InkTool.shared
     private var token: NSObjectProtocol?
+    /// The page's zoom (1 = actual size), for the selection handles' size; the canvas sets it.
+    var zoom: () -> CGFloat = { 1 }
     /// A pen tool was chosen: no box is being edited then.
     var onInking: (() -> Void)?
 
@@ -210,8 +243,10 @@ final class MacInkController: InkSessionView {
         didSet { session.notify = notify }
     }
 
-    init() {
+    override init() {
+        super.init()
         session.view = self
+        session.zoom = { [weak self] in self?.zoom() ?? 1 }
         input.onDown = { [weak self] p, ms in self?.session.begin(p, samples: InkSession.sample(p, ms: ms), pen: false) }
         input.onDrag = { [weak self] p, ms in self?.session.move([p], samples: InkSession.sample(p, ms: ms)) }
         input.onUp = { [weak self] in self?.session.end([], samples: []) }
@@ -275,11 +310,13 @@ final class MacInkController: InkSessionView {
 
     func inkGuide(_ path: CGPath?) { input.guide = path }
 
-    func inkSelection(_ rect: CGRect?) {
-        input.selection = rect
-        input.shift = .zero
-        under.shift = .zero
-        over.shift = .zero
+    func inkSelection(_ outline: CGPath?, handles: [CGPoint]) {
+        input.handleRadius = 5 / max(zoom(), 0.05)
+        input.handles = outline == nil ? [] : handles
+        input.selection = outline
+        input.xform = .identity
+        under.xform = .identity
+        over.xform = .identity
     }
 
     func inkDim(_ ids: Set<String>) {
@@ -287,12 +324,83 @@ final class MacInkController: InkSessionView {
         over.dimmed = ids
     }
 
-    func inkTranslate(_ ids: Set<String>, dx: CGFloat, dy: CGFloat) {
-        let shift = CGSize(width: dx, height: dy)
+    func inkTransform(_ ids: Set<String>, _ t: CGAffineTransform) {
         under.moving = ids
         over.moving = ids
-        under.shift = shift
-        over.shift = shift
-        input.shift = shift
+        under.xform = t
+        over.xform = t
+        input.xform = ids.isEmpty ? .identity : t
+    }
+
+    func inkErasePreview(hidden: Set<String>, pieces: [InkDrawItem]) {
+        under.cutting = hidden
+        over.cutting = hidden
+        input.pieces = pieces.map { (InkGeometry.path($0.ops), InkGeometry.color($0.color, dark: input.dark)) }
+    }
+
+    func inkShapeSnapped() {
+        NSHapticFeedbackManager.defaultPerformer.perform(.alignment, performanceTime: .now)
+    }
+
+    // MARK: The lasso's menu
+
+    private var menuActions: [InkMenuAction] = []
+
+    func inkMenu(_ menu: InkMenu, at p: CGPoint) {
+        menuActions = []
+        let m = NSMenu()
+        m.autoenablesItems = false
+        func item(_ title: String, _ a: InkMenuAction, into menu: NSMenu? = nil, image: NSImage? = nil) {
+            let it = NSMenuItem(title: title, action: #selector(menuChose(_:)), keyEquivalent: "")
+            it.target = self
+            it.tag = menuActions.count
+            it.image = image
+            menuActions.append(a)
+            (menu ?? m).addItem(it)
+        }
+        switch menu {
+        case let .selection(hl, canPaste):
+            let style = NSMenu()
+            for swatch in hl ? InkTool.highlighterColors : InkTool.penColors {
+                item(swatch.name, .color(InkTool.pack(swatch.hex, hl ? InkTool.highlighterAlpha : 1)), into: style, image: Self.swatch(swatch.hex))
+            }
+            style.addItem(.separator())
+            for (i, w) in (hl ? InkTool.highlighterWidths : InkTool.penWidths).enumerated() {
+                item(InkTool.widthNames[i], .width(w), into: style)
+            }
+            let styleItem = NSMenuItem(title: "Style", action: nil, keyEquivalent: "")
+            styleItem.submenu = style
+            m.addItem(styleItem)
+            item("Duplicate", .duplicate)
+            item("Cut", .cut)
+            item("Copy", .copy)
+            if canPaste { item("Paste", .paste) }
+            let arrange = NSMenu()
+            item("Bring to Front", .bringToFront, into: arrange)
+            item("Send to Back", .sendToBack, into: arrange)
+            let arrangeItem = NSMenuItem(title: "Arrange", action: nil, keyEquivalent: "")
+            arrangeItem.submenu = arrange
+            m.addItem(arrangeItem)
+            m.addItem(.separator())
+            item("Delete", .delete)
+        case let .blank(ink, image):
+            if ink { item("Paste", .paste) }
+            if image { item("Paste Image", .pasteImage) }
+        }
+        guard !m.items.isEmpty else { return }
+        m.popUp(positioning: nil, at: CGPoint(x: p.x + input.origin.x, y: p.y + input.origin.y), in: input)
+    }
+
+    @objc private func menuChose(_ sender: NSMenuItem) {
+        guard menuActions.indices.contains(sender.tag) else { return }
+        session.perform(menuActions[sender.tag])
+    }
+
+    private static func swatch(_ hex: UInt32) -> NSImage {
+        NSImage(size: NSSize(width: 14, height: 14), flipped: false) { r in
+            NSColor(srgbRed: CGFloat((hex >> 16) & 255) / 255, green: CGFloat((hex >> 8) & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: 1).setFill()
+            NSBezierPath(ovalIn: r.insetBy(dx: 1, dy: 1)).fill()
+            return true
+        }
     }
 }

@@ -33,16 +33,67 @@ public partial class App : Application
             Environment.Exit(0);
             return;
         }
-        var link = ActivationLink();
-        if (!IsFirstInstance(link)) { Environment.Exit(0); return; }
+        var share = ShareActivation();
+        var link = share is null ? ActivationLink() : null;
+        if (!IsFirstInstance(link, share is not null))
+        {
+            if (share is null) { Environment.Exit(0); return; }
+            _ = HandleShareAsync(share, null);   // hands the item to the running app, then exits
+            return;
+        }
+        _ = Task.Run(Views.TextPdf.SweepStale);   // a crash may have left a print job's temp HTML behind
         var window = new MainWindow();
         _window = window;
         window.Activate();
         if (link is not null) window.OpenLink(link);
+        if (share is not null) _ = HandleShareAsync(share, window);
+    }
+
+    /// <summary>left21: the Share target activation (the package declares uap:ShareTarget for text and links), or null.</summary>
+    private static global::Windows.ApplicationModel.Activation.IShareTargetActivatedEventArgs? ShareActivation()
+    {
+        try
+        {
+            if (Microsoft.Windows.AppLifecycle.AppInstance.GetCurrent().GetActivatedEventArgs() is { Kind: Microsoft.Windows.AppLifecycle.ExtendedActivationKind.ShareTarget } a)
+                return a.Data as global::Windows.ApplicationModel.Activation.IShareTargetActivatedEventArgs;
+        }
+        catch (Exception) { }
+        return null;
+    }
+
+    /// <summary>Read what was shared (text, a web link, the sender's title), tell Windows the share is done, then show the dialog: in this app's window, or (a second process) in the running one, which is sent the item first.</summary>
+    private static async Task HandleShareAsync(global::Windows.ApplicationModel.Activation.IShareTargetActivatedEventArgs share, MainWindow? window)
+    {
+        Notivelo.Windows.Text.SharedItem? item = null;
+        try
+        {
+            var view = share.ShareOperation.Data;
+            string? text = null, url = null;
+            if (view.Contains(global::Windows.ApplicationModel.DataTransfer.StandardDataFormats.Text)) text = await view.GetTextAsync();
+            if (view.Contains(global::Windows.ApplicationModel.DataTransfer.StandardDataFormats.WebLink)) url = (await view.GetWebLinkAsync())?.AbsoluteUri;
+            else if (view.Contains(global::Windows.ApplicationModel.DataTransfer.StandardDataFormats.Uri)) url = (await view.GetUriAsync())?.AbsoluteUri;
+            var n = Notivelo.Windows.Text.ShareRules.Normalise(text, url, view.Properties.Title);
+            if (Notivelo.Windows.Text.ShareRules.CanSave(n)) item = n;
+        }
+        catch (Exception) { }
+        if (window is not null)
+        {
+            try { share.ShareOperation.ReportCompleted(); } catch (Exception) { }
+            if (item is not null) window.OfferShare(item);
+            return;
+        }
+        try
+        {
+            var hwnd = FindWindow(null, "Notivelo");
+            if (item is not null && hwnd != IntPtr.Zero) SendData(hwnd, ShareData, Notivelo.Windows.Text.ShareRules.ToWire(item));
+        }
+        catch (Exception) { }
+        try { share.ShareOperation.ReportCompleted(); } catch (Exception) { }   // only once the running app has the item
+        Environment.Exit(0);
     }
 
     /// <summary>Only the real app is single: the test and screenshot modes (NOTIVELO_SOURCE=offline|sample|signup) can run side by side. A second real launch finds the first one's window and asks it to show itself.</summary>
-    private bool IsFirstInstance(string? link)
+    private bool IsFirstInstance(string? link, bool sharing = false)
     {
         if (Environment.GetEnvironmentVariable("NOTIVELO_SOURCE") is { Length: > 0 }) return true;
         try
@@ -52,8 +103,9 @@ public partial class App : Application
             var hwnd = FindWindow(null, "Notivelo");
             if (hwnd != IntPtr.Zero)
             {
-                if (link is null) PostMessage(hwnd, ShowMessage, IntPtr.Zero, IntPtr.Zero);
-                else SendLink(hwnd, link);
+                if (sharing) { }   // the item is sent by HandleShareAsync once it is read
+                else if (link is null) PostMessage(hwnd, ShowMessage, IntPtr.Zero, IntPtr.Zero);
+                else SendData(hwnd, LinkData, link);
             }
             return false;
         }
@@ -79,30 +131,36 @@ public partial class App : Application
     }
 
     private const int LinkData = 0x4E4C;   // COPYDATASTRUCT.dwData of a link sent to the running app
+    private const int ShareData = 0x4E53;   // ... and of a shared item (ShareRules.ToWire)
 
     private struct CopyData { public IntPtr Id; public int Size; public IntPtr Data; }
 
-    private static void SendLink(IntPtr hwnd, string link)
+    private static void SendData(IntPtr hwnd, int id, string text)
     {
-        var bytes = System.Text.Encoding.Unicode.GetBytes(link);
+        var bytes = System.Text.Encoding.Unicode.GetBytes(text);
         var buf = Marshal.AllocHGlobal(bytes.Length);
         var p = Marshal.AllocHGlobal(Marshal.SizeOf<CopyData>());
         try
         {
             Marshal.Copy(bytes, 0, buf, bytes.Length);
-            Marshal.StructureToPtr(new CopyData { Id = (IntPtr)LinkData, Size = bytes.Length, Data = buf }, p, false);
+            Marshal.StructureToPtr(new CopyData { Id = (IntPtr)id, Size = bytes.Length, Data = buf }, p, false);
             SendMessage(hwnd, 0x004A, IntPtr.Zero, p);
         }
         finally { Marshal.FreeHGlobal(p); Marshal.FreeHGlobal(buf); }
     }
 
     /// <summary>The link in a WM_COPYDATA message from a second launch, or null when it is not one of ours.</summary>
-    public static string? LinkFromCopyData(IntPtr lParam)
+    public static string? LinkFromCopyData(IntPtr lParam) => TextFromCopyData(lParam, LinkData);
+
+    /// <summary>The shared item in a WM_COPYDATA message from a second process that was started by the Share target.</summary>
+    public static Notivelo.Windows.Text.SharedItem? ShareFromCopyData(IntPtr lParam) => Notivelo.Windows.Text.ShareRules.FromWire(TextFromCopyData(lParam, ShareData, 400_000));
+
+    private static string? TextFromCopyData(IntPtr lParam, int id, int maxBytes = 4096)
     {
         try
         {
             var cd = Marshal.PtrToStructure<CopyData>(lParam);
-            if (cd.Id != (IntPtr)LinkData || cd.Size <= 0 || cd.Size > 4096 || cd.Data == IntPtr.Zero) return null;
+            if (cd.Id != (IntPtr)id || cd.Size <= 0 || cd.Size > maxBytes || cd.Data == IntPtr.Zero) return null;
             return Marshal.PtrToStringUni(cd.Data, cd.Size / 2);
         }
         catch (Exception) { return null; }

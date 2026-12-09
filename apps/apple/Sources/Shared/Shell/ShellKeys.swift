@@ -25,6 +25,13 @@ struct ShellKeys: ViewModifier {
             }
             // Esc stops following a collaborator (the "Following X" chip's Stop does the same).
             .onKeyPress(.escape) {
+                // Esc cancels a pending task cut (nothing moves) and drops the note's task picks (TaskModel.swift).
+                let nt = NoteTasks.shared
+                if !shell.hasOverlay, !nt.cut.isEmpty || !nt.picked.isEmpty || nt.sticky {
+                    if !nt.cut.isEmpty { MediaHub.shared.session?.cancelTaskCut() }
+                    nt.clearPicks()
+                    return .handled
+                }
                 guard !shell.hasOverlay, !typing, CanvasNav.shared.following != nil else { return .ignored }
                 CanvasNav.shared.stopFollowing()
                 return .handled

@@ -21,6 +21,8 @@ internal static class AppSettings
         /// <summary>The Calendar ribbon's Tags filter (tasks with any of these tags) and Team filter (a team id, or "none"; a team includes its subteams).</summary>
         public List<string> CalendarTags { get; set; } = new();
         public string? CalendarTeam { get; set; }
+        /// <summary>Pages whose "Show completed tasks" is off (the note's Task menu), on this device.</summary>
+        public List<string> HideDoneTasks { get; set; } = new();
         /// <summary>Appearance, per device: the theme (hybrid, light, dark, system) and the accent colour key (blue ...).</summary>
         public string? Theme { get; set; }
         public string? Accent { get; set; }
@@ -32,6 +34,8 @@ internal static class AppSettings
         public Dictionary<string, List<string>> Favourites { get; set; } = new();
         /// <summary>View > Full width (native only, per device): the page's wide boxes use the window's width instead of the fixed 819 pt.</summary>
         public bool FullWidth { get; set; }
+        /// <summary>The missed-mention notice's "last shown" instant (an ISO <c>createdAt</c>) per server and account (MentionCatchUpRules.MarkerKey), on this device.</summary>
+        public Dictionary<string, string> MentionSeen { get; set; } = new();
     }
 
     private static readonly object Gate = new();
@@ -75,6 +79,17 @@ internal static class AppSettings
 
     public static bool Staging { get => Load().Staging; set { Load().Staging = value; Save(); } }
 
+    /// <summary>Pages whose completed task lines are hidden (the Task menu's "Show completed tasks", off).</summary>
+    public static IReadOnlyList<string> HideDoneTasks => Load().HideDoneTasks;
+
+    public static void SetHideDoneTasks(string page, bool hide)
+    {
+        var l = Load().HideDoneTasks;
+        l.Remove(page);
+        if (hide) l.Add(page);
+        Save();
+    }
+
     public static uint? PenColor { get => Load().PenColor; set { Load().PenColor = value; Save(); } }
     public static float? PenWidth { get => Load().PenWidth; set { Load().PenWidth = value; Save(); } }
     public static uint? HighlighterColor { get => Load().HighlighterColor; set { Load().HighlighterColor = value; Save(); } }
@@ -98,6 +113,9 @@ internal static class AppSettings
 
     public static List<string> Favourites(string workspaceId) => Load().Favourites.TryGetValue(workspaceId, out var l) ? new List<string>(l) : new List<string>();
     public static void SetFavourites(string workspaceId, List<string> pages) { if (pages.Count == 0) Load().Favourites.Remove(workspaceId); else Load().Favourites[workspaceId] = pages; Save(); }
+
+    public static string? MentionSeen(string key) => Load().MentionSeen.GetValueOrDefault(key);
+    public static void SetMentionSeen(string key, string iso) { Load().MentionSeen[key] = iso; Save(); }
 
     public static string? Workspace(string server) => Load().Workspaces.GetValueOrDefault(server);
 

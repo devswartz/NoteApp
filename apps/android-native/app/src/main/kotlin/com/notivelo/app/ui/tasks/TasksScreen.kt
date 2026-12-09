@@ -22,10 +22,12 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
@@ -74,17 +76,40 @@ fun TasksScreen(state: AppState, actions: ShellActions, phone: Boolean, modifier
     val p = pal()
     val list = state.taskList
     val buckets = rememberBuckets(state)
-    val groups = buckets.groups(list, state.everyone)
+    val ctx = taskContext(state)
+    val view = state.taskView
     val today = LocalToday.current
+    val groups = remember(state.tasks, state.user, today, view, ctx, list, state.everyone) {
+        val shown = TaskBuckets(view.filter(state.tasks, ctx), state.user?.id, today, ZoneId.of("UTC").takeIf { state.preview } ?: ZoneId.systemDefault())
+        when {
+            list == TaskList.All || list == TaskList.Team -> emptyList()
+            list == TaskList.My && view.myGroup != TaskGrouping.Due -> TaskView.grouped(shown.list(TaskList.My), view.myGroup, TaskSort.Due, ctx)
+            else -> TaskView.fromGroups(shown.groups(list, state.everyone))
+        }
+    }
+    // The task model: ask once whether the server has it (Move, Break free, Cut, Copy, subtask folding).
+    LaunchedEffect(Unit) { actions.taskModel.check() }
+    Box(modifier.taskListKeys(groups.flatMap { g -> g.tasks.filter { !it.locked }.map { it.id } }, state, actions)) {
     Column(
-        modifier
+        Modifier
             .verticalScroll(rememberScrollState())
             .padding(top = if (phone) 20.dp else 42.dp, start = if (phone) 16.dp else 40.dp, end = if (phone) 16.dp else 40.dp, bottom = if (phone) 96.dp else 120.dp),
     ) {
-        WText(list.title, if (phone) 24f else 26f, p.text, Modifier.height(if (phone) 38.dp else 34.dp), weight = 700, lineHeight = if (phone) 38f / 24f else 34f / 26f, tracking = -0.02f)
+        WText(state.currentView()?.name ?: list.title, if (phone) 24f else 26f, p.text, Modifier.height(if (phone) 38.dp else 34.dp), weight = 700, lineHeight = if (phone) 38f / 24f else 34f / 26f, tracking = -0.02f)
         WText(list.subtitle, 14f, p.textMuted, Modifier.padding(top = 4.dp).height(21.dp), lineHeight = 1.5f, maxLines = 2)
+        WorkspaceChips(state, state.taskWorkspaces, Modifier.padding(top = 16.dp)) { actions.setTaskWorkspaces(it) }
+        if (list != TaskList.All) {
+            if (phone) TaskFilterBar(state, actions, Modifier.padding(top = 16.dp)) else TaskFilterLine(state, actions, Modifier.padding(top = 12.dp))
+        }
+        if (phone && list == TaskList.My) {
+            val choices = listOf(TaskGrouping.Due, TaskGrouping.Note, TaskGrouping.Priority)
+            Box(Modifier.padding(top = 12.dp)) {
+                com.notivelo.app.ui.calendar.Segmented(listOf("By date", "By page", "By priority"), choices.indexOf(view.myGroup).coerceAtLeast(0)) { i ->
+                    actions.setTaskView(view.copy(myGroup = choices[i]))
+                }
+            }
+        }
         if (phone) {
-            AddFilter(Modifier.padding(top = 16.dp)) { onNotYet("Filters") }
             if (list == TaskList.Upcoming) {
                 Row(
                     Modifier.padding(top = 12.dp).background(p.bgHover, RoundedCornerShape(8.dp)).padding(2.dp),
@@ -105,10 +130,18 @@ fun TasksScreen(state: AppState, actions: ShellActions, phone: Boolean, modifier
             }
         }
         if (list == TaskList.Today) {
-            StatsCard(buckets.doneToday, buckets.list(TaskList.Today).size, Modifier.padding(top = if (phone) 12.dp else 20.dp))
+            val zone = if (state.preview) ZoneId.of("UTC") else ZoneId.systemDefault()
+            val stats = remember(state.tasks, state.details, state.user, today) {
+                Productivity.of(state.tasks, state.user?.id, today, zone) { t -> state.details[t.id]?.completedBy ?: t.assigneeId }
+            }
+            StatsCard(stats, buckets.list(TaskList.Today).size, Modifier.padding(top = if (phone) 12.dp else 20.dp))
         }
-        if (groups.isEmpty()) {
-            if (list == TaskList.Today) {
+        if (list == TaskList.All) {
+            AllTasksBody(state, actions, phone, ctx)
+        } else if (list == TaskList.Team) {
+            TeamTasks(state, actions, phone, ctx)
+        } else if (groups.isEmpty() || groups.all { it.tasks.isEmpty() }) {
+            if (list == TaskList.Today && view.activeFilters.isEmpty()) {
                 Column(Modifier.padding(top = 20.dp)) {
                     GroupHeading("Today · " + Due.fmt(today, "EEE d MMM"), null, false)
                     AddTaskRow(Modifier.padding(top = 2.dp)) { actions.newTask(today.toString()) }
@@ -116,41 +149,15 @@ fun TasksScreen(state: AppState, actions: ShellActions, phone: Boolean, modifier
             }
             EmptyState(list, phone, Modifier.padding(top = if (list == TaskList.Today) 36.dp else 20.dp))
         } else {
-            Column(Modifier.padding(top = 20.dp), verticalArrangement = Arrangement.spacedBy(22.dp)) {
-                for (g in groups) {
-                    Column {
-                        GroupHeading(g.title, g.tasks.size, g.overdue)
-                        for (t in g.tasks) TaskRow(t, state, actions, phone, today)
-                        if (!g.overdue) AddTaskRow(Modifier.padding(top = 2.dp)) { actions.newTask(g.date) }
-                    }
-                }
-            }
+            TaskBlocks(groups, state, actions, phone, Modifier.padding(top = 20.dp))
         }
     }
-}
-
-@Composable
-private fun AddFilter(modifier: Modifier, onClick: () -> Unit) {
-    val p = pal()
-    val shape = RoundedCornerShape(8.dp)
-    Row(
-        modifier
-            .height(28.dp)
-            .shadow(1.dp, shape, clip = false, ambientColor = p.shadow, spotColor = p.shadow)
-            .background(p.bgElevated, shape)
-            .border(1.dp, p.border, shape)
-            .tappable(onClick)
-            .padding(horizontal = 10.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(6.dp),
-    ) {
-        LIcon(Ic.plus, 15.dp, p.text)
-        WText("Add filter", 13.5f, p.text, weight = 500, lineHeight = 1f)
+    BulkLayer(state, actions, phone, Modifier.align(Alignment.BottomCenter))
     }
 }
 
 @Composable
-private fun GroupHeading(title: String, count: Int?, overdue: Boolean) {
+internal fun GroupHeading(title: String, count: Int?, overdue: Boolean) {
     val p = pal()
     Row(
         Modifier.fillMaxWidth().drawBehind {
@@ -165,7 +172,7 @@ private fun GroupHeading(title: String, count: Int?, overdue: Boolean) {
 }
 
 @Composable
-private fun AddTaskRow(modifier: Modifier, onClick: () -> Unit) {
+internal fun AddTaskRow(modifier: Modifier, onClick: () -> Unit) {
     val p = pal()
     Row(
         modifier.tappable(onClick).padding(vertical = 8.dp, horizontal = 6.dp),
@@ -178,7 +185,7 @@ private fun AddTaskRow(modifier: Modifier, onClick: () -> Unit) {
 }
 
 @Composable
-private fun EmptyState(list: TaskList, phone: Boolean, modifier: Modifier) {
+internal fun EmptyState(list: TaskList, phone: Boolean, modifier: Modifier) {
     val p = pal()
     if (list == TaskList.Today) {
         Column(modifier.fillMaxWidth().padding(vertical = 40.dp, horizontal = 16.dp), horizontalAlignment = Alignment.CenterHorizontally) {
@@ -201,8 +208,10 @@ private fun EmptyState(list: TaskList, phone: Boolean, modifier: Modifier) {
 
 /** Today's stats card: done today, left, day streak, a week of bars, the progress line. */
 @Composable
-private fun StatsCard(done: Int, left: Int, modifier: Modifier) {
+private fun StatsCard(stats: Productivity, left: Int, modifier: Modifier) {
     val p = pal()
+    val done = stats.doneToday
+    val most = maxOf(1, stats.week.maxOrNull() ?: 0)
     val shape = RoundedCornerShape(12.dp)
     val total = maxOf(done + left, 1)
     val today = LocalToday.current
@@ -212,12 +221,15 @@ private fun StatsCard(done: Int, left: Int, modifier: Modifier) {
         Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(24.dp)) {
             Stat("$done", "done today")
             Stat("$left", "left")
-            Stat(if (done > 0) "1" else "0", "day streak")
+            Stat("${stats.streak}", "day streak")
             Spacer(Modifier.weight(1f))
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.Bottom) {
                 for (i in 0..6) {
                     Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                        Box(Modifier.size(10.dp, 32.dp).background(if (i == 6) p.accent else p.bgHover, RoundedCornerShape(3.dp)))
+                        Box(Modifier.size(10.dp, 32.dp).background(p.bgHover, RoundedCornerShape(3.dp)), contentAlignment = Alignment.BottomCenter) {
+                            val n = stats.week.getOrElse(i) { 0 }
+                            if (n > 0) Box(Modifier.size(10.dp, 32.dp * (n.toFloat() / most)).background(if (i == 6) p.accent else p.textMuted, RoundedCornerShape(3.dp)))
+                        }
                         WText(letters[((dow - (6 - i)) % 7 + 7) % 7], 10.5f, p.textMuted, lineHeight = 1.3f)
                     }
                 }
@@ -237,18 +249,40 @@ private fun Stat(n: String, label: String) {
 }
 
 /** A task row (src/components/TaskRow.tsx): circle, title, meta line, avatar. */
-@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun TaskRow(task: Task, state: AppState, actions: ShellActions, phone: Boolean, today: java.time.LocalDate) {
+    // Swipe right: Complete (Reopen); swipe left: Tomorrow (the web's TaskRow swipes). Not while picking rows for the bulk bar.
+    SwipeRow(
+        right = SwipeAction(if (task.done) "Reopen" else "Complete", if (task.done) Ic.rotateCw else Ic.check, true) { actions.toggleTask(task.id) },
+        left = SwipeAction("Tomorrow", Ic.calendarDays, false) { actions.updateTask(task.id, com.notivelo.core.TaskChanges(dueDate = today.plusDays(1).toString())) },
+        disabled = task.locked || state.selection.isNotEmpty(),
+    ) { TaskRowContent(task, state, actions, phone, today) }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun TaskRowContent(task: Task, state: AppState, actions: ShellActions, phone: Boolean, today: java.time.LocalDate) {
     val p = pal()
     val done = task.done
     val priority = task.priority.toInt()
     val pageTitle = task.pageId?.let { id -> state.tree?.pages?.firstOrNull { it.id == id }?.title ?: state.otherPageTitles[id] }
+    val selected = task.id in state.selection
+    // A pending cut (task model): faded, dashed, until pasted.
+    val cut = task.id in state.taskModel.cut
     Row(
         Modifier
             .fillMaxWidth()
+            .then(
+                if (cut) Modifier.alpha(0.45f).drawBehind {
+                    drawRoundRect(
+                        p.textMuted, cornerRadius = androidx.compose.ui.geometry.CornerRadius(6.dp.toPx()),
+                        style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))),
+                    )
+                } else Modifier,
+            )
+            .background(if (selected) p.accentSoft else Color.Transparent)
             .drawBehind { drawRect(p.border, Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx())) }
-            .tappable { if (!task.locked) actions.openTask(task.id) }
+            .taskRowGestures(task, state, actions)
             .padding(vertical = if (phone) 12.dp else 13.dp, horizontal = if (phone) 12.dp else 6.dp),
         horizontalArrangement = Arrangement.spacedBy(if (phone) 16.dp else 10.dp),
     ) {
@@ -265,7 +299,8 @@ fun TaskRow(task: Task, state: AppState, actions: ShellActions, phone: Boolean, 
             val due = Due.words(task.dueDate, task.dueTime, today)
             val team = state.details[task.id]?.teamId?.let { id -> state.teams.firstOrNull { it.id == id } }
             val tags = task.tagIds.mapNotNull { id -> state.tags.firstOrNull { it.id == id } }
-            if (due != null || priority < 4 || pageTitle != null || team != null || tags.isNotEmpty()) {
+            val wsName = if (state.showTaskWorkspace) state.taskInfo[task.id]?.workspaceName?.takeIf { it.isNotEmpty() } ?: state.workspaceNamed(task.workspaceId)?.name else null
+            if (due != null || priority < 4 || pageTitle != null || team != null || tags.isNotEmpty() || wsName != null) {
                 FlowRow(
                     horizontalArrangement = Arrangement.spacedBy(if (phone) 9.dp else 6.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp),
@@ -293,6 +328,7 @@ fun TaskRow(task: Task, state: AppState, actions: ShellActions, phone: Boolean, 
                             WText(tag.name, 12f, p.textMuted, lineHeight = 1.3f)
                         }
                     }
+                    if (wsName != null) WorkspaceTag(wsName)
                     if (pageTitle != null) {
                         Row(Modifier.heightIn(min = 18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                             LIcon(Ic.fileText, 13.dp, p.textMuted)

@@ -13,6 +13,9 @@ on:
       - 'Cargo.toml'
       - 'Cargo.lock'
       - 'docs/rewrite/look/side-by-side.py'
+      - 'scripts/notices.mjs'
+      - 'scripts/licence-policy.json'
+      - 'scripts/licence-texts/**'
       - '.github/workflows/android-native.yml'
   workflow_dispatch:
 
@@ -63,6 +66,16 @@ jobs:
       - name: Build the core (libnv_core.so, the Kotlin bindings, the NotiveloCore module)
         run: bash crates/nv-core/build-android.sh
 
+      # Third-party notices (Settings > About), bundled from app/src/main/assets, so written before the APK is built;
+      # scripts/notices.mjs also fails on a disallowed licence in the Gradle dependencies (scripts/licence-policy.json).
+      - name: List the release runtime dependencies
+        working-directory: apps/android-native
+        run: |
+          VER=$(sed -n 's/^rustlsPlatformVerifierVersion=//p' ../../target/android/NotiveloCore/gradle.properties)
+          ./gradlew --no-daemon --console=plain -PrustlsPlatformVerifierVersion="$VER" :app:listRuntimeDependencies
+      - name: Third-party notices and the Gradle licence check
+        run: node scripts/notices.mjs --rust --gradle apps/android-native/app/build/notices/runtime-deps.tsv --out apps/android-native/app/src/main/assets/third-party-notices.json
+
       - name: Debug APK and JVM unit tests
         working-directory: apps/android-native
         run: |
@@ -70,12 +83,14 @@ jobs:
           echo "VERIFIER_VERSION=$VER" >> "$GITHUB_ENV"
           ./gradlew --no-daemon --console=plain -PrustlsPlatformVerifierVersion="$VER" assembleDebug testDebugUnitTest
 
+      # The look shots and the emulator UI tests run only for commits with [checks] (or by hand); other pushes are build + JVM tests.
       - name: Look screenshots (Paparazzi)
+        if: ${{ (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[checks]')) }}
         working-directory: apps/android-native
         run: ./gradlew --no-daemon --console=plain -PrustlsPlatformVerifierVersion="$VERIFIER_VERSION" -Pshots recordPaparazziDebug
 
       - name: Name the shots like the references, side-by-sides
-        if: always()
+        if: ${{ always() && (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[checks]')) }}
         run: |
           pip install --quiet pillow
           if [ -d apps/android-native/app/src/test/snapshots/images ]; then
@@ -118,6 +133,7 @@ jobs:
   # real core editor sessions, driven by key events, an input connection, taps and the Compose test rule. x86_64 core only.
   ui-tests:
     name: emulator UI tests
+    if: ${{ (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[checks]')) }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     env:
@@ -149,6 +165,15 @@ jobs:
 
       - name: Build the core (x86_64)
         run: bash crates/nv-core/build-android.sh
+
+      # Third-party notices (Settings > About), bundled from app/src/main/assets, before scripts/run-ui-tests.sh builds the app.
+      - name: List the release runtime dependencies
+        working-directory: apps/android-native
+        run: |
+          VER=$(sed -n 's/^rustlsPlatformVerifierVersion=//p' ../../target/android/NotiveloCore/gradle.properties)
+          ./gradlew --no-daemon --console=plain -PrustlsPlatformVerifierVersion="$VER" :app:listRuntimeDependencies
+      - name: Third-party notices and the Gradle licence check
+        run: node scripts/notices.mjs --rust --gradle apps/android-native/app/build/notices/runtime-deps.tsv --out apps/android-native/app/src/main/assets/third-party-notices.json
 
       # Hardware acceleration for the emulator on the hosted Linux runner (the action's README).
       - name: Enable KVM

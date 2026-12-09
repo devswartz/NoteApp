@@ -263,7 +263,7 @@ final class TemplatesModel {
             }
         case .claim:
             // Someone typed first: the pending template is dropped.
-            let empty = host.snapshot?.info.boxes.isEmpty ?? true
+            let empty = host.snapshot?.isBlank(typed: host.fill.hasContent) ?? true
             session.call({ try $0.claimPendingTemplate(pageId: pageId, discard: !empty) }) { r in
                 switch r {
                 case let .success(content):
@@ -417,8 +417,12 @@ struct TemplatePickerView: View {
             }
         }
         .padding(.horizontal, phone ? 16 : 56)
-        // Below the empty box's "Type '/' for commands..." line, not over it.
-        .padding(.top, phone ? 196 : 216)
+        // Below the empty box's "Type '/' for commands..." line, not over it; lower when the canvas says its content (empty boxes,
+        // "Add a text box") ends further down, or it was pulled down.
+        // (Read here, not in the page: only the picker redraws while the page scrolls.)
+        .padding(.top, max(phone ? 196 : 216, (TemplateSpot.shared.bottom(of: pageId) ?? 0) + 16))
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("template-picker")
         .onAppear { model.load(session) }
     }
 

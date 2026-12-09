@@ -10,6 +10,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Controls.Primitives;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Notivelo.Windows.Data;
 using Notivelo.Windows.Icons;
 using Notivelo.Windows.Text;
 using Windows.ApplicationModel.DataTransfer;
@@ -550,6 +551,8 @@ internal sealed partial class BoxTextView
             _unit = 0;
             if (!right && CodeLanguageAt(pt.Position) is { } cl) { ShowCodeLanguageMenu(cl); e.Handled = true; return; }
             if (!right && CodeCopyAt(pt.Position) is { } cc) { CopyCode(cc); e.Handled = true; return; }  if (!right && ToggleArrowAt(pt.Position) is >= 0 and var tg) { FlipToggle(tg); e.Handled = true; return; }
+            // a checklist item's box (drawn, not a control): ticks or unticks the item, as the web's checkbox does; the caret stays
+            if (!right && CheckboxAt(pt.Position) is >= 0 and var cb) { ToggleChecked(cb); e.Handled = true; return; }
             if (!right && BeginColResize(pt.Position, e)) { e.Handled = true; return; }
             if (!right && BeginResize(pt.Position, e)) { e.Handled = true; return; }
             var media = MediaAt(pt.Position);
@@ -712,6 +715,8 @@ internal sealed partial class BoxTextView
         var altGr = ctrl && alt && Down((VirtualKey)165);   // right Alt (AltGr) with Ctrl
         if (altGr) { ctrl = false; alt = false; }
         if (_r!.Suggestion is null && !altGr && HandlePickKey(name, ctrl, alt, shift)) return true;
+        if (name == "Escape" && !ctrl && !alt && _r.Suggestion is null) TaskEscape();   // a pending task cut is off (the key goes on)
+        if (name == "a" && ctrl && shift && !alt && SelectAllTaskLines()) return true;   // Ctrl+Shift+A: every task line on the page (the Task menu's Select all)
 
         if (ctrl && !alt)
         {
@@ -729,7 +734,7 @@ internal sealed partial class BoxTextView
         if (name == "Enter" && !ctrl && !alt && !shift && _r!.Suggestion is null && SelectedMedia() is { Line: >= 0 } sm) { _ = OpenMediaAsync(sm.Line); return true; }
         var menuOpen = _r!.Suggestion is not null;
         // /image and /file: the engine removes the typed text and answers "no node"; the picker opens instead
-        if (name is "Enter" or "Tab" && !ctrl && !alt && HighlightedSlashId() is ("Image" or "File") and var slashId)
+        if ((name == "Enter" || (name == "Tab" && !shift)) && !ctrl && !alt && HighlightedSlashId() is ("Image" or "File") and var slashId)
         {
             PickSlashMedia(slashId);
             return true;
@@ -742,7 +747,8 @@ internal sealed partial class BoxTextView
             {
                 case "ArrowDown": _appHi = (_appHi + 1) % count; UpdateMenu(true); return true;
                 case "ArrowUp": _appHi = (_appHi + count - 1) % count; UpdateMenu(true); return true;
-                case "Enter" or "Tab": if (_appItems.Count > 0) { PickApp(_appHi); return true; } break;
+                // Tab picks like Enter (never indents); Shift+Tab goes on to the engine, which leaves the line alone while a menu is open
+                case "Enter" or "Tab" when name == "Enter" || !shift: if (_appItems.Count > 0) { PickApp(_appHi); return true; } break;
             }
         }
         var chord = InputMap.ChordOf(name, ctrl, alt, shift, altGr, menuOpen);
@@ -905,6 +911,8 @@ internal sealed partial class BoxTextView
         {
             if (_r!.View.Marked is not null) { _session.FinishComposition(); Render(); }
             if (Notivelo.Windows.Views.PageView.Current is { } pv && pv.PicksOnPage()) { PickClipboard(pv.PickViews(this), cut); return; }
+            if (ClipTaskLines(cut)) { Render(); return; }   // task lines: the task clipboard (task model)
+            if (NoteTasks.Cut.Count > 0) TaskClipboard.CancelCut(_source);   // another copy ends a pending cut
             var d = cut ? _session.Cut() : _session.Copy();
             WriteClipboard(d.Text, d.Html, cut);
             Render();
@@ -939,6 +947,7 @@ internal sealed partial class BoxTextView
         if (!Interactive) return;
         try
         {
+            if (!plain && await PasteTaskClipAsync()) return;   // a task clipboard: move, copy or link the tasks here (task model)
             var v = Clipboard.GetContent();
             if (await PasteMediaAsync(v)) return;
             string html = "", text = "";
@@ -956,6 +965,7 @@ internal sealed partial class BoxTextView
     private void ShowContextMenu(Point at, int mediaLine = -1)
     {
         var f = new MenuFlyout();
+        AddSpellItems(f, at);
         var has = _r is { } r && r.View.Selection.Anchor != r.View.Selection.Head;
         MenuFlyoutItem Item(string label, Action act, bool enabled, string keys)
         {

@@ -131,6 +131,11 @@ struct TreeIndex {
     func sections(in notebook: Notebook) -> [CoreSection] { sections["n:\(notebook.id)"] ?? [] }
     func sections(in section: CoreSection) -> [CoreSection] { sections["s:\(section.id)"] ?? [] }
     func pages(in section: CoreSection) -> [PageMeta] { pages[section.id] ?? [] }
+    /// Does this section, or any section under it, have pages? (web `subtreeHasPages`: a subsection is listed with its
+    /// parent's pages only when there is something under it.)
+    func subtreeHasPages(_ section: CoreSection) -> Bool {
+        !pages(in: section).isEmpty || sections(in: section).contains { subtreeHasPages($0) }
+    }
 }
 
 struct NotebookRow: View {
@@ -223,6 +228,8 @@ struct SyncBadge: View {
             badge("Offline: showing the last version", "wifi.slash")
         case let .ended(message):
             badge(message, "exclamationmark.triangle")
+        case .waiting:
+            badge("Made offline: opens once it has synced", "icloud.and.arrow.up")
         }
     }
 

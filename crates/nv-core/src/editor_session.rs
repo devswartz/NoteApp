@@ -76,7 +76,8 @@ pub trait TaskCallbacks: Send + Sync {
     fn set_title(&self, id: String, title: String);
 }
 
-struct Host(Arc<dyn TaskCallbacks>);
+/// The app's task store, and the page the box is on (for nesting changes, `set_parent`).
+struct Host(Arc<dyn TaskCallbacks>, Option<String>);
 
 impl TaskHost for Host {
     fn new_id(&mut self) -> String {
@@ -96,6 +97,11 @@ impl TaskHost for Host {
     }
     fn set_title(&mut self, id: &str, title: &str) {
         self.0.set_title(id.into(), title.into())
+    }
+    fn set_parent(&mut self, id: &str, parent: Option<&str>) {
+        if let Some(page) = &self.1 {
+            crate::tasks::set_parent_on_page(page, id, parent);
+        }
     }
 }
 
@@ -203,6 +209,15 @@ pub struct ViewLine {
     /// On an object line (rule, image, file attachment, task reference, ...): the node's
     /// attributes as a JSON object. None on text lines.
     pub attrs_json: Option<String>,
+    /// On the first line inside a callout: its emoji (💡 when the callout has none), None
+    /// elsewhere. Set it with `command("setCalloutEmoji", {emoji})`. Changes only with
+    /// `text_revision`.
+    #[uniffi(default = None)]
+    pub callout_emoji: Option<String>,
+    /// On a code block's line: its language id from `code_languages()` ("" = auto-detect),
+    /// None elsewhere. Set it with `command("setCodeLanguage", {language})`.
+    #[uniffi(default = None)]
+    pub code_language: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
@@ -480,6 +495,11 @@ impl Drop for Live {
 struct Inner {
     ed: Editor,
     live: Option<Live>,
+    /// The box (`box:<id>` or `default`) and, open live, the page: for `task_place`.
+    field: String,
+    page_id: Option<String>,
+    /// The note's bulk selection of task lines.
+    task_picks: nv_editor::task_model::TaskPicks,
     revision: u64,
     text_revision: u64,
     /// The last view text, the tree it was built from, and the revision it was checked at.
@@ -536,6 +556,64 @@ pub enum PickHit {
     Selection,
 }
 
+/// A row a dragged line can drop next to (`EditorSession::line_drop_rows`): its own line as
+/// view offsets (`offset..end`: a list line's first paragraph, a task's title line, any other
+/// block whole) and the containers that line sits in (as `ViewLine::containers`; the app
+/// indents it the same way, to know where its text starts).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct LineDropRow {
+    pub offset: u32,
+    pub end: u32,
+    pub containers: Vec<String>,
+}
+
+/// A place a dragged line can go at a gap (`EditorSession::line_drop_spots`): the containers
+/// its text would sit in (the app measures where that starts, as for a view line with these
+/// containers), whether it gets a new list of its own there, and the hint to show beside the
+/// indicator (`Subtask of “…”`, `Note of “…”`, `Under “…”`), if any.
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct LineDropSpot {
+    pub containers: Vec<String>,
+    pub new_list: bool,
+    pub hint: Option<String>,
+}
+
+/// Which gap the pointer's height picks (`line_drop_gap`): `gap` lies between rows `gap - 1`
+/// and `gap` (0: above the first row; the row count: below the last); `hovered` is the row at
+/// the pointer's height (or the nearest one).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Record)]
+pub struct LineDropGap {
+    pub gap: u32,
+    pub hovered: u32,
+}
+
+/// Line drag, the pointer's height (docs/design/drag-drop-rules.md 2): the rows' own lines on
+/// screen (`tops`, `bottoms`, in row order, any unit), the pointer's `y`. Its x plays no part.
+/// None without rows.
+#[uniffi::export]
+pub fn line_drop_gap(tops: Vec<f64>, bottoms: Vec<f64>, y: f64) -> Option<LineDropGap> {
+    nv_editor::line_drop::drop_gap(&tops, &bottoms, y).map(|(g, h)| LineDropGap {
+        gap: g as u32,
+        hovered: h as u32,
+    })
+}
+
+/// Line drag, the pointer's x (drag-drop-rules.md 4): `xs` is where each spot's text would start
+/// on screen (points), `hovered_x` where the hovered row's text starts, `x` the pointer. Starts
+/// at the spot nearest the hovered row's level; 24 pt past a deeper level's text goes there,
+/// more than 48 pt left goes one level out and one more each further 24 pt. Never outside the
+/// spots. The index of the spot to drop at; None without spots.
+#[uniffi::export]
+pub fn line_drop_pick(xs: Vec<f64>, hovered_x: f64, x: f64) -> Option<u32> {
+    nv_editor::line_drop::drop_pick(&xs, hovered_x, x).map(|i| i as u32)
+}
+
+/// How far left of a box its gutter counts as the box for a line drag (points).
+#[uniffi::export]
+pub fn line_drop_gutter() -> f64 {
+    nv_editor::line_drop::GUTTER
+}
+
 /// Join slices taken from several boxes (`take_picks` in each, in reading order) into one, to
 /// put in the target with a single `insert_block_at`. The blocks keep their order; lists of
 /// different boxes stay separate lists. `InvalidArgs` when a slice's JSON isn't a slice.
@@ -581,10 +659,18 @@ pub struct EditorSession {
 }
 
 impl EditorSession {
-    fn new(ed: Editor, live: Option<Live>) -> Arc<EditorSession> {
+    fn new(
+        ed: Editor,
+        live: Option<Live>,
+        field: String,
+        page_id: Option<String>,
+    ) -> Arc<EditorSession> {
         let inner = Inner {
             ed,
             live,
+            field,
+            page_id,
+            task_picks: Default::default(),
             revision: 1,
             text_revision: 0,
             view: None,
@@ -678,8 +764,8 @@ impl EditorSession {
     ) -> Result<Arc<EditorSession>, EditorError> {
         let doc = nv_model::doc_from_update(&update).map_err(invalid)?;
         check_field(&doc, &field)?;
-        let ed = Editor::open(doc, &field, Box::new(Host(tasks)), clock);
-        Ok(EditorSession::new(ed, None))
+        let ed = Editor::open(doc, &field, Box::new(Host(tasks, None)), clock);
+        Ok(EditorSession::new(ed, None, field, None))
     }
 
     /// `open_live` with the clock undo groups by. Not in the foreign API.
@@ -690,6 +776,7 @@ impl EditorSession {
         clock: Clock,
     ) -> Result<Arc<EditorSession>, EditorError> {
         let page_undo = &page.page_undo;
+        let page_id = page.page_id();
         let page = page.doc().clone();
         // The session works on its own copy of the page, so the engine's tree never moves under
         // it mid-call: others' changes come in at its calls. Observe first, then copy: a change
@@ -704,14 +791,141 @@ impl EditorSession {
             .apply_update(u)
             .map_err(invalid)?;
         check_field(&doc, &field)?;
-        let ed = Editor::open(doc, &field, Box::new(Host(tasks)), clock);
-        let session = EditorSession::new(ed, Some(live));
+        let ed = Editor::open(
+            doc,
+            &field,
+            Box::new(Host(tasks, Some(page_id.clone()))),
+            clock,
+        );
+        let session = EditorSession::new(ed, Some(live), field, Some(page_id));
         // Join the page's undo: this session's steps are stamped from its counter from now on.
         locked(&session.inner)
             .ed
             .set_page_seq(page_undo.seq.clone());
         page_undo.register(&session);
         Ok(session)
+    }
+}
+
+/// The task model in a box (docs/design/task-model.md; `nv_editor::task_model`): where pasted
+/// tasks go, the tasks a selection covers, link chips, subtask ↔ checklist item, the note's bulk
+/// selection of task lines. The moves and copies themselves are the Core's (`move_tasks`,
+/// `paste_task_clip`); the server puts the lines in and a live box gets them.
+#[uniffi::export]
+impl EditorSession {
+    /// Where tasks pasted (or dropped) at the caret go, with this box (and, open live, its page;
+    /// else set `page_id`). Pass it to `Core::paste_task_clip` or `Core::move_tasks`.
+    pub fn task_place(&self) -> crate::TaskPlace {
+        self.read(|i| {
+            let s = i.ed.task_place();
+            let box_id = i.field.strip_prefix("box:").map(str::to_string);
+            crate::TaskPlace {
+                page_id: if s.parent_task_id.is_some() {
+                    None
+                } else {
+                    i.page_id.clone()
+                },
+                box_id: if s.parent_task_id.is_some() {
+                    None
+                } else {
+                    box_id
+                },
+                index: s.index.map(|x| x as u32),
+                after_task_id: s.after_task_id,
+                parent_task_id: s.parent_task_id,
+            }
+        })
+    }
+
+    /// The task lines the selection (and picks) cover, top-level ones in order; a caret in a
+    /// task's title counts. For Cmd/Ctrl+X/C on tasks and the line menu.
+    pub fn selected_task_ids(&self) -> Vec<String> {
+        self.read(|i| i.ed.selected_task_ids())
+    }
+
+    /// Every task line in the box, in order (subtasks too).
+    pub fn box_task_ids(&self) -> Vec<String> {
+        self.read(|i| nv_editor::tasks::task_ids(&i.ed.doc))
+    }
+
+    /// The selection's whole blocks as editor JSON (a task clipboard's `fragment_json`).
+    pub fn selection_json(&self) -> String {
+        self.read(|i| i.ed.selection_json().to_string())
+    }
+
+    /// Paste editor JSON blocks at the caret (a task clipboard's `fragment_without_tasks`).
+    pub fn paste_fragment_json(&self, json: String) -> bool {
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(&json) else {
+            return false;
+        };
+        self.edit(|ed| ed.paste_json(&v))
+    }
+
+    /// "Copy link" pasted: a `taskLink` chip per task at the caret. The view draws a chip
+    /// (`ViewAtom` kind `taskLink`, label the task id) with the task's live title and a tick box.
+    pub fn insert_task_links(&self, task_ids: Vec<String>) -> bool {
+        self.edit(|ed| ed.insert_task_links(&task_ids))
+    }
+
+    /// "Make checklist item": the task line becomes a checklist line (`checked`: the task was
+    /// done); its task goes to Trash with the usual delete (Undo brings it back).
+    pub fn task_to_checklist_item(&self, task_id: String, checked: bool) -> bool {
+        self.edit(|ed| ed.task_to_checklist_item(&task_id, checked))
+    }
+
+    /// "Make subtask": the checklist line at the caret (in a task's notes) becomes a subtask
+    /// line, a new task. Returns its id.
+    pub fn checklist_item_to_subtask(&self) -> Option<String> {
+        self.edit(|ed| ed.checklist_item_to_subtask())
+    }
+
+    /// The line's "Add subtask": an empty subtask line at the end of the task's notes, its
+    /// title focused. Returns its id.
+    pub fn add_subtask(&self, parent_task_id: String) -> Option<String> {
+        self.edit(|ed| ed.add_subtask(&parent_task_id))
+    }
+
+    /// Take task lines out without deleting their tasks (after `Core::detach_tasks` or a move
+    /// away, for a box that isn't live; a live box gets the server's change).
+    pub fn drop_task_lines(&self, task_ids: Vec<String>) -> bool {
+        self.edit(|ed| ed.drop_task_lines(&task_ids))
+    }
+
+    /// The note's bulk selection: the selected task lines, in order (lines gone are dropped).
+    pub fn task_picks(&self) -> Vec<String> {
+        self.read(|i| {
+            let doc = i.ed.doc.clone();
+            i.task_picks.prune(&doc);
+            i.task_picks.ids.clone()
+        })
+    }
+
+    /// Cmd/Ctrl-click a task's tick-box gutter, or a tap in selection mode: in or out.
+    pub fn task_pick_toggle(&self, task_id: String) {
+        self.with_picks(|p, doc| p.toggle(doc, &task_id));
+    }
+
+    /// Shift-click: every task line from the last one clicked to this one.
+    pub fn task_pick_extend(&self, task_id: String) {
+        self.with_picks(|p, doc| p.extend_to(doc, &task_id));
+    }
+
+    /// "Select all tasks" (Cmd/Ctrl+Shift+A, box menu).
+    pub fn task_pick_all(&self) {
+        self.with_picks(|p, doc| p.all(doc));
+    }
+
+    pub fn task_pick_clear(&self) {
+        self.with_picks(|p, _| p.clear());
+    }
+}
+
+impl EditorSession {
+    fn with_picks(&self, f: impl FnOnce(&mut nv_editor::task_model::TaskPicks, &Node)) {
+        let mut inner = self.lock();
+        let doc = inner.ed.doc.clone();
+        f(&mut inner.task_picks, &doc);
+        inner.revision += 1;
     }
 }
 
@@ -821,6 +1035,15 @@ impl EditorSession {
             .map_err(|_| EditorError::UnknownCommand { name })
     }
 
+    /// A tap or click on a checklist item's box: ticks or unticks the item whose line holds view
+    /// offset `offset` (a line's `offset` in `text_for_view()`), as the web's checkbox does (the
+    /// item's `checked` attribute, saved and synced like any edit). The caret doesn't move. False
+    /// when the offset is not on a checklist item.
+    pub fn toggle_checked(&self, offset: u32) -> bool {
+        let pos = self.read(|i| i.view().to_pos(offset as usize));
+        self.edit(|ed| ed.set_checked(pos, None))
+    }
+
     /// Drag a block (the web's drag handle): the block holding view offset `from` moves before
     /// (`after` false) or after the block holding view offset `to`, both offsets in
     /// `text_for_view()` (any offset on one of the block's lines, e.g. a line's `offset`). A block
@@ -837,6 +1060,92 @@ impl EditorSession {
             (v.to_pos(from as usize), v.to_pos(to as usize))
         });
         self.edit(|ed| ed.move_block_to(f, t, after))
+    }
+
+    // ───────────── Dragging a line (docs/design/drag-drop-rules.md) ─────────────
+    //
+    // The same rules on every app and the web (`lineDropCore.ts`): the dragged line is the row
+    // holding view offset `from` (a list line, a task's own line, a note's paragraph, any other
+    // block). The app measures the rows (`line_drop_rows`), lets the pointer's height pick a gap
+    // (`line_drop_gap`), measures the spots there (`line_drop_spots`), lets the pointer's x pick
+    // one (`line_drop_pick`), shows one indicator line at that indent with the spot's hint, and on
+    // drop calls `line_drop`. A task dropped mid-list goes under the list line above (the list
+    // stays one); dropped in a task's notes it becomes that task's subtask, its parent going to
+    // the task store as for Tab.
+
+    /// The rows the line dragged from `from` can drop between, top to bottom (its own rows left
+    /// out). Empty when there is nothing to drag there.
+    pub fn line_drop_rows(&self, from: u32) -> Vec<LineDropRow> {
+        let f = self.pos_of(from);
+        self.read(|i| {
+            let Some(src) = i.ed.line_source(f) else {
+                return Vec::new();
+            };
+            let rows = i.ed.line_drop_rows(&src);
+            let v = i.view();
+            rows.iter()
+                .filter_map(|r| {
+                    let first = v.lines.iter().find(|l| l.pos >= r.pos)?;
+                    let last = v
+                        .lines
+                        .iter()
+                        .rev()
+                        .find(|l| l.pos < r.line_end.max(r.pos + 1))?;
+                    Some(LineDropRow {
+                        offset: pos(first.offset),
+                        end: pos((last.offset + last.len).max(first.offset)),
+                        containers: r.containers.clone(),
+                    })
+                })
+                .collect()
+        })
+    }
+
+    /// The spots at the gap between rows `above` and `below` (indices into `line_drop_rows`;
+    /// None: the top or the bottom of the box), deepest first.
+    pub fn line_drop_spots(
+        &self,
+        from: u32,
+        above: Option<u32>,
+        below: Option<u32>,
+    ) -> Vec<LineDropSpot> {
+        let f = self.pos_of(from);
+        self.read(|i| {
+            let Some(src) = i.ed.line_source(f) else {
+                return Vec::new();
+            };
+            let rows = i.ed.line_drop_rows(&src);
+            let a = above.and_then(|k| rows.get(k as usize));
+            let b = below.and_then(|k| rows.get(k as usize));
+            i.ed.line_drop_spots(&src, a, b)
+                .into_iter()
+                .map(|s| LineDropSpot {
+                    containers: s.containers,
+                    new_list: s.wrap.is_some(),
+                    hint: s.hint,
+                })
+                .collect()
+        })
+    }
+
+    /// Drop the line dragged from `from` at spot `spot` of the gap between rows `above` and
+    /// `below` (as `line_drop_spots` gave them). One undo step; the caret lands in the moved
+    /// line. False when nothing moved (dropped where it is, or a stale index).
+    pub fn line_drop(&self, from: u32, above: Option<u32>, below: Option<u32>, spot: u32) -> bool {
+        let f = self.pos_of(from);
+        self.edit(|ed| {
+            let Some(src) = ed.line_source(f) else {
+                return false;
+            };
+            let rows = ed.line_drop_rows(&src);
+            let a = above.and_then(|k| rows.get(k as usize));
+            let b = below.and_then(|k| rows.get(k as usize));
+            let spots = ed.line_drop_spots(&src, a, b);
+            match spots.get(spot as usize) {
+                Some(s) => ed.line_drop(&src, s),
+                None => false,
+            }
+        })
     }
 
     // ───────────── Picked lines (Word-style multi-selection) ─────────────
@@ -1437,6 +1746,8 @@ fn view_state(ed: &Editor, v: &ViewText) -> ViewState {
                     })
                     .collect(),
                 attrs_json: l.attrs_json.clone(),
+                callout_emoji: l.callout_emoji.clone(),
+                code_language: l.code_language.clone(),
             })
             .collect(),
         text: v.text.clone(),

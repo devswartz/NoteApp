@@ -44,6 +44,7 @@ public sealed partial class SampleNotesSource : INotesSource
 
     private void Log(string line)
     {
+        if (_forcedOffline && !line.StartsWith("sync", StringComparison.Ordinal)) _queued++;   // offline: every change waits in the (pretend) queue
         try { if (Environment.GetEnvironmentVariable("NOTIVELO_OFFLINE_LOG") is { Length: > 0 } f) File.AppendAllText(f, line + Environment.NewLine); } catch { }
     }
 

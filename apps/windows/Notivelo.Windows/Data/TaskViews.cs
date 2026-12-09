@@ -92,6 +92,8 @@ public sealed class TaskViewState
     public TaskDueFilter Due { get; set; } = TaskDueFilter.Any;
     /// <summary>notes, standalone.</summary>
     public HashSet<string> Source { get; set; } = new();
+    /// <summary>Page ids: the tasks on one of these pages (the note's Task menu, "Open in Tasks"; the web's <c>?page=</c>). Not in the filter menus.</summary>
+    public HashSet<string> Pages { get; set; } = new();
     public bool IncludeSubteams { get; set; } = true;
     public string Q { get; set; } = "";
     public TaskSort Sort { get; set; } = TaskSort.Due;
@@ -102,12 +104,12 @@ public sealed class TaskViewState
     /// <summary>Team by person: the one person shown ("none": unassigned); null: everyone.</summary>
     public string? TeamFocus { get; set; }
 
-    public static readonly string[] Kinds = { "status", "assignee", "tags", "team", "priority", "due", "source", "notags", "notebook", "section", "assignedby" };
+    public static readonly string[] Kinds = { "status", "assignee", "tags", "team", "priority", "due", "source", "notags", "notebook", "section", "assignedby", "page" };
 
     public bool IsOn(string kind) => kind switch
     {
         "status" => Status != TaskStatusFilter.Open, "assignee" => Assignee.Count > 0, "tags" => Tags.Count > 0, "team" => Teams.Count > 0,
-        "priority" => Priority.Count > 0, "due" => Due != TaskDueFilter.Any, "source" => Source.Count > 0, "notags" => TagsNone.Count > 0, "notebook" => Notebooks.Count > 0, "section" => Sections.Count > 0, "assignedby" => AssignedBy.Count > 0, _ => false,
+        "priority" => Priority.Count > 0, "due" => Due != TaskDueFilter.Any, "source" => Source.Count > 0, "notags" => TagsNone.Count > 0, "notebook" => Notebooks.Count > 0, "section" => Sections.Count > 0, "assignedby" => AssignedBy.Count > 0, "page" => Pages.Count > 0, _ => false,
     };
 
     public IReadOnlyList<string> ActiveKinds => Kinds.Where(IsOn).ToList();
@@ -130,6 +132,7 @@ public sealed class TaskViewState
             case "priority": Priority = new(); PriorityNot = false; break;
             case "due": Due = TaskDueFilter.Any; break;
             case "source": Source = new(); SourceNot = false; break;
+            case "page": Pages = new(); break;
         }
     }
 
@@ -162,7 +165,7 @@ public sealed class TaskViewState
     public static string PriorityLabel(int p) => p >= 4 ? "No priority" : p switch { 1 => "Urgent", 2 => "High", _ => "Medium" };
     public static string KindLabel(string k) => k switch
     {
-        "status" => "Status", "assignee" => "Assignee", "tags" => "Tags", "team" => "Team", "priority" => "Priority", "due" => "Due", "notags" => "Without tags", "notebook" => "Notebook", "section" => "Section", "assignedby" => "Assigned by", _ => "Source",
+        "status" => "Status", "assignee" => "Assignee", "tags" => "Tags", "team" => "Team", "priority" => "Priority", "due" => "Due", "notags" => "Without tags", "notebook" => "Notebook", "section" => "Section", "assignedby" => "Assigned by", "page" => "Page", _ => "Source",
     };
 
     /// <summary>"Assignee: Me, Ann" for the summary line.</summary>
@@ -182,6 +185,7 @@ public sealed class TaskViewState
             "assignedby" => AssignedBy.Select(v => v == "me" ? "Me" : ctx.Members.FirstOrDefault(m => m.Id == v)?.Name ?? "Someone").OrderBy(n => n),
             "team" => Teams.Select(id => id == "none" ? "No team" : ctx.Teams.FirstOrDefault(t => t.Id == id)?.Label ?? "Team").OrderBy(n => n),
             "priority" => Priority.OrderBy(p => p).Select(PriorityLabel),
+            "page" => Pages.Select(id => ctx.PageTitle(id) is { Length: > 0 } t ? t : "Untitled").OrderBy(n => n),
             "due" => new[] { DueLabel(Due) },
             _ => Source.OrderBy(s => s).Select(s => s == "notes" ? "On pages" : "Standalone"),
         };
@@ -251,6 +255,7 @@ public static class TaskViewLogic
             if (s.Source.Count > 0 && s.Source.Any(v => v == "notes" ? t.PageId is not null : t.PageId is null) == s.SourceNot) return false;
             if (s.Notebooks.Count > 0 && (ctx.Tree?.NotebookOfPage(t.PageId) is { } nb && s.Notebooks.Contains(nb)) == s.NotebookNot) return false;
             if (s.Sections.Count > 0 && (ctx.Tree?.SectionOfPage(t.PageId) is { } sec && s.Sections.Any(v => ctx.Tree.SectionScope(v).Contains(sec))) == s.SectionNot) return false;
+            if (s.Pages.Count > 0 && (t.PageId is null || !s.Pages.Contains(t.PageId))) return false;
             if (s.Tags.Count > 0 && !t.TagIds.Any(s.Tags.Contains)) return false;
             if (s.TagsNone.Count > 0 && t.TagIds.Any(s.TagsNone.Contains)) return false;
             if (s.Teams.Count > 0)

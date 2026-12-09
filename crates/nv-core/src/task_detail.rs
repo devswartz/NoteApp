@@ -131,10 +131,19 @@ pub struct TaskDetail {
     pub updated_at: String,
     /// On a locked page this sign-in hasn't unlocked: title and text are withheld.
     pub locked: bool,
+    /// The box its line is in (task-model servers). Last, with defaults, so code that builds a
+    /// `TaskDetail` by hand keeps compiling.
+    #[uniffi(default = None)]
+    pub box_id: Option<String>,
+    /// It has notes (on its page, or on the task when it has no line).
+    #[uniffi(default = false)]
+    pub has_notes: bool,
 }
 
 pub(crate) fn detail(t: nv_api::Task) -> TaskDetail {
     TaskDetail {
+        box_id: t.box_id.clone(),
+        has_notes: t.has_notes,
         done: t.status == "done",
         checklist_done: t.checklist.as_ref().map(|c| c.done),
         checklist_total: t.checklist.as_ref().map(|c| c.total),

@@ -27,8 +27,8 @@ internal sealed partial class PageView : ThemedControl
         _saveTimer.Tick += (_, _) => PollSave();
         KeyDown += OnPageKey;
         source.SetBoxTextProbe(field => _views.TryGetValue(field, out var v) ? v.AutomationText : "");
-        Loaded += (_, _) => { _saveTimer.Start(); BoxTextView.Escaped += OnBoxEscaped; BoxTextView.FocusedStateChanged += FocusChanged; InkTool.Shared.Changed += OnInkTool; _source.CaretsChanged += OnCaretsChanged; BoxTextView.BlockMenuRequested += OnBlockMenu; Current = this; ShowCarets(); };
-        Unloaded += (_, _) => { FlushNudge(); _saveTimer.Stop(); BoxTextView.Escaped -= OnBoxEscaped; BoxTextView.FocusedStateChanged -= FocusChanged; InkTool.Shared.Changed -= OnInkTool; _source.CaretsChanged -= OnCaretsChanged; BoxTextView.BlockMenuRequested -= OnBlockMenu; _hoverTimer.Stop(); if (ReferenceEquals(Current, this)) Current = null; };
+        Loaded += (_, _) => { _saveTimer.Start(); BoxTextView.Escaped += OnBoxEscaped; BoxTextView.FocusedStateChanged += FocusChanged; InkTool.Shared.Changed += OnInkTool; _source.CaretsChanged += OnCaretsChanged; BoxTextView.BlockMenuRequested += OnBlockMenu; Current = this; ShowCarets(); HookNoteTasks(true); };
+        Unloaded += (_, _) => { FlushNudge(); _saveTimer.Stop(); BoxTextView.Escaped -= OnBoxEscaped; BoxTextView.FocusedStateChanged -= FocusChanged; InkTool.Shared.Changed -= OnInkTool; _source.CaretsChanged -= OnCaretsChanged; BoxTextView.BlockMenuRequested -= OnBlockMenu; _hoverTimer.Stop(); HookNoteTasks(false); if (ReferenceEquals(Current, this)) Current = null; };
     }
 
     /// <summary>The page on screen, for the ribbon and the page-level undo keys.</summary>
@@ -104,8 +104,9 @@ internal sealed partial class PageView : ThemedControl
     public void SetPage(string? id)
     {
         FlushNudge();
-        if (id != PageId) { _offset = 0; DisposeViews(); }
+        if (id != PageId) { _offset = 0; DisposeViews(); NoteTasks.ClearPicks(); }
         PageId = id;
+        if (id is not null) _source.CheckTaskModel();   // the task model's calls (gates the line menu's server actions, the bars and the task clipboard)
         Rebuild();
     }
 
@@ -159,6 +160,10 @@ internal sealed partial class PageView : ThemedControl
         p.Children.Add(new Icon(off ? "cloud-off" : st == SaveState.Saving ? "loader-circle" : "check", 14, off ? B("Warn") : B("Text2")));
         p.Children.Add(Ui.Text(text, 12, off ? B("Warn") : B("Text2")));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(p, text);
+        // M7: what is still on this device only
+        var tip = OfflineRules.WaitingTip(off, _source.PendingChanges);
+        ToolTipService.SetToolTip(p, tip);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(p, tip ?? "");
     }
 
     private async void PollSave()
@@ -310,6 +315,7 @@ internal sealed partial class PageView : ThemedControl
         var rail = OutlineRail();
         Grid.SetRow(rail, 1);
         root.Children.Add(rail);
+        if (!page.Trashed) root.Children.Add(NoteBulkHost());   // the note's bulk bar while task lines are picked (task model)
         if (_tasksOpen && PageId is { } tasksPage)
         {
             var panel = new PageTasksPanel(_source, tasksPage, () => { _comments?.Cancel(false); _tasksOpen = false; Rebuild(); }) { Host = Host };

@@ -175,21 +175,34 @@ internal sealed class SidebarView : ThemedControl
         Grid.SetColumn(chev, 2);
         pg.Children.Add(chev);
         picker.Content = pg;
-        // LOOK 4.9 notebook picker: "My notebooks" with each notebook's tile, a check on the open one and a lock on private ones, then New notebook
+        // unified workspaces (docs/design/screens/unified-dropdown.png): every notebook you can open, under a header per workspace (a check on the open one, a lock on
+        // the ones only you can open), owners/admins see the others greyed (names only), and "New notebook" at the bottom of each workspace's group
         picker.Click += (_, _) =>
         {
             if (Host is null) return;
-            var items = new List<MenuEntry> { MenuEntry.Label("My notebooks") };
-            foreach (var n in _source.Notebooks)
+            var items = new List<MenuEntry>();
+            var groups = _source.NotebookGroups;
+            foreach (var g in groups)
             {
-                var id = n.Id;
-                items.Add(new MenuEntry(n.Name, Click: () => { _source.SelectNotebook(id); Rebuild(); }, TileColor: n.ColorHex, Check: id == nb.Id, Lock: n.IsPrivate, Id: "notebook-" + PopupMenu.Slug(n.Name),
-                    DragId: _source.CanEditTree ? id : null, DropOn: (from, after) => Host?.Tree.DropNotebook(from, id, after)));
-            }
-            if (_source.CanEditTree)
-            {
-                items.Add(MenuEntry.Sep());
-                items.Add(new MenuEntry("New notebook", "book-plus", () => Host?.Tree.NewNotebook(), Id: "new-notebook"));
+                if (items.Count > 0) items.Add(MenuEntry.Sep());
+                var wsId = g.Id;
+                var folded = _folded.Contains(wsId);
+                items.Add(MenuEntry.Block((b, close) => WorkspaceHeader(b, g.Name, folded, () => { if (!_folded.Remove(wsId)) _folded.Add(wsId); close(); picker.DispatcherQueue.TryEnqueue(() => OpenPicker(picker)); }), 30));
+                if (folded) continue;
+                foreach (var n in g.Notebooks)
+                {
+                    var id = n.Id;
+                    var here = wsId == _source.CurrentWorkspaceId;
+                    items.Add(new MenuEntry(n.Name, Click: () => { _source.OpenNotebook(wsId, id); Rebuild(); }, TileColor: n.ColorHex, Check: id == nb.Id, Lock: n.OnlyMe, Id: "notebook-" + PopupMenu.Slug(n.Name),
+                        DragId: _source.CanEditTree && here ? id : null, DropOn: here ? (from, after) => Host?.Tree.DropNotebook(from, id, after) : null));
+                }
+                foreach (var other in g.Others)
+                {
+                    var o = other;
+                    items.Add(new MenuEntry(o.Name, Click: () => Host?.Tree.OtherNotebookInfo(o), TileColor: o.ColorHex, Lock: true, Hint: "not shared", Id: "other-notebook-" + PopupMenu.Slug(o.Name)));
+                }
+                if (_source.CanEditTree && g.Role != "viewer")
+                    items.Add(new MenuEntry("New notebook", "book-plus", () => Host?.Tree.NewNotebook(wsId), Id: groups.Count > 1 ? "new-notebook-" + PopupMenu.Slug(g.Name) : "new-notebook"));
             }
             PopupMenu.Show(Host.Overlay, items, picker, id: "menu-notebook-picker", width: 272);
         };
@@ -218,6 +231,38 @@ internal sealed class SidebarView : ThemedControl
     }
 
     private bool _recentOpen;
+    /// <summary>Workspaces folded in the notebook dropdown (kept while the app runs).</summary>
+    private readonly HashSet<string> _folded = new();
+
+    private static void OpenPicker(Button picker)
+    {
+        if (Microsoft.UI.Xaml.Automation.Peers.FrameworkElementAutomationPeer.FromElement(picker)?.GetPattern(Microsoft.UI.Xaml.Automation.Peers.PatternInterface.Invoke)
+            is Microsoft.UI.Xaml.Automation.Provider.IInvokeProvider p) p.Invoke();
+    }
+
+    /// <summary>A workspace's header in the notebook dropdown: its initial on a tile, the name in small caps and a fold chevron.</summary>
+    private static UIElement WorkspaceHeader(Func<string, Brush> b, string name, bool folded, Action toggle)
+    {
+        var g = new Grid { ColumnSpacing = 8, Padding = new Thickness(10, 0, 10, 0) };
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        g.Children.Add(new Border
+        {
+            Width = 18, Height = 18, CornerRadius = new CornerRadius(5), Background = Ui.Hex("#6366f1"), VerticalAlignment = VerticalAlignment.Center,
+            Child = Ui.Text(name.Length > 0 ? name[..1].ToUpperInvariant() : "W", 10.5, new SolidColorBrush(Colors.White), 700).With(t => t.HorizontalAlignment = HorizontalAlignment.Center),
+        });
+        var t = Ui.Text(name.ToUpperInvariant(), 11.5, b("TextMuted"), 600, tracking: 0.04);
+        t.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(t, 1); g.Children.Add(t);
+        var chev = new Icon(folded ? "chevron-right" : "chevron-down", 12, b("TextMuted")) { VerticalAlignment = VerticalAlignment.Center };
+        Grid.SetColumn(chev, 2); g.Children.Add(chev);
+        var btn = new Button { Style = Ui.Style("GhostButtonStyle"), Height = 28, Padding = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Content = g, Margin = new Thickness(4, 1, 4, 1), CornerRadius = new CornerRadius(6) };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(btn, "ws-header-" + PopupMenu.Slug(name));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(btn, name + (folded ? " (folded)" : ""));
+        btn.Click += (_, _) => toggle();
+        return btn;
+    }
 
     /// <summary>FAVOURITES (LOOK 4.3): the pinned pages of the workspace, first, only when there are any. Pinning is in the page menu ("Add to favourites").</summary>
     private UIElement? FavouritesGroup()

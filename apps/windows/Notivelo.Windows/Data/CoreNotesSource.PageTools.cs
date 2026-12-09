@@ -12,7 +12,8 @@ internal sealed partial class CoreNotesSource
     private IReadOnlyList<SharedPageInfo> _shared = Array.Empty<SharedPageInfo>();
     private readonly Dictionary<string, Dictionary<string, N.CommentThread>> _threads = new();
 
-    public string? WorkspaceRole => _workspaces.FirstOrDefault(w => w.Id == _wsId)?.Role;
+    /// <summary>Your role in the workspace in hand, or in the one Settings › Workspaces has open.</summary>
+    public string? WorkspaceRole => _workspaces.FirstOrDefault(w => w.Id == AdminWs)?.Role;
     private bool IsAdmin => WorkspaceRole is "owner" or "admin";
 
     private string PersonName(string userId) =>
@@ -134,6 +135,7 @@ internal sealed partial class CoreNotesSource
     // ---- sharing ----
 
     public IReadOnlyList<MemberInfo> Members() =>
+        AdminWs != _wsId && _adminMembers is { } am ? am.Select(m => new MemberInfo(m.Id, m.Name, m.Email, m.Color, m.Role)).ToList() :
         _members.Length > 0 ? _members.Select(m => new MemberInfo(m.Id, m.Name, m.Email, m.Color, m.Role)).ToList()
                             : OfflineStart.IsKnown(_user) ? new[] { new MemberInfo(_user.Id, _user.Name, _user.Email, "#6366f1", WorkspaceRole ?? "owner") } : Array.Empty<MemberInfo>();
 
@@ -214,6 +216,7 @@ internal sealed partial class CoreNotesSource
         {
             if (_state == PageState.Locked && _openId is not null) { _state = PageState.Connecting; _attempts = 0; _info = null; StartOpen(); }
             KeepAlive();
+            _ = SyncNow(true);   // unlocking changes the task list's redaction without a feed entry (m7-uniffi.md item 7)
             return Task.CompletedTask;
         });
         return err;
@@ -241,6 +244,7 @@ internal sealed partial class CoreNotesSource
     {
         var err = await Lock(c => { c.LockLockedNotes(); return null; });
         if (err is null && _openId is { } id && IsLockedPage(id)) LockLapsed();
+        if (err is null) _ = SyncNow(true);   // relocking: the same (item 7)
         return err;
     }
 

@@ -28,8 +28,8 @@
     <CodePage>65001</CodePage>
     <!-- The core's generated bindings (crates/nv-core/build-windows.sh) are compiled in; their warnings are not ours. -->
     <NoWarn>$(NoWarn);CS1591;CS8981;CS0108;CS0109;CS8618;CS0169;CS0649;CS8600;CS8601;CS8602;CS8603;CS8604;CS8625;CS8765;CS8767</NoWarn>
-    <!-- The Entra object id (service principal) for WNS push; empty: no push channel is requested. See docs/rewrite/status/notes/windows-store-identity.md. -->
-    <WnsEntraObjectId></WnsEntraObjectId>
+    <!-- WnsEntraObjectId (the Entra service principal's object id for WNS push) comes from Notivelo.Identity.props and is set for the Store build only
+         (-p:NvStoreBuild=true); empty: no push channel is requested. See docs/audit/windows-store-setup.md. -->
     <NvCoreDir>$(MSBuildThisFileDirectory)..\..\..\target\windows\NotiveloCore\</NvCoreDir>
   </PropertyGroup>
 
@@ -37,6 +37,14 @@
        the app builds and those two features answer "not available" on a live account; the offline sample has both. -->
   <PropertyGroup Condition="Exists('$(NvCoreDir)generated\nv_core.cs')">
     <NvLeft4 Condition="$([System.IO.File]::ReadAllText('$(NvCoreDir)generated\nv_core.cs').Contains('TaskViewInfo CreateTaskView'))">true</NvLeft4>
+  </PropertyGroup>
+  <!-- unified workspaces (phase 5): the account-wide core calls (sync_all, cached_account_tree, grants, search_all, create_task_with_audience) are compiled in once the
+       bindings have them (the core of rewrite/unified-workspaces); without them the same screens run on the per-workspace calls. -->
+  <PropertyGroup Condition="Exists('$(NvCoreDir)generated\nv_core.cs')">
+    <NvUnified Condition="$([System.IO.File]::ReadAllText('$(NvCoreDir)generated\nv_core.cs').Contains('AccountSyncSummary SyncAll'))">true</NvUnified>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(NvUnified)' == 'true'">
+    <DefineConstants>$(DefineConstants);NV_UNIFIED</DefineConstants>
   </PropertyGroup>
   <PropertyGroup Condition="'$(NvLeft4)' == 'true'">
     <DefineConstants>$(DefineConstants);NV_LEFT4</DefineConstants>
@@ -64,11 +72,13 @@
     <PropertyGroup>
       <_NvPublisher>$(NvPublisher)</_NvPublisher>
       <_NvPublisher Condition="'$(NvUnsignedSideload)' == 'true'">$(NvPublisher), $(NvUnsignedPublisherOid)</_NvPublisher>
-      <_NvManifestText>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)Package.appxmanifest.template').Replace('@@IDENTITY_NAME@@', '$(NvIdentityName)').Replace('@@PUBLISHER@@', '$(_NvPublisher)').Replace('@@PUBLISHER_DISPLAY_NAME@@', '$(NvPublisherDisplayName)'))</_NvManifestText>
+      <_NvManifestText>$([System.IO.File]::ReadAllText('$(MSBuildThisFileDirectory)Package.appxmanifest.template').Replace('@@IDENTITY_NAME@@', '$(NvIdentityName)').Replace('@@PUBLISHER@@', '$(_NvPublisher)').Replace('@@PUBLISHER_DISPLAY_NAME@@', '$(NvPublisherDisplayName)').Replace('@@DISPLAY_NAME@@', '$(NvDisplayName)').Replace('@@VERSION@@', '$(NvPackageVersion)').Replace('@@PUSH_CLSID@@', '$(NvPushClsid)').Replace('@@TOAST_CLSID@@', '$(NvToastClsid)'))</_NvManifestText>
     </PropertyGroup>
     <MakeDir Directories="$(NvManifestDir)" />
     <WriteLinesToFile File="$(NvManifestPath)" Lines="$([MSBuild]::Escape('$(_NvManifestText)'))" Overwrite="true" WriteOnlyWhenDifferent="true" />
-    <Message Importance="high" Text="Package identity: $(NvIdentityName) / $(_NvPublisher)" />
+    <Error Condition="'$(NvStoreBuild)' == 'true' And '$(NvUnsignedSideload)' == 'true'" Text="NvStoreBuild and NvUnsignedSideload cannot be combined: the Store package must carry the exact Partner Center Publisher." />
+    <Error Condition="$(_NvManifestText.Contains('@@'))" Text="Package.appxmanifest.template has a token Notivelo.Identity.props does not fill." />
+    <Message Importance="high" Text="Package identity: $(NvIdentityName) / $(_NvPublisher) / $(NvPackageVersion) (store build: '$(NvStoreBuild)', push: '$(WnsEntraObjectId)')" />
   </Target>
 
   <ItemGroup>
@@ -78,6 +88,9 @@
   <ItemGroup>
     <Manifest Include="$(ApplicationManifest)" />
     <Content Include="Assets\**" />
+    <!-- Third-party notices (Settings → About), written before the build by scripts/notices.mjs (gitignored; the app says "couldn't be loaded" without it).
+         Copied next to the exe too, so the unpackaged/portable build has it, not only the MSIX. -->
+    <Content Update="Assets\third-party-notices.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>
 
   <!-- The Rust core: bindings compiled into the app, nv_core.dll for the build's RID copied next to the exe (and into the MSIX).

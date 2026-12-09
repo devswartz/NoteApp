@@ -7,9 +7,20 @@ struct TaskDecor: Equatable {
     var assignee: String?
     var assigneeColor: PlatformColor?
     var checklist: (done: UInt32, total: UInt32)?
+    /// Cut (Excel-style): drawn faded with a dashed outline until pasted (task model, `NoteTasks.cut`).
+    var cut = false
+    /// Picked for the note's bulk bar.
+    var picked = false
+    /// A subtask: no "Add subtask" chip (subtasks are one level deep).
+    var subtask = false
+    /// Selection mode is on (the Task menu's "Select tasks"): the line shows its select box instead of the tick.
+    var selecting = false
+    /// Completed, on a page whose "Show completed tasks" is off: the line and its notes are hidden.
+    var hiddenDone = false
 
     static func == (a: TaskDecor, b: TaskDecor) -> Bool {
         a.priority == b.priority && a.assignee == b.assignee && a.checklist?.done == b.checklist?.done && a.checklist?.total == b.checklist?.total
+            && a.cut == b.cut && a.picked == b.picked && a.subtask == b.subtask && a.selecting == b.selecting && a.hiddenDone == b.hiddenDone
     }
 }
 
@@ -50,6 +61,30 @@ struct PageScreen: View {
         .onAppear {
             MediaHub.shared.configure(session: session, shell: shell, pageId: pageId)
             openPage()
+            session.checkTaskModel()
+        }
+        // The note's bulk bar while task lines are picked (task model, TaskModel.swift).
+        .overlay(alignment: .bottom) {
+            let nt = NoteTasks.shared
+            if !nt.picks(on: pageId).isEmpty || (nt.sticky && nt.pickPage == pageId) { NoteBulkBar(palette: theme.chrome, pageId: pageId) }
+        }
+        // The Task menu's "Move to page…" (the bulk bar has its own).
+        .background {
+            Color.clear.sheet(isPresented: Binding(get: { NoteTasks.shared.moving != nil }, set: { if !$0 { NoteTasks.shared.moving = nil } })) {
+                TaskMovePicker(palette: theme.chrome, exclude: pageId) { page in
+                    let ids = NoteTasks.shared.moving ?? []
+                    NoteTasks.shared.moving = nil
+                    if let page, !ids.isEmpty { session.moveTasks(ids, toPage: page, shell: shell) }
+                }
+            }
+        }
+        // ⇧⌘A: every task line on the page (the Task menu's "Select all tasks on page").
+        .background {
+            Button("") {
+                if let all = TaskLineHub.pageTaskIds?(), !all.isEmpty { NoteTasks.shared.selectAll(all, page: pageId) }
+            }
+            .keyboardShortcut("a", modifiers: [.command, .shift])
+            .opacity(0).accessibilityHidden(true)
         }
         .onChange(of: pageId) { _, id in MediaHub.shared.pageId = id }
         // Following someone who left the page ends.
@@ -61,6 +96,8 @@ struct PageScreen: View {
             if ready, let live { TemplatesModel.shared.consume(pageId: pageId, host: live, session, shell) }
         }
         .onChange(of: session.locksOpen) { _, open in locksChanged(open) }
+        // A page whose row arrives after the page was shown (a link, an id the sync just replaced): open it then.
+        .onChange(of: meta != nil) { _, known in if known, live == nil { openPage() } }
         // While a locked page is open, ask the server about once a minute so it stays unlocked.
         .task(id: session.locksOpen && meta?.locked == true) {
             guard session.locksOpen, meta?.locked == true else { return }
@@ -142,11 +179,16 @@ struct PageScreen: View {
         return live?.snapshot
     }
 
-    /// "Start with a template": an empty page that can be edited (the look state shows it on the corpus's empty page).
+    /// "Start with a template": an empty page that can be edited (the look state shows it on the corpus's empty page). Empty means
+    /// nothing in any box, no ink, no task, as the box editors hold it now (`BoxFill`, set on every keystroke), not only the page as
+    /// last read: local typing doesn't come back as a page change, so the snapshot alone kept the picker over typed text.
     private func showsTemplatePicker(_ snapshot: PageSnapshot) -> Bool {
-        if LookData.state == "templates" { return snapshot.info.boxes.isEmpty }
+        // Drawing mode keeps the page clean; the picker comes back after it if the page is still empty.
+        if InkTool.shared.barOpen { return false }
+        let typed = editHost?.fill.hasContent ?? [:]
+        if LookData.state == "templates" { return snapshot.isBlank(typed: typed) }
         guard !session.preview, let live, meta != nil, session.canEditTree, live.savesBoxes, live.state == .live else { return false }
-        return snapshot.info.boxes.isEmpty
+        return snapshot.isBlank(typed: typed)
     }
 
     private var editHost: PageEditHost? {
@@ -172,6 +214,7 @@ struct PageScreen: View {
         case .connecting: return "Connecting…"
         case .offline: return "Offline"
         case .ended: return "Offline"
+        case .waiting: return session.isOffline ? "Offline" : "Connecting…"
         }
     }
 
@@ -195,6 +238,10 @@ struct PageScreen: View {
     private var decor: [String: TaskDecor] {
         var out: [String: TaskDecor] = [:]
         let me = session.shownUser
+        let nt = NoteTasks.shared
+        let picks = Set(nt.picks(on: pageId))
+        let selecting = nt.selectMode(on: pageId)
+        let hideDone = HideDoneTasks.shared.isOn(pageId)
         for t in session.shownTasks {
             var d = TaskDecor(priority: t.priority)
             if session.preview || (t.assigneeId != nil && t.assigneeId == me?.id) {
@@ -202,6 +249,11 @@ struct PageScreen: View {
                 d.assigneeColor = me.map { PlatformColor(css: $0.color) }
             }
             if let total = t.checklistTotal, total > 0 { d.checklist = (t.checklistDone ?? 0, total) }
+            d.cut = nt.cut.contains(t.id)
+            d.picked = picks.contains(t.id)
+            d.subtask = t.parentId != nil
+            d.selecting = selecting
+            d.hiddenDone = hideDone && session.isDone(t)
             out[t.id] = d
         }
         if session.preview {
@@ -228,7 +280,12 @@ struct PageScreen: View {
             let onTaskToggle: ((String) -> Void)? = editHost?.savesBoxes == true && !session.preview && session.workspace?.role != "viewer" ? { toggleTask($0) } : nil
             PageCanvas(page: snapshot, host: editHost, title: title, subline: edited, palette: palette,
                        decor: decor, showAddIcon: phone || canEditIcon || ((LookData.state?.hasPrefix("edit") ?? false)), icon: meta?.icon,
-                       onIcon: onIcon, onRename: onRename, stacked: phone, notify: { shell.say($0) }, onTaskToggle: onTaskToggle)
+                       onIcon: onIcon, onRename: onRename, stacked: phone, notify: { shell.say($0) }, onTaskToggle: onTaskToggle,
+                       onTaskChip: session.preview ? nil : { id, kind in shell.openTask(id, pick: TaskPick(chip: kind)) },
+                       onTaskMenu: session.preview ? nil : { (id: String, rect: CGRect) in
+                           shell.frames["task-line-menu"] = rect
+                           shell.menu = .taskLine(id, pageId)
+                       })
                 .anchor("page-canvas", shell)
                 .overlay(alignment: .topLeading) {
                     if showsTemplatePicker(snapshot) { TemplatePickerView(pageId: pageId, host: editHost) }
@@ -237,8 +294,10 @@ struct PageScreen: View {
             notFound(palette)
         } else if let live, case .ended = live.state {
             notFound(palette)
+        } else if let live, live.state == .waiting {
+            message("Not synced yet", "This page was made offline. You can write on it once it has synced.", palette)
         } else if let live, case let .offline(text) = live.state {
-            message("Offline", "\(text)\nTrying again…", palette)
+            message("Offline", (text.isEmpty ? "This page hasn’t been opened on this device yet." : text) + "\nTrying again…", palette)
         } else {
             // `.page-loading`: an empty page until the document is there.
             Color.clear.frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -539,7 +598,10 @@ struct SectionScreen: View {
         VStack(spacing: 8) {
             Icon("file-text", 28, p.textMuted.color)
             Text(section?.name ?? "Section").font(.web(22, 700)).foregroundStyle(p.text.color)
-            Text("This section has no pages yet.").font(.web(14)).foregroundStyle(p.textMuted.color)
+            // Web v1.5.27 EmptySection: say where the pages are when only its subsections have some.
+            let subPages = section.flatMap { s in session.shownTree.map { TreeIndex($0).subtreeHasPages(s) } } ?? false
+            Text(subPages ? "This section has no pages of its own. Its subsections’ pages are listed with it." : "This section has no pages yet.")
+                .font(.web(14)).foregroundStyle(p.textMuted.color).multilineTextAlignment(.center)
             Button { shell.newPage(in: sectionId, session) } label: {
                 HStack(spacing: 6) {
                     Icon("file-plus", 15, .white)

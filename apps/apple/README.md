@@ -53,6 +53,32 @@ iPad tree drag, saved views, bulk select, outline, backlinks, follow, block hand
 Team chips, bulk delete Undo, inline rename, complete Undo, real streak, From the note, code colours, app lock, palette commands are in this build.
 
 Line picks (Cmd-click multi-select), block drag across boxes, Link to page and Divider, template section scoping, sidebar arrow keys and F6 are in this build.
-Picks and block drag need a hardware keyboard on iPad.
+Picks and block drag need a hardware keyboard on iPad, or the page menu's Select lines mode.
 
 Batch 16: full width pages (per-device View setting), text PDFs, store new-version banner, Mac self-updater (inert until an unsandboxed Developer ID build exists).
+
+Batch 17: one-undo-step cross-box block drops, picks of several boxes drop together, Import Markdown (page menu), iPad Select lines mode.
+Batch 17 final run: build-only check green on a87311b; this commit starts the checks and TestFlight run.
+
+Prototype build 2026-12-05: rewrite/native with Apple ink (selection tools) and offline editing; TestFlight 1.99.x.
+
+Prototype build 2026-12-07: rewrite/native with everything merged (ink on every platform's app, offline editing, gaps batches, iPhone tree drag and OneNote entry, bugfix-1); TestFlight 1.99.x.
+
+Prototype build 2026-12-07 (offline-first): opens stored notes at once without the network, resumes the sign-in in the background, keeps rotated tokens at once, pages open from the stored copy and are prefetched; TestFlight 1.99.x.
+
+Prototype build 2026-12-07 (Mac fixes): task-line chips work on Mac, iPad and iPhone (flag, due date, assignee open the task sheet on their picker; Add checklist; open), View menu Toggle Sidebar / Ribbon / Full Width, sidebar resize and tree drags on the Mac; TestFlight 1.99.x.
+
+Prototype build 2026-12-07 (iPhone chips): task-line chips work with the keyboard up, answer taps in 44 pt and are drawn larger on iPhone; due date, priority and assignee open one bottom sheet on iPhone (quick choices, calendar, Clear and Done); TestFlight 1.99.x.
+
+Unified workspaces (phase 5): no workspace switcher, notebooks grouped by workspace, Settings > Workspaces, notebook grants Share dialog, workspace chips on tasks and search, standalone task audience.
+
+Prototype build 2026-12-08 (train 1): rewrite/native with unified workspaces on Apple and Android, plus task fold arrow, Tab sets parent, Make Link and Enter on a parent makes a task; TestFlight 1.99.x.
+
+Prototype build 2026-12-08 (train 2): ink mode clean page with the pen tools in the ribbon and zoom reset on exit, links bubble on tap, a tap right of a line puts the caret at the line end; TestFlight 1.99.x.
+
+
+
+<!-- TestFlight train 2026-12-08: Task menu (ribbon/toolbar) + PDF printouts. -->
+- TestFlight: tap right of a line end keeps the caret on that line; tick checklist boxes.
+
+- TestFlight: select words in a box's text (long press, double tap, handles, Select); swipe the page down to put the keyboard away.

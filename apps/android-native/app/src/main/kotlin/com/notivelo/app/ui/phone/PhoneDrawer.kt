@@ -49,7 +49,7 @@ import com.notivelo.app.ui.hairline
 import com.notivelo.app.ui.rightRule
 import com.notivelo.app.ui.tappable
 
-/** The phone's sidebar (LOOK.md 3.2): workspace switcher, notebook picker, sections tree, the user row. */
+/** The phone's sidebar (LOOK.md 3.2): notebook picker (every workspace's notebooks, grouped), sections tree, the user row. */
 @Composable
 fun PhoneDrawer(
     state: AppState,
@@ -72,18 +72,20 @@ fun PhoneDrawer(
             .rightRule(p.border),
     ) {
         Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).statusBarsPadding()) {
-            WorkspaceSwitcher(state, actions)
-            Spacer(Modifier.height(8.5.dp))
+            // Unified workspaces: no workspace switcher; the notebook dropdown groups every workspace's notebooks.
+            Spacer(Modifier.height(10.dp))
             if (state.tab == com.notivelo.app.data.Tab.Tasks) {
                 com.notivelo.app.ui.tasks.TasksPanel(state, actions, onNotYet, onPicked = onClose)
+            } else if (state.tab == com.notivelo.app.data.Tab.Calendar) {
+                com.notivelo.app.ui.calendar.CalendarPanel(state, actions, onPicked = onClose) { com.notivelo.app.ui.calendar.CalendarPhoneFilters(state, actions) }
             } else if (notebook == null || index == null) {
-                NoNotebooks(onNotYet)
+                NoNotebooks { actions.pages.open(com.notivelo.app.ui.newNotebookDialog(state.defaultWorkspaceId ?: state.workspaceId)) }
             } else {
                 NotebookHead(state, index, notebook, actions, onNotYet)
                 Spacer(Modifier.height(5.dp))
-                RecentHeading()
+                com.notivelo.app.ui.pages.FavouritesAndRecent(state, index, actions, TreeMetrics.Phone) { actions.openPage(it.id); onClose() }
                 Spacer(Modifier.height(20.dp))
-                SectionsHeading(onNotYet)
+                SectionsHeading { actions.pages.open(com.notivelo.app.ui.pages.TreeDialog.Create(com.notivelo.app.ui.pages.NodeKind.Section, notebook.id, null)) }
                 Spacer(Modifier.height(5.dp))
                 Box(Modifier.padding(horizontal = 8.dp)) {
                     SectionTree(
@@ -97,7 +99,7 @@ fun PhoneDrawer(
                 }
             }
         }
-        UserRow(state, actions)
+        UserRow(state, actions, onClose)
     }
 }
 
@@ -114,36 +116,13 @@ private fun MenuSurface(expanded: Boolean, onDismiss: () -> Unit, content: @Comp
 }
 
 @Composable
-private fun MenuRow(label: String, selected: Boolean = false, danger: Boolean = false, onClick: () -> Unit) {
+private fun MenuRow(label: String, selected: Boolean = false, danger: Boolean = false, icon: Int? = null, onClick: () -> Unit) {
     val p = pal()
     DropdownMenuItem(
         text = { WText(label, 15f, if (danger) p.danger else if (selected) p.accent else p.text, weight = if (selected) 600 else 400) },
         onClick = onClick,
+        leadingIcon = icon?.let { { LIcon(it, 16.dp, p.text2) } },
     )
-}
-
-@Composable
-private fun WorkspaceSwitcher(state: AppState, actions: ShellActions) {
-    val p = pal()
-    var open by remember { mutableStateOf(false) }
-    Box(Modifier.padding(start = 16.dp, top = 10.dp)) {
-        Row(
-            Modifier.height(36.dp).tappable { open = true },
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            val name = state.workspace?.name ?: "Workspace"
-            WorkspaceLogo(name, 24.dp, 7.dp, 13f)
-            WText(name, 15f, p.text, weight = 600)
-            LIcon(Ic.chevronDown, 16.dp, p.textMuted)
-        }
-        MenuSurface(open, { open = false }) {
-            for (w in state.workspaces) MenuRow(w.name, selected = w.id == state.workspaceId) {
-                open = false
-                actions.selectWorkspace(w.id)
-            }
-        }
-    }
 }
 
 @Composable
@@ -162,20 +141,23 @@ private fun NotebookHead(state: AppState, index: TreeIndex?, notebook: com.notiv
                 InitialTile(notebook.name, parseHex(notebook.color), 22.dp, 6.dp, 12f)
                 Spacer(Modifier.width(8.dp))
                 WText(notebook.name, 15f, p.text, Modifier.weight(1f), weight = 650)
-                if (notebook.visibility == "private") {
+                if (state.onlyMe(notebook.id)) {
                     LIcon(Ic.lock, 12.dp, p.textMuted)
                     Spacer(Modifier.width(6.dp))
                 }
                 LIcon(Ic.chevronDown, 14.dp, p.textMuted)
             }
             MenuSurface(open, { open = false }) {
-                for (nb in index?.notebooks.orEmpty()) MenuRow(nb.name, selected = nb.id == notebook.id) {
+                com.notivelo.app.ui.NotebookGroupsMenu(state, notebook.id, { id ->
                     open = false
-                    actions.selectNotebook(nb.id)
+                    actions.selectNotebook(id)
+                }) { ws ->
+                    open = false
+                    actions.pages.open(com.notivelo.app.ui.newNotebookDialog(ws))
                 }
             }
         }
-        Box(Modifier.size(24.dp).tappable { onNotYet("Notebook options") }, contentAlignment = Alignment.Center) {
+        Box(Modifier.size(24.dp).tappable { actions.pages.open(com.notivelo.app.ui.pages.TreeDialog.Menu(com.notivelo.app.ui.pages.NodeKind.Notebook, notebook.id)) }, contentAlignment = Alignment.Center) {
             LIcon(Ic.ellipsis, 15.dp, p.text2)
         }
     }
@@ -226,7 +208,7 @@ private fun SectionsHeading(onNotYet: (String) -> Unit) {
 }
 
 @Composable
-private fun UserRow(state: AppState, actions: ShellActions) {
+private fun UserRow(state: AppState, actions: ShellActions, onClose: () -> Unit) {
     val p = pal()
     var open by remember { mutableStateOf(false) }
     Box(Modifier.fillMaxWidth().hairline(p.border, top = true).navigationBarsPadding()) {
@@ -241,6 +223,22 @@ private fun UserRow(state: AppState, actions: ShellActions) {
         MenuSurface(open, { open = false }) {
             val email = state.user?.email
             if (email != null) MenuRow(email, onClick = { open = false })
+            MenuRow("Settings") {
+                open = false
+                onClose()
+                actions.openSettings()
+            }
+            MenuRow("Workspaces") {
+                open = false
+                onClose()
+                actions.openSettings()
+                actions.openSettingsSection(com.notivelo.app.data.SettingsSection.Workspaces)
+            }
+            MenuRow("Send feedback") {
+                open = false
+                onClose()
+                actions.account.openFeedback()
+            }
             MenuRow("Sign out", danger = true) {
                 open = false
                 actions.signOut()

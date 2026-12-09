@@ -1,0 +1,31 @@
+package com.notivelo.app.ui.pages
+
+import com.notivelo.app.data.TreeIndex
+import com.notivelo.core.PageMeta
+
+/** The favourite pages kept per device: one line per workspace, `workspaceId=pageId,pageId`. */
+object Favourites {
+    fun parse(text: String?): Map<String, List<String>> {
+        if (text.isNullOrBlank()) return emptyMap()
+        val out = linkedMapOf<String, List<String>>()
+        for (line in text.lines()) {
+            val eq = line.indexOf('=')
+            if (eq <= 0) continue
+            val ids = line.substring(eq + 1).split(',').filter { it.isNotBlank() }.distinct()
+            if (ids.isNotEmpty()) out[line.substring(0, eq)] = ids
+        }
+        return out
+    }
+
+    fun write(all: Map<String, List<String>>): String? =
+        all.filterValues { it.isNotEmpty() }.entries.joinToString("\n") { (ws, ids) -> "$ws=${ids.joinToString(",")}" }.ifEmpty { null }
+
+    /** Adds [id] at the end, or removes it when it is there. */
+    fun toggle(ids: List<String>, id: String): List<String> = if (id in ids) ids - id else ids + id
+
+    /** The favourites of the workspace that still exist, in the order they were added. */
+    fun pages(index: TreeIndex, ids: List<String>): List<PageMeta> = ids.mapNotNull { index.page(it) }
+
+    /** The Recent group: the most recently edited pages. */
+    const val RECENT_LIMIT = 5
+}

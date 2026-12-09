@@ -9,6 +9,7 @@ pub mod js;
 pub mod lists;
 pub mod markdown;
 pub mod page;
+pub mod printout;
 pub mod restore;
 pub mod sanitize;
 pub mod text;
@@ -20,6 +21,7 @@ pub use page::{
     doc_from_update, new_doc, BoxGeom, DocKind, Error, Fragment, InkStroke, Page, PageSettings,
     PAGE_FORMAT_VERSION,
 };
+pub use printout::{page_printouts, printouts, PrintoutPage, PRINTOUTS_KEY};
 pub use sanitize::sanitize_doc;
 pub use text::{extract_page, page_headings, Extracted, PageHeading};
 pub use tree::{Element, Insert, Node, Run};

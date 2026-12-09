@@ -84,6 +84,15 @@ public interface INotesSource
     IReadOnlyList<(string OldId, string NewId)>? MoveInkStrokes(string pageId, IReadOnlyList<string> ids, float dx, float dy) => null;
     /// <summary>Core <c>DeleteInkStrokes</c>.</summary>
     bool DeleteInkStrokes(string pageId, IReadOnlyList<string> ids) => false;
+    /// <summary>Selection edits through the core's ink model (<c>transform</c>, <c>restyle</c>, <c>duplicate</c>, <c>bring_to_front</c>, <c>send_to_back</c>), each written
+    /// with <c>CommitInkEdit</c> (one undo step). They return the new ids of the strokes the edit made (strokes are immutable), or null when it failed.
+    /// <paramref name="matrix"/> is a b c d e f (x' = a x + c y + e).</summary>
+    IReadOnlyList<string>? TransformInk(string pageId, IReadOnlyList<string> ids, float[] matrix) => null;
+    /// <summary>Colour as 0xRRGGBBAA.</summary>
+    IReadOnlyList<string>? RestyleInk(string pageId, IReadOnlyList<string> ids, uint color) => null;
+    IReadOnlyList<string>? DuplicateInk(string pageId, IReadOnlyList<string> ids, float dx, float dy) => null;
+    IReadOnlyList<string>? InkToFront(string pageId, IReadOnlyList<string> ids) => null;
+    IReadOnlyList<string>? InkToBack(string pageId, IReadOnlyList<string> ids) => null;
 
 
     // ---- parity B: tree actions (the core's create/rename/move/delete/trash calls; each refreshes the tree), search, task detail ----
@@ -147,6 +156,12 @@ public interface INotesSource
     Task<PageToolResult<NotebookSharesInfo>> SetNotebookShares(string notebookId, IReadOnlyList<string> userIds) => Task.FromResult(PageToolResult<NotebookSharesInfo>.Fail("Not available."));
     /// <summary>The connection is down (a page that cannot connect, a failed load): the page's top bar says "Offline" and, after 30 s, the offline pill shows.</summary>
     bool IsOffline => false;
+    /// <summary>M7: changes made on this device the server doesn't have yet (tree, tasks, page edits); the offline pill and the save status say how many.</summary>
+    int PendingChanges => 0;
+    /// <summary>M7: send what is queued and pull the change feed now (<paramref name="everything"/>: a full refetch). A sentence for a toast, or null.</summary>
+    Task<string?> SyncNow(bool everything) => Task.FromResult<string?>(null);
+    /// <summary>M7: the open page was made offline and the sync gave it the server's id <c>(local, server)</c>: the shell's selection follows.</summary>
+    event Action<string, string>? PageIdRemapped { add { } remove { } }
 
     /// <summary>Delete moves to the Trash (kept 60 days).</summary>
     Task<TreeResult> Delete(TreeKind kind, string id) => Task.FromResult(new TreeResult(Error: "Not available."));
@@ -306,6 +321,10 @@ public interface INotesSource
     /// <summary>The bell's count; null when it can't be asked.</summary>
     Task<int?> UnreadCount() => Task.FromResult<int?>(null);
     Task MarkNotificationRead(string id) => Task.CompletedTask;
+    /// <summary>Unread @mentions newer than <paramref name="seenAfter"/> (the missed-mention notice), or null when there are none or it can't be asked. Online only.</summary>
+    Task<Notivelo.Windows.Text.MentionNotice?> MentionCatchUp(string? seenAfter) => Task.FromResult<Notivelo.Windows.Text.MentionNotice?>(null);
+    /// <summary>The server and account the missed-mention marker is kept under; null when there is no signed-in account.</summary>
+    string? MentionMarkerKey => null;
     Task MarkAllNotificationsRead() => Task.CompletedTask;
     /// <summary>The page bar's save state as last read; <see cref="RefreshSaveState"/> reads it again (a cheap call).</summary>
     SaveState SaveState => SaveState.Saved;
@@ -417,6 +436,27 @@ public interface INotesSource
     }
     void BulkDeleteTasks(IReadOnlyList<string> ids) { foreach (var id in ids) DeleteTask(id); }
 
+    // ---- task model (docs/rewrite/status/notes/task-model-native.md; Data/TaskModel.cs): where tasks are, the task clipboard, one delete to Trash ----
+    /// <summary>Ask once whether the server has the task model (<c>Core.TaskModelSupported</c>); sets <see cref="NoteTasks.Supported"/>.</summary>
+    void CheckTaskModel() { }
+    /// <summary>Put tasks on the task clipboard (<c>Core.TaskClipboard</c>): the payload, HTML and text to write. A cut sets the pending cut.</summary>
+    Notivelo.Native.TaskClipData? ClipTasks(Notivelo.Native.TaskClipOp op, IReadOnlyList<string> ids, string? fromPageId, string? fragmentJson) => null;
+    /// <summary>Esc, or another app took the clipboard: the cut is off.</summary>
+    void CancelTaskCut() { }
+    /// <summary>Paste a task clipboard at a spot (a page, a task's notes) or nowhere (the Tasks view).</summary>
+    Task<TaskOutcome> PasteTasks(Notivelo.Native.TaskClip clip, Notivelo.Native.TaskPlace? to) => Task.FromResult(TaskOutcome.Fail("Not available."));
+    Task<TaskOutcome> MoveTasks(IReadOnlyList<string> ids, Notivelo.Native.TaskPlace to) => Task.FromResult(TaskOutcome.Fail("Not available."));
+    /// <summary>"Break free from page".</summary>
+    Task<TaskOutcome> DetachTasks(IReadOnlyList<string> ids) => Task.FromResult(TaskOutcome.Fail("Not available."));
+    /// <summary>The bulk bar's Complete or Reopen: one request, one Undo.</summary>
+    Task<TaskOutcome> BulkTasks(IReadOnlyList<string> ids, Notivelo.Native.TaskBulkAction action) => Task.FromResult(TaskOutcome.Fail("Not available."));
+    /// <summary>The one delete: to Trash, with Undo.</summary>
+    Task<TaskOutcome> TrashTasks(IReadOnlyList<string> ids) => Task.FromResult(TaskOutcome.Fail("Not available."));
+    /// <summary>The toast's Undo of a task change. Null: done; else a sentence.</summary>
+    Task<string?> UndoTasks(Notivelo.Native.TaskUndo undo) => Task.FromResult<string?>("Not available.");
+    /// <summary>A task's open subtasks (the task list's "▸ N subtasks").</summary>
+    IReadOnlyList<TaskItem> OpenSubtasks(string parentId) => Array.Empty<TaskItem>();
+
     // ---- left8: feedback, export my data and a page in the Trash (apple-left6's core calls; online only) ----
     /// <summary>"Send feedback" (1 to 4000 characters, five an hour): <paramref name="page"/> is the in-app path the person is on. Null: sent; else a sentence.</summary>
     Task<string?> SendFeedback(string message, string? page) => Task.FromResult<string?>("Sending feedback isn't available here.");
@@ -431,6 +471,53 @@ public interface INotesSource
     bool IsTrashedPage(string pageId) => false;
     /// <summary>Put a trashed page back (its notebook may be in the Trash too: the server says so). On success the page opens editable; <c>Note</c> says where it went when its old place was gone.</summary>
     Task<TreeResult> RestoreTrashedPage(string pageId) => Task.FromResult(new TreeResult(Error: "Not available."));
+    // ---- admin stats: the server's health and usage numbers (the core's is_server_admin / server_admin_stats; online only, nothing stored) ----
+    /// <summary>The signed-in person runs this server (GET /admin/me). False offline, on a refusal or on any error: Settings then hides "Admin stats".</summary>
+    Task<bool> IsServerAdmin() => Task.FromResult(false);
+    /// <summary>One read of the server's numbers (admins only); a sentence on failure.</summary>
+    Task<PageToolResult<Notivelo.Native.AdminStats>> LoadServerStats() => Task.FromResult(PageToolResult<Notivelo.Native.AdminStats>.Fail("Not available."));
+
+    // ---- unified workspaces (phase 5): no switching. CurrentWorkspaceId is now the workspace of what is in hand (the open notebook), never picked by the user. ----
+    /// <summary>The notebook dropdown: one group per workspace (in workspace order) with its notebooks.</summary>
+    IReadOnlyList<WorkspaceGroup> NotebookGroups => Workspaces.Select(w => new WorkspaceGroup(w.Id, w.Name, w.Role, w.Id == DefaultWorkspaceId,
+        w.Id == CurrentWorkspaceId ? Notebooks : Array.Empty<Notebook>(), Array.Empty<OtherNotebookInfo>())).ToList();
+    /// <summary>Show a notebook of any workspace (the workspace in hand follows it).</summary>
+    void OpenNotebook(string workspaceId, string notebookId) { if (workspaceId != CurrentWorkspaceId) SelectWorkspace(workspaceId); SelectNotebook(notebookId); }
+    /// <summary>The workspace a page belongs to (null: not in any loaded tree).</summary>
+    string? WorkspaceOfPage(string pageId) => CurrentWorkspaceId;
+    /// <summary>Make the page's workspace the one in hand (opening a page from search, a task or a link).</summary>
+    void FollowPage(string pageId) { if (WorkspaceOfPage(pageId) is { } ws && ws != CurrentWorkspaceId) SelectWorkspace(ws); }
+    /// <summary>Where new standalone tasks land when no single workspace chip is on (Settings › Workspaces "Default").</summary>
+    string? DefaultWorkspaceId => Workspaces.FirstOrDefault()?.Id;
+    Task<string?> SetDefaultWorkspace(string workspaceId) => Task.FromResult<string?>("Not available.");
+    /// <summary>The account-wide calls are used (the server has "unified").</summary>
+    bool UnifiedServer => false;
+    /// <summary>Settings › Workspaces › one workspace: the workspace its People, Teams, Tags, Notebooks, General, Activity and Trash panels act on (null: the one in hand).</summary>
+    void FocusWorkspace(string? workspaceId) { }
+    string? FocusedWorkspaceId => CurrentWorkspaceId;
+    /// <summary>The task list's workspace chips (empty: all workspaces).</summary>
+    IReadOnlyList<string> TaskWorkspaceFilter => Array.Empty<string>();
+    void SetTaskWorkspaceFilter(IReadOnlyList<string> workspaceIds) { }
+    /// <summary>A new notebook in a workspace, private to its creator (the Share dialog opens next).</summary>
+    async Task<TreeResult> CreateNotebookIn(string workspaceId, string name)
+    {
+        if (workspaceId != CurrentWorkspaceId) SelectWorkspace(workspaceId);
+        return await CreateNotebook(name);
+    }
+    /// <summary>Search across workspaces (<paramref name="workspaceIds"/> empty: all).</summary>
+    Task<SearchOutcome?> SearchAllAsync(string query, IReadOnlyList<string> workspaceIds) => SearchAsync(query);
+    Task<PageToolResult<NotebookGrantsInfo>> LoadGrants(string notebookId) => Task.FromResult(PageToolResult<NotebookGrantsInfo>.Fail("Not available."));
+    Task<PageToolResult<NotebookGrantsInfo>> AddGrant(string notebookId, GrantKind kind, string principalId, GrantLevel role) => Task.FromResult(PageToolResult<NotebookGrantsInfo>.Fail("Not available."));
+    Task<PageToolResult<NotebookGrantsInfo>> RemoveGrant(string notebookId, GrantKind kind, string principalId) => Task.FromResult(PageToolResult<NotebookGrantsInfo>.Fail("Not available."));
+    Task<PageToolResult<ShareCandidatesInfo>> LoadShareCandidates(string workspaceId) => Task.FromResult(PageToolResult<ShareCandidatesInfo>.Fail("Not available."));
+    Task<PageToolResult<IReadOnlyList<AdminNotebookInfo>>> LoadAdminNotebooks(string workspaceId) => Task.FromResult(PageToolResult<IReadOnlyList<AdminNotebookInfo>>.Fail("This needs a newer server."));
+    Task<string?> TakeOverNotebook(string notebookId) => Task.FromResult<string?>("This needs a newer server.");
+    /// <summary>The id was made on this device and the server doesn't know it yet (a notebook made offline can't be shared until the sync remaps it).</summary>
+    bool IsLocalId(string id) => false;
+    /// <summary>The workspace a notebook belongs to.</summary>
+    string? WorkspaceOfNotebook(string notebookId) => NotebookGroups.FirstOrDefault(g => g.Notebooks.Any(n => n.Id == notebookId))?.Id;
+    /// <summary>Teams of any workspace (the New task audience picker).</summary>
+    Task<IReadOnlyList<TeamInfo>> TeamsOf(string workspaceId) => Task.FromResult(workspaceId == CurrentWorkspaceId ? Teams() : (IReadOnlyList<TeamInfo>)Array.Empty<TeamInfo>());
 
     TaskCounts GetTaskCounts();
     TodayStats GetTodayStats();

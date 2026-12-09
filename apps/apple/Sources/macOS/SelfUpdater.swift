@@ -10,6 +10,9 @@ import Foundation
 //
 // It is inactive in the App Store and TestFlight builds (they have a store receipt and update through the store; `StoreVersion`
 // shows a banner there), in preview/look runs, and in a build that is not signed by a team (a development build).
+// App Store release builds (apple-release.yml compiles with APP_STORE) leave this file out entirely: App Review guideline 2.4.5
+// does not allow an own update mechanism in a Mac App Store app, even an inactive one.
+#if !APP_STORE
 
 // MARK: Blake2b
 
@@ -355,3 +358,4 @@ final class SelfUpdater {
         alert.runModal()
     }
 }
+#endif

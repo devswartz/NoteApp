@@ -103,7 +103,7 @@ final class PageUndoManager: UndoManager {
 /// them (the web's `InkRenderer` layers). The Pencil (and a finger, with finger drawing on) draws, erases or lassos
 /// depending on `InkTool`; the drawing itself is the shared `InkSession` (one core call at the end of each gesture); this
 /// draws what it reports.
-final class InkController: NSObject, InkSessionView, UIGestureRecognizerDelegate {
+final class InkController: NSObject, InkSessionView, UIGestureRecognizerDelegate, UIEditMenuInteractionDelegate {
     private struct Entry {
         let info: InkStrokeInfo
         let layer: CAShapeLayer
@@ -120,6 +120,13 @@ final class InkController: NSObject, InkSessionView, UIGestureRecognizerDelegate
     private let liveShape = CAShapeLayer()
     private let guideShape = CAShapeLayer()
     private let selectionShape = CAShapeLayer()
+    private let handleShape = CAShapeLayer()
+    /// The partial eraser's pieces while it moves.
+    private let previewLayer = CALayer()
+    private var hiddenIds: Set<String> = []
+    /// The lasso's menu (a tap on the selection or on blank canvas).
+    private var menuInteraction: UIEditMenuInteraction?
+    private var pendingMenu: InkMenu?
     private var entries: [String: Entry] = [:]
     private let defaultPanTypes: [NSNumber]
     private let defaultPanTouches: Int
@@ -157,20 +164,28 @@ final class InkController: NSObject, InkSessionView, UIGestureRecognizerDelegate
         defaultPanTouches = scroll.panGestureRecognizer.minimumNumberOfTouches
         super.init()
         session.view = self
+        session.zoom = { [weak scroll] in scroll?.zoomScale ?? 1 }
         surface.addSubview(underView)
         surface.addSubview(overView)
         surface.addSubview(liveView)
         liveShape.anchorPoint = .zero
         guideShape.anchorPoint = .zero
         selectionShape.anchorPoint = .zero
-        for s in [selectionShape, guideShape, liveShape] {
-            s.actions = ["path": NSNull(), "position": NSNull(), "fillColor": NSNull(), "strokeColor": NSNull(), "opacity": NSNull(), "hidden": NSNull()]
+        handleShape.anchorPoint = .zero
+        previewLayer.anchorPoint = .zero
+        previewLayer.actions = ["position": NSNull(), "sublayers": NSNull(), "bounds": NSNull()]
+        liveView.layer.addSublayer(previewLayer)
+        for s in [selectionShape, handleShape, guideShape, liveShape] {
+            s.actions = ["path": NSNull(), "position": NSNull(), "fillColor": NSNull(), "strokeColor": NSNull(), "opacity": NSNull(), "hidden": NSNull(), "transform": NSNull()]
             liveView.layer.addSublayer(s)
         }
         styleGuides()
         recognizer.onTouch = { [weak self] t, e, phase in self?.touch(t, e, phase) }
         recognizer.delegate = self
         scroll.addGestureRecognizer(recognizer)
+        let menu = UIEditMenuInteraction(delegate: self)
+        scroll.addInteraction(menu)
+        menuInteraction = menu
         NotificationCenter.default.addObserver(self, selector: #selector(toolChanged), name: InkTool.changed, object: nil)
         updateMode()
     }
@@ -195,7 +210,8 @@ final class InkController: NSObject, InkSessionView, UIGestureRecognizerDelegate
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         for e in entries.values { e.layer.position = origin }
-        for s in [liveShape, guideShape, selectionShape] { s.position = origin }
+        for s in [liveShape, guideShape, selectionShape, handleShape] { s.position = origin }
+        previewLayer.position = origin
         CATransaction.commit()
     }
 
@@ -291,11 +307,19 @@ final class InkController: NSObject, InkSessionView, UIGestureRecognizerDelegate
 
     func inkGuide(_ path: CGPath?) { guideShape.path = path }
 
-    func inkSelection(_ rect: CGRect?) {
+    func inkSelection(_ outline: CGPath?, handles: [CGPoint]) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        selectionShape.path = rect.map { CGPath(roundedRect: $0.insetBy(dx: -4, dy: -4), cornerWidth: 4, cornerHeight: 4, transform: nil) }
+        // The lasso's loop as drawn is the selection's outline (dashed, tinted): no frame.
+        selectionShape.path = outline
+        // The handles keep their size on screen at any zoom.
+        let r = 5 / max(scroll?.zoomScale ?? 1, 0.05)
+        let dots = CGMutablePath()
+        for h in handles { dots.addEllipse(in: CGRect(x: h.x - r, y: h.y - r, width: r * 2, height: r * 2)) }
+        handleShape.path = outline == nil ? nil : dots
+        handleShape.lineWidth = 1.5
         selectionShape.transform = CATransform3DIdentity
+        handleShape.transform = CATransform3DIdentity
         CATransaction.commit()
     }
 
@@ -303,19 +327,111 @@ final class InkController: NSObject, InkSessionView, UIGestureRecognizerDelegate
         for (id, e) in entries { e.layer.opacity = ids.contains(id) ? 0.25 : 1 }
     }
 
-    /// While the selection is dragged: its strokes and its frame follow the pointer.
-    func inkTranslate(_ ids: Set<String>, dx: CGFloat, dy: CGFloat) {
+    func inkErasePreview(hidden: Set<String>, pieces: [InkDrawItem]) {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
-        let t = CATransform3DMakeTranslation(dx, dy, 0)
-        for (id, e) in entries { e.layer.transform = ids.contains(id) ? t : CATransform3DIdentity }
-        selectionShape.transform = t
+        for id in hiddenIds.union(hidden) { entries[id]?.layer.isHidden = hidden.contains(id) }
+        hiddenIds = hidden
+        previewLayer.sublayers = pieces.map { item in
+            let l = CAShapeLayer()
+            l.anchorPoint = .zero
+            l.path = Self.path(item.ops)
+            l.fillRule = .nonZero
+            l.fillColor = display(item.color).cgColor
+            return l
+        }
+        CATransaction.commit()
+    }
+
+    func inkShapeSnapped() {
+        UIImpactFeedbackGenerator(style: .light).impactOccurred()
+    }
+
+    func inkMenu(_ menu: InkMenu, at p: CGPoint) {
+        guard let scroll, let surface, let menuInteraction else { return }
+        pendingMenu = menu
+        let at = surface.convert(CGPoint(x: p.x + origin.x, y: p.y + origin.y), to: scroll)
+        menuInteraction.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: at))
+    }
+
+    func editMenuInteraction(_ interaction: UIEditMenuInteraction, menuFor configuration: UIEditMenuConfiguration,
+                             suggestedActions: [UIMenuElement]) -> UIMenu? {
+        guard let menu = pendingMenu else { return nil }
+        let s = session
+        func act(_ title: String, _ icon: String, _ a: InkMenuAction, destructive: Bool = false) -> UIAction {
+            UIAction(title: title, image: UIImage(systemName: icon), attributes: destructive ? .destructive : []) { _ in s.perform(a) }
+        }
+        switch menu {
+        case let .selection(hl, canPaste):
+            let colours = (hl ? InkTool.highlighterColors : InkTool.penColors).map { swatch in
+                UIAction(title: swatch.name, image: Self.swatch(swatch.hex)) { _ in
+                    s.perform(.color(InkTool.pack(swatch.hex, hl ? InkTool.highlighterAlpha : 1)))
+                }
+            }
+            let widths = (hl ? InkTool.highlighterWidths : InkTool.penWidths).enumerated().map { i, w in
+                UIAction(title: InkTool.widthNames[i], image: Self.dot(CGFloat(4 + i * 4))) { _ in s.perform(.width(w)) }
+            }
+            let style = UIMenu(title: "Style", image: UIImage(systemName: "paintpalette"), children: [
+                UIMenu(title: "Colour", options: .displayInline, children: colours),
+                UIMenu(title: "Width", options: .displayInline, children: widths),
+            ])
+            var items: [UIMenuElement] = [
+                style,
+                act("Duplicate", "plus.square.on.square", .duplicate),
+                act("Cut", "scissors", .cut),
+                act("Copy", "doc.on.doc", .copy),
+            ]
+            if canPaste { items.append(act("Paste", "doc.on.clipboard", .paste)) }
+            items.append(UIMenu(title: "Arrange", image: UIImage(systemName: "square.3.layers.3d"), children: [
+                act("Bring to Front", "square.3.layers.3d.top.filled", .bringToFront),
+                act("Send to Back", "square.3.layers.3d.bottom.filled", .sendToBack),
+            ]))
+            items.append(act("Delete", "trash", .delete, destructive: true))
+            return UIMenu(children: items)
+        case let .blank(ink, image):
+            var items: [UIMenuElement] = []
+            if ink { items.append(act("Paste", "doc.on.clipboard", .paste)) }
+            if image { items.append(act("Paste Image", "photo", .pasteImage)) }
+            return items.isEmpty ? nil : UIMenu(children: items)
+        }
+    }
+
+    func editMenuInteraction(_ interaction: UIEditMenuInteraction, willDismissMenuFor configuration: UIEditMenuConfiguration,
+                             animator: UIEditMenuInteractionAnimating) {
+        pendingMenu = nil
+    }
+
+    /// A colour swatch for the Style menu.
+    private static func swatch(_ hex: UInt32) -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: 18, height: 18)).image { _ in
+            UIColor(red: CGFloat((hex >> 16) & 255) / 255, green: CGFloat((hex >> 8) & 255) / 255, blue: CGFloat(hex & 255) / 255, alpha: 1).setFill()
+            UIBezierPath(ovalIn: CGRect(x: 1, y: 1, width: 16, height: 16)).fill()
+        }.withRenderingMode(.alwaysOriginal)
+    }
+
+    /// A width dot for the Style menu.
+    private static func dot(_ d: CGFloat) -> UIImage {
+        UIGraphicsImageRenderer(size: CGSize(width: 18, height: 18)).image { _ in
+            UIColor.label.setFill()
+            UIBezierPath(ovalIn: CGRect(x: 9 - d / 2, y: 9 - d / 2, width: d, height: d)).fill()
+        }.withRenderingMode(.alwaysTemplate)
+    }
+
+    /// While the selection is dragged, resized or turned: its strokes, its frame and its handles follow `t`.
+    func inkTransform(_ ids: Set<String>, _ t: CGAffineTransform) {
+        CATransaction.begin()
+        CATransaction.setDisableActions(true)
+        let m = CATransform3DMakeAffineTransform(t)
+        for (id, e) in entries { e.layer.transform = ids.contains(id) ? m : CATransform3DIdentity }
+        selectionShape.transform = ids.isEmpty ? CATransform3DIdentity : m
+        handleShape.transform = ids.isEmpty ? CATransform3DIdentity : m
         CATransaction.commit()
     }
 
     private func clearLive() {
         liveShape.path = nil
         guideShape.path = nil
+        inkErasePreview(hidden: [], pieces: [])
     }
 
     // MARK: The Pencil and fingers
@@ -372,9 +488,14 @@ final class InkController: NSObject, InkSessionView, UIGestureRecognizerDelegate
         guideShape.lineWidth = 1.5
         guideShape.lineDashPattern = [4, 4]
         guideShape.lineJoin = .round
-        selectionShape.fillColor = c.withAlphaComponent(0.06).cgColor
+        selectionShape.fillColor = c.withAlphaComponent(0.08).cgColor
+        selectionShape.fillRule = .evenOdd
+        selectionShape.lineJoin = .round
         selectionShape.strokeColor = c.cgColor
         selectionShape.lineWidth = 1.5
         selectionShape.lineDashPattern = [5, 4]
+        handleShape.fillColor = UIColor.white.cgColor
+        handleShape.strokeColor = c.cgColor
+        handleShape.lineWidth = 1.5
     }
 }

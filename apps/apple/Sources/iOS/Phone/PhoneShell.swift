@@ -52,7 +52,7 @@ struct PhoneShell: View {
     private var showsFab: Bool {
         switch shell.route {
         case .page, .trashedPage, .settings: return false
-        default: return true
+        default: return !shell.searchOpen
         }
     }
 
@@ -128,8 +128,29 @@ struct PhoneShell: View {
         .overlay(alignment: .top) { Rectangle().fill(p.border.color).frame(height: 1) }
     }
 
+    /// The + follows the tab: Notes adds a page (to the open section; on a notebook's list, its first section; otherwise the first
+    /// section of the first notebook), Tasks adds a task, Calendar adds a task due today. The Search tab has no + (hidden).
+    private var fabAddsPage: Bool { !isTasks && !isCalendar }
+
+    private func fabTapped() {
+        guard fabAddsPage else {
+            shell.openQuickAdd(session, due: isCalendar ? SessionModel.todayString : nil)
+            return
+        }
+        guard let tree = session.shownTree else { return }
+        let index = TreeIndex(tree)
+        var target: String?
+        if case let .section(id) = shell.route { target = id }
+        if target == nil, let id = shell.phoneNotebook, let nb = index.notebooks.first(where: { $0.id == id }) {
+            target = index.sections(in: nb).first?.id
+        }
+        if target == nil { target = index.notebooks.lazy.compactMap { index.sections(in: $0).first?.id }.first }
+        guard let target else { shell.say("Add a section first, then a page."); return }
+        shell.newPage(in: target, session)
+    }
+
     private func fab(_ p: Palette) -> some View {
-        Button { shell.openQuickAdd(session) } label: {
+        Button { fabTapped() } label: {
             Icon("plus", 26, .white)
                 .frame(width: 56, height: 56)
                 .background(p.accentSolid.color, in: Circle())
@@ -139,7 +160,7 @@ struct PhoneShell: View {
         .shadowMd(p)
         .padding(.trailing, 16)
         .padding(.bottom, 16)
-        .accessibilityLabel("Add task")
+        .accessibilityLabel(fabAddsPage ? "Add page" : "Add task")
     }
 
     private func tab(_ label: String, _ icon: String, active: Bool, _ action: @escaping () -> Void) -> some View {
@@ -157,7 +178,7 @@ struct PhoneShell: View {
     }
 }
 
-/// The drawer (the sidebar on phones): workspace switcher, the notes panel (or the task views),
+/// The drawer (the sidebar on phones): the notes panel (or the task views),
 /// the user row above a 1 pt border.
 struct PhoneDrawer: View {
     @Environment(Shell.self) private var shell
@@ -166,25 +187,9 @@ struct PhoneDrawer: View {
 
     var body: some View {
         let p = theme.chrome
-        let ws = session.shownWorkspace
         VStack(spacing: 0) {
-            Button { shell.menu = .workspace } label: {
-                HStack(spacing: 8) {
-                    LetterTile(letter: ws?.name ?? "W",
-                               fill: AnyShapeStyle(LinearGradient(colors: [Color(uiColor: UIColor(hex: 0x6366F1)), Color(uiColor: UIColor(hex: 0x8B5CF6))],
-                                                                  startPoint: .topLeading, endPoint: .bottomTrailing)),
-                               size: 24, radius: 7, fontSize: 13)
-                    Text(ws?.name ?? "").font(.web(15, 600)).foregroundStyle(p.text.color).lineLimit(1)
-                    Icon("chevron-down", 14, p.textMuted.color)
-                    Spacer(minLength: 0)
-                }
-                .padding(.horizontal, 8)
-                .frame(height: 36)
-            }
-            .buttonStyle(PressStyle(radius: 8, pressed: p.bgPressed.color))
-            .background(shell.menu == .workspace ? p.bgPressed.color : Color.clear, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-            .anchor("drawer-workspace", shell)
-            .padding(.horizontal, 8).padding(.top, 10).padding(.bottom, 6)
+            // No workspace switcher (unified workspaces): the notebook list groups every workspace's notebooks.
+            Color.clear.frame(height: 6)
 
             Sidebar()
                 .frame(maxHeight: .infinity)
@@ -262,21 +267,31 @@ private func groupTitle(_ text: String, _ p: Palette) -> some View {
 }
 
 /// A drill row: 44 high, gap 12, hairline under it.
-private func drillRow<Leading: View, Trailing: View>(_ p: Palette, _ title: String, @ViewBuilder leading: () -> Leading, @ViewBuilder trailing: () -> Trailing,
-                                                     _ action: @escaping () -> Void) -> some View {
-    Button(action: action) {
-        HStack(spacing: 12) {
-            leading()
-            Text(title).font(.web(15)).foregroundStyle(p.text.color).lineLimit(1)
-            Spacer(minLength: 0)
-            trailing()
-        }
-        .padding(.leading, 12).padding(.trailing, 6)
-        .frame(minHeight: 44)
-        .overlay(alignment: .bottom) { Rectangle().fill(p.border.color).frame(height: 1) }
-        .contentShape(Rectangle())
+/// `swipeable`: the row sits in a SwipeRow, so it opens with a tap gesture instead of being a Button (a Button's press lasts the
+/// whole horizontal drag and keeps SwipeRow's pan from starting; SwipeDeleteTests). VoiceOver still sees a button.
+@ViewBuilder
+private func drillRow<Leading: View, Trailing: View>(_ p: Palette, _ title: String, swipeable: Bool = false, @ViewBuilder leading: () -> Leading,
+                                                     @ViewBuilder trailing: () -> Trailing, _ action: @escaping () -> Void) -> some View {
+    let label = HStack(spacing: 12) {
+        leading()
+        Text(title).font(.web(15)).foregroundStyle(p.text.color).lineLimit(1)
+        Spacer(minLength: 0)
+        trailing()
     }
-    .buttonStyle(.plain)
+    .padding(.leading, 12).padding(.trailing, 6)
+    .frame(minHeight: 44)
+    .overlay(alignment: .bottom) { Rectangle().fill(p.border.color).frame(height: 1) }
+    .contentShape(Rectangle())
+    if swipeable {
+        label
+            .onTapGesture(perform: action)
+            .accessibilityElement(children: .combine)
+            .accessibilityAddTraits(.isButton)
+            .accessibilityAction(.default, action)
+    } else {
+        Button(action: action) { label }
+            .buttonStyle(.plain)
+    }
 }
 
 /// Notes on a phone: all notebooks, a notebook's sections, or a section's pages, by the shell's state.
@@ -334,7 +349,81 @@ struct PhoneNotes: View {
     }
 }
 
-/// A section on a phone: sub-sections and pages as rows; "No pages in this section yet." when empty.
+/// A page row on a section's phone screen.
+private struct PhonePageRow: View {
+    let page: PageMeta
+    @Environment(SessionModel.self) private var session
+    @Environment(Shell.self) private var shell
+    let theme = Theme.shared
+
+    var body: some View {
+        let p = theme.chrome
+        // Swipe left: a red Delete button (a long swipe deletes at once), the page to the Trash with an Undo in the toast,
+        // as the page menu's "Delete page" does. These rows are buttons in a ScrollView (not a List), so the swipe is SwipeRow's.
+        SwipeRow(
+            right: nil,
+            left: .init(label: "Delete", icon: "trash", destructive: true) { shell.delete(.page, page.id, session) },
+            disabled: page.locked || (!session.preview && !session.canEditTree) || shell.bulk.active
+        ) {
+            drillRow(p, page.title.isEmpty ? "Untitled" : page.title, swipeable: true, leading: {
+                if let icon = page.icon, !icon.isEmpty { Text(icon).font(.system(size: 15)) }
+                else { Icon(page.locked ? "lock" : "file-text", 15, p.textMuted.color) }
+            }, trailing: {
+                Text(Due.ago(page.updatedAt)).font(.web(12.5)).foregroundStyle(p.textMuted.color)
+            }) { shell.open(page: page.id) }
+            .accessibilityIdentifier("page-row:\(page.id)")
+        }
+    }
+}
+
+/// A subsection's pages on its parent's phone screen (web NotesHome SubsectionPageLinks, .sub-pages in the phone drill): a header
+/// (chevron folds it, remembered per parent section on this device; colour bar; the name opens the subsection), then its pages,
+/// then its own subsections the same way, each level indented 12.
+private struct PhoneSubsectionPages: View {
+    let rootId: String
+    let section: CoreSection
+    let index: TreeIndex
+    let depth: Int
+    @Environment(Shell.self) private var shell
+    let theme = Theme.shared
+
+    var body: some View {
+        let p = theme.chrome
+        let key = "subpages:\(rootId):\(section.id)"
+        let closed = shell.collapsedSubPages.contains(key)
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 6) {
+                Button {
+                    if closed { shell.collapsedSubPages.remove(key) } else { shell.collapsedSubPages.insert(key) }
+                } label: {
+                    Icon(closed ? "chevron-right" : "chevron-down", 15, p.textMuted.color).frame(width: 32, height: 32).contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(closed ? "Show \(section.name)" : "Hide \(section.name)")
+                RoundedRectangle(cornerRadius: 2).fill(UIColor(css: section.color).color).frame(width: 4, height: 14)
+                Button { shell.route = .section(section.id) } label: {
+                    Text(section.name).font(.web(13, 600)).foregroundStyle(p.text2.color).lineLimit(1)
+                }
+                .buttonStyle(.plain)
+                Spacer(minLength: 0)
+            }
+            .padding(.leading, 12 * CGFloat(depth)).padding(.trailing, 8)
+            .frame(minHeight: 40)
+            if !closed {
+                ForEach(index.pages(in: section), id: \.id) { page in
+                    PhonePageRow(page: page)
+                }
+                ForEach(index.sections(in: section).filter { index.subtreeHasPages($0) }, id: \.id) { s in
+                    PhoneSubsectionPages(rootId: rootId, section: s, index: index, depth: depth + 1)
+                }
+            }
+        }
+        .padding(.top, 6)
+    }
+}
+
+/// A section on a phone: sub-sections and pages as rows, then each subsection's pages under a header; "No pages in this
+/// section yet." when nothing is under it.
 struct PhoneSectionScreen: View {
     let sectionId: String
     @Environment(SessionModel.self) private var session
@@ -372,14 +461,16 @@ struct PhoneSectionScreen: View {
                 }) { shell.route = .section(s.id) }
             }
             ForEach(pages, id: \.id) { page in
-                drillRow(p, page.title.isEmpty ? "Untitled" : page.title, leading: {
-                    if let icon = page.icon, !icon.isEmpty { Text(icon).font(.system(size: 15)) }
-                    else { Icon(page.locked ? "lock" : "file-text", 15, p.textMuted.color) }
-                }, trailing: {
-                    Text(Due.ago(page.updatedAt)).font(.web(12.5)).foregroundStyle(p.textMuted.color)
-                }) { shell.open(page: page.id) }
+                PhonePageRow(page: page)
             }
-            if pages.isEmpty {
+            // Web v1.5.27 (NotesHome SubsectionPageLinks): then each subsection with pages under it, as a collapsible header and
+            // its pages, so a section that only holds subsections isn't an empty screen.
+            if let index, let section {
+                ForEach(subs.filter { index.subtreeHasPages($0) }, id: \.id) { s in
+                    PhoneSubsectionPages(rootId: section.id, section: s, index: index, depth: 0)
+                }
+            }
+            if pages.isEmpty && !(section.flatMap { s in index?.subtreeHasPages(s) } ?? false) {
                 Text("No pages in this section yet.").font(.web(15)).foregroundStyle(p.textMuted.color).padding(.top, 2)
             }
         }

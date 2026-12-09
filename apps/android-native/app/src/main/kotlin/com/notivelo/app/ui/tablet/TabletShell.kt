@@ -20,12 +20,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.foundation.focusGroup
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.Dp
@@ -39,6 +42,8 @@ import com.notivelo.app.look.WText
 import com.notivelo.app.look.pal
 import com.notivelo.app.ui.Avatar
 import com.notivelo.app.ui.NotYetToast
+import com.notivelo.app.ui.SearchPalette
+import com.notivelo.app.ui.settings.SettingsScreen
 import com.notivelo.app.data.Tab
 import com.notivelo.app.ui.leftRule
 import com.notivelo.app.ui.page.PageScreen
@@ -72,23 +77,37 @@ fun TabletShell(
     val p = pal()
     val index = remember(state.tree) { state.tree?.let(::TreeIndex) }
     var toast by remember { mutableStateOf<String?>(null) }
+    // F6 cycles ribbon, rail, sidebar, content (ui/palette/ShellKeys.kt); a region that cannot take focus (the sidebar when hidden) is skipped.
+    val shellUi = com.notivelo.app.ui.palette.LocalShellUi.current
+    val sidebarWidth = rememberSidebarWidth()
+    val regions = remember { List(4) { androidx.compose.ui.focus.FocusRequester() } }
+    androidx.compose.runtime.SideEffect {
+        shellUi.regions.count = regions.size
+        shellUi.regions.focus = { i -> try { regions[i].requestFocus(); true } catch (e: Exception) { false } }
+    }
     val notYet: (String) -> Unit = { toast = "$it is not in the native preview yet." }
+    CompositionLocalProvider(LocalSidebarWidth provides sidebarWidth.value.dp) {
     BoxWithConstraints(modifier.fillMaxSize().background(p.bg)) {
         val width = maxWidth
         Column(Modifier.fillMaxSize().statusBarsPadding()) {
-            Ribbon(width, state, actions, index, notYet)
+            Box(Modifier.focusRequester(regions[0]).focusGroup()) { Ribbon(width, state, actions, index, notYet) }
             Row(Modifier.weight(1f).fillMaxWidth()) {
-                Rail(state, actions, sidebarOpen, onSidebarChange, notYet)
-                if (sidebarOpen) {
+                Box(Modifier.focusRequester(regions[1]).focusGroup()) { Rail(state, actions, sidebarOpen, onSidebarChange, notYet) }
+                if (sidebarOpen) Box(Modifier.width(sidebarWidth.value.dp).fillMaxHeight().focusRequester(regions[2]).focusGroup()) {
                     if (state.tab == Tab.Tasks) {
-                        Column(Modifier.width(217.dp).fillMaxHeight().background(p.bgSidebar).rightRule(p.border)) {
+                        Column(Modifier.fillMaxWidth().fillMaxHeight().background(p.bgSidebar).rightRule(p.border)) {
                             TasksPanel(state, actions, notYet)
+                        }
+                    } else if (state.tab == Tab.Calendar) {
+                        Column(Modifier.fillMaxWidth().fillMaxHeight().background(p.bgSidebar).rightRule(p.border)) {
+                            com.notivelo.app.ui.calendar.CalendarPanel(state, actions)
                         }
                     } else {
                         TabletSidebar(state, index, actions, notYet)
                     }
+                    SidebarResizer(sidebarWidth, Modifier.align(Alignment.CenterEnd))
                 }
-                Box(Modifier.weight(1f).fillMaxHeight().background(p.bg)) {
+                Box(Modifier.weight(1f).fillMaxHeight().background(p.bg).focusRequester(regions[3]).focusGroup()) {
                     TabletMain(scrollPx, state, index, actions, width, sidebarOpen, notYet)
                 }
             }
@@ -101,7 +120,10 @@ fun TabletShell(
                     .background(p.bg).leftRule(p.border),
             ) { TaskDetailContent(state, actions, phone = false) }
         }
+        SearchPalette(state, actions, phone = false)
+        com.notivelo.app.ui.palette.OfflinePill(state, actions, Modifier.align(Alignment.BottomCenter).padding(bottom = 12.dp))
         NotYetToast(state.notice ?: toast, { toast = null; actions.clearNotice() }, Modifier.align(Alignment.BottomCenter).padding(bottom = 20.dp))
+    }
     }
 }
 
@@ -128,14 +150,13 @@ private fun Rail(
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             RailButton("Notes", Ic.bookOpen, active = state.tab == Tab.Notes) { actions.goNotes() }
             RailButton("Tasks", Ic.listChecks, active = state.tab == Tab.Tasks) { actions.goTasks() }
-            RailButton("Calendar", Ic.calendarDays, active = false) { onNotYet("Calendar") }
+            RailButton("Calendar", Ic.calendarDays, active = state.tab == Tab.Calendar) { actions.goCalendar() }
         }
         Spacer(Modifier.weight(1f))
         Column(horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.spacedBy(4.dp)) {
             FootIcon(if (sidebarOpen) Ic.panelLeftClose else Ic.panelLeftOpen) { onSidebarChange(!sidebarOpen) }
-            FootIcon(Ic.search) { onNotYet("Search") }
-            FootIcon(Ic.bell) { onNotYet("Notifications") }
-            WorkspaceButton(state, actions)
+            FootIcon(Ic.search) { actions.openSearch() }
+            com.notivelo.app.ui.notifications.BellButton(40, Ic.bell)
             AccountButton(state, actions)
         }
     }
@@ -180,34 +201,48 @@ private fun FootIcon(icon: Int, onClick: () -> Unit) {
 }
 
 @Composable
-private fun WorkspaceButton(state: AppState, actions: ShellActions) {
+private fun AccountButton(state: AppState, actions: ShellActions) {
+    val p = pal()
     var open by remember { mutableStateOf(false) }
     Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-        Box(Modifier.tappable { open = true }) {
-            WorkspaceLogo(state.workspace?.name ?: "W", 28.dp, 8.dp, 14f)
-        }
+        Box(Modifier.tappable { open = true }) { Avatar(state.user, 26.dp) }
         Menu(open, { open = false }) {
-            for (w in state.workspaces) MenuRow(w.name, w.id == state.workspaceId) {
+            // `menu-account.png`: name and email, then Settings, then Sign out.
+            Column(Modifier.width(240.dp).padding(horizontal = 16.dp, vertical = 8.dp), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                WText(state.user?.name ?: "", 14f, p.text, weight = 600)
+                WText(state.user?.email ?: "", 13f, p.textMuted)
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(p.border))
+            AccountItem(Ic.settings, "Settings") {
                 open = false
-                actions.selectWorkspace(w.id)
+                actions.openSettings()
+            }
+            AccountItem(Ic.buildingComplex, "Workspaces") {
+                open = false
+                actions.openSettings()
+                actions.openSettingsSection(com.notivelo.app.data.SettingsSection.Workspaces)
+            }
+            AccountItem(Ic.messageSquare, "Send feedback") {
+                open = false
+                actions.account.openFeedback()
+            }
+            Box(Modifier.fillMaxWidth().height(1.dp).background(p.border))
+            AccountItem(Ic.logOut, "Sign out") {
+                open = false
+                actions.signOut()
             }
         }
     }
 }
 
 @Composable
-private fun AccountButton(state: AppState, actions: ShellActions) {
-    var open by remember { mutableStateOf(false) }
-    Box(Modifier.size(40.dp), contentAlignment = Alignment.Center) {
-        Box(Modifier.tappable { open = true }) { Avatar(state.user, 26.dp) }
-        Menu(open, { open = false }) {
-            state.user?.email?.let { MenuRow(it, false) { open = false } }
-            MenuRow("Sign out", false, danger = true) {
-                open = false
-                actions.signOut()
-            }
-        }
-    }
+private fun AccountItem(icon: Int, label: String, onClick: () -> Unit) {
+    val p = pal()
+    DropdownMenuItem(
+        text = { WText(label, 14f, p.text) },
+        leadingIcon = { LIcon(icon, 16.dp, p.text2) },
+        onClick = onClick,
+    )
 }
 
 @Composable
@@ -223,11 +258,12 @@ internal fun Menu(expanded: Boolean, onDismiss: () -> Unit, content: @Composable
 }
 
 @Composable
-internal fun MenuRow(label: String, selected: Boolean, danger: Boolean = false, onClick: () -> Unit) {
+internal fun MenuRow(label: String, selected: Boolean, danger: Boolean = false, icon: Int? = null, onClick: () -> Unit) {
     val p = pal()
     DropdownMenuItem(
         text = { WText(label, 14f, if (danger) p.danger else if (selected) p.accent else p.text, weight = if (selected) 600 else 400) },
         onClick = onClick,
+        leadingIcon = icon?.let { { LIcon(it, 15.dp, p.text2) } },
     )
 }
 
@@ -246,13 +282,16 @@ private fun TabletMain(
     val page = index?.page(state.pageId)
     val section = index?.section(state.sectionId)
     when {
+        state.settings != null -> SettingsScreen(state, actions, phone = false)
+        state.membersScreen != null -> com.notivelo.app.ui.workspace.WorkspaceMembersScreen(state, actions, phone = false)
         state.tab == Tab.Tasks -> TasksScreen(state, actions, phone = false, onNotYet = onNotYet)
+        state.tab == Tab.Calendar -> com.notivelo.app.ui.calendar.CalendarScreen(state, actions, phone = false)
         page != null && index != null -> PageScreen(state, page, index, phone = false, scrollPx = scrollPx)
         section != null && index != null && index.pages(section).isEmpty() && index.sections(section).isEmpty() ->
-            EmptySection(section, onNotYet)
+            EmptySection(section) { actions.pages.newPage(section.id) }
         else -> {
             // 64 rail + 216 sidebar (when open) + 1 border = 281
-            val mainWidth = width - 64.dp - (if (sidebarOpen) 217.dp else 0.dp)
+            val mainWidth = width - 64.dp - (if (sidebarOpen) LocalSidebarWidth.current else 0.dp)
             NotesOverview(index, mainWidth, actions)
         }
     }

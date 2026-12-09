@@ -299,6 +299,24 @@ struct PageRowView: View {
     let theme = Theme.shared
 
     var body: some View {
+        #if os(iOS)
+        // iPhone (the drawer) and iPad (the sidebar): swipe left on a page for a red Delete button (a long swipe deletes at once); it
+        // moves the page to the Trash with an Undo in the toast, as the menu's "Delete page" does. In the look preview the shell
+        // says it isn't there (no server), so the swipe itself can be tested.
+        SwipeRow(
+            right: nil,
+            left: .init(label: "Delete", icon: "trash", destructive: true) { shell.delete(.page, page.id, session) },
+            disabled: page.locked || (!session.preview && !session.canEditTree) || shell.bulk.active || shell.renaming == "page:\(page.id)"
+        ) {
+            // Inside the SwipeRow, so it doesn't replace the Delete button's own identifier (UI tests: SwipeDeleteTests).
+            rowBody.accessibilityIdentifier("sidebar-page:\(page.id)")
+        }
+        #else
+        rowBody
+        #endif
+    }
+
+    @ViewBuilder private var rowBody: some View {
         let p = theme.chrome
         let active = shell.route == .page(page.id)
         let count = session.openTaskCount(page: page.id)

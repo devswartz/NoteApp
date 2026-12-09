@@ -202,6 +202,104 @@ fn add_checklist_is_offered_next_to_a_task() {
 }
 
 #[test]
+fn add_checklist_chip_puts_a_checklist_in_the_task() {
+    let (s, _) = open(page("canvas-boxes"), "box:a");
+    s.key("Mod+a".into());
+    s.insert_text("Pack".into());
+    assert!(s.key("Mod+Enter".into()));
+    let doc = s.state().doc_json;
+    let at = doc.find("\"taskId\":\"").expect("a task line") + 10;
+    let id = &doc[at..at + doc[at..].find('"').unwrap()];
+    assert!(!s
+        .command("addChecklist".into(), r#"{"id":"nope"}"#.into())
+        .unwrap());
+    assert!(s
+        .command("addChecklist".into(), format!(r#"{{"id":"{id}"}}"#))
+        .unwrap());
+    let doc = s.state().doc_json;
+    assert!(doc.contains("taskList"), "{doc}");
+}
+
+/// The view lines that are checklist items' first lines: (offset, checked).
+fn ticks(s: &EditorSession) -> Vec<(u32, bool)> {
+    s.view_state()
+        .lines
+        .iter()
+        .filter_map(|l| l.checked.map(|c| (l.offset, c)))
+        .collect()
+}
+
+#[test]
+fn ticking_a_checklist_item_saves_it_in_the_page() {
+    let (s, _) = open(page("canvas-boxes"), "box:a");
+    s.key("Mod+a".into());
+    s.insert_text("Milk".into());
+    assert!(s.command("toggleChecklist".into(), "".into()).unwrap());
+    assert!(s.key("Enter".into()));
+    s.insert_text("Eggs".into());
+    let lines = ticks(&s);
+    assert_eq!(
+        lines.iter().map(|l| l.1).collect::<Vec<_>>(),
+        vec![false, false]
+    );
+    let caret = s.view_state().selection.head;
+    // The second item's box: only that item is ticked, the caret stays.
+    assert!(s.toggle_checked(lines[1].0));
+    assert_eq!(
+        ticks(&s).iter().map(|l| l.1).collect::<Vec<_>>(),
+        vec![false, true]
+    );
+    assert_eq!(s.view_state().selection.head, caret);
+    // The tick is in the page document (what is saved and synced): a new session sees it.
+    let (again, _) = open(s.encode_update_since(Vec::new()).unwrap(), "box:a");
+    assert_eq!(
+        ticks(&again).iter().map(|l| l.1).collect::<Vec<_>>(),
+        vec![false, true]
+    );
+    // Again: unticked. A line that is no checklist item: nothing.
+    assert!(s.toggle_checked(lines[1].0));
+    assert_eq!(
+        ticks(&s).iter().map(|l| l.1).collect::<Vec<_>>(),
+        vec![false, false]
+    );
+    assert!(s
+        .command("toggleChecked".into(), r#"{"checked":true}"#.into())
+        .unwrap());
+    assert_eq!(
+        ticks(&s).iter().map(|l| l.1).collect::<Vec<_>>(),
+        vec![false, true]
+    );
+    s.key("Mod+a".into());
+    s.insert_text("plain".into());
+    assert!(!s.toggle_checked(0));
+}
+
+#[test]
+fn ticking_a_checklist_item_in_a_tasks_notes() {
+    let (s, _) = open(page("canvas-boxes"), "box:a");
+    s.key("Mod+a".into());
+    s.insert_text("Pack".into());
+    assert!(s.key("Mod+Enter".into()));
+    let doc = s.state().doc_json;
+    let at = doc.find("\"taskId\":\"").expect("a task line") + 10;
+    let id = doc[at..at + doc[at..].find('"').unwrap()].to_string();
+    assert!(s
+        .command("addChecklist".into(), format!(r#"{{"id":"{id}"}}"#))
+        .unwrap());
+    s.insert_text("Socks".into());
+    let lines = ticks(&s);
+    assert_eq!(lines.len(), 1);
+    assert!(s.toggle_checked(lines[0].0));
+    assert!(ticks(&s)[0].1);
+    let doc = s.state().doc_json;
+    assert!(doc.contains("\"checked\":true"), "{doc}");
+    assert!(
+        doc.contains(&format!("\"taskId\":\"{id}\"")),
+        "the task stays: {doc}"
+    );
+}
+
+#[test]
 fn unknown_boxes_and_bad_bytes() {
     let t: Arc<dyn TaskCallbacks> = Arc::new(FakeTasks::default());
     assert_eq!(
@@ -1200,6 +1298,15 @@ fn code_language_and_column_widths_through_the_session() {
         .command("setCodeLanguage".into(), r#"{"language":"rust"}"#.into())
         .unwrap());
     assert_eq!(s.code_language(), Some("rust".into()));
+    // The view carries it on the block's line (and nothing on other lines).
+    let lines = s.view_state().lines;
+    let code: Vec<_> = lines.iter().filter(|l| l.kind == "codeBlock").collect();
+    assert_eq!(code.len(), 1);
+    assert_eq!(code[0].code_language.as_deref(), Some("rust"));
+    assert!(lines
+        .iter()
+        .filter(|l| l.kind != "codeBlock")
+        .all(|l| l.code_language.is_none() && l.callout_emoji.is_none()));
     // No change, no step; the doc and a session opened from the saved update agree.
     assert!(!s
         .command("setCodeLanguage".into(), r#"{"language":"rust"}"#.into())
@@ -1585,4 +1692,105 @@ three"
         text: String::new(),
     };
     assert!(merge_block_slices(vec![bad]).is_err());
+}
+
+#[test]
+fn indent_and_outdent_in_the_slash_menu_only_where_valid() {
+    let (s, _) = open(page("canvas-boxes"), "box:a");
+    let rows = |s: &EditorSession| {
+        s.state()
+            .suggestion
+            .map(|g| g.slash_items)
+            .unwrap_or_default()
+    };
+    // A plain first line: nothing to nest under, nothing to lift out of.
+    s.key("Mod+a".into());
+    s.insert_text("/ind".into());
+    assert!(!rows(&s).contains(&"Indent".to_string()));
+    s.key("Mod+a".into());
+    s.insert_text("/out".into());
+    assert!(!rows(&s).contains(&"Outdent".to_string()));
+    // Two bullets: the second can go in, and then out again.
+    s.key("Mod+a".into());
+    s.insert_text("one".into());
+    assert!(s.key("Mod+Shift+8".into()));
+    s.key("Enter".into());
+    s.insert_text("/ind".into());
+    let sug = s.state().suggestion.unwrap();
+    assert_eq!(sug.slash_items[0], "Indent");
+    assert_eq!(sug.items[0].icon, "list-indent-increase");
+    assert!(s.key("Enter".into()));
+    assert!(s.state().suggestion.is_none());
+    let doc = s.state().doc_json;
+    assert_eq!(doc.matches("bulletList").count(), 2, "{doc}");
+    s.insert_text("/out".into());
+    assert_eq!(rows(&s)[0], "Outdent");
+    assert!(s.key("Enter".into()));
+    let doc = s.state().doc_json;
+    assert_eq!(doc.matches("bulletList").count(), 1, "{doc}");
+}
+
+/// A single-column page's `default` box opened live before its text arrived (no stored copy):
+/// the text shows in the session once the page syncs.
+#[test]
+fn a_default_session_opened_empty_shows_the_text_that_arrives() {
+    let server = TestServer::start(&["acc"]);
+    let script = Script::default();
+    script.0.lock().unwrap().push_back(serde_json::json!({
+        "accessToken": "acc", "expiresIn": 900, "refreshToken": "ref",
+        "user": { "id": "u1", "email": "a@b.c", "name": "Ann", "color": "#123456", "emailVerified": true }
+    }));
+    let core = Core::with_transport(&server.base, Box::new(script), None);
+    core.sign_in("a@b.c".into(), "pw".into()).unwrap();
+    let ev = Arc::new(Events::default());
+    let live = core.open_live_page("page-1".into(), ev.clone()).unwrap();
+    let s = EditorSession::open_live(
+        live.clone(),
+        "default".into(),
+        Arc::new(FakeTasks::default()),
+    )
+    .unwrap();
+    assert_eq!(s.view_render().view.text, "");
+    wait_for("sync", || *ev.synced.lock().unwrap() == 1);
+    let (other, _) = open(page("document-page"), "default");
+    let want = other.view_render().view.text;
+    apply(
+        server.room.doc(),
+        &other.encode_update_since(Vec::new()).unwrap(),
+    );
+    wait_for("the text in the session", || {
+        s.view_render().view.text == want
+    });
+    assert_eq!(live.info().kind, PageKind::Document);
+    live.close();
+}
+
+#[test]
+fn a_line_dropped_mid_list_goes_under_the_line_above() {
+    let (s, _) = open(page("canvas-boxes"), "box:a");
+    s.set_view_selection(0, s.text_for_view().encode_utf16().count() as u32);
+    s.paste(
+        "<ul><li><p>a</p></li><li><p>b</p></li></ul><p>moved</p>".into(),
+        String::new(),
+    );
+    let find = |s: &EditorSession, t: &str| lines(s).iter().position(|l| l == t).unwrap();
+    let from = line_offset(&s, find(&s, "moved"));
+    let rows = s.line_drop_rows(from);
+    // a, b and the trailing paragraph (if any): "moved" itself is left out.
+    assert!(rows.len() >= 2);
+    assert_eq!(rows[0].containers, ["bulletList", "listItem"]);
+    // Between "a" and "b": only under "a" (a paragraph is not a list item).
+    let spots = s.line_drop_spots(from, Some(0), Some(1));
+    assert_eq!(spots.len(), 1);
+    assert_eq!(spots[0].hint.as_deref(), Some("Under “a”"));
+    assert!(s.line_drop(from, Some(0), Some(1), 0));
+    assert_eq!(&lines(&s)[..3], ["a", "moved", "b"]);
+    let v = s.view_state();
+    assert_eq!(v.lines[1].containers, ["bulletList", "listItem"]);
+    assert!(s.undo());
+    assert_eq!(&lines(&s)[..3], ["a", "b", "moved"]);
+    // The pointer's height picks the gap; x snaps among the levels.
+    let g = line_drop_gap(vec![0.0, 20.0], vec![18.0, 38.0], 15.0).unwrap();
+    assert_eq!((g.gap, g.hovered), (1, 0));
+    assert_eq!(line_drop_pick(vec![25.6, 0.0], 25.6, -100.0), Some(1));
 }

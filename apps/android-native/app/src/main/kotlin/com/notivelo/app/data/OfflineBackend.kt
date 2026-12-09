@@ -169,4 +169,10 @@ class MemorySessionStore(
     override var refreshToken: String? = null,
     override var workspaceId: String? = null,
     override var theme: String? = null,
-) : SessionStore
+) : SessionStore {
+    override var unlockDevice: String? = null
+    override var dismissedUpdate: String? = null
+    private val mentionMarkers = mutableMapOf<String, String>()
+    override fun mentionMarker(userId: String): String? = mentionMarkers[userId]
+    override fun setMentionMarker(userId: String, iso: String) { mentionMarkers[userId] = iso }
+}

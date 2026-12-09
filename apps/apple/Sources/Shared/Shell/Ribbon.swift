@@ -23,6 +23,8 @@ final class EditorFocus {
     private(set) var codeLanguage: String?
     /// The phone's and the floating toolbar's language button: the shell opens the language menu.
     @ObservationIgnored var onCodeMenu: (() -> Void)?
+    /// The phone's floating toolbar's Task menu button: the shell opens the Task menu (TaskMenu.swift).
+    @ObservationIgnored var onTaskMenu: (() -> Void)?
     /// The choices of the language menu (read from the focused box when the menu opens).
     var codeLanguages: [CodeLanguage] { box?.codeLanguages() ?? [] }
 
@@ -161,7 +163,7 @@ struct Ribbon: View {
 
     /// A table is under the caret on a page: the ribbon shows the Table group and tightens.
     private var hasTableContext: Bool {
-        guard case .page = shell.route else { return false }
+        guard case .page = shell.route, !InkTool.shared.barOpen else { return false }
         return EditorFocus.shared.active && (EditorFocus.shared.table != nil || EditorFocus.shared.codeLanguage != nil)
     }
 
@@ -174,7 +176,8 @@ struct Ribbon: View {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: m.gap) {
                         switch shell.route {
-                        case .page: NoteRibbon(m: m)
+                        // Drawing mode: the pen tools replace the text tools in this row.
+                        case .page: if InkTool.shared.barOpen { InkBar(m: m) } else { NoteRibbon(m: m) }
                         case let .tasks(list): TasksRibbon(m: m, list: list)
                         case .notes, .section, .trashedPage: NotesRibbon(m: m)
                         case .calendar: CalendarRibbon(m: m)
@@ -184,7 +187,9 @@ struct Ribbon: View {
                 }
                 .defaultScrollAnchor(.leading)
                 .scrollBounceBehavior(.basedOnSize)
-                if case .page = shell.route { DrawToggle(m: m) }
+                if case .page = shell.route {
+                    if InkTool.shared.barOpen { DrawDoneButton(m: m) } else { DrawToggle(m: m) }
+                }
                 if case .page = shell.route { HistoryGroup(m: m) }
                 Button { shell.ribbonCollapsed = true } label: {
                     Icon("chevron-up", 16, p.text2.color).padding(.horizontal, 5).frame(minWidth: 28).frame(height: 28)
@@ -195,9 +200,9 @@ struct Ribbon: View {
             .padding(.leading, m.padLeft + WindowInsets.shared.leading)
             .padding(.trailing, m.padRight)
             .padding(.vertical, 5)
-            if case .page = shell.route, InkTool.shared.barOpen { InkBar(m: m) }
         }
         .frame(maxWidth: .infinity)
+        .windowDragBackground()
         .background(p.bgSidebar.color)
         .overlay(alignment: .bottom) { Rectangle().fill(p.border.color).frame(height: 1) }
         .padding(.bottom, 1)
@@ -213,7 +218,7 @@ struct CollapsedRibbon: View {
         let p = theme.chrome
         let names: String = {
             switch shell.route {
-            case .page: return "Text · Lists · Insert · Page · View · History"
+            case .page: return InkTool.shared.barOpen ? "Draw · Colour · Width · History" : "Text · Lists · Insert · Page · View · History"
             case .tasks: return "New · Show · Organise · Filter · Views · Print"
             case .calendar: return "New · Navigate · View · Filter"
             case .settings: return ""
@@ -236,11 +241,14 @@ struct CollapsedRibbon: View {
         .padding(.leading, 16 + WindowInsets.shared.leading).padding(.trailing, 10)
         .frame(height: 30)
         .frame(maxWidth: .infinity)
+        .windowDragBackground { shell.ribbonCollapsed = false }
         .background(p.bgSidebar.color)
         .overlay(alignment: .bottom) { Rectangle().fill(p.border.color).frame(height: 1) }
         .padding(.bottom, 1)
+        #if os(iOS)
         .contentShape(Rectangle())
         .onTapGesture { shell.ribbonCollapsed = false }
+        #endif
     }
 }
 
@@ -290,13 +298,17 @@ struct NoteRibbon: View {
                 Icon("circle-check", m.icon, p.text2.color).padding(.leading, m.pad).padding(.trailing, 4).frame(height: m.height)
             }
             .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
+            .disabled(!on).opacity(on ? 1 : 0.4)
+            // The Task menu (TaskMenu.swift): some of its items work without a box being edited (Select tasks, Show
+            // completed tasks, Open in Tasks), so the arrow stays on.
             Button { shell.menu = .taskSplit } label: {
                 Icon("chevron-down", 14, p.text2.color).padding(.horizontal, 2).frame(minWidth: 18).frame(height: m.height)
             }
             .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
+            .accessibilityLabel("Task menu")
+            .help("Task menu")
             .anchor("rb-task", shell)
         }
-        .disabled(!on).opacity(on ? 1 : 0.4)
         RibbonSeparator(m: m)
         }
         Group {
@@ -386,17 +398,20 @@ struct NotesRibbon: View {
         // Without a notebook there is nowhere for a page or section: those buttons are dimmed, as on the web.
         let tree = session.shownTree
         let notebook = currentNotebook(tree, shell)
-        let sectionId: String? = {
-            if case let .section(id) = shell.route { return id }
-            if case let .page(id) = shell.route { return tree?.pages.first { $0.id == id }?.sectionId }
-            return notebook.flatMap { nb in TreeIndex(tree ?? Tree(notebooks: [], sections: [], pages: [])).sections(in: nb).first?.id }
-        }()
+        let sectionId = notesRibbonSection(tree, shell)
         let canAdd = notebook != nil
         RibbonButton(icon: "file-plus", m: m, enabled: canAdd) { shell.newPage(in: sectionId ?? "", session) }
         RibbonButton(icon: "layout-template", m: m, enabled: canAdd, caret: true) { if let sectionId { shell.openSheet(.newFromTemplate(sectionId), session, "Templates") } }
         RibbonButton(icon: "folder-plus", m: m, enabled: canAdd) { if let notebook { shell.newSection(in: notebook.id, parent: nil, session) } }
         RibbonButton(icon: "book-plus", m: m) { shell.newNotebook(session) }
         RibbonSeparator(m: m)
-        RibbonButton(icon: "upload", m: m, caret: true) { shell.notYet("Import") }
+        RibbonButton(icon: "upload", m: m, enabled: session.canEditTree || session.preview, caret: true, anchor: "rb-notes-import") { shell.menu = .notesImport }
     }
+}
+
+/// The section a Notes ribbon action adds to: the open section, the open page's, else the current notebook's first.
+func notesRibbonSection(_ tree: Tree?, _ shell: Shell) -> String? {
+    if case let .section(id) = shell.route { return id }
+    if case let .page(id) = shell.route { return tree?.pages.first { $0.id == id }?.sectionId }
+    return currentNotebook(tree, shell).flatMap { nb in TreeIndex(tree ?? Tree(notebooks: [], sections: [], pages: [])).sections(in: nb).first?.id }
 }
