@@ -54,7 +54,7 @@ PORT=3100
 curl -s http://127.0.0.1:$PORT/api/health; echo
 ```
 
-Expect `{"ok":true,"version":"<VERSION_SHA>",…}` (v1.5.59; a later release shows another commit, which is fine).
+Expect `{"ok":true,"version":"65d4929",…}` (v1.5.59; a later release shows another commit, which is fine).
 v1.5.58 (`3ca9021`) is **not** enough: its `verify --api` fails on tied rows.
 
 **0.3 The mounts (already in place; check only).** `/etc/notivelo` is mounted read-only and the data is the bind
@@ -275,7 +275,7 @@ Expect `… listening on … (data: /data; database: postgres 192.168.12.188:543
 curl -s http://127.0.0.1:$PORT/api/health; echo
 ```
 
-Expect `{"ok":true,"version":"<VERSION_SHA>","features":[…]}` (the version from 0.2).
+Expect `{"ok":true,"version":"65d4929","features":[…]}` (the version from 0.2).
 
 ```bash
 docker compose exec -T app node scripts/pg-cutover/cutover.mjs smoke </dev/null | tee $BK/smoke.log
