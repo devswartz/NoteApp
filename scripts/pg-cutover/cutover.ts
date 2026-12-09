@@ -157,7 +157,7 @@ function copyInto(file: string, target: string, replace: boolean, quiet = false)
       pgQuery(pg, `ALTER TABLE ${q(t.name)} ENABLE TRIGGER USER`);
     }
     pgQuery(pg, 'COMMIT');
-    log(`copied ${total} rows in ${tables.length} tables (${ms(t0)})`);
+    log(`copied ${total} rows in ${tables.length} tables into schema "${target}" (${ms(t0)})`);
   } catch (e) {
     try {
       pgQuery(pg, 'ROLLBACK');
