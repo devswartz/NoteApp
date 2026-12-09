@@ -20,5 +20,8 @@
   "mentions.catchUpOne": "You were mentioned in “{page}”",
   "mentions.catchUpMany": "{count} new mentions · newest in “{page}”",
   "mentions.catchUpCount": "{count} new mentions",
-  "mentions.open": "Open"
+  "mentions.open": "Open",
+  "newWindowsApp.message": "A new {appName} app for Windows is here. Install it to keep signing in.",
+  "newWindowsApp.install": "Install",
+  "newWindowsApp.later": "Remind me tomorrow"
 }
