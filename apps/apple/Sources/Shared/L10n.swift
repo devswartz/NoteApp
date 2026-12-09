@@ -22,6 +22,7 @@ enum L10n {
     static var aboutThirdPartyShow: String { NSLocalizedString("about.thirdPartyShow", value: "Show notices", comment: "") }
     static var aboutThirdPartyUnavailable: String { NSLocalizedString("about.thirdPartyUnavailable", value: "The notices couldn’t be loaded. They are generated when the app is built.", comment: "") }
     static var openingDefault: String { NSLocalizedString("opening.default", value: "(default)", comment: "") }
+    static var openingDescription: String { NSLocalizedString("opening.description", value: "Where notebooks open on this device.", comment: "") }
     static var openingDeviceNote: String { NSLocalizedString("opening.deviceNote", value: "Kept on this device.", comment: "") }
     static var openingFirstPage: String { NSLocalizedString("opening.firstPage", value: "First page", comment: "") }
     static var openingFirstPageHint: String { NSLocalizedString("opening.firstPageHint", value: "The first page of its first section.", comment: "") }
@@ -31,7 +32,13 @@ enum L10n {
     static var openingNotebookTitle: String { NSLocalizedString("opening.notebookTitle", value: "When opening a notebook", comment: "") }
     static var openingOverview: String { NSLocalizedString("opening.overview", value: "Notebook overview", comment: "") }
     static var openingOverviewHint: String { NSLocalizedString("opening.overviewHint", value: "Its sections and pages.", comment: "") }
+    static var openingSavedOnDevice: String { NSLocalizedString("opening.savedOnDevice", value: "Saved on this device only.", comment: "") }
     static var openingTitle: String { NSLocalizedString("opening.title", value: "Opening", comment: "") }
+    static var taskBulkBreakFree: String { NSLocalizedString("taskBulk.breakFree", value: "Break free", comment: "") }
+    static var taskBulkCopyLink: String { NSLocalizedString("taskBulk.copyLink", value: "Copy link", comment: "") }
+    static var taskBulkMakeSubtaskOf: String { NSLocalizedString("taskBulk.makeSubtaskOf", value: "Make subtask of…", comment: "") }
+    static var taskBulkPromote: String { NSLocalizedString("taskBulk.promote", value: "Promote", comment: "") }
+    static var taskBulkTomorrow: String { NSLocalizedString("taskBulk.tomorrow", value: "Tomorrow", comment: "") }
     static var taskRowAddTags: String { NSLocalizedString("taskRow.addTags", value: "Add tags", comment: "") }
     static var taskRowAssign: String { NSLocalizedString("taskRow.assign", value: "Assign", comment: "") }
     static var taskRowClickToRename: String { NSLocalizedString("taskRow.clickToRename", value: "Click to rename", comment: "") }
@@ -50,4 +57,6 @@ enum L10n {
     static var taskSelectDoneSelecting: String { NSLocalizedString("taskSelect.doneSelecting", value: "Done selecting", comment: "") }
     static var taskSelectEndTitle: String { NSLocalizedString("taskSelect.endTitle", value: "End selecting (Esc)", comment: "") }
     static var taskSelectSelectAll: String { NSLocalizedString("taskSelect.selectAll", value: "Select all", comment: "") }
+    static var taskSelectSelectTasks: String { NSLocalizedString("taskSelect.selectTasks", value: "Select tasks", comment: "") }
+    static var taskSelectTapToSelect: String { NSLocalizedString("taskSelect.tapToSelect", value: "Tap tasks to select", comment: "") }
 }

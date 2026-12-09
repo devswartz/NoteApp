@@ -12,6 +12,7 @@
     <string name="about_thirdPartyShow" formatted="false">Show notices</string>
     <string name="about_thirdPartyUnavailable" formatted="false">The notices couldn’t be loaded. They are generated when the app is built.</string>
     <string name="opening_default" formatted="false">(default)</string>
+    <string name="opening_description" formatted="false">Where notebooks open on this device.</string>
     <string name="opening_deviceNote" formatted="false">Kept on this device.</string>
     <string name="opening_firstPage" formatted="false">First page</string>
     <string name="opening_firstPageHint" formatted="false">The first page of its first section.</string>
@@ -21,7 +22,13 @@
     <string name="opening_notebookTitle" formatted="false">When opening a notebook</string>
     <string name="opening_overview" formatted="false">Notebook overview</string>
     <string name="opening_overviewHint" formatted="false">Its sections and pages.</string>
+    <string name="opening_savedOnDevice" formatted="false">Saved on this device only.</string>
     <string name="opening_title" formatted="false">Opening</string>
+    <string name="taskBulk_breakFree" formatted="false">Break free</string>
+    <string name="taskBulk_copyLink" formatted="false">Copy link</string>
+    <string name="taskBulk_makeSubtaskOf" formatted="false">Make subtask of…</string>
+    <string name="taskBulk_promote" formatted="false">Promote</string>
+    <string name="taskBulk_tomorrow" formatted="false">Tomorrow</string>
     <string name="taskRow_addTags" formatted="false">Add tags</string>
     <string name="taskRow_assign" formatted="false">Assign</string>
     <string name="taskRow_clickToRename" formatted="false">Click to rename</string>
@@ -36,4 +43,6 @@
     <string name="taskSelect_doneSelecting" formatted="false">Done selecting</string>
     <string name="taskSelect_endTitle" formatted="false">End selecting (Esc)</string>
     <string name="taskSelect_selectAll" formatted="false">Select all</string>
+    <string name="taskSelect_selectTasks" formatted="false">Select tasks</string>
+    <string name="taskSelect_tapToSelect" formatted="false">Tap tasks to select</string>
 </resources>

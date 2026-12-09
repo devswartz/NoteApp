@@ -16,6 +16,7 @@
   <data name="about_thirdPartyShow" xml:space="preserve"><value>Show notices</value></data>
   <data name="about_thirdPartyUnavailable" xml:space="preserve"><value>The notices couldn’t be loaded. They are generated when the app is built.</value></data>
   <data name="opening_default" xml:space="preserve"><value>(default)</value></data>
+  <data name="opening_description" xml:space="preserve"><value>Where notebooks open on this device.</value></data>
   <data name="opening_deviceNote" xml:space="preserve"><value>Kept on this device.</value></data>
   <data name="opening_firstPage" xml:space="preserve"><value>First page</value></data>
   <data name="opening_firstPageHint" xml:space="preserve"><value>The first page of its first section.</value></data>
@@ -25,7 +26,13 @@
   <data name="opening_notebookTitle" xml:space="preserve"><value>When opening a notebook</value></data>
   <data name="opening_overview" xml:space="preserve"><value>Notebook overview</value></data>
   <data name="opening_overviewHint" xml:space="preserve"><value>Its sections and pages.</value></data>
+  <data name="opening_savedOnDevice" xml:space="preserve"><value>Saved on this device only.</value></data>
   <data name="opening_title" xml:space="preserve"><value>Opening</value></data>
+  <data name="taskBulk_breakFree" xml:space="preserve"><value>Break free</value></data>
+  <data name="taskBulk_copyLink" xml:space="preserve"><value>Copy link</value></data>
+  <data name="taskBulk_makeSubtaskOf" xml:space="preserve"><value>Make subtask of…</value></data>
+  <data name="taskBulk_promote" xml:space="preserve"><value>Promote</value></data>
+  <data name="taskBulk_tomorrow" xml:space="preserve"><value>Tomorrow</value></data>
   <data name="taskRow_addTags" xml:space="preserve"><value>Add tags</value></data>
   <data name="taskRow_assign" xml:space="preserve"><value>Assign</value></data>
   <data name="taskRow_clickToRename" xml:space="preserve"><value>Click to rename</value></data>
@@ -40,4 +47,6 @@
   <data name="taskSelect_doneSelecting" xml:space="preserve"><value>Done selecting</value></data>
   <data name="taskSelect_endTitle" xml:space="preserve"><value>End selecting (Esc)</value></data>
   <data name="taskSelect_selectAll" xml:space="preserve"><value>Select all</value></data>
+  <data name="taskSelect_selectTasks" xml:space="preserve"><value>Select tasks</value></data>
+  <data name="taskSelect_tapToSelect" xml:space="preserve"><value>Tap tasks to select</value></data>
 </root>

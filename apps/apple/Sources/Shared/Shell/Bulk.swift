@@ -122,13 +122,13 @@ struct BulkBar: View {
             HStack(spacing: 4) {
                 if n == 0 && sticky {
                     // "Select tasks" mode with nothing picked (as the page's bar): a hint, Select all, Done.
-                    Text(phone ? "Tap tasks to select" : "Click tasks to select them").font(.web(13.5, 500)).foregroundStyle(p.textMuted.color)
+                    Text(phone ? L10n.taskSelectTapToSelect : L10n.taskSelectClickToSelect).font(.web(13.5, 500)).foregroundStyle(p.textMuted.color)
                         .padding(.horizontal, 8)
-                    barButton(p, "check-check", "Select all", enabled: true) { shell.bulk.ids = Set(selectable) }
+                    barButton(p, "check-check", L10n.taskSelectSelectAll, enabled: true) { shell.bulk.ids = Set(selectable) }
                 } else {
-                    Text(n == 0 ? "Select tasks" : "\(n) selected").font(.web(13.5, 600)).foregroundStyle(p.text.color).padding(.horizontal, 8)
+                    Text(n == 0 ? L10n.taskSelectSelectTasks : "\(n) selected").font(.web(13.5, 600)).foregroundStyle(p.text.color).padding(.horizontal, 8)
                     if n > 0, selectable.count > n {
-                        barButton(p, "square-check-big", "All", enabled: true) { shell.bulk.ids = Set(selectable) }
+                        barButton(p, "square-check-big", L10n.taskSelectAll, enabled: true) { shell.bulk.ids = Set(selectable) }
                     }
                     fieldActions(p, list)
                     placeActions(p, list)
@@ -165,15 +165,15 @@ struct BulkBar: View {
     private func doneButton(_ p: Palette, _ sticky: Bool) -> some View {
         if sticky {
             Button { shell.bulk.end() } label: {
-                Text("Done").font(.web(13, 600)).foregroundStyle(Color.white)
+                Text(L10n.taskSelectDone).font(.web(13, 600)).foregroundStyle(Color.white)
                     .padding(.horizontal, 12).frame(height: 30)
                     .background(p.accent.color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
             }
             .buttonStyle(.plain)
-            .accessibilityLabel("Done selecting")
+            .accessibilityLabel(L10n.taskSelectDoneSelecting)
             .padding(.leading, 4)
         } else {
-            barButton(p, "x", "Done", enabled: true) { shell.bulk.end() }
+            barButton(p, "x", L10n.taskSelectDone, enabled: true) { shell.bulk.end() }
         }
     }
 
@@ -185,7 +185,7 @@ struct BulkBar: View {
         barButton(p, allDone ? "rotate-ccw" : "circle-check", allDone ? "Reopen" : "Complete", enabled: n > 0) { complete(list, !allDone) }
         Menu {
             Button("Today") { reschedule(list, SessionModel.todayString, "Moved to today") }
-            Button("Tomorrow") { reschedule(list, Self.day(1), "Moved to tomorrow") }
+            Button(L10n.taskBulkTomorrow) { reschedule(list, Self.day(1), "Moved to tomorrow") }
             Button("Next week") { reschedule(list, Self.day(7), "Moved to next week") }
             Button("No date") { reschedule(list, nil, "Date removed") }
         } label: { barLabel(p, "calendar-days", "Due") }
@@ -238,20 +238,20 @@ struct BulkBar: View {
             if model { delete(list) } else { confirmDelete = true }
         }
         Menu {
-            Button("Tomorrow") { reschedule(list, Self.day(1), "Moved to tomorrow") }
+            Button(L10n.taskBulkTomorrow) { reschedule(list, Self.day(1), "Moved to tomorrow") }
             if model {
-                Button("Break free") {
+                Button(L10n.taskBulkBreakFree) {
                     session.detachTasks(list.filter { $0.pageId != nil }.map(\.id), shell: shell)
                     shell.bulk.clear()
                 }
                 .disabled(!list.contains { $0.pageId != nil })
-                Button("Make subtask of…") { shell.taskPick = .parent(ids) }
-                Button("Promote") {
+                Button(L10n.taskBulkMakeSubtaskOf) { shell.taskPick = .parent(ids) }
+                Button(L10n.taskBulkPromote) {
                     session.promoteTasks(ids, shell: shell)
                     shell.bulk.clear()
                 }
                 .disabled(!list.contains { $0.parentId != nil })
-                Button("Copy link") { TaskActions.clip(.link, ids, shell, session) }
+                Button(L10n.taskBulkCopyLink) { TaskActions.clip(.link, ids, shell, session) }
             }
         } label: { barLabel(p, "ellipsis", "More") }
             .disabled(n == 0).opacity(n == 0 ? 0.4 : 1)

@@ -33,5 +33,14 @@
   "taskRow.addTags": "Add tags",
   "taskRow.assign": "Assign",
   "taskRow.clickToRename": "Click to rename",
-  "taskRow.openPage": "Open page {title}"
+  "taskRow.openPage": "Open page {title}",
+  "taskSelect.tapToSelect": "Tap tasks to select",
+  "taskSelect.selectTasks": "Select tasks",
+  "opening.description": "Where notebooks open on this device.",
+  "opening.savedOnDevice": "Saved on this device only.",
+  "taskBulk.tomorrow": "Tomorrow",
+  "taskBulk.breakFree": "Break free",
+  "taskBulk.makeSubtaskOf": "Make subtask of…",
+  "taskBulk.promote": "Promote",
+  "taskBulk.copyLink": "Copy link"
 }

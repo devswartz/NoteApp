@@ -36,6 +36,7 @@ public static class L10n
     public static string AboutThirdPartyShow => Get("about_thirdPartyShow", "Show notices");
     public static string AboutThirdPartyUnavailable => Get("about_thirdPartyUnavailable", "The notices couldn’t be loaded. They are generated when the app is built.");
     public static string OpeningDefault => Get("opening_default", "(default)");
+    public static string OpeningDescription => Get("opening_description", "Where notebooks open on this device.");
     public static string OpeningDeviceNote => Get("opening_deviceNote", "Kept on this device.");
     public static string OpeningFirstPage => Get("opening_firstPage", "First page");
     public static string OpeningFirstPageHint => Get("opening_firstPageHint", "The first page of its first section.");
@@ -45,7 +46,13 @@ public static class L10n
     public static string OpeningNotebookTitle => Get("opening_notebookTitle", "When opening a notebook");
     public static string OpeningOverview => Get("opening_overview", "Notebook overview");
     public static string OpeningOverviewHint => Get("opening_overviewHint", "Its sections and pages.");
+    public static string OpeningSavedOnDevice => Get("opening_savedOnDevice", "Saved on this device only.");
     public static string OpeningTitle => Get("opening_title", "Opening");
+    public static string TaskBulkBreakFree => Get("taskBulk_breakFree", "Break free");
+    public static string TaskBulkCopyLink => Get("taskBulk_copyLink", "Copy link");
+    public static string TaskBulkMakeSubtaskOf => Get("taskBulk_makeSubtaskOf", "Make subtask of…");
+    public static string TaskBulkPromote => Get("taskBulk_promote", "Promote");
+    public static string TaskBulkTomorrow => Get("taskBulk_tomorrow", "Tomorrow");
     public static string TaskRowAddTags => Get("taskRow_addTags", "Add tags");
     public static string TaskRowAssign => Get("taskRow_assign", "Assign");
     public static string TaskRowClickToRename => Get("taskRow_clickToRename", "Click to rename");
@@ -60,4 +67,6 @@ public static class L10n
     public static string TaskSelectDoneSelecting => Get("taskSelect_doneSelecting", "Done selecting");
     public static string TaskSelectEndTitle => Get("taskSelect_endTitle", "End selecting (Esc)");
     public static string TaskSelectSelectAll => Get("taskSelect_selectAll", "Select all");
+    public static string TaskSelectSelectTasks => Get("taskSelect_selectTasks", "Select tasks");
+    public static string TaskSelectTapToSelect => Get("taskSelect_tapToSelect", "Tap tasks to select");
 }
