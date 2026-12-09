@@ -10,7 +10,8 @@ pub mod live;
 pub mod protocol;
 
 pub use feed::{
-    apply_placed, FeedError, FeedServer, FeedSync, PushReport, SentNode, SentTask, SyncReport,
+    apply_placed, AccountReport, FeedError, FeedServer, FeedSync, PushReport, SentNode, SentTask,
+    SyncReport,
 };
 pub use live::{
     open_socket, AuthError, Backoff, ConnectError, Hold, Listener, LiveDoc, Options, Outbox,

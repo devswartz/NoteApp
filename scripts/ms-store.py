@@ -322,7 +322,7 @@ def collect_packages(folder):
 
 
 LIST_FIELDS = {"features", "keywords"}
-TEXT_FIELDS = {"description", "shortDescription", "releaseNotes", "copyrightAndTrademarkInfo", "websiteUrl",
+TEXT_FIELDS = {"title", "description", "shortDescription", "releaseNotes", "copyrightAndTrademarkInfo", "websiteUrl",
                "supportContact", "privacyPolicy"}
 LIMITS = {"description": 10000, "releaseNotes": 1500, "shortDescription": 1000}
 
@@ -414,9 +414,7 @@ def cmd_prepare_draft(token):
         mask(sub.get("fileUploadUrl"))
         print(f"Created draft submission {sub.get('id')} of the {what} (status {sub.get('status')}); it is NOT committed")
 
-    upload_url = sub.get("fileUploadUrl")
-    if not upload_url:
-        fail("the submission has no fileUploadUrl")
+    upload_url = sub.get("fileUploadUrl")  # a draft made in the website may not carry it; fetched below if so
 
     new_names = {f.name for f in files}
     pkgs = [p for p in (sub.get(pkg_key) or []) if p.get("fileName") not in new_names]
@@ -431,6 +429,12 @@ def cmd_prepare_draft(token):
     if listing:
         current = sub.get("listings") or {}
         for lang, fields in listing.items():
+            if lang not in current:
+                # the API names the language by its short code (e.g. 'en' for English (United States))
+                cand = [k for k in current if k.lower() == lang.lower()] or [k for k in current if k.lower() == lang.split('-')[0].lower()]
+                if cand:
+                    print(f"  listing language {lang} -> submission language {cand[0]}")
+                    lang = cand[0]
             if lang not in current:
                 print(f"  ::warning::listing language {lang} is not in the submission; skipped (add the language in Partner Center first)")
                 continue
@@ -448,6 +452,11 @@ def cmd_prepare_draft(token):
         explain_api_error(e, f"updating draft submission {sub['id']}")
         sys.exit(1)
     print(f"Draft submission {sub['id']} updated")
+    upload_url = upload_url or updated.get("fileUploadUrl")
+    if not upload_url:
+        upload_url = get(token, f"{base}/submissions/{sub['id']}").get("fileUploadUrl")
+    if not upload_url:
+        fail("the submission has no fileUploadUrl (not on get, nor after the update)")
 
     with tempfile.TemporaryDirectory() as tmp:
         zpath = pathlib.Path(tmp) / "upload.zip"
