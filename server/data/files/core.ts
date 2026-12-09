@@ -4,7 +4,7 @@
 import { first, run, type Q } from '../../platform/db/dual.ts';
 import * as access from '../access/core.ts';
 import { PAGE_VISIBLE } from '../../access.ts';
-import { visibleTemplate } from '../../templates.ts';
+import { visibleTemplate } from '../templates/core.ts';
 
 export interface FileMeta {
   id: string;
@@ -55,7 +55,7 @@ export function* fileVisible(row: FileMeta, userId: string): Q<boolean> {
   // current viewer: for upload links, the sign-in named by the link's lock tag, if any).
   if (row.page_id) return !!(yield* access.pageAccess(row.page_id, userId));
   // Templates (13b) not ported yet: a synchronous read (never inside a transaction here).
-  if (row.template_id) return !!visibleTemplate(row.template_id, userId);
+  if (row.template_id) return !!(yield* visibleTemplate(row.template_id, userId));
   if (row.workspace_id) return (yield* access.roleIn(row.workspace_id, userId)) !== null;
   return row.created_by === userId;
 }
