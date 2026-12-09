@@ -84,6 +84,7 @@ internal fun NotificationsSection(state: AppState, actions: ShellActions) {
             }
         }
     }
+    CatchUpSettingsCard(state, actions)
     SettingsCard(title = "Quiet hours") {
         for ((i, w) in state.workspaces.withIndex()) {
             if (i > 0) RowGap()

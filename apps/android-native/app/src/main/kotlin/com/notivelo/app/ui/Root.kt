@@ -115,9 +115,9 @@ fun NotiveloRoot(
         if (state.phase == Phase.SignedIn) com.notivelo.app.ui.system.ShareHost(state, actions, shellUi.appLock.locked)
         if (state.phase == Phase.SignedIn && shellUi.shortcutsOpen) com.notivelo.app.ui.palette.ShortcutsOverlay { shellUi.shortcutsOpen = false }
         if (state.phase == Phase.SignedIn) com.notivelo.app.ui.notifications.InboxHost(state, actions)
-        // The missed-@mention notice takes the update toast's place while it shows (the update one is sticky and comes back after).
+        // The return toast (missed @mentions, and Catch up after a long time away; one toast, never two) takes the update toast's place while it shows (the update one is sticky and comes back after).
         val mention = state.account.inbox.mention
-        if (state.phase == Phase.SignedIn && mention != null) com.notivelo.app.ui.notifications.MentionToast(mention, actions.account::openMention, actions.account::dismissMention, Modifier.align(androidx.compose.ui.Alignment.BottomCenter).navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = if (tablet) 72.dp else 132.dp))
+        if (state.phase == Phase.SignedIn && mention != null) com.notivelo.app.ui.notifications.MentionToast(mention, actions.account::openMention, actions.account::dismissMention, onNeverAgain = actions.account::catchUpToastOff, modifier = Modifier.align(androidx.compose.ui.Alignment.BottomCenter).navigationBarsPadding().padding(start = 12.dp, end = 12.dp, bottom = if (tablet) 72.dp else 132.dp))
         else if (state.phase == Phase.SignedIn) UpdateToastHost(state.update, actions::dismissUpdate, Modifier.align(androidx.compose.ui.Alignment.BottomCenter).navigationBarsPadding().padding(bottom = if (tablet) 72.dp else 132.dp))
         if (state.phase == Phase.SignedIn) com.notivelo.app.ui.workspace.NewWorkspaceDialog(state, actions)
         if (state.phase == Phase.SignedIn) com.notivelo.app.ui.workspace.JoinInviteDialog(state, actions)

@@ -228,6 +228,45 @@ interface Backend {
     /** Unread @mentions newer than [seenAfter] (this device's marker), for the catch-up notice; null when nothing is new. Online only. */
     fun mentionCatchUp(seenAfter: String?): com.notivelo.core.MentionCatchUp? = null
 
+    // Catch up (the bell's second tab, the Follow levels, the merged return toast; crates/nv-core/src/catch_up_feed.rs).
+    // Defaults: a server without Catch up (supported false everywhere), so nothing new shows.
+
+    /** The Catch up list (20 pages a call); [scope] a notebook id for "Catch up on this notebook". Offline: the kept list, `offline` true. */
+    fun catchUpFeed(cursor: String?, scope: String?): com.notivelo.core.CatchUpFeed =
+        com.notivelo.core.CatchUpFeed(supported = false, enabled = false, offline = false, generatedAt = "", groups = emptyList(), totalPages = 0u, nextCursor = null)
+
+    /** The quiet grey count of the Catch up tab; never part of the bell or launcher badge. */
+    fun catchUpCount(): com.notivelo.core.CatchUpTabCount =
+        com.notivelo.core.CatchUpTabCount(supported = false, enabled = false, toast = false, pages = 0u, changes = 0u, notebooks = 0u)
+
+    /** Mark read: [scope] "all", a notebook id or a page id, [upTo] the list's `generatedAt`. Queued offline. */
+    fun catchUpMarkRead(scope: String, upTo: String) {}
+
+    /** The page has been open in the foreground for 3 s. Never fails. */
+    fun catchUpPageSeen(pageId: String) {}
+
+    fun followLevels(): com.notivelo.core.FollowLevels = com.notivelo.core.FollowLevels(supported = false, items = emptyList())
+    fun followLevel(id: String): com.notivelo.core.FollowLevel? = null
+    fun setFollowLevel(id: String, level: com.notivelo.core.FollowLevel): com.notivelo.core.FollowEntry =
+        throw BackendError.Other("Following is not available.")
+
+    fun catchUpSettings(): com.notivelo.core.CatchUpSettings =
+        com.notivelo.core.CatchUpSettings(supported = false, catchUp = false, toast = false, pushMentions = true, pushFollowed = true)
+    fun updateCatchUpSettings(change: com.notivelo.core.CatchUpSettingsChange): com.notivelo.core.CatchUpSettings =
+        throw BackendError.Other("Catch up is not available.")
+
+    /**
+     * The one return toast (mentions and Catch up merged) after [awaySecs] away. The default is today's mention notice alone
+     * ([mentionCatchUp]), so a backend without Catch up behaves as before.
+     */
+    fun catchUpReturnSummary(awaySecs: ULong, mentionsSeenAfter: String?): com.notivelo.core.ReturnSummary? =
+        mentionCatchUp(mentionsSeenAfter)?.let { m ->
+            com.notivelo.core.ReturnSummary(
+                text = com.notivelo.app.ui.notifications.MentionRules.text(m.count.toInt(), m.pageTitle, m.title),
+                mention = m, changes = 0u, notebooks = 0u, pages = 0u, openTab = com.notivelo.core.BellTab.FOR_YOU,
+            )
+        }
+
     // Workspaces (create, rename, delete, leave)
     fun createWorkspace(name: String): String = throw BackendError.Other("Creating a workspace is not available.")
     fun exportWorkspace(workspaceId: String): com.notivelo.core.DataExportFile = throw BackendError.Other("Exporting is not available.")
@@ -757,6 +796,16 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun markNotificationRead(id: String) = call { current().markNotificationRead(id) }
     override fun markAllNotificationsRead() = call { current().markAllNotificationsRead() }
     override fun mentionCatchUp(seenAfter: String?): com.notivelo.core.MentionCatchUp? = call { current().mentionCatchUp(seenAfter) }
+    override fun catchUpFeed(cursor: String?, scope: String?): com.notivelo.core.CatchUpFeed = call { current().catchUpFeed(cursor, scope) }
+    override fun catchUpCount(): com.notivelo.core.CatchUpTabCount = call { current().catchUpCount() }
+    override fun catchUpMarkRead(scope: String, upTo: String) = call { current().catchUpMarkRead(scope, upTo) }
+    override fun catchUpPageSeen(pageId: String) = call { current().catchUpPageSeen(pageId) }
+    override fun followLevels(): com.notivelo.core.FollowLevels = call { current().followLevels() }
+    override fun followLevel(id: String): com.notivelo.core.FollowLevel? = call { current().followLevel(id) }
+    override fun setFollowLevel(id: String, level: com.notivelo.core.FollowLevel): com.notivelo.core.FollowEntry = call { current().setFollowLevel(id, level) }
+    override fun catchUpSettings(): com.notivelo.core.CatchUpSettings = call { current().catchUpSettings() }
+    override fun updateCatchUpSettings(change: com.notivelo.core.CatchUpSettingsChange): com.notivelo.core.CatchUpSettings = call { current().updateCatchUpSettings(change) }
+    override fun catchUpReturnSummary(awaySecs: ULong, mentionsSeenAfter: String?): com.notivelo.core.ReturnSummary? = call { current().catchUpReturnSummary(awaySecs, mentionsSeenAfter) }
 
     override fun createWorkspace(name: String): String = call { current().createWorkspace(name) }
     override fun exportWorkspace(workspaceId: String): com.notivelo.core.DataExportFile = call { current().exportWorkspace(workspaceId) }

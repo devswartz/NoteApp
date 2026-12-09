@@ -34,6 +34,11 @@ interface SessionStore {
     /** The `createdAt` of the last @mention catch-up this device showed (ISO), per account ([userId]). */
     fun mentionMarker(userId: String): String? = null
     fun setMentionMarker(userId: String, iso: String) {}
+
+    /** When the app last went to the background (epoch ms), so a return after a restart still counts as one (the Catch up summary). */
+    var leftAt: Long?
+        get() = null
+        set(value) {}
 }
 
 /** [SessionStore] on EncryptedSharedPreferences (AES-256, key in the Android Keystore). */
@@ -70,6 +75,9 @@ class EncryptedSessionStore(context: Context) : SessionStore {
         set(v) = put("dismissedUpdate", v)
     override fun mentionMarker(userId: String): String? = prefs.getString("mentionSeen:$userId", null)
     override fun setMentionMarker(userId: String, iso: String) = put("mentionSeen:$userId", iso)
+    override var leftAt: Long?
+        get() = prefs.getString("leftAt", null)?.toLongOrNull()
+        set(v) = put("leftAt", v?.toString())
 
     private companion object {
         const val FILE = "notivelo_session"

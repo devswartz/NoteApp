@@ -59,6 +59,29 @@ interface AccountActions {
     fun openMention() {}
     fun dismissMention() {}
 
+    /** The app went to the background: the next return measures its time away from now (the Catch up summary). */
+    fun appLeft() {}
+
+    /** The return toast's "Don't show again": the summary setting off (the toast closes). */
+    fun catchUpToastOff() {}
+
+    /** Catch up (the bell's second tab): switch tabs, open the panel on Catch up (scoped to a notebook or not), the count, more, mark read, seen. */
+    fun showInboxTab(tab: com.notivelo.app.ui.notifications.InboxTab) {}
+    fun openCatchUp(scope: String?) {}
+    fun refreshCatchUpCount() {}
+    fun loadMoreCatchUp() {}
+    fun markCatchUpRead(scope: String) {}
+    fun catchUpPageSeen(pageId: String) {}
+
+    /** Follow levels: read them (the notebook menu, Settings), the Follow dialog of a notebook (null closes it), set one. */
+    fun loadFollowLevels() {}
+    fun openFollow(notebookId: String?) {}
+    fun setFollowLevel(id: String, level: com.notivelo.core.FollowLevel) {}
+
+    /** Settings → Notifications → Catch up. */
+    fun loadCatchUpSettings() {}
+    fun saveCatchUpSettings(change: com.notivelo.core.CatchUpSettingsChange) {}
+
     /** Workspaces: the workspace menu and its settings (General). [done] counts the calls that went through so a dialog can close itself. */
     fun openWorkspaceSettings(section: com.notivelo.app.data.SettingsSection) {}
     fun newWorkspaceDialog(open: Boolean) {}

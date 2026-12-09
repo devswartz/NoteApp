@@ -1222,6 +1222,7 @@ class AppViewModel(
 
     fun onBackground() {
         foreground = false
+        if (_state.value.phase == Phase.SignedIn) account.appLeft()
     }
 
     /** The device's network came back (MainActivity's network callback): an offline start tries the server, a session syncs. */

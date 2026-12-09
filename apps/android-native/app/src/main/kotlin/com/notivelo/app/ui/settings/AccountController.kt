@@ -283,7 +283,7 @@ class AccountController(
 
     // Inbox
 
-    private val inboxCalls = InboxCalls(this, onSignedOut, store, onOpenLink)
+    private val inboxCalls = InboxCalls(this, onSignedOut, store, onOpenLink, calls = { catchUpCalls })
     override fun refreshUnread() = inboxCalls.refreshUnread()
     override fun openInbox() = inboxCalls.open()
     override fun closeInbox() = inboxCalls.close()
@@ -293,6 +293,21 @@ class AccountController(
     override fun catchUpMentions() = inboxCalls.catchUp()
     override fun openMention() = inboxCalls.openMention()
     override fun dismissMention() = inboxCalls.dismissMention()
+    override fun appLeft() = inboxCalls.appLeft()
+    override fun catchUpToastOff() = inboxCalls.toastOff()
+
+    private val catchUpCalls = CatchUpCalls(this, onSignedOut)
+    override fun showInboxTab(tab: com.notivelo.app.ui.notifications.InboxTab) = catchUpCalls.showTab(tab)
+    override fun openCatchUp(scope: String?) = inboxCalls.open(com.notivelo.app.ui.notifications.InboxTab.CatchUp, scope)
+    override fun refreshCatchUpCount() = catchUpCalls.refreshCount()
+    override fun loadMoreCatchUp() = catchUpCalls.loadMore()
+    override fun markCatchUpRead(scope: String) = catchUpCalls.markRead(scope)
+    override fun catchUpPageSeen(pageId: String) = catchUpCalls.pageSeen(pageId)
+    override fun loadFollowLevels() = catchUpCalls.loadFollow()
+    override fun openFollow(notebookId: String?) = catchUpCalls.openFollow(notebookId)
+    override fun setFollowLevel(id: String, level: com.notivelo.core.FollowLevel) = catchUpCalls.setFollow(id, level)
+    override fun loadCatchUpSettings() = catchUpCalls.loadSettings()
+    override fun saveCatchUpSettings(change: com.notivelo.core.CatchUpSettingsChange) = catchUpCalls.saveSettings(change)
 
     // Workspaces
 
