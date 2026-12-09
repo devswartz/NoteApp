@@ -373,8 +373,12 @@ export function extractDoc(fragment: Y.XmlFragment): { text: string; taskIds: Se
   return { text: parts.join('').replace(/\n{3,}/g, '\n\n').trim(), taskIds, mentionIds };
 }
 
-/** Save a room now. A failure is logged (ids only) and retried shortly: it must never throw out of a timer or socket event. */
-function persist(room: Room, notifySaved = true) {
+/**
+ * Save a room now. A failure is logged (ids only) and retried shortly: it must never throw out of a timer or socket event.
+ * Returns whether the save went through. A room nobody has open any more is kept (unsaved edits in memory) until a
+ * retry saves it, then dropped.
+ */
+function persist(room: Room, notifySaved = true): boolean {
   try {
     persistNow(room, notifySaved);
   } catch (err) {
@@ -383,7 +387,16 @@ function persist(room: Room, notifySaved = true) {
       room.saveTimer = setTimeout(() => persist(room), SAVE_RETRY_MS);
       room.saveTimer.unref();
     }
+    return false;
   }
+  if (room.conns.size === 0 && !room.saveTimer) dropRoom(room);
+  return true;
+}
+
+function dropRoom(room: Room) {
+  if (rooms.get(room.pageId) !== room) return;
+  room.doc.destroy();
+  rooms.delete(room.pageId);
 }
 
 function persistNow(room: Room, notifySaved = true) {
@@ -589,10 +602,8 @@ function closeConn(room: Room, conn: WebSocket) {
   if (room.conns.size === 0) {
     if (room.saveTimer) {
       clearTimeout(room.saveTimer);
-      persist(room);
-    }
-    room.doc.destroy();
-    rooms.delete(room.pageId);
+      persist(room); // drops the room once saved; a failed save keeps it (and its edits) for the retry
+    } else dropRoom(room);
   }
   conn.close();
 }
@@ -869,10 +880,35 @@ export function flushAll() {
   }
 }
 
-/** Save every open document and disconnect its clients (on shutdown). 1012 = service restart; clients reconnect. */
-export function shutdownCollab() {
-  flushAll();
+/** Attempts per unsaved page at shutdown, and the pause between them. */
+const SHUTDOWN_SAVE_TRIES = 3;
+const SHUTDOWN_RETRY_MS = 300;
+
+/**
+ * Save every open document and disconnect its clients (on shutdown). 1012 = service restart; clients reconnect.
+ * A failed save is retried a few times (nothing else runs during shutdown, so the pause blocks). Returns false
+ * if any page still couldn't be saved: the caller exits non-zero, so the loss is never silent. Clients that
+ * still have the edits send them again when they reconnect.
+ */
+export function shutdownCollab(): boolean {
+  let ok = true;
+  for (const room of [...rooms.values()]) {
+    if (!room.saveTimer) continue;
+    let saved = false;
+    for (let i = 0; i < SHUTDOWN_SAVE_TRIES && !saved; i++) {
+      if (i) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, SHUTDOWN_RETRY_MS);
+      if (room.saveTimer) clearTimeout(room.saveTimer);
+      room.saveTimer = null;
+      saved = persist(room);
+    }
+    if (room.saveTimer) clearTimeout(room.saveTimer);
+    if (!saved) {
+      ok = false;
+      log.error('page not saved at shutdown: unsaved edits lost on the server', { pageId: room.pageId, connections: room.conns.size });
+    }
+  }
   for (const room of rooms.values()) for (const c of room.conns.keys()) c.close(1012, 'Server restarting');
+  return ok;
 }
 
 /** For /api/admin/stats. */
