@@ -11,6 +11,10 @@ export const DEFAULT_SETTINGS: NotificationSettings = {
   defaultReminderTime: '09:00',
   digestEnabled: false,
   digestTime: '08:00',
+  pushMentions: true,
+  pushFollowed: true,
+  catchUp: true,
+  catchUpToast: true,
 };
 
 interface SettingsRow {
@@ -19,6 +23,10 @@ interface SettingsRow {
   default_reminder_time: string;
   digest_enabled: number;
   digest_time: string;
+  push_mentions: number;
+  push_followed: number;
+  catchup: number;
+  catchup_toast: number;
 }
 
 /** Per-user notification settings (a missing row = defaults). */
@@ -31,6 +39,10 @@ export function* getSettings(userId: string): Q<NotificationSettings> {
     defaultReminderTime: r.default_reminder_time,
     digestEnabled: !!r.digest_enabled,
     digestTime: r.digest_time,
+    pushMentions: !!r.push_mentions,
+    pushFollowed: !!r.push_followed,
+    catchUp: !!r.catchup,
+    catchUpToast: !!r.catchup_toast,
   };
 }
 

@@ -86,8 +86,25 @@ if (g) {
   if (a && b) await call('POST', `/flow/graphs/${g.id}/relationships`, ana.token, { sourceId: a.id, targetId: b.id, type: 'reads' }).catch(() => null);
 }
 
+// Catch up (migration 036): follow levels, a seen page with a binary marker, a moved cursor, settings, and a Yjs
+// client id at the top of the uint32 range (bigint on Postgres).
+await call('POST', `/pages/${pages[0].id}/comments`, ben.token, { quote: 'Plan', body: 'Ben was here' }).catch(() => null);
+await call('PUT', `/follow/${nb.id}`, ben.token, { level: 'muted' });
+await call('PUT', `/follow/${nb.id}`, cy.token, { level: 'all' });
+await call('PUT', `/follow/${pages[1].id}`, cy.token, { level: 'all' }).catch(() => null); // a page share only when Cy can't see the notebook
+await call('POST', '/catchup/seen', ana.token, { items: [{ pageId: pages[0].id, seenAt: new Date().toISOString(), marker: Buffer.from([1, 0, 255, 7, 0]).toString('base64') }] });
+await call('POST', '/catchup/read', cy.token, { scope: 'all', upTo: new Date().toISOString() });
+await call('PATCH', '/notifications/settings', cy.token, { pushMentions: false, catchUpToast: false });
+
 server.close();
 const { db } = await import('../../server/db.ts');
+db.prepare('INSERT INTO page_clients (page_id, client_id, user_id, workspace_id, first_seen_at) VALUES (?, ?, ?, ?, ?)').run(
+  pages[0].id,
+  4294967295,
+  ana.id,
+  team.id,
+  new Date().toISOString(),
+);
 const counts = db
   .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '%fts_%' ORDER BY name")
   .all()

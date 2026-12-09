@@ -70,7 +70,7 @@ async function remind(u: TestUser, taskId: string, spec: object): Promise<Remind
 test('notification settings: defaults, update, validation', async () => {
   const u = await app.signUp('Settings');
   const r = await app.call('GET', '/notifications/settings', u.token);
-  assert.deepEqual(r.data, { timeZone: 'UTC', emailEnabled: true, defaultReminderTime: '09:00', digestEnabled: false, digestTime: '08:00' });
+  assert.deepEqual(r.data, { timeZone: 'UTC', emailEnabled: true, defaultReminderTime: '09:00', digestEnabled: false, digestTime: '08:00', pushMentions: true, pushFollowed: true, catchUp: true, catchUpToast: true });
   const p = await app.call('PATCH', '/notifications/settings', u.token, { timeZone: 'America/New_York', digestEnabled: true, digestTime: '07:30' });
   assert.equal(p.data.timeZone, 'America/New_York');
   assert.equal(p.data.digestTime, '07:30');

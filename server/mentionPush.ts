@@ -7,12 +7,13 @@
 // notification that was actually stored. Delivery is idempotent per notification id
 // (reminders/deliver.ts, key "mention:<id>").
 //
-// Always on for now; users can turn notifications off per device in the OS. A per-user
-// "Push for mentions" setting needs a migration: see docs/design/mention-push.md.
+// Per user: Settings → Notifications → "Notify me about @mentions" (notification_settings.push_mentions,
+// migration 036); per device: the OS.
 import { deliver, type DeliveryReport } from './reminders/deliver.ts';
 import { defaultChannels } from './reminders/scheduler.ts';
 import { pageLockedBy } from './data/access/repo.ts';
 import { withAccountScope } from './data/db.ts';
+import { getSettings } from './data/reminders/repo.ts';
 import type { DeliveryChannel, Notice } from './reminders/channels.ts';
 import type { AppNotification } from '../shared/types.ts';
 
@@ -45,7 +46,11 @@ export async function mentionNotice(userId: string, n: AppNotification): Promise
   const pageId = typeof n.data?.pageId === 'string' ? n.data.pageId : null;
   const threadId = typeof n.data?.threadId === 'string' ? n.data.threadId : null;
   // A locked page (server/locks.ts) exists only for whoever locked it, and a push never shows its content.
-  const lockedBy = await withAccountScope(userId, (db) => pageLockedBy(db, pageId));
+  const { lockedBy, on } = await withAccountScope(userId, async (db) => ({
+    lockedBy: await pageLockedBy(db, pageId),
+    on: (await getSettings(db, userId)).pushMentions,
+  }));
+  if (!on) return null;
   if (lockedBy && lockedBy !== userId) return null;
   const base = n.link || '/';
   const path = threadId ? `${base}${base.includes('?') ? '&' : '?'}thread=${encodeURIComponent(threadId)}` : base;

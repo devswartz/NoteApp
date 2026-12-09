@@ -692,6 +692,14 @@ export interface NotificationSettings {
   digestEnabled: boolean;
   /** HH:mm local time to send the digest. */
   digestTime: string;
+  /** Push for @mentions (migration 036). */
+  pushMentions: boolean;
+  /** Push for notebooks and pages set to "All activity" (migration 036). Off by level too: only 'all' ever pushes. */
+  pushFollowed: boolean;
+  /** Catch up on/off (migration 036). Off: nothing collected or shown, no return summary, nothing counted. */
+  catchUp: boolean;
+  /** The return summary toast ("2 mentions · 14 changes in 3 notebooks") on/off, on every device (migration 036). */
+  catchUpToast: boolean;
 }
 
 /** Quiet hours for one workspace: reminders inside the window wait until it ends. HH:mm local; start > end wraps midnight. */

@@ -224,6 +224,39 @@ export interface WebhookDeliveriesTable {
   delivered_at: Iso | null;
 }
 
+// ── Catch up (migration 036, server/data/catchup/repo.ts) ──
+export interface FollowLevelsTable {
+  id: string;
+  user_id: string;
+  workspace_id: string;
+  notebook_id: string | null;
+  page_id: string | null;
+  level: 'all' | 'catchup' | 'muted';
+  updated_at: Iso;
+}
+export interface CatchupCursorsTable {
+  user_id: string;
+  workspace_id: string;
+  scope_id: string;
+  caught_up_at: Iso;
+  caught_up_id: string;
+  updated_at: Iso;
+}
+export interface PageSeenTable {
+  user_id: string;
+  workspace_id: string;
+  page_id: string;
+  seen_at: Iso;
+  marker: Buffer | null;
+}
+export interface PageClientsTable {
+  page_id: string;
+  client_id: number;
+  user_id: string;
+  workspace_id: string;
+  first_seen_at: Iso;
+}
+
 export interface Schema {
   users: UsersTable;
   refresh_tokens: RefreshTokensTable;
@@ -248,4 +281,8 @@ export interface Schema {
   org_workspaces: OrgWorkspacesTable;
   webhook_deliveries: WebhookDeliveriesTable;
   webhook_subscriptions: WebhookSubscriptionsTable;
+  catchup_cursors: CatchupCursorsTable;
+  follow_levels: FollowLevelsTable;
+  page_clients: PageClientsTable;
+  page_seen: PageSeenTable;
 }

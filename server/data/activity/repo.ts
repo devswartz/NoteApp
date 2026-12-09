@@ -9,10 +9,10 @@ import type { Db } from '../db.ts';
 
 export const recordActivity = (exec: Db, e: core.ActivityEntry): Promise<void> => runAsync(exec, core.recordActivity(e));
 export const pageActivityCtx = (exec: Db, pageId: string): Promise<core.NbCtx | null> => runAsync(exec, core.pageActivityCtx(pageId));
-export const taskActivityCtx = (exec: Db, taskId: string): Promise<{ workspaceId: string; taskId: string; private: boolean } | null> =>
+export const taskActivityCtx = (exec: Db, taskId: string): Promise<{ workspaceId: string; taskId: string; pageId: string | null; private: boolean } | null> =>
   runAsync(exec, core.taskActivityCtx(taskId));
 export const pageEditCtx = (exec: Db, pageId: string): Promise<{ p: core.PageInfo; c: core.NbCtx } | null> => runAsync(exec, core.pageEditCtx(pageId));
-export const recordPageEdit = (exec: Db, p: core.PageInfo, c: core.NbCtx, actorId: string): Promise<void> => runAsync(exec, core.recordPageEdit(p, c, actorId));
+export const recordPageEdit = (exec: Db, p: core.PageInfo, c: core.NbCtx, actorId: string): Promise<boolean> => runAsync(exec, core.recordPageEdit(p, c, actorId));
 
 /**
  * The workspace's feed as `userId` may see it, newest first: entries about notebooks and tasks they can't see are

@@ -24,6 +24,7 @@ import { fileRoutes } from './files.ts';
 import { publicReminderRoutes, reminderRoutes } from './reminders.ts';
 import { commentRoutes } from './comments.ts';
 import { notificationRoutes } from './notifications.ts';
+import { catchupRoutes } from './catchup.ts';
 import { activityRecorder, activityRoutes } from './activity.ts';
 import { templateRoutes } from './templates.ts';
 import { feedbackRoutes } from './feedback.ts';
@@ -80,6 +81,7 @@ api.use(fileRoutes);
 api.use(reminderRoutes);
 api.use(commentRoutes);
 api.use(notificationRoutes);
+api.use(catchupRoutes); // Catch up: /catchup, /follow, /pages/:id/seen (server/catchup.ts, docs/design/catch-up-api.md)
 api.use(activityRoutes);
 api.use(templateRoutes);
 api.use(feedbackRoutes);

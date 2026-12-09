@@ -20,6 +20,7 @@ import { refreshJwks } from './identity/core.ts';
 import { pruneIdentity } from './identity/sessions.ts';
 import { startMembershipSweep } from './identity/memberships.ts';
 import { pruneWebhookDeliveries, startWebhookWorker } from './webhooks.ts';
+import { pruneCatchUp } from './catchup.ts';
 
 // Universal Core sign-in (docs/design/core-auth-migration.md): AUTH_MODE oidc/both must be fully configured.
 const identityProblem = checkIdentityConfig();
@@ -62,6 +63,11 @@ const housekeeping = async () => {
     if (n) console.log(`[feed] forgot ${n} change${n === 1 ? '' : 's'} (cursors older than ${RETENTION_DAYS} days now resync)`);
   } catch (e) {
     console.error('change feed cleanup crashed', e);
+  }
+  try {
+    await pruneCatchUp();
+  } catch (e) {
+    console.error('catch up cleanup crashed', e);
   }
   try {
     await pruneUnverifiedAccounts();
