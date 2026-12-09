@@ -28,6 +28,9 @@ internal static class AppSettings
         public string? Accent { get; set; }
         /// <summary>The task views' filters, sort and group, per view (a JSON <c>TaskViewState</c> each): kept on this device, the server stores none.</summary>
         public Dictionary<string, string> TaskViews { get; set; } = new();
+        /// <summary>The Tasks lists' manual orders kept on this device (task ids): built-in views by "ws:&lt;workspace&gt;:&lt;base&gt;", saved views the person may not change
+        /// by "view:&lt;id&gt;".</summary>
+        public Dictionary<string, List<string>> TaskOrders { get; set; } = new();
         /// <summary>The user last signed in per server (JSON of <c>OfflineStart.Kept</c>), so a cold start without network can open the shell from the stored data.</summary>
         public Dictionary<string, string> LastUsers { get; set; } = new();
         /// <summary>Favourites (pinned pages) per workspace id, in order: kept on this device, as the web keeps them in the browser.</summary>
@@ -106,6 +109,9 @@ internal static class AppSettings
 
     public static string? TaskView(string view) => Load().TaskViews.GetValueOrDefault(view);
     public static void SetTaskView(string view, string json) { Load().TaskViews[view] = json; Save(); }
+
+    public static List<string>? TaskOrder(string key) => Load().TaskOrders.TryGetValue(key, out var l) ? new List<string>(l) : null;
+    public static void SetTaskOrder(string key, IEnumerable<string> ids) { Load().TaskOrders[key] = ids.ToList(); Save(); }
 
     public static string? LastUser(string server) => Load().LastUsers.GetValueOrDefault(server);
     public static void SetLastUser(string server, string json) { Load().LastUsers[server] = json; Save(); }

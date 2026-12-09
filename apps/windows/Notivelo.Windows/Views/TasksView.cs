@@ -60,7 +60,12 @@ internal sealed partial class TasksView : ThemedControl
         _bulkHost = new Border { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Bottom, Margin = new Thickness(16, 0, 16, 18), Visibility = Visibility.Collapsed };
         root.Children.Add(ControlsRow());
         _list = new StackPanel();
-        root.Children.Add(_list);
+        // the manual-order drag draws its drop line over the list (TasksView.Order)
+        _dragLayer = new Canvas { IsHitTestVisible = false };
+        var listHost = new Grid();
+        listHost.Children.Add(_list);
+        listHost.Children.Add(_dragLayer);
+        root.Children.Add(listHost);
         FillList();
 
         var add = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Padding = new Thickness(6, 8, 6, 8), Margin = new Thickness(0, 0, 0, 0) };
@@ -151,6 +156,7 @@ internal sealed partial class TasksView : ThemedControl
         hs.Children.Add(Ui.Text((rows.Count == g.Tasks.Count ? g.Count : rows.Count).ToString(), 12, B("TextMuted"), 500));
         head.Children.Add(hs);
         if (g.Title.Length > 0) panel.Children.Add(head);
+        NoteGroup(rows.Select(t => t.Id));
         foreach (var t in rows)
         {
             panel.Children.Add(Row(t));
@@ -166,7 +172,8 @@ internal sealed partial class TasksView : ThemedControl
         var picked = _sel.Contains(t.Id);
         var cursor = _sel.Active && _sel.Cursor == t.Id;
         var rest = picked ? B("AccentSoft") : normal;
-        var row = new Grid
+        // the hand while selecting: a press anywhere on the row picks it
+        var row = new CursorGrid
         {
             Padding = new Thickness(12, 11, 12, 11), ColumnSpacing = 10, Background = rest,
             BorderBrush = cursor ? B("Accent") : B("Border"), BorderThickness = cursor ? new Thickness(2, 0, 0, 1) : new Thickness(0, 0, 0, 1),
@@ -176,6 +183,7 @@ internal sealed partial class TasksView : ThemedControl
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        if (_sel.Active) row.Shape = Microsoft.UI.Input.InputSystemCursorShape.Hand;
         var sub = B("BgSubtle");
         row.PointerEntered += (_, _) => { if (!picked) row.Background = sub; };
         row.PointerExited += (_, _) => row.Background = rest;
@@ -211,10 +219,10 @@ internal sealed partial class TasksView : ThemedControl
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(row, "task-row-" + t.Id);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(row, t.Title);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(row, picked ? "selected=1" : "selected=0");
+        // one handler: while selecting a click picks the row (it must not also open the task)
         row.Tapped += (_, _) => RowTapped(t.Id);
+        row.RightTapped += (_, e) => { if (!CanOrder) return; e.Handled = true; RowMenu(t.Id, row, e.GetPosition(row)); };
         _rows[t.Id] = row;
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(row, t.Title);
-        row.Tapped += (_, _) => Host?.OpenTask(t.Id);
 
         var body = new StackPanel();
         if (_renameId == t.Id) body.Children.Add(RenameBox(t));
@@ -252,6 +260,7 @@ internal sealed partial class TasksView : ThemedControl
             Grid.SetColumn(av, o + 2);
             row.Children.Add(av);
         }
+        AddGrip(row, t);
         return NoteTasks.IsCut(t.Id) ? CutRow(row) : row;
     }
 }

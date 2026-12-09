@@ -306,7 +306,7 @@ internal sealed partial class BoxTextView
     {
         _textUpdates++;
         Trace("TextUpdating \"" + a.Text + "\" interactive=" + Interactive);
-        if (!Interactive) { a.Result = CoreTextTextUpdatingResult.Failed; return; }
+        if (!Interactive || TaskLinesLocked()) { a.Result = CoreTextTextUpdatingResult.Failed; return; }
         _inPlatformCall = true;
         try
         {
@@ -533,6 +533,8 @@ internal sealed partial class BoxTextView
         var pt = e.GetCurrentPoint(_root);
         var right = pt.Properties.IsRightButtonPressed;
         if (!pt.Properties.IsLeftButtonPressed && !right) return;
+        // selection mode: a press on a task line is the line's pick (its row takes it); it never puts a caret or a selection there
+        if (Notivelo.Windows.Data.NoteTasks.SelectMode(PageId) && _r is not null && (TaskLineAtPoint(pt.Position) || TaskLineAtOffset(HitOffset(pt.Position)))) { e.Handled = !right; return; }
         var wasFocused = _focused;
         Focus(FocusState.Pointer);
         try
@@ -715,6 +717,8 @@ internal sealed partial class BoxTextView
         var altGr = ctrl && alt && Down((VirtualKey)165);   // right Alt (AltGr) with Ctrl
         if (altGr) { ctrl = false; alt = false; }
         if (_r!.Suggestion is null && !altGr && HandlePickKey(name, ctrl, alt, shift)) return true;
+        // selection mode with the caret or selection on a task line: editing is suspended there; only moving, Esc and copy go on
+        if (TaskLinesLocked() && !(name is "Escape" or "ArrowLeft" or "ArrowRight" or "ArrowUp" or "ArrowDown" or "Home" or "End" or "PageUp" or "PageDown" || ctrl && name is "c" or "a")) return true;
         if (name == "Escape" && !ctrl && !alt && _r.Suggestion is null) TaskEscape();   // a pending task cut is off (the key goes on)
         if (name == "a" && ctrl && shift && !alt && SelectAllTaskLines()) return true;   // Ctrl+Shift+A: every task line on the page (the Task menu's Select all)
 
@@ -836,6 +840,7 @@ internal sealed partial class BoxTextView
     {
         Trace("CharacterReceived " + (int)e.Character + " ctx=" + (_ctx is not null) + " focused=" + _focused);
         if (!Interactive || !_focused) return;
+        if (TaskLinesLocked()) return;   // selection mode: nothing is typed into a task line
         var c = e.Character;
         if (char.IsControl(c)) return;
         if (c == ' ' && Down(VirtualKey.Control) && Down(VirtualKey.Shift)) return;   // Ctrl+Shift+Space picks a line, it types nothing

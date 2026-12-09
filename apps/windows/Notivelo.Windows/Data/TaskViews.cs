@@ -8,7 +8,8 @@ namespace Notivelo.Windows.Data;
 
 public enum TaskStatusFilter { Open, Done, Any }
 public enum TaskDueFilter { Any, Overdue, Today, Week, None }
-public enum TaskSort { Due, Priority, Created, Title }
+/// <summary><see cref="Manual"/>: the order the person dragged the rows into (a list of task ids; the rest after it by due date), listed last in the Sort menu.</summary>
+public enum TaskSort { Due, Priority, Created, Title, Manual }
 public enum TaskGrouping { None, Due, Assignee, Team, Page, Priority }
 
 /// <summary>A task with what the filters read (the list row alone carries labels). <see cref="Priority"/> is the core's 1 urgent .. 4 none.</summary>
@@ -157,7 +158,7 @@ public sealed class TaskViewState
     {
         TaskDueFilter.Any => "Any", TaskDueFilter.Overdue => "Overdue", TaskDueFilter.Today => "Today or earlier", TaskDueFilter.Week => "Next 7 days", _ => "No date",
     };
-    public static string SortLabel(TaskSort s) => s switch { TaskSort.Due => "Due date", TaskSort.Priority => "Priority", TaskSort.Created => "Newest", _ => "Name" };
+    public static string SortLabel(TaskSort s) => s switch { TaskSort.Due => "Due date", TaskSort.Priority => "Priority", TaskSort.Created => "Newest", TaskSort.Manual => "Manual", _ => "Name" };
     public static string GroupLabel(TaskGrouping g) => g switch
     {
         TaskGrouping.None => "None", TaskGrouping.Due => "Due date", TaskGrouping.Assignee => "Assignee", TaskGrouping.Team => "Team", TaskGrouping.Page => "Page", _ => "Priority",
@@ -269,17 +270,28 @@ public static class TaskViewLogic
         return list.Where(Pass).ToList();
     }
 
-    public static IReadOnlyList<TaskFact> Sorted(IEnumerable<TaskFact> list, TaskSort key)
+    /// <summary>Sort by <paramref name="key"/>; for <see cref="TaskSort.Manual"/> the tasks in <paramref name="order"/> come first in its order, the others after
+    /// them by due date.</summary>
+    public static IReadOnlyList<TaskFact> Sorted(IEnumerable<TaskFact> list, TaskSort key, IReadOnlyList<string>? order = null)
     {
         var l = list.ToList();
+        static int ByDue(TaskFact a, TaskFact b)
+        {
+            var c = string.CompareOrdinal(a.Due ?? "9999", b.Due ?? "9999");
+            if (c == 0) c = string.CompareOrdinal(a.DueTime ?? "99", b.DueTime ?? "99");
+            if (c == 0) c = a.Priority.CompareTo(b.Priority);
+            return c != 0 ? c : string.CompareOrdinal(a.CreatedAt, b.CreatedAt);
+        }
+        var rank = new Dictionary<string, int>();
+        if (key == TaskSort.Manual && order is not null) for (var i = 0; i < order.Count; i++) rank.TryAdd(order[i], i);
         Comparison<TaskFact> cmp = key switch
         {
-            TaskSort.Due => (a, b) =>
+            TaskSort.Due => ByDue,
+            TaskSort.Manual => (a, b) =>
             {
-                var c = string.CompareOrdinal(a.Due ?? "9999", b.Due ?? "9999");
-                if (c == 0) c = string.CompareOrdinal(a.DueTime ?? "99", b.DueTime ?? "99");
-                if (c == 0) c = a.Priority.CompareTo(b.Priority);
-                return c != 0 ? c : string.CompareOrdinal(a.CreatedAt, b.CreatedAt);
+                var ra = rank.TryGetValue(a.Item.Id, out var x) ? x : int.MaxValue;
+                var rb = rank.TryGetValue(b.Item.Id, out var y) ? y : int.MaxValue;
+                return ra != rb ? ra.CompareTo(rb) : ByDue(a, b);
             },
             TaskSort.Priority => (a, b) => { var c = a.Priority.CompareTo(b.Priority); return c != 0 ? c : string.CompareOrdinal(a.Due ?? "9999", b.Due ?? "9999"); },
             TaskSort.Created => (a, b) => string.CompareOrdinal(b.CreatedAt, a.CreatedAt),
@@ -304,9 +316,9 @@ public static class TaskViewLogic
 
     /// <summary>The tasks sorted, then grouped: Overdue first, then the others in order, with "No date", "Unassigned", "No team" and "Not on a page" last. Due-date groups
     /// are Overdue, Today, Later, No date (the lists' own look); <paramref name="perDay"/> makes one group per day (Upcoming).</summary>
-    public static IReadOnlyList<TaskGroup> Grouped(IEnumerable<TaskFact> list, TaskGrouping key, TaskSort sort, TaskContext ctx, bool perDay = false)
+    public static IReadOnlyList<TaskGroup> Grouped(IEnumerable<TaskFact> list, TaskGrouping key, TaskSort sort, TaskContext ctx, bool perDay = false, IReadOnlyList<string>? manualOrder = null)
     {
-        var items = Sorted(list, sort);
+        var items = Sorted(list, sort, manualOrder);
         if (key == TaskGrouping.None) return items.Count == 0 ? Array.Empty<TaskGroup>() : new[] { new TaskGroup("", items.Count, false, items.Select(t => t.Item).ToList()) };
         var order = new List<string>();
         var blocks = new Dictionary<string, (string Title, bool Overdue, List<TaskItem> Tasks)>();

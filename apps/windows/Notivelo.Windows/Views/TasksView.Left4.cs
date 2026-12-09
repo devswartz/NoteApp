@@ -108,7 +108,12 @@ internal sealed partial class TasksView
         AutomationProperties.SetItemStatus(b, on ? "selecting=1" : "selecting=0");
         b.Click += (_, _) =>
         {
-            if (_sel.Active) _sel.Clear(); else _sel.Begin();
+            if (_sel.Active) _sel.Clear();
+            else
+            {
+                if (_renameId is { } r) FinishRename(r, save: true, refocus: false);   // selecting suspends title editing
+                _sel.Begin();
+            }
             RebuildKeepScroll();
             Focus(FocusState.Programmatic);   // the keys (Down, Space ...) then go to the list
         };
@@ -157,6 +162,8 @@ internal sealed partial class TasksView
         if (e.Handled) return;
         if (_renameId is not null) return;   // a title is being typed: its letters are not keys (a late-focused box must not turn them into A/D/X...)
         if (FocusManager.GetFocusedElement(XamlRoot) is TextBox or PasswordBox or RichEditBox) return;
+        if (e.Key == VirtualKey.Escape && CancelDrag()) { e.Handled = true; return; }   // Esc during a row drag: nothing moves
+        if (OrderKeyDown(e)) { e.Handled = true; return; }   // Alt+Up / Alt+Down: the row one place (manual order)
         var ctrl = KeyDownNow(VirtualKey.Control); var shift = KeyDownNow(VirtualKey.Shift);
         // Ctrl+X / C / V: the task clipboard on the picked rows or the keyboard's row (task model)
         if (ctrl && !shift && e.Key is VirtualKey.X or VirtualKey.C or VirtualKey.V && TaskClipKey(e.Key)) { e.Handled = true; return; }
