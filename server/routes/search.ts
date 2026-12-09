@@ -10,6 +10,7 @@ import { Router } from 'express';
 import { requireRole } from '../data/access/repo.ts';
 import { withOrgScope, type Db } from '../data/db.ts';
 import * as repo from '../data/search/repo.ts';
+import { ftsQuery } from '../data/search/query.ts';
 import { sectionChain } from '../data/tree/repo.ts';
 import { rowToTask } from '../tasks.ts';
 import { viewTasks } from '../data/locks/repo.ts';
@@ -18,17 +19,7 @@ import type { SearchResult } from '../../shared/types.ts';
 
 export const searchRoutes = Router();
 
-/** Turn user input into a safe FTS5 query: every term quoted and prefix-matched, ANDed together. */
-export function ftsQuery(q: string): string {
-  return q
-    .split(/\s+/)
-    // A NUL ends the quoted string early ("unterminated string"), which was a 500.
-    .map((t) => t.replace(/["«»\u0000]/g, '').trim())
-    .filter(Boolean)
-    .slice(0, 12)
-    .map((t) => `"${t}"*`)
-    .join(' ');
-}
+export { ftsQuery };
 
 export function search(exec: Db, workspaceId: string, userId: string, q: string, limit = 20): Promise<SearchResult> {
   return searchIn(exec, [workspaceId], userId, q, limit);
