@@ -217,8 +217,8 @@ Owner: who is porting it (the worker's casa id); claim a row before starting so 
 | 8 | Feed | 47763628 | In review | #258 | | `server/feed.ts` (`readFeed` one `inTx` in an account scope; `pruneFeed` async, housekeeping scope) behind `data/feed`, reusing `data/tree` (`myWorkspaces`, `treeNotebooks/Sections/Pages`) and `data/tasks/core.rowToTask`. `accountTree.ts` keeps only `ONLY_ME` and `MyWorkspace`. Triggers unchanged |
 | 9 | Flow | 47763628 | In progress | | | |
 | 10 | Uploads metadata | a3b63a88 | Merged | #260 | – | Dual-mode: `data/files/core.ts` (async in `data/files/repo.ts`), used by the upload routes, `GET /files/:id` and `/uploads` (`canReadFileAsync`, same cache). `routes/files.ts` keeps sync `fileVisible` (templates, 13b) and `canReadFile` (user export, 13d) as runners |
-| 11 | Reminders, notifications | – | Not started | | | |
-| 12 | OAuth | 47763628 | Not started | | | |
+| 11 | Reminders, notifications, calendar feed | 16a56d10 | Merged | #263 | – | `server/reminders/*`, `notifications.ts`, `mentionPush.ts`, `routes/{reminders,notifications}.ts` behind `data/reminders/repo.ts` and `data/notifications/repo.ts`. Dual-mode: `data/reminders/core.ts` (`getSettings`, `nextDueDate`, now yielded by `tasks/core.updateTask`) and `data/notifications/core.ts` (`notify`, mention/comment notifications). Sync runners kept with the same names: `reminders/settings.getSettings`, `reminders/recurring.nextDueDate`, `notifications.notify/userName/notifyPageMentions/pageMentionPreview`. `DeliveryChannel.targets`/`forget` may return promises |
+| 12 | OAuth | 47763628 | In progress | | | |
 | 13a | Locks | a3b63a88 | In progress | | | |
 | 13b | Templates | – | Not started | | | |
 | 13c | Comments, activity | e0820cea | In review | | | `routes/comments.ts` behind `data/comments/repo.ts`. Activity: dual-mode lookups and writers in `data/activity/core.ts` (async in `data/activity/repo.ts`); the recorder middleware, page-save entries, `GET /workspaces/:id/activity` and the two writers in `routes/unified.ts` are async. `routes/activity.ts` keeps sync `recordActivity` / `pageActivityCtx` / `taskActivityCtx` for `mcp/tools.ts` (13e). No release (flip rule) |
@@ -241,8 +241,7 @@ Things found while porting that the Postgres lane must handle. Each names the re
 - `sync-in-tx` calls still to port before the flip: `DELETE /workspaces/:id` → `templates.templateFilePaths` (13b);
   `POST /notebooks/:id/take-over` → `locks.lockersIn` (13a); section and page moves (`routes/pages.ts` `movePageTo`) →
   `locks.lockersInSections`, `assertLockedMayMoveTo` (13a);
-  `tasks/core.updateTask` (completing a recurring task) → `reminders/recurring.nextDueDate` (11, reads settings and
-  the occurrence count); task moves, detaches, duplicates, trash and restore → `collab.editPageDoc` /
+  task moves, detaches, duplicates, trash and restore → `collab.editPageDoc` /
   `pageDocState` (5, page edits after the row transaction, as before); `syncPageTasks` → collab's `mayAttach` /
   `mayDetach` callbacks (5); `feed.readFeed` → `locks.viewTasks` (13a, reads `pages.locked_by`).
 - **Collab persistence (domain 5) still runs synchronously.** `collab.ts` runs `data/pages/core.ts` with `runSync`
@@ -280,6 +279,18 @@ Things found while porting that the Postgres lane must handle. Each names the re
 - `teams.replaceTeamMembers`, `grants.setLegacyShares`, `grants.applyInviteGrants`, `workspaces.acceptPendingPageInvites`
   use `ON CONFLICT DO NOTHING` where the old SQL had `INSERT OR IGNORE` (same for duplicates).
 
+- Domain 11, sync callers of the dual-mode notification/settings code still to switch to the async twins
+  (`data/notifications/repo.ts`, `data/reminders/repo.ts`) when their domains port: `routes/accessRequests.ts` →
+  `notify`, `userName`, `getSettings` (3b, outside transactions); the `onComment` hook (13c: `routes/comments.ts` calls
+  hooks synchronously) and the `onPageMentions` hook (5: `collab.ts` save). They run `runSync` today.
+- Domain 11 SQLite-only SQL: `ORDER BY created_at DESC, rowid DESC` in `notifications.listNotifications` (Postgres:
+  order by id, UUIDv7); `actor_id IS ?` in `notifications/core.notify` (Postgres: `IS NOT DISTINCT FROM`).
+  `notification_log` claims use `ON CONFLICT DO NOTHING` (as before).
+- Domain 11 system-scope reasons: `reminders` (scheduler pass, `syncReminders`, digests), `reminder delivery`
+  (`notification_log`), `push delivery` (subscriptions/device tokens looked up by endpoint or token, and the
+  register upserts that may move a token from another user), `snooze` (push action token), `ics feed`, `housekeeping`
+  (log and token pruning).
+
 ## Behaviour notes and bugs found (kept as they are)
 
 - Domain 13c: same rules, SQL and order. Comment create (id check + inserts) is one transaction (one uninterrupted
@@ -293,6 +304,12 @@ Things found while porting that the Postgres lane must handle. Each names the re
   start deleting week-old unconfirmed accounts in production.
 - Domain 8: no change. `GET /changes` reads in one transaction as before; `pruneFeed` is one transaction as before and
   is now awaited by housekeeping.
+- Domain 11: the scheduler's claim loop (due query, quiet-hours defer, claim, visibility, snooze token) is one
+  transaction per pass, and `syncReminders` stays one transaction; creating a reminder (cap check + insert), saving
+  settings (upsert + resync mark) and registering a push subscription (owner check, delete, upsert) are one
+  transaction each (one uninterrupted run before). `deliver()` claims each target with an await between channels
+  (claims are idempotent, as before) and awaits `forget` for a gone target before it resolves. A mention push now
+  looks up the page lock asynchronously (it was synchronous inside `notify`); delivery was already async.
 - Domain 10: none. `/uploads` and `GET /files/:id` look the file up and check access through the repository (same
   rules, same order, same one-minute "yes" cache).
 - Domain 5: no change in rules or order. Read-decide-write runs that were one synchronous run are one transaction each:

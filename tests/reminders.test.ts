@@ -329,7 +329,7 @@ test('snooze from a push notification: token in the payload, +1 h / tomorrow, ex
   assert.equal(ok.status, 200);
   assert.equal(ok.data.taskId, t.id);
   // Deterministic version with the fake clock: snooze 1 h from 09:00:05 → fires at 10:00:05, once.
-  const r = snoozeMod.snooze(n.snoozeToken, '1h', clock.t);
+  const r = await snoozeMod.snooze(n.snoozeToken, '1h', clock.t);
   assert.equal(r.until, '2037-01-05T10:00:05.000Z');
   clock.set('2037-01-05T10:00:06Z');
   await s.tick();
@@ -339,9 +339,9 @@ test('snooze from a push notification: token in the payload, +1 h / tomorrow, ex
   const list = await app.call<Reminder[]>('GET', `/tasks/${t.id}/reminders`, u.token);
   assert.equal(list.data.length, 2);
   // Tomorrow = default reminder time (09:00 local) the next day.
-  assert.equal(snoozeMod.snoozeUntil('tomorrow', u.user.id, Date.parse('2037-07-05T22:30:00Z')).toISOString(), '2037-07-06T08:00:00.000Z');
+  assert.equal((await snoozeMod.snoozeUntil('tomorrow', u.user.id, Date.parse('2037-07-05T22:30:00Z'))).toISOString(), '2037-07-06T08:00:00.000Z');
   // Expired after 7 days.
-  assert.throws(() => snoozeMod.snooze(n.snoozeToken, '10m', clock.t + 8 * 864e5), /expired/);
+  await assert.rejects(() => snoozeMod.snooze(n.snoozeToken, '10m', clock.t + 8 * 864e5), /expired/);
 });
 
 test('APNs and FCM channels (fakes): auth, payloads, dead tokens removed', async () => {
@@ -379,7 +379,7 @@ test('APNs and FCM channels (fakes): auth, payloads, dead tokens removed', async
   assert.equal(body.aps.category, 'REMINDER');
   assert.equal(body.snoozeToken, 'snz');
   assert.equal(body.url, '/w/1/tasks/today?task=t1');
-  assert.deepEqual(apns.targets(u.user.id), [ios1], 'unregistered token removed');
+  assert.deepEqual(await apns.targets(u.user.id), [ios1], 'unregistered token removed');
 
   // FCM
   const rsa = crypto.generateKeyPairSync('rsa', { modulusLength: 2048 });
@@ -409,7 +409,7 @@ test('APNs and FCM channels (fakes): auth, payloads, dead tokens removed', async
   const gone = fcmChannel(async (url, init) => (url === fcmCfg.tokenUri ? fakeFetch(url, init) : { status: 404, text: async () => '{"error":{"status":"NOT_FOUND","details":[{"errorCode":"UNREGISTERED"}]}}' }), () => fcmCfg);
   const rg = await deliverMod.deliver({ ...notice, key: `native2:${u.user.id}` }, [gone]);
   assert.equal(rg.failed, 1);
-  assert.deepEqual(gone.targets(u.user.id), []);
+  assert.deepEqual(await gone.targets(u.user.id), []);
 });
 
 test('quiet hours: window math (wraps midnight, DST) and reminders held until the window ends', async () => {
