@@ -25,17 +25,8 @@ function visibleIds(): string[] {
   return [...document.querySelectorAll<HTMLElement>('.tasks-page .task-row[data-task-id]')].map((el) => el.dataset.taskId!);
 }
 
-/** Selecting rows: any text highlighted on the Tasks page (a Shift-click, a double-click) is dropped. */
-function dropTextSelection() {
-  if (typeof window === 'undefined') return;
-  const sel = window.getSelection();
-  const at = sel?.anchorNode;
-  if (sel && !sel.isCollapsed && at && (at instanceof Element ? at : at.parentElement)?.closest('.tasks-page')) sel.removeAllRanges();
-}
-
 export const selection = {
   toggle(id: string) {
-    dropTextSelection();
     useSelection.setState((s) => {
       const ids = new Set(s.ids);
       if (ids.has(id)) ids.delete(id);
@@ -45,7 +36,6 @@ export const selection = {
   },
   /** Select every row between the anchor and `id` (inclusive), keeping the existing selection. */
   extendTo(id: string) {
-    dropTextSelection();
     const { anchor, ids } = useSelection.getState();
     const order = visibleIds();
     const a = anchor ? order.indexOf(anchor) : -1;
@@ -69,7 +59,6 @@ export const selection = {
     if (useSelection.getState().focus !== id) useSelection.setState({ focus: id });
   },
   selectAll() {
-    dropTextSelection();
     useSelection.setState({ ids: new Set(visibleIds()) });
   },
   clear() {

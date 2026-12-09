@@ -45,22 +45,6 @@ function leaveText() {
   if (a?.closest?.('.ProseMirror')) a.blur();
 }
 
-/**
- * Entering selection mode: nothing on the page stays highlighted as text (a title's selected text, or a page text
- * selection running over the lines). The lines are unselectable while the mode is on (editor.css).
- */
-export function dropTextSelection() {
-  if (typeof document === 'undefined') return;
-  leaveText();
-  for (const t of document.querySelectorAll<HTMLTextAreaElement>('.ProseMirror textarea.task-ref-title')) {
-    if (t.selectionStart !== t.selectionEnd) t.setSelectionRange(t.selectionEnd, t.selectionEnd);
-  }
-  // (Chrome keeps reporting a title's old selection as the page's; typing elsewhere, in a field off the page, is left be.)
-  const a = document.activeElement as HTMLElement | null;
-  const typingElsewhere = !!a && a.matches('input, textarea, [contenteditable="true"]') && !a.closest('.ProseMirror');
-  if (!typingElsewhere) window.getSelection()?.removeAllRanges();
-}
-
 const same = (a: Set<string>, b: Set<string>) => a.size === b.size && [...a].every((x) => b.has(x));
 
 export const noteSelection = {
@@ -111,12 +95,11 @@ export const noteSelection = {
   },
   /** Long-press on a phone: selection mode with this line picked. */
   enterMode(pageId: string, id: string) {
-    dropTextSelection();
     useNoteSelection.setState({ pageId, ids: new Set([id]), anchor: id, mode: true, sticky: false });
   },
   /** "Select tasks" (the Task menu): selection mode on this page, nothing picked yet, until Done or Esc. */
   startSelectMode(pageId: string) {
-    dropTextSelection();
+    leaveText();
     const s = useNoteSelection.getState();
     useNoteSelection.setState({ pageId, ids: s.pageId === pageId ? s.ids : new Set(), anchor: null, mode: true, sticky: true });
   },

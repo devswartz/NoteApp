@@ -2,6 +2,14 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## Unreleased
+
+### Added
+- **Manual order in the Tasks lists.** Drag a task up or down by the grip on its left (or press Alt+↑/↓, or click the grip for Move up / Move down). The view's sort becomes **Manual** and keeps your order: a saved view stores it (for everyone, if it's shared), and the built-in views remember it on this device.
+- **Manage workspaces…** at the bottom of the notebook dropdown opens Settings → Workspaces.
+
+No database migration.
+
 ## v1.5.65
 
 ### Added

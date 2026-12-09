@@ -21,7 +21,6 @@ import { parseQuickAdd } from '../../shared/quickadd.ts';
 import { selection, useSelection } from '../pages/tasks/selection.ts';
 import { MOVE_TASK_EVENT, RENAME_EVENT } from '../pages/tasks/commands.tsx';
 import { sharedPagePath, useShared } from './sharing/sharedPages.ts';
-import { t } from '../i18n/index.ts';
 import '../styles/tasks.css'; // row touch sizing applies wherever a TaskRow renders
 
 /** id → page, cached per tree.pages array so each row's lookup is O(1). */
@@ -101,11 +100,7 @@ export const TaskRow = memo(function TaskRow({
         data-reorder-id={reorderable ? task.id : undefined}
         className={`task-row ${selecting ? 'is-selecting' : ''} ${done ? 'is-done' : ''} ${lingering ? 'is-lingering' : ''} ${selected ? 'is-selected' : ''} ${cut ? 'is-cut' : ''} ${nested ? 'is-subtask-row' : ''}`}
         onMouseDown={(e) => {
-          // No text selection on Shift-click, nor (no caret, no focus jump) while selecting rows.
-          if ((e.shiftKey || selecting) && canEdit && !(e.target as HTMLElement).closest('.popover')) e.preventDefault();
-        }}
-        onDoubleClickCapture={(e) => {
-          if (selecting) e.stopPropagation(); // no renaming while selecting
+          if (e.shiftKey && canEdit) e.preventDefault(); // no text selection on Shift-click
         }}
         // Phones: a long press selects the row and starts selection mode (tasks-page.md §6); taps then toggle rows.
         onPointerDown={(e) => {
@@ -134,20 +129,10 @@ export const TaskRow = memo(function TaskRow({
         onClickCapture={(e) => {
           // The click that ends a long press already selected the row: it mustn't also reach the tick (the selection
           // box appearing shifts the row under the finger) or open the task.
-          if (press.current.fired) {
-            press.current.fired = false;
-            e.preventDefault();
-            e.stopPropagation();
-            return;
-          }
-          // Selecting: anywhere on the row (title, tick, chips) toggles it; Shift-click adds a range.
-          const el = e.target as HTMLElement;
-          if (!selecting || el.closest('.task-select, .popover, .task-reorder-grip')) return;
+          if (!press.current.fired) return;
+          press.current.fired = false;
           e.preventDefault();
           e.stopPropagation();
-          selection.setFocus(task.id);
-          if (e.shiftKey) selection.extendTo(task.id);
-          else selection.toggle(task.id);
         }}
         onFocus={() => selection.setFocus(task.id)}
         onClick={(e) => {

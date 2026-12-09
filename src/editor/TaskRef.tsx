@@ -36,7 +36,7 @@ import { Dropdown, MenuItem, MOD, SHIFT, keyLabel } from '../components/ui.tsx';
 import { useIsCut, readClipboardEvent, cutTasks, copyTasks, copyTaskLinks, pasteTasks } from '../store/taskClipboard.ts';
 import { detachTasks, promoteTasks } from '../store/taskPlacement.ts';
 import { deleteTasksWithUndo } from '../store/tasks.ts';
-import { dropTextSelection, noteSelection, startDragSelect, useIsPicked, useNoteSelection } from './noteTaskSelection.ts';
+import { noteSelection, startDragSelect, useIsPicked, useNoteSelection } from './noteTaskSelection.ts';
 import { clipboardOptionsOf } from './taskClipboard.ts';
 import { parseQuickAdd } from '../../shared/quickadd.ts';
 import { resolveMember } from '../components/TaskRow.tsx';
@@ -173,11 +173,7 @@ export const TaskRef = Node.create<TaskRefOptions>({
         const el = event.target as HTMLElement | null;
         if (!el || event.type === 'dragstart') return false;
         if (el.closest('.popover')) return true;
-        const inner = el.closest('.task-ref-inner');
-        // Selection mode: a press anywhere on the line picks it (TaskRefView); the editor must not select the line's
-        // node or extend a text selection over it (Shift-click picks a range of lines instead).
-        if (inner?.parentElement?.classList.contains('is-select-mode')) return true;
-        return !!inner && !!el.closest('input, textarea, button, a');
+        return !!el.closest('.task-ref-inner') && !!el.closest('input, textarea, button, a');
       },
     });
   },
@@ -375,14 +371,6 @@ function TaskRefView({ node, editor, getPos, selected }: ReactNodeViewProps) {
   const picked = useIsPicked(id);
   const selecting = useNoteSelection((s) => s.pageId === pageHere && (s.ids.size > 0 || s.mode));
   const selectMode = useNoteSelection((s) => s.pageId === pageHere && s.mode);
-  // Entering selection mode: this title's text isn't left selected (or focused) behind the select boxes.
-  useEffect(() => {
-    if (!selectMode) return;
-    const t = inputRef.current;
-    if (t && document.activeElement === t) t.blur();
-    if (t && t.selectionStart !== t.selectionEnd) t.setSelectionRange(t.selectionEnd, t.selectionEnd);
-    dropTextSelection();
-  }, [selectMode]);
   const subIds = subtaskIdsOf(node);
   const subsDone = useStore((s) => subIds.filter((x) => s.tasks[x]?.status === 'done').length);
   const press = useRef<{ timer: number; fired: boolean } | null>(null);
@@ -556,13 +544,6 @@ function TaskRefView({ node, editor, getPos, selected }: ReactNodeViewProps) {
           const el = e.target as HTMLElement;
           if (e.button === 0 && el.closest('.task-check') && (e.ctrlKey || e.metaKey || e.shiftKey)) startDragSelect(pageHere, id, e);
         }}
-        onMouseDownCapture={(e) => {
-          // Selection mode: no caret, no focus and no native text selection (Shift+press would extend one) on the line.
-          if (!selectMode || (e.target as HTMLElement).closest('.popover')) return;
-          e.preventDefault();
-          // Focus leaves wherever it was (the ribbon's Task menu, a title), so Esc and the bulk keys reach the page.
-          (document.activeElement as HTMLElement | null)?.blur?.();
-        }}
         onClickCapture={(e) => {
           const el = e.target as HTMLElement;
           if (el.closest('.task-ref-pick, .popover')) return;
@@ -660,7 +641,6 @@ function TaskRefView({ node, editor, getPos, selected }: ReactNodeViewProps) {
           value={title}
           placeholder="Task name — e.g. “Draft agenda tomorrow p2 @sam”"
           readOnly={!editable || selectMode}
-          tabIndex={selectMode ? -1 : undefined}
           // Selection mode: a press on the title picks the line (the click handler above), it doesn't start typing.
           onMouseDown={(e) => selectMode && e.preventDefault()}
           onChange={(e) => setTitle(e.target.value)}
