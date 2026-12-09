@@ -155,9 +155,14 @@ final class TaskViewState {
     /// View ▸ Expand subtasks: every task's subtasks listed under it.
     var expandSubs = false
     /// Compact rows, one line per task (iPad and Mac; remembered on this device, the web's `noteapp.tasks.density`).
-    var compact: Bool = UserDefaults.standard.string(forKey: TaskViewState.densityKey) == "compact" {
-        didSet { UserDefaults.standard.set(compact ? "compact" : "comfortable", forKey: TaskViewState.densityKey) }
+    var compact: Bool {
+        get { compactOn }
+        set {
+            compactOn = newValue
+            UserDefaults.standard.set(newValue ? "compact" : "comfortable", forKey: TaskViewState.densityKey)
+        }
     }
+    private var compactOn = UserDefaults.standard.string(forKey: TaskViewState.densityKey) == "compact"
     static let densityKey = "noteapp.tasks.density"
 
     func isOn(_ kind: TaskFilterKind) -> Bool {

@@ -177,7 +177,7 @@ struct TaskViewModel {
         for t in list {
             let day = t.completedAt.flatMap { Due.instant($0) }.map { SessionModel.dayString($0) } ?? ""
             let title: String
-            switch Due.days(day) {
+            switch Due.days(day) ?? 99 {
             case 0: title = "Today"
             case -1: title = "Yesterday"
             default: title = Due.date(day).map { Due.format($0, "EEE d MMM") } ?? "Earlier"
