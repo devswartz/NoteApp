@@ -48,6 +48,7 @@ import { openShareDialog } from '../sharing/ShareDialog.tsx';
 import { childSections, sectionTarget } from './navState.ts';
 import { MAX_SECTION_DEPTH, sectionDepth } from '../../../shared/sections.ts';
 import { DefaultTemplateItems, NewFromTemplateItems, SectionDefaultBadge } from './SectionTemplates.tsx';
+import { FollowMenuEntry, FollowMenuItems } from '../sharing/FollowMenu.tsx';
 
 /** A menu with sub-views ("New page from template ▸"): state lives here, so it resets each time the menu opens. */
 function MenuViews({ children }: { children: (view: string, setView: (v: string) => void) => React.ReactNode }) {
@@ -137,62 +138,71 @@ export function NotebookMenu({ nb, canEdit, isMine, isAdmin, onRename }: { nb: N
     if (name) post(`/notebooks/${nb.id}/sections`, { name }).then(() => sidebar.toggleNode(nb.id, false)).catch(errorToast);
   };
   return (
-    <div className="menu" role="menu">
-      {canEdit && (
-        <MenuItem icon={<Plus size={15} />} onSelect={newSection}>
-          New section
-        </MenuItem>
-      )}
-      {canEdit && (
-        <MenuItem icon={<Pencil size={15} />} onSelect={onRename}>
-          Rename
-        </MenuItem>
-      )}
-      {canManage && (
-        <MenuItem icon={<UserPlus size={15} />} onSelect={() => openShareDialog(nb.id)}>
-          {unified ? 'Share…' : 'Share with people…'}
-        </MenuItem>
-      )}
-      {isMine && !unified && (
-        <MenuItem
-          icon={nb.visibility === 'private' ? <Globe size={15} /> : <Lock size={15} />}
-          onSelect={() =>
-            patch<{ removedPageShares?: number }>(`/notebooks/${nb.id}`, { visibility: nb.visibility === 'private' ? 'shared' : 'private' })
-              .then((r) => {
-                const n = r.removedPageShares ?? 0; // single-page shares others granted end (#98)
-                toast(nb.visibility === 'private' ? 'Notebook shared with the workspace' : `Notebook is now private to you${n ? `; ${n} page ${n === 1 ? 'share' : 'shares'} by others ended` : ''}`);
-              })
-              .catch(errorToast)
-          }
-        >
-          {nb.visibility === 'private' ? 'Share with workspace' : 'Make private'}
-        </MenuItem>
-      )}
-      <MenuItem icon={<Printer size={15} />} onSelect={() => void import('../../print/print.ts').then((m) => m.printWithContentsChoice({ kind: 'notebook', id: nb.id }))}>
-        Print…
-      </MenuItem>
-      {canEdit && <ColorRow value={nb.color} onPick={(color) => patch(`/notebooks/${nb.id}`, { color }).catch(errorToast)} />}
-      {canDelete && (
-        <>
-          <MenuSeparator />
-          <MenuItem
-            icon={<Trash2 size={15} />}
-            danger
-            onSelect={async () => {
-              const ok = await confirmDialog({
-                title: `Delete “${nb.name}”?`,
-                message: 'It moves to the Trash with all its sections and pages, and stays there for 60 days. Its tasks go to the Trash with it. You can restore it all from the Trash.',
-                confirmLabel: 'Move to Trash',
-                danger: true,
-              });
-              if (ok) void moveToTrash('notebook', nb.id, nb.name);
-            }}
-          >
-            Delete notebook
-          </MenuItem>
-        </>
-      )}
-    </div>
+    <MenuViews>
+      {(view, setView) =>
+        view === 'follow' ? (
+          <FollowMenuItems notebookId={nb.id} onBack={() => setView('main')} />
+        ) : (
+          <div className="menu" role="menu">
+            {canEdit && (
+              <MenuItem icon={<Plus size={15} />} onSelect={newSection}>
+                New section
+              </MenuItem>
+            )}
+            {canEdit && (
+              <MenuItem icon={<Pencil size={15} />} onSelect={onRename}>
+                Rename
+              </MenuItem>
+            )}
+            {canManage && (
+              <MenuItem icon={<UserPlus size={15} />} onSelect={() => openShareDialog(nb.id)}>
+                {unified ? 'Share…' : 'Share with people…'}
+              </MenuItem>
+            )}
+            {isMine && !unified && (
+              <MenuItem
+                icon={nb.visibility === 'private' ? <Globe size={15} /> : <Lock size={15} />}
+                onSelect={() =>
+                  patch<{ removedPageShares?: number }>(`/notebooks/${nb.id}`, { visibility: nb.visibility === 'private' ? 'shared' : 'private' })
+                    .then((r) => {
+                      const n = r.removedPageShares ?? 0; // single-page shares others granted end (#98)
+                      toast(nb.visibility === 'private' ? 'Notebook shared with the workspace' : `Notebook is now private to you${n ? `; ${n} page ${n === 1 ? 'share' : 'shares'} by others ended` : ''}`);
+                    })
+                    .catch(errorToast)
+                }
+              >
+                {nb.visibility === 'private' ? 'Share with workspace' : 'Make private'}
+              </MenuItem>
+            )}
+            <FollowMenuEntry notebookId={nb.id} open={() => setView('follow')} />
+            <MenuItem icon={<Printer size={15} />} onSelect={() => void import('../../print/print.ts').then((m) => m.printWithContentsChoice({ kind: 'notebook', id: nb.id }))}>
+              Print…
+            </MenuItem>
+            {canEdit && <ColorRow value={nb.color} onPick={(color) => patch(`/notebooks/${nb.id}`, { color }).catch(errorToast)} />}
+            {canDelete && (
+              <>
+                <MenuSeparator />
+                <MenuItem
+                  icon={<Trash2 size={15} />}
+                  danger
+                  onSelect={async () => {
+                    const ok = await confirmDialog({
+                      title: `Delete “${nb.name}”?`,
+                      message: 'It moves to the Trash with all its sections and pages, and stays there for 60 days. Its tasks go to the Trash with it. You can restore it all from the Trash.',
+                      confirmLabel: 'Move to Trash',
+                      danger: true,
+                    });
+                    if (ok) void moveToTrash('notebook', nb.id, nb.name);
+                  }}
+                >
+                  Delete notebook
+                </MenuItem>
+              </>
+            )}
+          </div>
+        )
+      }
+    </MenuViews>
   );
 }
 

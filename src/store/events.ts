@@ -12,6 +12,7 @@ import type { EventMessage, ServerEvent } from '../../shared/types.ts';
 import { commentsChanged } from '../editor/collabComments.ts';
 import { loadUserTemplates } from '../editor/userTemplates.ts';
 import { receiveNotification } from '../components/sharing/inbox.ts';
+import { refreshCatchUpCount, useCatchUp } from '../components/sharing/catchup.ts';
 import { activityChanged } from '../components/sharing/ActivityFeed.tsx';
 import { isSharedPage, loadSharedPages, sharedTaskDeleted, sharedTaskEvent } from '../components/sharing/sharedPages.ts';
 import { toast } from './toasts.ts';
@@ -29,6 +30,8 @@ let cursor: { boot: string; seq: number } | null = null;
 let healthyTimer: ReturnType<typeof setTimeout> | null = null;
 const HEALTHY_AFTER_MS = 10_000;
 const debounced = new Map<string, ReturnType<typeof setTimeout>>();
+/** Catch up's count refresh after `activity` events: once per 30 s at most (a throttle, so steady activity still refreshes). */
+let catchUpTimer: ReturnType<typeof setTimeout> | undefined;
 function debounce(key: string, fn: () => void, ms = 250) {
   clearTimeout(debounced.get(key));
   debounced.set(key, setTimeout(fn, ms));
@@ -166,6 +169,8 @@ function handle(ev: ServerEvent) {
       break;
     case 'activity':
       if (ev.workspaceId === wsId) debounce('activity', activityChanged, 500);
+      // Catch up's quiet tab count: at most every 30 s, never on each event.
+      if (useCatchUp.getState().enabled && !catchUpTimer) catchUpTimer = setTimeout(() => ((catchUpTimer = undefined), void refreshCatchUpCount()), 30_000);
       break;
     case 'notification':
       receiveNotification(ev.notification);

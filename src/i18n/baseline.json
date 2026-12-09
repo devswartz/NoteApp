@@ -29,7 +29,6 @@
   "src/components/sharing/InvitePage.tsx": 6,
   "src/components/sharing/MembersPanel.tsx": 23,
   "src/components/sharing/NotebookAccess.tsx": 3,
-  "src/components/sharing/NotificationBell.tsx": 5,
   "src/components/sharing/PageShareDialog.tsx": 24,
   "src/components/sharing/RequestAccess.tsx": 8,
   "src/components/sharing/ShareDialog.tsx": 7,
