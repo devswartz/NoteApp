@@ -42,7 +42,7 @@ export function narrows(current: ViewSetup, opened: ViewSetup): boolean {
   return !sameFilters({ ...current.filters, q: current.filters.q.trim() }, opened.filters);
 }
 
-const SORTS: SortKey[] = ['due', 'priority', 'created', 'title'];
+const SORTS: SortKey[] = ['due', 'priority', 'created', 'title', 'manual'];
 const GROUPS: GroupKey[] = ['none', 'due', 'assignee', 'note', 'priority', 'team', 'place'];
 export const sortOf = (v: unknown): SortKey => (SORTS.includes(v as SortKey) ? (v as SortKey) : 'due');
 export const groupOf = (v: unknown): GroupKey => (GROUPS.includes(v as GroupKey) ? (v as GroupKey) : 'none');
@@ -63,8 +63,11 @@ export function setupFromQuery(query: unknown): { base: BaseId; setup: ViewSetup
   return { base, setup: { filters, sort: sortOf(q.sort), group: q.group === undefined && base !== 'all' ? viewDefaults(base).group : groupOf(q.group), showCompleted } };
 }
 
-/** The query stored for a view (filters may carry `workspaces` when the view remembers them). */
-export function queryOf(base: BaseId, s: ViewSetup, workspaces?: string[]) {
+/**
+ * The query stored for a view (filters may carry `workspaces` when the view remembers them; `order` is its manual
+ * order, ./manualOrder.ts).
+ */
+export function queryOf(base: BaseId, s: ViewSetup, workspaces?: string[], order?: string[]) {
   return {
     base,
     layout: 'list' as const,
@@ -72,5 +75,6 @@ export function queryOf(base: BaseId, s: ViewSetup, workspaces?: string[]) {
     sort: s.sort,
     group: s.group,
     showCompleted: s.showCompleted,
+    ...(order?.length ? { order } : {}),
   };
 }

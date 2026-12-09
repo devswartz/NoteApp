@@ -22,6 +22,8 @@ export interface SavedView {
    * filters as given).
    */
   workspaces?: string[];
+  /** Its manual order (top-level task ids; query.order), used when its sort is Manual (./manualOrder.ts). */
+  order?: string[];
 }
 
 /** The saved workspace chips in a stored query's filters, if any. */

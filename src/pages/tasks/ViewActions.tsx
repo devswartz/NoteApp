@@ -8,6 +8,7 @@ import { useUnified } from '../../store/unified.ts';
 import type { GroupKey, SortKey } from '../../lib/taskViews.ts';
 import { createSavedView, deleteSavedView, savedViewPath, updateSavedView, type SavedView } from './savedViews.ts';
 import { currentSetup, taskView, useTaskView } from './taskViewState.ts';
+import { currentOrder } from './viewOrder.ts';
 
 export const useIsWsAdmin = () => useStore((s) => ['owner', 'admin'].includes(s.workspaces.find((w) => w.id === s.wsId)?.role ?? ''));
 
@@ -38,7 +39,7 @@ export async function saveViewAs(wsId: string, navigate: (to: string, o?: { repl
   if (!name) return;
   const s = useTaskView.getState();
   const workspaces = remember ? useUnified.getState().taskWorkspaceFilter : undefined;
-  const v = await createSavedView(wsId, { name: name.slice(0, 60), base: s.base, setup: currentSetup(s), workspaces });
+  const v = await createSavedView(wsId, { name: name.slice(0, 60), base: s.base, setup: currentSetup(s), workspaces, order: currentOrder() });
   if (!v) return;
   taskView.saved(v.id, workspaces);
   navigate(savedViewPath(wsId, v), { replace: true });
@@ -48,7 +49,7 @@ export async function saveViewAs(wsId: string, navigate: (to: string, o?: { repl
 export async function saveOpenView(wsId: string, v: SavedView) {
   const s = useTaskView.getState();
   const workspaces = v.workspaces ? useUnified.getState().taskWorkspaceFilter : undefined;
-  if (await updateSavedView(wsId, v.id, { query: { base: s.base, setup: currentSetup(s), workspaces } })) taskView.saved(v.id, workspaces);
+  if (await updateSavedView(wsId, v.id, { query: { base: s.base, setup: currentSetup(s), workspaces, order: currentOrder() } })) taskView.saved(v.id, workspaces);
 }
 
 export const SORT_OPTIONS: [SortKey, string][] = [
@@ -56,6 +57,7 @@ export const SORT_OPTIONS: [SortKey, string][] = [
   ['priority', 'Priority'],
   ['created', 'Newest'],
   ['title', 'Name'],
+  ['manual', 'Manual'],
 ];
 export const GROUP_OPTIONS: [GroupKey, string][] = [
   ['none', 'None'],

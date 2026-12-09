@@ -34,6 +34,8 @@ import { lockedMe, narrows, sameSetup, type BaseId } from './viewSetup.ts';
 import { useUnified } from '../../store/unified.ts';
 import { useMyWorkspaces } from './WorkspaceChips.tsx';
 import { useFilterWords } from './FilterChips.tsx';
+import { applyOrder } from './manualOrder.ts';
+import { moveRows, useViewOrder } from './viewOrder.ts';
 
 /** The filters as they apply to a view: Today, Upcoming and My Tasks are mine by their base, so Assignee doesn't apply there. */
 export const effectiveFilters = (base: BaseId, f: Filters): Filters => (lockedMe(base) ? { ...f, assignee: NO_PICK } : f);
@@ -79,6 +81,7 @@ function useGroups(m: ViewModel): Group[] {
   const group = useTaskView((s) => s.group);
   const tasks = useTasks();
   const place = usePlaceContext();
+  const order = useViewOrder();
   return useMemo(() => {
     const sorted = (gs: Group[]) => (sort === 'due' ? gs : gs.map((g) => ({ ...g, tasks: sortTasks(g.tasks, sort) })));
     let groups: Group[];
@@ -103,8 +106,10 @@ function useGroups(m: ViewModel): Group[] {
         return { ...g, note: `${s.open} open${s.overdue ? ` · ${s.overdue} overdue` : ''} · ${s.done} done this week`, noteDanger: s.overdue > 0 };
       });
     }
+    // Manual: the user's own order inside each group (./manualOrder.ts).
+    if (sort === 'manual') groups = groups.map((g) => ({ ...g, tasks: applyOrder(g.tasks, order) }));
     return groups;
-  }, [m.list, m.base, group, sort, me, members, tree, teams, tasks, place]);
+  }, [m.list, m.base, group, sort, me, members, tree, teams, tasks, place, order]);
 }
 
 /** The finished tasks that belong to a view (its Completed section, or Status: Completed). */
@@ -150,6 +155,8 @@ export function ViewBody({ m }: { m: ViewModel }) {
           addable={m.base !== 'all' && m.base !== 'team' && group !== 'place'}
           hideEmptyGroups
           selectable
+          // Rows are dragged up and down by their grip: the view's sort becomes Manual (./viewOrder.ts).
+          onReorder={(before, after) => void moveRows(groups.flatMap((g) => g.tasks.map((t) => t.id)), before, after)}
           collapseKey={group === 'place' ? 'place' : undefined}
         />
       )}
