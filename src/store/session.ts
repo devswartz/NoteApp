@@ -1,5 +1,5 @@
 // Signing in and out.
-import { endSession, get, post, refreshSession, startSession } from '../api.ts';
+import { endSession, get, post, refreshSession, startSession, takeEndSessionUrl } from '../api.ts';
 import { emptyTree, set, useStore } from './state.ts';
 import { clearLocalUserData, isNetworkError, offlineCache } from '../lib/offlineCache.ts';
 import { LAST_USER_KEY } from './cache.ts';
@@ -106,5 +106,8 @@ export async function signOut() {
     resetUnified(true);
     resetAccessRequests();
     set({ user: null, workspaces: [], wsId: null, tree: emptyTree, tasks: {}, members: [], treeLoaded: false, tasksLoaded: false });
+    // Signed in through the Universal Core: end its session too (it comes back to /login).
+    const end = takeEndSessionUrl();
+    if (end) window.location.assign(end);
   }
 }

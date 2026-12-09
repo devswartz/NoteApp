@@ -22,6 +22,7 @@
 import crypto from 'node:crypto';
 import { Router } from 'express';
 import { oauthWellKnownRoutes } from './oauth/routes.ts';
+import { notiveloAuthWellKnown } from './identity/routes.ts';
 
 export const DEFAULT_APP_ID = 'com.devswartz.notivelo';
 
@@ -110,6 +111,8 @@ export function wellKnownRoutes(config: () => WellKnownConfig = wellKnownConfig)
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.type('application/json').send(JSON.stringify(body));
   };
+  // Where the native apps learn the Universal Core's issuer and their client id (server/identity/routes.ts). Public, no user data.
+  r.get('/notivelo-auth', notiveloAuthWellKnown);
   r.get('/apple-app-site-association', (_req, res) => void send(appleAppSiteAssociation(config()), res));
   r.get('/windows-app-web-link', (_req, res) => void send(windowsAppWebLink(), res)); // no .json suffix, per Microsoft
   r.get('/assetlinks.json', (_req, res) => void send(assetLinks(config()), res));

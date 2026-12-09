@@ -22,6 +22,7 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { StreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/streamableHttp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { buildWwwAuthenticate, verifyAccessToken } from '../oauth/verify.ts';
+import { verifyMcpToken } from '../identity/mcpResource.ts';
 import { originFor } from '../oauth/config.ts';
 import { getUser } from '../auth.ts';
 import { HttpError } from '../http.ts';
@@ -37,10 +38,11 @@ import { FLOW_INSTRUCTIONS, FLOW_WRITE_TOOLS, RawResult, registerFlowTools } fro
 type Scope = 'notes:read' | 'notes:write';
 type Verifier = typeof verifyAccessToken;
 
-let verify: Verifier = verifyAccessToken;
+// Our own tokens (server/oauth/) and, with the Universal Core on, core-issued JWTs (server/identity/mcpResource.ts).
+let verify: Verifier = verifyMcpToken;
 /** Tests only: swap the token verifier (undefined restores the real one). */
 export function setMcpTokenVerifier(fn: Verifier | undefined) {
-  verify = fn ?? verifyAccessToken;
+  verify = fn ?? verifyMcpToken;
 }
 
 /** Tools that change something: they need notes:write. Everything else needs notes:read. */

@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { signIn } from '../store.ts';
-import { get, post } from '../api.ts';
+import { apiUrl, get, post, sameOriginApi } from '../api.ts';
 import { hasPendingInvite } from '../components/sharing/InvitePage.tsx';
 import { hasPendingOAuth } from './OAuthConsent.tsx';
 import { syncThemePref } from '../store/ui.ts';
@@ -10,6 +10,15 @@ import { Button } from '../components/ui.tsx';
 import { LegalLinks } from './Legal.tsx';
 
 type Mode = 'login' | 'register' | 'forgot';
+
+/** /login?error=… after a Universal Core sign-in that didn't work (server/identity/routes.ts). */
+const CORE_ERRORS: Record<string, string> = {
+  login_expired: 'That sign-in took too long or was opened in another browser. Try again.',
+  access_denied: 'Sign-in was cancelled.',
+  account_not_linked: 'We couldn’t match that sign-in to an account. Check that your email address is verified, then try again.',
+  account_link_conflict: 'This email address is already linked to a different sign-in. Contact support.',
+  login_failed: 'Sign-in didn’t work. Try again in a moment.',
+};
 
 /** Links from the marketing site (notiveloapp.com) can open a form directly: /login?mode=register&email=… */
 function modeFromUrl(v: string | null): Mode {
@@ -40,10 +49,17 @@ export function Login() {
   useEffect(syncThemePref, []); // the shell's storage is ready now (see store/ui.ts)
   // Sign-up is invite-only unless the server says otherwise; arriving from an invite link always allows it.
   const [signupOpen, setSignupOpen] = useState(() => hasPendingInvite());
+  // Universal Core sign-in (docs/design/core-auth-migration.md §6): offered when the server advertises it; the password
+  // form goes away once the server says passwords are off (AUTH_MODE=oidc).
+  const [core, setCore] = useState<{ name: string } | null>(null);
+  const [passwords, setPasswords] = useState(true);
+  const [coreError] = useState(() => CORE_ERRORS[params.get('error') ?? ''] ?? (params.get('error') ? CORE_ERRORS.login_failed : ''));
   useEffect(() => {
-    if (hasPendingInvite()) return;
-    get<{ signupOpen: boolean }>('/auth/config')
+    get<{ signupOpen: boolean; oidc?: { name: string }; localPasswords?: boolean }>('/auth/config')
       .then((c) => {
+        if (c.oidc && sameOriginApi()) setCore({ name: c.oidc.name });
+        if (c.localPasswords === false && c.oidc) setPasswords(false);
+        if (hasPendingInvite()) return;
         setSignupOpen(c.signupOpen);
         // A sign-up link to a server with invite-only sign-up: show sign-in, as the register form would be refused.
         if (!c.signupOpen && urlMode === 'register') setMode((m) => (m === 'register' ? 'login' : m));
@@ -69,6 +85,30 @@ export function Login() {
               ? 'Sign in to finish connecting an app to your account.'
               : 'Notes and tasks, connected — for you and your team.'}
         </p>
+        {core && mode === 'login' && (
+          <>
+            <Button
+              variant="primary"
+              size="lg"
+              className="auth-core"
+              onClick={() => {
+                // Back to where sign-in was needed (e.g. an app connection's consent page), else home.
+                const here = window.location.pathname + window.location.search;
+                const back = here.startsWith('/login') ? '/' : here;
+                window.location.assign(`${apiUrl('/auth/oidc/login')}?return=${encodeURIComponent(back)}`);
+              }}
+            >
+              Sign in with {core.name}
+            </Button>
+            {coreError && (
+              <div className="form-error" role="alert">
+                {coreError}
+              </div>
+            )}
+            {passwords && <p className="muted small center">or use your {APP_NAME} password</p>}
+          </>
+        )}
+        {passwords && (
         <form
           onSubmit={async (e) => {
             e.preventDefault();
@@ -133,7 +173,8 @@ export function Login() {
             </p>
           )}
         </form>
-        {mode === 'login' && !signupOpen ? (
+        )}
+        {!passwords ? null : mode === 'login' && !signupOpen ? (
           <p className="muted small center">New here? Sign-up is by invitation: open the invite link from your email.</p>
         ) : (
           <p className="muted small center">
