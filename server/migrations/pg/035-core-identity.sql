@@ -14,7 +14,7 @@ ALTER TABLE workspace_members ADD COLUMN via_org text COLLATE "C";
 -- Which workspace a core org maps to.
 CREATE TABLE IF NOT EXISTS org_workspaces (
   org_id text COLLATE "C" PRIMARY KEY,
-  workspace_id text COLLATE "C" NOT NULL UNIQUE REFERENCES workspaces(id) ON DELETE CASCADE,
+  workspace_id text COLLATE "C" NOT NULL UNIQUE REFERENCES workspaces(id) ON DELETE CASCADE DEFERRABLE INITIALLY IMMEDIATE,
   org_name text COLLATE "C",
   created_at text COLLATE "C" NOT NULL
 );
@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS oidc_login_states (
 CREATE TABLE IF NOT EXISTS bff_sessions (
   id text COLLATE "C" PRIMARY KEY,
   token_hash text COLLATE "C" NOT NULL UNIQUE,
-  user_id text COLLATE "C" NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  user_id text COLLATE "C" NOT NULL REFERENCES users(id) ON DELETE CASCADE DEFERRABLE INITIALLY IMMEDIATE,
   core_sub text COLLATE "C" NOT NULL,
   core_sid text COLLATE "C",
   refresh_enc text COLLATE "C",
@@ -99,13 +99,13 @@ CREATE TABLE IF NOT EXISTS core_webhook_events (
 -- Outbound task webhooks (docs/design/task-webhooks-api.md).
 CREATE TABLE IF NOT EXISTS webhook_subscriptions (
   id text COLLATE "C" PRIMARY KEY,
-  workspace_id text COLLATE "C" NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE,
+  workspace_id text COLLATE "C" NOT NULL REFERENCES workspaces(id) ON DELETE CASCADE DEFERRABLE INITIALLY IMMEDIATE,
   url text COLLATE "C" NOT NULL,
   secret_enc text COLLATE "C" NOT NULL,
   events text COLLATE "C" NOT NULL,
   description text COLLATE "C",
   active bigint NOT NULL DEFAULT 1,
-  created_by text COLLATE "C" REFERENCES users(id) ON DELETE SET NULL,
+  created_by text COLLATE "C" REFERENCES users(id) ON DELETE SET NULL DEFERRABLE INITIALLY IMMEDIATE,
   created_at text COLLATE "C" NOT NULL,
   disabled_reason text COLLATE "C"
 );
@@ -113,7 +113,7 @@ CREATE INDEX IF NOT EXISTS webhook_subscriptions_ws ON webhook_subscriptions(wor
 
 CREATE TABLE IF NOT EXISTS webhook_deliveries (
   id text COLLATE "C" PRIMARY KEY,
-  subscription_id text COLLATE "C" NOT NULL REFERENCES webhook_subscriptions(id) ON DELETE CASCADE,
+  subscription_id text COLLATE "C" NOT NULL REFERENCES webhook_subscriptions(id) ON DELETE CASCADE DEFERRABLE INITIALLY IMMEDIATE,
   event_id text COLLATE "C" NOT NULL,
   event_type text COLLATE "C" NOT NULL,
   payload text COLLATE "C" NOT NULL,
