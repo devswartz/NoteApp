@@ -82,6 +82,10 @@ systemctl list-timers 'noteapp-update@*'    # NEXT should be under a minute away
 
 ## Notes
 - **Cloudflare Tunnel** must allow WebSocket upgrade (`/collab/*`, `/api/events`) and **Access must be off**.
-- **Backups:** the DB is `/data/noteapp.db` (WAL mode) and attachments are in `/data/files/`. Use `sqlite3 .backup` or Litestream, never a plain file copy while running.
+- **Backups, prod (Postgres since 2026-12-09):** the database is pg-prod CT119 (`192.168.12.188:5432`), database `productivity`, schema `notivelo`; the app reads its URL (TLS verify-full) from `/etc/notivelo/pg-prod.url`. Two copies are taken:
+  - pg-prod host dumps: `/mnt/storage/proxmox-backups/pg-prod/productivity-YYYYMMDD-HHMMSS.dump`, nightly at 02:30, kept 14 days, restore-tested weekly.
+  - CT115 `noteapp_backup.sh` (04:20): `pg_dump -Fc -n notivelo` plus the attachments in `files/`, archived to `/mnt/noteapp-backups/prod/daily/prod-*.tar.gz` (members `notivelo.dump` and `files/`). Retention 14 daily / 8 weekly.
+  - Restore steps and the rollback-window rule: [postgres cutover runbook, Backups and restore](../docs/design/postgres-cutover-runbook.md#backups-and-restore).
+- **Backups, staging (still SQLite):** the DB is `/data/noteapp.db` (WAL mode) and attachments are in `/data/files/`. Use `sqlite3 .backup` or Litestream, never a plain file copy while running.
   One way to take a consistent copy from the host: `docker compose exec app node -e "new (require('better-sqlite3'))('/data/noteapp.db').backup('/data/backup.db').then(()=>console.log('ok'))"`, then copy `backup.db` off the volume.
 - **Rollback / releases:** see `docs/RELEASING.md`.
