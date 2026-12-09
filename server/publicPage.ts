@@ -12,9 +12,10 @@
 // HTML-escaped, and only http(s)/mailto links are kept.
 import * as Y from 'yjs';
 import { Router } from 'express';
-import { db } from './db.ts';
-import { pageAccess } from './access.ts';
-import { pageDocState } from './collab.ts';
+import { pageAccess } from './data/access/repo.ts';
+import { withSystemScope, type Db } from './data/db.ts';
+import * as pages from './data/pages/repo.ts';
+import type { LinkRow } from './data/pages/repo.ts';
 import { fileKeyFor } from './auth.ts';
 import { pageFragments } from '../shared/pageDoc.ts';
 import { listMarker, listSuffix, xmlListStart } from '../shared/listMarker.ts';
@@ -159,43 +160,43 @@ export function pageBodyHtml(doc: Y.Doc, ctx: Ctx): string {
     .join('\n');
 }
 
-interface LinkRow {
-  page_id: string;
-  created_by: string;
-  title: string;
-  updated_at: string;
-  deleted_at: string | null;
-  locked_by: string | null;
-}
-
 /** The page behind a live link, or null if the link doesn't (or no longer may) work. */
-export function linkedPage(token: string): LinkRow | null {
+export async function linkedPage(exec: Db, token: string): Promise<LinkRow | null> {
   if (!/^[A-Za-z0-9_-]{20,64}$/.test(token)) return null;
-  const row = db
-    .prepare(
-      'SELECT l.page_id, l.created_by, p.title, p.updated_at, p.deleted_at, p.locked_by FROM page_links l JOIN pages p ON p.id = l.page_id WHERE l.token = ?',
-    )
-    .get(token) as LinkRow | undefined;
+  const row = await pages.linkRow(exec, token);
   if (!row || row.deleted_at || row.locked_by) return null;
-  const a = pageAccess(row.page_id, row.created_by);
+  const a = await pageAccess(exec, row.page_id, row.created_by);
   if (!a || a.trashed) return null;
   return row;
 }
 
-function ctxFor(row: LinkRow): Ctx {
+/**
+ * The lookups the page's HTML needs, made up front: a first render records which pages and tasks it refers to (the
+ * renderer is synchronous), then their rows are read and the page is rendered for real.
+ */
+async function ctxFor(exec: Db, row: LinkRow, doc: Y.Doc): Promise<Ctx> {
+  const pageIds = new Set<string>();
+  const taskIds = new Set<string>();
+  pageBodyHtml(doc, {
+    fileKey: fileKeyFor(row.created_by),
+    pageTitle: (id) => (pageIds.add(id), ''),
+    task: (id) => (taskIds.add(id), null),
+  });
+  const titles = new Map<string, string>();
+  for (const id of pageIds) {
+    const p = await pages.titleAndLock(exec, id);
+    titles.set(id, p && !p.locked_by ? p.title || 'Untitled' : 'another page');
+  }
+  const tasks = new Map<string, ReturnType<Ctx['task']>>();
+  for (const id of taskIds) {
+    const t = await pages.liveTaskBrief(exec, id);
+    // Only tasks that live on this page (the ones its readers see in it).
+    tasks.set(id, t && t.page_id === row.page_id ? { title: t.title, done: t.status === 'done', due: t.due_date } : null);
+  }
   return {
     fileKey: fileKeyFor(row.created_by),
-    pageTitle: (id) => {
-      const p = db.prepare('SELECT title, locked_by FROM pages WHERE id = ?').get(id) as { title: string; locked_by: string | null } | undefined;
-      return p && !p.locked_by ? p.title || 'Untitled' : 'another page';
-    },
-    task: (id) => {
-      const t = db.prepare('SELECT title, status, due_date, page_id FROM tasks WHERE id = ? AND deleted_at IS NULL').get(id) as
-        | { title: string; status: string; due_date: string | null; page_id: string | null }
-        | undefined;
-      // Only tasks that live on this page (the ones its readers see in it).
-      return t && t.page_id === row.page_id ? { title: t.title, done: t.status === 'done', due: t.due_date } : null;
-    },
+    pageTitle: (id) => titles.get(id) ?? 'another page',
+    task: (id) => tasks.get(id) ?? null,
   };
 }
 
@@ -205,15 +206,15 @@ function formatDate(iso: string): string {
 }
 
 /** The full HTML document for a live link, or null (the route answers 404). */
-export function renderPublicPage(token: string): string | null {
-  const row = linkedPage(token);
+export async function renderPublicPage(exec: Db, token: string): Promise<string | null> {
+  const row = await linkedPage(exec, token);
   if (!row) return null;
-  const state = pageDocState(row.page_id);
+  const state = await pages.pageDocState(exec, row.page_id);
   const doc = new Y.Doc();
   if (state) Y.applyUpdate(doc, state);
-  const body = pageBodyHtml(doc, ctxFor(row));
+  const body = pageBodyHtml(doc, await ctxFor(exec, row, doc));
   const title = row.title || 'Untitled';
-  const author = (db.prepare('SELECT name FROM users WHERE id = ?').get(row.created_by) as { name: string } | undefined)?.name ?? '';
+  const author = (await pages.userName(exec, row.created_by)) ?? '';
   const home = PUBLIC_URL || '';
   return `<!doctype html>
 <html lang="en">
@@ -296,8 +297,9 @@ footer a{color:inherit}
 
 export const publicPageRoutes = Router();
 
-publicPageRoutes.get('/:token', (req, res) => {
-  const html = renderPublicPage(String(req.params.token));
+publicPageRoutes.get('/:token', async (req, res) => {
+  // No user: the link is the credential (an audited system scope).
+  const html = await withSystemScope('share link', (exec) => renderPublicPage(exec, String(req.params.token)));
   // No scripts at all; inline styles only; images from this server (signed uploads) or the web.
   res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'; img-src 'self' https: data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
   res.setHeader('X-Robots-Tag', 'noindex, nofollow');

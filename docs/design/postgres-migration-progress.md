@@ -211,9 +211,9 @@ Owner: who is porting it (the worker's casa id); claim a row before starting so 
 | 3a | Raw SQL helpers, async access twins, teams/tags/task views | 403aa97b | Shipped | #250 | v1.5.50 | `server/platform/db/raw.ts`, `server/data/access/`, `server/data/teams/`, `routes/teams.ts` |
 | 3b | Workspaces, members, invites, access requests, grants, page shares | 403aa97b | Shipped | #252 | v1.5.51 | `routes/workspaces.ts`, `routes/accessRequests.ts`, the grants API in `routes/unified.ts`, invites and page shares in `workspaces.ts`, behind `data/{workspaces,grants,accessRequests}`. `grants.ts` keeps sync `grantsOf`/`putGrant` for tests |
 | 4 | Tree: notebooks, sections, page metadata, `/tree`, seed, demo | 403aa97b | Shipped | #254 | v1.5.53 | `routes/tree.ts`, `GET /tree` and the `?workspace=` filter in `routes/unified.ts`, `seed.ts`, `demo.ts`, `demoContent.ts`, `createWorkspace`, behind `data/tree`. Sync copies kept in `tree.ts` (`nextPos`, `positionAt`, `sectionSubtree`, `sectionPathNames`, `nextSectionPos`, `copyPage`, `detachPagesTasks`) and `accountTree.ts` (feed) for unported callers |
-| 5 | Pages / collab storage, search, links, public pages, versions | – | Not started | | | |
+| 5 | Pages / collab storage, search, links, public pages, versions | 7c16f126 | In review | | | Dual-mode: `data/pages/core.ts` (content storage + `pages_fts`), `data/pages/links.ts` (backlinks), `data/versions/core.ts`; async in `data/pages/repo.ts`, `data/versions/repo.ts`, `data/search/repo.ts`. `routes/pages.ts`, `routes/pageLinks.ts`, `routes/search.ts`, `/search` in `routes/unified.ts`, `publicPage.ts` (system scope `share link`) and the version sweep (`housekeeping`) are async. **Collab rooms still run their SQL synchronously** (`runSync`), so save timing is unchanged; `links.ts`, `versions.ts` are thin sync runners (same exports). Seed and demo seed pages through the async `seedPageDoc` |
 | 6 | Tasks, placement, task notes, task trash | 403aa97b | Shipped | #255 | v1.5.55 | Dual-mode: `data/tasks/{core,placement,trash}.ts`; async in `data/tasks/repo.ts`, used by `routes/tasks.ts`, the `/tasks` calls in `routes/unified.ts`, seed/demo, workspaces, teams, tree. `tasks.ts`, `taskPlacement.ts`, `taskTrash.ts` are now thin sync runners (same exports) for collab, templates, OneNote, trash and MCP. Access checks are dual-mode too (`data/access/core.ts`), one copy for `access.ts` and `data/access/repo.ts` |
-| 7 | Trash | 403aa97b | In review | | | Dual-mode: `data/trash/core.ts` (async in `data/trash/repo.ts`), used by `routes/trash.ts`, notebook/section delete in `routes/tree.ts` and housekeeping. `trash.ts` is a thin sync runner (same exports) for `routes/pages.ts` (domain 5) and tests. `detachPagesTasks` moved from `tree.ts` into it (its only caller) |
+| 7 | Trash | 403aa97b, 7c16f126 (release) | Shipped | #256 | v1.5.56 | Dual-mode: `data/trash/core.ts` (async in `data/trash/repo.ts`), used by `routes/trash.ts`, notebook/section delete in `routes/tree.ts` and housekeeping. `trash.ts` is a thin sync runner (same exports) for `routes/pages.ts` (domain 5) and tests. `detachPagesTasks` moved from `tree.ts` into it (its only caller) |
 | 8 | Feed | – | Not started | | | |
 | 9 | Flow | – | Not started | | | |
 | 10 | Uploads metadata | – | Not started | | | |
@@ -236,11 +236,22 @@ Things found while porting that the Postgres lane must handle. Each names the re
 - `workspaces.addMemberIfAbsent` uses `ON CONFLICT DO NOTHING` where the old SQL had `INSERT OR IGNORE`. Same result
   for duplicates; a CHECK failure on `role` would now throw instead of being skipped (roles come from validated invites).
 - `sync-in-tx` calls still to port before the flip: `DELETE /workspaces/:id` → `templates.templateFilePaths` (13b);
-  `POST /notebooks/:id/take-over` → `locks.lockersIn` (13a); `seed.seedWorkspace`, `demoContent` →
-  `collab.seedPageDoc` (5); section moves → `locks.lockersInSections`, `assertLockedMayMoveTo` (13a);
+  `POST /notebooks/:id/take-over` → `locks.lockersIn` (13a); section and page moves (`routes/pages.ts` `movePageTo`) →
+  `locks.lockersInSections`, `assertLockedMayMoveTo` (13a);
   task moves, detaches, duplicates, trash and restore → `collab.editPageDoc` /
   `pageDocState` (5, page edits after the row transaction, as before); `syncPageTasks` → collab's `mayAttach` /
   `mayDetach` callbacks (5).
+- **Collab persistence (domain 5) still runs synchronously.** `collab.ts` runs `data/pages/core.ts` with `runSync`
+  (room load, `persistNow`, `editPageDoc`, `seedPageDoc` for sync callers, `pageDocState`, `isCanvasPage`, the
+  outside-editor task guard) and `versions.snapshot` on room load. That keeps each save one synchronous run, so only one
+  save is ever in flight per page and nothing interleaves with Yjs updates. Before the flip: make `persist` async with an
+  explicit one-save-in-flight-per-room latch (a dirty flag re-schedules after the running save), make the room load
+  async (the `/collab` socket already pauses during setup), and move `editPageDoc` callers (task core, MCP tools,
+  `routes/pages.ts` convert) to an async `editPageDoc`. `data/pages/core.searchableText` duplicates the query of
+  `locks.searchableText` (13a keeps its own).
+- Domain 5 SQLite-only SQL: `pages_fts` writes in `data/pages/core` (`saveRoom`, `saveStoredDoc`, `saveSeededDoc`)
+  and `data/pages/repo` (`insertPage`, `setTitle`); FTS5 `MATCH`, `snippet()`, `bm25()` and `json_each(@ws)` in
+  `data/search/repo.pageHits/taskHits` (plan §10; `= ANY($1)`).
 - Task domain SQL kept as SQLite text: `json_each(@ws)` in `tasks/core.listTasksIn/listCompletedIn`; `lower(name)`
   tag matching in `placement.sameTag` (portable). `INSERT OR IGNORE` on `task_tags` became `ON CONFLICT DO NOTHING`.
 - Trash: `trash/core` keeps calling collab's `closeRoom` / `extractPage` synchronously (5); `pages_fts` deletes and
@@ -280,6 +291,13 @@ Things found while porting that the Postgres lane must handle. Each names the re
   transaction each (one uninterrupted run before). `deliver()` claims each target with an await between channels
   (claims are idempotent, as before) and awaits `forget` for a gone target before it resolves. A mention push now
   looks up the page lock asynchronously (it was synchronous inside `notify`); delivery was already async.
+- Domain 5: no change in rules or order. Read-decide-write runs that were one synchronous run are one transaction each:
+  creating a page (position + insert + index row), a page title/icon write with its `titleWas`/`iconWas` check, a page
+  move (`POST /pages/:id/move`: section + position; `PATCH` moves in their own transaction after the title, so a
+  failed move keeps the title, as before), turning a share link on, and a snapshot taken by a route. A move's
+  `accessChanged()` and task events now run after its transaction commits (they used to run mid-run; the position
+  write is the only thing that moved past them). The public page reads the pages and tasks it mentions up front (a
+  first, recording render) instead of during rendering. The version sweep runs async under `housekeeping`.
 - Domain 7: none; the same code runs in both modes. Housekeeping's Trash purge runs async under a system scope.
 - Domain 6: no change in rules or order; the task logic is the same code for both runners. `listTasksIn` /
   `listCompletedIn` are awaited after the `?workspace=` filter (they were synchronous calls before).
