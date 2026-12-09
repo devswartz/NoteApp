@@ -493,8 +493,17 @@ function rewriteFts(toks: Tok[]) {
     const kw = nextSig(toks, matchAt + 1);
     const qAt = nextSig(toks, kw + 1);
     const qTok = toks[qAt];
-    // A positional ? can't be repeated (it would shift the others); named parameters and literals can.
-    const reusable = qTok && (qTok.k === 'str' || (qTok.k === 'param' && qTok.v[0] !== '?'));
+    // A bare positional ? can't simply be repeated (each copy would take the next argument): the copies refer to it
+    // by number (?N), which the parameter pass maps to the same argument without consuming one.
+    let ref: Tok | undefined = qTok;
+    if (qTok?.k === 'param' && qTok.v === '?') {
+      let n = 0;
+      for (let i = 0; i < qAt; i++) if (toks[i].k === 'param' && toks[i].v === '?') n++;
+      ref = { k: 'param', v: `?${n + 1}` };
+    }
+    const reusable = !!ref && (ref.k === 'str' || ref.k === 'param');
+    // Where the query goes in the replacement text (split out again below, so it stays a parameter token).
+    const Q = '\u0001q\u0001';
     const query = (): Tok[] => [{ k: 'word', v: 'sqlite_fts_query' }, { k: 'lp', v: '(' }, { ...qTok }, { k: 'rp', v: ')' }];
     toks.splice(matchAt, qAt - matchAt + 1, { k: 'word', v: `${alias}.tsv @@ ` }, ...query());
     // snippet(...) and bm25(...) on this table
@@ -519,21 +528,21 @@ function rewriteFts(toks: Tok[]) {
       const text = (a: Tok[] | undefined) => (a ?? []).filter(sig).map((t) => t.v).join('');
       let repl: string;
       if (W(toks[i], 'bm25')) {
-        repl = reusable ? `(-ts_rank(${alias}.tsv, sqlite_fts_query(${qTok.v})))` : '0';
+        repl = reusable ? `(-ts_rank(${alias}.tsv, sqlite_fts_query(${Q})))` : '0';
       } else {
         const col = FTS_TABLES[table][Number(text(args[1])) || 0];
         const open = text(args[2]) || "'<b>'";
         const close = text(args[3]) || "'</b>'";
         const n = Number(text(args[5])) || 15;
         repl = reusable
-          ? `coalesce(ts_headline('simple', coalesce(${alias}.${col}, ''), sqlite_fts_query(${qTok.v}), 'StartSel=' || ${open} || ', StopSel=' || ${close} || ', MaxWords=${n}, MinWords=${Math.max(1, Math.floor(n / 2))}, HighlightAll=false'), '')`
+          ? `coalesce(ts_headline('nv_porter', coalesce(${alias}.${col}, ''), sqlite_fts_query(${Q}), 'StartSel=' || ${open} || ', StopSel=' || ${close} || ', MaxWords=${n}, MinWords=${Math.max(1, Math.floor(n / 2))}, HighlightAll=false'), '')`
           : `coalesce(${alias}.${col}, '')`;
       }
       // Keep parameter tokens as tokens so the parameter pass numbers them.
-      const parts = repl.split(qTok?.v ?? '\u0000');
+      const parts = repl.split(Q);
       const out: Tok[] = [];
       parts.forEach((p, idx) => {
-        if (idx > 0) out.push({ ...qTok });
+        if (idx > 0) out.push({ ...ref! });
         if (p) out.push({ k: 'word', v: p });
       });
       toks.splice(i, end - i + 1, ...out);

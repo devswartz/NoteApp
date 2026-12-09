@@ -514,7 +514,7 @@ test('the triggers catch direct database writes (any write path), and the feed c
   assert.ok(((await app.call('GET', '/health')).data.features as string[]).includes('feed'));
 });
 
-test('migration 034 is idempotent: running it again changes nothing and loses nothing', async () => {
+test('migration 034 is idempotent: running it again changes nothing and loses nothing', { skip: process.env.DB_DRIVER === 'postgres' && 'runs the SQLite migration text; the Postgres schema is server/migrations/pg' }, async () => {
   const before = db.prepare('SELECT seq, epoch FROM feed_meta').get();
   const rows = db.prepare('SELECT COUNT(*) FROM feed_changes').pluck().get();
   const fs = await import('node:fs');

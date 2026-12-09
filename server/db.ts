@@ -27,8 +27,9 @@ function openPostgres() {
   const { db: d, schema } = openPg({
     url: databaseUrl(),
     schema: PG_SCHEMA,
-    // Tests use DB_FILE=':memory:': a fresh schema per process, dropped at exit.
-    temporary: DB_FILE === ':memory:',
+    // Tests use DB_FILE=':memory:' (or run under `node --test` without PG_SCHEMA, as a file that imports the server
+    // before its helper sets DB_FILE does): a fresh schema per process, dropped at exit.
+    temporary: DB_FILE === ':memory:' || (!!process.env.NODE_TEST_CONTEXT && !process.env.PG_SCHEMA),
     statementSavepoints: (process.env.PG_STATEMENT_SAVEPOINTS as 'all' | 'writes' | 'off' | undefined) ?? 'all',
     applicationName: 'notivelo',
   });

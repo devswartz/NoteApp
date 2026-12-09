@@ -12,6 +12,19 @@ DO $$ BEGIN
   END IF;
 END $$;
 
+-- Search text config, like FTS5's `porter unicode61`: words as in 'simple', stemmed with the Snowball English stemmer,
+-- no stop words dropped (FTS5 drops none). Created once per schema; the search columns and queries name it.
+DO $$ BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_ts_dict WHERE dictname = 'nv_english_stem' AND dictnamespace = current_schema()::regnamespace) THEN
+    CREATE TEXT SEARCH DICTIONARY nv_english_stem (TEMPLATE = snowball, Language = english);
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_ts_config WHERE cfgname = 'nv_porter' AND cfgnamespace = current_schema()::regnamespace) THEN
+    CREATE TEXT SEARCH CONFIGURATION nv_porter (COPY = pg_catalog.simple);
+    ALTER TEXT SEARCH CONFIGURATION nv_porter
+      ALTER MAPPING FOR asciiword, word, numword, asciihword, hword, numhword, hword_asciipart, hword_part, hword_numpart WITH nv_english_stem;
+  END IF;
+END $$;
+
 -- A SQLite time value (ISO text, 'now', or a number of days / seconds) plus modifiers → timestamp (UTC).
 CREATE OR REPLACE FUNCTION sqlite_ts(v text, mods text[]) RETURNS timestamp LANGUAGE plpgsql STABLE AS $$
 DECLARE
@@ -185,7 +198,7 @@ BEGIN
     parts := parts || ('(' || phrase || ')');
   END LOOP;
   IF coalesce(array_length(parts, 1), 0) = 0 THEN RETURN NULL; END IF;
-  RETURN to_tsquery('simple', array_to_string(parts, ' & '));
+  RETURN to_tsquery('nv_porter', array_to_string(parts, ' & '));
 END $$;
 
 -- SUM(a < b): SQLite comparisons are 0/1 integers.

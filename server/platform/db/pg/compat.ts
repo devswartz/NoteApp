@@ -527,7 +527,7 @@ export class PgCompatDatabase {
 
   pragma(source: string, opts?: { simple?: boolean }): unknown {
     const m = /^\s*(\w+)\s*(?:=\s*(.+?))?\s*;?\s*$/.exec(source);
-    const name = m?.[1]?.toLowerCase();
+    const name = /^\s*(\w+)/.exec(source)?.[1]?.toLowerCase();
     const simple = (v: unknown, key: string) => (opts?.simple ? v : [{ [key]: v }]);
     switch (name) {
       case 'foreign_keys':
@@ -542,6 +542,56 @@ export class PgCompatDatabase {
         return opts?.simple ? undefined : [];
       case 'foreign_key_check':
         return [];
+      case 'foreign_key_list': {
+        // PRAGMA foreign_key_list(t): one row per column of each foreign key of t, SQLite's shape.
+        const table = /\(\s*["'`]?(\w+)["'`]?\s*\)/.exec(source)?.[1] ?? '';
+        const act: Record<string, string> = { a: 'NO ACTION', r: 'RESTRICT', c: 'CASCADE', n: 'SET NULL', d: 'SET DEFAULT' };
+        const r = this.client.call({
+          sql: `SELECT c.conname AS name, ref.relname AS "table", a.attname AS "from", af.attname AS "to",
+                       c.confupdtype AS upd, c.confdeltype AS del, (k.ord - 1)::int AS seq
+                  FROM pg_constraint c
+                  JOIN pg_class t ON t.oid = c.conrelid JOIN pg_namespace n ON n.oid = t.relnamespace
+                  JOIN pg_class ref ON ref.oid = c.confrelid
+                  CROSS JOIN LATERAL unnest(c.conkey, c.confkey) WITH ORDINALITY AS k(attnum, fattnum, ord)
+                  JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = k.attnum
+                  JOIN pg_attribute af ON af.attrelid = c.confrelid AND af.attnum = k.fattnum
+                 WHERE c.contype = 'f' AND n.nspname = current_schema() AND t.relname = $1
+                 ORDER BY c.conname, k.ord`,
+          params: [table],
+          mode: 'query',
+        });
+        const ids = new Map<string, number>();
+        return r.rows.map((row) => {
+          if (!ids.has(row.name as string)) ids.set(row.name as string, ids.size);
+          return {
+            id: ids.get(row.name as string),
+            seq: row.seq,
+            table: row.table,
+            from: row.from,
+            to: row.to,
+            on_update: act[row.upd as string] ?? 'NO ACTION',
+            on_delete: act[row.del as string] ?? 'NO ACTION',
+            match: 'NONE',
+          };
+        });
+      }
+      case 'table_info': {
+        const table = (/\(\s*["'`]?(\w+)["'`]?\s*\)/.exec(source)?.[1] ?? '').trim();
+        const r = this.client.call({
+          sql: `SELECT (a.attnum - 1)::int AS cid, a.attname AS name, format_type(a.atttypid, a.atttypmod) AS type,
+                       a.attnotnull::int AS notnull, pg_get_expr(d.adbin, d.adrelid) AS dflt_value,
+                       coalesce(array_position(pk.conkey, a.attnum), 0)::int AS pk
+                  FROM pg_attribute a
+                  JOIN pg_class t ON t.oid = a.attrelid JOIN pg_namespace n ON n.oid = t.relnamespace
+                  LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum
+                  LEFT JOIN pg_constraint pk ON pk.conrelid = t.oid AND pk.contype = 'p'
+                 WHERE n.nspname = current_schema() AND t.relname = $1 AND a.attnum > 0 AND NOT a.attisdropped
+                 ORDER BY a.attnum`,
+          params: [table],
+          mode: 'query',
+        });
+        return r.rows;
+      }
       case 'user_version': {
         const r = this.client.call({ sql: 'SELECT coalesce(max(version), 0) AS v FROM schema_migrations', mode: 'query' });
         return simple(Number(r.rows[0]?.v ?? 0), 'user_version');

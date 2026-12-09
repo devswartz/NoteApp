@@ -684,7 +684,7 @@ workspaceRoutes.get(
          LEFT JOIN tasks t ON t.workspace_id = m.workspace_id AND t.assignee_id = m.user_id AND t.status = 'open'
            AND ${TASK_VISIBLE}
          WHERE m.workspace_id = @wsId
-         GROUP BY u.id ORDER BY u.name COLLATE NOCASE`,
+         GROUP BY u.id, m.role ORDER BY u.name COLLATE NOCASE`,
         { wsId, today, userId: req.user.id },
       );
     });

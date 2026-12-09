@@ -886,12 +886,12 @@ CREATE UNIQUE INDEX workspace_invites_token ON workspace_invites(token_hash);
 
 -- ── Search (SQLite: FTS5 virtual tables) ──
 -- Same columns as the FTS5 tables, so the app's inserts and deletes run as they are; `tsv` is what search matches
--- (server/platform/db/pg/fts.ts turns the app's FTS5 query into a tsquery). 'simple' config: no stemming yet.
+-- (sqlite_fts_query in 000-sqlite-compat.sql turns the app's FTS5 query into a tsquery). Config nv_porter (000-sqlite-compat.sql): stemmed like FTS5's porter tokenizer.
 CREATE TABLE pages_fts (
   page_id text COLLATE "C",
   title text COLLATE "C",
   text text COLLATE "C",
-  tsv tsvector GENERATED ALWAYS AS (setweight(to_tsvector('simple', coalesce(title, '')), 'A') || setweight(to_tsvector('simple', coalesce(text, '')), 'B')) STORED
+  tsv tsvector GENERATED ALWAYS AS (setweight(to_tsvector('nv_porter', coalesce(title, '')), 'A') || setweight(to_tsvector('nv_porter', coalesce(text, '')), 'B')) STORED
 );
 CREATE INDEX pages_fts_page ON pages_fts (page_id);
 CREATE INDEX pages_fts_tsv ON pages_fts USING gin (tsv);
@@ -900,7 +900,7 @@ CREATE TABLE tasks_fts (
   task_id text COLLATE "C",
   title text COLLATE "C",
   description text COLLATE "C",
-  tsv tsvector GENERATED ALWAYS AS (setweight(to_tsvector('simple', coalesce(title, '')), 'A') || setweight(to_tsvector('simple', coalesce(description, '')), 'B')) STORED
+  tsv tsvector GENERATED ALWAYS AS (setweight(to_tsvector('nv_porter', coalesce(title, '')), 'A') || setweight(to_tsvector('nv_porter', coalesce(description, '')), 'B')) STORED
 );
 CREATE INDEX tasks_fts_task ON tasks_fts (task_id);
 CREATE INDEX tasks_fts_tsv ON tasks_fts USING gin (tsv);
