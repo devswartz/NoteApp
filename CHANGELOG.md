@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.63
+
+### Fixed
+- **Notebook switcher indent (#284).** In the notebook dropdown, each workspace header now sits at the left edge and its notebooks and "New notebook" are indented under it. Before, the header sat further in than its own rows. The grip for reordering workspaces moved to the right end of the header. No database migration.
+
 ## v1.5.62
 
 ### Fixed
