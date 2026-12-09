@@ -214,11 +214,11 @@ Owner: who is porting it (the worker's casa id); claim a row before starting so 
 | 5 | Pages / collab storage, search, links, public pages, versions | – | Not started | | | |
 | 6 | Tasks, placement, task notes, task trash | 403aa97b | In review | | | Dual-mode: `data/tasks/{core,placement,trash}.ts`; async in `data/tasks/repo.ts`, used by `routes/tasks.ts`, the `/tasks` calls in `routes/unified.ts`, seed/demo, workspaces, teams, tree. `tasks.ts`, `taskPlacement.ts`, `taskTrash.ts` are now thin sync runners (same exports) for collab, templates, OneNote, trash and MCP. Access checks are dual-mode too (`data/access/core.ts`), one copy for `access.ts` and `data/access/repo.ts` |
 | 7 | Trash | 403aa97b (after 4, 5, 6) | Not started | | | |
-| 8 | Feed | – | Not started | | | |
-| 9 | Flow | – | Not started | | | |
+| 8 | Feed | 47763628 | In review | | | `server/feed.ts` (`readFeed` one `inTx` in an account scope; `pruneFeed` async, housekeeping scope) behind `data/feed`, reusing `data/tree` (`myWorkspaces`, `treeNotebooks/Sections/Pages`) and `data/tasks/core.rowToTask`. `accountTree.ts` keeps only `ONLY_ME` and `MyWorkspace`. Triggers unchanged |
+| 9 | Flow | 47763628 | Not started | | | |
 | 10 | Uploads metadata | – | Not started | | | |
 | 11 | Reminders, notifications | – | Not started | | | |
-| 12 | OAuth | – | Not started | | | |
+| 12 | OAuth | 47763628 | Not started | | | |
 | 13a | Locks | – | Not started | | | |
 | 13b | Templates | – | Not started | | | |
 | 13c | Comments, activity | – | Not started | | | |
@@ -241,7 +241,7 @@ Things found while porting that the Postgres lane must handle. Each names the re
   `tasks/core.updateTask` (completing a recurring task) → `reminders/recurring.nextDueDate` (11, reads settings and
   the occurrence count); task moves, detaches, duplicates, trash and restore → `collab.editPageDoc` /
   `pageDocState` (5, page edits after the row transaction, as before); `syncPageTasks` → collab's `mayAttach` /
-  `mayDetach` callbacks (5).
+  `mayDetach` callbacks (5); `feed.readFeed` → `locks.viewTasks` (13a, reads `pages.locked_by`).
 - Task domain SQL kept as SQLite text: `json_each(@ws)` in `tasks/core.listTasksIn/listCompletedIn`; `lower(name)`
   tag matching in `placement.sameTag` (portable). `INSERT OR IGNORE` on `task_tags` became `ON CONFLICT DO NOTHING`.
 - The bulk bar's "set" step (`placement.batchTasks` → `updateMany`) holds events with `events.holdEvents`, which is
@@ -252,6 +252,11 @@ Things found while porting that the Postgres lane must handle. Each names the re
   `pages_fts` inserts in `demoContent` (FTS, plan §10).
 - `COLLATE NOCASE` in queries: `workspaces.membersOf`, `routes/workspaces` team view, `teams.listTags` (and `tags.name` is a
   NOCASE column: `teams.tagByName`, `tagNameTaken`). Postgres: `lower()` ordering / `citext`.
+- Feed (`data/feed/repo.ts`): `json_each(@ws)` / `json_each(?)` in `feedSeqAt/feedHasAfter/feedRows`, `pagesInSections`,
+  `tasksOnPages`, `visibleTaskRows` (Postgres: `= ANY($1)`); `WITH RECURSIVE` in `sectionWithSubsections` (portable).
+  `putMark` is `ON CONFLICT (at) DO UPDATE` where the old SQL had `INSERT OR REPLACE` (same: `at` is the only key);
+  `pruneUpTo` raises the floor with `CASE` where the old SQL had SQLite's two-argument `MAX(floor, ?)`. The feed
+  triggers (migration 034) and the `feed_meta` counter are SQLite triggers: the Postgres phase needs their twins.
 - `teams.replaceTeamMembers`, `grants.setLegacyShares`, `grants.applyInviteGrants`, `workspaces.acceptPendingPageInvites`
   use `ON CONFLICT DO NOTHING` where the old SQL had `INSERT OR IGNORE` (same for duplicates).
 
@@ -261,6 +266,8 @@ Things found while porting that the Postgres lane must handle. Each names the re
   `LOWER(email) NOT IN (NULL)` for an empty list, which is never true. The port keeps this exactly
   (`users.unverifiedBefore` returns nothing for an empty list). Fixing it is a separate, deliberate change: it would
   start deleting week-old unconfirmed accounts in production.
+- Domain 8: no change. `GET /changes` reads in one transaction as before; `pruneFeed` is one transaction as before and
+  is now awaited by housekeeping.
 - Domain 6: no change in rules or order; the task logic is the same code for both runners. `listTasksIn` /
   `listCompletedIn` are awaited after the `?workspace=` filter (they were synchronous calls before).
 - Domain 4: notebook and section creation, notebook and section moves (position + update) are one transaction each

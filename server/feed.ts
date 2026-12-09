@@ -13,11 +13,17 @@
 //
 // Cursor: "<epoch>.<seq>", opaque to clients. seq is one counter for the whole server (feed_meta), handed out in
 // commit order (SQLite has one writer), so a cursor never skips a change that commits later.
-import { db } from './db.ts';
-import { HttpError, TASK_VISIBLE } from './access.ts';
-import { myWorkspaces, treeNotebooks, treePages, treeSections, type MyWorkspace } from './accountTree.ts';
-import { rowToTask } from './tasks.ts';
+//
+// Reads and housekeeping go through the repository layer (server/data/feed/repo.ts); a read is one transaction.
+import { HttpError } from './access.ts';
+import { inTx } from './platform/db/index.ts';
+import { runAsync } from './platform/db/dual.ts';
+import { withSystemScope, type Db } from './data/db.ts';
+import * as repo from './data/feed/repo.ts';
+import { myWorkspaces, treeNotebooks, treePages, treeSections } from './data/tree/repo.ts';
+import { rowToTask } from './data/tasks/core.ts';
 import { viewTasks } from './locks.ts';
+import type { MyWorkspace } from './accountTree.ts';
 import type { FeedEntry, FeedKind, FeedPage, Task } from '../shared/types.ts';
 
 /** Off with CHANGE_FEED=0: GET /changes 404s and /health stops advertising "feed". The triggers write either way. */
@@ -30,38 +36,17 @@ export const RETENTION_DAYS = 90;
 /** GET /tasks leaves out tasks completed longer ago than this; the feed does the same (as removes). */
 const COMPLETED_DAYS = 30;
 
-interface Meta {
-  seq: number;
-  floor: number;
-  epoch: string;
-}
-interface Row {
-  src: 'c' | 'a';
-  kind: string;
-  id: string;
-  ws: string;
-  seq: number;
-  revoke: number;
-  gone: number;
-  audience: string | null;
-}
-type TaskRow = Parameters<typeof rowToTask>[0] & { status: string; completed_at: string | null };
+type Meta = repo.FeedMeta;
+type Row = repo.FeedRow;
 
-const meta = () => db.prepare('SELECT seq, floor, epoch FROM feed_meta WHERE id = 1').get() as Meta;
 const cursorOf = (m: Meta, seq: number) => `${m.epoch}.${seq}`;
 const KIND_ORDER: Record<FeedKind, number> = { workspace: 0, notebook: 1, section: 2, page: 3, task: 4 };
 
 /** The current head, as a cursor: what a client keeps before a full fetch. */
-export function headCursor(): string {
-  const m = meta();
+export async function headCursor(exec: Db): Promise<string> {
+  const m = await repo.feedMeta(exec);
   return cursorOf(m, m.seq);
 }
-
-// Rows after a position, for one user: their workspaces' record changes and their own scope rows.
-const ROWS = `SELECT 'c' AS src, kind, entity_id AS id, workspace_id AS ws, seq, revoke_seq AS revoke, gone, audience FROM feed_changes
-    WHERE workspace_id IN (SELECT value FROM json_each(@ws)) AND seq > @after
-  UNION ALL
-  SELECT 'a', scope_kind, scope_id, workspace_id, seq, 0, 0, NULL FROM feed_access WHERE user_id = @userId AND seq > @after`;
 
 /**
  * What changed for `userId` after `since` (a cursor from this feed, or "head"), at most `limit` rows scanned (a
@@ -69,9 +54,9 @@ const ROWS = `SELECT 'c' AS src, kind, entity_id AS id, workspace_id AS ws, seq,
  * more entries than `limit`; it can also hold none while `hasMore` is true). Runs as the request's viewer, so tasks
  * on the caller's locked pages come out redacted unless this sign-in has them unlocked, as GET /tasks does.
  */
-export function readFeed(userId: string, since: string, limit = DEFAULT_LIMIT): FeedPage {
-  return db.transaction((): FeedPage => {
-    const m = meta();
+export function readFeed(exec: Db, userId: string, since: string, limit = DEFAULT_LIMIT): Promise<FeedPage> {
+  return inTx(exec, async (tx): Promise<FeedPage> => {
+    const m = await repo.feedMeta(tx);
     if (since === 'head') return { cursor: cursorOf(m, m.seq), hasMore: false, changes: [] };
     const c = /^([0-9a-f]{1,32})\.(\d{1,15})$/.exec(since);
     if (!c) throw new HttpError(400, 'since must be a cursor from this endpoint, or "head"', 'cursor_invalid');
@@ -81,21 +66,20 @@ export function readFeed(userId: string, since: string, limit = DEFAULT_LIMIT): 
     if (after < m.floor) throw new HttpError(410, 'That cursor is too old: fetch everything again', 'cursor_too_old');
 
     const n = Math.min(Math.max(1, Math.floor(limit) || DEFAULT_LIMIT), MAX_LIMIT);
-    const mine = myWorkspaces(userId);
+    const mine = await myWorkspaces(tx, userId);
     const p = { userId, ws: JSON.stringify(mine.map((w) => w.id)), after };
-    const last = db.prepare(`SELECT seq FROM (${ROWS}) ORDER BY seq LIMIT 1 OFFSET @off`).pluck();
-    const cut = last.get({ ...p, off: n - 1 }) as number | undefined;
+    const cut = await repo.feedSeqAt(tx, p, n - 1);
     let upTo = m.seq;
     let hasMore = false;
-    if (cut !== undefined && last.get({ ...p, off: n }) !== undefined) {
+    if (cut !== undefined && (await repo.feedSeqAt(tx, p, n)) !== undefined) {
       // More than `limit` rows: stop after the group at the limit's position (never split one write's rows).
       upTo = cut;
-      hasMore = !!db.prepare(`SELECT 1 FROM (${ROWS}) WHERE seq > @upTo LIMIT 1`).get({ ...p, upTo });
+      hasMore = await repo.feedHasAfter(tx, p, upTo);
       if (!hasMore) upTo = m.seq;
     }
-    const rows = db.prepare(`SELECT * FROM (${ROWS}) WHERE seq <= @upTo ORDER BY seq`).all({ ...p, upTo }) as Row[];
-    return { cursor: cursorOf(m, upTo), hasMore, changes: entries(rows, userId, mine, after) };
-  })();
+    const rows = await repo.feedRows(tx, p, upTo);
+    return { cursor: cursorOf(m, upTo), hasMore, changes: await entries(tx, rows, userId, mine, after) };
+  });
 }
 
 interface Want {
@@ -107,7 +91,7 @@ interface Want {
   force: boolean;
 }
 
-function entries(rows: Row[], userId: string, mine: MyWorkspace[], after: number): FeedEntry[] {
+async function entries(exec: Db, rows: Row[], userId: string, mine: MyWorkspace[], after: number): Promise<FeedEntry[]> {
   const mineIds = new Set(mine.map((w) => w.id));
   const want = new Map<string, Want>();
   const add = (kind: FeedKind, id: string, ws: string, seq: number, force: boolean) => {
@@ -149,18 +133,18 @@ function entries(rows: Row[], userId: string, mine: MyWorkspace[], after: number
       taskMarks.set(r.id, t);
     }
   }
-  for (const s of scopes) expand(s, userId, add);
+  for (const s of scopes) await expand(exec, s, userId, add);
 
   const of = (kind: FeedKind) => [...want.values()].filter((w) => w.kind === kind).map((w) => w.id);
   const nbIds = of('notebook');
   const secIds = of('section');
   const pageIds = of('page');
   const visible = {
-    notebook: new Map(nbIds.length ? treeNotebooks(userId, mine, nbIds).map((x) => [x.id, x] as const) : []),
-    section: new Map(secIds.length ? treeSections(userId, mine, secIds).map((x) => [x.id, x] as const) : []),
-    page: new Map(pageIds.length ? treePages(userId, mine, pageIds).map((x) => [x.id, x] as const) : []),
+    notebook: new Map(nbIds.length ? (await treeNotebooks(exec, userId, mine, nbIds)).map((x) => [x.id, x] as const) : []),
+    section: new Map(secIds.length ? (await treeSections(exec, userId, mine, secIds)).map((x) => [x.id, x] as const) : []),
+    page: new Map(pageIds.length ? (await treePages(exec, userId, mine, pageIds)).map((x) => [x.id, x] as const) : []),
   };
-  const tasks = visibleTasks(userId, mine, of('task'));
+  const tasks = await visibleTasks(exec, userId, mine, of('task'));
 
   const out: FeedEntry[] = [];
   // Left (or deleted): one remove, and the client forgets everything stored for it. Left and joined again since the
@@ -189,69 +173,61 @@ function entries(rows: Row[], userId: string, mine: MyWorkspace[], after: number
   return out.sort((a, b) => a.seq - b.seq || KIND_ORDER[a.kind] - KIND_ORDER[b.kind] || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 }
 
-const ids = (sql: string, ...args: unknown[]) => db.prepare(sql).pluck().all(...args) as string[];
-
 /**
  * Everything in a scope row's scope as it is stored now, the root included even if it is gone. A scope is "force":
  * what the caller can't see goes out as a remove, except after joining a workspace (nothing to take back). Pages
  * someone else locked, and their tasks, are left out of notebook and section scopes: they never reached this caller
  * as anything but a remove (the lock's own page scope), so naming them again would only tell that they exist.
  */
-function expand(s: Row, userId: string, add: (kind: FeedKind, id: string, ws: string, seq: number, force: boolean) => void) {
+async function expand(exec: Db, s: Row, userId: string, add: (kind: FeedKind, id: string, ws: string, seq: number, force: boolean) => void) {
   const force = s.kind !== 'joined';
   const put = (kind: FeedKind, list: string[]) => list.forEach((id) => add(kind, id, s.ws, s.seq, force));
-  const underSections = (sections: string[]) => {
+  const underSections = async (sections: string[]) => {
     if (!sections.length) return;
     put('section', sections);
-    const pages = ids(
-      'SELECT id FROM pages WHERE section_id IN (SELECT value FROM json_each(?)) AND (locked_by IS NULL OR locked_by = ?)',
-      JSON.stringify(sections),
-      userId,
-    );
+    const pages = await repo.pagesInSections(exec, sections, userId);
     put('page', pages);
-    put('task', ids('SELECT id FROM tasks WHERE page_id IN (SELECT value FROM json_each(?))', JSON.stringify(pages)));
+    put('task', await repo.tasksOnPages(exec, pages));
   };
   switch (s.kind) {
     case 'joined':
-      put('notebook', ids('SELECT id FROM notebooks WHERE workspace_id = ?', s.ws));
-      underSections(ids('SELECT s.id FROM sections s JOIN notebooks n ON n.id = s.notebook_id WHERE n.workspace_id = ?', s.ws));
-      put('task', ids('SELECT id FROM tasks WHERE workspace_id = ?', s.ws));
+      put('notebook', await repo.notebooksInWorkspace(exec, s.ws));
+      await underSections(await repo.sectionsInWorkspace(exec, s.ws));
+      put('task', await repo.tasksInWorkspace(exec, s.ws));
       return;
     case 'notebook':
       put('notebook', [s.id]);
-      underSections(ids('SELECT id FROM sections WHERE notebook_id = ?', s.id));
+      await underSections(await repo.sectionsOfNotebook(exec, s.id));
       return;
     case 'section':
       put('section', [s.id]);
-      underSections(
-        ids(
-          `WITH RECURSIVE sub(id) AS (SELECT ? UNION SELECT s.id FROM sections s JOIN sub ON s.parent_id = sub.id)
-           SELECT id FROM sub WHERE id IN (SELECT id FROM sections)`,
-          s.id,
-        ),
-      );
+      await underSections(await repo.sectionWithSubsections(exec, s.id));
       return;
     case 'page':
       put('page', [s.id]);
-      put('task', ids('SELECT id FROM tasks WHERE page_id = ?', s.id));
+      put('task', await repo.tasksOnPage(exec, s.id));
       return;
     case 'team':
-      put('task', ids('SELECT id FROM tasks WHERE team_id = ? AND page_id IS NULL', s.id));
+      put('task', await repo.teamStandaloneTasks(exec, s.id));
       return;
   }
 }
 
 /** The tasks among `list` the user can see, as GET /tasks shows them; `listed`: GET /tasks lists it (not completed long ago). */
-function visibleTasks(userId: string, mine: MyWorkspace[], list: string[]): Map<string, { task: Task; listed: boolean }> {
+async function visibleTasks(exec: Db, userId: string, mine: MyWorkspace[], list: string[]): Promise<Map<string, { task: Task; listed: boolean }>> {
   if (!list.length) return new Map();
-  const rows = db
-    .prepare(
-      `SELECT * FROM tasks t WHERE t.id IN (SELECT value FROM json_each(@ids)) AND t.workspace_id IN (SELECT value FROM json_each(@ws)) AND ${TASK_VISIBLE}`,
-    )
-    .all({ userId, ids: JSON.stringify(list), ws: JSON.stringify(mine.map((w) => w.id)) }) as TaskRow[];
+  const rows = await repo.visibleTaskRows(
+    exec,
+    userId,
+    list,
+    mine.map((w) => w.id),
+  );
   const since = new Date(Date.now() - COMPLETED_DAYS * 864e5).toISOString();
   const listed = new Set(rows.filter((r) => r.status === 'open' || (r.completed_at !== null && r.completed_at > since)).map((r) => r.id));
-  return new Map(viewTasks(rows.map((r) => rowToTask(r)), userId).map((t) => [t.id, { task: t, listed: listed.has(t.id) }]));
+  const all: Task[] = [];
+  for (const r of rows) all.push(await runAsync(exec, rowToTask(r)));
+  // sync-in-tx: locks.viewTasks (page locks, domain 13a) not ported yet
+  return new Map(viewTasks(all, userId).map((t) => [t.id, { task: t, listed: listed.has(t.id) }]));
 }
 
 /**
@@ -260,25 +236,17 @@ function visibleTasks(userId: string, mine: MyWorkspace[], list: string[]): Map<
  * to that point, so such a cursor gets 410 cursor_too_old (and the client refetches) instead of missing a remove.
  * Returns how many rows went.
  */
-export function pruneFeed(at = new Date()): number {
-  return db.transaction(() => {
-    const m = meta();
-    db.prepare('INSERT OR REPLACE INTO feed_marks (at, seq) VALUES (?, ?)').run(at.toISOString(), m.seq);
-    const cutoff = new Date(at.getTime() - RETENTION_DAYS * 86_400_000).toISOString();
-    const cut = db.prepare('SELECT MAX(seq) FROM feed_marks WHERE at < ?').pluck().get(cutoff) as number | null;
-    let n = 0;
-    // Rows that can never produce an entry again, whatever the cursor.
-    n += db.prepare("DELETE FROM feed_changes WHERE kind = 'notebook' AND NOT EXISTS (SELECT 1 FROM notebooks WHERE id = entity_id)").run().changes;
-    n += db.prepare("DELETE FROM feed_changes WHERE kind = 'section' AND NOT EXISTS (SELECT 1 FROM sections WHERE id = entity_id)").run().changes;
-    n += db.prepare("DELETE FROM feed_changes WHERE kind = 'page' AND NOT EXISTS (SELECT 1 FROM pages WHERE id = entity_id)").run().changes;
-    n += db.prepare('DELETE FROM feed_changes WHERE NOT EXISTS (SELECT 1 FROM workspaces WHERE id = workspace_id)').run().changes;
-    n += db.prepare('DELETE FROM feed_access WHERE NOT EXISTS (SELECT 1 FROM users WHERE id = user_id)').run().changes;
-    if (cut === null || cut <= m.floor) return n;
-    n += db.prepare('DELETE FROM feed_changes WHERE gone = 1 AND seq <= ?').run(cut).changes;
-    db.prepare('UPDATE feed_changes SET revoke_seq = 0 WHERE revoke_seq > 0 AND revoke_seq <= ?').run(cut);
-    n += db.prepare('DELETE FROM feed_access WHERE seq <= ?').run(cut).changes;
-    db.prepare('DELETE FROM feed_marks WHERE at < ? AND seq < ?').run(cutoff, cut);
-    db.prepare('UPDATE feed_meta SET floor = MAX(floor, ?) WHERE id = 1').run(cut);
-    return n;
-  })();
+export function pruneFeed(at = new Date()): Promise<number> {
+  return withSystemScope('housekeeping', (db) =>
+    inTx(db, async (tx) => {
+      const m = await repo.feedMeta(tx);
+      await repo.putMark(tx, at.toISOString(), m.seq);
+      const cutoff = new Date(at.getTime() - RETENTION_DAYS * 86_400_000).toISOString();
+      const cut = await repo.lastMarkBefore(tx, cutoff);
+      let n = await repo.pruneOrphans(tx);
+      if (cut === null || cut <= m.floor) return n;
+      n += await repo.pruneUpTo(tx, cut, cutoff);
+      return n;
+    }),
+  );
 }
