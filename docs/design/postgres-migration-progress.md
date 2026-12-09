@@ -215,7 +215,7 @@ Owner: who is porting it (the worker's casa id); claim a row before starting so 
 | 6 | Tasks, placement, task notes, task trash | 403aa97b | Shipped | #255 | v1.5.55 | Dual-mode: `data/tasks/{core,placement,trash}.ts`; async in `data/tasks/repo.ts`, used by `routes/tasks.ts`, the `/tasks` calls in `routes/unified.ts`, seed/demo, workspaces, teams, tree. `tasks.ts`, `taskPlacement.ts`, `taskTrash.ts` are now thin sync runners (same exports) for collab, templates, OneNote, trash and MCP. Access checks are dual-mode too (`data/access/core.ts`), one copy for `access.ts` and `data/access/repo.ts` |
 | 7 | Trash | 403aa97b, 7c16f126 (release) | Shipped | #256 | v1.5.56 | Dual-mode: `data/trash/core.ts` (async in `data/trash/repo.ts`), used by `routes/trash.ts`, notebook/section delete in `routes/tree.ts` and housekeeping. `trash.ts` is a thin sync runner (same exports) for `routes/pages.ts` (domain 5) and tests. `detachPagesTasks` moved from `tree.ts` into it (its only caller) |
 | 8 | Feed | 47763628 | In review | #258 | | `server/feed.ts` (`readFeed` one `inTx` in an account scope; `pruneFeed` async, housekeeping scope) behind `data/feed`, reusing `data/tree` (`myWorkspaces`, `treeNotebooks/Sections/Pages`) and `data/tasks/core.rowToTask`. `accountTree.ts` keeps only `ONLY_ME` and `MyWorkspace`. Triggers unchanged |
-| 9 | Flow | 47763628 | In progress | | | |
+| 9 | Flow | 47763628 | In review | | | `server/flow/service.ts`, `flow/history.ts` on raw repository queries (`server/platform/db/raw.ts`, SQL kept in place: the domain is self-contained). Each service call is one scope (account; the workspace's for list/create by workspace) and one `inTx`, events published after the commit. `routes/flow.ts`, `mcp/flowTools.ts`, `scripts/flow-seed.ts` await it |
 | 10 | Uploads metadata | a3b63a88 | Merged | #260 | – | Dual-mode: `data/files/core.ts` (async in `data/files/repo.ts`), used by the upload routes, `GET /files/:id` and `/uploads` (`canReadFileAsync`, same cache). `routes/files.ts` keeps sync `fileVisible` (templates, 13b) and `canReadFile` (user export, 13d) as runners |
 | 11 | Reminders, notifications | – | Not started | | | |
 | 12 | OAuth | 47763628 | Not started | | | |
@@ -273,6 +273,9 @@ Things found while porting that the Postgres lane must handle. Each names the re
   `putMark` is `ON CONFLICT (at) DO UPDATE` where the old SQL had `INSERT OR REPLACE` (same: `at` is the only key);
   `pruneUpTo` raises the floor with `CASE` where the old SQL had SQLite's two-argument `MAX(floor, ?)`. The feed
   triggers (migration 034) and the `feed_meta` counter are SQLite triggers: the Postgres phase needs their twins.
+- Flow (9): `COLLATE NOCASE` ordering in `service.listGraphs` and `service.search`; `LIKE … ESCAPE ''` in `search`
+  (case-insensitive for ASCII on SQLite: Postgres needs `ILIKE`); `history.insert` takes the new revision id from the
+  insert (`insertId`; Postgres: `RETURNING id`); `flow_revisions.snapshot` is a gzip BLOB (Postgres: `bytea`).
 - `teams.replaceTeamMembers`, `grants.setLegacyShares`, `grants.applyInviteGrants`, `workspaces.acceptPendingPageInvites`
   use `ON CONFLICT DO NOTHING` where the old SQL had `INSERT OR IGNORE` (same for duplicates).
 
@@ -282,6 +285,11 @@ Things found while porting that the Postgres lane must handle. Each names the re
   `LOWER(email) NOT IN (NULL)` for an empty list, which is never true. The port keeps this exactly
   (`users.unverifiedBefore` returns nothing for an empty list). Fixing it is a separate, deliberate change: it would
   start deleting week-old unconfirmed accounts in production.
+- Domain 9: no change in rules or order. Each Flow call was one synchronous run; it is now one transaction (reads
+  included), and its live event goes out after the commit with the version read inside it. `arrange` with `auto`
+  still lays out between two transactions (checks, then elkjs, then the save), as before. The connector's
+  `flow_delete_node` / `flow_delete_relationship` read the item and then delete it in two service calls (they were one
+  uninterrupted run); `scripts/flow-seed.ts` now awaits `arrange` (it relied on its synchronous part).
 - Domain 8: no change. `GET /changes` reads in one transaction as before; `pruneFeed` is one transaction as before and
   is now awaited by housekeeping.
 - Domain 10: none. `/uploads` and `GET /files/:id` look the file up and check access through the repository (same

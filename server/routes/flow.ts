@@ -33,16 +33,16 @@ flowRoutes.get('/workspaces/:id/flow/search', h((req) =>
 flowRoutes.get('/flow/graphs/:gid', h((req) => flow.getGraph(uid(req), param(req, 'gid'))));
 flowRoutes.get('/flow/graphs/:gid/version', h((req) => flow.getGraphVersion(uid(req), param(req, 'gid'))));
 flowRoutes.patch('/flow/graphs/:gid', h((req) => flow.updateGraph(uid(req), param(req, 'gid'), req.body)));
-flowRoutes.delete('/flow/graphs/:gid', h((req, res) => {
-  flow.deleteGraph(uid(req), param(req, 'gid'), req.body?.expectedVersion);
+flowRoutes.delete('/flow/graphs/:gid', h(async (req, res) => {
+  await flow.deleteGraph(uid(req), param(req, 'gid'), req.body?.expectedVersion);
   noContent(res);
 }));
 
 // ── Nodes ──
 flowRoutes.post('/flow/graphs/:gid/nodes', h((req) => flow.createNode(uid(req), param(req, 'gid'), req.body, req.body?.expectedVersion)));
 flowRoutes.patch('/flow/nodes/:nid', h((req) => flow.updateNode(uid(req), param(req, 'nid'), req.body, req.body?.expectedVersion)));
-flowRoutes.delete('/flow/nodes/:nid', h((req, res) => {
-  flow.deleteNode(uid(req), param(req, 'nid'), req.body?.expectedVersion);
+flowRoutes.delete('/flow/nodes/:nid', h(async (req, res) => {
+  await flow.deleteNode(uid(req), param(req, 'nid'), req.body?.expectedVersion);
   noContent(res);
 }));
 flowRoutes.get('/flow/nodes/:nid/relationships', h((req) => flow.relationships(uid(req), param(req, 'nid'), (q(req, 'direction') ?? 'both') as 'in' | 'out' | 'both')));
@@ -57,8 +57,8 @@ flowRoutes.get('/flow/nodes/:nid/traverse', h((req) =>
 // ── Edges ──
 flowRoutes.post('/flow/graphs/:gid/edges', h((req) => flow.createEdge(uid(req), param(req, 'gid'), req.body, req.body?.expectedVersion)));
 flowRoutes.patch('/flow/edges/:eid', h((req) => flow.updateEdge(uid(req), param(req, 'eid'), req.body, req.body?.expectedVersion)));
-flowRoutes.delete('/flow/edges/:eid', h((req, res) => {
-  flow.deleteEdge(uid(req), param(req, 'eid'), req.body?.expectedVersion);
+flowRoutes.delete('/flow/edges/:eid', h(async (req, res) => {
+  await flow.deleteEdge(uid(req), param(req, 'eid'), req.body?.expectedVersion);
   noContent(res);
 }));
 
@@ -66,9 +66,9 @@ flowRoutes.delete('/flow/edges/:eid', h((req, res) => {
 flowRoutes.put('/flow/graphs/:gid/layout', h((req) => flow.saveLayout(uid(req), param(req, 'gid'), req.body)));
 // Arrange (layout only): the same function as the flow_arrange tool.
 flowRoutes.put('/flow/graphs/:gid/arrange', h((req) => flow.arrange(uid(req), param(req, 'gid'), req.body)));
-flowRoutes.post('/flow/graphs/:gid/batch', h((req, res) => {
+flowRoutes.post('/flow/graphs/:gid/batch', h(async (req, res) => {
   try {
-    return flow.batch(uid(req), param(req, 'gid'), req.body?.ops, req.body?.expectedVersion);
+    return await flow.batch(uid(req), param(req, 'gid'), req.body?.ops, req.body?.expectedVersion);
   } catch (e) {
     // { error, code, opIndex }: which op failed (everything was rolled back).
     if (e instanceof flow.FlowBatchError) return void res.status(e.status).json({ error: e.message, code: e.code, opIndex: e.opIndex });
