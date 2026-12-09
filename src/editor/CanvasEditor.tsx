@@ -48,6 +48,7 @@ import {
   CANVAS_SCALE,
   canvasView,
   clampPos,
+  pushDown,
   clampWidth,
   deltaToPage,
   frontZ,
@@ -297,6 +298,8 @@ export function CanvasEditor({ pageId, workspaceId, user, canEdit, onStatus, onP
   const pending = useRef<Pending | null>(null);
   const reported = useRef(false);
   const boxesRef = useRef(boxes);
+  /** The boxes where they are drawn (pushDown may move some down in a narrow window). */
+  const drawnRef = useRef<BoxGeom[]>([]);
   boxesRef.current = boxes;
   const surfaceRef = useRef<HTMLDivElement>(null);
   const [viewport, setViewport] = useState({ w: 0, h: 0 });
@@ -896,7 +899,9 @@ export function CanvasEditor({ pageId, workspaceId, user, canEdit, onStatus, onP
     const handle = e.currentTarget;
     handle.setPointerCapture?.(e.pointerId);
     // A wide box is resized from the width it is drawn at, and keeps the width you give it.
-    const start = { px: e.clientX, py: e.clientY, x: b.x, y: b.y, w: b.wide ? (elements.current.get(id)?.offsetWidth ?? b.w) : b.w };
+    // A box drawn pushed down (pushDown) moves from where it is drawn.
+    const shown = drawnRef.current.find((x) => x.id === id);
+    const start = { px: e.clientX, py: e.clientY, x: b.x, y: mode === 'move' && shown ? shown.y : b.y, w: b.wide ? (elements.current.get(id)?.offsetWidth ?? b.w) : b.w };
     const view = { scale: CANVAS_SCALE }; // a drag only needs the scale
     // The whole drag is one undo step, however long it takes.
     undo.stopCapturing();
@@ -997,15 +1002,18 @@ export function CanvasEditor({ pageId, workspaceId, user, canEdit, onStatus, onP
 
   // The visible area in page pixels (the viewport is measured on screen).
   const pageView = { w: lengthToPage({ scale: CANVAS_SCALE }, viewport.w), h: lengthToPage({ scale: CANVAS_SCALE }, viewport.h) };
-  // Wide boxes as drawn: the page's full width, right of where they start.
-  const drawn = useMemo(
-    () =>
-      (ready ? [FIRST_BOX] : boxes).map((b) => {
-        const g = b.wide ? { ...b, w: wideWidth(b.x, pageView.w, READABLE_BOX_W) } : b;
-        return ruled && g.y !== snapY(g.y) ? { ...g, y: snapY(g.y) } : g;
-      }),
-    [ready, boxes, pageView.w, ruled],
-  );
+  // Wide boxes as drawn: the page's full width, right of where they start. In a window too
+  // narrow for a wide box, it wraps taller and the boxes under it are drawn pushed down (pushDown).
+  const drawn = useMemo(() => {
+    const saved = ready ? [FIRST_BOX] : boxes;
+    const stored = new Map(saved.map((b) => [b.id, b.w]));
+    const g = saved.map((b) => {
+      const d = b.wide ? { ...b, w: wideWidth(b.x, pageView.w, READABLE_BOX_W) } : b;
+      return ruled && d.y !== snapY(d.y) ? { ...d, y: snapY(d.y) } : d;
+    });
+    return isMobile ? g : pushDown(g, heights, (b) => stored.get(b.id) ?? b.w); // phones stack them anyway
+  }, [ready, boxes, pageView.w, ruled, heights, isMobile]);
+  drawnRef.current = drawn;
   // A blank page: the template picker sits on the surface right under the first box, and the
   // surface stops short of the window's bottom so "Add a task" is in view and nothing scrolls.
   // Empty canvas around the picker still takes a click to start a box there.
