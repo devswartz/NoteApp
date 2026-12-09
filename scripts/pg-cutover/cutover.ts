@@ -19,6 +19,7 @@
 //   smoke    [--url http://127.0.0.1:3001]        The live server (run inside the app container): health, then as every
 //                                                 user (Postgres users, tokens signed with JWT_SECRET) GET /me, /tree,
 //                                                 /workspaces, each workspace's tree and tasks, a page and its doc: all 200.
+//   drop     --schema <name>                      Drop a dry-run/scratch schema (refuses the app schema without --i-mean-it).
 //   reverse  --out <new.sqlite>                   Postgres → a fresh SQLite file (rollback), then the same counts and
 //                                                 checksums against Postgres. Refuses an existing --out.
 //
@@ -499,6 +500,18 @@ async function smoke() {
   log('PASS smoke');
 }
 
+// ── drop: remove a scratch/dry-run schema ──
+function drop() {
+  if (!arg('schema')) fail('--schema <name> is required (there is no default for drop)');
+  if (schema === (process.env.PG_SCHEMA || 'notivelo') && !flag('i-mean-it')) fail(`refusing to drop the app schema "${schema}" (add --i-mean-it if that is really what you want)`);
+  const pg = openPgTarget('public');
+  const exists = pgQuery(pg, 'SELECT 1 FROM pg_namespace WHERE nspname = $1', [schema]).rows.length > 0;
+  if (exists) pgQuery(pg, `DROP SCHEMA ${q(schema)} CASCADE`);
+  pg.close();
+  log(exists ? `dropped schema "${schema}"` : `schema "${schema}" did not exist`);
+  log('PASS drop');
+}
+
 // ── reverse: Postgres → fresh SQLite ──
 function reverse() {
   const out = arg('out') ?? fail('--out <new.sqlite> is required');
@@ -593,6 +606,9 @@ try {
       break;
     case 'api':
       await api();
+      break;
+    case 'drop':
+      drop();
       break;
     case 'smoke':
       await smoke();
