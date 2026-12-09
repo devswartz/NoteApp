@@ -1485,14 +1485,12 @@ final class BoxTextView: UIView, UITextInput {
         let len = text.length
         if p.y < 0 { return BoxTextPosition(0) }
         if p.y > layoutManager.usageBoundsForTextContainer.maxY { return BoxTextPosition(len) }
-        // Right of a line's last glyph: the end of that line (TextKit only hit-tests the glyphs).
-        if let end = LineHit.endOffset(at: p, layout: layoutManager, storage: contentStorage, text: text) { return BoxTextPosition(end) }
+        // TextKit's hit test, kept on the tapped row (right of its end: that end), never the next line's start.
         let selections = layoutManager.textSelectionNavigation.textSelections(
             interactingAt: p, inContainerAt: layoutManager.documentRange.location,
             anchors: [], modifiers: [], selecting: false, bounds: .zero)
-        guard let loc = selections.first?.textRanges.first?.location else { return BoxTextPosition(len) }
-        let o = contentStorage.offset(from: contentStorage.documentRange.location, to: loc)
-        return BoxTextPosition(min(max(o, 0), len))
+        let hit = selections.first?.textRanges.first.map { contentStorage.offset(from: contentStorage.documentRange.location, to: $0.location) }
+        return BoxTextPosition(LineHit.offset(at: p, hit: hit, layout: layoutManager, storage: contentStorage, text: text))
     }
 
     func closestPosition(to point: CGPoint, within range: UITextRange) -> UITextPosition? {
@@ -1502,10 +1500,11 @@ final class BoxTextView: UIView, UITextInput {
 
     func characterRange(at point: CGPoint) -> UITextRange? {
         guard let p = closestPosition(to: point) as? BoxTextPosition else { return nil }
-        // Right of a line: the line's last character (its trailing edge is the line end), not the break after it
-        // (whose trailing edge is the next line's start).
+        // At a row's end (a tap right of it or over its last glyph): the row's last character (its trailing edge is the
+        // row end), not the break or wrap after it (whose trailing edge is the next line's start).
         let local = CGPoint(x: point.x - inset.left, y: point.y - inset.top)
-        if p.offset > 0, LineHit.endOffset(at: local, layout: layoutManager, storage: contentStorage, text: text) != nil {
+        if p.offset > 0, let row = LineHit.row(at: local, layout: layoutManager, storage: contentStorage, text: text),
+           p.offset == row.end, row.end > row.lo {
             let r = text.rangeOfComposedCharacterSequence(at: p.offset - 1)
             return BoxTextRange(r.location, NSMaxRange(r))
         }

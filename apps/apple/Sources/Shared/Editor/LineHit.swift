@@ -9,27 +9,60 @@ import AppKit
 /// TextKit 2's `textSelections(interactingAt:)` only answered over the glyphs: past them it gave no selection, and the
 /// caller's fallback (the end of the box's text) put the caret on another line or left it where it was.
 enum LineHit {
-    /// The end offset of the line under `p` (text-container coordinates) when `p` is right of its last glyph; nil otherwise
-    /// (over the glyphs, left of them, or between paragraphs: TextKit's own hit testing answers those).
-    static func endOffset(at p: CGPoint, layout lm: NSTextLayoutManager, storage cs: NSTextContentStorage, text: NSString) -> Int? {
-        var found: Int?
+    /// One visual line (row) of the box: its characters start at `lo`, a caret at its end goes to `end` (`caretOffset`)
+    /// and draws at x = `endX` (text-container coordinates).
+    struct Row: Equatable {
+        let lo: Int
+        let end: Int
+        let endX: CGFloat
+    }
+
+    /// The row under `p` (text-container coordinates): the line whose band holds `p.y`; in the gap between two rows of a
+    /// paragraph (line spacing), the one above. Nil outside every paragraph's frame.
+    static func row(at p: CGPoint, layout lm: NSTextLayoutManager, storage cs: NSTextContentStorage, text: NSString) -> Row? {
+        var found: Row?
         let doc = cs.documentRange.location
         lm.enumerateTextLayoutFragments(from: nil, options: [.ensuresLayout]) { frag in
             let f = frag.layoutFragmentFrame
             if p.y < f.minY { return false }
             guard p.y < f.maxY else { return true }
             let start = cs.offset(from: doc, to: frag.rangeInElement.location)
-            // The row under the point; in the gap between two rows (line spacing), the one above it.
             let lines = frag.textLineFragments
             guard let line = lines.last(where: { $0.typographicBounds.minY + f.minY <= p.y }) ?? lines.first else { return false }
-            let b = line.typographicBounds.offsetBy(dx: f.minX, dy: f.minY)
-            guard p.x >= b.maxX else { return false }
-            found = caretOffset(lineStart: start + line.characterRange.location,
-                                lineEnd: start + NSMaxRange(line.characterRange), text: text)
+            let lo = min(max(start + line.characterRange.location, 0), text.length)
+            let end = caretOffset(lineStart: lo, lineEnd: start + NSMaxRange(line.characterRange), text: text)
+            // Where the caret at `end` draws; the glyphs' right edge when TextKit gives no segment.
+            var x = line.typographicBounds.offsetBy(dx: f.minX, dy: f.minY).maxX
+            if let loc = cs.location(doc, offsetBy: end) {
+                lm.enumerateTextSegments(in: NSTextRange(location: loc), type: .standard, options: [.rangeNotRequired]) { _, r, _, _ in
+                    x = r.minX
+                    return false
+                }
+            }
+            found = Row(lo: lo, end: end, endX: x)
             return false
         }
         return found
     }
+
+    /// The end offset of the row under `p` (text-container coordinates) when `p` is right of its end; nil otherwise
+    /// (over the glyphs, left of them, or outside the paragraphs: TextKit's own hit testing answers those).
+    static func endOffset(at p: CGPoint, layout lm: NSTextLayoutManager, storage cs: NSTextContentStorage, text: NSString) -> Int? {
+        guard let r = row(at: p, layout: lm, storage: cs, text: text), p.x >= r.endX else { return nil }
+        return r.end
+    }
+
+    /// The caret offset for a tap or click at `p`: right of a row's end, that end; over the row, TextKit's answer `hit` kept
+    /// on the tapped row. TextKit answers a point over a line's last glyph or its trailing space with the offset after the
+    /// line (the next row's start, or after the paragraph break), which drew the caret at the start of the NEXT line.
+    static func offset(at p: CGPoint, hit: Int?, layout lm: NSTextLayoutManager, storage cs: NSTextContentStorage, text: NSString) -> Int {
+        guard let r = row(at: p, layout: lm, storage: cs, text: text) else { return min(max(hit ?? text.length, 0), text.length) }
+        if p.x >= r.endX { return r.end }
+        return clamp(hit ?? r.end, to: r)
+    }
+
+    /// `o` kept on `row`: between its start and its end caret.
+    static func clamp(_ o: Int, to row: Row) -> Int { min(max(o, row.lo), max(row.end, row.lo)) }
 
     /// Where the caret goes for a tap right of the line holding `text[lineStart..<lineEnd]`, so it shows on that line:
     /// - a hard break (paragraph end, line separator): before the break, not after it (after it is the next line's start);

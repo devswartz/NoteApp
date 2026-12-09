@@ -33,4 +33,61 @@ final class LineHitTests: XCTestCase {
         let e = "ab😀cd" as NSString
         XCTAssertEqual(LineHit.caretOffset(lineStart: 0, lineEnd: 4, text: e), 2)
     }
+
+    // MARK: Rows laid out by TextKit 2
+
+    private func layout(_ string: String, width: CGFloat) -> (NSTextLayoutManager, NSTextContentStorage, [CGRect]) {
+        let cs = NSTextContentStorage()
+        let lm = NSTextLayoutManager()
+        cs.addTextLayoutManager(lm)
+        lm.textContainer = NSTextContainer(size: CGSize(width: width, height: 0))
+        lm.textContainer?.lineFragmentPadding = 0
+        cs.textStorage?.setAttributedString(NSAttributedString(string: string))
+        lm.ensureLayout(for: lm.documentRange)
+        var rows: [CGRect] = []
+        lm.enumerateTextLayoutFragments(from: nil, options: [.ensuresLayout]) { frag in
+            for line in frag.textLineFragments {
+                rows.append(line.typographicBounds.offsetBy(dx: frag.layoutFragmentFrame.minX, dy: frag.layoutFragmentFrame.minY))
+            }
+            return true
+        }
+        return (lm, cs, rows)
+    }
+
+    func testTapRightOfEachRowEndsOnIt() {
+        let s = "Hi\nSix\nTen"
+        let t = s as NSString
+        let (lm, cs, rows) = layout(s, width: 300)
+        XCTAssertEqual(rows.count, 3)
+        let ends = [2, 6, 10]
+        for (i, r) in rows.enumerated() {
+            let p = CGPoint(x: 290, y: r.midY)
+            XCTAssertEqual(LineHit.endOffset(at: p, layout: lm, storage: cs, text: t), ends[i], "row \(i)")
+            // Whatever TextKit answered (here: the next row's start), the caret stays on the tapped row.
+            XCTAssertEqual(LineHit.offset(at: p, hit: ends[i] + 1, layout: lm, storage: cs, text: t), ends[i], "row \(i)")
+            XCTAssertEqual(LineHit.offset(at: p, hit: nil, layout: lm, storage: cs, text: t), ends[i], "row \(i)")
+        }
+        // Over the glyphs, a hit past the row's end (over its last glyph's right half) is kept at the row's end.
+        let mid = CGPoint(x: rows[1].minX + 2, y: rows[1].midY)
+        XCTAssertEqual(LineHit.offset(at: mid, hit: 7, layout: lm, storage: cs, text: t), 6)
+        XCTAssertEqual(LineHit.offset(at: mid, hit: 4, layout: lm, storage: cs, text: t), 4)
+    }
+
+    func testTapRightOfAWrappedRowEndsOnIt() {
+        let s = String(repeating: "word ", count: 30)
+        let t = s as NSString
+        let (lm, cs, rows) = layout(s, width: 120)
+        XCTAssertGreaterThan(rows.count, 2)
+        let r = rows[0]
+        let p = CGPoint(x: 119, y: r.midY)
+        guard let row = LineHit.row(at: p, layout: lm, storage: cs, text: t) else { return XCTFail("no row under the tap") }
+        XCTAssertEqual(row.lo, 0)
+        let o = LineHit.offset(at: p, hit: nil, layout: lm, storage: cs, text: t)
+        // Before the wrap, so the caret draws on the first row, not at the second row's start.
+        XCTAssertLessThan(o, t.length)
+        XCTAssertEqual(o, row.end)
+        let next = LineHit.row(at: CGPoint(x: 1, y: rows[1].midY), layout: lm, storage: cs, text: t)
+        XCTAssertNotNil(next)
+        XCTAssertLessThan(o, next?.lo ?? 0)
+    }
 }

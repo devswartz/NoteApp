@@ -468,13 +468,12 @@ final class MacBoxView: NSTextView, EditorTarget {
         let p = CGPoint(x: point.x - textContainerInset.width, y: point.y - textContainerInset.height)
         if p.y < 0 { return 0 }
         if p.y > lm.usageBoundsForTextContainer.maxY { return len }
-        // Right of a line's last glyph: the end of that line (TextKit only hit-tests the glyphs).
-        if let end = LineHit.endOffset(at: p, layout: lm, storage: cs, text: text) { return end }
+        // TextKit's hit test, kept on the clicked row (right of its end: that end), never the next line's start.
         let selections = lm.textSelectionNavigation.textSelections(
             interactingAt: p, inContainerAt: lm.documentRange.location,
             anchors: [], modifiers: [], selecting: false, bounds: .zero)
-        guard let loc = selections.first?.textRanges.first?.location else { return len }
-        return min(max(cs.offset(from: cs.documentRange.location, to: loc), 0), len)
+        let hit = selections.first?.textRanges.first.map { cs.offset(from: cs.documentRange.location, to: $0.location) }
+        return LineHit.offset(at: p, hit: hit, layout: lm, storage: cs, text: text)
     }
 
     /// The selected text's bounds in this view's coordinates; nil for a caret (the floating toolbar).
