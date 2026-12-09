@@ -26,7 +26,8 @@ import { refreshTasksForNotebook } from '../data/tree/repo.ts';
 import { publish } from '../events.ts';
 import * as taskRepo from '../data/tasks/repo.ts';
 import type { TaskRow } from '../data/tasks/core.ts';
-import { removeFiles, templateFilePaths } from '../templates.ts';
+import { removeFiles } from '../templates.ts';
+import { templateFilePaths } from '../data/templates/repo.ts';
 import {
   createWorkspace,
   findInvite,
@@ -122,8 +123,7 @@ workspaceRoutes.delete(
       // One transaction: the same reads and the delete ran as one uninterrupted run before.
       const { members, files } = await inTx(db, async (tx) => {
         const members = await memberIds(wsId, tx);
-        // sync-in-tx: templates.ts templateFilePaths is not ported yet.
-        const templateFiles = templateFilePaths(await repo.templateIdsIn(tx, wsId));
+        const templateFiles = await templateFilePaths(tx, await repo.templateIdsIn(tx, wsId));
         // Uploads of the workspace (page attachments and images): their rows go with it (ON DELETE CASCADE), so the bytes would be orphaned on disk for good.
         const uploads = (await repo.uploadsIn(tx, wsId)).map((f) => path.join(FILES_DIR, f.id + f.ext));
         await repo.deleteWorkspace(tx, wsId);
