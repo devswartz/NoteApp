@@ -163,7 +163,9 @@ async function collect(db: Db, userId: string, only?: string): Promise<PageAgg[]
   const all = (await scopes(db, userId)).filter((s) => s.level !== 'muted' && (!only || s.id === only));
   if (!all.length) return [];
   const oldest = all.reduce((a, s) => (s.since < a ? s.since : a), all[0].since);
-  const rows = await repo.events(db, userId, oldest);
+  // In a fixed order (UNION ALL has none, and SQLite and Postgres differ): actors and the snippet come out the same.
+  const key = (r: repo.EventRow) => `${r.at}|${r.kind}|${r.actor_id}|${r.text ?? ''}`;
+  const rows = (await repo.events(db, userId, oldest)).sort((a, b) => (key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0));
   const seen = await repo.seenAt(db, userId, [...new Set(rows.map((r) => r.page_id))]);
   const pages = new Map<string, PageAgg>();
   for (const r of rows) {

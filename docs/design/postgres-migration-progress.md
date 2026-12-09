@@ -330,6 +330,17 @@ Things found while porting that the Postgres lane must handle. Each names the re
   register upserts that may move a token from another user), `snooze` (push action token), `ics feed`, `housekeeping`
   (log and token pruning).
 
+- Catch up (migration 036, `server/data/catchup/repo.ts`, `server/catchup.ts`): new SQL only in the repository,
+  portable (`ON CONFLICT … DO UPDATE … WHERE excluded.x > t.x` for latest-wins cursors and seen rows, partial unique
+  indexes on `follow_levels`). `page_seen.marker` is `bytea`, `page_clients.client_id` `bigint` (uint32). In memory, per
+  instance: the Catch up rate limits (`ratelimit.takeCatchup`) and the "what changed" cache (`catchup.pageEdits`, 500
+  entries). The default cursor reads migration 036's `schema_migrations.applied_at` (the cutover copy now carries
+  `applied_at` from SQLite to Postgres, as reverse already did the other way). `catchup.events` is a `UNION ALL`
+  (sorted in JS, so both engines answer the same). `page_clients` writes come from collab's update handler, fire and
+  forget (org scope); seen-on-edit from collab saves and comment hooks (account scope). Activity edit coalescing now
+  deletes and re-inserts a session's entry when other entries came in between (one row per person and page per
+  15 minutes; the feed stays in id order).
+
 ## Direct better-sqlite3 calls left outside the repositories (2026-12-09, after 13e, Flow (9) and OAuth (12))
 
 Found with `grep -rnE "\.(prepare|transaction|pragma|exec)\(" server` outside `server/data/` and `server/platform/db/`,

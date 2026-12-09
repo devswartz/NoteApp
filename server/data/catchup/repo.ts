@@ -170,7 +170,7 @@ export const addPageClient = (exec: Db, r: { pageId: string; clientId: number; u
 
 /** `userId`'s Yjs client ids on a page, newest first, at most 200. */
 export const ownClients = (exec: Db, userId: string, pageId: string) =>
-  column<number>(exec, 'SELECT client_id FROM page_clients WHERE page_id = ? AND user_id = ? ORDER BY first_seen_at DESC LIMIT 200', [pageId, userId]).then((ids) =>
+  column<number>(exec, 'SELECT client_id FROM page_clients WHERE page_id = ? AND user_id = ? ORDER BY first_seen_at DESC, client_id DESC LIMIT 200', [pageId, userId]).then((ids) =>
     ids.map(Number),
   );
 
