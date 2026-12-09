@@ -531,6 +531,13 @@ jobs:
       - name: Build nv_core.dll (x64) and the C# bindings
         run: bash crates/nv-core/build-windows.sh
 
+      # Settings > About > Third-party notices reads Assets/third-party-notices.json; without it the screen says "couldn't be loaded".
+      - name: Restore
+        run: dotnet restore apps/windows/Notivelo.Windows.sln
+
+      - name: Third-party notices and NuGet licence check
+        run: node scripts/notices.mjs --rust --nuget apps/windows/Notivelo.Windows/obj/project.assets.json --out apps/windows/Notivelo.Windows/Assets/third-party-notices.json
+
       - name: Build the app (x64 Release, unpackaged)
         run: >
           dotnet build apps/windows/Notivelo.Windows/Notivelo.Windows.csproj -c Release -p:Platform=x64
@@ -628,6 +635,13 @@ jobs:
 
       - name: Build nv_core.dll (x64) and the C# bindings
         run: bash crates/nv-core/build-windows.sh
+
+      # Settings > About > Third-party notices reads Assets/third-party-notices.json; without it the screen says "couldn't be loaded".
+      - name: Restore
+        run: dotnet restore apps/windows/Notivelo.Windows.sln
+
+      - name: Third-party notices and NuGet licence check
+        run: node scripts/notices.mjs --rust --nuget apps/windows/Notivelo.Windows/obj/project.assets.json --out apps/windows/Notivelo.Windows/Assets/third-party-notices.json
 
       - name: Build the app (x64 Release, unpackaged)
         run: >

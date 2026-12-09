@@ -36,10 +36,10 @@ allow = [
 
 exceptions = [
     # Unicode data tables. Build-time only (proc-macro2 → the derive macros); not in the shipped libraries.
-    # Pending Devon: allow Unicode-3.0 (a permissive data licence) as a named exception.
+    # Approved by Devon 2026-12-09: Unicode-3.0 (permissive data licence), this crate only.
     { crate = "unicode-ident", allow = ["Unicode-3.0"] },
     # Mozilla's root certificates as data, used by rustls-platform-verifier where the OS has no usable trust store
-    # (Android, Linux). Shipped unmodified. Pending Devon: allow CDLA-Permissive-2.0 (permissive data licence) here.
+    # (Android, Linux). Shipped unmodified. Approved by Devon 2026-12-09: CDLA-Permissive-2.0 (permissive data licence), this crate only.
     { crate = "webpki-root-certs", allow = ["CDLA-Permissive-2.0"] },
 ]
 
