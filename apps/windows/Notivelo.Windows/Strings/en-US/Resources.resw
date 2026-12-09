@@ -15,4 +15,20 @@
   <data name="about_thirdPartyNoText" xml:space="preserve"><value>No licence file in the package; licence: {0}.</value></data>
   <data name="about_thirdPartyShow" xml:space="preserve"><value>Show notices</value></data>
   <data name="about_thirdPartyUnavailable" xml:space="preserve"><value>The notices couldn’t be loaded. They are generated when the app is built.</value></data>
+  <data name="catchUp_follow" xml:space="preserve"><value>Follow</value></data>
+  <data name="catchUp_followed" xml:space="preserve"><value>Followed notebooks</value></data>
+  <data name="catchUp_followedDetail" xml:space="preserve"><value>How much each shared notebook tells you</value></data>
+  <data name="catchUp_markNotebookRead" xml:space="preserve"><value>Mark notebook read</value></data>
+  <data name="catchUp_onThisNotebook" xml:space="preserve"><value>Catch up on this notebook</value></data>
+  <data name="catchUp_pushFollowed" xml:space="preserve"><value>Notify me for notebooks set to All activity</value></data>
+  <data name="catchUp_pushFollowedDetail" xml:space="preserve"><value>Pushes for edits in notebooks you follow with All activity</value></data>
+  <data name="catchUp_pushMentions" xml:space="preserve"><value>Notify me about @mentions</value></data>
+  <data name="catchUp_pushMentionsDetail" xml:space="preserve"><value>A push when someone mentions you. The bell always shows it</value></data>
+  <data name="catchUp_settingsDetail" xml:space="preserve"><value>Others’ changes in notebooks you share, in the bell’s Catch up tab.</value></data>
+  <data name="catchUp_sharedWithMe" xml:space="preserve"><value>Shared with me</value></data>
+  <data name="catchUp_showAll" xml:space="preserve"><value>Show all</value></data>
+  <data name="catchUp_title" xml:space="preserve"><value>Catch up</value></data>
+  <data name="catchUp_toast" xml:space="preserve"><value>Show a summary when I come back</value></data>
+  <data name="catchUp_toastDetail" xml:space="preserve"><value>After 8 hours away: “2 mentions · 14 changes in 3 notebooks”</value></data>
+  <data name="catchUp_toggleDetail" xml:space="preserve"><value>Collect others’ changes in notebooks you share</value></data>
 </root>

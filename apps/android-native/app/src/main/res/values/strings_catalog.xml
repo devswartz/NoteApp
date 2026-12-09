@@ -11,4 +11,20 @@
     <string name="about_thirdPartyNoText">No licence file in the package; licence: %1$s.</string>
     <string name="about_thirdPartyShow" formatted="false">Show notices</string>
     <string name="about_thirdPartyUnavailable" formatted="false">The notices couldn’t be loaded. They are generated when the app is built.</string>
+    <string name="catchUp_follow" formatted="false">Follow</string>
+    <string name="catchUp_followed" formatted="false">Followed notebooks</string>
+    <string name="catchUp_followedDetail" formatted="false">How much each shared notebook tells you</string>
+    <string name="catchUp_markNotebookRead" formatted="false">Mark notebook read</string>
+    <string name="catchUp_onThisNotebook" formatted="false">Catch up on this notebook</string>
+    <string name="catchUp_pushFollowed" formatted="false">Notify me for notebooks set to All activity</string>
+    <string name="catchUp_pushFollowedDetail" formatted="false">Pushes for edits in notebooks you follow with All activity</string>
+    <string name="catchUp_pushMentions" formatted="false">Notify me about @mentions</string>
+    <string name="catchUp_pushMentionsDetail" formatted="false">A push when someone mentions you. The bell always shows it</string>
+    <string name="catchUp_settingsDetail" formatted="false">Others’ changes in notebooks you share, in the bell’s Catch up tab.</string>
+    <string name="catchUp_sharedWithMe" formatted="false">Shared with me</string>
+    <string name="catchUp_showAll" formatted="false">Show all</string>
+    <string name="catchUp_title" formatted="false">Catch up</string>
+    <string name="catchUp_toast" formatted="false">Show a summary when I come back</string>
+    <string name="catchUp_toastDetail" formatted="false">After 8 hours away: “2 mentions · 14 changes in 3 notebooks”</string>
+    <string name="catchUp_toggleDetail" formatted="false">Collect others’ changes in notebooks you share</string>
 </resources>

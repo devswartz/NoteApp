@@ -21,4 +21,20 @@ enum L10n {
     }
     static var aboutThirdPartyShow: String { NSLocalizedString("about.thirdPartyShow", value: "Show notices", comment: "") }
     static var aboutThirdPartyUnavailable: String { NSLocalizedString("about.thirdPartyUnavailable", value: "The notices couldn’t be loaded. They are generated when the app is built.", comment: "") }
+    static var catchUpFollow: String { NSLocalizedString("catchUp.follow", value: "Follow", comment: "") }
+    static var catchUpFollowed: String { NSLocalizedString("catchUp.followed", value: "Followed notebooks", comment: "") }
+    static var catchUpFollowedDetail: String { NSLocalizedString("catchUp.followedDetail", value: "How much each shared notebook tells you", comment: "") }
+    static var catchUpMarkNotebookRead: String { NSLocalizedString("catchUp.markNotebookRead", value: "Mark notebook read", comment: "") }
+    static var catchUpOnThisNotebook: String { NSLocalizedString("catchUp.onThisNotebook", value: "Catch up on this notebook", comment: "") }
+    static var catchUpPushFollowed: String { NSLocalizedString("catchUp.pushFollowed", value: "Notify me for notebooks set to All activity", comment: "") }
+    static var catchUpPushFollowedDetail: String { NSLocalizedString("catchUp.pushFollowedDetail", value: "Pushes for edits in notebooks you follow with All activity", comment: "") }
+    static var catchUpPushMentions: String { NSLocalizedString("catchUp.pushMentions", value: "Notify me about @mentions", comment: "") }
+    static var catchUpPushMentionsDetail: String { NSLocalizedString("catchUp.pushMentionsDetail", value: "A push when someone mentions you. The bell always shows it", comment: "") }
+    static var catchUpSettingsDetail: String { NSLocalizedString("catchUp.settingsDetail", value: "Others’ changes in notebooks you share, in the bell’s Catch up tab.", comment: "") }
+    static var catchUpSharedWithMe: String { NSLocalizedString("catchUp.sharedWithMe", value: "Shared with me", comment: "") }
+    static var catchUpShowAll: String { NSLocalizedString("catchUp.showAll", value: "Show all", comment: "") }
+    static var catchUpTitle: String { NSLocalizedString("catchUp.title", value: "Catch up", comment: "") }
+    static var catchUpToast: String { NSLocalizedString("catchUp.toast", value: "Show a summary when I come back", comment: "") }
+    static var catchUpToastDetail: String { NSLocalizedString("catchUp.toastDetail", value: "After 8 hours away: “2 mentions · 14 changes in 3 notebooks”", comment: "") }
+    static var catchUpToggleDetail: String { NSLocalizedString("catchUp.toggleDetail", value: "Collect others’ changes in notebooks you share", comment: "") }
 }

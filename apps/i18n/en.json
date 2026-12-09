@@ -8,5 +8,21 @@
   "about.thirdPartyCount": "{count} packages",
   "about.thirdPartyFilter": "Filter packages",
   "about.thirdPartyNoText": "No licence file in the package; licence: {licence}.",
-  "about.thirdPartyBy": "by {author}"
+  "about.thirdPartyBy": "by {author}",
+  "catchUp.title": "Catch up",
+  "catchUp.follow": "Follow",
+  "catchUp.onThisNotebook": "Catch up on this notebook",
+  "catchUp.settingsDetail": "Others’ changes in notebooks you share, in the bell’s Catch up tab.",
+  "catchUp.toggleDetail": "Collect others’ changes in notebooks you share",
+  "catchUp.toast": "Show a summary when I come back",
+  "catchUp.toastDetail": "After 8 hours away: “2 mentions · 14 changes in 3 notebooks”",
+  "catchUp.pushMentions": "Notify me about @mentions",
+  "catchUp.pushMentionsDetail": "A push when someone mentions you. The bell always shows it",
+  "catchUp.pushFollowed": "Notify me for notebooks set to All activity",
+  "catchUp.pushFollowedDetail": "Pushes for edits in notebooks you follow with All activity",
+  "catchUp.followed": "Followed notebooks",
+  "catchUp.followedDetail": "How much each shared notebook tells you",
+  "catchUp.showAll": "Show all",
+  "catchUp.markNotebookRead": "Mark notebook read",
+  "catchUp.sharedWithMe": "Shared with me"
 }

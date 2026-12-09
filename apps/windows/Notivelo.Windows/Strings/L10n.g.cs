@@ -35,4 +35,20 @@ public static class L10n
     public static string AboutThirdPartyNoText(object licence) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("about_thirdPartyNoText", "No licence file in the package; licence: {0}."), licence);
     public static string AboutThirdPartyShow => Get("about_thirdPartyShow", "Show notices");
     public static string AboutThirdPartyUnavailable => Get("about_thirdPartyUnavailable", "The notices couldn’t be loaded. They are generated when the app is built.");
+    public static string CatchUpFollow => Get("catchUp_follow", "Follow");
+    public static string CatchUpFollowed => Get("catchUp_followed", "Followed notebooks");
+    public static string CatchUpFollowedDetail => Get("catchUp_followedDetail", "How much each shared notebook tells you");
+    public static string CatchUpMarkNotebookRead => Get("catchUp_markNotebookRead", "Mark notebook read");
+    public static string CatchUpOnThisNotebook => Get("catchUp_onThisNotebook", "Catch up on this notebook");
+    public static string CatchUpPushFollowed => Get("catchUp_pushFollowed", "Notify me for notebooks set to All activity");
+    public static string CatchUpPushFollowedDetail => Get("catchUp_pushFollowedDetail", "Pushes for edits in notebooks you follow with All activity");
+    public static string CatchUpPushMentions => Get("catchUp_pushMentions", "Notify me about @mentions");
+    public static string CatchUpPushMentionsDetail => Get("catchUp_pushMentionsDetail", "A push when someone mentions you. The bell always shows it");
+    public static string CatchUpSettingsDetail => Get("catchUp_settingsDetail", "Others’ changes in notebooks you share, in the bell’s Catch up tab.");
+    public static string CatchUpSharedWithMe => Get("catchUp_sharedWithMe", "Shared with me");
+    public static string CatchUpShowAll => Get("catchUp_showAll", "Show all");
+    public static string CatchUpTitle => Get("catchUp_title", "Catch up");
+    public static string CatchUpToast => Get("catchUp_toast", "Show a summary when I come back");
+    public static string CatchUpToastDetail => Get("catchUp_toastDetail", "After 8 hours away: “2 mentions · 14 changes in 3 notebooks”");
+    public static string CatchUpToggleDetail => Get("catchUp_toggleDetail", "Collect others’ changes in notebooks you share");
 }

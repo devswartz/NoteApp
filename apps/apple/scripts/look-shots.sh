@@ -45,7 +45,7 @@ shoot() {
   [ "$theme" != light ] && name="$theme-$state"
   [ -z "$signedout" ] && args+=(-previewSignedIn YES)
   [ "$land" = 1 ] && args+=(-lookLandscape YES)
-  case "$state" in edit-*|menu-*|ribbon-menu-*|slash-menu|*-drawer|dialog-*|inline-rename|inbox|share-link|delete-account|feedback|trashed-page|presence|templates|box-selected|picks|block-drop|code-language) wait=7 ;; esac
+  case "$state" in edit-*|menu-*|ribbon-menu-*|slash-menu|*-drawer|dialog-*|inline-rename|inbox|share-link|delete-account|feedback|trashed-page|presence|templates|box-selected|picks|block-drop|code-language|catchup*) wait=7 ;; esac
   mkdir -p "$OUT/native/$vp"
   xcrun simctl terminate "$udid" "$BUNDLE" > /dev/null 2>&1 || true
   if ! xcrun simctl launch "$udid" "$BUNDLE" "${args[@]}" > /dev/null; then
@@ -86,6 +86,11 @@ if IPAD="$(pick "iPad Air 11-inch (M3)" "iPad Air 11-inch (M2)" "iPad (A16)" "iP
   for state in table-tools code-language cursors workspace-settings teams-settings saved-views bulk-select outline backlinks full-width; do
     shoot "$UDID" $L 1 light "$state"
   done
+  # Catch up (no web reference yet; compare with the web's bell panel by eye).
+  for state in catchup catchup-empty catchup-follow catchup-toast catchup-settings; do
+    shoot "$UDID" $L 1 light "$state"
+  done
+  shoot "$UDID" $L 1 dark catchup
   P=ipad-portrait
   shoot "$UDID" $P 0 light sign-in signed-out
   for state in page-canvas-boxes page-blocks page-lists page-tasks edit-caret tasks-today menu-account empty-no-page empty-section empty-workspace-notes search task-detail page-box-task-open page-box-task-done page-box-empty page-media quick-add tasks-calendar settings settings-profile settings-notifications settings-connected settings-shortcuts page-tasks-panel inbox share-link delete-account feedback trashed-page presence; do
@@ -112,7 +117,7 @@ if PHONE="$(pick "iPhone 16e" "iPhone 14" "iPhone 13" "iPhone 12")"; then
   for state in page-blocks page-lists page-tasks notes-home edit-selection slash-menu                tasks-upcoming tasks-my tasks-all empty-tasks-today empty-tasks-all                menu-page-options menu-section menu-page-row menu-notebook menu-notebook-picker menu-workspace menu-account                empty-section empty-workspace-notes empty-workspace-drawer search task-detail page-box-task-open page-box-task-done page-box-task-hidden page-box-empty page-media page-empty quick-add tasks-calendar settings settings-profile settings-notifications settings-connected settings-shortcuts page-tasks-panel inbox share-link delete-account feedback trashed-page presence templates box-selected table-tools code-language picks block-drop cursors workspace-settings teams-settings saved-views bulk-select outline backlinks; do
     shoot "$UDID" $V 0 light "$state"
   done
-  for state in dialog-new-section dialog-new-notebook dialog-print-section dialog-move-page dialog-delete-notebook inline-rename empty-notebook loading-sidebar offline-banner                page-empty page-not-found app-lock; do
+  for state in dialog-new-section dialog-new-notebook dialog-print-section dialog-move-page dialog-delete-notebook inline-rename empty-notebook loading-sidebar offline-banner                page-empty page-not-found app-lock catchup catchup-empty catchup-follow catchup-toast catchup-settings; do
     shoot "$UDID" $V 0 light "$state"
   done
   xcrun simctl shutdown "$UDID" || true
