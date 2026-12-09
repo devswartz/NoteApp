@@ -16,6 +16,9 @@
 //   api      --sqlite <snapshot>                  Per-user API equivalence only: the same GET requests, as every user,
 //                                                 against an API on (a copy of) the snapshot and one on Postgres (a
 //                                                 scratch schema copied from it, dropped after); answers must match.
+//   smoke    [--url http://127.0.0.1:3001]        The live server (run inside the app container): health, then as every
+//                                                 user (Postgres users, tokens signed with JWT_SECRET) GET /me, /tree,
+//                                                 /workspaces, each workspace's tree and tasks, a page and its doc: all 200.
 //   reverse  --out <new.sqlite>                   Postgres → a fresh SQLite file (rollback), then the same counts and
 //                                                 checksums against Postgres. Refuses an existing --out.
 //
@@ -439,6 +442,63 @@ async function waitHealthy(port: number, label: string) {
   fail(`the ${label} API did not start on port ${port}`);
 }
 
+// ── smoke: the live server, after the flip ──
+async function smoke() {
+  const base = (arg('url') ?? `http://127.0.0.1:${process.env.PORT || 3001}`).replace(/\/$/, '');
+  const secret = process.env.JWT_SECRET ?? fail('JWT_SECRET is not set (run this inside the app container)');
+  const t0 = performance.now();
+  const health = await fetch(`${base}/api/health`).then(
+    async (r) => ({ status: r.status, body: (await r.json().catch(() => null)) as { ok?: boolean; version?: string } | null }),
+    (e) => fail(`${base}/api/health: ${(e as Error).message}`),
+  );
+  log(`health ${health.status} ${JSON.stringify(health.body)}`);
+  if (health.status !== 200 || !health.body?.ok) fail('the server is not healthy');
+  // The users, read from Postgres (the database the server should now be on).
+  const pg = openPgTarget(schema);
+  const users = (pgQuery(pg, "SELECT id FROM users WHERE id <> 'deleted-user' ORDER BY created_at").rows as { id: string }[]).map((u) => u.id);
+  pg.close();
+  const counts = { users: 0, requests: 0, workspaces: 0, pages: 0, tasks: 0 };
+  const bad: string[] = [];
+  for (const id of users) {
+    counts.users++;
+    const token = jwt.sign({ sub: id, typ: 'access' }, secret, { expiresIn: 300 });
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const get = async (url: string): Promise<any> => {
+      counts.requests++;
+      const r = await fetch(`${base}/api${url}`, { headers: { authorization: `Bearer ${token}` } });
+      const text = await r.text();
+      if (r.status !== 200) {
+        bad.push(`user ${id} GET ${url}: ${r.status} ${text.slice(0, 200)}`);
+        return null;
+      }
+      try {
+        return JSON.parse(text);
+      } catch {
+        return text;
+      }
+    };
+    await get('/me');
+    await get('/tree');
+    const wss = (await get('/workspaces')) as { id: string }[] | null;
+    for (const w of wss ?? []) {
+      counts.workspaces++;
+      const tree = await get(`/workspaces/${w.id}/tree`);
+      const tasks = await get(`/workspaces/${w.id}/tasks`);
+      counts.tasks += collectIds(tasks, 'tasks').length;
+      const pages = collectIds(tree, 'pages');
+      counts.pages += pages.length;
+      if (pages[0]) {
+        await get(`/pages/${pages[0]}`);
+        await get(`/pages/${pages[0]}/doc`);
+      }
+    }
+  }
+  log(`smoke: ${counts.users} users, ${counts.workspaces} workspaces, ${counts.pages} pages in trees, ${counts.tasks} tasks listed, ${counts.requests} requests, ${bad.length} failed (${ms(t0)})`);
+  for (const b of bad.slice(0, 30)) log(`  ${b}`);
+  if (bad.length) fail(`${bad.length} requests failed`);
+  log('PASS smoke');
+}
+
 // ── reverse: Postgres → fresh SQLite ──
 function reverse() {
   const out = arg('out') ?? fail('--out <new.sqlite> is required');
@@ -533,6 +593,9 @@ try {
       break;
     case 'api':
       await api();
+      break;
+    case 'smoke':
+      await smoke();
       break;
     case 'reverse':
       reverse();

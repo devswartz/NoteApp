@@ -14,6 +14,16 @@ import { migratePg, openPg, type PgCompatDatabase } from './platform/db/pg/index
  */
 let pgSchema = PG_SCHEMA;
 export const db: Database.Database = DB_DRIVER === 'postgres' ? openPostgres() : openSqlite();
+/** Where the data lives, for the start-up line (server/index.ts): "sqlite <file>" or "postgres <host>/<db> schema <s>". */
+export const dbDescription = (): string => {
+  if (DB_DRIVER !== 'postgres') return `sqlite ${DB_FILE}`;
+  try {
+    const u = new URL(databaseUrl());
+    return `postgres ${u.hostname}${u.port ? `:${u.port}` : ''}${u.pathname} schema ${pgSchema} (sslmode ${u.searchParams.get('sslmode') ?? 'none'})`;
+  } catch {
+    return `postgres schema ${pgSchema}`;
+  }
+};
 
 function openSqlite() {
   if (DB_FILE !== ':memory:') fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });
