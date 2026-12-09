@@ -109,7 +109,7 @@ unifiedRoutes.get(
     const ws = await workspaceFilter(req);
     const q = String(req.query.q ?? '').trim().slice(0, 200);
     const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 20));
-    return searchIn(ws, req.user.id, q, limit);
+    return withAccountScope(req.user.id, (db) => searchIn(db, ws, req.user.id, q, limit));
   }),
 );
 

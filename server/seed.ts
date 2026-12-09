@@ -3,7 +3,7 @@ import * as Y from 'yjs';
 import { newId, now } from './db.ts';
 import { run } from './platform/db/index.ts';
 import type { Db } from './data/db.ts';
-import { seedPageDoc } from './collab.ts';
+import { seedPageDoc } from './data/pages/repo.ts';
 import { createTask as createTaskIn } from './data/tasks/repo.ts';
 import { addDays, today } from '../shared/dates.ts';
 
@@ -38,7 +38,7 @@ const code = (s: string) => ({ text: s, marks: { code: {} } });
 const ul = (...items: Inline[][]) => el('bulletList', {}, items.map((i) => el('listItem', {}, [p(...i)])));
 const taskRef = (id: string) => el('taskRef', { taskId: id }, []);
 
-/** Call inside the transaction that creates the workspace. seedPageDoc (collab.ts, domain 5) still runs synchronously in it. */
+/** Call inside the transaction that creates the workspace. */
 export async function seedWorkspace(db: Db, workspaceId: string, userId: string, personal: boolean) {
   const ts = now();
   const nbId = newId();
@@ -58,7 +58,6 @@ export async function seedWorkspace(db: Db, workspaceId: string, userId: string,
     [pageId, secId, userId, ts, ts, userId],
   );
 
-  // sync-in-tx: collab.ts seedPageDoc (domain 5) is not ported yet.
   const t1 = await createTaskIn(db, userId, workspaceId, {
     title: 'Try checking off this task — it also completes on the Tasks dashboard',
     pageId,
@@ -79,7 +78,7 @@ export async function seedWorkspace(db: Db, workspaceId: string, userId: string,
     priority: 3,
   });
 
-  seedPageDoc(pageId, (frag) => {
+  await seedPageDoc(db, pageId, (frag) => {
     frag.insert(0, [
       p('This is your workspace: ', bold('notebooks'), ' contain ', bold('sections'), ', and sections contain ', bold('pages'), '. Everything saves automatically and syncs live with anyone you share it with.'),
       h(2, 'Tasks live inside your notes'),
