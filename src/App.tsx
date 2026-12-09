@@ -20,6 +20,8 @@ import { ResetPassword } from './pages/ResetPassword.tsx';
 import { OAuthConsent, takePendingOAuth } from './pages/OAuthConsent.tsx';
 import { RouteBoundary } from './components/ErrorBoundary.tsx';
 import { Button, useIsMobile } from './components/ui.tsx';
+import { useSidebar } from './components/shell/sidebarState.ts';
+import { viewTarget } from './components/shell/navState.ts';
 import { DialogHost, workspaceDialog } from './components/shell/dialogs.tsx';
 import { platform } from './platform/index.ts';
 import { defaultWorkspaceId, useUnified } from './store/unified.ts';
@@ -178,12 +180,18 @@ function OpenFile() {
   return ok ? <div className="splash" /> : <Navigate to="/" replace />;
 }
 
-/** Desktop opens the last page you were on; mobile opens Today. */
+/**
+ * The app reopens where you left off on this device: the rail view you used last (Notes, Tasks or Calendar) at the
+ * place you were in it (the task view with its filters, the page). First run: desktop opens the last page you were on,
+ * mobile opens Today.
+ */
 function WorkspaceIndex() {
   const { wsId } = useParams();
   const isMobile = useIsMobile();
   const pages = useStore((s) => s.tree.pages);
   const loaded = useStore((s) => s.treeLoaded);
+  const lastView = useSidebar((s) => s.lastView);
+  if (lastView && wsId && (lastView !== 'notes' || loaded)) return <Navigate to={viewTarget(wsId, lastView)} replace />;
   if (isMobile) return <Navigate to="tasks/today" replace />;
   if (!loaded) return null;
   const last = platform.kv.get(`noteapp.lastPage.${wsId}`);

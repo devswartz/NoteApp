@@ -1,6 +1,6 @@
 import { Fragment, memo, useEffect, useRef, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { FileText, AlignLeft, CalendarClock, Check, ChevronDown, ChevronRight, CornerDownRight, ListChecks, Plus, RotateCcw, SquareCheck } from 'lucide-react';
+import { FileText, AlignLeft, PanelRightOpen, CalendarClock, Check, ChevronDown, ChevronRight, CornerDownRight, ListChecks, Plus, RotateCcw, SquareCheck } from 'lucide-react';
 import { SwipeRow } from './shell/SwipeRow.tsx';
 import { TaskIndicators } from './notifications/TaskIndicators.tsx';
 import { createTask, toast, toggleTask, ui, updateTask, useStore, useTask, useSubtasks, useUnified } from '../store.ts';
@@ -17,6 +17,7 @@ import { parseQuickAdd } from '../../shared/quickadd.ts';
 import { selection, useSelection } from '../pages/tasks/selection.ts';
 import { RENAME_EVENT } from '../pages/tasks/commands.tsx';
 import { sharedPagePath, useShared } from './sharing/sharedPages.ts';
+import { t } from '../i18n/index.ts';
 import '../styles/tasks.css'; // row touch sizing applies wherever a TaskRow renders
 
 /** id → page, cached per tree.pages array so each row's lookup is O(1). */
@@ -62,11 +63,11 @@ export const TaskRow = memo(function TaskRow({
   const canEdit = memberCanEdit || !!sharedPage?.canEdit;
   const lingering = useStore((s) => !!s.lingering[task.id]);
   const [editing, setEditing] = useState(false);
-  // A click on the title waits briefly so a double-click can start renaming instead of opening the sheet.
-  const clickTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const rowRef = useRef<HTMLDivElement>(null);
   const press = useRef<{ start: { x: number; y: number } | null; fired: boolean; timer?: ReturnType<typeof setTimeout> }>({ start: null, fired: false });
   const selected = useSelection((s) => s.ids.has(task.id));
+  // Selecting ("Select tasks" mode, or rows already picked): a click anywhere on the row toggles it.
+  const selecting = useSelection((s) => !!selectable && (s.mode || s.ids.size > 0));
   const subs = useSubtasks(task.id);
   const subsDone = subs?.filter((x) => x.status === 'done').length ?? 0;
   const parent = useTask(task.parentId);
@@ -91,7 +92,7 @@ export const TaskRow = memo(function TaskRow({
       <div
         ref={rowRef}
         data-task-id={task.id}
-        className={`task-row ${done ? 'is-done' : ''} ${lingering ? 'is-lingering' : ''} ${selected ? 'is-selected' : ''} ${cut ? 'is-cut' : ''} ${nested ? 'is-subtask-row' : ''}`}
+        className={`task-row ${selecting ? 'is-selecting' : ''} ${done ? 'is-done' : ''} ${lingering ? 'is-lingering' : ''} ${selected ? 'is-selected' : ''} ${cut ? 'is-cut' : ''} ${nested ? 'is-subtask-row' : ''}`}
         onMouseDown={(e) => {
           if (e.shiftKey && canEdit) e.preventDefault(); // no text selection on Shift-click
         }}
@@ -138,13 +139,16 @@ export const TaskRow = memo(function TaskRow({
             return;
           }
           selection.setFocus(task.id);
-          if (useSelection.getState().ids.size) {
-            selection.toggle(task.id);
+          if (selecting && canEdit) {
+            e.preventDefault();
+            if (e.shiftKey) selection.extendTo(task.id);
+            else selection.toggle(task.id);
             return;
           }
-          clearTimeout(clickTimer.current);
+          // The row's items act in place (tick, chips, page link, avatar); the title renames in place. Only the row's
+          // empty space (or its open button) opens the task panel.
           if (canEdit && (e.target as HTMLElement).closest('.task-title')) {
-            if (e.detail < 2) clickTimer.current = setTimeout(() => ui.openTask(task.id), 250);
+            setEditing(true);
             return;
           }
           ui.openTask(task.id);
@@ -188,7 +192,8 @@ export const TaskRow = memo(function TaskRow({
             <button
               type="button"
               className="task-title task-title-btn"
-              title={canEdit ? 'Double-click (or press R) to rename' : undefined}
+              title={canEdit && !selecting ? 'Click (or press R) to rename · Enter opens the task' : undefined}
+              tabIndex={selecting ? -1 : undefined}
               onKeyDown={(e) => {
                 if (e.key === 'Enter') {
                   e.preventDefault();
@@ -198,12 +203,6 @@ export const TaskRow = memo(function TaskRow({
                   toggleTask(task.id);
                 }
               }}
-              onDoubleClick={(e) => {
-                if (!canEdit) return;
-                e.stopPropagation();
-                clearTimeout(clickTimer.current);
-                setEditing(true);
-              }}
             >
               {task.title || <span className="muted">Untitled task</span>}
               {selected && <span className="sr-only"> (selected)</span>}
@@ -212,7 +211,7 @@ export const TaskRow = memo(function TaskRow({
           <div className="task-meta">
             <DueChip task={task} readOnly={!canEdit} onChange={(dueDate) => void updateTask(task.id, { dueDate })} />
             <PriorityChip task={task} readOnly={!canEdit} onChange={(priority) => void updateTask(task.id, { priority })} />
-            <TaskLabels task={task} />
+            <TaskLabels task={task} editable={canEdit} />
             {subs && subs.length > 0 && !nested &&
               (selectable ? (
                 // The task views: the subtasks are listed under the row, folded by default ("▸ 3 subtasks").
@@ -270,6 +269,20 @@ export const TaskRow = memo(function TaskRow({
         </div>
         <div className="task-side">
           <AssigneeChip task={task} readOnly={!canEdit} onChange={(assigneeId) => void updateTask(task.id, { assigneeId })} />
+          <button
+            type="button"
+            className="task-open-btn"
+            aria-label={t('taskRow.openNamed', { title: task.title || 'Untitled task' })}
+            title={t('taskRow.openDetails')}
+            tabIndex={-1}
+            onClick={(e) => {
+              e.stopPropagation();
+              if (selecting && canEdit) selection.toggle(task.id);
+              else ui.openTask(task.id);
+            }}
+          >
+            <PanelRightOpen size={15} />
+          </button>
         </div>
       </div>
     </SwipeRow>
@@ -473,12 +486,13 @@ export function TaskGroups({
   const total = groups.reduce((n, g) => n + g.tasks.length, 0);
   const shown = hideEmptyGroups ? groups.filter((g) => g.tasks.length || g.key === 'today') : groups;
   const selectedIds = useSelection((s) => s.ids);
+  const selectMode = useSelection((s) => s.mode);
   const canEdit = useStore((s) => s.workspaces.find((w) => w.id === s.wsId)?.role !== 'viewer');
   const { collapsed, toggle } = useCollapsed(collapseKey);
   const wsCounts = new Map<string, number>();
   for (const g of shown) if (g.workspace) wsCounts.set(g.workspace.id, (wsCounts.get(g.workspace.id) ?? 0) + g.tasks.length);
   return (
-    <div className={`task-groups ${selectable && selectedIds.size ? 'is-selecting' : ''}`}>
+    <div className={`task-groups ${selectable && (selectedIds.size || selectMode) ? 'is-selecting' : ''}`}>
       {shown.map((g, i) => {
         const allOn = g.tasks.length > 0 && g.tasks.every((t) => selectedIds.has(t.id));
         const ws = g.workspace;

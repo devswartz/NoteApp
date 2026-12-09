@@ -1,6 +1,6 @@
 // Priority 2 — the core promise: a task written in a note is a real task, in sync with the dashboard both ways.
 import { expect, test } from '@playwright/test';
-import { addInlineTask, createPage, createUser, eventually, listTasks, openPage, pageUrl, railTo, setStatus, signInContext, taskRef, taskRow, tasksUrl } from './helpers.ts';
+import { addInlineTask, createPage, createUser, eventually, listTasks, openPage, pageUrl, railTo, setStatus, signInContext, taskRef, taskRow, tasksUrl, openTaskRow } from './helpers.ts';
 
 test.describe('inline tasks ↔ dashboard', () => {
   test('an inline task shows up in Today and My Tasks, linked to its note', async ({ page, context, request }) => {
@@ -116,7 +116,7 @@ test.describe('inline tasks ↔ dashboard', () => {
     await expect(taskRow(page, 'Draft Q4 budget')).toBeVisible();
 
     // In the dashboard: open details, edit the title.
-    await taskRow(page, 'Draft Q4 budget').click();
+    await openTaskRow(page, 'Draft Q4 budget');
     const detail = page.getByRole('dialog', { name: 'Task details' });
     await detail.locator('#task-title').fill('Final Q4 budget');
     await detail.locator('#task-title').press('Enter');

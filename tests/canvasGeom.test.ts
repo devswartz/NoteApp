@@ -20,6 +20,8 @@ import {
   frontZ,
   newBoxId,
   nudge,
+  PUSH_GAP,
+  pushDown,
   surfaceSize,
   topZ,
   wideWidth,
@@ -67,6 +69,25 @@ test('a wide box is drawn across the page to the right edge, within the room the
   assert.equal(wideWidth(0, 500, 686), 500, 'narrow window: the space there is');
   assert.equal(wideWidth(1350, 1400, 686), BOX_MIN_W);
   assert.equal(wideWidth(0, 0, 686), 686, 'not measured yet');
+});
+
+test('a narrow window pushes boxes down under a squeezed wide box, view only', () => {
+  const W = 686;
+  const wide = (id: string, y: number, w: number) => ({ ...box(id, 0, y, w), wide: true as const });
+  const normal = () => W;
+  // Connector-style column of wide boxes: fine when wide (no change), pushed when squeezed and taller.
+  const roomy = [wide('a', 0, 900), wide('b', 200, 900)];
+  assert.equal(pushDown(roomy, { a: 400, b: 100 }, normal)[1], roomy[1], 'not squeezed: drawn as saved');
+  const narrow = [wide('a', 0, 400), wide('b', 200, 400), wide('c', 400, 400)];
+  const ys = pushDown(narrow, { a: 300, b: 300, c: 50 }, normal).map((b) => b.y);
+  assert.deepEqual(ys, [0, 300 + PUSH_GAP, 300 + PUSH_GAP + 300 + PUSH_GAP]);
+  assert.equal(narrow[1]!.y, 200, 'saved positions untouched');
+  // No push when the squeezed box still ends above the next one.
+  assert.deepEqual(pushDown(narrow, { a: 150, b: 150, c: 50 }, normal).map((b) => b.y), [0, 200, 400]);
+  // A box beside it (no shared columns) stays; a box pushed down pushes the one under it.
+  const side = [wide('a', 0, 400), box('s', 500, 100, 200), box('u', 0, 220, 300), box('v', 100, 260, 300)];
+  const out = pushDown(side, { a: 300, s: 40, u: 100, v: 40 }, normal);
+  assert.deepEqual(out.map((b) => b.y), [0, 100, 300 + PUSH_GAP, 300 + PUSH_GAP + 100 + PUSH_GAP]);
 });
 
 test('Tab order is reading order: top to bottom, then left to right', () => {

@@ -43,6 +43,26 @@ button.cal-more:hover { color: var(--accent); }
 .task-row:focus-within .task-meta .chip-empty { display: inline-flex; opacity: 1; }
 .task-row:focus-within .avatar-btn-empty { opacity: 1; }
 .task-row.is-selected { background: var(--accent-soft); }
+/* The row's items act in place (tick, due, priority, tags, avatar, page link; the title renames). Its empty space and
+   this button open the task panel: shown on hover or focus, always on touch screens. */
+.task-open-btn {
+  flex: none; display: inline-flex; align-items: center; justify-content: center; width: 24px; height: 24px; padding: 0;
+  border: 0; border-radius: var(--radius-xs, 4px); background: none; color: var(--text-muted); cursor: pointer; opacity: 0;
+}
+.task-row:hover .task-open-btn, .task-row:focus-within .task-open-btn { opacity: 1; }
+.task-open-btn:hover { background: var(--bg-hover, var(--accent-soft)); color: var(--text); }
+.task-side { display: flex; align-items: center; gap: 4px; }
+.task-title-btn { cursor: text; }
+.task-tags-btn { display: inline-flex; gap: 4px; padding: 0; border: 0; background: none; font: inherit; cursor: pointer; border-radius: 9px; }
+.task-tags-btn:hover .tag-chip { filter: brightness(0.95); box-shadow: 0 0 0 1px var(--border-strong) inset; }
+/* "Select tasks" mode (or rows picked): a click anywhere on a row toggles it; its items don't act, its text isn't selected. */
+.task-row.is-selecting { cursor: pointer; user-select: none; -webkit-user-select: none; }
+.task-row.is-selecting :is(.task-meta .chip-btn, .task-tags-btn, .task-side .avatar-btn, .task-title-btn, .task-meta .chip-link, .task-check) { pointer-events: none; }
+.task-row.is-selecting .task-title-btn { cursor: pointer; }
+.task-row.is-selecting .task-open-btn { visibility: hidden; }
+.bulk-bar .bulk-all { margin-left: 6px; }
+.bulk-bar .bulk-done { margin-left: 6px; }
+.bulk-bar.is-empty .bulk-count { font-weight: 500; color: var(--text-2); }
 .task-row.is-selected:hover { background: var(--accent-soft); }
 
 /* Bulk actions */
@@ -160,7 +180,9 @@ button.cal-more:hover { color: var(--accent); }
      where date, priority and assignee have full-size controls; swipes do complete/tomorrow).
      The row's edit chips and avatar are display-only there: packed into one or two short lines
      they can't each get 44px without stealing taps from one another. The note link stays a link. */
-  .task-row .task-meta .chip-btn, .task-row .task-side .avatar-btn { pointer-events: none; }
+  /* Phones: the row's chips act in place too (Devon, 2026-12-09); the open button at the right end (always shown)
+     and the row's empty space open the task sheet. */
+  .task-row .task-open-btn { opacity: 1; width: 32px; height: 32px; }
   .task-row .task-meta .chip-link::after { left: -8px; right: -8px; }
   .swipe-content > .task-row.task-row { gap: 16px; }
   /* Adjacent icon buttons: enough gap that their 44px areas don't overlap. */

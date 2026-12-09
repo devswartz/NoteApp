@@ -1,7 +1,7 @@
 // Tester batch 5: deleting a task from its side panel (to Trash, with Undo, and off the page it is on), printing the Tasks view, and
 // "Page" (not "Note") in the task views and menus.
 import { expect, test, type Page } from '@playwright/test';
-import { addInlineTask, api, createPage, createTask, createUser, listTasks, openPage, ribbon, signInContext, taskRow, tasksUrl, openFilterKind } from './helpers.ts';
+import { addInlineTask, api, createPage, createTask, createUser, listTasks, openPage, ribbon, signInContext, taskRow, tasksUrl, openFilterKind, openTaskRow } from './helpers.ts';
 
 async function stubPrint(page: Page) {
   await page.addInitScript(() => {
@@ -18,7 +18,7 @@ test('the task panel\'s delete button deletes the task, with an Undo toast that 
   await createTask(request, user, user.wsId, { title: 'Doomed task', assigneeId: user.id });
   await signInContext(context, user);
   await page.goto(tasksUrl(user.wsId, 'all'));
-  await taskRow(page, 'Doomed task').click();
+  await openTaskRow(page, 'Doomed task');
   await page.getByTitle('Delete task').click(); // no native confirm: it is blocked in some webviews, which made this a no-op
   await expect(taskRow(page, 'Doomed task')).toHaveCount(0);
   const toast = page.locator('.toast').filter({ hasText: 'Task moved to Trash' });

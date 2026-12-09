@@ -12,8 +12,9 @@
 // members|teams|tags) redirects into Settings → Workspaces → that workspace.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
-import { Bell, Download, Lock, ChevronLeft, ChevronRight, Info, Keyboard, LogOut, Palette, Plug, Printer, User, Building2 } from 'lucide-react';
+import { Bell, BookOpen, Download, Lock, ChevronLeft, ChevronRight, Info, Keyboard, LogOut, Palette, Plug, Printer, User, Building2 } from 'lucide-react';
 import { PrintingSettings } from '../components/shell/PrintingSettings.tsx';
+import { OpeningSettings } from '../components/shell/OpeningSettings.tsx';
 import { get, patch } from '../api.ts';
 import { errorToast, signOut, toast, useStore } from '../store.ts';
 import { Avatar, Button, Input, useIsMobile } from '../components/ui.tsx';
@@ -68,6 +69,7 @@ const SECTIONS: SectionDef[] = [
   { id: 'connected-apps', title: 'Connected apps', description: 'AI assistants and other apps you’ve allowed to use your notes.', icon: <Plug size={16} />, group: 'Account', render: () => <ConnectedApps /> },
   // The browser only: the desktop and mobile apps are already an app.
   { id: 'apps', title: 'Get the apps', description: 'Notivelo for Mac, Windows, iPhone, iPad and Android.', icon: <Download size={16} />, group: 'App', when: () => platform.kind === 'web', render: () => <GetTheApps /> },
+  { id: 'opening', title: 'Opening', description: 'Where the app and your notebooks open, on this device.', icon: <BookOpen size={16} />, group: 'App', render: () => <Card><OpeningSettings /></Card> },
   { id: 'printing', title: 'Printing', description: 'How Print and Export as PDF lay out pages on this device.', icon: <Printer size={16} />, group: 'App', render: () => <Card><PrintingSettings /></Card> },
   { id: 'shortcuts', title: 'Keyboard shortcuts', description: 'Press ? anywhere to see these.', icon: <Keyboard size={16} />, group: 'App', render: () => <Card><ShortcutList columns={false} /></Card> },
   { id: 'about', title: 'About', icon: <Info size={16} />, group: 'App', render: () => <AboutSection /> },

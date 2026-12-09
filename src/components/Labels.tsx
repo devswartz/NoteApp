@@ -1,11 +1,11 @@
 // Tags and teams on tasks: chips for rows, and the pickers used by task details and quick add.
 import { useState } from 'react';
-import { Ban, Plus, Users } from 'lucide-react';
+import { Ban, Plus, Tag as TagIcon, Users } from 'lucide-react';
 import { post } from '../api.ts';
-import { errorToast, loadTags, useStore } from '../store.ts';
+import { errorToast, loadTags, updateTask, useStore } from '../store.ts';
 import { orderedTeams, teamLabel } from '../lib/taskViews.ts';
 import type { Tag, Task } from '../../shared/types.ts';
-import { MenuItem, MenuLabel, MenuSeparator } from './ui.tsx';
+import { Dropdown, MenuItem, MenuLabel, MenuSeparator } from './ui.tsx';
 
 export function LabelDot({ color }: { color: string }) {
   return <span className="label-dot" style={{ background: color }} aria-hidden />;
@@ -20,13 +20,16 @@ export function TagChip({ tag }: { tag: Tag }) {
   );
 }
 
-/** Team badge and tag chips for a task row (unknown ids, e.g. just deleted, are skipped). */
-export function TaskLabels({ task }: { task: Task }) {
+/** Team badge and tag chips for a task row (unknown ids, e.g. just deleted, are skipped). `editable`: the tags open
+ *  the tag picker in place (and an empty tag chip shows on hover), for tasks of the current workspace. */
+export function TaskLabels({ task, editable }: { task: Task; editable?: boolean }) {
   const team = useStore((s) => (task.teamId ? s.teams.find((t) => t.id === task.teamId) : undefined));
   const teams = useStore((s) => s.teams);
   const tags = useStore((s) => s.tags);
   const own = (task.tagIds ?? []).map((id) => tags.find((t) => t.id === id)).filter((t): t is Tag => !!t);
-  if (!team && !own.length) return null;
+  const sameWs = useStore((s) => s.wsId === task.workspaceId);
+  const canPick = !!editable && sameWs;
+  if (!team && !own.length && !canPick) return null;
   return (
     <>
       {team && (
@@ -34,12 +37,22 @@ export function TaskLabels({ task }: { task: Task }) {
           <Users size={11} /> <span className="truncate">{teamLabel(team, teams)}</span>
         </span>
       )}
-      {own.length > 0 && (
-        <span className="task-tags">
-          {own.map((t) => (
-            <TagChip key={t.id} tag={t} />
-          ))}
-        </span>
+      {canPick ? (
+        <Dropdown
+          trigger={own.length ? own.map((t) => <TagChip key={t.id} tag={t} />) : <TagIcon size={12} />}
+          buttonClass={own.length ? 'task-tags task-tags-btn' : 'chip chip-btn chip-empty chip-tags-empty'}
+          title={own.length ? 'Change tags' : 'Add tags'}
+        >
+          <TagMenu value={task.tagIds ?? []} onChange={(tagIds) => void updateTask(task.id, { tagIds })} />
+        </Dropdown>
+      ) : (
+        own.length > 0 && (
+          <span className="task-tags">
+            {own.map((t) => (
+              <TagChip key={t.id} tag={t} />
+            ))}
+          </span>
+        )
       )}
     </>
   );

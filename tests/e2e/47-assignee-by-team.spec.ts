@@ -2,7 +2,7 @@
 // people in no team last. In the filter a team heading ticks all its people (partial tick when some are ticked); search flattens
 // the list and names each person's teams. In the single-assignee picker the headings are labels only.
 import { expect, test, type Page } from '@playwright/test';
-import { api, createUser, createTeam, signInContext, taskRow, tasksUrl, type TestUser, openFilterKind } from './helpers.ts';
+import { api, createUser, createTeam, signInContext, taskRow, tasksUrl, type TestUser, openFilterKind, openTaskRow } from './helpers.ts';
 
 const row = (page: Page, label: string) => page.locator('.fp-opt').filter({ has: page.locator('.menu-label', { hasText: new RegExp(`^${label}`) }) });
 
@@ -99,7 +99,7 @@ test('the assignee picker groups people by team; the headings are labels only', 
   const { owner, ws, bob } = await setup(request);
   await signInContext(context, owner);
   await page.goto(tasksUrl(ws, 'all'));
-  await taskRow(page, 'Task for Ann Eng').click();
+  await openTaskRow(page, 'Task for Ann Eng');
   await page.locator('.prop', { hasText: 'Assignee' }).getByRole('button').first().click();
   const menu = page.locator('.menu').last();
   await expect(menu.locator('.menu-label-row')).toContainText(['Eng', 'Platform', 'Design', 'No team']);

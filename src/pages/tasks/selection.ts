@@ -7,9 +7,12 @@ interface SelectionState {
   anchor: string | null;
   /** The row last focused or clicked: the ribbon's task actions apply to it when nothing is selected. */
   focus: string | null;
+  /** "Select tasks" mode: every row shows its select box, a click anywhere on a row toggles it, and the bulk bar
+   *  stays (with nothing picked: "Click tasks to select them") until Done or Esc. */
+  mode: boolean;
 }
 
-export const useSelection = create<SelectionState>(() => ({ ids: new Set(), anchor: null, focus: null }));
+export const useSelection = create<SelectionState>(() => ({ ids: new Set(), anchor: null, focus: null, mode: false }));
 
 /** What the ribbon's task actions apply to: the selection, else the focused row (still on screen), else nothing. */
 export function actionTargets(s: Pick<SelectionState, 'ids' | 'focus'> = useSelection.getState()): string[] {
@@ -61,9 +64,17 @@ export const selection = {
   clear() {
     if (useSelection.getState().ids.size) useSelection.setState({ ids: new Set(), anchor: null });
   },
-  /** A new view: no selection, no focused row. */
+  /** Enter "Select tasks" mode (nothing picked yet). */
+  startMode() {
+    useSelection.setState({ mode: true });
+  },
+  /** Leave "Select tasks" mode and let go of the picked rows (Done, Esc). */
+  end() {
+    useSelection.setState({ ids: new Set(), anchor: null, mode: false });
+  },
+  /** A new view: no selection, no focused row, not selecting. */
   reset() {
-    useSelection.setState({ ids: new Set(), anchor: null, focus: null });
+    useSelection.setState({ ids: new Set(), anchor: null, focus: null, mode: false });
   },
   /** Drop ids that are no longer on screen (filter changed, task deleted, view switched). */
   prune() {

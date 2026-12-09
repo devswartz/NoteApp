@@ -27,7 +27,7 @@ test('phone: long press selects, the bar moves, cuts and deletes; Paste in the t
   // The press's own click didn't reach the tick that slid under the finger.
   await expect(row).not.toHaveClass(/is-done|is-lingering/);
   // A tap now toggles another row.
-  await taskRow(page, 'Sort the photo archive').locator('.task-title').tap();
+  await taskRow(page, 'Sort the photo archive').locator('.task-title').tap({ force: true }); // row items are inert while selecting
   await expect(bar).toContainText('2 selected');
   await expect(bar.getByRole('button', { name: /Move/ })).toBeVisible();
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/task-p3-tasks-mobile-select.png`, ...SHOT });

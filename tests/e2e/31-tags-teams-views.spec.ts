@@ -1,7 +1,7 @@
 // Tags, teams, "assigned by" and server-side saved views (track 1): the tester's four example views,
 // quick add with #tag and +team, and the Settings → Teams list.
 import { expect, test, type Page } from '@playwright/test';
-import { addFilter, api, createTask, createTeam, createUser, eventually, openFilterKind, pickTaskWorkspace, removeFilter, resetView, ribbon, signInContext, taskRow, tasksUrl } from './helpers.ts';
+import { addFilter, api, createTask, createTeam, createUser, eventually, openFilterKind, pickTaskWorkspace, removeFilter, resetView, ribbon, signInContext, taskRow, tasksUrl, openTaskRow } from './helpers.ts';
 
 /** Desktop: the ribbon's Views group (Save → Save as new view; Saved views names the current one). */
 async function saveView(page: Page, name: string) {
@@ -161,7 +161,7 @@ test('quick add understands #tag and +team; task details show team, tags and ass
     (ts) => ts.some((t) => t.title === 'Call the printer' && !!t.teamId && t.tagIds.length === 1 && t.assignedBy === owner.id),
     'quick add created the task with its team, a new Waiting tag and assigned by',
   );
-  await taskRow(page, 'Call the printer').locator('.task-title').click();
+  await openTaskRow(page, 'Call the printer');
   const sheet = page.getByRole('dialog', { name: 'Task details' });
   await expect(sheet.locator('.prop', { hasText: 'Team' })).toContainText('Staff');
   await expect(sheet.locator('.prop', { hasText: 'Tags' })).toContainText('Waiting');
