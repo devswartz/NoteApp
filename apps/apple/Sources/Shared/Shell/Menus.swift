@@ -478,8 +478,19 @@ struct MenuLayer: View {
         }
     }
 
-    private func notebookOptions(_ p: Palette) -> some View {
+    /// The notebook menu, or its Follow sub-view (Catch up, `CatchUpFollow.swift`).
+    @ViewBuilder private func notebookOptions(_ p: Palette) -> some View {
         let nb = currentNotebook(session.shownTree, shell)
+        if let nb, shell.catchUp.followOpen == nb.id {
+            MenuCard(palette: p, width: phone ? width - 16 : 300, radius: phone ? 16 : 12, padding: phone ? 8 : 6) {
+                FollowMenuItems(palette: p, notebook: nb)
+            }
+        } else {
+            notebookMain(p, nb)
+        }
+    }
+
+    private func notebookMain(_ p: Palette, _ nb: Notebook?) -> some View {
         // Rename, Share and Delete need Manage on the notebook (unified workspaces).
         let manages = session.role(notebook: nb?.id) == .manage
         return MenuCard(palette: p, width: phone ? width - 16 : 230, radius: phone ? 16 : 12, padding: phone ? 8 : 6) {
@@ -488,6 +499,7 @@ struct MenuLayer: View {
                 MenuItem(palette: p, title: "Rename", icon: "pencil") { if let nb { shell.rename(.notebook, nb.id, session) } }
                 MenuItem(palette: p, title: "Share…", icon: "user-plus") { if let nb { shell.openSheet(.shareNotebook(nb.id), session, "Sharing") } }
             }
+            if let nb { FollowMenuRow(palette: p, notebookId: nb.id) }
             MenuItem(palette: p, title: "Print…", icon: "printer") { if let nb { shell.askPrint(.notebook, nb.id, session) } }
             if phone { MenuItem(palette: p, title: "Import from OneNote…", icon: "file-up") { shell.importFromOneNote(session) } }
             ColorRow(palette: p, selected: nb?.color) { c in if let nb { if session.preview { shell.notYet("Notebook colours") } else { shell.recolour(.notebook, nb.id, c, session) } } }

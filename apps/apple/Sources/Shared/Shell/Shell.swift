@@ -89,6 +89,8 @@ final class Shell {
     var route: Route
     /// The notification inbox behind the bell.
     let inbox = InboxModel()
+    /// The bell's Catch up tab, the follow levels and the return toast (`CatchUp.swift`).
+    let catchUp = CatchUpModel()
     var sidebarOpen: Bool?
     var ribbonCollapsed = false
     var menu: Menu?
@@ -97,6 +99,8 @@ final class Shell {
     var toastAction: (label: String, run: () -> Void)?
     /// A sticky toast (the new-version banner) has a close button; this runs when it is pressed.
     var toastDismiss: (() -> Void)?
+    /// A second action on the toast (the return toast's "Don’t show again").
+    var toastAction2: (label: String, run: () -> Void)?
     /// The open tree dialog (new section, move, delete notebook …), see `TreeActions.swift`.
     var dialog: TreeDialog?
     /// The open sharing, version history, Trash or lock dialog (`Sheets.swift`).
@@ -227,6 +231,7 @@ final class Shell {
             if state == "teams-settings" { route = .settings; settingsSection = "teams"; settingsWorkspace = true }
             if state == "delete-account" { route = .settings; settingsSection = "profile" }
             if state.hasPrefix("settings-") { route = .settings; settingsSection = String(state.dropFirst("settings-".count)) }
+            if state == "catchup-settings" { route = .settings; settingsSection = "notifications" }
             if state == "task-detail" { route = .tasks(.my); taskDetailId = "t-review" }
         } else {
             route = .notes
@@ -254,7 +259,7 @@ final class Shell {
         case "sidebar-drawer", "empty-workspace-drawer", "empty-notebook", "loading-sidebar", "inline-rename":
             drawerOpen = true
             route = .notes
-        case "menu-workspace", "menu-account", "menu-notebook", "menu-notebook-picker", "menu-section", "menu-page-row":
+        case "menu-workspace", "menu-account", "menu-notebook", "menu-notebook-picker", "menu-section", "menu-page-row", "catchup-follow":
             drawerOpen = true
             route = .section("corpus")
         case "empty-workspace-notes":
@@ -311,6 +316,7 @@ final class Shell {
         toast = text
         toastAction = undo.map { (label: "Undo", run: $0) }
         toastDismiss = nil
+        toastAction2 = nil
         DispatchQueue.main.asyncAfter(deadline: .now() + (undo == nil ? 2.6 : 6)) { [weak self] in
             if self?.toastToken == token { self?.toast = nil; self?.toastAction = nil }
         }
@@ -322,6 +328,23 @@ final class Shell {
         toast = text
         toastAction = action
         toastDismiss = dismiss
+        toastAction2 = nil
+    }
+
+    /// The return toast (the web's sticky mention / Catch up notice): its action, maybe a second one, and a close button.
+    func notice(_ text: String, action: (label: String, run: () -> Void), secondary: (label: String, run: () -> Void)?) {
+        toastToken += 1
+        toast = text
+        toastAction = action
+        toastDismiss = {}
+        toastAction2 = secondary
+    }
+
+    func clearToast() {
+        toast = nil
+        toastAction = nil
+        toastDismiss = nil
+        toastAction2 = nil
     }
 
     /// Tick or untick a task; ticking says so with Undo (the web's "Task completed" toast, not for repeating tasks).
@@ -516,7 +539,7 @@ struct AppShell: View {
             openLookMenu()
             if case .tasks = shell.route { shell.views.load(session) }
             if session.preview {
-                if LookData.state == "inbox" { shell.inbox.seedLook() }
+                if LookData.state == "inbox" || CatchUpModel.lookState { shell.inbox.seedLook() }
             } else {
                 shell.inbox.refresh(session, list: false)
                 AppBadge.askOnce()
@@ -565,6 +588,8 @@ struct AppShell: View {
         .modifier(ShellRouting(shell: shell, session: session))
         // Local-first sync (M7): to the front and every 45 s while in front (`OfflineSync.swift`).
         .modifier(OfflineSyncDriver(session: session))
+        // Catch up: the tab's count, the return toast, the 3-second seen rule (`CatchUp.swift`).
+        .modifier(CatchUpDriver(shell: shell, session: session))
     }
 
     /// The iPad's and the Mac's layout: ribbon across the top, then rail, sidebar and the main area.
@@ -601,6 +626,7 @@ struct AppShell: View {
             "menu-section": .section("corpus"), "menu-page-row": .pageRow(LookData.pageId("canvas-boxes")),
             "ribbon-menu-block": .blockType, "ribbon-menu-text-colour": .textColor, "ribbon-menu-highlight": .highlight,
             "inbox": .inbox, "presence": .presence, "ribbon-menu-task": .taskSplit, "ribbon-menu-page-colour": .pageColor, "ribbon-menu-rule-lines": .ruleLines, "saved-views": .savedViews,
+            "catchup": .inbox, "catchup-empty": .inbox, "catchup-follow": .notebookOptions,
         ]
         guard session.preview, let state = LookData.state else { return }
         if state == "bulk-select" {
@@ -679,18 +705,24 @@ struct ToastView: View {
                 if let action = shell.toastAction {
                     Button {
                         action.run()
-                        shell.toast = nil
-                        shell.toastAction = nil
+                        shell.clearToast()
                     } label: {
                         Text(action.label).font(.web(13.5, 600)).foregroundStyle(p.accentInverse.color).padding(.horizontal, 6).padding(.vertical, 2)
                     }
                     .buttonStyle(.plain)
+                    if let second = shell.toastAction2 {
+                        Button {
+                            second.run()
+                            shell.clearToast()
+                        } label: {
+                            Text(second.label).font(.web(13.5, 500)).foregroundStyle(p.textInverse.color.opacity(0.8)).padding(.horizontal, 6).padding(.vertical, 2)
+                        }
+                        .buttonStyle(.plain)
+                    }
                     if let dismiss = shell.toastDismiss {
                         Button {
                             dismiss()
-                            shell.toast = nil
-                            shell.toastAction = nil
-                            shell.toastDismiss = nil
+                            shell.clearToast()
                         } label: {
                             Icon("x", 14, p.textInverse.color).padding(6)
                         }

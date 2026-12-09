@@ -328,6 +328,8 @@ struct NotificationSettingsSection: View {
                         if zone != s.timeZone { save(zone: zone) }
                     }
                 }
+                // Catch up: only on a server that has it (`CatchUpFollow.swift`).
+                CatchUpSettingsCard()
             } else if offline {
                 SettingsCard { SettingsNote(text: "You’re offline. Notification settings load when you’re connected.") }
             } else {

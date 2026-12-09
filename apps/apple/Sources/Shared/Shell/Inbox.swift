@@ -132,13 +132,19 @@ struct BellButton: View {
     let ring: Color
     let anchorId: String
     @Environment(Shell.self) private var shell
+    @Environment(SessionModel.self) private var session
     let theme = Theme.shared
 
     var body: some View {
         let p = theme.chrome
         let unread = shell.inbox.unread
         Button {
-            if shell.menu == .inbox { shell.menu = nil } else { shell.menu = .inbox }
+            if shell.menu == .inbox {
+                shell.menu = nil
+            } else {
+                CatchUpModel.markMentionsSeen(session)
+                shell.menu = .inbox
+            }
         } label: {
             Icon("bell", size, color).frame(width: box, height: box)
                 .overlay(alignment: .topTrailing) {
@@ -169,12 +175,16 @@ struct InboxCard: View {
     var body: some View {
         let p = palette
         let inbox = shell.inbox
+        let catchUp = shell.catchUp
+        // The Catch up tab only when the server has it and it is on (else the panel is as before).
+        let tabs = catchUp.on || (session.preview && CatchUpModel.lookState)
+        let onCatchUp = tabs && catchUp.tab == .catchUp
         VStack(alignment: .leading, spacing: 0) {
             HStack(spacing: 8) {
                 Text("Notifications").font(.web(phone ? 15 : 14, 600)).foregroundStyle(p.text.color)
                 Spacer(minLength: 0)
-                if inbox.unread > 0 {
-                    Button { inbox.markAll(session) } label: {
+                if onCatchUp ? catchUp.listed > 0 : inbox.unread > 0 {
+                    Button { if onCatchUp { catchUp.markRead("all", session) } else { inbox.markAll(session) } } label: {
                         HStack(spacing: 4) {
                             Icon("check-check", 14, p.text2.color)
                             Text("Mark all read").font(.web(12.5, 500)).foregroundStyle(p.text2.color)
@@ -186,13 +196,22 @@ struct InboxCard: View {
             }
             .padding(.horizontal, 12).padding(.vertical, 10)
             Rectangle().fill(p.border.color).frame(height: 1)
-            content(inbox, p).padding(4)
+            if tabs { InboxTabs(palette: p) }
+            if onCatchUp {
+                CatchUpList(palette: p, listHeight: listHeight).padding(4)
+            } else {
+                content(inbox, p).padding(4)
+            }
         }
         .frame(width: width, alignment: .leading)
         .background(p.bgElevated.color, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(p.border.color, lineWidth: 1))
         .shadowLg(p)
-        .onAppear { inbox.refresh(session, list: true) }
+        .onAppear {
+            inbox.refresh(session, list: true)
+            if !session.preview { catchUp.refreshCount(session) }
+        }
+        .onDisappear { if !session.preview { catchUp.closed() } }
     }
 
     @ViewBuilder private func content(_ inbox: InboxModel, _ p: Palette) -> some View {
@@ -260,7 +279,7 @@ struct InboxCard: View {
     }
 
     /// "6 minutes ago" (the web's `formatDistanceToNow(…, { addSuffix: true })`).
-    private static func ago(_ iso: String) -> String {
+    static func ago(_ iso: String) -> String {
         guard let d = Due.instant(iso) else { return "" }
         let f = RelativeDateTimeFormatter()
         f.unitsStyle = .full
