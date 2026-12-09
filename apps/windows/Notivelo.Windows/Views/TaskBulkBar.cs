@@ -4,6 +4,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Notivelo.Windows.Controls;
 using Notivelo.Windows.Data;
+using Notivelo.Windows.Text;
 using N = Notivelo.Native;
 
 namespace Notivelo.Windows.Views;
@@ -29,13 +30,13 @@ internal static class TaskBulkBar
         if (n == 0)
         {
             // "Select tasks" with nothing picked yet: a hint, Select all, Done
-            var hint = Ui.Text("Click tasks to select them", 13, B("TextMuted"), 600);
+            var hint = Ui.Text(L10n.TaskSelectClickToSelect, 13, B("TextMuted"), 600);
             hint.Margin = new Thickness(8, 0, 8, 0); hint.VerticalAlignment = VerticalAlignment.Center;
             AutomationProperties.SetAutomationId(hint, s.Prefix + "-count");
-            AutomationProperties.SetName(hint, "Click tasks to select them");
+            AutomationProperties.SetName(hint, L10n.TaskSelectClickToSelect);
             AutomationProperties.SetItemStatus(hint, "count=0");
             row.Children.Add(hint);
-            row.Children.Add(Small(B, "Select all", s.Prefix + "-all", s.SelectAll));
+            row.Children.Add(Small(B, L10n.TaskSelectSelectAll, s.Prefix + "-all", s.SelectAll));
             row.Children.Add(DoneButton(B, s));
             return Card(B, row, s.Prefix, 0);
         }
@@ -46,7 +47,7 @@ internal static class TaskBulkBar
         AutomationProperties.SetName(count, BulkRules.Count(n));
         AutomationProperties.SetItemStatus(count, "count=" + n);
         row.Children.Add(count);
-        if (s.Sticky && s.Selectable > n) row.Children.Add(Small(B, "All", s.Prefix + "-all", s.SelectAll));
+        if (s.Sticky && s.Selectable > n) row.Children.Add(Small(B, L10n.TaskSelectAll, s.Prefix + "-all", s.SelectAll));
 
         var items = ids.Select(src.FindTask).Where(t => t is not null).Select(t => t!).ToList();
         var allDone = BulkRules.AllDone(items);
@@ -196,11 +197,11 @@ internal static class TaskBulkBar
         var b = new Button
         {
             Style = Ui.Style("SolidButtonStyle"), Height = 30, Padding = new Thickness(12, 0, 12, 0), CornerRadius = new CornerRadius(8), Margin = new Thickness(4, 0, 0, 0),
-            Background = B("AccentSolid"), Content = Ui.Text("Done", 13, B("TextOnAccent"), 600), VerticalAlignment = VerticalAlignment.Center,
+            Background = B("AccentSolid"), Content = Ui.Text(L10n.TaskSelectDone, 13, B("TextOnAccent"), 600), VerticalAlignment = VerticalAlignment.Center,
         };
         AutomationProperties.SetAutomationId(b, s.Prefix + "-done");
-        AutomationProperties.SetName(b, "Done selecting");
-        ToolTipService.SetToolTip(b, "End selecting (Esc)");
+        AutomationProperties.SetName(b, L10n.TaskSelectDoneSelecting);
+        ToolTipService.SetToolTip(b, L10n.TaskSelectEndTitle);
         b.Click += (_, _) => s.End();
         return b;
     }

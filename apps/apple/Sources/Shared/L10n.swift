@@ -21,4 +21,33 @@ enum L10n {
     }
     static var aboutThirdPartyShow: String { NSLocalizedString("about.thirdPartyShow", value: "Show notices", comment: "") }
     static var aboutThirdPartyUnavailable: String { NSLocalizedString("about.thirdPartyUnavailable", value: "The notices couldn’t be loaded. They are generated when the app is built.", comment: "") }
+    static var openingDefault: String { NSLocalizedString("opening.default", value: "(default)", comment: "") }
+    static var openingDeviceNote: String { NSLocalizedString("opening.deviceNote", value: "Kept on this device.", comment: "") }
+    static var openingFirstPage: String { NSLocalizedString("opening.firstPage", value: "First page", comment: "") }
+    static var openingFirstPageHint: String { NSLocalizedString("opening.firstPageHint", value: "The first page of its first section.", comment: "") }
+    static var openingLastPage: String { NSLocalizedString("opening.lastPage", value: "Last page I had open", comment: "") }
+    static var openingLastPageHint: String { NSLocalizedString("opening.lastPageHint", value: "Each notebook remembers its own page.", comment: "") }
+    static var openingNotebookHint: String { NSLocalizedString("opening.notebookHint", value: "The app reopens where you left off: the last view, task view and page.", comment: "") }
+    static var openingNotebookTitle: String { NSLocalizedString("opening.notebookTitle", value: "When opening a notebook", comment: "") }
+    static var openingOverview: String { NSLocalizedString("opening.overview", value: "Notebook overview", comment: "") }
+    static var openingOverviewHint: String { NSLocalizedString("opening.overviewHint", value: "Its sections and pages.", comment: "") }
+    static var openingTitle: String { NSLocalizedString("opening.title", value: "Opening", comment: "") }
+    static var taskRowAddTags: String { NSLocalizedString("taskRow.addTags", value: "Add tags", comment: "") }
+    static var taskRowAssign: String { NSLocalizedString("taskRow.assign", value: "Assign", comment: "") }
+    static var taskRowClickToRename: String { NSLocalizedString("taskRow.clickToRename", value: "Click to rename", comment: "") }
+    static var taskRowOpenDetails: String { NSLocalizedString("taskRow.openDetails", value: "Open task details", comment: "") }
+    static func taskRowOpenNamed(title: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("taskRow.openNamed", value: "Open “%1$@”", comment: ""), title.description)
+    }
+    static func taskRowOpenPage(title: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("taskRow.openPage", value: "Open page %1$@", comment: ""), title.description)
+    }
+    static var taskRowSetDue: String { NSLocalizedString("taskRow.setDue", value: "Set due date", comment: "") }
+    static var taskRowSetPriority: String { NSLocalizedString("taskRow.setPriority", value: "Set priority", comment: "") }
+    static var taskSelectAll: String { NSLocalizedString("taskSelect.all", value: "All", comment: "") }
+    static var taskSelectClickToSelect: String { NSLocalizedString("taskSelect.clickToSelect", value: "Click tasks to select them", comment: "") }
+    static var taskSelectDone: String { NSLocalizedString("taskSelect.done", value: "Done", comment: "") }
+    static var taskSelectDoneSelecting: String { NSLocalizedString("taskSelect.doneSelecting", value: "Done selecting", comment: "") }
+    static var taskSelectEndTitle: String { NSLocalizedString("taskSelect.endTitle", value: "End selecting (Esc)", comment: "") }
+    static var taskSelectSelectAll: String { NSLocalizedString("taskSelect.selectAll", value: "Select all", comment: "") }
 }

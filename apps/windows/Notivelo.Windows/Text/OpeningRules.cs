@@ -13,13 +13,6 @@ public static class OpeningRules
 
     public static string Key(NotebookOpening o) => o switch { NotebookOpening.Overview => "overview", NotebookOpening.FirstPage => "first", _ => "last" };
 
-    public static string Label(NotebookOpening o) => o switch
-    {
-        NotebookOpening.Overview => "Notebook overview",
-        NotebookOpening.FirstPage => "First page",
-        _ => "Last page I had open",
-    };
-
     /// <summary>The main areas a relaunch may reopen (Settings is not one: it reopens the area it was opened from).</summary>
     public static readonly string[] Areas = { "notes", "tasks", "calendar" };
 

@@ -11,4 +11,29 @@
     <string name="about_thirdPartyNoText">No licence file in the package; licence: %1$s.</string>
     <string name="about_thirdPartyShow" formatted="false">Show notices</string>
     <string name="about_thirdPartyUnavailable" formatted="false">The notices couldn’t be loaded. They are generated when the app is built.</string>
+    <string name="opening_default" formatted="false">(default)</string>
+    <string name="opening_deviceNote" formatted="false">Kept on this device.</string>
+    <string name="opening_firstPage" formatted="false">First page</string>
+    <string name="opening_firstPageHint" formatted="false">The first page of its first section.</string>
+    <string name="opening_lastPage" formatted="false">Last page I had open</string>
+    <string name="opening_lastPageHint" formatted="false">Each notebook remembers its own page.</string>
+    <string name="opening_notebookHint" formatted="false">The app reopens where you left off: the last view, task view and page.</string>
+    <string name="opening_notebookTitle" formatted="false">When opening a notebook</string>
+    <string name="opening_overview" formatted="false">Notebook overview</string>
+    <string name="opening_overviewHint" formatted="false">Its sections and pages.</string>
+    <string name="opening_title" formatted="false">Opening</string>
+    <string name="taskRow_addTags" formatted="false">Add tags</string>
+    <string name="taskRow_assign" formatted="false">Assign</string>
+    <string name="taskRow_clickToRename" formatted="false">Click to rename</string>
+    <string name="taskRow_openDetails" formatted="false">Open task details</string>
+    <string name="taskRow_openNamed">Open “%1$s”</string>
+    <string name="taskRow_openPage">Open page %1$s</string>
+    <string name="taskRow_setDue" formatted="false">Set due date</string>
+    <string name="taskRow_setPriority" formatted="false">Set priority</string>
+    <string name="taskSelect_all" formatted="false">All</string>
+    <string name="taskSelect_clickToSelect" formatted="false">Click tasks to select them</string>
+    <string name="taskSelect_done" formatted="false">Done</string>
+    <string name="taskSelect_doneSelecting" formatted="false">Done selecting</string>
+    <string name="taskSelect_endTitle" formatted="false">End selecting (Esc)</string>
+    <string name="taskSelect_selectAll" formatted="false">Select all</string>
 </resources>

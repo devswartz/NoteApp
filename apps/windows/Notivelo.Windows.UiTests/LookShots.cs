@@ -201,8 +201,11 @@ public class LookShots
             if (Exists("box-box-a")) return;
             throw new InvalidOperationException("box a and b are not on screen (a page was opened before this step); on screen: " + Diag());
         }
+        // LOOK_STEPS (comma-separated step names): only those steps, for a quick local look at a few screens
+        var only = Environment.GetEnvironmentVariable("LOOK_STEPS") is { Length: > 0 } ls ? ls.Split(',', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries) : null;
         void Step(string name, Action body, bool canvas = false)
         {
+            if (only is not null && !only.Contains(name)) return;
             try { if (canvas) OpenCanvas(); body(); }
             catch (Exception e) { Log($"[{theme}] {name}: {e.GetType().Name}: {e.Message}"); }
             try { Reset(); } catch (Exception e) { Log($"[{theme}] {name}: reset: {e.Message}"); }
@@ -487,8 +490,7 @@ public class LookShots
             Find("rail-tasks")!.Click(); Settle(500); Invoke("ribbon-all-tasks"); Settle(500);
             Invoke("ribbon-select-tasks"); Find("bulk-bar"); Settle(600); Snap("tasks-select-empty");
             Find("task-row-t-launch")!.Click(); Settle(300); Find("task-row-t-welcome")!.Click(); Settle(600); Snap("tasks-select-picked");
-            Invoke("bulk-more"); Find("bulk-more-menu"); Settle(400); Snap("tasks-select-more");
-            h.Press(ESCAPE); Settle(300);
+            if (Exists("bulk-more")) { Invoke("bulk-more"); Find("bulk-more-menu"); Settle(400); Snap("tasks-select-more"); h.Press(ESCAPE); Settle(300); }   // task-model servers only (not the sample)
             try { Invoke("bulk-done"); } catch (Exception) { }
         });
         Step("settings-opening", () => { OpenSettings("opening"); Snap("settings-opening"); });

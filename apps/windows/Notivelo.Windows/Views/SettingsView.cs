@@ -52,7 +52,7 @@ internal sealed partial class SettingsView : ThemedControl
         nav.Children.Add(NavRow("notifications", "bell", "Notifications"));
         nav.Children.Add(NavRow("apps", "plug", "Connected apps"));
         nav.Children.Add(Ui.Text("App", 12, B("TextMuted"), 600).With(t => t.Margin = new Thickness(0, 18, 0, 7)));
-        nav.Children.Add(NavRow("opening", "book-open", "Opening"));
+        nav.Children.Add(NavRow("opening", "book-open", L10n.OpeningTitle));
         nav.Children.Add(NavRow("about", "info", "About"));
         if (_serverAdmin) nav.Children.Add(NavRow("admin-stats", "layout-dashboard", "Admin stats"));
         root.Children.Add(nav);

@@ -6,6 +6,7 @@ using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Shapes;
 using Notivelo.Windows.Controls;
 using Notivelo.Windows.Data;
+using Notivelo.Windows.Text;
 using Windows.System;
 
 namespace Notivelo.Windows.Views;
@@ -47,7 +48,7 @@ internal sealed partial class TasksView
             if (edit)
             {
                 var keepTone = t.DueLabel is not null && t.Tone is DueTone.Overdue or DueTone.Today;   // the web's due-overdue / due-today colours win over the hover accent
-                var chip = Chip(hover, content, "task-due-" + t.Id, t.DueLabel is null ? "Set due date" : "Due " + t.DueLabel, b =>
+                var chip = Chip(hover, content, "task-due-" + t.Id, t.DueLabel is null ? L10n.TaskRowSetDue : "Due " + t.DueLabel, b =>
                 {
                     if (Host is null) return;
                     TaskPickers.DueMenu(Host.Overlay, b, _source.GetTaskDetail(t.Id)?.DueDate, day => _source.UpdateTask(t.Id, day is null ? new TaskPatch(ClearDue: true) : new TaskPatch(DueDate: day)));
@@ -65,7 +66,7 @@ internal sealed partial class TasksView
             var flag = new Icon("flag", 13, pb) { Fill = t.Priority > 0 ? pb : null, VerticalAlignment = VerticalAlignment.Center };
             if (edit)
             {
-                var chip = Chip(hover, flag, "task-priority-" + t.Id, t.Priority > 0 ? "Priority " + t.Priority : "Set priority", b =>
+                var chip = Chip(hover, flag, "task-priority-" + t.Id, t.Priority > 0 ? "Priority " + t.Priority : L10n.TaskRowSetPriority, b =>
                 {
                     if (Host is null) return;
                     TaskPickers.PriorityMenu(Host.Overlay, b, t.Priority is >= 1 and <= 3 ? t.Priority : 4, p => _source.UpdateTask(t.Id, new TaskPatch(Priority: p)));
@@ -88,7 +89,7 @@ internal sealed partial class TasksView
             if (t.Tags.Count == 0) pills.Children.Add(new Icon("tag", 13, B("TextMuted")) { VerticalAlignment = VerticalAlignment.Center });
             if (edit)
             {
-                var chip = Chip(hover, pills, "task-tags-" + t.Id, t.Tags.Count == 0 ? "Add tags" : "Tags: " + string.Join(", ", t.Tags), b =>
+                var chip = Chip(hover, pills, "task-tags-" + t.Id, t.Tags.Count == 0 ? L10n.TaskRowAddTags : "Tags: " + string.Join(", ", t.Tags), b =>
                 {
                     if (Host is null) return;
                     var d = _source.GetTaskDetail(t.Id);
@@ -107,7 +108,7 @@ internal sealed partial class TasksView
         if (t.PageTitle is not null)
         {
             var content = TaskParts.IconText("file-text", 13, t.PageTitle, 12, B("TextMuted"), B("TextMuted"));
-            if (live && t.PageId is { } page) meta.Children.Add(Chip(hover, content, "task-page-" + t.Id, "Open page " + t.PageTitle, _ => Host?.OpenPage(page), B("TextMuted")));
+            if (live && t.PageId is { } page) meta.Children.Add(Chip(hover, content, "task-page-" + t.Id, L10n.TaskRowOpenPage(t.PageTitle), _ => Host?.OpenPage(page), B("TextMuted")));
             else meta.Children.Add(content);
         }
         return meta;
@@ -122,7 +123,7 @@ internal sealed partial class TasksView
             ? Ui.Avatar(t.Assignee, 20)
             : new Ellipse { Width = 20, Height = 20, Stroke = B("BorderStrong"), StrokeThickness = 1.5, StrokeDashArray = new DoubleCollection { 2, 2 } };
         if (!edit) { face.VerticalAlignment = VerticalAlignment.Top; face.Margin = new Thickness(0, 2, 0, 0); return face; }
-        var chip = Chip(hover, face, "task-assignee-" + t.Id, t.Assignee is null ? "Assign" : "Assigned: " + t.Assignee, b =>
+        var chip = Chip(hover, face, "task-assignee-" + t.Id, t.Assignee is null ? L10n.TaskRowAssign : "Assigned: " + t.Assignee, b =>
         {
             if (Host is null) return;
             var d = _source.GetTaskDetail(t.Id);
@@ -138,11 +139,11 @@ internal sealed partial class TasksView
     /// <summary>"Open details" at the row's right end, on hover or keyboard focus: the side panel (the row's empty space does the same).</summary>
     private Button OpenButton(TaskItem t, HoverParts hover)
     {
-        var b = Ui.IconButton("chevron-right", 15, 24, 24, "Open details");
+        var b = Ui.IconButton("chevron-right", 15, 24, 24, L10n.TaskRowOpenDetails);
         b.VerticalAlignment = VerticalAlignment.Top;
         b.Margin = new Thickness(-4, -1, -6, 0);
         AutomationProperties.SetAutomationId(b, "task-open-" + t.Id);
-        AutomationProperties.SetName(b, "Open details: " + t.Title);
+        AutomationProperties.SetName(b, L10n.TaskRowOpenNamed(t.Title));
         b.Tapped += (_, e) => e.Handled = true;
         b.Click += (_, _) => Host?.OpenTask(t.Id);
         hover.Add(b, false);
@@ -157,7 +158,7 @@ internal sealed partial class TasksView
         if (t.Done) title.TextDecorations = global::Windows.UI.Text.TextDecorations.Strikethrough;
         if (!live) return title;
         var host = new CursorGrid { Background = new SolidColorBrush(Colors.Transparent), HorizontalAlignment = HorizontalAlignment.Left, Children = { title } };
-        if (t.Editable) { host.Shape = Microsoft.UI.Input.InputSystemCursorShape.IBeam; ToolTipService.SetToolTip(host, "Click to rename"); }
+        if (t.Editable) { host.Shape = Microsoft.UI.Input.InputSystemCursorShape.IBeam; ToolTipService.SetToolTip(host, L10n.TaskRowClickToRename); }
         AutomationProperties.SetAutomationId(host, "task-title-" + t.Id);
         AutomationProperties.SetName(host, t.Title);
         host.Tapped += (_, e) =>

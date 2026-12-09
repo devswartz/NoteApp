@@ -25,7 +25,6 @@ public class OpeningRulesTests
         Assert.Equal(NotebookOpening.LastPage, OpeningRules.Parse("nonsense"));
         foreach (var o in new[] { NotebookOpening.LastPage, NotebookOpening.Overview, NotebookOpening.FirstPage })
             Assert.Equal(o, OpeningRules.Parse(OpeningRules.Key(o)));
-        Assert.Equal("Last page I had open", OpeningRules.Label(NotebookOpening.LastPage));
     }
 
     [Fact]
