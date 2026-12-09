@@ -888,7 +888,7 @@ export function saveLayout(userId: string, graphId: string, input: unknown): Pro
       await run(
         x,
         `INSERT INTO flow_layout (graph_id, node_id, x, y, style) VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT (graph_id, node_id) DO UPDATE SET x = excluded.x, y = excluded.y, style = COALESCE(?, style)`,
+       ON CONFLICT (graph_id, node_id) DO UPDATE SET x = excluded.x, y = excluded.y, style = COALESCE(?, flow_layout.style)`,
         [graphId, p.nodeId, p.x, p.y, style ?? '{}', style],
       );
     }

@@ -64,7 +64,7 @@ export const visibleSectionsIn = (exec: Db, wsIds: string[], userId: string) =>
   all<{ id: string; notebookId: string; parentId: string | null; name: string }>(
     exec,
     `SELECT s.id, s.notebook_id AS notebookId, s.parent_id AS parentId, s.name FROM sections s JOIN notebooks n ON n.id = s.notebook_id
-       WHERE n.workspace_id IN (SELECT value FROM json_each(@ws)) AND s.deleted_at IS NULL AND ${NOTEBOOK_VISIBLE} ORDER BY s.position LIMIT 2000`,
+       WHERE n.workspace_id IN (SELECT value FROM json_each(@ws)) AND s.deleted_at IS NULL AND ${NOTEBOOK_VISIBLE} ORDER BY s.position, s.id LIMIT 2000`,
     { ws: JSON.stringify(wsIds), userId },
   );
 export const notebookName = async (exec: Db, notebookId: string) => (await first<{ name: string }>(exec, 'SELECT name FROM notebooks WHERE id = ?', [notebookId]))!.name;

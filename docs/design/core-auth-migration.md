@@ -259,7 +259,7 @@ Two rules make every switch safe (§9):
 | `CORE_INTERNAL_URL` | Optional private base for **server-to-core** calls (discovery, JWKS, token, revocation, `/v1`), e.g. `http://192.168.12.189:8080`. A URL under the issuer is rewritten to it and sent with the public `Host`, `X-Forwarded-Host`, `X-Forwarded-Proto` (and, over https, SNI). Tokens are still validated against `CORE_ISSUER`, discovery must still name `CORE_ISSUER`, and browser redirects (authorize, end session) and the apps use the public issuer. `CORE_INTERNAL_HOST` overrides the Host sent (`-` = don't override). |
 | `CORE_ISSUER_FILE` | Runtime issuer file (default `<DATA_DIR>/core-issuer`). |
 | `OIDC_AUDIENCE` | Expected `aud` of core access tokens sent to our API: an **absolute URI**, default `<PUBLIC_URL>/api`. Clients send it as `resource`. Startup refuses a relative value. |
-| `OIDC_PROVIDER_NAME` | Button label, e.g. "Church Platform" (default "Universal Core"). |
+| `OIDC_PROVIDER_NAME` | Button label, "Notivelo account" in production (default "Universal Core"). |
 | `OIDC_SCOPES` | Default `openid email profile offline_access`. |
 | `OIDC_ALLOWED_ALGS` | Default `ES256` (tests may add `RS256`). |
 | `OIDC_ORG_WORKSPACES` | `mapped` (default: only orgs in `org_workspaces` sync) \| `auto` (create a workspace for a new org). |
@@ -294,7 +294,7 @@ OIDC_CLIENT_SECRET=
 OIDC_NATIVE_CLIENT_ID=notivelo-native
 # Rollout dial (Windows first, then Apple, then Android): widen this, no rebuild.
 OIDC_NATIVE_PLATFORMS=windows
-OIDC_PROVIDER_NAME=Church Platform
+OIDC_PROVIDER_NAME="Notivelo account"
 # Absolute URIs (RFC 8707). These are the defaults for PUBLIC_URL=https://staging.notiveloapp.com:
 # OIDC_AUDIENCE=https://staging.notiveloapp.com/api
 # MCP_RESOURCE=https://staging.notiveloapp.com/mcp
@@ -748,7 +748,7 @@ Needs from Church Platform before the flip:
 Steps (production, `/opt/noteapp/prod/.env` on CT115; the release with this code is already deployed dark):
 1. Env (from the secrets file, values never echoed): `CORE_ISSUER=https://id.notiveloapp.com`,
    `CORE_INTERNAL_URL=http://192.168.12.189:8080`, `OIDC_CLIENT_ID=notivelo-web`, `OIDC_CLIENT_SECRET=…`,
-   `OIDC_NATIVE_CLIENT_ID=notivelo-native`, `CORE_API_URL=off`, `OIDC_PROVIDER_NAME=…`, `AUTH_MODE=local`.
+   `OIDC_NATIVE_CLIENT_ID=notivelo-native`, `CORE_API_URL=off`, `OIDC_PROVIDER_NAME="Notivelo account"`, `AUTH_MODE=local`.
    Omit `CORE_WEBHOOK_SECRET` (core-v1 sends no webhooks).
    Rolling restart. Check `GET /api/health`; from the container `curl -H 'Host: id.notiveloapp.com'
    http://192.168.12.189:8080/.well-known/openid-configuration` shows `"issuer":"https://id.notiveloapp.com"`.

@@ -2,6 +2,15 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.58
+
+### Added
+- **Postgres option for the server (#270).** `DB_DRIVER=postgres` (with `DATABASE_URL` or `DATABASE_URL_FILE`; TLS `sslmode=verify-full` and `sslrootcert` honoured) runs the server on Postgres; the default stays SQLite, so nothing changes until the flag is set. The image ships the cutover tool (`node scripts/pg-cutover/cutover.mjs`: check, snapshot, copy, verify with per-user API equivalence, smoke, reverse copy for rollback); runbook in docs/design/postgres-cutover-runbook.md. CI runs the whole test suite on Postgres too.
+
+### Changed
+- **Postgres groundwork, parts 8–13** (#257–#266, #268): uploads, reminders, notifications, comments, activity, templates, page locks, the change feed, Flow, OAuth, export and account deletion go through the new data layer (still the same SQLite database). Nothing changes for users.
+- **Core sign-in groundwork (#241).** Migration 035 adds identity columns (users.external_sub and related). Sign-in is unchanged: `AUTH_MODE` stays `local` (email and password).
+
 ## v1.5.56
 
 ### Changed

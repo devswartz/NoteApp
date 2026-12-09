@@ -3,14 +3,49 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
-import { DB_FILE } from './config.ts';
+import { DB_DRIVER, DB_FILE, PG_SCHEMA, databaseUrl } from './config.ts';
 import { uuidv7 } from '../shared/uuid.ts';
+import { migratePg, openPg, type PgCompatDatabase } from './platform/db/pg/index.ts';
 
-if (DB_FILE !== ':memory:') fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });
+/**
+ * The connection. SQLite: better-sqlite3 on DB_FILE. Postgres (DB_DRIVER=postgres): a better-sqlite3-compatible
+ * object over one synchronous Postgres connection (server/platform/db/pg/), so every caller (the synchronous code
+ * and the repositories, which share this connection) runs on Postgres unchanged.
+ */
+let pgSchema = PG_SCHEMA;
+export const db: Database.Database = DB_DRIVER === 'postgres' ? openPostgres() : openSqlite();
+/** Where the data lives, for the start-up line (server/index.ts): "sqlite <file>" or "postgres <host>/<db> schema <s>". */
+export const dbDescription = (): string => {
+  if (DB_DRIVER !== 'postgres') return `sqlite ${DB_FILE}`;
+  try {
+    const u = new URL(databaseUrl());
+    return `postgres ${u.hostname}${u.port ? `:${u.port}` : ''}${u.pathname} schema ${pgSchema} (sslmode ${u.searchParams.get('sslmode') ?? 'none'})`;
+  } catch {
+    return `postgres schema ${pgSchema}`;
+  }
+};
 
-export const db = new Database(DB_FILE);
-db.pragma('journal_mode = WAL');
-db.pragma('foreign_keys = ON');
+function openSqlite() {
+  if (DB_FILE !== ':memory:') fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });
+  const d = new Database(DB_FILE);
+  d.pragma('journal_mode = WAL');
+  d.pragma('foreign_keys = ON');
+  return d;
+}
+
+function openPostgres() {
+  const { db: d, schema } = openPg({
+    url: databaseUrl(),
+    schema: PG_SCHEMA,
+    // Tests use DB_FILE=':memory:' (or run under `node --test` without PG_SCHEMA, as a file that imports the server
+    // before its helper sets DB_FILE does): a fresh schema per process, dropped at exit.
+    temporary: DB_FILE === ':memory:' || (!!process.env.NODE_TEST_CONTEXT && !process.env.PG_SCHEMA),
+    statementSavepoints: (process.env.PG_STATEMENT_SAVEPOINTS as 'all' | 'writes' | 'off' | undefined) ?? 'all',
+    applicationName: 'notivelo',
+  });
+  pgSchema = schema;
+  return d as unknown as Database.Database;
+}
 
 /** Stand-in author for content that outlives its deleted creator (server/accounts.ts). Not a real account: nobody can sign in as it. */
 export const DELETED_USER_ID = 'deleted-user';
@@ -78,7 +113,15 @@ export function migrate(database: Database.Database, migrations = loadMigrations
   }
 }
 
-migrate(db);
+if (DB_DRIVER === 'postgres') {
+  migratePg(db as unknown as PgCompatDatabase, {
+    dir: path.join(MIGRATIONS_DIR, 'pg'),
+    sqlite: loadMigrations().map((m) => ({ version: m.version, name: m.name })),
+    schema: pgSchema,
+  });
+} else {
+  migrate(db);
+}
 
 import { COLORS } from '../shared/config.ts';
 export { COLORS };

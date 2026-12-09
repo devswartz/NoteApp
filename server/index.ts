@@ -1,7 +1,7 @@
 import { createServer } from './app.ts';
 import { shutdownCollab } from './collab.ts';
 import { closeAllEvents } from './events.ts';
-import { db } from './db.ts';
+import { db, dbDescription } from './db.ts';
 import { PORT, VERSION, DATA_DIR, SEED_DEMO, IS_PROD, PUBLIC_URL } from './config.ts';
 import { seedDemoIfEmpty } from './demo.ts';
 import { runDataMigrations } from './dataMigrations.ts';
@@ -76,7 +76,7 @@ const { server } = createServer();
 const stopReminders = startReminderScheduler();
 const stopWebhooks = startWebhookWorker(); // outbound task webhooks: deliveries and retries (server/webhooks.ts)
 const stopMembershipSweep = startMembershipSweep(); // hourly re-sync of core memberships (heals lost webhooks)
-server.listen(PORT, () => console.log(`${APP_NAME} ${VERSION} listening on http://localhost:${PORT} (data: ${DATA_DIR})`));
+server.listen(PORT, () => console.log(`${APP_NAME} ${VERSION} listening on http://localhost:${PORT} (data: ${DATA_DIR}; database: ${dbDescription()})`));
 
 // Graceful shutdown (contract: exit within 10 s of SIGTERM): stop accepting
 // connections, save open documents, close sockets and the database.

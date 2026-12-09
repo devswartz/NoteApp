@@ -15,14 +15,14 @@ export const members = (exec: Db, workspaceId: string) =>
 export const visibleNotebooks = (exec: Db, workspaceId: string, userId: string) =>
   all<Row>(
     exec,
-    `SELECT n.id, n.name, n.color, n.visibility, n.created_by, n.position FROM notebooks n WHERE n.workspace_id = @workspaceId AND ${NOTEBOOK_VISIBLE} ORDER BY n.position`,
+    `SELECT n.id, n.name, n.color, n.visibility, n.created_by, n.position FROM notebooks n WHERE n.workspace_id = @workspaceId AND ${NOTEBOOK_VISIBLE} ORDER BY n.position, n.id`,
     { workspaceId, userId },
   );
-export const liveSections = (exec: Db) => all<Row>(exec, 'SELECT id, notebook_id, parent_id, name, color, position FROM sections WHERE deleted_at IS NULL ORDER BY position');
+export const liveSections = (exec: Db) => all<Row>(exec, 'SELECT id, notebook_id, parent_id, name, color, position FROM sections WHERE deleted_at IS NULL ORDER BY position, id');
 export const livePages = (exec: Db) =>
   all<Row>(
     exec,
-    'SELECT id, section_id, title, icon, kind, position, ydoc, created_by, created_at, updated_at, locked_by FROM pages WHERE deleted_at IS NULL ORDER BY position',
+    'SELECT id, section_id, title, icon, kind, position, ydoc, created_by, created_at, updated_at, locked_by FROM pages WHERE deleted_at IS NULL ORDER BY position, id',
   );
 export const lockedPages = (exec: Db) => all<Row>(exec, 'SELECT id, locked_by FROM pages WHERE locked_by IS NOT NULL');
 export const visibleTasks = (exec: Db, workspaceId: string, userId: string) =>
@@ -31,12 +31,12 @@ export const tags = (exec: Db, workspaceId: string) => all<Row>(exec, 'SELECT id
 export const taskTags = (exec: Db, workspaceId: string) =>
   all<Row>(exec, 'SELECT tt.task_id, tt.tag_id FROM task_tags tt JOIN tags g ON g.id = tt.tag_id WHERE g.workspace_id = ?', [workspaceId]);
 export const teams = (exec: Db, workspaceId: string) =>
-  all<Row>(exec, 'SELECT id, parent_id, name, color, position FROM teams WHERE workspace_id = ? ORDER BY position', [workspaceId]);
+  all<Row>(exec, 'SELECT id, parent_id, name, color, position FROM teams WHERE workspace_id = ? ORDER BY position, id', [workspaceId]);
 export const teamMemberRows = (exec: Db, teamId: string) => all<Row>(exec, 'SELECT user_id FROM team_members WHERE team_id = ?', [teamId]);
 export const taskViews = (exec: Db, workspaceId: string, userId: string) =>
   all<Row>(
     exec,
-    'SELECT id, owner_id, shared, name, query, position FROM task_views WHERE workspace_id = ? AND (owner_id = ? OR shared = 1) ORDER BY position',
+    'SELECT id, owner_id, shared, name, query, position FROM task_views WHERE workspace_id = ? AND (owner_id = ? OR shared = 1) ORDER BY position, id',
     [workspaceId, userId],
   );
 export const templates = (exec: Db, workspaceId: string, userId: string) =>
