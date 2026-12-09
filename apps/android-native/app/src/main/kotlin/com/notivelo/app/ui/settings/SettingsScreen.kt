@@ -90,9 +90,16 @@ private fun TabletSettings(state: AppState, section: SettingsSection, actions: S
                 }
             }
         }
-        Column(Modifier.weight(1f).widthIn(max = 680.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = 96.dp)) {
-            if (!workspaceOpen(section, state)) SectionHead(section)
-            SectionBody(section, state, actions)
+        if (noticesOpen(section, state)) {
+            // The notices list scrolls by itself (a lazy list), so this column doesn't.
+            Column(Modifier.weight(1f).widthIn(max = 680.dp).fillMaxHeight().padding(bottom = 24.dp)) {
+                ThirdPartyNoticesScreen(actions)
+            }
+        } else {
+            Column(Modifier.weight(1f).widthIn(max = 680.dp).fillMaxHeight().verticalScroll(rememberScrollState()).padding(bottom = 96.dp)) {
+                if (!workspaceOpen(section, state)) SectionHead(section)
+                SectionBody(section, state, actions)
+            }
         }
     }
     }
@@ -160,7 +167,11 @@ private fun PhoneSettings(state: AppState, section: SettingsSection?, actions: S
                 Box(Modifier.size(44.dp))
             }
         }
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 40.dp)) {
+        if (noticesOpen(section, state)) {
+            Column(Modifier.weight(1f).fillMaxWidth().padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 16.dp)) {
+                ThirdPartyNoticesScreen(actions)
+            }
+        } else Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState()).padding(start = 16.dp, end = 16.dp, top = 20.dp, bottom = 40.dp)) {
             if (section == null) {
                 WText(settingsTitle(state), 24f, p.text, weight = 700, tracking = -0.02f, lineHeight = 1.25f)
                 Box(Modifier.height(20.dp))
@@ -200,6 +211,10 @@ private fun SectionGroup(group: String, onPick: (SettingsSection) -> Unit) {
 /** Settings > Workspaces with one workspace open (it draws its own header and "‹ Workspaces" back). */
 private fun workspaceOpen(section: SettingsSection?, state: AppState): Boolean =
     section == SettingsSection.Workspaces && state.unified.settingsWs != null
+
+/** Settings > About with its Third-party notices open (they replace the section, with "‹ About" back). */
+private fun noticesOpen(section: SettingsSection?, state: AppState): Boolean =
+    section == SettingsSection.About && state.settings?.notices == true
 
 /** "Settings", or "<workspace> settings" on the workspace's own page. */
 internal fun settingsTitle(state: AppState): String =

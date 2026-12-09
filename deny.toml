@@ -1,0 +1,59 @@
+# cargo-deny: open-source licence policy for the Rust core (crates/), docs/licences.md.
+# CI: .github/workflows/licences.yml runs `cargo deny check licenses`. The web's npm packages use the same lists
+# (scripts/licence-policy.json); keep them in step.
+#
+# Allowed (shipped unmodified): MIT, BSD-2/3, ISC, Apache-2.0, MPL-2.0, plus 0BSD, Unlicense, CC0-1.0, Zlib, MIT-0.
+# Banned: GPL, AGPL, LGPL-3 and source-available licences (BUSL, SSPL, Elastic, ...). Anything not on the allow-list
+# fails too, unless it is a named exception below: one crate, with the reason and who decided.
+
+[graph]
+# Dev-dependencies are never shipped.
+exclude-dev = true
+all-features = true
+
+[licenses]
+version = 2
+confidence-threshold = 0.9
+# The allow-list is the policy, not a list of what is in use today.
+unused-allowed-license = "allow"
+allow = [
+    "MIT",
+    "MIT-0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "MPL-2.0",
+    "0BSD",
+    "Unlicense",
+    "CC0-1.0",
+    "Zlib",
+]
+# Licences not on the allow-list fail the check, so the banned ones (GPL-*, AGPL-*, LGPL-3.0-*, BUSL-1.1, SSPL-1.0,
+# Elastic-2.0, ...) can never pass. A dual licence passes when one of its choices is allowed (r-efi: MIT OR Apache-2.0
+# OR LGPL-2.1-or-later; we take MIT/Apache-2.0).
+
+exceptions = [
+    # Unicode data tables. Build-time only (proc-macro2 → the derive macros); not in the shipped libraries.
+    # Pending Devon: allow Unicode-3.0 (a permissive data licence) as a named exception.
+    { crate = "unicode-ident", allow = ["Unicode-3.0"] },
+    # Mozilla's root certificates as data, used by rustls-platform-verifier where the OS has no usable trust store
+    # (Android, Linux). Shipped unmodified. Pending Devon: allow CDLA-Permissive-2.0 (permissive data licence) here.
+    { crate = "webpki-root-certs", allow = ["CDLA-Permissive-2.0"] },
+]
+
+[licenses.private]
+# Our own crates (publish = false) have no licence field.
+ignore = true
+
+[bans]
+multiple-versions = "allow"
+
+[advisories]
+# Licences only for now; advisories are a separate decision (they would fail CI on new RUSTSEC entries).
+ignore = []
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

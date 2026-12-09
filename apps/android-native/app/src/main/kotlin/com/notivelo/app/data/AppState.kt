@@ -370,6 +370,9 @@ interface ShellActions {
     fun openSettings() {}
     fun openSettingsSection(section: SettingsSection?) {}
 
+    /** Settings > About > Third-party notices: open (true) or close the notices screen over the About section. */
+    fun showThirdPartyNotices(show: Boolean) {}
+
     /** The Calendar view's "Calendar feed" button: Settings, on Notifications, where the feed link lives. */
     fun openCalendarFeed() {}
 

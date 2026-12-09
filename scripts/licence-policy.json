@@ -1,0 +1,82 @@
+{
+  "$comment": "Open-source licence policy for shipped code (docs/licences.md). Used by scripts/licences.mjs (npm, web) and scripts/notices.mjs (NuGet, Gradle, SwiftPM; native apps); the Rust core uses the same lists in deny.toml. Keep them in step. An exception names one package and the licence it declares today (\"declared\"); a change of licence fails the check again.",
+  "allow": [
+    "MIT",
+    "MIT-0",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "Apache-2.0",
+    "MPL-2.0",
+    "0BSD",
+    "Unlicense",
+    "CC0-1.0",
+    "Zlib"
+  ],
+  "banned": [
+    "GPL-1.0",
+    "GPL-2.0",
+    "GPL-3.0",
+    "AGPL-1.0",
+    "AGPL-3.0",
+    "LGPL-3.0",
+    "SSPL-1.0",
+    "BUSL-1.1",
+    "Elastic-2.0",
+    "Commons-Clause",
+    "PolyForm",
+    "Confluent-Community-1.0",
+    "CC-BY-NC",
+    "CC-BY-ND"
+  ],
+  "exceptions": {
+    "elkjs": {
+      "licence": "EPL-2.0",
+      "status": "approved by Devon 2026-12-08: named exception, shipped unmodified with its notice (EPL-2.0 treated like MPL-2.0: weak copyleft, unmodified use only)",
+      "used_by": "Flow auto-layout (shared/flowLayout.ts, src/flow/layout.ts, server/flow)",
+      "proposed": "none needed; if it ever has to go: @dagrejs/dagre (MIT)",
+      "declared": "EPL-2.0"
+    },
+    "dejavu-fonts-ttf": {
+      "licence": "Bitstream Vera font licence AND public domain (DejaVu changes)",
+      "status": "approved by Devon 2026-12-08: named exception, fonts shipped unmodified with their notice",
+      "used_by": "Flow snapshot PNG rendering (server/flow/snapshot.ts, with @resvg/resvg-js)",
+      "proposed": "none needed",
+      "declared": "SEE LICENSE IN README.md AND LICENSE"
+    },
+    "Microsoft.WindowsAppSDK": {
+      "licence": "Microsoft Software License Terms (Windows App SDK)",
+      "status": "pending Devon: Microsoft platform SDK under Microsoft licence terms (not open source, redistributable with the app); allowed as a named platform exception until decided",
+      "used_by": "Windows app: WinUI 3 runtime",
+      "proposed": "keep (it is the platform UI framework); no open-source replacement",
+      "declared": "SEE LICENSE IN license.txt"
+    },
+    "Microsoft.Web.WebView2": {
+      "licence": "Microsoft WebView2 SDK licence (BSD-style terms in LICENSE.txt)",
+      "status": "pending Devon: Microsoft platform SDK under Microsoft licence terms (not open source, redistributable with the app); allowed as a named platform exception until decided",
+      "used_by": "Windows app: pulled in by the Windows App SDK",
+      "proposed": "keep (part of the Windows App SDK)",
+      "declared": "SEE LICENSE IN LICENSE.txt"
+    },
+    "Microsoft.Graphics.Win2D": {
+      "licence": "Microsoft Win2D EULA",
+      "status": "pending Devon: Microsoft platform SDK under Microsoft licence terms (not open source, redistributable with the app); allowed as a named platform exception until decided",
+      "used_by": "Windows app: ink and canvas drawing",
+      "proposed": "keep, or move to Vortice.Direct2D1 (MIT) if an open-source licence is required",
+      "declared": "SEE LICENSE AT http://www.microsoft.com/web/webpi/eula/eula_win2d_10012014.htm"
+    },
+    "Microsoft.Windows.SDK.BuildTools": {
+      "licence": "Windows SDK licence",
+      "status": "build tool only (not shipped in the app); named exception",
+      "used_by": "Windows app build (MSIX/PRI tools)",
+      "proposed": "none needed",
+      "declared": "SEE LICENSE AT https://aka.ms/WinSDKLicenseURL"
+    }
+  },
+  "overrides": {
+    "org.rustls:rustls-platform-verifier": {
+      "licence": "MIT OR Apache-2.0",
+      "reason": "Its Maven POM declares no licence; it is the Android half of the rustls-platform-verifier crate (MIT OR Apache-2.0, same repository). Used only while the package declares none."
+    }
+  }
+}

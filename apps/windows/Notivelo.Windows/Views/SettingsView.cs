@@ -5,6 +5,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Notivelo.Windows.Controls;
 using Notivelo.Windows.Data;
+using Notivelo.Windows.Text;
 
 namespace Notivelo.Windows.Views;
 
@@ -18,6 +19,7 @@ internal sealed partial class SettingsView : ThemedControl
     private readonly Action? _signOut;
     private readonly string? _server;
     private string _section = "profile";
+    private bool _noticesOpen;
 
     public SettingsView(INotesSource source, Func<ThemeMode> theme, Action<ThemeMode> setTheme, Action? signOut, string? server)
     {
@@ -191,7 +193,29 @@ internal sealed partial class SettingsView : ThemedControl
         fb.Click += (_, _) => Host?.OpenFeedback();
         help.Children.Add(fb);
         p.Children.Add(Card(help).With(c => c.Margin = new Thickness(0, 17, 0, 0)));
+        p.Children.Add(Card(ThirdParty()).With(c => c.Margin = new Thickness(0, 17, 0, 0)));
         return p;
+    }
+
+    /// <summary>Third-party notices (the web's About → Third-party notices): a button that opens the package list (ThirdPartyNotices.cs) in place.</summary>
+    private UIElement ThirdParty()
+    {
+        var sp = new StackPanel { Spacing = 10 };
+        AutomationProperties.SetAutomationId(sp, "settings-third-party");
+        sp.Children.Add(Ui.Text(L10n.AboutThirdParty, 15, B("Text"), 700, lineHeight: 22));
+        sp.Children.Add(Ui.Text(L10n.AboutThirdPartyDescription(TrayRules.AppName), 13, B("TextMuted"), lineHeight: 18).With(t => { t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.None; }));
+        if (_noticesOpen) { sp.Children.Add(new ThirdPartyNotices { Margin = new Thickness(0, 6, 0, 0) }); return sp; }
+        var show = Dialogs.Btn(_h(), L10n.AboutThirdPartyShow, false, id: "settings-third-party-show");
+        show.HorizontalAlignment = HorizontalAlignment.Left;
+        show.Click += (_, _) =>
+        {
+            _noticesOpen = true;   // kept while Settings is rebuilt (theme changes); opened in place so the page keeps its scroll position
+            var at = sp.Children.IndexOf(show);
+            sp.Children.RemoveAt(at);
+            sp.Children.Insert(at, new ThirdPartyNotices { Margin = new Thickness(0, 6, 0, 0) });
+        };
+        sp.Children.Add(show);
+        return sp;
     }
 
     /// <summary>Legal: Privacy · Terms · Support, opened in the browser from the server in use (the web's About list).</summary>

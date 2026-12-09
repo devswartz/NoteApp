@@ -41,6 +41,8 @@ data class SettingsState(
     val saving: Boolean = false,
     /** A page from the Trash opened read-only (Workspace settings > Trash), over the section. */
     val trashedPage: TrashedPage? = null,
+    /** Settings > About > Third-party notices open over the About section. */
+    val notices: Boolean = false,
 )
 
 /** A trashed page being read: [info] once the core has read its saved document, [failed] when it could not be read. */

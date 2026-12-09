@@ -26,9 +26,9 @@ on:
         default: false
   push:
     branches: ['rewrite/**']
-    paths: ['apps/windows/**', 'crates/**', 'Cargo.toml', 'Cargo.lock', '.github/workflows/windows.yml']
+    paths: ['apps/windows/**', 'crates/**', 'Cargo.toml', 'Cargo.lock', 'scripts/notices.mjs', 'scripts/licence-policy.json', 'scripts/licence-texts/**', '.github/workflows/windows.yml']
   pull_request:
-    paths: ['apps/windows/**', 'crates/**', 'Cargo.toml', 'Cargo.lock', '.github/workflows/windows.yml']
+    paths: ['apps/windows/**', 'crates/**', 'Cargo.toml', 'Cargo.lock', 'scripts/notices.mjs', 'scripts/licence-policy.json', 'scripts/licence-texts/**', '.github/workflows/windows.yml']
 
 permissions:
   contents: read
@@ -68,6 +68,9 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
 
       - name: Cache uniffi-bindgen-cs
         id: bindgen-cache
@@ -88,6 +91,11 @@ jobs:
       - name: Restore
         run: |
           dotnet restore apps/windows/Notivelo.Windows.sln
+
+      # Third-party notices (Settings > About): the core's crates + the app's NuGet packages, bundled as Assets/third-party-notices.json.
+      # Also the NuGet licence check: fails on a disallowed licence (scripts/licence-policy.json, docs/licences.md). Needs the restore above (obj/project.assets.json).
+      - name: Third-party notices and NuGet licence check
+        run: node scripts/notices.mjs --rust --nuget apps/windows/Notivelo.Windows/obj/project.assets.json --out apps/windows/Notivelo.Windows/Assets/third-party-notices.json
 
       - name: Build x64 Release
         run: dotnet build apps/windows/Notivelo.Windows.sln -c Release -p:Platform=x64
@@ -415,6 +423,9 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
 
       - name: Cache uniffi-bindgen-cs
         id: bindgen-cache
@@ -431,6 +442,11 @@ jobs:
 
       - name: Restore
         run: dotnet restore apps/windows/Notivelo.Windows.sln
+
+      # Third-party notices (Settings > About): the core's crates + the app's NuGet packages, bundled as Assets/third-party-notices.json.
+      # Also the NuGet licence check: fails on a disallowed licence (scripts/licence-policy.json, docs/licences.md). Needs the restore above (obj/project.assets.json).
+      - name: Third-party notices and NuGet licence check
+        run: node scripts/notices.mjs --rust --nuget apps/windows/Notivelo.Windows/obj/project.assets.json --out apps/windows/Notivelo.Windows/Assets/third-party-notices.json
 
       - name: Package for the Store (x64)
         run: >

@@ -145,10 +145,10 @@ fn titles(core: &Core) -> Vec<(String, String)> {
 }
 
 #[test]
-fn new_task_ids_are_v4_uuids() {
+fn new_task_ids_are_v7_uuids() {
     let a = new_task_id();
     assert_eq!(a.len(), 36);
-    assert_eq!(&a[14..15], "4");
+    assert_eq!(&a[14..15], "7");
     assert!("89ab".contains(&a[19..20]));
     assert!(a
         .chars()
