@@ -219,6 +219,39 @@ test('web: an expired 5-minute core token is refreshed server-side; a refused re
   assert.ok(sess().revoked_at);
 });
 
+test('web: parallel requests on an expired session make exactly one core refresh (single flight; core v1.5 revokes on reuse)', async () => {
+  const acct = core.addAccount({ email: `sf-${crypto.randomUUID().slice(0, 8)}@church.example` });
+  const { b } = await webLogin(acct.email);
+  const me = await cookieCall(b, 'GET', '/me');
+  type Row = import('../server/identity/sessions.ts').BffSession;
+  const sess = () => db.prepare('SELECT * FROM bff_sessions WHERE user_id = ? ORDER BY created_at DESC').get(me.data.id) as Row;
+  const expire = (id: string) => db.prepare('UPDATE bff_sessions SET access_expires_at = ? WHERE id = ?').run(new Date(Date.now() - 1000).toISOString(), id);
+  const s0 = sess();
+  expire(s0.id);
+  const before = core.tokenCalls.count;
+  // Several tabs / parallel API calls sharing the cookie, all with the lapsed token.
+  const results = await Promise.all(Array.from({ length: 8 }, () => cookieCall(b, 'GET', '/me')));
+  assert.deepEqual(results.map((r) => r.status), Array(8).fill(200));
+  assert.equal(core.tokenCalls.count - before, 1, 'exactly one /token call');
+  const s1 = sess();
+  assert.ok(!s1.revoked_at && s1.access_expires_at > new Date().toISOString());
+  assert.notEqual(s1.refresh_enc, s0.refresh_enc);
+
+  // A caller holding a row read before that refresh (old refresh token) must not present it again: the core
+  // would see a reuse and revoke the grant.
+  const { ensureFresh } = await import('../server/identity/sessions.ts');
+  expire(s1.id);
+  const stale = sess();
+  const mid = core.tokenCalls.count;
+  const [a, c] = await Promise.all([ensureFresh(stale), ensureFresh(stale)]);
+  assert.ok(a && c && a === c);
+  assert.equal(core.tokenCalls.count - mid, 1);
+  const late = await ensureFresh(stale); // same stale row, after the flight has landed
+  assert.ok(late && !late.revoked_at);
+  assert.equal(core.tokenCalls.count - mid, 1, 'the stale row reuses the stored result instead of refreshing again');
+  assert.equal((await cookieCall(b, 'GET', '/me')).status, 200, 'the grant is still alive');
+});
+
 const hook = (ev: Parameters<MockCore['webhookEvent']>[0], opt?: { t?: number; signature?: string; secrets?: string[] }) =>
   core.sendWebhook(`${app.origin}/api/core/webhooks`, opt?.secrets ?? WEBHOOK_SECRET, core.webhookEvent(ev), opt);
 

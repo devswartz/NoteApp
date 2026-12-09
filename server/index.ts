@@ -17,7 +17,7 @@ import { pruneFeed, RETENTION_DAYS } from './feed.ts';
 import { APP_NAME } from '../shared/config.ts';
 import { checkIdentityConfig, oidcHonoured } from './identity/config.ts';
 import { refreshJwks } from './identity/core.ts';
-import { pruneIdentity } from './identity/sessions.ts';
+import { pruneIdentity, settleRefreshes } from './identity/sessions.ts';
 import { startMembershipSweep } from './identity/memberships.ts';
 import { pruneWebhookDeliveries, startWebhookWorker } from './webhooks.ts';
 import { pruneCatchUp } from './catchup.ts';
@@ -89,7 +89,7 @@ server.listen(PORT, () => console.log(`${APP_NAME} ${VERSION} listening on http:
 // Graceful shutdown (contract: exit within 10 s of SIGTERM): stop accepting
 // connections, save open documents, close sockets and the database.
 let stopping = false;
-function shutdown(signal: string) {
+async function shutdown(signal: string) {
   if (stopping) return;
   stopping = true;
   console.log(`${signal} received, shutting down`);
@@ -98,6 +98,8 @@ function shutdown(signal: string) {
     process.exit(1);
   }, 8000).unref();
   server.close();
+  // A core refresh in flight must store its rotated refresh token before the database closes (sessions.ts).
+  await settleRefreshes(3000);
   let saved = true;
   try {
     stopReminders();
@@ -113,5 +115,5 @@ function shutdown(signal: string) {
   }
   process.exit(saved ? 0 : 1);
 }
-process.on('SIGTERM', () => shutdown('SIGTERM'));
-process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('SIGTERM', () => void shutdown('SIGTERM'));
+process.on('SIGINT', () => void shutdown('SIGINT'));
