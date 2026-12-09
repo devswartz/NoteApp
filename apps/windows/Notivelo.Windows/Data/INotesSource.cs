@@ -326,6 +326,34 @@ public interface INotesSource
     /// <summary>The server and account the missed-mention marker is kept under; null when there is no signed-in account.</summary>
     string? MentionMarkerKey => null;
     Task MarkAllNotificationsRead() => Task.CompletedTask;
+
+    // ---- Catch up (the core's catch_up_feed.rs): the bell's second tab, follow levels, the merged return toast, the settings. A source or server without it
+    // answers "not supported" and the app looks as before (no tab, no Follow menu, no settings rows, today's mention toast). Never counts toward the badge. ----
+    /// <summary>The Catch up tab's quiet count; <see cref="Notivelo.Windows.Text.CatchUpTab.Unsupported"/> without Catch up; null when it can't be asked (offline).</summary>
+    Task<Notivelo.Windows.Text.CatchUpTab?> CatchUpCount() => Task.FromResult<Notivelo.Windows.Text.CatchUpTab?>(Notivelo.Windows.Text.CatchUpTab.Unsupported);
+    /// <summary>The Catch up list (<paramref name="cursor"/>: the last answer's NextCursor; <paramref name="scope"/>: a notebook id). Offline: the kept list with Offline set.</summary>
+    Task<PageToolResult<Notivelo.Windows.Text.CatchUpList>> CatchUpFeed(string? cursor, string? scope) =>
+        Task.FromResult(new PageToolResult<Notivelo.Windows.Text.CatchUpList>(new Notivelo.Windows.Text.CatchUpList(false, false, false, "", Array.Empty<Notivelo.Windows.Text.CatchUpGroupInfo>(), 0, null)));
+    /// <summary>The row's expanded edits line ("edited 4 paragraphs: “…”"). Online only.</summary>
+    Task<PageToolResult<string>> CatchUpPageEdits(string pageId) => Task.FromResult(PageToolResult<string>.Fail("Not available."));
+    /// <summary>Mark read: "all", a notebook id or a page id, up to the list's GeneratedAt (queued offline by the core).</summary>
+    Task CatchUpMarkRead(string scope, string upTo) => Task.CompletedTask;
+    /// <summary>The page was in the foreground for 3 s: it leaves Catch up (queued; never fails).</summary>
+    Task CatchUpPageSeen(string pageId) => Task.CompletedTask;
+    /// <summary>Every notebook (and page shared on its own) you share with someone, with its level; null when it can't be asked.</summary>
+    Task<Notivelo.Windows.Text.FollowList?> FollowLevels() => Task.FromResult<Notivelo.Windows.Text.FollowList?>(Notivelo.Windows.Text.FollowList.Unsupported);
+    /// <summary>Set a level (Follow ▸). Online only.</summary>
+    Task<PageToolResult<Notivelo.Windows.Text.FollowItem>> SetFollowLevel(string id, Notivelo.Windows.Text.FollowLevelKind level) => Task.FromResult(PageToolResult<Notivelo.Windows.Text.FollowItem>.Fail("Not available."));
+    /// <summary>The Catch up and push switches of Settings → Notifications.</summary>
+    Task<PageToolResult<Notivelo.Windows.Text.CatchUpPrefs>> CatchUpSettings() => Task.FromResult(new PageToolResult<Notivelo.Windows.Text.CatchUpPrefs>(new Notivelo.Windows.Text.CatchUpPrefs(false, false, true, true, true)));
+    Task<PageToolResult<Notivelo.Windows.Text.CatchUpPrefs>> UpdateCatchUpSettings(Notivelo.Windows.Text.CatchUpPrefsChange change) => Task.FromResult(PageToolResult<Notivelo.Windows.Text.CatchUpPrefs>.Fail("Not available."));
+    /// <summary>The one return toast after <paramref name="awaySecs"/> away: mentions newer than <paramref name="mentionsSeenAfter"/> (as today) and, after 8 h, Catch up. Null: nothing to show.
+    /// The default falls back to today's mention notice.</summary>
+    async Task<Notivelo.Windows.Text.ReturnSummaryInfo?> CatchUpReturnSummary(ulong awaySecs, string? mentionsSeenAfter)
+    {
+        var m = await MentionCatchUp(mentionsSeenAfter);
+        return m is null ? null : new Notivelo.Windows.Text.ReturnSummaryInfo(Notivelo.Windows.Text.MentionCatchUpRules.Text(m), m, 0, 0, 0, Notivelo.Windows.Text.BellTabKind.ForYou);
+    }
     /// <summary>The page bar's save state as last read; <see cref="RefreshSaveState"/> reads it again (a cheap call).</summary>
     SaveState SaveState => SaveState.Saved;
     Task RefreshSaveState() => Task.CompletedTask;

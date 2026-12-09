@@ -84,6 +84,28 @@ public class LookShots
         catch (Exception e) { Log($"[offline] {e.GetType().Name}: {e.Message}"); }
     }
 
+    /// <summary>Catch up's merged return toast (the sample shows it with NOTIVELO_SAMPLE_RETURN=1): "2 mentions · 14 changes in 2 notebooks" with Open and Don't show again.</summary>
+    [Fact]
+    public void ReturnToast()
+    {
+        AppHost host;
+        try { host = AppHost.Launch(new Dictionary<string, string> { ["NOTIVELO_SAMPLE_RETURN"] = "1", ["NOTIVELO_THEME"] = "hybrid" }, 1196, 859); }
+        catch (Exception e) { Log($"[return] launch failed: {e.Message}"); return; }
+        using var h = host;
+        var w = h.Window;
+        try
+        {
+            AppHost.Wait(() => w.FindFirstDescendant(w.ConditionFactory.ByAutomationId("toast-action-2")), "toast-action-2", 15000);
+            Thread.Sleep(600);
+            Directory.CreateDirectory(Dir);
+            var file = Path.Combine(Dir, "catchup-return-toast-hybrid.png");
+            if (DwmGetWindowAttribute(w.Properties.NativeWindowHandle.Value, 9, out var fr, Marshal.SizeOf<Rect>()) == 0 && fr.Right > fr.Left)
+                Capture.Rectangle(new Rectangle(fr.Left, fr.Top, fr.Right - fr.Left, fr.Bottom - fr.Top)).ToFile(file);
+            else Capture.Element(w).ToFile(file);
+        }
+        catch (Exception e) { Log($"[return] {e.GetType().Name}: {e.Message}"); }
+    }
+
     private static void Run(string theme)
     {
         AppHost host;
@@ -137,7 +159,7 @@ public class LookShots
                 var r = w.BoundingRectangle;       // a click on the scrim at the window's bottom right closes what Escape didn't
                 if (Exists("menu-account") || Exists("menu-workspace") || Exists("menu-section") || Exists("menu-notebook-picker") || Exists("prompt-input")
                     || Exists("search-input") || Exists("quickadd-card") || Exists("task-sheet") || Exists("trash-dialog") || Exists("confirm-ok")
-                    || Exists("version-dialog") || Exists("members-dialog") || Exists("join-dialog") || Exists("share-dialog") || Exists("icon-picker") || Exists("lock-dialog") || Exists("menu-page") || Exists("shortcuts-sheet") || Exists("notebook-share-dialog") || Exists("menu-notebook") || Exists("inbox-popover") || Exists("feedback-dialog") || Exists("delete-account-dialog") || Exists("menu-priority") || Exists("menu-saved-views") || Exists("menu-view") || Exists("menu-block") || Exists("menu-outline") || Exists("bulk-date-menu"))
+                    || Exists("version-dialog") || Exists("members-dialog") || Exists("join-dialog") || Exists("share-dialog") || Exists("icon-picker") || Exists("lock-dialog") || Exists("menu-page") || Exists("shortcuts-sheet") || Exists("notebook-share-dialog") || Exists("menu-notebook") || Exists("menu-follow") || Exists("inbox-popover") || Exists("feedback-dialog") || Exists("delete-account-dialog") || Exists("menu-priority") || Exists("menu-saved-views") || Exists("menu-view") || Exists("menu-block") || Exists("menu-outline") || Exists("bulk-date-menu"))
                     FlaUI.Core.Input.Mouse.Click(new System.Drawing.Point((int)r.Right - 12, (int)r.Bottom - 12));
             }
             catch { }
@@ -376,6 +398,23 @@ public class LookShots
         Step("workspace-general", () => { OpenSettings("ws-general", true); Find("ws-onenote-open"); Settle(700); Snap("workspace-general"); });
         Step("workspace-teams-colour", () => { OpenSettings("ws-teams", true); Find("team-color-staff"); Settle(500); Snap("workspace-teams-colour"); });
         Step("notifications", () => { Invoke("rail-bell"); Find("inbox-popover"); Find("inbox-item-n1"); Settle(700); Snap("notifications"); });
+        // Catch up (the sample has it on): the bell on its Catch up tab, a row hovered (its ×), the notebook menu's Follow ▸ view, the settings group
+        Step("catchup", () => { Invoke("rail-bell"); Find("inbox-popover"); Invoke("inbox-tab-catchup"); Find("catchup-row-lists"); Settle(700); Snap("catchup"); });
+        Step("catchup-hover", () =>
+        {
+            Invoke("rail-bell"); Find("inbox-popover"); Invoke("inbox-tab-catchup");
+            var row = Find("catchup-row-lists") ?? throw new InvalidOperationException("no row");
+            var rr = row.BoundingRectangle; FlaUI.Core.Input.Mouse.MoveTo(new System.Drawing.Point(rr.X + rr.Width / 2, rr.Y + rr.Height / 2)); Settle(600); Snap("catchup-hover");
+        });
+        Step("catchup-follow-menu", () => { Invoke("notebook-more"); Find("menu-notebook"); Invoke("menu-notebook-follow"); Find("menu-follow"); Settle(500); Snap("catchup-follow-menu"); });
+        Step("catchup-settings", () =>
+        {
+            OpenSettings("notifications");
+            var card = Find("settings-catchup-card", 8000) ?? throw new InvalidOperationException("no Catch up group");
+            var cr = card.BoundingRectangle; FlaUI.Core.Input.Mouse.MoveTo(new System.Drawing.Point(cr.X + cr.Width / 2, cr.Y + Math.Min(cr.Height / 2, 40)));
+            for (var i = 0; i < 12; i++) { FlaUI.Core.Input.Mouse.Scroll(-3); Thread.Sleep(60); }
+            Settle(700); Snap("catchup-settings");
+        });
         Step("share-link", () => { Invoke("page-row-canvas"); Settle(700); Invoke("page-share"); Find("share-dialog"); Invoke("share-link-create"); Find("share-link-url"); Settle(700); Snap("share-link"); });
         Step("delete-account", () => { OpenSettings("password"); Invoke("settings-delete-account"); Find("delete-account-dialog"); Find("delete-account-preview"); Settle(900); Snap("delete-account"); });
         Step("calendar", () => { Find("rail-calendar")!.Click(); Settle(900); Snap("calendar"); });

@@ -204,6 +204,7 @@ internal sealed partial class SettingsView
         Unloaded += (_, _) => ReminderToasts.Changed -= refreshLocal;
         p.Children.Add(Card(local));
         p.Children.Add(Card(body));
+        p.Children.Add(CatchUpCard());   // Catch up: only with a server that has it
         _ = Load();
         async Task Load()
         {

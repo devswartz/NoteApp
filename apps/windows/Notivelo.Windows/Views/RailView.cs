@@ -87,6 +87,9 @@ internal sealed class RailView : ThemedControl
     }
 
     /// <summary>The bell with its unread badge (the web's .bell-btn and .bell-badge): a red pill at the top right, ringed in the rail's background. Opens the inbox.</summary>
+    /// <summary>The bell button on screen, so the return toast and Follow ▸ "Catch up on this notebook" can open the panel beside it.</summary>
+    public FrameworkElement? BellAnchor { get; private set; }
+
     private UIElement Bell()
     {
         var unread = Host?.Inbox.Unread ?? 0;
@@ -95,6 +98,7 @@ internal sealed class RailView : ThemedControl
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(btn, AuditRules.BellLabel(unread));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(btn, "unread=" + unread);
         btn.Click += (_, _) => { if (Host is { } h) InboxPopover.Show(h, btn); };
+        BellAnchor = btn;
         var g = new Grid { Width = 40, Height = 40 };
         g.Children.Add(btn);
         if (unread > 0)
