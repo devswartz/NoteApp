@@ -166,12 +166,19 @@ struct TasksScreen: View {
         .onAppear {
             session.refreshTasks()
             if !session.teams.isEmpty { session.loadAllDetails() }
+            // Launched into the view open last time (`NavMemory.swift`): its filters, search, group and sort come back.
+            if shell.launchTasks {
+                shell.launchTasks = false
+                if TaskViewMemory.restore(into: shell, session) == list { return }
+            }
             // Launched straight into a list (no route change): open it clean.
             if tv.base != list && shell.views.openedId == nil { shell.openTaskView(list, session) }
         }
         .onChange(of: list) { _, l in
             if tv.base != l && shell.views.openedId == nil { shell.openTaskView(l, session) }
         }
+        // The view on screen is remembered on this device (switching back, and the next launch, reopen it).
+        .onChange(of: TaskViewMemory.snapshot(shell, session)) { _, snap in TaskViewMemory.save(snap) }
     }
 
     @ViewBuilder
@@ -317,6 +324,8 @@ struct TaskRowView: View {
     @State private var pickAssignee = false
     @Environment(\.taskRowNav) private var nav
     @FocusState private var titleFocus: Bool
+    /// The pointer is over the row (Mac, iPad pointer): empty chips and the open-details button show.
+    @State private var hovering = false
 
     var body: some View {
         #if os(iOS)
@@ -350,23 +359,40 @@ struct TaskRowView: View {
         let done = session.isDone(task)
         return rowLine(p, done)
             .modifier(TaskRowChrome(task: task, compact: compact, palette: p))
-            .onTapGesture(count: 2) { startRename() }
             .modifier(TaskRowFocusKeys(task: task, nav: nav, canEditTask: canEditTask, canEditTitle: canEditTitle, renaming: renaming,
                                        rename: { startRename() }, handle: rowKey))
             .modifier(TaskRowPickers(task: task, date: $pickDate, assign: $pickAssignee))
-            .onTapGesture {
-                if task.locked || renaming { return }
-                if shell.bulk.active || TaskRowView.modifierSelects() {
-                    shell.bulk.active = true
-                    if TaskRowView.shiftHeld(), let nav { shell.bulk.extend(to: task.id, in: nav.ids) } else { shell.bulk.toggle(task.id) }
-                } else {
-                    shell.openTask(task.id)
-                }
-            }
+            .onHover { hovering = $0 }
+            // Only empty row space gets here (the tick, title and chips act in place): the task's panel, or a select toggle.
+            .onTapGesture { rowTap() }
             #if os(iOS)
             .onLongPressGesture(minimumDuration: 0.45) { startSelecting() }
             #endif
     }
+
+    /// A click or tap on the row's empty space: while selecting (or with Cmd / Shift on the Mac) it toggles the row; else the
+    /// task's panel (sheet on a phone) opens.
+    private func rowTap() {
+        if task.locked || renaming { return }
+        if shell.bulk.active || TaskRowView.modifierSelects() {
+            shell.bulk.active = true
+            if TaskRowView.shiftHeld(), let nav { shell.bulk.extend(to: task.id, in: nav.ids) } else { shell.bulk.toggle(task.id) }
+        } else {
+            shell.openTask(task.id)
+        }
+    }
+
+    /// The title: edits in place for people who can edit (Return or leaving saves, Esc cancels); viewers get the panel.
+    private func titleTap() {
+        if task.locked || renaming { return }
+        if shell.bulk.active || TaskRowView.modifierSelects() { rowTap() } else if canEditTitle { startRename() } else { shell.openTask(task.id) }
+    }
+
+    /// Row items act only outside selection mode (there a tap anywhere on the row toggles it).
+    private var inert: Bool { shell.bulk.active }
+
+    /// Empty fields (no date, priority, tags, assignee) show a faint chip while the pointer is over the row, as the web's.
+    private var showEmpty: Bool { hovering && canEditTask && !inert }
 
     @ViewBuilder
     private func rowLine(_ p: Palette, _ done: Bool) -> some View {
@@ -376,7 +402,7 @@ struct TaskRowView: View {
                 titleView(p, done).lineLimit(1)
                 Spacer(minLength: 8)
                 HStack(spacing: 8) { metaItems(p) }.lineLimit(1).fixedSize()
-                avatar
+                side(p)
             }
             .frame(minHeight: 20)
         } else {
@@ -387,16 +413,48 @@ struct TaskRowView: View {
                     meta(p)
                 }
                 Spacer(minLength: 0)
-                avatar
+                side(p)
             }
         }
     }
 
-    @ViewBuilder
-    private var avatar: some View {
-        if let me = session.shownUser, task.assigneeId == me.id {
-            AvatarView(name: me.name, color: PlatformColor(css: me.color), size: 20)
+    /// The row's right end: the assignee (its menu), then "open details" (on hover; always on a phone).
+    private func side(_ p: Palette) -> some View {
+        HStack(spacing: phone ? 4 : 6) {
+            avatar(p)
+            TaskRowOpenButton(task: task, shown: phone || hovering, palette: p)
         }
+        .allowsHitTesting(!inert)
+    }
+
+    /// Who the task is assigned to (the web's `AssigneeChip`): their avatar, or a dashed ring on hover when nobody is.
+    @ViewBuilder
+    private func avatar(_ p: Palette) -> some View {
+        let person = assigneePerson
+        if canEditTask {
+            if person != nil || showEmpty {
+                RowChip(anchor: Shell.rowAnchor(task.id, .assignee), label: person.map { "Assigned to \($0.name)" } ?? "Assign") {
+                    shell.openRowPick(task, .assignee, session)
+                } content: { hover in
+                    if let person {
+                        AvatarView(name: person.name, color: PlatformColor(css: person.color), size: 20)
+                    } else {
+                        Circle().strokeBorder((hover ? p.accent : p.borderStrong).color, style: StrokeStyle(lineWidth: 1.5, dash: [3, 2]))
+                            .frame(width: 20, height: 20)
+                    }
+                }
+            }
+        } else if let person {
+            AvatarView(name: person.name, color: PlatformColor(css: person.color), size: 20)
+        }
+    }
+
+    /// The assignee's name and colour (me, or a member of any workspace).
+    private var assigneePerson: (name: String, color: String)? {
+        guard let id = task.assigneeId else { return nil }
+        if let me = session.shownUser, me.id == id { return (me.name, me.color) }
+        let member = session.preview ? session.shownMembers.first(where: { $0.id == id }) : session.member(id)
+        return member.map { ($0.name, $0.color) }
     }
 
     @ViewBuilder
@@ -407,7 +465,7 @@ struct TaskRowView: View {
             TaskCircle(priority: task.priority, done: done, size: phone ? 22 : 18, palette: p) {
                 toggleDone()
             }
-            .disabled(task.locked)
+            .disabled(task.locked || (!session.preview && !session.canEdit(task: task)))
         }
     }
 
@@ -422,9 +480,9 @@ struct TaskRowView: View {
     private func rowKey(_ press: KeyPress) -> KeyPress.Result {
         let key = press.key
         if key == .escape {
-            // Clears a selection; with none, Escape is left to whatever else takes it.
-            guard !renaming, !shell.bulk.ids.isEmpty else { return .ignored }
-            shell.bulk.clear()
+            // Ends selecting ("Select tasks" mode too); otherwise Escape is left to whatever else takes it.
+            guard !renaming, shell.bulk.active || !shell.bulk.ids.isEmpty else { return .ignored }
+            shell.bulk.end()
             return .handled
         }
         // Cut, Copy, Paste of tasks (task model): the selected rows, or this one.
@@ -492,7 +550,7 @@ struct TaskRowView: View {
         return .handled
     }
 
-    /// The title, or its field while renaming (double-click or double-tap; Enter or leaving saves, Escape cancels).
+    /// The title, or its field while renaming (a click or tap on it, R or F2; Return or leaving saves, Escape cancels).
     @ViewBuilder
     private func titleView(_ p: Palette, _ done: Bool) -> some View {
         if renaming {
@@ -505,17 +563,27 @@ struct TaskRowView: View {
                 .onChange(of: titleFocus) { _, on in if !on { commitRename() } }
                 #if os(macOS)
                 .onExitCommand { renaming = false }
+                #else
+                .onKeyPress(.escape) {
+                    renaming = false
+                    return .handled
+                }
                 #endif
                 .padding(.horizontal, 6).frame(minHeight: 28)
                 .background(p.bgElevated.color, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: 6, style: .continuous).stroke(p.accent.color, lineWidth: 1))
         } else {
-            Text(task.locked ? "Locked task" : task.title)
+            Text(task.locked ? "Locked task" : (task.title.isEmpty ? "Untitled task" : task.title))
                 .font(.web(14))
                 .lineSpacing(phone ? 4 : 0)
                 .strikethrough(done)
-                .foregroundStyle(done ? p.textMuted.color : p.text.color)
+                .foregroundStyle(done || task.title.isEmpty ? p.textMuted.color : p.text.color)
                 .frame(minHeight: 19.6)
+                .contentShape(Rectangle())
+                .onTapGesture { titleTap() }
+                .allowsHitTesting(!inert && !task.locked)
+                .accessibilityAddTraits(.isButton)
+                .accessibilityHint(canEditTitle ? "Edits the title" : "Opens the task")
         }
     }
 
@@ -524,6 +592,8 @@ struct TaskRowView: View {
         draft = task.title
         renaming = true
         titleFocus = true
+        // The field exists from the next update on: focus it then too.
+        DispatchQueue.main.async { if renaming { titleFocus = true } }
     }
 
     private func commitRename() {
@@ -557,9 +627,17 @@ struct TaskRowView: View {
         return session.teams.first { $0.id == id }
     }
 
+    /// The task's tags (unknown ids, e.g. just deleted, are skipped).
+    private var rowTags: [TaskTag] {
+        guard !task.tagIds.isEmpty else { return [] }
+        let all = session.preview ? LookData.tags : session.tags
+        return task.tagIds.compactMap { id in all.first { $0.id == id } }
+    }
+
     @ViewBuilder
     private func meta(_ p: Palette) -> some View {
-        if Due.words(task.dueDate, time: task.dueTime) != nil || task.priority < 4 || pageTitle != nil || rowTeam != nil || workspaceLabel != nil {
+        if Due.words(task.dueDate, time: task.dueTime) != nil || task.priority < 4 || pageTitle != nil || rowTeam != nil || workspaceLabel != nil
+            || !rowTags.isEmpty || showEmpty {
             FlowLayout(spacing: phone ? 9 : 6, lineSpacing: 6) {
                 Color.clear.frame(width: 0, height: 18)
                 metaItems(p)
@@ -571,19 +649,16 @@ struct TaskRowView: View {
         task.pageId.flatMap { id in session.shownTree?.pages.first(where: { $0.id == id })?.title ?? LookData.otherPageTitles[id] }
     }
 
-    /// The chips: due date, priority flag, workspace, team, page (wrapped under the title, or inline in a compact row).
+    /// The chips: due date, priority flag, tags, workspace, team, page (wrapped under the title, or inline in a compact row).
+    /// Due date, priority and tags open their menus in place; the page chip goes to the page.
     @ViewBuilder
     private func metaItems(_ p: Palette) -> some View {
-        if let due = Due.words(task.dueDate, time: task.dueTime) {
-            let tone = Due.tone(task.dueDate, p).color
-            HStack(spacing: 4) {
-                Icon("calendar-days", 13, tone)
-                Text(due).font(.web(12)).foregroundStyle(tone)
-            }
+        Group {
+            dueChip(p)
+            priorityChip(p)
+            tagsChip(p)
         }
-        if task.priority < 4 {
-            Icon("flag-filled", 13, priorityColor(task.priority, p).color)
-        }
+        .allowsHitTesting(!inert)
         if let ws = workspaceLabel { WorkspaceTag(name: ws) }
         if let team = rowTeam {
             HStack(spacing: 4) {
@@ -592,12 +667,84 @@ struct TaskRowView: View {
             }
             .frame(maxWidth: phone ? 110 : 160, alignment: .leading)
         }
-        if let pageTitle {
+        if let pageTitle { pageChip(pageTitle.isEmpty ? "Untitled" : pageTitle, p) }
+    }
+
+    @ViewBuilder
+    private func dueChip(_ p: Palette) -> some View {
+        let words = Due.words(task.dueDate, time: task.dueTime)
+        if let due = words, !canEditTask {
+            let tone = Due.tone(task.dueDate, p).color
             HStack(spacing: 4) {
-                Icon("file-text", 13, p.textMuted.color)
-                Text(pageTitle).font(.web(12)).foregroundStyle(p.textMuted.color).lineLimit(phone ? 2 : 1)
+                Icon("calendar-days", 13, tone)
+                Text(due).font(.web(12)).foregroundStyle(tone)
+            }
+            .modifier(PreviewAnchor(id: Shell.rowAnchor(task.id, .due)))
+        } else if canEditTask, words != nil || showEmpty {
+            RowChip(anchor: Shell.rowAnchor(task.id, .due), label: words.map { "Due \($0)" } ?? "Set due date") {
+                shell.openRowPick(task, .due, session)
+            } content: { hover in
+                let tone = hover ? p.accent.color : (words == nil ? p.textMuted.color : Due.tone(task.dueDate, p).color)
+                HStack(spacing: 4) {
+                    Icon("calendar-days", 13, tone)
+                    if let due = words { Text(due).font(.web(12)).foregroundStyle(tone) }
+                }
             }
         }
+    }
+
+    @ViewBuilder
+    private func priorityChip(_ p: Palette) -> some View {
+        let set = task.priority < 4
+        if set, !canEditTask {
+            Icon("flag-filled", 13, priorityColor(task.priority, p).color)
+        } else if canEditTask, set || showEmpty {
+            RowChip(anchor: Shell.rowAnchor(task.id, .priority), label: set ? "Priority \(task.priority)" : "Set priority") {
+                shell.openRowPick(task, .priority, session)
+            } content: { hover in
+                if set {
+                    Icon("flag-filled", 13, priorityColor(task.priority, p).color)
+                } else {
+                    Icon("flag", 13, (hover ? p.accent : p.textMuted).color)
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private func tagsChip(_ p: Palette) -> some View {
+        let tags = rowTags
+        if !tags.isEmpty, !canEditTask {
+            HStack(spacing: 4) { ForEach(tags, id: \.id) { TaskTagChip(tag: $0) } }
+        } else if canEditTask, !tags.isEmpty || showEmpty {
+            RowChip(anchor: Shell.rowAnchor(task.id, .tags), label: tags.isEmpty ? "Add tags" : "Tags: " + tags.map(\.name).joined(separator: ", ")) {
+                shell.openRowPick(task, .tags, session)
+            } content: { hover in
+                if tags.isEmpty {
+                    Icon("tag", 13, (hover ? p.accent : p.textMuted).color)
+                } else {
+                    HStack(spacing: 4) { ForEach(tags, id: \.id) { TaskTagChip(tag: $0) } }
+                }
+            }
+        }
+    }
+
+    /// The page the task is on: goes to the page.
+    private func pageChip(_ title: String, _ p: Palette) -> some View {
+        Button {
+            guard let id = task.pageId else { return }
+            shell.taskDetailId = nil
+            shell.open(page: id)
+        } label: {
+            HStack(spacing: 4) {
+                Icon("file-text", 13, p.textMuted.color)
+                Text(title).font(.web(12)).foregroundStyle(p.textMuted.color).lineLimit(phone ? 2 : 1)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .allowsHitTesting(!inert && !session.preview)
+        .accessibilityLabel("Open page \(title)")
     }
 }
 

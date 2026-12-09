@@ -368,6 +368,12 @@ struct TasksRibbon: View {
         let model = NoteTasks.shared.supported
         Group {
             RibbonButton(icon: "plus", m: m) { shell.openQuickAdd(session) }
+            // "Select tasks" (toggles to "Done selecting"): a select box on every row and the bulk bar, until Done or Esc.
+            if canEdit {
+                RibbonButton(icon: "square-check-big", m: m, pressed: shell.bulk.sticky) { shell.bulk.toggleSelectMode() }
+                    .help(shell.bulk.sticky ? "Done selecting" : "Select tasks")
+                    .accessibilityLabel(shell.bulk.sticky ? "Done selecting" : "Select tasks")
+            }
             RibbonSeparator(m: m)
             if model { clipboard(canEdit) }
         }

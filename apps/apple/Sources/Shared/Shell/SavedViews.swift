@@ -240,7 +240,7 @@ final class SavedViewsModel {
     /// Open a saved view in the view it starts from, exactly as stored.
     func open(_ v: TaskViewInfo, _ shell: Shell, _ session: SessionModel) {
         let q = ViewQuery(json: v.queryJson)
-        shell.bulk.clear()
+        shell.bulk.end()
         shell.tv.open(q.base, saved: q)
         // A view this person can't change keeps their manual order on this device.
         if !canManage(v, session), let mine = TaskOrder.shared.deviceView(v.id) {
