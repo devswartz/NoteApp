@@ -4,6 +4,7 @@ import CoreGraphics
 /// A wide box drawn narrower than its stored width wraps taller, so the boxes under it that share its columns are drawn lower
 /// (16 pt under it), and so on down the page. Nothing moves unless a wide box is squeezed: wide windows look as before. The
 /// pushed y is for drawing only; it is never written to the page. Placed canvases only (iPad, Mac); phones stack their boxes.
+/// The rule is described for every platform in docs/rewrite/LOOK.md 4.5.1 ("Narrow windows").
 enum PushDown {
     static let gap: CGFloat = 16
 
