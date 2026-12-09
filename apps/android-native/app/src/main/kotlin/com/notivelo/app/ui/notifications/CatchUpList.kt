@@ -69,14 +69,17 @@ internal fun CatchUpList(state: AppState, actions: ShellActions, now: Instant) {
                         GroupHead(g) { id -> actions.account.markCatchUpRead(id) }
                     }
                     items(g.pages, key = { "p:" + CatchUpRules.groupKey(g) + ":" + it.pageId }) { row ->
-                        PageRow(
-                            row, now,
-                            onOpen = {
-                                actions.account.closeInbox()
-                                actions.openPage(row.pageId)
-                            },
-                            onRead = { actions.account.markCatchUpRead(row.pageId) },
-                        )
+                        // A swipe either way marks the page read, like its ×.
+                        SwipeToRead(onRead = { actions.account.markCatchUpRead(row.pageId) }) {
+                            PageRow(
+                                row, now,
+                                onOpen = {
+                                    actions.account.closeInbox()
+                                    actions.openPage(row.pageId)
+                                },
+                                onRead = { actions.account.markCatchUpRead(row.pageId) },
+                            )
+                        }
                     }
                 }
                 val more = CatchUpRules.moreText(feed)

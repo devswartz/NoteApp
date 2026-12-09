@@ -146,6 +146,46 @@ class InboxTest {
     }
 
     @Test
+    fun forYouHidesReadOnesUntilShown() {
+        val items = listOf(notification("a"), notification("b", read = true), notification("c"))
+        assertEquals(listOf("a", "c"), InboxRules.visible(items, showRead = false).map { it.id })
+        assertEquals(listOf("a", "b", "c"), InboxRules.visible(items, showRead = true).map { it.id })
+        assertEquals(1, InboxRules.readCount(items))
+        assertTrue(InboxRules.showReadButton(items, showRead = false))
+        // Nothing read loaded: no "Show read (0)"; once on, "Hide read" stays.
+        val unread = listOf(notification("a"))
+        assertFalse(InboxRules.showReadButton(unread, showRead = false))
+        assertTrue(InboxRules.showReadButton(unread, showRead = true))
+    }
+
+    @Test
+    fun clearingOneMarksItReadSoItLeavesTheList() {
+        val m = model()
+        m.account.openInbox()
+        assertFalse(m.state.value.account.inbox.showRead)
+        assertEquals(listOf("n3", "n1"), InboxRules.visible(m.state.value.account.inbox.items, false).map { it.id })
+        m.account.markNotificationRead("n1")
+        var i = m.state.value.account.inbox
+        assertEquals(listOf("n3"), InboxRules.visible(i.items, i.showRead).map { it.id })
+        assertEquals(2, InboxRules.readCount(i.items))
+        assertEquals(listOf("n1"), backend.marked)
+        m.account.showReadNotifications(true)
+        i = m.state.value.account.inbox
+        assertTrue(i.showRead)
+        assertEquals(listOf("n3", "n2", "n1"), InboxRules.visible(i.items, i.showRead).map { it.id })
+        // Session state: closing and reopening the panel keeps it.
+        m.account.closeInbox()
+        m.account.openInbox()
+        assertTrue(m.state.value.account.inbox.showRead)
+        m.account.showReadNotifications(false)
+        // All read: nothing listed (the "all caught up" line and Show read (3)).
+        m.account.markAllNotificationsRead()
+        i = m.state.value.account.inbox
+        assertTrue(InboxRules.visible(i.items, i.showRead).isEmpty())
+        assertEquals(3, InboxRules.readCount(i.items))
+    }
+
+    @Test
     fun olderNotificationsAreAppendedWithoutRepeats() {
         backend.pageSize = 2
         val m = model()
@@ -168,7 +208,9 @@ class InboxTest {
     fun signingOutDropsTheInbox() {
         val m = model()
         m.account.openInbox()
+        m.account.showReadNotifications(true)
         m.signOut()
+        assertFalse(m.state.value.account.inbox.showRead)
         assertEquals(0, m.state.value.account.inbox.items.size)
         assertFalse(m.state.value.account.inbox.open)
     }
