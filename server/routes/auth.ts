@@ -285,7 +285,7 @@ authRoutes.delete(
     const pwHash = (await withAccountScope(req.user.id, (db) => users.passwordHash(db, req.user.id)))!;
     const password = String(req.body?.password ?? '').slice(0, 1024);
     if (!(await bcrypt.compare(password, pwHash))) throw new HttpError(401, 'Incorrect password');
-    deleteAccount(req.user.id);
+    await deleteAccount(req.user.id);
     return { ok: true };
   }),
 );

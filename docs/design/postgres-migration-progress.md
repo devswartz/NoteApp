@@ -222,8 +222,8 @@ Owner: who is porting it (the worker's casa id); claim a row before starting so 
 | 13a | Locks | – | Not started | | | |
 | 13b | Templates | – | Not started | | | |
 | 13c | Comments, activity | – | Not started | | | |
-| 13d | Export, user export, account deletion | – | Not started | | | Last |
-| 13e | MCP tools, OneNote import, admin, data migrations, events | – | Not started | | | After 4–6 |
+| 13d | Export, user export, account deletion | 72f42a31 | In review | | | `export.ts`, `userExport.ts`, `accounts.ts`, `routes/export.ts` behind `data/{export,accounts}`. `exportWorkspace`, `exportUserData`, `deleteAccount`, `deletionPreview` are async now |
+| 13e | MCP tools, OneNote import, admin, data migrations, events | 72f42a31 | In progress | | | |
 
 ## For the Postgres phase
 
@@ -259,6 +259,11 @@ Things found while porting that the Postgres lane must handle. Each names the re
 
 ## Behaviour notes and bugs found (kept as they are)
 
+- Domain 13d: the workspace export reads in one transaction (a consistent snapshot, as the synchronous run was);
+  import and account deletion are one `inTx` each, same statements in the same order. Import still writes attachment
+  bytes synchronously inside the transaction (no await), as before. "Export my data" reads without a transaction
+  (separate awaits) and still calls the synchronous `canReadFile` (domain 10) between them.
+
 - **`pruneUnverifiedAccounts` never deletes anything when `ADMIN_EMAILS` is empty.** The old SQL used
   `LOWER(email) NOT IN (NULL)` for an empty list, which is never true. The port keeps this exactly
   (`users.unverifiedBefore` returns nothing for an empty list). Fixing it is a separate, deliberate change: it would
@@ -277,6 +282,13 @@ Things found while porting that the Postgres lane must handle. Each names the re
   instead of an unhandled rejection. Both WebSocket endpoints (`/collab`, `/api/events`) look the user up
   asynchronously; `/collab` pauses the socket meanwhile so the client's first sync message isn't lost, and a socket
   that closed during the lookup is not registered.
+
+- Domain 13d: `accounts.planOwned` orders by `w.rowid` / `m.rowid` (ties; Postgres: `created_at, id` / `joined_at`
+  plus a key). Account deletion and its stand-in user, import's tags, task tags and template sections use
+  `ON CONFLICT DO NOTHING` where the old SQL had `INSERT OR IGNORE` (same for duplicates). Import inserts into
+  `pages_fts`; account deletion deletes from it (FTS, plan §10). `deleteAccount` runs in the deleted user's account
+  scope, also from housekeeping (it deletes whole workspaces: Postgres needs a system or definer path there).
+  `userExport` → `routes/files.canReadFile` is still synchronous (10).
 
 ## Not done yet (P1 items)
 
