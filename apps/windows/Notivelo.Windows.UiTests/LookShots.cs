@@ -411,7 +411,7 @@ public class LookShots
         {
             OpenSettings("notifications");
             var card = Find("settings-catchup-card", 8000) ?? throw new InvalidOperationException("no Catch up group");
-            var cr = card.BoundingRectangle; FlaUI.Core.Input.Mouse.MoveTo(new System.Drawing.Point(cr.X + cr.Width / 2, cr.Y + Math.Min(cr.Height / 2, 40)));
+            var wr = w.BoundingRectangle; FlaUI.Core.Input.Mouse.MoveTo(new System.Drawing.Point(wr.X + wr.Width * 3 / 4, wr.Y + wr.Height / 2));   // over the settings page (the card itself is below the fold)
             for (var i = 0; i < 12; i++) { FlaUI.Core.Input.Mouse.Scroll(-3); Thread.Sleep(60); }
             Settle(700); Snap("catchup-settings");
         });

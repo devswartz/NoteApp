@@ -148,7 +148,7 @@ internal sealed partial class TreeActions
             items.Add(MenuEntry.Sep());
             items.Add(new("Catch up on this notebook", "check-check", () => _h.OpenBell(BellTabKind.CatchUp, nb.Id), Id: "menu-follow-catch-up"));
         }
-        PopupMenu.Show(O, items, anchor, endAlign: false, id: "menu-follow", width: 300);
+        PopupMenu.Show(O, items, anchor, endAlign: false, id: "menu-follow", width: 380);
     }
 
     private async void SetLevel(string id, FollowLevelKind level)
