@@ -6,7 +6,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { formatDistanceToNow } from 'date-fns';
-import { AtSign, Bell, CheckCheck, KeyRound, MessageSquare, Share2, UserPlus, AlarmClock } from 'lucide-react';
+import { AtSign, Bell, CheckCheck, KeyRound, MessageSquare, Share2, UserPlus, AlarmClock, X } from 'lucide-react';
 import { Avatar, Popover, Tabs } from '../ui.tsx';
 import { useStore } from '../../store.ts';
 import { loadInbox, markAllRead, markRead, mentionsSeenKey, notificationHref, resetInbox, useInbox } from './inbox.ts';
@@ -29,6 +29,8 @@ export function NotificationBell({ size = 18 }: { size?: number }) {
   const openRequest = useCatchUp((s) => s.openRequest);
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<Tab>('you');
+  // Read notifications are cleared from For you; "Show read" brings them back until the panel closes.
+  const [showRead, setShowRead] = useState(false);
   const anchor = useRef<HTMLButtonElement>(null);
   const navigate = useNavigate();
   useEffect(() => {
@@ -46,6 +48,7 @@ export function NotificationBell({ size = 18 }: { size?: number }) {
     if (userId) platform.kv.set(mentionsSeenKey(userId), new Date().toISOString());
     void refreshCatchUpCount();
     showTab(next);
+    setShowRead(false);
     setOpen(true);
   };
 
@@ -69,7 +72,9 @@ export function NotificationBell({ size = 18 }: { size?: number }) {
   };
 
   const onCatchUp = catchUpOn && tab === 'catchup';
-  const canMarkAll = onCatchUp ? catchUpListed > 0 : unread > 0;
+  const canMarkAll = onCatchUp ? catchUpListed > 0 : unread > 0 || items.some((n) => !n.readAt);
+  const readCount = items.filter((n) => n.readAt).length;
+  const shown = showRead ? items : items.filter((n) => !n.readAt);
 
   return (
     <>
@@ -110,11 +115,16 @@ export function NotificationBell({ size = 18 }: { size?: number }) {
           <CatchUpList onOpen={(href) => (setOpen(false), navigate(href))} />
         ) : (
           <div className="inbox-list" role="list">
-            {!items.length && <p className="muted small inbox-empty">{t('inbox.empty')}</p>}
-            {items.map((n) => (
+            {!shown.length && <p className="muted small inbox-empty">{t('inbox.empty')}</p>}
+            {shown.map((n) => (
               <InboxRow key={n.id} n={n} onOpen={() => openItem(n)} />
             ))}
           </div>
+        )}
+        {!onCatchUp && readCount > 0 && (
+          <button type="button" className="link-btn small inbox-show-read" aria-expanded={showRead} onClick={() => setShowRead((v) => !v)}>
+            {showRead ? t('inbox.hideRead') : t('inbox.showRead', { count: readCount })}
+          </button>
         )}
       </Popover>
     </>
@@ -125,16 +135,23 @@ function InboxRow({ n, onOpen }: { n: AppNotification; onOpen: () => void }) {
   const actor = useStore((s) => s.members.find((m) => m.id === n.actorId));
   const Icon = ICON[n.kind] ?? Bell;
   return (
-    <button role="listitem" className={`inbox-row ${n.readAt ? '' : 'is-unread'}`} onClick={onOpen}>
-      <span className="inbox-avatar">
-        {actor ? <Avatar user={actor} size={28} /> : <span className="inbox-icon"><Icon size={15} /></span>}
-      </span>
-      <span className="inbox-text">
-        <span className="inbox-title">{n.title}</span>
-        {n.body && <span className="inbox-body">{n.body}</span>}
-        <span className="muted small">{formatDistanceToNow(new Date(n.createdAt), { addSuffix: true })}</span>
-      </span>
-      {!n.readAt && <span className="inbox-dot" aria-label={t('inbox.unreadDot')} />}
-    </button>
+    <div className={`inbox-item ${n.readAt ? '' : 'is-unread'}`} role="listitem">
+      <button type="button" className={`inbox-row ${n.readAt ? '' : 'is-unread'}`} onClick={onOpen}>
+        <span className="inbox-avatar">
+          {actor ? <Avatar user={actor} size={28} /> : <span className="inbox-icon"><Icon size={15} /></span>}
+        </span>
+        <span className="inbox-text">
+          <span className="inbox-title">{n.title}</span>
+          {n.body && <span className="inbox-body">{n.body}</span>}
+          <span className="muted small">{formatDistanceToNow(new Date(n.createdAt), { addSuffix: true })}</span>
+        </span>
+        {!n.readAt && <span className="inbox-dot" aria-label={t('inbox.unreadDot')} />}
+      </button>
+      {!n.readAt && (
+        <button type="button" className="btn-ghost icon-btn catchup-x" title={t('inbox.markRead')} aria-label={t('inbox.markRead')} onClick={() => void markRead(n.id)}>
+          <X size={14} />
+        </button>
+      )}
+    </div>
   );
 }

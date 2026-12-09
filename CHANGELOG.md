@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.67
+
+### Added
+- **Clear notifications.** In the bell's **For you** tab, read notifications are now hidden, so the list empties as you go. Each unread one has a **×** (on hover; always shown on touch) that marks just it read; **Mark all read** clears the lot. **Show read (N)** below the list brings read ones back (**Hide read** hides them again). Clearing is marking read: no server change, no migration.
+
 ## v1.5.66
 
 ### Added
