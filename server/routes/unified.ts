@@ -26,7 +26,7 @@ import * as tree from '../data/tree/repo.ts';
 import { refreshTasksForNotebook } from '../data/tree/repo.ts';
 import * as tasks from '../data/tasks/repo.ts';
 import { searchIn } from './search.ts';
-import { recordActivity } from './activity.ts';
+import { recordActivity } from '../data/activity/repo.ts';
 import { HttpError, h, param } from '../http.ts';
 import type { NotebookGrants, OtherNotebook, Role, UnifiedTree } from '../../shared/types.ts';
 
@@ -109,7 +109,7 @@ unifiedRoutes.get(
     const ws = await workspaceFilter(req);
     const q = String(req.query.q ?? '').trim().slice(0, 200);
     const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 20));
-    return searchIn(ws, req.user.id, q, limit);
+    return withAccountScope(req.user.id, (db) => searchIn(db, ws, req.user.id, q, limit));
   }),
 );
 
@@ -169,7 +169,7 @@ async function applyGrantsIn(db: Db, req: Pick<Request, 'user'>, notebookId: str
   if (affected.length) publish({ type: 'grants', workspaceId, notebookId }, { userIds: affected });
   await refreshTasksForNotebook(db, notebookId);
   const text = typeof summary === 'string' ? summary : await summary(db);
-  recordActivity({ workspaceId, notebookId, private: true, actorId: req.user.id, verb: 'shared', targetType: 'notebook', targetId: notebookId, summary: text });
+  await recordActivity(db, { workspaceId, notebookId, private: true, actorId: req.user.id, verb: 'shared', targetType: 'notebook', targetId: notebookId, summary: text });
   return grantsView(db, notebookId);
 }
 
@@ -251,15 +251,17 @@ unifiedRoutes.post(
     publish({ type: 'tree', workspaceId: nb.workspaceId });
     publish({ type: 'grants', workspaceId: nb.workspaceId, notebookId: id }, { userIds: [req.user.id] });
     await withOrgScope(nb.workspaceId, (db) => refreshTasksForNotebook(db, id));
-    recordActivity({
-      workspaceId: nb.workspaceId,
-      notebookId: id, // listed for the people who can open it: names of notebooks stay with their holders
-      actorId: req.user.id,
-      verb: 'took-over',
-      targetType: 'notebook',
-      targetId: id,
-      summary: `took over notebook “${nb.name}”, which nobody could manage any more`,
-    });
+    await withOrgScope(nb.workspaceId, (db) =>
+      recordActivity(db, {
+        workspaceId: nb.workspaceId,
+        notebookId: id, // listed for the people who can open it: names of notebooks stay with their holders
+        actorId: req.user.id,
+        verb: 'took-over',
+        targetType: 'notebook',
+        targetId: id,
+        summary: `took over notebook “${nb.name}”, which nobody could manage any more`,
+      }),
+    );
     return withOrgScope(nb.workspaceId, (db) => grantsView(db, id));
   }),
 );

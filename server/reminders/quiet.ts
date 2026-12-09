@@ -3,8 +3,13 @@
 // (it is not dropped). Times are HH:mm in the user's time zone; start > end
 // wraps past midnight (22:00–07:00). The daily digest ignores quiet hours
 // (its time is chosen explicitly).
-import { db, now } from '../db.ts';
-import { HttpError, requireRole } from '../access.ts';
+//
+// SQL: server/data/reminders/repo.ts.
+import { now } from '../db.ts';
+import { HttpError } from '../access.ts';
+import { requireRole } from '../data/access/repo.ts';
+import { withAccountScope, withOrgScope, type Db } from '../data/db.ts';
+import * as repo from '../data/reminders/repo.ts';
 import { addDays, isHHmm, timeIn, todayIn, zonedTimeToUtc } from '../../shared/recurrence.ts';
 import type { QuietHours } from '../../shared/types.ts';
 
@@ -19,34 +24,29 @@ export function quietUntil(nowMs: number, tz: string, start: string, end: string
   return null;
 }
 
-export function listQuietHours(userId: string): QuietHours[] {
-  return (
-    db.prepare('SELECT workspace_id, start_time, end_time FROM quiet_hours WHERE user_id = ?').all(userId) as {
-      workspace_id: string;
-      start_time: string;
-      end_time: string;
-    }[]
-  ).map((r) => ({ workspaceId: r.workspace_id, start: r.start_time, end: r.end_time }));
+export async function listQuietHours(userId: string): Promise<QuietHours[]> {
+  const rows = await withAccountScope(userId, (exec) => repo.listQuietHours(exec, userId));
+  return rows.map((r) => ({ workspaceId: r.workspace_id, start: r.start_time, end: r.end_time }));
 }
 
-export function getQuietHours(userId: string, workspaceId: string): { start: string; end: string } | null {
-  const r = db.prepare('SELECT start_time, end_time FROM quiet_hours WHERE user_id = ? AND workspace_id = ?').get(userId, workspaceId) as
-    | { start_time: string; end_time: string }
-    | undefined;
+/** `exec`: the caller's scope or transaction (the scheduler's pass). */
+export async function getQuietHours(userId: string, workspaceId: string, exec?: Db): Promise<{ start: string; end: string } | null> {
+  const r = exec ? await repo.quietHours(exec, userId, workspaceId) : await withAccountScope(userId, (e) => repo.quietHours(e, userId, workspaceId));
   return r ? { start: r.start_time, end: r.end_time } : null;
 }
 
-export function setQuietHours(userId: string, workspaceId: string, start: unknown, end: unknown): QuietHours {
-  requireRole(workspaceId, userId, 'viewer');
-  if (!isHHmm(start) || !isHHmm(end)) throw new HttpError(400, 'start and end must be HH:mm');
-  db.prepare(
-    `INSERT INTO quiet_hours (user_id, workspace_id, start_time, end_time, updated_at) VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT (user_id, workspace_id) DO UPDATE SET start_time = excluded.start_time, end_time = excluded.end_time, updated_at = excluded.updated_at`,
-  ).run(userId, workspaceId, start, end, now());
-  return { workspaceId, start, end };
+export function setQuietHours(userId: string, workspaceId: string, start: unknown, end: unknown): Promise<QuietHours> {
+  return withOrgScope(workspaceId, async (exec) => {
+    await requireRole(exec, workspaceId, userId, 'viewer');
+    if (!isHHmm(start) || !isHHmm(end)) throw new HttpError(400, 'start and end must be HH:mm');
+    await repo.upsertQuietHours(exec, userId, workspaceId, start, end, now());
+    return { workspaceId, start, end };
+  });
 }
 
-export function clearQuietHours(userId: string, workspaceId: string) {
-  requireRole(workspaceId, userId, 'viewer');
-  db.prepare('DELETE FROM quiet_hours WHERE user_id = ? AND workspace_id = ?').run(userId, workspaceId);
+export function clearQuietHours(userId: string, workspaceId: string): Promise<void> {
+  return withOrgScope(workspaceId, async (exec) => {
+    await requireRole(exec, workspaceId, userId, 'viewer');
+    await repo.deleteQuietHours(exec, userId, workspaceId);
+  });
 }
