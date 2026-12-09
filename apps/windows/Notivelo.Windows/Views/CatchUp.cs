@@ -232,7 +232,7 @@ internal static class CatchUpPanel
     });
 
     /// <summary>A small hover-only button (the web's .catchup-x: 26×26, hidden until the row or header is hovered or it has keyboard focus).</summary>
-    private static Button HoverButton(string icon, string name, string id, Func<string, Brush> B)
+    internal static Button HoverButton(string icon, string name, string id, Func<string, Brush> B)
     {
         var b = new Button
         {
@@ -247,7 +247,7 @@ internal static class CatchUpPanel
         return b;
     }
 
-    private static void ShowOnHover(FrameworkElement area, Button b, Action<bool>? hover = null)
+    internal static void ShowOnHover(FrameworkElement area, Button b, Action<bool>? hover = null)
     {
         area.PointerEntered += (_, _) => { b.Opacity = 1; hover?.Invoke(true); };
         area.PointerExited += (_, _) => { if (b.FocusState == FocusState.Unfocused) b.Opacity = 0; hover?.Invoke(false); };

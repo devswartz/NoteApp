@@ -21,9 +21,13 @@ internal sealed class InboxState
     public bool Loaded { get; private set; }
     public bool LoadingMore { get; private set; }
     public string? Error { get; private set; }
+    /// <summary>"Show read": read notifications are listed too. For this session only (not saved).</summary>
+    public bool ShowRead { get; private set; }
     public event Action? Changed;
 
     public InboxState(INotesSource source) => _source = source;
+
+    public void ToggleShowRead() { ShowRead = !ShowRead; Changed?.Invoke(); }
 
     /// <summary>Ask again: the bell's count, and with <paramref name="list"/> (the inbox is open) the newest page too, unless older pages were loaded below it (then only the count follows).</summary>
     public async void Refresh(bool list)
@@ -83,7 +87,8 @@ internal sealed class InboxState
 
 /// <summary>The bell's popover (the web's NotificationBell): title, "Mark all read", the list, an empty note; opens to the right of the rail's bell.
 /// With Catch up on (supported and enabled) it has two tabs under the title, For you | Catch up (a quiet grey count, never red); "Mark all read" works on the tab shown.
-/// Without Catch up it is exactly today's panel.</summary>
+/// Without Catch up it is exactly today's panel. Clearing is marking read (nothing is deleted): For you hides read notifications behind "Show read (N)" | "Hide read"
+/// (this session only), and each unread row has a × on hover or focus that marks just that one read.</summary>
 internal static class InboxPopover
 {
     public static void Show(ShellHost host, FrameworkElement anchor, BellTabKind asked = BellTabKind.ForYou, string? scope = null)
@@ -111,7 +116,9 @@ internal static class InboxPopover
             if (waitingFor && tabs) { waitingFor = false; tab = BellTabKind.CatchUp; body.DispatcherQueue.TryEnqueue(() => cu.Load(scope)); }
             if (!tabs) tab = BellTabKind.ForYou;   // Catch up turned off (or not there): back to today's panel
             var onCatchUp = tab == BellTabKind.CatchUp;
-            AutomationProperties.SetItemStatus(body, $"unread={inbox.Unread};items={inbox.Items.Count};more={(inbox.NextBefore is null ? 0 : 1)};tabs={(tabs ? 1 : 0)};tab={(onCatchUp ? "catchup" : "foryou")}");
+            var visible = AuditRules.Visible(inbox.Items, inbox.ShowRead);
+            var readCount = AuditRules.ReadCount(inbox.Items);
+            AutomationProperties.SetItemStatus(body, $"unread={inbox.Unread};items={inbox.Items.Count};shown={visible.Count};read={readCount};showRead={(inbox.ShowRead ? 1 : 0)};more={(inbox.NextBefore is null ? 0 : 1)};tabs={(tabs ? 1 : 0)};tab={(onCatchUp ? "catchup" : "foryou")}");
             var head = new Grid { Padding = new Thickness(12, 10, 12, 10), ColumnSpacing = 8 };
             head.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             head.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -121,10 +128,10 @@ internal static class InboxPopover
                 var all = new Button { Style = Ui.Style("GhostButtonStyle"), Height = 28, Padding = new Thickness(8, 0, 8, 0), CornerRadius = new CornerRadius(6) };
                 var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
                 sp.Children.Add(new Icon("check-check", 14, B("Text2")));
-                sp.Children.Add(Ui.Text("Mark all read", 12.5, B("Text2"), 500));
+                sp.Children.Add(Ui.Text(L10n.InboxMarkAllRead, 12.5, B("Text2"), 500));
                 all.Content = sp;
                 AutomationProperties.SetAutomationId(all, "catchup-mark-all");
-                AutomationProperties.SetName(all, "Mark all read");
+                AutomationProperties.SetName(all, L10n.InboxMarkAllRead);
                 // a notebook's list marks that notebook; the whole list marks everything
                 all.Click += (_, _) => cu.MarkRead(cu.Scope ?? "all");
                 Grid.SetColumn(all, 1);
@@ -135,10 +142,10 @@ internal static class InboxPopover
                 var all = new Button { Style = Ui.Style("GhostButtonStyle"), Height = 28, Padding = new Thickness(8, 0, 8, 0), CornerRadius = new CornerRadius(6) };
                 var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4 };
                 sp.Children.Add(new Icon("check-check", 14, B("Text2")));
-                sp.Children.Add(Ui.Text("Mark all read", 12.5, B("Text2"), 500));
+                sp.Children.Add(Ui.Text(L10n.InboxMarkAllRead, 12.5, B("Text2"), 500));
                 all.Content = sp;
                 AutomationProperties.SetAutomationId(all, "inbox-mark-all");
-                AutomationProperties.SetName(all, "Mark all read");
+                AutomationProperties.SetName(all, L10n.InboxMarkAllRead);
                 all.Click += (_, _) => inbox.MarkAll();
                 Grid.SetColumn(all, 1);
                 head.Children.Add(all);
@@ -154,7 +161,14 @@ internal static class InboxPopover
             else
             {
                 var list = new StackPanel { Padding = new Thickness(4) };
-                foreach (var n in inbox.Items) list.Children.Add(Row(n));
+                // read ones are hidden unless "Show read" is on; nothing unread left: the caught-up note, then the link
+                if (visible.Count == 0)
+                {
+                    var caught = Note(L10n.InboxAllCaughtUp, B("TextMuted"), "inbox-caught-up");
+                    caught.Margin = new Thickness(8, 12, 8, 4);
+                    list.Children.Add(caught);
+                }
+                foreach (var n in visible) list.Children.Add(Row(n));
                 if (inbox.NextBefore is not null)
                 {
                     var more = new Button
@@ -166,6 +180,14 @@ internal static class InboxPopover
                     AutomationProperties.SetName(more, "Load more");
                     more.Click += (_, _) => inbox.LoadMore();
                     list.Children.Add(more);
+                }
+                if (readCount > 0)
+                {
+                    var toggle = AuthParts.Link(B, inbox.ShowRead ? L10n.InboxHideRead : L10n.InboxShowRead(readCount), 12.5, "inbox-show-read", muted: true);
+                    toggle.Margin = new Thickness(8, 6, 8, 6);
+                    AutomationProperties.SetItemStatus(toggle, inbox.ShowRead ? "showing" : "hidden");
+                    toggle.Click += (_, _) => inbox.ToggleShowRead();
+                    list.Children.Add(toggle);
                 }
                 body.Children.Add(new ScrollViewer { MaxHeight = 440, Content = list, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
             }
@@ -229,9 +251,10 @@ internal static class InboxPopover
             col.Children.Add(Ui.Text(AuditRules.Ago(n.CreatedAt, DateTimeOffset.UtcNow), 12, B("TextMuted")));
             Grid.SetColumn(col, 1);
             g.Children.Add(col);
+            Border? dot = null;
             if (!n.IsRead)
             {
-                var dot = new Border { Width = 8, Height = 8, CornerRadius = new CornerRadius(4), Background = B("Accent"), VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 6, 0, 0) };
+                dot = new Border { Width = 8, Height = 8, CornerRadius = new CornerRadius(4), Background = B("Accent"), VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 6, 0, 0) };
                 Grid.SetColumn(dot, 2);
                 g.Children.Add(dot);
             }
@@ -251,7 +274,18 @@ internal static class InboxPopover
                 if (n.WorkspaceId is { Length: > 0 } nw && nw != host.Source.CurrentWorkspaceId && host.Source.Workspaces.Any(w => w.Id == nw)) host.Source.SelectWorkspace(nw);
                 if (n.TaskId is { } t) host.OpenTask(t); else if (n.PageId is { } p) host.OpenPage(p);
             };
-            return b;
+            if (dot is null) return b;
+            // an unread row's × (hover or keyboard focus, where the dot sits): marks just this one read, so it leaves the list
+            var x = CatchUpPanel.HoverButton("x", L10n.InboxMarkRead, "inbox-read-" + n.Id, B);
+            x.HorizontalAlignment = HorizontalAlignment.Right; x.VerticalAlignment = VerticalAlignment.Top; x.Margin = new Thickness(0, 4, 4, 0);
+            x.Click += (_, _) => inbox.MarkRead(n.Id);
+            x.GotFocus += (_, _) => dot.Opacity = 0;
+            x.LostFocus += (_, _) => dot.Opacity = 1;
+            var row = new Grid();
+            row.Children.Add(b);
+            row.Children.Add(x);
+            CatchUpPanel.ShowOnHover(row, x, over => dot.Opacity = over || x.FocusState != FocusState.Unfocused ? 0 : 1);
+            return row;
         }
         Action redraw = Draw;
         inbox.Changed += redraw;

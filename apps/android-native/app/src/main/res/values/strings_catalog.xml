@@ -27,6 +27,11 @@
     <string name="catchUp_toast" formatted="false">Show a summary when I come back</string>
     <string name="catchUp_toastDetail" formatted="false">After 8 hours away: “2 mentions · 14 changes in 3 notebooks”</string>
     <string name="catchUp_toggleDetail" formatted="false">Collect others’ changes in notebooks you share</string>
+    <string name="inbox_allCaughtUp" formatted="false">You’re all caught up.</string>
+    <string name="inbox_hideRead" formatted="false">Hide read</string>
+    <string name="inbox_markAllRead" formatted="false">Mark all read</string>
+    <string name="inbox_markRead" formatted="false">Mark read</string>
+    <string name="inbox_showRead">Show read (%1$s)</string>
     <string name="opening_default" formatted="false">(default)</string>
     <string name="opening_description" formatted="false">Where notebooks open on this device.</string>
     <string name="opening_deviceNote" formatted="false">Kept on this device.</string>
