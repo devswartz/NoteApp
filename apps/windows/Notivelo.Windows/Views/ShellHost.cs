@@ -29,6 +29,10 @@ internal sealed class ShellHost
     public event Action? FavouritesChanged;
     public TreeActions Tree { get; }
     public InboxState Inbox { get; }
+    /// <summary>Catch up: the bell's second tab and the follow levels (never part of the bell's badge or the taskbar badge).</summary>
+    public CatchUpState CatchUp { get; }
+    /// <summary>Open the bell's panel on a tab (the return toast; Follow ▸ "Catch up on this notebook" passes the notebook as the scope).</summary>
+    public Action<BellTabKind, string?> OpenBell { get; set; } = (_, _) => { };
 
     /// <summary>The pages pinned in the workspace on screen, in order (kept on this device).</summary>
     public List<string> Favourites() => AppSettings.Favourites(Source.CurrentWorkspaceId ?? "");
@@ -44,6 +48,7 @@ internal sealed class ShellHost
         Source = source; Overlay = overlay;
         Tree = new TreeActions(this);
         Inbox = new InboxState(source);
+        CatchUp = new CatchUpState(source);
     }
 
     /// <summary>A short notice; with <paramref name="undo"/> it has an Undo button (the web's and Apple's toast with Undo) and stays a little longer.</summary>
@@ -53,11 +58,11 @@ internal sealed class ShellHost
         Overlay.Toast(text, error ? B("Danger") : B("Text"), B("BgElevated"), B("Border"), undo, B("Accent"));
     }
 
-    /// <summary>A notice with an action button other than Undo (the missed-mention notice's Open).</summary>
-    public void Toast(string text, string actionLabel, Action action)
+    /// <summary>A notice with an action button other than Undo (the missed-mention notice's Open); with <paramref name="second"/> a second, quieter one (the return toast's "Don't show again").</summary>
+    public void Toast(string text, string actionLabel, Action action, (string Label, Action Run)? second = null)
     {
         Microsoft.UI.Xaml.Media.Brush B(string k) => ThemeBrushes.Get(k, Overlay);
-        Overlay.Toast(text, B("Text"), B("BgElevated"), B("Border"), action, B("Accent"), actionLabel);
+        Overlay.Toast(text, B("Text"), B("BgElevated"), B("Border"), action, B("Accent"), actionLabel, second, B("TextMuted"));
     }
 
     /// <summary>The bell's inbox was opened (the missed-mention notice's marker moves to now).</summary>
@@ -108,6 +113,10 @@ internal sealed partial class TreeActions
             items.Add(new("Rename", "pencil", () => RenameDialog(TreeKind.Notebook, nb.Id, nb.Name)));
             items.Add(new("Share…", "user-plus", () => NotebookShareDialog.Show(_h, nb.Id, nb.Name), Id: "menu-notebook-share"));
         }
+        // Catch up: Follow ▸ only for a notebook you share with someone (the follow list has it); a notebook only you see, or a server without Catch up, keeps today's menu
+        if (CatchUpRules.LevelOf(_h.CatchUp.Follow, nb.Id) is not null)
+            items.Add(new("Follow", "bell", () => FollowMenu(anchor, nb), Hint: "›", Id: "menu-notebook-follow"));
+        if (_h.CatchUp.Follow is { Supported: true }) _ = _h.CatchUp.LoadFollow();   // fresh for the next time (a notebook shared since)
         items.Add(new("Print…", "printer", () => PrintNotebook(nb), Id: "menu-notebook-print"));
         AddMoveSteps(items, TreeKind.Notebook, nb.Id);
         if (manage)
@@ -117,6 +126,58 @@ internal sealed partial class TreeActions
             items.Add(new("Delete notebook", "trash", () => DeleteDialog(TreeKind.Notebook, nb.Id, nb.Name), Danger: true));
         }
         PopupMenu.Show(O, items, anchor, endAlign: false, id: "menu-notebook");
+    }
+
+    /// <summary>The notebook menu's Follow ▸ view (the web's FollowMenuItems): back to the menu, three radio items with a line under each
+    /// (All activity, Catch-up only, Muted), then "Catch up on this notebook" (the bell's panel on Catch up, filtered to it) while Catch up is on.</summary>
+    public void FollowMenu(FrameworkElement anchor, Notebook nb)
+    {
+        var current = CatchUpRules.LevelOf(_h.CatchUp.Follow, nb.Id) ?? FollowLevelKind.CatchUp;
+        var items = new List<MenuEntry>
+        {
+            new("Follow", "chevron-left", () => NotebookMenu(anchor, nb), Id: "menu-follow-back"),
+            MenuEntry.Sep(),
+        };
+        foreach (var (level, label, note) in CatchUpRules.Levels)
+        {
+            var lv = level;
+            items.Add(MenuEntry.Block((b, close) => FollowRow(b, close, label, note, lv == current, "menu-follow-" + lv.ToString().ToLowerInvariant(), () => SetLevel(nb.Id, lv)), 50));
+        }
+        if (_h.CatchUp.Shown)
+        {
+            items.Add(MenuEntry.Sep());
+            items.Add(new("Catch up on this notebook", "check-check", () => _h.OpenBell(BellTabKind.CatchUp, nb.Id), Id: "menu-follow-catch-up"));
+        }
+        PopupMenu.Show(O, items, anchor, endAlign: false, id: "menu-follow", width: 380);
+    }
+
+    private async void SetLevel(string id, FollowLevelKind level)
+    {
+        if (await _h.CatchUp.SetLevel(id, level) is { } err) _h.Toast(err, true);
+    }
+
+    /// <summary>A radio row of the Follow view: a check in the icon column when it is the level, the label, and its line in muted text under it.</summary>
+    private static UIElement FollowRow(Func<string, Microsoft.UI.Xaml.Media.Brush> b, Action close, string label, string note, bool on, string id, Action pick)
+    {
+        var g = new Microsoft.UI.Xaml.Controls.Grid { ColumnSpacing = 10 };
+        g.ColumnDefinitions.Add(new Microsoft.UI.Xaml.Controls.ColumnDefinition { Width = new GridLength(18) });
+        g.ColumnDefinitions.Add(new Microsoft.UI.Xaml.Controls.ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        if (on) g.Children.Add(new Icon("check", 15, b("Accent")) { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(0, 2, 0, 0) });
+        var col = new Microsoft.UI.Xaml.Controls.StackPanel { Spacing = 1 };
+        col.Children.Add(Ui.Text(label, 14, b("Text")));
+        col.Children.Add(Ui.Text(note, 12, b("TextMuted")));
+        Microsoft.UI.Xaml.Controls.Grid.SetColumn(col, 1);
+        g.Children.Add(col);
+        var btn = new Microsoft.UI.Xaml.Controls.Button
+        {
+            Style = Ui.Style("GhostButtonStyle"), Height = 50, Padding = new Thickness(10, 6, 10, 6), CornerRadius = new CornerRadius(6),
+            HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, VerticalContentAlignment = VerticalAlignment.Center, Content = g,
+        };
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(btn, id);
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(btn, label + (on ? " (selected)" : ""));
+        Microsoft.UI.Xaml.Automation.AutomationProperties.SetHelpText(btn, note);
+        btn.Click += (_, _) => { close(); if (!on) pick(); };
+        return btn;
     }
 
     public void SectionMenu(FrameworkElement? anchor, Notebook? nb, Section s, global::Windows.Foundation.Point? at = null)

@@ -36,6 +36,8 @@ internal static class AppSettings
         public bool FullWidth { get; set; }
         /// <summary>The missed-mention notice's "last shown" instant (an ISO <c>createdAt</c>) per server and account (MentionCatchUpRules.MarkerKey), on this device.</summary>
         public Dictionary<string, string> MentionSeen { get; set; } = new();
+        /// <summary>Catch up's return toast: per server and account, when the window was last in front (ISO), so a return after 8 h away (or a start) is known.</summary>
+        public Dictionary<string, string> LastActive { get; set; } = new();
     }
 
     private static readonly object Gate = new();
@@ -116,6 +118,8 @@ internal static class AppSettings
 
     public static string? MentionSeen(string key) => Load().MentionSeen.GetValueOrDefault(key);
     public static void SetMentionSeen(string key, string iso) { Load().MentionSeen[key] = iso; Save(); }
+    public static string? LastActive(string key) => Load().LastActive.GetValueOrDefault(key);
+    public static void SetLastActive(string key, string iso) { Load().LastActive[key] = iso; Save(); }
 
     public static string? Workspace(string server) => Load().Workspaces.GetValueOrDefault(server);
 

@@ -22,7 +22,7 @@ public sealed partial class MainWindow : Window
         InitializeComponent();
         Title = "Notivelo";
         Instance = this;
-        Activated += (_, e) => { InFront = e.WindowActivationState != WindowActivationState.Deactivated; if (InFront) WindowActivated?.Invoke(); };
+        Activated += (_, e) => { InFront = e.WindowActivationState != WindowActivationState.Deactivated; if (InFront) WindowActivated?.Invoke(); else WindowDeactivated?.Invoke(); };
         // NOTIVELO_SOURCE=sample: the fake data of the reference captures, no sign-in (offline screenshots). Default: the Rust core.
         // NOTIVELO_SOURCE=offline: the UI tests' mode: sample data plus a page of editable boxes over local documents, no server.
         var sourceMode = Environment.GetEnvironmentVariable("NOTIVELO_SOURCE");
@@ -75,6 +75,8 @@ public sealed partial class MainWindow : Window
 
     /// <summary>The window came to the front (the shell asks the server for new notifications).</summary>
     public static event Action? WindowActivated;
+    /// <summary>The window lost the front (Catch up's return toast stamps "last in front" here).</summary>
+    public static event Action? WindowDeactivated;
     /// <summary>The main window is the active window (the offline sync's timer runs only then).</summary>
     public static bool InFront { get; private set; } = true;
 
