@@ -1,6 +1,8 @@
 // Real-time collaborative editing: a Yjs sync server speaking the y-websocket
 // protocol. One shared Y.Doc per page, persisted to SQLite (debounced), with
 // per-connection permission checks (viewers receive updates but can't send them).
+// The SQL is in server/data/pages/core.ts (dual-mode, Postgres migration domain 5); this module runs it
+// synchronously, so saves keep their timing (one synchronous run each, never two in flight for a page).
 import type { IncomingMessage } from 'node:http';
 import { WebSocket, WebSocketServer } from 'ws';
 import * as Y from 'yjs';
@@ -11,12 +13,14 @@ import * as syncProtocol from 'y-protocols/sync';
 import * as awarenessProtocol from 'y-protocols/awareness';
 import * as encoding from 'lib0/encoding';
 import * as decoding from 'lib0/decoding';
-import { db, now } from './db.ts';
+import { db } from './db.ts';
+import { runSync } from './platform/db/dual.ts';
+import * as store from './data/pages/core.ts';
 import { authenticateUpgrade, reauthenticate } from './identity/authenticate.ts';
 import { untilMs, watchSocketSession } from './identity/sessions.ts';
 import { onAccessChange, pageAccess, taskVisible } from './access.ts';
 import { runAsViewer } from './viewer.ts';
-import { keepUnlocked, searchableText } from './locks.ts';
+import { keepUnlocked } from './locks.ts';
 import { canMoveTask, syncPageTasks } from './tasks.ts';
 import { publish } from './events.ts';
 import { log } from './log.ts';
@@ -289,8 +293,8 @@ function guardPageTasks(room: Room, before: Set<string>) {
   const after = extractPage(room.doc).taskIds;
   const removed = [...before].filter((id) => !after.has(id));
   if (!removed.length) return;
-  const onPage = db.prepare('SELECT 1 FROM tasks WHERE id = ? AND page_id = ? AND parent_id IS NULL AND occurrence_of IS NULL AND deleted_at IS NULL');
-  const hold = removed.filter((id) => onPage.get(id, room.pageId));
+  const onPage = (id: string, pageId: string) => runSync(db, store.taskLivesOnPage(id, pageId));
+  const hold = removed.filter((id) => onPage(id, room.pageId));
   if (!hold.length) return;
   const pageId = room.pageId;
   let set = guarded.get(pageId);
@@ -300,7 +304,7 @@ function guardPageTasks(room: Room, before: Set<string>) {
     const s = guarded.get(pageId);
     for (const id of hold) s?.delete(id);
     if (s && !s.size) guarded.delete(pageId);
-    const restore = hold.filter((id) => onPage.get(id, pageId));
+    const restore = hold.filter((id) => onPage(id, pageId));
     if (!restore.length) return;
     editPageDoc(pageId, (doc) => {
       const present = extractPage(doc).taskIds;
@@ -384,7 +388,7 @@ function persist(room: Room, notifySaved = true) {
 function persistNow(room: Room, notifySaved = true) {
   room.saveTimer = null;
   room.dirtySince = 0;
-  const exists = db.prepare('SELECT 1 FROM pages WHERE id = ?').get(room.pageId);
+  const exists = runSync(db, store.pageExists(room.pageId));
   if (!exists) return; // page deleted while open
   const started = process.hrtime.bigint();
   const cleared = clearPositionMigrations(room.doc);
@@ -397,18 +401,7 @@ function persistNow(room: Room, notifySaved = true) {
   }
   const state = Buffer.from(Y.encodeStateAsUpdate(room.doc));
   const { text, taskIds, mentionIds } = extractPage(room.doc);
-  db.transaction(() => {
-    db.prepare('UPDATE pages SET ydoc = ?, text = ?, updated_at = ?, updated_by = COALESCE(?, updated_by) WHERE id = ?').run(
-      state,
-      text,
-      now(),
-      room.lastEditor,
-      room.pageId,
-    );
-    const title = (db.prepare('SELECT title FROM pages WHERE id = ?').get(room.pageId) as { title: string }).title;
-    db.prepare('DELETE FROM pages_fts WHERE page_id = ?').run(room.pageId);
-    db.prepare('INSERT INTO pages_fts (page_id, title, text) VALUES (?, ?, ?)').run(room.pageId, title, searchableText(room.pageId, text));
-  })();
+  runSync(db, store.saveRoom(room.pageId, state, text, room.lastEditor));
   // Only tasks that whoever inserted the reference may see and edit move onto this page (#98 review).
   const authors = room.taskAuthors;
   room.taskAuthors = new Map();
@@ -460,7 +453,7 @@ function getRoom(pageId: string, workspaceId: string): Room {
   let room = rooms.get(pageId);
   if (room) return room;
   const doc = new Y.Doc({ gc: true });
-  const row = db.prepare('SELECT ydoc, kind FROM pages WHERE id = ?').get(pageId) as { ydoc: Buffer | null; kind: string } | undefined;
+  const row = runSync(db, store.roomRow(pageId));
   if (row?.ydoc) Y.applyUpdate(doc, new Uint8Array(row.ydoc));
   syncMetrics.migrationsCleared += clearPositionMigrations(doc); // saved with the page's next save
   const stored = sanitizePageDoc(doc); // a bad doc stored before this check existed
@@ -637,16 +630,12 @@ export function editPageDoc(pageId: string, fn: (doc: Y.Doc) => void, opts: { no
   }
   const doc = new Y.Doc();
   try {
-    const row = db.prepare('SELECT ydoc, title FROM pages WHERE id = ?').get(pageId) as { ydoc: Buffer | null; title: string } | undefined;
+    const row = runSync(db, store.storedDocRow(pageId));
     if (!row) return;
     if (row.ydoc) Y.applyUpdate(doc, new Uint8Array(row.ydoc));
     fn(doc);
     const { text } = extractPage(doc);
-    db.transaction(() => {
-      db.prepare('UPDATE pages SET ydoc = ?, text = ? WHERE id = ?').run(Buffer.from(Y.encodeStateAsUpdate(doc)), text, pageId);
-      db.prepare('DELETE FROM pages_fts WHERE page_id = ?').run(pageId);
-      db.prepare('INSERT INTO pages_fts (page_id, title, text) VALUES (?, ?, ?)').run(pageId, row.title, searchableText(pageId, text));
-    })();
+    runSync(db, store.saveStoredDoc(pageId, Buffer.from(Y.encodeStateAsUpdate(doc)), text, row.title));
     // The placement cache (box) and checklist counts, as a live room's save would (persistNow).
     setChecklistCounts(pageId, taskPlaces(doc));
   } finally {
@@ -656,7 +645,7 @@ export function editPageDoc(pageId: string, fn: (doc: Y.Doc) => void, opts: { no
 
 /** Is this page a canvas (`kind = 'canvas'`, every page since 2026-11-11)? Others are classic document pages. */
 export function isCanvasPage(pageId: string): boolean {
-  return (db.prepare('SELECT kind FROM pages WHERE id = ?').pluck().get(pageId) as string | undefined) === 'canvas';
+  return runSync(db, store.pageKind(pageId)) === 'canvas';
 }
 
 /**
@@ -688,9 +677,17 @@ export function tidyDefaultText(pageId: string): boolean {
  * Printing a section reads pages this way instead of opening a collab session for each.
  */
 export function pageDocState(pageId: string): Uint8Array | null {
+  return liveDocState(pageId) ?? storedDocState(runSync(db, store.storedDoc(pageId)));
+}
+
+/** The live room's state of an open page (unsaved edits included); null when nobody has it open. */
+export function liveDocState(pageId: string): Uint8Array | null {
   const room = rooms.get(pageId);
-  if (room) return Y.encodeStateAsUpdate(room.doc);
-  const row = db.prepare('SELECT ydoc FROM pages WHERE id = ?').get(pageId) as { ydoc: Buffer | null } | undefined;
+  return room ? Y.encodeStateAsUpdate(room.doc) : null;
+}
+
+/** A stored page row's doc as a Yjs update (an empty doc for a page never written in); null for no row. */
+export function storedDocState(row: { ydoc: Buffer | null } | undefined): Uint8Array | null {
   if (!row) return null;
   return row.ydoc ? new Uint8Array(row.ydoc) : Y.encodeStateAsUpdate(new Y.Doc());
 }
@@ -704,14 +701,17 @@ export const newBoxId = () => crypto.randomBytes(8).toString('hex');
  * (boxes it adds to the doc itself stay as they are).
  */
 export function seedPageDoc(pageId: string, build: (frag: Y.XmlFragment) => void) {
+  const { state, text } = buildSeedDoc(build);
+  runSync(db, store.saveSeededDoc(pageId, state, text));
+}
+
+/** The doc seedPageDoc stores (async callers: server/data/pages/repo.ts seedPageDoc). */
+export function buildSeedDoc(build: (frag: Y.XmlFragment) => void): { state: Buffer; text: string } {
   const doc = new Y.Doc();
   build(doc.getXmlFragment(DEFAULT_FIELD));
   convertPageDoc(doc, 'canvas', newBoxId);
   const { text } = extractPage(doc);
-  db.prepare("UPDATE pages SET ydoc = ?, text = ?, kind = 'canvas' WHERE id = ?").run(Buffer.from(Y.encodeStateAsUpdate(doc)), text, pageId);
-  const title = (db.prepare('SELECT title FROM pages WHERE id = ?').get(pageId) as { title: string }).title;
-  db.prepare('DELETE FROM pages_fts WHERE page_id = ?').run(pageId);
-  db.prepare('INSERT INTO pages_fts (page_id, title, text) VALUES (?, ?, ?)').run(pageId, title, searchableText(pageId, text));
+  return { state: Buffer.from(Y.encodeStateAsUpdate(doc)), text };
 }
 
 export function attachCollab(wss: WebSocketServer) {
