@@ -2,6 +2,12 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.61
+
+### Added
+- **Old Windows desktop app: "install the new app" banner.** In the old Tauri desktop app on Windows only, a banner says a new Notivelo app for Windows is here, with an **Install** button that opens it in the Microsoft Store. Closing it hides it for a day. Not shown on the web, on Mac or in the new apps.
+- **Which apps sign in (admin).** Sign-ins and token refreshes record the kind of app (old Tauri app on Windows or Mac, native apps, mobile app, web), and `GET /api/admin/stats` lists per kind the accounts, refreshes and last use in the last 7 days (`clients7d`), so the instance admin can see when the old Windows app is no longer used (docs/DESKTOP.md). No database migration.
+
 ## v1.5.59
 
 ### Fixed
