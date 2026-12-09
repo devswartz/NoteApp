@@ -2,9 +2,24 @@
 # Runs the UI tests (UITests/: ScrollTests, TemplateOverlayTests, SwipeDeleteTests, ZoomTests) and the unit tests (UnitTests/) on an iPhone and an iPad simulator; fails if any fails.
 # With no device of the named list, the first available one of the same family (iPhone / iPad) is used.
 #   bash apps/apple/scripts/scroll-test.sh <derived data dir>   (CI: job checks, commits with [looks], or [uitests] for these tests alone)
+# "[only A,B]" in the head commit message runs only those test classes (files in UITests/ or UnitTests/), on the iPhone only,
+# with a 28 minute limit instead of 20 (the step itself stops at 35) (the build alone can take 18 minutes on a busy runner).
 set -uo pipefail
 DD="$1"
 cd "$(dirname "$0")/.."
+TESTS=(-only-testing:NotiveloUITests -only-testing:NotiveloUnitTests)
+LIMIT=1200
+ONLY="$(git log -1 --format=%B 2>/dev/null | sed -n 's/.*\[only \([^]]*\)\].*/\1/p' | head -n 1)"
+if [ -n "$ONLY" ]; then
+  TESTS=()
+  for n in $(echo "$ONLY" | tr ',' ' '); do
+    if [ -f "UITests/$n.swift" ]; then TESTS+=("-only-testing:NotiveloUITests/$n")
+    elif [ -f "UnitTests/$n.swift" ]; then TESTS+=("-only-testing:NotiveloUnitTests/$n")
+    else echo "::error::[only]: no test class $n in UITests/ or UnitTests/"; exit 1; fi
+  done
+  LIMIT=1680
+  echo "only: ${TESTS[*]} (iPhone only, limit ${LIMIT}s)"
+fi
 pick() {
   local json u n rt
   json="$(xcrun simctl list devices available -j)"
@@ -45,19 +60,19 @@ run() {
   echo "boot state of the $label simulator: $state"
   if [ "$state" != Booted ]; then echo "::error::the $label simulator did not boot ($state)"; fail=1; return; fi
   sleep 10
-  xcodebuild test -project Notivelo.xcodeproj -scheme Notivelo -destination "platform=iOS Simulator,id=$udid"       -only-testing:NotiveloUITests -only-testing:NotiveloUnitTests -derivedDataPath "$DD" CODE_SIGNING_ALLOWED=NO > "$log" 2>&1 &
+  xcodebuild test -project Notivelo.xcodeproj -scheme Notivelo -destination "platform=iOS Simulator,id=$udid"       "${TESTS[@]}" -derivedDataPath "$DD" CODE_SIGNING_ALLOWED=NO > "$log" 2>&1 &
   local pid=$! waited=0
-  # Heartbeat every minute with the last line of the log, so a hang shows which sub-step stuck; give up after 20 minutes.
+  # Heartbeat every minute with the last line of the log, so a hang shows which sub-step stuck; give up after LIMIT (20 minutes).
   while kill -0 "$pid" 2>/dev/null; do
     sleep 20; waited=$((waited + 20))
     if [ $((waited % 60)) -eq 0 ]; then echo "[$label ${waited}s] $(tail -n 1 "$log" | cut -c1-160)"; fi
-    if [ "$waited" -ge 1200 ]; then
-      echo "::error::xcodebuild test on the $label timed out after 20 minutes"
+    if [ "$waited" -ge "$LIMIT" ]; then
+      echo "::error::xcodebuild test on the $label timed out after $((LIMIT / 60)) minutes"
       kill "$pid" 2>/dev/null; sleep 2; kill -9 "$pid" 2>/dev/null
       break
     fi
   done
-  if [ "$waited" -ge 1200 ]; then
+  if [ "$waited" -ge "$LIMIT" ]; then
     tail -n 80 "$log"
     fail=1
   elif ! wait "$pid"; then
@@ -73,6 +88,7 @@ run() {
 }
 PREFIX=iPhone
 run iphone "iPhone 16e" "iPhone 14" "iPhone 13" "iPhone 12"
+if [ -n "$ONLY" ]; then exit $fail; fi
 PREFIX=iPad
 run ipad "iPad Air 11-inch (M3)" "iPad Air 11-inch (M2)" "iPad (A16)" "iPad (10th generation)" "iPad Air (5th generation)"
 exit $fail
