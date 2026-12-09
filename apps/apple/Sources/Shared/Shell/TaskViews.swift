@@ -97,7 +97,7 @@ struct TaskViewModel {
         let late = sorted.filter { ($0.dueDate ?? today) < today }
         let now = sorted.filter { $0.dueDate == today }
         var out: [TaskBlock] = []
-        if !late.isEmpty { out.append(TaskBlock(key: "!overdue", title: "Overdue", overdue: true, tasks: late)) }
+        if !late.isEmpty { out.append(TaskBlock(key: "!overdue", title: L10n.taskViewOverdue, overdue: true, tasks: late)) }
         let title = "Today \u{00B7} " + Due.format(Date(), "EEE d MMM")
         out.append(TaskBlock(key: today, title: title, dueDate: today, canAdd: true, tasks: now))
         return out
@@ -268,7 +268,7 @@ struct TaskViewHeader: View {
             SmallButton(title: canSave ? "Save" : "Save as new", primary: true, palette: p) {
                 if canSave { shell.views.saveOpen(saved, shell, session) } else { shell.sheet = .savedView(.save) }
             }
-            SmallButton(title: "Reset", primary: false, palette: p) { shell.tv.resetView() }
+            SmallButton(title: L10n.taskViewReset, primary: false, palette: p) { shell.tv.resetView() }
         }
         .padding(.leading, 4)
     }
@@ -386,7 +386,7 @@ struct TaskFilterStrip: View {
             lockedMe(p)
         } else if phone && !tv.meOn {
             Button { tv.toggleMe() } label: {
-                Text("Me").font(.web(12, 500)).foregroundStyle(p.text.color).padding(.horizontal, 12).frame(height: phone ? 36 : 28)
+                Text(L10n.taskViewMe).font(.web(12, 500)).foregroundStyle(p.text.color).padding(.horizontal, 12).frame(height: phone ? 36 : 28)
                     .background(p.bgElevated.color, in: Capsule()).overlay(Capsule().stroke(p.border.color, lineWidth: 1))
             }
             .buttonStyle(.plain)
@@ -398,7 +398,7 @@ struct TaskFilterStrip: View {
         } label: {
             HStack(spacing: 5) {
                 Icon("plus", 14, p.text2.color)
-                Text("Filter").font(.web(12.5, 500)).foregroundStyle(p.text2.color)
+                Text(L10n.taskViewFilter).font(.web(12.5, 500)).foregroundStyle(p.text2.color)
             }
             .padding(.horizontal, 10).frame(height: phone ? 36 : 28)
             .overlay(Capsule().stroke(p.border.color, style: StrokeStyle(lineWidth: 1, dash: [3, 2])))
@@ -412,7 +412,7 @@ struct TaskFilterStrip: View {
     /// The locked "Assignee me" of Today, Upcoming and My Tasks: part of the view, so no x.
     private func lockedMe(_ p: Palette) -> some View {
         HStack(spacing: 6) {
-            (Text("Assignee").font(.web(12, 600)).foregroundColor(p.text.color) + Text(" me").font(.web(12, 500)).foregroundColor(p.accent.color))
+            (Text(L10n.taskViewAssignee).font(.web(12, 600)).foregroundColor(p.text.color) + Text(" " + L10n.taskViewAssigneeMe).font(.web(12, 500)).foregroundColor(p.accent.color))
             Icon("lock", 12, p.textMuted.color)
         }
         .padding(.horizontal, 10).frame(height: phone ? 36 : 28)
@@ -452,7 +452,7 @@ struct TaskFilterStrip: View {
                     if !phone { Text("\u{00B7}").font(.web(13)).foregroundStyle(p.textMuted.color) }
                 }
                 Button { shell.tv.resetView() } label: {
-                    Text("Reset").font(.web(13, 500)).foregroundStyle(p.accent.color).padding(.horizontal, 4).frame(height: 24)
+                    Text(L10n.taskViewReset).font(.web(13, 500)).foregroundStyle(p.accent.color).padding(.horizontal, 4).frame(height: 24)
                 }
                 .buttonStyle(.plain)
                 .accessibilityHint("Back to how this view opens")
@@ -473,7 +473,7 @@ struct TaskSearchField: View {
         let p = palette
         HStack(spacing: 6) {
             Icon("search", 14, p.textMuted.color)
-            TextField("Search tasks", text: Bindable(shell.tv).q)
+            TextField(L10n.taskViewSearchTasks, text: Bindable(shell.tv).q)
                 .textFieldStyle(.plain)
                 .font(.web(phone ? 16 : 13.5)).foregroundStyle(p.text.color).tint(p.accent.color)
                 .autocorrectionDisabled()
@@ -590,7 +590,7 @@ struct CompletedSection: View {
             Button { open.toggle() } label: {
                 HStack(spacing: 6) {
                     Icon(open ? "chevron-down" : "chevron-right", 13, p.textMuted.color)
-                    Text("Completed").font(.web(13.5, 650)).foregroundStyle(p.text.color)
+                    Text(L10n.taskViewCompleted).font(.web(13.5, 650)).foregroundStyle(p.text.color)
                     Text("\(tasks.count)").font(.web(12, 500)).foregroundStyle(p.textMuted.color)
                     Spacer(minLength: 0)
                 }
@@ -601,7 +601,7 @@ struct CompletedSection: View {
             .overlay(alignment: .bottom) { Rectangle().fill(p.border.color).frame(height: 1) }
             if open {
                 if tasks.isEmpty {
-                    Text("Nothing completed yet.").font(.web(13)).foregroundStyle(p.textMuted.color).padding(.vertical, 10).padding(.horizontal, 6)
+                    Text(L10n.taskViewNothingCompleted).font(.web(13)).foregroundStyle(p.textMuted.color).padding(.vertical, 10).padding(.horizontal, 6)
                 } else {
                     ForEach(tasks, id: \.id) { t in TaskRowView(task: t) }
                 }
@@ -699,16 +699,16 @@ struct TaskActionMenu: View {
         switch menu {
         case .taskSetDue:
             MenuCard(palette: p, width: 220) {
-                MenuItem(palette: p, title: "Today", icon: "calendar-days") { TaskActions.due(targets, SessionModel.todayString, "Moved to today", shell, session); close() }
-                MenuItem(palette: p, title: "Tomorrow", icon: "calendar-clock") { TaskActions.due(targets, Self.day(1), "Moved to tomorrow", shell, session); close() }
-                MenuItem(palette: p, title: "Next week", icon: "calendar-range") { TaskActions.due(targets, Self.day(7), "Moved to next week", shell, session); close() }
+                MenuItem(palette: p, title: L10n.taskViewToday, icon: "calendar-days") { TaskActions.due(targets, SessionModel.todayString, "Moved to today", shell, session); close() }
+                MenuItem(palette: p, title: L10n.taskBulkTomorrow, icon: "calendar-clock") { TaskActions.due(targets, Self.day(1), "Moved to tomorrow", shell, session); close() }
+                MenuItem(palette: p, title: L10n.taskViewNextWeek, icon: "calendar-range") { TaskActions.due(targets, Self.day(7), "Moved to next week", shell, session); close() }
                 MenuSeparator(palette: p)
-                MenuItem(palette: p, title: "No date", icon: "x") { TaskActions.due(targets, nil, "Date removed", shell, session); close() }
+                MenuItem(palette: p, title: L10n.taskViewNoDate, icon: "x") { TaskActions.due(targets, nil, "Date removed", shell, session); close() }
             }
         case .taskSetAssignee:
             MenuCard(palette: p, width: 240, maxHeight: 380, scrolls: true) {
-                MenuItem(palette: p, title: "Me", icon: "user") { TaskActions.assign(targets, session.shownUser?.id, shell, session); close() }
-                MenuItem(palette: p, title: "Unassigned", icon: "user-minus") { TaskActions.assign(targets, nil, shell, session); close() }
+                MenuItem(palette: p, title: L10n.taskViewMe, icon: "user") { TaskActions.assign(targets, session.shownUser?.id, shell, session); close() }
+                MenuItem(palette: p, title: L10n.taskViewUnassigned, icon: "user-minus") { TaskActions.assign(targets, nil, shell, session); close() }
                 MenuSeparator(palette: p)
                 ForEach(session.shownMembers.filter { $0.id != session.shownUser?.id && $0.role != "viewer" }, id: \.id) { m in
                     MenuItem(palette: p, title: m.name, dot: m.color) { TaskActions.assign(targets, m.id, shell, session); close() }
@@ -723,7 +723,7 @@ struct TaskActionMenu: View {
         case .taskSetTags:
             MenuCard(palette: p, width: 220, maxHeight: 380, scrolls: true) {
                 if session.tags.isEmpty {
-                    Text("No tags yet.").font(.web(12.5)).foregroundStyle(p.textMuted.color).padding(.horizontal, 10).padding(.vertical, 8)
+                    Text(L10n.taskViewNoTags).font(.web(12.5)).foregroundStyle(p.textMuted.color).padding(.horizontal, 10).padding(.vertical, 8)
                 }
                 let list = targets
                 ForEach(session.tags, id: \.id) { t in
@@ -761,12 +761,12 @@ struct TaskActionMenu: View {
                 MenuLabel(palette: p, text: saved.name)
                 MenuItem(palette: p, title: "Rename\u{2026}", icon: "pencil") { close(); shell.sheet = .savedView(.rename(saved.id)) }
                 if session.isAdmin {
-                    MenuItem(palette: p, title: "Shared with workspace", icon: "users", checked: saved.shared) {
+                    MenuItem(palette: p, title: L10n.taskViewSharedWithWorkspace, icon: "users", checked: saved.shared) {
                         close()
                         model.setShared(saved, !saved.shared, shell, session)
                     }
                 }
-                MenuItem(palette: p, title: "Delete view", icon: "trash", danger: true) { close(); shell.sheet = .savedView(.delete(saved.id)) }
+                MenuItem(palette: p, title: L10n.taskViewDeleteView, icon: "trash", danger: true) { close(); shell.sheet = .savedView(.delete(saved.id)) }
             }
         }
     }
@@ -814,16 +814,16 @@ struct TaskActionMenu: View {
                 }
                 MenuSeparator(palette: p)
             }
-            MenuItem(palette: p, title: "Group: " + tv.group.label, icon: "layers", trailingChevron: true) { shell.menu = .taskGroup }
-            MenuItem(palette: p, title: "Sort: " + tv.sort.label, icon: "arrow-up-down", trailingChevron: true) { shell.menu = .taskSort }
-            MenuItem(palette: p, title: "Show completed", icon: "eye", checked: tv.showCompleted) { tv.showCompleted.toggle(); close() }
-            MenuItem(palette: p, title: "Expand subtasks", icon: "list-tree", checked: tv.expandSubs) { tv.expandSubs.toggle(); close() }
+            MenuItem(palette: p, title: L10n.taskViewGroup(value: tv.group.label), icon: "layers", trailingChevron: true) { shell.menu = .taskGroup }
+            MenuItem(palette: p, title: L10n.taskViewSort(value: tv.sort.label), icon: "arrow-up-down", trailingChevron: true) { shell.menu = .taskSort }
+            MenuItem(palette: p, title: L10n.taskViewShowCompleted, icon: "eye", checked: tv.showCompleted) { tv.showCompleted.toggle(); close() }
+            MenuItem(palette: p, title: L10n.taskViewExpandSubtasks, icon: "list-tree", checked: tv.expandSubs) { tv.expandSubs.toggle(); close() }
             if NoteTasks.shared.supported, TaskPasteboard.read() != nil {
-                MenuItem(palette: p, title: "Paste", icon: "clipboard-paste") { close(); TaskActions.paste(shell, session) }
+                MenuItem(palette: p, title: L10n.taskViewPaste, icon: "clipboard-paste") { close(); TaskActions.paste(shell, session) }
             }
             MenuSeparator(palette: p)
-            MenuItem(palette: p, title: "Reset", icon: "funnel-x", disabled: !tv.dirty) { tv.resetView(); close() }
-            MenuItem(palette: p, title: "Print", icon: "printer") { close(); shell.printTasks(session) }
+            MenuItem(palette: p, title: L10n.taskViewReset, icon: "funnel-x", disabled: !tv.dirty) { tv.resetView(); close() }
+            MenuItem(palette: p, title: L10n.taskViewPrint, icon: "printer") { close(); shell.printTasks(session) }
         }
     }
 }
@@ -938,12 +938,12 @@ struct TaskParentPicker: View {
         }
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("Make subtask of\u{2026}").font(.web(16, 650)).foregroundStyle(p.text.color)
+                Text(L10n.taskBulkMakeSubtaskOf).font(.web(16, 650)).foregroundStyle(p.text.color)
                 Spacer(minLength: 0)
                 Button { done(nil) } label: { Icon("x", 16, p.text2.color).frame(width: 32, height: 32) }.buttonStyle(.plain)
             }
             .padding(.horizontal, 16).padding(.top, 14)
-            TextField("Search tasks", text: $query)
+            TextField(L10n.taskViewSearchTasks, text: $query)
                 .textFieldStyle(.plain).font(.web(14)).foregroundStyle(p.text.color)
                 .padding(.horizontal, 10).frame(height: 34)
                 .background(p.bg.color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
@@ -964,7 +964,7 @@ struct TaskParentPicker: View {
                         .buttonStyle(PressStyle(radius: 0, pressed: p.bgPressed.color))
                     }
                     if choices.isEmpty {
-                        Text("No match").font(.web(13)).foregroundStyle(p.textMuted.color).padding(16)
+                        Text(L10n.taskViewNoMatch).font(.web(13)).foregroundStyle(p.textMuted.color).padding(16)
                     }
                 }
             }

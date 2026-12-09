@@ -61,4 +61,27 @@
     <string name="taskSelect_selectAll" formatted="false">Select all</string>
     <string name="taskSelect_selectTasks" formatted="false">Select tasks</string>
     <string name="taskSelect_tapToSelect" formatted="false">Tap tasks to select</string>
+    <string name="taskView_assignee" formatted="false">Assignee</string>
+    <string name="taskView_assigneeMe" formatted="false">me</string>
+    <string name="taskView_completed" formatted="false">Completed</string>
+    <string name="taskView_deleteView" formatted="false">Delete view</string>
+    <string name="taskView_expandSubtasks" formatted="false">Expand subtasks</string>
+    <string name="taskView_filter" formatted="false">Filter</string>
+    <string name="taskView_group">Group: %1$s</string>
+    <string name="taskView_me" formatted="false">Me</string>
+    <string name="taskView_nextWeek" formatted="false">Next week</string>
+    <string name="taskView_noDate" formatted="false">No date</string>
+    <string name="taskView_noMatch" formatted="false">No match</string>
+    <string name="taskView_noTags" formatted="false">No tags yet.</string>
+    <string name="taskView_nothingCompleted" formatted="false">Nothing completed yet.</string>
+    <string name="taskView_overdue" formatted="false">Overdue</string>
+    <string name="taskView_paste" formatted="false">Paste</string>
+    <string name="taskView_print" formatted="false">Print</string>
+    <string name="taskView_reset" formatted="false">Reset</string>
+    <string name="taskView_searchTasks" formatted="false">Search tasks</string>
+    <string name="taskView_sharedWithWorkspace" formatted="false">Shared with workspace</string>
+    <string name="taskView_showCompleted" formatted="false">Show completed</string>
+    <string name="taskView_sort">Sort: %1$s</string>
+    <string name="taskView_today" formatted="false">Today</string>
+    <string name="taskView_unassigned" formatted="false">Unassigned</string>
 </resources>
