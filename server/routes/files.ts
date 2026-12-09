@@ -37,7 +37,7 @@ import * as repo from '../data/files/repo.ts';
 import * as core from '../data/files/core.ts';
 import { runSync } from '../platform/db/dual.ts';
 import { currentViewer, runAsViewer } from '../viewer.ts';
-import { sidForLockTag } from '../locks.ts';
+import { sidForLockTag } from '../data/locks/repo.ts';
 import { fileKeyFor, fileKeySecret, getUser } from '../auth.ts';
 import { FILE_KEY_MAX_S, signFileName } from '../../shared/fileLinks.ts';
 import type { UploadedFile } from '../../shared/types.ts';
@@ -242,7 +242,7 @@ export async function verifyFileSignature(
   if (!user || !user.emailVerified) return { status: 403 };
   // A link signed for an unlocked sign-in (server/locks.ts): only while that sign-in is still unlocked.
   if (typeof l === 'string') {
-    const sid = sidForLockTag(u, l);
+    const sid = await withAccountScope(u, (db) => sidForLockTag(db, u, l));
     if (!sid) return { status: 403 };
     return { userId: u, sid };
   }
