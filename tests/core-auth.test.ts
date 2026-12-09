@@ -431,6 +431,39 @@ test('domain swap: the issuer is one value; /.well-known/notivelo-auth tells the
   assert.equal((await app.call('GET', '/auth/config')).data.oidc.issuer, core.issuer, 'cleared: back to CORE_ISSUER from the env');
 });
 
+test('cutover import: POST /admin/core-links links accounts (sub = our user id) and maps orgs (org = workspace id)', async () => {
+  const admin = await app.signUp('Importer');
+  const pw = await app.signUp('Imported');
+  const taken = await app.signUp('Taken');
+  assert.equal((await app.call('POST', '/admin/core-links', pw.token, { accounts: [] })).status, 403, 'site admins only');
+  process.env.ADMIN_EMAILS = admin.user.email;
+  try {
+    assert.equal((await app.call('POST', '/admin/core-links', admin.token, { accounts: [{}] })).status, 400);
+    const r = await app.call('POST', '/admin/core-links', admin.token, {
+      accounts: [{ userId: pw.user.id }, { userId: taken.user.id, sub: 'other-sub' }, { userId: 'no-such-user' }],
+      orgs: [{ workspaceId: pw.wsId, name: 'Imported Org' }, { workspaceId: 'no-such-ws' }],
+    });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    assert.equal(r.data.linked, 2);
+    assert.deepEqual(r.data.missingUsers, ['no-such-user']);
+    assert.equal(r.data.orgsMapped, 1);
+    assert.deepEqual(r.data.missingWorkspaces, ['no-such-ws']);
+    const again = await app.call('POST', '/admin/core-links', admin.token, { accounts: [{ userId: pw.user.id }, { userId: taken.user.id, sub: 'third-sub' }] });
+    assert.equal(again.data.already, 1, 're-runnable');
+    assert.deepEqual(again.data.conflicts, [taken.user.id], 'a user linked to another sub is never overwritten');
+    assert.equal((db.prepare('SELECT org_id FROM org_workspaces WHERE workspace_id = ?').get(pw.wsId) as { org_id: string }).org_id, pw.wsId);
+    // The core's account for this user has our id as its sub: it signs straight in, whatever its email says.
+    const acct = core.addAccount({ sub: pw.user.id, email: `renamed-${crypto.randomUUID().slice(0, 8)}@church.example`, email_verified: false });
+    const idToken = core.sign({ sub: acct.sub, aud: core.nativeClientId, email: acct.email, email_verified: false }, { expiresIn: 600 });
+    const link = await app.call('POST', '/auth/oidc/link', core.accessToken(acct), { idToken });
+    assert.equal(link.status, 200, JSON.stringify(link.data));
+    assert.equal(link.data.outcome, 'existing');
+    assert.equal((await app.call('GET', '/me', core.accessToken(acct))).data.id, pw.user.id);
+  } finally {
+    delete process.env.ADMIN_EMAILS;
+  }
+});
+
 test('rollback: AUTH_MODE=oidc refuses passwords; AUTH_MODE=local turns OIDC off; both brings everything back', async () => {
   const pw = await app.signUp('Rolf');
   const acct = core.addAccount({ email: `rb-${crypto.randomUUID().slice(0, 8)}@church.example` });

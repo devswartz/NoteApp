@@ -257,6 +257,12 @@ Things found while porting that the Postgres lane must handle. Each names the re
 - `teams.replaceTeamMembers`, `grants.setLegacyShares`, `grants.applyInviteGrants`, `workspaces.acceptPendingPageInvites`
   use `ON CONFLICT DO NOTHING` where the old SQL had `INSERT OR IGNORE` (same for duplicates).
 
+- Core identity (migration 035, PR #241, `server/data/{identity,webhooks,taskApi}`): `core_revocations.id` is
+  `AUTOINCREMENT` (identity column on Postgres); `webhook_deliveries` log orders ties by `rowid`
+  (`webhooks.deliveriesOf`; Postgres: by id); `users.email` NOCASE lookup in `identity.userLinkByEmail`;
+  `upsertEntitlements` uses `ON CONFLICT … DO UPDATE … WHERE excluded.version > …` (portable). System-scope reasons
+  added: `core revocation`, `core sync`, `core webhook`, `core import`, `webhook lookup`, `webhook delivery`.
+
 ## Behaviour notes and bugs found (kept as they are)
 
 - **`pruneUnverifiedAccounts` never deletes anything when `ADMIN_EMAILS` is empty.** The old SQL used

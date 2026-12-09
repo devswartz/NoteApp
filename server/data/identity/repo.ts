@@ -55,6 +55,21 @@ export async function staleMembershipSyncs(exec: Db, before: string, limit: numb
   );
 }
 
+/** Import: link `sub` to user `userId`. 'linked' | 'already' (same sub) | 'conflict' (user or sub taken) | 'missing'. */
+export async function importLink(exec: Db, userId: string, sub: string, ts: string): Promise<'linked' | 'already' | 'conflict' | 'missing'> {
+  const u = await first<{ external_sub: string | null }>(exec, "SELECT external_sub FROM users WHERE id = ? AND id <> 'deleted-user'", [userId]);
+  if (!u) return 'missing';
+  if (u.external_sub === sub) return 'already';
+  if (u.external_sub) return 'conflict';
+  if (await first(exec, 'SELECT 1 AS x FROM users WHERE external_sub = ?', [sub])) return 'conflict';
+  await run(exec, 'UPDATE users SET external_sub = ?, external_linked_at = ? WHERE id = ? AND external_sub IS NULL', [sub, ts, userId]);
+  return 'linked';
+}
+
+export async function workspaceExists(exec: Db, workspaceId: string): Promise<boolean> {
+  return !!(await first(exec, 'SELECT 1 AS x FROM workspaces WHERE id = ?', [workspaceId]));
+}
+
 // ── Orgs → workspaces ──
 
 export async function workspaceForOrg(exec: Db, orgId: string): Promise<string | null> {

@@ -256,6 +256,7 @@ Two rules make every switch safe (§9):
 | `OIDC_NATIVE_CLIENT_ID` | Public client id of the native apps (default `notivelo-native`). |
 | `OIDC_NATIVE_PLATFORMS` | Where native "Sign in with …" is offered: `windows,apple,android` (default all). The rollout dial; no rebuild. |
 | `OIDC_NATIVE_CLIENT_ID_WINDOWS` / `_APPLE` / `_ANDROID` | Optional per-platform client ids (default `OIDC_NATIVE_CLIENT_ID`). |
+| `CORE_INTERNAL_URL` | Optional private base for **server-to-core** calls (discovery, JWKS, token, revocation, `/v1`), e.g. `http://192.168.12.189:8080`. A URL under the issuer is rewritten to it and sent with the public `Host`, `X-Forwarded-Host`, `X-Forwarded-Proto` (and, over https, SNI). Tokens are still validated against `CORE_ISSUER`, discovery must still name `CORE_ISSUER`, and browser redirects (authorize, end session) and the apps use the public issuer. `CORE_INTERNAL_HOST` overrides the Host sent (`-` = don't override). |
 | `CORE_ISSUER_FILE` | Runtime issuer file (default `<DATA_DIR>/core-issuer`). |
 | `OIDC_AUDIENCE` | Expected `aud` of core access tokens sent to our API: an **absolute URI**, default `<PUBLIC_URL>/api`. Clients send it as `resource`. Startup refuses a relative value. |
 | `OIDC_PROVIDER_NAME` | Button label, e.g. "Church Platform" (default "Universal Core"). |
@@ -715,6 +716,38 @@ Ready to append to Church Platform's runbook. `<prod>` is the production core is
    new core sign-ins. Neither signs anyone out of a password session.
 
 **Not needed:** no Notivelo deploy, no app rebuild, no change to redirect URIs, no change to audiences.
+
+### 9.3 Production cutover, 2026-12-08 (5-user cohort; contract §15 waived by Devon)
+
+Values (from Unified Platform Business): issuer **`https://id.notiveloapp.com`**, core-prod on CT120, reached from
+the Notivelo server over the LAN at **`CORE_INTERNAL_URL=http://192.168.12.189:8080`**. The core imported our orgs
+and accounts **with our UUIDs** (contract v0.2): account `sub` = `users.id`, org id = `workspaces.id`.
+
+Needs from Church Platform before the flip:
+- At core-prod: `notivelo-web` (confidential; redirect `https://app.notiveloapp.com/auth/callback`; back-channel
+  logout `https://app.notiveloapp.com/api/auth/oidc/backchannel-logout`; `client_credentials` for `/v1`) and
+  `notivelo-native` (the three fixed redirects of §3). Webhook URL `https://app.notiveloapp.com/api/core/webhooks`.
+- The web client secret and the webhook secret, delivered as a secrets file on CT115 (never in chat or git).
+- The list of imported account ids and org (workspace) ids, if not all accounts were imported.
+
+Steps (production, `/opt/noteapp/prod/.env` on CT115; the release with this code is already deployed dark):
+1. Env (from the secrets file, values never echoed): `CORE_ISSUER=https://id.notiveloapp.com`,
+   `CORE_INTERNAL_URL=http://192.168.12.189:8080`, `OIDC_CLIENT_ID=notivelo-web`, `OIDC_CLIENT_SECRET=…`,
+   `OIDC_NATIVE_CLIENT_ID=notivelo-native`, `CORE_WEBHOOK_SECRET=…`, `OIDC_PROVIDER_NAME=…`, `AUTH_MODE=local`.
+   Rolling restart. Check `GET /api/health`; from the container `curl -H 'Host: id.notiveloapp.com'
+   http://192.168.12.189:8080/.well-known/openid-configuration` shows `"issuer":"https://id.notiveloapp.com"`.
+2. Map subs and orgs (site admin): `POST /api/admin/core-links` with
+   `{"accounts":[{"userId":"<id>"},…],"orgs":[{"workspaceId":"<id>","name":"…"},…]}` (`sub`/`orgId` default to our
+   ids). Re-runnable; check `conflicts`, `missingUsers`, `missingWorkspaces` are empty.
+3. Flip: `PUT /api/admin/auth-mode {"mode":"both"}`; `GET /api/admin/auth-mode` → `both`.
+4. Smoke: `GET /.well-known/notivelo-auth` → issuer `https://id.notiveloapp.com`; web "Sign in with …" round trip
+   lands on the *same* account (`GET /api/me` id unchanged); a password login still works; an open page's socket
+   stays up; Windows native sign-in; an existing AI connector still answers on `/mcp`.
+5. Flip: `PUT /api/admin/auth-mode {"mode":"oidc"}`. Repeat the web sign-in smoke. Existing sessions continue;
+   our `/oauth` keeps refreshing existing MCP connections (connectors move to the core AS in January).
+
+Rollback: `PUT /api/admin/auth-mode {"mode":"both"}` (passwords back) or `{"mode":"local"}` (core sign-in off);
+nobody is signed out. If no admin can sign in: `docker exec <container> sh -c 'echo local > /data/auth-mode'`.
 
 ### Health checks during the switch
 
