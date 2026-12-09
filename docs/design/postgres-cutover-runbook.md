@@ -26,7 +26,7 @@ The server reads the URL from `DATABASE_URL_FILE` and honours `sslmode=verify-fu
 server certificate must chain to `pg-prod-ca.crt` and name `192.168.12.188`). Uploaded files stay on the local disk
 (`/data/files`); only the database moves.
 
-**Rules for the next 14 days (rollback window, until ~Jan 4):** no new database migrations are released (schema
+**Rules for the next 14 days (rollback window, until ~2026-12-23):** no new database migrations are released (schema
 freeze), and the SQLite backup and snapshot below are kept. One app container per Postgres schema, never two.
 
 ---
@@ -382,6 +382,33 @@ systemctl start noteapp-update@prod.timer
 Expect `healthy`, `database: sqlite /data/noteapp.db`, `"ok":true`. Postgres is left as it was (not dropped).
 
 ---
+
+## Backups and restore
+
+Current state since the flip (2026-12-09). Prod runs on Postgres; staging stays on SQLite.
+
+- **Prod database:** pg-prod CT119, `192.168.12.188:5432`, database `productivity`, schema `notivelo`. The app connects with TLS verify-full, URL in `/etc/notivelo/pg-prod.url`.
+- **pg-prod host dumps:** `/mnt/storage/proxmox-backups/pg-prod/productivity-YYYYMMDD-HHMMSS.dump`, nightly at 02:30, kept 14 days, restore-tested weekly.
+- **CT115 `noteapp_backup.sh` (04:20):** for prod it runs `pg_dump -Fc -n notivelo` through `/etc/notivelo/pg-prod.url` and copies the attachments in `files/`. Archives: `/mnt/noteapp-backups/prod/daily/prod-*.tar.gz` (members `notivelo.dump` and `files/`). Retention 14 daily / 8 weekly. The script as it was before the flip is saved as `.pre-pg-20261209`.
+- **Staging:** still SQLite, backed up with `sqlite3 .backup` plus `/data/files/`.
+- **Keep until ~2026-12-23:** the pre-cutover SQLite file and the cutover backup (the `$BK` folder: backup, snapshot, logs) are the rollback window. Don't delete them before then.
+
+### Restore a prod dump
+
+On the target database (a scratch database is fine for a test), create the extension first, as a role allowed to create
+extensions:
+
+```sql
+CREATE EXTENSION citext;
+```
+
+Then restore the dump into it (for a `.tar.gz` archive, extract it first; `notivelo.dump` and `files/` come out):
+
+```bash
+pg_restore --no-owner --no-acl -d <db> notivelo.dump
+```
+
+Restore test on 2026-12-09: users 9, pages 847, tasks 581, 71 tables, matching live.
 
 ## Notes for the Notivelo side
 
