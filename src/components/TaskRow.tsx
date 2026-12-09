@@ -17,6 +17,7 @@ import { parseQuickAdd } from '../../shared/quickadd.ts';
 import { selection, useSelection } from '../pages/tasks/selection.ts';
 import { RENAME_EVENT } from '../pages/tasks/commands.tsx';
 import { sharedPagePath, useShared } from './sharing/sharedPages.ts';
+import { t } from '../i18n/index.ts';
 import '../styles/tasks.css'; // row touch sizing applies wherever a TaskRow renders
 
 /** id → page, cached per tree.pages array so each row's lookup is O(1). */
@@ -271,8 +272,8 @@ export const TaskRow = memo(function TaskRow({
           <button
             type="button"
             className="task-open-btn"
-            aria-label={`Open “${task.title || 'Untitled task'}”`}
-            title="Open task details"
+            aria-label={t('taskRow.openNamed', { title: task.title || 'Untitled task' })}
+            title={t('taskRow.openDetails')}
             tabIndex={-1}
             onClick={(e) => {
               e.stopPropagation();

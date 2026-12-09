@@ -2,6 +2,13 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.64
+
+### Added
+- **Task rows act in place.** On a task row the due chip opens the date menu right there; priority, tags and the assignee open small menus at the chip; the page link goes to the page; a click on the title renames it in place. Only the row's empty space, or the open button at its end, opens the task panel.
+- **Select tasks.** The Tasks ribbon (and the phone's ⋯ menu) has **Select tasks**, like a page's select mode: every row shows its box, clicks pick rows, the bulk bar stays (with nothing picked: "Click tasks to select them", Select all, Done) and **Done** or **Esc** ends it.
+- **Reopens where you left off.** The app reopens the view you used last: Tasks on the last task view (with its filters), Notes on the last page. Each notebook opens to the last page you had open in it, or, per **Settings → Opening → When opening a notebook**, its overview or its first page. Kept on this device; no server change, no migration.
+
 ## v1.5.62
 
 ### Fixed

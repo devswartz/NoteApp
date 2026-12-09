@@ -45,7 +45,7 @@ three different mechanisms each.
 | **Upcoming** | Phone: Mine / Everyone |
 | **Team** | By person / By team · person cards (open, overdue, done this week, bar) that focus one person |
 | **Status ≠ Open** | Completed list below or instead of the view, by completion day, "Load more" |
-| **Rows** | Tick · title (double-click or R renames) · chips: subtasks n/m, checklist n/m, ↳ parent, notes icon, page link, due, priority flag, tags · avatar · workspace label · inline "Add task" per group |
+| **Rows** | Tick · title (a click or R renames in place) · chips (each acts in place: due → date menu, priority/tags/assignee → small menus, page link → the page) · the open button (and the row's empty space) opens the panel · chips: subtasks n/m, checklist n/m, ↳ parent, notes icon, page link, due, priority flag, tags · avatar · workspace label · inline "Add task" per group |
 | **Bulk bar** | "n selected" · Complete/Reopen · Date · Assign · Priority · 🗑 (no label) · ✕ |
 | **Keys** | j/k, ↑/↓, x or Space, d, a, r/F2, s, 1–4, Enter, Ctrl/Cmd+A, Esc, G T/M/U/E/A/C |
 
@@ -305,13 +305,17 @@ celebratory version (today's Today already does this right).
 
 | Do | Mouse / touch | Keyboard |
 |---|---|---|
-| Select one | Click the box left of the tick; Ctrl/Cmd-click a row | **S** on the focused row |
+| Select one | Click the box left of the tick; Ctrl/Cmd-click a row; **Select tasks** (ribbon New group, phone ⋯) then click rows | **S** on the focused row |
 | Range | Shift-click | **Shift+↑/↓** (or Shift+J/K) extends from the focused row |
 | Group | Box on the group header | **Shift+G** on a row selects its group |
 | All shown | — | **Ctrl/Cmd+A** (list focused) |
 | Clear | ✕ on the bar, click empty space | **Esc** |
 
 Note: **Space** keeps meaning Complete (with X) on the focused row, as today. S stays the select key.
+
+**Select tasks** starts a sticky selection mode, like a page's select mode: the bar shows with nothing picked yet
+("Click tasks to select them", Select all, Done), clicks on rows pick them (row items are inert), actions keep the mode,
+and **Done** or **Esc** ends it.
 
 Once one row is selected the page is in **selection mode**: every row shows its box, clicking a row toggles it
 (instead of opening it), and the **bulk bar** floats at the bottom centre:

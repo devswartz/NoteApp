@@ -43,6 +43,7 @@ import { Dropdown, MenuItem, MenuLabel, MenuSeparator, useIsMobile } from '../..
 import { WorkspaceIcon } from '../../components/WorkspaceIcon.tsx';
 import { AssigneeMenu, DueMenu, PriorityMenu } from '../../components/TaskControls.tsx';
 import { selection, useSelection } from './selection.ts';
+import { t } from '../../i18n/index.ts';
 
 export function BulkBar() {
   const ids = useSelection((s) => s.ids);
@@ -65,13 +66,13 @@ export function BulkBar() {
   // "Select tasks" mode with nothing picked yet: the same bar as a note's select mode says what to do.
   if (!ids.size)
     return (
-      <div className="bulk-bar is-empty" role="toolbar" aria-label="Bulk actions">
-        <span className="bulk-count">{isMobile ? 'Tap tasks to select' : 'Click tasks to select them'}</span>
+      <div className="bulk-bar is-empty" role="toolbar" aria-label={t('taskSelect.bulkActions')}>
+        <span className="bulk-count">{isMobile ? t('taskSelect.tapToSelect') : t('taskSelect.clickToSelect')}</span>
         <button type="button" className="btn-ghost btn-sm bulk-all" onClick={() => selection.selectAll()}>
-          Select all
+          {t('taskSelect.selectAll')}
         </button>
-        <button type="button" className="btn btn-primary btn-sm bulk-done" title="End selecting (Esc)" onClick={() => selection.end()}>
-          Done
+        <button type="button" className="btn btn-primary btn-sm bulk-done" title={t('taskSelect.endTitle')} onClick={() => selection.end()}>
+          {t('taskSelect.done')}
         </button>
       </div>
     );
@@ -87,7 +88,7 @@ export function BulkBar() {
         {ids.size} selected
         {mode && (
           <button type="button" className="btn-ghost btn-sm bulk-all" onClick={() => selection.selectAll()}>
-            All
+            {t('taskSelect.all')}
           </button>
         )}
       </span>
@@ -168,8 +169,8 @@ export function BulkBar() {
         </button>
       )}
       {mode ? (
-        <button type="button" className="btn btn-primary btn-sm bulk-done" title="End selecting (Esc)" onClick={() => selection.end()}>
-          Done
+        <button type="button" className="btn btn-primary btn-sm bulk-done" title={t('taskSelect.endTitle')} onClick={() => selection.end()}>
+          {t('taskSelect.done')}
         </button>
       ) : (
         <button className="btn-ghost icon-btn" title="Clear selection (Esc)" aria-label="Clear selection" onClick={done}>

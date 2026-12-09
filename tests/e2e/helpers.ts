@@ -192,6 +192,12 @@ export function taskRow(page: Page, title: string) {
   return page.locator('.task-row').filter({ has: page.locator('.task-title', { hasText: title }) });
 }
 
+/** Open a task's details panel from its row: the row's open button (a click on the title renames in place, the row's
+ *  chips act in place; only empty space or this button opens the panel). */
+export async function openTaskRow(page: Page, title: string) {
+  await taskRow(page, title).locator('.task-open-btn').click();
+}
+
 /** The ribbon (desktop and tablet; phones have none). */
 export const ribbon = (page: Page) => page.getByRole('toolbar', { name: 'Ribbon' });
 
