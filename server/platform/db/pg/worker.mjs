@@ -198,6 +198,7 @@ if (port) {
     } catch (e) {
       msg = { ok: false, error: errorOf(e) };
     }
+    msg.id = req.id;
     port.postMessage(msg);
     Atomics.store(signal, 0, 1);
     Atomics.notify(signal, 0);

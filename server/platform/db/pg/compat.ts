@@ -104,6 +104,9 @@ export class PgSyncClient {
   readonly #worker: Worker;
   readonly #port: MessagePort;
   readonly #flag: Int32Array;
+  /** Never notified: Atomics.wait on it is a short sleep. */
+  readonly #sleep = new Int32Array(new SharedArrayBuffer(4));
+  #seq = 0;
   readonly #waitMs: number;
   readonly stats: PgStats = { statements: 0, roundTrips: 0, waitMs: 0 };
   #closed = false;
@@ -136,17 +139,40 @@ export class PgSyncClient {
   call(req: { sql: string; params?: unknown[]; mode: 'query' | 'simple' | 'wrap' | 'close'; name?: string }): WireResult {
     if (this.#closed) throw new SqliteCompatError('The database connection is not open', 'SQLITE_MISUSE');
     const t0 = performance.now();
+    const deadline = t0 + this.#waitMs;
+    const id = ++this.#seq;
     Atomics.store(this.#flag, 0, 0);
-    this.#port.postMessage(req);
-    const r = Atomics.wait(this.#flag, 0, 0, this.#waitMs);
-    const msg = receiveMessageOnPort(this.#port)?.message as { ok: boolean; result?: WireResult; error?: WireError } | undefined;
+    this.#port.postMessage({ ...req, id });
+    // Wait for the answer with this id. The worker posts the answer, then sets the flag; the flag can be seen before
+    // the message is (so poll a little longer), and an answer to an earlier call that timed out can still arrive
+    // (dropped by its id).
+    let msg: { id: number; ok: boolean; result?: WireResult; error?: WireError } | undefined;
+    let spins = 0;
+    for (;;) {
+      const m = receiveMessageOnPort(this.#port)?.message as typeof msg;
+      if (m) {
+        if (m.id === id) {
+          msg = m;
+          break;
+        }
+        continue; // a late answer to an earlier call
+      }
+      const left = deadline - performance.now();
+      if (left <= 0) break;
+      if (Atomics.load(this.#flag, 0) === 0) {
+        Atomics.wait(this.#flag, 0, 0, left);
+      } else if (++spins < 2000) {
+        Atomics.wait(this.#sleep, 0, 0, 0.1);
+      } else {
+        // The flag was left set by a late answer: clear it and wait for ours.
+        Atomics.store(this.#flag, 0, 0);
+        spins = 0;
+      }
+    }
     this.stats.waitMs += performance.now() - t0;
     this.stats.statements++;
     this.stats.roundTrips += req.mode === 'wrap' ? 3 : 1;
-    if (!msg) {
-      if (r === 'timed-out') throw new SqliteCompatError(`Postgres did not answer within ${this.#waitMs} ms`, 'SQLITE_BUSY');
-      throw new SqliteCompatError('Postgres worker returned no result', 'SQLITE_ERROR');
-    }
+    if (!msg) throw new SqliteCompatError(`Postgres did not answer within ${this.#waitMs} ms`, 'SQLITE_BUSY');
     if (!msg.ok) throw mapError(msg.error!, req.sql);
     return msg.result!;
   }
