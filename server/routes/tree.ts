@@ -9,9 +9,9 @@ import * as tree from '../data/tree/repo.ts';
 import { makePrivate, shareWithWorkspace } from '../data/grants/repo.ts';
 import { publish } from '../events.ts';
 import { dropForeignPageShares } from '../workspaces.ts';
-import { trashNotebook, trashSection } from '../trash.ts';
+import { trashNotebook, trashSection } from '../data/trash/repo.ts';
 import { copyPage, validColor } from '../tree.ts';
-import { assertLockedMayMoveTo, assertNoLockedPages, lockersInSections } from '../locks.ts';
+import * as locks from '../data/locks/repo.ts';
 import { HttpError, h, param, str } from '../http.ts';
 
 export const treeRoutes = Router();
@@ -74,7 +74,7 @@ treeRoutes.patch(
         // workspace, 'private' leaves the creator and the old "shared with" list.
         if (!a.isNotebookOwner || !a.manage) throw new HttpError(403, 'Only the notebook creator can change its visibility');
         if (!['shared', 'private'].includes(b.visibility)) throw new HttpError(400, 'Invalid visibility');
-        if (b.visibility === 'shared') assertNoLockedPages(id); // locked pages stay in a space only their owner can see
+        if (b.visibility === 'shared') await locks.assertNoLockedPages(db, id); // locked pages stay in a space only their owner can see
         const was = await tree.notebookVisibility(db, id);
         if (b.visibility === 'shared') await shareWithWorkspace(db, id, req.user.id);
         else await makePrivate(db, id);
@@ -97,8 +97,8 @@ treeRoutes.delete(
     // Manage on the notebook (migration 029). Right after the migration that is its creator, and for a shared
     // notebook also the workspace's owners and admins: the people who could delete it before.
     if (!a.manage) throw new HttpError(403, 'Only people who can manage this notebook can delete it');
-    // To the Trash, not gone: it can be restored for 60 days (server/trash.ts, not ported yet: synchronous).
-    const t = trashNotebook(id, a.workspaceId, req.user.id);
+    // To the Trash, not gone: it can be restored for 60 days (server/data/trash/).
+    const t = await withOrgScope(a.workspaceId, (db) => trashNotebook(db, id, a.workspaceId, req.user.id));
     return { ok: true, ...t };
   }),
 );
@@ -158,8 +158,8 @@ treeRoutes.delete(
   h(async (req) => {
     const id = param(req, 'id');
     const a = mustAccess(await withAccountScope(req.user.id, (db) => sectionAccess(db, id, req.user.id)), true);
-    // Its subsections and pages go with it, to the Trash (server/trash.ts, not ported yet: synchronous).
-    const t = trashSection(id, a.workspaceId, req.user.id);
+    // Its subsections and pages go with it, to the Trash (server/data/trash/).
+    const t = await withOrgScope(a.workspaceId, (db) => trashSection(db, id, a.workspaceId, req.user.id));
     return { ok: true, ...t };
   }),
 );
@@ -176,8 +176,7 @@ async function moveSectionTo(tx: Db, id: string, a: { workspaceId: string; noteb
   await tree.checkSectionParent(tx, id, notebookId, parentId);
   const subtree = await tree.sectionSubtree(tx, id);
   // A section holding locked pages only goes where nobody but their owner can see them (server/locks.ts).
-  // sync-in-tx: locks.ts is not ported yet.
-  if (notebookId !== a.notebookId) assertLockedMayMoveTo(lockersInSections(subtree), notebookId);
+  if (notebookId !== a.notebookId) await locks.assertLockedMayMoveTo(tx, await locks.lockersInSections(tx, subtree), notebookId);
   await tree.setColumn(tx, 'sections', 'parent_id', id, parentId);
   if (notebookId !== a.notebookId) {
     for (const s of subtree) await tree.setColumn(tx, 'sections', 'notebook_id', s, notebookId);

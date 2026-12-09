@@ -1,13 +1,13 @@
 // Tree helpers (notebooks / sections / pages) used by more than one route module.
 // The tree's repository versions are in server/data/tree/repo.ts (Postgres migration, domain 4). The synchronous
 // helpers left here are for code not ported yet (pages, trash, search, the AI connector, OneNote import); delete each
-// with its last caller. copyPage and detachPagesTasks belong to the pages and trash domains.
+// with its last caller. copyPage belongs to the pages domain.
 import * as Y from 'yjs';
 import { HttpError } from './access.ts';
 import { db, newId, now } from './db.ts';
 import { publish } from './events.ts';
-import { keepPrivateWhenDetaching, rowToTask } from './tasks.ts';
-import { closeRoom, flushAll } from './collab.ts';
+import { rowToTask } from './tasks.ts';
+import { flushAll } from './collab.ts';
 import { pageFragments } from '../shared/pageDoc.ts';
 import { unwrapTaskElement } from './taskNotes.ts';
 
@@ -16,32 +16,6 @@ type TaskRow = Parameters<typeof rowToTask>[0];
 /** Next position at the end of a sibling list. */
 export const nextPos = (table: 'notebooks' | 'sections' | 'pages', col: string, id: string) =>
   ((db.prepare(`SELECT MAX(position) AS m FROM ${table} WHERE ${col} = ?`).get(id) as { m: number | null }).m ?? 0) + 1;
-
-/**
- * Deleting notes never deletes their tasks: they become standalone tasks. Their files become
- * private to the uploader. `del` runs the actual DELETE.
- */
-export function detachPagesTasks(pageIds: string[], del: () => void) {
-  const affected: string[] = [];
-  db.transaction(() => {
-    for (const id of pageIds) {
-      affected.push(...(db.prepare('SELECT id FROM tasks WHERE page_id = ?').all(id) as { id: string }[]).map((r) => r.id));
-      db.prepare('DELETE FROM pages_fts WHERE page_id = ?').run(id);
-      keepPrivateWhenDetaching('page_id = ?', id); // tasks from a private notebook stay private
-      // Files attached to a deleted page must not become visible to the whole workspace
-      // (pages.id → files.page_id is ON DELETE SET NULL). Without a workspace, a file's
-      // metadata is visible only to its uploader (GET /files/:id). The bytes stay at their
-      // capability URL, so copies of the page that embed them keep working.
-      db.prepare('UPDATE files SET workspace_id = NULL WHERE page_id = ?').run(id);
-    }
-    del();
-  })();
-  for (const id of pageIds) closeRoom(id);
-  for (const id of affected) {
-    const r = db.prepare('SELECT * FROM tasks WHERE id = ?').get(id) as TaskRow | undefined;
-    if (r) publish({ type: 'task', task: rowToTask(r) });
-  }
-}
 
 type Table = 'notebooks' | 'sections' | 'pages';
 

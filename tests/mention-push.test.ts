@@ -189,12 +189,12 @@ test('mentionNotice: other kinds are not pushed; a locked page is pushed without
     createdAt: new Date().toISOString(),
     readAt: null,
   };
-  assert.equal(mp.mentionNotice(bob.user.id, { ...base, kind: 'comment' }), null);
-  assert.equal(mp.mentionNotice(bob.user.id, { ...base, kind: 'mention' })?.body, 'secret text');
+  assert.equal(await mp.mentionNotice(bob.user.id, { ...base, kind: 'comment' }), null);
+  assert.equal((await mp.mentionNotice(bob.user.id, { ...base, kind: 'mention' }))?.body, 'secret text');
   db.prepare('UPDATE pages SET locked_by = ? WHERE id = ?').run(ann.user.id, pageId);
   try {
-    assert.equal(mp.mentionNotice(bob.user.id, { ...base, kind: 'mention' }), null);
-    assert.equal(mp.mentionNotice(ann.user.id, { ...base, kind: 'mention' })?.body, '');
+    assert.equal(await mp.mentionNotice(bob.user.id, { ...base, kind: 'mention' }), null);
+    assert.equal((await mp.mentionNotice(ann.user.id, { ...base, kind: 'mention' }))?.body, '');
   } finally {
     db.prepare('UPDATE pages SET locked_by = NULL WHERE id = ?').run(pageId);
   }

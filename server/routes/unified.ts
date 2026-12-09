@@ -21,12 +21,12 @@ import * as grants from '../data/grants/repo.ts';
 import * as access from '../data/access/repo.ts';
 import { column, first, inTx, value } from '../platform/db/index.ts';
 import { withAccountScope, withOrgScope, type Db } from '../data/db.ts';
-import { lockersIn, viewTasks } from '../locks.ts';
+import * as locks from '../data/locks/repo.ts';
 import * as tree from '../data/tree/repo.ts';
 import { refreshTasksForNotebook } from '../data/tree/repo.ts';
 import * as tasks from '../data/tasks/repo.ts';
 import { searchIn } from './search.ts';
-import { recordActivity } from './activity.ts';
+import { recordActivity } from '../data/activity/repo.ts';
 import { HttpError, h, param } from '../http.ts';
 import type { NotebookGrants, OtherNotebook, Role, UnifiedTree } from '../../shared/types.ts';
 
@@ -89,7 +89,7 @@ unifiedRoutes.get(
   '/tasks',
   h(async (req) => {
     const ws = await workspaceFilter(req);
-    return viewTasks(await withAccountScope(req.user.id, (db) => tasks.listTasksIn(db, ws, req.user.id)), req.user.id);
+    return withAccountScope(req.user.id, async (db) => locks.viewTasks(db, await tasks.listTasksIn(db, ws, req.user.id), req.user.id));
   }),
 );
 
@@ -99,7 +99,7 @@ unifiedRoutes.get(
     const before = typeof req.query.before === 'string' && req.query.before ? req.query.before : null;
     const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 100));
     const ws = await workspaceFilter(req);
-    return viewTasks(await withAccountScope(req.user.id, (db) => tasks.listCompletedIn(db, ws, req.user.id, before, limit)), req.user.id);
+    return withAccountScope(req.user.id, async (db) => locks.viewTasks(db, await tasks.listCompletedIn(db, ws, req.user.id, before, limit), req.user.id));
   }),
 );
 
@@ -109,7 +109,7 @@ unifiedRoutes.get(
     const ws = await workspaceFilter(req);
     const q = String(req.query.q ?? '').trim().slice(0, 200);
     const limit = Math.min(50, Math.max(1, Number(req.query.limit) || 20));
-    return searchIn(ws, req.user.id, q, limit);
+    return withAccountScope(req.user.id, (db) => searchIn(db, ws, req.user.id, q, limit));
   }),
 );
 
@@ -157,7 +157,7 @@ async function applyGrantsIn(db: Db, req: Pick<Request, 'user'>, notebookId: str
     current.length === next.length &&
     next.every((g) => current.some((c) => c.principalKind === g.principalKind && c.principalId === g.principalId && c.role === g.role));
   // A notebook holding a locked page is its locker's alone (server/locks.ts): its grants can't change.
-  if (!same && lockersIn(notebookId).length)
+  if (!same && (await locks.lockersIn(db, notebookId)).length)
     throw new HttpError(400, 'This notebook has a locked page. Remove its lock, or move it out, before sharing the notebook.', 'has_locked_page');
   const before = await accessMap(db, workspaceId, notebookId);
   const { changed, narrowed } = await grants.replaceGrants(db, notebookId, workspaceId, next, req.user.id);
@@ -169,7 +169,7 @@ async function applyGrantsIn(db: Db, req: Pick<Request, 'user'>, notebookId: str
   if (affected.length) publish({ type: 'grants', workspaceId, notebookId }, { userIds: affected });
   await refreshTasksForNotebook(db, notebookId);
   const text = typeof summary === 'string' ? summary : await summary(db);
-  recordActivity({ workspaceId, notebookId, private: true, actorId: req.user.id, verb: 'shared', targetType: 'notebook', targetId: notebookId, summary: text });
+  await recordActivity(db, { workspaceId, notebookId, private: true, actorId: req.user.id, verb: 'shared', targetType: 'notebook', targetId: notebookId, summary: text });
   return grantsView(db, notebookId);
 }
 
@@ -242,8 +242,7 @@ unifiedRoutes.post(
     await withOrgScope(nb.workspaceId, (db) =>
       inTx(db, async (tx) => {
         if (!(await grants.orphaned(tx, id, nb.workspaceId))) throw new HttpError(409, 'Someone can still manage this notebook. Ask them to share it with you.', 'has_manager');
-        // sync-in-tx: locks.ts lockersIn is not ported yet.
-        if (lockersIn(id).length) throw new HttpError(400, 'This notebook has a locked page.', 'has_locked_page');
+        if ((await locks.lockersIn(tx, id)).length) throw new HttpError(400, 'This notebook has a locked page.', 'has_locked_page');
         await grants.putGrant(tx, id, 'user', req.user.id, 'manage', req.user.id);
         await grants.syncVisibility(tx, id);
       }),
@@ -251,15 +250,17 @@ unifiedRoutes.post(
     publish({ type: 'tree', workspaceId: nb.workspaceId });
     publish({ type: 'grants', workspaceId: nb.workspaceId, notebookId: id }, { userIds: [req.user.id] });
     await withOrgScope(nb.workspaceId, (db) => refreshTasksForNotebook(db, id));
-    recordActivity({
-      workspaceId: nb.workspaceId,
-      notebookId: id, // listed for the people who can open it: names of notebooks stay with their holders
-      actorId: req.user.id,
-      verb: 'took-over',
-      targetType: 'notebook',
-      targetId: id,
-      summary: `took over notebook “${nb.name}”, which nobody could manage any more`,
-    });
+    await withOrgScope(nb.workspaceId, (db) =>
+      recordActivity(db, {
+        workspaceId: nb.workspaceId,
+        notebookId: id, // listed for the people who can open it: names of notebooks stay with their holders
+        actorId: req.user.id,
+        verb: 'took-over',
+        targetType: 'notebook',
+        targetId: id,
+        summary: `took over notebook “${nb.name}”, which nobody could manage any more`,
+      }),
+    );
     return withOrgScope(nb.workspaceId, (db) => grantsView(db, id));
   }),
 );

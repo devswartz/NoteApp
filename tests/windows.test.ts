@@ -67,15 +67,15 @@ test('POST /notifications/devices: windows registers, upserts, moves accounts, r
   const uri = 'https://dm3p.notify.windows.com/?token=AwYAAAB%2fQAhYEiAESPobjHzQcwGCTjHu';
   assert.equal((await app.call('POST', '/notifications/devices', a.token, { platform: 'windows', token: uri })).status, 200);
   assert.equal((await app.call('POST', '/notifications/devices', a.token, { platform: 'windows', token: uri })).status, 200, 'idempotent');
-  assert.deepEqual(m.dev.deviceTokens(a.user.id, 'windows'), [uri]);
+  assert.deepEqual(await m.dev.deviceTokens(a.user.id, 'windows'), [uri]);
   assert.equal((await app.call('POST', '/notifications/devices', a.token, { platform: 'windows', token: 'https://evil.test/?token=a' })).status, 400);
   assert.equal((await app.call('POST', '/notifications/devices', a.token, { platform: 'windows', token: 'a'.repeat(64) })).status, 400);
   assert.equal((await app.call('POST', '/notifications/devices', a.token, { platform: 'plan9', token: uri })).status, 400);
   assert.equal((await app.call('POST', '/notifications/devices', b.token, { platform: 'windows', token: uri })).status, 200);
-  assert.deepEqual(m.dev.deviceTokens(a.user.id, 'windows'), []);
-  assert.deepEqual(m.dev.deviceTokens(b.user.id, 'windows'), [uri]);
+  assert.deepEqual(await m.dev.deviceTokens(a.user.id, 'windows'), []);
+  assert.deepEqual(await m.dev.deviceTokens(b.user.id, 'windows'), [uri]);
   assert.equal((await app.call('DELETE', '/notifications/devices', b.token, { token: uri })).status, 200);
-  assert.deepEqual(m.dev.deviceTokens(b.user.id, 'windows'), []);
+  assert.deepEqual(await m.dev.deviceTokens(b.user.id, 'windows'), []);
 });
 
 const cfg: WnsConfig = { tenantId: '11111111-2222-3333-4444-555555555555', clientId: 'client-id', clientSecret: 's3cret' };
@@ -127,7 +127,7 @@ test('WNS channel: token request, toast post, refresh on 401, drop on 404/410, e
   const notice = (key: string): Notice => ({ key, userId: u.user.id, title: 'Pay rent', body: 'Due today', path: '/w/1/tasks/today', taskId: 't1', snoozeToken: 'snz' });
 
   await m.del.deliver(notice('wns-1'), [wns]);
-  assert.deepEqual(m.dev.deviceTokens(u.user.id, 'windows'), [good], 'expired channels (404, 410) dropped');
+  assert.deepEqual(await m.dev.deviceTokens(u.user.id, 'windows'), [good], 'expired channels (404, 410) dropped');
   assert.equal(tokens, 2, 'one token, one refresh after the 401');
   const first = posts[0];
   assert.equal(first.headers['x-wns-type'], 'wns/toast');
@@ -143,7 +143,7 @@ test('WNS channel: token request, toast post, refresh on 401, drop on 404/410, e
   // A 500 is a plain error, and the device is kept.
   const failing = m.wns.wnsChannel(async (url) => (url.includes('login.') ? { status: 200, text: async () => '{"access_token":"x","expires_in":3600}' } : { status: 500, text: async () => 'boom' }), () => cfg);
   await assert.rejects(() => failing.send(good, notice('wns-3')), /WNS 500/);
-  assert.deepEqual(m.dev.deviceTokens(u.user.id, 'windows'), [good]);
+  assert.deepEqual(await m.dev.deviceTokens(u.user.id, 'windows'), [good]);
 });
 
 test('WNS channel is off without credentials and does not touch the network', () => {
@@ -192,5 +192,5 @@ test('WNS channel: every request has a timeout, the toast POST never follows red
   assert.equal(seen.length, 2);
   for (const s of seen) assert.ok(s.signal instanceof AbortSignal && !s.signal.aborted, s.url);
   assert.equal(seen[1].redirect, 'manual');
-  assert.deepEqual(m.dev.deviceTokens(u.user.id, 'windows'), [uri], 'a redirect is not "gone"');
+  assert.deepEqual(await m.dev.deviceTokens(u.user.id, 'windows'), [uri], 'a redirect is not "gone"');
 });

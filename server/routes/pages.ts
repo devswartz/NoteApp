@@ -1,21 +1,32 @@
 // Page metadata (content is edited over the collab WebSocket). Owner: Editor & Notes.
+// On the repository layer (Postgres migration domain 5): page rows in server/data/pages/repo.ts, versions in
+// server/data/versions/repo.ts, backlinks in server/data/pages/links.ts. Collab rooms (flushAll, editPageDoc) and the
+// page copy (tree.ts copyPage) still run synchronously, outside any repository transaction.
 import { log } from '../log.ts';
 import { Router } from 'express';
-import { db, newId, now } from '../db.ts';
-import { accessChanged, atLeast, canSharePage, mustAccess, mustManage, pageAccess, sectionAccess } from '../access.ts';
+import { newId, now } from '../db.ts';
+import { accessChanged } from '../access.ts';
+import { atLeast, canSharePage, mustAccess, mustManage, pageAccess, sectionAccess } from '../data/access/repo.ts';
+import { withAccountScope, withOrgScope, type Db } from '../data/db.ts';
+import { inTx } from '../platform/db/index.ts';
+import { runAsync } from '../platform/db/dual.ts';
+import * as pages from '../data/pages/repo.ts';
+import * as versions from '../data/versions/repo.ts';
+import { backlinks } from '../data/pages/links.ts';
+import { nextPos, notebookVisibility, positionAt } from '../data/tree/repo.ts';
+import { tasksOnPage } from '../data/workspaces/repo.ts';
+import { trashPage } from '../data/trash/repo.ts';
 import { sectionDefaultTemplate, templateOfferedIn, visibleTemplate, type TemplateRow } from '../templates.ts';
 import { publish } from '../events.ts';
-import { editPageDoc, flushAll, newBoxId, pageDocState } from '../collab.ts';
+import { editPageDoc, flushAll, newBoxId } from '../collab.ts';
 import { convertPageDoc } from '../../shared/pageDoc.ts';
 import { rowToTask } from '../tasks.ts';
-import { copyPage, nextPos, positionAt } from '../tree.ts';
-import { trashPage } from '../trash.ts';
+import { copyPage } from '../tree.ts';
 import type { Access } from '../access.ts';
 import { HttpError, clip, h, param } from '../http.ts';
-import { backlinks } from '../links.ts';
 import { dropForeignSharesOnPage } from '../workspaces.ts';
-import { getVersion, listVersions, snapshot, startVersionSweep } from '../versions.ts';
-import { assertLockedMayMoveTo, NOT_PRIVATE, pagePrivateTo } from '../locks.ts';
+import { startVersionSweep } from '../versions.ts';
+import { assertLockedMayMoveTo, NOT_PRIVATE, pagePrivateTo } from '../data/locks/repo.ts';
 
 export const pageRoutes = Router();
 
@@ -28,11 +39,15 @@ function pendingTemplateFor(v: unknown, sectionId: string, workspaceId: string, 
 }
 startVersionSweep();
 
+/** The caller's access to a page (an entity route: the workspace isn't known yet). */
+const accessTo = (pageId: string, userId: string, opts: { ignoreLock?: boolean } = {}) =>
+  withAccountScope(userId, (db) => pageAccess(db, pageId, userId, opts));
+
 pageRoutes.post(
   '/sections/:id/pages',
-  h((req) => {
+  h(async (req) => {
     const sectionId = param(req, 'id');
-    const a = mustAccess(sectionAccess(sectionId, req.user.id), true);
+    const a = mustAccess(await withAccountScope(req.user.id, (db) => sectionAccess(db, sectionId, req.user.id)), true);
     const id = newId();
     const ts = now();
     const title = typeof req.body.title === 'string' ? clip(req.body.title, 300) : '';
@@ -43,10 +58,12 @@ pageRoutes.post(
     // the share extension, the API) makes a blank page. The page only remembers the template;
     // its creator's client fills it once (POST /pages/:id/pending-template).
     const pending = pendingTemplateFor(req.body?.template, sectionId, a.workspaceId, req.user.id, a.member && atLeast(a.role, 'member'));
-    db.prepare(
-      `INSERT INTO pages (id, section_id, title, kind, position, created_by, created_at, updated_at, updated_by, pending_template_id) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    ).run(id, sectionId, title, kind, nextPos('pages', 'section_id', sectionId), req.user.id, ts, ts, req.user.id, pending?.id ?? null);
-    db.prepare('INSERT INTO pages_fts (page_id, title, text) VALUES (?, ?, ?)').run(id, title, '');
+    // The position and the insert were one synchronous run: one transaction.
+    await withOrgScope(a.workspaceId, (db) =>
+      inTx(db, async (tx) =>
+        pages.insertPage(tx, { id, sectionId, title, kind, position: await nextPos(tx, 'pages', 'section_id', sectionId), userId: req.user.id, ts, pendingTemplateId: pending?.id ?? null }),
+      ),
+    );
     publish({ type: 'tree', workspaceId: a.workspaceId });
     return { id, pendingTemplate: pending ? { id: pending.id, name: pending.name } : null };
   }),
@@ -54,23 +71,21 @@ pageRoutes.post(
 
 pageRoutes.get(
   '/pages/:id',
-  h((req) => {
+  h(async (req) => {
     const id = param(req, 'id');
     // A locked page (server/locks.ts) answers its owner with its title only until this sign-in unlocks: the client
     // shows the lock screen. Everyone else gets 404, as for a page that doesn't exist.
-    const a = mustAccess(pageAccess(id, req.user.id, { ignoreLock: true }));
-    const open = !a.locked || !!pageAccess(id, req.user.id);
-    const page = db
-      .prepare(
-        `SELECT p.id, p.section_id AS sectionId, p.title, p.icon, p.kind, p.position, p.updated_at AS updatedAt,
-           p.updated_by AS updatedBy, p.created_by AS createdBy, p.created_at AS createdAt
-         FROM pages p WHERE p.id = ?`,
-      )
-      .get(id);
+    const a = mustAccess(await accessTo(id, req.user.id, { ignoreLock: true }));
+    const open = !a.locked || !!(await accessTo(id, req.user.id));
+    const { page, pending, privateTo } = await withOrgScope(a.workspaceId, async (db) => ({
+      page: await pages.pageMeta(db, id),
+      // pendingTemplate: this page was just made from a template that its creator's client still has to fill in.
+      pending: await pages.hasPendingTemplate(db, id, req.user.id),
+      // Only asked when it matters (canLock / lockHint below), as before.
+      privateTo: a.canEdit && !a.viaPageShare ? await pagePrivateTo(db, id, req.user.id) : false,
+    }));
     // viaPageShare: opened through a page share (#98), so the client shows it under "Shared with me";
     // canManage: may move, copy or delete it; canShare: may share it (#98).
-    // pendingTemplate: this page was just made from a template that its creator's client still has to fill in.
-    const pending = db.prepare('SELECT 1 FROM pages WHERE id = ? AND created_by = ? AND pending_template_id IS NOT NULL').get(id, req.user.id);
     return {
       page,
       workspaceId: a.workspaceId,
@@ -86,8 +101,8 @@ pageRoutes.get(
       locked: !!a.locked,
       open,
       // May lock it: only a page nobody else can see (server/locks.ts); else why not.
-      canLock: !a.locked && a.canEdit && !a.viaPageShare && !a.trashed && pagePrivateTo(id, req.user.id),
-      lockHint: !a.locked && !(a.canEdit && !a.viaPageShare && pagePrivateTo(id, req.user.id)) ? NOT_PRIVATE : null,
+      canLock: !a.locked && a.canEdit && !a.viaPageShare && !a.trashed && privateTo,
+      lockHint: !a.locked && !(a.canEdit && !a.viaPageShare && privateTo) ? NOT_PRIVATE : null,
     };
   }),
 );
@@ -95,10 +110,10 @@ pageRoutes.get(
 /** GET /pages/:id/backlinks → Backlink[]: visible pages that link here with [[…]], most recently edited first. */
 pageRoutes.get(
   '/pages/:id/backlinks',
-  h((req) => {
+  h(async (req) => {
     const id = param(req, 'id');
-    const a = mustAccess(pageAccess(id, req.user.id));
-    return backlinks(id, a.workspaceId, req.user.id);
+    const a = mustAccess(await accessTo(id, req.user.id));
+    return withOrgScope(a.workspaceId, (db) => runAsync(db, backlinks(id, a.workspaceId, req.user.id)));
   }),
 );
 
@@ -108,10 +123,10 @@ pageRoutes.get(
  */
 pageRoutes.get(
   '/pages/:id/doc',
-  h((req) => {
+  h(async (req) => {
     const id = param(req, 'id');
-    mustAccess(pageAccess(id, req.user.id));
-    const state = pageDocState(id);
+    const a = mustAccess(await accessTo(id, req.user.id));
+    const state = await withOrgScope(a.workspaceId, (db) => pages.pageDocState(db, id));
     if (!state) throw new HttpError(404, 'Page not found');
     return { ydoc: Buffer.from(state).toString('base64') };
   }),
@@ -123,20 +138,22 @@ pageRoutes.get(
 // POST /pages/:id/versions {reason?} → { id } snapshot now ('manual' | 'restore'; the client calls this before restoring)
 pageRoutes.get(
   '/pages/:id/versions',
-  h((req) => {
+  h(async (req) => {
     const id = param(req, 'id');
-    mustAccess(pageAccess(id, req.user.id));
-    snapshot(id, 'auto');
-    return listVersions(id);
+    const a = mustAccess(await accessTo(id, req.user.id));
+    return withOrgScope(a.workspaceId, async (db) => {
+      await versions.snapshot(db, id, 'auto');
+      return versions.listVersions(db, id);
+    });
   }),
 );
 
 pageRoutes.get(
   '/pages/:id/versions/:vid',
-  h((req) => {
+  h(async (req) => {
     const id = param(req, 'id');
-    mustAccess(pageAccess(id, req.user.id));
-    const v = getVersion(id, param(req, 'vid'));
+    const a = mustAccess(await accessTo(id, req.user.id));
+    const v = await withOrgScope(a.workspaceId, (db) => versions.getVersion(db, id, param(req, 'vid')));
     if (!v) throw new HttpError(404, 'Version not found');
     return { ...v, ydoc: v.ydoc.toString('base64') };
   }),
@@ -144,12 +161,12 @@ pageRoutes.get(
 
 pageRoutes.post(
   '/pages/:id/versions',
-  h((req) => {
+  h(async (req) => {
     const id = param(req, 'id');
-    mustAccess(pageAccess(id, req.user.id), true);
+    const a = mustAccess(await accessTo(id, req.user.id), true);
     flushAll(); // capture edits still pending in the open collab room
     const reason = req.body?.reason === 'restore' ? 'restore' : 'manual';
-    return { id: snapshot(id, reason) ?? listVersions(id)[0]?.id ?? null };
+    return withOrgScope(a.workspaceId, async (db) => ({ id: (await versions.snapshot(db, id, reason)) ?? (await versions.listVersions(db, id))[0]?.id ?? null }));
   }),
 );
 
@@ -162,16 +179,21 @@ pageRoutes.post(
  */
 pageRoutes.post(
   '/pages/:id/convert',
-  h((req) => {
+  h(async (req) => {
     const id = param(req, 'id');
-    const a = mustAccess(pageAccess(id, req.user.id), true);
+    const a = mustAccess(await accessTo(id, req.user.id), true);
     const kind = req.body?.kind;
     if (kind !== 'canvas') throw new HttpError(400, "Every page is a canvas: kind must be 'canvas'");
-    const cur = (db.prepare('SELECT kind FROM pages WHERE id = ?').get(id) as { kind: string }).kind;
-    if (cur === kind) return { kind };
-    flushAll();
-    snapshot(id, 'manual');
-    db.prepare('UPDATE pages SET kind = ?, updated_at = ?, updated_by = ? WHERE id = ?').run(kind, now(), req.user.id, id);
+    const done = await withOrgScope(a.workspaceId, async (db) => {
+      const cur = await pages.pageKind(db, id);
+      if (cur === kind) return true;
+      flushAll();
+      // On SQLite these resolve before any other request runs, so nothing reaches the room between the flush and the edit.
+      await versions.snapshot(db, id, 'manual');
+      await pages.setKind(db, id, kind, now(), req.user.id);
+      return false;
+    });
+    if (done) return { kind };
     editPageDoc(id, (doc) => convertPageDoc(doc, kind, newBoxId));
     publish({ type: 'tree', workspaceId: a.workspaceId });
     return { kind };
@@ -180,55 +202,62 @@ pageRoutes.post(
 
 pageRoutes.patch(
   '/pages/:id',
-  h((req) => {
+  h(async (req) => {
     const id = param(req, 'id');
     // Title, icon and place only: allowed on one's own locked page while it is locked (nothing of its content).
-    const a = mustAccess(pageAccess(id, req.user.id, { ignoreLock: true }), true);
+    const a = mustAccess(await accessTo(id, req.user.id, { ignoreLock: true }), true);
     const b = req.body;
     // Moving and reordering change its notebook: not for page-share-only access (#98).
     if (b.sectionId !== undefined || b.position !== undefined) mustManage(a);
-    // Optimistic check: a client says what it believes the title / icon is now (`titleWas`, `iconWas`). If that isn't what is
-    // stored, the write is refused, so a stale or crossed-over client (the wrong page's title in the wrong page's field) can
-    // never overwrite someone else's page blindly. Clients that send nothing are unaffected.
-    if (b.titleWas !== undefined || b.iconWas !== undefined) {
-      const cur = db.prepare('SELECT title, icon FROM pages WHERE id = ?').get(id) as { title: string; icon: string | null };
-      // Refusals are logged by ids only (never the title or icon text: it is user content).
-      if (b.title !== undefined && b.titleWas !== undefined && String(b.titleWas) !== cur.title) {
-        log.warn('Refused a page title write: it did not match the stored title', { event: 'page_write_refused', userId: req.user.id, pageId: id, field: 'title', hadWas: true });
-        throw new HttpError(409, 'The page’s title changed since you opened it. Reload to see the current one.');
-      }
-      if (b.icon !== undefined && b.iconWas !== undefined && (b.iconWas ?? null) !== (cur.icon ?? null)) {
-        log.warn('Refused a page icon write: it did not match the stored icon', { event: 'page_write_refused', userId: req.user.id, pageId: id, field: 'icon', hadWas: true });
-        throw new HttpError(409, 'The page’s icon changed since you opened it. Reload to see the current one.');
-      }
-    }
-    if (b.title !== undefined) {
-      const title = clip(String(b.title), 300);
-      db.prepare('UPDATE pages SET title = ?, updated_at = ?, updated_by = ? WHERE id = ?').run(title, now(), req.user.id, id);
-      db.prepare('UPDATE pages_fts SET title = ? WHERE page_id = ?').run(title, id);
-    }
-    if (b.icon !== undefined) db.prepare('UPDATE pages SET icon = ? WHERE id = ?').run(b.icon ? String(b.icon).slice(0, 16) : null, id);
-    if (b.sectionId !== undefined) movePageTo(id, a, String(b.sectionId), req.user.id);
-    if (typeof b.position === 'number') db.prepare('UPDATE pages SET position = ? WHERE id = ?').run(b.position, id);
+    await withOrgScope(a.workspaceId, async (db) => {
+      // The check and the title and icon writes were one synchronous run: one transaction. A failed move below keeps
+      // them, as before.
+      await inTx(db, async (tx) => {
+        // Optimistic check: a client says what it believes the title / icon is now (`titleWas`, `iconWas`). If that isn't what is
+        // stored, the write is refused, so a stale or crossed-over client (the wrong page's title in the wrong page's field) can
+        // never overwrite someone else's page blindly. Clients that send nothing are unaffected.
+        if (b.titleWas !== undefined || b.iconWas !== undefined) {
+          const cur = await pages.titleAndIcon(tx, id);
+          // Refusals are logged by ids only (never the title or icon text: it is user content).
+          if (b.title !== undefined && b.titleWas !== undefined && String(b.titleWas) !== cur.title) {
+            log.warn('Refused a page title write: it did not match the stored title', { event: 'page_write_refused', userId: req.user.id, pageId: id, field: 'title', hadWas: true });
+            throw new HttpError(409, 'The page’s title changed since you opened it. Reload to see the current one.');
+          }
+          if (b.icon !== undefined && b.iconWas !== undefined && (b.iconWas ?? null) !== (cur.icon ?? null)) {
+            log.warn('Refused a page icon write: it did not match the stored icon', { event: 'page_write_refused', userId: req.user.id, pageId: id, field: 'icon', hadWas: true });
+            throw new HttpError(409, 'The page’s icon changed since you opened it. Reload to see the current one.');
+          }
+        }
+        if (b.title !== undefined) await pages.setTitle(tx, id, clip(String(b.title), 300), now(), req.user.id);
+        if (b.icon !== undefined) await pages.setIcon(tx, id, b.icon ? String(b.icon).slice(0, 16) : null);
+      });
+      if (b.sectionId !== undefined) (await inTx(db, (tx) => movePageTo(tx, id, a, String(b.sectionId), req.user.id)))();
+      if (typeof b.position === 'number') await pages.setPosition(db, id, b.position);
+    });
     publish({ type: 'tree', workspaceId: a.workspaceId });
     return { ok: true };
   }),
 );
 
-/** Move a page into a section (any notebook in the same workspace). Kicks collaborators if the notebook changed. */
-function movePageTo(id: string, a: Access, sectionId: string, userId: string) {
-  const t = mustAccess(sectionAccess(sectionId, userId), true);
+/**
+ * Move a page into a section (any notebook in the same workspace), in the caller's transaction. Kicks collaborators
+ * if the notebook changed: that (and the task events) is returned, to run after the transaction commits.
+ */
+async function movePageTo(tx: Db, id: string, a: Access, sectionId: string, userId: string): Promise<() => void> {
+  const t = mustAccess(await sectionAccess(tx, sectionId, userId), true);
   if (t.workspaceId !== a.workspaceId) throw new HttpError(400, 'Cannot move between workspaces');
-  if (a.locked) assertLockedMayMoveTo([userId], t.notebookId); // a locked page stays where only its owner can see it
-  db.prepare('UPDATE pages SET section_id = ? WHERE id = ?').run(sectionId, id);
-  if (t.notebookId !== a.notebookId) {
-    // Into a private notebook: page shares its creator didn't grant end (#98).
-    const vis = (db.prepare('SELECT visibility FROM notebooks WHERE id = ?').get(t.notebookId) as { visibility: string }).visibility;
-    if (vis === 'private') dropForeignSharesOnPage(id, t.notebookId);
+  // A locked page stays where only its owner can see it.
+  if (a.locked) await assertLockedMayMoveTo(tx, [userId], t.notebookId);
+  await pages.setSection(tx, id, sectionId);
+  if (t.notebookId === a.notebookId) return () => {};
+  // Into a private notebook: page shares its creator didn't grant end (#98).
+  const vis = await notebookVisibility(tx, t.notebookId);
+  if (vis === 'private') await dropForeignSharesOnPage(tx, id, t.notebookId);
+  const tasks = await tasksOnPage<Parameters<typeof rowToTask>[0]>(tx, id);
+  return () => {
     accessChanged(); // collaborators may have lost access (e.g. moved into a private notebook)
-    const tasks = db.prepare('SELECT * FROM tasks WHERE page_id = ?').all(id) as Parameters<typeof rowToTask>[0][];
     for (const r of tasks) publish({ type: 'task', task: rowToTask(r) });
-  }
+  };
 }
 
 /**
@@ -238,15 +267,22 @@ function movePageTo(id: string, a: Access, sectionId: string, userId: string) {
  */
 pageRoutes.post(
   '/pages/:id/move',
-  h((req) => {
+  h(async (req) => {
     const id = param(req, 'id');
-    const a = mustManage(pageAccess(id, req.user.id, { ignoreLock: true })); // moving one's own locked page reveals nothing
-    const current = (db.prepare('SELECT section_id FROM pages WHERE id = ?').get(id) as { section_id: string }).section_id;
-    const sectionId = typeof req.body.sectionId === 'string' ? req.body.sectionId : current;
-    const index = typeof req.body.index === 'number' ? req.body.index : Infinity;
-    if (sectionId !== current) movePageTo(id, a, sectionId, req.user.id);
-    const position = positionAt('pages', 'section_id', sectionId, index, id);
-    db.prepare('UPDATE pages SET position = ? WHERE id = ?').run(position, id);
+    const a = mustManage(await accessTo(id, req.user.id, { ignoreLock: true })); // moving one's own locked page reveals nothing
+    // The move and the position were one synchronous run: one transaction.
+    const { sectionId, position, after } = await withOrgScope(a.workspaceId, (db) =>
+      inTx(db, async (tx) => {
+        const current = await pages.sectionOf(tx, id);
+        const sectionId: string = typeof req.body.sectionId === 'string' ? req.body.sectionId : current;
+        const index = typeof req.body.index === 'number' ? req.body.index : Infinity;
+        const after = sectionId !== current ? await movePageTo(tx, id, a, sectionId, req.user.id) : () => {};
+        const position = await positionAt(tx, 'pages', 'section_id', sectionId, index, id);
+        await pages.setPosition(tx, id, position);
+        return { sectionId, position, after };
+      }),
+    );
+    after();
     publish({ type: 'tree', workspaceId: a.workspaceId });
     return { ok: true, sectionId, position };
   }),
@@ -259,20 +295,23 @@ pageRoutes.post(
  */
 pageRoutes.post(
   '/pages/:id/copy',
-  h((req) => {
+  h(async (req) => {
     const id = param(req, 'id');
     // A page share reaches this page only; copying it elsewhere in the workspace is for notebook-level access.
-    const a = mustManage(pageAccess(id, req.user.id));
+    const a = mustManage(await accessTo(id, req.user.id));
     if (a.locked) throw new HttpError(400, 'Remove the lock to duplicate this page');
-    const src = db.prepare('SELECT section_id, title, position FROM pages WHERE id = ?').get(id) as { section_id: string; title: string; position: number };
-    const sectionId = typeof req.body.sectionId === 'string' ? req.body.sectionId : src.section_id;
-    const t = mustAccess(sectionAccess(sectionId, req.user.id), true);
-    if (t.workspaceId !== a.workspaceId) throw new HttpError(400, 'Cannot copy between workspaces');
-    let position: number | undefined;
-    if (sectionId === src.section_id) {
-      const next = db.prepare('SELECT MIN(position) AS p FROM pages WHERE section_id = ? AND position > ?').get(sectionId, src.position) as { p: number | null };
-      position = next.p === null ? src.position + 1 : (src.position + next.p) / 2;
-    }
+    const { src, sectionId, position } = await withOrgScope(a.workspaceId, async (db) => {
+      const src = await pages.copySource(db, id);
+      const sectionId: string = typeof req.body.sectionId === 'string' ? req.body.sectionId : src.section_id;
+      const t = mustAccess(await sectionAccess(db, sectionId, req.user.id), true);
+      if (t.workspaceId !== a.workspaceId) throw new HttpError(400, 'Cannot copy between workspaces');
+      let position: number | undefined;
+      if (sectionId === src.section_id) {
+        const next = await pages.nextPositionAfter(db, sectionId, src.position);
+        position = next === null ? src.position + 1 : (src.position + next) / 2;
+      }
+      return { src, sectionId, position };
+    });
     const title = typeof req.body.title === 'string' ? clip(req.body.title, 300) : sectionId === src.section_id ? `${src.title || 'Untitled'} (copy)` : src.title;
     const r = copyPage(id, sectionId, req.user.id, { title, position });
     publish({ type: 'tree', workspaceId: a.workspaceId });
@@ -282,13 +321,13 @@ pageRoutes.post(
 
 pageRoutes.delete(
   '/pages/:id',
-  h((req) => {
+  h(async (req) => {
     const id = param(req, 'id');
-    const a = mustManage(pageAccess(id, req.user.id, { ignoreLock: true })); // its owner may trash a locked page; it stays locked there
-    // To the Trash, not gone: it can be restored for 60 days (server/trash.ts).
+    const a = mustManage(await accessTo(id, req.user.id, { ignoreLock: true })); // its owner may trash a locked page; it stays locked there
+    // To the Trash, not gone: it can be restored for 60 days (server/data/trash/).
     // Its tasks go with it; `?keepOpenTasks=1` keeps the open ones in the task list (they leave the page).
     const keep = req.query.keepOpenTasks === '1' || req.body?.keepOpenTasks === true;
-    const t = trashPage(id, a.workspaceId, req.user.id, undefined, { keepOpenTasks: keep });
+    const t = await withOrgScope(a.workspaceId, (db) => trashPage(db, id, a.workspaceId, req.user.id, undefined, { keepOpenTasks: keep }));
     return { ok: true, ...t };
   }),
 );

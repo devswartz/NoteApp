@@ -211,17 +211,17 @@ Owner: who is porting it (the worker's casa id); claim a row before starting so 
 | 3a | Raw SQL helpers, async access twins, teams/tags/task views | 403aa97b | Shipped | #250 | v1.5.50 | `server/platform/db/raw.ts`, `server/data/access/`, `server/data/teams/`, `routes/teams.ts` |
 | 3b | Workspaces, members, invites, access requests, grants, page shares | 403aa97b | Shipped | #252 | v1.5.51 | `routes/workspaces.ts`, `routes/accessRequests.ts`, the grants API in `routes/unified.ts`, invites and page shares in `workspaces.ts`, behind `data/{workspaces,grants,accessRequests}`. `grants.ts` keeps sync `grantsOf`/`putGrant` for tests |
 | 4 | Tree: notebooks, sections, page metadata, `/tree`, seed, demo | 403aa97b | Shipped | #254 | v1.5.53 | `routes/tree.ts`, `GET /tree` and the `?workspace=` filter in `routes/unified.ts`, `seed.ts`, `demo.ts`, `demoContent.ts`, `createWorkspace`, behind `data/tree`. Sync copies kept in `tree.ts` (`nextPos`, `positionAt`, `sectionSubtree`, `sectionPathNames`, `nextSectionPos`, `copyPage`, `detachPagesTasks`) and `accountTree.ts` (feed) for unported callers |
-| 5 | Pages / collab storage, search, links, public pages, versions | – | Not started | | | |
-| 6 | Tasks, placement, task notes, task trash | 403aa97b | In review | | | Dual-mode: `data/tasks/{core,placement,trash}.ts`; async in `data/tasks/repo.ts`, used by `routes/tasks.ts`, the `/tasks` calls in `routes/unified.ts`, seed/demo, workspaces, teams, tree. `tasks.ts`, `taskPlacement.ts`, `taskTrash.ts` are now thin sync runners (same exports) for collab, templates, OneNote, trash and MCP. Access checks are dual-mode too (`data/access/core.ts`), one copy for `access.ts` and `data/access/repo.ts` |
-| 7 | Trash | 403aa97b (after 4, 5, 6) | Not started | | | |
+| 5 | Pages / collab storage, search, links, public pages, versions | 7c16f126 | In review | | | Dual-mode: `data/pages/core.ts` (content storage + `pages_fts`), `data/pages/links.ts` (backlinks), `data/versions/core.ts`; async in `data/pages/repo.ts`, `data/versions/repo.ts`, `data/search/repo.ts`. `routes/pages.ts`, `routes/pageLinks.ts`, `routes/search.ts`, `/search` in `routes/unified.ts`, `publicPage.ts` (system scope `share link`) and the version sweep (`housekeeping`) are async. **Collab rooms still run their SQL synchronously** (`runSync`), so save timing is unchanged; `links.ts`, `versions.ts` are thin sync runners (same exports). Seed and demo seed pages through the async `seedPageDoc` |
+| 6 | Tasks, placement, task notes, task trash | 403aa97b | Shipped | #255 | v1.5.55 | Dual-mode: `data/tasks/{core,placement,trash}.ts`; async in `data/tasks/repo.ts`, used by `routes/tasks.ts`, the `/tasks` calls in `routes/unified.ts`, seed/demo, workspaces, teams, tree. `tasks.ts`, `taskPlacement.ts`, `taskTrash.ts` are now thin sync runners (same exports) for collab, templates, OneNote, trash and MCP. Access checks are dual-mode too (`data/access/core.ts`), one copy for `access.ts` and `data/access/repo.ts` |
+| 7 | Trash | 403aa97b, 7c16f126 (release) | Shipped | #256 | v1.5.56 | Dual-mode: `data/trash/core.ts` (async in `data/trash/repo.ts`), used by `routes/trash.ts`, notebook/section delete in `routes/tree.ts` and housekeeping. `trash.ts` is a thin sync runner (same exports) for `routes/pages.ts` (domain 5) and tests. `detachPagesTasks` moved from `tree.ts` into it (its only caller) |
 | 8 | Feed | – | Not started | | | |
 | 9 | Flow | – | Not started | | | |
-| 10 | Uploads metadata | – | Not started | | | |
-| 11 | Reminders, notifications | – | Not started | | | |
+| 10 | Uploads metadata | a3b63a88 | Merged | #260 | – | Dual-mode: `data/files/core.ts` (async in `data/files/repo.ts`), used by the upload routes, `GET /files/:id` and `/uploads` (`canReadFileAsync`, same cache). `routes/files.ts` keeps sync `fileVisible` (templates, 13b) and `canReadFile` (user export, 13d) as runners |
+| 11 | Reminders, notifications, calendar feed | 16a56d10 | Merged | #263 | – | `server/reminders/*`, `notifications.ts`, `mentionPush.ts`, `routes/{reminders,notifications}.ts` behind `data/reminders/repo.ts` and `data/notifications/repo.ts`. Dual-mode: `data/reminders/core.ts` (`getSettings`, `nextDueDate`, now yielded by `tasks/core.updateTask`) and `data/notifications/core.ts` (`notify`, mention/comment notifications). Sync runners kept with the same names: `reminders/settings.getSettings`, `reminders/recurring.nextDueDate`, `notifications.notify/userName/notifyPageMentions/pageMentionPreview`. `DeliveryChannel.targets`/`forget` may return promises |
 | 12 | OAuth | – | Not started | | | |
-| 13a | Locks | – | Not started | | | |
+| 13a | Locks | a3b63a88 | In review | | – | Dual-mode: `data/locks/core.ts` (async in `data/locks/repo.ts`), used by `routes/locks.ts`, `/uploads` link tags, and the lock checks/`viewTasks` in `routes/{tree,unified,workspaces,tasks,pages,search}.ts`. `locks.ts` is a thin sync runner (same exports) for the feed (8). Collab's keep-alive on edits runs async (fire and forget, logged on failure). The unlock sweep runs async (system scope `housekeeping`) |
 | 13b | Templates | – | Not started | | | |
-| 13c | Comments, activity | – | Not started | | | |
+| 13c | Comments, activity | e0820cea | In review | | | `routes/comments.ts` behind `data/comments/repo.ts`. Activity: dual-mode lookups and writers in `data/activity/core.ts` (async in `data/activity/repo.ts`); the recorder middleware, page-save entries, `GET /workspaces/:id/activity` and the two writers in `routes/unified.ts` are async. `routes/activity.ts` keeps sync `recordActivity` / `pageActivityCtx` / `taskActivityCtx` for `mcp/tools.ts` (13e). No release (flip rule) |
 | 13d | Export, user export, account deletion | – | Not started | | | Last |
 | 13e | MCP tools, OneNote import, admin, data migrations, events | – | Not started | | | After 4–6 |
 
@@ -229,6 +229,12 @@ Owner: who is porting it (the worker's casa id); claim a row before starting so 
 
 Things found while porting that the Postgres lane must handle. Each names the repository function.
 
+- Locks (13a): `locks/core.lockersInSections` builds an `IN (?, ?, …)` list (portable); `lockPage`/`removeLock` write
+  `pages_fts` (FTS, plan §10). `INSERT … ON CONFLICT (…) DO UPDATE` in `grantUnlock`/`startReset` (portable).
+  The sync runners in `locks.ts` remain only for the feed (`viewTasks`, 8): switch it to `data/locks/repo.ts`.
+- Files (10): `files/core.referencedInVisiblePage` uses SQLite `instr(ydoc, needle)` on the Yjs blobs (`pages.ydoc`,
+  `page_versions.ydoc`); Postgres: `position(needle in ydoc) > 0` on `bytea`. `files/core.fileVisible` calls
+  `templates.visibleTemplate` synchronously (13b; a read, never inside a transaction).
 - `users.email`, `workspace_invites.email`, `page_invites.email` are `COLLATE NOCASE`: equality lookups by email
   (`users.findUserByEmail`, `emailTaken`, `workspaces.liveInvitesFor`, `hasLiveInvite`, `hasLiveAdminPageInvite`) are
   case-insensitive on SQLite. Postgres needs `citext` (plan §5) or the repositories must compare `lower()`.
@@ -236,14 +242,24 @@ Things found while porting that the Postgres lane must handle. Each names the re
 - `workspaces.addMemberIfAbsent` uses `ON CONFLICT DO NOTHING` where the old SQL had `INSERT OR IGNORE`. Same result
   for duplicates; a CHECK failure on `role` would now throw instead of being skipped (roles come from validated invites).
 - `sync-in-tx` calls still to port before the flip: `DELETE /workspaces/:id` → `templates.templateFilePaths` (13b);
-  `POST /notebooks/:id/take-over` → `locks.lockersIn` (13a); `seed.seedWorkspace`, `demoContent` →
-  `collab.seedPageDoc` (5); section moves → `locks.lockersInSections`, `assertLockedMayMoveTo` (13a);
-  `tasks/core.updateTask` (completing a recurring task) → `reminders/recurring.nextDueDate` (11, reads settings and
-  the occurrence count); task moves, detaches, duplicates, trash and restore → `collab.editPageDoc` /
+  task moves, detaches, duplicates, trash and restore → `collab.editPageDoc` /
   `pageDocState` (5, page edits after the row transaction, as before); `syncPageTasks` → collab's `mayAttach` /
   `mayDetach` callbacks (5).
+- **Collab persistence (domain 5) still runs synchronously.** `collab.ts` runs `data/pages/core.ts` with `runSync`
+  (room load, `persistNow`, `editPageDoc`, `seedPageDoc` for sync callers, `pageDocState`, `isCanvasPage`, the
+  outside-editor task guard) and `versions.snapshot` on room load. That keeps each save one synchronous run, so only one
+  save is ever in flight per page and nothing interleaves with Yjs updates. Before the flip: make `persist` async with an
+  explicit one-save-in-flight-per-room latch (a dirty flag re-schedules after the running save), make the room load
+  async (the `/collab` socket already pauses during setup), and move `editPageDoc` callers (task core, MCP tools,
+  `routes/pages.ts` convert) to an async `editPageDoc`. `data/pages/core.searchableText` duplicates the query of
+  `locks.searchableText` (13a keeps its own).
+- Domain 5 SQLite-only SQL: `pages_fts` writes in `data/pages/core` (`saveRoom`, `saveStoredDoc`, `saveSeededDoc`)
+  and `data/pages/repo` (`insertPage`, `setTitle`); FTS5 `MATCH`, `snippet()`, `bm25()` and `json_each(@ws)` in
+  `data/search/repo.pageHits/taskHits` (plan §10; `= ANY($1)`).
 - Task domain SQL kept as SQLite text: `json_each(@ws)` in `tasks/core.listTasksIn/listCompletedIn`; `lower(name)`
   tag matching in `placement.sameTag` (portable). `INSERT OR IGNORE` on `task_tags` became `ON CONFLICT DO NOTHING`.
+- Trash: `trash/core` keeps calling collab's `closeRoom` / `extractPage` synchronously (5); `pages_fts` deletes and
+  inserts on trash and restore (FTS, plan §10); `WITH RECURSIVE` subtree queries (portable).
 - The bulk bar's "set" step (`placement.batchTasks` → `updateMany`) holds events with `events.holdEvents`, which is
   synchronous (a global, 13e): that one step still runs synchronously on the connection in async mode. Postgres needs
   an AsyncLocalStorage-based hold in events.ts first.
@@ -252,15 +268,56 @@ Things found while porting that the Postgres lane must handle. Each names the re
   `pages_fts` inserts in `demoContent` (FTS, plan §10).
 - `COLLATE NOCASE` in queries: `workspaces.membersOf`, `routes/workspaces` team view, `teams.listTags` (and `tags.name` is a
   NOCASE column: `teams.tagByName`, `tagNameTaken`). Postgres: `lower()` ordering / `citext`.
+- Comments/activity (13c): `ORDER BY created_at, rowid` in `comments.getThread` / `pageThreads` (Postgres: order by
+  id, UUIDv7). Page-save entries look the page up under a system scope (`page saved`), then write under the org scope.
+  `mcp/tools.ts` (13e) still calls the sync `recordActivity`, `pageActivityCtx`, `taskActivityCtx` and has its own
+  activity SQL (`recordVia`). `accounts.ts` (13d) deletes activity rows directly.
 - `teams.replaceTeamMembers`, `grants.setLegacyShares`, `grants.applyInviteGrants`, `workspaces.acceptPendingPageInvites`
   use `ON CONFLICT DO NOTHING` where the old SQL had `INSERT OR IGNORE` (same for duplicates).
 
+- Domain 11, sync callers of the dual-mode notification/settings code still to switch to the async twins
+  (`data/notifications/repo.ts`, `data/reminders/repo.ts`) when their domains port: `routes/accessRequests.ts` →
+  `notify`, `userName`, `getSettings` (3b, outside transactions); the `onComment` hook (13c: `routes/comments.ts` calls
+  hooks synchronously) and the `onPageMentions` hook (5: `collab.ts` save). They run `runSync` today.
+- Domain 11 SQLite-only SQL: `ORDER BY created_at DESC, rowid DESC` in `notifications.listNotifications` (Postgres:
+  order by id, UUIDv7); `actor_id IS ?` in `notifications/core.notify` (Postgres: `IS NOT DISTINCT FROM`).
+  `notification_log` claims use `ON CONFLICT DO NOTHING` (as before).
+- Domain 11 system-scope reasons: `reminders` (scheduler pass, `syncReminders`, digests), `reminder delivery`
+  (`notification_log`), `push delivery` (subscriptions/device tokens looked up by endpoint or token, and the
+  register upserts that may move a token from another user), `snooze` (push action token), `ics feed`, `housekeeping`
+  (log and token pruning).
+
 ## Behaviour notes and bugs found (kept as they are)
+
+- Domain 13c: same rules, SQL and order. Comment create (id check + inserts) is one transaction (one uninterrupted
+  run before). The activity recorder awaits its snapshot before the handler runs and writes after `finish` (as
+  before); a page-save entry is written asynchronously after the save, and a failure there is now logged
+  (`activity: page edit entry failed`) instead of being thrown into collab's save path.
 
 - **`pruneUnverifiedAccounts` never deletes anything when `ADMIN_EMAILS` is empty.** The old SQL used
   `LOWER(email) NOT IN (NULL)` for an empty list, which is never true. The port keeps this exactly
   (`users.unverifiedBefore` returns nothing for an empty list). Fixing it is a separate, deliberate change: it would
   start deleting week-old unconfirmed accounts in production.
+- Domain 13a: the lockout counter (`recordFailure`), reset-code check (`consumeResetCode`) and keep-alive
+  (`keepUnlocked`) are one transaction each (one uninterrupted run before). bcrypt and mail run outside every scope:
+  the hash is read first, compared after. Locking / removing a lock looks the page's workspace up first (account
+  scope), then runs the same checks and writes in that workspace's scope (same 404s).
+- Domain 11: the scheduler's claim loop (due query, quiet-hours defer, claim, visibility, snooze token) is one
+  transaction per pass, and `syncReminders` stays one transaction; creating a reminder (cap check + insert), saving
+  settings (upsert + resync mark) and registering a push subscription (owner check, delete, upsert) are one
+  transaction each (one uninterrupted run before). `deliver()` claims each target with an await between channels
+  (claims are idempotent, as before) and awaits `forget` for a gone target before it resolves. A mention push now
+  looks up the page lock asynchronously (it was synchronous inside `notify`); delivery was already async.
+- Domain 10: none. `/uploads` and `GET /files/:id` look the file up and check access through the repository (same
+  rules, same order, same one-minute "yes" cache).
+- Domain 5: no change in rules or order. Read-decide-write runs that were one synchronous run are one transaction each:
+  creating a page (position + insert + index row), a page title/icon write with its `titleWas`/`iconWas` check, a page
+  move (`POST /pages/:id/move`: section + position; `PATCH` moves in their own transaction after the title, so a
+  failed move keeps the title, as before), turning a share link on, and a snapshot taken by a route. A move's
+  `accessChanged()` and task events now run after its transaction commits (they used to run mid-run; the position
+  write is the only thing that moved past them). The public page reads the pages and tasks it mentions up front (a
+  first, recording render) instead of during rendering. The version sweep runs async under `housekeeping`.
+- Domain 7: none; the same code runs in both modes. Housekeeping's Trash purge runs async under a system scope.
 - Domain 6: no change in rules or order; the task logic is the same code for both runners. `listTasksIn` /
   `listCompletedIn` are awaited after the `?workspace=` filter (they were synchronous calls before).
 - Domain 4: notebook and section creation, notebook and section moves (position + update) are one transaction each

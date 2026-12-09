@@ -27,9 +27,9 @@ They live in `scripts/licence-policy.json` (npm, NuGet, Gradle, SwiftPM) and `de
 |---|---|---|---|
 | elkjs | EPL-2.0 | Flow auto-layout (web, server) | Approved (Devon, 2026-12-08). EPL-2.0 is treated like MPL-2.0: weak copyleft, unmodified use only, notice shown. Fallback if it must go: @dagrejs/dagre (MIT). |
 | dejavu-fonts-ttf | Bitstream Vera font licence + public domain | Flow snapshot PNGs (server) | Approved (Devon, 2026-12-08): unmodified, notice shown. |
-| unicode-ident (crate) | (MIT OR Apache-2.0) AND Unicode-3.0 | build-time only (proc-macros) | Pending Devon: permissive data licence. |
-| webpki-root-certs (crate) | CDLA-Permissive-2.0 | Rust core TLS roots (Android, Linux) | Pending Devon: permissive data licence. |
-| Microsoft.WindowsAppSDK, Microsoft.Web.WebView2, Microsoft.Graphics.Win2D (NuGet) | Microsoft licence terms | Windows app | Pending Devon: platform SDKs, redistributable, not open source. Win2D could move to Vortice.Direct2D1 (MIT). |
+| unicode-ident (crate) | (MIT OR Apache-2.0) AND Unicode-3.0 | build-time only (proc-macros) | Approved (Devon, 2026-12-09): permissive data licence, shipped unmodified, notice shown. |
+| webpki-root-certs (crate) | CDLA-Permissive-2.0 | Rust core TLS roots (Android, Linux) | Approved (Devon, 2026-12-09): permissive data licence, shipped unmodified, notice shown. |
+| Microsoft.WindowsAppSDK, Microsoft.Web.WebView2, Microsoft.Graphics.Win2D (NuGet) | Microsoft licence terms | Windows app | Approved (Devon, 2026-12-09): Microsoft's own platform SDK licences, required for the Windows app, unmodified, notice shown. Win2D could move to Vortice.Direct2D1 (MIT). |
 | Microsoft.Windows.SDK.BuildTools (NuGet) | Windows SDK licence | Windows build only | Build tool, not shipped. |
 
 A package that declares no licence at all (some Maven POMs) can get its real licence from `overrides` in
