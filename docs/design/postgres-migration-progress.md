@@ -220,8 +220,8 @@ Owner: who is porting it (the worker's casa id); claim a row before starting so 
 | 11 | Reminders, notifications | – | Not started | | | |
 | 12 | OAuth | – | Not started | | | |
 | 13a | Locks | – | Not started | | | |
-| 13b | Templates | – | Not started | | | |
-| 13c | Comments, activity | – | Not started | | | |
+| 13b | Templates | e0820cea | In review | | | Dual-mode: `data/templates/core.ts` (async in `data/templates/repo.ts`), used by `routes/templates.ts` and workspace delete (`routes/workspaces.ts`). `templates.ts` is a thin sync runner (same exports) for `routes/pages.ts` (5), `routes/files.ts` (10) and `export.ts` (13d). No release (flip rule: PR → green CI → merge) |
+| 13c | Comments, activity | e0820cea | In progress | | | |
 | 13d | Export, user export, account deletion | – | Not started | | | Last |
 | 13e | MCP tools, OneNote import, admin, data migrations, events | – | Not started | | | After 4–6 |
 
@@ -235,8 +235,7 @@ Things found while porting that the Postgres lane must handle. Each names the re
 - `users.unverifiedBefore` breaks ties on `rowid` (insertion order). Postgres: order by id (UUIDv7) or `created_at` only.
 - `workspaces.addMemberIfAbsent` uses `ON CONFLICT DO NOTHING` where the old SQL had `INSERT OR IGNORE`. Same result
   for duplicates; a CHECK failure on `role` would now throw instead of being skipped (roles come from validated invites).
-- `sync-in-tx` calls still to port before the flip: `DELETE /workspaces/:id` → `templates.templateFilePaths` (13b);
-  `POST /notebooks/:id/take-over` → `locks.lockersIn` (13a); `seed.seedWorkspace`, `demoContent` →
+- `sync-in-tx` calls still to port before the flip: `POST /notebooks/:id/take-over` → `locks.lockersIn` (13a); `seed.seedWorkspace`, `demoContent` →
   `collab.seedPageDoc` (5); section moves → `locks.lockersInSections`, `assertLockedMayMoveTo` (13a);
   `tasks/core.updateTask` (completing a recurring task) → `reminders/recurring.nextDueDate` (11, reads settings and
   the occurrence count); task moves, detaches, duplicates, trash and restore → `collab.editPageDoc` /
@@ -254,6 +253,11 @@ Things found while porting that the Postgres lane must handle. Each names the re
   `pages_fts` inserts in `demoContent` (FTS, plan §10).
 - `COLLATE NOCASE` in queries: `workspaces.membersOf`, `routes/workspaces` team view, `teams.listTags` (and `tags.name` is a
   NOCASE column: `teams.tagByName`, `tagNameTaken`). Postgres: `lower()` ordering / `citext`.
+- Templates (13b): `json_each(?)` in `templates/core.createTemplate` (the task snapshot query; Postgres: `= ANY($1)`).
+  `createTemplate` calls `routes/files.ts` `fileVisible` (synchronous, domain 10) for each attachment, before its
+  transaction. `createTemplate` / `useTemplate` copy attachment bytes (`fs.copyFileSync`) inside their transaction,
+  as before: synchronous, so it never crosses the event loop, but on Postgres it holds the transaction open for the
+  copy. `useTemplate` creates tasks with `tasks/core.createTask` (dual-mode) inside the same transaction.
 - `teams.replaceTeamMembers`, `grants.setLegacyShares`, `grants.applyInviteGrants`, `workspaces.acceptPendingPageInvites`
   use `ON CONFLICT DO NOTHING` where the old SQL had `INSERT OR IGNORE` (same for duplicates).
 
@@ -263,6 +267,9 @@ Things found while porting that the Postgres lane must handle. Each names the re
   `LOWER(email) NOT IN (NULL)` for an empty list, which is never true. The port keeps this exactly
   (`users.unverifiedBefore` returns nothing for an empty list). Fixing it is a separate, deliberate change: it would
   start deleting week-old unconfirmed accounts in production.
+- Domain 13b: none in rules or order. The routes check access through the async twins under an account scope and
+  write under an org scope; `POST /pages/:id/pending-template` is still one transaction (claim + tasks + files), and
+  the template's own transactions nest inside it as savepoints, as before.
 - Domain 7: none; the same code runs in both modes. Housekeeping's Trash purge runs async under a system scope.
 - Domain 6: no change in rules or order; the task logic is the same code for both runners. `listTasksIn` /
   `listCompletedIn` are awaited after the `?workspace=` filter (they were synchronous calls before).
