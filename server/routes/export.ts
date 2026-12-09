@@ -1,7 +1,8 @@
 // Workspace export (zip) and import, and "Export my data" for everyone. Owner: Foundation.
 import express, { Router, type RequestHandler } from 'express';
-import { requireRole, sessionUnlocked } from '../access.ts';
-import { db } from '../db.ts';
+import { withAccountScope, withOrgScope } from '../data/db.ts';
+import { requireRole, sessionUnlocked } from '../data/access/repo.ts';
+import { hasLockedPage } from '../data/export/repo.ts';
 import { publish } from '../events.ts';
 import { exportWorkspace, importWorkspace } from '../export.ts';
 import { HttpError, h, param } from '../http.ts';
@@ -36,12 +37,12 @@ export const exportRoutes = Router();
 /** GET /workspaces/:id/export → application/zip (owners and admins). */
 exportRoutes.get(
   '/workspaces/:id/export',
-  h((req, res) => {
+  h(async (req, res) => {
     const wsId = param(req, 'id');
-    requireRole(wsId, req.user.id, 'admin');
+    await withOrgScope(wsId, (db) => requireRole(db, wsId, req.user.id, 'admin'));
     const wait = takeExport(req.user.id);
     if (wait) return tooMany(res, wait, 'You have exported several times recently.');
-    const { zip, filename } = exportWorkspace(wsId, req.user.id);
+    const { zip, filename } = await exportWorkspace(wsId, req.user.id);
     sendZip(res, zip, filename);
   }),
 );
@@ -49,13 +50,14 @@ exportRoutes.get(
 /** GET /me/export → application/zip: the caller's own data (any signed-in user; server/userExport.ts). */
 exportRoutes.get(
   '/me/export',
-  h((req, res) => {
+  h(async (req, res) => {
     // Locked pages (server/locks.ts) are part of "my data": exporting needs them unlocked on this sign-in first.
-    if (db.prepare('SELECT 1 FROM pages WHERE locked_by = ? LIMIT 1').get(req.user.id) && !sessionUnlocked(req.user.id, req.sid))
+    const uid = req.user.id;
+    if (await withAccountScope(uid, async (db) => (await hasLockedPage(db, uid)) && !(await sessionUnlocked(db, uid, req.sid))))
       throw new HttpError(403, 'Unlock your locked notes first: they are included in your data export.', 'locked');
     const wait = takeDataExport(req.user.id);
     if (wait) return tooMany(res, wait, 'You have exported your data several times recently.');
-    const { zip, filename } = exportUserData(req.user.id);
+    const { zip, filename } = await exportUserData(req.user.id);
     sendZip(res, zip, filename);
   }),
 );

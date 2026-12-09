@@ -1,6 +1,6 @@
 // The tree: notebooks, sections and page metadata (positions, nesting, the account-wide tree reads). Rules live in
-// server/routes/tree.ts and server/tree.ts; server/tree.ts and server/accountTree.ts keep synchronous copies of the
-// helpers that code not ported yet still calls (domains 5–8, 13e). Same SQL and order as before.
+// server/routes/tree.ts and server/tree.ts; server/tree.ts keeps synchronous copies of the helpers that code not
+// ported yet still calls (domains 5, 7, 13e). Same SQL and order as before.
 import { all, column, first, run, value } from '../../platform/db/index.ts';
 import { HttpError, NOTEBOOK_GRANT_RANK, NOTEBOOK_VISIBLE, NOTEBOOK_VISIBLE_ANY, capGrant, type GrantRole } from '../../access.ts';
 import { publish } from '../../events.ts';
@@ -190,7 +190,7 @@ export async function workspaceTree(exec: Db, workspaceId: string, userId: strin
   return { notebooks, sections, pages, trashedPages };
 }
 
-// ── The account-wide tree (GET /tree; the same reads as server/accountTree.ts, which the change feed uses) ──
+// ── The account-wide tree (GET /tree and the change feed, server/feed.ts) ──
 
 const IN_MINE = 'n.workspace_id IN (SELECT value FROM json_each(@ws))';
 const ONLY_IDS = (col: string) => `(@ids IS NULL OR ${col} IN (SELECT value FROM json_each(@ids)))`;

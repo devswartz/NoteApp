@@ -17,8 +17,12 @@ import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as Y from 'yjs';
-import { db, newId, now } from './db.ts';
-import { NOTEBOOK_VISIBLE, TASK_VISIBLE, HttpError, lockOpen } from './access.ts';
+import { newId, now } from './db.ts';
+import { HttpError } from './access.ts';
+import { inTx } from './platform/db/index.ts';
+import { withAccountScope, withOrgScope } from './data/db.ts';
+import { lockOpen } from './data/access/repo.ts';
+import * as repo from './data/export/repo.ts';
 import { extractPage, newBoxId } from './collab.ts';
 import { convertPageDoc, hasInk, pageFragments } from '../shared/pageDoc.ts';
 import { FILES_DIR, VERSION } from './config.ts';
@@ -61,58 +65,46 @@ export function pageMarkdown(title: string, ydoc: Buffer | Uint8Array | null, ta
   return hasInk(doc) ? `${md}\n\n_This page has handwriting, which isn't in the Markdown yet._\n` : md;
 }
 
-export function exportWorkspace(workspaceId: string, userId: string): { zip: Buffer; filename: string } {
-  const p = { workspaceId, userId };
-  const ws = db.prepare('SELECT id, name, created_at FROM workspaces WHERE id = ?').get(workspaceId) as Row;
-  const members = db
-    .prepare('SELECT u.id, u.email, u.name, m.role FROM workspace_members m JOIN users u ON u.id = m.user_id WHERE m.workspace_id = ?')
-    .all(workspaceId) as Row[];
-  const notebooks = db
-    .prepare(`SELECT n.id, n.name, n.color, n.visibility, n.created_by, n.position FROM notebooks n WHERE n.workspace_id = @workspaceId AND ${NOTEBOOK_VISIBLE} ORDER BY n.position, n.id`)
-    .all(p) as Row[];
-  const nbIds = new Set(notebooks.map((n) => n.id));
-  const sections = (db.prepare('SELECT id, notebook_id, parent_id, name, color, position FROM sections WHERE deleted_at IS NULL ORDER BY position, id').all() as Row[]).filter((s) =>
-    nbIds.has(s.notebook_id),
+export async function exportWorkspace(workspaceId: string, userId: string): Promise<{ zip: Buffer; filename: string }> {
+  // One read transaction, so the export is a consistent snapshot (it was one synchronous run before).
+  const data = await withOrgScope(workspaceId, (db) =>
+    inTx(db, async (tx) => {
+      const ws = (await repo.workspace(tx, workspaceId))!;
+      const members = await repo.members(tx, workspaceId);
+      const notebooks = await repo.visibleNotebooks(tx, workspaceId, userId);
+      const nbIds = new Set(notebooks.map((n) => n.id));
+      const sections = (await repo.liveSections(tx)).filter((s) => nbIds.has(s.notebook_id));
+      const secIds = new Set(sections.map((s) => s.id));
+      const pages: Row[] = [];
+      // Locked pages (server/locks.ts): someone else's never; the exporter's own only while this sign-in has them unlocked.
+      for (const pg of await repo.livePages(tx)) {
+        if (!secIds.has(pg.section_id) || !(await lockOpen(tx, pg.locked_by, userId))) continue;
+        const { locked_by: _locked, ...rest } = pg;
+        pages.push(rest);
+      }
+      const lockedShut = new Set<string>();
+      for (const pg of await repo.lockedPages(tx)) if (!(await lockOpen(tx, pg.locked_by, userId))) lockedShut.add(pg.id as string);
+      const tasks = (await repo.visibleTasks(tx, workspaceId, userId)).filter((t) => !t.page_id || !lockedShut.has(t.page_id));
+      // Tags, teams and the exporter's own and shared saved views (migration 014).
+      const tags = await repo.tags(tx, workspaceId);
+      const exportedTasks = new Set(tasks.map((t) => t.id));
+      const taskTags = (await repo.taskTags(tx, workspaceId)).filter((x) => exportedTasks.has(x.task_id));
+      const teams: Row[] = [];
+      for (const t of await repo.teams(tx, workspaceId)) teams.push({ ...t, member_ids: (await repo.teamMemberRows(tx, t.id)).map((x) => x.user_id) });
+      const taskViews = (await repo.taskViews(tx, workspaceId, userId)).map((v) => ({ ...v, query: JSON.parse(v.query) }));
+      const pageIds = new Set(pages.map((pg) => pg.id));
+      // Templates: the workspace-wide ones and the exporter's own private ones (same rule as GET /workspaces/:id/templates).
+      const templates = await repo.templates(tx, workspaceId, userId);
+      const tplIds = new Set(templates.map((t) => t.id));
+      // Where each template is offered (only rows for exported templates and sections).
+      const templateSections = (await repo.templateSections(tx, workspaceId)).filter((r) => tplIds.has(r.template_id) && secIds.has(r.section_id));
+      // A file goes with its page or its template, so nothing in a private notebook or another
+      // person's private template is exported.
+      const files = (await repo.files(tx, workspaceId)).filter((f) => (f.template_id ? tplIds.has(f.template_id) : !f.page_id || pageIds.has(f.page_id)));
+      return { ws, members, notebooks, sections, pages, tasks, tags, taskTags, teams, taskViews, templates, templateSections, files };
+    }),
   );
-  const secIds = new Set(sections.map((s) => s.id));
-  const pages = (
-    db.prepare('SELECT id, section_id, title, icon, kind, position, ydoc, created_by, created_at, updated_at, locked_by FROM pages WHERE deleted_at IS NULL ORDER BY position, id').all() as Row[]
-  )
-    // Locked pages (server/locks.ts): someone else's never; the exporter's own only while this sign-in has them unlocked.
-    .filter((pg) => secIds.has(pg.section_id) && lockOpen(pg.locked_by, userId))
-    .map(({ locked_by: _locked, ...pg }) => pg as Row);
-  const lockedShut = new Set(
-    (db.prepare('SELECT id, locked_by FROM pages WHERE locked_by IS NOT NULL').all() as Row[]).filter((pg) => !lockOpen(pg.locked_by, userId)).map((pg) => pg.id as string),
-  );
-  const tasks = (db.prepare(`SELECT t.* FROM tasks t WHERE t.workspace_id = @workspaceId AND ${TASK_VISIBLE}`).all(p) as Row[]).filter((t) => !t.page_id || !lockedShut.has(t.page_id));
-  // Tags, teams and the exporter's own and shared saved views (migration 014).
-  const tags = db.prepare('SELECT id, name, color FROM tags WHERE workspace_id = ? ORDER BY name').all(workspaceId) as Row[];
-  const exportedTasks = new Set(tasks.map((t) => t.id));
-  const taskTags = (db.prepare('SELECT tt.task_id, tt.tag_id FROM task_tags tt JOIN tags g ON g.id = tt.tag_id WHERE g.workspace_id = ?').all(workspaceId) as Row[]).filter(
-    (x) => exportedTasks.has(x.task_id),
-  );
-  const teams = (db.prepare('SELECT id, parent_id, name, color, position FROM teams WHERE workspace_id = ? ORDER BY position, id').all(workspaceId) as Row[]).map((t) => ({
-    ...t,
-    member_ids: (db.prepare('SELECT user_id FROM team_members WHERE team_id = ?').all(t.id) as Row[]).map((x) => x.user_id),
-  }));
-  const taskViews = (
-    db.prepare('SELECT id, owner_id, shared, name, query, position FROM task_views WHERE workspace_id = ? AND (owner_id = ? OR shared = 1) ORDER BY position, id').all(workspaceId, userId) as Row[]
-  ).map((v) => ({ ...v, query: JSON.parse(v.query) }));
-  const pageIds = new Set(pages.map((pg) => pg.id));
-  // Templates: the workspace-wide ones and the exporter's own private ones (same rule as GET /workspaces/:id/templates).
-  const templates = db
-    .prepare(`SELECT * FROM templates WHERE workspace_id = ? AND (visibility = 'workspace' OR created_by = ?) ORDER BY created_at, id`)
-    .all(workspaceId, userId) as Row[];
-  const tplIds = new Set(templates.map((t) => t.id));
-  // Where each template is offered (only rows for exported templates and sections).
-  const templateSections = (
-    db.prepare('SELECT ts.* FROM template_sections ts JOIN templates t ON t.id = ts.template_id WHERE t.workspace_id = ?').all(workspaceId) as Row[]
-  ).filter((r) => tplIds.has(r.template_id) && secIds.has(r.section_id));
-  // A file goes with its page or its template, so nothing in a private notebook or another
-  // person's private template is exported.
-  const files = (db.prepare('SELECT * FROM files WHERE workspace_id = ?').all(workspaceId) as Row[]).filter((f) =>
-    f.template_id ? tplIds.has(f.template_id) : !f.page_id || pageIds.has(f.page_id),
-  );
+  const { ws, members, notebooks, sections, pages, tasks, tags, taskTags, teams, taskViews, templates, templateSections, files } = data;
 
   const entries: ZipEntry[] = [];
   const taskById = new Map(tasks.map((t) => [t.id, t]));
@@ -223,7 +215,7 @@ export async function importWorkspace(zip: Buffer, userId: string): Promise<{ wo
   const teams = list(m.teams, 'teams');
   const taskViews = list(m.taskViews, 'taskViews');
 
-  const me = db.prepare('SELECT id, email FROM users WHERE id = ?').get(userId) as { id: string; email: string };
+  const me = (await withAccountScope(userId, (db) => repo.userIdEmail(db, userId)))!;
   const exportedIdsForMe = new Set(members.filter((x) => typeof x.email === 'string' && x.email.toLowerCase() === me.email.toLowerCase()).map((x) => x.id));
   const person = (id: unknown) => (typeof id === 'string' && exportedIdsForMe.has(id) ? userId : null);
   const map = new Map<string, string>();
@@ -264,25 +256,22 @@ export async function importWorkspace(zip: Buffer, userId: string): Promise<{ wo
 
   const written: string[] = [];
   try {
-    db.transaction(() => {
-      db.prepare('INSERT INTO workspaces (id, name, created_by, created_at) VALUES (?, ?, ?, ?)').run(workspaceId, name, userId, ts);
-      db.prepare("INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, 'owner', ?)").run(workspaceId, userId, ts);
+    // One transaction; inside it only database awaits (the file writes below are synchronous, as before).
+    await withAccountScope(userId, (db) => inTx(db, async (tx) => {
+      await repo.insertWorkspace(tx, workspaceId, name, userId, ts);
       for (const n of notebooks)
-        db.prepare('INSERT INTO notebooks (id, workspace_id, name, color, visibility, created_by, position, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
+        await repo.insertNotebook(tx, [
           fresh(n.id), workspaceId, text(n.name, 100) || 'Notebook', color(n.color), n.visibility === 'private' ? 'private' : 'shared', userId, Number(n.position) || 0, ts,
-        );
+        ]);
       for (const s of sections) {
         const nb = mapped(s.notebook_id);
         if (!nb || !notebooks.some((n) => n.id === s.notebook_id)) continue;
-        db.prepare('INSERT INTO sections (id, notebook_id, name, color, position, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
-          fresh(s.id), nb, text(s.name, 100) || 'Section', color(s.color), Number(s.position) || 0, ts,
-        );
+        await repo.insertSection(tx, [fresh(s.id), nb, text(s.name, 100) || 'Section', color(s.color), Number(s.position) || 0, ts]);
       }
       const importedSections = new Set(sections.filter((s) => notebooks.some((n) => n.id === s.notebook_id)).map((s) => s.id));
       // Nesting: kept when the whole chain of parents is imported, in the same notebook, without a
       // cycle and within MAX_SECTION_DEPTH levels; otherwise the section lands at the top level.
       const byId = new Map(sections.filter((s) => importedSections.has(s.id)).map((s) => [String(s.id), s]));
-      const setParent = db.prepare('UPDATE sections SET parent_id = ? WHERE id = ?');
       for (const s of byId.values()) {
         if (typeof s.parent_id !== 'string') continue;
         let ok = true;
@@ -296,7 +285,7 @@ export async function importWorkspace(zip: Buffer, userId: string): Promise<{ wo
           seen.add(cur.parent_id);
           cur = parent;
         }
-        if (ok) setParent.run(map.get(s.parent_id), map.get(String(s.id)));
+        if (ok) await repo.setSectionParent(tx, map.get(s.parent_id), map.get(String(s.id)));
       }
       const importedPages = new Set<string>();
       for (const pg of pages) {
@@ -326,11 +315,11 @@ export async function importWorkspace(zip: Buffer, userId: string): Promise<{ wo
         const id = fresh(pg.id);
         importedPages.add(pg.id);
         const title = text(pg.title, 300);
-        db.prepare(
-          `INSERT INTO pages (id, section_id, title, icon, kind, ydoc, text, position, created_by, created_at, updated_at, updated_by)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        ).run(id, map.get(pg.section_id), title, icon(pg.icon), 'canvas', ydoc, body, Number(pg.position) || 0, userId, isoOr(pg.created_at, ts), ts, userId);
-        db.prepare('INSERT INTO pages_fts (page_id, title, text) VALUES (?, ?, ?)').run(id, title, body);
+        await repo.insertPage(
+          tx,
+          [id, map.get(pg.section_id), title, icon(pg.icon), 'canvas', ydoc, body, Number(pg.position) || 0, userId, isoOr(pg.created_at, ts), ts, userId],
+          [id, title, body],
+        );
       }
       const pageOf = (old: unknown) => (typeof old === 'string' && importedPages.has(old) ? map.get(old)! : null);
 
@@ -339,37 +328,30 @@ export async function importWorkspace(zip: Buffer, userId: string): Promise<{ wo
       const topLevel = new Set(teams.filter((t) => !teamIds.has(String(t.parent_id))).map((t) => String(t.id)));
       for (const t of [...teams].sort((a, b) => Number(topLevel.has(String(b.id))) - Number(topLevel.has(String(a.id))))) {
         const parent = topLevel.has(String(t.id)) ? null : topLevel.has(String(t.parent_id)) ? teamOf(t.parent_id) : null;
-        db.prepare('INSERT INTO teams (id, workspace_id, parent_id, name, color, position, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
-          map.get(String(t.id)), workspaceId, parent, text(t.name, 60) || 'Team', color(t.color), Number(t.position) || 0, ts,
-        );
+        await repo.insertTeam(tx, [map.get(String(t.id)), workspaceId, parent, text(t.name, 60) || 'Team', color(t.color), Number(t.position) || 0, ts]);
         if (Array.isArray(t.member_ids) && t.member_ids.some((u: unknown) => person(u)))
-          db.prepare('INSERT INTO team_members (team_id, user_id) VALUES (?, ?)').run(map.get(String(t.id)), userId);
+          await repo.insertTeamMember(tx, map.get(String(t.id)), userId);
       }
       const tagIds = new Map<string, string>();
-      const addTag = db.prepare('INSERT OR IGNORE INTO tags (id, workspace_id, name, color, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?)');
       for (const g of tags.slice(0, 500)) {
         const name = text(g.name, 40).trim();
         if (!name || typeof g.id !== 'string') continue;
         const id = newId();
-        if (addTag.run(id, workspaceId, name, color(g.color), userId, ts).changes) tagIds.set(g.id, id);
-        else tagIds.set(g.id, (db.prepare('SELECT id FROM tags WHERE workspace_id = ? AND name = ?').get(workspaceId, name) as Row).id);
+        if (await repo.insertTagIfAbsent(tx, [id, workspaceId, name, color(g.color), userId, ts])) tagIds.set(g.id, id);
+        else tagIds.set(g.id, await repo.tagIdByName(tx, workspaceId, name));
       }
 
       // Tasks: rows first, then the links between them (subtasks, recurring history), so the order in the file doesn't matter.
       const taskIds = new Set(tasks.map((t) => String(t.id)));
       for (const t of tasks) {
         const done = t.status === 'done';
-        db.prepare(
-          `INSERT INTO tasks (id, workspace_id, title, description, status, priority, due_date, due_time, recurrence, reminder_at,
-             assignee_id, created_by, page_id, completed_at, completed_by, created_at, updated_at, private_owner_only, team_id, assigned_by)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        ).run(
+        await repo.insertTask(tx, [
           map.get(String(t.id)), workspaceId, text(t.title, 500), text(t.description, MAX_TEXT), done ? 'done' : 'open',
           PRIORITIES.includes(t.priority) ? t.priority : 4, dateOrNull(t.due_date), timeOrNull(t.due_time),
           recurrence(t.recurrence), t.reminder_at ? isoOr(t.reminder_at, ts) : null,
           person(t.assignee_id), userId, pageOf(t.page_id), done ? isoOr(t.completed_at, ts) : null, done ? userId : null, isoOr(t.created_at, ts), ts,
           t.private_owner_only ? 1 : 0, teamOf(t.team_id), person(t.assignee_id) ? person(t.assigned_by) : null,
-        );
+        ]);
       }
       // Notes of tasks that weren't on a page (migration 032): cleaned like page content, task lines renamed to the
       // imported tasks (lines of tasks not in the file are unwrapped to their notes).
@@ -378,16 +360,15 @@ export async function importWorkspace(zip: Buffer, userId: string): Promise<{ wo
         try {
           const id = map.get(String(t.id))!;
           const notes = cleanNotes(id, JSON.parse(t.notes) as PmJson[], (rid) => (taskIds.has(rid) ? (map.get(rid) ?? null) : null));
-          if (notes.length) db.prepare('UPDATE tasks SET notes = ? WHERE id = ?').run(JSON.stringify(notes), id);
+          if (notes.length) await repo.setTaskNotes(tx, JSON.stringify(notes), id);
         } catch {
           /* damaged notes are left out; the task itself is kept */
         }
       }
-      const tagTask = db.prepare('INSERT OR IGNORE INTO task_tags (task_id, tag_id) VALUES (?, ?)');
       for (const x of taskTags) {
         const task = taskIds.has(String(x.task_id)) ? map.get(String(x.task_id)) : undefined;
         const tag = typeof x.tag_id === 'string' ? tagIds.get(x.tag_id) : undefined;
-        if (task && tag) tagTask.run(task, tag);
+        if (task && tag) await repo.tagTask(tx, task, tag);
       }
       // Saved views: the importer's own and shared ones, all owned by the importer now; ids inside the filters are rewritten.
       const remap = (v: unknown): unknown =>
@@ -397,15 +378,12 @@ export async function importWorkspace(zip: Buffer, userId: string): Promise<{ wo
         if (!q || typeof q !== 'object' || !q.filters || typeof q.filters !== 'object' || typeof q.sort !== 'string' || typeof q.group !== 'string') continue;
         const query = JSON.stringify({ filters: remap(q.filters), sort: q.sort.slice(0, 20), group: q.group.slice(0, 20) });
         if (query.length > 8192) continue;
-        db.prepare('INSERT INTO task_views (id, workspace_id, owner_id, shared, name, query, position, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
-          newId(), workspaceId, userId, v.shared ? 1 : 0, text(v.name, 60) || 'View', query, Number(v.position) || i, ts,
-        );
+        await repo.insertTaskView(tx, [newId(), workspaceId, userId, v.shared ? 1 : 0, text(v.name, 60) || 'View', query, Number(v.position) || i, ts]);
       }
-      const link = db.prepare('UPDATE tasks SET parent_id = ?, occurrence_of = ? WHERE id = ?');
       for (const t of tasks) {
         const parent = taskIds.has(String(t.parent_id)) && t.parent_id !== t.id ? map.get(String(t.parent_id))! : null;
         const occ = taskIds.has(String(t.occurrence_of)) && t.occurrence_of !== t.id ? map.get(String(t.occurrence_of))! : null;
-        if (parent || occ) link.run(parent, occ, map.get(String(t.id)));
+        if (parent || occ) await repo.linkTask(tx, parent, occ, map.get(String(t.id)));
       }
 
       // Templates (content is editor JSON: sanitised like an imported Markdown file).
@@ -415,16 +393,12 @@ export async function importWorkspace(zip: Buffer, userId: string): Promise<{ wo
         const content = JSON.stringify(rewriteJsonUrls(sanitizeContent(doc), rewriteUrl));
         if (Buffer.byteLength(content) > MAX_TEMPLATE_CONTENT_BYTES) continue;
         const snaps = Array.isArray(t.tasks) ? (t.tasks as Row[]).slice(0, MAX_TEMPLATE_TASKS).filter((x) => x && typeof x.key === 'string').map(snapshot) : [];
-        db.prepare(
-          `INSERT INTO templates (id, workspace_id, name, icon, visibility, content, tasks, created_by, created_at, updated_at)
-           VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        ).run(fresh(t.id), workspaceId, text(t.name, MAX_TEMPLATE_NAME) || 'Template', icon(t.icon), t.visibility === 'private' ? 'private' : 'workspace', content, JSON.stringify(snaps), userId, isoOr(t.created_at, ts), ts);
+        await repo.insertTemplate(tx, [fresh(t.id), workspaceId, text(t.name, MAX_TEMPLATE_NAME) || 'Template', icon(t.icon), t.visibility === 'private' ? 'private' : 'workspace', content, JSON.stringify(snaps), userId, isoOr(t.created_at, ts), ts]);
       }
       const importedTemplates = new Set(templates.filter((t) => map.has(String(t.id))).map((t) => String(t.id)));
-      const scope = db.prepare('INSERT OR IGNORE INTO template_sections (template_id, section_id, include_subsections) VALUES (?, ?, ?)');
       for (const r of list(m.templateSections, 'templateSections')) {
         if (importedTemplates.has(String(r.template_id)) && importedSections.has(r.section_id))
-          scope.run(map.get(String(r.template_id)), map.get(r.section_id), r.include_subsections ? 1 : 0);
+          await repo.insertTemplateSection(tx, [map.get(String(r.template_id)), map.get(r.section_id), r.include_subsections ? 1 : 0]);
       }
 
       fs.mkdirSync(FILES_DIR, { recursive: true });
@@ -434,11 +408,9 @@ export async function importWorkspace(zip: Buffer, userId: string): Promise<{ wo
         const disk = path.join(FILES_DIR, `${id}${ext}`);
         fs.writeFileSync(disk, data, { flag: 'wx' }); // fresh id: never overwrites
         written.push(disk);
-        db.prepare(
-          `INSERT INTO files (id, workspace_id, page_id, template_id, name, ext, mime, size, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-        ).run(id, workspaceId, pageOf(f.page_id), templateId, fileName(f.name, ext), ext, (SAFE_TYPES[ext] ?? 'application/octet-stream').split(';')[0], data.length, userId, ts);
+        await repo.insertFile(tx, [id, workspaceId, pageOf(f.page_id), templateId, fileName(f.name, ext), ext, (SAFE_TYPES[ext] ?? 'application/octet-stream').split(';')[0], data.length, userId, ts]);
       }
-    })();
+    }));
   } catch (e) {
     for (const p of written) fs.rmSync(p, { force: true });
     throw e;

@@ -23,6 +23,8 @@ import { createWorkspace } from '../workspaces.ts';
 import { HttpError, h, str } from '../http.ts';
 import type { AuthSession } from '../../shared/types.ts';
 import { adminEmails } from '../admin.ts';
+import { authMode, localEnabled, oidcSettings } from '../identity/config.ts';
+import { oidcPublicConfig } from '../identity/routes.ts';
 import { refuse, takeAccountDelete, takeResend } from '../ratelimit.ts';
 import { deleteAccount, deletionPreview } from '../accounts.ts';
 import { acceptPendingInvites, consumeVerificationToken, markVerifiedByReset, sendVerificationEmail, startsVerified } from '../verification.ts';
@@ -78,6 +80,16 @@ async function maySignUp(exec: Db, email: string): Promise<boolean> {
 export const publicAuthRoutes = Router();
 /** Routes for the signed-in user. */
 export const authRoutes = Router();
+
+// AUTH_MODE=oidc: the Universal Core is the only way in. Creating or using a password is refused; existing
+// sessions (refresh, sign-out) keep working until they end (docs/design/core-auth-migration.md §4).
+const PASSWORD_ROUTES = new Set(['POST /auth/register', 'POST /auth/login', 'POST /auth/forgot', 'POST /auth/reset', 'POST /me/password']);
+const refuseLocal = (req: import('express').Request, res: import('express').Response, next: () => void) => {
+  if (localEnabled() || !PASSWORD_ROUTES.has(`${req.method} ${req.path.replace(/\/+$/, '')}`)) return next();
+  res.status(403).json({ error: `Sign in with ${oidcSettings()?.providerName ?? 'your organisation'}.`, code: 'local_auth_disabled' });
+};
+publicAuthRoutes.use(refuseLocal);
+authRoutes.use(refuseLocal);
 
 publicAuthRoutes.post(
   '/auth/register',
@@ -212,7 +224,10 @@ publicAuthRoutes.post(
 // create an account (open mode, or nobody has signed up yet).
 publicAuthRoutes.get(
   '/auth/config',
-  h(async () => ({
+  h(async (req) => ({
+    ...oidcPublicConfig(req),
+    /** Only with the core on (AUTH_MODE oidc/both): false = hide the password form, sign-up and reset. Absent in local mode. */
+    ...(authMode() !== 'local' ? { localPasswords: localEnabled() } : {}),
     signupMode: signupMode(),
     signupOpen: signupMode() === 'open' || !(await withSystemScope('sign-up', users.anyRealUser)),
     // Optional overrides for the /privacy and /terms pages (defaults live in src/pages/Legal.tsx).
@@ -285,7 +300,7 @@ authRoutes.delete(
     const pwHash = (await withAccountScope(req.user.id, (db) => users.passwordHash(db, req.user.id)))!;
     const password = String(req.body?.password ?? '').slice(0, 1024);
     if (!(await bcrypt.compare(password, pwHash))) throw new HttpError(401, 'Incorrect password');
-    deleteAccount(req.user.id);
+    await deleteAccount(req.user.id);
     return { ok: true };
   }),
 );

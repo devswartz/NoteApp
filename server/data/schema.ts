@@ -19,6 +19,9 @@ export interface UsersTable {
   email_verified_at: Iso | null;
   default_workspace_id: string | null;
   workspace_order: string | null;
+  /** The Universal Core's `sub` once linked (migration 035); unique when set. */
+  external_sub: string | null;
+  external_linked_at: Iso | null;
 }
 
 export interface RefreshTokensTable {
@@ -47,6 +50,8 @@ export interface WorkspaceMembersTable {
   user_id: string;
   role: string;
   joined_at: Iso;
+  /** The core org a membership came from (migration 035); null = added inside Notivelo. */
+  via_org: string | null;
 }
 
 export interface WorkspaceInvitesTable {
@@ -112,6 +117,113 @@ export interface OAuthTokensTable {
   revoked_at: Iso | null;
 }
 
+// ── Core identity (migration 035, server/data/identity, server/data/webhooks) ──
+
+export interface OrgWorkspacesTable {
+  org_id: string;
+  workspace_id: string;
+  org_name: string | null;
+  created_at: Iso;
+}
+
+export interface OidcLoginStatesTable {
+  state_hash: string;
+  browser_hash: string;
+  verifier: string;
+  nonce: string;
+  return_to: string;
+  created_at: Iso;
+  expires_at: Iso;
+}
+
+export interface BffSessionsTable {
+  id: string;
+  token_hash: string;
+  user_id: string;
+  core_sub: string;
+  core_sid: string | null;
+  refresh_enc: string | null;
+  id_token_enc: string | null;
+  access_expires_at: Iso;
+  /** JSON text. */
+  claims: string | null;
+  user_agent: string | null;
+  created_at: Iso;
+  last_seen_at: Iso;
+  expires_at: Iso;
+  revoked_at: Iso | null;
+}
+
+export interface CoreRevocationsTable {
+  /** Autoincrement (bigserial / identity on Postgres). */
+  id: number;
+  sub: string;
+  sid: string | null;
+  revoked_at: Iso;
+}
+
+export interface CoreMembershipsTable {
+  sub: string;
+  org_id: string;
+  org_kind: string | null;
+  org_name: string | null;
+  status: string;
+  org_role: string;
+  /** JSON array text. */
+  roles: string;
+  membership_version: number;
+  synced_at: Iso;
+}
+
+export interface CoreMembershipSyncsTable {
+  sub: string;
+  synced_at: Iso;
+}
+
+export interface CoreEntitlementsTable {
+  org_id: string;
+  plan: string | null;
+  version: number;
+  /** JSON object text. */
+  ent_values: string;
+  synced_at: Iso;
+}
+
+export interface CoreWebhookEventsTable {
+  id: string;
+  type: string;
+  received_at: Iso;
+}
+
+export interface WebhookSubscriptionsTable {
+  id: string;
+  workspace_id: string;
+  url: string;
+  secret_enc: string;
+  /** JSON array text. */
+  events: string;
+  description: string | null;
+  active: number;
+  created_by: string | null;
+  created_at: Iso;
+  disabled_reason: string | null;
+}
+
+export interface WebhookDeliveriesTable {
+  id: string;
+  subscription_id: string;
+  event_id: string;
+  event_type: string;
+  payload: string;
+  status: 'pending' | 'delivered' | 'failed';
+  attempts: number;
+  next_attempt_at: Iso | null;
+  last_status: number | null;
+  last_error: string | null;
+  created_at: Iso;
+  delivered_at: Iso | null;
+}
+
 export interface Schema {
   users: UsersTable;
   refresh_tokens: RefreshTokensTable;
@@ -126,4 +238,14 @@ export interface Schema {
   lock_devices: LockDevicesTable;
   oauth_grants: OAuthGrantsTable;
   oauth_tokens: OAuthTokensTable;
+  bff_sessions: BffSessionsTable;
+  core_entitlements: CoreEntitlementsTable;
+  core_membership_syncs: CoreMembershipSyncsTable;
+  core_memberships: CoreMembershipsTable;
+  core_revocations: CoreRevocationsTable;
+  core_webhook_events: CoreWebhookEventsTable;
+  oidc_login_states: OidcLoginStatesTable;
+  org_workspaces: OrgWorkspacesTable;
+  webhook_deliveries: WebhookDeliveriesTable;
+  webhook_subscriptions: WebhookSubscriptionsTable;
 }

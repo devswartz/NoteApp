@@ -16,7 +16,8 @@ import { backlinks } from '../data/pages/links.ts';
 import { nextPos, notebookVisibility, positionAt } from '../data/tree/repo.ts';
 import { tasksOnPage } from '../data/workspaces/repo.ts';
 import { trashPage } from '../data/trash/repo.ts';
-import { sectionDefaultTemplate, templateOfferedIn, visibleTemplate, type TemplateRow } from '../templates.ts';
+import { sectionDefaultTemplate, templateOfferedIn, visibleTemplate } from '../data/templates/repo.ts';
+import type { TemplateRow } from '../templates.ts';
 import { publish } from '../events.ts';
 import { editPageDoc, flushAll, newBoxId } from '../collab.ts';
 import { convertPageDoc } from '../../shared/pageDoc.ts';
@@ -30,11 +31,11 @@ import { assertLockedMayMoveTo, NOT_PRIVATE, pagePrivateTo } from '../data/locks
 
 export const pageRoutes = Router();
 
-function pendingTemplateFor(v: unknown, sectionId: string, workspaceId: string, userId: string, member: boolean): TemplateRow | null {
+async function pendingTemplateFor(db: Db, v: unknown, sectionId: string, workspaceId: string, userId: string, member: boolean): Promise<TemplateRow | null> {
   if (!member || typeof v !== 'string' || !v) return null;
-  if (v === 'default') return sectionDefaultTemplate(sectionId, workspaceId);
-  const t = visibleTemplate(v, userId);
-  if (!t || t.workspace_id !== workspaceId || !templateOfferedIn(t.id, sectionId)) throw new HttpError(400, 'That template isn’t offered in this section');
+  if (v === 'default') return sectionDefaultTemplate(db, sectionId, workspaceId);
+  const t = await visibleTemplate(db, v, userId);
+  if (!t || t.workspace_id !== workspaceId || !(await templateOfferedIn(db, t.id, sectionId))) throw new HttpError(400, 'That template isn’t offered in this section');
   return t;
 }
 startVersionSweep();
@@ -57,7 +58,9 @@ pageRoutes.post(
     // template id ("New page from template") from that one. Anything else (imports, quick add,
     // the share extension, the API) makes a blank page. The page only remembers the template;
     // its creator's client fills it once (POST /pages/:id/pending-template).
-    const pending = pendingTemplateFor(req.body?.template, sectionId, a.workspaceId, req.user.id, a.member && atLeast(a.role, 'member'));
+    const pending = await withAccountScope(req.user.id, (db) =>
+      pendingTemplateFor(db, req.body?.template, sectionId, a.workspaceId, req.user.id, a.member && atLeast(a.role, 'member')),
+    );
     // The position and the insert were one synchronous run: one transaction.
     await withOrgScope(a.workspaceId, (db) =>
       inTx(db, async (tx) =>

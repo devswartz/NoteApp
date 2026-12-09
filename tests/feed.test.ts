@@ -484,11 +484,11 @@ test('retention: cursors older than the window get 410 cursor_too_old; newer one
   await ok('DELETE', `/tasks/${t}`, owner);
   await ok('DELETE', `/trash/task/${t}`, owner);
   const now = Date.now();
-  feed.pruneFeed(new Date(now)); // a mark at the current head
+  await feed.pruneFeed(new Date(now)); // a mark at the current head
   const recent = await head(alice);
   const t2 = await task(ws, owner, {});
   // 100 days later: everything up to the first mark may go.
-  feed.pruneFeed(new Date(now + 100 * 86_400_000));
+  await feed.pruneFeed(new Date(now + 100 * 86_400_000));
   const r = await app.call('GET', `/changes?since=${encodeURIComponent(old)}`, alice.token);
   assert.equal(r.status, 410);
   assert.equal(r.data.code, 'cursor_too_old');

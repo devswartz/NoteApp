@@ -137,7 +137,7 @@ test('export and import keep tags, teams, task tags, assigned by and saved views
   await app.call('POST', `/workspaces/${ws}/tasks`, owner.token, { title: 'Exported', teamId: sub.id, tagIds: [tag.id], assigneeId: owner.user.id });
   await app.call('POST', `/workspaces/${ws}/task-views`, owner.token, { name: 'Staff view', query: { filters: { teamId: team.id, tagsAny: [tag.id] }, sort: 'due', group: 'none' } });
 
-  const { zip } = exportWorkspace(ws, owner.user.id);
+  const { zip } = await exportWorkspace(ws, owner.user.id);
   const { workspaceId } = await importWorkspace(zip, owner.user.id);
   const teams = (await app.call('GET', `/workspaces/${workspaceId}/teams`, owner.token)).data as { id: string; name: string; parentId: string | null; memberIds: string[] }[];
   const staff = teams.find((t) => t.name === 'Staff')!;

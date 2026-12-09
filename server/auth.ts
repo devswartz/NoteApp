@@ -28,6 +28,8 @@ import type { AuthSession, User } from '../shared/types.ts';
 import { EMAIL_UNVERIFIED } from '../shared/config.ts';
 import { fileKeyExpiry, type FileKey } from '../shared/fileLinks.ts';
 import { runAsViewer } from './viewer.ts';
+import { HttpError } from './access.ts';
+import { authenticateRequest, type AuthInfo } from './identity/authenticate.ts';
 
 // ACCESS_TOKEN_TTL_S is a testing knob (e.g. short tokens to exercise refresh); not part of the deploy contract.
 // Invalid, zero or negative values mean the default; production clamps it to 1–60 minutes.
@@ -67,6 +69,30 @@ function loadSecret(): string {
 const SECRET = loadSecret();
 
 const hash = (token: string) => crypto.createHash('sha256').update(token).digest('hex');
+
+/** A key derived from the server secret for one purpose (e.g. sealing core refresh tokens at rest). */
+const derivedKey = (label: string) => crypto.createHmac('sha256', SECRET).update(`noteapp-key:${label}`).digest();
+
+/** AES-256-GCM with a key derived from the server secret: for secrets the server must read back (server/identity/). */
+export function sealSecret(label: string, plaintext: string): string {
+  const iv = crypto.randomBytes(12);
+  const c = crypto.createCipheriv('aes-256-gcm', derivedKey(label), iv);
+  const ct = Buffer.concat([c.update(plaintext, 'utf8'), c.final()]);
+  return Buffer.concat([iv, c.getAuthTag(), ct]).toString('base64url');
+}
+
+/** Opens what sealSecret sealed with the same label; null if it was tampered with or the secret changed. */
+export function openSecret(label: string, sealed: string | null | undefined): string | null {
+  if (!sealed) return null;
+  try {
+    const b = Buffer.from(sealed, 'base64url');
+    const d = crypto.createDecipheriv('aes-256-gcm', derivedKey(label), b.subarray(0, 12));
+    d.setAuthTag(b.subarray(12, 28));
+    return Buffer.concat([d.update(b.subarray(28)), d.final()]).toString('utf8');
+  } catch {
+    return null;
+  }
+}
 
 /** `sid` is the sign-in (refresh-token family) the token belongs to: locked-page unlock grants are per sign-in (server/locks.ts). */
 export function signAccessToken(userId: string, sid?: string): string {
@@ -298,6 +324,8 @@ declare module 'express-serve-static-core' {
     user: User;
     /** The sign-in (refresh-token family) of the access token, for locked-page unlocks. null for older tokens. */
     sid: string | null;
+    /** How the request is signed in (app token, core token or web session) and the core claims. */
+    identity: AuthInfo;
   }
 }
 
@@ -318,11 +346,18 @@ export function requireVerifiedEmail(req: Request, res: Response, next: NextFunc
 }
 
 export async function requireAuth(req: Request, res: Response, next: NextFunction) {
-  const header = req.headers.authorization;
-  const auth = await verifyAccessToken(header?.startsWith('Bearer ') ? header.slice(7) : null);
-  if (!auth) return res.status(401).json({ error: 'Not signed in' });
+  // Our own access token (every AUTH_MODE), or with OIDC on a core access token or the web session cookie
+  // (server/identity/authenticate.ts).
+  let auth: AuthInfo | HttpError;
+  try {
+    auth = await authenticateRequest(req);
+  } catch (err) {
+    return next(err);
+  }
+  if (auth instanceof HttpError) return res.status(auth.status).json(auth.code ? { error: auth.message, code: auth.code } : { error: auth.message });
   req.user = auth.user;
   req.sid = auth.sid;
+  req.identity = auth;
   // Everything this request does runs as this user and sign-in: locked pages open only if this sign-in unlocked them.
   runAsViewer({ userId: auth.user.id, sid: auth.sid }, next);
 }

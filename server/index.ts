@@ -15,6 +15,19 @@ import { purgeExpired } from './data/trash/repo.ts';
 import { withSystemScope } from './data/db.ts';
 import { pruneFeed, RETENTION_DAYS } from './feed.ts';
 import { APP_NAME } from '../shared/config.ts';
+import { checkIdentityConfig, oidcHonoured } from './identity/config.ts';
+import { refreshJwks } from './identity/core.ts';
+import { pruneIdentity } from './identity/sessions.ts';
+import { startMembershipSweep } from './identity/memberships.ts';
+import { pruneWebhookDeliveries, startWebhookWorker } from './webhooks.ts';
+
+// Universal Core sign-in (docs/design/core-auth-migration.md): AUTH_MODE oidc/both must be fully configured.
+const identityProblem = checkIdentityConfig();
+if (identityProblem) {
+  console.error(identityProblem);
+  if (IS_PROD) process.exit(1);
+}
+if (oidcHonoured()) void refreshJwks(true); // warm the key cache so the first WebSocket with a core token connects
 
 if (IS_PROD && !PUBLIC_URL) console.warn('PUBLIC_URL is not set: links in emails (password reset, invites) will be broken');
 // Content changes SQL can't make (e.g. every page becomes a canvas); idempotent, after the schema migrations.
@@ -27,8 +40,14 @@ const housekeeping = async () => {
   await pruneRefreshTokens();
   await pruneEmailVerifications();
   try {
-    pruneOAuth();
-    pruneClients();
+    await pruneIdentity();
+    await pruneWebhookDeliveries();
+  } catch (e) {
+    console.error('identity cleanup crashed', e);
+  }
+  try {
+    await pruneOAuth();
+    await pruneClients();
   } catch (e) {
     console.error('oauth cleanup crashed', e);
   }
@@ -39,7 +58,7 @@ const housekeeping = async () => {
     console.error('trash purge crashed', e);
   }
   try {
-    const n = pruneFeed();
+    const n = await pruneFeed();
     if (n) console.log(`[feed] forgot ${n} change${n === 1 ? '' : 's'} (cursors older than ${RETENTION_DAYS} days now resync)`);
   } catch (e) {
     console.error('change feed cleanup crashed', e);
@@ -55,6 +74,8 @@ setInterval(() => void housekeeping(), 6 * 3600_000).unref();
 
 const { server } = createServer();
 const stopReminders = startReminderScheduler();
+const stopWebhooks = startWebhookWorker(); // outbound task webhooks: deliveries and retries (server/webhooks.ts)
+const stopMembershipSweep = startMembershipSweep(); // hourly re-sync of core memberships (heals lost webhooks)
 server.listen(PORT, () => console.log(`${APP_NAME} ${VERSION} listening on http://localhost:${PORT} (data: ${DATA_DIR}; database: ${dbDescription()})`));
 
 // Graceful shutdown (contract: exit within 10 s of SIGTERM): stop accepting
@@ -71,6 +92,8 @@ function shutdown(signal: string) {
   server.close();
   try {
     stopReminders();
+    stopWebhooks();
+    stopMembershipSweep();
     shutdownCollab();
     closeAllEvents();
     server.closeAllConnections();
