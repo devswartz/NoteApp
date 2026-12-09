@@ -10,10 +10,10 @@ struct Rail: View {
         let p = theme.chrome
         VStack(spacing: 4) {
             view("Notes", "book-open", active: isNotes) {
-                if !isNotes { shell.route = .notes }
+                if !isNotes { shell.showNotes(session) }
             }
             view("Tasks", "list-checks", active: isTasks) {
-                if !isTasks { shell.route = .tasks(.today) }
+                if !isTasks { shell.showTasks(session) }
             }
             view("Calendar", "calendar-days", active: isCalendar) {
                 shell.route = .calendar

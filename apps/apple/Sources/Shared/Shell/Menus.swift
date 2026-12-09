@@ -179,7 +179,7 @@ struct MenuLayer: View {
     private func isSheet(_ menu: Shell.Menu) -> Bool {
         guard phone else { return false }
         switch menu {
-        case .inbox, .notebookOptions, .section, .pageRow, .pageIcon, .tableMenu, .codeLanguage, .savedViews, .taskLine, .taskSplit: return true
+        case .inbox, .notebookOptions, .section, .pageRow, .pageIcon, .tableMenu, .codeLanguage, .savedViews, .taskLine, .taskSplit, .taskRow: return true
         case .taskGroup, .taskSort, .taskKinds, .taskStatus, .taskAssignee, .taskAssignedBy, .taskTags, .taskNoTags, .taskNotebook, .taskSection, .taskTeam, .taskPriority, .taskMore: return true
         case .taskSetDue, .taskSetAssignee, .taskSetPriority, .taskSetTags, .taskSaveMenu, .taskViewsPicker, .taskViewOptions: return true
         default: return false
@@ -328,6 +328,13 @@ struct MenuLayer: View {
                 let f = anchorFrame("task-line-menu")
                 at(CGPoint(x: f.maxX, y: f.maxY + 4), .topTrailing, TaskLineMenu(palette: theme.page, taskId: id, pageId: page))
             }
+        case let .taskRow(id, pick):
+            if phone {
+                sheet(TaskRowPickCard(taskId: id, pick: pick, width: width - 16, maxHeight: height * 0.75))
+            } else {
+                let place = rowPickPlacement(id, pick, phone: false, frame: anchorFrame(Shell.rowAnchor(id, pick)))
+                at(place.point, place.alignment, TaskRowPickCard(taskId: id, pick: pick, width: place.width, maxHeight: place.maxHeight))
+            }
         case .notesImport:
             let f = anchorFrame("rb-notes-import")
             at(CGPoint(x: f.minX, y: f.maxY + 6), .topLeading, notesImportMenu(p))
@@ -455,8 +462,11 @@ struct MenuLayer: View {
                     ForEach(group.notebooks, id: \.id) { nb in
                         Button {
                             shell.menu = nil
-                            shell.notebookId = nb.id
-                            if !phone { shell.route = .notes }
+                            if phone {
+                                shell.notebookId = nb.id
+                            } else {
+                                shell.openNotebook(nb.id, session, phone: false)
+                            }
                         } label: {
                             HStack(spacing: 10) {
                                 LetterTile(letter: nb.name, fill: AnyShapeStyle(PlatformColor(css: nb.color).color), size: 18, radius: 5, fontSize: 10)
