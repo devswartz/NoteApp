@@ -9,7 +9,7 @@ All notable changes, by release. Pull request numbers refer to github.com/devswa
 - **Postgres restart without `CREATE` on the database.** Startup and the cutover tool's `copy` skip `CREATE SCHEMA` when the schema already exists. Before, a restart without that grant crash-looped.
 
 ### Changed
-- **Cutover verifier.** `verify` adds a search-parity check: the full match sets for a few hundred queries (no LIMIT), allowing only the URL/e-mail tokenizing difference. The API check compares search answers cut at the limit by the hits both engines returned. The rehearsal seed adds stop-word, one-letter, prefix, stemmed, accented and URL/e-mail search data, with more hits than the limit. Runbook: no `REVOKE` steps (`notivelo_rt` keeps `CREATE` on the database), and an amended step-6 gate.
+- **Cutover verifier.** `verify` adds a search-parity check: the full match sets for a few hundred queries (no LIMIT), allowing only the URL/e-mail tokenizing difference. The API check compares search answers cut at the limit by the hits both engines returned. The rehearsal seed adds stop-word, one-letter, prefix, stemmed, accented and URL/e-mail search data, with more hits than the limit. Runbook: no `REVOKE` steps (`notivelo_rt` keeps `CREATE` on the database), and an amended step-6 gate. Backup folders (`$BK`, `$DRY`, `$RB`) now go on the DAS (`/mnt/noteapp-backups/prod/`). The 2026-12-09 cutover backup is in `cutover-20261209/`. Restoring a dump also needs `unaccent`, and there is a note on `docker image prune -f`.
 
 ## v1.5.61
 

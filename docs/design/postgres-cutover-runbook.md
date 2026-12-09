@@ -119,7 +119,7 @@ server certificate is wrong: fix that first.
 schema and verified, then dropped.
 
 ```bash
-DRY=/opt/noteapp/prod/pg-dryrun-$(date +%Y%m%d-%H%M); mkdir -p $DRY; chown 1000:1000 $DRY
+DRY=/mnt/noteapp-backups/prod/pg-dryrun-$(date +%Y%m%d-%H%M); mkdir -p $DRY; chown 1000:1000 $DRY 2>/dev/null || chmod 0777 $DRY
 R() { docker compose run -T --rm --no-deps -e DATABASE_URL_FILE=/etc/notivelo/pg-prod.url -v "$DRY:/cut" app "$@" </dev/null; }
 R node scripts/pg-cutover/cutover.mjs snapshot --from /data/noteapp.db --to /cut/snapshot.db
 R node scripts/pg-cutover/cutover.mjs copy --sqlite /cut/snapshot.db --schema notivelo_dryrun | tee $DRY/copy.log
@@ -139,12 +139,14 @@ If anything failed here, send the output to the Notivelo manager and do not go a
 ```bash
 cd /opt/noteapp/prod
 PORT=3100
-BK=/opt/noteapp/prod/pg-cutover-$(date +%Y%m%d-%H%M); mkdir -p $BK; chown 1000:1000 $BK; echo $BK
+BK=/mnt/noteapp-backups/prod/pg-cutover-$(date +%Y%m%d-%H%M); mkdir -p $BK; chown 1000:1000 $BK 2>/dev/null || chmod 0777 $BK; echo $BK
 R() { docker compose run -T --rm --no-deps -e DATABASE_URL_FILE=/etc/notivelo/pg-prod.url -v "$BK:/cut" app "$@" </dev/null; }
 ```
 
 (`R` runs the tool in a one-off container from the same image, with `./data` at `/data`, `/etc/notivelo` and the
-backup folder mounted at `/cut`. Keep this shell open: later steps use `$BK`, `$PORT` and `R`.)
+backup folder mounted at `/cut`. Backup folders go on the DAS (`/mnt/noteapp-backups`, the mergerfs pool), never on
+CT115's rootfs. mergerfs refuses `chown`, so the folder is made writable for the container's uid 1000 with `chmod`
+instead. Keep this shell open: later steps use `$BK`, `$PORT` and `R`.)
 
 ### 1. Pause the auto-update
 
@@ -315,7 +317,10 @@ Postgres schema can stay; the next attempt uses `copy --replace`.
 
 ### R1. Shortly after the flip, if nobody has written anything that must be kept
 
-Back to the SQLite file as it was at the fence (anything written on Postgres since the flip is lost):
+Back to the SQLite file as it was at the fence (anything written on Postgres since the flip is lost). The cutover
+of 2026-12-09 is saved in **`/mnt/noteapp-backups/prod/cutover-20261209/`** (owner root): both `pg-cutover-*` folders
+(backup, snapshot, logs) and the pre-Postgres and pre-OIDC copies of `docker-compose.yml` and `.env`. If `.env` or
+`data/noteapp.db` is not as it was at the fence, restore it from there first.
 
 ```bash
 cd /opt/noteapp/prod
@@ -333,14 +338,16 @@ Expect `healthy`, `database: sqlite /data/noteapp.db`, `"ok":true`.
 ### R2. Any time in the 14-day window, keeping what was written on Postgres
 
 A full reverse copy: Postgres → a fresh SQLite file, verified with the same engine (counts, checksums, per-user API
-equivalence), then swapped in.
+equivalence), then swapped in. The new folder `$RB` goes on the DAS next to the cutover backup
+(`/mnt/noteapp-backups/prod/cutover-20261209/`, whose pre-Postgres `.env` and `docker-compose.yml` copies are
+there if needed).
 
 The `api` check creates a scratch schema: `notivelo_rt` has `CREATE` on the database (permanent, no grant step).
 
 ```bash
 cd /opt/noteapp/prod
 PORT=3100
-RB=/opt/noteapp/prod/pg-rollback-$(date +%Y%m%d-%H%M); mkdir -p $RB; chown 1000:1000 $RB
+RB=/mnt/noteapp-backups/prod/pg-rollback-$(date +%Y%m%d-%H%M); mkdir -p $RB; chown 1000:1000 $RB 2>/dev/null || chmod 0777 $RB
 R() { docker compose run -T --rm --no-deps -e DATABASE_URL_FILE=/etc/notivelo/pg-prod.url -v "$RB:/cut" app "$@" </dev/null; }
 systemctl stop noteapp-update@prod.timer
 docker compose stop app                                                       # the fence again
@@ -373,7 +380,9 @@ Current state since the flip (2026-12-09). Prod runs on Postgres; staging stays 
 - **pg-prod host dumps:** `/mnt/storage/proxmox-backups/pg-prod/productivity-YYYYMMDD-HHMMSS.dump`, nightly at 02:30, kept 14 days, restore-tested weekly.
 - **CT115 `noteapp_backup.sh` (04:20):** for prod it runs `pg_dump -Fc -n notivelo` through `/etc/notivelo/pg-prod.url` and copies the attachments in `files/`. Archives: `/mnt/noteapp-backups/prod/daily/prod-*.tar.gz` (members `notivelo.dump` and `files/`). Retention 14 daily / 8 weekly. The script as it was before the flip is saved as `.pre-pg-20261209`.
 - **Staging:** still SQLite, backed up with `sqlite3 .backup` plus `/data/files/`.
-- **Keep until ~2026-12-23:** the pre-cutover SQLite file and the cutover backup (the `$BK` folder: backup, snapshot, logs) are the rollback window. Don't delete them before then.
+- **Cutover backup:** `/mnt/noteapp-backups/prod/cutover-20261209/` (DAS, owner root: mergerfs refuses `chown`). It holds both `pg-cutover-*` folders (backup, snapshot, logs) and the pre-Postgres and pre-OIDC copies of `docker-compose.yml` and `.env`.
+- **Keep until ~2026-12-23:** the pre-cutover SQLite file and that cutover backup are the rollback window (R1, R2). Don't delete them before then.
+- **Images:** after each successful pull, the update timer prunes dangling images older than 168 h. To clean up by hand: `docker image prune -f` (dangling images only; never `-a`, which would also remove the tagged image a rollback needs).
 
 ### Restore a prod dump
 
@@ -382,7 +391,10 @@ extensions:
 
 ```sql
 CREATE EXTENSION citext;
+CREATE EXTENSION unaccent;
 ```
+
+(`unaccent` since v1.5.62: the search config `nv_porter` in the dump uses its dictionary.)
 
 Then restore the dump into it (for a `.tar.gz` archive, extract it first; `notivelo.dump` and `files/` come out):
 
