@@ -627,10 +627,19 @@ impl Client {
         )
     }
 
-    /// Resume a stored sign-in: exchange its refresh token for a session.
+    /// Resume a stored sign-in: exchange its refresh token for a session. Under the refresh lock:
+    /// if this client already holds a refresh token (`resume_unchecked`, or a refresh on another
+    /// thread rotated it), that one is used, never the stored one, which may be the rotated-away
+    /// token. Spending it again would be a reuse, and the core revokes the whole grant on reuse.
     pub fn restore(&self, refresh_token: &str) -> Result<AuthSession, ApiError> {
-        self.tokens.lock().unwrap().refresh = Some(refresh_token.to_string());
-        self.refresh()
+        let _one = self.refreshing.lock().unwrap();
+        {
+            let mut t = self.tokens.lock().unwrap();
+            if t.refresh.is_none() {
+                t.refresh = Some(refresh_token.to_string());
+            }
+        }
+        self.refresh_locked()
     }
 
     /// Exchange the refresh token for a new session. `SignedOut` when it is rejected.
@@ -728,12 +737,14 @@ impl Client {
         path: &str,
         body: Option<&Value>,
     ) -> Result<T, ApiError> {
-        let res = self.send(method, path, Some(self.access_token()?), body)?;
+        let used = self.access_token()?;
+        let res = self.send(method, path, Some(used.clone()), body)?;
         // 401 means "refresh the token", except a device secret the server no longer accepts
         // (`device_revoked`): that is an answer, and sending it again would count as another
-        // wrong try against the lockout.
+        // wrong try against the lockout. Single flight: if another thread refreshed meanwhile,
+        // its token is used and nothing is refreshed twice.
         if res.status == 401 && !is_device_revoked(&res) {
-            let token = self.refresh()?.access_token;
+            let token = self.access_token_replacing(&used)?;
             return Self::decode(self.send(method, path, Some(token), body)?);
         }
         Self::decode(res)
