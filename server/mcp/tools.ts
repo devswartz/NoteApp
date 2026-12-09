@@ -24,7 +24,7 @@ import { publish } from '../events.ts';
 import type { PlaceTo } from '../taskPlacement.ts';
 import { findTaskElement, unwrapTaskElement } from '../taskNotes.ts';
 import { ftsQuery } from '../routes/search.ts';
-import { pageActivityCtx, recordActivity, taskActivityCtx } from '../routes/activity.ts';
+import * as activityRepo from '../data/activity/repo.ts';
 import { sanitizeYDoc } from '../sanitizeDoc.ts';
 import { clip } from '../http.ts';
 import { log } from '../log.ts';
@@ -80,7 +80,7 @@ async function recordVia(db: Db, ctx: McpCtx, c: EntryCtx, verb: string, targetT
         return;
       }
     }
-    recordActivity({ ...c, actorId: ctx.userId, verb, targetType, targetId, summary: text }); // activity (13c) not ported yet: synchronous
+    await activityRepo.recordActivity(db, { ...c, actorId: ctx.userId, verb, targetType, targetId, summary: text });
   } catch (err) {
     log.error('mcp activity failed', { err, targetId });
   }
@@ -120,7 +120,7 @@ function beforeEdit(pageId: string) {
 async function afterEdit(db: Db, ctx: McpCtx, pageId: string, a: Access, summary: string) {
   await repo.markPageEdited(db, pageId, ctx.userId, now());
   publish({ type: 'tree', workspaceId: a.workspaceId });
-  await recordVia(db, ctx, pageActivityCtx(pageId), 'edited-via-app', 'page', pageId, summary);
+  await recordVia(db, ctx, await activityRepo.pageActivityCtx(db, pageId), 'edited-via-app', 'page', pageId, summary);
 }
 
 /** "edited “<title>”" for afterEdit. */
@@ -545,7 +545,7 @@ async function createPageIn(db: Db, ctx: McpCtx, sectionId: string, title: strin
     });
   }
   publish({ type: 'tree', workspaceId: a.workspaceId });
-  await recordVia(db, ctx, pageActivityCtx(id), 'created', 'page', id, `created page ${q(clean)}`);
+  await recordVia(db, ctx, await activityRepo.pageActivityCtx(db, id), 'created', 'page', id, `created page ${q(clean)}`);
   return { page_id: id, title: clean, box_id: boxId, workspace_id: a.workspaceId };
 }
 
@@ -681,7 +681,7 @@ async function createTaskToolIn(db: Db, ctx: McpCtx, n: NewTask) {
     }, QUIET);
     await afterEdit(db, ctx, n.pageId, page, await editedTitle(db, n.pageId));
   }
-  await recordVia(db, ctx, taskActivityCtx(task.id), 'created', 'task', task.id, `added task ${q(task.title)}`);
+  await recordVia(db, ctx, await activityRepo.taskActivityCtx(db, task.id), 'created', 'task', task.id, `added task ${q(task.title)}`);
   return taskOut(db, task, ctx.userId);
 }
 
@@ -714,7 +714,7 @@ async function updateTaskToolIn(db: Db, ctx: McpCtx, taskId: string, c: TaskChan
   const after = await tasksRepo.updateTask(db, ctx.userId, taskId, patch);
   const verb = patch.status === 'done' && before.status === 'open' ? 'completed' : patch.status === 'open' && before.status === 'done' ? 'reopened' : 'updated';
   const summary = verb === 'updated' ? `updated task ${q(after.title)}` : `${verb} ${q(after.title)}`;
-  await recordVia(db, ctx, taskActivityCtx(taskId), verb, 'task', taskId, summary);
+  await recordVia(db, ctx, await activityRepo.taskActivityCtx(db, taskId), verb, 'task', taskId, summary);
   return taskOut(db, after, ctx.userId);
 }
 
@@ -727,7 +727,7 @@ async function deleteTaskToolIn(db: Db, ctx: McpCtx, taskId: string) {
   const t = (await taskVisible(db, taskId, ctx.userId)) ? await tasksRepo.getTask(db, taskId) : null;
   if (!t) throw new HttpError(404, 'Task not found');
   const deleted = await getTaskDetailsIn(db, ctx, taskId); // for the result: what was deleted, so the conversation keeps it
-  const activity = taskActivityCtx(taskId);
+  const activity = await activityRepo.taskActivityCtx(db, taskId);
   const r = await tasksRepo.trashTask(db, ctx.userId, taskId); // checks the user may change it; throws before anything changes
   await recordVia(db, ctx, activity, 'deleted', 'task', taskId, `deleted task ${q(t.title)}`);
   return {
@@ -748,7 +748,7 @@ async function restoreTaskToolIn(db: Db, ctx: McpCtx, taskId: string) {
   const locked = await repo.taskOnLockedPage(db, taskId);
   if (!root || locked) throw new HttpError(404, 'Task not found in the Trash (only a task deleted on its own can be restored here; a task deleted with its page comes back when the page is restored in the app)');
   const r = await tasksRepo.restoreTask(db, ctx.userId, taskId);
-  await recordVia(db, ctx, taskActivityCtx(taskId), 'restored', 'task', taskId, `restored task ${q(r.task.title)}`);
+  await recordVia(db, ctx, await activityRepo.taskActivityCtx(db, taskId), 'restored', 'task', taskId, `restored task ${q(r.task.title)}`);
   return {
     ...(await taskOut(db, r.task, ctx.userId)),
     note: r.movedTo ? 'Its page is gone or in the Trash, so it came back as a task without a page.' : r.task.pageId ? 'It is back on its page, where its line was.' : 'It is back.',
@@ -768,7 +768,7 @@ async function turnIntoNoteIn(db: Db, ctx: McpCtx, taskId: string) {
   } finally {
     cur.destroy();
   }
-  const activity = taskActivityCtx(taskId);
+  const activity = await activityRepo.taskActivityCtx(db, taskId);
   beforeEdit(t.pageId);
   // The line becomes a plain line first, then the subtask goes to Trash (with no line left to take off the page).
   editPageDoc(t.pageId, (doc) => {
@@ -831,7 +831,7 @@ async function moveTaskToolIn(db: Db, ctx: McpCtx, taskId: string, a: TaskPlaceA
   const { to, pageId } = await placeArgs(db, ctx, a);
   const r = await aroundPages(db, ctx, [t.pageId, pageId], () => tasksRepo.moveTasks(db, ctx.userId, [taskId], to));
   const moved = r.tasks[0];
-  await recordVia(db, ctx, taskActivityCtx(taskId), 'moved', 'task', taskId, `moved task ${q(moved.title)}`);
+  await recordVia(db, ctx, await activityRepo.taskActivityCtx(db, taskId), 'moved', 'task', taskId, `moved task ${q(moved.title)}`);
   return {
     ...(await taskOut(db, moved, ctx.userId)),
     ...(r.changes.length ? { changed_for_new_workspace: r.changes } : {}),
@@ -845,7 +845,7 @@ async function detachTaskToolIn(db: Db, ctx: McpCtx, taskId: string) {
   if (!t.pageId && !t.parentId) throw new HttpError(400, 'This task is not on a page');
   if (t.pageId) await editablePage(db, t.pageId, ctx.userId);
   const [after] = await aroundPages(db, ctx, [t.pageId], () => tasksRepo.detachTasks(db, ctx.userId, [taskId]));
-  await recordVia(db, ctx, taskActivityCtx(taskId), 'moved', 'task', taskId, `took task ${q(after.title)} off its page`);
+  await recordVia(db, ctx, await activityRepo.taskActivityCtx(db, taskId), 'moved', 'task', taskId, `took task ${q(after.title)} off its page`);
   return {
     ...(await taskOut(db, after, ctx.userId)),
     seen_by: after.audience === 'private' ? 'its creator and assignee only (its page was not open to the whole workspace)' : 'everyone in its workspace',
@@ -862,7 +862,7 @@ async function duplicateTaskToolIn(db: Db, ctx: McpCtx, taskId: string, a: TaskP
   const target = placed ? placed.pageId : t.pageId;
   const r = await aroundPages(db, ctx, [target], () => tasksRepo.duplicateTasks(db, ctx.userId, [taskId], { subtasks: a.includeSubtasks !== false, to: placed?.to }));
   const copy = r.tasks[0];
-  await recordVia(db, ctx, taskActivityCtx(copy.id), 'created', 'task', copy.id, `duplicated task ${q(t.title)}`);
+  await recordVia(db, ctx, await activityRepo.taskActivityCtx(db, copy.id), 'created', 'task', copy.id, `duplicated task ${q(t.title)}`);
   return { ...(await taskOut(db, copy, ctx.userId)), copied_from: taskId, ...(r.changes.length ? { changed_for_new_workspace: r.changes } : {}) };
 }
 
@@ -906,7 +906,7 @@ async function updateTasksToolIn(db: Db, ctx: McpCtx, taskIds: string[], c: Bulk
     out = r.tasks;
     changes = r.changes;
   }
-  for (const t of out) await recordVia(db, ctx, taskActivityCtx(t.id), fields ? 'updated' : 'moved', 'task', t.id, `${fields ? 'updated' : 'moved'} task ${q(t.title)}`);
+  for (const t of out) await recordVia(db, ctx, await activityRepo.taskActivityCtx(db, t.id), fields ? 'updated' : 'moved', 'task', t.id, `${fields ? 'updated' : 'moved'} task ${q(t.title)}`);
   const outs: TaskOut[] = [];
   for (const t of out) outs.push(await taskOut(db, t, ctx.userId));
   return { tasks: outs, ...(changes.length ? { changed_for_new_workspace: changes } : {}) };
