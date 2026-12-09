@@ -131,6 +131,37 @@ final class PrintoutLayer {
         }
     }
 
+    /// While printing: every page keeps its picture, wherever it is.
+    private var holdAll = false
+
+    /// Print and Save as PDF: fetch every page's picture (not just those near the visible area), then `body` (at once when
+    /// there are no printouts, or every picture is here). A page that doesn't load within 15 s prints as its white sheet.
+    func loadAll(then body: @escaping () -> Void) {
+        guard !pages.isEmpty else { body(); return }
+        holdAll = true
+        var waited: TimeInterval = 0
+        func step() {
+            var waiting = false
+            for p in pages {
+                guard let view = views[p.id] else { continue }
+                switch MediaCache.shared.state(p.src) {
+                case let .ready(image, _): if view.image == nil { view.image = image }
+                case .loading: waiting = true
+                case .failed: break
+                }
+            }
+            if !waiting || waited >= 15 {
+                body()
+                holdAll = false
+                load(visible: lastVisible)
+                return
+            }
+            waited += 0.25
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { step() }
+        }
+        step()
+    }
+
     /// Load the pages near `visible` (surface coordinates) and let go of the others' pictures.
     func load(visible: CGRect) {
         guard !visible.isNull, !visible.isEmpty else { return }
@@ -138,7 +169,7 @@ final class PrintoutLayer {
         let near = visible.insetBy(dx: 0, dy: -visible.height * Self.lookAhead)
         for p in pages {
             guard let view = views[p.id], let f = frames[p.id] else { continue }
-            guard f.intersects(near) else {
+            guard holdAll || f.intersects(near) else {
                 if view.image != nil { view.image = nil }
                 continue
             }

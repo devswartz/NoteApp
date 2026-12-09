@@ -30,7 +30,11 @@ public sealed record PTask(string Title, bool Done, string Meta, bool Missing = 
 
 public sealed record PCode(string Text) : PBlock;
 public sealed record PRule : PBlock;
-public sealed record PImage(string Src, string? Alt, double Width, double Height) : PBlock;
+public sealed record PImage(string Src, string? Alt, double Width, double Height) : PBlock
+{
+    /// <summary>A width wider than any paper: the picture fills the line (a PDF printout's page).</summary>
+    public const double PaperWide = 100000;
+}
 public sealed record PFile(string Name) : PBlock;
 public sealed record PQuote(IReadOnlyList<PBlock> Blocks) : PBlock;
 public sealed record PCallout(string Emoji, IReadOnlyList<PBlock> Blocks) : PBlock;

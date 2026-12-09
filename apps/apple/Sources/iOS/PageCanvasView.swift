@@ -2085,6 +2085,12 @@ extension PageScrollView {
     /// The canvas on screen now (the page being shown), for Print and Save as PDF.
     static weak var current: PageScrollView?
 
+    /// `body` once every PDF printout page has its picture (they load lazily, near the visible area only), so Print and Save as
+    /// PDF show all of them; at once on a page without printouts.
+    func withPrintoutsLoaded(_ body: @escaping () -> Void) {
+        printoutLayer.loadAll(then: body)
+    }
+
     /// The page as a PDF: the canvas (title, boxes, ink) laid on pages 612 × 792 pt with 36 pt margins, scaled down to the page's
     /// width and cut into pages. White paper; with the page colour (or in the dark theme, so the text can be read) on its colour.
     func pdfData(colour: Bool) -> Data? {
@@ -2138,8 +2144,12 @@ enum PagePrinter {
     /// The print sheet (AirPrint) for the page. False: no page to print.
     @discardableResult
     static func print(title: String, colour: Bool) -> Bool {
-        guard let data = PageScrollView.current?.pdfData(colour: colour) else { return false }
-        return printPDF(data, title: title)
+        guard let view = PageScrollView.current else { return false }
+        var ok = true
+        view.withPrintoutsLoaded {
+            if let data = view.pdfData(colour: colour) { printPDF(data, title: title) } else { ok = false }
+        }
+        return ok
     }
 
     /// The print sheet for a PDF made here.
@@ -2176,23 +2186,28 @@ enum PagePrinter {
     /// A PDF of the page to the share sheet (Save to Files, AirDrop, Mail …).
     @discardableResult
     static func savePDF(title: String, colour: Bool) -> Bool {
-        guard let data = PageScrollView.current?.pdfData(colour: colour) else { return false }
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent(FileExport.fileName(title, ext: "pdf"))
-        do { try data.write(to: url, options: .atomic) } catch { return false }
-        FileExport.share(file: url)
-        return true
+        guard let view = PageScrollView.current else { return false }
+        var ok = true
+        view.withPrintoutsLoaded {
+            guard let data = view.pdfData(colour: colour) else { ok = false; return }
+            let url = FileManager.default.temporaryDirectory.appendingPathComponent(FileExport.fileName(title, ext: "pdf"))
+            do { try data.write(to: url, options: .atomic) } catch { ok = false; return }
+            FileExport.share(file: url)
+        }
+        return ok
     }
 
     /// A page that isn't on screen as a PDF, for printing a section or notebook: an unseen canvas, read-only, on white paper.
-    static func pdf(of page: PageSnapshot) -> Data? {
+    /// `done` gets it once its PDF printout pages have loaded.
+    static func pdf(of page: PageSnapshot, done: @escaping (Data?) -> Void) {
         let shown = PageScrollView.current
-        defer { PageScrollView.current = shown }
         let view = PageScrollView()
         view.frame = CGRect(x: 0, y: 0, width: 820, height: 1000)
         view.setHeader(title: page.title.isEmpty ? "Untitled" : page.title, subline: "", palette: .light, showAddIcon: false, icon: nil)
         view.show(page, host: nil)
         view.layoutIfNeeded()
-        return view.pdfData(colour: false)
+        PageScrollView.current = shown
+        view.withPrintoutsLoaded { done(view.pdfData(colour: false)) }
     }
 }
 

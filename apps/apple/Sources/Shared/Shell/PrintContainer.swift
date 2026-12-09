@@ -126,20 +126,28 @@ extension Shell {
         guard !ids.isEmpty else { say("This \(kind.rawValue) has no pages to print"); return }
         say("Preparing to print…")
         let titles = Dictionary(tree.pages.map { ($0.id, $0.title) }, uniquingKeysWith: { a, _ in a })
-        session.call({ core -> [(String, Data, PageInfo)] in
+        session.call({ core -> [(String, Data, PageInfo, [PagePrintout])] in
             try ids.map { id in
                 let document = try core.pageDocument(pageId: id)
-                return (id, document, try readPage(update: document))
+                return (id, document, try readPage(update: document), (try? readPrintouts(update: document)) ?? [])
             }
         }) { [self] result in
             switch result {
             case let .success(read):
                 let lines = session.taskLines
                 let pageTitles = session.pageTitles
-                let parts = read.compactMap { id, document, info in
-                    PagePrinter.pdf(of: PageSnapshot(id: id, title: titles[id] ?? "", info: info, tasks: lines, pageTitles: pageTitles, document: document))
+                // One page at a time: each waits for its PDF printout pages to load before it is drawn.
+                func render(_ i: Int, _ parts: [Data]) {
+                    guard i < read.count else {
+                        if let merged = Self.merge(parts) { PagePrinter.printPDF(merged, title: node.title) } else { self.say("There is nothing to print yet.") }
+                        return
+                    }
+                    let (id, document, info, printouts) = read[i]
+                    var snapshot = PageSnapshot(id: id, title: titles[id] ?? "", info: info, tasks: lines, pageTitles: pageTitles, document: document)
+                    snapshot.printouts = printouts
+                    PagePrinter.pdf(of: snapshot) { data in render(i + 1, data.map { parts + [$0] } ?? parts) }
                 }
-                if let merged = Self.merge(parts) { PagePrinter.printPDF(merged, title: node.title) } else { say("There is nothing to print yet.") }
+                render(0, [])
             case let .failure(e):
                 if !(e is CancellationError) { say(SessionModel.plainMessage(e)) }
             }

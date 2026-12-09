@@ -25,7 +25,9 @@ object PagePrint {
         "ul.tasks{list-style:none;padding-left:4px}blockquote{margin:8px 0;padding-left:12px;border-left:3px solid #ccc;color:#444}" +
         "pre{background:#f4f4f5;padding:8px;border-radius:6px;white-space:pre-wrap}code{font-family:monospace;font-size:12px}" +
         "table{border-collapse:collapse;margin:8px 0}td,th{border:1px solid #ccc;padding:4px 8px}.page{break-after:page}.page:last-child{break-after:auto}" +
-        ".path{color:#666;font-size:11.5px;margin:0 0 4px}.toc li{margin:2px 0}"
+        ".path{color:#666;font-size:11.5px;margin:0 0 4px}.toc li{margin:2px 0}" +
+        "img.pdfpage{display:block;width:100%;height:auto;margin:10px 0;break-inside:avoid;border:1px solid #ddd}" +
+        ".pdfmiss{margin:10px 0;padding:24px;background:#f4f4f5;color:#666;break-inside:avoid}"
 
     private fun inline(text: String): String {
         var s = esc(text)
@@ -95,8 +97,19 @@ object PagePrint {
     private fun wrap(title: String, body: String) =
         "<!doctype html><html><head><meta charset=\"utf-8\"><title>${esc(title)}</title><style>$STYLE</style></head><body>$body</body></html>"
 
-    /** One page, from its Markdown (which starts with the title). */
-    fun pageHtml(title: String, markdown: String): String = wrap(title, markdownToHtml(markdown))
+    /** A printed PDF page (a PDF printout on the page) at the paper's width: its picture as a data URI, or a note when it didn't load. */
+    class PrintoutImage(val label: String, val dataUri: String?)
+
+    /** The page's PDF printout pages, one after the other at the paper's width. */
+    fun printoutsHtml(images: List<PrintoutImage>): String = buildString {
+        for (im in images) {
+            if (im.dataUri != null) append("<img class=\"pdfpage\" alt=\"").append(esc(im.label)).append("\" src=\"").append(im.dataUri).append("\">")
+            else append("<div class=\"pdfmiss\">").append(esc(im.label)).append("</div>")
+        }
+    }
+
+    /** One page, from its Markdown (which starts with the title), then its PDF printout pages ([printouts], from [printoutsHtml]). */
+    fun pageHtml(title: String, markdown: String, printouts: String = ""): String = wrap(title, markdownToHtml(markdown) + printouts)
 
     /** The pages of a section (with its subsections) or a notebook, in the sidebar's order, each with its path. */
     fun entries(index: TreeIndex, kind: NodeKind, id: String): List<PrintEntry> {
@@ -130,11 +143,11 @@ object PagePrint {
     )
 
     /** "All pages": a cover with the heading, then each page on its own sheet under its path. [markdowns] is parallel to [entries]. */
-    fun allPagesHtml(heading: String, entries: List<PrintEntry>, markdowns: List<String>): String = wrap(
+    fun allPagesHtml(heading: String, entries: List<PrintEntry>, markdowns: List<String>, printouts: List<String> = emptyList()): String = wrap(
         heading,
         buildString {
             for ((i, e) in entries.withIndex()) {
-                append("<div class=\"page\"><p class=\"path\">").append(esc(e.path)).append("</p>").append(markdownToHtml(markdowns.getOrElse(i) { "# ${e.title}" })).append("</div>")
+                append("<div class=\"page\"><p class=\"path\">").append(esc(e.path)).append("</p>").append(markdownToHtml(markdowns.getOrElse(i) { "# ${e.title}" })).append(printouts.getOrElse(i) { "" }).append("</div>")
             }
             if (entries.isEmpty()) append("<h1>").append(esc(heading)).append("</h1><p>No pages.</p>")
         },

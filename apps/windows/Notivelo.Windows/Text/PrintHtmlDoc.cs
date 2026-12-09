@@ -152,7 +152,7 @@ a { color: #1d4ed8; text-decoration: underline; }
                 case PImage i:
                     var uri = i.Src.Length > 0 ? img?.Invoke(i.Src) : null;
                     if (uri is not null) sb.Append("<img").Append(Pad(b)).Append(" alt=\"").Append(Esc(i.Alt)).Append("\" src=\"").Append(uri).Append("\"")
-                        .Append(i.Width > 0 ? " style=\"max-width:" + Math.Round(i.Width).ToString(CultureInfo.InvariantCulture) + "px\"" : "").Append('>');
+                        .Append(i.Width >= PImage.PaperWide ? " style=\"width:100%;break-inside:avoid\"" : i.Width > 0 ? " style=\"max-width:" + Math.Round(i.Width).ToString(CultureInfo.InvariantCulture) + "px\"" : "").Append('>');
                     else sb.Append("<div class=\"ph\" style=\"width:").Append(Math.Round(i.Width > 0 ? Math.Min(i.Width, 600) : 300).ToString(CultureInfo.InvariantCulture)).Append("px;height:")
                         .Append(Math.Round(i.Height > 0 ? Math.Min(i.Height, 400) : 150).ToString(CultureInfo.InvariantCulture)).Append("px\">").Append(Esc(i.Alt)).Append("</div>");
                     break;
