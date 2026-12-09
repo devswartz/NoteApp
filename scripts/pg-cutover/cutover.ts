@@ -535,7 +535,10 @@ async function smoke() {
   // The users, read from Postgres (the database the server should now be on).
   const pg = openPgTarget(schema);
   const users = (pgQuery(pg, "SELECT id FROM users WHERE id <> 'deleted-user' ORDER BY created_at").rows as { id: string }[]).map((u) => u.id);
+  // Catch up (migration 036): when applied, its read endpoints are part of the smoke.
+  const m36 = pgQuery(pg, 'SELECT name, applied_at FROM schema_migrations WHERE version = 36').rows[0] as { name: string; applied_at: string } | undefined;
   pg.close();
+  log(m36 ? `migration 036: ${m36.name} applied at ${m36.applied_at}` : 'migration 036: not applied');
   const counts = { users: 0, requests: 0, workspaces: 0, pages: 0, tasks: 0 };
   const bad: string[] = [];
   for (const id of users) {
@@ -558,6 +561,7 @@ async function smoke() {
     };
     await get('/me');
     await get('/tree');
+    if (m36) for (const url of ['/catchup', '/catchup/count', '/follow']) await get(url);
     const wss = (await get('/workspaces')) as { id: string }[] | null;
     for (const w of wss ?? []) {
       counts.workspaces++;
