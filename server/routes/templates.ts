@@ -26,7 +26,7 @@ import * as repo from '../data/templates/repo.ts';
 import { publish } from '../events.ts';
 import { HttpError, h, param, str } from '../http.ts';
 import { MAX_TEMPLATE_NAME, removeFiles, type TemplateRow } from '../templates.ts';
-import { fileVisible } from './files.ts';
+import { fileVisible } from '../data/files/core.ts';
 import type { PendingTemplateUse, TemplateMeta } from '../../shared/types.ts';
 
 export const templateRoutes = Router();
@@ -118,7 +118,6 @@ templateRoutes.post(
         visibility,
         content: body.content,
         kind: body.kind === 'canvas' ? 'canvas' : 'document',
-        // Synchronous (routes/files.ts, Postgres domain 10 not ported yet); called before the template's transaction.
         canSeeFile: (f) => fileVisible(f, req.user.id),
       });
       if (body.sections !== undefined) {

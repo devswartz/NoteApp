@@ -276,7 +276,8 @@ export function* createTemplate(opts: {
   content: unknown;
   /** The kind of page it was saved from; using it makes a page of that kind. */
   kind?: TemplateKind;
-  canSeeFile: (f: FileRow) => boolean;
+  /** May the saver see this attachment (a computation: it may query). */
+  canSeeFile: (f: FileRow) => Q<boolean>;
 }) {
   const kind: TemplateKind = opts.kind === 'canvas' ? 'canvas' : 'document';
   const doc = validDoc(opts.content, kind);
@@ -295,7 +296,7 @@ export function* createTemplate(opts: {
   for (const url of urls) {
     const m = UPLOAD_URL.exec(url)!;
     const row = yield* first<FileRow>('SELECT * FROM files WHERE id = ?', [m[1]]);
-    if (!row || row.ext !== (m[2] ?? '') || row.workspace_id !== opts.workspaceId || !opts.canSeeFile(row)) continue;
+    if (!row || row.ext !== (m[2] ?? '') || row.workspace_id !== opts.workspaceId || !(yield* opts.canSeeFile(row))) continue;
     if (!fs.existsSync(path.join(FILES_DIR, row.id + row.ext))) continue;
     resolved.set(url, row);
     if (row.page_id && !(yield* pageInSharedNotebook(row.page_id))) visibility = 'private';
