@@ -75,6 +75,7 @@ struct TaskRowOpenButton: View {
     let palette: Palette
     @Environment(\.phoneLayout) private var phone
     @Environment(Shell.self) private var shell
+    static let title = "Open details"
 
     var body: some View {
         let on = shown && !task.locked
@@ -88,8 +89,8 @@ struct TaskRowOpenButton: View {
         .buttonStyle(PressStyle(radius: 5, pressed: palette.bgPressed.color))
         .opacity(on ? 1 : 0)
         .allowsHitTesting(on)
-        .help("Open details")
-        .accessibilityLabel("Open details")
+        .help(Self.title)
+        .accessibilityLabel(Self.title)
         .accessibilityHidden(!on)
     }
 }
