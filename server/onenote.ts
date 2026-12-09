@@ -16,13 +16,14 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
-import { db, newId, now, pickColor } from './db.ts';
-import { HttpError, requireRole } from './access.ts';
+import { newId, now, pickColor } from './db.ts';
+import { withOrgScope } from './data/db.ts';
+import { HttpError, requireRole } from './data/access/repo.ts';
+import * as repo from './data/onenote/repo.ts';
+import * as tasksRepo from './data/tasks/repo.ts';
 import { FILES_DIR, PUBLIC_URL } from './config.ts';
 import { publish } from './events.ts';
 import { log } from './log.ts';
-import { createTask, updateTask } from './tasks.ts';
-import { nextPos, nextSectionPos } from './tree.ts';
 import { MAX_SECTION_DEPTH } from '../shared/sections.ts';
 import { seedPageDoc } from './collab.ts';
 import { sanitizeYDoc } from './sanitizeDoc.ts';
@@ -114,9 +115,9 @@ function prune() {
 }
 
 /** Step 1: a one-time URL that starts the Microsoft sign-in in the browser. */
-export function startFlow(userId: string, workspaceId: string): { url: string } {
+export async function startFlow(userId: string, workspaceId: string): Promise<{ url: string }> {
   config();
-  requireRole(workspaceId, userId, 'member');
+  await withOrgScope(workspaceId, (db) => requireRole(db, workspaceId, userId, 'member'));
   prune();
   for (const [state, f] of flows) if (f.userId === userId) flows.delete(state); // one pending sign-in per user
   if (flows.size >= MAX_PENDING) throw new HttpError(429, 'Too many sign-ins in progress. Try again in a few minutes.');
@@ -490,8 +491,8 @@ export function cancelJob(id: string, userId: string): JobStatus {
 }
 
 /** Start importing the chosen notebooks into the connection's workspace. `release` ends the import admission. */
-export function startJob(conn: Connection, connId: string, notebookIds: string[], release: () => void): JobStatus {
-  requireRole(conn.workspaceId, conn.userId, 'member');
+export async function startJob(conn: Connection, connId: string, notebookIds: string[], release: () => void): Promise<JobStatus> {
+  await withOrgScope(conn.workspaceId, (db) => requireRole(db, conn.workspaceId, conn.userId, 'member'));
   if (conn.busy) throw new HttpError(409, 'An import is already running for this sign-in');
   const abort = new AbortController();
   const job: Job = {
@@ -516,7 +517,7 @@ export function startJob(conn: Connection, connId: string, notebookIds: string[]
       job.error = e instanceof GraphError || e instanceof HttpError ? e.message : 'The import stopped unexpectedly';
       log.warn('OneNote import failed', { event: 'onenote_import', jobId: job.id, error: (e as Error).message });
     })
-    .finally(() => {
+    .finally(async () => {
       clearTimeout(deadline);
       if (job.status === 'running') job.status = 'done';
       // A half-imported notebook says so in its name, rather than looking complete.
@@ -525,7 +526,11 @@ export function startJob(conn: Connection, connId: string, notebookIds: string[]
         for (const n of job.imported) {
           if (!unfinished.has(n.id)) continue;
           n.name = `${n.name} (incomplete)`.slice(0, 100);
-          db.prepare('UPDATE notebooks SET name = ? WHERE id = ?').run(n.name, n.id);
+          try {
+            await withOrgScope(job.workspaceId, (db) => repo.renameNotebook(db, n.id, n.name));
+          } catch (err) {
+            log.error('OneNote import: marking a notebook incomplete failed', { notebookId: n.id, err });
+          }
         }
       }
       if (job.status !== 'done') job.incomplete = true;
@@ -561,24 +566,22 @@ async function runJob(job: Job, conn: Connection, notebookIds: string[], unfinis
     if (budget.left < 0) warn(job, `Only the first ${limits.maxSections} sections and section groups were imported`);
     const notebookId = newId();
     // Imported notebooks are private to the importer (the issue: "private by default"); they can share them later.
-    db.prepare('INSERT INTO notebooks (id, workspace_id, name, color, visibility, created_by, position, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)').run(
-      notebookId, workspaceId, nb.name || 'Notebook', pickColor(), 'private', userId, nextPos('notebooks', 'workspace_id', workspaceId), now(),
-    );
+    await withOrgScope(workspaceId, (db) => repo.insertNotebook(db, { id: notebookId, workspaceId, name: nb.name || 'Notebook', color: pickColor(), userId, ts: now }));
     job.imported.push({ id: notebookId, name: nb.name });
     unfinished.add(notebookId);
     const created = new Map<string, string>(); // ImportSection.key → our section id
-    const addSection = (s: ImportSection) => {
+    const addSection = async (s: ImportSection) => {
       const sectionId = newId();
       const parentId = s.parentKey ? (created.get(s.parentKey) ?? null) : null;
-      db.prepare('INSERT INTO sections (id, notebook_id, parent_id, name, color, position, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
-        sectionId, notebookId, parentId, s.name.slice(0, 100) || 'Section', pickColor(), nextSectionPos(notebookId, parentId), now(),
+      await withOrgScope(workspaceId, (db) =>
+        repo.insertSection(db, { id: sectionId, notebookId, parentId, name: s.name.slice(0, 100) || 'Section', color: pickColor(), ts: now }),
       );
       created.set(s.key, sectionId);
       return sectionId;
     };
     for (const s of sections) {
       if (!s.graphId) {
-        addSection(s); // a section group: holds subsections, no pages of its own
+        await addSection(s); // a section group: holds subsections, no pages of its own
         continue;
       }
       let pages: GPage[];
@@ -590,7 +593,7 @@ async function runJob(job: Job, conn: Connection, notebookIds: string[], unfinis
         continue;
       }
       pages.sort((a, b) => (a.order ?? 0) - (b.order ?? 0));
-      const sectionId = addSection(s);
+      const sectionId = await addSection(s);
       job.pages.total += pages.length;
       for (const p of pages) {
         if (job.pages.done >= MAX_PAGES_PER_JOB) {
@@ -620,10 +623,7 @@ async function importPage(job: JobStatus & { userId: string }, conn: Connection,
   const page = convertOneNotePage(body.toString('utf8'), typeof p.title === 'string' ? p.title : '');
   const pageId = newId();
   const ts = now();
-  db.prepare(
-    `INSERT INTO pages (id, section_id, title, icon, kind, ydoc, text, position, created_by, created_at, updated_at, updated_by)
-     VALUES (?, ?, ?, NULL, ?, NULL, '', ?, ?, ?, ?, ?)`,
-  ).run(pageId, sectionId, page.title, 'canvas', nextPos('pages', 'section_id', sectionId), userId, ts, ts, userId);
+  await withOrgScope(workspaceId, (db) => repo.insertPage(db, { id: pageId, sectionId, title: page.title, userId, ts }));
 
   // Images and attachments → our own files (fresh ids, allow-listed extensions, upload size limit).
   const stored = new Map<string, PMNode['attrs']>();
@@ -636,8 +636,11 @@ async function importPage(job: JobStatus & { userId: string }, conn: Connection,
   // To-dos → real tasks on this page.
   const taskIds = new Map<string, string>();
   for (const t of page.todos) {
-    const task = createTask(userId, workspaceId, { title: t.title, pageId });
-    if (t.done) updateTask(userId, task.id, { status: 'done' });
+    const task = await withOrgScope(workspaceId, async (db) => {
+      const created = await tasksRepo.createTask(db, userId, workspaceId, { title: t.title, pageId });
+      if (t.done) await tasksRepo.updateTask(db, userId, created.id, { status: 'done' });
+      return created;
+    });
     taskIds.set(t.key, task.id);
     job.tasks++;
   }
@@ -708,9 +711,7 @@ async function storeResource(job: JobStatus, conn: Connection, ctx: { bytes: num
   const id = crypto.randomBytes(16).toString('hex');
   fs.mkdirSync(FILES_DIR, { recursive: true });
   fs.writeFileSync(path.join(FILES_DIR, id + ext), data, { flag: 'wx' });
-  db.prepare('INSERT INTO files (id, workspace_id, page_id, name, ext, mime, size, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
-    id, workspaceId, pageId, name, ext, mime, data.length, (job as JobStatus & { userId: string }).userId, now(),
-  );
+  await withOrgScope(workspaceId, (db) => repo.insertFile(db, [id, workspaceId, pageId, name, ext, mime, data.length, (job as JobStatus & { userId: string }).userId, now()]));
   const url = `/uploads/${id}${ext}`;
   if (imageExt) {
     job.images++;

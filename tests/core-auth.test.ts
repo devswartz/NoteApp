@@ -526,3 +526,45 @@ async function waitFor(cond: () => boolean, ms = 3000) {
     await new Promise((r) => setTimeout(r, 20));
   }
 }
+
+test('core-v1 profile: CORE_API_URL=off and no webhook secret; sign-in never calls /v1 and memberships stay ours', async () => {
+  const { checkIdentityConfig } = await import('../server/identity/config.ts');
+  const { sweepMemberships } = await import('../server/identity/memberships.ts');
+  const saved = { api: process.env.CORE_API_URL, hook: process.env.CORE_WEBHOOK_SECRET };
+  process.env.CORE_API_URL = 'off';
+  delete process.env.CORE_WEBHOOK_SECRET;
+  const admin = await app.signUp('V1 Admin');
+  const member = await app.signUp('V1 Member');
+  process.env.ADMIN_EMAILS = admin.user.email;
+  try {
+    assert.equal(checkIdentityConfig({ ...process.env, NODE_ENV: 'production', AUTH_MODE: 'oidc' }), null, 'starts without /v1 and webhook secret');
+    // The admin's workspace, shared with the member, mapped to an org by the cutover import.
+    db.prepare("INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, 'member', ?)").run(admin.wsId, member.user.id, new Date().toISOString());
+    const r = await app.call('POST', '/admin/core-links', admin.token, { accounts: [{ userId: admin.user.id }, { userId: member.user.id }], orgs: [{ workspaceId: admin.wsId, name: 'V1 Org' }] });
+    assert.equal(r.status, 200, JSON.stringify(r.data));
+    const before = (await app.call('GET', '/workspaces', member.token)).data.map((w: { id: string }) => w.id).sort();
+
+    // The core account has no memberships at all (core-v1 has no /v1/memberships): nothing is removed.
+    const calls = core.apiCalls.length;
+    const acct = core.addAccount({ sub: member.user.id, email: member.user.email, memberships: [] });
+    const { b, finalUrl } = await webLogin(acct.email);
+    assert.equal(finalUrl, `${PUBLIC}/notes`);
+    assert.equal((await cookieCall(b, 'GET', '/me')).data.id, member.user.id, 'same account');
+    const idToken = core.sign({ sub: acct.sub, aud: core.nativeClientId, email: acct.email, email_verified: true }, { expiresIn: 600 });
+    assert.equal((await app.call('POST', '/auth/oidc/link', core.accessToken(acct), { idToken })).status, 200);
+    assert.equal(await sweepMemberships(0), 0, 'the hourly sweep does nothing');
+    assert.deepEqual(core.apiCalls.slice(calls), [], 'no /v1 call (and no service token)');
+    const after = (await cookieCall(b, 'GET', '/workspaces')).data.map((w: { id: string }) => w.id).sort();
+    assert.deepEqual(after, before, 'workspace memberships are Notivelo\'s own');
+    assert.ok(after.includes(admin.wsId));
+
+    // Webhooks: no secret, so every delivery is refused (and nothing is changed).
+    const res = await fetch(`${app.origin}/api/core/webhooks`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    assert.equal(res.status, 401);
+  } finally {
+    delete process.env.ADMIN_EMAILS;
+    if (saved.api === undefined) delete process.env.CORE_API_URL;
+    else process.env.CORE_API_URL = saved.api;
+    process.env.CORE_WEBHOOK_SECRET = saved.hook;
+  }
+});

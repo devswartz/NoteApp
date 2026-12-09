@@ -13,7 +13,7 @@ import { withSystemScope } from '../data/db.ts';
 import * as repo from '../data/identity/repo.ts';
 import { log } from '../log.ts';
 import { accessChanged } from '../access.ts';
-import { oidcHonoured } from './config.ts';
+import { oidcHonoured, oidcSettings } from './config.ts';
 import { CoreError, fetchAccount, fetchEntitlements, fetchMemberships, type CoreMembership } from './core.ts';
 import { closeUserSockets } from './sessions.ts';
 import { resolveCoreUser, syncOrgMemberships, userIdForSub, membershipCounts } from './users.ts';
@@ -36,6 +36,8 @@ export function storedMembershipVersion(sub: string, org: string): Promise<numbe
  * Throws CoreError when the core can't be asked: the old projection stays (degraded mode, ADR-063).
  */
 export async function syncMembershipsForSub(sub: string, knownUserId?: string | null): Promise<{ added: string[]; removed: string[] }> {
+  // No /v1 at the core (CORE_API_URL=off): memberships stay Notivelo's own; nothing to fetch or reconcile.
+  if (!coreApiEnabled()) return { added: [], removed: [] };
   const userId = knownUserId === undefined ? await userIdForSub(sub) : knownUserId;
   const { memberships } = await fetchMemberships(sub);
   await storeProjection(sub, memberships);
@@ -69,8 +71,12 @@ export async function trySyncMemberships(sub: string, userId: string) {
 
 /** Re-fetch one or more orgs' entitlements (entitlement.changed webhook). */
 export async function refreshEntitlements(orgs: string[]) {
+  if (!coreApiEnabled()) return;
   await storeEntitlements(await fetchEntitlements(orgs));
 }
+
+/** Whether the core has a /v1 app API to ask (false with `CORE_API_URL=off`). */
+const coreApiEnabled = () => oidcSettings()?.coreApiEnabled ?? false;
 
 // ── Unknown subs (MCP tokens, a native token before /link) ──
 
@@ -85,7 +91,7 @@ const MISS_TTL_MS = 5 * 60_000;
  */
 export async function resolveUnknownSub(sub: string): Promise<string | null> {
   const known = await userIdForSub(sub);
-  if (known) return known;
+  if (known || !coreApiEnabled()) return known;
   const miss = unknownMisses.get(sub);
   if (miss && Date.now() - miss < MISS_TTL_MS) return null;
   try {
@@ -113,7 +119,7 @@ const SWEEP_BATCH = 100;
 
 /** Re-sync the linked accounts whose memberships are oldest (at most 100 per run). Lost webhooks heal here. */
 export async function sweepMemberships(maxAgeMs = 3600_000): Promise<number> {
-  if (!oidcHonoured()) return 0;
+  if (!oidcHonoured() || !coreApiEnabled()) return 0;
   const before = new Date(Date.now() - maxAgeMs).toISOString();
   const rows = await withSystemScope('housekeeping', (db) => repo.staleMembershipSyncs(db, before, SWEEP_BATCH));
   let done = 0;
