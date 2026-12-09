@@ -219,7 +219,7 @@ Owner: who is porting it (the worker's casa id); claim a row before starting so 
 | 10 | Uploads metadata | a3b63a88 | In review | | – | Dual-mode: `data/files/core.ts` (async in `data/files/repo.ts`), used by the upload routes, `GET /files/:id` and `/uploads` (`canReadFileAsync`, same cache). `routes/files.ts` keeps sync `fileVisible` (templates, 13b) and `canReadFile` (user export, 13d) as runners |
 | 11 | Reminders, notifications | – | Not started | | | |
 | 12 | OAuth | – | Not started | | | |
-| 13a | Locks | a3b63a88 | In progress | | | |
+| 13a | Locks | a3b63a88 | In review | | – | Dual-mode: `data/locks/core.ts` (async in `data/locks/repo.ts`), used by `routes/locks.ts`, `/uploads` link tags, and the lock checks/`viewTasks` in `routes/{tree,unified,workspaces,tasks}.ts`. `locks.ts` is a thin sync runner (same exports) for collab, feed, `routes/pages.ts`, `routes/search.ts` (5, 8). The unlock sweep runs async (system scope `housekeeping`) |
 | 13b | Templates | – | Not started | | | |
 | 13c | Comments, activity | – | Not started | | | |
 | 13d | Export, user export, account deletion | – | Not started | | | Last |
@@ -229,6 +229,10 @@ Owner: who is porting it (the worker's casa id); claim a row before starting so 
 
 Things found while porting that the Postgres lane must handle. Each names the repository function.
 
+- Locks (13a): `locks/core.lockersInSections` builds an `IN (?, ?, …)` list (portable); `lockPage`/`removeLock` write
+  `pages_fts` (FTS, plan §10). `INSERT … ON CONFLICT (…) DO UPDATE` in `grantUnlock`/`startReset` (portable).
+  Sync runners in `locks.ts` remain for collab (`keepUnlocked`, `searchableText`), feed and search (`viewTasks`) and
+  `routes/pages.ts` (`pagePrivateTo`, `assertLockedMayMoveTo`): their domains (5, 8) switch to `data/locks/repo.ts`.
 - Files (10): `files/core.referencedInVisiblePage` uses SQLite `instr(ydoc, needle)` on the Yjs blobs (`pages.ydoc`,
   `page_versions.ydoc`); Postgres: `position(needle in ydoc) > 0` on `bytea`. `files/core.fileVisible` calls
   `templates.visibleTemplate` synchronously (13b; a read, never inside a transaction).
@@ -239,8 +243,8 @@ Things found while porting that the Postgres lane must handle. Each names the re
 - `workspaces.addMemberIfAbsent` uses `ON CONFLICT DO NOTHING` where the old SQL had `INSERT OR IGNORE`. Same result
   for duplicates; a CHECK failure on `role` would now throw instead of being skipped (roles come from validated invites).
 - `sync-in-tx` calls still to port before the flip: `DELETE /workspaces/:id` → `templates.templateFilePaths` (13b);
-  `POST /notebooks/:id/take-over` → `locks.lockersIn` (13a); `seed.seedWorkspace`, `demoContent` →
-  `collab.seedPageDoc` (5); section moves → `locks.lockersInSections`, `assertLockedMayMoveTo` (13a);
+  `seed.seedWorkspace`, `demoContent` →
+  `collab.seedPageDoc` (5);
   `tasks/core.updateTask` (completing a recurring task) → `reminders/recurring.nextDueDate` (11, reads settings and
   the occurrence count); task moves, detaches, duplicates, trash and restore → `collab.editPageDoc` /
   `pageDocState` (5, page edits after the row transaction, as before); `syncPageTasks` → collab's `mayAttach` /
@@ -266,6 +270,10 @@ Things found while porting that the Postgres lane must handle. Each names the re
   `LOWER(email) NOT IN (NULL)` for an empty list, which is never true. The port keeps this exactly
   (`users.unverifiedBefore` returns nothing for an empty list). Fixing it is a separate, deliberate change: it would
   start deleting week-old unconfirmed accounts in production.
+- Domain 13a: the lockout counter (`recordFailure`), reset-code check (`consumeResetCode`) and keep-alive
+  (`keepUnlocked`) are one transaction each (one uninterrupted run before). bcrypt and mail run outside every scope:
+  the hash is read first, compared after. Locking / removing a lock looks the page's workspace up first (account
+  scope), then runs the same checks and writes in that workspace's scope (same 404s).
 - Domain 10: none. `/uploads` and `GET /files/:id` look the file up and check access through the repository (same
   rules, same order, same one-minute "yes" cache).
 - Domain 7: none; the same code runs in both modes. Housekeeping's Trash purge runs async under a system scope.
