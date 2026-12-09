@@ -135,6 +135,52 @@ export function coreInternalUrl(env: NodeJS.ProcessEnv = process.env): string | 
   }
 }
 
+// ── The web client secret: OIDC_CLIENT_SECRET_FILE (a mounted secret) or OIDC_CLIENT_SECRET ──
+//
+// Like DATABASE_URL_FILE: the first line of the file, trimmed (production: /etc/notivelo/oidc-client-secret, 0400,
+// on the read-only /etc/notivelo mount). The file wins; if both are set they must agree. The value is never logged,
+// and errors name the variables only. Cached for a second, so a replaced file is picked up without a restart.
+
+let secretCache: { at: number; file: string; value: string } | null = null;
+
+function readSecretFile(file: string): string {
+  if (secretCache && secretCache.file === file && Date.now() - secretCache.at < 1000) return secretCache.value;
+  let raw: string;
+  try {
+    raw = fs.readFileSync(file, 'utf8');
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code ?? 'error';
+    throw new Error(`OIDC_CLIENT_SECRET_FILE ${file} cannot be read (${code})`);
+  }
+  const value = raw.split(/\r?\n/)[0].trim();
+  if (!value) throw new Error(`OIDC_CLIENT_SECRET_FILE ${file} is empty`);
+  secretCache = { at: Date.now(), file, value };
+  return value;
+}
+
+/**
+ * The web client's secret, or null when neither variable is set. Throws (without the value) when the file can't be
+ * read or is empty, or when OIDC_CLIENT_SECRET is also set and differs.
+ */
+export function oidcClientSecret(env: NodeJS.ProcessEnv = process.env): string | null {
+  const direct = (env.OIDC_CLIENT_SECRET ?? '').trim();
+  const file = (env.OIDC_CLIENT_SECRET_FILE ?? '').trim();
+  if (!file) return direct || null;
+  const fromFile = readSecretFile(file);
+  if (direct && direct !== fromFile)
+    throw new Error('OIDC_CLIENT_SECRET and OIDC_CLIENT_SECRET_FILE are both set and differ: set only OIDC_CLIENT_SECRET_FILE');
+  return fromFile;
+}
+
+/** oidcClientSecret, or null on a problem (oidcSettings is read on every request and must not throw). */
+function safeClientSecret(env: NodeJS.ProcessEnv): string | null {
+  try {
+    return oidcClientSecret(env);
+  } catch {
+    return null; // checkIdentityConfig reports it at startup (and production refuses to start)
+  }
+}
+
 /** Native platforms, in the agreed rollout order (Devon, 2026-12-08). */
 export const NATIVE_PLATFORMS = ['windows', 'apple', 'android'] as const;
 export type NativePlatform = (typeof NATIVE_PLATFORMS)[number];
@@ -199,6 +245,7 @@ export function oidcSettings(env: NodeJS.ProcessEnv = process.env): OidcSettings
   const clientId = (env.OIDC_CLIENT_ID || 'notivelo-web').trim();
   if (!issuer) return null;
   const nativeClientId = env.OIDC_NATIVE_CLIENT_ID || 'notivelo-native';
+  const clientSecret = safeClientSecret(env);
   const platforms = (env.OIDC_NATIVE_PLATFORMS ?? NATIVE_PLATFORMS.join(','))
     .split(/[\s,]+/)
     .filter((p): p is NativePlatform => (NATIVE_PLATFORMS as readonly string[]).includes(p));
@@ -211,7 +258,7 @@ export function oidcSettings(env: NodeJS.ProcessEnv = process.env): OidcSettings
   return {
     issuer,
     clientId,
-    clientSecret: env.OIDC_CLIENT_SECRET || null,
+    clientSecret,
     nativeClientId,
     nativeClients,
     audience: trimSlash(env.OIDC_AUDIENCE || `${publicUrl}/api`),
@@ -224,19 +271,26 @@ export function oidcSettings(env: NodeJS.ProcessEnv = process.env): OidcSettings
     coreApi: coreApiOff(env) ? '' : trimSlash(env.CORE_API_URL || `${trimSlash(issuer)}/v1`),
     coreApiEnabled: !coreApiOff(env),
     serviceClientId: env.CORE_SERVICE_CLIENT_ID || clientId,
-    serviceClientSecret: env.CORE_SERVICE_CLIENT_ID ? env.CORE_SERVICE_CLIENT_SECRET || null : env.OIDC_CLIENT_SECRET || null,
+    serviceClientSecret: env.CORE_SERVICE_CLIENT_ID ? env.CORE_SERVICE_CLIENT_SECRET || null : clientSecret,
     webhookSecrets: (env.CORE_WEBHOOK_SECRET ?? '').split(',').map((x) => x.trim()).filter(Boolean),
   };
 }
 
 /** Production refuses to start in oidc/both mode without the settings (docs/DEPLOY_CONTRACT.md style check). */
 export function checkIdentityConfig(env: NodeJS.ProcessEnv = process.env): string | null {
+  // A broken secret (unreadable or empty file, or two different values) is an error in every mode: it would
+  // otherwise only surface at the flip.
+  try {
+    oidcClientSecret(env);
+  } catch (err) {
+    return (err as Error).message;
+  }
   const mode = authMode(env);
   if (mode === 'local') return null;
   const s = oidcSettings(env);
   if (!s) return `AUTH_MODE=${mode} needs CORE_ISSUER`;
   if (!isAbsoluteUri(s.issuer)) return `CORE_ISSUER must be an absolute https URI (got "${s.issuer}")`;
-  if (!s.clientSecret) return `AUTH_MODE=${mode} needs OIDC_CLIENT_SECRET (the web client is confidential)`;
+  if (!s.clientSecret) return `AUTH_MODE=${mode} needs OIDC_CLIENT_SECRET_FILE or OIDC_CLIENT_SECRET (the web client is confidential)`;
   // RFC 8707: resource indicators (and so our audiences) are absolute URIs; the core refuses anything else.
   const uris: [string, string][] = [['OIDC_AUDIENCE', s.audience], ['MCP_RESOURCE', s.mcpResource]];
   if (s.coreApiEnabled) uris.push(['CORE_API_URL', s.coreApi]);

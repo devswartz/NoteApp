@@ -385,6 +385,55 @@ test('config: audiences must be absolute URIs', async () => {
   assert.equal(checkIdentityConfig({ ...env, OIDC_AUDIENCE: 'https://app.notiveloapp.com/api' }), null);
 });
 
+test('config: OIDC_CLIENT_SECRET_FILE (trimmed first line) wins; both set and different is refused; never in the error', async () => {
+  const fs = await import('node:fs');
+  const os = await import('node:os');
+  const path = await import('node:path');
+  const { checkIdentityConfig, oidcClientSecret, oidcSettings } = await import('../server/identity/config.ts');
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'nv-oidc-secret-'));
+  const file = path.join(dir, 'oidc-client-secret');
+  fs.writeFileSync(file, `  ${core.webClientSecret}  \n`);
+  const saved = { direct: process.env.OIDC_CLIENT_SECRET, file: process.env.OIDC_CLIENT_SECRET_FILE };
+  try {
+    const base = { ...process.env, OIDC_CLIENT_SECRET: '', OIDC_CLIENT_SECRET_FILE: file };
+    assert.equal(oidcClientSecret(base), core.webClientSecret, 'read and trimmed');
+    assert.equal(oidcSettings(base)!.clientSecret, core.webClientSecret);
+    assert.equal(oidcSettings(base)!.serviceClientSecret, core.webClientSecret);
+    assert.equal(checkIdentityConfig({ ...base, AUTH_MODE: 'oidc' }), null);
+    assert.equal(oidcClientSecret({ ...base, OIDC_CLIENT_SECRET: core.webClientSecret }), core.webClientSecret, 'equal values are fine');
+    const clash = { ...base, OIDC_CLIENT_SECRET: 'something-else' };
+    assert.throws(() => oidcClientSecret(clash), /both set and differ/);
+    for (const mode of ['local', 'both']) {
+      const msg = checkIdentityConfig({ ...clash, AUTH_MODE: mode }) ?? '';
+      assert.match(msg, /OIDC_CLIENT_SECRET and OIDC_CLIENT_SECRET_FILE are both set and differ/, `refused in ${mode}`);
+      assert.ok(!msg.includes(core.webClientSecret) && !msg.includes('something-else'), 'the value is never in the message');
+    }
+    assert.equal(oidcSettings(clash)!.clientSecret, null, 'settings never throw');
+    assert.match(checkIdentityConfig({ ...base, OIDC_CLIENT_SECRET_FILE: path.join(dir, 'missing') }) ?? '', /cannot be read \(ENOENT\)/);
+    const empty = path.join(dir, 'empty');
+    fs.writeFileSync(empty, '\n');
+    assert.match(checkIdentityConfig({ ...base, OIDC_CLIENT_SECRET_FILE: empty }) ?? '', /is empty/);
+    assert.match(checkIdentityConfig({ ...process.env, AUTH_MODE: 'both', OIDC_CLIENT_SECRET: '', OIDC_CLIENT_SECRET_FILE: '' }) ?? '', /needs OIDC_CLIENT_SECRET_FILE or OIDC_CLIENT_SECRET/);
+
+    // End to end with the file only: the token call authenticates with HTTP Basic (the mock core's notivelo-web is
+    // client_secret_basic, like core-v1) and the authorize request asks for consent with offline_access.
+    delete process.env.OIDC_CLIENT_SECRET;
+    process.env.OIDC_CLIENT_SECRET_FILE = file;
+    const res = await fetch(`${app.origin}/api/auth/oidc/login`, { redirect: 'manual' });
+    const authorize = new URL(res.headers.get('location')!);
+    assert.equal(authorize.searchParams.get('prompt'), 'consent');
+    assert.ok(authorize.searchParams.get('scope')!.split(' ').includes('offline_access'));
+    const { finalUrl } = await webLogin('secret-file@example.com');
+    assert.equal(finalUrl, `${PUBLIC}/notes`, 'sign-in via the core with the secret from the file');
+  } finally {
+    if (saved.direct === undefined) delete process.env.OIDC_CLIENT_SECRET;
+    else process.env.OIDC_CLIENT_SECRET = saved.direct;
+    if (saved.file === undefined) delete process.env.OIDC_CLIENT_SECRET_FILE;
+    else process.env.OIDC_CLIENT_SECRET_FILE = saved.file;
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('domain swap: the issuer is one value; /.well-known/notivelo-auth tells the apps; a runtime swap needs no restart', async () => {
   // What the apps read: issuer, per-platform client ids (rollout order), fixed redirects, audience.
   const wk = await (await fetch(`${app.origin}/.well-known/notivelo-auth`)).json();
