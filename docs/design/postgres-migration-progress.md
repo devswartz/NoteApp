@@ -216,10 +216,10 @@ Owner: who is porting it (the worker's casa id); claim a row before starting so 
 | 7 | Trash | 403aa97b | In review | | | Dual-mode: `data/trash/core.ts` (async in `data/trash/repo.ts`), used by `routes/trash.ts`, notebook/section delete in `routes/tree.ts` and housekeeping. `trash.ts` is a thin sync runner (same exports) for `routes/pages.ts` (domain 5) and tests. `detachPagesTasks` moved from `tree.ts` into it (its only caller) |
 | 8 | Feed | – | Not started | | | |
 | 9 | Flow | – | Not started | | | |
-| 10 | Uploads metadata | – | Not started | | | |
+| 10 | Uploads metadata | a3b63a88 | In review | | – | Dual-mode: `data/files/core.ts` (async in `data/files/repo.ts`), used by the upload routes, `GET /files/:id` and `/uploads` (`canReadFileAsync`, same cache). `routes/files.ts` keeps sync `fileVisible` (templates, 13b) and `canReadFile` (user export, 13d) as runners |
 | 11 | Reminders, notifications | – | Not started | | | |
 | 12 | OAuth | – | Not started | | | |
-| 13a | Locks | – | Not started | | | |
+| 13a | Locks | a3b63a88 | In progress | | | |
 | 13b | Templates | – | Not started | | | |
 | 13c | Comments, activity | – | Not started | | | |
 | 13d | Export, user export, account deletion | – | Not started | | | Last |
@@ -229,6 +229,9 @@ Owner: who is porting it (the worker's casa id); claim a row before starting so 
 
 Things found while porting that the Postgres lane must handle. Each names the repository function.
 
+- Files (10): `files/core.referencedInVisiblePage` uses SQLite `instr(ydoc, needle)` on the Yjs blobs (`pages.ydoc`,
+  `page_versions.ydoc`); Postgres: `position(needle in ydoc) > 0` on `bytea`. `files/core.fileVisible` calls
+  `templates.visibleTemplate` synchronously (13b; a read, never inside a transaction).
 - `users.email`, `workspace_invites.email`, `page_invites.email` are `COLLATE NOCASE`: equality lookups by email
   (`users.findUserByEmail`, `emailTaken`, `workspaces.liveInvitesFor`, `hasLiveInvite`, `hasLiveAdminPageInvite`) are
   case-insensitive on SQLite. Postgres needs `citext` (plan §5) or the repositories must compare `lower()`.
@@ -263,6 +266,8 @@ Things found while porting that the Postgres lane must handle. Each names the re
   `LOWER(email) NOT IN (NULL)` for an empty list, which is never true. The port keeps this exactly
   (`users.unverifiedBefore` returns nothing for an empty list). Fixing it is a separate, deliberate change: it would
   start deleting week-old unconfirmed accounts in production.
+- Domain 10: none. `/uploads` and `GET /files/:id` look the file up and check access through the repository (same
+  rules, same order, same one-minute "yes" cache).
 - Domain 7: none; the same code runs in both modes. Housekeeping's Trash purge runs async under a system scope.
 - Domain 6: no change in rules or order; the task logic is the same code for both runners. `listTasksIn` /
   `listCompletedIn` are awaited after the `?workspace=` filter (they were synchronous calls before).
