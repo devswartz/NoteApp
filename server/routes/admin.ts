@@ -25,6 +25,9 @@ adminRoutes.get(
   '/admin/stats',
   h(async (req) => {
     const counts = await withSystemScope('admin stats', (db) => adminRepo.stats(db, new Date().toISOString()));
+    // Which apps signed in or refreshed in the last 7 days (server/clientKind.ts): clients7d['tauri-windows'].users
+    // falls to 0 once nobody uses the old Tauri desktop app any more.
+    const clients7d = await withSystemScope('admin stats', (db) => adminRepo.clientUse(db, new Date(Date.now() - 7 * 864e5).toISOString()));
     const fileSize = (f: string) => {
       try {
         return fs.statSync(f).size;
@@ -41,6 +44,7 @@ adminRoutes.get(
         bytes: DB_FILE === ':memory:' ? 0 : fileSize(DB_FILE) + fileSize(`${DB_FILE}-wal`),
         ...counts,
       },
+      clients7d,
       sockets: { collab: collabStats(), events: eventStats() },
       requests: requestStats(),
     };

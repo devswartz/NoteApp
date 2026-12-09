@@ -2,6 +2,29 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.63
+
+### Fixed
+- **Notebook switcher indent (#284).** In the notebook dropdown, each workspace header now sits at the left edge and its notebooks and "New notebook" are indented under it. Before, the header sat further in than its own rows. The grip for reordering workspaces moved to the right end of the header. No database migration.
+
+## v1.5.62
+
+### Fixed
+- **Postgres search like SQLite (#279).** On Postgres, workspace search now matches the same pages and tasks as SQLite. It uses the original Porter stemmer, as FTS5 does ("news", "has" and "generously" were stemmed differently), folds accents ("cafe" finds "café"), keeps stop words and one-letter words, matches every term as a prefix while you type, and finds terms with punctuation ("1.5.59", "foo@bar.com"). One difference remains: a word inside a URL or e-mail address ("bar" in foo@bar.com) is found only on SQLite. Ranking stays deterministic (rank, then last edit, then id). This is a Postgres-only change to the search config and functions in `server/migrations/pg/000-sqlite-compat.sql`, with no table changes and no SQLite migration. At the first start, existing search vectors are recomputed and the `unaccent` extension is installed.
+- **Postgres restart without `CREATE` on the database.** Startup and the cutover tool's `copy` skip `CREATE SCHEMA` when the schema already exists. Before, a restart without that grant crash-looped.
+
+### Changed
+- **Cutover verifier.** `verify` adds a search-parity check: the full match sets for a few hundred queries (no LIMIT), allowing only the URL/e-mail tokenizing difference. The API check compares search answers cut at the limit by the hits both engines returned. The rehearsal seed adds stop-word, one-letter, prefix, stemmed, accented and URL/e-mail search data, with more hits than the limit. Runbook: no `REVOKE` steps (`notivelo_rt` keeps `CREATE` on the database), and an amended step-6 gate. Backup folders (`$BK`, `$DRY`, `$RB`) now go on the DAS (`/mnt/noteapp-backups/prod/`). The 2026-12-09 cutover backup is in `cutover-20261209/`. Restoring a dump also needs `unaccent`, and there is a note on `docker image prune -f`.
+
+## v1.5.61
+
+### Added
+- **Old Windows desktop app: "install the new app" banner.** In the old Tauri desktop app on Windows only, a banner says a new Notivelo app for Windows is here, with an **Install** button that opens it in the Microsoft Store. Closing it hides it for a day. Not shown on the web, on Mac or in the new apps.
+- **Which apps sign in (admin).** Sign-ins and token refreshes record the kind of app (old Tauri app on Windows or Mac, native apps, mobile app, web), and `GET /api/admin/stats` lists per kind the accounts, refreshes and last use in the last 7 days (`clients7d`), so the instance admin can see when the old Windows app is no longer used (docs/DESKTOP.md). No database migration.
+
+### Fixed
+- **Notification bell respects current access (#273).** Notifications about a page, task or workspace you can no longer see (access removed, moved to the Trash, locked by someone else, workspace left) are no longer listed or counted as unread. No database migration.
+
 ## v1.5.60
 
 ### Changed

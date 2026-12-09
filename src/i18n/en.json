@@ -81,5 +81,8 @@
   "settings.followedHint": "How much each shared notebook tells you",
   "inbox.bellUnread": "Notifications, {count} unread",
   "inbox.empty": "You’re all caught up. Mentions, replies and shares show up here.",
-  "inbox.unreadDot": "unread"
+  "inbox.unreadDot": "unread",
+  "newWindowsApp.message": "A new {appName} app for Windows is here. Install it to keep signing in.",
+  "newWindowsApp.install": "Install",
+  "newWindowsApp.later": "Remind me tomorrow"
 }
