@@ -221,7 +221,7 @@ Owner: who is porting it (the worker's casa id); claim a row before starting so 
 | 12 | OAuth | – | Not started | | | |
 | 13a | Locks | a3b63a88 | In progress | | | |
 | 13b | Templates | e0820cea | In review | #262 | | Dual-mode: `data/templates/core.ts` (async in `data/templates/repo.ts`), used by `routes/templates.ts` and workspace delete (`routes/workspaces.ts`). `routes/pages.ts` (new page from a template) uses the async ones too. `templates.ts` is a thin sync runner (same exports) for `routes/files.ts` (10) and `export.ts` (13d). No release (flip rule: PR → green CI → merge) |
-| 13c | Comments, activity | e0820cea | In progress | | | |
+| 13c | Comments, activity | e0820cea | Merged | #264 | – | `routes/comments.ts` behind `data/comments/repo.ts`. Activity: dual-mode lookups and writers in `data/activity/core.ts` (async in `data/activity/repo.ts`); the recorder middleware, page-save entries, `GET /workspaces/:id/activity` and the two writers in `routes/unified.ts` are async. `routes/activity.ts` keeps sync `recordActivity` / `pageActivityCtx` / `taskActivityCtx` for `mcp/tools.ts` (13e). No release (flip rule) |
 | 13d | Export, user export, account deletion | – | Not started | | | Last |
 | 13e | MCP tools, OneNote import, admin, data migrations, events | – | Not started | | | After 4–6 |
 
@@ -271,11 +271,19 @@ Things found while porting that the Postgres lane must handle. Each names the re
   `createTemplate` checks each attachment with `files/core.fileVisible` (dual-mode), before its transaction. `createTemplate` / `useTemplate` copy attachment bytes (`fs.copyFileSync`) inside their transaction,
   as before: synchronous, so it never crosses the event loop, but on Postgres it holds the transaction open for the
   copy. `useTemplate` creates tasks with `tasks/core.createTask` (dual-mode) inside the same transaction.
+- Comments/activity (13c): `ORDER BY created_at, rowid` in `comments.getThread` / `pageThreads` (Postgres: order by
+  id, UUIDv7). Page-save entries look the page up under a system scope (`page saved`), then write under the org scope.
+  `mcp/tools.ts` (13e) still calls the sync `recordActivity`, `pageActivityCtx`, `taskActivityCtx` and has its own
+  activity SQL (`recordVia`). `accounts.ts` (13d) deletes activity rows directly.
 - `teams.replaceTeamMembers`, `grants.setLegacyShares`, `grants.applyInviteGrants`, `workspaces.acceptPendingPageInvites`
   use `ON CONFLICT DO NOTHING` where the old SQL had `INSERT OR IGNORE` (same for duplicates).
 
 ## Behaviour notes and bugs found (kept as they are)
 
+- Domain 13c: same rules, SQL and order. Comment create (id check + inserts) is one transaction (one uninterrupted
+  run before). The activity recorder awaits its snapshot before the handler runs and writes after `finish` (as
+  before); a page-save entry is written asynchronously after the save, and a failure there is now logged
+  (`activity: page edit entry failed`) instead of being thrown into collab's save path.
 - **`pruneUnverifiedAccounts` never deletes anything when `ADMIN_EMAILS` is empty.** The old SQL used
   `LOWER(email) NOT IN (NULL)` for an empty list, which is never true. The port keeps this exactly
   (`users.unverifiedBefore` returns nothing for an empty list). Fixing it is a separate, deliberate change: it would
