@@ -28,6 +28,10 @@ final class MacBoxView: NSTextView, EditorTarget {
     var tasks: [String: TaskLine] = [:]
     var pageTitles: [String: String] = [:]
     var decor: [String: TaskDecor] = [:]
+    /// The page holds PDF printouts: no "Type '/' for commands…" placeholder (the web's `.has-printouts`).
+    var onPrintoutPage = false {
+        didSet { if onPrintoutPage != oldValue { needsDisplay = true } }
+    }
     /// People the `@` menu offers, and pages the `[[` menu offers (set by the canvas).
     var people: [PageMember] = []
     var pageChoices: [PageChoice] = []
@@ -303,7 +307,7 @@ final class MacBoxView: NSTextView, EditorTarget {
             path.lineWidth = 2
             path.stroke()
         }
-        if rendering.blank, !InkTool.shared.barOpen, let line = lineBox(0) {
+        if rendering.blank, !InkTool.shared.barOpen, !onPrintoutPage, let line = lineBox(0) {
             // The lone empty line shows the placeholder (LOOK.md 2.3), on the line's baseline; not in drawing mode (a clean page).
             let f = renderer.font(renderer.bodySize)
             NSAttributedString(string: "Type '/' for commands…", attributes: [.font: f, .foregroundColor: p.textPlaceholder])

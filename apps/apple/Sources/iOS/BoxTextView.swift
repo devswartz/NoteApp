@@ -54,6 +54,10 @@ final class BoxTextView: UIView, UITextInput {
     var tasks: [String: TaskLine] = [:]
     var pageTitles: [String: String] = [:]
     var decor: [String: TaskDecor] = [:]
+    /// The page holds PDF printouts: no "Type '/' for commands…" placeholder (the web's `.has-printouts`).
+    var onPrintoutPage = false {
+        didSet { if onPrintoutPage != oldValue { setNeedsDisplay() } }
+    }
     /// The page's palette (Hybrid: the light one); text, markers and chrome use it.
     var palette: Palette = .light {
         didSet { tintColor = palette.text }
@@ -256,8 +260,8 @@ final class BoxTextView: UIView, UITextInput {
         guard let ctx = UIGraphicsGetCurrentContext() else { return }
         let inset = self.inset
         let p = palette
-        // Drawing mode keeps the page clean: no "Type '/' for commands…".
-        let drawing = InkTool.shared.barOpen
+        // Drawing mode keeps the page clean: no "Type '/' for commands…"; nor does a page with PDF printouts.
+        let drawing = InkTool.shared.barOpen || onPrintoutPage
         if emptyOnPhone(rendering), !drawing {
             let f = renderer.font(16.5)
             NSAttributedString(string: "Type '/' for commands…", attributes: [.font: f, .foregroundColor: p.textPlaceholder])
