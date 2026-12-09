@@ -9,6 +9,11 @@ All notable changes, by release. Pull request numbers refer to github.com/devswa
 - **Select tasks.** The Tasks ribbon (and the phone's ⋯ menu) has **Select tasks**, like a page's select mode: every row shows its box, clicks pick rows, the bulk bar stays (with nothing picked: "Click tasks to select them", Select all, Done) and **Done** or **Esc** ends it.
 - **Reopens where you left off.** The app reopens the view you used last: Tasks on the last task view (with its filters), Notes on the last page. Each notebook opens to the last page you had open in it, or, per **Settings → Opening → When opening a notebook**, its overview or its first page. Kept on this device; no server change, no migration.
 
+## v1.5.63
+
+### Fixed
+- **Notebook switcher indent (#284).** In the notebook dropdown, each workspace header now sits at the left edge and its notebooks and "New notebook" are indented under it. Before, the header sat further in than its own rows. The grip for reordering workspaces moved to the right end of the header. No database migration.
+
 ## v1.5.62
 
 ### Fixed
