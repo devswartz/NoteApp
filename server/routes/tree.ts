@@ -9,7 +9,7 @@ import * as tree from '../data/tree/repo.ts';
 import { makePrivate, shareWithWorkspace } from '../data/grants/repo.ts';
 import { publish } from '../events.ts';
 import { dropForeignPageShares } from '../workspaces.ts';
-import { trashNotebook, trashSection } from '../trash.ts';
+import { trashNotebook, trashSection } from '../data/trash/repo.ts';
 import { copyPage, validColor } from '../tree.ts';
 import { assertLockedMayMoveTo, assertNoLockedPages, lockersInSections } from '../locks.ts';
 import { HttpError, h, param, str } from '../http.ts';
@@ -97,8 +97,8 @@ treeRoutes.delete(
     // Manage on the notebook (migration 029). Right after the migration that is its creator, and for a shared
     // notebook also the workspace's owners and admins: the people who could delete it before.
     if (!a.manage) throw new HttpError(403, 'Only people who can manage this notebook can delete it');
-    // To the Trash, not gone: it can be restored for 60 days (server/trash.ts, not ported yet: synchronous).
-    const t = trashNotebook(id, a.workspaceId, req.user.id);
+    // To the Trash, not gone: it can be restored for 60 days (server/data/trash/).
+    const t = await withOrgScope(a.workspaceId, (db) => trashNotebook(db, id, a.workspaceId, req.user.id));
     return { ok: true, ...t };
   }),
 );
@@ -158,8 +158,8 @@ treeRoutes.delete(
   h(async (req) => {
     const id = param(req, 'id');
     const a = mustAccess(await withAccountScope(req.user.id, (db) => sectionAccess(db, id, req.user.id)), true);
-    // Its subsections and pages go with it, to the Trash (server/trash.ts, not ported yet: synchronous).
-    const t = trashSection(id, a.workspaceId, req.user.id);
+    // Its subsections and pages go with it, to the Trash (server/data/trash/).
+    const t = await withOrgScope(a.workspaceId, (db) => trashSection(db, id, a.workspaceId, req.user.id));
     return { ok: true, ...t };
   }),
 );

@@ -11,7 +11,7 @@ import crypto from 'node:crypto';
 import { newId, now } from './db.ts';
 import { first, run } from './platform/db/index.ts';
 import type { Db } from './data/db.ts';
-import { seedPageDoc } from './collab.ts';
+import { seedPageDoc } from './data/pages/repo.ts';
 import { createTask as createTaskIn } from './data/tasks/repo.ts';
 import { FILES_DIR } from './config.ts';
 import { addDays, today } from '../shared/dates.ts';
@@ -98,9 +98,8 @@ async function page(db: Db, sectionId: string, userId: string, title: string, ic
   await run(db, 'INSERT INTO pages_fts (page_id, title, text) VALUES (?, ?, ?)', [id, title, '']);
   return id;
 }
-function fill(pageId: string, blocks: Block[]) {
-  // sync-in-tx: collab.ts seedPageDoc (domain 5) is not ported yet; it runs inside the seed transaction.
-  seedPageDoc(pageId, (frag) => frag.insert(0, blocks));
+function fill(db: Db, pageId: string, blocks: Block[]) {
+  return seedPageDoc(db, pageId, (frag) => frag.insert(0, blocks));
 }
 
 /** A simple bar-chart PNG (no image library needed), stored like an upload. */
@@ -231,7 +230,7 @@ export async function seedDemoContent(db: Db, team: string, demo: string, sam: s
   const indexTask = await createTaskIn(db, sam, team, { title: 'Benchmark search on 10k pages', pageId: spec, assigneeId: sam, dueDate: addDays(t, 3) });
 
   // Roadmap: callout, table, toggle, links.
-  fill(roadmap, [
+  await fill(db, roadmap, [
     callout('🎯', p(bold('Goal: '), 'ship collaborative notes with real tasks to the whole team by the end of the quarter.')),
     h(2, 'Milestones'),
     table([
@@ -255,9 +254,9 @@ export async function seedDemoContent(db: Db, team: string, demo: string, sam: s
     h(2, 'Agenda'),
     numbered(['Roadmap check-in'], ['Launch pricing'], ['Search performance']),
   ];
-  fill(meeting, draft);
+  await fill(db, meeting, draft);
   await snapshotAs(db, meeting, demo, 95); // an earlier version: just the agenda
-  fill(meeting, [
+  await fill(db, meeting, [
     ...[
       p(bold('Date: '), fmt(t)),
       h(2, 'Attendees'),
@@ -293,7 +292,7 @@ export async function seedDemoContent(db: Db, team: string, demo: string, sam: s
     '.md',
     Buffer.from('# Search benchmark\n\n- 10k pages, 1.2M words\n- p50 query: 4 ms, p99: 18 ms\n'),
   );
-  fill(spec, [
+  await fill(db, spec, [
     p('How full-text search works, and what we measured. Part of the ', pageLink(roadmap), '.'),
     h(2, 'Query'),
     p('Every term is prefix-matched by ', code('ftsQuery'), ', then ranked with ', code('bm25'), '.'),
@@ -314,7 +313,7 @@ export async function seedDemoContent(db: Db, team: string, demo: string, sam: s
   ]);
 
   // Launch plan: checklist, table, a task, and a link back.
-  fill(launch, [
+  await fill(db, launch, [
     p('Everything for launch day. See the ', pageLink(roadmap), ' for dates.'),
     h(2, 'Checklist'),
     checklist(['Landing page copy', true], ['Screenshots for the app stores', false], ['Press kit', false]),
@@ -330,7 +329,7 @@ export async function seedDemoContent(db: Db, team: string, demo: string, sam: s
   ]);
 
   // Private notebook: visible only to Demo User.
-  fill(ideas, [
+  await fill(db, ideas, [
     callout('🔒', p('This notebook is ', bold('private'), ': Sam can’t see it, its pages or search results from it.')),
     bullets(['Team offsite in spring?'], ['Try a “no meetings Wednesday”']),
   ]);

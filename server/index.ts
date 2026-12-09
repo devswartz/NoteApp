@@ -10,7 +10,9 @@ import { pruneOAuth } from './oauth/store.ts';
 import { pruneClients } from './oauth/clients.ts';
 import { pruneEmailVerifications, pruneUnverifiedAccounts } from './verification.ts';
 import { startReminderScheduler } from './reminders/scheduler.ts';
-import { purgeExpired, TRASH_DAYS } from './trash.ts';
+import { TRASH_DAYS } from './trash.ts';
+import { purgeExpired } from './data/trash/repo.ts';
+import { withSystemScope } from './data/db.ts';
 import { pruneFeed, RETENTION_DAYS } from './feed.ts';
 import { APP_NAME } from '../shared/config.ts';
 
@@ -31,7 +33,7 @@ const housekeeping = async () => {
     console.error('oauth cleanup crashed', e);
   }
   try {
-    const n = purgeExpired();
+    const n = await withSystemScope('housekeeping', (db) => purgeExpired(db));
     if (n) console.log(`[trash] removed ${n} item${n === 1 ? '' : 's'} older than ${TRASH_DAYS} days`);
   } catch (e) {
     console.error('trash purge crashed', e);
