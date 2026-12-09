@@ -42,6 +42,11 @@ object CatchUpRules {
     /** A page counts as seen after this long open with the app in front. */
     const val SEEN_MS = 3_000L
 
+    /** Words the screens and screen readers use (as InboxRules.label; the web's `inbox.catchUp`, `catchup.markNotebookRead`, `catchup.markPageRead`). */
+    const val TITLE = "Catch up"
+    const val MARK_NOTEBOOK_READ = "Mark notebook read"
+    const val MARK_PAGE_READ = "Mark read"
+
     /** The tab's count is asked for again this often (and on every return to the front). */
     const val COUNT_POLL_MS = 5 * 60_000L
 
@@ -125,7 +130,7 @@ object CatchUpRules {
 
     /** A notebook's level for its Follow menu, or null: hidden (Catch up off or unsupported, or a notebook only you can see). */
     fun followLevel(count: CatchUpTabCount?, follow: FollowLevels?, notebookId: String): FollowLevel? {
-        if (!tabShown(count) || follow?.supported != true) return null
+        if (!tabShown(count) || follow == null || !follow.supported) return null
         return follow.items.firstOrNull { it.id == notebookId && !it.isPage }?.level
     }
 
@@ -145,7 +150,7 @@ object CatchUpRules {
 
     /** The levels with one changed, as the server will have it. */
     fun withLevel(follow: FollowLevels?, id: String, level: FollowLevel): FollowLevels? =
-        follow?.copy(items = follow.items.map { if (it.id == id) it.copy(level = level) else it })
+        follow?.let { f -> f.copy(items = f.items.map { if (it.id == id) it.copy(level = level) else it }) }
 
     /** The group header's key in the list (Shared with me has no notebook). */
     fun groupKey(g: CatchUpGroup): String = g.notebookId ?: "shared:${g.title}"

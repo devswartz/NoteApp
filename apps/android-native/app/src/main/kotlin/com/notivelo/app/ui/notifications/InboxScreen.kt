@@ -23,7 +23,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.foundation.layout.IntrinsicSize
+import androidx.compose.foundation.layout.width
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -196,9 +197,9 @@ private fun InboxTabs(tab: InboxTab, count: String?, onPick: (InboxTab) -> Unit)
         Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
             for (t in InboxTab.values()) {
                 val on = t == tab
-                Box(Modifier.height(36.dp).tappable { onPick(t) }.testTag(if (t == InboxTab.ForYou) "inbox-tab-you" else "inbox-tab-catchup")) {
+                Column(Modifier.height(36.dp).width(IntrinsicSize.Max).tappable { onPick(t) }.testTag(if (t == InboxTab.ForYou) "inbox-tab-you" else "inbox-tab-catchup")) {
                     Row(
-                        Modifier.align(Alignment.Center).padding(horizontal = 12.dp),
+                        Modifier.weight(1f).padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
@@ -212,7 +213,7 @@ private fun InboxTabs(tab: InboxTab, count: String?, onPick: (InboxTab) -> Unit)
                             }
                         }
                     }
-                    if (on) Box(Modifier.align(Alignment.BottomCenter).matchParentSize().wrapContentHeight(Alignment.Bottom).height(2.dp).background(p.accent))
+                    Box(Modifier.fillMaxWidth().height(2.dp).background(if (on) p.accent else Color.Transparent))
                 }
             }
         }

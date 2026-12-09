@@ -111,7 +111,7 @@ private fun GroupHead(g: CatchUpGroup, onMarkRead: (String) -> Unit) {
                     Modifier.combinedClickable(interactionSource = source, indication = null, onClick = {}, onLongClick = {
                         haptics.performHapticFeedback(HapticFeedbackType.LongPress)
                         onMarkRead(id)
-                    }, onLongClickLabel = "Mark notebook read")
+                    }, onLongClickLabel = CatchUpRules.MARK_NOTEBOOK_READ)
                 } else {
                     Modifier
                 },
@@ -123,7 +123,7 @@ private fun GroupHead(g: CatchUpGroup, onMarkRead: (String) -> Unit) {
         WText(g.title.uppercase(), 11f, p.textMuted, Modifier.weight(1f), weight = 600, tracking = 0.04f)
         if (id != null) {
             Box(
-                Modifier.size(26.dp).tappable { onMarkRead(id) }.semantics { contentDescription = "Mark notebook read" }.testTag("catchup-nb-read"),
+                Modifier.size(26.dp).tappable { onMarkRead(id) }.semantics { contentDescription = CatchUpRules.MARK_NOTEBOOK_READ }.testTag("catchup-nb-read"),
                 contentAlignment = Alignment.Center,
             ) {
                 LIcon(Ic.checkCheck, 14.dp, p.textMuted.copy(alpha = 0.7f))
@@ -155,7 +155,7 @@ private fun PageRow(row: CatchUpPageRow, now: Instant, onOpen: () -> Unit, onRea
                 .padding(top = 4.dp, end = 2.dp)
                 .size(32.dp)
                 .tappable(onRead)
-                .semantics { contentDescription = "Mark read" }
+                .semantics { contentDescription = CatchUpRules.MARK_PAGE_READ }
                 .testTag("catchup-x"),
             contentAlignment = Alignment.Center,
         ) {

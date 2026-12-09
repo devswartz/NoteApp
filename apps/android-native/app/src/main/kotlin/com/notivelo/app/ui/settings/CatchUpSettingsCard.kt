@@ -38,7 +38,7 @@ internal fun CatchUpSettingsCard(state: AppState, actions: ShellActions) {
     if (!s.supported) return
     val p = pal()
     var picking by remember { mutableStateOf<FollowEntry?>(null) }
-    SettingsCard(title = "Catch up", modifier = Modifier.testTag("settings-catchup")) {
+    SettingsCard(title = CatchUpRules.TITLE, modifier = Modifier.testTag("settings-catchup")) {
         SettingRow("Catch up", "Collect others’ changes in notebooks you share, in the bell’s Catch up tab") {
             SwitchToggle(s.catchUp, { actions.account.saveCatchUpSettings(CatchUpSettingsChange(catchUp = it)) }, Modifier.testTag("catchup-on"))
         }
