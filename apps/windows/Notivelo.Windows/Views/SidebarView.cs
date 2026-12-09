@@ -194,15 +194,15 @@ internal sealed class SidebarView : ThemedControl
                     var id = n.Id;
                     var here = wsId == _source.CurrentWorkspaceId;
                     items.Add(new MenuEntry(n.Name, Click: () => { _source.OpenNotebook(wsId, id); Rebuild(); }, TileColor: n.ColorHex, Check: id == nb.Id, Lock: n.OnlyMe, Id: "notebook-" + PopupMenu.Slug(n.Name),
-                        DragId: _source.CanEditTree && here ? id : null, DropOn: here ? (from, after) => Host?.Tree.DropNotebook(from, id, after) : null));
+                        DragId: _source.CanEditTree && here ? id : null, DropOn: here ? (from, after) => Host?.Tree.DropNotebook(from, id, after) : null, Lead: WsRowLead));
                 }
                 foreach (var other in g.Others)
                 {
                     var o = other;
-                    items.Add(new MenuEntry(o.Name, Click: () => Host?.Tree.OtherNotebookInfo(o), TileColor: o.ColorHex, Lock: true, Hint: "not shared", Id: "other-notebook-" + PopupMenu.Slug(o.Name)));
+                    items.Add(new MenuEntry(o.Name, Click: () => Host?.Tree.OtherNotebookInfo(o), TileColor: o.ColorHex, Lock: true, Hint: "not shared", Id: "other-notebook-" + PopupMenu.Slug(o.Name), Lead: WsRowLead));
                 }
                 if (_source.CanEditTree && g.Role != "viewer")
-                    items.Add(new MenuEntry("New notebook", "book-plus", () => Host?.Tree.NewNotebook(wsId), Id: groups.Count > 1 ? "new-notebook-" + PopupMenu.Slug(g.Name) : "new-notebook"));
+                    items.Add(new MenuEntry("New notebook", "book-plus", () => Host?.Tree.NewNotebook(wsId), Id: groups.Count > 1 ? "new-notebook-" + PopupMenu.Slug(g.Name) : "new-notebook", Lead: WsRowLead));
             }
             PopupMenu.Show(Host.Overlay, items, picker, id: "menu-notebook-picker", width: 272);
         };
@@ -233,6 +233,8 @@ internal sealed class SidebarView : ThemedControl
     private bool _recentOpen;
     /// <summary>Workspaces folded in the notebook dropdown (kept while the app runs).</summary>
     private readonly HashSet<string> _folded = new();
+    /// <summary>The notebook dropdown: the workspace header sits at the menu's left edge and its rows indent this much under it (web: .nb-ws-body).</summary>
+    internal const double WsRowLead = 16;
 
     private static void OpenPicker(Button picker)
     {
@@ -257,7 +259,7 @@ internal sealed class SidebarView : ThemedControl
         Grid.SetColumn(t, 1); g.Children.Add(t);
         var chev = new Icon(folded ? "chevron-right" : "chevron-down", 12, b("TextMuted")) { VerticalAlignment = VerticalAlignment.Center };
         Grid.SetColumn(chev, 2); g.Children.Add(chev);
-        var btn = new Button { Style = Ui.Style("GhostButtonStyle"), Height = 28, Padding = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Content = g, Margin = new Thickness(4, 1, 4, 1), CornerRadius = new CornerRadius(6) };
+        var btn = new Button { Style = Ui.Style("GhostButtonStyle"), Height = 28, Padding = new Thickness(0), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Stretch, Content = g, Margin = new Thickness(0, 1, 0, 1), CornerRadius = new CornerRadius(6) };
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(btn, "ws-header-" + PopupMenu.Slug(name));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(btn, name + (folded ? " (folded)" : ""));
         btn.Click += (_, _) => toggle();
