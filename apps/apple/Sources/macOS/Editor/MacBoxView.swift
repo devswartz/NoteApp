@@ -810,6 +810,8 @@ final class MacBoxView: NSTextView, EditorTarget {
         field.backgroundColor = palette.bg
         field.placeholderAttributedString = NSAttributedString(string: "Task", attributes: [.foregroundColor: palette.textPlaceholder, .font: WebType.ui(16)])
         field.frame = CGRect(x: textContainerInset.width + t.x, y: line.top + 16, width: max(t.width, 60), height: 24)
+        // A cut line is faded until pasted: its title field too.
+        field.alphaValue = decor[id]?.cut == true ? 0.45 : 1
         if titleTask != id {
             titleTask = id
             field.stringValue = editor?.tasks?.title(id: id) ?? ""

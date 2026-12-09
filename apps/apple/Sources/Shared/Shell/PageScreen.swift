@@ -235,7 +235,7 @@ struct PageScreen: View {
         if !session.preview { comments.attach(session, pageId: pageId) }
     }
 
-    private var decor: [String: TaskDecor] {
+    private func decor(_ snapshot: PageSnapshot) -> [String: TaskDecor] {
         var out: [String: TaskDecor] = [:]
         let me = session.shownUser
         let nt = NoteTasks.shared
@@ -255,6 +255,15 @@ struct PageScreen: View {
             d.selecting = selecting
             d.hiddenDone = hideDone && session.isDone(t)
             out[t.id] = d
+        }
+        // The page's task lines whose task is not in the task list (another workspace's, a shared notebook's, or not loaded
+        // yet) still fade while cut, show picks and the select box: Windows and Android read the cut set for every line.
+        for id in snapshot.tasks.keys where out[id] == nil {
+            var d = TaskDecor()
+            d.cut = nt.cut.contains(id)
+            d.picked = picks.contains(id)
+            d.selecting = selecting
+            out[id] = d
         }
         if session.preview {
             // Corpus task ids (t1, tb …) aren't the demo tasks: the look seed assigns them all to the demo user.
@@ -279,7 +288,7 @@ struct PageScreen: View {
             let onRename: ((String, String) -> Void)? = canEditIcon ? { id, text in shell.commitRename(.page, id, to: text, session) } : nil
             let onTaskToggle: ((String) -> Void)? = editHost?.savesBoxes == true && !session.preview && session.workspace?.role != "viewer" ? { toggleTask($0) } : nil
             PageCanvas(page: snapshot, host: editHost, title: title, subline: edited, palette: palette,
-                       decor: decor, showAddIcon: phone || canEditIcon || ((LookData.state?.hasPrefix("edit") ?? false)), icon: meta?.icon,
+                       decor: decor(snapshot), showAddIcon: phone || canEditIcon || ((LookData.state?.hasPrefix("edit") ?? false)), icon: meta?.icon,
                        onIcon: onIcon, onRename: onRename, stacked: phone, notify: { shell.say($0) }, onTaskToggle: onTaskToggle,
                        onTaskChip: session.preview ? nil : { id, kind in shell.openTask(id, pick: TaskPick(chip: kind)) },
                        onTaskMenu: session.preview ? nil : { (id: String, rect: CGRect) in
