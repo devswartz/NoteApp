@@ -178,3 +178,105 @@ fn restore_with_a_stale_stored_token_never_spends_it_again() {
     });
     assert!(!srv.revoked());
 }
+
+/// A Universal Core (OIDC) sign-in: refreshes go to the core's /token, with rotation and reuse
+/// detection (core v1.5: a refresh token presented twice revokes the grant).
+#[derive(Clone)]
+struct Core(Arc<State>);
+
+const ISS: &str = "https://core.example";
+
+impl Transport for Core {
+    fn send(&self, req: &Request) -> Result<Response, String> {
+        if req.url.ends_with("/api/auth/config") {
+            return reply(
+                200,
+                json!({ "signupMode": "invite", "signupOpen": false, "localPasswords": true,
+                        "oidc": { "name": "Core", "issuer": ISS, "clientId": "notivelo-native", "scopes": "openid offline_access", "loginUrl": "/api/auth/oidc/login" } }),
+            );
+        }
+        if req.url.contains("/.well-known/openid-configuration") {
+            return reply(
+                200,
+                json!({ "issuer": ISS, "authorization_endpoint": format!("{ISS}/auth"), "token_endpoint": format!("{ISS}/token"), "jwks_uri": format!("{ISS}/jwks") }),
+            );
+        }
+        Server(self.0.clone()).send(req)
+    }
+    fn send_form(&self, url: &str, form: &str) -> Result<Response, String> {
+        assert_eq!(url, format!("{ISS}/token"));
+        self.0.refreshes.fetch_add(1, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_millis(50));
+        let presented = form
+            .split('&')
+            .find_map(|kv| kv.strip_prefix("refresh_token="))
+            .unwrap()
+            .to_string();
+        let mut t = self.0.tokens.lock().unwrap();
+        if t.3 || presented != t.1 {
+            t.3 = true;
+            return reply(400, json!({ "error": "invalid_grant" }));
+        }
+        t.2 += 1;
+        t.0 = format!("acc{}", t.2);
+        t.1 = format!("ref{}", t.2);
+        reply(
+            200,
+            json!({ "access_token": t.0, "expires_in": 300, "refresh_token": t.1 }),
+        )
+    }
+}
+
+#[test]
+fn core_sign_in_parallel_requests_and_sockets_make_one_token_call() {
+    let srv = Server::new();
+    let core = Core(srv.0.clone());
+    let c = Client::with_transport("https://app.example", Box::new(core));
+    // Launch with the kept core sign-in and no access token: every caller needs a refresh.
+    c.resume_unchecked("oidc1.ref0", user());
+    std::thread::scope(|s| {
+        let hs: Vec<_> = (0..N)
+            .map(|i| {
+                let c = &c;
+                s.spawn(move || {
+                    if i % 3 == 0 {
+                        c.access_token().map(|_| ()) // the sync/live socket connecting
+                    } else {
+                        c.me().map(|_| ())
+                    }
+                })
+            })
+            .collect();
+        for h in hs {
+            h.join().unwrap().expect("ok");
+        }
+    });
+    assert_eq!(srv.refreshes(), 1, "exactly one /token call");
+    assert!(!srv.revoked());
+    assert_eq!(c.session_refresh_token().as_deref(), Some("oidc1.ref1"));
+
+    // The API then refuses the access token: 401s and socket re-auths share one more refresh.
+    let held = c.access_token().unwrap();
+    srv.reject_access();
+    std::thread::scope(|s| {
+        let hs: Vec<_> = (0..N)
+            .map(|i| {
+                let (c, held) = (&c, held.clone());
+                s.spawn(move || {
+                    if i % 2 == 0 {
+                        c.access_token_replacing(&held).map(|_| ())
+                    } else {
+                        c.me().map(|_| ())
+                    }
+                })
+            })
+            .collect();
+        for h in hs {
+            h.join().unwrap().expect("ok");
+        }
+    });
+    assert_eq!(srv.refreshes(), 2);
+    // A restore with the stale keychain value keeps the held token.
+    c.restore("oidc1.ref0").unwrap();
+    assert!(!srv.revoked(), "no refresh token was ever presented twice");
+}
