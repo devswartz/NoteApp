@@ -132,6 +132,13 @@ export const LIMITS = {
   // are refunded): ~8 tries, then one every 2 minutes. Reset codes by email: three, then one per 10 minutes.
   lockCheckUser: { capacity: 8, perMinute: 0.5 },
   lockResetUser: { capacity: 3, perMinute: 0.1 },
+  // Catch up (server/routes/catchup.ts; see takeCatchup), per user.
+  catchupList: { capacity: 30, perMinute: 30 },
+  catchupCount: { capacity: 60, perMinute: 60 },
+  catchupEdits: { capacity: 60, perMinute: 60 },
+  catchupSeen: { capacity: 60, perMinute: 60 },
+  catchupRead: { capacity: 30, perMinute: 30 },
+  catchupFollow: { capacity: 30, perMinute: 30 },
 } satisfies Record<string, BucketSpec>;
 
 let clock: () => number = Date.now;
@@ -219,6 +226,12 @@ export function takeMcp(userId: string, tokenKey: string, write = false): number
   }
   if (wait) taken.forEach((c) => limiters[c.limiter].refund(c.key));
   return wait;
+}
+
+/** Rate limit for the Catch up routes, per user. 0 if allowed, else seconds to wait. In memory: per instance. */
+export function takeCatchup(userId: string, kind: 'List' | 'Count' | 'Edits' | 'Seen' | 'Read' | 'Follow'): number {
+  if (process.env.RATE_LIMIT === 'off') return 0;
+  return limiters[`catchup${kind}`].take(userId);
 }
 
 /** Most password checks (bcrypt) running at once, server-wide; more are refused rather than queued. */

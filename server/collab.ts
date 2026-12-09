@@ -192,6 +192,8 @@ interface Room {
   /** When the oldest unsaved change arrived (0 = nothing pending). */
   dirtySince: number;
   lastEditor: string | null;
+  /** Everyone who sent an edit since the last save (the activity feed and Catch up's "seen on edit"). */
+  editors: Set<string>;
   /** People @mentioned in the doc as last saved; only new mentions notify. */
   mentioned: Set<string>;
   /** Who inserted each mention since the last save (mentioned user → the user whose socket sent it). */
@@ -213,11 +215,27 @@ export function onPageMentions(fn: typeof pageMentionHook) {
   pageMentionHook = fn;
 }
 
-/** Set by the activity feed: called after a page's content is saved, with who edited it last. */
-let pageSavedHook: ((pageId: string, actorId: string | null) => void) | null = null;
-export function onPageSaved(fn: typeof pageSavedHook) {
-  pageSavedHook = fn;
+/**
+ * Called after a page's content is saved, with who edited it last and everyone who edited it since the previous save
+ * (the activity feed, Catch up).
+ */
+type PageSavedHook = (pageId: string, actorId: string | null, editors: string[]) => void;
+const pageSavedHooks: PageSavedHook[] = [];
+export function onPageSaved(fn: PageSavedHook) {
+  pageSavedHooks.push(fn);
 }
+
+/**
+ * Called once per new Yjs client on a page, with the user whose socket created it (Catch up: highlights leave out
+ * your own edits). Only clients whose first update (clock 0) arrives on a socket are attributed, and only from each
+ * socket's first update, so it costs one decode per editing session.
+ */
+type PageClientHook = (pageId: string, workspaceId: string, clientId: number, userId: string) => void;
+let pageClientHook: PageClientHook | null = null;
+export function onPageClient(fn: PageClientHook | null) {
+  pageClientHook = fn;
+}
+const clientChecked = new WeakSet<WebSocket>();
 
 /** Who is on each socket, until when their token is valid, and whether they may edit. */
 interface ConnAuth {
@@ -443,7 +461,9 @@ function persistNow(room: Room, notifySaved = true) {
   room.mentionAuthors.clear();
   for (const [actor, ids] of byActor) pageMentionHook?.(room.pageId, room.workspaceId, ids, actor);
   try {
-    if (notifySaved) pageSavedHook?.(room.pageId, room.lastEditor);
+    const editors = [...room.editors];
+    room.editors.clear();
+    if (notifySaved) for (const hook of pageSavedHooks) hook(room.pageId, room.lastEditor, editors);
   } catch (e) {
     console.error('page saved hook', e);
   }
@@ -494,6 +514,7 @@ function getRoom(pageId: string, workspaceId: string): Room {
     saveTimer: null,
     dirtySince: 0,
     lastEditor: null,
+    editors: new Set(),
     mentioned: extractPage(doc).mentionIds,
     mentionAuthors: new Map(),
     taskAuthors: new Map(),
@@ -559,6 +580,17 @@ function getRoom(pageId: string, workspaceId: string): Room {
       r.sanitizing = false;
       if (r.held) update = Y.mergeUpdates([r.held, update]);
       r.held = null;
+    }
+    if (pageClientHook && origin instanceof WebSocket && !clientChecked.has(origin)) {
+      clientChecked.add(origin);
+      const who = connAuth.get(origin)?.userId;
+      if (who) {
+        try {
+          for (const [client, clock] of Y.parseUpdateMeta(update).from) if (clock === 0) pageClientHook(r.pageId, r.workspaceId, client, who);
+        } catch (err) {
+          log.warn('page client attribution failed', { pageId, err: String(err) });
+        }
+      }
     }
     const enc = encoding.createEncoder();
     encoding.writeVarUint(enc, MSG_SYNC);
@@ -822,7 +854,10 @@ async function onCollabConnection(conn: WebSocket, req: IncomingMessage) {
           // Peek at the sync sub-type so read-only users can't push updates.
           const sub = decoding.peekVarUint(dec);
           if (sub !== syncProtocol.messageYjsSyncStep1 && !state.canEdit) return;
-          if (sub !== syncProtocol.messageYjsSyncStep1) room.lastEditor = user.id;
+          if (sub !== syncProtocol.messageYjsSyncStep1) {
+            room.lastEditor = user.id;
+            room.editors.add(user.id);
+          }
           // Typing in an unlocked locked page counts as activity: it stays unlocked (checked at most every 30 s).
           if (sub !== syncProtocol.messageYjsSyncStep1 && state.locked && Date.now() - state.lastKeepAlive > 30_000) {
             state.lastKeepAlive = Date.now();

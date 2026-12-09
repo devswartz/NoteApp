@@ -28,6 +28,8 @@ server certificate must chain to `pg-prod-ca.crt` and name `192.168.12.188`). Up
 
 **Rules for the next 14 days (rollback window, until ~2026-12-23):** no new database migrations are released (schema
 freeze), and the SQLite backup and snapshot below are kept. One app container per Postgres schema, never two.
+Devon lifted the schema freeze on 2026-12-09 for migration 036 (Catch up, additive), after a fresh pg_dump; a rollback
+to SQLite (R2) then uses `reverse`, which copies the 036 tables too (rehearsed in CI).
 
 ---
 
@@ -271,6 +273,8 @@ Expect `health 200 {"ok":true,…}`, then
 `smoke: U users, W workspaces, P pages in trees, T tasks listed, R requests, 0 failed` and `PASS smoke`. (As every user,
 with short-lived tokens signed by the server's own secret: GET /me, /tree, /workspaces, each workspace's tree and
 tasks, and the first page and its content. This is the tree / page / tasks check; sign-in itself is checked by Devon.)
+Since migration 036 (Catch up) it also prints `migration 036: 036-catch-up.sql applied at …` and GETs `/catchup`,
+`/catchup/count` and `/follow` as every user.
 
 ```bash
 docker compose logs --since 10m app | grep -c '"level":"error"'

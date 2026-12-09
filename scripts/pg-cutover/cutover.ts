@@ -148,6 +148,10 @@ function copyInto(file: string, target: string, replace: boolean, quiet = false)
   pgQuery(pg, 'BEGIN');
   try {
     pgQuery(pg, 'SET CONSTRAINTS ALL DEFERRED');
+    // Recorded times as in the snapshot (as reverse does the other way): Catch up starts at migration 036's
+    // applied_at, which must not jump to the copy's time.
+    for (const a of sq.prepare('SELECT version, applied_at FROM schema_migrations').all() as { version: bigint; applied_at: string }[])
+      pgQuery(pg, 'UPDATE schema_migrations SET applied_at = $1 WHERE version = $2', [a.applied_at, Number(a.version)]);
     // Triggers must not fire for copied rows (the feed, task search, default workspace, initial grants): the copy
     // brings their results along. DISABLE TRIGGER is transactional: a failed copy leaves them enabled.
     for (const t of tables) pgQuery(pg, `ALTER TABLE ${q(t.name)} DISABLE TRIGGER USER`);
@@ -337,6 +341,7 @@ async function api() {
       id: String(u.id),
       email: String(u.email),
     }));
+    const catchUp = !!sq.prepare('SELECT 1 FROM schema_migrations WHERE version = 36').get();
     sq.close();
     let requests = 0;
     let diffs = 0;
@@ -377,12 +382,17 @@ async function api() {
       // Account-wide reads
       for (const url of ['/me', '/workspaces', '/tree', '/changes', '/shared-pages', '/shared-tasks', '/notifications', '/notifications/settings', '/notifications/quiet-hours', '/locked-notes', '/me/connected-apps', '/calendar-feed', '/auth/account/deletion-preview'])
         await both(url);
+      // Catch up (migration 036), when the snapshot has it.
+      if (catchUp) {
+        for (const url of ['/catchup', '/catchup/count', '/follow']) await both(url);
+      }
       const ws = (await both('/workspaces')).body as { id: string }[];
       for (const w of Array.isArray(ws) ? ws : []) {
         for (const url of ['tree', 'tasks', 'tasks/completed', 'members', 'team', 'teams', 'templates', 'activity', 'trash', 'tags', 'task-views', 'notebooks/all', 'reminders', 'webhooks', 'flow/graphs', ...API_SEARCH_QUERIES.map((x) => `search?q=${encodeURIComponent(x)}`), 'flow/search?q=a'])
           await both(`/workspaces/${w.id}/${url}`);
         const tree = (await both(`/workspaces/${w.id}/tree`)).body as { pages?: { id: string }[]; notebooks?: unknown[] };
         for (const p of collectIds(tree, 'pages')) for (const url of ['', '/versions', '/comments']) await both(`/pages/${p}${url}`);
+        if (catchUp) for (const p of collectIds(tree, 'pages').slice(0, 20)) await both(`/pages/${p}/seen`);
         const tasks = (await both(`/workspaces/${w.id}/tasks`)).body;
         for (const t of collectIds(tasks, 'tasks').slice(0, 200)) for (const url of ['', '/notes', '/reminders']) await both(`/tasks/${t}${url}`);
         const graphs = (await both(`/workspaces/${w.id}/flow/graphs`)).body;
@@ -446,6 +456,8 @@ function normalize(v: unknown, checkStart: string, searchAnswer = false): unknow
     const out: Record<string, unknown> = {};
     for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
       if ((k === 'snippet' || k === 'fts_snippet') && typeof x === 'string') out[k] = x ? '<snippet>' : '';
+      // Catch up answers carry the time they were built at.
+      else if (k === 'generated_at' && typeof x === 'string') out[k] = '<time>';
       // Search hits: the same hits, compared in id order (bm25 and ts_rank can order close matches differently).
       else if (searchAnswer && (k === 'pages' || k === 'tasks') && Array.isArray(x))
         out[k] = (normalize(x, checkStart) as { id?: string }[]).slice().sort((a, b) => String(a?.id).localeCompare(String(b?.id)));
@@ -523,7 +535,10 @@ async function smoke() {
   // The users, read from Postgres (the database the server should now be on).
   const pg = openPgTarget(schema);
   const users = (pgQuery(pg, "SELECT id FROM users WHERE id <> 'deleted-user' ORDER BY created_at").rows as { id: string }[]).map((u) => u.id);
+  // Catch up (migration 036): when applied, its read endpoints are part of the smoke.
+  const m36 = pgQuery(pg, 'SELECT name, applied_at FROM schema_migrations WHERE version = 36').rows[0] as { name: string; applied_at: string } | undefined;
   pg.close();
+  log(m36 ? `migration 036: ${m36.name} applied at ${m36.applied_at}` : 'migration 036: not applied');
   const counts = { users: 0, requests: 0, workspaces: 0, pages: 0, tasks: 0 };
   const bad: string[] = [];
   for (const id of users) {
@@ -546,6 +561,7 @@ async function smoke() {
     };
     await get('/me');
     await get('/tree');
+    if (m36) for (const url of ['/catchup', '/catchup/count', '/follow']) await get(url);
     const wss = (await get('/workspaces')) as { id: string }[] | null;
     for (const w of wss ?? []) {
       counts.workspaces++;

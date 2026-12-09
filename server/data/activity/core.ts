@@ -17,6 +17,8 @@ export interface ActivityEntry {
   summary: string;
   notebookId?: string | null;
   taskId?: string | null;
+  /** The page the entry is about (migration 036): defaults to the target for page entries. */
+  pageId?: string | null;
   private?: boolean;
 }
 
@@ -86,10 +88,10 @@ export function* nbCtx(notebookId: string | null | undefined): Q<NbCtx | null> {
   const nb = yield* nbInfo(notebookId);
   return nb ? { workspaceId: nb.workspaceId, notebookId: nb.id, private: nb.visibility === 'private' } : null;
 }
-export function* taskCtx(t: TaskInfo): Q<{ workspaceId: string; taskId: string; private: boolean }> {
+export function* taskCtx(t: TaskInfo): Q<{ workspaceId: string; taskId: string; pageId: string | null; private: boolean }> {
   const p = t.pageId ? yield* pageInfo(t.pageId) : null;
   const nb = p ? yield* nbInfo(p.notebookId) : null;
-  return { workspaceId: t.workspaceId, taskId: t.id, private: nb?.visibility === 'private' };
+  return { workspaceId: t.workspaceId, taskId: t.id, pageId: p?.id ?? null, private: nb?.visibility === 'private' };
 }
 
 /** Where an entry about a page or a task belongs, for callers outside the request recorder (the AI connector, server/mcp/). */
@@ -97,7 +99,7 @@ export function* pageActivityCtx(pageId: string): Q<NbCtx | null> {
   const p = yield* pageInfo(pageId);
   return p ? yield* nbCtx(p.notebookId) : null;
 }
-export function* taskActivityCtx(taskId: string): Q<{ workspaceId: string; taskId: string; private: boolean } | null> {
+export function* taskActivityCtx(taskId: string): Q<{ workspaceId: string; taskId: string; pageId: string | null; private: boolean } | null> {
   const t = yield* taskInfo(taskId);
   return t ? yield* taskCtx(t) : null;
 }
@@ -119,9 +121,21 @@ export function announce(workspaceId: string) {
 
 export function* recordActivity(e: ActivityEntry): Q<void> {
   yield* run(
-    `INSERT INTO activity (workspace_id, actor_id, verb, target_type, target_id, summary, notebook_id, task_id, private, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    [e.workspaceId, e.actorId, e.verb, e.targetType, e.targetId, e.summary, e.notebookId ?? null, e.taskId ?? null, e.private ? 1 : 0, now()],
+    `INSERT INTO activity (workspace_id, actor_id, verb, target_type, target_id, summary, notebook_id, task_id, page_id, private, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+    [
+      e.workspaceId,
+      e.actorId,
+      e.verb,
+      e.targetType,
+      e.targetId,
+      e.summary,
+      e.notebookId ?? null,
+      e.taskId ?? null,
+      e.pageId ?? (e.targetType === 'page' ? e.targetId : null),
+      e.private ? 1 : 0,
+      now(),
+    ],
   );
   announce(e.workspaceId);
 }
@@ -138,17 +152,27 @@ export function* pageEditCtx(pageId: string): Q<{ p: PageInfo; c: NbCtx } | null
   return p && c ? { p, c } : null;
 }
 
-/** Record that `actorId` edited the page: extends their last "edited" entry when it is still the newest one in the workspace. */
-export function* recordPageEdit(p: PageInfo, c: NbCtx, actorId: string): Q<void> {
+/**
+ * Record that `actorId` edited the page. Their last "edited" entry for it, if under 15 minutes old, is extended
+ * (whatever came in between, so two people editing at once don't write a row per save): in place when it is still
+ * the newest entry in the workspace, else replaced by a new one so the feed stays in time order. Returns true when
+ * this started a new editing session (a new entry), false when it extended one.
+ */
+export function* recordPageEdit(p: PageInfo, c: NbCtx, actorId: string): Q<boolean> {
   const last = yield* first<{ id: number; created_at: string }>(
     "SELECT id, created_at FROM activity WHERE target_type = 'page' AND target_id = ? AND actor_id = ? AND verb = 'edited' ORDER BY id DESC LIMIT 1",
     [p.id, actorId],
   );
-  const newest = (yield* first<{ id: number }>('SELECT MAX(id) AS id FROM activity WHERE workspace_id = ?', [c.workspaceId]))!;
-  if (last && last.id === newest.id && Date.now() - Date.parse(last.created_at) < EDIT_WINDOW_MS) {
-    yield* run('UPDATE activity SET created_at = ?, summary = ? WHERE id = ?', [now(), `edited ${q(p.title)}`, last.id]);
-    announce(c.workspaceId);
-    return;
+  const fresh = !!last && Date.now() - Date.parse(last.created_at) < EDIT_WINDOW_MS;
+  if (last && fresh) {
+    const newest = (yield* first<{ id: number }>('SELECT MAX(id) AS id FROM activity WHERE workspace_id = ?', [c.workspaceId]))!;
+    if (Number(last.id) === Number(newest.id)) {
+      yield* run('UPDATE activity SET created_at = ?, summary = ?, page_id = ? WHERE id = ?', [now(), `edited ${q(p.title)}`, p.id, last.id]);
+      announce(c.workspaceId);
+      return false;
+    }
+    yield* run('DELETE FROM activity WHERE id = ?', [last.id]);
   }
-  yield* recordActivity({ ...c, actorId, verb: 'edited', targetType: 'page', targetId: p.id, summary: `edited ${q(p.title)}` });
+  yield* recordActivity({ ...c, actorId, verb: 'edited', targetType: 'page', targetId: p.id, pageId: p.id, summary: `edited ${q(p.title)}` });
+  return !fresh;
 }

@@ -23,7 +23,7 @@ export function updateSettings(userId: string, patch: Partial<NotificationSettin
       if (!isValidTimeZone(patch.timeZone)) throw new HttpError(400, 'Invalid time zone');
       s.timeZone = patch.timeZone;
     }
-    for (const k of ['emailEnabled', 'digestEnabled'] as const) {
+    for (const k of ['emailEnabled', 'digestEnabled', 'pushMentions', 'pushFollowed', 'catchUp', 'catchUpToast'] as const) {
       if (patch[k] === undefined) continue;
       if (typeof patch[k] !== 'boolean') throw new HttpError(400, `Invalid ${k}`);
       s[k] = patch[k];

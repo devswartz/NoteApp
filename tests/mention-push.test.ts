@@ -200,3 +200,11 @@ test('mentionNotice: other kinds are not pushed; a locked page is pushed without
   }
   assert.equal(mp.clipPreview('x'.repeat(300)).length, mp.MENTION_PREVIEW_MAX);
 });
+
+test('"Notify me about @mentions" off (push_mentions, migration 036): no push, the notification still arrives', async () => {
+  const { ann, bob, pageId } = await team();
+  const base = { id: crypto.randomUUID(), kind: 'mention' as const, workspaceId: ann.wsId, actorId: ann.user.id, title: 't', body: 'b', link: null, data: { pageId }, createdAt: new Date().toISOString(), readAt: null };
+  assert.ok(await mp.mentionNotice(bob.user.id, base));
+  assert.equal((await app.call('PATCH', '/notifications/settings', bob.token, { pushMentions: false })).data.pushMentions, false);
+  assert.equal(await mp.mentionNotice(bob.user.id, base), null);
+});

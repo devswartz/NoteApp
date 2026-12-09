@@ -121,6 +121,16 @@ if (g) {
   await call('PUT', `/flow/graphs/${g.id}/layout`, ana.token, { positions });
   await call('PUT', `/flow/graphs/${g.id}/layout`, ana.token, { positions: positions.filter((_, i) => i % 2).map((p) => ({ ...p, y: 100 })) });
 }
+// Catch up (migration 036): follow levels, a seen page with a binary marker, a moved cursor, settings, and a Yjs
+// client id at the top of the uint32 range (bigint on Postgres).
+await call('POST', `/pages/${pages[0].id}/comments`, ben.token, { quote: 'Plan', body: 'Ben was here' }).catch(() => null);
+await call('PUT', `/follow/${nb.id}`, ben.token, { level: 'muted' });
+await call('PUT', `/follow/${nb.id}`, cy.token, { level: 'all' });
+await call('PUT', `/follow/${pages[1].id}`, cy.token, { level: 'all' }).catch(() => null); // a page share only when Cy can't see the notebook
+await call('POST', '/catchup/seen', ana.token, { items: [{ pageId: pages[0].id, seenAt: new Date().toISOString(), marker: Buffer.from([1, 0, 255, 7, 0]).toString('base64') }] });
+await call('POST', '/catchup/read', cy.token, { scope: 'all', upTo: new Date().toISOString() });
+await call('PATCH', '/notifications/settings', cy.token, { pushMentions: false, catchUpToast: false });
+
 // Search (scripts/pg-cutover/search-parity.ts and the API check's search?q=… queries): stop words ("the", "a",
 // "to do"), one-letter and prefix queries ("a", "chu"), stemmed words ("running" → run, runs, ran not), accents
 // ("cafe" ⇄ "café"), words inside URLs and e-mail addresses (FTS5 splits them, Postgres does not), and more hits
@@ -153,6 +163,13 @@ const { db } = await import('../../server/db.ts');
   for (const t of ['flow_nodes', 'flow_edges']) db.prepare(`UPDATE ${t} SET created_at = @T, updated_at = @T`).run({ T });
   for (const t of ['tags', 'comment_threads', 'comments', 'page_shares', 'notebook_grants']) db.prepare(`UPDATE ${t} SET created_at = @T`).run({ T });
 }
+db.prepare('INSERT INTO page_clients (page_id, client_id, user_id, workspace_id, first_seen_at) VALUES (?, ?, ?, ?, ?)').run(
+  pages[0].id,
+  4294967295,
+  ana.id,
+  team.id,
+  new Date().toISOString(),
+);
 const counts = db
   .prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '%fts_%' ORDER BY name")
   .all()

@@ -21,11 +21,23 @@ export async function saveSettings(exec: Db, userId: string, s: NotificationSett
   await inTx(exec, async (tx) => {
     await run(
       tx,
-      `INSERT INTO notification_settings (user_id, time_zone, email_enabled, default_reminder_time, digest_enabled, digest_time, updated_at)
-     VALUES (@userId, @timeZone, @emailEnabled, @defaultReminderTime, @digestEnabled, @digestTime, @ts)
+      `INSERT INTO notification_settings (user_id, time_zone, email_enabled, default_reminder_time, digest_enabled, digest_time,
+       push_mentions, push_followed, catchup, catchup_toast, updated_at)
+     VALUES (@userId, @timeZone, @emailEnabled, @defaultReminderTime, @digestEnabled, @digestTime, @pushMentions, @pushFollowed, @catchUp, @catchUpToast, @ts)
      ON CONFLICT (user_id) DO UPDATE SET time_zone = @timeZone, email_enabled = @emailEnabled,
-       default_reminder_time = @defaultReminderTime, digest_enabled = @digestEnabled, digest_time = @digestTime, updated_at = @ts`,
-      { userId, ...s, emailEnabled: s.emailEnabled ? 1 : 0, digestEnabled: s.digestEnabled ? 1 : 0, ts },
+       default_reminder_time = @defaultReminderTime, digest_enabled = @digestEnabled, digest_time = @digestTime,
+       push_mentions = @pushMentions, push_followed = @pushFollowed, catchup = @catchUp, catchup_toast = @catchUpToast, updated_at = @ts`,
+      {
+        userId,
+        ...s,
+        emailEnabled: s.emailEnabled ? 1 : 0,
+        digestEnabled: s.digestEnabled ? 1 : 0,
+        pushMentions: s.pushMentions ? 1 : 0,
+        pushFollowed: s.pushFollowed ? 1 : 0,
+        catchUp: s.catchUp ? 1 : 0,
+        catchUpToast: s.catchUpToast ? 1 : 0,
+        ts,
+      },
     );
     await run(tx, "UPDATE task_reminders SET synced_at = '' WHERE user_id = ?", [userId]);
   });

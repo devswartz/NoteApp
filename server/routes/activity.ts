@@ -314,7 +314,7 @@ const RULES: Rule[] = [
     re: R('/pages/:id/comments'),
     describe: function* ({ userId, m, res }) {
       const p = yield* pageInfo(m[1]);
-      return p && res?.id ? { ...(yield* nbCtx(p.notebookId))!, actorId: userId, verb: 'commented', targetType: 'comment', targetId: String(res.id), summary: `commented on ${q(p.title)}` } : null;
+      return p && res?.id ? { ...(yield* nbCtx(p.notebookId))!, actorId: userId, verb: 'commented', targetType: 'comment', targetId: String(res.id), pageId: p.id, summary: `commented on ${q(p.title)}` } : null;
     },
   },
 ];
@@ -359,12 +359,14 @@ export const activityRecorder: RequestHandler = async (req, res, next) => {
 };
 
 // Page content edits (collab saves), coalesced: one "edited" entry per person and page per 15 minutes.
-onPageSaved((pageId, actorId) => {
-  if (!actorId) return;
+// Everyone who edited since the last save gets their entry (not only whoever was last).
+onPageSaved((pageId, actorId, editors) => {
+  const who = editors.length ? editors : actorId ? [actorId] : [];
+  if (!who.length) return;
   void (async () => {
     const at = await withSystemScope('page saved', (db) => repo.pageEditCtx(db, pageId));
     if (!at) return;
-    await withOrgScope(at.c.workspaceId, (db) => repo.recordPageEdit(db, at.p, at.c, actorId));
+    for (const id of who) await withOrgScope(at.c.workspaceId, (db) => repo.recordPageEdit(db, at.p, at.c, id));
   })().catch((err) => log.error('activity: page edit entry failed', { err, pageId }));
 });
 
