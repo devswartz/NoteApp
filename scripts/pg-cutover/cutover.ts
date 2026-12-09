@@ -56,6 +56,7 @@ import {
   type TableInfo,
 } from './lib.ts';
 import type { PgCompatDatabase } from '../../server/platform/db/pg/index.ts';
+import { API_SEARCH_QUERIES, searchParity, type SearchParity } from './search-parity.ts';
 
 const schema = arg('schema', process.env.PG_SCHEMA || 'notivelo')!;
 const cmd = process.argv[2];
@@ -72,7 +73,9 @@ function check() {
                            (SELECT version FROM pg_stat_ssl WHERE pid = pg_backend_pid()) AS tls,
                            has_database_privilege(current_database(), 'CREATE') AS can_create_schema,
                            EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'citext') AS citext,
-                           EXISTS (SELECT 1 FROM pg_available_extensions WHERE name = 'citext') AS citext_available`);
+                           EXISTS (SELECT 1 FROM pg_available_extensions WHERE name = 'citext') AS citext_available,
+                           EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'unaccent') AS unaccent,
+                           EXISTS (SELECT 1 FROM pg_available_extensions WHERE name = 'unaccent') AS unaccent_available`);
   const sch = one(`SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = $1) AS exists,
                           EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = 'schema_migrations') AS migrated`, [schema]);
   let version = 'none';
@@ -83,12 +86,14 @@ function check() {
   }
   log(`postgres ${info.version}, database ${info.database}, user ${info.user}`);
   log(`tls ${info.ssl ? `on (${info.tls})` : 'OFF'}`);
-  log(`create schema/extension privilege ${info.can_create_schema ? 'yes' : 'NO'}; citext ${info.citext ? 'installed' : info.citext_available ? 'available, not installed' : 'NOT available'}`);
+  log(`create schema/extension privilege ${info.can_create_schema ? 'yes' : 'NO'}; citext ${info.citext ? 'installed' : info.citext_available ? 'available, not installed' : 'NOT available'}; unaccent ${info.unaccent ? 'installed' : info.unaccent_available ? 'available, not installed' : 'NOT available'}`);
   log(`schema "${schema}": ${sch.exists ? 'exists' : 'absent'}; migrations ${version}; users ${users}`);
   pg.close();
   const problems: string[] = [];
   if (flag('require-tls') && !info.ssl) problems.push('TLS is off');
   if (!info.citext && !info.can_create_schema) problems.push('citext is not installed and this user cannot install it (ask the DB admin: CREATE EXTENSION citext WITH SCHEMA public)');
+  // Search folds accents like SQLite only with unaccent (000-sqlite-compat.sql installs it at start when it can).
+  if (!info.unaccent && !info.can_create_schema) problems.push('unaccent is not installed and this user cannot install it (ask the DB admin: CREATE EXTENSION unaccent WITH SCHEMA public)');
   if (!sch.exists && !info.can_create_schema) problems.push(`schema "${schema}" is absent and this user cannot create it`);
   if (flag('expect-empty') && sch.migrated && users !== '0') problems.push(`schema "${schema}" already holds ${users} users`);
   log(`(${ms(t0)})`);
@@ -244,12 +249,28 @@ async function verify() {
   const pg = openPgTarget(schema);
   checkVersions(sq, pg);
   const r = verifyTables(sq, pg);
+  const t1 = performance.now();
+  const s = r.bad ? null : searchParity(sq, pg);
   pg.close();
   sq.close();
   log(`counts and checksums: ${r.tables - r.bad}/${r.tables} tables equal (${ms(t0)})`);
   if (r.bad) fail(`${r.bad} table(s) differ`);
   log('PASS counts and checksums');
+  if (s) {
+    reportSearchParity(s, t1);
+    if (s.unexplained.length) fail(`search matches differ in ${s.unexplained.length} case(s)`);
+    log('PASS search parity');
+  }
   if (flag('api')) await api();
+}
+
+function reportSearchParity(s: SearchParity, t0: number) {
+  log(
+    `search parity: ${s.queries} queries on pages_fts and tasks_fts, full match sets (no LIMIT): ${s.unexplained.length} differences` +
+      `${s.explainedCount ? `; ${s.explainedCount} row(s) differ only by tokenizing (a word inside a URL, e-mail address, path or dotted number)` : ''} (${ms(t0)})`,
+  );
+  for (const d of s.unexplained.slice(0, 30)) log(`  ${d}`);
+  if (s.unexplained.length > 30) log(`  … ${s.unexplained.length - 30} more`);
 }
 
 // ── api: per-user equivalence ──
@@ -264,13 +285,18 @@ async function api() {
   // real one: reads can write (an auto version when one is due), and the check must leave the target untouched.
   const scratch = `${schema}_apicheck_${crypto.randomBytes(3).toString('hex')}`;
   copyInto(file, scratch, false, true);
+  let parity: SearchParity;
   {
     const sq = openSqlite(file);
     const pg = openPgTarget(scratch);
     const r = verifyTables(sq, pg, ['sqlite', 'scratch'], true);
+    if (r.bad) fail(`the scratch copy for the API check differs from ${file} in ${r.bad} table(s)`);
+    // Full match sets (search-parity.ts): which rows each search query may legitimately differ on.
+    const t1 = performance.now();
+    parity = searchParity(sq, pg);
     sq.close();
     pg.close();
-    if (r.bad) fail(`the scratch copy for the API check differs from ${file} in ${r.bad} table(s)`);
+    reportSearchParity(parity, t1);
   }
   const secret = crypto.randomBytes(32).toString('hex');
   const basePort = Number(arg('port', '3901'));
@@ -332,8 +358,12 @@ async function api() {
         const [a, b] = await Promise.all([get(servers[0].port, url), get(servers[1].port, url)]);
         requests++;
         const isSearch = /\/search\?/.test(url);
-        const sa = stable(normalize(a, checkStart, isSearch));
-        const sb = stable(normalize(b, checkStart, isSearch));
+        let na = normalize(a, checkStart, isSearch);
+        let nb = normalize(b, checkStart, isSearch);
+        const sm = /^\/workspaces\/[^/]+\/search\?q=([^&]*)/.exec(url);
+        if (sm) [na, nb] = alignSearch(na, nb, decodeURIComponent(sm[1]), parity.explained);
+        const sa = stable(na);
+        const sb = stable(nb);
         if (sa !== sb) {
           diffs++;
           // Show where the answers start to differ.
@@ -349,7 +379,7 @@ async function api() {
         await both(url);
       const ws = (await both('/workspaces')).body as { id: string }[];
       for (const w of Array.isArray(ws) ? ws : []) {
-        for (const url of ['tree', 'tasks', 'tasks/completed', 'members', 'team', 'teams', 'templates', 'activity', 'trash', 'tags', 'task-views', 'notebooks/all', 'reminders', 'webhooks', 'flow/graphs', 'search?q=a', 'search?q=the', 'flow/search?q=a'])
+        for (const url of ['tree', 'tasks', 'tasks/completed', 'members', 'team', 'teams', 'templates', 'activity', 'trash', 'tags', 'task-views', 'notebooks/all', 'reminders', 'webhooks', 'flow/graphs', ...API_SEARCH_QUERIES.map((x) => `search?q=${encodeURIComponent(x)}`), 'flow/search?q=a'])
           await both(`/workspaces/${w.id}/${url}`);
         const tree = (await both(`/workspaces/${w.id}/tree`)).body as { pages?: { id: string }[]; notebooks?: unknown[] };
         for (const p of collectIds(tree, 'pages')) for (const url of ['', '/versions', '/comments']) await both(`/pages/${p}${url}`);
@@ -360,7 +390,9 @@ async function api() {
       }
     }
     log(`per-user API equivalence: ${users.length} users, ${requests} requests, ${diffs} differences (${ms(t0)})`);
-    failure = diffs ? `${diffs} API answers differ` : '';
+    failure = [diffs ? `${diffs} API answers differ` : '', parity.unexplained.length ? `search matches differ in ${parity.unexplained.length} case(s)` : '']
+      .filter(Boolean)
+      .join('; ');
   } finally {
     stop();
     // Wait for both APIs to exit (their files and connections close), then clean up.
@@ -422,6 +454,40 @@ function normalize(v: unknown, checkStart: string, searchAnswer = false): unknow
     return out;
   }
   return v;
+}
+
+/**
+ * Search answers (pages and tasks, already in id order), made comparable:
+ * - rows the tokenizer explains for this query (search-parity.ts) are left out on both sides;
+ * - an answer cut at the limit (20) holds each engine's best 20 by its own ranking (bm25 / ts_rank), so when either
+ *   side is full only the hits both returned are compared (their content must still be equal); which rows match at
+ *   all is checked without a limit by search parity.
+ */
+function alignSearch(a: unknown, b: unknown, q: string, explained: Map<string, Set<string>>, limit = 20): [unknown, unknown] {
+  const body = (x: unknown) => (x as { body?: Record<string, unknown> })?.body;
+  const ba = body(a);
+  const bb = body(b);
+  if (!ba || !bb || typeof ba !== 'object' || typeof bb !== 'object') return [a, b];
+  const skip = explained.get(q) ?? new Set<string>();
+  const outA = { ...ba };
+  const outB = { ...bb };
+  for (const k of ['pages', 'tasks']) {
+    const xa = ba[k];
+    const xb = bb[k];
+    if (!Array.isArray(xa) || !Array.isArray(xb)) continue;
+    const id = (x: unknown) => String((x as { id?: unknown })?.id);
+    let fa = xa.filter((x) => !skip.has(id(x)));
+    let fb = xb.filter((x) => !skip.has(id(x)));
+    if (xa.length >= limit || xb.length >= limit) {
+      const ia = new Set(fa.map(id));
+      const ib = new Set(fb.map(id));
+      fa = fa.filter((x) => ib.has(id(x)));
+      fb = fb.filter((x) => ia.has(id(x)));
+    }
+    outA[k] = fa;
+    outB[k] = fb;
+  }
+  return [{ ...(a as object), body: outA }, { ...(b as object), body: outB }];
 }
 
 /** JSON with sorted keys: the same answer in another key order is the same answer. */
