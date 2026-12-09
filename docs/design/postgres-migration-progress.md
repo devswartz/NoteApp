@@ -326,21 +326,19 @@ Things found while porting that the Postgres lane must handle. Each names the re
   register upserts that may move a token from another user), `snooze` (push action token), `ics feed`, `housekeeping`
   (log and token pruning).
 
-## Direct better-sqlite3 calls left outside the repositories (2026-12-09, after 13e)
+## Direct better-sqlite3 calls left outside the repositories (2026-12-09, after 13e and Flow (9))
 
 Found with `grep -rnE "\.(prepare|transaction|pragma|exec)\(" server` outside `server/data/` and `server/platform/db/`,
 excluding `RegExp.exec`. "Calls" counts the matching lines.
 
 | File | Calls | Domain | Callers / notes |
 |---|---|---|---|
-| `server/flow/service.ts` | 56 | 9 Flow (not started) | `routes/flow.ts`, `mcp/flowTools.ts`. Several `db.transaction` (batch ops, layout save) |
-| `server/flow/history.ts` | 22 | 9 Flow | Revisions and restore; imports `better-sqlite3` types |
 | `server/oauth/store.ts` | 24 | 12 OAuth (in progress, 47763628) | Authorization codes, grants, tokens; `pruneOAuth` (housekeeping in `index.ts`) |
-| `server/oauth/clients.ts` | 7 | 12 OAuth | Client registration and CIMD cache; `pruneClients` (housekeeping) |
+| `server/oauth/clients.ts` | 6 | 12 OAuth | Client registration and CIMD cache; `pruneClients` (housekeeping) |
 | `server/oauth/verify.ts` | 2 | 12 OAuth | Access-token check for `/mcp` (`mcp/index.ts`) |
 | `server/tree.ts` | 14 | 4 Tree (sync copies kept) | Live caller: `copyPage` (`POST /pages/:id/copy` in `routes/pages.ts`; section copy in `routes/tree.ts`, called inside the copy's `inTx`, so sync-in-tx). `positionAt` is used by tests only; `nextPos`, `sectionSubtree`, `sectionChain`, `sectionPathNames`, `nextSectionPos` have no callers left (the repo versions are used) |
 | `server/grants.ts` | 3 | 3b (sync copies kept) | `grantsOf`, `putGrant`, `dropGrant`: tests only |
-| `server/db.ts` | 11 | Foundation | The connection itself: `pragma` (WAL, foreign keys, `user_version`) and the schema migrator. Stays SQLite-only; Postgres uses its own migrator |
+| `server/db.ts` | 12 | Foundation | The connection itself: `pragma` (WAL, foreign keys, `user_version`) and the schema migrator. Stays SQLite-only; Postgres uses its own migrator |
 | `server/dataMigrations.ts` | 0 | 13e | Only `runSync` on a passed handle (`backfillTaskBoxes`, fixture-database tests) |
 
 Synchronous runners over the raw connection (`runSync(db, …)`, the sync compat layer: same dual-mode code, no SQL of

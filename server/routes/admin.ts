@@ -1,7 +1,6 @@
 // Instance admin endpoints. Owner: Foundation.
 import { Router } from 'express';
 import fs from 'node:fs';
-import { withSystemScope } from '../data/db.ts';
 import * as adminRepo from '../data/admin/repo.ts';
 import { isInstanceAdmin } from '../admin.ts';
 import { requestStats } from '../requests.ts';
