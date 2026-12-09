@@ -10,6 +10,10 @@ import SwiftUI
 struct TaskRowNav {
     let ids: [String]
     let focus: FocusState<String?>.Binding
+    /// Option+↑/↓: moves the row one place in its group (manual order); nil where the list has no manual order.
+    var shift: ((String, Int) -> Void)? = nil
+    /// The rows of the group a row is in (Shift+G selects them).
+    var groupOf: ((String) -> [String])? = nil
 
     /// Focus the row `step` places from `id`, staying inside the list (nothing when `id` isn't in it).
     func move(from id: String, by step: Int) {

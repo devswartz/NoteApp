@@ -35,6 +35,8 @@ final class NoteTasks {
     var sticky = false
     /// "Move to page…" from the Task menu: these tasks, while the page picker is open.
     var moving: [String]?
+    /// The line toggled last (picked or let go): Shift-click selects from here.
+    @ObservationIgnored var anchor: String?
     /// The pasteboard's change count when the cut was made (another app's copy ends the cut).
     @ObservationIgnored var cutChange = -1
 
@@ -46,16 +48,18 @@ final class NoteTasks {
     func toggle(_ id: String, page: String) {
         if pickPage != page { picked = []; pickPage = page }
         if let i = picked.firstIndex(of: id) { picked.remove(at: i) } else { picked.append(id) }
+        anchor = id
         if picked.isEmpty && !sticky { selecting = false }
     }
 
-    /// Shift-click in selection mode: every line from the last one picked to `id` (page order) is picked.
+    /// Shift-click in selection mode: every line from the one toggled last to `id` (on-screen order) is picked.
     func extend(to id: String, in all: [String], page: String) {
-        guard pickPage == page, let last = picked.last, let a = all.firstIndex(of: last), let b = all.firstIndex(of: id) else {
+        guard pickPage == page, let last = anchor ?? picked.last, let a = all.firstIndex(of: last), let b = all.firstIndex(of: id) else {
             toggle(id, page: page)
             return
         }
         for x in all[min(a, b)...max(a, b)] where !picked.contains(x) { picked.append(x) }
+        anchor = id
     }
 
     /// Selection mode is on for this page (the Task menu's sticky mode, or a phone's long-press mode).
@@ -83,6 +87,7 @@ final class NoteTasks {
     /// Esc, Done, or a plain clear: no picks, selection mode off.
     func clearPicks() {
         picked = []
+        anchor = nil
         selecting = false
         sticky = false
     }

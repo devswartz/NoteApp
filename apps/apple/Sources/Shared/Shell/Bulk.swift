@@ -11,14 +11,31 @@ import SwiftUI
 final class BulkSelection {
     var active = false
     var ids: Set<String> = []
+    /// The row toggled last (picked or let go): Shift-click selects from here.
+    @ObservationIgnored var anchor: String?
+    /// The task row with the keyboard focus (the ribbon acts on it when nothing is selected).
+    var focus: String?
 
     func toggle(_ id: String) {
         if ids.contains(id) { ids.remove(id) } else { ids.insert(id) }
+        anchor = id
         if ids.isEmpty && !active { active = false }
+    }
+
+    /// Shift-click: every row from the one toggled last to `id` (on-screen order, `order`) is picked; without an anchor in
+    /// the list it is a plain toggle.
+    func extend(to id: String, in order: [String]) {
+        guard let last = anchor, let a = order.firstIndex(of: last), let b = order.firstIndex(of: id) else {
+            toggle(id)
+            return
+        }
+        ids.formUnion(order[min(a, b)...max(a, b)])
+        anchor = id
     }
 
     func clear() {
         ids = []
+        anchor = nil
         active = false
     }
 
@@ -32,6 +49,15 @@ final class BulkSelection {
 
 extension TaskRowView {
     /// A click on a row while selecting, or with Cmd or Shift on the Mac: it joins or leaves the selection.
+    /// Shift is held (a Mac, or an iPad's keyboard): a click selects a range.
+    static func shiftHeld() -> Bool {
+        #if os(macOS)
+        return NSEvent.modifierFlags.contains(.shift)
+        #else
+        return false
+        #endif
+    }
+
     static func modifierSelects() -> Bool {
         #if os(macOS)
         return NSEvent.modifierFlags.contains(.command) || NSEvent.modifierFlags.contains(.shift)
@@ -82,6 +108,16 @@ struct BulkBar: View {
                     }
                 } label: { barLabel(p, "flag", "Priority") }
                     .disabled(n == 0).opacity(n == 0 ? 0.4 : 1)
+                // Tags: a tag every picked task has is ticked; picking adds it to all, or takes it off all.
+                Menu {
+                    ForEach(session.tags, id: \.id) { t in
+                        let on = !list.isEmpty && list.allSatisfy { $0.tagIds.contains(t.id) }
+                        Button { TaskActions.toggleTag(list, t.id, on: !on, shell, session) } label: {
+                            if on { Label(t.name, systemImage: "checkmark") } else { Text(t.name) }
+                        }
+                    }
+                } label: { barLabel(p, "tag", "Tags") }
+                    .disabled(n == 0 || session.tags.isEmpty).opacity(n == 0 || session.tags.isEmpty ? 0.4 : 1)
                 barButton(p, "calendar-clock", "Tomorrow", enabled: n > 0) { reschedule(list, Self.day(1), "Moved to tomorrow") }
                 // Task model (TaskModel.swift): where tasks are, and the clipboard.
                 if NoteTasks.shared.supported {

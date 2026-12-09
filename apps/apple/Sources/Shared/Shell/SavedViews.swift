@@ -2,9 +2,12 @@ import NotiveloCore
 import Observation
 import SwiftUI
 
-// Saved task views (src/pages/tasks/savedViews.ts, AllView.tsx): the filters, sort and group of All tasks, kept on the server
-// (own ones, and ones an owner or admin shares with the workspace). The query is the web's JSON:
-// {"filters": {...}, "sort": "due", "group": "none"}. Every filter the web has is read and written.
+// Saved task views (src/pages/tasks/savedViews.ts, viewSetup.ts): a starting view (its base: Today, Upcoming, My Tasks,
+// All tasks, Team) plus its filters, search, sort, group and the Completed toggle, kept on the server (own ones, and ones an
+// owner or admin shares with the workspace). The query is the web's JSON:
+// {"base": "my", "layout": "list", "filters": {...}, "sort": "due", "group": "place", "showCompleted": false}, with
+// `filters.workspaces` when "Remember workspaces" was ticked. Views saved before bases existed read as All tasks, their
+// Status "All" as the Completed toggle. Every filter the web has is read and written.
 
 /// The conditions of a view, in the app's own terms (`TaskViewState`), and the web's JSON for them.
 struct ViewQuery: Equatable {
@@ -24,9 +27,40 @@ struct ViewQuery: Equatable {
     var negated: Set<TaskFilterKind> = []
     var q = ""
     var sort: TaskSort = .due
+    /// The manual order (top-level task ids, at most `TaskOrder.limit`); kept when another sort is picked.
+    var order: [String] = []
     var group: TaskGrouping = .none
+    /// The view it starts from.
+    var base: Shell.TaskList = .all
+    /// Finished tasks are listed too (the Completed toggle).
+    var showCompleted = false
+    /// Page ids (the note's "Open in Tasks", the web's `pageId` pick).
+    var pages: Set<String> = []
+    /// The workspace chips the view remembers ([] = all workspaces); nil: it follows the chips.
+    var workspaces: [String]?
 
     init() {}
+
+    /// How a built-in view opens: Today and Upcoming grouped by date, My Tasks by workspace and page, Team by person.
+    static func defaults(_ base: Shell.TaskList) -> ViewQuery {
+        var q = ViewQuery()
+        q.base = base
+        q.group = base.defaultGroup
+        return q
+    }
+
+    /// The same filters and search (what "narrowed" compares).
+    func sameFilters(_ o: ViewQuery) -> Bool {
+        status == o.status && assignee == o.assignee && assignedBy == o.assignedBy && tags == o.tags && noTags == o.noTags
+            && notebooks == o.notebooks && sections == o.sections && teams == o.teams && priority == o.priority && due == o.due
+            && source == o.source && pages == o.pages && includeSubteams == o.includeSubteams && negated == o.negated
+            && q.trimmingCharacters(in: .whitespaces) == o.q.trimmingCharacters(in: .whitespaces)
+    }
+
+    /// The same setup: filters, sort, group and Completed (what "modified" compares; not the manual order or the chips).
+    func sameSetup(_ o: ViewQuery) -> Bool {
+        sameFilters(o) && sort == o.sort && group == o.group && showCompleted == o.showCompleted
+    }
 
     private func hasValues(_ kind: TaskFilterKind) -> Bool {
         switch kind {
@@ -37,6 +71,7 @@ struct ViewQuery: Equatable {
         case .team: return !teams.isEmpty
         case .notebook: return !notebooks.isEmpty
         case .section: return !sections.isEmpty
+        case .page: return !pages.isEmpty
         default: return false
         }
     }
@@ -57,7 +92,11 @@ struct ViewQuery: Equatable {
         negated = tv.negated.filter { tv.isOn($0) }
         q = tv.q.trimmingCharacters(in: .whitespaces)
         sort = tv.sort
+        order = tv.order
         group = tv.group
+        base = tv.base
+        showCompleted = tv.showCompleted
+        pages = tv.pages
     }
 
     init(json: String) {
@@ -74,8 +113,9 @@ struct ViewQuery: Equatable {
         teams = Set(pick("teamId"))
         notebooks = Set(pick("notebookId"))
         sections = Set(pick("sectionId"))
+        pages = Set(pick("pageId"))
         let picks: [(String, TaskFilterKind)] = [("assignee", .assignee), ("assignedBy", .assignedBy), ("priority", .priority), ("source", .source), ("teamId", .team),
-                                                  ("notebookId", .notebook), ("sectionId", .section)]
+                                                  ("notebookId", .notebook), ("sectionId", .section), ("pageId", .page)]
         for (key, kind) in picks
         where ((f[key] as? [String: Any])?["not"] as? Bool) == true && hasValues(kind) { negated.insert(kind) }
         tags = Set((f["tagsAny"] as? [String]) ?? [])
@@ -85,7 +125,20 @@ struct ViewQuery: Equatable {
         if let s = f["due"] as? String, let d = TaskDueFilter(rawValue: s) { due = d }
         if let s = f["status"] as? String, let d = TaskStatusFilter(rawValue: s) { status = d }
         if let s = root["sort"] as? String, let d = TaskSort(rawValue: s) { sort = d }
-        if let s = root["group"] as? String, let d = TaskGrouping(rawValue: s) { group = d }
+        if let s = root["base"] as? String, let b = Shell.TaskList(rawValue: s) { base = b }
+        if let s = root["group"] as? String, let d = TaskGrouping(rawValue: s) {
+            group = d
+        } else if base != .all {
+            group = base.defaultGroup
+        }
+        if let o = root["order"] as? [String] { order = Array(o.prefix(TaskOrder.limit)) }
+        showCompleted = (root["showCompleted"] as? Bool) == true
+        // Views from before the Completed toggle: Status "All" is the toggle.
+        if status == .any {
+            status = .open
+            showCompleted = true
+        }
+        if let w = f["workspaces"] as? [String] { workspaces = w }
     }
 
     var json: String {
@@ -96,9 +149,13 @@ struct ViewQuery: Equatable {
             "q": q, "assignee": pick(Array(assignee), .assignee), "assignedBy": pick(Array(assignedBy), .assignedBy), "priority": pick(priority.map { String($0) }, .priority),
             "due": due.rawValue, "source": pick(Array(source), .source), "notebookId": pick(Array(notebooks), .notebook), "sectionId": pick(Array(sections), .section),
             "teamId": pick(Array(teams), .team), "includeSubteams": includeSubteams, "tagsAny": tags.sorted(), "tagsNone": noTags.sorted(),
-            "status": status.rawValue,
+            "status": status.rawValue, "pageId": pick(Array(pages), .page),
         ]
-        let root: [String: Any] = ["filters": filters, "sort": sort.rawValue, "group": group.rawValue]
+        var withChips = filters
+        if let workspaces { withChips["workspaces"] = workspaces }
+        var root: [String: Any] = ["base": base.rawValue, "layout": "list", "filters": withChips, "sort": sort.rawValue, "group": group.rawValue,
+                                   "showCompleted": showCompleted]
+        if !order.isEmpty { root["order"] = Array(order.prefix(TaskOrder.limit)) }
         guard let data = try? JSONSerialization.data(withJSONObject: root, options: [.sortedKeys]) else { return "{}" }
         return String(data: data, encoding: .utf8) ?? "{}"
     }
@@ -120,11 +177,11 @@ struct ViewQuery: Equatable {
         tv.negated = negated
         tv.q = q
         tv.sort = sort
+        tv.order = order
         tv.group = group
+        tv.showCompleted = showCompleted
+        tv.pages = pages
     }
-
-    /// No filters, default sort and group: plain All tasks (not worth saving, not "a view").
-    var isPlain: Bool { self == ViewQuery() }
 }
 
 enum SavedViewDialog: Equatable {
@@ -138,10 +195,10 @@ enum SavedViewDialog: Equatable {
 final class SavedViewsModel {
     private(set) var views: [TaskViewInfo] = []
     private(set) var loadedFor: String?
-    /// The view All tasks was opened from (stays while its filters are edited, as the web's ?view=).
+    /// The saved view that is open (stays while its filters are edited, as the web's ?view=); nil: a built-in view.
     var openedId: String?
-    /// The route change that opens a view must not reset Status to Open.
-    var keepStatus = false
+    /// The route change that opens a saved view must not open the built-in view clean.
+    var opening = false
 
     func reset() {
         views = []
@@ -164,49 +221,69 @@ final class SavedViewsModel {
         }
     }
 
-    /// "New view": All tasks from a clean slate, to build the filters, then Save view.
+    /// "New view" (the panel): saves the view on screen, as the web's panel does.
     func startNew(_ shell: Shell) {
-        shell.tv.reset()
-        openedId = nil
         shell.drawerOpen = false
-        shell.route = .tasks(.all)
+        shell.sheet = .savedView(.save)
     }
 
     func view(_ id: String?) -> TaskViewInfo? { id.flatMap { id in views.first { $0.id == id } } }
 
-    /// The saved view the current conditions are exactly (not "no filters", which All tasks is without any view).
-    func current(_ tv: TaskViewState) -> TaskViewInfo? {
-        let now = ViewQuery(tv)
-        if now.isPlain { return nil }
-        return views.first { ViewQuery(json: $0.queryJson) == now }
-    }
+    /// The saved view that is open, if any.
+    func current(_ tv: TaskViewState) -> TaskViewInfo? { view(openedId) }
 
-    /// The view the manage items are about: the exact match, else the one opened.
-    func managed(_ tv: TaskViewState) -> TaskViewInfo? { current(tv) ?? view(openedId) }
+    /// The view the manage items are about: the one opened.
+    func managed(_ tv: TaskViewState) -> TaskViewInfo? { view(openedId) }
 
     func canManage(_ v: TaskViewInfo, _ session: SessionModel) -> Bool { v.ownerId == session.shownUser?.id || session.isAdmin }
 
+    /// Open a saved view in the view it starts from, exactly as stored.
     func open(_ v: TaskViewInfo, _ shell: Shell, _ session: SessionModel) {
-        ViewQuery(json: v.queryJson).apply(to: shell.tv)
+        let q = ViewQuery(json: v.queryJson)
+        shell.bulk.clear()
+        shell.tv.open(q.base, saved: q)
+        // A view this person can't change keeps their manual order on this device.
+        if !canManage(v, session), let mine = TaskOrder.shared.deviceView(v.id) {
+            shell.tv.order = mine.order
+            if mine.on {
+                shell.tv.sort = .manual
+                shell.tv.opened.sort = .manual
+            }
+        }
         if !shell.tv.teams.isEmpty || shell.tv.group == .team { session.loadAllDetails() }
         openedId = v.id
         shell.menu = nil
-        keepStatus = shell.route != .tasks(.all)
+        opening = shell.route != .tasks(q.base)
         shell.drawerOpen = false
-        shell.route = .tasks(.all)
+        shell.route = .tasks(q.base)
+    }
+
+    /// Save over the open view: what is on screen becomes what it opens with (its remembered chips follow the chips now).
+    func saveOpen(_ v: TaskViewInfo, _ shell: Shell, _ session: SessionModel) {
+        var query = ViewQuery(shell.tv)
+        let keep = shell.tv.savedWorkspaces
+        if keep != nil { query.workspaces = shell.tv.workspaces.sorted() }
+        if query.sort == .manual, query.order.isEmpty { query.order = Array(TaskOrder.shared.order(for: shell.tv.base, shell, session).prefix(TaskOrder.limit)) }
+        shell.tv.savedNow(workspaces: query.workspaces)
+        if session.preview { return }
+        update(v.id, queryJson: query.json, shell, session, done: "View saved")
     }
 
     private func fail(_ e: Error, _ shell: Shell) {
         if !(e is CancellationError) { shell.say(SessionModel.plainMessage(e)) }
     }
 
-    func create(name: String, shared: Bool = false, _ shell: Shell, _ session: SessionModel) {
-        let query = ViewQuery(shell.tv)
+    func create(name: String, shared: Bool = false, rememberWorkspaces: Bool = false, _ shell: Shell, _ session: SessionModel) {
+        var query = ViewQuery(shell.tv)
+        if rememberWorkspaces { query.workspaces = shell.tv.workspaces.sorted() }
+        if query.sort == .manual, query.order.isEmpty { query.order = Array(TaskOrder.shared.order(for: shell.tv.base, shell, session).prefix(TaskOrder.limit)) }
+        let remembered = query.workspaces
         if session.preview {
             let v = TaskViewInfo(id: UUID().uuidString, workspaceId: "look", ownerId: session.shownUser?.id ?? "", shared: shared, name: name,
                                  queryJson: query.json, position: Double(views.count + 1), createdAt: "")
             views.append(v)
             openedId = v.id
+            shell.tv.savedNow(workspaces: remembered)
             return
         }
         guard let ws = session.workspaceId else { return }
@@ -215,6 +292,7 @@ final class SavedViewsModel {
             case let .success(v):
                 self.views.append(v)
                 self.openedId = v.id
+                shell.tv.savedNow(workspaces: remembered)
                 shell.say("View saved")
             case let .failure(e): self.fail(e, shell)
             }
@@ -232,15 +310,27 @@ final class SavedViewsModel {
         }
     }
 
+    /// A drop (or Move up / down) in an opened view: its stored query with sort "manual" and the new order, saved at once
+    /// (fields this app doesn't know are kept). Views this person can't change keep the order on this device.
+    func saveOrder(_ v: TaskViewInfo, _ order: [String], _ shell: Shell, _ session: SessionModel) {
+        let clipped = Array(order.prefix(TaskOrder.limit))
+        guard canManage(v, session), !session.preview else {
+            TaskOrder.shared.setDeviceView(v.id, order: clipped, on: true)
+            return
+        }
+        var root = (v.queryJson.data(using: .utf8).flatMap { try? JSONSerialization.jsonObject(with: $0) } as? [String: Any]) ?? [:]
+        root["sort"] = TaskSort.manual.rawValue
+        root["order"] = clipped
+        guard let data = try? JSONSerialization.data(withJSONObject: root, options: [.sortedKeys]), let json = String(data: data, encoding: .utf8) else { return }
+        update(v.id, queryJson: json, shell, session)
+    }
+
     func rename(_ v: TaskViewInfo, to name: String, _ shell: Shell, _ session: SessionModel) {
         if session.preview { return }
         update(v.id, name: name, shell, session)
     }
 
-    func updateToCurrent(_ v: TaskViewInfo, _ shell: Shell, _ session: SessionModel) {
-        if session.preview { return }
-        update(v.id, queryJson: ViewQuery(shell.tv).json, shell, session, done: "View updated")
-    }
+    func updateToCurrent(_ v: TaskViewInfo, _ shell: Shell, _ session: SessionModel) { saveOpen(v, shell, session) }
 
     func setShared(_ v: TaskViewInfo, _ shared: Bool, _ shell: Shell, _ session: SessionModel) {
         if session.preview { return }
@@ -301,7 +391,7 @@ struct SavedViewsMenu: View {
         let managed = model.managed(shell.tv)
         MenuCard(palette: p, width: 260, maxHeight: 420) {
             if model.views.isEmpty {
-                Text("No saved views yet. Filter All tasks, then Save view.").font(.web(12.5)).foregroundStyle(p.textMuted.color)
+                Text("No saved views yet. Filter any view, then Save.").font(.web(12.5)).foregroundStyle(p.textMuted.color)
                     .padding(.horizontal, 10).padding(.vertical, 8).frame(width: 236, alignment: .leading)
             }
             ForEach(model.views, id: \.id) { v in
@@ -310,11 +400,9 @@ struct SavedViewsMenu: View {
             if let managed, model.canManage(managed, session) {
                 MenuSeparator(palette: p)
                 MenuLabel(palette: p, text: managed.name)
-                if current?.id != managed.id {
-                    MenuItem(palette: p, title: "Update to current filters", icon: "rotate-cw") {
-                        shell.menu = nil
-                        model.updateToCurrent(managed, shell, session)
-                    }
+                MenuItem(palette: p, title: "Save \u{201C}\(managed.name)\u{201D}", icon: "bookmark", disabled: !shell.tv.dirty) {
+                    shell.menu = nil
+                    model.saveOpen(managed, shell, session)
                 }
                 MenuItem(palette: p, title: "Rename…", icon: "pencil") { shell.menu = nil; shell.sheet = .savedView(.rename(managed.id)) }
                 if session.isAdmin {
@@ -338,6 +426,7 @@ struct SavedViewCard: View {
     @Environment(SessionModel.self) private var session
     @State private var text = ""
     @State private var shared = false
+    @State private var remember = false
     @FocusState private var focused: Bool
     let theme = Theme.shared
 
@@ -375,17 +464,10 @@ struct SavedViewCard: View {
             VStack(alignment: .leading, spacing: 12) {
                 DialogField(label: "Name", placeholder: "", text: $text, focused: $focused) { if !name.isEmpty { send(name) } }
                 if saving && session.isAdmin {
-                    Button { shared.toggle() } label: {
-                        HStack(spacing: 8) {
-                            if shared {
-                                Icon("square-check", 16, p.accent.color)
-                            } else {
-                                RoundedRectangle(cornerRadius: 3).stroke(p.textMuted.color, lineWidth: 1.5).frame(width: 14, height: 14).padding(1)
-                            }
-                            Text("Share with the workspace").font(.web(14)).foregroundStyle(p.text.color)
-                        }
-                    }
-                    .buttonStyle(.plain)
+                    checkRow("Share with the workspace", on: shared, p) { shared.toggle() }
+                }
+                if saving && !session.preview && session.workspaces.count > 1 {
+                    checkRow("Remember workspaces", on: remember, p) { remember.toggle() }
                 }
             }
         } foot: {
@@ -398,62 +480,27 @@ struct SavedViewCard: View {
         }
     }
 
+    private func checkRow(_ title: String, on: Bool, _ p: Palette, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            HStack(spacing: 8) {
+                if on {
+                    Icon("square-check", 16, p.accent.color)
+                } else {
+                    RoundedRectangle(cornerRadius: 3).stroke(p.textMuted.color, lineWidth: 1.5).frame(width: 14, height: 14).padding(1)
+                }
+                Text(title).font(.web(14)).foregroundStyle(p.text.color)
+            }
+        }
+        .buttonStyle(.plain)
+    }
+
     private func send(_ name: String) {
         let clipped = String(name.prefix(60))
         switch kind {
-        case .save: shell.views.create(name: clipped, shared: shared, shell, session)
+        case .save: shell.views.create(name: clipped, shared: shared, rememberWorkspaces: remember, shell, session)
         case .rename: if let v = existing, v.name != clipped { shell.views.rename(v, to: clipped, shell, session) }
         case .delete: break
         }
         shell.sheet = nil
-    }
-}
-
-/// The phone's strip of saved views above All tasks (the web's `.saved-views` chips), and Save view.
-struct SavedViewChips: View {
-    let palette: Palette
-    @Environment(Shell.self) private var shell
-    @Environment(SessionModel.self) private var session
-
-    var body: some View {
-        let p = palette
-        let model = shell.views
-        let current = model.current(shell.tv)
-        let managed = model.managed(shell.tv)
-        ScrollView(.horizontal, showsIndicators: false) {
-            HStack(spacing: 8) {
-                ForEach(model.views, id: \.id) { v in
-                    let active = current?.id == v.id
-                    Button { model.open(v, shell, session) } label: {
-                        HStack(spacing: 5) {
-                            Icon(v.shared ? "users" : "bookmark", 13, active ? p.accent.color : p.text2.color)
-                            Text(v.name).font(.web(13, 500)).foregroundStyle(active ? p.accent.color : p.text.color).lineLimit(1)
-                        }
-                        .padding(.horizontal, 10).frame(height: 30)
-                        .background(active ? p.accentSoft.color : p.bg.color, in: Capsule())
-                        .overlay(Capsule().stroke(active ? p.accent.color : p.border.color, lineWidth: 1))
-                    }
-                    .buttonStyle(.plain)
-                }
-                if current == nil, !ViewQuery(shell.tv).isPlain {
-                    Button { shell.sheet = .savedView(.save) } label: {
-                        HStack(spacing: 5) {
-                            Icon("bookmark-plus", 14, p.text2.color)
-                            Text("Save view").font(.web(13, 500)).foregroundStyle(p.text.color)
-                        }
-                        .padding(.horizontal, 10).frame(height: 30)
-                        .overlay(Capsule().stroke(p.border.color, lineWidth: 1))
-                    }
-                    .buttonStyle(.plain)
-                }
-                if let managed, model.canManage(managed, session) {
-                    Button { shell.menu = .savedViews } label: {
-                        Icon("ellipsis", 15, p.text2.color).frame(width: 30, height: 30).overlay(Circle().stroke(p.border.color, lineWidth: 1))
-                    }
-                    .buttonStyle(.plain)
-                }
-            }
-        }
-        .onAppear { model.load(session) }
     }
 }
