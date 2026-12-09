@@ -34,7 +34,7 @@ test('migration 033 is additive: existing rows unchanged, new table empty, new c
   const before = Object.fromEntries(['workspace_members', 'notebooks', 'notebook_grants'].map((t) => [t, dump(db, t)]));
   const workspaces = db.prepare('SELECT * FROM workspaces ORDER BY id').all() as Record<string, unknown>[];
   const users = db.prepare('SELECT * FROM users ORDER BY id').all() as Record<string, unknown>[];
-  migrate(db, all);
+  migrate(db, all.filter((m) => m.version <= 33)); // 033 itself (later migrations add their own columns)
   for (const [t, d] of Object.entries(before)) assert.equal(dump(db, t), d, t);
   const after = db.prepare('SELECT * FROM users ORDER BY id').all() as Record<string, unknown>[];
   assert.deepEqual(

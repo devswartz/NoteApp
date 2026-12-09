@@ -214,16 +214,16 @@ Owner: who is porting it (the worker's casa id); claim a row before starting so 
 | 5 | Pages / collab storage, search, links, public pages, versions | 7c16f126 | In review | | | Dual-mode: `data/pages/core.ts` (content storage + `pages_fts`), `data/pages/links.ts` (backlinks), `data/versions/core.ts`; async in `data/pages/repo.ts`, `data/versions/repo.ts`, `data/search/repo.ts`. `routes/pages.ts`, `routes/pageLinks.ts`, `routes/search.ts`, `/search` in `routes/unified.ts`, `publicPage.ts` (system scope `share link`) and the version sweep (`housekeeping`) are async. **Collab rooms still run their SQL synchronously** (`runSync`), so save timing is unchanged; `links.ts`, `versions.ts` are thin sync runners (same exports). Seed and demo seed pages through the async `seedPageDoc` |
 | 6 | Tasks, placement, task notes, task trash | 403aa97b | Shipped | #255 | v1.5.55 | Dual-mode: `data/tasks/{core,placement,trash}.ts`; async in `data/tasks/repo.ts`, used by `routes/tasks.ts`, the `/tasks` calls in `routes/unified.ts`, seed/demo, workspaces, teams, tree. `tasks.ts`, `taskPlacement.ts`, `taskTrash.ts` are now thin sync runners (same exports) for collab, templates, OneNote, trash and MCP. Access checks are dual-mode too (`data/access/core.ts`), one copy for `access.ts` and `data/access/repo.ts` |
 | 7 | Trash | 403aa97b, 7c16f126 (release) | Shipped | #256 | v1.5.56 | Dual-mode: `data/trash/core.ts` (async in `data/trash/repo.ts`), used by `routes/trash.ts`, notebook/section delete in `routes/tree.ts` and housekeeping. `trash.ts` is a thin sync runner (same exports) for `routes/pages.ts` (domain 5) and tests. `detachPagesTasks` moved from `tree.ts` into it (its only caller) |
-| 8 | Feed | – | Not started | | | |
-| 9 | Flow | – | Not started | | | |
+| 8 | Feed | 47763628 | Merged | #258 | – | `server/feed.ts` (`readFeed` one `inTx` in an account scope; `pruneFeed` async, housekeeping scope) behind `data/feed`, reusing `data/tree` (`myWorkspaces`, `treeNotebooks/Sections/Pages`) `data/tasks/core.rowToTask` and `data/locks/repo.viewTasks`. `accountTree.ts` keeps only `ONLY_ME` and `MyWorkspace`. Triggers unchanged |
+| 9 | Flow | 47763628, 5bbaddd0 | Merged | #266 | – | `server/flow/service.ts`, `flow/history.ts` on raw repository queries (`server/platform/db/raw.ts`, SQL kept in place: the domain is self-contained). Each service call is one scope (account; the workspace's for list/create by workspace) and one `inTx`, events published after the commit. `routes/flow.ts`, `mcp/flowTools.ts`, `scripts/flow-seed.ts` await it |
 | 10 | Uploads metadata | a3b63a88 | Merged | #260 | – | Dual-mode: `data/files/core.ts` (async in `data/files/repo.ts`), used by the upload routes, `GET /files/:id` and `/uploads` (`canReadFileAsync`, same cache). `routes/files.ts` keeps sync `fileVisible` (templates, 13b) and `canReadFile` (user export, 13d) as runners |
 | 11 | Reminders, notifications, calendar feed | 16a56d10 | Merged | #263 | – | `server/reminders/*`, `notifications.ts`, `mentionPush.ts`, `routes/{reminders,notifications}.ts` behind `data/reminders/repo.ts` and `data/notifications/repo.ts`. Dual-mode: `data/reminders/core.ts` (`getSettings`, `nextDueDate`, now yielded by `tasks/core.updateTask`) and `data/notifications/core.ts` (`notify`, mention/comment notifications). Sync runners kept with the same names: `reminders/settings.getSettings`, `reminders/recurring.nextDueDate`, `notifications.notify/userName/notifyPageMentions/pageMentionPreview`. `DeliveryChannel.targets`/`forget` may return promises |
-| 12 | OAuth | 5bbaddd0 (from 47763628) | In review | | | `server/oauth/{store,clients,verify}.ts` behind `data/oauth/repo.ts` (same SQL text and order); every store/clients function takes the caller's scoped handle first. Routes: register, authorize (`resolveClient` opens its own scopes so the metadata fetch runs outside them), token, revoke and the consent screen (`/api/oauth/requests/:id`) in system scopes (`oauth register`, `oauth authorize`, `oauth token`, `oauth consent`); connected apps in the user's account scope; `/mcp` token check in `ai connector token`; `pruneOAuth`/`pruneClients` async (`housekeeping`), awaited. `verifyAccessToken` keeps its signature |
-| 13a | Locks | a3b63a88 | Merged | #261 | – | Dual-mode: `data/locks/core.ts` (async in `data/locks/repo.ts`), used by `routes/locks.ts`, `/uploads` link tags, and the lock checks/`viewTasks` in `routes/{tree,unified,workspaces,tasks,pages,search}.ts`. `locks.ts` is a thin sync runner (same exports) for the feed (8). Collab's keep-alive on edits runs async (fire and forget, logged on failure). The unlock sweep runs async (system scope `housekeeping`) |
-| 13b | Templates | e0820cea | In review | #262 | | Dual-mode: `data/templates/core.ts` (async in `data/templates/repo.ts`), used by `routes/templates.ts` and workspace delete (`routes/workspaces.ts`). `routes/pages.ts` (new page from a template) uses the async ones too. `templates.ts` is a thin sync runner (same exports) for `routes/files.ts` (10) and `export.ts` (13d). No release (flip rule: PR → green CI → merge) |
+| 12 | OAuth | 47763628, 5bbaddd0 | In review | | | `server/oauth/{store,clients,verify}.ts` behind `data/oauth/repo.ts` (same SQL text and order); every store/clients function takes the caller's scoped handle first. Routes: register, authorize (`resolveClient` opens its own scopes so the metadata fetch runs outside them), token, revoke and the consent screen (`/api/oauth/requests/:id`) in system scopes (`oauth register`, `oauth authorize`, `oauth token`, `oauth consent`); connected apps in the user's account scope; `/mcp` token check in `ai connector token`; `pruneOAuth`/`pruneClients` async (`housekeeping`), awaited. `verifyAccessToken` keeps its signature |
+| 13a | Locks | a3b63a88 | Merged | #261 | – | Dual-mode: `data/locks/core.ts` (async in `data/locks/repo.ts`), used by `routes/locks.ts`, `/uploads` link tags, and the lock checks/`viewTasks` in `routes/{tree,unified,workspaces,tasks,pages,search}.ts`. `locks.ts` is a thin sync runner (same exports); the feed (8) uses the async repo. Collab's keep-alive on edits runs async (fire and forget, logged on failure). The unlock sweep runs async (system scope `housekeeping`) |
+| 13b | Templates | e0820cea | Merged | #262 | – | Dual-mode: `data/templates/core.ts` (async in `data/templates/repo.ts`), used by `routes/templates.ts` and workspace delete (`routes/workspaces.ts`). `routes/pages.ts` (new page from a template) uses the async ones too. `templates.ts` is a thin sync runner (same exports) for `routes/files.ts` (10) and `export.ts` (13d). No release (flip rule: PR → green CI → merge) |
 | 13c | Comments, activity | e0820cea | Merged | #264 | – | `routes/comments.ts` behind `data/comments/repo.ts`. Activity: dual-mode lookups and writers in `data/activity/core.ts` (async in `data/activity/repo.ts`); the recorder middleware, page-save entries, `GET /workspaces/:id/activity` and the two writers in `routes/unified.ts` are async. `routes/activity.ts` keeps sync `recordActivity` / `pageActivityCtx` / `taskActivityCtx` for `mcp/tools.ts` (13e). No release (flip rule) |
-| 13d | Export, user export, account deletion | – | Not started | | | Last |
-| 13e | MCP tools, OneNote import, admin, data migrations, events | – | Not started | | | After 4–6 |
+| 13d | Export, user export, account deletion | 72f42a31 | In review | #265 | | `export.ts`, `userExport.ts`, `accounts.ts`, `routes/export.ts` behind `data/{export,accounts}`. `exportWorkspace`, `exportUserData`, `deleteAccount`, `deletionPreview` are async now |
+| 13e | MCP tools, OneNote import, admin, data migrations, events | 72f42a31 | In progress | | | |
 
 ## For the Postgres phase
 
@@ -231,7 +231,7 @@ Things found while porting that the Postgres lane must handle. Each names the re
 
 - Locks (13a): `locks/core.lockersInSections` builds an `IN (?, ?, …)` list (portable); `lockPage`/`removeLock` write
   `pages_fts` (FTS, plan §10). `INSERT … ON CONFLICT (…) DO UPDATE` in `grantUnlock`/`startReset` (portable).
-  The sync runners in `locks.ts` remain only for the feed (`viewTasks`, 8): switch it to `data/locks/repo.ts`.
+  The feed (8) now uses `data/locks/repo.viewTasks`; the sync runners left in `locks.ts` have no server callers.
 - Files (10): `files/core.referencedInVisiblePage` uses SQLite `instr(ydoc, needle)` on the Yjs blobs (`pages.ydoc`,
   `page_versions.ydoc`); Postgres: `position(needle in ydoc) > 0` on `bytea`. `files/core.fileVisible` calls
   `templates/core.visibleTemplate` (dual-mode since 13b).
@@ -272,6 +272,18 @@ Things found while porting that the Postgres lane must handle. Each names the re
   owner until answered and `oauth_clients` are global, so the consent screen and the token endpoints use system scopes;
   `connectedAppRows` (account scope) joins `oauth_clients`, so RLS on `oauth_clients` must let any signed-in user read
   them. `accessTokenInfo` joins `users` in a system scope. Token and code hashes are compared with `=` (portable).
+- Feed (`data/feed/repo.ts`): `json_each(@ws)` / `json_each(?)` in `feedSeqAt/feedHasAfter/feedRows`, `pagesInSections`,
+  `tasksOnPages`, `visibleTaskRows` (Postgres: `= ANY($1)`); `WITH RECURSIVE` in `sectionWithSubsections` (portable).
+  `putMark` is `ON CONFLICT (at) DO UPDATE` where the old SQL had `INSERT OR REPLACE` (same: `at` is the only key);
+  `pruneUpTo` raises the floor with `CASE` where the old SQL had SQLite's two-argument `MAX(floor, ?)`. The feed
+  triggers (migration 034) and the `feed_meta` counter are SQLite triggers: the Postgres phase needs their twins.
+- Flow (9): `COLLATE NOCASE` ordering in `service.listGraphs` and `service.search`; `LIKE … ESCAPE ''` in `search`
+  (case-insensitive for ASCII on SQLite: Postgres needs `ILIKE`); `history.insert` takes the new revision id from the
+  insert (`insertId`; Postgres: `RETURNING id`); `flow_revisions.snapshot` is a gzip BLOB (Postgres: `bytea`).
+  Under RLS: `createGraph` and batch `opCreateNode`/`opCreateEdge` check a client-chosen id for a clash inside the
+  workspace (or account) scope, so an id used in another workspace would hit the primary key (500, not 409 "id already
+  used"); `history.applyState`'s `who()` and `service.userNames` read other users in an account scope (restores and
+  history names need `users` readable there).
 - Templates (13b): `json_each(?)` in `templates/core.createTemplate` (the task snapshot query; Postgres: `= ANY($1)`).
   `createTemplate` checks each attachment with `files/core.fileVisible` (dual-mode), before its transaction. `createTemplate` / `useTemplate` copy attachment bytes (`fs.copyFileSync`) inside their transaction,
   as before: synchronous, so it never crosses the event loop, but on Postgres it holds the transaction open for the
@@ -283,6 +295,11 @@ Things found while porting that the Postgres lane must handle. Each names the re
 - `teams.replaceTeamMembers`, `grants.setLegacyShares`, `grants.applyInviteGrants`, `workspaces.acceptPendingPageInvites`
   use `ON CONFLICT DO NOTHING` where the old SQL had `INSERT OR IGNORE` (same for duplicates).
 
+- Core identity (migration 035, PR #241, `server/data/{identity,webhooks,taskApi}`): `core_revocations.id` is
+  `AUTOINCREMENT` (identity column on Postgres); `webhook_deliveries` log orders ties by `rowid`
+  (`webhooks.deliveriesOf`; Postgres: by id); `users.email` NOCASE lookup in `identity.userLinkByEmail`;
+  `upsertEntitlements` uses `ON CONFLICT … DO UPDATE … WHERE excluded.version > …` (portable). System-scope reasons
+  added: `core revocation`, `core sync`, `core webhook`, `core import`, `webhook lookup`, `webhook delivery`.
 - Domain 11, sync callers of the dual-mode notification/settings code still to switch to the async twins
   (`data/notifications/repo.ts`, `data/reminders/repo.ts`) when their domains port: `routes/accessRequests.ts` →
   `notify`, `userName`, `getSettings` (3b, outside transactions); the `onComment` hook (13c: `routes/comments.ts` calls
@@ -297,6 +314,10 @@ Things found while porting that the Postgres lane must handle. Each names the re
 
 ## Behaviour notes and bugs found (kept as they are)
 
+- Domain 13d: the workspace export reads in one transaction (a consistent snapshot, as the synchronous run was);
+  import and account deletion are one `inTx` each, same statements in the same order. Import still writes attachment
+  bytes synchronously inside the transaction (no await), as before. "Export my data" reads without a transaction
+  (separate awaits), file checks through `canReadFileAsync` (same rules and cache).
 - Domain 13c: same rules, SQL and order. Comment create (id check + inserts) is one transaction (one uninterrupted
   run before). The activity recorder awaits its snapshot before the handler runs and writes after `finish` (as
   before); a page-save entry is written asynchronously after the save, and a failure there is now logged
@@ -305,6 +326,13 @@ Things found while porting that the Postgres lane must handle. Each names the re
   `LOWER(email) NOT IN (NULL)` for an empty list, which is never true. The port keeps this exactly
   (`users.unverifiedBefore` returns nothing for an empty list). Fixing it is a separate, deliberate change: it would
   start deleting week-old unconfirmed accounts in production.
+- Domain 9: no change in rules or order. Each Flow call was one synchronous run; it is now one transaction (reads
+  included), and its live event goes out after the commit with the version read inside it. `arrange` with `auto`
+  still lays out between two transactions (checks, then elkjs, then the save), as before. The connector's
+  `flow_delete_node` / `flow_delete_relationship` read the item and then delete it in two service calls (they were one
+  uninterrupted run); `scripts/flow-seed.ts` now awaits `arrange` (it relied on its synchronous part).
+- Domain 8: no change. `GET /changes` reads in one transaction as before; `pruneFeed` is one transaction as before and
+  is now awaited by housekeeping.
 - Domain 13b: none in rules or order. The routes check access through the async twins under an account scope and
   write under an org scope; `POST /pages/:id/pending-template` is still one transaction (claim + tasks + files), and
   the template's own transactions nest inside it as savepoints, as before.
@@ -346,6 +374,12 @@ Things found while porting that the Postgres lane must handle. Each names the re
   instead of an unhandled rejection. Both WebSocket endpoints (`/collab`, `/api/events`) look the user up
   asynchronously; `/collab` pauses the socket meanwhile so the client's first sync message isn't lost, and a socket
   that closed during the lookup is not registered.
+
+- Domain 13d: `accounts.planOwned` orders by `w.rowid` / `m.rowid` (ties; Postgres: `created_at, id` / `joined_at`
+  plus a key). Account deletion and its stand-in user, import's tags, task tags and template sections use
+  `ON CONFLICT DO NOTHING` where the old SQL had `INSERT OR IGNORE` (same for duplicates). Import inserts into
+  `pages_fts`; account deletion deletes from it (FTS, plan §10). `deleteAccount` runs in the deleted user's account
+  scope, also from housekeeping (it deletes whole workspaces: Postgres needs a system or definer path there).
 
 ## Not done yet (P1 items)
 

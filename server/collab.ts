@@ -16,7 +16,8 @@ import * as decoding from 'lib0/decoding';
 import { db } from './db.ts';
 import { runSync } from './platform/db/dual.ts';
 import * as store from './data/pages/core.ts';
-import { tokenFromUpgrade, verifyAccessToken } from './auth.ts';
+import { authenticateUpgrade, reauthenticate } from './identity/authenticate.ts';
+import { untilMs, watchSocketSession } from './identity/sessions.ts';
 import { onAccessChange, pageAccess, taskVisible } from './access.ts';
 import { runAsViewer } from './viewer.ts';
 import { keepUnlocked } from './data/locks/repo.ts';
@@ -604,11 +605,11 @@ export function closeRoom(pageId: string) {
 }
 
 /** Force-disconnect every collab socket of one user (their account was deleted). */
-export function closeUserCollab(userId: string) {
+export function closeUserCollab(userId: string, reason = 'Account deleted') {
   for (const room of rooms.values()) {
     for (const conn of [...room.conns.keys()]) {
       const a = connAuth.get(conn);
-      if (a?.userId === userId) revoke(conn, a, 4401, 'Account deleted');
+      if (a?.userId === userId) revoke(conn, a, 4401, reason);
     }
   }
 }
@@ -740,7 +741,7 @@ async function onCollabConnection(conn: WebSocket, req: IncomingMessage) {
       refuse(4403, 'No access to this page');
       return;
     }
-    const auth = await verifyAccessToken(tokenFromUpgrade(req));
+    const auth = await authenticateUpgrade(req);
     if (!auth) {
       refuse(4401, 'Unauthorized');
       return;
@@ -761,7 +762,26 @@ async function onCollabConnection(conn: WebSocket, req: IncomingMessage) {
     const state: ConnAuth = { userId: user.id, expiresAt: auth.expiresAt, canEdit: access.canEdit, member: access.member, sid: auth.sid, locked: !!access.locked, lastKeepAlive: 0 };
     connAuth.set(conn, state);
     // Close exactly when the token lapses (the 30 s sweep is a backstop).
-    const expiry = setTimeout(() => revoke(conn, state, 4401, 'Token expired'), Math.max(0, auth.expiresAt - Date.now()));
+    let expiry = setTimeout(() => revoke(conn, state, 4401, 'Token expired'), untilMs(auth.expiresAt));
+    // A web-session socket: re-checked with the core every minute (server/identity/sessions.ts).
+    const stopWatch = auth.bffSessionId ? watchSocketSession(auth.bffSessionId, () => revoke(conn, state, 4401, 'Signed out')) : null;
+    /** A text frame {"type":"auth","token":…} (Yjs traffic is binary): a fresh token for the same user moves the expiry. */
+    const reauth = async (text: string) => {
+      let msg: { type?: unknown; token?: unknown };
+      try {
+        msg = JSON.parse(text);
+      } catch {
+        return;
+      }
+      if (msg?.type !== 'auth' || state.expiresAt === 0) return;
+      const next = await reauthenticate({ userId: user.id }, msg.token).catch(() => null);
+      if (conn.readyState !== WebSocket.OPEN || state.expiresAt === 0) return;
+      if (!next) return revoke(conn, state, 4401, 'Unauthorized');
+      state.expiresAt = next.expiresAt;
+      clearTimeout(expiry);
+      expiry = setTimeout(() => revoke(conn, state, 4401, 'Token expired'), untilMs(next.expiresAt));
+      if (conn.readyState === WebSocket.OPEN) conn.send(JSON.stringify({ type: 'auth_ok', expiresAt: next.expiresAt }));
+    };
     conn.binaryType = 'arraybuffer';
     const room = getRoom(pageId, access.workspaceId);
     room.conns.set(conn, new Set());
@@ -774,7 +794,8 @@ async function onCollabConnection(conn: WebSocket, req: IncomingMessage) {
       conn.ping();
     }, 30_000);
 
-    conn.on('message', (data: ArrayBuffer) => {
+    conn.on('message', (data: ArrayBuffer, isBinary: boolean) => {
+      if (!isBinary) return void reauth(Buffer.from(data).toString('utf8'));
       try {
         const dec = decoding.createDecoder(new Uint8Array(data));
         const enc = encoding.createEncoder();
@@ -821,6 +842,7 @@ async function onCollabConnection(conn: WebSocket, req: IncomingMessage) {
     conn.on('close', () => {
       clearInterval(ping);
       clearTimeout(expiry);
+      stopWatch?.();
       closeConn(room, conn);
     });
 

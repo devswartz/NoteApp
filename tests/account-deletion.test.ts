@@ -261,9 +261,9 @@ test('deleteAccount() is reusable: no password, false for unknown ids and for th
   const { deleteAccount } = await import('../server/accounts.ts');
   const { db } = await dbm();
   const u = await app.signUp('Solo');
-  assert.equal(deleteAccount(u.user.id), true);
-  assert.equal(deleteAccount(u.user.id), false, 'already gone');
-  assert.equal(deleteAccount('deleted-user'), false, 'the stand-in is not an account');
+  assert.equal(await deleteAccount(u.user.id), true);
+  assert.equal(await deleteAccount(u.user.id), false, 'already gone');
+  assert.equal(await deleteAccount('deleted-user'), false, 'the stand-in is not an account');
   assert.deepEqual(db.pragma('foreign_key_check'), []);
 });
 

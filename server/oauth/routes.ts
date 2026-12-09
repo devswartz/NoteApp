@@ -27,6 +27,8 @@ import type { ConnectedApp, OAuthConsentInfo } from '../../shared/types.ts';
 import { SCOPES, canonicalResource, originFor, parseScopes, resourceFor, scopeList, type Scope } from './config.ts';
 import { OAuthError, getStoredClient, redirectMatches, registerClient, resolveClient } from './clients.ts';
 import { withAccountScope, withSystemScope, type Db } from '../data/db.ts';
+import { localEnabled } from '../identity/config.ts';
+import { mcpAuthorizationServers, mcpResourceId } from '../identity/mcpResource.ts';
 import { approveRequest, connectedApps, createRequest, denyRequest, exchangeCode, openRequest, refresh, revokeClientForUser, revokeToken } from './store.ts';
 
 // ── Metadata ──
@@ -53,8 +55,9 @@ export function authorizationServerMetadata(origin: string) {
 
 export function protectedResourceMetadata(origin: string) {
   return {
-    resource: resourceFor(origin),
-    authorization_servers: [origin],
+    // With the Universal Core on (AUTH_MODE oidc/both) the core is the AS: server/identity/mcpResource.ts.
+    resource: mcpResourceId(resourceFor(origin)),
+    authorization_servers: mcpAuthorizationServers(origin),
     scopes_supported: [...SCOPES],
     bearer_methods_supported: ['header'],
     resource_name: APP_NAME,
@@ -70,6 +73,8 @@ export function oauthWellKnownRoutes() {
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.json(body(originFor(req)));
   };
+  // Served in every mode: connections made before AUTH_MODE=oidc still refresh here. New clients follow the protected-resource
+  // metadata, which names the core once OIDC is on.
   r.get('/oauth-authorization-server', send(authorizationServerMetadata));
   r.get('/oauth-protected-resource', send(protectedResourceMetadata));
   r.get('/oauth-protected-resource/mcp', send(protectedResourceMetadata));
@@ -137,6 +142,11 @@ export function oauthRoutes() {
   const r = Router();
   const form = express.urlencoded({ extended: false, limit: '16kb' });
   const json = express.json({ limit: '64kb' });
+
+  // With AUTH_MODE=oidc the Universal Core is the authorization server for new connections (server/identity/mcpResource.ts).
+  // Connections made here before the switch are honoured until they lapse (30 days unused): their refresh grants and
+  // revocation keep working; registering and authorizing are gone.
+  r.use((req, res, next) => (localEnabled() || req.path === '/token' || req.path === '/revoke' ? next() : void res.status(404).json({ error: 'not_found' })));
 
   // Browser-based clients (e.g. MCP inspectors) call these cross-origin. No cookies are involved.
   r.use((req, res, next) => {
@@ -222,6 +232,7 @@ export function oauthRoutes() {
         const resourceRaw = single(body.resource, 'resource');
         const resource = resourceRaw === null ? null : canonicalResource(resourceRaw);
         if (resourceRaw !== null && !resource) throw new OAuthError('invalid_target', 'resource must be an absolute URI without a fragment');
+        if (body.grant_type === 'authorization_code' && !localEnabled()) throw new OAuthError('unsupported_grant_type', 'New connections are made through the organisation sign-in');
         if (body.grant_type === 'authorization_code')
           return exchangeCode(db, { code: body.code, clientId, redirectUri: body.redirect_uri, verifier: body.code_verifier, resource });
         if (body.grant_type === 'refresh_token') return refresh(db, { token: body.refresh_token, clientId, scope: body.scope, resource });
