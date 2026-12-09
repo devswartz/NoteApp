@@ -110,6 +110,34 @@ export function wideWidth(x: number, avail: number, fallback: number): number {
   return Math.max(BOX_MIN_W, Math.floor(avail - x));
 }
 
+/** Room kept under a box that pushes the box below it down (see pushDown). */
+export const PUSH_GAP = 16;
+
+/**
+ * View only (saved positions never change): a wide box squeezed narrower than its stored width
+ * (a narrow window) wraps its text and grows taller, so it would run over the boxes below it.
+ * Each box, in reading order, is moved down to just under (PUSH_GAP) any box above it that is
+ * squeezed or was itself moved, when they share columns and would overlap. A squeezed box's
+ * column is its drawn width; a moved box's, its drawn width. Nothing moves when no wide box is
+ * squeezed, so wide windows look as saved. `normalW` is a box's unsqueezed width (stored `w`).
+ * Every platform draws boxes with this same rule (docs/rewrite/LOOK.md, "Narrow windows").
+ */
+export function pushDown<T extends Pick<BoxGeom, 'id' | 'x' | 'y' | 'w' | 'wide'>>(drawn: T[], heights: Record<string, number>, normalW: (b: T) => number): T[] {
+  const ys = new Map<string, number>();
+  const pushers: { b: T; y: number }[] = [];
+  for (const b of readingOrder(drawn)) {
+    let y = b.y;
+    for (const a of pushers) {
+      if (a.b.y >= b.y || a.b.x >= b.x + b.w || b.x >= a.b.x + a.b.w) continue;
+      const bottom = a.y + (heights[a.b.id] ?? UNMEASURED_H);
+      if (bottom > y) y = bottom + PUSH_GAP;
+    }
+    ys.set(b.id, y);
+    if (y !== b.y || (b.wide && b.w < normalW(b))) pushers.push({ b, y });
+  }
+  return drawn.map((b) => (ys.get(b.id) === b.y ? b : { ...b, y: ys.get(b.id)! }));
+}
+
 /** A short random box id (the `box:<id>` fragment name). */
 export function newBoxId(): string {
   const a = new Uint8Array(8);
