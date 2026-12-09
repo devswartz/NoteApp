@@ -21,6 +21,7 @@ export async function forgetUser(exec: Db, userId: string): Promise<void> {
 // ── The rest of the domain (13a): rules and SQL in ./core.ts (dual-mode), run here through Kysely ──
 
 export type { LockoutState } from './core.ts';
+export { NOT_PRIVATE } from './core.ts';
 
 export const hasLockPassword = (exec: Db, userId: string): Promise<boolean> => runAsync(exec, core.hasLockPassword(userId));
 export const lockPasswordHash = (exec: Db, userId: string): Promise<string | null | undefined> => runAsync(exec, core.lockPasswordHash(userId));
