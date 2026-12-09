@@ -9,6 +9,7 @@
 
 mod account;
 mod admin;
+mod catchup;
 mod files;
 mod inbox;
 mod locks;

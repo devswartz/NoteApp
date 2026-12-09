@@ -755,6 +755,7 @@ dependencies = [
  "nv-sync",
  "regex",
  "rustls-platform-verifier",
+ "serde",
  "serde_json",
  "tungstenite",
  "uniffi",

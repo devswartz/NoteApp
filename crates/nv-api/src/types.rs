@@ -862,6 +862,18 @@ pub struct NotificationSettings {
     pub digest_enabled: bool,
     /// HH:mm local time of the daily digest.
     pub digest_time: String,
+    /// Catch up on/off (docs/design/catch-up-api.md). None: the server has no Catch up yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub catch_up: Option<bool>,
+    /// The merged return toast on/off, on every device.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub catch_up_toast: Option<bool>,
+    /// Push for @mentions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub push_mentions: Option<bool>,
+    /// Push for notebooks set to *All activity*.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub push_followed: Option<bool>,
 }
 
 /// Body of PATCH /notifications/settings: only the fields set are sent.
@@ -878,6 +890,14 @@ pub struct NotificationSettingsPatch {
     pub digest_enabled: Option<bool>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub digest_time: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub catch_up: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub catch_up_toast: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub push_mentions: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub push_followed: Option<bool>,
 }
 
 /// GET /me/connected-apps: an AI app the user allowed.
@@ -1209,4 +1229,150 @@ pub struct TestSent {
     pub failed: u32,
     #[serde(default)]
     pub skipped: u32,
+}
+
+// ───────── Catch up (docs/design/catch-up-api.md, server/routes/catchup.ts) ─────────
+
+/// A notebook a Catch up group belongs to.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CatchUpNotebook {
+    pub id: String,
+    pub name: String,
+    #[serde(default)]
+    pub workspace_id: Option<String>,
+}
+
+/// Someone who changed a page.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CatchUpActor {
+    pub id: String,
+    pub name: String,
+}
+
+/// What others did on a page since you last caught up.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct CatchUpCounts {
+    #[serde(default)]
+    pub comments: u64,
+    #[serde(default)]
+    pub replies: u64,
+    #[serde(default)]
+    pub resolved: u64,
+    #[serde(default)]
+    pub edits: u64,
+    #[serde(default)]
+    pub renames: u64,
+    #[serde(default)]
+    pub tasks_added: u64,
+    #[serde(default)]
+    pub tasks_done: u64,
+}
+
+/// A page row of the Catch up list.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CatchUpPage {
+    pub id: String,
+    #[serde(default)]
+    pub title: String,
+    #[serde(default)]
+    pub actors: Vec<CatchUpActor>,
+    pub latest_at: String,
+    #[serde(default)]
+    pub counts: CatchUpCounts,
+    #[serde(default)]
+    pub snippet: Option<String>,
+    #[serde(default)]
+    pub locked: bool,
+}
+
+/// A notebook's pages (notebook none: "Shared with me", single-page shares).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CatchUpGroup {
+    #[serde(default)]
+    pub notebook: Option<CatchUpNotebook>,
+    #[serde(default)]
+    pub pages: Vec<CatchUpPage>,
+}
+
+/// GET /catchup.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CatchUpList {
+    pub enabled: bool,
+    pub generated_at: String,
+    #[serde(default)]
+    pub items: Vec<CatchUpGroup>,
+    #[serde(default)]
+    pub total_pages: u64,
+    #[serde(default)]
+    pub next_cursor: Option<String>,
+}
+
+/// GET /catchup/count.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CatchUpCount {
+    pub enabled: bool,
+    #[serde(default)]
+    pub toast: bool,
+    #[serde(default)]
+    pub generated_at: String,
+    #[serde(default)]
+    pub pages: u64,
+    #[serde(default)]
+    pub changes: u64,
+    #[serde(default)]
+    pub notebooks: u64,
+}
+
+/// GET /catchup/pages/:id/edits.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CatchUpPageEdits {
+    pub page_id: String,
+    #[serde(default)]
+    pub paragraphs: Option<u64>,
+    #[serde(default)]
+    pub first_line: Option<String>,
+    #[serde(default)]
+    pub since: Option<String>,
+}
+
+/// One page opened, for POST /catchup/seen.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CatchUpSeen {
+    pub page_id: String,
+    pub seen_at: String,
+    #[serde(default)]
+    pub marker: Option<String>,
+}
+
+/// POST /catchup/seen.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CatchUpSeenResult {
+    #[serde(default)]
+    pub accepted: u64,
+    #[serde(default)]
+    pub stored: u64,
+}
+
+/// A notebook or single shared page and its follow level (GET /follow).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FollowItem {
+    /// "notebook" or "page".
+    pub scope: String,
+    pub id: String,
+    #[serde(default)]
+    pub name: String,
+    #[serde(default)]
+    pub workspace_id: Option<String>,
+    /// "all", "catchup" or "muted".
+    pub level: String,
+}
+
+/// GET /follow.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FollowList {
+    #[serde(default)]
+    pub items: Vec<FollowItem>,
+    #[serde(default)]
+    pub next_cursor: Option<String>,
 }
