@@ -1730,6 +1730,14 @@ body.is-resizing .sidebar { transition: none; }
 @keyframes offline-in { from { opacity: 0; transform: translate(-50%, 6px); } }
 @media (prefers-reduced-motion: reduce) { .offline-banner { animation: none; } }
 @media (max-width: 760px) { .offline-banner { bottom: calc(var(--tabbar-h) + var(--safe-bottom) + 12px); } }
+/* Old Tauri app on Windows: "install the new app" (NewWindowsAppBanner.tsx). Same pill as the offline notice, with a button;
+   toasts and the offline notice move up above it while it shows. */
+.new-app-banner { position: fixed; bottom: calc(12px + var(--safe-bottom)); left: 50%; transform: translateX(-50%); z-index: var(--z-banner); display: inline-flex; align-items: center; gap: 10px; width: max-content; max-width: calc(100vw - 24px); padding: 5px 6px 5px 14px; border: 1px solid var(--border); border-radius: var(--radius-full); background: var(--bg-elevated); color: var(--text); font-size: var(--text-sm, 13px); box-shadow: 0 2px 8px rgb(0 0 0 / 0.12); animation: offline-in var(--dur) var(--ease-out); }
+.new-app-banner .btn { display: inline-flex; align-items: center; gap: 6px; border-radius: var(--radius-full); }
+body:has(.new-app-banner) .toasts { bottom: calc(64px + var(--safe-bottom)); }
+body:has(.new-app-banner) .offline-banner { bottom: calc(60px + var(--safe-bottom)); }
+@media (prefers-reduced-motion: reduce) { .new-app-banner { animation: none; } }
+@media (max-width: 760px) { .new-app-banner { bottom: calc(var(--tabbar-h) + var(--safe-bottom) + 12px); white-space: normal; } }
 
 /* ───────────────────────── Mobile ───────────────────────── */
 .mobile-top, .tabbar, .drawer-backdrop { display: none; }
@@ -1983,7 +1991,7 @@ body.is-resizing .sidebar { transition: none; }
 @media print {
   :root { color-scheme: light; --bg: #fff; --text: #000; --text-2: #222; --text-muted: #555; --border: #ccc; }
   html, body, #root, .app, .main, .route { height: auto !important; overflow: visible !important; display: block !important; background: #fff !important; }
-  .sidebar, .rail, .mobile-top, .tabbar, .fab, .page-topbar, .page-panel, .toasts, .offline-banner,
+  .sidebar, .rail, .mobile-top, .tabbar, .fab, .page-topbar, .page-panel, .toasts, .offline-banner, .new-app-banner,
   .drawer-backdrop, .add-task-end, .drag-handle, .sb-resizer, .tooltip, .popover, .modal-backdrop { display: none !important; }
   .page-scroll { overflow: visible !important; }
   .page-article { max-width: none; padding: 0; }

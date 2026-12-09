@@ -12,17 +12,61 @@ DO $$ BEGIN
   END IF;
 END $$;
 
--- Search text config, like FTS5's `porter unicode61`: words as in 'simple', stemmed with the Snowball English stemmer,
--- no stop words dropped (FTS5 drops none). Created once per schema; the search columns and queries name it.
+-- unaccent, for search: FTS5's unicode61 tokenizer folds diacritics ("café" finds "cafe" and back). In `public` like
+-- citext. A trusted extension (CREATE on the database is enough); without it search keeps working, accents unfolded.
 DO $$ BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_ts_dict WHERE dictname = 'nv_english_stem' AND dictnamespace = current_schema()::regnamespace) THEN
-    CREATE TEXT SEARCH DICTIONARY nv_english_stem (TEMPLATE = snowball, Language = english);
+  IF NOT EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'unaccent') THEN
+    BEGIN
+      CREATE EXTENSION unaccent WITH SCHEMA public;
+    EXCEPTION
+      WHEN unique_violation OR duplicate_object THEN NULL; -- created concurrently by another process
+      WHEN insufficient_privilege OR undefined_file OR feature_not_supported THEN
+        RAISE WARNING 'notivelo: extension unaccent not available (%): search will not fold accents like SQLite does', SQLERRM;
+    END;
   END IF;
+END $$;
+
+-- Search text config, like FTS5's `porter unicode61`: words as in 'simple', accents folded (unaccent), stemmed with
+-- the original Porter stemmer (Snowball 'porter', the algorithm FTS5's porter tokenizer implements; Snowball
+-- 'english' is Porter2 and stems differently: "news", "has", "keys", "generously"), no stop words dropped (FTS5 drops
+-- none), one-letter words kept. Created once per schema; the search columns (generated tsv, 034-baseline.sql) and
+-- queries name it. A schema whose config maps to other dictionaries (before v1.5.61: Snowball english, no unaccent)
+-- is remapped here and its stored search vectors recomputed (an UPDATE of the same values regenerates `tsv`): no
+-- table or column changes.
+DO $$
+DECLARE
+  ua oid;
+  stem oid;
+  want oid[];
+  stale boolean;
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_ts_dict WHERE dictname = 'nv_porter_stem' AND dictnamespace = current_schema()::regnamespace) THEN
+    CREATE TEXT SEARCH DICTIONARY nv_porter_stem (TEMPLATE = snowball, Language = porter);
+  END IF;
+  SELECT d.oid INTO stem FROM pg_ts_dict d WHERE d.dictname = 'nv_porter_stem' AND d.dictnamespace = current_schema()::regnamespace;
+  SELECT d.oid INTO ua FROM pg_ts_dict d JOIN pg_extension e ON e.extname = 'unaccent' AND d.dictnamespace = e.extnamespace
+    WHERE d.dictname = 'unaccent';
+  want := CASE WHEN ua IS NULL THEN ARRAY[stem] ELSE ARRAY[ua, stem] END;
   IF NOT EXISTS (SELECT 1 FROM pg_ts_config WHERE cfgname = 'nv_porter' AND cfgnamespace = current_schema()::regnamespace) THEN
     CREATE TEXT SEARCH CONFIGURATION nv_porter (COPY = pg_catalog.simple);
-    ALTER TEXT SEARCH CONFIGURATION nv_porter
-      ALTER MAPPING FOR asciiword, word, numword, asciihword, hword, numhword, hword_asciipart, hword_part, hword_numpart WITH nv_english_stem;
   END IF;
+  -- Every word token type must map to exactly `want`, in order.
+  SELECT bool_or(coalesce(m.dicts, '{}') IS DISTINCT FROM want) INTO stale
+    FROM unnest(ARRAY['asciiword', 'word', 'numword', 'asciihword', 'hword', 'numhword', 'hword_asciipart', 'hword_part', 'hword_numpart']) AS tt(alias)
+    JOIN ts_token_type('default') t ON t.alias = tt.alias
+    LEFT JOIN LATERAL (
+      SELECT array_agg(cm.mapdict ORDER BY cm.mapseqno) AS dicts FROM pg_ts_config_map cm
+       WHERE cm.mapcfg = (SELECT c.oid FROM pg_ts_config c WHERE c.cfgname = 'nv_porter' AND c.cfgnamespace = current_schema()::regnamespace)
+         AND cm.maptokentype = t.tokid
+    ) m ON true;
+  IF stale THEN
+    EXECUTE format('ALTER TEXT SEARCH CONFIGURATION nv_porter ALTER MAPPING FOR asciiword, word, numword, asciihword, hword, numhword, '
+      'hword_asciipart, hword_part, hword_numpart WITH %s',
+      (SELECT string_agg(x::regdictionary::text, ', ' ORDER BY i) FROM unnest(want) WITH ORDINALITY AS u(x, i)));
+    IF to_regclass('pages_fts') IS NOT NULL THEN UPDATE pages_fts SET title = title; END IF;
+    IF to_regclass('tasks_fts') IS NOT NULL THEN UPDATE tasks_fts SET title = title; END IF;
+  END IF;
+  DROP TEXT SEARCH DICTIONARY IF EXISTS nv_english_stem;
 END $$;
 
 -- A SQLite time value (ISO text, 'now', or a number of days / seconds) plus modifiers → timestamp (UTC).
@@ -169,12 +213,20 @@ END $$;
 
 -- An FTS5 query as the app writes it (routes/search.ts ftsQuery: "term"* "term"* …, ANDed; bare words too) → tsquery.
 -- Each group is split into words like FTS5's unicode61 tokenizer; a trailing * makes the last word a prefix match.
+-- Words are stemmed like the index (nv_porter), except two-letter words ending in s: FTS5's porter tokenizer leaves
+-- words under 3 letters alone, Porter would turn "is" into "i" (so "is"* would find every i-word); the word's own
+-- stem ('i') is matched as well, which also finds a lone "I" where FTS5 would not. Postgres's parser
+-- keeps URLs, e-mail addresses, file paths and dotted numbers whole: a word inside one ("bar" in foo@bar.com) is found
+-- by FTS5 but not here; the whole token, or its start, is (below).
 CREATE OR REPLACE FUNCTION sqlite_fts_query(q text) RETURNS tsquery LANGUAGE plpgsql IMMUTABLE AS $$
 DECLARE
   m text[];
   words text[];
-  parts text[] := '{}';
-  phrase text;
+  res tsquery;
+  phrase tsquery;
+  wq tsquery;
+  raw text;
+  alt text;
   w text;
   i int;
 BEGIN
@@ -189,16 +241,29 @@ BEGIN
     END IF;
     words := array_remove(words, '');
     IF coalesce(array_length(words, 1), 0) = 0 THEN CONTINUE; END IF;
-    phrase := '';
+    phrase := NULL;
     FOR i IN 1 .. array_length(words, 1) LOOP
       w := quote_literal(words[i]);
       IF i = array_length(words, 1) AND m[2] = '*' THEN w := w || ':*'; END IF;
-      phrase := phrase || CASE WHEN i > 1 THEN ' <-> ' ELSE '' END || w;
+      IF length(words[i]) = 2 AND right(words[i], 1) = 's' AND words[i] <> 'ss' THEN
+        -- The word itself is in the index stemmed ("is" as 'i'), so that lexeme matches too.
+        wq := to_tsquery('simple', w) || to_tsquery('nv_porter', quote_literal(words[i]));
+      ELSE wq := to_tsquery('nv_porter', w); END IF;
+      phrase := CASE WHEN phrase IS NULL THEN wq ELSE tsquery_phrase(phrase, wq) END;
     END LOOP;
-    parts := parts || ('(' || phrase || ')');
+    -- A term with punctuation ("1.5.59", "foo@bar.com", a URL or path): the index holds it the way Postgres's parser
+    -- reads it (often one token where FTS5 has several), so the term read that way matches too.
+    raw := CASE WHEN m[3] IS NOT NULL THEN rtrim(m[3], '*') ELSE m[1] END;
+    IF raw ~ '[^[:alnum:][:space:]]' THEN
+      alt := phraseto_tsquery('nv_porter', raw)::text;
+      IF alt <> '' THEN
+        IF m[2] = '*' AND right(alt, 1) = '''' THEN alt := alt || ':*'; END IF;
+        phrase := phrase || alt::tsquery;
+      END IF;
+    END IF;
+    res := CASE WHEN res IS NULL THEN phrase ELSE res && phrase END;
   END LOOP;
-  IF coalesce(array_length(parts, 1), 0) = 0 THEN RETURN NULL; END IF;
-  RETURN to_tsquery('nv_porter', array_to_string(parts, ' & '));
+  RETURN res;
 END $$;
 
 -- SUM(a < b): SQLite comparisons are 0/1 integers.

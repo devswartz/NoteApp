@@ -131,6 +131,26 @@ await call('POST', '/catchup/seen', ana.token, { items: [{ pageId: pages[0].id, 
 await call('POST', '/catchup/read', cy.token, { scope: 'all', upTo: new Date().toISOString() });
 await call('PATCH', '/notifications/settings', cy.token, { pushMentions: false, catchUpToast: false });
 
+// Search (scripts/pg-cutover/search-parity.ts and the API check's search?q=… queries): stop words ("the", "a",
+// "to do"), one-letter and prefix queries ("a", "chu"), stemmed words ("running" → run, runs, ran not), accents
+// ("cafe" ⇄ "café"), words inside URLs and e-mail addresses (FTS5 splits them, Postgres does not), and more hits
+// than the search LIMIT (20) with ranks that bm25 and ts_rank order differently: titles vs descriptions, short vs long.
+{
+  const filler = 'and a long description so that the length of this one differs from the others in the list';
+  for (let i = 0; i < 26; i++) {
+    await call('POST', `/workspaces/${team.id}/tasks`, ana.token, {
+      title: [`The church choir ${i}`, `Chunk ${i} of the plan`, `A run to the café ${i}`, `Notes ${i}: what to do`][i % 4],
+      description: [
+        '',
+        `Running the chutney stall at the church fair. ${filler.repeat(i % 3)}`,
+        `See https://example.com/chu/${i} and mail ops${i}@chu-corp.example, cafe a la carte`,
+        `Plans: a plan, planning, planned. The runner runs. ${'the '.repeat(i % 5)}`,
+      ][i % 4],
+    });
+  }
+  for (let i = 0; i < 24; i++)
+    await call('POST', `/sections/${sec.id}/pages`, ana.token, { title: [`The church plan ${i}`, `Café ${i} à la carte`, `Chunky notes ${i}`, `A to do list ${i}`][i % 4] });
+}
 server.close();
 const { db } = await import('../../server/db.ts');
 {
