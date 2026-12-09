@@ -34,10 +34,43 @@ object PageLayout {
         val oy = ORIGIN_Y + iconShift(hasIcon, false)
         return boxes
             .map { b ->
-                val w = if (b.wide) maxOf(visibleWidth - ORIGIN_X - 40f, 120f) else b.w.toFloat()
+                val w = if (b.wide) wideWidth(visibleWidth) else b.w.toFloat()
                 PlacedBox(b.id, ORIGIN_X + b.x.toFloat(), oy + b.y.toFloat(), w, b.z)
             }
             .sortedBy { it.z }
+    }
+
+    private fun wideWidth(visibleWidth: Float): Float = maxOf(visibleWidth - ORIGIN_X - 40f, 120f)
+
+    /** Wide boxes drawn narrower than their stored width (a narrow window): their text can wrap taller than it was saved. */
+    fun squeezed(boxes: List<PageBox>, visibleWidth: Float): Set<String> =
+        boxes.filter { it.wide && wideWidth(visibleWidth) < it.w.toFloat() }.map { it.id }.toSet()
+
+    /** The room [pushDown] leaves under a box that pushes. */
+    const val PUSH_GAP = 16f
+
+    /**
+     * View only (web `canvasGeom.ts` pushDown, Windows the same): a box that starts below a squeezed wide box (or below a box
+     * already pushed) and shares columns with it is drawn under its rendered bottom plus [PUSH_GAP], so re-wrapped text
+     * never runs over the box below. Nothing moves when no wide box is squeezed; stored positions are never changed.
+     * [heights] are the rendered heights (same unit as y); the result keeps [placed]'s order.
+     */
+    fun pushDown(placed: List<PlacedBox>, heights: Map<String, Float>, squeezed: Set<String>): List<PlacedBox> {
+        if (squeezed.isEmpty()) return placed
+        val ys = HashMap<String, Float>()
+        val pushers = ArrayList<Pair<PlacedBox, Float>>()
+        for (b in placed.sortedWith(compareBy<PlacedBox>({ it.y }, { it.x }, { it.id }))) {
+            var y = b.y
+            for ((a, ay) in pushers) {
+                if (a.y >= b.y) continue
+                if (a.x >= b.x + b.width || b.x >= a.x + a.width) continue
+                val bottom = ay + (heights[a.id] ?: 0f)
+                if (bottom > y) y = bottom + PUSH_GAP
+            }
+            ys[b.id] = y
+            if (y != b.y || b.id in squeezed) pushers.add(b to y)
+        }
+        return placed.map { b -> ys[b.id]?.takeIf { it != b.y }?.let { b.copy(y = it) } ?: b }
     }
 
     /** The surface's size: past the boxes by 240 right and 320 down, at least the visible area. */

@@ -414,6 +414,7 @@ private fun TabletCanvas(
         val visibleH = maxHeight
         val hasIcon = !meta.icon.isNullOrEmpty()
         val laidOut = remember(boxes, visibleW, hasIcon) { PageLayout.place(boxes, visibleW.value, hasIcon) }
+        val squeezed = remember(boxes, visibleW) { PageLayout.squeezed(boxes, visibleW.value) }
         // A drag or resize shows at once; the core's write comes back as a new page (rev) and replaces it.
         var drag by remember { mutableStateOf<BoxDrag?>(null) }
         LaunchedEffect(rev) { drag = null }
@@ -438,7 +439,7 @@ private fun TabletCanvas(
         val selection = LocalBoxSelection.current
         val selNow by rememberUpdatedState(selection)
         CanvasSurface(
-            placed = placed, visibleW = visibleW, visibleH = visibleH, hasIcon = hasIcon, editingId = editingId,
+            placed = placed, squeezed = squeezed, visibleW = visibleW, visibleH = visibleH, hasIcon = hasIcon, editingId = editingId,
             modifier = Modifier
                 .boxSelectionKeys(selection, actions)
                 .verticalScroll(scroll)
@@ -527,6 +528,7 @@ private fun TabletCanvas(
 @Composable
 private fun CanvasSurface(
     placed: List<PlacedBox>,
+    squeezed: Set<String>,
     visibleW: Dp,
     visibleH: Dp,
     hasIcon: Boolean,
@@ -550,6 +552,13 @@ private fun CanvasSurface(
         val items = placed.mapIndexed { i, b ->
             val w = b.width.dp.roundToPx() + if (b.id == editingId) frameEnd else 0
             b to measurables[i + 1].measure(Constraints(minWidth = w, maxWidth = w, maxHeight = Constraints.Infinity))
+        }.let { measured ->
+            // A squeezed wide box (narrow window) re-wraps taller: the boxes under it are drawn below it (view only).
+            if (squeezed.isEmpty()) measured else {
+                val heights = measured.associate { (b, pl) -> b.id to (pl.height - if (b.id == editingId) frameTop else 0).toDp().value }
+                val ys = PageLayout.pushDown(measured.map { it.first }, heights, squeezed)
+                measured.mapIndexed { i, (_, pl) -> ys[i] to pl }
+            }
         }
         val maxX = items.maxOfOrNull { (b, pl) -> b.x.dp.roundToPx() + pl.width } ?: 0
         val maxY = items.maxOfOrNull { (b, pl) -> b.y.dp.roundToPx() + pl.height - if (b.id == editingId) frameTop else 0 } ?: 0
