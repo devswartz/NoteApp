@@ -678,6 +678,34 @@ impl Store {
             .optional()?)
     }
 
+    /// A small per-account value kept in `meta` under `x:<key>` (no schema change): cached
+    /// answers like the workspace looks. Cleared with the account's data.
+    pub fn extra(&self, key: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn()
+            .query_row(
+                "SELECT value FROM meta WHERE key = ?1",
+                [format!("x:{key}")],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    /// Keep (or with `None`, forget) a value for [`Store::extra`].
+    pub fn put_extra(&self, key: &str, value: Option<&str>) -> Result<()> {
+        let k = format!("x:{key}");
+        self.write(|tx| {
+            match value {
+                Some(v) => tx.execute(
+                    "INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)",
+                    [k.as_str(), v],
+                )?,
+                None => tx.execute("DELETE FROM meta WHERE key = ?1", [k.as_str()])?,
+            };
+            Ok(())
+        })
+    }
+
     /// Record who is signed in. When the store held another user's data, it is cleared first
     /// (returns true then).
     pub fn set_account(&self, user_id: &str) -> Result<bool> {
@@ -1109,7 +1137,8 @@ impl Store {
                  DELETE FROM feed;
                  DELETE FROM stored;
                  DELETE FROM ws_extras;
-                 DELETE FROM meta WHERE key = 'account';",
+                 DELETE FROM meta WHERE key = 'account';
+                 DELETE FROM meta WHERE key LIKE 'x:%';",
             )?;
             Ok(())
         })?;

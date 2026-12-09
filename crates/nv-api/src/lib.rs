@@ -21,6 +21,7 @@ pub mod types;
 mod unified;
 mod versions;
 mod workspace_admin;
+mod workspace_extras;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
@@ -35,6 +36,7 @@ pub use files::{sign_file_name, sign_upload_path, MAX_UPLOAD_BYTES};
 pub use placement::*;
 pub use types::*;
 pub use unified::*;
+pub use workspace_extras::*;
 
 /// Why a request failed.
 #[derive(Debug, Clone, PartialEq)]
