@@ -13,6 +13,8 @@ final class BulkSelection {
     var ids: Set<String> = []
     /// The row toggled last (picked or let go): Shift-click selects from here.
     @ObservationIgnored var anchor: String?
+    /// The task row with the keyboard focus (the ribbon acts on it when nothing is selected).
+    var focus: String?
 
     func toggle(_ id: String) {
         if ids.contains(id) { ids.remove(id) } else { ids.insert(id) }
@@ -106,6 +108,16 @@ struct BulkBar: View {
                     }
                 } label: { barLabel(p, "flag", "Priority") }
                     .disabled(n == 0).opacity(n == 0 ? 0.4 : 1)
+                // Tags: a tag every picked task has is ticked; picking adds it to all, or takes it off all.
+                Menu {
+                    ForEach(session.tags, id: \.id) { t in
+                        let on = !list.isEmpty && list.allSatisfy { $0.tagIds.contains(t.id) }
+                        Button { TaskActions.toggleTag(list, t.id, on: !on, shell, session) } label: {
+                            if on { Label(t.name, systemImage: "checkmark") } else { Text(t.name) }
+                        }
+                    }
+                } label: { barLabel(p, "tag", "Tags") }
+                    .disabled(n == 0 || session.tags.isEmpty).opacity(n == 0 || session.tags.isEmpty ? 0.4 : 1)
                 barButton(p, "calendar-clock", "Tomorrow", enabled: n > 0) { reschedule(list, Self.day(1), "Moved to tomorrow") }
                 // Task model (TaskModel.swift): where tasks are, and the clipboard.
                 if NoteTasks.shared.supported {

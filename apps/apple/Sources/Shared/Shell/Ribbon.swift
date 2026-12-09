@@ -345,46 +345,112 @@ struct HistoryGroup: View {
     }
 }
 
-/// The Tasks ribbon (SectionRibbons.tsx): New | Show | Organise | Filter | Views | Print.
+/// The Tasks ribbon (SectionRibbons.tsx, tasks-page.md §2): New · Clipboard · Task · Place · View · Filter · Views. The task
+/// actions apply to the selection, or to the focused row when nothing is selected; viewers get no edit groups.
 struct TasksRibbon: View {
     let m: RibbonMetrics
     let list: Shell.TaskList
     @Environment(Shell.self) private var shell
     @Environment(SessionModel.self) private var session
 
+    private var targets: [CoreTask] {
+        let ids = Set(shell.taskTargets)
+        return session.shownTasks.filter { ids.contains($0.id) }
+    }
+
+    private func open(_ menu: Shell.Menu) {
+        shell.taskMenuAnchor = nil
+        shell.menu = menu
+    }
+
     var body: some View {
+        let canEdit = session.preview || session.canEditTree
+        let model = NoteTasks.shared.supported
+        Group {
+            RibbonButton(icon: "plus", m: m) { shell.openQuickAdd(session) }
+            RibbonSeparator(m: m)
+            if model { clipboard(canEdit) }
+        }
+        if canEdit {
+            taskGroup()
+            if model { placeGroup() }
+        }
+        viewGroup()
+        filterGroup()
+        viewsGroup()
+    }
+
+    @ViewBuilder
+    private func clipboard(_ canEdit: Bool) -> some View {
+        let ids = targets.map(\.id)
+        let none = ids.isEmpty
+        if canEdit {
+            RibbonButton(icon: "clipboard-paste", m: m) { TaskActions.paste(shell, session) }
+            RibbonButton(icon: "scissors", m: m, enabled: !none) { TaskActions.clip(.cut, ids, shell, session) }
+        }
+        RibbonButton(icon: "copy", m: m, enabled: !none) { TaskActions.clip(.copy, ids, shell, session) }
+        RibbonButton(icon: "link-2", m: m, enabled: !none) { TaskActions.clip(.link, ids, shell, session) }
+        RibbonSeparator(m: m)
+    }
+
+    @ViewBuilder
+    private func taskGroup() -> some View {
+        let list = targets
+        let none = list.isEmpty
+        let allDone = !none && list.allSatisfy { session.isDone($0) }
+        RibbonButton(icon: allDone ? "rotate-ccw" : "circle-check", m: m, enabled: !none) { TaskActions.complete(list, shell, session) }
+        RibbonButton(icon: "calendar-days", m: m, enabled: !none, caret: true, anchor: "rb-taskSetDue") { open(.taskSetDue) }
+        RibbonButton(icon: "user-round", m: m, enabled: !none, caret: true, anchor: "rb-taskSetAssignee") { open(.taskSetAssignee) }
+        RibbonButton(icon: "flag", m: m, enabled: !none, caret: true, anchor: "rb-taskSetPriority") { open(.taskSetPriority) }
+        RibbonButton(icon: "tag", m: m, enabled: !none, caret: true, anchor: "rb-taskSetTags") { open(.taskSetTags) }
+        RibbonButton(icon: "trash", m: m, enabled: !none) { TaskActions.delete(list.map(\.id), shell, session) }
+        RibbonSeparator(m: m)
+    }
+
+    @ViewBuilder
+    private func placeGroup() -> some View {
+        let list = targets
+        let ids = list.map(\.id)
+        let none = list.isEmpty
+        RibbonButton(icon: "folder-input", m: m, enabled: !none) { shell.taskPick = .move(ids) }
+        RibbonButton(icon: "link-2-off", m: m, enabled: list.contains { $0.pageId != nil }) {
+            session.detachTasks(list.filter { $0.pageId != nil }.map(\.id), shell: shell)
+            shell.bulk.clear()
+        }
+        RibbonButton(icon: "list-indent-increase", m: m, enabled: !none) { shell.taskPick = .parent(ids) }
+        RibbonButton(icon: "list-indent-decrease", m: m, enabled: list.contains { $0.parentId != nil }) {
+            session.promoteTasks(ids, shell: shell)
+            shell.bulk.clear()
+        }
+        RibbonSeparator(m: m)
+    }
+
+    @ViewBuilder
+    private func viewGroup() -> some View {
         let tv = shell.tv
-        Group {
-        RibbonButton(icon: "plus", m: m) { shell.openQuickAdd(session) }
+        RibbonButton(icon: "layers", m: m, caret: true, anchor: "rb-taskGroup") { open(.taskGroup) }
+        RibbonButton(icon: "arrow-up-down", m: m, caret: true, anchor: "rb-taskSort") { open(.taskSort) }
+        RibbonButton(icon: "eye", m: m, pressed: tv.showCompleted) { tv.showCompleted.toggle() }
+        RibbonButton(icon: "list-tree", m: m, pressed: tv.expandSubs) { tv.expandSubs.toggle() }
+        RibbonButton(icon: "rows-3", m: m, pressed: tv.compact) { tv.compact.toggle() }
         RibbonSeparator(m: m)
-        RibbonButton(icon: "sun", m: m, pressed: list == .today) { shell.route = .tasks(.today) }
-        RibbonButton(icon: "calendar-range", m: m, pressed: list == .upcoming) { shell.route = .tasks(.upcoming) }
-        RibbonButton(icon: "inbox", m: m, pressed: list == .my) { shell.route = .tasks(.my) }
-        RibbonButton(icon: "list-checks", m: m, pressed: list == .all) { shell.route = .tasks(.all) }
+    }
+
+    @ViewBuilder
+    private func filterGroup() -> some View {
+        let tv = shell.tv
+        let count = tv.activeKinds.filter { !(tv.lockedMe && $0 == .assignee) }.count
+        RibbonButton(icon: "sliders-horizontal", m: m, pressed: count > 0, caret: true, anchor: "rb-taskKinds") { open(.taskKinds) }
+        RibbonButton(icon: "user", m: m, enabled: !tv.lockedMe, pressed: tv.lockedMe || tv.meOn) { tv.toggleMe() }
+        RibbonButton(icon: "funnel-x", m: m, enabled: tv.dirty) { tv.resetView() }
         RibbonSeparator(m: m)
-        // Group by doesn't apply to Today, Upcoming and Team (their grouping is fixed); their Sort is the day order or Manual.
-        RibbonButton(icon: "layers", m: m, enabled: list == .my || list == .all, caret: true, anchor: "rb-taskGroup") { shell.menu = .taskGroup }
-        RibbonButton(icon: "arrow-up-down", m: m, enabled: true, caret: true, anchor: "rb-taskSort") { shell.menu = .taskSort }
-        RibbonSeparator(m: m)
-        }
-        Group {
-        // Status applies to All tasks (the other views show open tasks).
-        RibbonButton(icon: "eye", m: m, enabled: list == .all, pressed: tv.isOn(.status), caret: true, anchor: "rb-taskStatus") { shell.menu = .taskStatus }
-        RibbonButton(icon: "user", m: m, enabled: list != .my, pressed: tv.isOn(.assignee) || (list == .upcoming && !tv.upcomingEveryone), caret: true,
-                     anchor: "rb-taskAssignee") { shell.menu = .taskAssignee }
-        RibbonButton(icon: "tag", m: m, pressed: tv.isOn(.tags), caret: true, anchor: "rb-taskTags") { shell.menu = .taskTags }
-        RibbonButton(icon: "users-round", m: m, pressed: tv.isOn(.team), caret: true, anchor: "rb-taskTeam") { shell.menu = .taskTeam; session.loadAllDetails() }
-        RibbonButton(icon: "flag", m: m, pressed: tv.isOn(.priority), caret: true, anchor: "rb-taskPriority") { shell.menu = .taskPriority }
-        RibbonButton(icon: "sliders-horizontal", m: m, pressed: tv.isOn(.due) || tv.isOn(.source) || tv.isOn(.assignedBy) || tv.isOn(.noTags) || tv.isOn(.notebook) || tv.isOn(.section), caret: true, anchor: "rb-taskMore") { shell.menu = .taskMore }
-        RibbonButton(icon: "funnel-x", m: m, enabled: !tv.activeKinds.isEmpty) { tv.clearAll(); tv.status = .open }
-        RibbonSeparator(m: m)
-        }
-        Group {
-        RibbonButton(icon: "bookmark", m: m, pressed: shell.views.current(tv) != nil, caret: true, anchor: "rb-savedViews") { shell.menu = .savedViews }
-        RibbonButton(icon: "bookmark-plus", m: m, enabled: list == .all && shell.views.current(tv) == nil && !ViewQuery(tv).isPlain) { shell.sheet = .savedView(.save) }
-        RibbonSeparator(m: m)
+    }
+
+    @ViewBuilder
+    private func viewsGroup() -> some View {
+        RibbonButton(icon: "bookmark", m: m, pressed: shell.views.openedId != nil, caret: true, anchor: "rb-savedViews") { open(.savedViews) }
+        RibbonButton(icon: "bookmark-plus", m: m, caret: true, anchor: "rb-taskSaveMenu") { open(.taskSaveMenu) }
         RibbonButton(icon: "printer", m: m) { shell.printTasks(session) }
-        }
     }
 }
 

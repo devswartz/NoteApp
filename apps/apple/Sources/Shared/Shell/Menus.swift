@@ -181,6 +181,7 @@ struct MenuLayer: View {
         switch menu {
         case .inbox, .notebookOptions, .section, .pageRow, .pageIcon, .tableMenu, .codeLanguage, .savedViews, .taskLine, .taskSplit: return true
         case .taskGroup, .taskSort, .taskKinds, .taskStatus, .taskAssignee, .taskAssignedBy, .taskTags, .taskNoTags, .taskNotebook, .taskSection, .taskTeam, .taskPriority, .taskMore: return true
+        case .taskSetDue, .taskSetAssignee, .taskSetPriority, .taskSetTags, .taskSaveMenu, .taskViewsPicker, .taskViewOptions: return true
         default: return false
         }
     }
@@ -341,8 +342,16 @@ struct MenuLayer: View {
             if phone {
                 sheet(TaskFilterMenu(menu: menu, palette: p))
             } else {
-                let f = anchorFrame(TaskFilterMenu.anchor(menu))
+                // From a filter chip or "+ Filter" when one opened it; else the ribbon button.
+                let f = shell.taskMenuAnchor.flatMap { shell.frames[$0] } ?? anchorFrame(TaskFilterMenu.anchor(menu))
                 at(CGPoint(x: f.minX, y: f.maxY + 6), .topLeading, TaskFilterMenu(menu: menu, palette: p))
+            }
+        case .taskSetDue, .taskSetAssignee, .taskSetPriority, .taskSetTags, .taskSaveMenu, .taskViewsPicker, .taskViewOptions:
+            if phone {
+                sheet(TaskActionMenu(menu: menu, palette: p))
+            } else {
+                let f = anchorFrame("rb-" + String(describing: menu))
+                at(CGPoint(x: f.minX, y: f.maxY + 6), .topLeading, TaskActionMenu(menu: menu, palette: p))
             }
         }
     }

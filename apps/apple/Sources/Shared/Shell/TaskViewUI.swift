@@ -23,7 +23,7 @@ struct TaskFilterMenu: View {
     /// The kind a menu filters, when it has an Is / Is not switch (its ticks turn into red crosses).
     private var negatedKind: TaskFilterKind? {
         switch menu {
-        case .taskAssignee: return list == .upcoming ? nil : .assignee
+        case .taskAssignee: return .assignee
         case .taskAssignedBy: return .assignedBy
         case .taskTeam: return .team
         case .taskPriority: return .priority
@@ -43,11 +43,10 @@ struct TaskFilterMenu: View {
         let tv = shell.tv
         switch menu {
         case .taskGroup:
-            let options: [TaskGrouping] = list == .my ? [.due, .note, .priority] : TaskGrouping.allCases
-            MenuCard(palette: p, width: 200) {
-                ForEach(options, id: \.self) { g in
-                    MenuItem(palette: p, title: g.label, checked: (list == .my ? tv.myGroup : tv.group) == g) {
-                        if list == .my { tv.myGroup = g } else { tv.group = g }
+            MenuCard(palette: p, width: 220) {
+                ForEach(TaskGrouping.allCases, id: \.self) { g in
+                    MenuItem(palette: p, title: g.label, checked: tv.group == g) {
+                        tv.group = g
                         if g == .team { session.loadAllDetails() }
                         shell.menu = nil
                     }
@@ -67,7 +66,7 @@ struct TaskFilterMenu: View {
             }
         case .taskKinds:
             MenuCard(palette: p, width: 240) {
-                ForEach(TaskFilterKind.allCases.filter { ($0 != .status || list == .all) && $0 != .page }, id: \.self) { k in
+                ForEach(TaskFilterKind.allCases.filter { $0 != .page && !(tv.lockedMe && $0 == .assignee) }, id: \.self) { k in
                     MenuItem(palette: p, title: k.label, icon: k.icon, checked: false, trailingChevron: true) { shell.menu = Self.menu(for: k) }
                 }
             }
@@ -82,10 +81,7 @@ struct TaskFilterMenu: View {
             }
         case .taskAssignee:
             MenuCard(palette: p, width: 220, maxHeight: 380) {
-                if list == .upcoming {
-                    MenuItem(palette: p, title: "Me", checked: !tv.upcomingEveryone) { tv.upcomingEveryone = false; shell.menu = nil }
-                    MenuItem(palette: p, title: "Everyone", checked: tv.upcomingEveryone) { tv.upcomingEveryone = true; shell.menu = nil }
-                } else {
+                Group {
                     let everyone = Set(["me", "others", "unassigned"] + session.members.map { $0.id })
                     modeSwitch(p, .assignee)
                     if everyone.count > Self.searchAbove { FilterSearchField(palette: p, text: Bindable(tv).filterQuery) }
@@ -381,11 +377,11 @@ struct TaskFilterMenu: View {
         }
     }
 
-    /// The ribbon button a menu opens under (the extra filter kinds hang off the "more" button).
+    /// The ribbon button a menu opens under: Group and Sort their own, every filter kind the Filter button.
     static func anchor(_ menu: Shell.Menu) -> String {
         switch menu {
-        case .taskAssignedBy, .taskNoTags, .taskNotebook, .taskSection: return "rb-taskMore"
-        default: return "rb-" + String(describing: menu)
+        case .taskGroup, .taskSort: return "rb-" + String(describing: menu)
+        default: return "rb-taskKinds"
         }
     }
 
@@ -401,92 +397,6 @@ struct TaskFilterMenu: View {
         case .team: return .taskTeam
         case .priority: return .taskPriority
         case .due, .source, .page: return .taskMore
-        }
-    }
-}
-
-/// The phone's filter bar (the web's `FilterChips`): "Add filter" and one chip per condition that is on; a chip's x removes it.
-struct TaskFilterBar: View {
-    let list: Shell.TaskList
-    let palette: Palette
-    @Environment(Shell.self) private var shell
-    @Environment(SessionModel.self) private var session
-    @Environment(\.phoneLayout) private var phone
-
-    var body: some View {
-        let p = palette
-        let tv = shell.tv
-        let kinds = list == .all ? tv.activeKinds : tv.activeFilters
-        FlowLayout(spacing: 6, lineSpacing: 6) {
-            Button { shell.menu = .taskKinds } label: {
-                HStack(spacing: 6) {
-                    Icon("plus", 15, p.text.color)
-                    Text("Add filter").font(.web(13.5, 500)).foregroundStyle(p.text.color)
-                }
-                .padding(.horizontal, 10).frame(height: 28)
-                .background(p.bgElevated.color, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-                .overlay(RoundedRectangle(cornerRadius: 8, style: .continuous).stroke(p.border.color, lineWidth: 1))
-                .shadowSm(p)
-            }
-            .buttonStyle(.plain)
-            ForEach(kinds, id: \.self) { k in
-                chip(k, p, tv)
-            }
-        }
-    }
-}
-
-extension TaskFilterBar {
-    /// One condition as the web's `filter-chip`: a capsule with the name in bold, the joiner muted (red for "is not"), the values in the
-    /// accent colour (text colour for "is not"), and an x; "is not" chips have a reddish border.
-    private func chip(_ k: TaskFilterKind, _ p: Palette, _ tv: TaskViewState) -> some View {
-        let parts = tv.chipParts(k, session: session)
-        let border = parts.not ? p.danger.withAlphaComponent(0.4) : p.border
-        // The web's chip is 28 pt high (x 24 pt wide); 36 pt each on a phone.
-        let h: CGFloat = phone ? 36 : 28, xw: CGFloat = phone ? 36 : 24
-        return HStack(spacing: 0) {
-            // The Page filter has no menu of its own (it comes from a note's "Open in Tasks"): only its x removes it.
-            Button { if k != .page { shell.menu = TaskFilterMenu.menu(for: k) } } label: {
-                (Text(parts.key).font(.web(12, 600)).foregroundColor(p.text.color)
-                    + Text(parts.joiner.isEmpty ? " " : " " + parts.joiner + " ").font(.web(12, parts.not ? 600 : 400)).foregroundColor((parts.not ? p.danger : p.textMuted).color)
-                    + Text(parts.value).font(.web(12, 500)).foregroundColor((parts.not ? p.text : p.accent).color))
-                    .lineLimit(1)
-                    .padding(.leading, 10).padding(.trailing, 4).frame(maxHeight: .infinity)
-            }
-            .buttonStyle(.plain)
-            Button { tv.clear(k) } label: {
-                Icon("x", 12, p.textMuted.color).frame(width: xw, height: h)
-            }
-            .buttonStyle(.plain)
-            .accessibilityLabel("Remove \(k.label) filter")
-        }
-        .frame(height: h)
-        .background(p.bgElevated.color, in: Capsule())
-        .overlay(Capsule().stroke(border.color, lineWidth: 1))
-    }
-}
-
-/// The line under the heading on iPad and Mac: what is filtered, and Clear filters (the web's `ViewFilterBar`).
-struct TaskFilterLine: View {
-    let palette: Palette
-    @Environment(Shell.self) private var shell
-    @Environment(SessionModel.self) private var session
-
-    var body: some View {
-        let p = palette
-        let tv = shell.tv
-        let kinds = tv.activeFilters
-        if !kinds.isEmpty {
-            HStack(spacing: 8) {
-                Text("Filtered by " + kinds.map { tv.summary($0, session: session) }.joined(separator: " · "))
-                    .font(.web(13)).foregroundStyle(p.textMuted.color).lineLimit(2)
-                Button { tv.clearAll() } label: {
-                    Text("Clear filters").font(.web(13, 500)).foregroundStyle(p.text2.color)
-                        .padding(.horizontal, 8).frame(height: 24)
-                }
-                .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
-                Spacer(minLength: 0)
-            }
         }
     }
 }
@@ -529,8 +439,12 @@ struct TaskBlocksView: View {
     @Environment(Shell.self) private var shell
     @Environment(\.phoneLayout) private var phone
     @FocusState private var focusedRow: String?
-    /// Parents whose subtasks are shown under them (collapsed by default).
+    /// Parents whose subtasks fold the other way from View ▸ Expand subtasks (collapsed by default).
     @State private var openSubs: Set<String> = []
+    /// Groups folded away (their heading's chevron).
+    @State private var folded: Set<String> = []
+    /// The group heading under the pointer (Mac: its select box shows).
+    @State private var hoveredGroup: String?
     /// Manual order: the row frames, the drag going on, the row under the pointer (Mac: its grip shows), the grip's menu.
     @State private var rowFrames: [String: CGRect] = [:]
     @State private var drag: TaskRowDrag?
@@ -549,41 +463,13 @@ struct TaskBlocksView: View {
     var body: some View {
         let p = palette
         let shown = Set(blocks.flatMap { $0.tasks.map(\.id) })
-        VStack(alignment: .leading, spacing: 22) {
-            ForEach(Array(blocks.enumerated()), id: \.offset) { _, g in
-                let rows = visible(g, shown)
-                VStack(alignment: .leading, spacing: 0) {
-                    if !g.title.isEmpty {
-                        HStack(spacing: 8) {
-                            Text(g.title).font(.web(13.5, 650)).foregroundStyle(g.overdue ? p.danger.color : p.text.color)
-                            Text("\(rows.count)").font(.web(12, 500)).foregroundStyle(p.textMuted.color)
-                        }
-                        .padding(.top, 8).padding(.bottom, 6)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .overlay(alignment: .bottom) { Rectangle().fill(p.border.color).frame(height: 1) }
-                    }
-                    ForEach(rows, id: \.id) { t in
-                        orderable(TaskRowView(task: t), t.id, p)
-                        if let pid = t.parentId, let parent = session.shownTasks.first(where: { $0.id == pid }) {
-                            parentLink(parent, p)
-                        }
-                        subtasks(of: t, p)
-                    }
-                    if g.canAdd {
-                        Button { shell.openQuickAdd(session, due: g.dueDate) } label: {
-                            HStack(spacing: 8) {
-                                Icon("plus", 15, p.textMuted.color)
-                                Text("Add task").font(.web(13.5)).foregroundStyle(p.textMuted.color)
-                            }
-                            .padding(.vertical, 8).padding(.horizontal, 6)
-                        }
-                        .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
-                        .padding(.top, 2)
-                    }
-                }
+        VStack(alignment: .leading, spacing: shell.tv.compact && !phone ? 12 : 22) {
+            ForEach(Array(blocks.enumerated()), id: \.offset) { i, g in
+                groupView(i, g, shown, p).id("group:" + g.key)
             }
         }
         .coordinateSpace(name: Self.space)
+        .onChange(of: focusedRow) { _, id in shell.bulk.focus = id }
         .onPreferenceChange(TaskRowFrames.self) { rowFrames = $0 }
         .overlay(alignment: .topLeading) {
             if let d = drag, !d.cancelled, let r = dropRect(d) { TaskDropLine(rect: r, color: p.accent.color) }
@@ -593,7 +479,8 @@ struct TaskBlocksView: View {
             if !on, drag != nil { endDrag(drop: false) }
         }
         .environment(\.taskRowNav, TaskRowNav(ids: blocks.flatMap { visible($0, shown).map(\.id) }, focus: $focusedRow,
-                                               shift: reorder == nil ? nil : { id, delta in stepRow(id, delta) }))
+                                               shift: reorder == nil ? nil : { id, delta in stepRow(id, delta) },
+                                               groupOf: { id in groups.first { $0.contains(id) } ?? [id] }))
         .onAppear { shell.registerPrintable(blocks) }
         .onChange(of: blocks.map { $0.key + $0.tasks.map(\.id).joined() }) { shell.registerPrintable(blocks) }
     }
@@ -713,6 +600,90 @@ extension TaskBlocksView {
         return CGRect(x: first.minX, y: y, width: first.width, height: 0)
     }
 
+    /// The workspace heading above My Tasks' first group of each workspace (when tasks of several show).
+    func workspaceHeading(_ i: Int, _ g: TaskBlock) -> String? {
+        guard let ws = g.workspace, session.workspaces.count > 1 else { return nil }
+        if i > 0 && blocks[i - 1].workspace == ws { return nil }
+        return ws
+    }
+
+    /// One group: its heading, its rows (unless folded), and "Add task" under a day.
+    @ViewBuilder
+    func groupView(_ i: Int, _ g: TaskBlock, _ shown: Set<String>, _ p: Palette) -> some View {
+        let rows = visible(g, shown)
+        VStack(alignment: .leading, spacing: 0) {
+            if let ws = workspaceHeading(i, g) {
+                Text(ws).font(.web(15, 650)).foregroundStyle(p.text.color).padding(.bottom, 4).padding(.top, i == 0 ? 0 : 8)
+            }
+            if !g.title.isEmpty {
+                groupHeading(g, rows, p)
+            }
+            if !folded.contains(g.key) {
+                ForEach(rows, id: \.id) { t in
+                    orderable(TaskRowView(task: t), t.id, p)
+                    if let pid = t.parentId, let parent = session.shownTasks.first(where: { $0.id == pid }) {
+                        parentLink(parent, p)
+                    }
+                    subtasks(of: t, p)
+                }
+                if g.canAdd { addTask(g, p) }
+            }
+        }
+    }
+
+    func addTask(_ g: TaskBlock, _ p: Palette) -> some View {
+        Button { shell.openQuickAdd(session, due: g.dueDate) } label: {
+            HStack(spacing: 8) {
+                Icon("plus", 15, p.textMuted.color)
+                Text("Add task").font(.web(13.5)).foregroundStyle(p.textMuted.color)
+            }
+            .padding(.vertical, 8).padding(.horizontal, 6)
+        }
+        .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
+        .padding(.top, 2)
+    }
+
+    /// A group's heading: a select box (while selecting, or on hover on the Mac), the title, the count, the group's numbers,
+    /// and a chevron that folds it.
+    func groupHeading(_ g: TaskBlock, _ rows: [CoreTask], _ p: Palette) -> some View {
+        let ids = rows.map(\.id)
+        let allOn = !ids.isEmpty && ids.allSatisfy { shell.bulk.ids.contains($0) }
+        #if os(macOS)
+        let boxShown = shell.bulk.active || hoveredGroup == g.key
+        #else
+        let boxShown = shell.bulk.active
+        #endif
+        let isFolded = folded.contains(g.key)
+        return HStack(spacing: 8) {
+            if boxShown && !ids.isEmpty {
+                Button {
+                    shell.bulk.active = true
+                    if allOn { shell.bulk.ids.subtract(ids) } else { shell.bulk.ids.formUnion(ids) }
+                } label: { SelectBox(on: allOn, size: phone ? 20 : 16, palette: p) }
+                .buttonStyle(.plain)
+                .accessibilityLabel(allOn ? "Deselect group" : "Select group")
+            }
+            Text(g.title).font(.web(13.5, 650)).foregroundStyle(g.overdue ? p.danger.color : p.text.color).lineLimit(1)
+            Text("\(rows.count)").font(.web(12, 500)).foregroundStyle(p.textMuted.color)
+            if let note = g.note {
+                Text(note).font(.web(12)).foregroundStyle((g.noteDanger ? p.danger : p.textMuted).color).lineLimit(1)
+            }
+            Spacer(minLength: 0)
+            Button {
+                if isFolded { folded.remove(g.key) } else { folded.insert(g.key) }
+            } label: { Icon(isFolded ? "chevron-right" : "chevron-down", 13, p.textMuted.color).frame(width: 24, height: 22) }
+            .buttonStyle(.plain)
+            .accessibilityLabel(isFolded ? "Show group" : "Fold group")
+        }
+        .padding(.top, 8).padding(.bottom, 6)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .contentShape(Rectangle())
+        .onHover { on in
+            if on { hoveredGroup = g.key } else if hoveredGroup == g.key { hoveredGroup = nil }
+        }
+        .overlay(alignment: .bottom) { Rectangle().fill(p.border.color).frame(height: 1) }
+    }
+
     /// "↳ Parent task" under a subtask's own row: opens the parent.
     func parentLink(_ parent: CoreTask, _ p: Palette) -> some View {
         Button { shell.openTask(parent.id) } label: {
@@ -732,7 +703,7 @@ extension TaskBlocksView {
     func subtasks(of t: CoreTask, _ p: Palette) -> some View {
         let subs = session.shownTasks.filter { $0.parentId == t.id && !session.isDone($0) }
         if !subs.isEmpty {
-            let open = openSubs.contains(t.id)
+            let open = shell.tv.expandSubs != openSubs.contains(t.id)
             Button {
                 if open { openSubs.remove(t.id) } else { openSubs.insert(t.id) }
             } label: {
@@ -748,125 +719,5 @@ extension TaskBlocksView {
                 ForEach(subs, id: \.id) { s in TaskRowView(task: s).padding(.leading, 28) }
             }
         }
-    }
-}
-
-/// Team: who is working on what (cards per person with their numbers, then their open tasks), or the open tasks by team.
-struct TeamTasks: View {
-    let palette: Palette
-    @Environment(\.phoneLayout) private var phone
-    @Environment(SessionModel.self) private var session
-    @Environment(Shell.self) private var shell
-
-    var body: some View {
-        let p = palette
-        let tv = shell.tv
-        let hasTeams = !session.teams.isEmpty
-        let byTeam = tv.teamByTeam && hasTeams
-        VStack(alignment: .leading, spacing: 0) {
-            if hasTeams {
-                SegmentedPick(options: ["By person", "By team"], selected: byTeam ? 1 : 0, palette: p) { i in
-                    tv.teamByTeam = i == 1
-                    if i == 1 { session.loadAllDetails() }
-                }
-                .padding(.top, 16)
-            }
-            if byTeam { teams(p) } else { people(p) }
-        }
-        .onAppear { if hasTeams { session.loadAllDetails() } }
-    }
-
-    private var open: [CoreTask] { session.shownTasks.filter { !session.isDone($0) && !$0.locked } }
-
-    @ViewBuilder
-    private func teams(_ p: Palette) -> some View {
-        let blocks = TaskOrder.shared.arranged(TaskViewState.grouped(shell.tv.filter(open, session: session), by: .team, sort: .due, session: session),
-                                               list: .team, shell, session)
-        if blocks.isEmpty {
-            Text("No open tasks.").font(.web(14)).foregroundStyle(p.textMuted.color).frame(maxWidth: .infinity).padding(.vertical, 40)
-        } else {
-            TaskBlocksView(blocks: blocks, palette: p, reorder: .team).padding(.top, 20)
-        }
-    }
-
-    private struct Person: Identifiable {
-        let id: String
-        let member: WorkspaceMember?
-        var name: String { member?.name ?? "Unassigned" }
-    }
-
-    @ViewBuilder
-    private func people(_ p: Palette) -> some View {
-        let tv = shell.tv
-        let all = session.shownTasks.filter { !$0.locked }
-        let weekAgo = Date().addingTimeInterval(-7 * 86400)
-        let persons: [Person] = session.members
-            .filter { m in m.role != "viewer" || all.contains { $0.assigneeId == m.id } }
-            .map { m in Person(id: m.id, member: m) } + [Person(id: "none", member: nil)]
-        let assigned: (Person) -> [CoreTask] = { person in all.filter { person.member == nil ? $0.assigneeId == nil : $0.assigneeId == person.id } }
-        let stats: (Person) -> (open: Int, overdue: Int, done: Int) = { person in
-            let mine = assigned(person)
-            let openOnes = mine.filter { !session.isDone($0) }
-            let overdue = openOnes.filter { t in t.dueDate != nil && (Due.days(t.dueDate) ?? 0) < 0 }.count
-            let done = mine.filter { t in
-                guard session.isDone(t), let at = t.completedAt, let d = Due.instant(at) else { return false }
-                return d > weekAgo
-            }.count
-            return (openOnes.count, overdue, done)
-        }
-        LazyVGrid(columns: [GridItem(.adaptive(minimum: phone ? 150 : 210), spacing: 10)], spacing: 10) {
-            ForEach(persons) { person in
-                let s = stats(person)
-                let total = s.open + s.done
-                let active = tv.teamFocus == person.id
-                Button { tv.teamFocus = active ? nil : person.id } label: {
-                    VStack(alignment: .leading, spacing: 10) {
-                        HStack(spacing: 8) {
-                            AvatarView(name: person.name, color: person.member.map { PlatformColor(css: $0.color) } ?? p.textMuted, size: 28)
-                            Text(person.name).font(.web(14, 650)).foregroundStyle(p.text.color).lineLimit(1)
-                        }
-                        HStack(spacing: 10) {
-                            Text("\(s.open) open").font(.web(12.5)).foregroundStyle(p.text2.color)
-                            if s.overdue > 0 { Text("\(s.overdue) overdue").font(.web(12.5)).foregroundStyle(p.danger.color) }
-                            Text("\(s.done) done this week").font(.web(12.5)).foregroundStyle(p.text2.color).lineLimit(1)
-                        }
-                        GeometryReader { g in
-                            ZStack(alignment: .leading) {
-                                Capsule().fill(p.bgHover.color)
-                                Capsule().fill(p.success.color).frame(width: total > 0 ? g.size.width * CGFloat(s.done) / CGFloat(total) : 0)
-                            }
-                        }
-                        .frame(height: 4)
-                    }
-                    .padding(12)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .background(p.bgElevated.color, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: 12, style: .continuous).stroke(active ? p.accent.color : p.border.color, lineWidth: 1))
-                }
-                .buttonStyle(.plain)
-            }
-        }
-        .padding(.top, 16)
-        VStack(alignment: .leading, spacing: 22) {
-            ForEach(persons.filter { tv.teamFocus == nil || tv.teamFocus == $0.id }) { person in
-                let rows = TaskViewState.sorted(tv.filter(assigned(person).filter { !session.isDone($0) }, session: session), by: .due)
-                if !(tv.teamFocus == nil && rows.isEmpty) {
-                    VStack(alignment: .leading, spacing: 0) {
-                        HStack(spacing: 8) {
-                            Text(person.name).font(.web(13.5, 650)).foregroundStyle(p.text.color)
-                            if !rows.isEmpty { Text("\(rows.count)").font(.web(12, 500)).foregroundStyle(p.textMuted.color) }
-                        }
-                        .padding(.top, 8).padding(.bottom, 6)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .overlay(alignment: .bottom) { Rectangle().fill(p.border.color).frame(height: 1) }
-                        ForEach(rows, id: \.id) { t in TaskRowView(task: t) }
-                        if rows.isEmpty {
-                            Text("No open tasks.").font(.web(13)).foregroundStyle(p.textMuted.color).padding(.vertical, 10).padding(.horizontal, 6)
-                        }
-                    }
-                }
-            }
-        }
-        .padding(.top, 20)
     }
 }

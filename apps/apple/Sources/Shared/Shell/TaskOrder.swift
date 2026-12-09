@@ -51,8 +51,7 @@ final class TaskOrder {
         return placed + TaskViewState.sorted(list.filter { rank[$0.id] == nil }, by: .due)
     }
 
-    /// The groups with their rows in manual order, when Manual is on for `list` (the lists other than All tasks; All tasks
-    /// sorts through `TaskViewState.grouped`).
+    /// The groups with their rows in manual order, when Manual is the sort.
     func arranged(_ blocks: [TaskBlock], list: Shell.TaskList, _ shell: Shell, _ session: SessionModel) -> [TaskBlock] {
         guard isOn(list, shell, session) else { return blocks }
         let o = order(for: list, shell, session)
@@ -78,13 +77,12 @@ final class TaskOrder {
     func setDeviceView(_ id: String, order: [String], on: Bool) { set(Self.viewKey(id), order: order, on: on) }
 
     private func openedView(_ list: Shell.TaskList, _ shell: Shell) -> TaskViewInfo? {
-        list == .all ? shell.views.view(shell.views.openedId) : nil
+        shell.views.view(shell.views.openedId)
     }
 
-    /// Manual is the list's sort.
+    /// Manual is the view's sort (every view sorts through `tv.sort`).
     func isOn(_ list: Shell.TaskList, _ shell: Shell, _ session: SessionModel) -> Bool {
-        if list == .all { return shell.tv.sort == .manual }
-        return manual.contains(baseKey(list, session))
+        shell.tv.sort == .manual
     }
 
     /// The list's order (an opened saved view's, else this device's for the list).
@@ -94,17 +92,14 @@ final class TaskOrder {
     }
 
     /// The sort the list's Sort menu ticks.
-    func sort(_ list: Shell.TaskList, _ shell: Shell, _ session: SessionModel) -> TaskSort {
-        if list == .all { return shell.tv.sort }
-        return isOn(list, shell, session) ? .manual : .due
-    }
+    func sort(_ list: Shell.TaskList, _ shell: Shell, _ session: SessionModel) -> TaskSort { shell.tv.sort }
 
-    /// The Sort menu's choices: All tasks has every sort; the other lists keep their day order or go Manual.
-    static func choices(_ list: Shell.TaskList) -> [TaskSort] { list == .all ? TaskSort.allCases : [.due, .manual] }
+    /// The Sort menu's choices: every sort in every view (tasks-page.md §2: never disabled).
+    static func choices(_ list: Shell.TaskList) -> [TaskSort] { TaskSort.allCases }
 
     /// A sort picked in the Sort menu: another sort turns Manual off (the order is kept).
     func pick(_ sort: TaskSort, list: Shell.TaskList, _ shell: Shell, _ session: SessionModel) {
-        if list == .all { shell.tv.sort = sort }
+        shell.tv.sort = sort
         if let v = openedView(list, shell) {
             if !shell.views.canManage(v, session) { set(Self.viewKey(v.id), order: nil, on: sort == .manual) }
         } else {
@@ -112,10 +107,11 @@ final class TaskOrder {
         }
     }
 
-    /// All tasks opened without a saved view: Manual comes back if it was on.
+    /// A built-in view opened: Manual comes back if it was on for it on this device (part of how it opens).
     func restore(_ list: Shell.TaskList, _ shell: Shell, _ session: SessionModel) {
-        guard list == .all, shell.views.openedId == nil, manual.contains(baseKey(.all, session)), shell.tv.sort != .manual else { return }
+        guard shell.views.openedId == nil, manual.contains(baseKey(list, session)), shell.tv.sort != .manual else { return }
         shell.tv.sort = .manual
+        shell.tv.opened.sort = .manual
     }
 
     // MARK: Moving
@@ -132,7 +128,7 @@ final class TaskOrder {
             shell.views.saveOrder(v, new, shell, session)
             return
         }
-        if list == .all { shell.tv.sort = .manual }
+        shell.tv.sort = .manual
         set(baseKey(list, session), order: new, on: true)
     }
 
