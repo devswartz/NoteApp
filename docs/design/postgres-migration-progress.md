@@ -219,10 +219,10 @@ Owner: who is porting it (the worker's casa id); claim a row before starting so 
 | 10 | Uploads metadata | a3b63a88 | Merged | #260 | – | Dual-mode: `data/files/core.ts` (async in `data/files/repo.ts`), used by the upload routes, `GET /files/:id` and `/uploads` (`canReadFileAsync`, same cache). `routes/files.ts` keeps sync `fileVisible` (templates, 13b) and `canReadFile` (user export, 13d) as runners |
 | 11 | Reminders, notifications, calendar feed | 16a56d10 | Merged | #263 | – | `server/reminders/*`, `notifications.ts`, `mentionPush.ts`, `routes/{reminders,notifications}.ts` behind `data/reminders/repo.ts` and `data/notifications/repo.ts`. Dual-mode: `data/reminders/core.ts` (`getSettings`, `nextDueDate`, now yielded by `tasks/core.updateTask`) and `data/notifications/core.ts` (`notify`, mention/comment notifications). Sync runners kept with the same names: `reminders/settings.getSettings`, `reminders/recurring.nextDueDate`, `notifications.notify/userName/notifyPageMentions/pageMentionPreview`. `DeliveryChannel.targets`/`forget` may return promises |
 | 12 | OAuth | – | Not started | | | |
-| 13a | Locks | a3b63a88 | In review | | – | Dual-mode: `data/locks/core.ts` (async in `data/locks/repo.ts`), used by `routes/locks.ts`, `/uploads` link tags, and the lock checks/`viewTasks` in `routes/{tree,unified,workspaces,tasks,pages,search}.ts`. `locks.ts` is a thin sync runner (same exports) for the feed (8). Collab's keep-alive on edits runs async (fire and forget, logged on failure). The unlock sweep runs async (system scope `housekeeping`) |
-| 13b | Templates | – | Not started | | | |
-| 13c | Comments, activity | e0820cea | In review | | | `routes/comments.ts` behind `data/comments/repo.ts`. Activity: dual-mode lookups and writers in `data/activity/core.ts` (async in `data/activity/repo.ts`); the recorder middleware, page-save entries, `GET /workspaces/:id/activity` and the two writers in `routes/unified.ts` are async. `routes/activity.ts` keeps sync `recordActivity` / `pageActivityCtx` / `taskActivityCtx` for `mcp/tools.ts` (13e). No release (flip rule) |
-| 13d | Export, user export, account deletion | 72f42a31 | In review | | | `export.ts`, `userExport.ts`, `accounts.ts`, `routes/export.ts` behind `data/{export,accounts}`. `exportWorkspace`, `exportUserData`, `deleteAccount`, `deletionPreview` are async now |
+| 13a | Locks | a3b63a88 | Merged | #261 | – | Dual-mode: `data/locks/core.ts` (async in `data/locks/repo.ts`), used by `routes/locks.ts`, `/uploads` link tags, and the lock checks/`viewTasks` in `routes/{tree,unified,workspaces,tasks,pages,search}.ts`. `locks.ts` is a thin sync runner (same exports) for the feed (8). Collab's keep-alive on edits runs async (fire and forget, logged on failure). The unlock sweep runs async (system scope `housekeeping`) |
+| 13b | Templates | e0820cea | Merged | #262 | – | Dual-mode: `data/templates/core.ts` (async in `data/templates/repo.ts`), used by `routes/templates.ts` and workspace delete (`routes/workspaces.ts`). `routes/pages.ts` (new page from a template) uses the async ones too. `templates.ts` is a thin sync runner (same exports) for `routes/files.ts` (10) and `export.ts` (13d). No release (flip rule: PR → green CI → merge) |
+| 13c | Comments, activity | e0820cea | Merged | #264 | – | `routes/comments.ts` behind `data/comments/repo.ts`. Activity: dual-mode lookups and writers in `data/activity/core.ts` (async in `data/activity/repo.ts`); the recorder middleware, page-save entries, `GET /workspaces/:id/activity` and the two writers in `routes/unified.ts` are async. `routes/activity.ts` keeps sync `recordActivity` / `pageActivityCtx` / `taskActivityCtx` for `mcp/tools.ts` (13e). No release (flip rule) |
+| 13d | Export, user export, account deletion | 72f42a31 | In review | #265 | | `export.ts`, `userExport.ts`, `accounts.ts`, `routes/export.ts` behind `data/{export,accounts}`. `exportWorkspace`, `exportUserData`, `deleteAccount`, `deletionPreview` are async now |
 | 13e | MCP tools, OneNote import, admin, data migrations, events | 72f42a31 | In progress | | | |
 
 ## For the Postgres phase
@@ -234,14 +234,14 @@ Things found while porting that the Postgres lane must handle. Each names the re
   The sync runners in `locks.ts` remain only for the feed (`viewTasks`, 8): switch it to `data/locks/repo.ts`.
 - Files (10): `files/core.referencedInVisiblePage` uses SQLite `instr(ydoc, needle)` on the Yjs blobs (`pages.ydoc`,
   `page_versions.ydoc`); Postgres: `position(needle in ydoc) > 0` on `bytea`. `files/core.fileVisible` calls
-  `templates.visibleTemplate` synchronously (13b; a read, never inside a transaction).
+  `templates/core.visibleTemplate` (dual-mode since 13b).
 - `users.email`, `workspace_invites.email`, `page_invites.email` are `COLLATE NOCASE`: equality lookups by email
   (`users.findUserByEmail`, `emailTaken`, `workspaces.liveInvitesFor`, `hasLiveInvite`, `hasLiveAdminPageInvite`) are
   case-insensitive on SQLite. Postgres needs `citext` (plan §5) or the repositories must compare `lower()`.
 - `users.unverifiedBefore` breaks ties on `rowid` (insertion order). Postgres: order by id (UUIDv7) or `created_at` only.
 - `workspaces.addMemberIfAbsent` uses `ON CONFLICT DO NOTHING` where the old SQL had `INSERT OR IGNORE`. Same result
   for duplicates; a CHECK failure on `role` would now throw instead of being skipped (roles come from validated invites).
-- `sync-in-tx` calls still to port before the flip: `DELETE /workspaces/:id` → `templates.templateFilePaths` (13b);
+- `sync-in-tx` calls still to port before the flip:
   task moves, detaches, duplicates, trash and restore → `collab.editPageDoc` /
   `pageDocState` (5, page edits after the row transaction, as before); `syncPageTasks` → collab's `mayAttach` /
   `mayDetach` callbacks (5).
@@ -268,6 +268,10 @@ Things found while porting that the Postgres lane must handle. Each names the re
   `pages_fts` inserts in `demoContent` (FTS, plan §10).
 - `COLLATE NOCASE` in queries: `workspaces.membersOf`, `routes/workspaces` team view, `teams.listTags` (and `tags.name` is a
   NOCASE column: `teams.tagByName`, `tagNameTaken`). Postgres: `lower()` ordering / `citext`.
+- Templates (13b): `json_each(?)` in `templates/core.createTemplate` (the task snapshot query; Postgres: `= ANY($1)`).
+  `createTemplate` checks each attachment with `files/core.fileVisible` (dual-mode), before its transaction. `createTemplate` / `useTemplate` copy attachment bytes (`fs.copyFileSync`) inside their transaction,
+  as before: synchronous, so it never crosses the event loop, but on Postgres it holds the transaction open for the
+  copy. `useTemplate` creates tasks with `tasks/core.createTask` (dual-mode) inside the same transaction.
 - Comments/activity (13c): `ORDER BY created_at, rowid` in `comments.getThread` / `pageThreads` (Postgres: order by
   id, UUIDv7). Page-save entries look the page up under a system scope (`page saved`), then write under the org scope.
   `mcp/tools.ts` (13e) still calls the sync `recordActivity`, `pageActivityCtx`, `taskActivityCtx` and has its own
@@ -297,11 +301,13 @@ Things found while porting that the Postgres lane must handle. Each names the re
   run before). The activity recorder awaits its snapshot before the handler runs and writes after `finish` (as
   before); a page-save entry is written asynchronously after the save, and a failure there is now logged
   (`activity: page edit entry failed`) instead of being thrown into collab's save path.
-
 - **`pruneUnverifiedAccounts` never deletes anything when `ADMIN_EMAILS` is empty.** The old SQL used
   `LOWER(email) NOT IN (NULL)` for an empty list, which is never true. The port keeps this exactly
   (`users.unverifiedBefore` returns nothing for an empty list). Fixing it is a separate, deliberate change: it would
   start deleting week-old unconfirmed accounts in production.
+- Domain 13b: none in rules or order. The routes check access through the async twins under an account scope and
+  write under an org scope; `POST /pages/:id/pending-template` is still one transaction (claim + tasks + files), and
+  the template's own transactions nest inside it as savepoints, as before.
 - Domain 13a: the lockout counter (`recordFailure`), reset-code check (`consumeResetCode`) and keep-alive
   (`keepUnlocked`) are one transaction each (one uninterrupted run before). bcrypt and mail run outside every scope:
   the hash is read first, compared after. Locking / removing a lock looks the page's workspace up first (account
