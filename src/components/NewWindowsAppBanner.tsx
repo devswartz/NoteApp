@@ -4,6 +4,8 @@
 import { useState } from 'react';
 import { Download, X } from 'lucide-react';
 import { detectPlatform, platform } from '../platform/index.ts';
+import { t } from '../i18n/index.ts';
+import { APP_NAME } from '../../shared/config.ts';
 
 /** Notivelo in the Microsoft Store (Store ID 9P4N50QX0D51, docs/store/windows-store-updates.md). Opens in the browser. */
 export const MS_STORE_URL = 'https://apps.microsoft.com/detail/9P4N50QX0D51';
@@ -26,15 +28,15 @@ export function NewWindowsAppBanner() {
   if (!show) return null;
   return (
     <div className="new-app-banner" role="status" data-testid="new-windows-app-banner">
-      <span>A new Notivelo app for Windows is here. Install it to keep signing in.</span>
+      <span>{t('newWindowsApp.message', { appName: APP_NAME })}</span>
       <button type="button" className="btn btn-sm btn-primary" onClick={() => platform.openExternal(MS_STORE_URL)}>
-        <Download size={14} aria-hidden /> Install
+        <Download size={14} aria-hidden /> {t('newWindowsApp.install')}
       </button>
       <button
         type="button"
         className="offline-x"
-        aria-label="Remind me tomorrow"
-        title="Remind me tomorrow"
+        aria-label={t('newWindowsApp.later')}
+        title={t('newWindowsApp.later')}
         onClick={() => {
           platform.kv.set(DISMISSED_KEY, String(Date.now()));
           setShow(false);
