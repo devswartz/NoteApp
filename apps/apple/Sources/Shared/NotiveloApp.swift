@@ -17,8 +17,8 @@ struct NotiveloApp: App {
         WindowGroup {
             RootView()
                 .environment(session)
-                #if os(iOS)
                 .onAppear { Push.openLink = { link in session.pendingLink = link } }
+                #if os(iOS)
                 // A universal link (https://app.notiveloapp.com/w/…/p/…) opened from Messages, Mail, Safari.
                 .onContinueUserActivity(NSUserActivityTypeBrowsingWeb) { activity in
                     guard let url = activity.webpageURL else { return }
