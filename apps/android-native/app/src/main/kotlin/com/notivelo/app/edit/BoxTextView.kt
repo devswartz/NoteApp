@@ -637,6 +637,7 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     // Touch -------------------------------------------------------------------------------------------------------------
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
+        if (selectModeTouch(event)) return true
         if (pickTouch(event)) return true
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -764,6 +765,70 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     }
 
     /** Ctrl-tap (hardware keyboard) picks or unpicks the line; a plain press drops the picks. True when the touch is taken. */
+    /** The task line under (x, y) (view px), anywhere across its row: its task id, or null. */
+    private fun taskLineAt(x: Float, y: Float): String? {
+        val ly = y - padY
+        val line = geo().lines.firstOrNull { it.line.kind == "taskRef" && ly >= it.top && ly <= it.top + it.height } ?: return null
+        return line.line.taskId
+    }
+
+    /** Select mode: the standard pointer over task lines (a mouse), not a text cursor. */
+    override fun onResolvePointerIcon(event: MotionEvent, pointerIndex: Int): android.view.PointerIcon? {
+        if (env.selecting && taskLineAt(event.getX(pointerIndex), event.getY(pointerIndex)) != null) {
+            return android.view.PointerIcon.getSystemIcon(context, android.view.PointerIcon.TYPE_ARROW)
+        }
+        return super.onResolvePointerIcon(event, pointerIndex)
+    }
+
+    /** The task line a select-mode press started on (null: not one). */
+    private var selectPress: String? = null
+
+    /**
+     * The Task menu's "Select tasks" mode: task lines are read-only. A tap anywhere on a line (circle, title or chips) toggles its pick,
+     * Shift+tap with a hardware keyboard picks the range from the last pick; no caret, no text selection, no keyboard.
+     */
+    private fun selectModeTouch(e: MotionEvent): Boolean {
+        val tm = taskModel
+        val page = env.pageId
+        if (!env.selecting || tm == null || page == null) {
+            selectPress = null
+            return false
+        }
+        when (e.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                selectPress = taskLineAt(e.x, e.y)
+                if (selectPress != null) {
+                    stopActionMode()
+                    hideKeyboard()
+                }
+                return selectPress != null
+            }
+            MotionEvent.ACTION_MOVE -> return selectPress != null
+            MotionEvent.ACTION_UP -> {
+                val id = selectPress ?: return false
+                selectPress = null
+                if (taskLineAt(e.x, e.y) == id) {
+                    if ((e.metaState and KeyEvent.META_SHIFT_ON) != 0) tm.pickRange(pageTaskOrder(), id, page) else tm.pick(id, page)
+                }
+                return true
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                val had = selectPress != null
+                selectPress = null
+                return had
+            }
+        }
+        return selectPress != null
+    }
+
+    /** This box's task lines in the order they are drawn (Shift+tap ranges in the editing view). */
+    private fun pageTaskOrder(): List<String> = geo().lines.mapNotNull { if (it.line.kind == "taskRef") it.line.taskId else null }
+
+    fun hideKeyboard() {
+        val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager ?: return
+        imm.hideSoftInputFromWindow(windowToken, 0)
+    }
+
     private fun pickTouch(e: MotionEvent): Boolean {
         when (e.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -1026,6 +1091,14 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
     private fun updateTaskTitle() {
         val cb = onTaskTitle ?: return
         TaskLines.settle(localTitles, env.tasks)
+        // Select mode: task titles are read-only (no field, no keyboard) until Done selecting.
+        if (env.selecting) {
+            if (taskTitleSig != null) {
+                taskTitleSig = null
+                cb(null)
+            }
+            return
+        }
         val id = input.render.focusTaskId
         val line = id?.let { t -> geo().lines.firstOrNull { it.line.kind == "taskRef" && it.line.taskId == t } }
         if (id == null || line == null) {

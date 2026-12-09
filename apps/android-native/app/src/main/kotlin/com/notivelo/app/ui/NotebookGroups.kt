@@ -14,6 +14,7 @@ import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.unit.dp
 import com.notivelo.app.data.AppState
 import com.notivelo.app.data.WsTree
@@ -26,10 +27,11 @@ import com.notivelo.app.look.pal
 /**
  * The notebook dropdown (unified workspaces, `unified-dropdown-mobile.png`): every notebook you can see under a header per workspace
  * (collapsible), the lock icon on notebooks only you can open, a check on the open one, and "New notebook" at the bottom of each group
- * (so the workspace is the one clicked). Used inside the phone drawer's and the tablet sidebar's notebook menus.
+ * (so the workspace is the one clicked), then a divider and "Manage workspaces…" ([onManage]: Settings › Workspaces). Used inside the
+ * phone drawer's and the tablet sidebar's notebook menus.
  */
 @Composable
-fun NotebookGroupsMenu(state: AppState, selectedId: String?, onPick: (String) -> Unit, onNew: (workspaceId: String) -> Unit) {
+fun NotebookGroupsMenu(state: AppState, selectedId: String?, onPick: (String) -> Unit, onNew: (workspaceId: String) -> Unit, onManage: (() -> Unit)? = null) {
     val p = pal()
     val collapsed = remember { mutableStateMapOf<String, Boolean>() }
     val groups = state.workspaceTrees
@@ -75,6 +77,17 @@ fun NotebookGroupsMenu(state: AppState, selectedId: String?, onPick: (String) ->
                     WText("New notebook", 14.5f, p.text2)
                 }
             }
+        }
+    }
+    if (onManage != null) {
+        Box(Modifier.padding(horizontal = 10.dp, vertical = 4.dp).fillMaxWidth().height(1.dp).background(p.border))
+        Row(
+            Modifier.widthIn(min = 260.dp).fillMaxWidth().height(40.dp).testTag("manage-workspaces").tappable(onManage).padding(start = 16.dp, end = 16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            LIcon(Ic.settings, 15.dp, p.text2)
+            Spacer(Modifier.width(11.dp))
+            WText("Manage workspaces…", 14.5f, p.text2)
         }
     }
 }

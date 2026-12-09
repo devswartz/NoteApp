@@ -40,6 +40,18 @@ class ShellUi(private val prefs: ShellPrefs? = null) {
         prefs?.hideDoneTasks = hideDoneTasks
     }
 
+    /**
+     * The Tasks page's manual orders kept on this device (ui/tasks/ManualOrder.kt): the built-in views by "workspace:base", and saved
+     * views you may not change by "view:id". Each has the order (task ids) and whether the view opens sorted Manual.
+     */
+    var manualOrders by mutableStateOf(com.notivelo.app.ui.tasks.DeviceOrders.decode(prefs?.manualOrders))
+        private set
+
+    fun setManualOrder(key: String, on: Boolean, order: List<String>) {
+        manualOrders = manualOrders + (key to com.notivelo.app.ui.tasks.DeviceOrder(on, order.take(com.notivelo.app.ui.tasks.ManualOrder.MAX)))
+        prefs?.manualOrders = com.notivelo.app.ui.tasks.DeviceOrders.encode(manualOrders)
+    }
+
     /** The optional app lock (palette: Lock app, Turn on / off app lock). */
     val appLock = AppLockState(prefs)
 
@@ -82,6 +94,10 @@ class ShellPrefs(private val context: android.content.Context) {
     var hideDoneTasks: Set<String>
         get() = try { prefs?.getStringSet("hideDoneTasks", null)?.toSet() ?: emptySet() } catch (e: Throwable) { emptySet() }
         set(v) { try { prefs?.edit()?.putStringSet("hideDoneTasks", v.toSet())?.apply() } catch (e: Throwable) { } }
+
+    var manualOrders: String?
+        get() = try { prefs?.getString("manualOrders", null) } catch (e: Throwable) { null }
+        set(v) { try { prefs?.edit()?.putString("manualOrders", v)?.apply() } catch (e: Throwable) { } }
 
     var appLock: Boolean
         get() = try { prefs?.getBoolean("appLock", false) ?: false } catch (e: Throwable) { false }

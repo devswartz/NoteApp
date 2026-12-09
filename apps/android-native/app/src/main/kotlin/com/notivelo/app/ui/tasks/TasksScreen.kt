@@ -79,13 +79,16 @@ fun TasksScreen(state: AppState, actions: ShellActions, phone: Boolean, modifier
     val ctx = taskContext(state)
     val view = state.taskView
     val today = LocalToday.current
-    val groups = remember(state.tasks, state.user, today, view, ctx, list, state.everyone) {
+    // Manual order (ManualOrder.kt): Today, Upcoming and My Tasks keep their groups; within each the rows follow the order.
+    val order = rememberTaskOrder(state, actions)
+    val groups = remember(state.tasks, state.user, today, view, ctx, list, state.everyone, order.on, order.order) {
         val shown = TaskBuckets(view.filter(state.tasks, ctx), state.user?.id, today, ZoneId.of("UTC").takeIf { state.preview } ?: ZoneId.systemDefault())
-        when {
+        val blocks = when {
             list == TaskList.All || list == TaskList.Team -> emptyList()
             list == TaskList.My && view.myGroup != TaskGrouping.Due -> TaskView.grouped(shown.list(TaskList.My), view.myGroup, TaskSort.Due, ctx)
             else -> TaskView.fromGroups(shown.groups(list, state.everyone))
         }
+        if (!order.on) blocks else blocks.map { b -> TaskBlock(b.key, b.title, b.overdue, b.date, b.canAdd, ManualOrder.apply(b.tasks, order.order)) }
     }
     // The task model: ask once whether the server has it (Move, Break free, Cut, Copy, subtask folding).
     LaunchedEffect(Unit) { actions.taskModel.check() }
@@ -100,6 +103,12 @@ fun TasksScreen(state: AppState, actions: ShellActions, phone: Boolean, modifier
         WorkspaceChips(state, state.taskWorkspaces, Modifier.padding(top = 16.dp)) { actions.setTaskWorkspaces(it) }
         if (list != TaskList.All) {
             if (phone) TaskFilterBar(state, actions, Modifier.padding(top = 16.dp)) else TaskFilterLine(state, actions, Modifier.padding(top = 12.dp))
+        }
+        // Phones: once a day list is in manual order, its Sort (Due date / Manual) shows, to go back to dates.
+        if (phone && order.on && list != TaskList.All && list != TaskList.Team) {
+            Box(Modifier.padding(top = 12.dp)) {
+                SelectChip("Sort", order.sort.label, order.choices.map { it.label }) { i -> order.pickSort(order.choices[i]) }
+            }
         }
         if (phone && list == TaskList.My) {
             val choices = listOf(TaskGrouping.Due, TaskGrouping.Note, TaskGrouping.Priority)
@@ -149,7 +158,7 @@ fun TasksScreen(state: AppState, actions: ShellActions, phone: Boolean, modifier
             }
             EmptyState(list, phone, Modifier.padding(top = if (list == TaskList.Today) 36.dp else 20.dp))
         } else {
-            TaskBlocks(groups, state, actions, phone, Modifier.padding(top = 20.dp))
+            TaskBlocks(groups, state, actions, phone, Modifier.padding(top = 20.dp), order)
         }
     }
     BulkLayer(state, actions, phone, Modifier.align(Alignment.BottomCenter))

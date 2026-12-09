@@ -397,6 +397,9 @@ interface ShellActions {
     fun updateSavedView(id: String) {}
     fun deleteSavedView(id: String) {}
 
+    /** A drop (or Move up / down) in a saved view you may change: its query gets sort "manual" and [order], saved at once (PATCH). */
+    fun saveViewOrder(id: String, order: List<String>) {}
+
     /** Bulk select: pick or unpick a row, clear; write every picked task (one Undo), delete them; the Undo toast. */
     fun toggleSelect(id: String) {}
     fun clearSelection() {}

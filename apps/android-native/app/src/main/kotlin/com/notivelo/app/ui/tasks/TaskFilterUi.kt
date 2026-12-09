@@ -167,10 +167,12 @@ fun TaskRibbonFilters(
         }
     }
     Box {
-        button(Ic.arrowUpDown, list == TaskList.All, false, true) { open = "sort" }
+        // All tasks: every sort; Today, Upcoming and My Tasks: Due date or Manual (ManualOrder.kt).
+        val order = rememberTaskOrder(state, actions)
+        button(Ic.arrowUpDown, list != TaskList.Team, false, true) { open = "sort" }
         Menu(open == "sort", dismiss) {
-            for (s in TaskSort.entries) MenuRow(s.label, s == v.sort, icon = if (s == v.sort) Ic.check else null) {
-                actions.setTaskView(v.copy(sort = s))
+            for (s in order.choices) MenuRow(s.label, s == order.sort, icon = if (s == order.sort) Ic.check else null) {
+                order.pickSort(s)
                 dismiss()
             }
         }

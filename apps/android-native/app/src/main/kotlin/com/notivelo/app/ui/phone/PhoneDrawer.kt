@@ -81,7 +81,7 @@ fun PhoneDrawer(
             } else if (notebook == null || index == null) {
                 NoNotebooks { actions.pages.open(com.notivelo.app.ui.newNotebookDialog(state.defaultWorkspaceId ?: state.workspaceId)) }
             } else {
-                NotebookHead(state, index, notebook, actions, onNotYet)
+                NotebookHead(state, index, notebook, actions, onNotYet, onClose)
                 Spacer(Modifier.height(5.dp))
                 com.notivelo.app.ui.pages.FavouritesAndRecent(state, index, actions, TreeMetrics.Phone) { actions.openPage(it.id); onClose() }
                 Spacer(Modifier.height(20.dp))
@@ -126,7 +126,7 @@ private fun MenuRow(label: String, selected: Boolean = false, danger: Boolean = 
 }
 
 @Composable
-private fun NotebookHead(state: AppState, index: TreeIndex?, notebook: com.notivelo.core.Notebook, actions: ShellActions, onNotYet: (String) -> Unit) {
+private fun NotebookHead(state: AppState, index: TreeIndex?, notebook: com.notivelo.core.Notebook, actions: ShellActions, onNotYet: (String) -> Unit, onClose: () -> Unit) {
     val p = pal()
     var open by remember { mutableStateOf(false) }
     Row(
@@ -151,10 +151,15 @@ private fun NotebookHead(state: AppState, index: TreeIndex?, notebook: com.notiv
                 com.notivelo.app.ui.NotebookGroupsMenu(state, notebook.id, { id ->
                     open = false
                     actions.selectNotebook(id)
-                }) { ws ->
+                }, { ws ->
                     open = false
                     actions.pages.open(com.notivelo.app.ui.newNotebookDialog(ws))
-                }
+                }, onManage = {
+                    open = false
+                    onClose()
+                    actions.openSettings()
+                    actions.openSettingsSection(com.notivelo.app.data.SettingsSection.Workspaces)
+                })
             }
         }
         Box(Modifier.size(24.dp).tappable { actions.pages.open(com.notivelo.app.ui.pages.TreeDialog.Menu(com.notivelo.app.ui.pages.NodeKind.Notebook, notebook.id)) }, contentAlignment = Alignment.Center) {
