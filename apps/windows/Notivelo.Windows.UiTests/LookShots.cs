@@ -404,7 +404,9 @@ public class LookShots
         {
             Invoke("rail-bell"); Find("inbox-popover"); Invoke("inbox-tab-catchup");
             var row = Find("catchup-row-lists") ?? throw new InvalidOperationException("no row");
-            var rr = row.BoundingRectangle; FlaUI.Core.Input.Mouse.MoveTo(new System.Drawing.Point(rr.X + rr.Width / 2, rr.Y + rr.Height / 2)); Settle(600); Snap("catchup-hover");
+            var rr = row.BoundingRectangle; FlaUI.Core.Input.Mouse.MoveTo(new System.Drawing.Point(rr.X + rr.Width / 2, rr.Y + rr.Height / 2));
+            // CI's session doesn't always deliver the injected move as a hover: also give the × keyboard focus, which shows it the same way.
+            Find("catchup-read-lists")?.Focus(); Settle(600); Snap("catchup-hover");
         });
         Step("catchup-follow-menu", () => { Invoke("notebook-more"); Find("menu-notebook"); Invoke("menu-notebook-follow"); Find("menu-follow"); Settle(500); Snap("catchup-follow-menu"); });
         Step("catchup-settings", () =>
