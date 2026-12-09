@@ -43,7 +43,7 @@ export async function touchTasks(exec: Db, ids: string[], ts: string): Promise<v
 
 // ── Tags ──
 
-export const listTags = (exec: Db, wsId: string) => all<TagRow>(exec, 'SELECT * FROM tags WHERE workspace_id = ? ORDER BY name COLLATE NOCASE', [wsId]);
+export const listTags = (exec: Db, wsId: string) => all<TagRow>(exec, 'SELECT * FROM tags WHERE workspace_id = ? ORDER BY name COLLATE NOCASE, id', [wsId]);
 export const getTag = (exec: Db, id: string) => first<TagRow>(exec, 'SELECT * FROM tags WHERE id = ?', [id]);
 /** `name` compares as the column does (tags.name is NOCASE). */
 export const tagByName = (exec: Db, wsId: string, name: string) => first<TagRow>(exec, 'SELECT * FROM tags WHERE workspace_id = ? AND name = ?', [wsId, name]);
@@ -71,10 +71,10 @@ export async function deleteTag(exec: Db, id: string): Promise<void> {
 
 // ── Teams ──
 
-export const listTeamRows = (exec: Db, wsId: string) => all<TeamRow>(exec, 'SELECT * FROM teams WHERE workspace_id = ? ORDER BY position, created_at', [wsId]);
+export const listTeamRows = (exec: Db, wsId: string) => all<TeamRow>(exec, 'SELECT * FROM teams WHERE workspace_id = ? ORDER BY position, created_at, id', [wsId]);
 
 export const teamMembersIn = (exec: Db, wsId: string) =>
-  all<{ team_id: string; user_id: string }>(exec, 'SELECT tm.team_id, tm.user_id FROM team_members tm JOIN teams t ON t.id = tm.team_id WHERE t.workspace_id = ?', [wsId]);
+  all<{ team_id: string; user_id: string }>(exec, 'SELECT tm.team_id, tm.user_id FROM team_members tm JOIN teams t ON t.id = tm.team_id WHERE t.workspace_id = ? ORDER BY tm.team_id, tm.user_id', [wsId]);
 
 export const getTeam = (exec: Db, id: string) => first<TeamRow>(exec, 'SELECT * FROM teams WHERE id = ?', [id]);
 export const teamIn = (exec: Db, id: string, wsId: string) => first<TeamRow>(exec, 'SELECT * FROM teams WHERE id = ? AND workspace_id = ?', [id, wsId]);
@@ -117,7 +117,7 @@ export async function replaceTeamMembers(exec: Db, teamId: string, userIds: stri
 // ── Saved task views ──
 
 export const listViews = (exec: Db, wsId: string, userId: string) =>
-  all<ViewRow>(exec, 'SELECT * FROM task_views WHERE workspace_id = ? AND (owner_id = ? OR shared = 1) ORDER BY position, created_at', [wsId, userId]);
+  all<ViewRow>(exec, 'SELECT * FROM task_views WHERE workspace_id = ? AND (owner_id = ? OR shared = 1) ORDER BY position, created_at, id', [wsId, userId]);
 
 export const getView = (exec: Db, id: string) => first<ViewRow>(exec, 'SELECT * FROM task_views WHERE id = ?', [id]);
 

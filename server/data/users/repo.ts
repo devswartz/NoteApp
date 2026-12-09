@@ -76,7 +76,7 @@ export async function unverifiedBefore(exec: Db, cutoff: string, exceptEmails: s
     .where('id', '<>', DELETED_USER_ID)
     .where('created_at', '<', cutoff)
     .where((eb) => eb(eb.fn('lower', ['email']), 'not in', exceptEmails));
-  // rowid breaks ties as before (insertion order); Postgres will use the id (UUIDv7 is time-ordered).
-  const rows = await q.orderBy('created_at').orderBy((eb) => eb.ref('rowid' as 'id')).limit(limit).execute();
+  // The id breaks ties (UUIDv7 is time-ordered; rowid would be ctid on Postgres, which moves on UPDATE).
+  const rows = await q.orderBy('created_at').orderBy('id').limit(limit).execute();
   return rows.map((r) => r.id);
 }

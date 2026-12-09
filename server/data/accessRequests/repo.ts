@@ -63,13 +63,13 @@ export async function insertRow(exec: Db, row: Row): Promise<void> {
   );
 }
 
-export const outgoing = (exec: Db, me: string) => all<Row>(exec, 'SELECT * FROM access_requests WHERE requester_id = ? ORDER BY created_at DESC LIMIT 100', [me]);
+export const outgoing = (exec: Db, me: string) => all<Row>(exec, 'SELECT * FROM access_requests WHERE requester_id = ? ORDER BY created_at DESC, id DESC LIMIT 100', [me]);
 
 export const pendingInMyWorkspaces = (exec: Db, me: string) =>
   all<Row>(
     exec,
     `SELECT r.* FROM access_requests r JOIN workspace_members m ON m.workspace_id = r.workspace_id AND m.user_id = ?
-     WHERE r.status = 'pending' AND r.requester_id != ? ORDER BY r.created_at DESC LIMIT 500`,
+     WHERE r.status = 'pending' AND r.requester_id != ? ORDER BY r.created_at DESC, r.id DESC LIMIT 500`,
     [me, me],
   );
 

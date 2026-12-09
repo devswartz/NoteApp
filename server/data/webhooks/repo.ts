@@ -28,7 +28,7 @@ export async function subscription(exec: Db, id: string): Promise<SubRow | undef
 }
 
 export async function subscriptionsOf(exec: Db, workspaceId: string): Promise<SubRow[]> {
-  return all(exec, 'SELECT * FROM webhook_subscriptions WHERE workspace_id = ? ORDER BY created_at', [workspaceId]);
+  return all(exec, 'SELECT * FROM webhook_subscriptions WHERE workspace_id = ? ORDER BY created_at, id', [workspaceId]);
 }
 
 export async function activeSubscriptionsOf(exec: Db, workspaceId: string): Promise<SubRow[]> {
@@ -55,9 +55,9 @@ export async function deleteSubscription(exec: Db, id: string): Promise<void> {
   await run(exec, 'DELETE FROM webhook_subscriptions WHERE id = ?', [id]);
 }
 
-/** Newest first. Ties on created_at break on rowid (insertion order); Postgres: order by id (UUIDv7) instead. */
+/** Newest first. Ties on created_at break on id (UUIDv7: insertion order). */
 export async function deliveriesOf(exec: Db, subscriptionId: string, limit: number): Promise<DeliveryRow[]> {
-  return all(exec, 'SELECT * FROM webhook_deliveries WHERE subscription_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?', [subscriptionId, limit]);
+  return all(exec, 'SELECT * FROM webhook_deliveries WHERE subscription_id = ? ORDER BY created_at DESC, id DESC LIMIT ?', [subscriptionId, limit]);
 }
 
 /** Put one of a subscription's deliveries back in the queue. False when it isn't that subscription's. */

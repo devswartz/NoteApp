@@ -26,7 +26,7 @@ export const userName = async (exec: Db, id: string) => (await first<{ name: str
 // ── Workspaces ──
 
 export const myWorkspaceIds = (exec: Db, userId: string) =>
-  column<string>(exec, 'SELECT w.id FROM workspaces w JOIN workspace_members m ON m.workspace_id = w.id WHERE m.user_id = ? ORDER BY w.created_at', [userId]);
+  column<string>(exec, 'SELECT w.id FROM workspaces w JOIN workspace_members m ON m.workspace_id = w.id WHERE m.user_id = ? ORDER BY w.created_at, w.id', [userId]);
 export const defaultWorkspaceIfMember = (exec: Db, userId: string) =>
   value<string | null>(
     exec,
@@ -39,7 +39,7 @@ export const myWorkspaces = (exec: Db, userId: string) =>
   all<{ id: string; name: string; role: string }>(
     exec,
     `SELECT w.id, w.name, m.role FROM workspaces w JOIN workspace_members m ON m.workspace_id = w.id
-         WHERE m.user_id = ? ORDER BY w.created_at`,
+         WHERE m.user_id = ? ORDER BY w.created_at, w.id`,
     [userId],
   );
 export const pagesSharedWith = (exec: Db, userId: string) =>
@@ -47,7 +47,7 @@ export const pagesSharedWith = (exec: Db, userId: string) =>
     exec,
     `SELECT p.id, p.title, w.name AS workspaceName FROM page_shares ps JOIN pages p ON p.id = ps.page_id
          JOIN sections s ON s.id = p.section_id JOIN notebooks n ON n.id = s.notebook_id JOIN workspaces w ON w.id = n.workspace_id
-       WHERE ps.user_id = ? AND p.deleted_at IS NULL AND p.locked_by IS NULL ORDER BY ps.created_at DESC LIMIT 100`,
+       WHERE ps.user_id = ? AND p.deleted_at IS NULL AND p.locked_by IS NULL ORDER BY ps.created_at DESC, p.id LIMIT 100`,
     [userId],
   );
 
@@ -57,7 +57,7 @@ export const visibleNotebooksIn = (exec: Db, wsIds: string[], userId: string) =>
   all<{ id: string; name: string; visibility: string; workspaceId: string; workspaceName: string }>(
     exec,
     `SELECT n.id, n.name, n.visibility, n.workspace_id AS workspaceId, w.name AS workspaceName FROM notebooks n JOIN workspaces w ON w.id = n.workspace_id
-       WHERE n.workspace_id IN (SELECT value FROM json_each(@ws)) AND ${NOTEBOOK_VISIBLE} ORDER BY w.created_at, n.position`,
+       WHERE n.workspace_id IN (SELECT value FROM json_each(@ws)) AND ${NOTEBOOK_VISIBLE} ORDER BY w.created_at, w.id, n.position, n.id`,
     { ws: JSON.stringify(wsIds), userId },
   );
 export const visibleSectionsIn = (exec: Db, wsIds: string[], userId: string) =>
@@ -73,7 +73,7 @@ export const unlockedPageCount = async (exec: Db, sectionId: string) =>
 export const unlockedPages = (exec: Db, sectionId: string, limit: number, offset: number) =>
   all<{ id: string; title: string; updatedAt: string }>(
     exec,
-    'SELECT id, title, updated_at AS updatedAt FROM pages WHERE section_id = ? AND deleted_at IS NULL AND locked_by IS NULL ORDER BY position LIMIT ? OFFSET ?',
+    'SELECT id, title, updated_at AS updatedAt FROM pages WHERE section_id = ? AND deleted_at IS NULL AND locked_by IS NULL ORDER BY position, id LIMIT ? OFFSET ?',
     [sectionId, limit, offset],
   );
 
@@ -85,7 +85,7 @@ export const searchPages = (exec: Db, p: { fts: string; workspaceId: string | nu
          CASE WHEN length(f.text) > 0 THEN snippet(pages_fts, 2, '«', '»', '…', 14) ELSE '' END AS snippet
        FROM pages_fts f JOIN pages pg ON pg.id = f.page_id JOIN sections s ON s.id = pg.section_id JOIN notebooks n ON n.id = s.notebook_id
        WHERE pages_fts MATCH @fts AND (@workspaceId IS NULL OR n.workspace_id = @workspaceId) AND ${PAGE_VISIBLE}
-       ORDER BY bm25(pages_fts, 0, 10, 1), pg.updated_at DESC LIMIT @limit OFFSET @offset`,
+       ORDER BY bm25(pages_fts, 0, 10, 1), pg.updated_at DESC, pg.id LIMIT @limit OFFSET @offset`,
     p,
   );
 
@@ -120,10 +120,10 @@ export function taskIds(exec: Db, f: { wsIds: string[]; userId: string; pageId?:
   return column<string>(
     exec,
     `SELECT t.id FROM tasks t WHERE ${where}
-         ORDER BY t.status = 'done', t.due_date IS NULL, t.due_date, t.priority, t.created_at LIMIT @limit OFFSET @offset`,
+         ORDER BY t.status = 'done', t.due_date IS NULL, t.due_date, t.priority, t.created_at, t.id LIMIT @limit OFFSET @offset`,
     p,
   );
 }
-export const subtaskIds = (exec: Db, taskId: string) => column<string>(exec, 'SELECT id FROM tasks WHERE parent_id = ? AND occurrence_of IS NULL ORDER BY created_at', [taskId]);
+export const subtaskIds = (exec: Db, taskId: string) => column<string>(exec, 'SELECT id FROM tasks WHERE parent_id = ? AND occurrence_of IS NULL ORDER BY created_at, id', [taskId]);
 export const taskOnLockedPage = async (exec: Db, taskId: string) =>
   !!(await first(exec, 'SELECT 1 FROM tasks t JOIN pages p ON p.id = t.page_id WHERE t.id = ? AND p.locked_by IS NOT NULL', [taskId]));

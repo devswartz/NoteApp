@@ -44,7 +44,10 @@ export interface TaskRow {
 
 /** Tag ids of one task (task_tags, migration 014). */
 export function* taskTagIds(taskId: string): Q<string[]> {
-  return yield* column<string>('SELECT tag_id FROM task_tags WHERE task_id = ?', [taskId]);
+  return yield* column<string>(
+    'SELECT tt.tag_id FROM task_tags tt JOIN tags g ON g.id = tt.tag_id WHERE tt.task_id = ? ORDER BY g.name COLLATE NOCASE, g.id',
+    [taskId],
+  );
 }
 
 /** A row as the API's Task. Reads its tags unless given. */
@@ -110,7 +113,7 @@ export function* listTasks(workspaceId: string, userId: string): Q<Task[]> {
   const rows = yield* all<TaskRow>(
     `SELECT * FROM tasks t WHERE t.workspace_id = @workspaceId AND ${TASK_VISIBLE}
        AND (t.status = 'open' OR t.completed_at > @since)
-       ORDER BY t.created_at`,
+       ORDER BY t.created_at, t.id`,
     { workspaceId, userId, since: new Date(Date.now() - 30 * 864e5).toISOString() },
   );
   const tags = yield* workspaceTaskTags(workspaceId);
@@ -121,7 +124,7 @@ export function* listTasks(workspaceId: string, userId: string): Q<Task[]> {
 function* workspaceTaskTags(workspaceId: string): Q<Map<string, string[]>> {
   const m = new Map<string, string[]>();
   const rows = yield* all<{ task_id: string; tag_id: string }>(
-    'SELECT tt.task_id, tt.tag_id FROM task_tags tt JOIN tags g ON g.id = tt.tag_id WHERE g.workspace_id = ?',
+    'SELECT tt.task_id, tt.tag_id FROM task_tags tt JOIN tags g ON g.id = tt.tag_id WHERE g.workspace_id = ? ORDER BY g.name COLLATE NOCASE, g.id',
     [workspaceId],
   );
   for (const r of rows) m.set(r.task_id, [...(m.get(r.task_id) ?? []), r.tag_id]);
@@ -132,7 +135,7 @@ export function* listCompleted(workspaceId: string, userId: string, before: stri
   const rows = yield* all<TaskRow>(
     `SELECT * FROM tasks t WHERE t.workspace_id = @workspaceId AND t.status = 'done' AND ${TASK_VISIBLE}
        AND (@before IS NULL OR t.completed_at < @before)
-       ORDER BY t.completed_at DESC LIMIT @limit`,
+       ORDER BY t.completed_at DESC, t.id DESC LIMIT @limit`,
     { workspaceId, userId, before, limit },
   );
   return yield* rowsToTasks(rows);
@@ -146,7 +149,7 @@ export function* listTasksIn(workspaceIds: string[], userId: string): Q<Task[]> 
   const rows = yield* all<TaskRow>(
     `SELECT * FROM tasks t WHERE t.workspace_id IN (SELECT value FROM json_each(@ws)) AND ${TASK_VISIBLE}
        AND (t.status = 'open' OR t.completed_at > @since)
-       ORDER BY t.created_at`,
+       ORDER BY t.created_at, t.id`,
     { ws: JSON.stringify(workspaceIds), userId, since: new Date(Date.now() - 30 * 864e5).toISOString() },
   );
   const tags = new Map<string, string[]>();
@@ -160,7 +163,7 @@ export function* listCompletedIn(workspaceIds: string[], userId: string, before:
   const rows = yield* all<TaskRow>(
     `SELECT * FROM tasks t WHERE t.workspace_id IN (SELECT value FROM json_each(@ws)) AND t.status = 'done' AND ${TASK_VISIBLE}
        AND (@before IS NULL OR t.completed_at < @before)
-       ORDER BY t.completed_at DESC LIMIT @limit`,
+       ORDER BY t.completed_at DESC, t.id DESC LIMIT @limit`,
     { ws: JSON.stringify(workspaceIds), userId, before, limit },
   );
   return yield* rowsToTasks(rows);

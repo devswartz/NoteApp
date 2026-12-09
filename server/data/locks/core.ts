@@ -179,7 +179,7 @@ export function* lockStatus(userId: string, sid: string | null): Q<LockedNotesSt
   const lockout = yield* lockoutState(userId);
   const triesBeforeLockout = Math.max(0, LOCKOUT_AFTER - (yield* lockoutState(userId)).failures);
   const devices = yield* all<{ id: string; label: string | null; createdAt: string; lastUsedAt: string | null; expiresAt: string }>(
-    'SELECT id, label, created_at AS createdAt, last_used_at AS lastUsedAt, expires_at AS expiresAt FROM lock_devices WHERE user_id = ? AND expires_at > ? ORDER BY created_at',
+    'SELECT id, label, created_at AS createdAt, last_used_at AS lastUsedAt, expires_at AS expiresAt FROM lock_devices WHERE user_id = ? AND expires_at > ? ORDER BY created_at, id',
     [userId, new Date().toISOString()],
   );
   return { hasPassword, unlocked: !!expiresAt, expiresAt, idleMs: UNLOCK_IDLE_MS, lockedPages, ...lockout, triesBeforeLockout, devices };

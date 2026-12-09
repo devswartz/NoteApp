@@ -176,7 +176,7 @@ export function* pagePeople(pageId: string): Q<PagePerson[]> {
   if (ws === undefined) return [];
   const candidates = yield* all<{ id: string; name: string; color: string }>(`SELECT u.id, u.name, u.color FROM users u WHERE u.id IN (
        SELECT user_id FROM workspace_members WHERE workspace_id = @ws UNION SELECT user_id FROM page_shares WHERE page_id = @pageId)
-     ORDER BY u.name`,
+     ORDER BY u.name, u.id`,
     { ws, pageId },
   );
   const out: PagePerson[] = [];
