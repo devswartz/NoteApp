@@ -3,7 +3,7 @@
 // workspace, search across workspaces with the same chips, and live updates from any workspace.
 // With SCREENS=1 it also saves docs/design/screens/task-filter.png and search-filter.png.
 import { expect, test, type Page } from '@playwright/test';
-import { addInlineTask, api, createPage, createTask, createTeam, createUser, eventually, openPage, pickTaskWorkspace, signInContext, taskRow, tasksUrl, wsChips, SHOT } from './helpers.ts';
+import { addInlineTask, api, createPage, createTask, createTeam, createUser, eventually, openPage, pickTaskWorkspace, signInContext, taskRow, tasksUrl, wsChips, SHOT, openTaskRow } from './helpers.ts';
 
 const shot = async (page: Page, name: string) => {
   if (process.env.SCREENS) await page.screenshot({ path: `docs/design/screens/${name}.png`, ...SHOT });
@@ -93,7 +93,7 @@ test('a new standalone task goes to the last-used workspace (changeable), only f
   );
 
   // The task details say who sees it.
-  await taskRow(page, 'Sign the lease').locator('.task-title').click();
+  await openTaskRow(page, 'Sign the lease');
   await expect(page.getByRole('dialog', { name: 'Task details' }).getByTestId('task-audience')).toHaveText('Only you and the assignee');
   await page.keyboard.press('Escape');
 

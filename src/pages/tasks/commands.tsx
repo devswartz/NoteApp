@@ -124,8 +124,15 @@ export function useTaskListCommands() {
         keys: 'esc',
         palette: false,
         help: false,
-        when: () => useSelection.getState().ids.size > 0 && !useStore.getState().shortcutsOpen,
-        run: selection.clear,
+        when: () => (useSelection.getState().ids.size > 0 || useSelection.getState().mode) && !useStore.getState().shortcutsOpen,
+        run: () => (useSelection.getState().mode ? selection.end() : selection.clear()),
+      },
+      {
+        id: 'tasks.list.selectMode',
+        title: 'Select tasks',
+        group: GROUP,
+        when: () => canEditWorkspace() && !useSelection.getState().mode,
+        run: selection.startMode,
       },
     ];
   }, []);

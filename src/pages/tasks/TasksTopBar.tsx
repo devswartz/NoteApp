@@ -1,7 +1,8 @@
 // Phones (docs/design/tasks-page.md §6): the Tasks views' top bar. ☰ · the view's name ▾ (built-in views, saved
-// views, "Save this view") · search · ⋯ (Group, Sort, Completed, Reset, Print). Phones have no ribbon.
+// views, "Save this view") · search · ⋯ (Select tasks, Group, Sort, Completed, Reset, Print). Phones have no ribbon.
 import { useNavigate } from 'react-router-dom';
-import { Bookmark, ChevronDown, ClipboardPaste, Menu, MoreHorizontal, Search, Users } from 'lucide-react';
+import { Bookmark, ChevronDown, ClipboardPaste, Menu, MoreHorizontal, Search, SquareCheck, Users } from 'lucide-react';
+import { selection, useSelection } from './selection.ts';
 import { ui, useStore } from '../../store.ts';
 import { Dropdown, MenuItem, MenuLabel, MenuSeparator } from '../../components/ui.tsx';
 import { NotificationBell } from '../../components/sharing/NotificationBell.tsx';
@@ -26,6 +27,7 @@ export function TasksTopBar({ wsId }: { wsId: string }) {
   const canPaste = useCanPaste();
   const clipCount = useTaskClip((s) => (s.clip ? topIds(s.clip).length : 0));
   const subsAll = useSubtaskFold((s) => s.all);
+  const selectMode = useSelection((s) => s.mode);
   return (
     <header className="mobile-top tasks-top">
       <button className="btn-ghost icon-btn touch" onClick={() => ui.setSidebar(true)} aria-label="Open menu">
@@ -82,6 +84,14 @@ export function TasksTopBar({ wsId }: { wsId: string }) {
         </button>
         <Dropdown buttonClass="btn-ghost icon-btn touch" title="View options" placement="bottom-end" trigger={<MoreHorizontal size={20} />}>
           <div className="menu">
+            {canEdit && (
+              <>
+                <MenuItem icon={<SquareCheck size={15} />} onSelect={() => (selectMode ? selection.end() : selection.startMode())}>
+                  {selectMode ? 'Done selecting' : 'Select tasks'}
+                </MenuItem>
+                <MenuSeparator />
+              </>
+            )}
             {canEdit && canPaste && (
               <>
                 <MenuItem icon={<ClipboardPaste size={15} />} onSelect={pasteIntoList}>
