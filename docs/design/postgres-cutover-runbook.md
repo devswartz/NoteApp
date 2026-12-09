@@ -110,7 +110,7 @@ schema "notivelo": exists; migrations none; users n/a
 PASS check
 ```
 
-(`unaccent` may read `available, not installed` until the app's first start on a version with search parity (CHANGELOG, "Postgres search like SQLite") installs it.) The prerequisites are done on pg-prod: `citext`
+(`unaccent` may read `available, not installed` until the app's first start on v1.5.62 or later installs it.) The prerequisites are done on pg-prod: `citext`
 installed, schema `notivelo` owned by `notivelo_rt`, `USAGE` on `public`. If `check` says otherwise, stop and tell the
 Notivelo manager. A TLS error (`self-signed certificate`, `Hostname/IP does not match`) means the URL, the CA file or the
 server certificate is wrong: fix that first.
@@ -221,7 +221,7 @@ echo "exit ${PIPESTATUS[0]}"
    present/empty and search hits in id order; an answer cut at the search limit (20) compares the hits both engines
    returned, because bm25 and ts_rank pick a different best 20 when more rows match; which rows match is item 3.)
    **The only API differences ever accepted are on search URLs** (`GET /workspaces/…/search?q=…`), and only from a
-   tool older than the search-parity release (CHANGELOG, "Postgres search like SQLite"); with that release or later
+   tool older than v1.5.62; with v1.5.62 or later
    they are 0 as well (rehearsed in CI and on the seeded database: 0 differences), so any `DIFF` line is a FAIL.
 5. The last line is `PASS API equivalence` and `exit 0`.
 
@@ -376,7 +376,7 @@ Expect `healthy`, `database: sqlite /data/noteapp.db`, `"ok":true`. Postgres is 
   17. At ~0.3–0.5 ms per round trip on the LAN that adds roughly 2–8 ms per request.
 - Search: Postgres full text, config `nv_porter` (000-sqlite-compat.sql) built like FTS5's `porter unicode61`: no
   stop words, one-letter words kept, accents folded (`unaccent`), the original Porter stemmer (Snowball `porter`;
-  until the search-parity release it was Snowball `english` = Porter2, which stems "news", "has", "generously"
+  before v1.5.62 it was Snowball `english` = Porter2, which stems "news", "has", "generously"
   differently), every term prefix-matched as you type. Same matches as SQLite except a word inside a URL, e-mail
   address, path or dotted number (Postgres's parser keeps those whole), and a two-letter query ending in s ("is"
   also finds a lone "I"). Ranking: ts_rank weighted like the app's bm25 (title 10× text), then updated_at, then id:
