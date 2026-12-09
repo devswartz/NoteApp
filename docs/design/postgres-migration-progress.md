@@ -220,10 +220,10 @@ Owner: who is porting it (the worker's casa id); claim a row before starting so 
 | 11 | Reminders, notifications, calendar feed | 16a56d10 | Merged | #263 | – | `server/reminders/*`, `notifications.ts`, `mentionPush.ts`, `routes/{reminders,notifications}.ts` behind `data/reminders/repo.ts` and `data/notifications/repo.ts`. Dual-mode: `data/reminders/core.ts` (`getSettings`, `nextDueDate`, now yielded by `tasks/core.updateTask`) and `data/notifications/core.ts` (`notify`, mention/comment notifications). Sync runners kept with the same names: `reminders/settings.getSettings`, `reminders/recurring.nextDueDate`, `notifications.notify/userName/notifyPageMentions/pageMentionPreview`. `DeliveryChannel.targets`/`forget` may return promises |
 | 12 | OAuth | – | Not started | | | |
 | 13a | Locks | a3b63a88 | Merged | #261 | – | Dual-mode: `data/locks/core.ts` (async in `data/locks/repo.ts`), used by `routes/locks.ts`, `/uploads` link tags, and the lock checks/`viewTasks` in `routes/{tree,unified,workspaces,tasks,pages,search}.ts`. `locks.ts` is a thin sync runner (same exports) for the feed (8). Collab's keep-alive on edits runs async (fire and forget, logged on failure). The unlock sweep runs async (system scope `housekeeping`) |
-| 13b | Templates | e0820cea | Merged | #262 | – | Dual-mode: `data/templates/core.ts` (async in `data/templates/repo.ts`), used by `routes/templates.ts` and workspace delete (`routes/workspaces.ts`). `routes/pages.ts` (new page from a template) uses the async ones too. `templates.ts` is a thin sync runner (same exports) for `routes/files.ts` (10) and `export.ts` (13d). No release (flip rule: PR → green CI → merge) |
+| 13b | Templates | e0820cea | Merged | #262 | – | Dual-mode: `data/templates/core.ts` (async in `data/templates/repo.ts`), used by `routes/templates.ts` and workspace delete (`routes/workspaces.ts`). `routes/pages.ts` (new page from a template) uses the async ones too. `templates.ts` keeps thin sync runners (same exports); since 10 and 13d no server code calls them (`export.ts` uses only its limits and types). No release (flip rule: PR → green CI → merge) |
 | 13c | Comments, activity | e0820cea | Merged | #264 | – | `routes/comments.ts` behind `data/comments/repo.ts`. Activity: dual-mode lookups and writers in `data/activity/core.ts` (async in `data/activity/repo.ts`); the recorder middleware, page-save entries, `GET /workspaces/:id/activity` and the two writers in `routes/unified.ts` are async. `routes/activity.ts` keeps sync `recordActivity` / `pageActivityCtx` / `taskActivityCtx` for `mcp/tools.ts` (13e). No release (flip rule) |
 | 13d | Export, user export, account deletion | 72f42a31 | In review | #265 | | `export.ts`, `userExport.ts`, `accounts.ts`, `routes/export.ts` behind `data/{export,accounts}`. `exportWorkspace`, `exportUserData`, `deleteAccount`, `deletionPreview` are async now |
-| 13e | MCP tools, OneNote import, admin, data migrations, events | 72f42a31 | In progress | | | |
+| 13e | MCP tools, OneNote import, admin, data migrations, events | 72f42a31, 88196ede | In review | | | `mcp/tools.ts` behind `data/mcp/repo.ts` plus the task, tree, access and activity repositories; every tool runs in `withAccountScope` (as the task routes). `onenote.ts` behind `data/onenote/repo.ts` and the task repository (org scope). `admin.ts`, `routes/admin.ts` behind `data/admin/repo.ts` (system scopes `instance admin`, `admin stats`); `isInstanceAdmin` is async. Data migrations: dual-mode `data/migrations/core.ts`, run at startup through `data/migrations/repo.ts` (system scope `data migration`); `dataMigrations.ts` keeps sync runners with the same names for tests. Events: the three lookups are dual-mode in `data/events/core.ts`, still run synchronously by `events.ts` (see below). `routes/activity.ts` no longer has the sync activity writers. No release (flip rule) |
 
 ## For the Postgres phase
 
@@ -262,7 +262,25 @@ Things found while porting that the Postgres lane must handle. Each names the re
   inserts on trash and restore (FTS, plan §10); `WITH RECURSIVE` subtree queries (portable).
 - The bulk bar's "set" step (`placement.batchTasks` → `updateMany`) holds events with `events.holdEvents`, which is
   synchronous (a global, 13e): that one step still runs synchronously on the connection in async mode. Postgres needs
-  an AsyncLocalStorage-based hold in events.ts first.
+  an AsyncLocalStorage-based hold in events.ts first. The AI connector's `update_tasks` (fields) uses the same step.
+- **The event hub (13e) still runs its lookups synchronously.** `publish()` is called from synchronous code, inside
+  synchronous transactions and between repository awaits, and numbers, buffers and delivers each event in one run, so
+  `events.ts` runs `data/events/core.ts` (`isMember`, `membersOf`, `pageShareHolders`) and the `access.ts` runners
+  (`pageAccess`, `taskVisible`, `pageLockedBy`) with `runSync`. Before the flip: keep numbering/buffering synchronous
+  and make delivery async (recipients and per-user filtering after the event is buffered, in publish order), and
+  replace `holdEvents` (above). On Postgres the lookups would also read outside the publisher's transaction (events
+  published inside one may name rows that are not committed yet).
+- AI connector (13e): `mcp/tools.ts` still edits page docs through collab's synchronous `editPageDoc`, `pageDocState`,
+  `tidyDefaultText`, `flushAll`, and snapshots through `versions.snapshot` (5, `beforeEdit`). SQLite-only SQL in
+  `data/mcp/repo.ts`: `json_each(@ws)` in `visibleNotebooksIn`, `visibleSectionsIn`, `taskIds` (Postgres: `= ANY($1)`);
+  FTS5 `MATCH`, `snippet()`, `bm25()` in `searchPages` and the `pages_fts` insert in `insertPage` (plan §10);
+  `ORDER BY created_at, rowid` in `admin/repo.firstUserId` (ties; Postgres: `created_at, id`).
+- Data migrations (13e): startup runs all three steps in one system scope; on Postgres that scope is one transaction,
+  so each page's transaction becomes a savepoint and the whole run commits at the end. Before the flip, give each step
+  (or each batch) its own scope. `clearStoredPositionMigrations` finds pages with SQLite `instr(ydoc, CAST(… AS BLOB))`
+  (Postgres: `position(… in ydoc) > 0` on `bytea`); `INSERT OR IGNORE` into `data_migrations` (Postgres:
+  `ON CONFLICT DO NOTHING`). `backfillTaskBoxes` keeps its sync runner on a passed better-sqlite3 handle for the
+  fixture-database tests. OneNote import (13e): the sections it creates go through `tree/repo.nextSectionPos`.
 - SQLite-only SQL kept in raw queries: `json_each(@ws)` / `json_each(@ids)` in `tree.treeNotebooks/Sections/Pages`,
   `trashedPagesIn` (Postgres: `= ANY($1)`), `WITH RECURSIVE` in `tree.sectionSubtree/sectionHeight` (portable),
   `pages_fts` inserts in `demoContent` (FTS, plan §10).
@@ -274,8 +292,8 @@ Things found while porting that the Postgres lane must handle. Each names the re
   copy. `useTemplate` creates tasks with `tasks/core.createTask` (dual-mode) inside the same transaction.
 - Comments/activity (13c): `ORDER BY created_at, rowid` in `comments.getThread` / `pageThreads` (Postgres: order by
   id, UUIDv7). Page-save entries look the page up under a system scope (`page saved`), then write under the org scope.
-  `mcp/tools.ts` (13e) still calls the sync `recordActivity`, `pageActivityCtx`, `taskActivityCtx` and has its own
-  activity SQL (`recordVia`). `accounts.ts` (13d) deletes activity rows directly.
+  `mcp/tools.ts` (13e) writes through `data/activity/repo.ts`; its "via <app>" merge (`mcp/repo.lastViaEntry`,
+  `newestActivityId`, `touchActivity`) is one transaction. `accounts.ts` (13d) deletes activity rows directly.
 - `teams.replaceTeamMembers`, `grants.setLegacyShares`, `grants.applyInviteGrants`, `workspaces.acceptPendingPageInvites`
   use `ON CONFLICT DO NOTHING` where the old SQL had `INSERT OR IGNORE` (same for duplicates).
 
@@ -293,6 +311,14 @@ Things found while porting that the Postgres lane must handle. Each names the re
 
 ## Behaviour notes and bugs found (kept as they are)
 
+- Domain 13e: same rules, SQL and order. A tool call that was one synchronous run is now a sequence of awaits under
+  one account scope; on SQLite those awaits resolve as microtasks, so nothing interleaves (as before). Read-decide-write
+  runs that guard something are one transaction each: creating a page (position + insert + index row), the 15-minute
+  "via <app>" merge of activity entries, and an imported OneNote notebook, section or page (position + insert).
+  `read_page` looks up the task lines it renders before rendering (`pageBoxes` is synchronous; same tasks, same
+  visibility checks). A failure renaming a half-imported OneNote notebook to "(incomplete)" is now logged
+  (`OneNote import: marking a notebook incomplete failed`) and the import still finishes its clean-up; before, the
+  throw skipped the clean-up. Startup awaits the data migrations (top-level await, before the server listens, as before).
 - Domain 13d: the workspace export reads in one transaction (a consistent snapshot, as the synchronous run was);
   import and account deletion are one `inTx` each, same statements in the same order. Import still writes attachment
   bytes synchronously inside the transaction (no await), as before. "Export my data" reads without a transaction
