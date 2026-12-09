@@ -44,6 +44,8 @@ const API_BASE = (shellApiUrl ?? import.meta.env.VITE_API_URL ?? '').replace(/\/
 
 /** Absolute or same-origin URL for an API path ("/me" → ".../api/me"). */
 export const apiUrl = (path: string) => `${API_BASE}/api${path}`;
+/** The web app is served by the API's own origin: the Universal Core sign-in (a same-origin cookie session) works here. */
+export const sameOriginApi = () => API_BASE === '';
 
 /**
  * URL to show or open a file the API returned ("/uploads/…"): on the API's origin, signed for the
@@ -124,8 +126,42 @@ export async function startSession(s: AuthSession) {
   refreshTimer = setTimeout(() => void refreshSession(), Math.max(5_000, (s.expiresIn - 60) * 1000));
 }
 
+// ───────────── Universal Core sign-in (web) ─────────────
+// With the core on, the web signs in through the server (BFF, docs/design/core-auth-migration.md §5.3): the server
+// keeps an HttpOnly session cookie and the browser never holds a token. Same-origin requests and sockets carry the
+// cookie on their own, so nothing else here changes: no Authorization header is sent while `access` is null.
+let cookieSession = false;
+let endSessionUrl: string | null = null;
+export const inCookieSession = () => cookieSession;
+/** After sign-out of a core session: where to end the core's own session (RP-initiated logout), once. */
+export function takeEndSessionUrl(): string | null {
+  const u = endSessionUrl;
+  endSessionUrl = null;
+  return u;
+}
+
+/** The signed-in user of a cookie session, or null. Only tried on the API's own origin and without a stored refresh token. */
+async function cookieUser(): Promise<AuthSession | null> {
+  if (!sameOriginApi()) return null;
+  const res = await fetch(apiUrl('/me'), { credentials: 'same-origin' });
+  if (res.status === 401 || res.status === 404) {
+    cookieSession = false;
+    return null;
+  }
+  if (!res.ok) throw new ApiError(res.status, `Session check failed (${res.status})`);
+  cookieSession = true;
+  access = null;
+  const user = (await res.json()) as AuthSession['user'];
+  return { user, accessToken: '', refreshToken: '', expiresIn: 300 } as AuthSession;
+}
+
 /** Forget the session locally and revoke it on the server (best effort). */
 export async function endSession() {
+  if (cookieSession) {
+    cookieSession = false;
+    const r = await fetch(apiUrl('/auth/oidc/logout'), { method: 'POST', credentials: 'same-origin', headers: { 'Content-Type': 'application/json' }, body: '{}' }).catch(() => null);
+    endSessionUrl = r?.ok ? (((await r.json().catch(() => null)) as { endSessionUrl?: string } | null)?.endSessionUrl ?? null) : null;
+  }
   const refreshToken = await tokenStore.get();
   access = null;
   fileKey = null;
@@ -149,7 +185,7 @@ export function refreshSession(): Promise<AuthSession | null> {
   // Serialized across tabs/windows so two never spend the same refresh token.
   refreshing ??= platform.withLock('noteapp-auth-refresh', async () => {
     const refreshToken = await tokenStore.get();
-    if (!refreshToken) return null;
+    if (!refreshToken) return cookieUser();
     const res = await fetch(apiUrl('/auth/refresh'), {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },

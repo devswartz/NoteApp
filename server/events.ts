@@ -18,7 +18,8 @@ import * as core from './data/events/core.ts';
 import { pageAccess, pageLockedBy, taskVisible } from './access.ts';
 import { runAsViewer } from './viewer.ts';
 import { LOCKED_TASK_TITLE } from '../shared/config.ts';
-import { tokenFromUpgrade, verifyAccessToken } from './auth.ts';
+import { authenticateUpgrade, reauthenticate } from './identity/authenticate.ts';
+import { untilMs, watchSocketSession } from './identity/sessions.ts';
 import type { EventMessage, ServerEvent } from '../shared/types.ts';
 
 /** Identifies this server process; sequence numbers are only comparable within one boot. */
@@ -63,7 +64,7 @@ async function onEventsConnection(ws: WebSocket, req: IncomingMessage) {
     // Before the async user lookup, so a protocol error meanwhile can't go unhandled (then set again below, as before).
     const early = () => ws.terminate();
     ws.on('error', early);
-    const auth = await verifyAccessToken(tokenFromUpgrade(req));
+    const auth = await authenticateUpgrade(req);
     ws.off('error', early);
     if (!auth) {
       ws.close(4401, 'Unauthorized');
@@ -77,11 +78,31 @@ async function onEventsConnection(ws: WebSocket, req: IncomingMessage) {
     }
     socketSid.set(ws, auth.sid);
     addClient(auth.user.id, ws);
-    // Close when the access token lapses; the client refreshes, reconnects and catches up.
-    const expiry = setTimeout(() => {
+    // Close when the access token lapses; the client refreshes, reconnects and catches up. A client may instead send
+    // {"type":"auth","token":"<fresh token>"} before then (same user): the socket stays open until the new expiry.
+    const lapse = () => {
       ws.close(4401, 'Token expired');
       setTimeout(() => ws.readyState !== WebSocket.CLOSED && ws.terminate(), 2000).unref();
-    }, Math.max(0, auth.expiresAt - Date.now()));
+    };
+    let expiry = setTimeout(lapse, untilMs(auth.expiresAt));
+    // A web-session socket: re-checked with the core every minute (server/identity/sessions.ts).
+    const stopWatch = auth.bffSessionId ? watchSocketSession(auth.bffSessionId, () => ws.close(4401, 'Signed out')) : null;
+    ws.on('message', async (data, isBinary) => {
+      if (isBinary) return;
+      let msg: { type?: unknown; token?: unknown };
+      try {
+        msg = JSON.parse(String(data));
+      } catch {
+        return;
+      }
+      if (msg?.type !== 'auth') return;
+      const next = await reauthenticate({ userId: auth.user.id }, msg.token).catch(() => null);
+      if (ws.readyState !== WebSocket.OPEN) return;
+      if (!next) return void ws.close(4401, 'Unauthorized');
+      clearTimeout(expiry);
+      expiry = setTimeout(lapse, untilMs(next.expiresAt));
+      if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify({ type: 'auth_ok', expiresAt: next.expiresAt }));
+    });
     const since = parseSince(req);
     if (since) catchUp(ws, auth.user.id, since);
     // After any replay: the client adopts this as its cursor. If the socket drops before
@@ -98,6 +119,7 @@ async function onEventsConnection(ws: WebSocket, req: IncomingMessage) {
     ws.on('close', () => {
       clearInterval(ping);
       clearTimeout(expiry);
+      stopWatch?.();
     });
     ws.on('error', () => ws.terminate());
   }
@@ -116,9 +138,9 @@ function catchUp(ws: WebSocket, userId: string, since: { boot: string; seq: numb
 }
 
 /** Close every event socket of one user (their account was deleted). 4401 = unauthorized: the client can't get a session back. */
-export function closeUserEvents(userId: string) {
+export function closeUserEvents(userId: string, reason = 'Account deleted') {
   for (const ws of [...(clients.get(userId) ?? [])]) {
-    ws.close(4401, 'Account deleted');
+    ws.close(4401, reason);
     setTimeout(() => ws.readyState !== WebSocket.CLOSED && ws.terminate(), 2000).unref();
   }
 }
@@ -192,11 +214,26 @@ function membersOf(workspaceId: string): string[] {
  * per user for tasks), or only to `userIds`. Every publish is buffered with a
  * sequence number for catch-up after a reconnect.
  */
+/** Observers of every published event (outbound webhooks, server/webhooks.ts). They must not throw or block. */
+const listeners: ((ev: ServerEvent) => void)[] = [];
+export function onPublish(fn: (ev: ServerEvent) => void) {
+  listeners.push(fn);
+}
+
 export function publish(ev: ServerEvent, opts: { userIds?: string[] } = {}) {
   if (held) {
     held.push([ev, opts]);
     return;
   }
+  // Events aimed at specific users (userIds) are copies for outsiders; listeners see each change once.
+  if (!opts.userIds)
+    for (const fn of listeners) {
+      try {
+        fn(ev);
+      } catch (err) {
+        console.error('event listener failed', err);
+      }
+    }
   const entry: Entry = { seq: ++seq, ev, userIds: opts.userIds };
   buffer.push(entry);
   if (buffer.length > BUFFER_MAX) buffer.splice(0, buffer.length - BUFFER_MAX);

@@ -215,7 +215,7 @@ Owner: who is porting it (the worker's casa id); claim a row before starting so 
 | 6 | Tasks, placement, task notes, task trash | 403aa97b | Shipped | #255 | v1.5.55 | Dual-mode: `data/tasks/{core,placement,trash}.ts`; async in `data/tasks/repo.ts`, used by `routes/tasks.ts`, the `/tasks` calls in `routes/unified.ts`, seed/demo, workspaces, teams, tree. `tasks.ts`, `taskPlacement.ts`, `taskTrash.ts` are now thin sync runners (same exports) for collab, templates, OneNote, trash and MCP. Access checks are dual-mode too (`data/access/core.ts`), one copy for `access.ts` and `data/access/repo.ts` |
 | 7 | Trash | 403aa97b, 7c16f126 (release) | Shipped | #256 | v1.5.56 | Dual-mode: `data/trash/core.ts` (async in `data/trash/repo.ts`), used by `routes/trash.ts`, notebook/section delete in `routes/tree.ts` and housekeeping. `trash.ts` is a thin sync runner (same exports) for `routes/pages.ts` (domain 5) and tests. `detachPagesTasks` moved from `tree.ts` into it (its only caller) |
 | 8 | Feed | 47763628 | Merged | #258 | – | `server/feed.ts` (`readFeed` one `inTx` in an account scope; `pruneFeed` async, housekeeping scope) behind `data/feed`, reusing `data/tree` (`myWorkspaces`, `treeNotebooks/Sections/Pages`) `data/tasks/core.rowToTask` and `data/locks/repo.viewTasks`. `accountTree.ts` keeps only `ONLY_ME` and `MyWorkspace`. Triggers unchanged |
-| 9 | Flow | 47763628 | In progress | | | |
+| 9 | Flow | 47763628, 5bbaddd0 | Merged | #266 | – | `server/flow/service.ts`, `flow/history.ts` on raw repository queries (`server/platform/db/raw.ts`, SQL kept in place: the domain is self-contained). Each service call is one scope (account; the workspace's for list/create by workspace) and one `inTx`, events published after the commit. `routes/flow.ts`, `mcp/flowTools.ts`, `scripts/flow-seed.ts` await it |
 | 10 | Uploads metadata | a3b63a88 | Merged | #260 | – | Dual-mode: `data/files/core.ts` (async in `data/files/repo.ts`), used by the upload routes, `GET /files/:id` and `/uploads` (`canReadFileAsync`, same cache). `routes/files.ts` keeps sync `fileVisible` (templates, 13b) and `canReadFile` (user export, 13d) as runners |
 | 11 | Reminders, notifications, calendar feed | 16a56d10 | Merged | #263 | – | `server/reminders/*`, `notifications.ts`, `mentionPush.ts`, `routes/{reminders,notifications}.ts` behind `data/reminders/repo.ts` and `data/notifications/repo.ts`. Dual-mode: `data/reminders/core.ts` (`getSettings`, `nextDueDate`, now yielded by `tasks/core.updateTask`) and `data/notifications/core.ts` (`notify`, mention/comment notifications). Sync runners kept with the same names: `reminders/settings.getSettings`, `reminders/recurring.nextDueDate`, `notifications.notify/userName/notifyPageMentions/pageMentionPreview`. `DeliveryChannel.targets`/`forget` may return promises |
 | 12 | OAuth | 47763628 | In progress | | | |
@@ -291,6 +291,13 @@ Things found while porting that the Postgres lane must handle. Each names the re
   `putMark` is `ON CONFLICT (at) DO UPDATE` where the old SQL had `INSERT OR REPLACE` (same: `at` is the only key);
   `pruneUpTo` raises the floor with `CASE` where the old SQL had SQLite's two-argument `MAX(floor, ?)`. The feed
   triggers (migration 034) and the `feed_meta` counter are SQLite triggers: the Postgres phase needs their twins.
+- Flow (9): `COLLATE NOCASE` ordering in `service.listGraphs` and `service.search`; `LIKE … ESCAPE ''` in `search`
+  (case-insensitive for ASCII on SQLite: Postgres needs `ILIKE`); `history.insert` takes the new revision id from the
+  insert (`insertId`; Postgres: `RETURNING id`); `flow_revisions.snapshot` is a gzip BLOB (Postgres: `bytea`).
+  Under RLS: `createGraph` and batch `opCreateNode`/`opCreateEdge` check a client-chosen id for a clash inside the
+  workspace (or account) scope, so an id used in another workspace would hit the primary key (500, not 409 "id already
+  used"); `history.applyState`'s `who()` and `service.userNames` read other users in an account scope (restores and
+  history names need `users` readable there).
 - Templates (13b): `json_each(?)` in `templates/core.createTemplate` (the task snapshot query; Postgres: `= ANY($1)`).
   `createTemplate` checks each attachment with `files/core.fileVisible` (dual-mode), before its transaction. `createTemplate` / `useTemplate` copy attachment bytes (`fs.copyFileSync`) inside their transaction,
   as before: synchronous, so it never crosses the event loop, but on Postgres it holds the transaction open for the
@@ -302,6 +309,11 @@ Things found while porting that the Postgres lane must handle. Each names the re
 - `teams.replaceTeamMembers`, `grants.setLegacyShares`, `grants.applyInviteGrants`, `workspaces.acceptPendingPageInvites`
   use `ON CONFLICT DO NOTHING` where the old SQL had `INSERT OR IGNORE` (same for duplicates).
 
+- Core identity (migration 035, PR #241, `server/data/{identity,webhooks,taskApi}`): `core_revocations.id` is
+  `AUTOINCREMENT` (identity column on Postgres); `webhook_deliveries` log orders ties by `rowid`
+  (`webhooks.deliveriesOf`; Postgres: by id); `users.email` NOCASE lookup in `identity.userLinkByEmail`;
+  `upsertEntitlements` uses `ON CONFLICT … DO UPDATE … WHERE excluded.version > …` (portable). System-scope reasons
+  added: `core revocation`, `core sync`, `core webhook`, `core import`, `webhook lookup`, `webhook delivery`.
 - Domain 11, sync callers of the dual-mode notification/settings code still to switch to the async twins
   (`data/notifications/repo.ts`, `data/reminders/repo.ts`) when their domains port: `routes/accessRequests.ts` →
   `notify`, `userName`, `getSettings` (3b, outside transactions); the `onComment` hook (13c: `routes/comments.ts` calls
@@ -360,6 +372,11 @@ phase" above.
   `LOWER(email) NOT IN (NULL)` for an empty list, which is never true. The port keeps this exactly
   (`users.unverifiedBefore` returns nothing for an empty list). Fixing it is a separate, deliberate change: it would
   start deleting week-old unconfirmed accounts in production.
+- Domain 9: no change in rules or order. Each Flow call was one synchronous run; it is now one transaction (reads
+  included), and its live event goes out after the commit with the version read inside it. `arrange` with `auto`
+  still lays out between two transactions (checks, then elkjs, then the save), as before. The connector's
+  `flow_delete_node` / `flow_delete_relationship` read the item and then delete it in two service calls (they were one
+  uninterrupted run); `scripts/flow-seed.ts` now awaits `arrange` (it relied on its synchronous part).
 - Domain 8: no change. `GET /changes` reads in one transaction as before; `pruneFeed` is one transaction as before and
   is now awaited by housekeeping.
 - Domain 13b: none in rules or order. The routes check access through the async twins under an account scope and

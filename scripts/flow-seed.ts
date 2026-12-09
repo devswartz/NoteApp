@@ -94,9 +94,9 @@ export function flowDemoPositions(refs: Record<string, string>): { nodeId: strin
 /** In-process: creates the demo graph in `workspaceId` as `userId` (a member) through the Flow service. */
 export async function seedFlowDemo(userId: string, workspaceId: string): Promise<FlowGraphFull> {
   const flow = await import('../server/flow/service.ts');
-  const graph = flow.createGraph(userId, workspaceId, FLOW_DEMO_GRAPH);
-  const { refs } = flow.batch(userId, graph.id, flowDemoOps());
-  flow.arrange(userId, graph.id, { positions: flowDemoPositions(refs) });
+  const graph = await flow.createGraph(userId, workspaceId, FLOW_DEMO_GRAPH);
+  const { refs } = await flow.batch(userId, graph.id, flowDemoOps());
+  await flow.arrange(userId, graph.id, { positions: flowDemoPositions(refs) });
   return flow.getGraph(userId, graph.id);
 }
 
