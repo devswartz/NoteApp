@@ -46,21 +46,21 @@
     },
     "Microsoft.WindowsAppSDK": {
       "licence": "Microsoft Software License Terms (Windows App SDK)",
-      "status": "pending Devon: Microsoft platform SDK under Microsoft licence terms (not open source, redistributable with the app); allowed as a named platform exception until decided",
+      "status": "approved by Devon 2026-12-09: named exception, Microsoft's own platform SDK licence, required for the Windows app, shipped unmodified with its notice",
       "used_by": "Windows app: WinUI 3 runtime",
       "proposed": "keep (it is the platform UI framework); no open-source replacement",
       "declared": "SEE LICENSE IN license.txt"
     },
     "Microsoft.Web.WebView2": {
       "licence": "Microsoft WebView2 SDK licence (BSD-style terms in LICENSE.txt)",
-      "status": "pending Devon: Microsoft platform SDK under Microsoft licence terms (not open source, redistributable with the app); allowed as a named platform exception until decided",
+      "status": "approved by Devon 2026-12-09: named exception, Microsoft's own platform SDK licence, required for the Windows app, shipped unmodified with its notice",
       "used_by": "Windows app: pulled in by the Windows App SDK",
       "proposed": "keep (part of the Windows App SDK)",
       "declared": "SEE LICENSE IN LICENSE.txt"
     },
     "Microsoft.Graphics.Win2D": {
       "licence": "Microsoft Win2D EULA",
-      "status": "pending Devon: Microsoft platform SDK under Microsoft licence terms (not open source, redistributable with the app); allowed as a named platform exception until decided",
+      "status": "approved by Devon 2026-12-09: named exception, Microsoft's own platform SDK licence, required for the Windows app, shipped unmodified with its notice",
       "used_by": "Windows app: ink and canvas drawing",
       "proposed": "keep, or move to Vortice.Direct2D1 (MIT) if an open-source licence is required",
       "declared": "SEE LICENSE AT http://www.microsoft.com/web/webpi/eula/eula_win2d_10012014.htm"
