@@ -1803,6 +1803,12 @@ extension MacCanvasView {
     /// Print the page, or (with `url`) save it there as a PDF with no print panel. The page's surface (title, boxes, ink) is the
     /// printed view: fitted to the paper's width and cut into pages. White paper; with the page colour (or in the dark theme,
     /// so the text can be read) on its colour.
+    /// `body` once every PDF printout page has its picture (they load lazily, near the visible area only), so Print and Save as
+    /// PDF show all of them; at once on a page without printouts.
+    func withPrintoutsLoaded(_ body: @escaping () -> Void) {
+        printoutLayer.loadAll(then: body)
+    }
+
     fileprivate func printPage(title: String, colour: Bool, saveTo url: URL?) {
         stopEditing()
         window?.makeFirstResponder(nil)
@@ -1836,7 +1842,7 @@ enum PagePrinter {
     @discardableResult
     static func print(title: String, colour: Bool) -> Bool {
         guard let canvas = MacCanvasView.current else { return false }
-        canvas.printPage(title: title, colour: colour, saveTo: nil)
+        canvas.withPrintoutsLoaded { canvas.printPage(title: title, colour: colour, saveTo: nil) }
         return true
     }
 
@@ -1878,17 +1884,23 @@ enum PagePrinter {
 
     /// A page that isn't on screen as a PDF, for printing a section or notebook: an unseen canvas, read-only, on white paper,
     /// saved by the print system with no panel.
-    static func pdf(of page: PageSnapshot) -> Data? {
+    /// `done` gets it once its PDF printout pages have loaded.
+    static func pdf(of page: PageSnapshot, done: @escaping (Data?) -> Void) {
         let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).pdf")
-        defer { try? FileManager.default.removeItem(at: url) }
         let shown = MacCanvasView.current
-        defer { MacCanvasView.current = shown }
         let view = MacCanvasView(frame: CGRect(x: 0, y: 0, width: 820, height: 1000))
         view.setHeader(title: page.title.isEmpty ? "Untitled" : page.title, subline: "", palette: .light, icon: nil, canEditIcon: false, showAddIcon: false)
         view.show(page, host: nil)
         view.layoutSubtreeIfNeeded()
-        view.printPage(title: page.title, colour: false, saveTo: url)
-        return try? Data(contentsOf: url)
+        MacCanvasView.current = shown
+        view.withPrintoutsLoaded {
+            let current = MacCanvasView.current
+            view.printPage(title: page.title, colour: false, saveTo: url)
+            MacCanvasView.current = current
+            let data = try? Data(contentsOf: url)
+            try? FileManager.default.removeItem(at: url)
+            done(data)
+        }
     }
 
     /// The save panel, then the page as a PDF there.
@@ -1901,7 +1913,7 @@ enum PagePrinter {
         panel.canCreateDirectories = true
         panel.begin { response in
             guard response == .OK, let url = panel.url else { return }
-            canvas.printPage(title: title, colour: colour, saveTo: url)
+            canvas.withPrintoutsLoaded { canvas.printPage(title: title, colour: colour, saveTo: url) }
         }
         return true
     }

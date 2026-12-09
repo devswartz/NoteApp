@@ -296,6 +296,20 @@ class PagesController(
 
     override fun clearPrint() = pages { it.copy(print = null) }
 
+    /** A page's PDF printout pages for Print (blocking): each page's picture fetched and inlined, in canvas order. */
+    private fun printoutsHtml(pageId: String): String {
+        val list = runCatching { backend.pagePrintouts(pageId) }.getOrDefault(emptyList())
+        if (list.isEmpty()) return ""
+        val images = list.sortedWith(compareBy({ it.y }, { it.x }, { it.page })).map { p ->
+            val label = if (p.pages > 1u) "${p.name} (${p.page} / ${p.pages})" else p.name
+            val uri = runCatching { backend.downloadFile(p.src) }.getOrNull()?.let { d ->
+                "data:${d.mime.ifEmpty { "image/png" }};base64," + android.util.Base64.encodeToString(d.bytes, android.util.Base64.NO_WRAP)
+            }
+            PagePrint.PrintoutImage(label, uri)
+        }
+        return PagePrint.printoutsHtml(images)
+    }
+
     /** Print: a page, or every page of a section or notebook (a sheet each) or just their titles. The Markdown of each page is fetched first. */
     override fun printNode(kind: NodeKind, id: String, allPages: Boolean) {
         val idx = index() ?: return
@@ -308,10 +322,13 @@ class PagesController(
         }
         state.update { it.copy(notice = "Preparing the print…") }
         calls.run(
-            { entries.map { e -> backend.pageMarkdown(e.pageId, e.title, TreeRules.taskLines(tasks, e.pageId)) } },
+            { entries.map { e -> backend.pageMarkdown(e.pageId, e.title, TreeRules.taskLines(tasks, e.pageId)) to printoutsHtml(e.pageId) } },
             onError = { m -> state.update { it.copy(notice = m) } },
-        ) { markdowns ->
-            val html = if (kind == NodeKind.Page) PagePrint.pageHtml(name, markdowns.firstOrNull().orEmpty()) else PagePrint.allPagesHtml(name, entries, markdowns)
+        ) { read ->
+            val markdowns = read.map { it.first }
+            val printouts = read.map { it.second }
+            val html = if (kind == NodeKind.Page) PagePrint.pageHtml(name, markdowns.firstOrNull().orEmpty(), printouts.firstOrNull().orEmpty())
+            else PagePrint.allPagesHtml(name, entries, markdowns, printouts)
             pages { it.copy(print = PrintJob("Notivelo – $name", html)) }
         }
     }

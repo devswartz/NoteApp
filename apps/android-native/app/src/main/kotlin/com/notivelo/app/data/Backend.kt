@@ -301,6 +301,8 @@ interface Backend {
     // Export and templates (ui/pages)
     /** The page as Markdown; [tasks] says how to show each task embedded in it. */
     fun pageMarkdown(pageId: String, title: String, tasks: Map<String, com.notivelo.core.TaskLineInput>): String = throw BackendError.Other("Exporting is not available.")
+    /** The page's PDF printouts (docs/design/pdf-printout.md): each printed PDF page's image, top to bottom. For Print. */
+    fun pagePrintouts(pageId: String): List<com.notivelo.core.PagePrintout> = emptyList()
     fun saveTemplate(pageId: String, name: String, contentJson: String): com.notivelo.core.TemplateInfo = throw BackendError.Other("Templates are not available.")
     fun sectionDefaultTemplates(workspaceId: String): List<com.notivelo.core.SectionDefaultTemplate> = emptyList()
     fun setSectionDefaultTemplate(sectionId: String, choice: com.notivelo.core.DefaultTemplateChoice): Unit = throw BackendError.Other("Templates are not available.")
@@ -820,6 +822,8 @@ class CoreBackend(private val storePath: String) : Backend {
     override fun setNotebookVisibility(notebookId: String, visibility: String): Int = call { current().setNotebookVisibility(notebookId, visibility).toInt() }
     override fun pageMarkdown(pageId: String, title: String, tasks: Map<String, com.notivelo.core.TaskLineInput>): String =
         call { com.notivelo.core.pageMarkdown(current().pageDocument(pageId), title, tasks) }
+    override fun pagePrintouts(pageId: String): List<com.notivelo.core.PagePrintout> =
+        call { com.notivelo.core.readPrintouts(current().pageDocument(pageId)) }
     override fun saveTemplate(pageId: String, name: String, contentJson: String): com.notivelo.core.TemplateInfo =
         call { current().savePageAsTemplate(pageId, name, null, contentJson, "canvas", null) }
     override fun sectionDefaultTemplates(workspaceId: String): List<com.notivelo.core.SectionDefaultTemplate> = call { current().sectionDefaultTemplates(workspaceId) }
