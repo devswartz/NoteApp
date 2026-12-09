@@ -1109,7 +1109,7 @@ impl Store {
                  DELETE FROM feed;
                  DELETE FROM stored;
                  DELETE FROM ws_extras;
-                 DELETE FROM meta WHERE key = 'account';",
+                 DELETE FROM meta WHERE key IN ('account', 'account_feed_cursor', 'account_feed_synced_at');",
             )?;
             Ok(())
         })?;
@@ -1123,7 +1123,8 @@ impl Store {
 
 mod feed;
 pub use feed::{
-    Applied, ChangeEntry, ChangeKind, ChangeOp, ChangesPage, NodeKind, QueuedTreeOp, TreeOp,
+    AccountApplied, Applied, ChangeEntry, ChangeKind, ChangeOp, ChangesPage, FeedEntry, FeedKind,
+    FeedPage, NodeKind, QueuedTreeOp, TreeOp,
 };
 
 #[cfg(test)]

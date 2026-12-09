@@ -27,7 +27,9 @@ use std::collections::BTreeSet;
 use std::sync::{Arc, Mutex};
 
 use nv_api::{Notebook, PageMeta, Section, Task, Tree};
-use nv_store::{Applied, ChangesPage, NodeKind, QueuedTreeOp, Store, TaskOp, TreeOp};
+use nv_store::{
+    AccountApplied, Applied, ChangesPage, FeedPage, NodeKind, QueuedTreeOp, Store, TaskOp, TreeOp,
+};
 
 /// Why a feed call failed, as the sync needs to tell it.
 #[derive(Debug, Clone, PartialEq)]
@@ -124,6 +126,17 @@ pub trait FeedServer: Send + Sync {
     /// Send one queued tree change. A `Create` answers with the node as created (its id may
     /// differ from the local one); a delete of a node already gone should answer `Ok(Done)`.
     fn send_tree_op(&self, op: &QueuedTreeOp) -> Result<SentNode, FeedError>;
+    /// Whether the server has the account-wide feed (`"feed"` in `GET /api/health`
+    /// `features`). Servers (and fakes) without it answer false.
+    fn has_account_feed(&self) -> Result<bool, FeedError> {
+        Ok(false)
+    }
+    /// `GET /api/changes?since=&limit=` (`since` is a cursor or `"head"`).
+    fn account_changes(&self, _since: &str, _limit: u32) -> Result<FeedPage, FeedError> {
+        Err(FeedError::Other(
+            "this server has no account-wide feed".into(),
+        ))
+    }
 }
 
 /// What `push` did.
@@ -193,6 +206,43 @@ fn merge(into: &mut Applied, a: Applied) {
     }
 }
 
+/// What one `pull_account` did.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct AccountReport {
+    /// What the pulled pages changed (summed over the pages).
+    pub applied: AccountApplied,
+    /// Feed pages pulled.
+    pub pages_pulled: u32,
+    /// The account was refetched in full (first sync, forced, or a cursor the server refused).
+    pub resynced: bool,
+    /// Pages whose local edits are still queued (see `SyncReport::queued_pages`).
+    pub queued_pages: Vec<String>,
+}
+
+impl AccountReport {
+    /// The same, shaped as a workspace sync's report (for summaries).
+    pub fn as_sync_report(&self) -> SyncReport {
+        SyncReport {
+            applied: self.applied.applied.clone(),
+            pages_pulled: self.pages_pulled,
+            resynced: self.resynced,
+            forgotten: !self.applied.forgotten.is_empty(),
+            queued_pages: self.queued_pages.clone(),
+            ..SyncReport::default()
+        }
+    }
+}
+
+fn merge_account(into: &mut AccountApplied, a: AccountApplied) {
+    merge(&mut into.applied, a.applied);
+    into.workspaces_changed |= a.workspaces_changed;
+    for w in a.forgotten {
+        if !into.forgotten.contains(&w) {
+            into.forgotten.push(w);
+        }
+    }
+}
+
 /// The client side of the change feed for one account. Calls are serialised (one sync at a time).
 pub struct FeedSync<S: FeedServer> {
     store: Arc<Store>,
@@ -202,6 +252,7 @@ pub struct FeedSync<S: FeedServer> {
     /// Most feed pages one pull reads before it stops (the rest wait for the next pull).
     max_pages: u32,
     has_feed: Mutex<Option<bool>>,
+    has_account_feed: Mutex<Option<bool>>,
     one: Mutex<()>,
 }
 
@@ -213,6 +264,7 @@ impl<S: FeedServer> FeedSync<S> {
             limit: 500,
             max_pages: 200,
             has_feed: Mutex::new(None),
+            has_account_feed: Mutex::new(None),
             one: Mutex::new(()),
         }
     }
@@ -241,6 +293,76 @@ impl<S: FeedServer> FeedSync<S> {
     /// change, or an update).
     pub fn recheck_features(&self) {
         *self.has_feed.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        *self
+            .has_account_feed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = None;
+    }
+
+    /// Whether the server has the account-wide feed (asked once, then remembered until
+    /// `recheck_features`).
+    pub fn uses_account_feed(&self) -> Result<bool, FeedError> {
+        let mut known = self
+            .has_account_feed
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        if let Some(k) = *known {
+            return Ok(k);
+        }
+        let k = self.server.has_account_feed()?;
+        *known = Some(k);
+        Ok(k)
+    }
+
+    /// Pull the account-wide feed (`GET /api/changes`) into the store: every workspace of the
+    /// account under one cursor. With no cursor (or `force_resync`, or after a 410 / 400
+    /// `cursor_invalid`), bootstrap: take `since=head`, call `full_fetch` (which stores the
+    /// account's tree and tasks, e.g. `GET /tree` + `GET /tasks`), then keep that cursor. Each
+    /// feed page and its cursor are stored in one transaction. Doesn't push.
+    pub fn pull_account(
+        &self,
+        force_resync: bool,
+        mut full_fetch: impl FnMut() -> Result<(), FeedError>,
+    ) -> Result<AccountReport, FeedError> {
+        let _one = self.one.lock().unwrap_or_else(|e| e.into_inner());
+        let mut report = AccountReport::default();
+        let mut bootstrap = |report: &mut AccountReport| -> Result<String, FeedError> {
+            let head = self.server.account_changes("head", 1)?.cursor;
+            full_fetch()?;
+            self.store.set_account_cursor(&head)?;
+            report.resynced = true;
+            Ok(head)
+        };
+        let mut cursor = match self.store.account_cursor()? {
+            Some(c) if !force_resync => c,
+            _ => bootstrap(&mut report)?,
+        };
+        let mut resyncs = 0;
+        for _ in 0..self.max_pages {
+            match self.server.account_changes(&cursor, self.limit) {
+                Ok(page) => {
+                    report.pages_pulled += 1;
+                    let a = self.store.apply_account_changes(&page)?;
+                    merge_account(&mut report.applied, a);
+                    cursor = page.cursor;
+                    if !page.has_more {
+                        break;
+                    }
+                }
+                Err(FeedError::CursorGone(_)) | Err(FeedError::CursorInvalid) => {
+                    resyncs += 1;
+                    if resyncs > 2 {
+                        return Err(FeedError::Other(
+                            "the feed keeps refusing fresh cursors".into(),
+                        ));
+                    }
+                    cursor = bootstrap(&mut report)?;
+                }
+                Err(e) => return Err(e),
+            }
+        }
+        report.queued_pages = self.store.queued_pages()?;
+        Ok(report)
     }
 
     /// Whether the server has the change feed (asked once, then remembered until
