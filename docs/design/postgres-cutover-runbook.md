@@ -50,7 +50,7 @@ PORT=$(grep -E '^HOST_PORT=' .env | cut -d= -f2); PORT=${PORT:-3001}; echo $PORT
 curl -s http://127.0.0.1:$PORT/api/health; echo
 ```
 
-Expect `{"ok":true,"version":"RELEASE_SHA",…}` (the commit of v1.5.58; a later release is fine too).
+Expect `{"ok":true,"version":"3ca9021",…}` (v1.5.58; a later release shows another commit, which is fine).
 
 **0.3 Compose change: mount `/etc/notivelo` read-only.** Back up the compose file, then add one line to the `app`
 service's `volumes:` list (keep the existing `data:/data` line):
@@ -246,7 +246,7 @@ Expect `… listening on http://localhost:3001 (data: /data; database: postgres 
 curl -s http://127.0.0.1:$PORT/api/health; echo
 ```
 
-Expect `{"ok":true,"version":"RELEASE_SHA","features":[…]}`.
+Expect `{"ok":true,"version":"3ca9021","features":[…]}`.
 
 ```bash
 docker compose exec app node scripts/pg-cutover/cutover.mjs smoke | tee $BK/smoke.log
