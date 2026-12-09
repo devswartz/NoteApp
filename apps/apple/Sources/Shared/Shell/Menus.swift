@@ -181,6 +181,7 @@ struct MenuLayer: View {
         switch menu {
         case .inbox, .notebookOptions, .section, .pageRow, .pageIcon, .tableMenu, .codeLanguage, .savedViews, .taskLine, .taskSplit: return true
         case .taskGroup, .taskSort, .taskKinds, .taskStatus, .taskAssignee, .taskAssignedBy, .taskTags, .taskNoTags, .taskNotebook, .taskSection, .taskTeam, .taskPriority, .taskMore: return true
+        case .taskSetDue, .taskSetAssignee, .taskSetPriority, .taskSetTags, .taskSaveMenu, .taskViewsPicker, .taskViewOptions: return true
         default: return false
         }
     }
@@ -341,8 +342,16 @@ struct MenuLayer: View {
             if phone {
                 sheet(TaskFilterMenu(menu: menu, palette: p))
             } else {
-                let f = anchorFrame(TaskFilterMenu.anchor(menu))
+                // From a filter chip or "+ Filter" when one opened it; else the ribbon button.
+                let f = shell.taskMenuAnchor.flatMap { shell.frames[$0] } ?? anchorFrame(TaskFilterMenu.anchor(menu))
                 at(CGPoint(x: f.minX, y: f.maxY + 6), .topLeading, TaskFilterMenu(menu: menu, palette: p))
+            }
+        case .taskSetDue, .taskSetAssignee, .taskSetPriority, .taskSetTags, .taskSaveMenu, .taskViewsPicker, .taskViewOptions:
+            if phone {
+                sheet(TaskActionMenu(menu: menu, palette: p))
+            } else {
+                let f = anchorFrame("rb-" + String(describing: menu))
+                at(CGPoint(x: f.minX, y: f.maxY + 6), .topLeading, TaskActionMenu(menu: menu, palette: p))
             }
         }
     }
@@ -475,6 +484,17 @@ struct MenuLayer: View {
                     }
                 }
             }
+            // The web's "Manage workspaces…" at the foot of the dropdown: Settings → Workspaces (the list).
+            MenuSeparator(palette: p)
+            Button { shell.openSettings("workspaces") } label: {
+                HStack(spacing: 10) {
+                    Icon("building-complex", 15, p.textMuted.color).frame(width: 18)
+                    Text("Manage workspaces…").font(.web(phone ? 15 : 14)).foregroundStyle(p.text.color)
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 10).frame(height: phone ? 44 : 32)
+            }
+            .buttonStyle(PressStyle(radius: 6, pressed: p.bgHover.color))
         }
     }
 

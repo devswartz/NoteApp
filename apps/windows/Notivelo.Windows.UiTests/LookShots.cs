@@ -62,6 +62,44 @@ public class LookShots
         catch (Exception e) { Log($"[auth] {e.GetType().Name}: {e.Message}"); }
     }
 
+    /// <summary>Narrow windows: the sample's "Workspace Discussion" page (a column of wide boxes, NOTIVELO_SAMPLE_PAGE=narrow) with View > Full width on, at 1180 wide
+    /// (narrow-wide) and then 640 wide (narrow-narrow), where the wide boxes wrap taller and the ones under them are drawn pushed down instead of overlapping.</summary>
+    [Fact]
+    public void NarrowWindow()
+    {
+        AppHost host;
+        try { host = AppHost.Launch(new Dictionary<string, string> { ["NOTIVELO_SOURCE"] = "sample", ["NOTIVELO_SAMPLE_PAGE"] = "narrow", ["NOTIVELO_THEME"] = "light" }, 1196, 859); }
+        catch (Exception e) { Log($"[narrow] launch failed: {e.Message}"); return; }
+        using var h = host;
+        var w = h.Window;
+        void Snap(string name)
+        {
+            Thread.Sleep(1200);
+            try
+            {
+                Directory.CreateDirectory(Dir);
+                var file = Path.Combine(Dir, $"{name}-light.png");
+                if (DwmGetWindowAttribute(w.Properties.NativeWindowHandle.Value, 9, out var fr, Marshal.SizeOf<Rect>()) == 0 && fr.Right > fr.Left)
+                    Capture.Rectangle(new Rectangle(fr.Left, fr.Top, fr.Right - fr.Left, fr.Bottom - fr.Top)).ToFile(file);
+                else Capture.Element(w).ToFile(file);
+            }
+            catch (Exception e) { Log($"[narrow] {name}: capture failed: {e.Message}"); }
+        }
+        var on = false;
+        try
+        {
+            var fw = AppHost.Wait(() => w.FindFirstDescendant(w.ConditionFactory.ByAutomationId("ribbon-full-width")), "ribbon-full-width", 15000);
+            if (fw.Patterns.Invoke.IsSupported) fw.Patterns.Invoke.Pattern.Invoke(); else fw.Click();
+            on = true;
+            Snap("narrow-wide");
+            w.Patterns.Transform.Pattern.Resize(640, 859);
+            Snap("narrow-narrow");
+        }
+        catch (Exception e) { Log($"[narrow] {e.GetType().Name}: {e.Message}"); }
+        // Full width back off (sample mode keeps settings on disk)
+        if (on) try { w.Patterns.Transform.Pattern.Resize(1196, 859); Thread.Sleep(400); var fw = w.FindFirstDescendant(w.ConditionFactory.ByAutomationId("ribbon-full-width")); if (fw?.Patterns.Invoke.IsSupported == true) fw.Patterns.Invoke.Pattern.Invoke(); else fw?.Click(); Thread.Sleep(400); } catch { }
+    }
+
     /// <summary>The offline pill: the sample reports a lost connection from the start (NOTIVELO_FORCE_OFFLINE), so the page's top bar says Offline and the pill shows at the bottom.</summary>
     [Fact]
     public void OfflinePill()

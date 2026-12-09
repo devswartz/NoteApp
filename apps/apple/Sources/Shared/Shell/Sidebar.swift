@@ -389,9 +389,12 @@ struct TasksPanel: View {
                 .buttonStyle(PressStyle(radius: 7, pressed: p.bgPressed.color))
                 .padding(.bottom, 12)
                 ForEach(Shell.TaskList.allCases, id: \.self) { list in
-                    let active = shell.route == .tasks(list)
+                    let active = shell.route == .tasks(list) && shell.views.openedId == nil
                     let n = counts.count(list)
-                    Button { shell.route = .tasks(list); shell.drawerOpen = false } label: {
+                    Button {
+                        if shell.route == .tasks(list) { shell.openTaskView(list, session) } else { shell.route = .tasks(list) }
+                        shell.drawerOpen = false
+                    } label: {
                         HStack(spacing: 10) {
                             Icon(list.icon, 16, active ? p.accent.color : p.text2.color)
                             Text(list.title).font(.web(14, 500)).foregroundStyle(active ? p.accent.color : p.text2.color)
@@ -412,7 +415,7 @@ struct TasksPanel: View {
                 GroupHeading(title: "Views", icon: nil, open: true, plus: nil, toggle: {})
                     .padding(.top, 16)
                 ForEach(shell.views.views, id: \.id) { v in
-                    let active = shell.route == .tasks(.all) && shell.views.openedId == v.id
+                    let active = shell.views.openedId == v.id
                     Button { shell.views.open(v, shell, session) } label: {
                         HStack(spacing: 10) {
                             Icon(v.shared ? "users" : "bookmark", 15, active ? p.accent.color : p.text2.color)

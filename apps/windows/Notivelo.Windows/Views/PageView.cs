@@ -278,6 +278,7 @@ internal sealed partial class PageView : ThemedControl
         var canvas = new Canvas { Height = surfaceH, Margin = new Thickness(40, 15, 0, 0), Background = new SolidColorBrush(Colors.Transparent) };
         _surface = canvas;
         canvas.SizeChanged += (_, e) => { if (AppSettings.FullWidth && Math.Abs(e.NewSize.Width - e.PreviousSize.Width) > 0.5) ApplyFullWidth(); };
+        canvas.SizeChanged += (_, _) => QueuePushDown();
         canvas.PointerPressed += OnSurfacePressed;
         canvas.RightTapped += OnSurfaceRightTapped;
         // the ink layers are made when the page has ink (a canvas control per layer)
@@ -288,6 +289,7 @@ internal sealed partial class PageView : ThemedControl
         var rank = page.Boxes.OrderBy(b => b.Z).Select((b, i) => (b, i)).ToDictionary(x => x.b, x => x.i);
         _readOnlyBoxes.Clear();
         foreach (var box in page.Boxes) { var el = Box(box); Canvas.SetZIndex(el, rank[box]); canvas.Children.Add(el); }
+        QueuePushDown();
         canvas.Children.Add(NewHandle());
         canvas.Children.Add(NewDropLine());
         Grid.SetRow(canvas, 4);
@@ -726,6 +728,7 @@ internal sealed partial class PageView : ThemedControl
         // read-only boxes (no editing view) are plain borders: widened at once too, no wait for a page rebuild
         foreach (var (b, box) in _readOnlyBoxes)
             if (box.Wide && b.Parent is not null) b.Width = BoxWidthOf(box);
+        QueuePushDown();
     }
 
     private readonly List<(Border Border, CanvasBox Box)> _readOnlyBoxes = new();
@@ -741,6 +744,7 @@ internal sealed partial class PageView : ThemedControl
                 frame = new BoxFrame(view, box.Id is not null && _source.CanEditBoxes(PageId ?? ""), B);
                 WireFrame(frame);
                 _frames[box.Field] = frame;
+                frame.View.Host.SizeChanged += (_, _) => QueuePushDown();
             }
             if (frame.Parent is Panel old) old.Children.Remove(frame);
             frame.Box = box;
@@ -765,6 +769,7 @@ internal sealed partial class PageView : ThemedControl
         Canvas.SetLeft(b, box.X);
         Canvas.SetTop(b, Notivelo.Windows.Text.PageSettingsRules.BoxY(box.Y, _rules));
         _readOnlyBoxes.Add((b, box));
+        b.SizeChanged += (_, _) => QueuePushDown();
         return b;
     }
 
@@ -782,6 +787,7 @@ internal sealed partial class PageView : ThemedControl
                 f.SetGeometry(box.X, Notivelo.Windows.Text.PageSettingsRules.BoxY(box.Y, _rules), BoxWidthOf(box));
                 Canvas.SetZIndex(f, rank[box]);
             }
+        QueuePushDown();
         if (_surface is not null)
         {
             var ink = PageId is null ? Array.Empty<InkStroke>() : _source.InkOf(PageId);
@@ -988,6 +994,9 @@ internal sealed partial class PageView : ThemedControl
         }
 
         public void SetEditing(bool on) { if (on == _editing) return; _editing = on; Apply(); }
+
+        /// <summary>Drawn lower (or back up) by a narrow window's push-down (PageView.Narrow.cs); the saved position is unchanged.</summary>
+        public void SetTop(double y) { Y = y; Canvas.SetTop(this, y - 9); }
 
         public void SetGeometry(double x, double y, double w)
         {

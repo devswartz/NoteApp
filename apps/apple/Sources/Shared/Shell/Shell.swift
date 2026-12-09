@@ -53,13 +53,29 @@ final class Shell {
             }
         }
 
-        var subtitle: String {
+        /// The line under the title (the web's SUBTITLES; `across`: tasks of more than one workspace show).
+        func subtitle(across: Bool) -> String {
             switch self {
-            case .today: return "Due today and overdue, assigned to you."
-            case .my: return "Everything assigned to you — from every page."
-            case .upcoming: return "What’s coming up over the next two weeks."
-            case .all: return "Every task in the workspace. Filter by status, sort and group."
-            case .team: return "Who’s working on what across the workspace."
+            case .today: return "What to do now: overdue and due today, assigned to you."
+            case .my: return across ? "Everything that\u{2019}s yours, by workspace and page, dated or not." : "Everything that\u{2019}s yours, by notebook and page, dated or not."
+            case .upcoming: return "What\u{2019}s coming: your tasks due from tomorrow through the next two weeks."
+            case .all: return across ? "Every task across your workspaces." : "Every task in the workspace."
+            case .team: return across ? "Who\u{2019}s working on what across your workspaces." : "Who\u{2019}s working on what across the workspace."
+            }
+        }
+
+        var subtitle: String { subtitle(across: false) }
+
+        /// Today, Upcoming and My Tasks only show my tasks (a locked Me chip).
+        var lockedMe: Bool { self == .today || self == .upcoming || self == .my }
+
+        /// How the view groups as it opens: by date, by workspace and page (My Tasks), by person (Team), or not.
+        var defaultGroup: TaskGrouping {
+            switch self {
+            case .today, .upcoming: return .due
+            case .my: return .place
+            case .team: return .assignee
+            case .all: return .none
             }
         }
     }
@@ -80,6 +96,9 @@ final class Shell {
         case taskGroup, taskSort, taskKinds, taskStatus, taskAssignee, taskAssignedBy, taskTags, taskNoTags, taskNotebook, taskSection, taskTeam, taskPriority, taskMore
         /// The Tasks ribbon's saved views list (and the phone's view options).
         case savedViews
+        /// The Tasks ribbon's task actions (Due, Assign, Priority, Tags), its Save menu, and the phone's view list and ⋯ menu
+        /// (`TaskViews.swift`).
+        case taskSetDue, taskSetAssignee, taskSetPriority, taskSetTags, taskSaveMenu, taskViewsPicker, taskViewOptions
         /// The Notes ribbon's Import menu (From OneNote…, Markdown files…).
         case notesImport
         /// A task line's ⋯ menu in a note (task id, page id): cut, copy, link, select, break free … (TaskModel.swift).
@@ -130,6 +149,10 @@ final class Shell {
     let tv = TaskViewState()
     /// The workspace's saved task views (`SavedViews.swift`).
     let views = SavedViewsModel()
+    /// Where a task filter menu opens from (a filter chip, "+ Filter", the ribbon's Filter); nil: the ribbon button.
+    var taskMenuAnchor: String?
+    /// The Tasks ribbon's "Move to page…" or "Make subtask of…" picker, for these tasks.
+    var taskPick: TaskListPick?
     /// The tasks selected for a bulk action (`Bulk.swift`).
     let bulk = BulkSelection()
     /// Settings: the open section (nil: the list on phones, Profile on wide screens).

@@ -48,11 +48,15 @@ struct ShellRouting: ViewModifier {
                 default: break
                 }
             }
-            // Status is Open each time a task view is opened.
+            // Each task view opens clean (its own defaults); a saved view opens as stored. Leaving a view drops its filters.
             .onChange(of: shell.route) { old, new in
                 shell.bulk.clear()
-                if case .tasks = new, old != new {
-                    if shell.views.keepStatus { shell.views.keepStatus = false } else { shell.tv.status = .open }
+                if case let .tasks(list) = new, old != new {
+                    if shell.views.opening {
+                        shell.views.opening = false
+                    } else {
+                        shell.openTaskView(list, session)
+                    }
                     shell.views.load(session)
                 }
             }

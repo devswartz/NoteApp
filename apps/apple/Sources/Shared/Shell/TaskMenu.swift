@@ -183,6 +183,9 @@ struct TaskMenuList: View {
         })
         out.append(TaskMenuEntry(id: "open", group: 7, title: "Open in Tasks", icon: "list-todo", disabled: noPage) {
             guard let pageId else { return }
+            // All tasks opened clean, then filtered to the page (Reset takes the filter off).
+            shell.views.opening = shell.route != .tasks(.all)
+            shell.openTaskView(.all, session)
             shell.tv.pages = [pageId]
             shell.route = .tasks(.all)
         })
