@@ -1,9 +1,9 @@
 // Email delivery channel (server/mail.ts). Skipped when SMTP isn't configured
 // or the user turned email off.
-import { db } from '../db.ts';
+import { withAccountScope } from '../data/db.ts';
+import * as repo from '../data/reminders/repo.ts';
 import { APP_NAME } from '../../shared/config.ts';
 import { escapeHtml, mailConfigured, sendMail, type MailMessage, type MailResult } from '../mail.ts';
-import { getSettings } from './settings.ts';
 import type { DeliveryChannel, Notice } from './channels.ts';
 
 const PUBLIC_URL = () => (process.env.PUBLIC_URL ?? '').replace(/\/$/, '');
@@ -16,11 +16,12 @@ export function emailChannel(opts: { force?: boolean; send?: (m: MailMessage) =>
   return {
     name: 'email',
     available: () => !!opts.force || mailConfigured(),
-    targets(userId) {
-      if (!getSettings(userId).emailEnabled) return [];
-      const u = db.prepare('SELECT email FROM users WHERE id = ?').get(userId) as { email: string } | undefined;
-      return u ? [u.email] : [];
-    },
+    targets: (userId) =>
+      withAccountScope(userId, async (exec) => {
+        if (!(await repo.getSettings(exec, userId)).emailEnabled) return [];
+        const email = await repo.userEmail(exec, userId);
+        return email !== undefined ? [email] : [];
+      }),
     async send(to, n: Notice) {
       const link = PUBLIC_URL() ? `${PUBLIC_URL()}${n.path}` : '';
       const text = `${n.body}${link ? `\n\nOpen: ${link}` : ''}`;
