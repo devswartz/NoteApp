@@ -1,7 +1,8 @@
 // Sidebar preferences that live on this device: panel widths, collapsed tree
 // nodes, favourite (pinned) pages, recently opened pages, the Notes selection
-// (notebook / section, and the last page opened in each section), the page sort
-// and the last place visited in each rail view, per workspace. Favourites and
+// (notebook / section, and the last page opened in each section and notebook), the page sort, where opening a
+// notebook goes, and the last place visited in each rail view (per workspace and overall) and the last view used, so
+// the app reopens where you left off. All on this device: there's no per-user settings store on the server. Favourites and
 // recent pages span every workspace (unified workspaces): one list per account
 // on this device, migrated from the older per-workspace lists on first load.
 import { create } from 'zustand';
@@ -18,6 +19,7 @@ const RECENT_MAX = 8;
 
 export type RailView = 'notes' | 'tasks' | 'calendar';
 export type PageSort = 'manual' | 'title' | 'updated';
+export type NotebookOpen = 'last' | 'overview' | 'first';
 
 interface Persisted {
   width: number;
@@ -41,6 +43,14 @@ interface Persisted {
   pagesPanel: boolean;
   /** wsId → view → last path (with query) visited in that view. */
   lastLoc: Record<string, Partial<Record<RailView, string>>>;
+  /** view → last path visited in that view in any workspace (unified workspaces switch workspace as you go). */
+  lastAny: Partial<Record<RailView, string>>;
+  /** The rail view last used: the app reopens there. */
+  lastView?: RailView;
+  /** notebook id → the page last open in it (any section). */
+  nbPage: Record<string, string>;
+  /** Where opening a notebook goes: the page last open in it, its overview, or its first page. */
+  notebookOpen: NotebookOpen;
   /** Bumped when the default widths change, so saved widths from older defaults reset once. */
   layout?: number;
 }
@@ -60,6 +70,9 @@ function load(): Persisted {
     pageSort: 'manual',
     pagesPanel: true,
     lastLoc: {},
+    lastAny: {},
+    nbPage: {},
+    notebookOpen: 'last',
     layout: LAYOUT,
   };
   try {
@@ -123,18 +136,21 @@ export const sidebar = {
   selectNotes: (wsId: string, nb: string | undefined, sec: string | undefined, page?: string) =>
     useSidebar.setState((s) => {
       const cur = s.notesSel[wsId];
-      const same = cur?.nb === nb && cur?.sec === sec && (!nb || !sec || s.lastSection[nb] === sec) && (!sec || !page || s.lastPage[sec] === page);
+      const same =
+        cur?.nb === nb && cur?.sec === sec && (!nb || !sec || s.lastSection[nb] === sec) && (!sec || !page || s.lastPage[sec] === page) && (!nb || !page || s.nbPage[nb] === page);
       if (same) return s;
       return {
         notesSel: { ...s.notesSel, [wsId]: { nb, sec } },
         lastSection: nb && sec ? { ...s.lastSection, [nb]: sec } : s.lastSection,
         lastPage: sec && page ? { ...s.lastPage, [sec]: page } : s.lastPage,
+        nbPage: nb && page ? { ...s.nbPage, [nb]: page } : s.nbPage,
       };
     }),
+  setNotebookOpen: (notebookOpen: NotebookOpen) => useSidebar.setState({ notebookOpen }),
   rememberLocation: (wsId: string, view: RailView, path: string) =>
     useSidebar.setState((s) => {
-      if (s.lastLoc[wsId]?.[view] === path) return s;
-      return { lastLoc: { ...s.lastLoc, [wsId]: { ...s.lastLoc[wsId], [view]: path } } };
+      if (s.lastLoc[wsId]?.[view] === path && s.lastAny[view] === path && s.lastView === view) return s;
+      return { lastLoc: { ...s.lastLoc, [wsId]: { ...s.lastLoc[wsId], [view]: path } }, lastAny: { ...s.lastAny, [view]: path }, lastView: view };
     }),
   toggleNode: (id: string, value?: boolean) =>
     useSidebar.setState((s) => ({ collapsed: { ...s.collapsed, [id]: value ?? !s.collapsed[id] } })),

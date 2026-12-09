@@ -37,6 +37,7 @@ import {
   RotateCcw,
   Rows3,
   SlidersHorizontal,
+  SquareCheck,
   Tag,
   Trash2,
   Upload,
@@ -67,7 +68,7 @@ import { GROUP_OPTIONS, SORT_OPTIONS, SavedViewActions, saveOpenView, saveViewAs
 import { savedViewPath, useSavedViews, type SavedView } from '../../pages/tasks/savedViews.ts';
 import { BASE_LABELS, lockedMe, sameSetup } from '../../pages/tasks/viewSetup.ts';
 import { viewFilterCount } from '../../pages/tasks/ListViews.tsx';
-import { actionTargets, useSelection } from '../../pages/tasks/selection.ts';
+import { actionTargets, selection, useSelection } from '../../pages/tasks/selection.ts';
 import {
   anyPlaced,
   anySubtask,
@@ -119,7 +120,7 @@ const end = <span className="tb-spacer" />;
 // docs/design/tasks-page.md §2: the panel is for going places, the ribbon is for doing things. New · Clipboard · Task ·
 // Place (these act on the selection, or the focused row) · View · Filter · Views. Viewers get Copy and Copy link only.
 
-const PICK_FIRST = 'Select tasks first (click the box left of a task)';
+const PICK_FIRST = 'Select tasks first (Select, or click the box left of a task)';
 
 function TasksRibbon({ wsId }: { wsId: string }) {
   const navigate = useNavigate();
@@ -133,6 +134,7 @@ function TasksRibbon({ wsId }: { wsId: string }) {
   const canSaveOver = useCanSaveOver(saved);
   const ids = useSelection((s) => s.ids);
   const focus = useSelection((s) => s.focus);
+  const selectMode = useSelection((s) => s.mode);
   const tasks = useTasks();
   const targets = actionTargets({ ids, focus });
   const noTargets = !targets.length && PICK_FIRST;
@@ -153,6 +155,16 @@ function TasksRibbon({ wsId }: { wsId: string }) {
     <RibbonFrame strip="New · Clipboard · Task · Place · View · Filter · Views" section>
       <Group label="New">
         <RibbonButton label="New task" text="New task" title="New task (Q)" icon={<Plus />} disabled={!canEdit && VIEWER} onClick={() => ui.openQuickAdd({})} />
+        {canEdit && (
+          <RibbonButton
+            label={selectMode ? 'Done selecting' : 'Select tasks'}
+            text="Select"
+            icon={<SquareCheck />}
+            active={selectMode}
+            title={selectMode ? 'Done selecting (Esc)' : 'Select tasks: click tasks to pick them, then act on them all at once'}
+            onClick={() => (selectMode ? selection.end() : selection.startMode())}
+          />
+        )}
       </Group>
       <Sep />
       <Group label="Clipboard">

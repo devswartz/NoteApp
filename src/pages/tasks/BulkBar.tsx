@@ -51,6 +51,7 @@ export function BulkBar() {
   const workspaces = useStore((s) => s.workspaces).filter((w) => w.role !== 'viewer');
   const location = useLocation();
   const isMobile = useIsMobile();
+  const mode = useSelection((s) => s.mode);
 
   // Selection belongs to one view; clear it on navigation, prune it when rows disappear.
   const savedView = new URLSearchParams(location.search).get('view');
@@ -60,7 +61,20 @@ export function BulkBar() {
     return () => clearTimeout(t);
   }, [tasks]);
 
-  if (!ids.size || !canEdit) return null;
+  if (!canEdit || (!ids.size && !mode)) return null;
+  // "Select tasks" mode with nothing picked yet: the same bar as a note's select mode says what to do.
+  if (!ids.size)
+    return (
+      <div className="bulk-bar is-empty" role="toolbar" aria-label="Bulk actions">
+        <span className="bulk-count">{isMobile ? 'Tap tasks to select' : 'Click tasks to select them'}</span>
+        <button type="button" className="btn-ghost btn-sm bulk-all" onClick={() => selection.selectAll()}>
+          Select all
+        </button>
+        <button type="button" className="btn btn-primary btn-sm bulk-done" title="End selecting (Esc)" onClick={() => selection.end()}>
+          Done
+        </button>
+      </div>
+    );
   const list = [...ids];
   const allDone = list.every((id) => tasks[id]?.status === 'done');
   const done = () => selection.clear();
@@ -69,7 +83,14 @@ export function BulkBar() {
   const subs = anySubtask(list);
   return (
     <div className="bulk-bar" role="toolbar" aria-label="Bulk actions">
-      <span className="bulk-count">{ids.size} selected</span>
+      <span className="bulk-count">
+        {ids.size} selected
+        {mode && (
+          <button type="button" className="btn-ghost btn-sm bulk-all" onClick={() => selection.selectAll()}>
+            All
+          </button>
+        )}
+      </span>
       <button className="btn-ghost btn-sm" title={allDone ? 'Reopen (X)' : 'Complete (X)'} onClick={() => completeTasks(list, allDone)}>
         {allDone ? <RotateCcw size={15} /> : <CheckCircle2 size={15} />} {allDone ? 'Reopen' : 'Complete'}
       </button>
@@ -146,9 +167,15 @@ export function BulkBar() {
           <Trash2 size={15} /> Delete
         </button>
       )}
-      <button className="btn-ghost icon-btn" title="Clear selection (Esc)" aria-label="Clear selection" onClick={done}>
-        <X size={16} />
-      </button>
+      {mode ? (
+        <button type="button" className="btn btn-primary btn-sm bulk-done" title="End selecting (Esc)" onClick={() => selection.end()}>
+          Done
+        </button>
+      ) : (
+        <button className="btn-ghost icon-btn" title="Clear selection (Esc)" aria-label="Clear selection" onClick={done}>
+          <X size={16} />
+        </button>
+      )}
     </div>
   );
 }
