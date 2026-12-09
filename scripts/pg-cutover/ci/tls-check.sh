@@ -32,11 +32,11 @@ echo "== verify-full, right CA"
 DATABASE_URL="postgres://postgres:pg@127.0.0.1:$PORT/tlstest?sslmode=verify-full&sslrootcert=$D/ca.crt" $TOOL
 echo "== verify-full, right CA, via DATABASE_URL_FILE"
 printf 'postgres://postgres:pg@localhost:%s/tlstest?sslmode=verify-full&sslrootcert=%s\n' "$PORT" "$D/ca.crt" > "$D/url"
-DATABASE_URL_FILE="$D/url" $TOOL
+env -u DATABASE_URL DATABASE_URL_FILE="$D/url" $TOOL
 echo "== verify-full, other CA (must be refused)"
 if DATABASE_URL="postgres://postgres:pg@127.0.0.1:$PORT/tlstest?sslmode=verify-full&sslrootcert=$D/other.crt" $TOOL; then echo "FAIL: accepted a server certificate from the wrong CA"; exit 1; fi
 echo "== verify-full, wrong host name (must be refused)"
 if DATABASE_URL="postgres://postgres:pg@127.0.0.2:$PORT/tlstest?sslmode=verify-full&sslrootcert=$D/ca.crt" $TOOL 2>/dev/null; then echo "FAIL: accepted a certificate for another host"; exit 1; fi
 echo "== the server itself on verify-full"
-DB_DRIVER=postgres DATABASE_URL_FILE="$D/url" PG_SCHEMA=tlsapp node --import tsx -e "const { db } = await import('./server/db.ts'); console.log('server db ok, users:', db.prepare('SELECT count(*) AS n FROM users').get().n); process.exit(0)"
+env -u DATABASE_URL DB_DRIVER=postgres DATABASE_URL_FILE="$D/url" PG_SCHEMA=tlsapp node --import tsx -e "const { db } = await import('./server/db.ts'); console.log('server db ok, users:', db.prepare('SELECT count(*) AS n FROM users').get().n); process.exit(0)"
 echo "PASS tls-check"
