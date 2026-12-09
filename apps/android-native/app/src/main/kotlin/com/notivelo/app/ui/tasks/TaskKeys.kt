@@ -122,7 +122,7 @@ fun Modifier.taskListKeys(ids: List<String>, state: AppState, actions: ShellActi
             when (act) {
                 is TaskKeyAction.Move -> { TaskFocus.id = TaskKeys.move(ids, id, act.by); true }
                 TaskKeyAction.SelectAll -> { for (t in ids) if (t !in state.selection) actions.toggleSelect(t); true }
-                TaskKeyAction.Clear -> { TaskFocus.id = null; actions.clearSelection(); true }
+                TaskKeyAction.Clear -> { TaskFocus.id = null; actions.endTaskSelect(); true }
                 else -> {
                     if (id == null) return@onPreviewKeyEvent false
                     when (act) {

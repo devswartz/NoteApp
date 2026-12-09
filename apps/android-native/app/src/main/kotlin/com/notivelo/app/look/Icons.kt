@@ -149,6 +149,9 @@ object Ic {
     val folderInput = R.drawable.ic_folder_input
     val cornerDownRight = R.drawable.ic_corner_down_right
     val arrowUpLeft = R.drawable.ic_arrow_up_left
+    val sunrise = R.drawable.ic_sunrise
+    val calendarClock = R.drawable.ic_calendar_clock
+    val ban = R.drawable.ic_ban
 }
 
 @Composable

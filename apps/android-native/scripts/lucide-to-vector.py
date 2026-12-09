@@ -39,6 +39,7 @@ ICONS = {
     "panel-top": [], "table-cells-merge": [], "table-cells-split": [], "columns-3": [],
     "scissors": [], "copy-plus": [], "clipboard-paste": [], "grid-3x3": [],
     "folder-input": [], "corner-down-right": [],
+    "sunrise": [], "calendar-clock": [], "ban": [],
 }
 # Icons drawn filled as well (the priority flag): ic_<name>_filled.xml
 FILLED = ["flag"]

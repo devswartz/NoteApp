@@ -202,6 +202,8 @@ private fun TasksRibbon(m: RibbonMetrics, state: AppState, actions: ShellActions
     val list = state.taskList
     val fixed = list == TaskList.Today
     RbButton(Ic.plus, m) { actions.newTask() }
+    // "Select tasks" (as the ⋯ menu's first item): pressed while the mode is on; a second press ends it.
+    RbButton(Ic.squareCheckBig, m, pressed = state.taskSelectMode) { if (state.taskSelectMode) actions.endTaskSelect() else actions.startTaskSelect() }
     RbSeparator(m)
     RbButton(Ic.sun, m, pressed = list == TaskList.Today) { actions.selectTaskList(TaskList.Today) }
     RbButton(Ic.calendarRange, m, pressed = list == TaskList.Upcoming) { actions.selectTaskList(TaskList.Upcoming) }

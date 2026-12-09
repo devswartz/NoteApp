@@ -58,7 +58,7 @@ class AppViewModel(
     private val updates: UpdateSource = NoUpdateSource,
     private val today: () -> LocalDate = { LocalDate.now() },
 ) : ViewModel(), ShellActions {
-    private val _state = MutableStateFlow(AppState(server = store.server))
+    private val _state = MutableStateFlow(AppState(server = store.server, notebookOpen = NotebookOpen.of(store.notebookOpen)))
     val state: StateFlow<AppState> = _state.asStateFlow()
 
     private var handle: PageHandle? = null
@@ -87,6 +87,12 @@ class AppViewModel(
     /** The Undo of the last task-model change (the toast's Undo), when the toast shows it. */
     private var taskUndo: com.notivelo.core.TaskUndo? = null
 
+    // Where you were (NavMemory): read at sign-in (or an offline start), the Notes place put back once the tree is there. Declared
+    // before init, which may already restore.
+    private var navPending: NavMemory? = null
+    private var navReady = false
+    private var navLoaded = false
+
     // Sync state (see "Local-first sync" below): declared before init, which may already sync.
     private var syncing = false
     private var syncLoop: Job? = null
@@ -109,6 +115,10 @@ class AppViewModel(
                     loadSavedViews(ws)
                 }
             }
+        }
+        // Where you are, kept on this device for the next launch (NavMemory), once the last place has been put back.
+        viewModelScope.launch {
+            _state.map { NavMemory.of(it) }.distinctUntilChanged().collect { if (navReady) saveNav(it) }
         }
         // Unlocking or relocking locked pages changes what the tasks show without a feed entry: refetch the workspace (m7-uniffi item 7).
         viewModelScope.launch {
@@ -140,6 +150,7 @@ class AppViewModel(
                     _state.update { it.copy(phase = Phase.SignedOut, error = "Can't reach the server. Check your connection.") }
                 } else {
                     _state.update { it.copy(phase = Phase.SignedIn, server = store.server, error = null, offlineStart = true) }
+                    loadNavMemory(null)
                     applyWorkspaces(cached)
                     showStored()
                     listenForSync()
@@ -209,7 +220,9 @@ class AppViewModel(
             }
             store.refreshToken = null
             store.workspaceId = null
-            _state.value = AppState(phase = Phase.SignedOut, server = store.server, account = _state.value.account.signedOut())
+            store.navMemory = null
+            resetNav()
+            _state.value = AppState(phase = Phase.SignedOut, server = store.server, account = _state.value.account.signedOut(), notebookOpen = _state.value.notebookOpen)
         }
     }
 
@@ -282,6 +295,7 @@ class AppViewModel(
         _state.update {
             it.copy(phase = Phase.SignedIn, signingIn = false, error = null, user = signedIn.user)
         }
+        loadNavMemory(signedIn.user.id)
         loadWorkspaces()
         auth.flushReports()
         extras.loadShared()
@@ -371,6 +385,10 @@ class AppViewModel(
         } catch (e: BackendError) {
             _state.update { it.copy(treeLoading = false) }
         }
+        // No tree to put the last place in (no notebooks, or the server failed): what was stored stays for the next launch.
+        if (navPending != null) {
+            if (_state.value.tree != null) applyNavNotes() else { navPending = null; navReady = true }
+        }
         loadTasks(emptyList())
         for (w in _state.value.workspaces) loadLookups(w.id)
         _state.value.workspaceId?.let { loadSavedViews(it) }
@@ -385,6 +403,7 @@ class AppViewModel(
             val focus = listOfNotNull(s.workspaceId, store.workspaceId, def).firstOrNull { it in ids } ?: list.firstOrNull()?.id
             withTrees(s.copy(workspaces = list, defaultWorkspaceId = def, workspaceId = focus), a.trees.filter { it.workspace.id in ids }, loading)
         }
+        if (navPending != null && _state.value.tree != null) applyNavNotes()
     }
 
     /** Show these workspaces' trees as one; keeps the open notebook, section and page when they still exist. */
@@ -520,17 +539,65 @@ class AppViewModel(
 
     private fun expire() {
         store.refreshToken = null
-        _state.value = AppState(phase = Phase.SignedOut, server = store.server, account = _state.value.account.signedOut())
+        resetNav()
+        _state.value = AppState(phase = Phase.SignedOut, server = store.server, account = _state.value.account.signedOut(), notebookOpen = _state.value.notebookOpen)
     }
 
     // Navigation
 
+    /** The page a notebook opens to (Settings › "When opening a notebook"), or null for its overview. */
+    private fun notebookTarget(s: AppState, id: String): com.notivelo.core.PageMeta? =
+        s.tree?.let { s.notebookOpen.target(TreeIndex(it), id, s.lastPages) }
+
     override fun selectNotebook(id: String) {
-        _state.update { it.copy(notebookId = id, sectionId = null, pageId = null, membersScreen = null, workspaceId = it.notebookWs[id] ?: it.workspaceId) }
+        _state.update {
+            val page = notebookTarget(it, id)
+            it.copy(notebookId = id, sectionId = page?.sectionId, pageId = page?.id, membersScreen = null, workspaceId = it.notebookWs[id] ?: it.workspaceId)
+        }
     }
 
     override fun openPhoneNotebook(id: String) {
-        _state.update { it.copy(tab = Tab.Notes, phoneNotebookId = id, notebookId = id, sectionId = null, pageId = null, settings = null, membersScreen = null, workspaceId = it.notebookWs[id] ?: it.workspaceId) }
+        _state.update {
+            val page = notebookTarget(it, id)
+            it.copy(tab = Tab.Notes, phoneNotebookId = id, notebookId = id, sectionId = page?.sectionId, pageId = page?.id, settings = null, membersScreen = null, workspaceId = it.notebookWs[id] ?: it.workspaceId)
+        }
+    }
+
+    override fun setNotebookOpen(mode: NotebookOpen) {
+        store.notebookOpen = mode.key
+        _state.update { it.copy(notebookOpen = mode) }
+    }
+
+    private fun loadNavMemory(userId: String?) {
+        if (navLoaded) return
+        navLoaded = true
+        val m = NavMemory.decode(store.navMemory)
+        if (m == null || (userId != null && m.user != null && m.user != userId)) {
+            navReady = true
+            return
+        }
+        navPending = m
+        _state.update { m.applyTasks(it) }
+        if (_state.value.tree != null) applyNavNotes()
+    }
+
+    private fun applyNavNotes() {
+        val m = navPending ?: return
+        navPending = null
+        _state.update { m.applyNotes(it) }
+        navReady = true
+        saveNav(NavMemory.of(_state.value))
+    }
+
+    private fun saveNav(m: NavMemory) {
+        if (_state.value.phase != Phase.SignedIn) return
+        store.navMemory = m.encode()
+    }
+
+    private fun resetNav() {
+        navPending = null
+        navReady = false
+        navLoaded = false
     }
 
     override fun openSection(id: String) {
@@ -559,6 +626,7 @@ class AppViewModel(
                 tab = Tab.Notes,
                 settings = null,
                 membersScreen = null,
+                lastPages = section?.notebookId?.let { NavMemory.remember(s.lastPages, it, id) } ?: s.lastPages,
                 pageId = id,
                 sectionId = page?.sectionId ?: s.sectionId,
                 notebookId = section?.notebookId ?: s.notebookId,
@@ -581,8 +649,12 @@ class AppViewModel(
         }
     }
 
+    /** From another area: back to the notebook, section or page you left. On Notes already: the overview. */
     override fun goNotes() {
-        _state.update { it.copy(tab = Tab.Notes, phoneNotebookId = null, sectionId = null, pageId = null, settings = null, membersScreen = null) }
+        _state.update {
+            if (it.tab != Tab.Notes) it.copy(tab = Tab.Notes, settings = null, membersScreen = null)
+            else it.copy(tab = Tab.Notes, phoneNotebookId = null, sectionId = null, pageId = null, settings = null, membersScreen = null)
+        }
     }
 
     // Tasks
@@ -627,10 +699,20 @@ class AppViewModel(
         _state.update { it.copy(selection = emptySet()) }
     }
 
-    override fun bulkUpdate(changes: TaskChanges, label: String) {
+    override fun startTaskSelect() {
+        _state.update { it.copy(taskSelectMode = true, selection = emptySet(), taskDetailId = null) }
+    }
+
+    override fun endTaskSelect() {
+        _state.update { it.copy(taskSelectMode = false, selection = emptySet()) }
+    }
+
+    override fun bulkUpdate(changes: TaskChanges, label: String) = bulkUpdateIds(com.notivelo.app.ui.tasks.BulkUndo.selectable(_state.value), changes, label)
+
+    override fun bulkUpdateIds(ids: List<String>, changes: TaskChanges, label: String) {
         val s = _state.value
-        val ids = com.notivelo.app.ui.tasks.BulkUndo.selectable(s)
         if (ids.isEmpty()) return
+        taskUndo = null
         undoSteps = ids.mapNotNull { id -> s.tasks.firstOrNull { it.id == id }?.let { id to com.notivelo.app.ui.tasks.BulkUndo.reverse(it, changes) } }
         _state.update { it.copy(selection = emptySet(), undoLabel = com.notivelo.app.ui.tasks.BulkUndo.label(label, ids.size)) }
         for (id in ids) updateTask(id, changes)

@@ -113,7 +113,7 @@ fun TaskBlocks(blocks: List<TaskBlock>, state: AppState, actions: ShellActions, 
             ) {
                 if (g.title.isNotEmpty()) GroupHeading(g.title, rows.size, g.overdue)
                 for ((ri, t) in rows.withIndex()) {
-                    if (order == null) {
+                    if (order == null || state.taskSelectMode) {
                         TaskRow(t, state, actions, phone, today)
                     } else {
                         val dragging = drag?.id == t.id
