@@ -86,6 +86,11 @@ if IPAD="$(pick "iPad Air 11-inch (M3)" "iPad Air 11-inch (M2)" "iPad (A16)" "iP
   for state in table-tools code-language cursors workspace-settings teams-settings saved-views bulk-select outline backlinks full-width; do
     shoot "$UDID" $L 1 light "$state"
   done
+  # Narrow windows never overlap boxes: the AI connector's column of wide boxes, before (stored y) and after (pushed down).
+  for state in page-wide-column-before page-wide-column; do
+    shoot "$UDID" $L 1 light "$state"
+    shoot "$UDID" ipad-portrait 0 light "$state"
+  done
   P=ipad-portrait
   shoot "$UDID" $P 0 light sign-in signed-out
   for state in page-canvas-boxes page-blocks page-lists page-tasks edit-caret tasks-today menu-account empty-no-page empty-section empty-workspace-notes search task-detail page-box-task-open page-box-task-done page-box-empty page-media quick-add tasks-calendar settings settings-profile settings-notifications settings-connected settings-shortcuts page-tasks-panel inbox share-link delete-account feedback trashed-page presence; do
