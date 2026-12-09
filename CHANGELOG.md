@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.66
+
+### Fixed
+- **Web sign-in: one core token refresh at a time per session.** Before the core's refresh-token reuse detection (core v1.5) goes live: a request that had read its session just before another request refreshed it could present the old, already rotated refresh token again, which the core treats as reuse and answers by revoking the grant (signing the user out). The refresh now re-reads the session inside the single flight, so parallel API calls, several tabs, the events socket and the collab socket all share one `/token` call. A shutdown (SIGTERM) waits up to 3 s for a refresh in flight to store its new token before closing the database; a hard kill in that window still ends that one session cleanly (sign in again). In-process locking is enough because production runs one container. No database migration.
+
 ## v1.5.65
 
 ### Added

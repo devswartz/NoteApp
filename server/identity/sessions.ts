@@ -144,6 +144,13 @@ const safeOrigin = (u: string) => {
   }
 };
 
+/**
+ * Single flight per web session (one session = one core grant): at most one refresh_token call per session at a
+ * time, and every concurrent caller (parallel REST calls, several tabs sharing the cookie, the socket keeper) waits
+ * for it. The core revokes the whole grant when a refresh token is presented twice (core v1.5 reuse detection),
+ * so this is a correctness rule, not an optimisation. In-process is enough because prod runs one container; with
+ * several replicas this would need a row lock (SELECT … FOR UPDATE) instead.
+ */
 const refreshing = new Map<string, Promise<BffSession | null>>();
 
 /**
@@ -160,7 +167,25 @@ export function ensureFresh(s: BffSession): Promise<BffSession | null> {
   return p;
 }
 
-async function doRefresh(s: BffSession): Promise<BffSession | null> {
+/**
+ * Wait (up to `ms`) for refreshes in flight, so a shutdown doesn't close the database between the core rotating a
+ * refresh token and us storing the new one. A hard kill in that window still loses it: the next refresh presents
+ * the old token, the core refuses (invalid_grant) and the session ends cleanly, so the user signs in again.
+ */
+export async function settleRefreshes(ms: number): Promise<void> {
+  if (!refreshing.size) return;
+  let timer: NodeJS.Timeout | undefined;
+  await Promise.race([Promise.allSettled([...refreshing.values()]), new Promise<void>((r) => (timer = setTimeout(r, ms)))]);
+  clearTimeout(timer);
+}
+
+async function doRefresh(stale: BffSession): Promise<BffSession | null> {
+  // Re-read the row inside the single flight: the caller may hold a row read before a refresh that has just
+  // finished (its map entry already gone), whose refresh token the core has rotated away. Presenting that one
+  // would be a reuse and revoke the grant.
+  const s = await withAccountScope(stale.user_id, (db) => repo.bffSession(db, stale.id));
+  if (!s || s.revoked_at || s.expires_at <= now()) return null;
+  if (s.access_expires_at > now()) return s;
   const rt = openSecret(SEAL_REFRESH, s.refresh_enc);
   if (!rt) {
     await endSession(s.id, 'no refresh token');

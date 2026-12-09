@@ -104,6 +104,8 @@ export async function startMockCore(opts: MockCoreOptions) {
   const ttl = { web: 300, native: 900, mcp: 900 };
   /** Calls to /v1 (tests count them). */
   const apiCalls: string[] = [];
+  /** POSTs to /token (any grant; tests count refreshes). */
+  const tokenCalls = { count: 0 };
 
   const server = http.createServer();
   await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
@@ -314,6 +316,7 @@ export async function startMockCore(opts: MockCoreOptions) {
       return;
     }
     if (url.pathname.startsWith('/v1/')) return coreApiHandler(req, res, url);
+    if (url.pathname === '/token' && req.method === 'POST') tokenCalls.count++;
     handler(req, res);
   });
 
@@ -425,6 +428,7 @@ export async function startMockCore(opts: MockCoreOptions) {
     ttl,
     accounts,
     apiCalls,
+    tokenCalls,
     addAccount,
     setMembership,
     setEntitlements,
