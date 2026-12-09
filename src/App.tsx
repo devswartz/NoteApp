@@ -9,6 +9,7 @@ import { Toasts } from './components/Overlays.tsx';
 import { DeepLinks } from './components/DeepLinks.tsx';
 import { MentionCatchUp } from './components/sharing/MentionCatchUp.tsx';
 import { AppUpdates } from './components/AppUpdates.tsx';
+import { NewWindowsAppBanner } from './components/NewWindowsAppBanner.tsx';
 import { Login } from './pages/Login.tsx';
 import { LegalPage } from './pages/Legal.tsx';
 import { InvitePage, takePendingInvite } from './components/sharing/InvitePage.tsx';
@@ -60,6 +61,7 @@ export function App() {
         </Routes>
         <Toasts />
         <AppUpdates />
+        <NewWindowsAppBanner />
       </BrowserRouter>
     );
 
@@ -106,6 +108,7 @@ export function App() {
       {user && <DeepLinks />}
       {user && <MentionCatchUp />}
       <AppUpdates />
+      <NewWindowsAppBanner />
       {user && <ShareDialogHost />}
     </BrowserRouter>
   );

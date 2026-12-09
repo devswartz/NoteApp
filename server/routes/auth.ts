@@ -23,6 +23,7 @@ import { createWorkspace } from '../workspaces.ts';
 import { HttpError, h, str } from '../http.ts';
 import type { AuthSession } from '../../shared/types.ts';
 import { adminEmails } from '../admin.ts';
+import { logLegacyClient, sessionClient } from '../clientKind.ts';
 import { authMode, localEnabled, oidcSettings } from '../identity/config.ts';
 import { oidcPublicConfig } from '../identity/routes.ts';
 import { refuse, takeAccountDelete, takeResend } from '../ratelimit.ts';
@@ -125,7 +126,7 @@ publicAuthRoutes.post(
     }));
     // Not awaited: SMTP latency shouldn't slow sign-up, and a failure just means the user taps "Resend".
     if (!verified) void sendVerificationEmail({ id, email, name });
-    return { ...(await issueSession(id, req.get('user-agent') ?? null)), user: { id, email, name, color, emailVerified: verified } } satisfies AuthSession;
+    return { ...(await issueSession(id, sessionClient(req))), user: { id, email, name, color, emailVerified: verified } } satisfies AuthSession;
   }),
 );
 
@@ -149,8 +150,9 @@ publicAuthRoutes.post(
     // Always run exactly one bcrypt comparison, real or dummy, so timing is the same either way.
     const ok = await bcrypt.compare(password, row?.password_hash ?? DUMMY_HASH);
     if (!row || !ok) throw new HttpError(401, 'Incorrect email or password');
+    logLegacyClient(req, 'sign-in', row.id);
     return {
-      ...(await issueSession(row.id, req.get('user-agent') ?? null)),
+      ...(await issueSession(row.id, sessionClient(req))),
       user: { id: row.id, email: row.email, name: row.name, color: row.color, emailVerified: !!row.email_verified_at },
     } satisfies AuthSession;
   }),
@@ -160,9 +162,10 @@ publicAuthRoutes.post(
 publicAuthRoutes.post(
   '/auth/refresh',
   h(async (req) => {
-    const r = await rotateRefreshToken(req.body.refreshToken, req.get('user-agent') ?? null);
+    const r = await rotateRefreshToken(req.body.refreshToken, sessionClient(req));
     if (!r) throw new HttpError(401, 'Session expired, please sign in again');
     const { userId, ...tokens } = r;
+    logLegacyClient(req, 'refresh', userId);
     return { ...tokens, user: (await getUser(userId))! } satisfies AuthSession;
   }),
 );
@@ -259,7 +262,7 @@ authRoutes.post(
     if (!(await bcrypt.compare(String(req.body.currentPassword ?? '').slice(0, 1024), pwHash)))
       throw new HttpError(400, 'Your current password is incorrect');
     await setPassword(req.user.id, newPassword);
-    return { ...(await issueSession(req.user.id, req.get('user-agent') ?? null)), user: req.user } satisfies AuthSession;
+    return { ...(await issueSession(req.user.id, sessionClient(req))), user: req.user } satisfies AuthSession;
   }),
 );
 

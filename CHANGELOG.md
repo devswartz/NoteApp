@@ -11,6 +11,15 @@ All notable changes, by release. Pull request numbers refer to github.com/devswa
 ### Changed
 - **Cutover verifier.** `verify` adds a search-parity check: the full match sets for a few hundred queries (no LIMIT), allowing only the URL/e-mail tokenizing difference. The API check compares search answers cut at the limit by the hits both engines returned. The rehearsal seed adds stop-word, one-letter, prefix, stemmed, accented and URL/e-mail search data, with more hits than the limit. Runbook: no `REVOKE` steps (`notivelo_rt` keeps `CREATE` on the database), and an amended step-6 gate.
 
+## v1.5.61
+
+### Added
+- **Old Windows desktop app: "install the new app" banner.** In the old Tauri desktop app on Windows only, a banner says a new Notivelo app for Windows is here, with an **Install** button that opens it in the Microsoft Store. Closing it hides it for a day. Not shown on the web, on Mac or in the new apps.
+- **Which apps sign in (admin).** Sign-ins and token refreshes record the kind of app (old Tauri app on Windows or Mac, native apps, mobile app, web), and `GET /api/admin/stats` lists per kind the accounts, refreshes and last use in the last 7 days (`clients7d`), so the instance admin can see when the old Windows app is no longer used (docs/DESKTOP.md). No database migration.
+
+### Fixed
+- **Notification bell respects current access (#273).** Notifications about a page, task or workspace you can no longer see (access removed, moved to the Trash, locked by someone else, workspace left) are no longer listed or counted as unread. No database migration.
+
 ## v1.5.60
 
 ### Changed
