@@ -212,8 +212,8 @@ Owner: who is porting it (the worker's casa id); claim a row before starting so 
 | 3b | Workspaces, members, invites, access requests, grants, page shares | 403aa97b | Shipped | #252 | v1.5.51 | `routes/workspaces.ts`, `routes/accessRequests.ts`, the grants API in `routes/unified.ts`, invites and page shares in `workspaces.ts`, behind `data/{workspaces,grants,accessRequests}`. `grants.ts` keeps sync `grantsOf`/`putGrant` for tests |
 | 4 | Tree: notebooks, sections, page metadata, `/tree`, seed, demo | 403aa97b | Shipped | #254 | v1.5.53 | `routes/tree.ts`, `GET /tree` and the `?workspace=` filter in `routes/unified.ts`, `seed.ts`, `demo.ts`, `demoContent.ts`, `createWorkspace`, behind `data/tree`. Sync copies kept in `tree.ts` (`nextPos`, `positionAt`, `sectionSubtree`, `sectionPathNames`, `nextSectionPos`, `copyPage`, `detachPagesTasks`) and `accountTree.ts` (feed) for unported callers |
 | 5 | Pages / collab storage, search, links, public pages, versions | – | Not started | | | |
-| 6 | Tasks, placement, task notes, task trash | 403aa97b | In review | | | Dual-mode: `data/tasks/{core,placement,trash}.ts`; async in `data/tasks/repo.ts`, used by `routes/tasks.ts`, the `/tasks` calls in `routes/unified.ts`, seed/demo, workspaces, teams, tree. `tasks.ts`, `taskPlacement.ts`, `taskTrash.ts` are now thin sync runners (same exports) for collab, templates, OneNote, trash and MCP. Access checks are dual-mode too (`data/access/core.ts`), one copy for `access.ts` and `data/access/repo.ts` |
-| 7 | Trash | 403aa97b (after 4, 5, 6) | Not started | | | |
+| 6 | Tasks, placement, task notes, task trash | 403aa97b | Shipped | #255 | v1.5.55 | Dual-mode: `data/tasks/{core,placement,trash}.ts`; async in `data/tasks/repo.ts`, used by `routes/tasks.ts`, the `/tasks` calls in `routes/unified.ts`, seed/demo, workspaces, teams, tree. `tasks.ts`, `taskPlacement.ts`, `taskTrash.ts` are now thin sync runners (same exports) for collab, templates, OneNote, trash and MCP. Access checks are dual-mode too (`data/access/core.ts`), one copy for `access.ts` and `data/access/repo.ts` |
+| 7 | Trash | 403aa97b | In review | | | Dual-mode: `data/trash/core.ts` (async in `data/trash/repo.ts`), used by `routes/trash.ts`, notebook/section delete in `routes/tree.ts` and housekeeping. `trash.ts` is a thin sync runner (same exports) for `routes/pages.ts` (domain 5) and tests. `detachPagesTasks` moved from `tree.ts` into it (its only caller) |
 | 8 | Feed | – | Not started | | | |
 | 9 | Flow | – | Not started | | | |
 | 10 | Uploads metadata | – | Not started | | | |
@@ -244,6 +244,8 @@ Things found while porting that the Postgres lane must handle. Each names the re
   `mayDetach` callbacks (5).
 - Task domain SQL kept as SQLite text: `json_each(@ws)` in `tasks/core.listTasksIn/listCompletedIn`; `lower(name)`
   tag matching in `placement.sameTag` (portable). `INSERT OR IGNORE` on `task_tags` became `ON CONFLICT DO NOTHING`.
+- Trash: `trash/core` keeps calling collab's `closeRoom` / `extractPage` synchronously (5); `pages_fts` deletes and
+  inserts on trash and restore (FTS, plan §10); `WITH RECURSIVE` subtree queries (portable).
 - The bulk bar's "set" step (`placement.batchTasks` → `updateMany`) holds events with `events.holdEvents`, which is
   synchronous (a global, 13e): that one step still runs synchronously on the connection in async mode. Postgres needs
   an AsyncLocalStorage-based hold in events.ts first.
@@ -261,6 +263,7 @@ Things found while porting that the Postgres lane must handle. Each names the re
   `LOWER(email) NOT IN (NULL)` for an empty list, which is never true. The port keeps this exactly
   (`users.unverifiedBefore` returns nothing for an empty list). Fixing it is a separate, deliberate change: it would
   start deleting week-old unconfirmed accounts in production.
+- Domain 7: none; the same code runs in both modes. Housekeeping's Trash purge runs async under a system scope.
 - Domain 6: no change in rules or order; the task logic is the same code for both runners. `listTasksIn` /
   `listCompletedIn` are awaited after the `?workspace=` filter (they were synchronous calls before).
 - Domain 4: notebook and section creation, notebook and section moves (position + update) are one transaction each

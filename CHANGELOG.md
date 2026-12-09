@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.56
+
+### Changed
+- **Postgres groundwork, part 7.** The Trash (listing, restoring, deleting forever, emptying, the 60-day cleanup, and deleting notebooks and sections) goes through the new data layer (still the same SQLite database). Nothing changes for users. No database migration.
+
 ## v1.5.55
 
 ### Changed
