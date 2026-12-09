@@ -430,6 +430,9 @@ struct MenuLayer: View {
         }
     }
 
+    /// How far a workspace's rows indent under its header in the notebook dropdown (16, as on the web and the other apps).
+    static let workspaceRowLead: CGFloat = 16
+
     /// Every notebook you can see, under a header per workspace (collapsible), "New notebook" at the end of each group: the
     /// web's unified notebook dropdown (docs/design/screens/unified-dropdown.png).
     private func notebookPicker(_ p: Palette) -> some View {
@@ -458,6 +461,7 @@ struct MenuLayer: View {
                 }
                 .buttonStyle(.plain)
                 .accessibilityLabel("\(ws.name), \(collapsed ? "collapsed" : "expanded")")
+                // The header sits at the left edge; its notebooks and "New notebook" indent under it (web: .nb-ws-body).
                 if !collapsed {
                     ForEach(group.notebooks, id: \.id) { nb in
                         Button {
@@ -480,6 +484,7 @@ struct MenuLayer: View {
                             .padding(.horizontal, 10).frame(height: phone ? 44 : 32)
                         }
                         .buttonStyle(PressStyle(radius: 6, pressed: p.bgHover.color))
+                        .padding(.leading, Self.workspaceRowLead)
                     }
                     if ws.role != "viewer" {
                         Button { shell.newNotebook(session, in: ws.id) } label: {
@@ -491,6 +496,7 @@ struct MenuLayer: View {
                             .padding(.horizontal, 10).frame(height: phone ? 44 : 32)
                         }
                         .buttonStyle(PressStyle(radius: 6, pressed: p.bgHover.color))
+                        .padding(.leading, Self.workspaceRowLead)
                     }
                 }
             }
