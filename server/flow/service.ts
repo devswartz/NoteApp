@@ -828,7 +828,7 @@ export function saveLayout(userId: string, graphId: string, input: unknown): { l
     const inGraph = db.prepare('SELECT 1 FROM flow_nodes WHERE id = ? AND graph_id = ?');
     const upsert = db.prepare(
       `INSERT INTO flow_layout (graph_id, node_id, x, y, style) VALUES (?, ?, ?, ?, ?)
-       ON CONFLICT (graph_id, node_id) DO UPDATE SET x = excluded.x, y = excluded.y, style = COALESCE(?, style)`,
+       ON CONFLICT (graph_id, node_id) DO UPDATE SET x = excluded.x, y = excluded.y, style = COALESCE(?, flow_layout.style)`,
     );
     for (const p of data.positions) {
       if (!inGraph.get(p.nodeId, graphId)) throw new HttpError(400, `Node ${p.nodeId} is not in this graph`);
