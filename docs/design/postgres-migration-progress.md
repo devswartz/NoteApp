@@ -222,8 +222,8 @@ Owner: who is porting it (the worker's casa id); claim a row before starting so 
 | 13a | Locks | a3b63a88 | Merged | #261 | – | Dual-mode: `data/locks/core.ts` (async in `data/locks/repo.ts`), used by `routes/locks.ts`, `/uploads` link tags, and the lock checks/`viewTasks` in `routes/{tree,unified,workspaces,tasks,pages,search}.ts`. `locks.ts` is a thin sync runner (same exports) for the feed (8). Collab's keep-alive on edits runs async (fire and forget, logged on failure). The unlock sweep runs async (system scope `housekeeping`) |
 | 13b | Templates | e0820cea | Merged | #262 | – | Dual-mode: `data/templates/core.ts` (async in `data/templates/repo.ts`), used by `routes/templates.ts` and workspace delete (`routes/workspaces.ts`). `routes/pages.ts` (new page from a template) uses the async ones too. `templates.ts` keeps thin sync runners (same exports); since 10 and 13d no server code calls them (`export.ts` uses only its limits and types). No release (flip rule: PR → green CI → merge) |
 | 13c | Comments, activity | e0820cea | Merged | #264 | – | `routes/comments.ts` behind `data/comments/repo.ts`. Activity: dual-mode lookups and writers in `data/activity/core.ts` (async in `data/activity/repo.ts`); the recorder middleware, page-save entries, `GET /workspaces/:id/activity` and the two writers in `routes/unified.ts` are async. `routes/activity.ts` keeps sync `recordActivity` / `pageActivityCtx` / `taskActivityCtx` for `mcp/tools.ts` (13e). No release (flip rule) |
-| 13d | Export, user export, account deletion | 72f42a31 | In review | #265 | | `export.ts`, `userExport.ts`, `accounts.ts`, `routes/export.ts` behind `data/{export,accounts}`. `exportWorkspace`, `exportUserData`, `deleteAccount`, `deletionPreview` are async now |
-| 13e | MCP tools, OneNote import, admin, data migrations, events | 72f42a31, 88196ede | In review | | | `mcp/tools.ts` behind `data/mcp/repo.ts` plus the task, tree, access and activity repositories; every tool runs in `withAccountScope` (as the task routes). `onenote.ts` behind `data/onenote/repo.ts` and the task repository (org scope). `admin.ts`, `routes/admin.ts` behind `data/admin/repo.ts` (system scopes `instance admin`, `admin stats`); `isInstanceAdmin` is async. Data migrations: dual-mode `data/migrations/core.ts`, run at startup through `data/migrations/repo.ts` (system scope `data migration`); `dataMigrations.ts` keeps sync runners with the same names for tests. Events: the three lookups are dual-mode in `data/events/core.ts`, still run synchronously by `events.ts` (see below). `routes/activity.ts` no longer has the sync activity writers. No release (flip rule) |
+| 13d | Export, user export, account deletion | 72f42a31 | Merged | #265 | – | `export.ts`, `userExport.ts`, `accounts.ts`, `routes/export.ts` behind `data/{export,accounts}`. `exportWorkspace`, `exportUserData`, `deleteAccount`, `deletionPreview` are async now |
+| 13e | MCP tools, OneNote import, admin, data migrations, events | 72f42a31, 88196ede | In review | #267 | | `mcp/tools.ts` behind `data/mcp/repo.ts` plus the task, tree, access and activity repositories; every tool runs in `withAccountScope` (as the task routes). `onenote.ts` behind `data/onenote/repo.ts` and the task repository (org scope). `admin.ts`, `routes/admin.ts` behind `data/admin/repo.ts` (system scopes `instance admin`, `admin stats`); `isInstanceAdmin` is async. Data migrations: dual-mode `data/migrations/core.ts`, run at startup through `data/migrations/repo.ts` (system scope `data migration`); `dataMigrations.ts` keeps sync runners with the same names for tests. Events: the three lookups are dual-mode in `data/events/core.ts`, still run synchronously by `events.ts` (see below). `routes/activity.ts` no longer has the sync activity writers. No release (flip rule) |
 
 ## For the Postgres phase
 
@@ -313,6 +313,30 @@ Things found while porting that the Postgres lane must handle. Each names the re
   (`notification_log`), `push delivery` (subscriptions/device tokens looked up by endpoint or token, and the
   register upserts that may move a token from another user), `snooze` (push action token), `ics feed`, `housekeeping`
   (log and token pruning).
+
+## Direct better-sqlite3 calls left outside the repositories (2026-12-09, after 13e)
+
+Found with `grep -rnE "\.(prepare|transaction|pragma|exec)\(" server` outside `server/data/` and `server/platform/db/`,
+excluding `RegExp.exec`. "Calls" counts the matching lines.
+
+| File | Calls | Domain | Callers / notes |
+|---|---|---|---|
+| `server/flow/service.ts` | 56 | 9 Flow (not started) | `routes/flow.ts`, `mcp/flowTools.ts`. Several `db.transaction` (batch ops, layout save) |
+| `server/flow/history.ts` | 22 | 9 Flow | Revisions and restore; imports `better-sqlite3` types |
+| `server/oauth/store.ts` | 24 | 12 OAuth (in progress, 47763628) | Authorization codes, grants, tokens; `pruneOAuth` (housekeeping in `index.ts`) |
+| `server/oauth/clients.ts` | 7 | 12 OAuth | Client registration and CIMD cache; `pruneClients` (housekeeping) |
+| `server/oauth/verify.ts` | 2 | 12 OAuth | Access-token check for `/mcp` (`mcp/index.ts`) |
+| `server/tree.ts` | 14 | 4 Tree (sync copies kept) | Live caller: `copyPage` (`POST /pages/:id/copy` in `routes/pages.ts`; section copy in `routes/tree.ts`, called inside the copy's `inTx`, so sync-in-tx). `positionAt` is used by tests only; `nextPos`, `sectionSubtree`, `sectionChain`, `sectionPathNames`, `nextSectionPos` have no callers left (the repo versions are used) |
+| `server/grants.ts` | 3 | 3b (sync copies kept) | `grantsOf`, `putGrant`, `dropGrant`: tests only |
+| `server/db.ts` | 11 | Foundation | The connection itself: `pragma` (WAL, foreign keys, `user_version`) and the schema migrator. Stays SQLite-only; Postgres uses its own migrator |
+| `server/dataMigrations.ts` | 0 | 13e | Only `runSync` on a passed handle (`backfillTaskBoxes`, fixture-database tests) |
+
+Synchronous runners over the raw connection (`runSync(db, …)`, the sync compat layer: same dual-mode code, no SQL of
+their own): `access.ts` 15, `locks.ts` 29, `tasks.ts` 18, `collab.ts` 9, `templates.ts` 9, `taskPlacement.ts` 8,
+`taskTrash.ts` 8, `trash.ts` 8, `notifications.ts` 5, `versions.ts` 5, `events.ts` 3, `dataMigrations.ts` 3,
+`routes/files.ts` 2, `links.ts` 1, `reminders/recurring.ts` 1, `reminders/settings.ts` 1. Their remaining
+callers (collab (5), the event hub (13e), domain 11's notification hooks, tests) are listed under "For the Postgres
+phase" above.
 
 ## Behaviour notes and bugs found (kept as they are)
 
