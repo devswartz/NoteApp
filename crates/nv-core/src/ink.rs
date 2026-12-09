@@ -733,6 +733,11 @@ pub(crate) fn new_ink_undo(
     let mut mgr = UndoManager::with_options(options);
     mgr.expand_scope(doc, &doc.get_or_insert_map(nv_model::page::INK_KEY));
     mgr.expand_scope(doc, &doc.get_or_insert_map(nv_model::page::BOXES_KEY));
+    // PDF printouts (`printouts.rs`): insert, lock and remove are box edits (the geometry origin).
+    mgr.expand_scope(
+        doc,
+        &doc.get_or_insert_map(nv_model::printout::PRINTOUTS_KEY),
+    );
     // Our own edits are new changes; the manager's undo and redo (its own origin) are not.
     let stamp = move |txn: &nv_model::yrs::TransactionMut, e: &mut Event<u64>| {
         let from = txn.origin().map(|o| o.as_ref());
