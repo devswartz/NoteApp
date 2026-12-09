@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.60
+
+### Changed
+- **Core sign-in: the web client secret from a file (#274).** `OIDC_CLIENT_SECRET_FILE` (first line, trimmed, like `DATABASE_URL_FILE`; prod: `/etc/notivelo/oidc-client-secret`) supplies the `notivelo-web` secret. If `OIDC_CLIENT_SECRET` is also set and differs, the server refuses to start. The value is never logged. Design doc §5.1/§9.3 list the production env (`OIDC_PROVIDER_NAME="Notivelo account"`). Sign-in is unchanged (`AUTH_MODE` stays `local`). Server-only, no database migration.
+
 ## v1.5.59
 
 ### Fixed
