@@ -28,7 +28,7 @@ export async function refreshTasksForNotebook(exec: Db, notebookId: string) {
 /** Position that puts an item at `index` among its siblings (see server/tree.ts positionAt). */
 export async function positionAt(exec: Db, table: Table, col: string, parentId: string, index: number, selfId?: string): Promise<number> {
   const sibs = (
-    await all<{ id: string; position: number }>(exec, `SELECT id, position FROM ${table} WHERE ${col} = ? AND deleted_at IS NULL ORDER BY position`, [parentId])
+    await all<{ id: string; position: number }>(exec, `SELECT id, position FROM ${table} WHERE ${col} = ? AND deleted_at IS NULL ORDER BY position, id`, [parentId])
   ).filter((s) => s.id !== selfId);
   return between(sibs, index);
 }
@@ -79,8 +79,8 @@ export async function sectionHeight(exec: Db, sectionId: string): Promise<number
 type Sib = { id: string; position: number };
 const sectionSiblings = (exec: Db, notebookId: string, parentId: string | null): Promise<Sib[]> =>
   parentId
-    ? all<Sib>(exec, 'SELECT id, position FROM sections WHERE parent_id = ? AND deleted_at IS NULL ORDER BY position', [parentId])
-    : all<Sib>(exec, 'SELECT id, position FROM sections WHERE notebook_id = ? AND parent_id IS NULL AND deleted_at IS NULL ORDER BY position', [notebookId]);
+    ? all<Sib>(exec, 'SELECT id, position FROM sections WHERE parent_id = ? AND deleted_at IS NULL ORDER BY position, id', [parentId])
+    : all<Sib>(exec, 'SELECT id, position FROM sections WHERE notebook_id = ? AND parent_id IS NULL AND deleted_at IS NULL ORDER BY position, id', [notebookId]);
 
 /** Position at the end of a section's siblings. */
 export const nextSectionPos = async (exec: Db, notebookId: string, parentId: string | null) =>
@@ -135,11 +135,11 @@ export const sectionCopySource = (exec: Db, id: string) =>
     parent_id: string | null;
   }>;
 export const copyablePages = (exec: Db, sectionId: string) =>
-  all<{ id: string; position: number }>(exec, 'SELECT id, position FROM pages WHERE section_id = ? AND deleted_at IS NULL AND locked_by IS NULL ORDER BY position', [sectionId]);
+  all<{ id: string; position: number }>(exec, 'SELECT id, position FROM pages WHERE section_id = ? AND deleted_at IS NULL AND locked_by IS NULL ORDER BY position, id', [sectionId]);
 export const liveSubsections = (exec: Db, sectionId: string) =>
   all<{ id: string; name: string; color: string; position: number }>(
     exec,
-    'SELECT id, name, color, position FROM sections WHERE parent_id = ? AND deleted_at IS NULL ORDER BY position',
+    'SELECT id, name, color, position FROM sections WHERE parent_id = ? AND deleted_at IS NULL ORDER BY position, id',
     [sectionId],
   );
 
@@ -150,7 +150,7 @@ export async function workspaceTree(exec: Db, workspaceId: string, userId: strin
   const notebooks = await all<Notebook>(
     exec,
     `SELECT n.id, n.workspace_id AS workspaceId, n.name, n.color, n.visibility, n.created_by AS createdBy, n.position
-     FROM notebooks n WHERE n.workspace_id = @workspaceId AND ${NOTEBOOK_VISIBLE} ORDER BY n.position`,
+     FROM notebooks n WHERE n.workspace_id = @workspaceId AND ${NOTEBOOK_VISIBLE} ORDER BY n.position, n.id`,
     p,
   );
   const sections = (
@@ -158,7 +158,7 @@ export async function workspaceTree(exec: Db, workspaceId: string, userId: strin
       exec,
       `SELECT s.id, s.notebook_id AS notebookId, s.parent_id AS parentId, s.name, s.color, s.position,
          s.default_template_id AS defaultTemplateId, s.no_default_template AS noDefaultTemplate FROM sections s
-       JOIN notebooks n ON n.id = s.notebook_id WHERE n.workspace_id = @workspaceId AND s.deleted_at IS NULL AND ${NOTEBOOK_VISIBLE} ORDER BY s.position`,
+       JOIN notebooks n ON n.id = s.notebook_id WHERE n.workspace_id = @workspaceId AND s.deleted_at IS NULL AND ${NOTEBOOK_VISIBLE} ORDER BY s.position, s.id`,
       p,
     )
   ).map((s) => ({ ...s, noDefaultTemplate: !!(s as { noDefaultTemplate: unknown }).noDefaultTemplate }));
@@ -169,7 +169,7 @@ export async function workspaceTree(exec: Db, workspaceId: string, userId: strin
          pg.updated_by AS updatedBy, pg.locked_by IS NOT NULL AS locked
        FROM pages pg JOIN sections s ON s.id = pg.section_id JOIN notebooks n ON n.id = s.notebook_id
        WHERE n.workspace_id = @workspaceId AND pg.deleted_at IS NULL AND s.deleted_at IS NULL AND ${NOTEBOOK_VISIBLE}
-         AND (pg.locked_by IS NULL OR pg.locked_by = @userId) ORDER BY pg.position`,
+         AND (pg.locked_by IS NULL OR pg.locked_by = @userId) ORDER BY pg.position, pg.id`,
       p,
     )
   )
@@ -219,7 +219,7 @@ export async function treeNotebooks(exec: Db, userId: string, workspaces: Worksp
       exec,
       `SELECT n.id, n.workspace_id AS workspaceId, n.name, n.color, n.visibility, n.created_by AS createdBy, n.position,
          ${NOTEBOOK_GRANT_RANK} AS rank, ${ONLY_ME} AS onlyMe
-       FROM notebooks n WHERE ${IN_MINE} AND ${ONLY_IDS('n.id')} AND ${NOTEBOOK_VISIBLE} ORDER BY n.position`,
+       FROM notebooks n WHERE ${IN_MINE} AND ${ONLY_IDS('n.id')} AND ${NOTEBOOK_VISIBLE} ORDER BY n.position, n.id`,
       params(userId, workspaces, ids),
     )
   ).map(({ rank, onlyMe, ...n }) => {
@@ -234,7 +234,7 @@ export async function treeSections(exec: Db, userId: string, workspaces: Pick<Wo
       exec,
       `SELECT s.id, s.notebook_id AS notebookId, s.parent_id AS parentId, s.name, s.color, s.position,
          s.default_template_id AS defaultTemplateId, s.no_default_template AS noDefaultTemplate FROM sections s
-       JOIN notebooks n ON n.id = s.notebook_id WHERE ${IN_MINE} AND ${ONLY_IDS('s.id')} AND s.deleted_at IS NULL AND ${NOTEBOOK_VISIBLE} ORDER BY s.position`,
+       JOIN notebooks n ON n.id = s.notebook_id WHERE ${IN_MINE} AND ${ONLY_IDS('s.id')} AND s.deleted_at IS NULL AND ${NOTEBOOK_VISIBLE} ORDER BY s.position, s.id`,
       params(userId, workspaces, ids),
     )
   ).map((s) => ({ ...s, noDefaultTemplate: !!(s as { noDefaultTemplate: unknown }).noDefaultTemplate }));
@@ -248,7 +248,7 @@ export async function treePages(exec: Db, userId: string, workspaces: Pick<Works
          pg.updated_by AS updatedBy, pg.locked_by IS NOT NULL AS locked
        FROM pages pg JOIN sections s ON s.id = pg.section_id JOIN notebooks n ON n.id = s.notebook_id
        WHERE ${IN_MINE} AND ${ONLY_IDS('pg.id')} AND pg.deleted_at IS NULL AND s.deleted_at IS NULL AND ${NOTEBOOK_VISIBLE}
-         AND (pg.locked_by IS NULL OR pg.locked_by = @userId) ORDER BY pg.position`,
+         AND (pg.locked_by IS NULL OR pg.locked_by = @userId) ORDER BY pg.position, pg.id`,
       params(userId, workspaces, ids),
     )
   ).map((r) => {
@@ -272,7 +272,7 @@ export const otherNotebooks = <R>(exec: Db, wsId: string, userId: string) =>
   all<R>(
     exec,
     `SELECT n.id, n.name, n.color, n.created_by AS createdBy, u.name AS createdByName FROM notebooks n LEFT JOIN users u ON u.id = n.created_by
-     WHERE n.workspace_id = @wsId AND n.deleted_at IS NULL AND NOT ${NOTEBOOK_VISIBLE_ANY} ORDER BY n.position`,
+     WHERE n.workspace_id = @wsId AND n.deleted_at IS NULL AND NOT ${NOTEBOOK_VISIBLE_ANY} ORDER BY n.position, n.id`,
     { wsId, userId },
   );
 

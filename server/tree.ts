@@ -24,7 +24,7 @@ type Table = 'notebooks' | 'sections' | 'pages';
  * the item itself. Positions are REAL, so inserting between two items averages them.
  */
 export function positionAt(table: Table, col: string, parentId: string, index: number, selfId?: string): number {
-  const sibs = (db.prepare(`SELECT id, position FROM ${table} WHERE ${col} = ? AND deleted_at IS NULL ORDER BY position`).all(parentId) as {
+  const sibs = (db.prepare(`SELECT id, position FROM ${table} WHERE ${col} = ? AND deleted_at IS NULL ORDER BY position, id`).all(parentId) as {
     id: string;
     position: number;
   }[]).filter((s) => s.id !== selfId);
@@ -159,8 +159,8 @@ export const sectionPathNames = (sectionId: string) => sectionChain(sectionId).m
 type Sib = { id: string; position: number };
 const sectionSiblings = (notebookId: string, parentId: string | null): Sib[] =>
   (parentId
-    ? db.prepare('SELECT id, position FROM sections WHERE parent_id = ? AND deleted_at IS NULL ORDER BY position').all(parentId)
-    : db.prepare('SELECT id, position FROM sections WHERE notebook_id = ? AND parent_id IS NULL AND deleted_at IS NULL ORDER BY position').all(notebookId)) as Sib[];
+    ? db.prepare('SELECT id, position FROM sections WHERE parent_id = ? AND deleted_at IS NULL ORDER BY position, id').all(parentId)
+    : db.prepare('SELECT id, position FROM sections WHERE notebook_id = ? AND parent_id IS NULL AND deleted_at IS NULL ORDER BY position, id').all(notebookId)) as Sib[];
 
 /** Position at the end of a section's siblings (the top level of a notebook, or inside a parent section). */
 export const nextSectionPos = (notebookId: string, parentId: string | null) => (sectionSiblings(notebookId, parentId).at(-1)?.position ?? 0) + 1;

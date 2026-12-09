@@ -1,8 +1,10 @@
 // Notivelo SQLite ⇄ Postgres cutover tool (docs/design/postgres-cutover-runbook.md). Ships in the server image:
 //
-//   node --import tsx scripts/pg-cutover/cutover.ts <command> [options]
+//   node scripts/pg-cutover/cutover.mjs <command> [options]      (= node --import tsx scripts/pg-cutover/cutover.ts)
 //
 // Commands
+//   check                                         Connect to Postgres (TLS as the URL says) and report: server version,
+//                                                 TLS in use, user, database, privileges, citext, the schema's state.
 //   snapshot --from <noteapp.db> --to <file>     Consistent copy of the live SQLite database (online backup API),
 //                                                 integrity-checked, journal mode DELETE so it opens read-only.
 //   copy     --sqlite <snapshot> [--replace]      SQLite snapshot → Postgres. One transaction: all or nothing. Brings
@@ -12,7 +14,8 @@
 //   verify   --sqlite <snapshot> [--api]          Row counts and SHA-256 per table, both sides. --api adds the
 //                                                 per-user API equivalence check.
 //   api      --sqlite <snapshot>                  Per-user API equivalence only: the same GET requests, as every user,
-//                                                 against an API on the snapshot and one on Postgres; answers must match.
+//                                                 against an API on (a copy of) the snapshot and one on Postgres (a
+//                                                 scratch schema copied from it, dropped after); answers must match.
 //   reverse  --out <new.sqlite>                   Postgres → a fresh SQLite file (rollback), then the same counts and
 //                                                 checksums against Postgres. Refuses an existing --out.
 //
@@ -55,6 +58,40 @@ const cmd = process.argv[2];
 
 const ms = (t0: number) => `${Math.round(performance.now() - t0)} ms`;
 
+// ── check ──
+function check() {
+  const t0 = performance.now();
+  const pg = openPgTarget('public');
+  const one = (sql: string, params: unknown[] = []) => pgQuery(pg, sql, params).rows[0] as Record<string, unknown>;
+  const info = one(`SELECT current_setting('server_version') AS version, current_user AS "user", current_database() AS database,
+                           coalesce((SELECT ssl FROM pg_stat_ssl WHERE pid = pg_backend_pid()), false) AS ssl,
+                           (SELECT version FROM pg_stat_ssl WHERE pid = pg_backend_pid()) AS tls,
+                           has_database_privilege(current_database(), 'CREATE') AS can_create_schema,
+                           EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'citext') AS citext,
+                           EXISTS (SELECT 1 FROM pg_available_extensions WHERE name = 'citext') AS citext_available`);
+  const sch = one(`SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = $1) AS exists,
+                          EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = $1 AND table_name = 'schema_migrations') AS migrated`, [schema]);
+  let version = 'none';
+  let users = 'n/a';
+  if (sch.migrated) {
+    version = String(one(`SELECT coalesce(max(version), 0) AS v FROM ${q(schema)}.schema_migrations`).v);
+    users = String(one(`SELECT count(*) AS n FROM ${q(schema)}.users`).n);
+  }
+  log(`postgres ${info.version}, database ${info.database}, user ${info.user}`);
+  log(`tls ${info.ssl ? `on (${info.tls})` : 'OFF'}`);
+  log(`create schema/extension privilege ${info.can_create_schema ? 'yes' : 'NO'}; citext ${info.citext ? 'installed' : info.citext_available ? 'available, not installed' : 'NOT available'}`);
+  log(`schema "${schema}": ${sch.exists ? 'exists' : 'absent'}; migrations ${version}; users ${users}`);
+  pg.close();
+  const problems: string[] = [];
+  if (flag('require-tls') && !info.ssl) problems.push('TLS is off');
+  if (!info.citext && !info.can_create_schema) problems.push('citext is not installed and this user cannot install it (ask the DB admin: CREATE EXTENSION citext WITH SCHEMA public)');
+  if (!sch.exists && !info.can_create_schema) problems.push(`schema "${schema}" is absent and this user cannot create it`);
+  if (flag('expect-empty') && sch.migrated && users !== '0') problems.push(`schema "${schema}" already holds ${users} users`);
+  log(`(${ms(t0)})`);
+  if (problems.length) fail(problems.join('; '));
+  log('PASS check');
+}
+
 // ── snapshot ──
 async function snapshot() {
   const from = arg('from') ?? fail('--from <noteapp.db> is required');
@@ -80,19 +117,24 @@ async function snapshot() {
 
 // ── copy ──
 function copy() {
-  const file = arg('sqlite') ?? fail('--sqlite <snapshot> is required');
+  copyInto(arg('sqlite') ?? fail('--sqlite <snapshot> is required'), schema, flag('replace'));
+  log('PASS copy');
+}
+
+/** SQLite file → Postgres schema `target`, in one transaction. */
+function copyInto(file: string, target: string, replace: boolean, quiet = false) {
   const t0 = performance.now();
   const sq = openSqlite(file);
   const fkProblems = sq.pragma('foreign_key_check') as unknown[];
   if (fkProblems.length) fail(`the snapshot has ${fkProblems.length} foreign key problems (PRAGMA foreign_key_check); fix them first: ${JSON.stringify(fkProblems.slice(0, 5), (_, v) => (typeof v === 'bigint' ? Number(v) : v))}`);
-  const pg = openPgTarget(schema);
+  const pg = openPgTarget(target);
   const migrations = sqliteMigrations(sq);
-  preparePgSchema(pg, schema, migrations);
+  preparePgSchema(pg, target, migrations);
   checkVersions(sq, pg);
   const tables = tableInfos(sq, pg);
 
   const nonEmpty = tables.filter((t) => Number(pgQuery(pg, `SELECT count(*) AS n FROM ${q(t.name)}`).rows[0].n) > 0 && !(t.name === 'feed_meta'));
-  if (nonEmpty.length && !flag('replace')) fail(`the Postgres schema "${schema}" already has data (${nonEmpty.map((t) => t.name).join(', ')}); use --replace to empty it and copy again`);
+  if (nonEmpty.length && !replace) fail(`the Postgres schema "${target}" already has data (${nonEmpty.map((t) => t.name).join(', ')}); use --replace to empty it and copy again`);
 
   pgQuery(pg, 'BEGIN');
   try {
@@ -105,7 +147,7 @@ function copy() {
     for (const t of tables) {
       const n = copyTable(sq, pg, t);
       total += n;
-      log(`  ${t.name.padEnd(28)} ${String(n).padStart(8)} rows`);
+      if (!quiet) log(`  ${t.name.padEnd(28)} ${String(n).padStart(8)} rows`);
     }
     // Check the deferred foreign keys now (they must pass before the triggers can be switched back on).
     pgQuery(pg, 'SET CONSTRAINTS ALL IMMEDIATE');
@@ -127,7 +169,6 @@ function copy() {
   pgQuery(pg, 'ANALYZE');
   pg.close();
   sq.close();
-  log('PASS copy');
 }
 
 function toPg(v: unknown) {
@@ -174,15 +215,15 @@ function checkVersions(sq: Database.Database, pg: PgCompatDatabase) {
 }
 
 // ── verify ──
-function verifyTables(sq: Database.Database, pg: PgCompatDatabase, labels = ['sqlite', 'postgres']) {
+function verifyTables(sq: Database.Database, pg: PgCompatDatabase, labels = ['sqlite', 'postgres'], quiet = false) {
   const tables = tableInfos(sq, pg);
   let bad = 0;
-  log(`${'table'.padEnd(28)} ${labels[0].padStart(8)} ${labels[1].padStart(8)}  sha256 (first 16)`);
+  if (!quiet) log(`${'table'.padEnd(28)} ${labels[0].padStart(8)} ${labels[1].padStart(8)}  sha256 (first 16)`);
   for (const t of tables) {
     const a = summarize(sqliteRows(sq, t), t);
     const b = summarize(pgRows(pg, t), t);
     const c = compareSums(t.name, a, b, labels);
-    log(`${t.name.padEnd(28)} ${String(a.rows).padStart(8)} ${String(b.rows).padStart(8)}  ${a.sha256.slice(0, 16)} ${c.ok ? '=' : '≠'} ${b.sha256.slice(0, 16)}${c.ok ? '' : '  MISMATCH'}`);
+    if (!quiet || !c.ok) log(`${t.name.padEnd(28)} ${String(a.rows).padStart(8)} ${String(b.rows).padStart(8)}  ${a.sha256.slice(0, 16)} ${c.ok ? '=' : '≠'} ${b.sha256.slice(0, 16)}${c.ok ? '' : '  MISMATCH'}`);
     if (!c.ok) {
       bad++;
       for (const d of c.diffs.slice(0, 20)) log(`    ${d}`);
@@ -215,6 +256,18 @@ async function api() {
   // The SQLite API works on its own copy: nothing touches the snapshot.
   const copyFile = path.join(tmp, 'snapshot.db');
   fs.copyFileSync(file, copyFile);
+  // The Postgres API runs on a scratch schema copied from the same file (and checked equal to it), never on the
+  // real one: reads can write (an auto version when one is due), and the check must leave the target untouched.
+  const scratch = `${schema}_apicheck_${crypto.randomBytes(3).toString('hex')}`;
+  copyInto(file, scratch, false, true);
+  {
+    const sq = openSqlite(file);
+    const pg = openPgTarget(scratch);
+    const r = verifyTables(sq, pg, ['sqlite', 'scratch'], true);
+    sq.close();
+    pg.close();
+    if (r.bad) fail(`the scratch copy for the API check differs from ${file} in ${r.bad} table(s)`);
+  }
   const secret = crypto.randomBytes(32).toString('hex');
   const basePort = Number(arg('port', '3901'));
   const common = {
@@ -229,7 +282,7 @@ async function api() {
     {
       label: 'postgres',
       port: basePort + 1,
-      env: { ...common, DB_DRIVER: 'postgres', DATABASE_URL: pgUrl(), PG_SCHEMA: schema, DATA_DIR: path.join(tmp, 'b'), PORT: String(basePort + 1) },
+      env: { ...common, DB_DRIVER: 'postgres', DATABASE_URL: pgUrl(), PG_SCHEMA: scratch, DATA_DIR: path.join(tmp, 'b'), PORT: String(basePort + 1) },
     },
   ];
   const kids = servers.map((s) => {
@@ -245,6 +298,8 @@ async function api() {
   });
   const stop = () => kids.forEach((k) => k.kill('SIGTERM'));
   process.on('exit', stop);
+  // Set at the end of the check; failing happens after the cleanup below (fail() exits at once).
+  let failure = 'the API check did not finish';
   try {
     for (const s of servers) await waitHealthy(s.port, s.label);
     const sq = openSqlite(file);
@@ -255,6 +310,7 @@ async function api() {
     sq.close();
     let requests = 0;
     let diffs = 0;
+    const checkStart = new Date(Date.now() - 1000).toISOString();
     for (const u of users) {
       const token = jwt.sign({ sub: u.id, typ: 'access' }, secret, { expiresIn: 3600 });
       const get = async (port: number, url: string) => {
@@ -271,11 +327,16 @@ async function api() {
       const both = async (url: string) => {
         const [a, b] = await Promise.all([get(servers[0].port, url), get(servers[1].port, url)]);
         requests++;
-        const sa = stable(a);
-        const sb = stable(b);
+        const isSearch = /\/search\?/.test(url);
+        const sa = stable(normalize(a, checkStart, isSearch));
+        const sb = stable(normalize(b, checkStart, isSearch));
         if (sa !== sb) {
           diffs++;
-          log(`  DIFF user ${u.id} GET ${url}\n    sqlite   ${a.status} ${sa.slice(0, 300)}\n    postgres ${b.status} ${sb.slice(0, 300)}`);
+          // Show where the answers start to differ.
+          let at = 0;
+          while (at < sa.length && sa[at] === sb[at]) at++;
+          const from = Math.max(0, at - 120);
+          log(`  DIFF user ${u.id} GET ${url} (status ${a.status} / ${b.status}; first difference at character ${at})\n    sqlite   …${sa.slice(from, at + 200)}\n    postgres …${sb.slice(from, at + 200)}`);
         }
         return a;
       };
@@ -295,12 +356,22 @@ async function api() {
       }
     }
     log(`per-user API equivalence: ${users.length} users, ${requests} requests, ${diffs} differences (${ms(t0)})`);
-    if (diffs) fail(`${diffs} API answers differ`);
-    log('PASS API equivalence');
+    failure = diffs ? `${diffs} API answers differ` : '';
   } finally {
     stop();
-    fs.rmSync(tmp, { recursive: true, force: true });
+    // Wait for both APIs to exit (their files and connections close), then clean up.
+    await Promise.all(kids.map((k) => (k.exitCode !== null || k.signalCode !== null ? null : new Promise((r) => k.once('exit', r)))));
+    try {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    } catch (e) {
+      log(`note: could not remove ${tmp}: ${(e as Error).message}`);
+    }
+    const pg = openPgTarget('public');
+    pgQuery(pg, `DROP SCHEMA IF EXISTS ${q(scratch)} CASCADE`);
+    pg.close();
   }
+  if (failure) fail(failure);
+  log('PASS API equivalence');
 }
 
 /** Ids from an API answer: an array of {id}, or {key: [{id}]}, recursively for pages in a tree. */
@@ -318,6 +389,35 @@ function collectIds(body: unknown, key: string): string[] {
   };
   walk(body, Array.isArray(body) ? key : '');
   return [...out];
+}
+
+/**
+ * Engine-specific parts of an answer, made comparable (docs/design/postgres-cutover-runbook.md, "API equivalence"):
+ * - search snippets: FTS5's snippet() and Postgres's ts_headline() pick different words around the hits, so a
+ *   snippet compares as "present" or "empty" (which results, and their order, still compare exactly);
+ * - search hits: the same pages and tasks must come back, but Postgres ranks with ts_rank (weighted like the
+ *   app's bm25) where SQLite uses BM25, so close matches can swap places: hits compare in id order;
+ * - version lists: GET /pages/:id/versions takes an auto snapshot when one is due, so each API adds its own during
+ *   the check (new id, new time); versions created after the check started are left out on both sides.
+ */
+function normalize(v: unknown, checkStart: string, searchAnswer = false): unknown {
+  if (Array.isArray(v)) {
+    return v
+      .filter((x) => !(x && typeof x === 'object' && (x as { reason?: unknown }).reason === 'auto' && typeof (x as { createdAt?: unknown }).createdAt === 'string' && (x as { createdAt: string }).createdAt >= checkStart))
+      .map((x) => normalize(x, checkStart, searchAnswer));
+  }
+  if (v && typeof v === 'object') {
+    const out: Record<string, unknown> = {};
+    for (const [k, x] of Object.entries(v as Record<string, unknown>)) {
+      if ((k === 'snippet' || k === 'fts_snippet') && typeof x === 'string') out[k] = x ? '<snippet>' : '';
+      // Search hits: the same hits, compared in id order (bm25 and ts_rank can order close matches differently).
+      else if (searchAnswer && (k === 'pages' || k === 'tasks') && Array.isArray(x))
+        out[k] = (normalize(x, checkStart) as { id?: string }[]).slice().sort((a, b) => String(a?.id).localeCompare(String(b?.id)));
+      else out[k] = normalize(x, checkStart, searchAnswer);
+    }
+    return out;
+  }
+  return v;
 }
 
 /** JSON with sorted keys: the same answer in another key order is the same answer. */
@@ -417,24 +517,32 @@ function fromPg(v: unknown) {
   return v;
 }
 
-switch (cmd) {
-  case 'snapshot':
-    await snapshot();
-    break;
-  case 'copy':
-    copy();
-    break;
-  case 'verify':
-    await verify();
-    break;
-  case 'api':
-    await api();
-    break;
-  case 'reverse':
-    reverse();
-    break;
-  default:
-    console.log(fs.readFileSync(new URL(import.meta.url), 'utf8').split('\n').filter((l) => l.startsWith('//')).map((l) => l.slice(3)).join('\n'));
-    process.exit(cmd ? 1 : 0);
+try {
+  switch (cmd) {
+    case 'check':
+      check();
+      break;
+    case 'snapshot':
+      await snapshot();
+      break;
+    case 'copy':
+      copy();
+      break;
+    case 'verify':
+      await verify();
+      break;
+    case 'api':
+      await api();
+      break;
+    case 'reverse':
+      reverse();
+      break;
+    default:
+      console.log(fs.readFileSync(new URL(import.meta.url), 'utf8').split('\n').filter((l) => l.startsWith('//')).map((l) => l.slice(3)).join('\n'));
+      process.exit(cmd ? 1 : 0);
+  }
+} catch (e) {
+  // Connection, TLS and SQL errors: one line, no stack (the message says what failed).
+  fail(String((e as Error)?.message ?? e).split(/\r?\n/)[0]);
 }
 process.exit(0);

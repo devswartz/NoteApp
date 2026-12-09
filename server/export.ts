@@ -68,15 +68,15 @@ export function exportWorkspace(workspaceId: string, userId: string): { zip: Buf
     .prepare('SELECT u.id, u.email, u.name, m.role FROM workspace_members m JOIN users u ON u.id = m.user_id WHERE m.workspace_id = ?')
     .all(workspaceId) as Row[];
   const notebooks = db
-    .prepare(`SELECT n.id, n.name, n.color, n.visibility, n.created_by, n.position FROM notebooks n WHERE n.workspace_id = @workspaceId AND ${NOTEBOOK_VISIBLE} ORDER BY n.position`)
+    .prepare(`SELECT n.id, n.name, n.color, n.visibility, n.created_by, n.position FROM notebooks n WHERE n.workspace_id = @workspaceId AND ${NOTEBOOK_VISIBLE} ORDER BY n.position, n.id`)
     .all(p) as Row[];
   const nbIds = new Set(notebooks.map((n) => n.id));
-  const sections = (db.prepare('SELECT id, notebook_id, parent_id, name, color, position FROM sections WHERE deleted_at IS NULL ORDER BY position').all() as Row[]).filter((s) =>
+  const sections = (db.prepare('SELECT id, notebook_id, parent_id, name, color, position FROM sections WHERE deleted_at IS NULL ORDER BY position, id').all() as Row[]).filter((s) =>
     nbIds.has(s.notebook_id),
   );
   const secIds = new Set(sections.map((s) => s.id));
   const pages = (
-    db.prepare('SELECT id, section_id, title, icon, kind, position, ydoc, created_by, created_at, updated_at, locked_by FROM pages WHERE deleted_at IS NULL ORDER BY position').all() as Row[]
+    db.prepare('SELECT id, section_id, title, icon, kind, position, ydoc, created_by, created_at, updated_at, locked_by FROM pages WHERE deleted_at IS NULL ORDER BY position, id').all() as Row[]
   )
     // Locked pages (server/locks.ts): someone else's never; the exporter's own only while this sign-in has them unlocked.
     .filter((pg) => secIds.has(pg.section_id) && lockOpen(pg.locked_by, userId))
@@ -91,12 +91,12 @@ export function exportWorkspace(workspaceId: string, userId: string): { zip: Buf
   const taskTags = (db.prepare('SELECT tt.task_id, tt.tag_id FROM task_tags tt JOIN tags g ON g.id = tt.tag_id WHERE g.workspace_id = ?').all(workspaceId) as Row[]).filter(
     (x) => exportedTasks.has(x.task_id),
   );
-  const teams = (db.prepare('SELECT id, parent_id, name, color, position FROM teams WHERE workspace_id = ? ORDER BY position').all(workspaceId) as Row[]).map((t) => ({
+  const teams = (db.prepare('SELECT id, parent_id, name, color, position FROM teams WHERE workspace_id = ? ORDER BY position, id').all(workspaceId) as Row[]).map((t) => ({
     ...t,
     member_ids: (db.prepare('SELECT user_id FROM team_members WHERE team_id = ?').all(t.id) as Row[]).map((x) => x.user_id),
   }));
   const taskViews = (
-    db.prepare('SELECT id, owner_id, shared, name, query, position FROM task_views WHERE workspace_id = ? AND (owner_id = ? OR shared = 1) ORDER BY position').all(workspaceId, userId) as Row[]
+    db.prepare('SELECT id, owner_id, shared, name, query, position FROM task_views WHERE workspace_id = ? AND (owner_id = ? OR shared = 1) ORDER BY position, id').all(workspaceId, userId) as Row[]
   ).map((v) => ({ ...v, query: JSON.parse(v.query) }));
   const pageIds = new Set(pages.map((pg) => pg.id));
   // Templates: the workspace-wide ones and the exporter's own private ones (same rule as GET /workspaces/:id/templates).

@@ -45,7 +45,7 @@ export function treeNotebooks(userId: string, workspaces: Workspace[], ids?: str
       .prepare(
         `SELECT n.id, n.workspace_id AS workspaceId, n.name, n.color, n.visibility, n.created_by AS createdBy, n.position,
            ${NOTEBOOK_GRANT_RANK} AS rank, ${ONLY_ME} AS onlyMe
-         FROM notebooks n WHERE ${IN_MINE} AND ${ONLY_IDS('n.id')} AND ${NOTEBOOK_VISIBLE} ORDER BY n.position`,
+         FROM notebooks n WHERE ${IN_MINE} AND ${ONLY_IDS('n.id')} AND ${NOTEBOOK_VISIBLE} ORDER BY n.position, n.id`,
       )
       .all(params(userId, workspaces, ids)) as (Omit<TreeNotebook, 'myRole' | 'onlyMe'> & { rank: number; onlyMe: number })[]
   ).map(({ rank, onlyMe, ...n }) => {
@@ -60,7 +60,7 @@ export function treeSections(userId: string, workspaces: Pick<Workspace, 'id'>[]
     .prepare(
       `SELECT s.id, s.notebook_id AS notebookId, s.parent_id AS parentId, s.name, s.color, s.position,
          s.default_template_id AS defaultTemplateId, s.no_default_template AS noDefaultTemplate FROM sections s
-       JOIN notebooks n ON n.id = s.notebook_id WHERE ${IN_MINE} AND ${ONLY_IDS('s.id')} AND s.deleted_at IS NULL AND ${NOTEBOOK_VISIBLE} ORDER BY s.position`,
+       JOIN notebooks n ON n.id = s.notebook_id WHERE ${IN_MINE} AND ${ONLY_IDS('s.id')} AND s.deleted_at IS NULL AND ${NOTEBOOK_VISIBLE} ORDER BY s.position, s.id`,
     )
     .all(params(userId, workspaces, ids))
     .map((s) => ({ ...(s as Section), noDefaultTemplate: !!(s as { noDefaultTemplate: unknown }).noDefaultTemplate }));
@@ -74,7 +74,7 @@ export function treePages(userId: string, workspaces: Pick<Workspace, 'id'>[], i
          pg.updated_by AS updatedBy, pg.locked_by IS NOT NULL AS locked
        FROM pages pg JOIN sections s ON s.id = pg.section_id JOIN notebooks n ON n.id = s.notebook_id
        WHERE ${IN_MINE} AND ${ONLY_IDS('pg.id')} AND pg.deleted_at IS NULL AND s.deleted_at IS NULL AND ${NOTEBOOK_VISIBLE}
-         AND (pg.locked_by IS NULL OR pg.locked_by = @userId) ORDER BY pg.position`,
+         AND (pg.locked_by IS NULL OR pg.locked_by = @userId) ORDER BY pg.position, pg.id`,
     )
     .all(params(userId, workspaces, ids))
     .map((r) => {

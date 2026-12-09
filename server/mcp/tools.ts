@@ -406,7 +406,7 @@ export function listSections(ctx: McpCtx, workspaceId?: string) {
   const sections = db
     .prepare(
       `SELECT s.id, s.notebook_id AS notebookId, s.parent_id AS parentId, s.name FROM sections s JOIN notebooks n ON n.id = s.notebook_id
-       WHERE n.workspace_id IN (SELECT value FROM json_each(@ws)) AND s.deleted_at IS NULL AND ${NOTEBOOK_VISIBLE} ORDER BY s.position LIMIT 2000`,
+       WHERE n.workspace_id IN (SELECT value FROM json_each(@ws)) AND s.deleted_at IS NULL AND ${NOTEBOOK_VISIBLE} ORDER BY s.position, s.id LIMIT 2000`,
     )
     .all(p) as { id: string; notebookId: string; parentId: string | null; name: string }[];
   return {

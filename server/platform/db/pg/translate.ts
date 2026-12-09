@@ -470,7 +470,7 @@ export function translate(sqlite: string, catalog?: Catalog): Translated {
 // pages_fts / tasks_fts are plain tables on Postgres with a `tsv` column (server/migrations/pg/034-baseline.sql).
 //   <fts> MATCH q                      → <alias>.tsv @@ sqlite_fts_query(q)
 //   snippet(<fts>, col, a, b, ell, n)  → ts_headline over that column, the same query
-//   bm25(<fts>, …)                     → -ts_rank(<alias>.tsv, query) (lower is better, as bm25)
+//   bm25(<fts>, w…)                    → -ts_rank(weights, <alias>.tsv, query, 1) (lower is better, as bm25)
 const FTS_TABLES: Record<string, string[]> = {
   pages_fts: ['page_id', 'title', 'text'],
   tasks_fts: ['task_id', 'title', 'description'],
@@ -528,7 +528,13 @@ function rewriteFts(toks: Tok[]) {
       const text = (a: Tok[] | undefined) => (a ?? []).filter(sig).map((t) => t.v).join('');
       let repl: string;
       if (W(toks[i], 'bm25')) {
-        repl = reusable ? `(-ts_rank(${alias}.tsv, sqlite_fts_query(${Q})))` : '0';
+        // bm25(t, w0, w1, w2): per-column weights (here title = A, body = B in tsv); ts_rank takes {D, C, B, A}.
+        // Normalisation 1 (rank / (1 + log(length))) stands in for BM25's document-length term.
+        const wt = Number(text(args[2]) || 1);
+        const wb = Number(text(args[3]) || 1);
+        const top = Math.max(wt, wb, 1e-9);
+        const weights = `'{0, 0, ${wb / top}, ${wt / top}}'::float4[]`;
+        repl = reusable ? `(-ts_rank(${weights}, ${alias}.tsv, sqlite_fts_query(${Q}), 1))` : '0';
       } else {
         const col = FTS_TABLES[table][Number(text(args[1])) || 0];
         const open = text(args[2]) || "'<b>'";
