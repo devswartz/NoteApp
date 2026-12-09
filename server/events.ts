@@ -13,6 +13,8 @@ import type { IncomingMessage } from 'node:http';
 import crypto from 'node:crypto';
 import { WebSocket, type WebSocketServer } from 'ws';
 import { db } from './db.ts';
+import { runSync } from './platform/db/dual.ts';
+import * as core from './data/events/core.ts';
 import { pageAccess, pageLockedBy, taskVisible } from './access.ts';
 import { runAsViewer } from './viewer.ts';
 import { LOCKED_TASK_TITLE } from '../shared/config.ts';
@@ -153,7 +155,7 @@ function raw(ws: WebSocket, msg: EventMessage) {
 }
 
 function isMember(workspaceId: string, userId: string): boolean {
-  return !!db.prepare('SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ?').get(workspaceId, userId);
+  return runSync(db, core.isMember(workspaceId, userId));
 }
 
 /** Does what this event carries for `userId` depend on whether their sign-in has their locked pages unlocked? */
@@ -200,13 +202,11 @@ function messageFor(userId: string, e: Entry): EventMessage | null {
 /** People holding a page share on `pageId` (they may be outside the workspace). */
 function pageShareHolders(pageId: string | null | undefined): string[] {
   if (!pageId) return [];
-  return (db.prepare('SELECT user_id FROM page_shares WHERE page_id = ?').all(pageId) as { user_id: string }[]).map((r) => r.user_id);
+  return runSync(db, core.pageShareHolders(pageId));
 }
 
 function membersOf(workspaceId: string): string[] {
-  return (
-    db.prepare('SELECT user_id FROM workspace_members WHERE workspace_id = ?').all(workspaceId) as { user_id: string }[]
-  ).map((r) => r.user_id);
+  return runSync(db, core.membersOf(workspaceId));
 }
 
 /**

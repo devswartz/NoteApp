@@ -12,17 +12,14 @@
 // tasks the reader can't see.
 //
 // The lookups and writers are dual-mode computations in server/data/activity/core.ts (Postgres migration domain 13c);
-// the feed runs them through the repository layer. `recordActivity`, `pageActivityCtx` and `taskActivityCtx` here are
-// synchronous, for the AI connector (server/mcp/tools.ts, not ported yet); repository code uses
-// server/data/activity/repo.ts.
+// the feed runs them through the repository layer (server/data/activity/repo.ts).
 import { Router, type Request, type RequestHandler } from 'express';
-import { db as rawDb } from '../db.ts';
 import { lockOpen, pageLockedBy, requireRole } from '../data/access/repo.ts';
 import { withAccountScope, withOrgScope, withSystemScope } from '../data/db.ts';
 import * as core from '../data/activity/core.ts';
 import { nbCtx, nbInfo, pageInfo, q, secInfo, taskCtx, taskInfo, userName, wsName, type NotebookInfo, type PageInfo, type SectionInfo, type TaskInfo } from '../data/activity/core.ts';
 import * as repo from '../data/activity/repo.ts';
-import { runAsync, runSync, type Q } from '../platform/db/dual.ts';
+import { runAsync, type Q } from '../platform/db/dual.ts';
 import { now } from '../db.ts';
 import { onPageSaved } from '../collab.ts';
 import { log } from '../log.ts';
@@ -33,12 +30,6 @@ export const activityRoutes = Router();
 
 export type { ActivityEntry } from '../data/activity/core.ts';
 type ActivityEntry = core.ActivityEntry;
-
-/** Where an entry about a page or a task belongs, for callers outside the request recorder (the AI connector, server/mcp/). */
-export const pageActivityCtx = (pageId: string) => runSync(rawDb, core.pageActivityCtx(pageId));
-export const taskActivityCtx = (taskId: string) => runSync(rawDb, core.taskActivityCtx(taskId));
-/** Write one entry, synchronously (the AI connector; repository code uses data/activity/repo.ts recordActivity). */
-export const recordActivity = (e: ActivityEntry): void => runSync(rawDb, core.recordActivity(e));
 
 // ───────────── Rules ─────────────
 
