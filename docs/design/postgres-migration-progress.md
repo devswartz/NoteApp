@@ -1,0 +1,285 @@
+# Postgres migration: progress (Phase 0, repository layer on SQLite)
+
+Plan: `docs/design/postgres-migration.md` (branch `design/postgres-and-template`, 51674a5), §4. This file tracks the
+port: which domains are behind Kysely repositories, which release shipped each, and what the Postgres phase must know.
+
+## How the repository layer works
+
+| Piece | Where | Notes |
+|---|---|---|
+| Generic handle | `server/platform/db/` | No app imports. `createDb`, `RootDb`, `Tx`, `inTx`, `sql`: the same shape as `@core/db`. `createDb({mode:'pg'})` throws until the Postgres phase; switching is a dialect/driver change there |
+| SQLite dialect | `server/platform/db/sqlite.ts` | Kysely over the **existing** better-sqlite3 connection (one connection; Kysely serializes it). Statement cache, booleans bound as 1/0, hybrid-period guards (below) |
+| App handle | `server/data/db.ts` | The scopes (below), over the handle for the current engine (`dbMode()`, `sqlite` only today), picked per scope so a later in-process flip works |
+| Table types | `server/data/schema.ts` | Added per domain. Types are what SQLite returns today (ISO text times, 0/1 flags) |
+| Repositories | `server/data/<domain>/repo.ts` | Each function takes a scoped handle (`Db`, or a transaction on one) first. Routes call repositories, not SQL |
+
+### Scopes (ADR-068, accepted)
+
+Repositories are reached only through a scope (`server/platform/db/scope.ts`, bound in `server/data/db.ts`). A
+repository function takes a `Db` (a `Scoped<Schema>`), which only a scope hands out, so a call without a scope doesn't
+compile. On SQLite the scopes change nothing (no transaction, no RLS) and only report themselves; on Postgres each
+opens a transaction and sets the RLS context with `SET LOCAL`.
+
+| Scope | Use | Postgres (later) |
+|---|---|---|
+| `withOrgScope(workspaceId, fn)` | Work in one workspace | `app.org_id` (withTenant) |
+| `withTwoOrgScope(a, b, fn)` | A write across two workspaces (cross-workspace moves) | Two orgs in one transaction (plan Q4) |
+| `withAccountScope(userId, fn)` | A signed-in user's own rows, and reads across their workspaces | `current_account()` + `current_orgs()` from membership |
+| `withSystemScope(reason, fn)` | No user yet, or none at all: sign-in, sign-up, refresh, sign-out, password reset, email verification, `/s/` share links, invites, ICS feeds, AI connector token lookups, housekeeping, health | Narrow definer functions or the migrator role; **audited** |
+
+System scopes are audited: counted per reason (`scopeStats`), and each reason is logged (`db system scope`, with the
+count) at most once a minute.
+
+### Transactions (no awaits inside better-sqlite3 transactions)
+
+- A synchronous `db.transaction(() => …)` must never call a repository: its awaited query would run after the
+  transaction ended, outside it. **Guard 1** throws when a repository query is issued while a synchronous
+  transaction is open (checked when the query is issued). So a transaction moves to the repository layer as a whole.
+- A repository transaction is `inTx(exec, async (tx) => …)`. Inside it, await **only the database**. On SQLite every
+  query resolves as a microtask, so such a transaction finishes inside the macrotask it started in and no other
+  request can interleave (the same guarantee the synchronous code had). **Guard 2** detects a transaction still open
+  after control returned to the event loop: strict mode (tests, development) rolls it back with an error; production
+  logs `db guard` and commits as before.
+- Slow work (bcrypt, mail, network) happens before or after the transaction, never inside it. Check-then-write
+  sequences that used to be one synchronous run go into one `inTx`.
+- Hybrid period: synchronous code not yet ported may be **called inside** a repository transaction. On SQLite it runs
+  on the same connection inside the same `BEGIN`, so it is atomic with it (a test covers this). On Postgres it would
+  not be, so every such call is marked `// sync-in-tx:` and must be ported before the flip.
+- `inTx` reuses the caller's transaction, so repository functions compose.
+
+### Dual-mode logic (for code that sync callers still need)
+
+Some logic is called both from code not ported yet (synchronous, sometimes inside a better-sqlite3 transaction) and
+from repositories. Instead of keeping two copies, write it once as a **dual-mode computation**
+(`server/platform/db/dual.ts`): a generator that yields its queries.
+
+```ts
+import { first, run, tx, type Q } from '../../platform/db/dual.ts';
+export function* rename(id: string, title: string): Q<void> {
+  yield* tx(function* () {                                  // a transaction, or a savepoint inside the caller's
+    if (!(yield* first('SELECT 1 AS x FROM tasks WHERE id = ?', [id]))) throw new HttpError(404, 'Not found');
+    yield* run('UPDATE tasks SET title = ? WHERE id = ?', [title, id]);
+  });
+}
+runSync(db, rename(id, t));            // the old synchronous export keeps its name and signature
+await runAsync(exec, rename(id, t));   // repositories
+```
+
+- Both runners execute the same statements in the same order (`tests/data-dual.test.ts`), including nested
+  transactions (better-sqlite3 savepoints = `SAVEPOINT` in async mode) and failures the logic catches.
+- Inside a computation, call other computations with `yield*`, never plain: a forgotten `yield*` creates the
+  generator and silently does nothing (TypeScript catches it only where the result is used). Plain synchronous code (publishing events, collab.ts page
+  edits, pure helpers) may be called between yields.
+- Used for: access checks (`server/data/access/core.ts`, run by both `access.ts` and `data/access/repo.ts`) and the
+  task domain (`server/data/tasks/{core,placement,trash}.ts`, run by `tasks.ts`/`taskPlacement.ts`/`taskTrash.ts`
+  and `data/tasks/repo.ts`). Domains 5, 7 and 13 can call these from either side.
+- When the last synchronous caller is gone, a computation can become a plain async function and `runSync` goes.
+
+### Rules for new code
+
+- New SQL goes in a repository. Portable SQL: no SQLite-only functions in new queries unless wrapped in a helper with
+  a Postgres twin; `ON CONFLICT … DO NOTHING` instead of `INSERT OR IGNORE`; ids and timestamps from JS.
+- Generic code goes under `server/platform/`, with no domain imports. The app name comes from config (`APP_NAME`).
+
+## Porting recipe (one domain per PR)
+
+Read "How the repository layer works" above first. Domain 2 (`server/auth.ts`, `server/routes/auth.ts`,
+`server/verification.ts`, `server/data/{users,sessions,verification}/repo.ts`) is the worked example.
+
+### 1. Repository functions
+
+- One file per domain: `server/data/<domain>/repo.ts`. Each function is `async (exec: Db, …args)`, does one query
+  (or a small fixed group), and returns plain rows or values. No HTTP errors, no `publish()`, no mail in a repository.
+- **Table types.** A table's type lives in `server/data/schema.ts` (`Schema`). If the table is already there, add the
+  columns you need to it. A new table: add its interface and its line in `Schema` (keep it alphabetical inside the
+  domain's block, so parallel PRs conflict only trivially). Types are what SQLite returns: ISO text times,
+  `number` 0/1 flags, JSON as text.
+- **Portable SQL.** Use the builder. Where the old SQL had:
+  - `INSERT OR IGNORE` → `.onConflict((oc) => oc.doNothing())` (note: it no longer skips a CHECK/NOT NULL failure;
+    list it under "For the Postgres phase" if that could matter);
+  - `INSERT … ON CONFLICT DO UPDATE` → `.onConflict((oc) => oc.column(…).doUpdateSet((eb) => ({ c: eb.ref('excluded.c') })))`;
+  - SQLite-only functions (`json_each`, `strftime`, `datetime`, `COLLATE NOCASE` in a query, `rowid`, FTS `MATCH`)
+    → keep them with `sql\`…\`` inside the repository, and add a line to "For the Postgres phase" naming the function;
+  - access predicates from `server/access.ts` (`NOTEBOOK_VISIBLE`, `PAGE_VISIBLE`, `TASK_VISIBLE`, … SQL text with
+    `@userId`) → embed them in a raw query (below) and pass `userId`; they expect the aliases `n` (notebooks), `pg`
+    (pages), `t` (tasks). `server/data/access/repo.ts` re-exports them.
+- **Raw SQL** (`server/platform/db/raw.ts`: `all`, `first`, `value`, `column`, `run`): the old SQL text, run through
+  Kysely with bound parameters, `@name` (object) or `?` (array, in order); literals are left alone, a missing value
+  throws. Use it for joins, correlated subqueries, predicates, and anything where the builder would risk a semantic
+  change. It is the fastest exact port: `db.prepare(S).get(a, b)` → `await first(db, S, [a, b])`,
+  `.pluck().get()` → `value`, `.pluck().all()` → `column`, `.run().changes` → `run`. Engine-specific text in it
+  needs a Postgres twin later (list it).
+- **Access checks**: async twins of `roleIn`, `requireRole`, `notebookAccess(Any)`, `sectionAccess`, `pageAccess`,
+  `pageShare`, `pagePeople`, `notebookGrant`, `isSharedWith`, `sessionUnlocked`, `lockOpen`, `pageLockedBy`,
+  `taskVisible(NoLocked)` are in `server/data/access/repo.ts` (same rules, same SQL; `tests/access-twins.test.ts`
+  checks they agree). The sync ones in `access.ts` stay for unported callers.
+- Keep the **exact** semantics: same rows, same order (ORDER BY ties included), same NULL handling. Known quirks are
+  kept and listed under "Behaviour notes and bugs found", never fixed in a port PR.
+
+### 2. Scopes: every repository call runs in one
+
+| The work | Scope |
+|---|---|
+| A route with a workspace in the path or body, or an entity whose workspace you already know | `withOrgScope(workspaceId, (db) => …)` |
+| A write that moves something between two workspaces | `withTwoOrgScope(fromWs, toWs, …)` |
+| The signed-in user's own rows (profile, settings, devices, sessions) and account-wide reads across their workspaces (`/tree`, `/tasks`, search, the feed) | `withAccountScope(req.user.id, …)` |
+| An entity route (`/pages/:id`, `/tasks/:id`) before its workspace is known | `withAccountScope(req.user.id, …)` for the lookup and access check; then `withOrgScope(ws, …)` for the writes |
+| No user (yet): sign-in, share links `/s/`, invite landing pages, ICS feeds, AI connector token lookups, timers and housekeeping, health | `withSystemScope('<short reason>', …)`: reuse an existing reason where one fits (`sign-in`, `housekeeping`, …) |
+
+A helper that is called from inside someone else's scope or transaction takes the `exec` as a parameter instead of
+opening its own scope. Optional-`exec` helpers (`getUser(id, exec?)`) open a scope only when called without one.
+
+### 3. Transactions (the rule)
+
+- A synchronous `db.transaction(() => …)` that you port becomes **one** `inTx(db, async (tx) => …)` holding every
+  statement it held, in the same order. Pass `tx` to everything inside.
+- Inside `inTx`, `await` only repository calls. Hash, mail, fetch, `fs`, timers: before or after. Strict mode makes
+  the test suite fail any transaction that crosses the event loop.
+- Never call an async repository function from inside a remaining synchronous `db.transaction` (guard 1 throws).
+  If an unported transaction elsewhere calls a helper you are porting, **keep the sync helper** (as
+  `fooSync`, or leave it in place) for that caller and add the async one next to it; note it in your PR.
+- Unported synchronous code may be called inside your `inTx` (same connection on SQLite: it is atomic with it). Mark
+  each such call `// sync-in-tx: <module> not ported yet` and add it to the `sync-in-tx` list under "For the Postgres phase".
+- Read-decide-write sequences that were one synchronous run (no transaction, but no await either) and that guard
+  something (uniqueness, positions, counters, "last owner") go into one `inTx`. Pure reads can stay separate awaits.
+- Module-level caches: invalidate after the transaction commits, not inside it.
+
+### 4. Callers
+
+- Callers become `async` (Express 5 handles async handlers and middleware; `h()` takes async functions). Socket
+  handlers: see `/collab` in domain 2 (pause the socket while awaiting, resume before closing, skip registration if
+  it closed meanwhile).
+- Fire-and-forget calls (`void f()`) must not turn a former synchronous throw into an unhandled rejection: catch and log.
+- Exported functions keep their names (a test lists middleware names).
+
+### 5. Tests
+
+- The full suite must pass with assertions unchanged. Allowed edits: `await` (and parentheses) where a function a
+  test calls directly became async. List them in the PR.
+- Add an equivalence test only where cheap (a tricky query, a quirk you kept).
+- Run: `rm -rf data && npm test` (a stale `./data/noteapp.db` from an earlier run breaks `tests/mcp.test.ts`, which
+  imports server modules before the test app sets `DB_FILE`). On the Work PC the two password-flood timing tests in
+  `tests/ratelimit.test.ts`/`limits` fail on main too; CI is the judge. `npx tsc -p tsconfig.json --noEmit` must be clean.
+- e2e runs in CI on the PR.
+
+### 6. PR and release
+
+1. Branch from current `origin/main`: `casa/<worker>-p0-d<N>-<domain>`.
+2. Port, test, update this file: your domain's row (status, PR, files) and any "For the Postgres phase"
+   (including the `sync-in-tx` list there) and "Behaviour notes" entries.
+3. `node scripts/release-prep.mjs X.Y.Z` with X.Y.Z **above the latest released tag and above main's version** (check
+   both, and other open PRs' titles: parallel PRs claim versions too). Replace the CHANGELOG TODO with one user-facing
+   line ("Postgres groundwork: <area> … Nothing changes for users. No database migration.").
+4. Push, open the PR (title ends with `(vX.Y.Z)`).
+5. Right before `scripts/release.sh <PR>`: re-check the latest tag; if it caught up, bump again. `release.sh` fails at
+   once with "no required checks reported" if CI hasn't registered yet: wait for `gh pr checks <PR> --required` to list
+   them first.
+6. A schema migration needed? Stop and ask the manager.
+
+### Domains → files
+
+"Owner files" are the files whose SQL the domain moves. Domains are **file-disjoint**, so they can run in parallel;
+the only shared edits are `server/data/schema.ts` (append your tables) and this file (your row). "Needs first" lists
+real ordering constraints.
+
+| # | Domain | Owner files (SQL calls) | Needs first | Parallel? |
+|---|---|---|---|---|
+| 3 | Workspaces, members, teams, invites, access requests, grants, **access helpers** (3a: helpers, access twins, teams/tags/views; 3b: the rest) | `workspaces.ts` 16, `grants.ts` 32, `routes/workspaces.ts` 43, `routes/teams.ts` 34, `routes/accessRequests.ts` 13, `requests.ts`, `routes/unified.ts` 7, `access.ts` 8 | – | In progress (lead). Adds `server/data/access/` (async twins of `roleIn`, `requireRole`, `notebookGrant`, `pageAccess`, … and Kysely predicate helpers) |
+| 4 | Tree: notebooks, sections, page metadata, seed, demo | `tree.ts` 19, `routes/tree.ts` 22, `seed.ts` 3, `accountTree.ts` 1, `demo.ts` 7, `demoContent.ts` 9 | Uses access helpers: sync ones are fine until 3 lands | Yes |
+| 5 | Pages / collab storage, search, links, public pages, versions | `collab.ts` 19, `routes/pages.ts` 17, `links.ts` 1, `routes/pageLinks.ts` 3, `publicPage.ts` 3, `versions.ts` 5 | – | Yes. Highest risk: save timers (one in flight per page), FTS (`pages_fts`) |
+| 6 | Tasks, placement, task notes, task trash | `tasks.ts` 33, `taskPlacement.ts` 41, `taskTrash.ts` 15, `taskNotes.ts` | – | Yes. `createTask` is called by `seed.ts` (domain 4) inside sign-up: keep a sync path until 4 ports |
+| 7 | Trash | `trash.ts` 55 | Best after 4, 5, 6 (its transactions span them); can go now with `sync-in-tx` calls | Yes, with care |
+| 8 | Feed | `feed.ts` 19 (`routes/feed.ts` has none) | – | Yes |
+| 9 | Flow | `flow/service.ts` 54, `flow/history.ts` 19, `mcp/flowTools.ts` | – | Yes (self-contained) |
+| 10 | Uploads metadata | `routes/files.ts` 4 | – | Yes (small) |
+| 11 | Reminders | `reminders/*.ts` (store 13, push 9, devices 5, snooze 4, quiet 4, ics 4, scheduler 3, settings 3, deliver 3, digest 2, email 1, recurring 1), `notifications.ts` 4, `routes/notifications.ts` 3 | – | Yes. Scheduler: one run in flight |
+| 12 | OAuth | `oauth/store.ts` 23, `oauth/clients.ts` 5, `oauth/verify.ts` 1 | – | Yes (domain 2 added `data/oauth/repo.ts`: extend it) |
+| 13a | Locks | `locks.ts` 49, `routes/locks.ts` 4 | – | Yes (domain 2 added `data/locks/repo.ts`: extend it) |
+| 13b | Templates | `templates.ts` 21, `routes/templates.ts` 13 | – | Yes |
+| 13c | Comments, activity | `routes/comments.ts` 17, `routes/activity.ts` 9 | – | Yes |
+| 13d | Export, user export, account deletion | `export.ts` 33, `userExport.ts` 13, `accounts.ts` 25, `routes/export.ts` 1 | Last: reads every domain's tables | After the others |
+| 13e | MCP tools, OneNote import, admin, data migrations, events | `mcp/tools.ts` 12, `onenote.ts` 5, `admin.ts` 1, `routes/admin.ts` 1, `dataMigrations.ts` 7, `events.ts` 3 | MCP tools call tasks/pages/tree helpers | After 4–6 |
+
+## Domains
+
+Owner: who is porting it (the worker's casa id); claim a row before starting so nobody duplicates work.
+
+| # | Domain | Owner | Status | PR | Release | Notes |
+|---|---|---|---|---|---|---|
+| 1 | Foundation (Kysely, dialect, guards), health | 403aa97b | Shipped | #246 | v1.5.46 | `GET /api/health` uses the repository (a system scope since domain 2) |
+| 2 | Users, auth, sessions, email verification | 403aa97b | Shipped | #249 | v1.5.48 | `server/auth.ts`, `routes/auth.ts`, `verification.ts` behind `data/{users,sessions,verification}`; small pieces of `data/{workspaces,locks,oauth}`. Both sockets hold messages during the async user lookup. Adds the ADR-068 scopes |
+| 3a | Raw SQL helpers, async access twins, teams/tags/task views | 403aa97b | Shipped | #250 | v1.5.50 | `server/platform/db/raw.ts`, `server/data/access/`, `server/data/teams/`, `routes/teams.ts` |
+| 3b | Workspaces, members, invites, access requests, grants, page shares | 403aa97b | Shipped | #252 | v1.5.51 | `routes/workspaces.ts`, `routes/accessRequests.ts`, the grants API in `routes/unified.ts`, invites and page shares in `workspaces.ts`, behind `data/{workspaces,grants,accessRequests}`. `grants.ts` keeps sync `grantsOf`/`putGrant` for tests |
+| 4 | Tree: notebooks, sections, page metadata, `/tree`, seed, demo | 403aa97b | Shipped | #254 | v1.5.53 | `routes/tree.ts`, `GET /tree` and the `?workspace=` filter in `routes/unified.ts`, `seed.ts`, `demo.ts`, `demoContent.ts`, `createWorkspace`, behind `data/tree`. Sync copies kept in `tree.ts` (`nextPos`, `positionAt`, `sectionSubtree`, `sectionPathNames`, `nextSectionPos`, `copyPage`, `detachPagesTasks`) and `accountTree.ts` (feed) for unported callers |
+| 5 | Pages / collab storage, search, links, public pages, versions | – | Not started | | | |
+| 6 | Tasks, placement, task notes, task trash | 403aa97b | Shipped | #255 | v1.5.55 | Dual-mode: `data/tasks/{core,placement,trash}.ts`; async in `data/tasks/repo.ts`, used by `routes/tasks.ts`, the `/tasks` calls in `routes/unified.ts`, seed/demo, workspaces, teams, tree. `tasks.ts`, `taskPlacement.ts`, `taskTrash.ts` are now thin sync runners (same exports) for collab, templates, OneNote, trash and MCP. Access checks are dual-mode too (`data/access/core.ts`), one copy for `access.ts` and `data/access/repo.ts` |
+| 7 | Trash | 403aa97b | In review | | | Dual-mode: `data/trash/core.ts` (async in `data/trash/repo.ts`), used by `routes/trash.ts`, notebook/section delete in `routes/tree.ts` and housekeeping. `trash.ts` is a thin sync runner (same exports) for `routes/pages.ts` (domain 5) and tests. `detachPagesTasks` moved from `tree.ts` into it (its only caller) |
+| 8 | Feed | – | Not started | | | |
+| 9 | Flow | – | Not started | | | |
+| 10 | Uploads metadata | – | Not started | | | |
+| 11 | Reminders, notifications | – | Not started | | | |
+| 12 | OAuth | – | Not started | | | |
+| 13a | Locks | – | Not started | | | |
+| 13b | Templates | – | Not started | | | |
+| 13c | Comments, activity | – | Not started | | | |
+| 13d | Export, user export, account deletion | – | Not started | | | Last |
+| 13e | MCP tools, OneNote import, admin, data migrations, events | – | Not started | | | After 4–6 |
+
+## For the Postgres phase
+
+Things found while porting that the Postgres lane must handle. Each names the repository function.
+
+- `users.email`, `workspace_invites.email`, `page_invites.email` are `COLLATE NOCASE`: equality lookups by email
+  (`users.findUserByEmail`, `emailTaken`, `workspaces.liveInvitesFor`, `hasLiveInvite`, `hasLiveAdminPageInvite`) are
+  case-insensitive on SQLite. Postgres needs `citext` (plan §5) or the repositories must compare `lower()`.
+- `users.unverifiedBefore` breaks ties on `rowid` (insertion order). Postgres: order by id (UUIDv7) or `created_at` only.
+- `workspaces.addMemberIfAbsent` uses `ON CONFLICT DO NOTHING` where the old SQL had `INSERT OR IGNORE`. Same result
+  for duplicates; a CHECK failure on `role` would now throw instead of being skipped (roles come from validated invites).
+- `sync-in-tx` calls still to port before the flip: `DELETE /workspaces/:id` → `templates.templateFilePaths` (13b);
+  `POST /notebooks/:id/take-over` → `locks.lockersIn` (13a); `seed.seedWorkspace`, `demoContent` →
+  `collab.seedPageDoc` (5); section moves → `locks.lockersInSections`, `assertLockedMayMoveTo` (13a);
+  `tasks/core.updateTask` (completing a recurring task) → `reminders/recurring.nextDueDate` (11, reads settings and
+  the occurrence count); task moves, detaches, duplicates, trash and restore → `collab.editPageDoc` /
+  `pageDocState` (5, page edits after the row transaction, as before); `syncPageTasks` → collab's `mayAttach` /
+  `mayDetach` callbacks (5).
+- Task domain SQL kept as SQLite text: `json_each(@ws)` in `tasks/core.listTasksIn/listCompletedIn`; `lower(name)`
+  tag matching in `placement.sameTag` (portable). `INSERT OR IGNORE` on `task_tags` became `ON CONFLICT DO NOTHING`.
+- Trash: `trash/core` keeps calling collab's `closeRoom` / `extractPage` synchronously (5); `pages_fts` deletes and
+  inserts on trash and restore (FTS, plan §10); `WITH RECURSIVE` subtree queries (portable).
+- The bulk bar's "set" step (`placement.batchTasks` → `updateMany`) holds events with `events.holdEvents`, which is
+  synchronous (a global, 13e): that one step still runs synchronously on the connection in async mode. Postgres needs
+  an AsyncLocalStorage-based hold in events.ts first.
+- SQLite-only SQL kept in raw queries: `json_each(@ws)` / `json_each(@ids)` in `tree.treeNotebooks/Sections/Pages`,
+  `trashedPagesIn` (Postgres: `= ANY($1)`), `WITH RECURSIVE` in `tree.sectionSubtree/sectionHeight` (portable),
+  `pages_fts` inserts in `demoContent` (FTS, plan §10).
+- `COLLATE NOCASE` in queries: `workspaces.membersOf`, `routes/workspaces` team view, `teams.listTags` (and `tags.name` is a
+  NOCASE column: `teams.tagByName`, `tagNameTaken`). Postgres: `lower()` ordering / `citext`.
+- `teams.replaceTeamMembers`, `grants.setLegacyShares`, `grants.applyInviteGrants`, `workspaces.acceptPendingPageInvites`
+  use `ON CONFLICT DO NOTHING` where the old SQL had `INSERT OR IGNORE` (same for duplicates).
+
+## Behaviour notes and bugs found (kept as they are)
+
+- **`pruneUnverifiedAccounts` never deletes anything when `ADMIN_EMAILS` is empty.** The old SQL used
+  `LOWER(email) NOT IN (NULL)` for an empty list, which is never true. The port keeps this exactly
+  (`users.unverifiedBefore` returns nothing for an empty list). Fixing it is a separate, deliberate change: it would
+  start deleting week-old unconfirmed accounts in production.
+- Domain 7: none; the same code runs in both modes. Housekeeping's Trash purge runs async under a system scope.
+- Domain 6: no change in rules or order; the task logic is the same code for both runners. `listTasksIn` /
+  `listCompletedIn` are awaited after the `?workspace=` filter (they were synchronous calls before).
+- Domain 4: notebook and section creation, notebook and section moves (position + update) are one transaction each
+  (one uninterrupted run before). `PATCH /sections/:id` still saves name and colour one by one before the move, and
+  copying a section is still not one transaction (each page copy is its own), as before. `createWorkspace` and the
+  seed are async and run in the caller's transaction. `index.ts` awaits the demo seed (top-level await).
+- Domain 3: check-then-write runs that were one synchronous run are one transaction each (tag by name, team/view
+  caps and positions, last-owner checks on role change and removal, page-share cap, take-over). Publishing after a
+  page share now happens after its transaction commits (it used to happen inside the same synchronous run).
+- Domain 2: a database error while issuing a verification token is now logged (`sendVerificationEmail` returns false)
+  instead of an unhandled rejection. Both WebSocket endpoints (`/collab`, `/api/events`) look the user up
+  asynchronously; `/collab` pauses the socket meanwhile so the client's first sync message isn't lost, and a socket
+  that closed during the lookup is not registered.
+
+## Not done yet (P1 items)
+
+- Lint (or test ratchet) refusing new raw `db.prepare` outside `server/data/`: held back so in-flight feature branches
+  aren't broken mid-flight; to be agreed with the manager.
+- Postgres test lane (`embedded-postgres`), `DB_MODE` ops switch, write-pause fence: later phases.

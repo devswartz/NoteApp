@@ -4,6 +4,9 @@ import { createHash } from 'node:crypto';
 import { existsSync, readFileSync } from 'node:fs';
 import { APP_DESCRIPTION, APP_NAME } from './shared/config.ts';
 
+// The web bundle reads the product name as VITE_APP_NAME; set it from the one config value (APP_NAME).
+process.env.VITE_APP_NAME = APP_NAME;
+
 const pkgVersion = (JSON.parse(readFileSync('./package.json', 'utf8')) as { version: string }).version;
 const api = process.env.API_URL ?? 'http://localhost:3001';
 const wsApi = api.replace(/^http/, 'ws');

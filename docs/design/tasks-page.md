@@ -153,9 +153,14 @@ sliders-horizontal, user, funnel-x, bookmark, bookmark-plus, printer. Native app
 chip, values are OR ("Tags: Urgent, Waiting"); a chip can be flipped to "is not". "Without tags" disappears
 (it is "Tags is not …" or "Tags: none").
 
-**Me** is a normal Assignee chip ("Assignee: me") with a one-click toggle in the ribbon and on phones. Today and
-My Tasks have it on as part of their starting set: the chip shows with a lock and no ✕. Upcoming and Calendar
-start with it on but you can remove it. That replaces Upcoming's scope switch and Calendar's Mine/Everyone.
+**Me** is a normal Assignee chip ("Assignee: me") with a one-click toggle in the ribbon and on phones. Today,
+Upcoming and My Tasks have it on as part of their starting set: the chip shows with a lock and no ✕ (v1.5.43).
+Calendar starts with it on but you can remove it.
+
+**The three personal views are distinct (v1.5.43):** Today is overdue plus due today; Upcoming is tomorrow through
+14 days ahead (a section per day with tasks, a week strip, no Overdue or Today groups); My Tasks is every open task
+of mine, dated or not, grouped by workspace, then notebook › page, with a Standalone group last (collapsible, due
+dates inline, no date headers). The panel counts are what each view lists as it opens.
 
 **Status** is not a chip by default. The View group's **Completed** toggle (§4.7) adds finished tasks to any view.
 A "Status: Completed" chip still exists in the Filter menu for "only finished tasks".

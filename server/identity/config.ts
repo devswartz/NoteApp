@@ -120,6 +120,21 @@ export function coreIssuer(env: NodeJS.ProcessEnv = process.env): string {
   return (env.CORE_ISSUER || env.OIDC_ISSUER || '').trim();
 }
 
+/**
+ * CORE_INTERNAL_URL: optional private base URL for server-to-core calls (e.g. http://192.168.12.189:8080). Tokens
+ * are still validated against the issuer; browsers and apps still use the issuer. See backchannelFor in core.ts.
+ */
+export function coreInternalUrl(env: NodeJS.ProcessEnv = process.env): string | null {
+  const v = (env.CORE_INTERNAL_URL ?? '').trim().replace(/\/+$/, '');
+  if (!v) return null;
+  try {
+    const u = new URL(v);
+    return u.protocol === 'http:' || u.protocol === 'https:' ? v : null;
+  } catch {
+    return null;
+  }
+}
+
 /** Native platforms, in the agreed rollout order (Devon, 2026-12-08). */
 export const NATIVE_PLATFORMS = ['windows', 'apple', 'android'] as const;
 export type NativePlatform = (typeof NATIVE_PLATFORMS)[number];
@@ -220,5 +235,6 @@ export function checkIdentityConfig(env: NodeJS.ProcessEnv = process.env): strin
   // RFC 8707: resource indicators (and so our audiences) are absolute URIs; the core refuses anything else.
   for (const [k, v] of [['OIDC_AUDIENCE', s.audience], ['MCP_RESOURCE', s.mcpResource], ['CORE_API_URL', s.coreApi]] as const)
     if (!isAbsoluteUri(v)) return `${k} must be an absolute https URI (got "${v}")`;
+  if ((env.CORE_INTERNAL_URL ?? '').trim() && !coreInternalUrl(env)) return `CORE_INTERNAL_URL must be an http(s) URL (got "${env.CORE_INTERNAL_URL}")`;
   return null;
 }

@@ -345,7 +345,7 @@ test('an email invite with edit becomes an edit share on sign-up, or through its
 
   const linkUser = await app.signUp('PsEditorLink');
   const { upsertPageInvite } = await import('../server/workspaces.ts');
-  const t2 = upsertPageInvite(f.page, linkUser.user.email, true, owner.user.id);
+  const t2 = await upsertPageInvite(f.page, linkUser.user.email, true, owner.user.id);
   assert.equal((await app.call('POST', `/invites/${t2}/accept`, linkUser.token)).status, 200);
   assert.equal((await app.call('GET', `/pages/${f.page}`, linkUser.token)).data.canEdit, true);
 });
@@ -593,7 +593,7 @@ test('an invite accepted through its link records who sent it, so the share surv
   const f = await fixture();
   const invitee = await app.signUp('PsLinkInvitee');
   const { upsertPageInvite } = await import('../server/workspaces.ts');
-  const token = upsertPageInvite(f.openPage, invitee.user.email, false, owner.user.id);
+  const token = await upsertPageInvite(f.openPage, invitee.user.email, false, owner.user.id);
   assert.equal((await app.call('POST', `/invites/${token}/accept`, invitee.token)).status, 200);
   const { db } = await import('../server/db.ts');
   assert.equal((db.prepare('SELECT created_by FROM page_shares WHERE page_id = ? AND user_id = ?').get(f.openPage, invitee.user.id) as { created_by: string }).created_by, owner.user.id);

@@ -339,7 +339,7 @@ test('invites can give Teams and notebooks; only notebooks the inviter manages',
 
   // The invite link (POST /invites/:token/accept) applies them too.
   const { upsertInvite } = await import('../server/workspaces.ts');
-  const token = upsertInvite(ws, other.user.email, 'member', owner.user.id, JSON.stringify({ teamIds: [team], notebooks: [{ id: f.nb, role: 'edit' }] }));
+  const token = await upsertInvite(ws, other.user.email, 'member', owner.user.id, JSON.stringify({ teamIds: [team], notebooks: [{ id: f.nb, role: 'edit' }] }));
   assert.equal(await st('GET', `/pages/${f.page}`, other), 404, 'nothing before accepting');
   assert.equal(await st('POST', `/invites/${token}/accept`, other), 200);
   assert.equal(await st('PATCH', `/pages/${f.page}`, other, { title: 'Edited by other' }), 200);

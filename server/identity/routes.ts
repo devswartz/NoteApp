@@ -9,7 +9,10 @@
 //   POST /api/core/webhooks                  core → us: signed membership/account/entitlement events (contract §6)
 import crypto from 'node:crypto';
 import express, { Router, type Request, type Response } from 'express';
-import { db, now } from '../db.ts';
+import { now } from '../db.ts';
+import { withSystemScope } from '../data/db.ts';
+import * as repo from '../data/identity/repo.ts';
+import { inTx } from '../platform/db/index.ts';
 import { getUser } from '../auth.ts';
 import { HttpError, h } from '../http.ts';
 import { log } from '../log.ts';
@@ -54,8 +57,16 @@ async function beginLogin(req: Request, res: Response) {
   const verifier = crypto.randomBytes(48).toString('base64url');
   const browser = crypto.randomBytes(24).toString('base64url');
   const ts = new Date();
-  db.prepare('INSERT INTO oidc_login_states (state_hash, browser_hash, verifier, nonce, return_to, created_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
-    sha(state), sha(browser), verifier, nonce, safeReturn(req.query.return), ts.toISOString(), new Date(ts.getTime() + LOGIN_TTL_S * 1000).toISOString(),
+  await withSystemScope('sign-in', (db) =>
+    repo.insertLoginState(db, {
+      state_hash: sha(state),
+      browser_hash: sha(browser),
+      verifier,
+      nonce,
+      return_to: safeReturn(req.query.return),
+      created_at: ts.toISOString(),
+      expires_at: new Date(ts.getTime() + LOGIN_TTL_S * 1000).toISOString(),
+    }),
   );
   const u = new URL(d.authorization_endpoint);
   const scope = s.scopes;
@@ -90,12 +101,8 @@ async function completeLogin(req: Request, res: Response) {
   const q = req.query as Record<string, unknown>;
   const state = typeof q.state === 'string' ? q.state : '';
   const browser = parseCookies(req.headers.cookie)[BROWSER_COOKIE] ?? '';
-  const row = state
-    ? (db.prepare('SELECT * FROM oidc_login_states WHERE state_hash = ?').get(sha(state)) as
-        | { state_hash: string; browser_hash: string; verifier: string; nonce: string; return_to: string; expires_at: string }
-        | undefined)
-    : undefined;
-  if (row) db.prepare('DELETE FROM oidc_login_states WHERE state_hash = ?').run(row.state_hash); // single use
+  // Single use: read and deleted in one transaction.
+  const row = state ? await withSystemScope('sign-in', (db) => inTx(db, (tx) => repo.takeLoginState(tx, sha(state)))) : undefined;
   const clear = `${BROWSER_COOKIE}=; ${cookieAttrs(0)}`;
   if (!row || row.expires_at < now() || !browser || sha(browser) !== row.browser_hash) {
     res.setHeader('Set-Cookie', clear);
@@ -153,7 +160,7 @@ oidcRoutes.post(
   '/auth/oidc/logout',
   requireHonoured,
   h(async (req, res) => {
-    const sess = sessionFromCookieHeader(req.headers.cookie);
+    const sess = await sessionFromCookieHeader(req.headers.cookie);
     let endSessionUrl: string | null = null;
     if (sess) {
       const idToken = await signOutSession(sess);
@@ -186,8 +193,8 @@ oidcRoutes.post('/auth/oidc/backchannel-logout', requireHonoured, express.urlenc
   const valid = c && c.events && typeof c.events === 'object' && BACKCHANNEL_EVENT in c.events && c.nonce === undefined && (c.sub || c.sid);
   if (!c || !valid) return void res.status(400).json({ error: 'invalid_request', error_description: 'Invalid logout token' });
   let sub = c.sub;
-  if (!sub && c.sid) sub = (db.prepare('SELECT core_sub FROM bff_sessions WHERE core_sid = ? LIMIT 1').get(c.sid) as { core_sub: string } | undefined)?.core_sub ?? '';
-  if (sub) revokeCore(sub, c.sid ?? null, 'back-channel logout');
+  if (!sub && c.sid) sub = (await withSystemScope('core revocation', (db) => repo.subForCoreSid(db, c.sid!))) ?? '';
+  if (sub) await revokeCore(sub, c.sid ?? null, 'back-channel logout');
   res.status(200).end();
 });
 
@@ -199,7 +206,7 @@ oidcRoutes.post(
     const auth = req.headers.authorization;
     const access = auth?.startsWith('Bearer ') ? auth.slice(7).trim() : '';
     const a = access ? await verifyCoreJwt(access, { audience: s.audience, typ: 'access' }) : null;
-    if (!a?.ok || coreTokenRevoked(a.claims)) throw new HttpError(401, 'Not signed in');
+    if (!a?.ok || (await coreTokenRevoked(a.claims))) throw new HttpError(401, 'Not signed in');
     const idToken = (req.body as { idToken?: unknown })?.idToken;
     if (typeof idToken !== 'string') throw new HttpError(400, 'idToken is required');
     const auds = [...new Set([...nativeIds(s), s.clientId])];
@@ -209,7 +216,7 @@ oidcRoutes.post(
     const { userId, outcome } = await resolveCoreUser({ sub: c.sub, email: c.email, emailVerified: c.email_verified, name: c.name });
     await trySyncMemberships(c.sub, userId);
     log.info('oidc login', { userId, outcome, kind: 'native' });
-    return { user: getUser(userId), outcome };
+    return { user: await getUser(userId), outcome };
   }),
 );
 
@@ -270,18 +277,18 @@ async function handleCoreEvent(ev: CoreEvent): Promise<'done' | 'stale'> {
   if (MEMBERSHIP_EVENTS.has(ev.type)) {
     const sub = ev.subject!;
     const version = Number(d.membership_version);
-    if (ev.org && Number.isFinite(version) && version <= storedMembershipVersion(sub, ev.org)) return 'stale';
+    if (ev.org && Number.isFinite(version) && version <= (await storedMembershipVersion(sub, ev.org))) return 'stale';
     await syncMembershipsForSub(sub);
     return 'done';
   }
   if (ev.type === 'account.suspended') {
-    revokeCore(ev.subject!, null, ev.type);
+    await revokeCore(ev.subject!, null, ev.type);
     return 'done';
   }
   if (ev.type === 'entitlement.changed') {
     const org = ev.subject!;
     const version = Number(d.version);
-    if (Number.isFinite(version) && version <= storedEntitlementVersion(org)) return 'stale';
+    if (Number.isFinite(version) && version <= (await storedEntitlementVersion(org))) return 'stale';
     await refreshEntitlements([org]);
     return 'done';
   }
@@ -302,10 +309,10 @@ oidcRoutes.post('/core/webhooks', requireHonoured, express.raw({ type: '*/*', li
   if (!KNOWN_EVENTS.has(ev.type)) return void res.status(202).json({ ok: true, ignored: true });
   if (typeof ev.subject !== 'string' || !UUIDish.test(ev.subject)) return void res.status(400).json({ error: 'Invalid event: subject' });
   const data = ev.data && typeof ev.data === 'object' ? ev.data : {};
-  if (db.prepare('SELECT 1 FROM core_webhook_events WHERE id = ?').get(ev.id)) return void res.status(200).json({ ok: true, duplicate: true });
+  if (await withSystemScope('core webhook', (db) => repo.coreWebhookSeen(db, ev.id!))) return void res.status(200).json({ ok: true, duplicate: true });
   try {
     const outcome = await handleCoreEvent({ id: ev.id, type: ev.type, org: typeof ev.org === 'string' ? ev.org : undefined, subject: ev.subject, data });
-    db.prepare('INSERT OR IGNORE INTO core_webhook_events (id, type, received_at) VALUES (?, ?, ?)').run(ev.id, ev.type, now());
+    await withSystemScope('core webhook', (db) => repo.recordCoreWebhook(db, ev.id!, ev.type!, now()));
     res.status(200).json({ ok: true, ...(outcome === 'stale' ? { stale: true } : {}) });
   } catch (err) {
     log.warn('core webhook not handled; the core will retry', { type: ev.type, err: err instanceof Error ? err.message : String(err) });

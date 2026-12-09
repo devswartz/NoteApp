@@ -6,7 +6,8 @@
 import { getSchema, type JSONContent } from '@tiptap/core';
 import { DOMSerializer, Node as PMNode, type Schema } from '@tiptap/pm/model';
 import * as Y from 'yjs';
-import { DEFAULT_FIELD, fragmentIsEmpty, pageInk, readPageSettings } from '../../shared/pageDoc.ts';
+import { DEFAULT_FIELD, fragmentIsEmpty, pageInk, readPageSettings, type InkStroke } from '../../shared/pageDoc.ts';
+import { overPrintout, readPrintouts, type PrintoutPage } from '../../shared/printout.ts';
 import type { InkEngine } from '../ink/engine.ts';
 import { inkSvg } from '../ink/svg.ts';
 import { parseISODate } from '../../shared/dates.ts';
@@ -37,6 +38,8 @@ export interface PrintPageInput {
   blocks?: JSONContent[];
   /** Print selection: these boxes print only these blocks (their picked lines) instead of their whole content. */
   boxBlocks?: Record<string, JSONContent[]>;
+  /** Leave the title block out (Settings → Printing → Page titles). */
+  noTitle?: boolean;
 }
 
 export interface PrintContext {
@@ -143,7 +146,7 @@ export function renderPrintPage(input: PrintPageInput, ctx: PrintContext): HTMLE
   // date line, and nothing at all when the page has none.
   const pageTitle = meta?.title || input.title || '';
   const selection = !!(input.blocks || input.boxIds || input.boxBlocks);
-  if (!selection || pageTitle) {
+  if (!input.noTitle && (!selection || pageTitle)) {
     const head = el('header', 'print-head');
     head.append(el('h1', 'print-title', `${meta?.icon ? `${meta.icon} ` : ''}${pageTitle || 'Untitled'}`));
     const sub = [meta ? pagePath(ctx.tree, meta.sectionId) : '', meta?.updatedAt ? DATE.format(new Date(meta.updatedAt)) : ''].filter(Boolean);
@@ -177,6 +180,9 @@ export function renderPrintPage(input: PrintPageInput, ctx: PrintContext): HTMLE
     const lines = input.boxBlocks;
     boxes = boxes.filter((b) => !input.boxIds || input.boxIds.includes(b.id) || lines[b.id]).map((b) => (lines[b.id] ? { ...b, json: { type: 'doc', content: lines[b.id] } } : b));
   }
+  // A page with PDF printouts: boxes on a printed page are filled-in text, printed on that page (./printouts.ts), not here.
+  const printed = readPrintouts(input.doc);
+  if (printed.length) boxes = boxes.filter((b) => b.id === DEFAULT_FIELD || b.id === 'selection' || !overPrintout(b, printed));
   const byId = new Map(boxes.map((b) => [b.id, b]));
   const body = el('div', 'print-body');
   for (const row of printRows(boxes, PAPER_WIDTH_PX)) {
@@ -192,7 +198,7 @@ export function renderPrintPage(input: PrintPageInput, ctx: PrintContext): HTMLE
   }
   // Handwriting prints as vector paths (the same geometry as on screen), at its size on the page, after the boxes.
   // Placing it over the flowed boxes waits for fixed paper sizes (PLAN_INK phase I4). A selection prints no ink.
-  const svg = !selection && ctx.ink ? inkSvg(ctx.ink, pageInk(input.doc), { maxWidth: PAPER_WIDTH_PX }) : null;
+  const svg = !selection && ctx.ink ? inkSvg(ctx.ink, inkOffPrintouts(ctx.ink, pageInk(input.doc), printed), { maxWidth: PAPER_WIDTH_PX }) : null;
   if (svg) {
     const fig = el('figure', 'print-ink');
     fig.innerHTML = svg; // built from numbers and colours only (src/ink/svg.ts)
@@ -201,6 +207,29 @@ export function renderPrintPage(input: PrintPageInput, ctx: PrintContext): HTMLE
   if (!boxes.length && !svg) body.append(el('p', 'print-muted', 'This page is empty.'));
   page.append(body);
   return page;
+}
+
+/** Strokes that aren't on a printed page (a signature prints on its page, with the printout). */
+export function inkOffPrintouts(engine: InkEngine, strokes: InkStroke[], printed: PrintoutPage[]): InkStroke[] {
+  if (!printed.length) return strokes;
+  return strokes.filter((s) => {
+    const b = engine.info(s.data)?.bounds;
+    return !b || !overPrintout({ x: b.minX, y: b.minY, w: b.maxX - b.minX, h: b.maxY - b.minY }, printed);
+  });
+}
+
+/**
+ * Does a page with printouts have anything to print besides them (and its title)? Text in a box that isn't on a
+ * printed page, content in `default`, or ink off the printed pages. Pages without printouts: always.
+ */
+export function hasTextBesidePrintouts(doc: Y.Doc, heights: Record<string, number> = {}, ink?: InkEngine | null): boolean {
+  const printed = readPrintouts(doc);
+  if (!printed.length) return true;
+  if (!fragmentIsEmpty(doc.getXmlFragment(DEFAULT_FIELD))) return true;
+  for (const b of canvasBoxes(doc, printSchema())) {
+    if (!overPrintout({ ...b, h: heights[b.id] ?? estimateBoxHeight(b.json.content ?? []) }, printed)) return true;
+  }
+  return !!ink && inkOffPrintouts(ink, pageInk(doc), printed).length > 0;
 }
 
 /**

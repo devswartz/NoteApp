@@ -1,7 +1,10 @@
 // Core identity → Notivelo user, and core orgs → workspace memberships. docs/design/core-auth-migration.md §5.4, §5.5.
 import crypto from 'node:crypto';
 import bcrypt from 'bcryptjs';
-import { db, newId, now, pickColor } from '../db.ts';
+import { newId, now, pickColor } from '../db.ts';
+import { inTx } from '../platform/db/index.ts';
+import { withAccountScope, withOrgScope, withSystemScope, type Db } from '../data/db.ts';
+import * as repo from '../data/identity/repo.ts';
 import { HttpError } from '../http.ts';
 import { log } from '../log.ts';
 import { publish } from '../events.ts';
@@ -21,10 +24,9 @@ export interface CoreIdentity {
 export const ACCOUNT_NOT_LINKED = 'account_not_linked';
 export const LINK_CONFLICT = 'account_link_conflict';
 
-/** The user linked to a core `sub`, or null. */
-export function userIdForSub(sub: string): string | null {
-  const r = db.prepare('SELECT id FROM users WHERE external_sub = ?').get(sub) as { id: string } | undefined;
-  return r?.id ?? null;
+/** The user linked to a core `sub`, or null. Pass the caller's scope/transaction, if any. */
+export function userIdForSub(sub: string, exec?: Db): Promise<string | null> {
+  return exec ? repo.userIdForSub(exec, sub) : withSystemScope('sign-in', (db) => repo.userIdForSub(db, sub));
 }
 
 /**
@@ -36,12 +38,12 @@ export function userIdForSub(sub: string): string | null {
  * Returns the user id and what happened (for logs and tests).
  */
 export async function resolveCoreUser(id: CoreIdentity): Promise<{ userId: string; outcome: 'existing' | 'linked' | 'created' }> {
-  const existing = userIdForSub(id.sub);
+  const existing = await userIdForSub(id.sub);
   if (existing) return { userId: existing, outcome: 'existing' };
   const email = typeof id.email === 'string' ? id.email.trim().toLowerCase() : '';
   if (!email || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || email.length > 200)
     throw new HttpError(403, 'Your sign-in did not include an email address. Ask your administrator.', ACCOUNT_NOT_LINKED);
-  const byEmail = db.prepare('SELECT id, external_sub FROM users WHERE email = ?').get(email) as { id: string; external_sub: string | null } | undefined;
+  const byEmail = await withSystemScope('sign-in', (db) => repo.userLinkByEmail(db, email));
   if (byEmail) {
     if (byEmail.id === 'deleted-user') throw new HttpError(403, 'This account cannot be used', ACCOUNT_NOT_LINKED);
     if (byEmail.external_sub && byEmail.external_sub !== id.sub) {
@@ -53,12 +55,14 @@ export async function resolveCoreUser(id: CoreIdentity): Promise<{ userId: strin
       throw new HttpError(403, 'Verify your email address with your sign-in provider, then try again.', ACCOUNT_NOT_LINKED);
     }
     const ts = now();
-    const linked = db.transaction(() => {
-      const r = db.prepare('UPDATE users SET external_sub = ?, external_linked_at = ?, email_verified_at = COALESCE(email_verified_at, ?) WHERE id = ? AND external_sub IS NULL').run(id.sub, ts, ts, byEmail.id);
-      if (r.changes) acceptPendingInvites(byEmail.id, email, ts);
-      return r.changes > 0;
-    })();
-    if (!linked) return { userId: userIdForSub(id.sub) ?? byEmail.id, outcome: 'existing' };
+    const linked = await withSystemScope('sign-in', (db) =>
+      inTx(db, async (tx) => {
+        const ok = await repo.linkUser(tx, byEmail.id, id.sub, ts);
+        if (ok) await acceptPendingInvites(tx, byEmail.id, email, ts);
+        return ok;
+      }),
+    );
+    if (!linked) return { userId: (await userIdForSub(id.sub)) ?? byEmail.id, outcome: 'existing' };
     log.info('core account linked', { userId: byEmail.id });
     return { userId: byEmail.id, outcome: 'linked' };
   }
@@ -69,16 +73,16 @@ export async function resolveCoreUser(id: CoreIdentity): Promise<{ userId: strin
   const ts = now();
   const verified = id.emailVerified === true;
   try {
-    db.transaction(() => {
-      db.prepare('INSERT INTO users (id, email, name, password_hash, color, created_at, email_verified_at, external_sub, external_linked_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)').run(
-        userId, email, name, hash, pickColor(), ts, verified ? ts : null, id.sub, ts,
-      );
-      if (verified) acceptPendingInvites(userId, email, ts);
-      createWorkspace(userId, `${name.split(' ')[0]}'s Space`, true);
-    })();
+    await withSystemScope('sign-up', (db) =>
+      inTx(db, async (tx) => {
+        await repo.insertLinkedUser(tx, { id: userId, email, name, passwordHash: hash, color: pickColor(), ts, verified, sub: id.sub });
+        if (verified) await acceptPendingInvites(tx, userId, email, ts);
+        await createWorkspace(userId, `${name.split(' ')[0]}'s Space`, true, tx);
+      }),
+    );
   } catch (e) {
     // Two first sign-ins racing: the other one won.
-    const again = userIdForSub(id.sub);
+    const again = await userIdForSub(id.sub);
     if (again) return { userId: again, outcome: 'existing' };
     throw e;
   }
@@ -108,51 +112,47 @@ export const membershipCounts = (m: Pick<CoreMembership, 'status' | 'app_install
  * orgs are never auto-created as workspaces (everyone has their own personal space here).
  * Returns the workspace ids the user was added to (or changed in) and removed from.
  */
-export function syncOrgMemberships(userId: string, memberships: CoreMembership[]): { added: string[]; removed: string[] } {
+export async function syncOrgMemberships(userId: string, memberships: CoreMembership[]): Promise<{ added: string[]; removed: string[] }> {
   const auto = oidcSettings()?.orgWorkspaces === 'auto';
   const added: string[] = [];
   const removed: string[] = [];
   const ts = now();
-  db.transaction(() => {
-    const seen = new Set<string>();
-    for (const m of memberships.filter(membershipCounts)) {
-      let map = db.prepare('SELECT workspace_id FROM org_workspaces WHERE org_id = ?').get(m.org) as { workspace_id: string } | undefined;
-      if (!map && auto && m.org_kind !== 'personal') {
-        const ws = createWorkspace(userId, (m.org_name || 'Organisation').slice(0, 100), false);
-        db.prepare('INSERT INTO org_workspaces (org_id, workspace_id, org_name, created_at) VALUES (?, ?, ?, ?)').run(m.org, ws, m.org_name, ts);
-        db.prepare('UPDATE workspace_members SET via_org = ? WHERE workspace_id = ? AND user_id = ?').run(m.org, ws, userId);
-        map = { workspace_id: ws };
-        added.push(ws);
+  await withAccountScope(userId, (db) =>
+    inTx(db, async (tx) => {
+      const seen = new Set<string>();
+      for (const m of memberships.filter(membershipCounts)) {
+        let ws = await repo.workspaceForOrg(tx, m.org);
+        if (!ws && auto && m.org_kind !== 'personal') {
+          ws = await createWorkspace(userId, (m.org_name || 'Organisation').slice(0, 100), false, tx);
+          await repo.insertOrgWorkspace(tx, m.org, ws, m.org_name, ts);
+          await repo.setMemberViaOrg(tx, ws, userId, m.org);
+          added.push(ws);
+        }
+        if (!ws) continue;
+        seen.add(ws);
+        const role = roleForCore(m.org_role, m.roles);
+        const cur = await repo.orgMembership(tx, ws, userId);
+        if (!cur) {
+          await repo.insertOrgMember(tx, ws, userId, role, ts, m.org);
+          added.push(ws);
+        } else if (cur.via_org && cur.role !== role && cur.role !== 'owner') {
+          await repo.setMemberRole(tx, ws, userId, role);
+          added.push(ws);
+        }
       }
-      if (!map) continue;
-      seen.add(map.workspace_id);
-      const role = roleForCore(m.org_role, m.roles);
-      const cur = db.prepare('SELECT role, via_org FROM workspace_members WHERE workspace_id = ? AND user_id = ?').get(map.workspace_id, userId) as
-        | { role: Role; via_org: string | null }
-        | undefined;
-      if (!cur) {
-        db.prepare('INSERT INTO workspace_members (workspace_id, user_id, role, joined_at, via_org) VALUES (?, ?, ?, ?, ?)').run(map.workspace_id, userId, role, ts, m.org);
-        added.push(map.workspace_id);
-      } else if (cur.via_org && cur.role !== role && cur.role !== 'owner') {
-        db.prepare('UPDATE workspace_members SET role = ? WHERE workspace_id = ? AND user_id = ?').run(role, map.workspace_id, userId);
-        added.push(map.workspace_id);
+      for (const r of await repo.orgDerivedMemberships(tx, userId)) {
+        if (seen.has(r.workspace_id) || r.role === 'owner') continue;
+        await repo.deleteMember(tx, r.workspace_id, userId);
+        removed.push(r.workspace_id);
       }
-    }
-    const orgRows = db.prepare('SELECT workspace_id, role FROM workspace_members WHERE user_id = ? AND via_org IS NOT NULL').all(userId) as { workspace_id: string; role: Role }[];
-    for (const r of orgRows) {
-      if (seen.has(r.workspace_id) || r.role === 'owner') continue;
-      db.prepare('DELETE FROM workspace_members WHERE workspace_id = ? AND user_id = ?').run(r.workspace_id, userId);
-      removed.push(r.workspace_id);
-    }
-  })();
+    }),
+  );
   for (const ws of new Set([...added, ...removed])) publish({ type: 'members', workspaceId: ws });
   if (added.length || removed.length) publish({ type: 'workspaces' }, { userIds: [userId] });
   return { added, removed };
 }
 
 /** Map a core org to a workspace (admin tooling and tests). */
-export function mapOrgToWorkspace(orgId: string, workspaceId: string, orgName: string | null = null) {
-  db.prepare(
-    'INSERT INTO org_workspaces (org_id, workspace_id, org_name, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(org_id) DO UPDATE SET workspace_id = excluded.workspace_id, org_name = excluded.org_name',
-  ).run(orgId, workspaceId, orgName, now());
+export function mapOrgToWorkspace(orgId: string, workspaceId: string, orgName: string | null = null): Promise<void> {
+  return withOrgScope(workspaceId, (db) => repo.upsertOrgWorkspace(db, orgId, workspaceId, orgName, now()));
 }

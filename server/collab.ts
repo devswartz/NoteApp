@@ -361,7 +361,8 @@ export function extractDoc(fragment: Y.XmlFragment): { text: string; taskIds: Se
       }
     }
     for (const child of node.toArray()) walk(child as Y.XmlElement | Y.XmlText);
-    if (node instanceof Y.XmlElement) parts.push('\n');
+    // A mention sits inside a line: it must not end the line (search text, mention previews, export).
+    if (node instanceof Y.XmlElement && node.nodeName !== 'mention') parts.push('\n');
   };
   walk(fragment);
   return { text: parts.join('').replace(/\n{3,}/g, '\n\n').trim(), taskIds, mentionIds };
@@ -714,33 +715,47 @@ export function seedPageDoc(pageId: string, build: (frag: Y.XmlFragment) => void
 }
 
 export function attachCollab(wss: WebSocketServer) {
-  wss.on('connection', (conn: WebSocket, req: IncomingMessage) => {
+  wss.on('connection', (conn: WebSocket, req: IncomingMessage) => void onCollabConnection(conn, req));
+}
+
+async function onCollabConnection(conn: WebSocket, req: IncomingMessage) {
+  {
     // ws emits 'error' for protocol violations (a frame over maxPayload, bad opcodes, invalid UTF-8). With no
     // listener that is an uncaught exception that takes the whole server down, so this comes before auth.
     conn.on('error', () => setTimeout(() => conn.terminate(), 2000).unref()); // ws has already started closing (1009 etc.)
+    // The user lookup below is async: hold incoming messages (the client's first sync step) until the message
+    // handler is attached, so none is dropped. Resumed at the end of setup.
+    conn.pause();
+    // Resume before closing: the closing handshake needs the client's close frame read.
+    const refuse = (code: number, reason: string) => {
+      conn.resume();
+      conn.close(code, reason);
+    };
     const url = new URL(req.url ?? '', 'http://x');
     // y-websocket connects to `${serverUrl}/${roomName}`; room = page id.
     let pageId = '';
     try {
       pageId = decodeURIComponent(url.pathname.split('/').pop() ?? ''); // throws URIError on a bad escape like %E0%A4%A
     } catch {
-      conn.close(4403, 'No access to this page');
+      refuse(4403, 'No access to this page');
       return;
     }
-    const auth = authenticateUpgrade(req);
+    const auth = await authenticateUpgrade(req);
     if (!auth) {
-      conn.close(4401, 'Unauthorized');
+      refuse(4401, 'Unauthorized');
       return;
     }
+    // Closed while the user was looked up: its 'close' has already fired, so don't register it anywhere.
+    if (conn.readyState !== conn.OPEN) return;
     const user = auth.user;
     if (!user.emailVerified) {
-      conn.close(4403, 'Email not verified');
+      refuse(4403, 'Email not verified');
       return;
     }
     // As this user and sign-in: a locked page opens only for its owner, on a sign-in that unlocked it.
     const access = runAsViewer({ userId: user.id, sid: auth.sid }, () => pageAccess(pageId, user.id));
     if (!access) {
-      conn.close(4403, 'No access to this page');
+      refuse(4403, 'No access to this page');
       return;
     }
     const state: ConnAuth = { userId: user.id, expiresAt: auth.expiresAt, canEdit: access.canEdit, member: access.member, sid: auth.sid, locked: !!access.locked, lastKeepAlive: 0 };
@@ -750,7 +765,7 @@ export function attachCollab(wss: WebSocketServer) {
     // A web-session socket: re-checked with the core every minute (server/identity/sessions.ts).
     const stopWatch = auth.bffSessionId ? watchSocketSession(auth.bffSessionId, () => revoke(conn, state, 4401, 'Signed out')) : null;
     /** A text frame {"type":"auth","token":…} (Yjs traffic is binary): a fresh token for the same user moves the expiry. */
-    const reauth = (text: string) => {
+    const reauth = async (text: string) => {
       let msg: { type?: unknown; token?: unknown };
       try {
         msg = JSON.parse(text);
@@ -758,7 +773,8 @@ export function attachCollab(wss: WebSocketServer) {
         return;
       }
       if (msg?.type !== 'auth' || state.expiresAt === 0) return;
-      const next = reauthenticate({ userId: user.id }, msg.token);
+      const next = await reauthenticate({ userId: user.id }, msg.token).catch(() => null);
+      if (conn.readyState !== WebSocket.OPEN || state.expiresAt === 0) return;
       if (!next) return revoke(conn, state, 4401, 'Unauthorized');
       state.expiresAt = next.expiresAt;
       clearTimeout(expiry);
@@ -778,7 +794,7 @@ export function attachCollab(wss: WebSocketServer) {
     }, 30_000);
 
     conn.on('message', (data: ArrayBuffer, isBinary: boolean) => {
-      if (!isBinary) return reauth(Buffer.from(data).toString('utf8'));
+      if (!isBinary) return void reauth(Buffer.from(data).toString('utf8'));
       try {
         const dec = decoding.createDecoder(new Uint8Array(data));
         const enc = encoding.createEncoder();
@@ -840,7 +856,8 @@ export function attachCollab(wss: WebSocketServer) {
       encoding.writeVarUint8Array(a, awarenessProtocol.encodeAwarenessUpdate(room.awareness, [...states.keys()]));
       send(room, conn, encoding.toUint8Array(a));
     }
-  });
+    conn.resume();
+  }
 }
 
 export function flushAll() {

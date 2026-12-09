@@ -1,7 +1,11 @@
 // Sign-up, sign-in and the current user. Owner: Foundation.
-import { Router } from 'express';
+import { Router, type Request } from 'express';
 import bcrypt from 'bcryptjs';
-import { db, newId, now, pickColor } from '../db.ts';
+import { newId, now, pickColor } from '../db.ts';
+import { inTx } from '../platform/db/index.ts';
+import { withAccountScope, withSystemScope, type Db } from '../data/db.ts';
+import * as users from '../data/users/repo.ts';
+import * as workspaceRepo from '../data/workspaces/repo.ts';
 import {
   getUser,
   issueSession,
@@ -48,10 +52,12 @@ const DUMMY_HASH = bcrypt.hashSync('not-a-real-password-just-for-timing', BCRYPT
 /** Set a new password and end every existing sign-in. */
 async function setPassword(userId: string, password: string) {
   const hash = await hashPassword(password);
-  db.transaction(() => {
-    db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hash, userId);
-    revokeAllForUser(userId);
-  })();
+  await withAccountScope(userId, (db) =>
+    inTx(db, async (tx) => {
+      await users.setPasswordHash(tx, userId, hash);
+      await revokeAllForUser(tx, userId);
+    }),
+  );
 }
 
 const SIGNUP_CLOSED = 'Sign-up is by invitation only. Ask a workspace admin to invite you, then use the link in the email.';
@@ -61,20 +67,13 @@ const SIGNUP_CLOSED = 'Sign-up is by invitation only. Ask a workspace admin to i
  * invite for that email, or to bootstrap the server: the very first account,
  * or an email listed in ADMIN_EMAILS.
  */
-function maySignUp(email: string): boolean {
+async function maySignUp(exec: Db, email: string): Promise<boolean> {
   if (signupMode() === 'open') return true;
-  if (!db.prepare("SELECT 1 FROM users WHERE id <> 'deleted-user' LIMIT 1").get()) return true;
+  if (!(await users.anyRealUser(exec))) return true;
   if (adminEmails().includes(email)) return true;
-  const live = '(expires_at IS NULL OR expires_at > ?)';
-  if (db.prepare(`SELECT 1 FROM workspace_invites WHERE email = ? AND ${live}`).get(email, now())) return true;
+  if (await workspaceRepo.hasLiveInvite(exec, email, now())) return true;
   // A single-page invite (#98) counts only when a workspace owner or admin sent it.
-  return !!db
-    .prepare(
-      `SELECT 1 FROM page_invites i JOIN pages p ON p.id = i.page_id JOIN sections s ON s.id = p.section_id JOIN notebooks n ON n.id = s.notebook_id
-       JOIN workspace_members m ON m.workspace_id = n.workspace_id AND m.user_id = i.invited_by AND m.role IN ('owner', 'admin')
-       WHERE i.email = ? AND (i.expires_at IS NULL OR i.expires_at > ?)`,
-    )
-    .get(email, now());
+  return workspaceRepo.hasLiveAdminPageInvite(exec, email, now());
 }
 
 /** Routes that work without a token. */
@@ -100,33 +99,33 @@ publicAuthRoutes.post(
     const password = req.body.password;
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) throw new HttpError(400, 'Enter a valid email address');
     validPassword(password);
-    if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) throw new HttpError(409, 'An account with that email already exists');
-    if (!maySignUp(email)) throw new HttpError(403, SIGNUP_CLOSED); // fail fast, before the slow hash
+    await withSystemScope('sign-up', async (db) => {
+      if (await users.emailTaken(db, email)) throw new HttpError(409, 'An account with that email already exists');
+      if (!(await maySignUp(db, email))) throw new HttpError(403, SIGNUP_CLOSED); // fail fast, before the slow hash
+    });
     const id = newId();
     const ts = now();
     const color = pickColor();
     const hash = await hashPassword(password);
     let verified = false;
-    db.transaction(() => {
+    await withSystemScope('sign-up', (db) => inTx(db, async (tx) => {
       // Re-check: another sign-up with this email may have landed while hashing.
-      if (db.prepare('SELECT 1 FROM users WHERE email = ?').get(email)) throw new HttpError(409, 'An account with that email already exists');
+      if (await users.emailTaken(tx, email)) throw new HttpError(409, 'An account with that email already exists');
       // And re-check permission here, atomically with the insert: two concurrent sign-ups on an
       // empty server must not both count as "the first account", and an invite revoked or
       // expired while hashing must not still work. The invite is consumed below, in this transaction.
-      if (!maySignUp(email)) throw new HttpError(403, SIGNUP_CLOSED);
+      if (!(await maySignUp(tx, email))) throw new HttpError(403, SIGNUP_CLOSED);
       // Bootstrap accounts, and every account when no mail can be sent, start verified (server/verification.ts).
-      verified = startsVerified(email);
-      db.prepare('INSERT INTO users (id, email, name, password_hash, color, created_at, email_verified_at) VALUES (?, ?, ?, ?, ?, ?, ?)').run(
-        id, email, name, hash, color, ts, verified ? ts : null,
-      );
+      verified = await startsVerified(tx, email);
+      await users.insertUser(tx, { id, email, name, passwordHash: hash, color, createdAt: ts, verifiedAt: verified ? ts : null });
       // Pending, unexpired invitations for this email are accepted only for a verified account (expired ones
       // stay listed for admins to resend). An unverified account gets them when it confirms its email.
-      if (verified) acceptPendingInvites(id, email, ts);
-      createWorkspace(id, `${name.split(' ')[0]}'s Space`, true);
-    })();
+      if (verified) await acceptPendingInvites(tx, id, email, ts);
+      await createWorkspace(id, `${name.split(' ')[0]}'s Space`, true, tx);
+    }));
     // Not awaited: SMTP latency shouldn't slow sign-up, and a failure just means the user taps "Resend".
     if (!verified) void sendVerificationEmail({ id, email, name });
-    return { ...issueSession(id, req.get('user-agent') ?? null), user: { id, email, name, color, emailVerified: verified } } satisfies AuthSession;
+    return { ...(await issueSession(id, req.get('user-agent') ?? null)), user: { id, email, name, color, emailVerified: verified } } satisfies AuthSession;
   }),
 );
 
@@ -134,8 +133,8 @@ publicAuthRoutes.post(
 // is signed in (here or on another device). Every failure looks the same.
 publicAuthRoutes.post(
   '/auth/verify-email',
-  h((req) => {
-    const userId = consumeVerificationToken(req.body?.token);
+  h(async (req) => {
+    const userId = await consumeVerificationToken(req.body?.token);
     if (!userId) throw new HttpError(400, 'This confirmation link is invalid or has expired. Sign in to get a new one.');
     return { ok: true, emailVerified: true };
   }),
@@ -145,15 +144,13 @@ publicAuthRoutes.post(
   '/auth/login',
   h(async (req) => {
     const email = String(req.body.email ?? '').trim();
-    const row = db.prepare('SELECT * FROM users WHERE email = ?').get(email) as
-      | { id: string; email: string; name: string; color: string; password_hash: string; email_verified_at: string | null }
-      | undefined;
+    const row = await withSystemScope('sign-in', (db) => users.findUserByEmail(db, email));
     const password = String(req.body.password ?? '').slice(0, 1024);
     // Always run exactly one bcrypt comparison, real or dummy, so timing is the same either way.
     const ok = await bcrypt.compare(password, row?.password_hash ?? DUMMY_HASH);
     if (!row || !ok) throw new HttpError(401, 'Incorrect email or password');
     return {
-      ...issueSession(row.id, req.get('user-agent') ?? null),
+      ...(await issueSession(row.id, req.get('user-agent') ?? null)),
       user: { id: row.id, email: row.email, name: row.name, color: row.color, emailVerified: !!row.email_verified_at },
     } satisfies AuthSession;
   }),
@@ -162,19 +159,19 @@ publicAuthRoutes.post(
 // Exchange a refresh token for a new access + refresh pair (the old refresh token is retired).
 publicAuthRoutes.post(
   '/auth/refresh',
-  h((req) => {
-    const r = rotateRefreshToken(req.body.refreshToken, req.get('user-agent') ?? null);
+  h(async (req) => {
+    const r = await rotateRefreshToken(req.body.refreshToken, req.get('user-agent') ?? null);
     if (!r) throw new HttpError(401, 'Session expired, please sign in again');
     const { userId, ...tokens } = r;
-    return { ...tokens, user: getUser(userId)! } satisfies AuthSession;
+    return { ...tokens, user: (await getUser(userId))! } satisfies AuthSession;
   }),
 );
 
 // Sign out: revokes this sign-in's refresh tokens. Works with an expired access token.
 publicAuthRoutes.post(
   '/auth/logout',
-  h((req) => {
-    revokeRefreshToken(req.body.refreshToken);
+  h(async (req) => {
+    await revokeRefreshToken(req.body.refreshToken);
     return { ok: true };
   }),
 );
@@ -184,11 +181,9 @@ publicAuthRoutes.post(
 const lastResetMail = new Map<string, number>(); // email -> time, simple flood guard
 publicAuthRoutes.post(
   '/auth/forgot',
-  h((req) => {
+  h(async (req) => {
     const email = String(req.body.email ?? '').trim().toLowerCase();
-    const row = db.prepare('SELECT id, name, password_hash FROM users WHERE email = ?').get(email) as
-      | { id: string; name: string; password_hash: string }
-      | undefined;
+    const row = await withSystemScope('password reset', (db) => users.findUserByEmail(db, email));
     const last = lastResetMail.get(email) ?? 0;
     if (row && row.id !== 'deleted-user' && Date.now() - last > 60_000) {
       lastResetMail.set(email, Date.now());
@@ -209,16 +204,18 @@ publicAuthRoutes.post(
   '/auth/reset',
   h(async (req) => {
     const invalid = () => new HttpError(400, 'This reset link is invalid or has expired. Ask for a new one.');
-    const userId = verifyResetToken(req.body.token);
+    const userId = await verifyResetToken(req.body.token);
     if (!userId) throw invalid();
     const hash = await hashPassword(validPassword(req.body.password));
-    db.transaction(() => {
-      // Check again after the (async) hash, so two submissions of one link can't both succeed.
-      if (verifyResetToken(req.body.token) !== userId) throw invalid();
-      db.prepare('UPDATE users SET password_hash = ? WHERE id = ?').run(hash, userId);
-      revokeAllForUser(userId);
-      markVerifiedByReset(userId); // the link was emailed to the address, so using it proves the mailbox
-    })();
+    await withSystemScope('password reset', (db) =>
+      inTx(db, async (tx) => {
+        // Check again after the (async) hash, so two submissions of one link can't both succeed.
+        if ((await verifyResetToken(req.body.token, tx)) !== userId) throw invalid();
+        await users.setPasswordHash(tx, userId, hash);
+        await revokeAllForUser(tx, userId);
+        await markVerifiedByReset(tx, userId); // the link was emailed to the address, so using it proves the mailbox
+      }),
+    );
     return { ok: true };
   }),
 );
@@ -227,12 +224,12 @@ publicAuthRoutes.post(
 // create an account (open mode, or nobody has signed up yet).
 publicAuthRoutes.get(
   '/auth/config',
-  h((req) => ({
+  h(async (req) => ({
     ...oidcPublicConfig(req),
     /** Only with the core on (AUTH_MODE oidc/both): false = hide the password form, sign-up and reset. Absent in local mode. */
     ...(authMode() !== 'local' ? { localPasswords: localEnabled() } : {}),
     signupMode: signupMode(),
-    signupOpen: signupMode() === 'open' || !db.prepare("SELECT 1 FROM users WHERE id <> 'deleted-user' LIMIT 1").get(),
+    signupOpen: signupMode() === 'open' || !(await withSystemScope('sign-up', users.anyRealUser)),
     // Optional overrides for the /privacy and /terms pages (defaults live in src/pages/Legal.tsx).
     ...(process.env.LEGAL_CONTACT_EMAIL ? { legalContactEmail: process.env.LEGAL_CONTACT_EMAIL } : {}),
     ...(process.env.LEGAL_OPERATOR_NAME ? { legalOperatorName: process.env.LEGAL_OPERATOR_NAME } : {}),
@@ -257,34 +254,36 @@ authRoutes.post(
 authRoutes.post(
   '/me/password',
   h(async (req) => {
-    const row = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(req.user.id) as { password_hash: string };
+    const pwHash = (await withAccountScope(req.user.id, (db) => users.passwordHash(db, req.user.id)))!;
     const newPassword = validPassword(req.body.newPassword);
-    if (!(await bcrypt.compare(String(req.body.currentPassword ?? '').slice(0, 1024), row.password_hash)))
+    if (!(await bcrypt.compare(String(req.body.currentPassword ?? '').slice(0, 1024), pwHash)))
       throw new HttpError(400, 'Your current password is incorrect');
     await setPassword(req.user.id, newPassword);
-    return { ...issueSession(req.user.id, req.get('user-agent') ?? null), user: req.user } satisfies AuthSession;
+    return { ...(await issueSession(req.user.id, req.get('user-agent') ?? null)), user: req.user } satisfies AuthSession;
   }),
 );
 
 authRoutes.patch(
   '/me',
-  h((req) => {
-    if (req.body.name !== undefined) db.prepare('UPDATE users SET name = ? WHERE id = ?').run(str(req.body.name, 'Name', 100), req.user.id);
-    if (req.body.color !== undefined && /^#[0-9a-f]{6}$/i.test(req.body.color))
-      db.prepare('UPDATE users SET color = ? WHERE id = ?').run(req.body.color, req.user.id);
-    // Unified workspaces: where new notebooks and standalone tasks land (one of the user's workspaces).
-    if (req.body.defaultWorkspaceId !== undefined) {
-      const ws = req.body.defaultWorkspaceId;
-      if (typeof ws !== 'string' || !db.prepare('SELECT 1 FROM workspace_members WHERE workspace_id = ? AND user_id = ?').get(ws, req.user.id))
-        throw new HttpError(404, 'Workspace not found');
-      db.prepare('UPDATE users SET default_workspace_id = ? WHERE id = ?').run(ws, req.user.id);
-      publish({ type: 'workspaces' }, { userIds: [req.user.id] });
-    }
-    const wss = db.prepare('SELECT workspace_id FROM workspace_members WHERE user_id = ?').all(req.user.id) as { workspace_id: string }[];
-    for (const w of wss) publish({ type: 'members', workspaceId: w.workspace_id });
+  h(async (req) => {
+    await withAccountScope(req.user.id, (exec) => updateProfile(exec, req));
     return getUser(req.user.id);
   }),
 );
+
+/** PATCH /me: name, colour, default workspace. */
+async function updateProfile(exec: Db, req: Request) {
+  if (req.body.name !== undefined) await users.setProfile(exec, req.user.id, { name: str(req.body.name, 'Name', 100) });
+  if (req.body.color !== undefined && /^#[0-9a-f]{6}$/i.test(req.body.color)) await users.setProfile(exec, req.user.id, { color: req.body.color });
+  // Unified workspaces: where new notebooks and standalone tasks land (one of the user's workspaces).
+  if (req.body.defaultWorkspaceId !== undefined) {
+    const ws = req.body.defaultWorkspaceId;
+    if (typeof ws !== 'string' || !(await workspaceRepo.isMember(exec, ws, req.user.id))) throw new HttpError(404, 'Workspace not found');
+    await users.setProfile(exec, req.user.id, { defaultWorkspaceId: ws });
+    publish({ type: 'workspaces' }, { userIds: [req.user.id] });
+  }
+  for (const w of await workspaceRepo.workspaceIdsOf(exec, req.user.id)) publish({ type: 'members', workspaceId: w });
+}
 
 // ── Delete account ──
 // What would happen to the user's workspaces (read-only; shown in Settings before they confirm).
@@ -298,9 +297,9 @@ authRoutes.delete(
   h(async (req, res) => {
     const wait = takeAccountDelete(req, req.user.id);
     if (wait) return void refuse(res, wait);
-    const row = db.prepare('SELECT password_hash FROM users WHERE id = ?').get(req.user.id) as { password_hash: string };
+    const pwHash = (await withAccountScope(req.user.id, (db) => users.passwordHash(db, req.user.id)))!;
     const password = String(req.body?.password ?? '').slice(0, 1024);
-    if (!(await bcrypt.compare(password, row.password_hash))) throw new HttpError(401, 'Incorrect password');
+    if (!(await bcrypt.compare(password, pwHash))) throw new HttpError(401, 'Incorrect password');
     deleteAccount(req.user.id);
     return { ok: true };
   }),

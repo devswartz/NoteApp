@@ -36,6 +36,22 @@ export async function markAllRead() {
   await post('/notifications/read-all').catch(() => {});
 }
 
+/** Per device and user: when unread mentions were last shown (bell opened or catch-up notice). */
+export const mentionsSeenKey = (userId: string) => `noteapp.mentionsSeen.${userId}`;
+
+/** Unread @mentions created after `sinceIso`, newest first (the catch-up notice, MentionCatchUp.tsx). */
+export function unseenMentions(items: AppNotification[], sinceIso: string): AppNotification[] {
+  return items.filter((n) => n.kind === 'mention' && !n.readAt && n.createdAt > sinceIso).sort((a, b) => (a.createdAt < b.createdAt ? 1 : -1));
+}
+
+/** Where a notification opens: its link, plus the comment thread when it is about a comment. */
+export function notificationHref(n: AppNotification): string | null {
+  if (!n.link) return null;
+  const thread = typeof n.data?.threadId === 'string' ? n.data.threadId : null;
+  if (!thread || /[?&]thread=/.test(n.link)) return n.link;
+  return `${n.link}${n.link.includes('?') ? '&' : '?'}thread=${encodeURIComponent(thread)}`;
+}
+
 export function resetInbox() {
   set({ items: [], unread: 0, loaded: false });
 }

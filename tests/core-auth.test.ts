@@ -226,7 +226,7 @@ test('memberships: the /v1/memberships projection maps orgs to workspaces; webho
   const owner = await app.signUp('Olga');
   const ws = owner.wsId;
   const { mapOrgToWorkspace } = await import('../server/identity/users.ts');
-  mapOrgToWorkspace('org-grace', ws, 'Grace Church');
+  await mapOrgToWorkspace('org-grace', ws, 'Grace Church');
   const acct = core.addAccount({
     email: `m-${crypto.randomUUID().slice(0, 8)}@church.example`,
     memberships: [
@@ -283,8 +283,8 @@ test('memberships: the /v1/memberships projection maps orgs to workspaces; webho
 
   // A Notivelo-added membership is never removed by org sync; the workspace owner keeps theirs.
   const { syncOrgMemberships } = await import('../server/identity/users.ts');
-  assert.deepEqual(syncOrgMemberships(me.data.id, []).removed, [ws]);
-  assert.deepEqual(syncOrgMemberships(owner.user.id, []).removed, [], 'owner of the workspace keeps it');
+  assert.deepEqual((await syncOrgMemberships(me.data.id, [])).removed, [ws]);
+  assert.deepEqual((await syncOrgMemberships(owner.user.id, [])).removed, [], 'owner of the workspace keeps it');
 });
 
 test('webhooks: account.suspended ends every sign-in of the sub, MCP included; a core outage answers 503 so the core retries', async () => {
@@ -349,29 +349,29 @@ test('entitlements: per workspace from /v1/entitlements; entitlement.changed re-
 
   const owner = await app.signUp('Ent');
   const { mapOrgToWorkspace } = await import('../server/identity/users.ts');
-  mapOrgToWorkspace('org-ent', owner.wsId, 'Ent Org');
+  await mapOrgToWorkspace('org-ent', owner.wsId, 'Ent Org');
   const v1 = core.setEntitlements('org-ent', { plan: 'notivelo.plan.free', values: { 'notivelo.webhooks': false } });
   assert.equal(await hook({ type: 'entitlement.changed', subject: 'org-ent', data: { version: v1 } }), 200);
-  assert.deepEqual(workspaceEntitlements(owner.wsId), { 'notivelo.webhooks': false });
-  const run = (wsId: string) => {
+  assert.deepEqual(await workspaceEntitlements(owner.wsId), { 'notivelo.webhooks': false });
+  const run = async (wsId: string) => {
     let status = 0;
     let passed = false;
     const res = { status: (s: number) => ((status = s), { json: () => undefined }) };
-    requireEntitlement('webhooks', () => wsId)({ params: {}, user: { id: 'u' } } as never, res as never, () => (passed = true));
+    await requireEntitlement('webhooks', () => wsId)({ params: {}, user: { id: 'u' } } as never, res as never, () => (passed = true));
     return passed ? 'next' : status;
   };
-  assert.equal(run(owner.wsId), 'next', 'not enforced: logs and allows');
+  assert.equal(await run(owner.wsId), 'next', 'not enforced: logs and allows');
   process.env.ENTITLEMENTS_ENFORCE = '1';
   try {
-    assert.equal(run(owner.wsId), 403);
+    assert.equal(await run(owner.wsId), 403);
     assert.equal((await app.call('GET', `/workspaces/${owner.wsId}/webhooks`, owner.token)).status, 403, 'wired on the webhooks routes');
     const v2 = core.setEntitlements('org-ent', { plan: 'notivelo.plan.pro', values: { 'notivelo.webhooks': true, 'notivelo.seats': 10 } });
     assert.equal(await hook({ type: 'entitlement.changed', subject: 'org-ent', data: { version: v2 } }), 200);
-    assert.equal(run(owner.wsId), 'next');
+    assert.equal(await run(owner.wsId), 'next');
     assert.equal(await hook({ type: 'entitlement.changed', subject: 'org-ent', data: { version: v1 } }), 200, 'an older version is skipped');
-    assert.equal(run(owner.wsId), 'next');
+    assert.equal(await run(owner.wsId), 'next');
     const other = await app.signUp('Unmapped');
-    assert.equal(run(other.wsId), 'next', 'a workspace not mapped to an org is not gated');
+    assert.equal(await run(other.wsId), 'next', 'a workspace not mapped to an org is not gated');
   } finally {
     delete process.env.ENTITLEMENTS_ENFORCE;
   }

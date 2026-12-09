@@ -16,12 +16,14 @@ import http from 'node:http';
 import https from 'node:https';
 import dns from 'node:dns';
 import net from 'node:net';
-import { db, newId, now } from './db.ts';
+import { newId, now } from './db.ts';
+import { withOrgScope, withSystemScope } from './data/db.ts';
+import * as repo from './data/webhooks/repo.ts';
+import { getTask } from './data/tasks/repo.ts';
+import { taskVisibleNoLocked } from './data/access/repo.ts';
 import { IS_PROD } from './config.ts';
 import { log } from './log.ts';
 import { onPublish } from './events.ts';
-import { getTask } from './tasks.ts';
-import { taskVisibleNoLocked } from './access.ts';
 import { isBlockedAddress } from './oauth/clients.ts';
 import { openSecret, sealSecret } from './auth.ts';
 import type { ServerEvent, Task } from '../shared/types.ts';
@@ -59,18 +61,7 @@ export interface WebhookSubscription {
   disabledReason: string | null;
 }
 
-interface SubRow {
-  id: string;
-  workspace_id: string;
-  url: string;
-  secret_enc: string;
-  events: string;
-  description: string | null;
-  active: number;
-  created_by: string | null;
-  created_at: string;
-  disabled_reason: string | null;
-}
+type SubRow = repo.SubRow;
 
 const toSub = (r: SubRow): WebhookSubscription => ({
   id: r.id,
@@ -113,46 +104,51 @@ export function parseEvents(raw: unknown): WebhookEvent[] | null {
 }
 
 /** Create a subscription; the signing secret is returned once (it is stored sealed). */
-export function createSubscription(p: { workspaceId: string; url: string; events: WebhookEvent[]; description: string | null; userId: string }): WebhookSubscription & { secret: string } {
+/** Subscriptions are reached through their workspace (an org scope); routes check the workspace first. */
+export async function createSubscription(p: { workspaceId: string; url: string; events: WebhookEvent[]; description: string | null; userId: string }): Promise<WebhookSubscription & { secret: string }> {
   const id = newId();
   const secret = `whsec_${crypto.randomBytes(32).toString('base64url')}`;
-  db.prepare('INSERT INTO webhook_subscriptions (id, workspace_id, url, secret_enc, events, description, active, created_by, created_at) VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)').run(
-    id, p.workspaceId, p.url, sealSecret(SEAL, secret), JSON.stringify(p.events), p.description, p.userId, now(),
-  );
-  return { ...getSubscription(id)!, secret };
+  const row = await withOrgScope(p.workspaceId, async (db) => {
+    await repo.insertSubscription(db, { id, workspaceId: p.workspaceId, url: p.url, secretEnc: sealSecret(SEAL, secret), events: JSON.stringify(p.events), description: p.description, createdBy: p.userId, createdAt: now() });
+    return repo.subscription(db, id);
+  });
+  return { ...toSub(row!), secret };
 }
 
-export function getSubscription(id: string): WebhookSubscription | null {
-  const r = db.prepare('SELECT * FROM webhook_subscriptions WHERE id = ?').get(id) as SubRow | undefined;
+/** A subscription by id, before its workspace is known (routes then check that workspace). */
+export async function getSubscription(id: string): Promise<WebhookSubscription | null> {
+  const r = await withSystemScope('webhook lookup', (db) => repo.subscription(db, id));
   return r ? toSub(r) : null;
 }
 
-export function listSubscriptions(workspaceId: string): WebhookSubscription[] {
-  return (db.prepare('SELECT * FROM webhook_subscriptions WHERE workspace_id = ? ORDER BY created_at').all(workspaceId) as SubRow[]).map(toSub);
+export async function listSubscriptions(workspaceId: string): Promise<WebhookSubscription[]> {
+  return (await withOrgScope(workspaceId, (db) => repo.subscriptionsOf(db, workspaceId))).map(toSub);
 }
 
-export function updateSubscription(id: string, p: { url?: string; events?: WebhookEvent[]; description?: string | null; active?: boolean }) {
-  const cur = getSubscription(id);
+export async function updateSubscription(id: string, p: { url?: string; events?: WebhookEvent[]; description?: string | null; active?: boolean }): Promise<WebhookSubscription | null> {
+  const cur = await getSubscription(id);
   if (!cur) return null;
-  db.prepare('UPDATE webhook_subscriptions SET url = ?, events = ?, description = ?, active = ?, disabled_reason = CASE WHEN ? THEN NULL ELSE disabled_reason END WHERE id = ?').run(
-    p.url ?? cur.url,
-    JSON.stringify(p.events ?? cur.events),
-    p.description === undefined ? cur.description : p.description,
-    (p.active ?? cur.active) ? 1 : 0,
-    p.active === true ? 1 : 0,
-    id,
-  );
-  return getSubscription(id);
+  const row = await withOrgScope(cur.workspaceId, async (db) => {
+    await repo.updateSubscription(db, id, {
+      url: p.url ?? cur.url,
+      events: JSON.stringify(p.events ?? cur.events),
+      description: p.description === undefined ? cur.description : p.description,
+      active: p.active ?? cur.active,
+      reenable: p.active === true,
+    });
+    return repo.subscription(db, id);
+  });
+  return row ? toSub(row) : null;
 }
 
-export function rotateSecret(id: string): string {
+export async function rotateSecret(id: string, workspaceId: string): Promise<string> {
   const secret = `whsec_${crypto.randomBytes(32).toString('base64url')}`;
-  db.prepare('UPDATE webhook_subscriptions SET secret_enc = ? WHERE id = ?').run(sealSecret(SEAL, secret), id);
+  await withOrgScope(workspaceId, (db) => repo.setSecret(db, id, sealSecret(SEAL, secret)));
   return secret;
 }
 
-export function deleteSubscription(id: string) {
-  db.prepare('DELETE FROM webhook_subscriptions WHERE id = ?').run(id);
+export async function deleteSubscription(id: string, workspaceId: string): Promise<void> {
+  await withOrgScope(workspaceId, (db) => repo.deleteSubscription(db, id));
 }
 
 export interface DeliveryLogEntry {
@@ -168,23 +164,8 @@ export interface DeliveryLogEntry {
   deliveredAt: string | null;
 }
 
-export function listDeliveries(subscriptionId: string, limit = 50): DeliveryLogEntry[] {
-  return (
-    db
-      .prepare('SELECT * FROM webhook_deliveries WHERE subscription_id = ? ORDER BY created_at DESC, rowid DESC LIMIT ?')
-      .all(subscriptionId, Math.min(200, Math.max(1, limit))) as {
-      id: string;
-      event_id: string;
-      event_type: string;
-      status: DeliveryLogEntry['status'];
-      attempts: number;
-      next_attempt_at: string | null;
-      last_status: number | null;
-      last_error: string | null;
-      created_at: string;
-      delivered_at: string | null;
-    }[]
-  ).map((r) => ({
+export async function listDeliveries(subscriptionId: string, workspaceId: string, limit = 50): Promise<DeliveryLogEntry[]> {
+  return (await withOrgScope(workspaceId, (db) => repo.deliveriesOf(db, subscriptionId, Math.min(200, Math.max(1, limit))))).map((r) => ({
     id: r.id,
     eventId: r.event_id,
     eventType: r.event_type,
@@ -199,9 +180,10 @@ export function listDeliveries(subscriptionId: string, limit = 50): DeliveryLogE
 }
 
 /** Put a delivery back in the queue now (the "redeliver" button). */
-export function redeliver(deliveryId: string) {
-  db.prepare("UPDATE webhook_deliveries SET status = 'pending', next_attempt_at = ? WHERE id = ?").run(now(), deliveryId);
-  kick();
+export async function redeliver(deliveryId: string, sub: Pick<WebhookSubscription, 'id' | 'workspaceId'>): Promise<boolean> {
+  const ok = await withOrgScope(sub.workspaceId, (db) => repo.requeueDelivery(db, deliveryId, sub.id, now()));
+  if (ok) kick();
+  return ok;
 }
 
 // ── Events → deliveries ──
@@ -216,41 +198,65 @@ export function classify(task: Task): WebhookEvent {
 /** Recently sent (subscription, task, updatedAt): a task published twice for one change is sent once. */
 const recent = new Map<string, number>();
 
-export function enqueueTaskEvent(type: WebhookEvent, workspaceId: string, taskId: string, task: Task | null) {
-  const subs = (db.prepare('SELECT * FROM webhook_subscriptions WHERE workspace_id = ? AND active = 1').all(workspaceId) as SubRow[]).map(toSub);
-  if (!subs.length) return;
-  const eventId = `evt_${crypto.randomBytes(12).toString('base64url')}`;
-  const ts = now();
-  const ins = db.prepare(
-    "INSERT INTO webhook_deliveries (id, subscription_id, event_id, event_type, payload, status, attempts, next_attempt_at, created_at) VALUES (?, ?, ?, ?, ?, 'pending', 0, ?, ?)",
-  );
+/** `task` null: look the task up (after the change committed); falls back to `fallback` when it is gone. */
+export async function enqueueTaskEvent(type: WebhookEvent, workspaceId: string, taskId: string, task: Task | null, fallback: Task | null = null): Promise<void> {
   let queued = 0;
-  for (const s of subs) {
-    if (!s.events.includes(type)) continue;
-    let data: TaskWebhookEvent['data'];
-    if (type === 'task.deleted') data = { task: { id: taskId } };
-    else {
-      if (!task || !s.createdBy || !taskVisibleNoLocked(taskId, s.createdBy)) continue;
-      const key = `${s.id}:${taskId}:${task.updatedAt}:${type}`;
-      if (recent.has(key)) continue;
-      recent.set(key, Date.now());
-      data = { task: toApiTask(task) };
+  await withOrgScope(workspaceId, async (db) => {
+    const subs = (await repo.activeSubscriptionsOf(db, workspaceId)).map(toSub);
+    if (!subs.length) return;
+    if (type !== 'task.deleted' && !task) task = (await getTask(db, taskId)) ?? fallback;
+    const eventId = `evt_${crypto.randomBytes(12).toString('base64url')}`;
+    const ts = now();
+    for (const s of subs) {
+      if (!s.events.includes(type)) continue;
+      let data: TaskWebhookEvent['data'];
+      if (type === 'task.deleted') data = { task: { id: taskId } };
+      else {
+        if (!task || !s.createdBy || !(await taskVisibleNoLocked(db, taskId, s.createdBy))) continue;
+        const key = `${s.id}:${taskId}:${task.updatedAt}:${type}`;
+        if (recent.has(key)) continue;
+        recent.set(key, Date.now());
+        data = { task: toApiTask(task) };
+      }
+      const body: TaskWebhookEvent = { id: eventId, type, api_version: '2026-12-01', created_at: ts, workspace_id: workspaceId, data };
+      await repo.insertDelivery(db, { id: newId(), subscriptionId: s.id, eventId, eventType: type, payload: JSON.stringify(body), ts });
+      queued++;
     }
-    const body: TaskWebhookEvent = { id: eventId, type, api_version: '2026-12-01', created_at: ts, workspace_id: workspaceId, data };
-    ins.run(newId(), s.id, eventId, type, JSON.stringify(body), ts, ts);
-    queued++;
-  }
+  });
   if (recent.size > 5000) for (const [k, t] of recent) if (Date.now() - t > 60_000) recent.delete(k);
   if (queued) kick();
 }
 
+/** Events still being turned into deliveries (tests wait for them: webhooksSettled). */
+const pending = new Set<Promise<void>>();
+
+/**
+ * publish() may run inside a transaction (synchronous or a repository one): queue the work for after the current
+ * macrotask, when that transaction has ended, and never issue a query from inside it.
+ */
 function onEvent(ev: ServerEvent) {
+  let work: (() => Promise<void>) | null = null;
   if (ev.type === 'task') {
     const t = ev.task;
-    enqueueTaskEvent(classify(t), t.workspaceId, t.id, getTask(t.id) ?? t);
-  } else if (ev.type === 'task-deleted') enqueueTaskEvent('task.deleted', ev.workspaceId, ev.id, null);
+    work = () => enqueueTaskEvent(classify(t), t.workspaceId, t.id, null, t);
+  } else if (ev.type === 'task-deleted') {
+    const { workspaceId, id } = ev;
+    work = () => enqueueTaskEvent('task.deleted', workspaceId, id, null);
+  }
+  if (!work) return;
+  const run = work;
+  const p = new Promise<void>((resolve) => setImmediate(resolve))
+    .then(run)
+    .catch((err) => log.warn('webhook enqueue failed', { err: err instanceof Error ? err.message : String(err) }))
+    .finally(() => pending.delete(p));
+  pending.add(p);
 }
 onPublish(onEvent);
+
+/** Resolves once every published task event so far has been queued as deliveries (tests). */
+export async function webhooksSettled(): Promise<void> {
+  while (pending.size) await Promise.all([...pending]);
+}
 
 // ── Delivery worker ──
 
@@ -305,12 +311,7 @@ export async function deliverDue(limit = 20): Promise<number> {
   running = true;
   let n = 0;
   try {
-    const due = db
-      .prepare(
-        `SELECT d.*, s.url, s.secret_enc, s.active FROM webhook_deliveries d JOIN webhook_subscriptions s ON s.id = d.subscription_id
-          WHERE d.status = 'pending' AND d.next_attempt_at <= ? ORDER BY d.next_attempt_at LIMIT ?`,
-      )
-      .all(now(), limit) as { id: string; payload: string; event_type: string; attempts: number; url: string; secret_enc: string; active: number }[];
+    const due = await withSystemScope('webhook delivery', (db) => repo.dueDeliveries(db, now(), limit));
     await Promise.all(
       due.map(async (d) => {
         if (!d.active) return;
@@ -326,14 +327,15 @@ export async function deliverDue(limit = 20): Promise<number> {
           error = (e instanceof Error ? e.message : String(e)).slice(0, MAX_BODY_LOG);
         }
         const ts = now();
-        if (!error) {
-          db.prepare("UPDATE webhook_deliveries SET status = 'delivered', attempts = ?, last_status = ?, last_error = NULL, delivered_at = ?, next_attempt_at = NULL WHERE id = ?").run(attempts, status, ts, d.id);
+        const failure = error;
+        if (!failure) {
+          await withSystemScope('webhook delivery', (db) => repo.markDelivered(db, d.id, attempts, status, ts));
         } else if (attempts > RETRY_DELAYS_S.length) {
-          db.prepare("UPDATE webhook_deliveries SET status = 'failed', attempts = ?, last_status = ?, last_error = ?, next_attempt_at = NULL WHERE id = ?").run(attempts, status || null, error, d.id);
+          await withSystemScope('webhook delivery', (db) => repo.markFailed(db, d.id, attempts, status || null, failure));
           log.warn('webhook delivery failed', { delivery: d.id, attempts });
         } else {
           const next = new Date(Date.now() + RETRY_DELAYS_S[attempts - 1] * 1000).toISOString();
-          db.prepare('UPDATE webhook_deliveries SET attempts = ?, last_status = ?, last_error = ?, next_attempt_at = ? WHERE id = ?').run(attempts, status || null, error, next, d.id);
+          await withSystemScope('webhook delivery', (db) => repo.scheduleRetry(db, d.id, attempts, status || null, failure, next));
         }
         n++;
       }),
@@ -371,7 +373,7 @@ export function startWebhookWorker(everyMs = 5000): () => void {
 }
 
 /** Housekeeping: keep 30 days of delivery log. */
-export function pruneWebhookDeliveries() {
+export function pruneWebhookDeliveries(): Promise<void> {
   const cutoff = new Date(Date.now() - 30 * 864e5).toISOString();
-  db.prepare("DELETE FROM webhook_deliveries WHERE created_at < ? AND status <> 'pending'").run(cutoff);
+  return withSystemScope('housekeeping', (db) => repo.pruneDeliveries(db, cutoff));
 }

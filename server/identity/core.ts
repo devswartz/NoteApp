@@ -4,9 +4,11 @@
 // Validation is synchronous against cached keys, so the WebSocket upgrade path (which can't wait) can use it;
 // an unknown `kid` starts a background JWKS refresh (at most every 30 s) and the async variants wait for it.
 import crypto, { type KeyObject } from 'node:crypto';
+import http from 'node:http';
+import https from 'node:https';
 import jwt from 'jsonwebtoken';
 import { log } from '../log.ts';
-import { oidcSettings, type OidcSettings } from './config.ts';
+import { coreInternalUrl, coreIssuer, oidcSettings, type OidcSettings } from './config.ts';
 
 export interface Discovery {
   issuer: string;
@@ -63,11 +65,78 @@ export function resetCoreCache() {
   service = null;
 }
 
-async function getJson(url: string, init?: RequestInit): Promise<unknown> {
-  const res = await fetch(url, { ...init, signal: AbortSignal.timeout(10_000), headers: { accept: 'application/json', ...(init?.headers ?? {}) } });
-  const text = await res.text();
-  if (!res.ok) throw new CoreError(`core ${new URL(url).pathname} returned ${res.status}`, res.status, safeJson(text));
-  return safeJson(text);
+// ── Backchannel (CORE_INTERNAL_URL) ──
+//
+// The server may reach the core over a private address (e.g. http://192.168.12.189:8080) while the issuer, and so
+// every token's `iss`, the browser redirects and the apps, stay on the public name (CORE_ISSUER). Server-to-core calls
+// (discovery, JWKS, token, revocation, userinfo, the /v1 app API) to a URL under the public issuer go to the internal
+// base instead, with the public Host (and X-Forwarded-Host/-Proto) so the core answers as itself; over https the TLS
+// name (SNI) is the public host too. Discovery's `issuer` is still checked against CORE_ISSUER, and the endpoints it
+// lists (public URLs) are rewritten the same way when fetched. Browser-facing URLs (authorize, end session) are never
+// rewritten.
+
+interface Backchannel {
+  url: URL;
+  publicHost: string;
+  publicProto: string;
+}
+
+/** Where a server-to-core request for `url` really goes; null = straight to `url`. */
+export function backchannelFor(url: string, issuer = coreIssuer(), internal = coreInternalUrl()): Backchannel | null {
+  if (!internal || !issuer) return null;
+  const base = issuer.replace(/\/+$/, '');
+  if (url !== base && !url.startsWith(`${base}/`) && !url.startsWith(`${base}?`)) return null;
+  const pub = new URL(base);
+  const host = process.env.CORE_INTERNAL_HOST ?? pub.host;
+  return { url: new URL(internal.replace(/\/+$/, '') + url.slice(base.length)), publicHost: host, publicProto: pub.protocol.replace(':', '') };
+}
+
+/** A request over the backchannel (node:http/https: fetch can't set Host or SNI). */
+function backchannelRequest(b: Backchannel, init: { method?: string; headers?: Record<string, string>; body?: string }, timeoutMs: number): Promise<{ status: number; text: string }> {
+  return new Promise((resolve, reject) => {
+    const mod = b.url.protocol === 'https:' ? https : http;
+    const headers: Record<string, string> = { ...(init.headers ?? {}) };
+    if (b.publicHost && b.publicHost !== '-') {
+      headers.host = b.publicHost;
+      headers['x-forwarded-host'] = b.publicHost;
+    }
+    headers['x-forwarded-proto'] = b.publicProto;
+    if (init.body !== undefined) headers['content-length'] = String(Buffer.byteLength(init.body));
+    const req = mod.request(
+      b.url,
+      { method: init.method ?? 'GET', headers, timeout: timeoutMs, ...(b.url.protocol === 'https:' && b.publicHost && b.publicHost !== '-' ? { servername: b.publicHost.replace(/:\d+$/, '') } : {}) },
+      (res) => {
+        const chunks: Buffer[] = [];
+        res.on('data', (c: Buffer) => chunks.push(c));
+        res.on('end', () => resolve({ status: res.statusCode ?? 0, text: Buffer.concat(chunks).toString('utf8') }));
+        res.on('error', reject);
+      },
+    );
+    req.on('timeout', () => req.destroy(new Error('core backchannel timeout')));
+    req.on('error', reject);
+    req.end(init.body);
+  });
+}
+
+interface CoreInit {
+  method?: string;
+  headers?: Record<string, string>;
+  body?: URLSearchParams | string;
+}
+
+/** A server-to-core HTTP call: over the backchannel when CORE_INTERNAL_URL covers `url`, else fetch. */
+async function coreFetch(url: string, init: CoreInit = {}, timeoutMs = 10_000, issuer?: string): Promise<{ status: number; text: string }> {
+  const body = init.body === undefined ? undefined : String(init.body);
+  const b = backchannelFor(url, issuer);
+  if (b) return backchannelRequest(b, { method: init.method, headers: init.headers, body }, timeoutMs);
+  const res = await fetch(url, { method: init.method, headers: init.headers, body, signal: AbortSignal.timeout(timeoutMs) });
+  return { status: res.status, text: await res.text() };
+}
+
+async function getJson(url: string, init?: CoreInit, issuer?: string): Promise<unknown> {
+  const res = await coreFetch(url, { ...init, headers: { accept: 'application/json', ...(init?.headers ?? {}) } }, 10_000, issuer);
+  if (res.status < 200 || res.status >= 300) throw new CoreError(`core ${new URL(url).pathname} returned ${res.status}`, res.status, safeJson(res.text));
+  return safeJson(res.text);
 }
 const safeJson = (t: string): unknown => {
   try {
@@ -99,10 +168,10 @@ export async function getDiscovery(s: OidcSettings | null = oidcSettings()): Pro
 /** Is `issuer` a usable core? Discovery must name exactly it and list a JWKS with keys. Null = yes, else the reason. */
 export async function checkIssuer(issuer: string): Promise<string | null> {
   try {
-    const doc = (await getJson(`${issuer.replace(/\/+$/, '')}/.well-known/openid-configuration`)) as Partial<Discovery> | null;
+    const doc = (await getJson(`${issuer.replace(/\/+$/, '')}/.well-known/openid-configuration`, undefined, issuer)) as Partial<Discovery> | null;
     if (!doc || doc.issuer !== issuer) return 'discovery issuer mismatch';
     if (!doc.jwks_uri || !doc.token_endpoint || !doc.authorization_endpoint) return 'discovery is missing endpoints';
-    const set = (await getJson(doc.jwks_uri)) as { keys?: unknown[] } | null;
+    const set = (await getJson(doc.jwks_uri, undefined, issuer)) as { keys?: unknown[] } | null;
     if (!set?.keys?.length) return 'no signing keys';
     return null;
   } catch (err) {
@@ -230,7 +299,7 @@ export async function revokeAtCore(token: string, hint: 'refresh_token' | 'acces
     const d = await getDiscovery(s);
     if (!d.revocation_endpoint || !s) return;
     const body = new URLSearchParams(s.clientSecret ? { token, token_type_hint: hint } : { token, token_type_hint: hint, client_id: s.clientId });
-    await fetch(d.revocation_endpoint, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', ...clientAuth(s!) }, body, signal: AbortSignal.timeout(5000) });
+    await coreFetch(d.revocation_endpoint, { method: 'POST', headers: { 'content-type': 'application/x-www-form-urlencoded', ...clientAuth(s!) }, body }, 5000);
   } catch (err) {
     log.warn('core revocation failed', { err: err instanceof Error ? err.message : String(err) });
   }

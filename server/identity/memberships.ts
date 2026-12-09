@@ -7,7 +7,10 @@
 // fetched with a client_credentials service token (server/identity/core.ts). We keep a projection
 // (core_memberships, core_entitlements) and reconcile workspace memberships from it on every sign-in, on every
 // membership webhook and in an hourly sweep, so a lost webhook heals within the hour.
-import { db, now } from '../db.ts';
+import { now } from '../db.ts';
+import { inTx } from '../platform/db/index.ts';
+import { withSystemScope } from '../data/db.ts';
+import * as repo from '../data/identity/repo.ts';
 import { log } from '../log.ts';
 import { accessChanged } from '../access.ts';
 import { oidcHonoured } from './config.ts';
@@ -17,22 +20,14 @@ import { resolveCoreUser, syncOrgMemberships, userIdForSub, membershipCounts } f
 import { storeEntitlements } from './entitlements.ts';
 
 /** Store what the core said about `sub`, replacing the previous rows. */
-function storeProjection(sub: string, memberships: CoreMembership[]) {
+function storeProjection(sub: string, memberships: CoreMembership[]): Promise<void> {
   const ts = now();
-  db.transaction(() => {
-    db.prepare('DELETE FROM core_memberships WHERE sub = ?').run(sub);
-    const ins = db.prepare(
-      'INSERT INTO core_memberships (sub, org_id, org_kind, org_name, status, org_role, roles, membership_version, synced_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-    );
-    for (const m of memberships) ins.run(sub, m.org, m.org_kind, m.org_name, m.status, m.org_role, JSON.stringify(m.roles), m.membership_version, ts);
-    db.prepare('INSERT INTO core_membership_syncs (sub, synced_at) VALUES (?, ?) ON CONFLICT(sub) DO UPDATE SET synced_at = excluded.synced_at').run(sub, ts);
-  })();
+  return withSystemScope('core sync', (db) => inTx(db, (tx) => repo.replaceMemberships(tx, sub, memberships, ts)));
 }
 
 /** The stored membership_version for (sub, org), or -1. */
-export function storedMembershipVersion(sub: string, org: string): number {
-  const r = db.prepare('SELECT membership_version FROM core_memberships WHERE sub = ? AND org_id = ?').get(sub, org) as { membership_version: number } | undefined;
-  return r?.membership_version ?? -1;
+export function storedMembershipVersion(sub: string, org: string): Promise<number> {
+  return withSystemScope('core sync', (db) => repo.membershipVersion(db, sub, org));
 }
 
 /**
@@ -40,23 +35,22 @@ export function storedMembershipVersion(sub: string, org: string): number {
  * the user's sockets (they reconnect and see only what they still may) and re-check open pages (4403).
  * Throws CoreError when the core can't be asked: the old projection stays (degraded mode, ADR-063).
  */
-export async function syncMembershipsForSub(sub: string, userId: string | null = userIdForSub(sub)): Promise<{ added: string[]; removed: string[] }> {
+export async function syncMembershipsForSub(sub: string, knownUserId?: string | null): Promise<{ added: string[]; removed: string[] }> {
+  const userId = knownUserId === undefined ? await userIdForSub(sub) : knownUserId;
   const { memberships } = await fetchMemberships(sub);
-  storeProjection(sub, memberships);
+  await storeProjection(sub, memberships);
   if (!userId) return { added: [], removed: [] };
-  const r = syncOrgMemberships(userId, memberships);
+  const r = await syncOrgMemberships(userId, memberships);
   if (r.removed.length) {
     closeUserSockets(userId, 'Membership removed');
     accessChanged();
   }
   // Entitlements for mapped orgs we haven't cached yet (best effort; entitlement.changed keeps them current).
-  const mapped = memberships
-    .filter(membershipCounts)
-    .map((m) => m.org)
-    .filter((org) => db.prepare('SELECT 1 FROM org_workspaces WHERE org_id = ?').get(org) && !db.prepare('SELECT 1 FROM core_entitlements WHERE org_id = ?').get(org));
+  const orgs = memberships.filter(membershipCounts).map((m) => m.org);
+  const mapped = await withSystemScope('core sync', (db) => repo.mappedOrgsWithoutEntitlements(db, orgs));
   if (mapped.length) {
     try {
-      storeEntitlements(await fetchEntitlements(mapped));
+      await storeEntitlements(await fetchEntitlements(mapped));
     } catch (err) {
       log.warn('core entitlements fetch failed', { err: err instanceof Error ? err.message : String(err) });
     }
@@ -75,7 +69,7 @@ export async function trySyncMemberships(sub: string, userId: string) {
 
 /** Re-fetch one or more orgs' entitlements (entitlement.changed webhook). */
 export async function refreshEntitlements(orgs: string[]) {
-  storeEntitlements(await fetchEntitlements(orgs));
+  await storeEntitlements(await fetchEntitlements(orgs));
 }
 
 // ── Unknown subs (MCP tokens, a native token before /link) ──
@@ -90,7 +84,7 @@ const MISS_TTL_MS = 5 * 60_000;
  * connector retrying in a loop doesn't hammer the core. Null when the sub can't be resolved.
  */
 export async function resolveUnknownSub(sub: string): Promise<string | null> {
-  const known = userIdForSub(sub);
+  const known = await userIdForSub(sub);
   if (known) return known;
   const miss = unknownMisses.get(sub);
   if (miss && Date.now() - miss < MISS_TTL_MS) return null;
@@ -121,12 +115,7 @@ const SWEEP_BATCH = 100;
 export async function sweepMemberships(maxAgeMs = 3600_000): Promise<number> {
   if (!oidcHonoured()) return 0;
   const before = new Date(Date.now() - maxAgeMs).toISOString();
-  const rows = db
-    .prepare(
-      `SELECT u.id, u.external_sub AS sub FROM users u LEFT JOIN core_membership_syncs s ON s.sub = u.external_sub
-       WHERE u.external_sub IS NOT NULL AND (s.synced_at IS NULL OR s.synced_at < ?) ORDER BY s.synced_at LIMIT ?`,
-    )
-    .all(before, SWEEP_BATCH) as { id: string; sub: string }[];
+  const rows = await withSystemScope('housekeeping', (db) => repo.staleMembershipSyncs(db, before, SWEEP_BATCH));
   let done = 0;
   for (const r of rows) {
     try {

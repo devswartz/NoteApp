@@ -1021,7 +1021,7 @@ export function CanvasEditor({ pageId, workspaceId, user, canEdit, onStatus, onP
   const single = stacked && list.length === 1;
 
   return (
-    <div className={`editor-wrap canvas-wrap ${session.synced ? '' : 'is-loading'} ${stacked ? 'is-stacked' : ''} ${single ? 'is-single' : ''} ${ready ? 'is-blank' : ''}`}>
+    <div className={`editor-wrap canvas-wrap ${session.synced ? '' : 'is-loading'} ${stacked ? 'is-stacked' : ''} ${single ? 'is-single' : ''} ${ready ? 'is-blank' : ''} ${printouts.length ? 'has-printouts' : ''}`}>
       {inkOn && <InkToolbar />}
       <div className="canvas-viewport">
         <div

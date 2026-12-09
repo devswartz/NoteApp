@@ -1557,6 +1557,17 @@ body.is-resizing .sidebar { transition: none; }
 .about-list dd.about-links { font-family: inherit; }
 .about-links a { color: var(--accent); }
 .about-links a:hover { text-decoration: underline; }
+/* Settings → About → Third-party notices (components/ThirdPartyNotices.tsx) */
+.notices-body { margin-top: var(--space-3); }
+.notices-filter { display: flex; align-items: flex-end; gap: var(--space-3); margin-bottom: var(--space-3); }
+.notices-filter .field { flex: 1; margin: 0; }
+.notices-list { list-style: none; margin: 0; padding: 0; max-height: 60vh; overflow: auto; border-top: 1px solid var(--border); }
+.notices-list li { border-bottom: 1px solid var(--border); }
+.notices-list summary { cursor: pointer; padding: var(--space-2) 0; font-size: var(--text-sm); }
+.notices-name { font-weight: 500; }
+.notices-detail { padding: 0 0 var(--space-3) var(--space-4); }
+.notices-detail a { color: var(--accent); word-break: break-all; }
+.notices-text { white-space: pre-wrap; font-family: var(--mono); font-size: 11px; line-height: 1.5; color: var(--text-muted); margin: 0; max-height: 320px; overflow: auto; }
 .card > .shortcut-stack > .shortcut-group:last-child { margin-bottom: 0; }
 .card > .shortcut-stack > .shortcut-group:last-child > :last-child { margin-bottom: 0; }
 .shortcut-stack .shortcut-group { margin-bottom: var(--space-6); }
@@ -1565,6 +1576,10 @@ body.is-resizing .sidebar { transition: none; }
 .card { border: 1px solid var(--border); border-radius: var(--radius-lg); padding: 20px; margin-bottom: 16px; background: var(--bg-elevated); }
 .card h2, .card-title { font-size: 15px; margin: 0 0 14px; }
 .setting-row { display: flex; align-items: center; gap: var(--space-4); flex-wrap: wrap; }
+.radio-list { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
+.radio-list .check-label { align-items: baseline; font-size: 13.5px; color: var(--text); }
+.radio-list .check-label input { flex: none; transform: translateY(2px); }
+.dialog-check { margin-top: 4px; }
 .setting-title { font-weight: 500; }
 .card > .setting-row + .setting-row, .card > .setting-row + .theme-previews, .card > .theme-previews + .setting-row { margin-top: var(--space-5); }
 

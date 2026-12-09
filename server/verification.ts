@@ -17,9 +17,14 @@
 //   emailed to the address, so using it proves the mailbox.
 // - Accounts that stay unverified for UNVERIFIED_ACCOUNT_DAYS (default 7) are deleted by
 //   pruneUnverifiedAccounts, called from the housekeeping in server/index.ts.
-import { applyInviteGrants } from './grants.ts';
+import { applyInviteGrants } from './data/grants/repo.ts';
 import crypto from 'node:crypto';
-import { db, now, DELETED_USER_ID } from './db.ts';
+import { now } from './db.ts';
+import { inTx } from './platform/db/index.ts';
+import { withSystemScope, type Db } from './data/db.ts';
+import * as users from './data/users/repo.ts';
+import * as tokens from './data/verification/repo.ts';
+import * as workspaces from './data/workspaces/repo.ts';
 import { escapeHtml, mailConfigured, sendMail } from './mail.ts';
 import { APP_NAME } from '../shared/config.ts';
 import { publish } from './events.ts';
@@ -51,27 +56,32 @@ export function verificationRequired(): boolean {
 }
 
 /** Should a brand-new account start verified? Call inside the registration transaction, before inserting the user. */
-export function startsVerified(email: string): boolean {
+export async function startsVerified(exec: Db, email: string): Promise<boolean> {
   if (!verificationRequired()) return true;
-  if (!db.prepare("SELECT 1 FROM users WHERE id <> 'deleted-user' LIMIT 1").get()) return true; // the very first account bootstraps the server
+  if (!(await users.anyRealUser(exec))) return true; // the very first account bootstraps the server
   return adminEmails().includes(email.toLowerCase());
 }
 
 /** Create (or replace) the user's verification token. Returns the raw token for the link. */
-export function issueVerificationToken(userId: string, email: string): string {
+export async function issueVerificationToken(userId: string, email: string): Promise<string> {
   const token = crypto.randomBytes(32).toString('base64url');
   const ts = new Date();
-  db.prepare(
-    `INSERT INTO email_verifications (user_id, email, token_hash, created_at, expires_at) VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT (user_id) DO UPDATE SET email = excluded.email, token_hash = excluded.token_hash,
-       created_at = excluded.created_at, expires_at = excluded.expires_at`,
-  ).run(userId, email, hashToken(token), ts.toISOString(), new Date(ts.getTime() + VERIFY_TTL_S * 1000).toISOString());
+  const row = { userId, email, tokenHash: hashToken(token), createdAt: ts.toISOString(), expiresAt: new Date(ts.getTime() + VERIFY_TTL_S * 1000).toISOString() };
+  await withSystemScope('email verification', (db) => tokens.upsertToken(db, row));
   return token;
 }
 
 /** Issue a fresh token and email the link. Never throws; failures are logged (the user can resend). */
 export async function sendVerificationEmail(user: { id: string; email: string; name: string }): Promise<boolean> {
-  const link = `${publicUrl()}/verify-email?token=${encodeURIComponent(issueVerificationToken(user.id, user.email))}`;
+  let token: string;
+  try {
+    token = await issueVerificationToken(user.id, user.email);
+  } catch (err) {
+    // Callers don't await this ("never throws"); before the port a failure here threw synchronously instead.
+    log.error('verification token not issued', { userId: user.id, err });
+    return false;
+  }
+  const link = `${publicUrl()}/verify-email?token=${encodeURIComponent(token)}`;
   const r = await sendMail({
     to: user.email,
     subject: `Confirm your email for ${APP_NAME}`,
@@ -83,51 +93,41 @@ export async function sendVerificationEmail(user: { id: string; email: string; n
 }
 
 /** Add the account to every workspace it has a live invite for, and consume those invites. Call inside a transaction. */
-export function acceptPendingInvites(userId: string, email: string, ts = now()) {
-  const live = '(expires_at IS NULL OR expires_at > ?)';
-  const invites = db.prepare(`SELECT workspace_id, role, grants, invited_by FROM workspace_invites WHERE email = ? AND ${live}`).all(email, ts) as {
-    workspace_id: string;
-    role: Role;
-    grants: string | null;
-    invited_by: string;
-  }[];
+export async function acceptPendingInvites(tx: Db, userId: string, email: string, ts = now()) {
+  const invites = await workspaces.liveInvitesFor(tx, email, ts);
   for (const inv of invites) {
-    const r = db.prepare('INSERT OR IGNORE INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, ?, ?)').run(
-      inv.workspace_id, userId, inv.role, ts,
-    );
-    if (r.changes) applyInviteGrants(inv.workspace_id, userId, inv.grants, inv.invited_by); // teams and notebooks the invite named
+    const added = await workspaces.addMemberIfAbsent(tx, { workspaceId: inv.workspace_id, userId, role: inv.role as Role, joinedAt: ts });
+    if (added) await applyInviteGrants(tx, inv.workspace_id, userId, inv.grants, inv.invited_by); // teams and notebooks the invite named
 
     publish({ type: 'members', workspaceId: inv.workspace_id });
   }
-  db.prepare(`DELETE FROM workspace_invites WHERE email = ? AND ${live}`).run(email, ts);
-  if (acceptPendingPageInvites(userId, email, ts)) publish({ type: 'shared-pages' }, { userIds: [userId] }); // single pages shared with this address (#98)
+  await workspaces.deleteLiveInvitesFor(tx, email, ts);
+  if (await acceptPendingPageInvites(tx, userId, email, ts)) publish({ type: 'shared-pages' }, { userIds: [userId] }); // single pages shared with this address (#98)
 }
 
 /**
  * Use a token: mark the account verified and apply its pending invites, atomically.
  * Returns the user id, or null if the token is unknown, used, expired or stale.
  */
-export function consumeVerificationToken(token: unknown): string | null {
+export async function consumeVerificationToken(token: unknown): Promise<string | null> {
   if (typeof token !== 'string' || token.length < 16 || token.length > 200) return null;
-  return db.transaction(() => {
-    const row = db.prepare('SELECT user_id, email, expires_at FROM email_verifications WHERE token_hash = ?').get(hashToken(token)) as
-      | { user_id: string; email: string; expires_at: string }
-      | undefined;
+  return withSystemScope('email verification', (db) => inTx(db, async (tx) => {
+    const row = await tokens.findByTokenHash(tx, hashToken(token));
     if (!row) return null;
     const ts = now();
-    db.prepare('DELETE FROM email_verifications WHERE user_id = ?').run(row.user_id); // single use, even when expired
+    await tokens.deleteForUser(tx, row.user_id); // single use, even when expired
     if (row.expires_at < ts) return null;
-    const u = db.prepare('SELECT email FROM users WHERE id = ?').get(row.user_id) as { email: string } | undefined;
+    const u = await users.findUser(tx, row.user_id);
     if (!u || u.email.toLowerCase() !== row.email.toLowerCase()) return null;
-    db.prepare('UPDATE users SET email_verified_at = ? WHERE id = ? AND email_verified_at IS NULL').run(ts, row.user_id);
-    acceptPendingInvites(row.user_id, u.email.toLowerCase(), ts);
+    await users.markVerified(tx, row.user_id, ts);
+    await acceptPendingInvites(tx, row.user_id, u.email.toLowerCase(), ts);
     return row.user_id;
-  })();
+  }));
 }
 
 /** Housekeeping: drop expired tokens (called with the refresh-token cleanup in server/index.ts). */
-export function pruneEmailVerifications() {
-  db.prepare('DELETE FROM email_verifications WHERE expires_at < ?').run(now());
+export async function pruneEmailVerifications() {
+  await withSystemScope('housekeeping', (db) => tokens.pruneExpired(db, now()));
 }
 
 /**
@@ -136,14 +136,12 @@ export function pruneEmailVerifications() {
  * Call inside the transaction that changes the password, only after the reset token was accepted.
  * Does nothing for an already verified account. Returns true when the account became verified.
  */
-export function markVerifiedByReset(userId: string, ts = now()): boolean {
-  const u = db.prepare('SELECT email, email_verified_at FROM users WHERE id = ?').get(userId) as
-    | { email: string; email_verified_at: string | null }
-    | undefined;
+export async function markVerifiedByReset(tx: Db, userId: string, ts = now()): Promise<boolean> {
+  const u = await users.findUser(tx, userId);
   if (!u || u.email_verified_at) return false;
-  db.prepare('UPDATE users SET email_verified_at = ? WHERE id = ? AND email_verified_at IS NULL').run(ts, userId);
-  db.prepare('DELETE FROM email_verifications WHERE user_id = ?').run(userId);
-  acceptPendingInvites(userId, u.email.toLowerCase(), ts);
+  await users.markVerified(tx, userId, ts);
+  await tokens.deleteForUser(tx, userId);
+  await acceptPendingInvites(tx, userId, u.email.toLowerCase(), ts);
   return true;
 }
 
@@ -165,23 +163,17 @@ export function unverifiedAccountDays(): number {
  * doesn't stop the rest. Idempotent, so it runs on every housekeeping pass (no persisted "last run" marker needed).
  * `nowMs` and `remove` are injectable for tests.
  */
-export function pruneUnverifiedAccounts(opts: { nowMs?: number; cap?: number; remove?: (userId: string) => boolean } = {}) {
+export async function pruneUnverifiedAccounts(opts: { nowMs?: number; cap?: number; remove?: (userId: string) => boolean | Promise<boolean> } = {}) {
   const { nowMs = Date.now(), cap = UNVERIFIED_BATCH_CAP, remove = deleteAccount } = opts;
   const days = unverifiedAccountDays();
   const cutoff = new Date(nowMs - days * DAY_MS).toISOString();
   const admins = adminEmails();
-  const rows = db
-    .prepare(
-      `SELECT id FROM users WHERE email_verified_at IS NULL AND id <> ? AND created_at < ?
-         AND LOWER(email) NOT IN (${admins.map(() => '?').join(',') || 'NULL'})
-       ORDER BY created_at, rowid LIMIT ?`,
-    )
-    .all(DELETED_USER_ID, cutoff, ...admins, cap) as { id: string }[];
+  const ids = await withSystemScope('housekeeping', (db) => users.unverifiedBefore(db, cutoff, admins, cap));
   let deleted = 0;
   let failed = 0;
-  for (const { id } of rows) {
+  for (const id of ids) {
     try {
-      if (remove(id)) deleted++;
+      if (await remove(id)) deleted++;
     } catch (e) {
       failed++;
       log.error('unverified account cleanup failed', { userId: id, err: e });

@@ -12,7 +12,8 @@
 // members|teams|tags) redirects into Settings → Workspaces → that workspace.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { Link, Navigate, useNavigate, useSearchParams } from 'react-router-dom';
-import { Bell, Download, Lock, ChevronLeft, ChevronRight, Info, Keyboard, LogOut, Palette, Plug, User, Building2 } from 'lucide-react';
+import { Bell, Download, Lock, ChevronLeft, ChevronRight, Info, Keyboard, LogOut, Palette, Plug, Printer, User, Building2 } from 'lucide-react';
+import { PrintingSettings } from '../components/shell/PrintingSettings.tsx';
 import { get, patch } from '../api.ts';
 import { errorToast, signOut, toast, useStore } from '../store.ts';
 import { Avatar, Button, Input, useIsMobile } from '../components/ui.tsx';
@@ -30,6 +31,8 @@ import { DeleteAccountCard } from '../components/DeleteAccount.tsx';
 import { ConnectedApps } from '../components/ConnectedApps.tsx';
 import { LockedNotesSettings } from '../components/LockedNotes.tsx';
 import { GetTheApps } from '../components/GetTheApps.tsx';
+import { ThirdPartyNotices } from '../components/ThirdPartyNotices.tsx';
+import { t } from '../i18n/index.ts';
 
 
 interface SectionDef {
@@ -65,6 +68,7 @@ const SECTIONS: SectionDef[] = [
   { id: 'connected-apps', title: 'Connected apps', description: 'AI assistants and other apps you’ve allowed to use your notes.', icon: <Plug size={16} />, group: 'Account', render: () => <ConnectedApps /> },
   // The browser only: the desktop and mobile apps are already an app.
   { id: 'apps', title: 'Get the apps', description: 'Notivelo for Mac, Windows, iPhone, iPad and Android.', icon: <Download size={16} />, group: 'App', when: () => platform.kind === 'web', render: () => <GetTheApps /> },
+  { id: 'printing', title: 'Printing', description: 'How Print and Export as PDF lay out pages on this device.', icon: <Printer size={16} />, group: 'App', render: () => <Card><PrintingSettings /></Card> },
   { id: 'shortcuts', title: 'Keyboard shortcuts', description: 'Press ? anywhere to see these.', icon: <Keyboard size={16} />, group: 'App', render: () => <Card><ShortcutList columns={false} /></Card> },
   { id: 'about', title: 'About', icon: <Info size={16} />, group: 'App', render: () => <AboutSection /> },
 ];
@@ -264,29 +268,34 @@ function AboutSection() {
   useEffect(() => {
     get<{ ok: boolean; version?: string }>('/health')
       .then((r) => setServer(r.version ?? 'dev'))
-      .catch(() => setServer('unreachable'));
+      .catch(() => setServer(t('about.serverUnreachable')));
   }, []);
   return (
-    <Card>
-      <div className="about-head">
-        <img className="auth-icon" src="/icon.svg" alt="" width={34} height={34} />
-        <div>
-          <div className="setting-title">{APP_NAME}</div>
-          <div className="muted small">{APP_DESCRIPTION}</div>
+    <>
+      <Card>
+        <div className="about-head">
+          <img className="auth-icon" src="/icon.svg" alt="" width={34} height={34} />
+          <div>
+            <div className="setting-title">{APP_NAME}</div>
+            <div className="muted small">{APP_DESCRIPTION}</div>
+          </div>
         </div>
-      </div>
-      <dl className="about-list">
-        <dt>App version</dt>
-        <dd>{import.meta.env.VITE_APP_VERSION || 'dev'}</dd>
-        <dt>Server version</dt>
-        <dd>{server ?? '…'}</dd>
-        <dt>Platform</dt>
-        <dd>{detectPlatform()}</dd>
-        <dt>Legal</dt>
-        <dd className="about-links">
-          <Link to="/privacy">Privacy</Link> · <Link to="/terms">Terms</Link> · <Link to="/support">Support</Link>
-        </dd>
-      </dl>
-    </Card>
+        <dl className="about-list">
+          <dt>{t('about.appVersion')}</dt>
+          <dd>{import.meta.env.VITE_APP_VERSION || 'dev'}</dd>
+          <dt>{t('about.serverVersion')}</dt>
+          <dd>{server ?? '…'}</dd>
+          <dt>{t('about.platform')}</dt>
+          <dd>{detectPlatform()}</dd>
+          <dt>{t('about.legal')}</dt>
+          <dd className="about-links">
+            <Link to="/privacy">{t('about.privacy')}</Link> · <Link to="/terms">{t('about.terms')}</Link> · <Link to="/support">{t('about.support')}</Link>
+          </dd>
+        </dl>
+      </Card>
+      <Card>
+        <ThirdPartyNotices />
+      </Card>
+    </>
   );
 }

@@ -11,7 +11,7 @@ import { PresenceStack } from '../editor/collabPresence.tsx';
 import { useFollow } from '../editor/collabFollow.ts';
 import type { Awareness } from 'y-protocols/awareness';
 import { CommentHighlights, CommentsPanel } from '../editor/collabCommentsPanel.tsx';
-import { loadComments, useComments } from '../editor/collabComments.ts';
+import { focusThread, loadComments, useComments } from '../editor/collabComments.ts';
 import type { PresenceUser, SaveState, SyncStatus } from '../editor/NoteEditor.tsx';
 import { CanvasEditor } from '../editor/CanvasEditor.tsx';
 import { NoteBulkBar } from '../editor/NoteBulkBar.tsx';
@@ -27,6 +27,7 @@ import { VersionHistory } from '../editor/VersionHistory.tsx';
 import { exportMarkdown, exportPdf, importMarkdown, importMarkdownFiles, printPage, printSelectionOnly, takePendingImport } from '../editor/exportPage.ts';
 import { usePrintSelection } from '../editor/boxSelection.ts';
 import { Outline } from '../editor/Outline.tsx';
+import { importPdfAsPage } from '../printout/importPdf.ts';
 import { installPrintHandlers, printPageColour, setPrintPageColour } from '../print/print.ts';
 import { setRibbonPage, usePageSettings, useRibbon } from '../editor/ribbonState.ts';
 import { Dropdown, MenuItem, MenuSeparator, useIsMobile } from '../components/ui.tsx';
@@ -188,6 +189,18 @@ export function PageView() {
       cancelled = true;
     };
   }, [pageId, wsId, role, shareKey, reload]);
+
+  // Deep link to a comment thread (?thread=id, from a mention push or the bell): open Comments on it once loaded.
+  const threadParam = params.get('thread');
+  const commentsLoaded = useComments((s) => s.pageId === pageId && s.loaded);
+  useEffect(() => {
+    if (!threadParam || !commentsLoaded) return;
+    if (useComments.getState().threads.some((t) => t.id === threadParam)) focusThread(threadParam);
+    const next = new URLSearchParams(params);
+    next.delete('thread');
+    setParams(next, { replace: true });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [threadParam, commentsLoaded]);
 
   // Deep link to a task inside the note (?task=id): scroll to it and flash.
   const focusTask = params.get('task');
@@ -809,6 +822,11 @@ function PageMenuItems({ pageId, wsId, onHistory, canManage, canShare, canEdit, 
           {canEdit && (
             <MenuItem icon={<FileUp size={15} />} onSelect={() => source && void importMarkdown(source, pageId)}>
               Import Markdown…
+            </MenuItem>
+          )}
+          {canEdit && (
+            <MenuItem icon={<FileUp size={15} />} onSelect={() => void importPdfAsPage(current?.sectionId, (id) => navigate(`/w/${wsId}/p/${id}`))}>
+              Import PDF…
             </MenuItem>
           )}
           {canManage && (

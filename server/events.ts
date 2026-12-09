@@ -54,12 +54,22 @@ function parseSince(req: IncomingMessage): { boot: string; seq: number } | null 
 }
 
 export function attachEvents(wss: WebSocketServer) {
-  wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
-    const auth = authenticateUpgrade(req);
+  wss.on('connection', (ws: WebSocket, req: IncomingMessage) => void onEventsConnection(ws, req));
+}
+
+async function onEventsConnection(ws: WebSocket, req: IncomingMessage) {
+  {
+    // Before the async user lookup, so a protocol error meanwhile can't go unhandled (then set again below, as before).
+    const early = () => ws.terminate();
+    ws.on('error', early);
+    const auth = await authenticateUpgrade(req);
+    ws.off('error', early);
     if (!auth) {
       ws.close(4401, 'Unauthorized');
       return;
     }
+    // Closed while the user was looked up: its 'close' has already fired, so don't register it anywhere.
+    if (ws.readyState !== ws.OPEN) return;
     if (!auth.user.emailVerified) {
       ws.close(4403, 'Email not verified');
       return;
@@ -75,7 +85,7 @@ export function attachEvents(wss: WebSocketServer) {
     let expiry = setTimeout(lapse, untilMs(auth.expiresAt));
     // A web-session socket: re-checked with the core every minute (server/identity/sessions.ts).
     const stopWatch = auth.bffSessionId ? watchSocketSession(auth.bffSessionId, () => ws.close(4401, 'Signed out')) : null;
-    ws.on('message', (data, isBinary) => {
+    ws.on('message', async (data, isBinary) => {
       if (isBinary) return;
       let msg: { type?: unknown; token?: unknown };
       try {
@@ -84,7 +94,8 @@ export function attachEvents(wss: WebSocketServer) {
         return;
       }
       if (msg?.type !== 'auth') return;
-      const next = reauthenticate({ userId: auth.user.id }, msg.token);
+      const next = await reauthenticate({ userId: auth.user.id }, msg.token).catch(() => null);
+      if (ws.readyState !== WebSocket.OPEN) return;
       if (!next) return void ws.close(4401, 'Unauthorized');
       clearTimeout(expiry);
       expiry = setTimeout(lapse, untilMs(next.expiresAt));
@@ -109,7 +120,7 @@ export function attachEvents(wss: WebSocketServer) {
       stopWatch?.();
     });
     ws.on('error', () => ws.terminate());
-  });
+  }
 }
 
 function catchUp(ws: WebSocket, userId: string, since: { boot: string; seq: number }) {

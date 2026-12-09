@@ -26,11 +26,11 @@ export async function verifyMcpToken(token: string): Promise<McpAuth> {
   const s = oidcSettings();
   if (!oidcHonoured() || !s || !looksLikeCoreJwt(token)) return null;
   const v = await verifyCoreJwt(token, { audience: s.mcpResource, typ: 'access' });
-  if (!v.ok || coreTokenRevoked(v.claims)) return null;
+  if (!v.ok || (await coreTokenRevoked(v.claims))) return null;
   const c = v.claims;
   // A connector user who never signed in to Notivelo with the core: MCP tokens carry no email (contract §1 Q5) and
   // userinfo refuses audience-bound tokens, so ask GET /v1/accounts/{sub} and link by verified email.
-  const userId = userIdForSub(c.sub) ?? (await resolveUnknownSub(c.sub));
+  const userId = (await userIdForSub(c.sub)) ?? (await resolveUnknownSub(c.sub));
   if (!userId) return null;
   const clientId = typeof c.client_id === 'string' ? c.client_id : 'core';
   return { userId, scopes: parseScopes(c.scope), clientId, clientName: clientId };

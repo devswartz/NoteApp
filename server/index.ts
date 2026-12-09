@@ -10,7 +10,9 @@ import { pruneOAuth } from './oauth/store.ts';
 import { pruneClients } from './oauth/clients.ts';
 import { pruneEmailVerifications, pruneUnverifiedAccounts } from './verification.ts';
 import { startReminderScheduler } from './reminders/scheduler.ts';
-import { purgeExpired, TRASH_DAYS } from './trash.ts';
+import { TRASH_DAYS } from './trash.ts';
+import { purgeExpired } from './data/trash/repo.ts';
+import { withSystemScope } from './data/db.ts';
 import { pruneFeed, RETENTION_DAYS } from './feed.ts';
 import { APP_NAME } from '../shared/config.ts';
 import { checkIdentityConfig, oidcHonoured } from './identity/config.ts';
@@ -30,16 +32,16 @@ if (oidcHonoured()) void refreshJwks(true); // warm the key cache so the first W
 if (IS_PROD && !PUBLIC_URL) console.warn('PUBLIC_URL is not set: links in emails (password reset, invites) will be broken');
 // Content changes SQL can't make (e.g. every page becomes a canvas); idempotent, after the schema migrations.
 runDataMigrations();
-if (SEED_DEMO) seedDemoIfEmpty();
+if (SEED_DEMO) await seedDemoIfEmpty();
 // Housekeeping: expired refresh tokens, expired email-confirmation tokens, and accounts never confirmed within
 // UNVERIFIED_ACCOUNT_DAYS, Trash items older than TRASH_DAYS, and change-feed rows only cursors older than
 // RETENTION_DAYS could need (all idempotent, so they simply run on every 6-hourly pass).
-const housekeeping = () => {
-  pruneRefreshTokens();
-  pruneEmailVerifications();
+const housekeeping = async () => {
+  await pruneRefreshTokens();
+  await pruneEmailVerifications();
   try {
-    pruneIdentity();
-    pruneWebhookDeliveries();
+    await pruneIdentity();
+    await pruneWebhookDeliveries();
   } catch (e) {
     console.error('identity cleanup crashed', e);
   }
@@ -50,7 +52,7 @@ const housekeeping = () => {
     console.error('oauth cleanup crashed', e);
   }
   try {
-    const n = purgeExpired();
+    const n = await withSystemScope('housekeeping', (db) => purgeExpired(db));
     if (n) console.log(`[trash] removed ${n} item${n === 1 ? '' : 's'} older than ${TRASH_DAYS} days`);
   } catch (e) {
     console.error('trash purge crashed', e);
@@ -62,13 +64,13 @@ const housekeeping = () => {
     console.error('change feed cleanup crashed', e);
   }
   try {
-    pruneUnverifiedAccounts();
+    await pruneUnverifiedAccounts();
   } catch (e) {
     console.error('unverified account cleanup crashed', e);
   }
 };
-housekeeping();
-setInterval(housekeeping, 6 * 3600_000).unref();
+void housekeeping();
+setInterval(() => void housekeeping(), 6 * 3600_000).unref();
 
 const { server } = createServer();
 const stopReminders = startReminderScheduler();

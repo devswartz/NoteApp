@@ -46,3 +46,7 @@
   .printout-chip { display: none; }
   .printout-page { box-shadow: none; }
 }
+
+/* A page with a printout never shows the "Type '/' for commands…" hint: an empty box over (or above) a
+   form would read as part of it. Typing still works as usual. */
+.canvas-wrap.has-printouts .ProseMirror :is(p, h1, h2, h3).is-empty::before { content: none; }

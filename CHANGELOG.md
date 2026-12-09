@@ -2,6 +2,85 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.56
+
+### Changed
+- **Postgres groundwork, part 7.** The Trash (listing, restoring, deleting forever, emptying, the 60-day cleanup, and deleting notebooks and sections) goes through the new data layer (still the same SQLite database). Nothing changes for users. No database migration.
+
+## v1.5.55
+
+### Changed
+- **Postgres groundwork, part 6.** Tasks (create, edit, complete, move, detach, duplicate, bulk actions, task notes, delete and restore) go through the new data layer (still the same SQLite database). Nothing changes for users. No database migration.
+
+## v1.5.53
+
+### Changed
+- **Postgres groundwork, part 5.** Notebooks, sections, the sidebar tree, new-workspace onboarding content and the staging demo seed go through the new data layer (still the same SQLite database). Nothing changes for users. No database migration.
+
+## v1.5.51
+
+### Changed
+- **Postgres groundwork, part 4.** Workspaces, members, invites, access requests, notebook sharing and page shares go through the new data layer (still the same SQLite database). Nothing changes for users. No database migration.
+
+## v1.5.50
+
+### Changed
+- **Postgres groundwork, part 3.** Tags, teams and saved task views go through the new data layer, and the access checks have data-layer versions for the parts still to move. Nothing changes for users. No database migration.
+
+## v1.5.49
+
+### Added
+- **Push notifications for @mentions.** Being @mentioned on a page or in a comment now also sends a push (browser push, iPhone/iPad, Android, Windows) wherever push is set up, with a short preview; tapping it opens the page or the comment thread. Same rules as the bell: only people who can see the page, no repeat when a mention is re-added, rate-limited. Replies stay in the bell only.
+- **Missed-mention notice.** When the app opens or comes back to the front, unread mentions you haven’t seen on this device show a small notice (“You were mentioned in …” / “N new mentions”) that opens them; the bell keeps its unread badge until they’re read, on every device.
+
+### Fixed
+- A mention no longer breaks the line in a page’s search text and plain-text export.
+
+No database migration.
+
+## v1.5.48
+
+### Changed
+- **Postgres groundwork, part 2.** Sign-up, sign-in, sessions, password changes and email confirmation now go through the new data layer (still the same SQLite database), with the access scopes the move to Postgres needs. Nothing changes for users. No database migration.
+
+## v1.5.47
+
+### Added
+- **Settings → About → Third-party notices**: the licences and attributions of the open-source packages the app ships with, generated from the dependency tree at build time (loaded only when you open it).
+
+### Changed
+- **Open-source licence check in CI.** Shipped npm packages are checked against the open-source policy (`docs/licences.md`); a banned licence (GPL, AGPL, LGPL-3, source-available) fails the build. elkjs (EPL-2.0) and the DejaVu fonts are recorded as approved named exceptions.
+- **New ids are UUIDv7** (time-ordered) on the server and for tasks made in the web app; existing ids stay valid.
+- **String catalog**: new user-facing text in the web app goes through `t()` and `src/i18n/en.json`; CI fails on new hard-coded strings (`docs/i18n.md`). Settings → About uses it.
+- **Feature registry** (`shared/features.ts`): every feature and limit under an entitlement key, all granted on the free plan.
+- **The product name is one config value** (`APP_NAME`, default Notivelo): emails, the AI connector's name and texts, page titles. Nothing changes for users. No database migration.
+
+## v1.5.46
+
+### Changed
+- **Groundwork for moving the server to Postgres.** The server gets a new data layer (Kysely repositories) that still runs on the same SQLite database; the health check is the first part to use it. Nothing changes for users. No database migration.
+
+## v1.5.45
+
+### Changed
+- **Today, Upcoming and My Tasks now each show their own tasks.** Today is what's overdue or due today. Upcoming is your tasks due from tomorrow through the next two weeks, a section per day with a strip of the 14 days on top (click a day to jump to it); it no longer repeats Overdue or Today. My Tasks is everything assigned to you, dated or not, grouped by workspace and then by notebook and page (tasks on no page under Standalone), with collapsible groups and the due date on each task. All three only show your tasks (the Me chip is locked), and the counts in the Tasks panel match what each view lists. No database migration.
+
+## v1.5.44
+
+### Fixed
+- **Tab with a menu open.** While the / command menu, a [[ page-link list or an @ mention list is open, Tab picks the highlighted item just like Enter instead of indenting the line; Shift+Tab does nothing. With no menu open, Tab and Shift+Tab indent and outdent as before.
+- **Tab, Shift+Tab and Backspace at the start of a task.** Tab moves a task one level in under the line above (under a task it becomes that task's subtask; under a bulleted list it goes under the last bullet), Shift+Tab moves it one level out, also for a task sitting under a bullet. Backspace at the start of a nested task's name moves it one level out; at the top level it does what it did before and never deletes a named task. The cursor stays in the task's name. No database migration.
+
+## v1.5.42
+
+### Added
+- **Import → PDF…** next to Import → Markdown (also in a section's menu, the page ⋯ menu and the command palette): makes a new page titled after the file, holding just the PDF as a printout.
+- **Settings → Printing → Page titles** (per device): Print page titles (the default), Don't print page titles, or Ask me every time (an "Include page title" box in the Print and Export dialog).
+
+### Fixed
+- **Inserting a PDF on an empty page** no longer leaves a large empty text box above it: the empty box goes and the printout sits at the top. Pages with printouts never show the "Type '/' for commands" hint.
+- **Print and Export as PDF on pages with printouts.** A page with notes prints them first, then each PDF page on a sheet of its own at its original size and orientation, with your ink and text on it. A page with only a title and a printout prints just the PDF's pages: no title sheet, no blank sheet. Export as PDF gives the same result as Print. No database migration.
+
 ## v1.5.41
 
 ### Added

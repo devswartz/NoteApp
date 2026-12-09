@@ -11,11 +11,11 @@
 // Field names are snake_case and never change within v1; new optional fields may be added. Tasks on locked pages
 // are never listed or returned. Errors: { error: <message>, code?: <machine code> } with the HTTP status.
 import { Router } from 'express';
-import { db } from './db.ts';
 import { HttpError, h, param } from './http.ts';
-import { requireRole, TASK_VISIBLE_NO_LOCKED, taskVisibleNoLocked } from './access.ts';
-import { createTask, getTask, rowToTask, updateTask, type TaskRow } from './tasks.ts';
-import { trashTask } from './taskTrash.ts';
+import { withAccountScope, withOrgScope, type Db } from './data/db.ts';
+import { requireRole, taskVisibleNoLocked } from './data/access/repo.ts';
+import * as tasks from './data/tasks/repo.ts';
+import * as repo from './data/taskApi/repo.ts';
 import { requireEntitlement } from './identity/entitlements.ts';
 import type { Priority, Task, TaskPatch } from '../shared/types.ts';
 
@@ -114,48 +114,58 @@ taskApiRoutes.use((_req, res, next) => {
 
 taskApiRoutes.get(
   '/tasks',
-  h((req) => {
+  h(async (req) => {
     const ws = req.query.workspace_id;
     if (typeof ws !== 'string' || !ws) throw new HttpError(400, 'workspace_id is required', 'invalid_field');
-    requireRole(ws, req.user.id, 'viewer');
     const status = req.query.status ?? 'open';
     if (status !== 'open' && status !== 'done' && status !== 'all') throw new HttpError(400, 'status must be open, done or all', 'invalid_field');
     const limit = Math.min(200, Math.max(1, Number(req.query.limit) || 50));
     const since = typeof req.query.updated_since === 'string' ? req.query.updated_since : null;
     if (since && Number.isNaN(Date.parse(since))) throw new HttpError(400, 'updated_since must be an ISO 8601 timestamp', 'invalid_field');
     const cursor = parseCursor(req.query.cursor);
-    const rows = db
-      .prepare(
-        `SELECT * FROM tasks t WHERE t.workspace_id = @ws AND ${TASK_VISIBLE_NO_LOCKED}
-           AND (@status = 'all' OR t.status = @status)
-           AND (@since IS NULL OR t.updated_at > @since)
-           AND (@cts IS NULL OR t.updated_at > @cts OR (t.updated_at = @cts AND t.id > @cid))
-         ORDER BY t.updated_at, t.id LIMIT @lim`,
-      )
-      .all({ ws, userId: req.user.id, status, since: since ? new Date(since).toISOString() : null, cts: cursor?.ts ?? null, cid: cursor?.id ?? null, lim: limit + 1 }) as TaskRow[];
-    const tasks = rows.slice(0, limit).map((r) => rowToTask(r));
-    return { data: tasks.map(toApiTask), next_cursor: rows.length > limit ? cursorOf(tasks[tasks.length - 1]) : null };
+    return withOrgScope(ws, async (db) => {
+      await requireRole(db, ws, req.user.id, 'viewer');
+      const rows = await repo.visibleTaskPage(db, {
+        ws,
+        userId: req.user.id,
+        status,
+        since: since ? new Date(since).toISOString() : null,
+        cts: cursor?.ts ?? null,
+        cid: cursor?.id ?? null,
+        lim: limit + 1,
+      });
+      const list: Task[] = [];
+      for (const r of rows.slice(0, limit)) list.push(await tasks.rowToTask(db, r));
+      return { data: list.map(toApiTask), next_cursor: rows.length > limit ? cursorOf(list[list.length - 1]) : null };
+    });
   }),
 );
 
-function visibleTask(id: string, userId: string): Task {
-  const t = getTask(id);
-  if (!t || !taskVisibleNoLocked(id, userId)) throw new HttpError(404, 'Task not found', 'not_found');
+async function visibleTask(db: Db, id: string, userId: string): Promise<Task> {
+  const t = await tasks.getTask(db, id);
+  if (!t || !(await taskVisibleNoLocked(db, id, userId))) throw new HttpError(404, 'Task not found', 'not_found');
   return t;
 }
 
-taskApiRoutes.get('/tasks/:id', h((req) => ({ data: toApiTask(visibleTask(param(req, 'id'), req.user.id)) })));
+taskApiRoutes.get(
+  '/tasks/:id',
+  h((req) => withAccountScope(req.user.id, async (db) => ({ data: toApiTask(await visibleTask(db, param(req, 'id'), req.user.id)) }))),
+);
 
 taskApiRoutes.post(
   '/tasks',
-  h((req, res) => {
+  h(async (req, res) => {
     const b = (req.body ?? {}) as Record<string, unknown>;
-    if (typeof b.workspace_id !== 'string') throw new HttpError(400, 'workspace_id is required', 'invalid_field');
+    const ws = b.workspace_id;
+    if (typeof ws !== 'string') throw new HttpError(400, 'workspace_id is required', 'invalid_field');
     const patch = fromApiPatch(b);
-    if (typeof patch.title !== 'string' || !patch.title.trim()) throw new HttpError(400, 'title is required', 'invalid_field');
+    const title = patch.title;
+    if (typeof title !== 'string' || !title.trim()) throw new HttpError(400, 'title is required', 'invalid_field');
     const { status, ...rest } = patch;
-    let t = createTask(req.user.id, b.workspace_id, { ...rest, title: patch.title });
-    if (status === 'done') t = updateTask(req.user.id, t.id, { status });
+    const t = await withOrgScope(ws, async (db) => {
+      const created = await tasks.createTask(db, req.user.id, ws, { ...rest, title });
+      return status === 'done' ? tasks.updateTask(db, req.user.id, created.id, { status }) : created;
+    });
     res.status(201);
     return { data: toApiTask(t) };
   }),
@@ -165,8 +175,11 @@ taskApiRoutes.patch(
   '/tasks/:id',
   h((req) => {
     const id = param(req, 'id');
-    visibleTask(id, req.user.id);
-    return { data: toApiTask(updateTask(req.user.id, id, fromApiPatch((req.body ?? {}) as Record<string, unknown>))) };
+    const patch = fromApiPatch((req.body ?? {}) as Record<string, unknown>);
+    return withAccountScope(req.user.id, async (db) => {
+      await visibleTask(db, id, req.user.id);
+      return { data: toApiTask(await tasks.updateTask(db, req.user.id, id, patch)) };
+    });
   }),
 );
 
@@ -174,8 +187,10 @@ taskApiRoutes.delete(
   '/tasks/:id',
   h((req) => {
     const id = param(req, 'id');
-    visibleTask(id, req.user.id);
-    trashTask(req.user.id, id);
-    return { deleted: true, id };
+    return withAccountScope(req.user.id, async (db) => {
+      await visibleTask(db, id, req.user.id);
+      await tasks.trashTask(db, req.user.id, id);
+      return { deleted: true, id };
+    });
   }),
 );

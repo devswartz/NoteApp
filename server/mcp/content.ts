@@ -16,6 +16,7 @@ import { DEFAULT_FIELD, boxField, boxGeoms, fragmentIsEmpty, hasInk, inkSearchTe
 import { markdownBody, type TaskLookup } from '../markdown.ts';
 import { HttpError } from '../http.ts';
 import { MAX_NODE_DEPTH } from '../collab.ts';
+import { APP_NAME } from '../../shared/config.ts';
 
 /** Largest Markdown/HTML body one write accepts (characters). */
 export const MAX_WRITE_CHARS = 100_000;
@@ -124,7 +125,7 @@ export function pageBoxes(doc: Y.Doc, tasks: TaskLookup): BoxText[] {
   // (PLAN_INK phase I7). The connector never writes ink.
   if (hasInk(doc)) {
     const text = inkSearchText(doc);
-    out.push({ id: 'ink', markdown: text ? `Handwriting (recognised text):\n\n${text}` : '_This page has handwriting, which can only be seen in Notivelo._' });
+    out.push({ id: 'ink', markdown: text ? `Handwriting (recognised text):\n\n${text}` : `_This page has handwriting, which can only be seen in ${APP_NAME}._` });
   }
   return out;
 }

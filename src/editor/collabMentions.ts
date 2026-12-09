@@ -20,6 +20,7 @@ export interface MentionAttrs {
 
 export const MentionNode = Node.create({
   name: 'mention',
+  priority: 1000, // ahead of the list-indent keymaps: Tab picks from the open @ menu instead of indenting
   group: 'inline',
   inline: true,
   atom: true,
@@ -130,7 +131,8 @@ function mentionPopup() {
         el = null;
         return true;
       }
-      if (!items.length) return false;
+      if (event.key === 'Tab' && event.shiftKey) return true; // Shift+Tab: nothing while the menu is open
+      if (!items.length) return event.key === 'Tab'; // Tab never indents while the menu is open
       if (event.key === 'ArrowDown' || event.key === 'ArrowUp') {
         index = (index + (event.key === 'ArrowDown' ? 1 : items.length - 1)) % items.length;
         el.querySelectorAll('.mention-item').forEach((b, i) => b.classList.toggle('is-active', i === index));

@@ -1,10 +1,10 @@
 import Database from 'better-sqlite3';
 import fs from 'node:fs';
 import path from 'node:path';
-import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 
 import { DB_FILE } from './config.ts';
+import { uuidv7 } from '../shared/uuid.ts';
 
 if (DB_FILE !== ':memory:') fs.mkdirSync(path.dirname(DB_FILE), { recursive: true });
 
@@ -15,7 +15,8 @@ db.pragma('foreign_keys = ON');
 /** Stand-in author for content that outlives its deleted creator (server/accounts.ts). Not a real account: nobody can sign in as it. */
 export const DELETED_USER_ID = 'deleted-user';
 
-export const newId = () => crypto.randomUUID();
+/** A new row id: a UUIDv7 (shared/uuid.ts). Older rows have UUIDv4 ids; both are valid everywhere. */
+export const newId = () => uuidv7();
 export const now = () => new Date().toISOString();
 
 // Schema migrations live in server/migrations/NNN-name.sql. Each one is

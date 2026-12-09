@@ -1,0 +1,82 @@
+// Users: accounts, profile fields, password hashes.
+import { DELETED_USER_ID } from '../../db.ts';
+import type { Db } from '../db.ts';
+
+export interface UserRow {
+  id: string;
+  email: string;
+  name: string;
+  color: string;
+  email_verified_at: string | null;
+}
+
+/** The public fields of one account. */
+export async function findUser(exec: Db, id: string): Promise<UserRow | undefined> {
+  return exec.selectFrom('users').select(['id', 'email', 'name', 'color', 'email_verified_at']).where('id', '=', id).executeTakeFirst();
+}
+
+/** Sign-in lookup by email (case-insensitive: the column is NOCASE). */
+export async function findUserByEmail(exec: Db, email: string): Promise<(UserRow & { password_hash: string }) | undefined> {
+  return exec
+    .selectFrom('users')
+    .select(['id', 'email', 'name', 'color', 'email_verified_at', 'password_hash'])
+    .where('email', '=', email)
+    .executeTakeFirst();
+}
+
+export async function emailTaken(exec: Db, email: string): Promise<boolean> {
+  return !!(await exec.selectFrom('users').select('id').where('email', '=', email).executeTakeFirst());
+}
+
+/** Whether any real account exists (the stand-in deleted user doesn't count). */
+export async function anyRealUser(exec: Db): Promise<boolean> {
+  return !!(await exec.selectFrom('users').select('id').where('id', '<>', DELETED_USER_ID).limit(1).executeTakeFirst());
+}
+
+export async function passwordHash(exec: Db, id: string): Promise<string | undefined> {
+  return (await exec.selectFrom('users').select('password_hash').where('id', '=', id).executeTakeFirst())?.password_hash;
+}
+
+export async function setPasswordHash(exec: Db, id: string, hash: string): Promise<void> {
+  await exec.updateTable('users').set({ password_hash: hash }).where('id', '=', id).execute();
+}
+
+export async function insertUser(
+  exec: Db,
+  u: { id: string; email: string; name: string; passwordHash: string; color: string; createdAt: string; verifiedAt: string | null },
+): Promise<void> {
+  await exec
+    .insertInto('users')
+    .values({ id: u.id, email: u.email, name: u.name, password_hash: u.passwordHash, color: u.color, created_at: u.createdAt, email_verified_at: u.verifiedAt })
+    .execute();
+}
+
+/** Mark verified, unless it already is. */
+export async function markVerified(exec: Db, id: string, ts: string): Promise<void> {
+  await exec.updateTable('users').set({ email_verified_at: ts }).where('id', '=', id).where('email_verified_at', 'is', null).execute();
+}
+
+export async function setProfile(exec: Db, id: string, fields: { name?: string; color?: string; defaultWorkspaceId?: string }): Promise<void> {
+  if (fields.name !== undefined) await exec.updateTable('users').set({ name: fields.name }).where('id', '=', id).execute();
+  if (fields.color !== undefined) await exec.updateTable('users').set({ color: fields.color }).where('id', '=', id).execute();
+  if (fields.defaultWorkspaceId !== undefined)
+    await exec.updateTable('users').set({ default_workspace_id: fields.defaultWorkspaceId }).where('id', '=', id).execute();
+}
+
+/** Unverified accounts created before `cutoff`, oldest first, except the stand-in and the given (lower-case) emails. */
+export async function unverifiedBefore(exec: Db, cutoff: string, exceptEmails: string[], limit: number): Promise<string[]> {
+  // KNOWN BUG, kept as is (no behaviour change in the port): the SQL this replaces used `LOWER(email) NOT IN (NULL)`
+  // when ADMIN_EMAILS is empty, which is never true, so nothing is ever selected without ADMIN_EMAILS.
+  // Reported in docs/design/postgres-migration-progress.md; fixing it is a separate, deliberate change.
+  if (!exceptEmails.length) return [];
+  const q = exec
+    .selectFrom('users')
+    .select('id')
+    .where('email_verified_at', 'is', null)
+    .where('id', '<>', DELETED_USER_ID)
+    .where('created_at', '<', cutoff)
+    .where((eb) => eb(eb.fn('lower', ['email']), 'not in', exceptEmails));
+  // rowid breaks ties as before (insertion order); Postgres will use the id (UUIDv7 is time-ordered).
+  const rows = await q.orderBy('created_at').orderBy((eb) => eb.ref('rowid' as 'id')).limit(limit).execute();
+  return rows.map((r) => r.id);
+}

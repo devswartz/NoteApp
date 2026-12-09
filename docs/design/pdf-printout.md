@@ -1,6 +1,6 @@
 # PDF printouts (Insert → PDF)
 
-Status: web shipped in v1.5.39; native Apple on branch `rewrite/pdf-printout`; Windows and Android to follow.
+Status: web shipped in v1.5.39 (print, Import → PDF…, Page titles and the blank-page insert in v1.5.42); native Apple on branch `rewrite/pdf-printout`; Windows and Android to follow.
 
 Like OneNote's **Insert → File Printout**: a PDF's pages are placed on a canvas page as page-sized
 images, so people can sign with ink or fill in a form with text boxes on top, then **Export as PDF**
@@ -92,6 +92,33 @@ inputs in the browser:
   screen (phone layout, not yet mounted) fall back to plain lines from the page doc. Characters
   outside WinAnsi become `?` (a later version can embed a Unicode font).
 
+## Print, Import and page titles (v1.5.42)
+
+- **Insert on a blank page:** a page whose only boxes are empty (and has no ink or default-field text)
+  loses those boxes in the same undo step, and the printout goes at the top (`blankBoxes`, insert.ts).
+  A page with printouts never shows the "Type '/' for commands…" placeholder (`.has-printouts`).
+- **Import → PDF…** (Notes ribbon Import, section menu, page ⋯ menu, command palette): picks a PDF,
+  creates a page in the section titled after the file name without its extension, opens it, and the
+  canvas inserts the printout at the top when it registers (`src/printout/importPdf.ts`).
+- **Print** (and Print section/notebook): a page with text besides its printouts prints the text sheet
+  first (boxes lying on a printed page and ink on it are left out there), then one sheet per PDF page:
+  the flattened export (`exportPrintoutPdf`) rendered to images, each sheet a named `@page` of its own
+  size with no margin (`src/print/printoutSheets.ts`). A page with only a title and printouts prints
+  just the PDF pages: no title, no blank sheet, no dialog.
+- **Export as PDF** matches Print: a printout-only page downloads the flattened PDF; a page with text
+  goes through the print dialog (Save as PDF) with the same sheets.
+- **Settings → Printing → Page titles** (per device, `noteapp.printTitles`): Print page titles
+  (default) / Don't print page titles / Ask me every time (an "Include page title" checkbox in the
+  Print / Export dialog, defaulting to the last answer). The title only ever tops the first text sheet.
+
+### Native parity (for the parity sweep)
+
+Native Apple has printouts (view + chip); it needs: (1) the blank-page insert rule and no placeholder
+on printout-only pages, once it inserts; (2) Print/Export with the same sheet rules (text first, then
+each PDF page at its own size with ink and text; printout-only pages print only the PDF pages, no
+title); (3) Import → PDF… creating a titled page; (4) the per-device Page titles setting with its
+"Ask me every time" checkbox. Windows and Android: all four, after printouts themselves.
+
 ## Native
 
 - **Apple (iPad, iPhone, Mac):** `nv-model` reads `printouts` (`page_printouts`), exposed through
@@ -111,6 +138,5 @@ inputs in the browser:
   text boxes already work for every form, including scans.
 - Phone (stacked) layout shows the pages full width under the text boxes, without ink or overlay
   positions; export still places everything correctly.
-- Ctrl+P / Print still prints boxes only; Export as PDF is the way to send a printout.
 - Workspace export/import remaps printout `file`/`src` like image links (`rewritePrintoutUrls`).
 - Printing a 50-page PDF uploads 51 files; deleting a printout leaves its uploads (as with images).
