@@ -114,6 +114,7 @@ impl Core {
             default_reminder_time: change.default_reminder_time,
             digest_enabled: change.digest_enabled,
             digest_time: change.digest_time,
+            ..Default::default()
         };
         Ok(settings(self.api.update_notification_settings(&patch)?))
     }

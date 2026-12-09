@@ -699,6 +699,34 @@ impl Store {
         Ok(cleared)
     }
 
+    /// A small value the core keeps for the account (`app:<name>`, e.g. the last Catch up
+    /// list or its queued "seen" pages). Cleared with everything else on sign-out.
+    pub fn app_value(&self, name: &str) -> Result<Option<String>> {
+        Ok(self
+            .conn()
+            .query_row(
+                "SELECT value FROM meta WHERE key = ?1",
+                [format!("app:{name}")],
+                |r| r.get(0),
+            )
+            .optional()?)
+    }
+
+    /// Store (Some) or forget (None) an `app_value`.
+    pub fn set_app_value(&self, name: &str, value: Option<&str>) -> Result<()> {
+        let key = format!("app:{name}");
+        self.write(|tx| {
+            match value {
+                Some(v) => tx.execute(
+                    "INSERT OR REPLACE INTO meta (key, value) VALUES (?1, ?2)",
+                    [key.as_str(), v],
+                )?,
+                None => tx.execute("DELETE FROM meta WHERE key = ?1", [key.as_str()])?,
+            };
+            Ok(())
+        })
+    }
+
     /// When a list was last stored (ms since the epoch): `scope` is `workspaces` (with
     /// `workspace_id` ""), `tree` or `tasks`.
     pub fn stored_at(&self, scope: &str, workspace_id: &str) -> Result<Option<i64>> {
@@ -1109,7 +1137,7 @@ impl Store {
                  DELETE FROM feed;
                  DELETE FROM stored;
                  DELETE FROM ws_extras;
-                 DELETE FROM meta WHERE key = 'account';",
+                 DELETE FROM meta WHERE key = 'account' OR key LIKE 'app:%';",
             )?;
             Ok(())
         })?;
