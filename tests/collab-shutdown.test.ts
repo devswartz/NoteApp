@@ -11,13 +11,27 @@ let app: TestApp;
 let db: typeof import('../server/db.ts').db;
 let liveDocState: typeof import('../server/collab.ts').liveDocState;
 let shutdownCollab: typeof import('../server/collab.ts').shutdownCollab;
+/** While true, every collab save of a page's doc fails (as a database outage would). Works on SQLite and Postgres. */
+let failSaves = false;
 before(async () => {
   app = await startTestApp();
   ({ db } = await import('../server/db.ts'));
   ({ liveDocState, shutdownCollab } = await import('../server/collab.ts'));
+  const prepare = db.prepare.bind(db);
+  // The collab save's statement (server/data/pages/core.ts saveRoom) refuses to run while failSaves is set.
+  db.prepare = ((sql: string) => {
+    if (!sql.startsWith('UPDATE pages SET ydoc = ?, text = ?, updated_at')) return prepare(sql);
+    const real = prepare(sql);
+    return {
+      run: (...args: unknown[]) => {
+        if (failSaves) throw new Error('save refused');
+        return real.run(...args);
+      },
+    };
+  }) as typeof db.prepare;
 });
 after(async () => {
-  db.exec('DROP TRIGGER IF EXISTS fail_page_save');
+  failSaves = false;
   await app.close();
 });
 
@@ -38,16 +52,17 @@ test('failed saves keep the edits in memory, shutdown reports them, a later save
   const pageId = (await app.call('POST', `/sections/${sec.data.id}/pages`, owner.token, { title: 'P' })).data.id as string;
 
   const c = collabClient(app, pageId, owner.token);
-  await synced(c);
-  // Every save of this page fails from now on (as a database outage would).
-  db.exec(`CREATE TRIGGER fail_page_save BEFORE UPDATE OF ydoc ON pages BEGIN SELECT RAISE(ABORT, 'save refused'); END`);
-  const p = new Y.XmlElement('paragraph');
-  p.insert(0, [new Y.XmlText('#tag edit')]);
-  c.doc.getXmlFragment('default').push([p]);
-  await waitFor(() => textOf(liveDocState(pageId)).includes('#tag edit'), 3000, 'server has the edit');
-
-  // The last client leaves while the save fails: the room (and the edit) stays for the retry.
-  c.destroy();
+  try {
+    await synced(c);
+    failSaves = true;
+    const p = new Y.XmlElement('paragraph');
+    p.insert(0, [new Y.XmlText('#tag edit')]);
+    c.doc.getXmlFragment('default').push([p]);
+    await waitFor(() => textOf(liveDocState(pageId)).includes('#tag edit'), 3000, 'server has the edit');
+  } finally {
+    // The last client leaves while the save fails: the room (and the edit) stays for the retry.
+    c.destroy();
+  }
   await new Promise((r) => setTimeout(r, 300));
   assert.ok(textOf(liveDocState(pageId)).includes('#tag edit'), 'edit kept in memory after a failed save');
   assert.ok(!storedText(pageId).includes('#tag edit'));
@@ -56,7 +71,7 @@ test('failed saves keep the edits in memory, shutdown reports them, a later save
   assert.equal(shutdownCollab(), false);
 
   // Once the database takes writes again, the next save stores the edit and the idle room is dropped.
-  db.exec('DROP TRIGGER fail_page_save');
+  failSaves = false;
   assert.equal(shutdownCollab(), true);
   assert.ok(storedText(pageId).includes('#tag edit'), 'edit stored');
   assert.equal(liveDocState(pageId), null, 'idle room dropped once saved');
