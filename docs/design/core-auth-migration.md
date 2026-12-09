@@ -263,8 +263,8 @@ Two rules make every switch safe (§9):
 | `OIDC_SCOPES` | Default `openid email profile offline_access`. |
 | `OIDC_ALLOWED_ALGS` | Default `ES256` (tests may add `RS256`). |
 | `OIDC_ORG_WORKSPACES` | `mapped` (default: only orgs in `org_workspaces` sync) \| `auto` (create a workspace for a new org). |
-| `CORE_WEBHOOK_SECRET` | HMAC secret(s) for core webhooks; `new,old` during our own rotation. |
-| `CORE_API_URL` | The core's app API, default `<issuer>/v1`; also the `resource` of our service token. |
+| `CORE_WEBHOOK_SECRET` | HMAC secret(s) for core webhooks; `new,old` during our own rotation. Unset: `/api/core/webhooks` refuses every delivery (401) and nothing else changes. |
+| `CORE_API_URL` | The core's app API, default `<issuer>/v1`; also the `resource` of our service token. `off` (or `-`): the core has no app API (core-v1). Nothing asks for a service token or calls `/v1`; memberships stay Notivelo's own, the hourly sweep does nothing, an unlinked `sub` is not looked up, and accounts are linked by `POST /api/admin/core-links`. |
 | `CORE_SERVICE_CLIENT_ID` / `CORE_SERVICE_CLIENT_SECRET` | Service client for `client_credentials` (default: the web client's credentials). |
 | `ENTITLEMENTS_ENFORCE` | `1` enforces the entitlements gate; otherwise it only logs (default allow). |
 | `BFF_COOKIE_NAME` | Default `__Host-nv_session` when `PUBLIC_URL` is https, else `nv_session`. |
@@ -723,17 +723,33 @@ Values (from Unified Platform Business): issuer **`https://id.notiveloapp.com`**
 the Notivelo server over the LAN at **`CORE_INTERNAL_URL=http://192.168.12.189:8080`**. The core imported our orgs
 and accounts **with our UUIDs** (contract v0.2): account `sub` = `users.id`, org id = `workspaces.id`.
 
+**What core-v1 has (Church Platform, 2026-12-09):** `notivelo-web` (confidential, `client_secret_basic`, redirect
+and back-channel logout), `notivelo-native` (public, PKCE, the three redirects of §3, 30 s refresh replay grace),
+15-minute access tokens with `aud` `https://app.notiveloapp.com/api`, refresh 60 d sliding / 90 d absolute, and the
+5-user import. **It has no webhooks, no `/v1` API (memberships, entitlements, accounts) and no MCP/DCR.** So:
+`CORE_API_URL=off`, `CORE_WEBHOOK_SECRET` omitted. Workspace memberships stay Notivelo's own (nothing at sign-in
+adds or removes any), accounts are linked only by the import below, connectors stay on our `/oauth`, and the
+entitlements gate stays default-allow. Back-channel logout still works (it needs no `/v1`). A sign-in by a core
+account that wasn't imported links only by verified email (§5.4), as before.
+
+Refresh limits: a web session or native sign-in lasts until the core refresh token lapses (60 days unused, 90 days at
+most), then the person signs in again with the core; nothing on our side needs changing (a refused refresh ends the
+BFF session cleanly; the apps show the sign-in screen). Our own `nvo_` sessions from before the flip keep their own
+30-day window.
+
 Needs from Church Platform before the flip:
 - At core-prod: `notivelo-web` (confidential; redirect `https://app.notiveloapp.com/auth/callback`; back-channel
-  logout `https://app.notiveloapp.com/api/auth/oidc/backchannel-logout`; `client_credentials` for `/v1`) and
-  `notivelo-native` (the three fixed redirects of §3). Webhook URL `https://app.notiveloapp.com/api/core/webhooks`.
-- The web client secret and the webhook secret, delivered as a secrets file on CT115 (never in chat or git).
+  logout `https://app.notiveloapp.com/api/auth/oidc/backchannel-logout`) and `notivelo-native` (the three fixed
+  redirects of §3). No webhook URL and no `client_credentials` needed for core-v1.
+- The web client secret only, delivered as a root-only (600) secrets file on CT115 next to `pg-prod.url` (never in
+  chat or git).
 - The list of imported account ids and org (workspace) ids, if not all accounts were imported.
 
 Steps (production, `/opt/noteapp/prod/.env` on CT115; the release with this code is already deployed dark):
 1. Env (from the secrets file, values never echoed): `CORE_ISSUER=https://id.notiveloapp.com`,
    `CORE_INTERNAL_URL=http://192.168.12.189:8080`, `OIDC_CLIENT_ID=notivelo-web`, `OIDC_CLIENT_SECRET=…`,
-   `OIDC_NATIVE_CLIENT_ID=notivelo-native`, `CORE_WEBHOOK_SECRET=…`, `OIDC_PROVIDER_NAME=…`, `AUTH_MODE=local`.
+   `OIDC_NATIVE_CLIENT_ID=notivelo-native`, `CORE_API_URL=off`, `OIDC_PROVIDER_NAME=…`, `AUTH_MODE=local`.
+   Omit `CORE_WEBHOOK_SECRET` (core-v1 sends no webhooks).
    Rolling restart. Check `GET /api/health`; from the container `curl -H 'Host: id.notiveloapp.com'
    http://192.168.12.189:8080/.well-known/openid-configuration` shows `"issuer":"https://id.notiveloapp.com"`.
 2. Map subs and orgs (site admin): `POST /api/admin/core-links` with
