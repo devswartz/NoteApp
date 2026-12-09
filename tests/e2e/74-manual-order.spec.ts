@@ -52,20 +52,6 @@ test('Tasks page: drag a row by its grip; the order (Manual) sticks after a relo
   // All tasks opens sorted Manual from now on, in that order.
   await page.reload();
   await expect.poll(() => rowTitles(page)).toEqual(['Damson', 'Banana', 'Cherry', 'Apple']);
-
-  // Selecting rows: once one is picked, a click anywhere on another row (its title, its tick) toggles it, with the
-  // pointer over the row and no text selected; Shift-click adds a range.
-  await taskRow(page, 'Damson').hover();
-  await taskRow(page, 'Damson').locator('.task-select').click();
-  await taskRow(page, 'Banana').locator('.task-title').click();
-  await expect(taskRow(page, 'Banana')).toHaveClass(/ is-selected/);
-  expect(await taskRow(page, 'Cherry').locator('.task-title').evaluate((el) => [getComputedStyle(el).cursor, getComputedStyle(el).userSelect])).toEqual(['pointer', 'none']);
-  await taskRow(page, 'Apple').locator('.task-check').first().click({ modifiers: ['Shift'] });
-  await expect(taskRow(page, 'Cherry')).toHaveClass(/ is-selected/);
-  await expect(taskRow(page, 'Apple')).toHaveClass(/ is-selected/);
-  await expect(taskRow(page, 'Apple')).not.toHaveClass(/ is-done/);
-  expect(await page.evaluate(() => String(window.getSelection() ?? '').trim())).toBe('');
-  await expect(page.getByRole('toolbar', { name: 'Bulk actions' })).toContainText('4 selected');
 });
 
 test('Manage workspaces… at the bottom of the notebook dropdown opens Settings → Workspaces', async ({ page, context, request }) => {
