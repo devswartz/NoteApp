@@ -351,6 +351,11 @@ phase" above.
 
 ## Behaviour notes and bugs found (kept as they are)
 
+- **Bell access recheck (catch-up P1a, deliberate fix):** `GET /notifications` re-checks access when it reads
+  (`data/notifications/repo.visiblePages/visibleTasks/memberWorkspaces`, one query each per page of results): rows
+  about a page the reader can no longer see (grant revoked, page/section/notebook in Trash, locked by someone else),
+  a hidden task, or a workspace they left are dropped, from the items and the unread count. The count reads at most
+  500 unread rows (`unreadForCount`). Invites and access-request answers stay readable after leaving a workspace.
 - Domain 13e: same rules, SQL and order. A tool call that was one synchronous run is now a sequence of awaits under
   one account scope; on SQLite those awaits resolve as microtasks, so nothing interleaves (as before). Read-decide-write
   runs that guard something are one transaction each: creating a page (position + insert + index row), the 15-minute
