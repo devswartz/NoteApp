@@ -311,6 +311,7 @@ export async function markRead(db: Db, userId: string, scope: string, upTo: stri
   const all = await scopes(db, userId);
   const at = now();
   const targets = scope === 'all' ? all : all.filter((s) => s.id === scope);
+  if (scope === 'all' && !targets.length) return { ok: true, scopes: 0 };
   if (!targets.length) {
     // A single page in a notebook you follow.
     const a = await pageAccess(db, scope, userId, { ignoreLock: true });
@@ -490,9 +491,10 @@ export async function pageEdits(db: Db, userId: string, pageId: string) {
     updated_at: string;
     ydoc: Buffer | Uint8Array | null;
   }>(db, 'SELECT s.notebook_id, p.updated_at, p.ydoc FROM pages p JOIN sections s ON s.id = p.section_id WHERE p.id = ?', [pageId]);
-  const scope = page && scopeOf(all, { page_id: pageId, notebook_id: page.notebook_id });
-  if (!page || !scope) throw new HttpError(404, 'Not found');
-  const since = later(scope.since, (await repo.seenAt(db, userId, [pageId])).get(pageId));
+  if (!page) throw new HttpError(404, 'Not found');
+  // A page outside any scope (a notebook nobody else sees): the default cursor.
+  const scope = scopeOf(all, { page_id: pageId, notebook_id: page.notebook_id });
+  const since = later(scope?.since ?? later(new Date(Date.now() - WINDOW_DAYS * DAY_MS).toISOString(), await epoch(db)), (await repo.seenAt(db, userId, [pageId])).get(pageId));
   const live = liveDocState(pageId);
   const key = `${pageId}|${since}|${live ? `live:${Y.encodeStateVector(docOf(live)).join(',')}` : page.updated_at}`;
   const hit = editsCache.get(key);

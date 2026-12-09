@@ -412,6 +412,15 @@ const ROWS: Row[] = [
   { method: 'GET', route: '/workspaces/:id/activity', path: (f) => `/workspaces/${f.ws}/activity`, expect: READ },
   { method: 'GET', route: '/notifications', path: () => '/notifications', expect: { stranger: 200, ...READ } },
   { method: 'POST', route: '/notifications/read-all', path: () => '/notifications/read-all', expect: { stranger: 200, ...READ } },
+  // ── Catch up (account-wide lists; page routes need read access to the page) ──
+  { method: 'GET', route: '/catchup', path: () => '/catchup', expect: { stranger: 200, ...READ } },
+  { method: 'GET', route: '/catchup/count', path: () => '/catchup/count', expect: { stranger: 200, ...READ } },
+  { method: 'GET', route: '/follow', path: () => '/follow', expect: { stranger: 200, ...READ } },
+  { method: 'PUT', route: '/follow/:id', path: (f) => `/follow/${f.nb}`, body: () => ({ level: 'catchup' }), expect: { ...READ, private: 404 } },
+  { method: 'POST', route: '/catchup/read', path: () => '/catchup/read', body: () => ({ scope: 'all', upTo: new Date().toISOString() }), expect: { stranger: 200, ...READ } },
+  { method: 'POST', route: '/catchup/seen', path: () => '/catchup/seen', body: (f) => ({ items: [{ pageId: f.page, seenAt: new Date().toISOString() }] }), expect: { stranger: 200, ...READ } },
+  { method: 'GET', route: '/catchup/pages/:id/edits', path: (f) => `/catchup/pages/${f.page}/edits`, expect: shared(inPrivate(READ), 200) },
+  { method: 'GET', route: '/pages/:id/seen', path: (f) => `/pages/${f.page}/seen`, expect: shared(inPrivate(READ), 200) },
   { method: 'POST', route: '/notifications/:id/read', path: () => `/notifications/${crypto.randomUUID()}/read`, expect: { stranger: 200, ...READ } }, // only ever touches your own
   { method: 'GET', route: '/pages/:id/comments', path: (f) => `/pages/${f.page}/comments`, expect: shared(inPrivate(READ), 200) },
   { method: 'POST', route: '/pages/:id/comments', path: (f) => `/pages/${f.page}/comments`, body: () => ({ threadId: crypto.randomUUID(), body: 'Hi' }), expect: shared(inPrivate(WRITE), 403, 200) },
