@@ -194,7 +194,7 @@ export function registerFlowTools(server: McpServer, ctx: McpCtx, runTool: Run) 
       inputSchema: { workspace_id: id('Workspace id (from list_workspaces); default: every workspace you belong to').optional() },
       annotations: READ,
     },
-    run('flow_list_graphs', (a: { workspace_id?: string }) => ({ graphs: flow.listGraphs(u, a.workspace_id).map(graphOut) })),
+    run('flow_list_graphs', async (a: { workspace_id?: string }) => ({ graphs: (await flow.listGraphs(u, a.workspace_id)).map(graphOut) })),
   );
   server.registerTool(
     'flow_get_graph',
@@ -211,7 +211,7 @@ export function registerFlowTools(server: McpServer, ctx: McpCtx, runTool: Run) 
       annotations: READ,
     },
     run('flow_get_graph', async (a: { graph_id: string; max_nodes: number; compact?: boolean; include_positions?: boolean; include_quality?: boolean }) => {
-      const full = flow.getGraph(u, a.graph_id);
+      const full = await flow.getGraph(u, a.graph_id);
       const nodes = full.nodes.slice(0, a.max_nodes);
       const keep = new Set(nodes.map((n) => n.id));
       const edges = full.edges.filter((e) => keep.has(e.sourceId) && keep.has(e.targetId));
@@ -280,8 +280,8 @@ export function registerFlowTools(server: McpServer, ctx: McpCtx, runTool: Run) 
       },
       annotations: READ,
     },
-    run('flow_search', (a: { query: string; workspace_id?: string; graph_id?: string; type?: string; status?: string; limit: number; offset: number }) => {
-      const hits = flow.search(u, { q: a.query, workspaceId: a.workspace_id, graphId: a.graph_id, type: a.type, status: a.status, limit: a.limit + 1, offset: a.offset });
+    run('flow_search', async (a: { query: string; workspace_id?: string; graph_id?: string; type?: string; status?: string; limit: number; offset: number }) => {
+      const hits = await flow.search(u, { q: a.query, workspaceId: a.workspace_id, graphId: a.graph_id, type: a.type, status: a.status, limit: a.limit + 1, offset: a.offset });
       return { results: hits.slice(0, a.limit).map(hitOut), ...(hits.length > a.limit ? { next_offset: a.offset + a.limit } : {}) };
     }),
   );
@@ -293,8 +293,8 @@ export function registerFlowTools(server: McpServer, ctx: McpCtx, runTool: Run) 
       inputSchema: { node_id: id('Node id'), direction: z.enum(['in', 'out', 'both']).default('both') },
       annotations: READ,
     },
-    run('flow_node_relationships', (a: { node_id: string; direction: 'in' | 'out' | 'both' }) => {
-      const r = flow.relationships(u, a.node_id, a.direction);
+    run('flow_node_relationships', async (a: { node_id: string; direction: 'in' | 'out' | 'both' }) => {
+      const r = await flow.relationships(u, a.node_id, a.direction);
       const withPeer = (e: (typeof r.incoming)[number]) => ({ ...edgeOut(e), peer: { id: e.peer.id, name: e.peer.name, type: e.peer.type, status: e.peer.status } });
       return { node: nodeOut(r.node), incoming: r.incoming.map(withPeer), outgoing: r.outgoing.map(withPeer) };
     }),
@@ -312,8 +312,8 @@ export function registerFlowTools(server: McpServer, ctx: McpCtx, runTool: Run) 
       },
       annotations: READ,
     },
-    run('flow_traverse', (a: { node_id: string; direction: 'up' | 'down' | 'both'; depth: number; edge_types?: string[] }) => {
-      const r = flow.traverse(u, a.node_id, { direction: a.direction, depth: a.depth, edgeTypes: a.edge_types });
+    run('flow_traverse', async (a: { node_id: string; direction: 'up' | 'down' | 'both'; depth: number; edge_types?: string[] }) => {
+      const r = await flow.traverse(u, a.node_id, { direction: a.direction, depth: a.depth, edgeTypes: a.edge_types });
       return { nodes: r.nodes.map((n) => ({ ...nodeOut(n), depth: n.depth })), relationships: r.edges.map(edgeOut) };
     }),
   );
@@ -327,8 +327,8 @@ export function registerFlowTools(server: McpServer, ctx: McpCtx, runTool: Run) 
       inputSchema: { workspace_id: id('Workspace id (from list_workspaces)'), name: z.string().min(1).max(200), description: z.string().max(5000).optional() },
       annotations: W(false),
     },
-    run('flow_create_graph', (a: { workspace_id: string; name: string; description?: string }) =>
-      graphOut(flow.createGraph(u, a.workspace_id, strip({ name: a.name, description: a.description }))),
+    run('flow_create_graph', async (a: { workspace_id: string; name: string; description?: string }) =>
+      graphOut(await flow.createGraph(u, a.workspace_id, strip({ name: a.name, description: a.description }))),
     ),
   );
   server.registerTool(
@@ -339,9 +339,9 @@ export function registerFlowTools(server: McpServer, ctx: McpCtx, runTool: Run) 
       inputSchema: { graph_id: id('Graph id'), ...nodeFields, expected_version: expectedVersion },
       annotations: W(false),
     },
-    run('flow_create_node', (a: NodeArgs & { graph_id: string; expected_version?: number }) => {
+    run('flow_create_node', async (a: NodeArgs & { graph_id: string; expected_version?: number }) => {
       const { graph_id, expected_version, ...fields } = a;
-      return nodeOut(flow.createNode(u, graph_id, camel(strip(fields)), expected_version));
+      return nodeOut(await flow.createNode(u, graph_id, camel(strip(fields)), expected_version));
     }),
   );
   server.registerTool(
@@ -363,9 +363,9 @@ export function registerFlowTools(server: McpServer, ctx: McpCtx, runTool: Run) 
       },
       annotations: W(true, true),
     },
-    run('flow_update_node', (a: NodeArgs & { node_id: string; expected_version?: number }) => {
+    run('flow_update_node', async (a: NodeArgs & { node_id: string; expected_version?: number }) => {
       const { node_id, expected_version, ...patch } = a;
-      return nodeOut(flow.updateNode(u, node_id, camel(strip(patch)), expected_version));
+      return nodeOut(await flow.updateNode(u, node_id, camel(strip(patch)), expected_version));
     }),
   );
   server.registerTool(
@@ -377,9 +377,9 @@ export function registerFlowTools(server: McpServer, ctx: McpCtx, runTool: Run) 
       inputSchema: { node_id: id('Node id'), expected_version: expectedVersion },
       annotations: W(true),
     },
-    run('flow_delete_node', (a: { node_id: string; expected_version?: number }) => {
-      const r = flow.relationships(u, a.node_id, 'both');
-      flow.deleteNode(u, a.node_id, a.expected_version);
+    run('flow_delete_node', async (a: { node_id: string; expected_version?: number }) => {
+      const r = await flow.relationships(u, a.node_id, 'both');
+      await flow.deleteNode(u, a.node_id, a.expected_version);
       return { deleted: { node: { id: r.node.id, name: r.node.name }, relationships: r.incoming.length + r.outgoing.length } };
     }),
   );
@@ -391,9 +391,9 @@ export function registerFlowTools(server: McpServer, ctx: McpCtx, runTool: Run) 
       inputSchema: { graph_id: id('Graph id'), ...edgeFields, expected_version: expectedVersion },
       annotations: W(false),
     },
-    run('flow_create_relationship', (a: EdgeArgs & { graph_id: string; expected_version?: number }) => {
+    run('flow_create_relationship', async (a: EdgeArgs & { graph_id: string; expected_version?: number }) => {
       const { graph_id, expected_version, ...fields } = a;
-      return edgeOut(flow.createEdge(u, graph_id, camel(strip(fields)), expected_version));
+      return edgeOut(await flow.createEdge(u, graph_id, camel(strip(fields)), expected_version));
     }),
   );
   server.registerTool(
@@ -415,9 +415,9 @@ export function registerFlowTools(server: McpServer, ctx: McpCtx, runTool: Run) 
       },
       annotations: W(true, true),
     },
-    run('flow_update_relationship', (a: EdgeArgs & { relationship_id: string; expected_version?: number }) => {
+    run('flow_update_relationship', async (a: EdgeArgs & { relationship_id: string; expected_version?: number }) => {
       const { relationship_id, expected_version, ...patch } = a;
-      return edgeOut(flow.updateEdge(u, relationship_id, camel(strip(patch)), expected_version));
+      return edgeOut(await flow.updateEdge(u, relationship_id, camel(strip(patch)), expected_version));
     }),
   );
   server.registerTool(
@@ -428,9 +428,9 @@ export function registerFlowTools(server: McpServer, ctx: McpCtx, runTool: Run) 
       inputSchema: { relationship_id: id('Relationship id'), expected_version: expectedVersion },
       annotations: W(true),
     },
-    run('flow_delete_relationship', (a: { relationship_id: string; expected_version?: number }) => {
-      const e = flow.getEdge(u, a.relationship_id);
-      flow.deleteEdge(u, a.relationship_id, a.expected_version);
+    run('flow_delete_relationship', async (a: { relationship_id: string; expected_version?: number }) => {
+      const e = await flow.getEdge(u, a.relationship_id);
+      await flow.deleteEdge(u, a.relationship_id, a.expected_version);
       return { deleted: { relationship: { id: e.id, type: e.type, label: e.label, source_id: e.sourceId, target_id: e.targetId } } };
     }),
   );
@@ -459,11 +459,11 @@ export function registerFlowTools(server: McpServer, ctx: McpCtx, runTool: Run) 
       },
       annotations: W(true),
     },
-    run('flow_batch', (a: { graph_id: string; ops: BatchOpArgs[]; expected_version?: number }) => {
+    run('flow_batch', async (a: { graph_id: string; ops: BatchOpArgs[]; expected_version?: number }) => {
       const ops = a.ops.map((o) =>
         strip({ op: o.op, ref: o.ref, id: o.id, node: camel(o.node), edge: camel(o.edge), patch: camel(o.patch) }),
       );
-      const r = flow.batch(u, a.graph_id, ops, a.expected_version);
+      const r = await flow.batch(u, a.graph_id, ops, a.expected_version);
       return { version: r.version, refs: r.refs, results: r.results };
     }),
   );
@@ -559,7 +559,7 @@ export function registerFlowTools(server: McpServer, ctx: McpCtx, runTool: Run) 
             expectedVersion: a.expected_version,
           }),
         );
-        const full = flow.getGraph(u, a.graph_id);
+        const full = await flow.getGraph(u, a.graph_id);
         return {
           version: r.version,
           cleared: r.cleared,
@@ -583,8 +583,8 @@ export function registerFlowTools(server: McpServer, ctx: McpCtx, runTool: Run) 
       inputSchema: { graph_id: id('Graph id'), limit: z.number().int().min(1).max(200).default(30).describe('At most this many revisions (newest first)') },
       annotations: READ,
     },
-    run('flow_history', (a: { graph_id: string; limit: number }) => {
-      const h = flow.getHistory(u, a.graph_id, { limit: a.limit });
+    run('flow_history', async (a: { graph_id: string; limit: number }) => {
+      const h = await flow.getHistory(u, a.graph_id, { limit: a.limit });
       return {
         revisions: h.revisions.map(revisionOut),
         ...(h.undo ? { undo_would: { take_back: revisionOut(h.undo.revision), restore_revision: h.undo.restoresId } } : {}),
@@ -601,8 +601,8 @@ export function registerFlowTools(server: McpServer, ctx: McpCtx, runTool: Run) 
       inputSchema: { graph_id: id('Graph id'), revision_id: z.number().int().min(1).describe('The revision to go back to (revision_id from flow_history)') },
       annotations: W(true, true),
     },
-    run('flow_restore', (a: { graph_id: string; revision_id: number }) => {
-      const r = flow.restoreRevision(u, a.graph_id, a.revision_id);
+    run('flow_restore', async (a: { graph_id: string; revision_id: number }) => {
+      const r = await flow.restoreRevision(u, a.graph_id, a.revision_id);
       return { restored: a.revision_id, new_revision: revisionOut(r.revision), changed: r.summary, version: r.version };
     }),
   );

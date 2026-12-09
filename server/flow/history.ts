@@ -11,10 +11,12 @@
 //   app says so when that was someone else); redo puts an undone change back until a new change is made.
 //   Kept: the last KEEP_MIN revisions, and any younger than KEEP_DAYS, while the graph's total stays under
 //   MAX_BYTES (and never more than KEEP_MAX). The oldest one kept is the floor: it can be restored, not undone.
-//   Everything here runs inside the caller's write transaction (better-sqlite3 transactions are synchronous).
+//   Everything here runs inside the caller's write transaction (a repository transaction: pass its handle).
 import { AsyncLocalStorage } from 'node:async_hooks';
 import { gzipSync, gunzipSync } from 'node:zlib';
-import { db, now } from '../db.ts';
+import { now } from '../db.ts';
+import { all, column, first, run, sqlNamed } from '../platform/db/index.ts';
+import type { Db } from '../data/db.ts';
 
 export const HISTORY_LIMITS = { keepMin: 100, keepDays: 30, keepMax: 1_000, maxBytes: 16 * 1024 * 1024 } as const;
 
@@ -74,17 +76,21 @@ export interface GraphState {
   layout: LayoutState[];
 }
 
-export function captureState(graphId: string): GraphState {
-  const g = db.prepare('SELECT name, description, snap_to_grid, grid_size FROM flow_graphs WHERE id = ?').get(graphId) as Pick<GraphState, 'name' | 'description' | 'snap_to_grid' | 'grid_size'>;
+export async function captureState(x: Db, graphId: string): Promise<GraphState> {
+  const g = (await first<Pick<GraphState, 'name' | 'description' | 'snap_to_grid' | 'grid_size'>>(x, 'SELECT name, description, snap_to_grid, grid_size FROM flow_graphs WHERE id = ?', [graphId]))!;
   return {
     ...g,
-    nodes: db
-      .prepare('SELECT id, name, description, type, custom_type, status, metadata, links, parent_id, created_at, updated_at, updated_by FROM flow_nodes WHERE graph_id = ? ORDER BY created_at, id')
-      .all(graphId) as NodeState[],
-    edges: db
-      .prepare('SELECT id, source_id, target_id, type, custom_type, label, description, metadata, status, created_at, updated_at, updated_by FROM flow_edges WHERE graph_id = ? ORDER BY created_at, id')
-      .all(graphId) as EdgeState[],
-    layout: db.prepare('SELECT node_id, x, y, style FROM flow_layout WHERE graph_id = ? ORDER BY node_id').all(graphId) as LayoutState[],
+    nodes: await all<NodeState>(
+      x,
+      'SELECT id, name, description, type, custom_type, status, metadata, links, parent_id, created_at, updated_at, updated_by FROM flow_nodes WHERE graph_id = ? ORDER BY created_at, id',
+      [graphId],
+    ),
+    edges: await all<EdgeState>(
+      x,
+      'SELECT id, source_id, target_id, type, custom_type, label, description, metadata, status, created_at, updated_at, updated_by FROM flow_edges WHERE graph_id = ? ORDER BY created_at, id',
+      [graphId],
+    ),
+    layout: await all<LayoutState>(x, 'SELECT node_id, x, y, style FROM flow_layout WHERE graph_id = ? ORDER BY node_id', [graphId]),
   };
 }
 
@@ -142,49 +148,56 @@ const actorNow = (): { kind: 'user' | 'agent'; client: string | null } => {
   return a ? { kind: 'agent', client: a.client } : { kind: 'user', client: null };
 };
 
-function insert(graphId: string, userId: string | null, kind: RevisionKind, summary: string, state: GraphState, targetId: number | null, actor = actorNow()): number {
-  const v = db.prepare('SELECT version, layout_version FROM flow_graphs WHERE id = ?').get(graphId) as { version: number; layout_version: number };
+async function insert(x: Db, graphId: string, userId: string | null, kind: RevisionKind, summary: string, state: GraphState, targetId: number | null, actor = actorNow()): Promise<number> {
+  const v = (await first<{ version: number; layout_version: number }>(x, 'SELECT version, layout_version FROM flow_graphs WHERE id = ?', [graphId]))!;
   const blob = pack(state);
-  const r = db
-    .prepare(
-      `INSERT INTO flow_revisions (graph_id, created_at, user_id, actor_kind, client_name, kind, summary, target_id, version, layout_version, bytes, snapshot)
+  const r = await sqlNamed(
+    `INSERT INTO flow_revisions (graph_id, created_at, user_id, actor_kind, client_name, kind, summary, target_id, version, layout_version, bytes, snapshot)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-    )
-    .run(graphId, now(), userId, actor.kind, actor.client, kind, summary.slice(0, 500), targetId, v.version, v.layout_version, blob.length, blob);
-  return Number(r.lastInsertRowid);
+    [graphId, now(), userId, actor.kind, actor.client, kind, summary.slice(0, 500), targetId, v.version, v.layout_version, blob.length, blob],
+  ).execute(x);
+  return Number(r.insertId);
 }
 
 /** The newest revision of a graph (its id), if any. */
-export const headId = (graphId: string): number | null =>
-  (db.prepare('SELECT MAX(id) AS id FROM flow_revisions WHERE graph_id = ?').get(graphId) as { id: number | null }).id;
+export const headId = async (x: Db, graphId: string): Promise<number | null> =>
+  (await first<{ id: number | null }>(x, 'SELECT MAX(id) AS id FROM flow_revisions WHERE graph_id = ?', [graphId]))!.id;
 
 /**
  * Call at the start of a write, before anything changes: a graph without history records its current state as the
  * `base` revision, so the first change can be undone. Returns the state before the write (for the summary).
  */
-export function beginChange(graphId: string): GraphState {
-  const before = captureState(graphId);
-  if (headId(graphId) === null) insert(graphId, null, 'base', 'The graph as it was when history began', before, null, { kind: 'user', client: null });
+export async function beginChange(x: Db, graphId: string): Promise<GraphState> {
+  const before = await captureState(x, graphId);
+  if ((await headId(x, graphId)) === null) await insert(x, graphId, null, 'base', 'The graph as it was when history began', before, null, { kind: 'user', client: null });
   return before;
 }
 
 /** Call at the end of a write that changed something: records the state after it, then prunes. Returns its id. */
-export function recordChange(graphId: string, userId: string, kind: RevisionKind, summary: string | ((before: GraphState, after: GraphState) => string), before: GraphState, targetId: number | null = null): number {
-  const after = captureState(graphId);
+export async function recordChange(
+  x: Db,
+  graphId: string,
+  userId: string,
+  kind: RevisionKind,
+  summary: string | ((before: GraphState, after: GraphState) => string),
+  before: GraphState,
+  targetId: number | null = null,
+): Promise<number> {
+  const after = await captureState(x, graphId);
   const text = typeof summary === 'function' ? summary(before, after) : summary;
-  const id = insert(graphId, userId, kind, text, after, targetId);
-  prune(graphId);
+  const id = await insert(x, graphId, userId, kind, text, after, targetId);
+  await prune(x, graphId);
   return id;
 }
 
 /** A new graph starts its history empty: the `created` revision is the floor. */
-export function recordCreated(graphId: string, userId: string) {
-  insert(graphId, userId, 'created', 'Created the graph', captureState(graphId), null);
+export async function recordCreated(x: Db, graphId: string, userId: string) {
+  await insert(x, graphId, userId, 'created', 'Created the graph', await captureState(x, graphId), null);
 }
 
 /** Drop old revisions beyond the limits (newest first: keep while within count/age and the size cap). */
-export function prune(graphId: string, at = Date.now()) {
-  const rows = db.prepare('SELECT id, created_at, bytes FROM flow_revisions WHERE graph_id = ? ORDER BY id DESC').all(graphId) as { id: number; created_at: string; bytes: number }[];
+export async function prune(x: Db, graphId: string, at = Date.now()) {
+  const rows = await all<{ id: number; created_at: string; bytes: number }>(x, 'SELECT id, created_at, bytes FROM flow_revisions WHERE graph_id = ? ORDER BY id DESC', [graphId]);
   const cutoff = at - HISTORY_LIMITS.keepDays * 86_400_000;
   let total = 0;
   const drop: number[] = [];
@@ -195,8 +208,7 @@ export function prune(graphId: string, at = Date.now()) {
     if (i >= 2 && (!wanted || i >= HISTORY_LIMITS.keepMax || total > HISTORY_LIMITS.maxBytes)) drop.push(r.id);
   });
   if (!drop.length) return;
-  const del = db.prepare('DELETE FROM flow_revisions WHERE id = ?');
-  for (const id of drop) del.run(id);
+  for (const id of drop) await run(x, 'DELETE FROM flow_revisions WHERE id = ?', [id]);
 }
 
 // ───────── Undo / redo stack ─────────
@@ -217,9 +229,10 @@ export interface RevisionRow {
 }
 const COLS = 'id, graph_id, created_at, user_id, actor_kind, client_name, kind, summary, target_id, version, layout_version, bytes';
 
-export const revisionRows = (graphId: string): RevisionRow[] => db.prepare(`SELECT ${COLS} FROM flow_revisions WHERE graph_id = ? ORDER BY id`).all(graphId) as RevisionRow[];
-export const revisionRow = (id: number): RevisionRow | undefined => db.prepare(`SELECT ${COLS} FROM flow_revisions WHERE id = ?`).get(id) as RevisionRow | undefined;
-export const revisionState = (id: number): GraphState => unpack((db.prepare('SELECT snapshot FROM flow_revisions WHERE id = ?').get(id) as { snapshot: Buffer }).snapshot);
+export const revisionRows = (x: Db, graphId: string): Promise<RevisionRow[]> => all<RevisionRow>(x, `SELECT ${COLS} FROM flow_revisions WHERE graph_id = ? ORDER BY id`, [graphId]);
+export const revisionRow = (x: Db, id: number): Promise<RevisionRow | undefined> => first<RevisionRow>(x, `SELECT ${COLS} FROM flow_revisions WHERE id = ?`, [id]);
+export const revisionState = async (x: Db, id: number): Promise<GraphState> =>
+  unpack((await first<{ snapshot: Buffer }>(x, 'SELECT snapshot FROM flow_revisions WHERE id = ?', [id]))!.snapshot);
 
 /**
  * The undo stack, from the revisions in order: `applied` are the revisions whose changes are in effect (the oldest kept
@@ -259,41 +272,37 @@ export function stackOf(rows: Pick<RevisionRow, 'id' | 'kind' | 'target_id'>[]):
  * others are put back as they were (ids kept, so links to them stay valid); positions, sizes and grid are replaced.
  * Returns whether the graph's meaning changed (then the caller bumps `version`; layout_version is always bumped).
  */
-export function applyState(graphId: string, s: GraphState): { semantic: boolean } {
-  const cur = captureState(graphId);
+export async function applyState(x: Db, graphId: string, s: GraphState): Promise<{ semantic: boolean }> {
+  const cur = await captureState(x, graphId);
   const semantic = semanticKey(cur) !== semanticKey(s);
-  db.prepare('UPDATE flow_graphs SET name = ?, description = ?, snap_to_grid = ?, grid_size = ? WHERE id = ?').run(s.name, s.description, s.snap_to_grid, s.grid_size, graphId);
+  await run(x, 'UPDATE flow_graphs SET name = ?, description = ?, snap_to_grid = ?, grid_size = ? WHERE id = ?', [s.name, s.description, s.snap_to_grid, s.grid_size, graphId]);
   const keepNodes = new Set(s.nodes.map((n) => n.id));
   const keepEdges = new Set(s.edges.map((e) => e.id));
-  const delEdge = db.prepare('DELETE FROM flow_edges WHERE id = ?');
-  for (const e of cur.edges) if (!keepEdges.has(e.id)) delEdge.run(e.id);
-  const delNode = db.prepare('DELETE FROM flow_nodes WHERE id = ?');
-  for (const n of cur.nodes) if (!keepNodes.has(n.id)) delNode.run(n.id);
+  for (const e of cur.edges) if (!keepEdges.has(e.id)) await run(x, 'DELETE FROM flow_edges WHERE id = ?', [e.id]);
+  for (const n of cur.nodes) if (!keepNodes.has(n.id)) await run(x, 'DELETE FROM flow_nodes WHERE id = ?', [n.id]);
   // Nodes first without parents (a parent may not exist yet), then the parents.
-  const upNode = db.prepare(
+  const UP_NODE = (
     `INSERT INTO flow_nodes (id, graph_id, name, description, type, custom_type, status, metadata, links, parent_id, created_at, updated_at, updated_by)
      VALUES (@id, @graph_id, @name, @description, @type, @custom_type, @status, @metadata, @links, NULL, @created_at, @updated_at, @updated_by)
      ON CONFLICT (id) DO UPDATE SET name = excluded.name, description = excluded.description, type = excluded.type, custom_type = excluded.custom_type,
        status = excluded.status, metadata = excluded.metadata, links = excluded.links, updated_at = excluded.updated_at, updated_by = excluded.updated_by
-     WHERE flow_nodes.graph_id = excluded.graph_id`,
+     WHERE flow_nodes.graph_id = excluded.graph_id`
   );
-  const userExists = db.prepare('SELECT 1 FROM users WHERE id = ?');
-  const who = (id: string | null) => (id && userExists.get(id) ? id : null);
-  for (const n of s.nodes) upNode.run({ ...n, graph_id: graphId, updated_by: who(n.updated_by) });
-  const present = new Set((db.prepare('SELECT id FROM flow_nodes WHERE graph_id = ?').all(graphId) as { id: string }[]).map((r) => r.id));
-  const setParent = db.prepare('UPDATE flow_nodes SET parent_id = ? WHERE id = ? AND graph_id = ?');
-  for (const n of s.nodes) if (present.has(n.id)) setParent.run(n.parent_id && present.has(n.parent_id) ? n.parent_id : null, n.id, graphId);
-  const upEdge = db.prepare(
+  const who = async (id: string | null) => (id && (await first(x, 'SELECT 1 FROM users WHERE id = ?', [id])) ? id : null);
+  for (const n of s.nodes) await run(x, UP_NODE, { ...n, graph_id: graphId, updated_by: await who(n.updated_by) });
+  const present = new Set(await column<string>(x, 'SELECT id FROM flow_nodes WHERE graph_id = ?', [graphId]));
+  for (const n of s.nodes)
+    if (present.has(n.id)) await run(x, 'UPDATE flow_nodes SET parent_id = ? WHERE id = ? AND graph_id = ?', [n.parent_id && present.has(n.parent_id) ? n.parent_id : null, n.id, graphId]);
+  const UP_EDGE = (
     `INSERT INTO flow_edges (id, graph_id, source_id, target_id, type, custom_type, label, description, metadata, status, created_at, updated_at, updated_by)
      VALUES (@id, @graph_id, @source_id, @target_id, @type, @custom_type, @label, @description, @metadata, @status, @created_at, @updated_at, @updated_by)
      ON CONFLICT (id) DO UPDATE SET source_id = excluded.source_id, target_id = excluded.target_id, type = excluded.type, custom_type = excluded.custom_type,
        label = excluded.label, description = excluded.description, metadata = excluded.metadata, status = excluded.status,
        updated_at = excluded.updated_at, updated_by = excluded.updated_by
-     WHERE flow_edges.graph_id = excluded.graph_id`,
+     WHERE flow_edges.graph_id = excluded.graph_id`
   );
-  for (const e of s.edges) if (present.has(e.source_id) && present.has(e.target_id)) upEdge.run({ ...e, graph_id: graphId, updated_by: who(e.updated_by) });
-  db.prepare('DELETE FROM flow_layout WHERE graph_id = ?').run(graphId);
-  const ins = db.prepare('INSERT INTO flow_layout (graph_id, node_id, x, y, style) VALUES (?, ?, ?, ?, ?)');
-  for (const l of s.layout) if (present.has(l.node_id)) ins.run(graphId, l.node_id, l.x, l.y, l.style);
+  for (const e of s.edges) if (present.has(e.source_id) && present.has(e.target_id)) await run(x, UP_EDGE, { ...e, graph_id: graphId, updated_by: await who(e.updated_by) });
+  await run(x, 'DELETE FROM flow_layout WHERE graph_id = ?', [graphId]);
+  for (const l of s.layout) if (present.has(l.node_id)) await run(x, 'INSERT INTO flow_layout (graph_id, node_id, x, y, style) VALUES (?, ?, ?, ?, ?)', [graphId, l.node_id, l.x, l.y, l.style]);
   return { semantic };
 }
