@@ -39,7 +39,7 @@ const housekeeping = async () => {
     console.error('trash purge crashed', e);
   }
   try {
-    const n = pruneFeed();
+    const n = await pruneFeed();
     if (n) console.log(`[feed] forgot ${n} change${n === 1 ? '' : 's'} (cursors older than ${RETENTION_DAYS} days now resync)`);
   } catch (e) {
     console.error('change feed cleanup crashed', e);
