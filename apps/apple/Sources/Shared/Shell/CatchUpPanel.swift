@@ -88,7 +88,7 @@ struct CatchUpList: View {
             Text(model.scopeName ?? model.feed?.groups.first?.title ?? "").font(.web(12)).foregroundStyle(p.textMuted.color).lineLimit(1)
             Spacer(minLength: 0)
             Button { model.load(session, scope: nil) } label: {
-                Text("Show all").font(.web(12, 500)).foregroundStyle(p.accent.color)
+                Text(L10n.catchUpShowAll).font(.web(12, 500)).foregroundStyle(p.accent.color)
             }
             .buttonStyle(.plain)
         }
@@ -146,7 +146,7 @@ struct CatchUpGroupView: View {
             .onHover { hover = $0 }
             .contextMenu {
                 if let id = group.notebookId {
-                    Button("Mark notebook read") { shell.catchUp.markRead(id, session) }
+                    Button(L10n.catchUpMarkNotebookRead) { shell.catchUp.markRead(id, session) }
                 }
             }
             ForEach(group.pages, id: \.pageId) { row in

@@ -38,7 +38,7 @@ struct FollowMenuRow: View {
 
     var body: some View {
         if shell.catchUp.level(notebookId) != nil {
-            MenuItem(palette: palette, title: "Follow", icon: "rss", trailingChevron: true) { shell.catchUp.followOpen = notebookId }
+            MenuItem(palette: palette, title: L10n.catchUpFollow, icon: "rss", trailingChevron: true) { shell.catchUp.followOpen = notebookId }
         }
     }
 }
@@ -55,7 +55,7 @@ struct FollowMenuItems: View {
         let model = shell.catchUp
         let current = model.level(notebook.id) ?? .catchUp
         VStack(alignment: .leading, spacing: 0) {
-            MenuItem(palette: p, title: "Follow", icon: "chevron-left") { model.followOpen = nil }
+            MenuItem(palette: p, title: L10n.catchUpFollow, icon: "chevron-left") { model.followOpen = nil }
             MenuSeparator(palette: p)
             ForEach(FollowLevel.order, id: \.self) { level in
                 MenuItem(palette: p, title: level.title, icon: level.icon, note: level.note, checked: current == level) {
@@ -65,7 +65,7 @@ struct FollowMenuItems: View {
             }
             if model.on || session.preview {
                 MenuSeparator(palette: p)
-                MenuItem(palette: p, title: "Catch up on this notebook", icon: "history") {
+                MenuItem(palette: p, title: L10n.catchUpOnThisNotebook, icon: "history") {
                     model.openPanel(.catchUp, scope: notebook.id, name: notebook.name, shell, session)
                 }
             }
@@ -85,7 +85,7 @@ struct CatchUpSettingsCard: View {
     var body: some View {
         Group {
             if let s = settings, s.supported {
-                SettingsCard(title: "Catch up", detail: "Others’ changes in notebooks you share, in the bell’s Catch up tab.") {
+                SettingsCard(title: L10n.catchUpTitle, detail: L10n.catchUpSettingsDetail) {
                     rows(s)
                 }
                 if let message { SettingsNote(text: message, error: true).padding(.bottom, 8) }
@@ -96,19 +96,19 @@ struct CatchUpSettingsCard: View {
 
     private func rows(_ s: CatchUpSettings) -> some View {
         VStack(alignment: .leading, spacing: 20) {
-            SettingsRow(title: "Catch up", detail: "Collect others’ changes in notebooks you share") {
+            SettingsRow(title: L10n.catchUpTitle, detail: L10n.catchUpToggleDetail) {
                 toggle("Catch up", s.catchUp) { save(CatchUpSettingsChange(catchUp: $0, toast: nil, pushMentions: nil, pushFollowed: nil)) }
             }
-            SettingsRow(title: "Show a summary when I come back", detail: "After 8 hours away: “2 mentions · 14 changes in 3 notebooks”") {
+            SettingsRow(title: L10n.catchUpToast, detail: L10n.catchUpToastDetail) {
                 toggle("Show a summary when I come back", s.catchUp && s.toast) {
                     save(CatchUpSettingsChange(catchUp: nil, toast: $0, pushMentions: nil, pushFollowed: nil))
                 }
                 .disabled(!s.catchUp)
             }
-            SettingsRow(title: "Notify me about @mentions", detail: "A push when someone mentions you. The bell always shows it") {
+            SettingsRow(title: L10n.catchUpPushMentions, detail: L10n.catchUpPushMentionsDetail) {
                 toggle("Notify me about @mentions", s.pushMentions) { save(CatchUpSettingsChange(catchUp: nil, toast: nil, pushMentions: $0, pushFollowed: nil)) }
             }
-            SettingsRow(title: "Notify me for notebooks set to All activity", detail: "Pushes for edits in notebooks you follow with All activity") {
+            SettingsRow(title: L10n.catchUpPushFollowed, detail: L10n.catchUpPushFollowedDetail) {
                 toggle("Notify me for notebooks set to All activity", s.pushFollowed) {
                     save(CatchUpSettingsChange(catchUp: nil, toast: nil, pushMentions: nil, pushFollowed: $0))
                 }
@@ -176,8 +176,8 @@ struct FollowedList: View {
         let p = theme.chrome
         VStack(alignment: .leading, spacing: 8) {
             VStack(alignment: .leading, spacing: 2) {
-                Text("Followed notebooks").font(.web(14, 500)).foregroundStyle(p.text.color)
-                Text("How much each shared notebook tells you").font(.web(13)).foregroundStyle(p.textMuted.color)
+                Text(L10n.catchUpFollowed).font(.web(14, 500)).foregroundStyle(p.text.color)
+                Text(L10n.catchUpFollowedDetail).font(.web(13)).foregroundStyle(p.textMuted.color)
             }
             ForEach(entries, id: \.id) { e in
                 HStack(spacing: 12) {

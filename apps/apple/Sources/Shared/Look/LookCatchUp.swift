@@ -15,18 +15,18 @@ extension LookData {
     }
 
     static var catchUpFeed: CatchUpFeed {
-        let look = CatchUpGroup(notebookId: "look", title: "Look reference", workspaceId: "demo-team", pages: [
+        let look = CatchUpGroup(notebookId: "look", title: LookCatchUpNames.lookReference, workspaceId: "demo-team", pages: [
             row(pageId("canvas-boxes"), "Canvas", "Ana Silva, Ben Okafor", 25, counts(comments: 3, replies: 1, edits: 2),
                 "3 comments · 1 reply · edited", "Moved the table up, can you check the totals?"),
             row(pageId("tasks"), "Tasks", "Chen Wei", 2 * 60, counts(added: 1, done: 2), "1 task added · 2 tasks done",
                 "Send the meeting notes to the team"),
         ])
-        let roadmap = CatchUpGroup(notebookId: "nb-roadmap", title: "Q4 roadmap", workspaceId: "demo-team", pages: [
+        let roadmap = CatchUpGroup(notebookId: "nb-roadmap", title: LookCatchUpNames.roadmap, workspaceId: "demo-team", pages: [
             row("p-launch", "Launch plan", "Ana Silva", 5 * 60, counts(edits: 1, renames: 1), "edited · renamed", nil),
             row("p-budget", "Budget", "Ben Okafor, Chen Wei", 9 * 60, counts(comments: 1, edits: 3), "1 comment · edited",
                 "Budget moved to Q2, pending sign-off"),
         ])
-        let shared = CatchUpGroup(notebookId: nil, title: "Shared with me", workspaceId: nil, pages: [
+        let shared = CatchUpGroup(notebookId: nil, title: L10n.catchUpSharedWithMe, workspaceId: nil, pages: [
             row("p-weekly", "Weekly sync", "Ana Silva", 26 * 60, counts(replies: 1), "1 reply", "Agreed, let’s keep Thursdays"),
         ])
         return CatchUpFeed(supported: true, enabled: true, offline: false, generatedAt: iso(minutesAgo: 0), groups: [look, roadmap, shared],
@@ -47,4 +47,10 @@ extension LookData {
         FollowEntry(id: "nb-roadmap", isPage: false, name: "Q4 roadmap", workspaceId: "demo-team", level: .all),
         FollowEntry(id: "nb-design", isPage: false, name: "Design reviews", workspaceId: "demo-team", level: .muted),
     ]
+}
+
+/// Notebook names of the fake look data (sample content, not UI text).
+private enum LookCatchUpNames {
+    static let lookReference = "Look reference"
+    static let roadmap = "Q4 roadmap"
 }
