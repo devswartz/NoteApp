@@ -44,13 +44,13 @@ interface Persisted {
   /** wsId → view → last path (with query) visited in that view. */
   lastLoc: Record<string, Partial<Record<RailView, string>>>;
   /** view → last path visited in that view in any workspace (unified workspaces switch workspace as you go). */
-  lastAny: Partial<Record<RailView, string>>;
+  lastAny?: Partial<Record<RailView, string>>;
   /** The rail view last used: the app reopens there. */
   lastView?: RailView;
   /** notebook id → the page last open in it (any section). */
-  nbPage: Record<string, string>;
+  nbPage?: Record<string, string>;
   /** Where opening a notebook goes: the page last open in it, its overview, or its first page. */
-  notebookOpen: NotebookOpen;
+  notebookOpen?: NotebookOpen;
   /** Bumped when the default widths change, so saved widths from older defaults reset once. */
   layout?: number;
 }
@@ -137,7 +137,7 @@ export const sidebar = {
     useSidebar.setState((s) => {
       const cur = s.notesSel[wsId];
       const same =
-        cur?.nb === nb && cur?.sec === sec && (!nb || !sec || s.lastSection[nb] === sec) && (!sec || !page || s.lastPage[sec] === page) && (!nb || !page || s.nbPage[nb] === page);
+        cur?.nb === nb && cur?.sec === sec && (!nb || !sec || s.lastSection[nb] === sec) && (!sec || !page || s.lastPage[sec] === page) && (!nb || !page || s.nbPage?.[nb] === page);
       if (same) return s;
       return {
         notesSel: { ...s.notesSel, [wsId]: { nb, sec } },
@@ -149,7 +149,7 @@ export const sidebar = {
   setNotebookOpen: (notebookOpen: NotebookOpen) => useSidebar.setState({ notebookOpen }),
   rememberLocation: (wsId: string, view: RailView, path: string) =>
     useSidebar.setState((s) => {
-      if (s.lastLoc[wsId]?.[view] === path && s.lastAny[view] === path && s.lastView === view) return s;
+      if (s.lastLoc[wsId]?.[view] === path && s.lastAny?.[view] === path && s.lastView === view) return s;
       return { lastLoc: { ...s.lastLoc, [wsId]: { ...s.lastLoc[wsId], [view]: path } }, lastAny: { ...s.lastAny, [view]: path }, lastView: view };
     }),
   toggleNode: (id: string, value?: boolean) =>
