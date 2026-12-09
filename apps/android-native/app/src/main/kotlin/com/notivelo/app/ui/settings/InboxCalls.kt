@@ -5,11 +5,14 @@ import com.notivelo.app.data.Phase
 import com.notivelo.app.data.SessionStore
 import com.notivelo.app.ui.notifications.InboxRules
 import com.notivelo.app.ui.notifications.InboxState
+import com.notivelo.app.ui.notifications.InboxTab
 import com.notivelo.app.ui.notifications.MentionRules
+import com.notivelo.app.ui.notifications.ReturnRules
 
 /**
  * The inbox's calls (the bell), written onto the controller's state; the controller's overrides call these.
- * Also the missed-@mention catch-up ([MentionRules]): Android has no push, so on sign-in and on return to the front it asks the core.
+ * Also the return toast ([ReturnRules]: missed @mentions and, after 8 hours away, Catch up, merged into one): Android has no push,
+ * so on sign-in and on return to the front it asks the core.
  */
 internal class InboxCalls(
     private val c: AccountController,
@@ -17,6 +20,7 @@ internal class InboxCalls(
     private val store: SessionStore,
     private val openLink: (String) -> Unit,
     private val clock: () -> Long = System::currentTimeMillis,
+    private val calls: () -> CatchUpCalls? = { null },
 ) {
     private fun inbox(f: (InboxState) -> InboxState) = c.update { it.copy(inbox = f(it.inbox)) }
 
@@ -28,10 +32,22 @@ internal class InboxCalls(
         }
     }
 
-    fun open() {
+    /** Opens the panel on [tab] (Catch up: [scope] a notebook id for one notebook's changes, null for all). */
+    fun open(tab: InboxTab = InboxTab.ForYou, scope: String? = null) {
         // Everything up to now has been seen on this device: no catch-up notice for it later.
         c.state.value.user?.id?.let { store.setMentionMarker(it, MentionRules.iso(java.time.Instant.now())) }
-        inbox { it.copy(open = true, loading = true, failed = false, mention = null) }
+        val count = c.state.value.account.inbox.catchUp.count
+        // A count that said "no Catch up" keeps the panel on For you; none yet lets the list answer for itself.
+        val shown = if (tab == InboxTab.CatchUp && count != null && !com.notivelo.app.ui.notifications.CatchUpRules.tabShown(count)) InboxTab.ForYou else tab
+        inbox { it.copy(open = true, loading = true, failed = false, mention = null, tab = shown) }
+        calls()?.let { cu ->
+            cu.refreshCount()
+            if (shown == InboxTab.CatchUp) {
+                val name = scope?.let { id -> c.state.value.tree?.let { t -> com.notivelo.app.data.TreeIndex(t).notebook(id)?.name } }
+                cu.prepareScope(scope, name)
+                cu.loadFeed(scope)
+            }
+        }
         c.run(
             "Could not load your notifications.",
             { c.backend.notifications(InboxRules.PAGE_SIZE, null) },
@@ -106,28 +122,44 @@ internal class InboxCalls(
         lastUser = me
         lastCatchUp = now
         val seenAfter = MentionRules.seenAfter(store.mentionMarker(me), java.time.Instant.now())
-        c.run("", { c.backend.mentionCatchUp(seenAfter) }, onError = { e -> if (e is BackendError.SignedOut) onSignedOut() }) { r ->
+        // The time away counts once: a later check in the same visit asks with none (mentions only).
+        val away = ReturnRules.awaySecs(store.leftAt, now)
+        store.leftAt = null
+        calls()?.refreshCount()
+        c.run("", { c.backend.catchUpReturnSummary(away, seenAfter) }, onError = { e -> if (e is BackendError.SignedOut) onSignedOut() }) { r ->
             if (r == null || c.state.value.user?.id != me) return@run
-            store.setMentionMarker(me, r.createdAt)
-            val notice = MentionRules.notice(r.count.toInt(), r.notificationId, r.title, r.pageTitle, r.link, r.pageId)
-            inbox { it.copy(unread = r.unread.toInt(), mention = if (it.open) null else notice) }
+            val m = r.mention
+            if (m != null) store.setMentionMarker(me, m.createdAt)
+            inbox { it.copy(unread = m?.unread?.toInt() ?: it.unread, mention = ReturnRules.notice(r, it.open)) }
         }
+    }
+
+    /** The app went to the background now. */
+    fun appLeft() {
+        store.leftAt = clock()
+    }
+
+    /** "Don't show again": the summary setting off, the toast gone. */
+    fun toastOff() {
+        inbox { it.copy(mention = null) }
+        calls()?.saveSettings(com.notivelo.core.CatchUpSettingsChange(toast = false))
     }
 
     fun dismissMention() {
         inbox { it.copy(mention = null) }
     }
 
-    /** The notice's Open: one mention is marked read and opened; several open the inbox. */
+    /** The toast's Open: one mention is marked read and opened; else the panel on the summary's tab. */
     fun openMention() {
         val m = c.state.value.account.inbox.mention ?: return
         inbox { it.copy(mention = null) }
-        if (m.count > 1 || m.link == null) {
-            open()
-            return
+        when (val o = ReturnRules.open(m)) {
+            is ReturnRules.Open.Panel -> open(o.tab)
+            is ReturnRules.Open.Mention -> {
+                inbox { it.copy(items = InboxRules.markRead(it.items, o.notificationId, now()), unread = maxOf(0, it.unread - 1)) }
+                c.run("", { c.backend.markNotificationRead(o.notificationId) }, onError = { e -> if (e is BackendError.SignedOut) onSignedOut() else refreshUnread() }) { }
+                openLink(o.link)
+            }
         }
-        inbox { it.copy(items = InboxRules.markRead(it.items, m.notificationId, now()), unread = maxOf(0, it.unread - 1)) }
-        c.run("", { c.backend.markNotificationRead(m.notificationId) }, onError = { e -> if (e is BackendError.SignedOut) onSignedOut() else refreshUnread() }) { }
-        openLink(m.link)
     }
 }

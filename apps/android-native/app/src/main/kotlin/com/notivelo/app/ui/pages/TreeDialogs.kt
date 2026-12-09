@@ -49,7 +49,14 @@ import com.notivelo.app.ui.tappable
 fun TreeHost(state: AppState, actions: ShellActions) {
     ExportHost(state, actions.pages)
     if (state.unified.share != null) com.notivelo.app.ui.share.NotebookShareDialog(state, actions)
-    val dialog = state.pages.dialog ?: return
+    val dialog = state.pages.dialog
+    // A notebook's menu reads the follow levels again (Follow shows only for one you share, with Catch up on).
+    val notebookMenu = (dialog as? TreeDialog.Menu)?.takeIf { it.kind == NodeKind.Notebook }?.id
+    val catchUpOn = com.notivelo.app.ui.notifications.CatchUpRules.tabShown(state.account.inbox.catchUp.count)
+    androidx.compose.runtime.LaunchedEffect(notebookMenu, catchUpOn) {
+        if (notebookMenu != null && catchUpOn && !state.preview) actions.account.loadFollowLevels()
+    }
+    if (dialog == null) return
     val tree = state.tree ?: return
     val index = remember(tree) { TreeIndex(tree) }
     val pages = actions.pages
@@ -58,6 +65,8 @@ fun TreeHost(state: AppState, actions: ShellActions) {
             dialog, index, pages, state.pageId, dialog.id in (state.workspaceId?.let { state.pages.favourites[it] }.orEmpty()),
             canManage = dialog.kind != NodeKind.Notebook || state.canManage(dialog.id),
             onShareNotebook = { id -> pages.close(); actions.unified.openShare(id) },
+            followLevel = if (dialog.kind == NodeKind.Notebook) com.notivelo.app.ui.notifications.CatchUpRules.followLevel(state.account.inbox.catchUp.count, state.account.inbox.catchUp.follow, dialog.id) else null,
+            onFollow = { id -> pages.close(); actions.account.openFollow(id) },
         )
         is TreeDialog.Create -> NameDialog(
             title = when (dialog.kind) {
@@ -218,9 +227,11 @@ private fun TreeMenu(
     favourite: Boolean,
     canManage: Boolean,
     onShareNotebook: (String) -> Unit,
+    followLevel: com.notivelo.core.FollowLevel?,
+    onFollow: (String) -> Unit,
 ) {
     val name = TreeRules.nameOf(index, menu.kind, menu.id) ?: return
-    MenuSurface(name, onClose = { pages.close() }) { TreeMenuItems(menu, index, pages, openPageId, favourite, canManage, onShareNotebook) }
+    MenuSurface(name, onClose = { pages.close() }) { TreeMenuItems(menu, index, pages, openPageId, favourite, canManage, onShareNotebook, followLevel, onFollow) }
 }
 
 /** The rows of a tree row's options menu ([canManage]: you manage the notebook, so Rename, Share and Delete show; [onShareNotebook] opens its Share dialog). */
@@ -233,6 +244,8 @@ internal fun TreeMenuItems(
     favourite: Boolean,
     canManage: Boolean = true,
     onShareNotebook: (String) -> Unit = {},
+    followLevel: com.notivelo.core.FollowLevel? = null,
+    onFollow: (String) -> Unit = {},
 ) {
     run {
         when (menu.kind) {
@@ -240,6 +253,8 @@ internal fun TreeMenuItems(
                 MenuItem("New section", Ic.folderPlus, "menu-new-section") { pages.open(TreeDialog.Create(NodeKind.Section, menu.id, null)) }
                 if (canManage) MenuItem("Rename", Ic.pen, "menu-rename") { pages.open(TreeDialog.Rename(NodeKind.Notebook, menu.id)) }
                 if (canManage) MenuItem("Share…", Ic.userPlus, "menu-share-notebook") { onShareNotebook(menu.id) }
+                // Catch up: only for a notebook you share, with Catch up on (no icons or dots in the tree).
+                if (followLevel != null) MenuItem("Follow…", Ic.bell, "menu-follow") { onFollow(menu.id) }
                 MenuItem("Print…", Ic.printer, "menu-print") { pages.open(TreeDialog.Print(NodeKind.Notebook, menu.id)) }
                 ColorRow(index.notebook(menu.id)?.color.orEmpty()) { pages.setColor(NodeKind.Notebook, menu.id, it) }
                 if (canManage) {

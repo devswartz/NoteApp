@@ -22,9 +22,13 @@ import com.notivelo.app.look.pal
 import com.notivelo.app.ui.tappable
 import kotlinx.coroutines.delay
 
-/** The missed-@mention notice (the app's toast, as UpdateToast): the text, Open, close; gone after [MentionRules.SHOW_MS]. */
+/**
+ * The return toast (the app's toast, as UpdateToast): "2 mentions · 14 changes in 3 notebooks" (or today's mention notice alone),
+ * Open, "Don't show again" when it counts Catch up changes ([onNeverAgain]: the summary setting off), close; gone after
+ * [MentionRules.SHOW_MS].
+ */
 @Composable
-fun MentionToast(notice: MentionNotice?, onOpen: () -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier) {
+fun MentionToast(notice: MentionNotice?, onOpen: () -> Unit, onClose: () -> Unit, modifier: Modifier = Modifier, onNeverAgain: () -> Unit = {}) {
     if (notice == null) return
     val p = pal()
     LaunchedEffect(notice) {
@@ -44,6 +48,9 @@ fun MentionToast(notice: MentionNotice?, onOpen: () -> Unit, onClose: () -> Unit
     ) {
         WText(notice.text, 13.5f, p.textInverse, Modifier.weight(1f, fill = false), lineHeight = 1.3f, maxLines = 2)
         WText("Open", 13.5f, p.accentInverse, Modifier.tappable(onOpen).padding(horizontal = 8.dp, vertical = 10.dp).testTag("mention-open"), weight = 600, lineHeight = 1.3f)
+        if (notice.hasCatchUp) {
+            WText("Don’t show again", 13.5f, p.textInverse.copy(alpha = 0.75f), Modifier.tappable(onNeverAgain).padding(horizontal = 6.dp, vertical = 10.dp).testTag("return-never"), weight = 500, lineHeight = 1.3f)
+        }
         Box(Modifier.size(36.dp).tappable(onClose).testTag("mention-close"), contentAlignment = Alignment.Center) {
             LIcon(Ic.x, 16.dp, p.textInverse)
         }

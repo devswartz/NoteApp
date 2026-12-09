@@ -17,6 +17,10 @@ data class MentionNotice(
     val notificationId: String,
     /** What Open follows (an in-app path, maybe with `?thread=`), or null when there is nowhere to go. */
     val link: String?,
+    /** Open goes to the bell's Catch up tab (a summary with no mentions). */
+    val openCatchUp: Boolean = false,
+    /** The summary counts Catch up changes: "Don't show again" turns the summary setting off. */
+    val hasCatchUp: Boolean = false,
 )
 
 object MentionRules {

@@ -16,8 +16,12 @@ data class InboxState(
     /** The cursor for the next older page; none when everything is loaded. */
     val nextBefore: String? = null,
     val loadingMore: Boolean = false,
-    /** The missed-@mention catch-up notice (MentionRules), until opened or closed. */
+    /** The return toast (mentions and Catch up merged, [ReturnRules]), until opened or closed. */
     val mention: MentionNotice? = null,
+    /** The panel's tab; Catch up only while [CatchUpRules.tabShown]. */
+    val tab: InboxTab = InboxTab.ForYou,
+    /** The Catch up tab: its count, list, follow levels. */
+    val catchUp: CatchUpState = CatchUpState(),
 )
 
 /** What the bell shows and does, read from the shells' call sites through [LocalInbox] (they have no access to the account state). */

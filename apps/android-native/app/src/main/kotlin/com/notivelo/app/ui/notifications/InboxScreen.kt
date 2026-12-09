@@ -21,6 +21,10 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.foundation.layout.wrapContentHeight
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
@@ -86,55 +90,131 @@ fun BellButton(size: Int, icon: Int, modifier: Modifier = Modifier) {
 fun InboxHost(state: AppState, actions: ShellActions) {
     if (!state.preview) {
         LaunchedEffect(state.user?.id) {
+            var waited = 0L
             while (true) {
                 actions.account.refreshUnread()
+                // Catch up's quiet count every 5 minutes (and on every return to the front, InboxCalls.catchUp).
+                if (waited >= CatchUpRules.COUNT_POLL_MS) {
+                    waited = 0L
+                    actions.account.refreshCatchUpCount()
+                }
                 delay(POLL_MS)
+                waited += POLL_MS
             }
         }
     }
     if (state.account.inbox.open) InboxPanel(state, actions)
+    CatchUpSeen(state, actions)
+    FollowHost(state, actions)
+}
+
+/** A page open on the Notes tab with the app in front for 3 s leaves Catch up (only while the last count said Catch up is on). */
+@Composable
+private fun CatchUpSeen(state: AppState, actions: ShellActions) {
+    if (state.preview) return
+    val lifecycle = androidx.lifecycle.compose.LocalLifecycleOwner.current.lifecycle
+    val life by lifecycle.currentStateFlow.collectAsState()
+    val foreground = life.isAtLeast(androidx.lifecycle.Lifecycle.State.RESUMED)
+    val visible = state.tab == com.notivelo.app.data.Tab.Notes && state.settings == null
+    val pageId = state.pageId
+    val allowed = CatchUpRules.seenAllowed(pageId, visible, foreground, state.account.inbox.catchUp.count)
+    LaunchedEffect(pageId, allowed) {
+        if (allowed && pageId != null) {
+            delay(CatchUpRules.SEEN_MS)
+            actions.account.catchUpPageSeen(pageId)
+        }
+    }
 }
 
 /** The inbox popover (`.inbox-pop`: 380 wide, radius 12): a head with "Mark all read", then the notifications. Under the top bar on a phone, beside the rail on a tablet. */
 @Composable
 private fun InboxPanel(state: AppState, actions: ShellActions) {
-    val p = pal()
     val phone = LocalPhone.current
-    val inbox = state.account.inbox
     val density = LocalDensity.current
     val top = with(density) { WindowInsets.statusBars.getTop(density) } + with(density) { 48.dp.roundToPx() }
     val gap = with(density) { 8.dp.roundToPx() }
-    val shape = RoundedCornerShape(12.dp)
     Popup(
         alignment = if (phone) Alignment.TopCenter else Alignment.BottomStart,
         offset = if (phone) IntOffset(0, top) else IntOffset(with(density) { 64.dp.roundToPx() } + gap, -with(density) { 96.dp.roundToPx() }),
         onDismissRequest = actions.account::closeInbox,
         properties = PopupProperties(focusable = true),
     ) {
-        Column(
-            Modifier
-                .padding(horizontal = 12.dp)
-                .widthIn(max = 380.dp)
-                .fillMaxWidth()
-                .shadow(16.dp, shape, clip = false, ambientColor = p.shadowLg, spotColor = p.shadowLg)
-                .background(p.bgElevated, shape)
-                .border(1.dp, p.border, shape),
-        ) {
-            Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                WText("Notifications", 14f, p.text, Modifier.weight(1f), weight = 600)
-                if (inbox.unread > 0) {
+        InboxCard(state, actions, Modifier.padding(horizontal = 12.dp).widthIn(max = 380.dp).fillMaxWidth())
+    }
+}
+
+/**
+ * The popover's card: the head ("Notifications", Mark all read for the tab shown), the For you | Catch up tabs when Catch up
+ * is on (the Catch up count quiet and grey, never red), then the tab's list. The look shots draw it on its own.
+ */
+@Composable
+internal fun InboxCard(state: AppState, actions: ShellActions, modifier: Modifier = Modifier, now: Instant = Instant.now()) {
+    val p = pal()
+    val inbox = state.account.inbox
+    val cu = inbox.catchUp
+    val shape = RoundedCornerShape(12.dp)
+    val tabs = CatchUpRules.tabShown(cu.count)
+    val onCatchUp = tabs && inbox.tab == InboxTab.CatchUp
+    Column(
+        modifier
+            .shadow(16.dp, shape, clip = false, ambientColor = p.shadowLg, spotColor = p.shadowLg)
+            .background(p.bgElevated, shape)
+            .border(1.dp, p.border, shape),
+    ) {
+        Row(Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+            WText("Notifications", 14f, p.text, Modifier.weight(1f), weight = 600)
+            val canMarkAll = if (onCatchUp) CatchUpRules.canMarkAll(cu.feed) else inbox.unread > 0
+            if (canMarkAll) {
+                Row(
+                    Modifier
+                        .tappable { if (onCatchUp) actions.account.markCatchUpRead("all") else actions.account.markAllNotificationsRead() }
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                        .testTag("inbox-mark-all"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    LIcon(Ic.checkCheck, 14.dp, p.text2)
+                    WText("Mark all read", 13f, p.text2, weight = 500, lineHeight = 1f)
+                }
+            }
+        }
+        if (tabs) {
+            InboxTabs(inbox.tab, CatchUpRules.tabCount(cu.count)) { actions.account.showInboxTab(it) }
+        } else {
+            Box(Modifier.fillMaxWidth().height(1.dp).background(p.border))
+        }
+        if (onCatchUp) CatchUpList(state, actions, now) else InboxList(state, actions)
+    }
+}
+
+/** `.inbox-tabs`: For you | Catch up, 36 high, the active one in text colour over a 2 dp accent line, the rest muted; the count a neutral badge. */
+@Composable
+private fun InboxTabs(tab: InboxTab, count: String?, onPick: (InboxTab) -> Unit) {
+    val p = pal()
+    Box(Modifier.fillMaxWidth()) {
+        Box(Modifier.align(Alignment.BottomStart).fillMaxWidth().height(1.dp).background(p.border))
+        Row(Modifier.padding(horizontal = 8.dp), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            for (t in InboxTab.values()) {
+                val on = t == tab
+                Box(Modifier.height(36.dp).tappable { onPick(t) }.testTag(if (t == InboxTab.ForYou) "inbox-tab-you" else "inbox-tab-catchup")) {
                     Row(
-                        Modifier.tappable(actions.account::markAllNotificationsRead).padding(horizontal = 8.dp, vertical = 6.dp),
+                        Modifier.align(Alignment.Center).padding(horizontal = 12.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
-                        LIcon(Ic.checkCheck, 14.dp, p.text2)
-                        WText("Mark all read", 13f, p.text2, weight = 500, lineHeight = 1f)
+                        WText(if (t == InboxTab.ForYou) "For you" else "Catch up", 13f, if (on) p.text else p.textMuted, weight = 500, lineHeight = 1f)
+                        if (t == InboxTab.CatchUp && count != null) {
+                            Box(
+                                Modifier.height(18.dp).widthIn(min = 18.dp).background(p.bgHover, RoundedCornerShape(9.dp)).padding(horizontal = 6.dp),
+                                contentAlignment = Alignment.Center,
+                            ) {
+                                WText(count, 11f, p.text2, weight = 600, lineHeight = 1f)
+                            }
+                        }
                     }
+                    if (on) Box(Modifier.align(Alignment.BottomCenter).matchParentSize().wrapContentHeight(Alignment.Bottom).height(2.dp).background(p.accent))
                 }
             }
-            Box(Modifier.fillMaxWidth().height(1.dp).background(p.border))
-            InboxList(state, actions)
         }
     }
 }
