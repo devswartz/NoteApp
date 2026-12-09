@@ -218,9 +218,9 @@ Owner: who is porting it (the worker's casa id); claim a row before starting so 
 | 9 | Flow | 47763628, 5bbaddd0 | Merged | #266 | – | `server/flow/service.ts`, `flow/history.ts` on raw repository queries (`server/platform/db/raw.ts`, SQL kept in place: the domain is self-contained). Each service call is one scope (account; the workspace's for list/create by workspace) and one `inTx`, events published after the commit. `routes/flow.ts`, `mcp/flowTools.ts`, `scripts/flow-seed.ts` await it |
 | 10 | Uploads metadata | a3b63a88 | Merged | #260 | – | Dual-mode: `data/files/core.ts` (async in `data/files/repo.ts`), used by the upload routes, `GET /files/:id` and `/uploads` (`canReadFileAsync`, same cache). `routes/files.ts` keeps sync `fileVisible` (templates, 13b) and `canReadFile` (user export, 13d) as runners |
 | 11 | Reminders, notifications, calendar feed | 16a56d10 | Merged | #263 | – | `server/reminders/*`, `notifications.ts`, `mentionPush.ts`, `routes/{reminders,notifications}.ts` behind `data/reminders/repo.ts` and `data/notifications/repo.ts`. Dual-mode: `data/reminders/core.ts` (`getSettings`, `nextDueDate`, now yielded by `tasks/core.updateTask`) and `data/notifications/core.ts` (`notify`, mention/comment notifications). Sync runners kept with the same names: `reminders/settings.getSettings`, `reminders/recurring.nextDueDate`, `notifications.notify/userName/notifyPageMentions/pageMentionPreview`. `DeliveryChannel.targets`/`forget` may return promises |
-| 12 | OAuth | 47763628 | In progress | | | |
-| 13a | Locks | a3b63a88 | Merged | #261 | – | Dual-mode: `data/locks/core.ts` (async in `data/locks/repo.ts`), used by `routes/locks.ts`, `/uploads` link tags, and the lock checks/`viewTasks` in `routes/{tree,unified,workspaces,tasks,pages,search}.ts`. `locks.ts` is a thin sync runner (same exports) for the feed (8). Collab's keep-alive on edits runs async (fire and forget, logged on failure). The unlock sweep runs async (system scope `housekeeping`) |
-| 13b | Templates | e0820cea | Merged | #262 | – | Dual-mode: `data/templates/core.ts` (async in `data/templates/repo.ts`), used by `routes/templates.ts` and workspace delete (`routes/workspaces.ts`). `routes/pages.ts` (new page from a template) uses the async ones too. `templates.ts` keeps thin sync runners (same exports); since 10 and 13d no server code calls them (`export.ts` uses only its limits and types). No release (flip rule: PR → green CI → merge) |
+| 12 | OAuth | 47763628, 5bbaddd0 | Merged | #268 | – | `server/oauth/{store,clients,verify}.ts` behind `data/oauth/repo.ts` (same SQL text and order); every store/clients function takes the caller's scoped handle first. Routes: register, authorize (`resolveClient` opens its own scopes so the metadata fetch runs outside them), token, revoke and the consent screen (`/api/oauth/requests/:id`) in system scopes (`oauth register`, `oauth authorize`, `oauth token`, `oauth consent`); connected apps in the user's account scope; `/mcp` token check in `ai connector token`; `pruneOAuth`/`pruneClients` async (`housekeeping`), awaited. `verifyAccessToken` keeps its signature |
+| 13a | Locks | a3b63a88 | Merged | #261 | – | Dual-mode: `data/locks/core.ts` (async in `data/locks/repo.ts`), used by `routes/locks.ts`, `/uploads` link tags, and the lock checks/`viewTasks` in `routes/{tree,unified,workspaces,tasks,pages,search}.ts`. `locks.ts` is a thin sync runner (same exports); the feed (8) uses the async repo. Collab's keep-alive on edits runs async (fire and forget, logged on failure). The unlock sweep runs async (system scope `housekeeping`) |
+| 13b | Templates | e0820cea | Merged | #262 | – | Dual-mode: `data/templates/core.ts` (async in `data/templates/repo.ts`), used by `routes/templates.ts` and workspace delete (`routes/workspaces.ts`). `routes/pages.ts` (new page from a template) uses the async ones too. `templates.ts` is a thin sync runner (same exports) for `routes/files.ts` (10) and `export.ts` (13d). No release (flip rule: PR → green CI → merge) |
 | 13c | Comments, activity | e0820cea | Merged | #264 | – | `routes/comments.ts` behind `data/comments/repo.ts`. Activity: dual-mode lookups and writers in `data/activity/core.ts` (async in `data/activity/repo.ts`); the recorder middleware, page-save entries, `GET /workspaces/:id/activity` and the two writers in `routes/unified.ts` are async. `routes/activity.ts` keeps sync `recordActivity` / `pageActivityCtx` / `taskActivityCtx` for `mcp/tools.ts` (13e). No release (flip rule) |
 | 13d | Export, user export, account deletion | 72f42a31 | Merged | #265 | – | `export.ts`, `userExport.ts`, `accounts.ts`, `routes/export.ts` behind `data/{export,accounts}`. `exportWorkspace`, `exportUserData`, `deleteAccount`, `deletionPreview` are async now |
 | 13e | MCP tools, OneNote import, admin, data migrations, events | 72f42a31, 88196ede | In review | #267 | | `mcp/tools.ts` behind `data/mcp/repo.ts` plus the task, tree, access and activity repositories; every tool runs in `withAccountScope` (as the task routes). `onenote.ts` behind `data/onenote/repo.ts` and the task repository (org scope). `admin.ts`, `routes/admin.ts` behind `data/admin/repo.ts` (system scopes `instance admin`, `admin stats`); `isInstanceAdmin` is async. Data migrations: dual-mode `data/migrations/core.ts`, run at startup through `data/migrations/repo.ts` (system scope `data migration`); `dataMigrations.ts` keeps sync runners with the same names for tests. Events: the three lookups are dual-mode in `data/events/core.ts`, still run synchronously by `events.ts` (see below). `routes/activity.ts` no longer has the sync activity writers. No release (flip rule) |
@@ -286,6 +286,10 @@ Things found while porting that the Postgres lane must handle. Each names the re
   `pages_fts` inserts in `demoContent` (FTS, plan §10).
 - `COLLATE NOCASE` in queries: `workspaces.membersOf`, `routes/workspaces` team view, `teams.listTags` (and `tags.name` is a
   NOCASE column: `teams.tagByName`, `tagNameTaken`). Postgres: `lower()` ordering / `citext`.
+- OAuth (12): `putCimdClient` is `INSERT … ON CONFLICT(id) DO UPDATE` (portable). `oauth_requests` rows have no
+  owner until answered and `oauth_clients` are global, so the consent screen and the token endpoints use system scopes;
+  `connectedAppRows` (account scope) joins `oauth_clients`, so RLS on `oauth_clients` must let any signed-in user read
+  them. `accessTokenInfo` joins `users` in a system scope. Token and code hashes are compared with `=` (portable).
 - Feed (`data/feed/repo.ts`): `json_each(@ws)` / `json_each(?)` in `feedSeqAt/feedHasAfter/feedRows`, `pagesInSections`,
   `tasksOnPages`, `visibleTaskRows` (Postgres: `= ANY($1)`); `WITH RECURSIVE` in `sectionWithSubsections` (portable).
   `putMark` is `ON CONFLICT (at) DO UPDATE` where the old SQL had `INSERT OR REPLACE` (same: `at` is the only key);
@@ -326,16 +330,13 @@ Things found while porting that the Postgres lane must handle. Each names the re
   register upserts that may move a token from another user), `snooze` (push action token), `ics feed`, `housekeeping`
   (log and token pruning).
 
-## Direct better-sqlite3 calls left outside the repositories (2026-12-09, after 13e and Flow (9))
+## Direct better-sqlite3 calls left outside the repositories (2026-12-09, after 13e, Flow (9) and OAuth (12))
 
 Found with `grep -rnE "\.(prepare|transaction|pragma|exec)\(" server` outside `server/data/` and `server/platform/db/`,
 excluding `RegExp.exec`. "Calls" counts the matching lines.
 
 | File | Calls | Domain | Callers / notes |
 |---|---|---|---|
-| `server/oauth/store.ts` | 24 | 12 OAuth (in progress, 47763628) | Authorization codes, grants, tokens; `pruneOAuth` (housekeeping in `index.ts`) |
-| `server/oauth/clients.ts` | 6 | 12 OAuth | Client registration and CIMD cache; `pruneClients` (housekeeping) |
-| `server/oauth/verify.ts` | 2 | 12 OAuth | Access-token check for `/mcp` (`mcp/index.ts`) |
 | `server/tree.ts` | 14 | 4 Tree (sync copies kept) | Live caller: `copyPage` (`POST /pages/:id/copy` in `routes/pages.ts`; section copy in `routes/tree.ts`, called inside the copy's `inTx`, so sync-in-tx). `positionAt` is used by tests only; `nextPos`, `sectionSubtree`, `sectionChain`, `sectionPathNames`, `nextSectionPos` have no callers left (the repo versions are used) |
 | `server/grants.ts` | 3 | 3b (sync copies kept) | `grantsOf`, `putGrant`, `dropGrant`: tests only |
 | `server/db.ts` | 12 | Foundation | The connection itself: `pragma` (WAL, foreign keys, `user_version`) and the schema migrator. Stays SQLite-only; Postgres uses its own migrator |
@@ -380,6 +381,11 @@ phase" above.
 - Domain 13b: none in rules or order. The routes check access through the async twins under an account scope and
   write under an org scope; `POST /pages/:id/pending-template` is still one transaction (claim + tasks + files), and
   the template's own transactions nest inside it as savepoints, as before.
+- Domain 12: no change in rules or order. Each former `db.transaction` is one `inTx` (approve, code exchange, refresh
+  with rotation, revoking a connection); a replayed code or refresh token still revokes the connection after the
+  transaction rolls back. `revokeToken` (look up, then revoke) and `pruneOAuth` (three deletes) were separate
+  statements in one synchronous run and are now one transaction each; `verifyAccessToken` reads the token and writes
+  the throttled `last_used_at` in one transaction. Fetching a client metadata document runs outside any scope or transaction.
 - Domain 13a: the lockout counter (`recordFailure`), reset-code check (`consumeResetCode`) and keep-alive
   (`keepUnlocked`) are one transaction each (one uninterrupted run before). bcrypt and mail run outside every scope:
   the hash is read first, compared after. Locking / removing a lock looks the page's workspace up first (account
