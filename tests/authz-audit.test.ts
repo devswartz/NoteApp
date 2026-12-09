@@ -28,6 +28,9 @@ before(async () => {
   // OneNote import (#117) is hidden without these; turn it on so its routes are audited (no Graph call is made here).
   process.env.MS_CLIENT_ID = 'audit-client-id';
   process.env.MS_CLIENT_SECRET = 'audit-client-secret';
+  // The personas sign in once, here; on a slow runner (Postgres in CI) this file runs past the default
+  // 15-minute access token and every later cell fails with 401. Read when the server modules load.
+  process.env.ACCESS_TOKEN_TTL_S = String(6 * 3600);
   app = await startTestApp();
   [owner, stranger, viewer, member, target, sharee, editee] = await Promise.all(
     ['Owner', 'Stranger', 'Viewer', 'Member', 'Target', 'Sharee', 'Editee'].map((n) => app.signUp(`Az${n}`)),

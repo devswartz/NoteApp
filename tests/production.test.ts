@@ -33,10 +33,13 @@ test('production refuses a JWT_SECRET shorter than 32 bytes', async () => {
 });
 
 test('production ignores ?token= on WebSockets (subprotocol only)', async () => {
-  const port = String(40000 + Math.floor(Math.random() * 20000));
-  const p = startProd({ JWT_SECRET: 'x'.repeat(48), PORT: port });
+  // PORT=0: the OS picks a free port (a random one in 40000–60000 could land in Linux's ephemeral range,
+  // already taken by an outgoing socket such as a Postgres connection: EADDRINUSE flakes in CI).
+  const p = startProd({ JWT_SECRET: 'x'.repeat(48), PORT: '0' });
   try {
     await p.listening;
+    const port = p.output().match(/listening on http:\/\/localhost:(\d+)/)?.[1];
+    assert.ok(port && port !== '0', p.output());
     const base = `http://127.0.0.1:${port}`;
     const r = await fetch(`${base}/api/auth/register`, {
       method: 'POST',
