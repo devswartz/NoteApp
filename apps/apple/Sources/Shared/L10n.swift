@@ -75,4 +75,31 @@ enum L10n {
     static var taskSelectSelectAll: String { NSLocalizedString("taskSelect.selectAll", value: "Select all", comment: "") }
     static var taskSelectSelectTasks: String { NSLocalizedString("taskSelect.selectTasks", value: "Select tasks", comment: "") }
     static var taskSelectTapToSelect: String { NSLocalizedString("taskSelect.tapToSelect", value: "Tap tasks to select", comment: "") }
+    static var taskViewAssignee: String { NSLocalizedString("taskView.assignee", value: "Assignee", comment: "") }
+    static var taskViewAssigneeMe: String { NSLocalizedString("taskView.assigneeMe", value: "me", comment: "") }
+    static var taskViewCompleted: String { NSLocalizedString("taskView.completed", value: "Completed", comment: "") }
+    static var taskViewDeleteView: String { NSLocalizedString("taskView.deleteView", value: "Delete view", comment: "") }
+    static var taskViewExpandSubtasks: String { NSLocalizedString("taskView.expandSubtasks", value: "Expand subtasks", comment: "") }
+    static var taskViewFilter: String { NSLocalizedString("taskView.filter", value: "Filter", comment: "") }
+    static func taskViewGroup(value: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("taskView.group", value: "Group: %1$@", comment: ""), value.description)
+    }
+    static var taskViewMe: String { NSLocalizedString("taskView.me", value: "Me", comment: "") }
+    static var taskViewNextWeek: String { NSLocalizedString("taskView.nextWeek", value: "Next week", comment: "") }
+    static var taskViewNoDate: String { NSLocalizedString("taskView.noDate", value: "No date", comment: "") }
+    static var taskViewNoMatch: String { NSLocalizedString("taskView.noMatch", value: "No match", comment: "") }
+    static var taskViewNoTags: String { NSLocalizedString("taskView.noTags", value: "No tags yet.", comment: "") }
+    static var taskViewNothingCompleted: String { NSLocalizedString("taskView.nothingCompleted", value: "Nothing completed yet.", comment: "") }
+    static var taskViewOverdue: String { NSLocalizedString("taskView.overdue", value: "Overdue", comment: "") }
+    static var taskViewPaste: String { NSLocalizedString("taskView.paste", value: "Paste", comment: "") }
+    static var taskViewPrint: String { NSLocalizedString("taskView.print", value: "Print", comment: "") }
+    static var taskViewReset: String { NSLocalizedString("taskView.reset", value: "Reset", comment: "") }
+    static var taskViewSearchTasks: String { NSLocalizedString("taskView.searchTasks", value: "Search tasks", comment: "") }
+    static var taskViewSharedWithWorkspace: String { NSLocalizedString("taskView.sharedWithWorkspace", value: "Shared with workspace", comment: "") }
+    static var taskViewShowCompleted: String { NSLocalizedString("taskView.showCompleted", value: "Show completed", comment: "") }
+    static func taskViewSort(value: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("taskView.sort", value: "Sort: %1$@", comment: ""), value.description)
+    }
+    static var taskViewToday: String { NSLocalizedString("taskView.today", value: "Today", comment: "") }
+    static var taskViewUnassigned: String { NSLocalizedString("taskView.unassigned", value: "Unassigned", comment: "") }
 }

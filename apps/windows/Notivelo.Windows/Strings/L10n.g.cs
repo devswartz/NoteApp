@@ -85,4 +85,27 @@ public static class L10n
     public static string TaskSelectSelectAll => Get("taskSelect_selectAll", "Select all");
     public static string TaskSelectSelectTasks => Get("taskSelect_selectTasks", "Select tasks");
     public static string TaskSelectTapToSelect => Get("taskSelect_tapToSelect", "Tap tasks to select");
+    public static string TaskViewAssignee => Get("taskView_assignee", "Assignee");
+    public static string TaskViewAssigneeMe => Get("taskView_assigneeMe", "me");
+    public static string TaskViewCompleted => Get("taskView_completed", "Completed");
+    public static string TaskViewDeleteView => Get("taskView_deleteView", "Delete view");
+    public static string TaskViewExpandSubtasks => Get("taskView_expandSubtasks", "Expand subtasks");
+    public static string TaskViewFilter => Get("taskView_filter", "Filter");
+    public static string TaskViewGroup(object value) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("taskView_group", "Group: {0}"), value);
+    public static string TaskViewMe => Get("taskView_me", "Me");
+    public static string TaskViewNextWeek => Get("taskView_nextWeek", "Next week");
+    public static string TaskViewNoDate => Get("taskView_noDate", "No date");
+    public static string TaskViewNoMatch => Get("taskView_noMatch", "No match");
+    public static string TaskViewNoTags => Get("taskView_noTags", "No tags yet.");
+    public static string TaskViewNothingCompleted => Get("taskView_nothingCompleted", "Nothing completed yet.");
+    public static string TaskViewOverdue => Get("taskView_overdue", "Overdue");
+    public static string TaskViewPaste => Get("taskView_paste", "Paste");
+    public static string TaskViewPrint => Get("taskView_print", "Print");
+    public static string TaskViewReset => Get("taskView_reset", "Reset");
+    public static string TaskViewSearchTasks => Get("taskView_searchTasks", "Search tasks");
+    public static string TaskViewSharedWithWorkspace => Get("taskView_sharedWithWorkspace", "Shared with workspace");
+    public static string TaskViewShowCompleted => Get("taskView_showCompleted", "Show completed");
+    public static string TaskViewSort(object value) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("taskView_sort", "Sort: {0}"), value);
+    public static string TaskViewToday => Get("taskView_today", "Today");
+    public static string TaskViewUnassigned => Get("taskView_unassigned", "Unassigned");
 }

@@ -568,7 +568,7 @@ struct MenuLayer: View {
     private func pageRowMenu(_ p: Palette, _ id: String) -> some View {
         MenuCard(palette: p, width: phone ? width - 16 : 236, radius: phone ? 16 : 12, padding: phone ? 8 : 6) {
             MenuItem(palette: p, title: shell.isFavourite(id, session) ? "Remove from favourites" : "Add to favourites", icon: shell.isFavourite(id, session) ? "star-off" : "star") { shell.toggleFavourite(id, session) }
-            MenuItem(palette: p, title: "Copy link", icon: "link-2") { shell.copyPageLink(id, session) }
+            MenuItem(palette: p, title: L10n.taskBulkCopyLink, icon: "link-2") { shell.copyPageLink(id, session) }
             MenuItem(palette: p, title: "Rename", icon: "pencil") { shell.rename(.page, id, session) }
             lockItem(p, id)
             MenuItem(palette: p, title: "Duplicate", icon: "copy") { shell.duplicate(.page, id, session) }

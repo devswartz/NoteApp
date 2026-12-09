@@ -65,4 +65,27 @@
   <data name="taskSelect_selectAll" xml:space="preserve"><value>Select all</value></data>
   <data name="taskSelect_selectTasks" xml:space="preserve"><value>Select tasks</value></data>
   <data name="taskSelect_tapToSelect" xml:space="preserve"><value>Tap tasks to select</value></data>
+  <data name="taskView_assignee" xml:space="preserve"><value>Assignee</value></data>
+  <data name="taskView_assigneeMe" xml:space="preserve"><value>me</value></data>
+  <data name="taskView_completed" xml:space="preserve"><value>Completed</value></data>
+  <data name="taskView_deleteView" xml:space="preserve"><value>Delete view</value></data>
+  <data name="taskView_expandSubtasks" xml:space="preserve"><value>Expand subtasks</value></data>
+  <data name="taskView_filter" xml:space="preserve"><value>Filter</value></data>
+  <data name="taskView_group" xml:space="preserve"><value>Group: {0}</value></data>
+  <data name="taskView_me" xml:space="preserve"><value>Me</value></data>
+  <data name="taskView_nextWeek" xml:space="preserve"><value>Next week</value></data>
+  <data name="taskView_noDate" xml:space="preserve"><value>No date</value></data>
+  <data name="taskView_noMatch" xml:space="preserve"><value>No match</value></data>
+  <data name="taskView_noTags" xml:space="preserve"><value>No tags yet.</value></data>
+  <data name="taskView_nothingCompleted" xml:space="preserve"><value>Nothing completed yet.</value></data>
+  <data name="taskView_overdue" xml:space="preserve"><value>Overdue</value></data>
+  <data name="taskView_paste" xml:space="preserve"><value>Paste</value></data>
+  <data name="taskView_print" xml:space="preserve"><value>Print</value></data>
+  <data name="taskView_reset" xml:space="preserve"><value>Reset</value></data>
+  <data name="taskView_searchTasks" xml:space="preserve"><value>Search tasks</value></data>
+  <data name="taskView_sharedWithWorkspace" xml:space="preserve"><value>Shared with workspace</value></data>
+  <data name="taskView_showCompleted" xml:space="preserve"><value>Show completed</value></data>
+  <data name="taskView_sort" xml:space="preserve"><value>Sort: {0}</value></data>
+  <data name="taskView_today" xml:space="preserve"><value>Today</value></data>
+  <data name="taskView_unassigned" xml:space="preserve"><value>Unassigned</value></data>
 </root>
