@@ -168,6 +168,9 @@ export interface OidcSettings {
   /** The core's app API (`/v1/memberships`, `/v1/entitlements`, `/v1/accounts/{sub}`; contract §5). Also the
    *  `resource` (and so `aud`) of the service token we get with client_credentials. */
   coreApi: string;
+  /** False when `CORE_API_URL=off` (or `-`): the core has no /v1 app API (core-v1). Then nothing asks for a service
+   *  token or calls /v1; workspace memberships stay Notivelo's own and accounts are linked by `/api/admin/core-links`. */
+  coreApiEnabled: boolean;
   /** Our service client at the core (client_credentials). Default: the web client's own credentials. */
   serviceClientId: string;
   serviceClientSecret: string | null;
@@ -176,6 +179,7 @@ export interface OidcSettings {
 }
 
 const trimSlash = (s: string) => s.replace(/\/+$/, '');
+const coreApiOff = (env: NodeJS.ProcessEnv) => /^(off|-|none)$/i.test((env.CORE_API_URL ?? '').trim());
 
 /** An absolute http(s) URI without a fragment (RFC 8707 §2). http only for localhost (dev and tests). */
 export function isAbsoluteUri(v: string): boolean {
@@ -217,7 +221,8 @@ export function oidcSettings(env: NodeJS.ProcessEnv = process.env): OidcSettings
     scopes: env.OIDC_SCOPES || 'openid email profile offline_access',
     algorithms: algs.length ? algs : ['ES256'],
     orgWorkspaces: env.OIDC_ORG_WORKSPACES === 'auto' ? 'auto' : 'mapped',
-    coreApi: trimSlash(env.CORE_API_URL || `${trimSlash(issuer)}/v1`),
+    coreApi: coreApiOff(env) ? '' : trimSlash(env.CORE_API_URL || `${trimSlash(issuer)}/v1`),
+    coreApiEnabled: !coreApiOff(env),
     serviceClientId: env.CORE_SERVICE_CLIENT_ID || clientId,
     serviceClientSecret: env.CORE_SERVICE_CLIENT_ID ? env.CORE_SERVICE_CLIENT_SECRET || null : env.OIDC_CLIENT_SECRET || null,
     webhookSecrets: (env.CORE_WEBHOOK_SECRET ?? '').split(',').map((x) => x.trim()).filter(Boolean),
@@ -233,7 +238,9 @@ export function checkIdentityConfig(env: NodeJS.ProcessEnv = process.env): strin
   if (!isAbsoluteUri(s.issuer)) return `CORE_ISSUER must be an absolute https URI (got "${s.issuer}")`;
   if (!s.clientSecret) return `AUTH_MODE=${mode} needs OIDC_CLIENT_SECRET (the web client is confidential)`;
   // RFC 8707: resource indicators (and so our audiences) are absolute URIs; the core refuses anything else.
-  for (const [k, v] of [['OIDC_AUDIENCE', s.audience], ['MCP_RESOURCE', s.mcpResource], ['CORE_API_URL', s.coreApi]] as const)
+  const uris: [string, string][] = [['OIDC_AUDIENCE', s.audience], ['MCP_RESOURCE', s.mcpResource]];
+  if (s.coreApiEnabled) uris.push(['CORE_API_URL', s.coreApi]);
+  for (const [k, v] of uris)
     if (!isAbsoluteUri(v)) return `${k} must be an absolute https URI (got "${v}")`;
   if ((env.CORE_INTERNAL_URL ?? '').trim() && !coreInternalUrl(env)) return `CORE_INTERNAL_URL must be an http(s) URL (got "${env.CORE_INTERNAL_URL}")`;
   return null;
