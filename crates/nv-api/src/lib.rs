@@ -673,10 +673,19 @@ impl Client {
         )
     }
 
-    /// Resume a stored sign-in: exchange its refresh token for a session.
+    /// Resume a stored sign-in: exchange its refresh token for a session. Under the refresh lock:
+    /// if this client already holds a refresh token (`resume_unchecked`, or a refresh on another
+    /// thread rotated it), that one is used, never the stored one, which may be the rotated-away
+    /// token. Spending it again would be a reuse, and the core revokes the whole grant on reuse.
     pub fn restore(&self, refresh_token: &str) -> Result<AuthSession, ApiError> {
-        self.tokens.lock().unwrap().refresh = Some(refresh_token.to_string());
-        self.refresh()
+        let _one = self.refreshing.lock().unwrap();
+        {
+            let mut t = self.tokens.lock().unwrap();
+            if t.refresh.is_none() {
+                t.refresh = Some(refresh_token.to_string());
+            }
+        }
+        self.refresh_locked()
     }
 
     /// Exchange the refresh token for a new session. `SignedOut` when it is rejected.
