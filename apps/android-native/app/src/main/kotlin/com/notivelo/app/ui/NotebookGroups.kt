@@ -49,7 +49,7 @@ fun NotebookGroupsMenu(state: AppState, selectedId: String?, onPick: (String) ->
         if (!shut) {
             for (nb in sortedNotebooks(g)) {
                 Row(
-                    Modifier.widthIn(min = 260.dp).fillMaxWidth().height(40.dp).tappable { onPick(nb.id) }.padding(start = 16.dp, end = 16.dp),
+                    Modifier.widthIn(min = 260.dp).fillMaxWidth().height(40.dp).tappable { onPick(nb.id) }.padding(start = 16.dp + WorkspaceRowLead, end = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     InitialTile(nb.name, parseHex(nb.color), 18.dp, 5.dp, 10f)
@@ -67,7 +67,7 @@ fun NotebookGroupsMenu(state: AppState, selectedId: String?, onPick: (String) ->
             }
             if (g.workspace.role != "viewer") {
                 Row(
-                    Modifier.widthIn(min = 260.dp).fillMaxWidth().height(40.dp).tappable { onNew(g.workspace.id) }.padding(start = 16.dp, end = 16.dp),
+                    Modifier.widthIn(min = 260.dp).fillMaxWidth().height(40.dp).tappable { onNew(g.workspace.id) }.padding(start = 16.dp + WorkspaceRowLead, end = 16.dp),
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     LIcon(Ic.bookPlus, 15.dp, p.text2)
@@ -78,6 +78,9 @@ fun NotebookGroupsMenu(state: AppState, selectedId: String?, onPick: (String) ->
         }
     }
 }
+
+/** The header sits at the left edge; its notebooks and "New notebook" indent this much under it (web: .nb-ws-body). */
+val WorkspaceRowLead = 16.dp
 
 /** A workspace's notebooks in the server's order (position, then name). */
 fun sortedNotebooks(g: WsTree): List<com.notivelo.core.Notebook> =

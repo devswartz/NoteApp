@@ -8,9 +8,11 @@ using Windows.Foundation;
 namespace Notivelo.Windows.Controls;
 
 /// <summary>One row of a popup menu (LOOK 4.9): icon, label, optional hint, danger styling, or a separator.</summary>
+/// <remarks><c>Lead</c>: extra left inset in px (the notebook dropdown indents a workspace's rows under its header).</remarks>
 internal sealed record MenuEntry(string Text, string? Icon = null, Action? Click = null, bool Danger = false, string? Hint = null, bool Separator = false,
     string? TileColor = null, bool Check = false, bool Lock = false, bool Heading = false, Func<Func<string, Brush>, Action, UIElement>? Custom = null, double CustomHeight = 0, string? Id = null,
-    string? DragId = null, Action<string, bool>? DropOn = null, int Indent = 0, bool Partial = false, string? DisabledWhy = null, string? IconTone = null, bool IconFilled = false)
+    string? DragId = null, Action<string, bool>? DropOn = null, int Indent = 0, bool Partial = false, string? DisabledWhy = null, string? IconTone = null, bool IconFilled = false,
+    double Lead = 0)
 {
     public static MenuEntry Sep() => new("", Separator: true);
     /// <summary>A small muted section label ("MY NOTEBOOKS").</summary>
@@ -109,7 +111,7 @@ internal static class PopupMenu
                 continue;
             }
             var fg = it.Danger ? B("Danger") : B("Text");
-            var g = new Grid { ColumnSpacing = 10, Margin = new Thickness(14 * it.Indent, 0, 0, 0) };
+            var g = new Grid { ColumnSpacing = 10, Margin = new Thickness(14 * it.Indent + it.Lead, 0, 0, 0) };
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(18) });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
             g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
