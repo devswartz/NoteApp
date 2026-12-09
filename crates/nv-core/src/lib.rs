@@ -47,6 +47,7 @@ mod tree_edit;
 mod unified;
 mod versions;
 mod workspace_admin;
+mod workspace_extras;
 pub use account::*;
 pub use admin_stats::*;
 pub use boxes::*;
@@ -78,6 +79,7 @@ pub use tree_edit::*;
 pub use unified::*;
 pub use versions::*;
 pub use workspace_admin::*;
+pub use workspace_extras::*;
 
 uniffi::setup_scaffolding!();
 

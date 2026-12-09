@@ -28,6 +28,7 @@ nv-sync = { path = "../nv-sync" }
 nv-store = { path = "../nv-store" }
 # Random task ids (UUIDs); already in the build through ring.
 getrandom = "0.2"
+serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 uniffi = "0.32"
 regex = "1"
