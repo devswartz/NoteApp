@@ -74,6 +74,7 @@ final class CatchUpModel {
     /// The panel closed: it opens on For you next time, unfiltered.
     func closed() {
         tab = .forYou
+        if scope != nil { feed = nil }
         scope = nil
         scopeName = nil
     }
