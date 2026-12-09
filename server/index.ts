@@ -18,7 +18,7 @@ import { APP_NAME } from '../shared/config.ts';
 
 if (IS_PROD && !PUBLIC_URL) console.warn('PUBLIC_URL is not set: links in emails (password reset, invites) will be broken');
 // Content changes SQL can't make (e.g. every page becomes a canvas); idempotent, after the schema migrations.
-runDataMigrations();
+await runDataMigrations();
 if (SEED_DEMO) await seedDemoIfEmpty();
 // Housekeeping: expired refresh tokens, expired email-confirmation tokens, and accounts never confirmed within
 // UNVERIFIED_ACCOUNT_DAYS, Trash items older than TRASH_DAYS, and change-feed rows only cursors older than
