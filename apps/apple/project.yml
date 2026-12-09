@@ -215,6 +215,9 @@ targets:
         com.apple.security.network.client: true
         # Export as Markdown: the save panel.
         com.apple.security.files.user-selected.read-write: true
+        # Pushes (APNs; Push.swift). The Mac key differs from iOS's aps-environment. Development for Debug; Xcode switches it to
+        # production when exporting for TestFlight/App Store (the workflow checks the exported app).
+        com.apple.developer.aps-environment: development
     info:
       path: Sources/macOS/Info.plist
       properties:

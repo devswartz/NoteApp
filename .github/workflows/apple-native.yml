@@ -219,6 +219,10 @@ jobs:
           if ! codesign -dvv "$APP" 2>&1 | grep -qE "Authority=(Apple Distribution|3rd Party Mac Developer Application)"; then
             echo "::error::the Mac app is not signed with an Apple Distribution / 3rd Party Mac Developer certificate"; exit 1
           fi
+          # Push: the exported app must carry the production APNs entitlement (the Mac App Store profile needs Push Notifications).
+          if ! codesign -d --entitlements - --xml "$APP" 2>/dev/null | plutil -extract com.apple.developer.aps-environment raw -o - - 2>/dev/null | grep -qx production; then
+            echo "::error::the Mac app lacks com.apple.developer.aps-environment=production (does the Mac App Store profile include Push Notifications?)"; exit 1
+          fi
           case "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")" in
             1.99.*) ;;
             *) echo "::error::prototype builds must be version 1.99.x"; exit 1 ;;
