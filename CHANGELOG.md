@@ -2,7 +2,7 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
-## v1.5.52
+## v1.5.57
 
 ### Added
 - **Manual order in the Tasks lists.** Drag a task up or down by the grip on its left (or press Alt+↑/↓, or click the grip for Move up / Move down). The view's sort becomes **Manual** and keeps your order: a saved view stores it (for everyone, if it's shared), and Today, Upcoming, My Tasks, All tasks and Team remember it on this device and open sorted Manual until you pick another sort.
@@ -12,6 +12,21 @@ All notable changes, by release. Pull request numbers refer to github.com/devswa
 - **Select tasks** (a note's Task menu) and selecting rows on the Tasks page: the whole task line shows the pointer, a click anywhere on it ticks its select box (Shift-click picks a range), and no task text gets selected. Entering select mode no longer leaves a task name's text selected; leaving it makes titles editable again.
 
 No database migration.
+
+## v1.5.55
+
+### Changed
+- **Postgres groundwork, part 6.** Tasks (create, edit, complete, move, detach, duplicate, bulk actions, task notes, delete and restore) go through the new data layer (still the same SQLite database). Nothing changes for users. No database migration.
+
+## v1.5.53
+
+### Changed
+- **Postgres groundwork, part 5.** Notebooks, sections, the sidebar tree, new-workspace onboarding content and the staging demo seed go through the new data layer (still the same SQLite database). Nothing changes for users. No database migration.
+
+## v1.5.51
+
+### Changed
+- **Postgres groundwork, part 4.** Workspaces, members, invites, access requests, notebook sharing and page shares go through the new data layer (still the same SQLite database). Nothing changes for users. No database migration.
 
 ## v1.5.50
 

@@ -1,8 +1,10 @@
 // Onboarding content for a brand-new workspace.
 import * as Y from 'yjs';
-import { db, newId, now } from './db.ts';
+import { newId, now } from './db.ts';
+import { run } from './platform/db/index.ts';
+import type { Db } from './data/db.ts';
 import { seedPageDoc } from './collab.ts';
-import { createTask } from './tasks.ts';
+import { createTask as createTaskIn } from './data/tasks/repo.ts';
 import { addDays, today } from '../shared/dates.ts';
 
 type Inline = string | { text: string; marks: Record<string, object> };
@@ -36,41 +38,41 @@ const code = (s: string) => ({ text: s, marks: { code: {} } });
 const ul = (...items: Inline[][]) => el('bulletList', {}, items.map((i) => el('listItem', {}, [p(...i)])));
 const taskRef = (id: string) => el('taskRef', { taskId: id }, []);
 
-export function seedWorkspace(workspaceId: string, userId: string, personal: boolean) {
+/** Call inside the transaction that creates the workspace. seedPageDoc (collab.ts, domain 5) still runs synchronously in it. */
+export async function seedWorkspace(db: Db, workspaceId: string, userId: string, personal: boolean) {
   const ts = now();
   const nbId = newId();
-  db.prepare(
+  await run(
+    db,
     `INSERT INTO notebooks (id, workspace_id, name, color, visibility, created_by, position, created_at)
      VALUES (?, ?, ?, ?, ?, ?, 1, ?)`,
-  ).run(nbId, workspaceId, personal ? 'My Notebook' : 'Team Notebook', '#6366f1', 'shared', userId, ts);
-  const secId = newId();
-  db.prepare('INSERT INTO sections (id, notebook_id, name, color, position, created_at) VALUES (?, ?, ?, ?, 1, ?)').run(
-    secId,
-    nbId,
-    'Getting started',
-    '#6366f1',
-    ts,
+    [nbId, workspaceId, personal ? 'My Notebook' : 'Team Notebook', '#6366f1', 'shared', userId, ts],
   );
+  const secId = newId();
+  await run(db, 'INSERT INTO sections (id, notebook_id, name, color, position, created_at) VALUES (?, ?, ?, ?, 1, ?)', [secId, nbId, 'Getting started', '#6366f1', ts]);
   const pageId = newId();
-  db.prepare(
+  await run(
+    db,
     `INSERT INTO pages (id, section_id, title, icon, position, created_by, created_at, updated_at, updated_by)
      VALUES (?, ?, 'Welcome 👋', NULL, 1, ?, ?, ?, ?)`,
-  ).run(pageId, secId, userId, ts, ts, userId);
+    [pageId, secId, userId, ts, ts, userId],
+  );
 
-  const t1 = createTask(userId, workspaceId, {
+  // sync-in-tx: collab.ts seedPageDoc (domain 5) is not ported yet.
+  const t1 = await createTaskIn(db, userId, workspaceId, {
     title: 'Try checking off this task — it also completes on the Tasks dashboard',
     pageId,
     assigneeId: userId,
     dueDate: today(),
     priority: 2,
   });
-  const t2 = createTask(userId, workspaceId, {
+  const t2 = await createTaskIn(db, userId, workspaceId, {
     title: 'Type /task on a new line to create a task',
     pageId,
     assigneeId: userId,
     dueDate: addDays(today(), 1),
   });
-  const t3 = createTask(userId, workspaceId, {
+  const t3 = await createTaskIn(db, userId, workspaceId, {
     title: 'Invite a teammate from Settings → Workspaces → People',
     pageId,
     dueDate: addDays(today(), 3),

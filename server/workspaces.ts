@@ -6,23 +6,31 @@ import crypto from 'node:crypto';
 import { escapeHtml, sendMail } from './mail.ts';
 import { publish } from './events.ts';
 import { unassignOutsiders } from './tasks.ts';
+import { unassignOutsiders as unassignOutsidersIn } from './data/tasks/repo.ts';
 import { APP_NAME } from '../shared/config.ts';
 import type { InviteInfo, Role } from '../shared/types.ts';
+import { withOrgScope, withSystemScope, type Db } from './data/db.ts';
+import * as repo from './data/workspaces/repo.ts';
+import { column, inTx, run } from './platform/db/index.ts';
 
-/** Create a workspace owned by `userId` and fill it with onboarding content. Call inside a transaction. */
-export function createWorkspace(userId: string, name: string, personal: boolean): string {
-  const id = newId();
-  const ts = now();
-  db.prepare('INSERT INTO workspaces (id, name, created_by, created_at) VALUES (?, ?, ?, ?)').run(id, name, userId, ts);
-  db.prepare("INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, 'owner', ?)").run(id, userId, ts);
-  seedWorkspace(id, userId, personal);
-  return id;
+/**
+ * Create a workspace owned by `userId` and fill it with onboarding content. Pass the caller's transaction (sign-up,
+ * POST /workspaces, the demo seed); without one it runs in its own, under a system scope (tests).
+ */
+export async function createWorkspace(userId: string, name: string, personal: boolean, exec?: Db): Promise<string> {
+  const make = async (tx: Db) => {
+    const id = newId();
+    const ts = now();
+    await run(tx, 'INSERT INTO workspaces (id, name, created_by, created_at) VALUES (?, ?, ?, ?)', [id, name, userId, ts]);
+    await run(tx, "INSERT INTO workspace_members (workspace_id, user_id, role, joined_at) VALUES (?, ?, 'owner', ?)", [id, userId, ts]);
+    await seedWorkspace(tx, id, userId, personal);
+    return id;
+  };
+  return exec ? inTx(exec, make) : withSystemScope('workspace seed', (db) => inTx(db, make));
 }
 
-export function memberIds(workspaceId: string): string[] {
-  return (db.prepare('SELECT user_id FROM workspace_members WHERE workspace_id = ?').all(workspaceId) as { user_id: string }[]).map(
-    (r) => r.user_id,
-  );
+export function memberIds(workspaceId: string, exec?: Db): Promise<string[]> {
+  return exec ? repo.memberIds(exec, workspaceId) : withOrgScope(workspaceId, (db) => repo.memberIds(db, workspaceId));
 }
 
 // ───────────── Invites ─────────────
@@ -50,38 +58,21 @@ export function publicUrl(origin?: string | null): string {
 }
 
 /** Create or refresh the invite for `email` with a new token. Returns the raw token (for the link). */
-export function upsertInvite(workspaceId: string, email: string, role: Role, invitedBy: string, grants?: string | null): string {
+export async function upsertInvite(workspaceId: string, email: string, role: Role, invitedBy: string, grants?: string | null): Promise<string> {
   const token = crypto.randomBytes(24).toString('base64url');
   const ts = now();
   const expires = new Date(Date.now() + INVITE_TTL_DAYS * 86_400_000).toISOString();
-  db.prepare(
-    `INSERT INTO workspace_invites (workspace_id, email, role, invited_by, created_at, token_hash, expires_at, grants)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT (workspace_id, email) DO UPDATE SET role = excluded.role, invited_by = excluded.invited_by,
-       created_at = excluded.created_at, token_hash = excluded.token_hash, expires_at = excluded.expires_at,
-       grants = CASE WHEN ? THEN excluded.grants ELSE workspace_invites.grants END`,
-  ).run(workspaceId, email, role, invitedBy, ts, hashInviteToken(token), expires, grants ?? null, grants !== undefined ? 1 : 0);
+  await withOrgScope(workspaceId, (db) =>
+    repo.upsertInvite(db, {
+      workspaceId, email, role, invitedBy, ts, tokenHash: hashInviteToken(token), expiresAt: expires, grants: grants ?? null, setGrants: grants !== undefined,
+    }),
+  );
   return token;
 }
 
-interface InviteRow {
-  workspace_id: string;
-  email: string;
-  role: Role;
-  expires_at: string | null;
-  workspace_name: string;
-  inviter_name: string;
-}
-
-export function findInvite(token: string): (InviteInfo & { expiresAt: string | null }) | null {
+export async function findInvite(token: string): Promise<(InviteInfo & { expiresAt: string | null }) | null> {
   if (typeof token !== 'string' || token.length < 16) return null;
-  const r = db
-    .prepare(
-      `SELECT i.workspace_id, i.email, i.role, i.expires_at, w.name AS workspace_name, u.name AS inviter_name
-       FROM workspace_invites i JOIN workspaces w ON w.id = i.workspace_id JOIN users u ON u.id = i.invited_by
-       WHERE i.token_hash = ?`,
-    )
-    .get(hashInviteToken(token)) as InviteRow | undefined;
+  const r = await withSystemScope('invite link', (db) => repo.inviteByTokenHash(db, hashInviteToken(token)));
   if (!r) return null;
   return {
     workspaceId: r.workspace_id,
@@ -125,15 +116,12 @@ export async function sendAddedEmail(opts: { to: string; link: string; workspace
 // with the invite's can_edit (applied on sign-up), not membership.
 
 /** Create or refresh the page invite for `email`. Returns the raw token. */
-export function upsertPageInvite(pageId: string, email: string, canEdit: boolean, invitedBy: string): string {
+export async function upsertPageInvite(pageId: string, email: string, canEdit: boolean, invitedBy: string, exec?: Db): Promise<string> {
   const token = crypto.randomBytes(24).toString('base64url');
   const expires = new Date(Date.now() + INVITE_TTL_DAYS * 86_400_000).toISOString();
-  db.prepare(
-    `INSERT INTO page_invites (page_id, email, can_edit, invited_by, token_hash, expires_at, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)
-     ON CONFLICT (page_id, email) DO UPDATE SET can_edit = excluded.can_edit, invited_by = excluded.invited_by,
-       token_hash = excluded.token_hash, expires_at = excluded.expires_at, created_at = excluded.created_at`,
-  ).run(pageId, email, canEdit ? 1 : 0, invitedBy, hashInviteToken(token), expires, now());
+  const row = { pageId, email, canEdit, invitedBy, tokenHash: hashInviteToken(token), expiresAt: expires, ts: now() };
+  if (exec) await repo.upsertPageInvite(exec, row);
+  else await withSystemScope('page invite', (db) => repo.upsertPageInvite(db, row));
   return token;
 }
 
@@ -150,18 +138,9 @@ export interface PageInvite {
   invitedBy: string;
 }
 
-export function findPageInvite(token: string): PageInvite | null {
+export async function findPageInvite(token: string): Promise<PageInvite | null> {
   if (typeof token !== 'string' || token.length < 16) return null;
-  const r = db
-    .prepare(
-      `SELECT i.page_id, i.email, i.can_edit, i.expires_at, i.invited_by, p.title, n.workspace_id, w.name AS workspace_name, u.name AS inviter_name
-       FROM page_invites i JOIN pages p ON p.id = i.page_id JOIN sections s ON s.id = p.section_id
-       JOIN notebooks n ON n.id = s.notebook_id JOIN workspaces w ON w.id = n.workspace_id JOIN users u ON u.id = i.invited_by
-       WHERE i.token_hash = ? AND p.deleted_at IS NULL AND p.locked_by IS NULL`, // a locked page can't be joined (server/locks.ts)
-    )
-    .get(hashInviteToken(token)) as
-    | { page_id: string; email: string; can_edit: number; expires_at: string | null; invited_by: string; title: string; workspace_id: string; workspace_name: string; inviter_name: string }
-    | undefined;
+  const r = await withSystemScope('invite link', (db) => repo.pageInviteByTokenHash(db, hashInviteToken(token)));
   if (!r) return null;
   return {
     pageId: r.page_id,
@@ -177,28 +156,13 @@ export function findPageInvite(token: string): PageInvite | null {
 }
 
 /** Grant (or update) a page share. */
-export function grantPageShare(pageId: string, userId: string, canEdit: boolean, by: string | null) {
-  db.prepare(
-    `INSERT INTO page_shares (page_id, user_id, can_edit, created_by, created_at) VALUES (?, ?, ?, ?, ?)
-     ON CONFLICT (page_id, user_id) DO UPDATE SET can_edit = excluded.can_edit`,
-  ).run(pageId, userId, canEdit ? 1 : 0, by, now());
+export async function grantPageShare(exec: Db, pageId: string, userId: string, canEdit: boolean, by: string | null) {
+  await repo.grantPageShare(exec, pageId, userId, canEdit, by, now());
 }
 
 /** Turn every live page invite for `email` into a page share for `userId`. Returns how many. Call inside a transaction. */
-export function acceptPendingPageInvites(userId: string, email: string, ts = now()): number {
-  const live = '(expires_at IS NULL OR expires_at > ?)';
-  const rows = db.prepare(`SELECT page_id, can_edit, invited_by FROM page_invites WHERE email = ? AND ${live}`).all(email, ts) as {
-    page_id: string;
-    can_edit: number;
-    invited_by: string;
-  }[];
-  for (const r of rows)
-    // With the rights the invite asked for: outsiders may hold edit shares too (#98 follow-up).
-    db.prepare('INSERT OR IGNORE INTO page_shares (page_id, user_id, can_edit, created_by, created_at) VALUES (?, ?, ?, ?, ?)').run(
-      r.page_id, userId, r.can_edit ? 1 : 0, r.invited_by, ts,
-    );
-  db.prepare(`DELETE FROM page_invites WHERE email = ? AND ${live}`).run(email, ts);
-  return rows.length;
+export function acceptPendingPageInvites(exec: Db, userId: string, email: string, ts = now()): Promise<number> {
+  return repo.acceptPendingPageInvites(exec, userId, email, ts);
 }
 
 /** Tell someone a page was shared with them (with a link to it, or to the invite when they have no account yet). */
@@ -221,15 +185,13 @@ export async function sendPageSharedEmail(opts: { to: string; link: string; page
  * granted end (the creator's own stay). Also drops such pending page invites. Returns how many
  * shares were removed; the caller calls accessChanged(). Holders are told to refresh.
  */
-export function dropForeignPageShares(notebookId: string): number {
+export async function dropForeignPageShares(exec: Db, notebookId: string): Promise<number> {
   const pagesOf = `SELECT p.id FROM pages p JOIN sections s ON s.id = p.section_id WHERE s.notebook_id = @nb`;
   const creator = `(SELECT created_by FROM notebooks WHERE id = @nb)`;
-  const users = (
-    db.prepare(`SELECT DISTINCT user_id FROM page_shares WHERE page_id IN (${pagesOf}) AND created_by IS NOT ${creator}`).all({ nb: notebookId }) as { user_id: string }[]
-  ).map((r) => r.user_id);
-  const n = db.prepare(`DELETE FROM page_shares WHERE page_id IN (${pagesOf}) AND created_by IS NOT ${creator}`).run({ nb: notebookId }).changes;
-  db.prepare(`DELETE FROM page_invites WHERE page_id IN (${pagesOf}) AND invited_by IS NOT ${creator}`).run({ nb: notebookId });
-  if (n) unassignOutsiders(`t.page_id IN (${pagesOf.replace('@nb', '?')})`, notebookId);
+  const users = await column<string>(exec, `SELECT DISTINCT user_id FROM page_shares WHERE page_id IN (${pagesOf}) AND created_by IS NOT ${creator}`, { nb: notebookId });
+  const n = await run(exec, `DELETE FROM page_shares WHERE page_id IN (${pagesOf}) AND created_by IS NOT ${creator}`, { nb: notebookId });
+  await run(exec, `DELETE FROM page_invites WHERE page_id IN (${pagesOf}) AND invited_by IS NOT ${creator}`, { nb: notebookId });
+  if (n) await unassignOutsidersIn(exec, `t.page_id IN (${pagesOf.replace('@nb', '?')})`, notebookId);
   if (users.length) publish({ type: 'shared-pages' }, { userIds: users });
   return n;
 }

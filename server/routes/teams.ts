@@ -10,7 +10,7 @@ import { atLeast, requireRole, roleIn } from '../data/access/repo.ts';
 import * as repo from '../data/teams/repo.ts';
 import type { TagRow, TeamRow, ViewRow } from '../data/teams/repo.ts';
 import { publish } from '../events.ts';
-import { getTask } from '../tasks.ts';
+import { getTask } from '../data/tasks/repo.ts';
 import { HttpError, h, param, str } from '../http.ts';
 import type { Tag, TaskView, Team } from '../../shared/types.ts';
 
@@ -34,7 +34,7 @@ async function republishTasks(db: Db, ids: string[]) {
   if (!ids.length) return;
   await repo.touchTasks(db, ids, now());
   for (const id of ids) {
-    const t = getTask(id);
+    const t = await getTask(db, id);
     if (t) publish({ type: 'task', task: t });
   }
 }

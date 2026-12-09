@@ -17,7 +17,7 @@
 //   emailed to the address, so using it proves the mailbox.
 // - Accounts that stay unverified for UNVERIFIED_ACCOUNT_DAYS (default 7) are deleted by
 //   pruneUnverifiedAccounts, called from the housekeeping in server/index.ts.
-import { applyInviteGrants } from './grants.ts';
+import { applyInviteGrants } from './data/grants/repo.ts';
 import crypto from 'node:crypto';
 import { now } from './db.ts';
 import { inTx } from './platform/db/index.ts';
@@ -97,14 +97,12 @@ export async function acceptPendingInvites(tx: Db, userId: string, email: string
   const invites = await workspaces.liveInvitesFor(tx, email, ts);
   for (const inv of invites) {
     const added = await workspaces.addMemberIfAbsent(tx, { workspaceId: inv.workspace_id, userId, role: inv.role as Role, joinedAt: ts });
-    // sync-in-tx: grants.ts is not ported yet; on SQLite it runs inside this transaction (same connection).
-    if (added) applyInviteGrants(inv.workspace_id, userId, inv.grants, inv.invited_by); // teams and notebooks the invite named
+    if (added) await applyInviteGrants(tx, inv.workspace_id, userId, inv.grants, inv.invited_by); // teams and notebooks the invite named
 
     publish({ type: 'members', workspaceId: inv.workspace_id });
   }
   await workspaces.deleteLiveInvitesFor(tx, email, ts);
-  // sync-in-tx: workspaces.ts is not ported yet.
-  if (acceptPendingPageInvites(userId, email, ts)) publish({ type: 'shared-pages' }, { userIds: [userId] }); // single pages shared with this address (#98)
+  if (await acceptPendingPageInvites(tx, userId, email, ts)) publish({ type: 'shared-pages' }, { userIds: [userId] }); // single pages shared with this address (#98)
 }
 
 /**

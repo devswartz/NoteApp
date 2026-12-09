@@ -19,7 +19,7 @@ test('seeded demo accounts are verified and can use the app while verification i
   setMailTransport(nodemailer.createTransport({ jsonTransport: true }));
   try {
     assert.ok(verificationRequired(), 'with SMTP configured, new accounts must verify');
-    assert.equal(seedDemoIfEmpty(), true);
+    assert.equal(await seedDemoIfEmpty(), true);
     const { db } = await import('../server/db.ts');
     for (const u of DEMO_USERS) {
       const row = db.prepare('SELECT email_verified_at FROM users WHERE email = ?').get(u.email) as { email_verified_at: string | null };
