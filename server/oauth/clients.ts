@@ -11,7 +11,9 @@
 import https from 'node:https';
 import dns from 'node:dns';
 import net from 'node:net';
-import { db, newId, now } from '../db.ts';
+import { newId, now } from '../db.ts';
+import * as repo from '../data/oauth/repo.ts';
+import { withSystemScope, type Db } from '../data/db.ts';
 import { APP_NAME } from '../../shared/config.ts';
 
 export interface OAuthClient {
@@ -95,7 +97,7 @@ function checkTypes(meta: Record<string, unknown>) {
 }
 
 /** RFC 7591 registration. Any requested auth method is answered with "none": every client here is public. */
-export function registerClient(meta: unknown): Record<string, unknown> {
+export async function registerClient(exec: Db, meta: unknown): Promise<Record<string, unknown>> {
   if (!meta || typeof meta !== 'object' || Array.isArray(meta)) throw new OAuthError('invalid_client_metadata', 'Expected a JSON object');
   const m = meta as Record<string, unknown>;
   const redirectUris = validRedirectList(m.redirect_uris);
@@ -104,14 +106,7 @@ export function registerClient(meta: unknown): Record<string, unknown> {
   const name = cleanName(m.client_name, 'Unnamed app');
   const clientUri = cleanUri(m.client_uri);
   const ts = now();
-  db.prepare('INSERT INTO oauth_clients (id, kind, name, client_uri, redirect_uris, created_at) VALUES (?, ?, ?, ?, ?, ?)').run(
-    id,
-    'dcr',
-    name,
-    clientUri,
-    JSON.stringify(redirectUris),
-    ts,
-  );
+  await repo.insertClient(exec, { id, name, clientUri, redirectUris: JSON.stringify(redirectUris), createdAt: ts });
   return {
     client_id: id,
     client_id_issued_at: Math.floor(Date.parse(ts) / 1000),
@@ -124,20 +119,13 @@ export function registerClient(meta: unknown): Record<string, unknown> {
   };
 }
 
-interface ClientRow {
-  id: string;
-  kind: 'dcr' | 'cimd';
-  name: string;
-  client_uri: string | null;
-  redirect_uris: string;
-  expires_at: string | null;
-}
+type ClientRow = repo.OAuthClientRow;
 const toClient = (r: ClientRow): OAuthClient => ({ id: r.id, kind: r.kind, name: r.name, clientUri: r.client_uri, redirectUris: JSON.parse(r.redirect_uris) });
 
 /** A client already known (registered, or a cached metadata document even if stale). For the token endpoint and the UI. */
-export function getStoredClient(id: unknown): OAuthClient | null {
+export async function getStoredClient(exec: Db, id: unknown): Promise<OAuthClient | null> {
   if (typeof id !== 'string' || !id || id.length > MAX_URI) return null;
-  const r = db.prepare('SELECT * FROM oauth_clients WHERE id = ?').get(id) as ClientRow | undefined;
+  const r = await repo.clientById(exec, id);
   return r ? toClient(r) : null;
 }
 
@@ -153,21 +141,18 @@ export function isMetadataUrl(id: string): boolean {
 }
 
 /** Resolve a client for an authorization request, fetching (or refreshing) its metadata document if it is a URL. */
-export async function resolveClient(id: unknown): Promise<OAuthClient | null> {
+export async function resolveClient(exec: Db, id: unknown): Promise<OAuthClient | null> {
   if (typeof id !== 'string' || !id) return null;
   if (!isMetadataUrl(id)) {
-    const c = getStoredClient(id);
+    const c = await getStoredClient(exec, id);
     return c?.kind === 'dcr' ? c : null;
   }
-  const cached = db.prepare("SELECT * FROM oauth_clients WHERE id = ? AND kind = 'cimd'").get(id) as ClientRow | undefined;
+  const cached = await repo.cimdClientById(exec, id);
   if (cached && cached.expires_at && cached.expires_at > now()) return toClient(cached);
   const { body, maxAge } = await fetcher(id);
   const doc = parseMetadataDocument(id, body);
   const expires = new Date(Date.now() + Math.min(86_400, Math.max(300, maxAge ?? 3600)) * 1000).toISOString();
-  db.prepare(
-    `INSERT INTO oauth_clients (id, kind, name, client_uri, redirect_uris, created_at, expires_at) VALUES (?, 'cimd', ?, ?, ?, ?, ?)
-     ON CONFLICT(id) DO UPDATE SET name = excluded.name, client_uri = excluded.client_uri, redirect_uris = excluded.redirect_uris, expires_at = excluded.expires_at`,
-  ).run(id, doc.name, doc.clientUri, JSON.stringify(doc.redirectUris), now(), expires);
+  await repo.putCimdClient(exec, { id, name: doc.name, clientUri: doc.clientUri, redirectUris: JSON.stringify(doc.redirectUris), createdAt: now(), expiresAt: expires });
   return { id, kind: 'cimd', ...doc };
 }
 
@@ -291,11 +276,7 @@ export function setMetadataFetcher(f: MetadataFetcher | undefined) {
 }
 
 /** Housekeeping: registered clients nobody ever connected, and stale cached documents nobody uses. */
-export function pruneClients() {
+export async function pruneClients(): Promise<void> {
   const weekAgo = new Date(Date.now() - 7 * 864e5).toISOString();
-  db.prepare(
-    `DELETE FROM oauth_clients WHERE NOT EXISTS (SELECT 1 FROM oauth_grants g WHERE g.client_id = oauth_clients.id)
-       AND NOT EXISTS (SELECT 1 FROM oauth_requests r WHERE r.client_id = oauth_clients.id)
-       AND ((kind = 'dcr' AND created_at < ?) OR (kind = 'cimd' AND expires_at < ?))`,
-  ).run(weekAgo, now());
+  await withSystemScope('housekeeping', (db) => repo.pruneClientRows(db, weekAgo, now()));
 }
