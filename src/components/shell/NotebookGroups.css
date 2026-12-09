@@ -27,10 +27,12 @@
 .nb-menu .nb-shared-label { margin-top: 4px; border-top: 1px solid var(--border); padding-top: 10px; }
 /* Rows span the menu so hints (lock, View, owner) and the check line up on the right. */
 .nb-ws-body .menu-item { width: 100%; }
-/* Reordering workspaces (useListReorder.tsx): a grip left of each header, shown on hover (always on touch). */
+/* The workspace header sits at the left edge; its notebooks and "New notebook" indent under it (same on every app). */
+.nb-ws-body { padding-left: 16px; }
+/* Reordering workspaces (useListReorder.tsx): a grip at the right end of each header, shown on hover (always on touch). */
 .nb-ws-groups { position: relative; }
 .nb-ws-headrow { display: flex; align-items: center; }
 .nb-ws-headrow .nb-ws-head { flex: 1; min-width: 0; }
-.nb-ws-headrow .list-reorder-grip { margin-right: -4px; }
+.nb-ws-headrow .list-reorder-grip { margin-left: 2px; }
 .nb-ws-headrow:hover .list-reorder-grip { opacity: 1; }
 .nb-ws-group.is-reordering { opacity: 0.55; }

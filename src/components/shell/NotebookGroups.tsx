@@ -122,11 +122,6 @@ function WorkspaceNotebooks({
       aria-label={w.name}
     >
       <div className="nb-ws-headrow">
-        {reorder && (
-          <span {...reorder.gripProps(w.id, w.name)}>
-            <GripVertical size={13} aria-hidden="true" />
-          </span>
-        )}
         <button
           type="button"
           className="menu-item nb-ws-head"
@@ -141,6 +136,12 @@ function WorkspaceNotebooks({
           <span className="truncate nb-ws-name">{w.name}</span>
           <ChevronDown size={13} aria-hidden="true" className={`nb-ws-chev ${closed ? 'is-closed' : ''}`} />
         </button>
+        {/* The grip sits at the header's right end, so the header starts at the left edge and its notebooks indent under it. */}
+        {reorder && (
+          <span {...reorder.gripProps(w.id, w.name)}>
+            <GripVertical size={13} aria-hidden="true" />
+          </span>
+        )}
       </div>
       {!closed && (
         <div className="nb-ws-body">
