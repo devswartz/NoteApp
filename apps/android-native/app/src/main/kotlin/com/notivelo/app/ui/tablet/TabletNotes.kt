@@ -129,10 +129,14 @@ private fun NotebookHead(state: com.notivelo.app.data.AppState, index: TreeIndex
                 com.notivelo.app.ui.NotebookGroupsMenu(state, notebook.id, { id ->
                     open = false
                     actions.selectNotebook(id)
-                }) { ws ->
+                }, { ws ->
                     open = false
                     actions.pages.open(com.notivelo.app.ui.newNotebookDialog(ws))
-                }
+                }, onManage = {
+                    open = false
+                    actions.openSettings()
+                    actions.openSettingsSection(com.notivelo.app.data.SettingsSection.Workspaces)
+                })
             }
         }
         Spacer(Modifier.width(6.dp))

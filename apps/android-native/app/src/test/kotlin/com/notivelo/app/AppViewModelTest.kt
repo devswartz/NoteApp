@@ -170,7 +170,10 @@ class AppViewModelTest {
         store.refreshToken = "t"
         store.workspaceId = "w2"
         assertEquals("w2", model().state.value.workspaceId)
+        // A stored workspace that's gone falls back to the default. (The last place, NavMemory, is cleared here: it
+        // would put back the page last open in w2, which is still there.)
         store.workspaceId = "gone"
+        store.navMemory = null
         assertEquals("w1", model().state.value.workspaceId)
     }
 

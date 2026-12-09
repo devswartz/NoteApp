@@ -35,6 +35,7 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -141,15 +142,53 @@ fun TeamPicker(teams: List<TaskTeam>, current: String?, onPick: (String?) -> Uni
 fun TagPicker(state: AppState, current: List<String>, onChange: (List<String>) -> Unit, onDismiss: () -> Unit, onCreate: ((String) -> Unit)? = null, workspaceId: String? = null) {
     val p = pal()
     val tags = state.tagsIn(workspaceId)
+    // Several can be ticked; the field filters the list and, when no tag has that name, offers to create it (the web's TagMenu).
+    var query by remember { mutableStateOf("") }
+    val q = query.trim().removePrefix("#").trim()
+    val shown = if (q.isEmpty()) tags else tags.filter { it.name.contains(q, ignoreCase = true) }
+    val exact = tags.any { it.name.equals(q, ignoreCase = true) }
     PickerDialog("Tags", onDismiss) {
-        if (tags.isEmpty()) WText("No tags in this workspace yet.", 14f, p.textMuted, Modifier.padding(horizontal = 16.dp, vertical = 12.dp), lineHeight = 1.4f)
-        for (t in tags) {
+        if (tags.isNotEmpty() || onCreate != null) {
+            val shape = RoundedCornerShape(8.dp)
+            BasicTextField(
+                value = query, onValueChange = { query = it.take(40) },
+                singleLine = true,
+                textStyle = WebType.style(15f, 400, 1.3f).copy(color = p.text),
+                cursorBrush = SolidColor(p.accent),
+                keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = {
+                    val hit = tags.firstOrNull { it.name.equals(q, ignoreCase = true) } ?: shown.singleOrNull()
+                    if (hit != null) {
+                        if (hit.id !in current) onChange(current + hit.id)
+                        query = ""
+                    } else if (q.isNotEmpty() && onCreate != null) {
+                        onCreate(q)
+                        query = ""
+                    }
+                }),
+                modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp).fillMaxWidth().testTag("tag-filter")
+                    .background(p.bgSubtle, shape).border(1.dp, p.border, shape).padding(horizontal = 10.dp, vertical = 9.dp),
+                decorationBox = { inner ->
+                    Box {
+                        if (query.isEmpty()) WText(if (onCreate != null) "Filter or create a tag" else "Filter tags", 15f, p.textPlaceholder, lineHeight = 1.3f)
+                        inner()
+                    }
+                },
+            )
+        }
+        if (tags.isEmpty() && q.isEmpty()) WText("No tags in this workspace yet.", 14f, p.textMuted, Modifier.padding(horizontal = 16.dp, vertical = 12.dp), lineHeight = 1.4f)
+        for (t in shown) {
             val on = t.id in current
             PickerRow(t.name, on, { onChange(if (on) current - t.id else current + t.id) }) {
                 Box(Modifier.size(9.dp).background(parseHex(t.color), CircleShape))
             }
         }
-        if (onCreate != null) CreateTagRow(onCreate)
+        if (onCreate != null && q.isNotEmpty() && !exact) {
+            PickerRow("Create “$q”", false, {
+                onCreate(q)
+                query = ""
+            }) { LIcon(Ic.plus, 16.dp, p.text2) }
+        }
     }
 }
 

@@ -119,6 +119,18 @@ object TaskEdit {
         return listOf("Today" to today, "Tomorrow" to today.plusDays(1), "Next week" to monday)
     }
 
+    /**
+     * The inline due menu (the web's `DueMenu`): Today, Tomorrow, This weekend (the coming Saturday; left out on a Saturday), Next week
+     * (next Monday). Each with its short weekday as the hint.
+     */
+    fun dueMenu(today: LocalDate): List<Pair<String, LocalDate>> {
+        var saturday = today
+        while (saturday.dayOfWeek.value != 6) saturday = saturday.plusDays(1)
+        var monday = today.plusDays(1)
+        while (monday.dayOfWeek.value != 1) monday = monday.plusDays(1)
+        return listOfNotNull("Today" to today, "Tomorrow" to today.plusDays(1), ("This weekend" to saturday).takeIf { saturday != today }, "Next week" to monday)
+    }
+
     /** The cells of a month grid, Monday first: leading and trailing days are null. */
     fun monthCells(year: Int, month: Int): List<LocalDate?> {
         val first = LocalDate.of(year, month, 1)

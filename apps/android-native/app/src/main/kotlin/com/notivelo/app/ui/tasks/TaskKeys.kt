@@ -13,6 +13,7 @@ import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.input.key.Key
 import androidx.compose.ui.input.key.KeyEventType
+import androidx.compose.ui.input.key.isAltPressed
 import androidx.compose.ui.input.key.isCtrlPressed
 import androidx.compose.ui.input.key.isMetaPressed
 import androidx.compose.ui.input.key.key
@@ -109,6 +110,11 @@ fun Modifier.taskListKeys(ids: List<String>, state: AppState, actions: ShellActi
                 actions.taskModel.cancelCut()
                 return@onPreviewKeyEvent true
             }
+            // Alt+Up / Alt+Down: the focused row moves within its group (manual order, ManualOrder.kt).
+            if (e.isAltPressed && (e.key == Key.DirectionUp || e.key == Key.DirectionDown)) {
+                val id = TaskFocus.id?.takeIf { it in ids } ?: return@onPreviewKeyEvent false
+                return@onPreviewKeyEvent TaskOrderKeys.move?.invoke(id, if (e.key == Key.DirectionUp) -1 else 1) ?: false
+            }
             if (e.isMetaPressed) return@onPreviewKeyEvent false
             val name = TaskKeys.nameOf(e.key) ?: return@onPreviewKeyEvent false
             val act = TaskKeys.action(name, e.isCtrlPressed) ?: return@onPreviewKeyEvent false
@@ -116,7 +122,7 @@ fun Modifier.taskListKeys(ids: List<String>, state: AppState, actions: ShellActi
             when (act) {
                 is TaskKeyAction.Move -> { TaskFocus.id = TaskKeys.move(ids, id, act.by); true }
                 TaskKeyAction.SelectAll -> { for (t in ids) if (t !in state.selection) actions.toggleSelect(t); true }
-                TaskKeyAction.Clear -> { TaskFocus.id = null; actions.clearSelection(); true }
+                TaskKeyAction.Clear -> { TaskFocus.id = null; actions.endTaskSelect(); true }
                 else -> {
                     if (id == null) return@onPreviewKeyEvent false
                     when (act) {

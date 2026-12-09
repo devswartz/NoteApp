@@ -49,6 +49,8 @@ class LookScene(
     val sidebar: Boolean? = true,
     /** The page's scroll position in px (the `-2` references are scrolled). */
     val scrollPx: Int = 0,
+    /** A task row's in-place menu drawn open (task id, "due" / "priority" / "assignee"): popups are other windows the shots miss. */
+    val taskMenu: Pair<String, String>? = null,
 )
 
 /**
@@ -256,6 +258,11 @@ object LookData {
         return when (name) {
             "quick-add" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.Today, quickAdd = com.notivelo.app.data.QuickAddState()) }, mode, sidebar = null)
             "tasks-bulk" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.Today, selection = setOf("t-review", "t-notes")) }, mode, sidebar = null)
+            // The ⋯ menu's "Select tasks": nothing picked yet, then two rows picked (the same bar as a note's select mode).
+            "tasks-select" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.Today, taskSelectMode = true) }, mode, sidebar = null)
+            "tasks-select-picked" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.Today, taskSelectMode = true, selection = setOf("t-review", "t-notes")) }, mode, sidebar = null)
+            // A row's due chip tapped: the date menu in place (drawn under the row for the shot).
+            "tasks-due-menu" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.Today) }, mode, sidebar = null, taskMenu = "t-review" to "due")
             "tasks-undo" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Tasks, taskList = TaskList.Today, undoLabel = "Task completed") }, mode, sidebar = null)
             "tasks-calendar" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Calendar) }, mode, sidebar = null)
             "calendar-week" -> LookScene(signedIn(demo, demoTeamTree) { copy(tab = Tab.Calendar, calendar = com.notivelo.app.data.CalendarState(mode = com.notivelo.app.data.CalendarMode.Week)) }, mode, sidebar = null)
@@ -376,7 +383,7 @@ object LookData {
 @Composable
 fun LookRoot(name: String) {
     val scene = LookData.scene(name) ?: error("Unknown look state: $name")
-    CompositionLocalProvider(LocalNow provides LookData.now, LocalToday provides LookData.today, LocalLookEdit provides true) {
+    CompositionLocalProvider(LocalNow provides LookData.now, LocalToday provides LookData.today, LocalLookEdit provides true, com.notivelo.app.ui.tasks.LocalLookTaskMenu provides scene.taskMenu) {
         NotiveloTheme(scene.mode) {
             NotiveloRoot(
                 state = scene.state,

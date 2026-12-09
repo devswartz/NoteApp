@@ -24,6 +24,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.CornerRadius
@@ -696,17 +697,19 @@ private fun TaskLine(n: ContentNode, env: PageEnv, ctx: BlockCtx) {
                     }
                 }
                 .alpha(if (cut) 0.45f else 1f)
-            Row(Modifier.fillMaxWidth().height(34.dp).then(marks), verticalAlignment = Alignment.CenterVertically) {
+            // Select mode: the standard pointer over the whole line (a mouse); the line is read-only.
+            val hover = if (env.selecting) Modifier.pointerHoverIcon(androidx.compose.ui.input.pointer.PointerIcon.Default, overrideDescendants = true) else Modifier
+            Row(Modifier.fillMaxWidth().height(34.dp).then(marks).then(hover), verticalAlignment = Alignment.CenterVertically) {
                 // The circle ticks the task (the web's TaskRef checkbox); the box does not start editing.
                 val actions = LocalPageActions.current
                 if (env.selecting && env.pageId != null) {
                     // Selection mode (the Task menu's "Select tasks"): a select box in place of the tick (phones round, tablets square)
-                    val page = env.pageId
                     val shape = if (env.phone) androidx.compose.foundation.shape.CircleShape else RoundedCornerShape(4.dp)
+                    // No tap of its own: a tap anywhere on the line (this box too) reaches the box's tap handler, which picks the line
+                    // (Shift+click: a range) and never starts editing (PageScreen.kt BoxView).
                     Box(
                         Modifier.testTag("task-select-$id").size(18.dp)
-                            .then(if (picked) Modifier.background(p.accent, shape) else Modifier.border(1.6.dp, p.textMuted, shape))
-                            .tappable { actions.taskModel.pick(id, page) },
+                            .then(if (picked) Modifier.background(p.accent, shape) else Modifier.border(1.6.dp, p.textMuted, shape)),
                         contentAlignment = Alignment.Center,
                     ) { if (picked) LIcon(Ic.check, 12.dp, Color.White) }
                 } else {

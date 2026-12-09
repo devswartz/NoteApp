@@ -25,7 +25,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.isShiftPressed
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.input.pointer.changedToDownIgnoreConsumed
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
@@ -56,16 +60,30 @@ import kotlinx.coroutines.delay
 object TaskLinePress {
     private var id: String? = null
 
+    /** The press was made with Shift held (a hardware keyboard): select mode picks a range. */
+    var shift = false
+        private set
+
+    /** Where each drawn task line is on screen (root px), for the page order of a Shift+click range. */
+    private val places = HashMap<String, Offset>()
+
     fun take(): String? = id.also { id = null }
+
+    /** The task lines of [ids] in the order they are drawn: top to bottom, then left to right (boxes side by side). */
+    fun order(ids: Collection<String>): List<String> =
+        ids.mapNotNull { i -> places[i]?.let { i to it } }.sortedWith(compareBy({ it.second.y }, { it.second.x })).map { it.first }
 
     fun Modifier.marksTaskLine(taskId: String): Modifier = pointerInput(taskId) {
         awaitPointerEventScope {
             while (true) {
                 val e = awaitPointerEvent(PointerEventPass.Initial)
-                if (e.changes.any { it.changedToDownIgnoreConsumed() }) id = taskId
+                if (e.changes.any { it.changedToDownIgnoreConsumed() }) {
+                    id = taskId
+                    shift = runCatching { e.keyboardModifiers.isShiftPressed }.getOrDefault(false)
+                }
             }
         }
-    }
+    }.onGloballyPositioned { places[taskId] = it.positionInRoot() }
 }
 
 /** The line's ⋯ menu: Cut, Copy, Copy link, Select, Break free, Promote, Make checklist item, Delete (the web's TaskRef menu). */
@@ -105,7 +123,15 @@ fun NoteTaskLayer(state: AppState, actions: ShellActions, pageId: String, phone:
     val ids = state.taskModel.picks(pageId)
     val undo = state.undoLabel
     Box(modifier.padding(start = 10.dp, end = 10.dp, bottom = 12.dp)) {
-        if (ids.isNotEmpty() || state.taskModel.selectMode(pageId)) NoteBulkBar(state, actions, pageId, ids, phone)
+        if (ids.isNotEmpty() || state.taskModel.selectMode(pageId)) {
+            // The same bar as the Tasks screen's selection (ui/tasks/TaskSelectBar.kt).
+            val tm = actions.taskModel
+            val all = state.tasks.filter { it.pageId == pageId && !it.locked }.map { it.id }
+            com.notivelo.app.ui.tasks.TaskSelectBar(
+                state, actions, ids, all, state.taskModel.selectMode(pageId), phone, pageId,
+                onPickAll = { tm.pickAll(all, pageId) }, onAfter = { tm.afterAction() }, onEnd = { tm.clearPicks() }, tag = "note-bulk-bar",
+            )
+        }
         else if (undo != null) UndoToast(undo, actions)
     }
 }
@@ -130,97 +156,6 @@ fun UndoToast(label: String, actions: ShellActions) {
             WText("Undo", 13.5f, p.accentInverse, weight = 600, lineHeight = 1f)
         }
         Box(Modifier.size(32.dp).tappable { actions.clearUndo() }, contentAlignment = Alignment.Center) { LIcon(Ic.x, 14.dp, p.textInverse) }
-    }
-}
-
-@Composable
-private fun NoteBulkBar(state: AppState, actions: ShellActions, pageId: String, ids: List<String>, phone: Boolean) {
-    val p = pal()
-    val tm = actions.taskModel
-    val on = state.taskModel.supported
-    var moving by remember { mutableStateOf(false) }
-    val list = state.tasks.filter { it.id in ids }
-    val allDone = list.isNotEmpty() && list.all { it.done }
-    val all = state.tasks.filter { it.pageId == pageId && !it.locked }.map { it.id }
-    val shape = RoundedCornerShape(14.dp)
-    Row(
-        Modifier.testTag("note-bulk-bar").widthIn(max = 640.dp)
-            .shadow(16.dp, shape, clip = false, ambientColor = p.shadowLg, spotColor = p.shadowLg)
-            .background(p.bgElevated, shape).border(1.dp, p.border, shape)
-            .horizontalScroll(rememberScrollState())
-            .padding(horizontal = 8.dp).height(48.dp),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(4.dp),
-    ) {
-        val sticky = state.taskModel.selectMode(pageId)
-        if (ids.isEmpty()) {
-            // The Task menu's "Select tasks" with nothing picked yet: a hint, Select all, Done.
-            WText(if (phone) "Tap tasks to select" else "Click tasks to select them", 13.5f, p.textMuted, Modifier.padding(horizontal = 8.dp), weight = 500, lineHeight = 1f)
-            BarButton(Ic.checkCheck, "Select all", false) { tm.pickAll(all, pageId) }
-            DoneButton { tm.clearPicks() }
-            return@Row
-        }
-        WText("${ids.size} selected", 13.5f, p.text, Modifier.padding(horizontal = 8.dp), weight = 600, lineHeight = 1f)
-        if (all.size > ids.size) BarButton(Ic.squareCheckBig, "All", phone) { tm.pickAll(all, pageId) }
-        BarButton(if (allDone) Ic.rotateCcw else Ic.circleCheck, if (allDone) "Reopen" else "Complete", phone) {
-            if (on) tm.bulk(ids, if (allDone) TaskBulkAction.REOPEN else TaskBulkAction.COMPLETE, if (allDone) "Reopened" else "Completed")
-            else for (t in list) if (t.done == allDone) actions.toggleTask(t.id)
-            tm.afterAction()
-        }
-        if (on) {
-            BarButton(Ic.folderInput, "Move…", phone) { moving = true }
-            BarButton(Ic.link2Off, "Break free", phone) {
-                tm.detach(ids)
-                tm.afterAction()
-            }
-            BarButton(Ic.scissors, "Cut", phone) {
-                tm.clip(TaskClipOp.CUT, ids, pageId)
-                tm.afterAction()
-            }
-            BarButton(Ic.copy, "Copy", phone) {
-                tm.clip(TaskClipOp.COPY, ids, pageId)
-                tm.afterAction()
-            }
-        }
-        BarButton(Ic.trash, "Delete", phone, danger = true) {
-            if (on) tm.trash(ids) else ids.forEach { actions.deleteTask(it) }
-            tm.afterAction()
-        }
-        if (sticky) DoneButton { tm.clearPicks() } else BarButton(Ic.x, "Done", phone) { tm.clearPicks() }
-    }
-    if (moving) {
-        TaskMovePicker(state, pageId) { page ->
-            moving = false
-            if (page != null) {
-                tm.moveToPage(ids, page)
-                tm.afterAction()
-            }
-        }
-    }
-}
-
-/** The bar's primary "Done" while the Task menu's selection mode is on (ends it, as Esc does). */
-@Composable
-private fun DoneButton(onClick: () -> Unit) {
-    val p = pal()
-    Box(
-        Modifier.padding(start = 4.dp).height(30.dp).background(p.accent, RoundedCornerShape(8.dp)).tappable(onClick).padding(horizontal = 12.dp).testTag("bulk-Done"),
-        contentAlignment = Alignment.Center,
-    ) { WText("Done", 13f, androidx.compose.ui.graphics.Color.White, weight = 600, lineHeight = 1f) }
-}
-
-/** A bar button: icon and label (phones: icon only), `.btn-ghost`. */
-@Composable
-internal fun BarButton(icon: Int, label: String, iconOnly: Boolean, danger: Boolean = false, onClick: () -> Unit) {
-    val p = pal()
-    val color = if (danger) p.danger else p.text2
-    Row(
-        Modifier.height(34.dp).tappable(onClick).padding(horizontal = 8.dp).testTag("bulk-$label"),
-        verticalAlignment = Alignment.CenterVertically,
-        horizontalArrangement = Arrangement.spacedBy(5.dp),
-    ) {
-        LIcon(icon, 15.dp, color)
-        if (!iconOnly) WText(label, 13f, color, weight = 500, lineHeight = 1f)
     }
 }
 

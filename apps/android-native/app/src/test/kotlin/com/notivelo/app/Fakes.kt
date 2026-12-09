@@ -44,6 +44,8 @@ class MemoryStore(
     override var accent: String? = null
     override var dismissedUpdate: String? = null
     override var unlockDevice: String? = null
+    override var navMemory: String? = null
+    override var notebookOpen: String? = null
 }
 
 /** A [Backend] that answers from maps, or throws what a test sets. */

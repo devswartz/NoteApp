@@ -37,6 +37,14 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalOnBackPressedDispatcherOwner
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.testTag
+import com.notivelo.app.ui.tablet.Menu
+import com.notivelo.app.ui.tablet.MenuRow
 import com.notivelo.app.data.AppState
 import com.notivelo.app.data.Due
 import com.notivelo.app.data.ShellActions
@@ -79,27 +87,55 @@ fun TasksScreen(state: AppState, actions: ShellActions, phone: Boolean, modifier
     val ctx = taskContext(state)
     val view = state.taskView
     val today = LocalToday.current
-    val groups = remember(state.tasks, state.user, today, view, ctx, list, state.everyone) {
+    // Manual order (ManualOrder.kt): Today, Upcoming and My Tasks keep their groups; within each the rows follow the order.
+    val order = rememberTaskOrder(state, actions)
+    val groups = remember(state.tasks, state.user, today, view, ctx, list, state.everyone, order.on, order.order) {
         val shown = TaskBuckets(view.filter(state.tasks, ctx), state.user?.id, today, ZoneId.of("UTC").takeIf { state.preview } ?: ZoneId.systemDefault())
-        when {
+        val blocks = when {
             list == TaskList.All || list == TaskList.Team -> emptyList()
             list == TaskList.My && view.myGroup != TaskGrouping.Due -> TaskView.grouped(shown.list(TaskList.My), view.myGroup, TaskSort.Due, ctx)
             else -> TaskView.fromGroups(shown.groups(list, state.everyone))
         }
+        if (!order.on) blocks else blocks.map { b -> TaskBlock(b.key, b.title, b.overdue, b.date, b.canAdd, ManualOrder.apply(b.tasks, order.order)) }
     }
     // The task model: ask once whether the server has it (Move, Break free, Cut, Copy, subtask folding).
     LaunchedEffect(Unit) { actions.taskModel.check() }
+    // The rows this view shows (the select bar's Select all and All).
+    val visible = remember(groups, state.tasks, view, ctx, list) {
+        when (list) {
+            TaskList.All -> {
+                val open = if (view.status == TaskStatusFilter.Done) emptyList() else view.filter(state.tasks.filter { !it.done }, ctx, includeSearch = true)
+                val done = if (view.status == TaskStatusFilter.Open) emptyList() else view.filter(state.tasks.filter { it.done }, ctx, includeSearch = true)
+                (open + done).map { it.id }
+            }
+            TaskList.Team -> view.filter(state.tasks.filter { !it.done }, ctx).map { it.id }
+            else -> groups.flatMap { g -> g.tasks.map { it.id } }
+        }
+    }
+    // "Select tasks" mode and picked rows: back ends them (Done on the bar too).
+    if (LocalOnBackPressedDispatcherOwner.current != null) {
+        BackHandler(enabled = state.taskSelectMode || state.selection.isNotEmpty()) { actions.endTaskSelect() }
+    }
     Box(modifier.taskListKeys(groups.flatMap { g -> g.tasks.filter { !it.locked }.map { it.id } }, state, actions)) {
     Column(
         Modifier
             .verticalScroll(rememberScrollState())
             .padding(top = if (phone) 20.dp else 42.dp, start = if (phone) 16.dp else 40.dp, end = if (phone) 16.dp else 40.dp, bottom = if (phone) 96.dp else 120.dp),
     ) {
-        WText(state.currentView()?.name ?: list.title, if (phone) 24f else 26f, p.text, Modifier.height(if (phone) 38.dp else 34.dp), weight = 700, lineHeight = if (phone) 38f / 24f else 34f / 26f, tracking = -0.02f)
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            WText(state.currentView()?.name ?: list.title, if (phone) 24f else 26f, p.text, Modifier.weight(1f).height(if (phone) 38.dp else 34.dp), weight = 700, lineHeight = if (phone) 38f / 24f else 34f / 26f, tracking = -0.02f)
+            TasksMoreMenu(state, actions)
+        }
         WText(list.subtitle, 14f, p.textMuted, Modifier.padding(top = 4.dp).height(21.dp), lineHeight = 1.5f, maxLines = 2)
         WorkspaceChips(state, state.taskWorkspaces, Modifier.padding(top = 16.dp)) { actions.setTaskWorkspaces(it) }
         if (list != TaskList.All) {
             if (phone) TaskFilterBar(state, actions, Modifier.padding(top = 16.dp)) else TaskFilterLine(state, actions, Modifier.padding(top = 12.dp))
+        }
+        // Phones: once a day list is in manual order, its Sort (Due date / Manual) shows, to go back to dates.
+        if (phone && order.on && list != TaskList.All && list != TaskList.Team) {
+            Box(Modifier.padding(top = 12.dp)) {
+                SelectChip("Sort", order.sort.label, order.choices.map { it.label }) { i -> order.pickSort(order.choices[i]) }
+            }
         }
         if (phone && list == TaskList.My) {
             val choices = listOf(TaskGrouping.Due, TaskGrouping.Note, TaskGrouping.Priority)
@@ -149,10 +185,10 @@ fun TasksScreen(state: AppState, actions: ShellActions, phone: Boolean, modifier
             }
             EmptyState(list, phone, Modifier.padding(top = if (list == TaskList.Today) 36.dp else 20.dp))
         } else {
-            TaskBlocks(groups, state, actions, phone, Modifier.padding(top = 20.dp))
+            TaskBlocks(groups, state, actions, phone, Modifier.padding(top = 20.dp), order)
         }
     }
-    BulkLayer(state, actions, phone, Modifier.align(Alignment.BottomCenter))
+    BulkLayer(state, actions, phone, Modifier.align(Alignment.BottomCenter), visible)
     }
 }
 
@@ -248,97 +284,30 @@ private fun Stat(n: String, label: String) {
     }
 }
 
-/** A task row (src/components/TaskRow.tsx): circle, title, meta line, avatar. */
+/** The Tasks view's ⋯ (right of the title): "Select tasks" (in the mode: "Done selecting") first, then Print tasks. */
 @Composable
-fun TaskRow(task: Task, state: AppState, actions: ShellActions, phone: Boolean, today: java.time.LocalDate) {
-    // Swipe right: Complete (Reopen); swipe left: Tomorrow (the web's TaskRow swipes). Not while picking rows for the bulk bar.
-    SwipeRow(
-        right = SwipeAction(if (task.done) "Reopen" else "Complete", if (task.done) Ic.rotateCw else Ic.check, true) { actions.toggleTask(task.id) },
-        left = SwipeAction("Tomorrow", Ic.calendarDays, false) { actions.updateTask(task.id, com.notivelo.core.TaskChanges(dueDate = today.plusDays(1).toString())) },
-        disabled = task.locked || state.selection.isNotEmpty(),
-    ) { TaskRowContent(task, state, actions, phone, today) }
-}
-
-@OptIn(ExperimentalLayoutApi::class)
-@Composable
-private fun TaskRowContent(task: Task, state: AppState, actions: ShellActions, phone: Boolean, today: java.time.LocalDate) {
+private fun TasksMoreMenu(state: AppState, actions: ShellActions) {
     val p = pal()
-    val done = task.done
-    val priority = task.priority.toInt()
-    val pageTitle = task.pageId?.let { id -> state.tree?.pages?.firstOrNull { it.id == id }?.title ?: state.otherPageTitles[id] }
-    val selected = task.id in state.selection
-    // A pending cut (task model): faded, dashed, until pasted.
-    val cut = task.id in state.taskModel.cut
-    Row(
-        Modifier
-            .fillMaxWidth()
-            .then(
-                if (cut) Modifier.alpha(0.45f).drawBehind {
-                    drawRoundRect(
-                        p.textMuted, cornerRadius = androidx.compose.ui.geometry.CornerRadius(6.dp.toPx()),
-                        style = androidx.compose.ui.graphics.drawscope.Stroke(1.5.dp.toPx(), pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(4.dp.toPx(), 3.dp.toPx()))),
-                    )
-                } else Modifier,
-            )
-            .background(if (selected) p.accentSoft else Color.Transparent)
-            .drawBehind { drawRect(p.border, Offset(0f, size.height - 1.dp.toPx()), Size(size.width, 1.dp.toPx())) }
-            .taskRowGestures(task, state, actions)
-            .padding(vertical = if (phone) 12.dp else 13.dp, horizontal = if (phone) 12.dp else 6.dp),
-        horizontalArrangement = Arrangement.spacedBy(if (phone) 16.dp else 10.dp),
-    ) {
-        Box(Modifier.padding(top = 1.dp).tappable { if (!task.locked) actions.toggleTask(task.id) }) {
-            TaskCircle(priority, done, p, if (phone) 22.dp else 18.dp)
-        }
-        Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (phone) 6.dp else 3.dp)) {
-            Text(
-                text = if (task.locked) "Locked task" else task.title,
-                color = if (done) p.textMuted else p.text,
-                style = WebType.style(14f, 400, if (phone) 1.45f else 1.4f).copy(textDecoration = if (done) TextDecoration.LineThrough else null),
-                modifier = Modifier.heightIn(min = 19.6.dp),
-            )
-            val due = Due.words(task.dueDate, task.dueTime, today)
-            val team = state.details[task.id]?.teamId?.let { id -> state.teams.firstOrNull { it.id == id } }
-            val tags = task.tagIds.mapNotNull { id -> state.tags.firstOrNull { it.id == id } }
-            val wsName = if (state.showTaskWorkspace) state.taskInfo[task.id]?.workspaceName?.takeIf { it.isNotEmpty() } ?: state.workspaceNamed(task.workspaceId)?.name else null
-            if (due != null || priority < 4 || pageTitle != null || team != null || tags.isNotEmpty() || wsName != null) {
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(if (phone) 9.dp else 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (due != null) {
-                        val tone = toneColor(p, Due.tone(task.dueDate, today))
-                        Row(Modifier.height(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            LIcon(Ic.calendarDays, 13.dp, tone)
-                            WText(due, 12f, tone, lineHeight = 1.3f)
-                        }
-                    }
-                    if (priority < 4) {
-                        Box(Modifier.height(18.dp), contentAlignment = Alignment.Center) { LIcon(Ic.flagFilled, 13.dp, com.notivelo.app.ui.page.priorityColor(p, priority)) }
-                    }
-                    if (team != null) {
-                        val c = parseHex(team.color)
-                        Row(Modifier.height(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            LIcon(Ic.usersRound, 13.dp, c)
-                            WText(TaskEdit.teamLabel(team, state.teams), 12f, c, lineHeight = 1.3f)
-                        }
-                    }
-                    for (tag in tags) {
-                        Row(Modifier.height(18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            Box(Modifier.size(7.dp).background(parseHex(tag.color), androidx.compose.foundation.shape.CircleShape))
-                            WText(tag.name, 12f, p.textMuted, lineHeight = 1.3f)
-                        }
-                    }
-                    if (wsName != null) WorkspaceTag(wsName)
-                    if (pageTitle != null) {
-                        Row(Modifier.heightIn(min = 18.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            LIcon(Ic.fileText, 13.dp, p.textMuted)
-                            WText(pageTitle, 12f, p.textMuted, lineHeight = 1.3f, maxLines = if (phone) 2 else 1)
-                        }
-                    }
+    var open by remember { mutableStateOf(false) }
+    val print = rememberTaskPrinter(state)
+    Box {
+        Box(Modifier.size(44.dp).testTag("tasks-more").tappable { open = true }, contentAlignment = Alignment.Center) { LIcon(Ic.ellipsis, 18.dp, p.text2) }
+        Menu(open, { open = false }) {
+            if (state.taskSelectMode) {
+                MenuRow("Done selecting", false, icon = Ic.squareCheckBig) {
+                    open = false
+                    actions.endTaskSelect()
+                }
+            } else {
+                MenuRow("Select tasks", false, icon = Ic.squareCheckBig) {
+                    open = false
+                    actions.startTaskSelect()
                 }
             }
+            MenuRow("Print tasks", false, icon = Ic.printer) {
+                open = false
+                print()
+            }
         }
-        val who = state.person(task.assigneeId)
-        if (who != null) Avatar(who, 20.dp)
     }
 }
