@@ -17,6 +17,11 @@ struct NotiveloApp: App {
         WindowGroup {
             RootView()
                 .environment(session)
+                #if DEBUG
+                .overlay(alignment: .bottom) {
+                    if UserDefaults.standard.bool(forKey: "legacyImportProbe") { LegacySignInProbeLabel() }
+                }
+                #endif
                 .onAppear { Push.openLink = { link in session.pendingLink = link } }
                 #if os(iOS)
                 // A universal link (https://app.notiveloapp.com/w/…/p/…) opened from Messages, Mail, Safari.
