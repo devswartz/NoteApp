@@ -90,7 +90,7 @@
   "src/pages/Settings.tsx": 16,
   "src/pages/TasksView.tsx": 4,
   "src/pages/TrashView.tsx": 7,
-  "src/pages/VerifyEmail.tsx": 3,
+  "src/pages/VerifyEmail.tsx": 2,
   "src/pages/settings/Workspaces.tsx": 43,
   "src/pages/tasks/AudiencePicker.tsx": 9,
   "src/pages/tasks/BulkBar.tsx": 25,

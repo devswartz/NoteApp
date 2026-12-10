@@ -528,3 +528,24 @@ test('confirmation codes: 5 wrong tries end the code and link; a code expires af
   assert.equal((await tryCode(codeIn(m2))).data.code, 'code_expired', 'older than 30 minutes');
   assert.equal((await verify(tokenIn(m2))).status, 200, 'the link works for 24 hours');
 });
+
+test('confirmation codes: 15 wrong codes a day per account, across new emails; then only the link works', async () => {
+  smtpOn();
+  const r = await register('DailyGuess');
+  const tryCode = (code: unknown) => app.call('POST', '/auth/verify-code', r.data.accessToken, { code });
+  for (let round = 0; round < 3; round++) {
+    if (round > 0) {
+      resetRateLimits();
+      assert.equal((await app.call('POST', '/auth/resend-verification', r.data.accessToken)).status, 200);
+    }
+    const m = await mailTo(r.email, round + 1);
+    const wrong = codeIn(m) === '000000' ? '111111' : '000000';
+    for (let i = 0; i < 5; i++) await tryCode(wrong);
+  }
+  resetRateLimits();
+  assert.equal((await app.call('POST', '/auth/resend-verification', r.data.accessToken)).status, 200);
+  const m = await mailTo(r.email, 4);
+  assert.equal((await tryCode(codeIn(m))).data.code, 'code_too_many', 'even the right code: codes are off for today');
+  assert.equal((await verify(tokenIn(m))).status, 200, 'the link still works');
+  assert.equal((await me({ token: r.data.accessToken })).emailVerified, true);
+});

@@ -7,6 +7,7 @@ import { useNavigate } from 'react-router-dom';
 import { ApiError, post } from '../api.ts';
 import { recheckEmailVerified, signOut, useStore } from '../store.ts';
 import { APP_NAME } from '../../shared/config.ts';
+import { t } from '../i18n/index.ts';
 import { Button } from '../components/ui.tsx';
 import { captureInviteProof, clearInviteProof, pendingInviteProof, rememberPendingInvite } from '../components/sharing/InvitePage.tsx';
 
@@ -112,14 +113,14 @@ export function CheckEmail() {
         </p>
         <form onSubmit={(e) => void submitCode(e)}>
           <label>
-            Confirmation code
+            {t('verify.codeLabel')}
             <input
               className="input auth-code"
               inputMode="numeric"
               autoComplete="one-time-code"
               pattern="[0-9]{6}"
               maxLength={6}
-              placeholder="123456"
+              placeholder={t('verify.codePlaceholder')}
               required
               autoFocus
               value={code}
@@ -127,7 +128,7 @@ export function CheckEmail() {
             />
           </label>
           <Button type="submit" variant="primary" size="lg" loading={confirming} disabled={code.length !== 6}>
-            Confirm
+            {t('verify.confirm')}
           </Button>
         </form>
         {info && (

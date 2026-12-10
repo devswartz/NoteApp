@@ -7,6 +7,7 @@ import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { post } from '../api.ts';
 import { recheckEmailVerified, useStore } from '../store.ts';
 import { APP_NAME } from '../../shared/config.ts';
+import { t } from '../i18n/index.ts';
 import { Button } from '../components/ui.tsx';
 
 export function VerifyEmail() {
@@ -49,10 +50,10 @@ export function VerifyEmail() {
         </div>
         {(state === 'ready' || state === 'working') && (
           <>
-            <h1>Confirm your email</h1>
+            <h1>{t('verify.confirmTitle')}</h1>
             <p className="muted">{user ? `Press Confirm to finish setting up ${user.email}.` : 'Press Confirm to finish setting up your account.'}</p>
             <Button variant="primary" size="lg" loading={state === 'working'} onClick={() => void confirm()}>
-              Confirm
+              {t('verify.confirm')}
             </Button>
           </>
         )}

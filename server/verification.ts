@@ -76,6 +76,12 @@ export async function startsVerified(exec: Db, email: string): Promise<boolean> 
 export const CODE_TTL_S = 30 * 60;
 /** Wrong codes allowed per email; the next wrong one deletes the token (a new email is needed). */
 export const CODE_MAX_ATTEMPTS = 5;
+/**
+ * Wrong codes allowed per account per day, across new emails: resending gives a fresh CODE_MAX_ATTEMPTS, so without
+ * this an account could keep guessing (5 per email, 5 emails an hour) for the whole UNVERIFIED_ACCOUNT_DAYS. Once
+ * reached, codes are refused until the day is over; the emailed link still works.
+ */
+export const CODE_MAX_ATTEMPTS_PER_DAY = 15;
 
 /** The 6-digit code for a stored token hash (derived, never stored). */
 export function confirmationCode(tokenHash: string): string {
@@ -194,10 +200,18 @@ export async function pruneEmailVerifications() {
   await withSystemScope('housekeeping', (db) => tokens.pruneExpired(db, now()));
   const cutoff = Date.now() - CODE_TTL_S * 1000;
   for (const [k, v] of codeFailures) if (v.at < cutoff) codeFailures.delete(k);
+  const dayAgo = Date.now() - DAY_MS;
+  for (const [k, v] of userCodeFailures) if (v.since < dayAgo) userCodeFailures.delete(k);
 }
 
 /** Wrong confirmation codes per token hash (in memory; see the header). */
 const codeFailures = new Map<string, { n: number; at: number }>();
+/** Wrong confirmation codes per user in the current day window (CODE_MAX_ATTEMPTS_PER_DAY; in memory, like codeFailures). */
+const userCodeFailures = new Map<string, { n: number; since: number }>();
+const userFailuresToday = (userId: string) => {
+  const v = userCodeFailures.get(userId);
+  return v && v.since >= Date.now() - DAY_MS ? v.n : 0;
+};
 
 export type CodeResult = 'ok' | 'wrong' | 'expired' | 'too_many';
 
@@ -211,7 +225,9 @@ async function verifyInTx(tx: Db, userId: string, email: string, ts: string) {
 /**
  * Check a 6-digit code typed by the signed-in user. 'ok' = verified (and invites applied, atomically).
  * 'expired' = no live code (none sent, older than CODE_TTL_S, or already used up); 'too_many' = this was the
- * CODE_MAX_ATTEMPTS-th wrong code (or more), the token is gone and a new email is needed. Constant-time compare.
+ * CODE_MAX_ATTEMPTS-th wrong code (or more), the token is gone and a new email is needed; also once the account has
+ * CODE_MAX_ATTEMPTS_PER_DAY wrong codes today (codes refused until the day is over, the link keeps working).
+ * Constant-time compare.
  */
 export async function consumeVerificationCode(userId: string, email: string, code: unknown): Promise<CodeResult> {
   const typed = typeof code === 'string' ? code.replace(/\s+/g, '') : '';
@@ -225,11 +241,14 @@ export async function consumeVerificationCode(userId: string, email: string, cod
       await tokens.deleteForUser(tx, userId);
       return 'too_many';
     }
+    if (userFailuresToday(userId) >= CODE_MAX_ATTEMPTS_PER_DAY) return 'too_many'; // codes off for today; the link still works
     const want = Buffer.from(confirmationCode(row.token_hash), 'utf8');
     const got = Buffer.from(/^\d{6}$/.test(typed) ? typed : '------', 'utf8');
     if (!crypto.timingSafeEqual(want, got) || !/^\d{6}$/.test(typed)) {
       const n = fails + 1;
       codeFailures.set(row.token_hash, { n, at: Date.now() });
+      const today = userFailuresToday(userId);
+      userCodeFailures.set(userId, { n: today + 1, since: today ? userCodeFailures.get(userId)!.since : Date.now() });
       if (n >= CODE_MAX_ATTEMPTS) {
         await tokens.deleteForUser(tx, userId); // link and code both end: "send a new email"
         codeFailures.delete(row.token_hash);
