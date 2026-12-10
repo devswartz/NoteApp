@@ -11,8 +11,9 @@ final class TrashTasksTests: XCTestCase {
         app.launchArguments = ["-previewSignedIn", "YES", "-lookState", "trash", "-theme", "light"]
         app.launch()
 
-        let description = app.staticTexts[
-            "Deleted pages, sections, notebooks and tasks stay here for 60 days, then they are removed for good. A page’s tasks are in the Trash with it."]
+        // A predicate: a subscript query is limited to 128 characters.
+        let description = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@",
+            "Deleted pages, sections, notebooks and tasks stay here for 60 days")).firstMatch
         XCTAssertTrue(description.waitForExistence(timeout: 40), "the Trash did not open with the 60-day wording")
         XCTAssertTrue(app.staticTexts["Book the venue"].exists, "the deleted task is not listed")
         XCTAssertTrue(app.staticTexts["Renew the domain"].exists, "the second deleted task is not listed")
