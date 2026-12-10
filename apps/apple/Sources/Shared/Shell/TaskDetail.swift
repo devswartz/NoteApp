@@ -20,6 +20,7 @@ struct TaskDetailLayer: View {
                     .id(task.id)
             }
             .frame(width: width, height: height)
+            .coversCanvas()
         }
     }
 }

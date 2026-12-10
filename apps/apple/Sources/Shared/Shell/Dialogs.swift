@@ -139,6 +139,7 @@ struct DialogLayer: View {
                     .padding(.top, height * 0.12)
             }
             .frame(width: width, height: height)
+            .coversCanvas()
         } else if let sheet = shell.sheet {
             let p = theme.chrome
             let bottomSheet: Bool = { if case .quickAdd = sheet { return phone }; return false }()
@@ -148,6 +149,7 @@ struct DialogLayer: View {
                     .padding(.top, bottomSheet ? 0 : height * (phone ? 0.06 : 0.12))
             }
             .frame(width: width, height: height)
+            .coversCanvas()
         }
     }
 
@@ -436,6 +438,7 @@ struct OfflineBanner: View {
                 .background(p.bgElevated.color, in: Capsule())
                 .overlay(Capsule().stroke(p.border.color, lineWidth: 1))
                 .shadow(color: .black.opacity(0.12), radius: 4, y: 2)
+                .coversCanvas()
                 .padding(.bottom, phone ? 72 : 12)
                 .transition(.opacity)
             }

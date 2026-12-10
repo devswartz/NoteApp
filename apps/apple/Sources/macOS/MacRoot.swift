@@ -100,6 +100,11 @@ struct WindowDragArea: NSViewRepresentable {
         var onClick: (() -> Void)?
         override var mouseDownCanMoveWindow: Bool { true }
         override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+        /// Not under a menu or sheet (`coversCanvas`): a click there is the menu's catcher's (it closes the menu).
+        override func hitTest(_ point: NSPoint) -> NSView? {
+            if let window, let superview, CanvasCover.covers(superview.convert(point, to: nil), in: window) { return nil }
+            return super.hitTest(point)
+        }
         override func mouseDown(with event: NSEvent) {
             guard let window else { return }
             if event.clickCount == 2 {

@@ -153,7 +153,7 @@ struct AppLockOverlay: ViewModifier {
     func body(content: Content) -> some View {
         content
             .overlay {
-                if showing { cover }
+                if showing { cover.coversCanvas() }
             }
             #if os(macOS)
             .modifier(MacLockEvents(lock: lock))

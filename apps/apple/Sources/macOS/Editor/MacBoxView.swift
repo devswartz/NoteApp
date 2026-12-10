@@ -685,7 +685,23 @@ final class MacBoxView: NSTextView, EditorTarget {
         if event.clickCount == 1, !hasSelection { PagePicks.toggleLine(self, at: o) }
     }
 
+    /// The floating views over the canvas (`CanvasCover`, this view's coordinates) when the cursor rects were last set.
+    private var coversShown: [CGRect] = []
+
+    /// No cursor rect of the box (NSTextView's own I-beam included) lies under a menu, sheet or popup over the page.
+    override func addCursorRect(_ rect: NSRect, cursor: NSCursor) {
+        for r in CanvasCover.uncovered(rect, in: self) { super.addCursorRect(r, cursor: cursor) }
+    }
+
+    /// A menu, sheet or popup came, moved or went (or the box scrolled under it) since the cursor rects were set: set them again (here and on the overlay).
+    private func followCovers() {
+        guard let window, CanvasCover.rects(in: self) != coversShown else { return }
+        window.invalidateCursorRects(for: self)
+        window.invalidateCursorRects(for: foldOverlay)
+    }
+
     override func resetCursorRects() {
+        coversShown = CanvasCover.rects(in: self)
         // Selection mode: task lines show the pointing hand (a click picks the line, it doesn't place a caret); the rest of the box
         // keeps the I-beam.
         let bands = inSelectMode ? taskBands() : []
@@ -810,12 +826,23 @@ final class MacBoxView: NSTextView, EditorTarget {
         DispatchQueue.main.async { [weak self] in
             guard let self, let window = self.window else { return }
             let p = self.convert(window.mouseLocationOutsideOfEventStream, from: nil)
-            if self.visibleRect.contains(p), self.ownCursor(at: p) === cursor { cursor.set() }
+            if self.visibleRect.contains(p), self.pointerCursor(at: p) === cursor { cursor.set() }
         }
     }
 
+    /// Under a menu, sheet or popup over the page (`CanvasCover`) the box's tracking still sees the pointer: that view's
+    /// cursor (the arrow, the I-beam over its text fields), never the box's. Elsewhere the box's own (`ownCursor`).
+    private func pointerCursor(at p: CGPoint) -> NSCursor? {
+        if let window {
+            let w = convert(p, to: nil)
+            if CanvasCover.covers(w, in: window) { return CanvasCover.cursor(at: w, in: window) }
+        }
+        return ownCursor(at: p)
+    }
+
     override func mouseMoved(with event: NSEvent) {
-        if let c = ownCursor(at: convert(event.locationInWindow, from: nil)) {
+        followCovers()
+        if let c = pointerCursor(at: convert(event.locationInWindow, from: nil)) {
             hold(c)
             return
         }
@@ -823,7 +850,8 @@ final class MacBoxView: NSTextView, EditorTarget {
     }
 
     override func cursorUpdate(with event: NSEvent) {
-        if let c = ownCursor(at: convert(event.locationInWindow, from: nil)) {
+        followCovers()
+        if let c = pointerCursor(at: convert(event.locationInWindow, from: nil)) {
             hold(c)
             return
         }
@@ -1804,6 +1832,10 @@ private final class FoldArrowsView: NSView {
 
     override var isFlipped: Bool { true }
     override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func addCursorRect(_ rect: NSRect, cursor: NSCursor) {
+        for r in CanvasCover.uncovered(rect, in: self) { super.addCursorRect(r, cursor: cursor) }
+    }
 
     override func resetCursorRects() {
         guard let box = superview as? MacBoxView else { return }

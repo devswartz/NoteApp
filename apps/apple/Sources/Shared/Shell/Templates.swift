@@ -416,6 +416,7 @@ struct TemplatePickerView: View {
                 userRow(others)
             }
         }
+        .coversCanvas()
         .padding(.horizontal, phone ? 16 : 56)
         // Below the empty box's "Type '/' for commands..." line, not over it; lower when the canvas says its content (empty boxes,
         // "Add a text box") ends further down, or it was pulled down.

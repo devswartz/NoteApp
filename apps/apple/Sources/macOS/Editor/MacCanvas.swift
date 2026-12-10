@@ -60,6 +60,11 @@ struct MacCanvas: NSViewRepresentable {
 /// a 1 pt line on the last point of every band, the pattern starting 7 pt below the surface origin; and the title.
 final class MacSurfaceView: NSView {
     static let rule: CGFloat = 28
+
+    /// No pointer of the page's (resize handles past the boxes) under a menu or sheet over it (`CanvasCover`).
+    override func addCursorRect(_ rect: NSRect, cursor: NSCursor) {
+        for r in CanvasCover.uncovered(rect, in: self) { super.addCursorRect(r, cursor: cursor) }
+    }
     var onMouseDown: ((NSEvent) -> Void)?
     var ruleColor = Palette.light.pageRule
     var title = NSAttributedString()
@@ -209,7 +214,7 @@ final class MacCanvasView: NSView {
     private var tracking: NSTrackingArea?
     var onIcon: ((CGRect) -> Void)?
     /// The page title: a text field (the web's textarea). (page id, title) go to onRename when it ends editing.
-    private let titleField = NSTextField()
+    private let titleField: NSTextField = CoverAwareTextField()
     private var shownTitle = ""
     private var wantedTitle = ""
     private var titleAttrs: [NSAttributedString.Key: Any] = [:]
@@ -281,6 +286,7 @@ final class MacCanvasView: NSView {
         center.addObserver(self, selector: #selector(commentsChanged), name: CommentsModel.changed, object: nil)
         center.addObserver(self, selector: #selector(fullWidthChanged), name: FullWidth.changed, object: nil)
         center.addObserver(self, selector: #selector(commentUnset(_:)), name: CommentsModel.unset, object: nil)
+        center.addObserver(self, selector: #selector(coversChanged), name: CanvasCover.changed, object: nil)
         EditorFocus.shared.onLink = { [weak self] in self?.showLinkEditor() }
     }
 
@@ -290,6 +296,32 @@ final class MacCanvasView: NSView {
     deinit {
         NotificationCenter.default.removeObserver(self)
         if EditorFocus.shared.box == nil { EditorFocus.shared.onLink = nil }
+    }
+
+    /// A menu, sheet or dialog drawn over the page (SwiftUI, `coversCanvas`) has the mouse there: SwiftUI drawn over this view
+    /// doesn't stop AppKit's hit test, so clicks, drags and scrolls on it went through to the text under it. (The canvas's
+    /// own popups are its subviews, found first.)
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        if let window, let superview, CanvasCover.covers(superview.convert(point, to: nil), in: window, outside: self) { return nil }
+        return super.hitTest(point)
+    }
+
+    private var coversPending = false
+
+    /// A cover came, moved or went: the page's cursor rects are set again (around it), once per turn of the run loop.
+    @objc private func coversChanged() {
+        guard !coversPending else { return }
+        coversPending = true
+        DispatchQueue.main.async { [weak self] in
+            guard let self else { return }
+            self.coversPending = false
+            guard let window = self.window else { return }
+            func reset(_ v: NSView) {
+                window.invalidateCursorRects(for: v)
+                v.subviews.forEach(reset)
+            }
+            reset(self)
+        }
     }
 
     override func layout() {
@@ -1752,6 +1784,8 @@ final class MacCanvasView: NSView {
         let h = NSHostingView(rootView: root)
         h.isHidden = true
         addSubview(h)
+        // The boxes' cursor rects and pointer tracking leave it alone while it shows.
+        CanvasCover.add(h)
         return h
     }
 
@@ -2054,6 +2088,10 @@ final class MacBlockHandle: NSView {
     }
 
     override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
+
+    override func addCursorRect(_ rect: NSRect, cursor: NSCursor) {
+        for r in CanvasCover.uncovered(rect, in: self) { super.addCursorRect(r, cursor: cursor) }
+    }
 
     private func point(_ e: NSEvent) -> CGPoint { superview?.convert(e.locationInWindow, from: nil) ?? .zero }
 

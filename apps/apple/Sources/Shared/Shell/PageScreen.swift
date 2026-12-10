@@ -69,7 +69,7 @@ struct PageScreen: View {
         // The note's bulk bar while task lines are picked (task model, TaskModel.swift).
         .overlay(alignment: .bottom) {
             let nt = NoteTasks.shared
-            if !nt.picks(on: pageId).isEmpty || (nt.sticky && nt.pickPage == pageId) { NoteBulkBar(palette: theme.chrome, pageId: pageId) }
+            if !nt.picks(on: pageId).isEmpty || (nt.sticky && nt.pickPage == pageId) { NoteBulkBar(palette: theme.chrome, pageId: pageId).coversCanvas() }
         }
         // The Task menu's "Move to page…" (the bulk bar has its own).
         .background {
@@ -155,12 +155,12 @@ struct PageScreen: View {
     private func canvasLayers(_ snapshot: PageSnapshot?, _ palette: Palette) -> some View {
         ZStack(alignment: .topTrailing) {
             content(snapshot, palette)
-            FollowChip().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+            FollowChip().coversCanvas().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
             if showsBacklinks(snapshot) {
-                BacklinksBar(pageId: pageId, palette: palette).frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
+                BacklinksBar(pageId: pageId, palette: palette).coversCanvas().frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
             }
             if let snapshot, showsOutline(snapshot) {
-                PageOutline(headings: snapshot.info.headings, palette: palette, live: live).padding(.top, 33).padding(.trailing, 18)
+                PageOutline(headings: snapshot.info.headings, palette: palette, live: live).coversCanvas().padding(.top, 33).padding(.trailing, 18)
             }
         }
     }
