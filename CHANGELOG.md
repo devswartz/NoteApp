@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.70
+
+### Changed
+- TODO: what changed, for users (#PR).
+
 ## v1.5.69
 
 ### Added
