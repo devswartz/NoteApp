@@ -42,7 +42,7 @@ public class Left12Tests
         AppHost.Wait(() => h.Window.FindFirstDescendant(h.Window.ConditionFactory.ByAutomationId("menu-assignee-count")) is null ? "x" : null, "the popover to close");
         Press(h, "ribbon-assignee");
         Find(h, "menu-assignee-team-staff");
-        Press(h, "ribbon-clear-filters");
+        Press(h, "ribbon-reset");
     });
 
     [Fact]

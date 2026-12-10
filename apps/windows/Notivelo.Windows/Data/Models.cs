@@ -49,7 +49,9 @@ public sealed record TaskItem(
     string? PageTitle, string? Team, string? Assignee, IReadOnlyList<string> Tags, int ChecklistDone, int ChecklistTotal, string? WorkspaceName = null,
     string? ParentId = null, string? ParentTitle = null, bool Dated = false, string? PageId = null, bool Editable = true, string? BoxId = null);
 
-public sealed record TaskGroup(string Title, int Count, bool IsOverdue, IReadOnlyList<TaskItem> Tasks);
+/// <summary>A titled block of task rows. <see cref="Key"/>: the group's key (Upcoming's day, yyyy-MM-dd, for its day strip); <see cref="Workspace"/>: the workspace
+/// heading the group sits under (My Tasks' groups by workspace and page).</summary>
+public sealed record TaskGroup(string Title, int Count, bool IsOverdue, IReadOnlyList<TaskItem> Tasks, string? Key = null, string? Workspace = null, string? WorkspaceId = null);
 
 public enum TaskViewKind { Today, MyTasks, Upcoming, All, Team }
 
@@ -61,14 +63,20 @@ public sealed record TodayStats(int DoneToday, int Left, int DayStreak, IReadOnl
 
 public enum TreeKind { Notebook, Section, Page }
 
+/// <summary>One printed page of a PDF printout on a canvas page (the core's PagePrintout): its picture <see cref="Src"/> at <see cref="X"/>, <see cref="Y"/>
+/// (<see cref="W"/> × <see cref="H"/> page px); pages of one insert share <see cref="Set"/>; <see cref="File"/> is the original PDF.</summary>
+public sealed record PrintoutPage(string Id, string Set, string File, string Name, int Page, int Pages, string Src, double X, double Y, double W, double H, bool Locked);
+
 /// <summary>The outcome of a tree call: the new id (create), or an error sentence for the screen.</summary>
 public sealed record TreeResult(string? Id = null, string? Error = null, string? Note = null)
 {
     public bool Ok => Error is null;
 }
 
-/// <summary>One entry of the workspace Trash (a deleted page, section or notebook), kept 60 days.</summary>
-public sealed record TrashItem(TreeKind Kind, string Id, string Name, string Path, string DeletedBy, int DaysLeft, string? Icon = null);
+/// <summary>One entry of the workspace Trash (a deleted page, section, notebook or task), kept 60 days. <see cref="IsTask"/>: a task deleted on its own (with
+/// <see cref="Tasks"/> subtasks; <see cref="Kind"/> is then unused). <see cref="DeletedAt"/> is an ISO instant; <see cref="Pages"/> and <see cref="Sections"/> went with it.</summary>
+public sealed record TrashItem(TreeKind Kind, string Id, string Name, string Path, string DeletedBy, int DaysLeft, string? Icon = null,
+    bool IsTask = false, string? DeletedAt = null, int Pages = 0, int Sections = 0, int Tasks = 0);
 
 public sealed record TrashList(IReadOnlyList<TrashItem> Items, string? Error = null);
 

@@ -61,6 +61,8 @@ internal sealed partial class PageView : ThemedControl
     private Canvas? _surface;
     private InkLayer? _inkUnder, _inkOver;
     private InkOverlay? _inkOverlay;
+    /// <summary>The page's PDF printouts, drawn under the boxes and the ink (PrintoutLayer).</summary>
+    private PrintoutLayer? _printouts;
     private BoxFrame? _dragging;
 
     private void FocusChanged()
@@ -277,6 +279,7 @@ internal sealed partial class PageView : ThemedControl
         // the canvas surface: clicks on it make a box (the web's click-to-create); highlighters sit under the boxes, pens over them
         var canvas = new Canvas { Height = surfaceH, Margin = new Thickness(40, 15, 0, 0), Background = new SolidColorBrush(Colors.Transparent) };
         _surface = canvas;
+        canvas.Loaded += (_, _) => LoadVisiblePrintouts();
         canvas.SizeChanged += (_, e) => { if (AppSettings.FullWidth && Math.Abs(e.NewSize.Width - e.PreviousSize.Width) > 0.5) ApplyFullWidth(); };
         canvas.SizeChanged += (_, _) => QueuePushDown();
         canvas.PointerPressed += OnSurfacePressed;
@@ -285,6 +288,8 @@ internal sealed partial class PageView : ThemedControl
         _inkUnder = null; _inkOver = null; _inkOverlay = null;
         canvas.SizeChanged += (_, e) => { if (_inkUnder is not null) _inkUnder.Width = e.NewSize.Width; if (_inkOver is not null) _inkOver.Width = e.NewSize.Width; if (_inkOverlay is not null) _inkOverlay.Width = e.NewSize.Width; };
         UpdateInk(page);
+        _printouts = new PrintoutLayer(canvas, _source, B, Host);
+        UpdatePrintouts();
         _firstBox = page.Boxes.FirstOrDefault();
         var rank = page.Boxes.OrderBy(b => b.Z).Select((b, i) => (b, i)).ToDictionary(x => x.b, x => x.i);
         _readOnlyBoxes.Clear();
@@ -303,6 +308,8 @@ internal sealed partial class PageView : ThemedControl
         _scroll = sv;
         WireFollow(sv);
         sv.ViewChanged += (_, _) => RefreshRail();   // the bars follow the heading in view
+        sv.ViewChanged += (_, _) => LoadVisiblePrintouts();
+        sv.SizeChanged += (_, _) => LoadVisiblePrintouts();
         if (_offset > 0)
         {
             var target = _offset;
@@ -797,6 +804,35 @@ internal sealed partial class PageView : ThemedControl
             if (_inkOver is not null) _inkOver.Height = h;
             if (_inkOverlay is not null) _inkOverlay.Height = h;
         }
+        UpdatePrintouts();
+    }
+
+    /// <summary>The printouts as the page has them now; the canvas grows to hold the lowest sheet.</summary>
+    private void UpdatePrintouts()
+    {
+        if (_printouts is null || _surface is null || PageId is null) return;
+        _printouts.Set(_source.PrintoutsOf(PageId));
+        if (_printouts.Count > 0 && _printouts.Bottom + 40 > _surface.Height)
+        {
+            var h = _printouts.Bottom + 40;
+            _surface.Height = h;
+            if (_inkUnder is not null) _inkUnder.Height = h;
+            if (_inkOver is not null) _inkOver.Height = h;
+            if (_inkOverlay is not null) _inkOverlay.Height = h;
+        }
+        LoadVisiblePrintouts();
+    }
+
+    /// <summary>Load the pictures of the printed pages near the part of the canvas on screen.</summary>
+    private void LoadVisiblePrintouts()
+    {
+        if (_printouts is not { Count: > 0 } || _scroll is null || _surface is null || !_surface.IsLoaded) return;
+        try
+        {
+            var top = -_surface.TransformToVisual(_scroll).TransformPoint(new global::Windows.Foundation.Point(0, 0)).Y;
+            _printouts.Load(top, top + Math.Max(_scroll.ViewportHeight, 400));
+        }
+        catch (Exception) { }
     }
 
     private void UpdateInk(NotePage page)

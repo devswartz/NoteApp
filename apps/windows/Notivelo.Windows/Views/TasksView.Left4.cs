@@ -31,6 +31,7 @@ internal sealed partial class TasksView
     public void OpenSavedView(SavedView v)
     {
         SavedViewRules.Apply(SavedViewRules.FromQueryJson(v.QueryJson), StateOf(TaskViewKind.All));
+        _openedViewId = v.Id;
         AppSettings.SetTaskView(TaskViewKind.All.ToString(), StateOf(TaskViewKind.All).ToJson());
         _sel.Clear();
         StateChanged?.Invoke();
@@ -41,7 +42,8 @@ internal sealed partial class TasksView
     {
         var all = StateOf(TaskViewKind.All);
         all.ClearAll();
-        all.Sort = TaskSort.Due; all.Group = TaskGrouping.Due;
+        all.ResetTo(TaskViewState.Defaults(TaskViewKind.All));
+        _openedViewId = null;
         AppSettings.SetTaskView(TaskViewKind.All.ToString(), all.ToJson());
         _sel.Clear();
         StateChanged?.Invoke();
@@ -62,13 +64,13 @@ internal sealed partial class TasksView
     public void SaveView()
     {
         if (Host is null) return;
-        SavedViewsUi.Save(Host, StateOf(TaskViewKind.All));
+        SavedViewsUi.Save(Host, StateOf(TaskViewKind.All), null, id => { _openedViewId = id; Rebuild(); StateChanged?.Invoke(); });
     }
 
     public void ShowSavedViews(FrameworkElement anchor)
     {
         if (Host is null) return;
-        SavedViewsUi.RibbonMenu(Host, anchor, StateOf(TaskViewKind.All), View == TaskViewKind.All);
+        SavedViewsUi.RibbonMenu(Host, anchor, StateOf(TaskViewKind.All), View == TaskViewKind.All, OpenView, SaveView);
     }
 
     /// <summary>The saved view All tasks is showing (its conditions are exactly the view's); null when none.</summary>
@@ -76,7 +78,7 @@ internal sealed partial class TasksView
 
     private UIElement? ViewChip()
     {
-        if (ShownView is not { } v) return null;
+        if (OpenView is not { } v) return null;
         var t = Ui.Text("Saved view: " + v.Name, 13, B("Accent"), 600);
         AutomationProperties.SetAutomationId(t, "tasks-view-name");
         AutomationProperties.SetName(t, "Saved view: " + v.Name);

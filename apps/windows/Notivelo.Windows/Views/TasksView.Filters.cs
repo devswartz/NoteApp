@@ -26,7 +26,7 @@ internal sealed partial class TasksView
     /// <summary>The conditions of a view (kept per view on this device).</summary>
     public TaskViewState StateOf(TaskViewKind kind)
     {
-        if (!_states.TryGetValue(kind, out var s)) _states[kind] = s = TaskViewState.FromJson(AppSettings.TaskView(kind.ToString()));
+        if (!_states.TryGetValue(kind, out var s)) _states[kind] = s = TaskViewState.Stored(kind, AppSettings.TaskView(kind.ToString()));
         return s;
     }
 
@@ -44,7 +44,8 @@ internal sealed partial class TasksView
         _source.LoadTaskTeams();
     }
 
-    private TaskContext Context() => new(_source.UserId, DateOnly.FromDateTime(DateTime.Now), _source.Members(), _source.Teams(), id => _source.PageTitleOf(id), new TreeIndex(_source.Notebooks));
+    private TaskContext Context() => new(_source.UserId, DateOnly.FromDateTime(DateTime.Now), _source.Members(), _source.Teams(), id => _source.PageTitleOf(id), new TreeIndex(_source.Notebooks),
+        _source.Workspaces.Select(w => (w.Id, w.Name)).ToList());
 
     // ---- the controls row: search, Mine/Everyone on Upcoming, the count and the conditions in words ----
 
@@ -60,20 +61,11 @@ internal sealed partial class TasksView
         AutomationProperties.SetName(q, "Filter tasks");
         q.TextChanged += (_, _) => { if (State.Q == q.Text) return; State.Q = q.Text; AppSettings.SetTaskView(View.ToString(), State.ToJson()); FillList(); StateChanged?.Invoke(); };
         row.Children.Add(q);
-        if (View == TaskViewKind.Upcoming)
+        if (TaskViewState.LockedMe(View))
         {
-            var seg = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Padding = new Thickness(2), Background = B("BgSubtle"), BorderBrush = B("Border"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8) };
-            foreach (var (label, every) in new[] { ("Mine", false), ("Everyone", true) })
-            {
-                var on = s.UpcomingEveryone == every;
-                var b = new Button { Style = Ui.Style("GhostButtonStyle"), Height = 28, Padding = new Thickness(10, 0, 10, 0), CornerRadius = new CornerRadius(6), Background = on ? B("Bg") : null, Content = Ui.Text(label, 13, on ? B("Text") : B("TextMuted"), 500) };
-                AutomationProperties.SetAutomationId(b, "tasks-upcoming-" + label.ToLowerInvariant());
-                AutomationProperties.SetName(b, label + (on ? " (selected)" : ""));
-                b.Click += (_, _) => { State.UpcomingEveryone = every; Apply(); };
-                seg.Children.Add(b);
-            }
-            Grid.SetColumn(seg, 1);
-            row.Children.Add(seg);
+            var me = LockedMeChip();
+            Grid.SetColumn(me, 1);
+            row.Children.Add(me);
         }
         if (View != TaskViewKind.Team)
         {
@@ -93,16 +85,77 @@ internal sealed partial class TasksView
         AutomationProperties.SetAutomationId(_summary, "tasks-filter-summary");
         line.Children.Add(_count);
         line.Children.Add(_summary);
-        if (s.AnyFilter)
-        {
-            var clear = new Button { Style = Ui.Style("GhostButtonStyle"), Height = 24, Padding = new Thickness(8, 0, 8, 0), CornerRadius = new CornerRadius(6), Content = Ui.Text("Clear", 13, B("Text2"), 500) };
-            AutomationProperties.SetAutomationId(clear, "tasks-clear-filters");
-            AutomationProperties.SetName(clear, "Clear filters");
-            clear.Click += (_, _) => { State.ClearAll(); Apply(); };
-            line.Children.Add(clear);
-        }
+        // the web's "9 of 21 · Reset": Reset once anything differs from how the view opens
+        _reset = new Button { Style = Ui.Style("GhostButtonStyle"), Height = 24, Padding = new Thickness(4, 0, 4, 0), CornerRadius = new CornerRadius(4), Content = Ui.Text(L10n.TasksReset, 13, B("Accent"), 600) };
+        AutomationProperties.SetAutomationId(_reset, "tasks-reset");
+        AutomationProperties.SetName(_reset, L10n.TasksReset);
+        ToolTipService.SetToolTip(_reset, L10n.TasksResetTitle);
+        _reset.Click += (_, _) => Reset();
+        line.Children.Add(_reset);
         col.Children.Add(line);
         return col;
+    }
+
+    private Button? _reset;
+
+    /// <summary>The locked "Assignee me" of Today, Upcoming and My Tasks (the web's LockedMe): part of the view, so no ✕.</summary>
+    private FrameworkElement LockedMeChip()
+    {
+        var sp = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
+        sp.Children.Add(Ui.Text(L10n.TasksAssignee, 12.5, B("TextMuted")));
+        sp.Children.Add(Ui.Text(L10n.TasksMe, 12.5, B("Text"), 600));
+        sp.Children.Add(new Icon("lock", 12, B("TextMuted")) { VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(2, 0, 0, 0) });
+        var chip = new Border
+        {
+            Height = 26, Padding = new Thickness(10, 0, 9, 0), CornerRadius = new CornerRadius(13), BorderBrush = B("Border"), BorderThickness = new Thickness(1),
+            Background = B("BgSubtle"), VerticalAlignment = VerticalAlignment.Center, Child = sp,
+        };
+        var host = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { chip } };   // a StackPanel carries the id (a Border has no UI Automation peer)
+        AutomationProperties.SetAutomationId(host, "tasks-locked-me");
+        AutomationProperties.SetName(host, L10n.TasksLockedMe);
+        ToolTipService.SetToolTip(host, L10n.TasksLockedMe);
+        return host;
+    }
+
+    // ---- how the view opens, Reset, the open saved view ----
+
+    private string? _openedViewId;
+
+    /// <summary>The saved view open on All tasks: the one opened (or saved) last, or one whose conditions are exactly these; null on the built-in views.</summary>
+    public SavedView? OpenView => View != TaskViewKind.All ? null
+        : (_openedViewId is { } id ? _source.SavedViews.FirstOrDefault(v => v.Id == id) : null) ?? SavedViewRules.Matching(_source.SavedViews, State);
+
+    /// <summary>How the view opens: a saved view as stored, a built-in view clean (<see cref="TaskViewState.Defaults"/>).</summary>
+    public TaskViewState Opened => OpenView is { } v ? SavedViewRules.FromQueryJson(v.QueryJson) : TaskViewState.Defaults(View);
+
+    /// <summary>Anything differs from how the view opens (filters, search, group, sort, Completed): Reset is offered; on a saved view it reads "modified".</summary>
+    public bool Dirty => View != TaskViewKind.Team && !TaskViewState.SameSetup(State, Opened);
+
+    /// <summary>Back to how the view opens (the ribbon's Reset, the list's Reset, a saved view's Reset).</summary>
+    public void Reset() { FilterPopover.Close(); State.ResetTo(Opened); Apply(); }
+
+    /// <summary>Leaving a saved view for a built-in one: All tasks opens clean again (the web drops what wasn't saved).</summary>
+    public void LeaveSavedView()
+    {
+        if (_openedViewId is null) return;
+        _openedViewId = null;
+        var all = StateOf(TaskViewKind.All);
+        all.ResetTo(TaskViewState.Defaults(TaskViewKind.All));
+        AppSettings.SetTaskView(TaskViewKind.All.ToString(), all.ToJson());
+    }
+
+    /// <summary>May the signed-in user save over this view? Their own; a shared one only as owner or admin (the web's useCanSaveOver).</summary>
+    private bool CanSaveOver(SavedView v) => v.OwnerId == _source.UserId || (v.Shared && _source.WorkspaceRole is "owner" or "admin");
+
+    /// <summary>Save the changes to the open saved view.</summary>
+    private async void SaveOpenView(SavedView v)
+    {
+        var json = SavedViewRules.ToQueryJson(State);
+        var err = await _source.UpdateSavedView(v.Id, queryJson: json);
+        if (err is not null) { Host?.Toast(err, true); return; }
+        _openedViewId = v.Id;
+        Host?.Toast(L10n.TasksViewSaved);
+        Rebuild(); StateChanged?.Invoke();
     }
 
     // ---- the list ----
@@ -122,8 +175,10 @@ internal sealed partial class TasksView
         var s = State;
         IReadOnlyList<TaskGroup> groups;
         UIElement? team = null;
+        var facts = View == TaskViewKind.Team ? Array.Empty<TaskFact>() : _source.TaskFacts();
         if (View == TaskViewKind.Team) { groups = Array.Empty<TaskGroup>(); team = TeamBody(); }
-        else if (s.IsDefault) groups = _source.GetTaskGroups(View);
+        // Upcoming (14 days, a group per day) and My Tasks (by workspace and page) are worked out here, as the web does; the others show the source's lists until changed
+        else if (s.IsDefault && (View is TaskViewKind.Today or TaskViewKind.All || facts.Count == 0)) groups = _source.GetTaskGroups(View);
         else groups = Computed();
         var total = groups.Sum(g => g.Count);
         _listed = groups.SelectMany(g => g.Tasks).Select(t => t.Id).ToHashSet();
@@ -135,9 +190,14 @@ internal sealed partial class TasksView
         _sel.Prune(_order);
         if (team is not null && _sel.Active) _sel.Clear();
         UpdateBulkBar();
+        var opened = Opened;
+        var narrowed = View != TaskViewKind.Team && facts.Count > 0 && TaskViewState.Narrows(s, opened);
+        if (_reset is not null) _reset.Visibility = Dirty ? Visibility.Visible : Visibility.Collapsed;
+        UpdateHead();
         if (_count is not null)
         {
-            var text = View == TaskViewKind.Team ? "" : $"{total} task{(total == 1 ? "" : "s")}";
+            var of = narrowed ? TaskViewLogic.Filter(TaskViewLogic.Base(View, facts, Context()), TaskViewLogic.LockedFilters(View, opened), Context()).Count : 0;
+            var text = View == TaskViewKind.Team ? "" : narrowed && total <= of ? L10n.TasksCountOf(total, of) : $"{total} task{(total == 1 ? "" : "s")}";
             _count.Text = text;
             AutomationProperties.SetName(_count, text);
             AutomationProperties.SetItemStatus(_count, "count=" + total);
@@ -150,7 +210,20 @@ internal sealed partial class TasksView
             AutomationProperties.SetName(_summary, text);
         }
         if (team is not null) { _list.Children.Add(team); return; }
-        foreach (var g in groups) _list.Children.Add(GroupBlock(g));
+        _groupEls.Clear();
+        if (View == TaskViewKind.Upcoming && s.Group == TaskGrouping.Due && groups.Count > 0) _list.Children.Add(WeekStrip(groups));
+        string? lastWs = null;
+        foreach (var g in groups)
+        {
+            if (g.Workspace is { } ws && g.WorkspaceId != lastWs) _list.Children.Add(WorkspaceHead(g, groups));
+            lastWs = g.WorkspaceId;
+            var block = GroupBlock(g);
+            if (g.Key is { } k && block is FrameworkElement fe) _groupEls[k] = fe;
+            _list.Children.Add(block);
+        }
+        var completed = View != TaskViewKind.Team && s.ShowCompleted && !(View == TaskViewKind.All && s.Status != TaskStatusFilter.Open) && facts.Count > 0;
+        if (completed) _list.Children.Add(CompletedSection(TaskViewLogic.Completed(View, facts, s, Context())));
+        if (completed && groups.Count == 0) return;
         if (_source.LoadError is { } err && groups.Count == 0)
             _list.Children.Add(Ui.Text(err, 13.5, B("Danger")).With(t => { t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.None; t.Margin = new Thickness(0, 24, 0, 24); }));
         else if (groups.Count == 0 && _source.Loading)
@@ -163,8 +236,8 @@ internal sealed partial class TasksView
     {
         var s = State; var ctx = Context();
         var facts = _source.TaskFacts();
-        var open = TaskViewLogic.Base(View, facts, ctx, s.UpcomingEveryone);
-        var shown = View == TaskViewKind.All && s.Status == TaskStatusFilter.Done ? Array.Empty<TaskFact>() : TaskViewLogic.Filter(open, s, ctx);
+        var open = TaskViewLogic.Base(View, facts, ctx);
+        var shown = View == TaskViewKind.All && s.Status == TaskStatusFilter.Done ? Array.Empty<TaskFact>() : TaskViewLogic.Filter(open, TaskViewLogic.LockedFilters(View, s), ctx);
         var groups = TaskViewLogic.Grouped(shown, s.Group, s.Sort, ctx, perDay: View == TaskViewKind.Upcoming, manualOrder: s.Sort == TaskSort.Manual ? CurrentOrder() : null).ToList();
         if (View == TaskViewKind.All && s.Status != TaskStatusFilter.Open)
         {
@@ -262,7 +335,10 @@ internal sealed partial class TasksView
 
     // ---- the ribbon's menus ----
 
-    public void ClearFilters() { FilterPopover.Close(); State.ClearAll(); Apply(); }
+    public void ClearFilters() => Reset();
+
+    /// <summary>The ribbon's Completed: the view's finished tasks in a section at the bottom, or not.</summary>
+    public void ToggleCompleted() { State.ShowCompleted = !State.ShowCompleted; _completedOpen = false; Apply(); }
 
     /// <summary>Open the menu of a Tasks ribbon button under it.</summary>
     public void ShowMenu(string tip, FrameworkElement anchor)
@@ -276,7 +352,7 @@ internal sealed partial class TasksView
         switch (tip)
         {
             case "Group":
-                foreach (var g in Enum.GetValues<TaskGrouping>()) items.Add(Pick(TaskViewState.GroupLabel(g), s.Group == g, () => { s.Group = g; EnsureTeams(); }, "menu-group-" + g.ToString().ToLowerInvariant()));
+                foreach (var g in TaskViewState.GroupMenu) items.Add(Pick(TaskViewState.GroupLabel(g), s.Group == g, () => { s.Group = g; EnsureTeams(); }, "menu-group-" + g.ToString().ToLowerInvariant()));
                 break;
             case "Sort":
                 foreach (var o in Enum.GetValues<TaskSort>()) items.Add(Pick(TaskViewState.SortLabel(o), s.Sort == o, () => s.Sort = o, "menu-sort-" + o.ToString().ToLowerInvariant()));
@@ -313,8 +389,8 @@ internal sealed partial class TasksView
                 items.Add(new MenuEntry("Section", "chevron-right", () => ShowPopover("Section", anchor), Id: "menu-more-section"));
                 items.Add(new MenuEntry("Without tags", "chevron-right", () => { if (!ShowPopover("Without tags", anchor)) Host?.Toast("There are no tags yet.", false); }, Id: "menu-more-notags"));
                 break;
-            case "Clear filters":
-                FilterPopover.Close(); s.ClearAll(); Apply();
+            case "Clear filters" or "Reset":
+                Reset();
                 return;
             default: return;
         }

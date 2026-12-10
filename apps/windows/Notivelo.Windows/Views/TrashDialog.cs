@@ -4,10 +4,11 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Media;
 using Notivelo.Windows.Controls;
 using Notivelo.Windows.Data;
+using Notivelo.Windows.Text;
 
 namespace Notivelo.Windows.Views;
 
-/// <summary>The workspace Trash (LOOK 6 "Trash"; Apple's Sheets.swift): deleted pages, sections and notebooks with Restore and Delete forever.
+/// <summary>The workspace Trash (LOOK 6 "Trash"; Apple's Sheets.swift; the web's TrashView.tsx): deleted pages, sections, notebooks and tasks with Restore and Delete forever.
 /// Delete forever asks twice: the trash button turns into a red "Delete forever" button, and so does "Empty Trash".</summary>
 internal sealed class TrashDialog
 {
@@ -48,12 +49,12 @@ internal sealed class TrashDialog
         Grid.SetColumn(close, 1);
         head.Children.Add(close);
         panel.Children.Add(head);
-        panel.Children.Add(Ui.Text("Deleted pages, sections and notebooks stay here for 60 days.", 12.5, B("TextMuted")).With(t => t.Margin = new Thickness(0, 0, 0, 6)));
+        panel.Children.Add(Ui.Text(L10n.TrashDescription, 12.5, B("TextMuted")).With(t => { t.Margin = new Thickness(0, 0, 0, 6); t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.None; }));
 
         if (_error is not null)
             panel.Children.Add(Ui.Text(_error, 12.5, B("Danger")).With(t => { t.TextWrapping = TextWrapping.Wrap; t.TextTrimming = TextTrimming.None; }));
         if (_items is null) panel.Children.Add(Ui.Text("Loading…", 13.5, B("TextMuted")));
-        else if (_items.Count == 0 && _error is null) panel.Children.Add(Ui.Text("The Trash is empty.", 13.5, B("TextMuted")).With(t => t.Margin = new Thickness(0, 10, 0, 10)));
+        else if (_items.Count == 0 && _error is null) panel.Children.Add(Ui.Text(L10n.TrashEmpty, 13.5, B("TextMuted")).With(t => t.Margin = new Thickness(0, 10, 0, 10)));
         else
         {
             var list = new StackPanel();
@@ -83,9 +84,10 @@ internal sealed class TrashDialog
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         g.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        g.Children.Add(new Icon(e.Kind == TreeKind.Page ? "file-text" : e.Kind == TreeKind.Section ? "folder" : "book-open", 16, B("TextMuted")) { VerticalAlignment = VerticalAlignment.Center });
+        g.Children.Add(new Icon(e.IsTask ? "square-check-big" : e.Kind == TreeKind.Page ? "file-text" : e.Kind == TreeKind.Section ? "folder" : "book-open", 16, B("TextMuted")) { VerticalAlignment = VerticalAlignment.Center });
         var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        if (e.Kind == TreeKind.Page)
+        if (e.IsTask) AutomationProperties.SetAutomationId(text, "trash-task-" + e.Id);
+        if (e.Kind == TreeKind.Page && !e.IsTask)
         {
             // a page opens read-only (with its Restore) to read what it held before it is brought back
             var open = new Button { Style = Ui.Style("GhostButtonStyle"), Padding = new Thickness(0), MinHeight = 0, HorizontalAlignment = HorizontalAlignment.Left, Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), Content = Ui.Text(e.Name, 14, B("Text")) };
@@ -94,9 +96,10 @@ internal sealed class TrashDialog
             open.Click += (_, _) => { _layer?.Close(); _h.OpenPage(e.Id); };
             text.Children.Add(open);
         }
-        else text.Children.Add(Ui.Text(e.Name, 14, B("Text")));
-        var detail = string.Join(" · ", new[] { e.Path, e.DeletedBy.Length > 0 ? "deleted by " + e.DeletedBy : "", e.DaysLeft + (e.DaysLeft == 1 ? " day left" : " days left") }.Where(x => x.Length > 0));
-        text.Children.Add(Ui.Text(detail, 12, B("TextMuted")));
+        else text.Children.Add(Ui.Text(TrashListRules.Name(e), 14, B("Text")));
+        var detail = TrashListRules.Describe(e, DateTimeOffset.UtcNow);
+        text.Children.Add(Ui.Text(detail, 12, B("TextMuted")).With(t => t.TextWrapping = TextWrapping.Wrap));
+        AutomationProperties.SetName(text, TrashListRules.Name(e) + ". " + detail);
         Grid.SetColumn(text, 1);
         g.Children.Add(text);
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
@@ -107,7 +110,7 @@ internal sealed class TrashDialog
             {
                 _confirming = null;
                 var r = await _h.Source.DeleteForever(e);
-                if (r.Ok) _items?.RemoveAll(x => x.Id == e.Id && x.Kind == e.Kind); else _error = r.Error;
+                if (r.Ok) _items?.RemoveAll(x => x.Id == e.Id && x.Kind == e.Kind && x.IsTask == e.IsTask); else _error = r.Error;
                 Draw();
             };
             actions.Children.Add(sure);
@@ -120,7 +123,7 @@ internal sealed class TrashDialog
             restore.Click += async (_, _) =>
             {
                 var r = await _h.Source.Restore(e);
-                if (r.Ok) { _items?.RemoveAll(x => x.Id == e.Id && x.Kind == e.Kind); if (r.Note is not null) _h.Toast(r.Note); } else _error = r.Error;
+                if (r.Ok) { _items?.RemoveAll(x => x.Id == e.Id && x.Kind == e.Kind && x.IsTask == e.IsTask); if (r.Note is not null) _h.Toast(r.Note); } else _error = r.Error;
                 Draw();
             };
             actions.Children.Add(restore);

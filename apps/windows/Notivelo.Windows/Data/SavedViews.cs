@@ -29,7 +29,7 @@ public static class SavedViewRules
     private static string SortKey(TaskSort s) => s switch { TaskSort.Priority => "priority", TaskSort.Created => "created", TaskSort.Title => "title", TaskSort.Manual => "manual", _ => "due" };
     private static string GroupKey(TaskGrouping g) => g switch
     {
-        TaskGrouping.Due => "due", TaskGrouping.Assignee => "assignee", TaskGrouping.Team => "team", TaskGrouping.Page => "note", TaskGrouping.Priority => "priority", _ => "none",
+        TaskGrouping.Due => "due", TaskGrouping.Assignee => "assignee", TaskGrouping.Team => "team", TaskGrouping.Page => "note", TaskGrouping.Priority => "priority", TaskGrouping.Place => "place", _ => "none",
     };
 
     /// <summary>The web's JSON for the conditions of a task view (a fixed key order, so two equal states give the same text).</summary>
@@ -68,6 +68,7 @@ public static class SavedViewRules
             Values("teamId", s.Teams, s.TeamNot);
             w.WriteEndObject();
             w.WriteString("group", GroupKey(s.Group));
+            w.WriteBoolean("showCompleted", s.ShowCompleted);
             w.WriteString("sort", SortKey(s.Sort));
             w.WriteEndObject();
         }
@@ -115,8 +116,9 @@ public static class SavedViewRules
             if (root.TryGetProperty("group", out var g) && g.ValueKind == JsonValueKind.String)
                 s.Group = g.GetString() switch
                 {
-                    "due" => TaskGrouping.Due, "assignee" => TaskGrouping.Assignee, "team" => TaskGrouping.Team, "note" => TaskGrouping.Page, "priority" => TaskGrouping.Priority, _ => TaskGrouping.None,
+                    "due" => TaskGrouping.Due, "assignee" => TaskGrouping.Assignee, "team" => TaskGrouping.Team, "note" => TaskGrouping.Page, "priority" => TaskGrouping.Priority, "place" => TaskGrouping.Place, _ => TaskGrouping.None,
                 };
+            if (root.TryGetProperty("showCompleted", out var sc) && sc.ValueKind == JsonValueKind.True) s.ShowCompleted = true;
         }
         catch (JsonException) { return new TaskViewState { Group = TaskGrouping.None }; }
         return s;
@@ -127,7 +129,7 @@ public static class SavedViewRules
     {
         to.AssignedBy = new(from.AssignedBy); to.AssignedByNot = from.AssignedByNot;
         to.AssigneeNot = from.AssigneeNot; to.PriorityNot = from.PriorityNot; to.TeamNot = from.TeamNot; to.SourceNot = from.SourceNot; to.Notebooks = new(from.Notebooks); to.NotebookNot = from.NotebookNot; to.Sections = new(from.Sections); to.SectionNot = from.SectionNot; to.Status = from.Status; to.Assignee = new(from.Assignee); to.Tags = new(from.Tags); to.TagsNone = new(from.TagsNone); to.Teams = new(from.Teams); to.Priority = new(from.Priority);
-        to.Due = from.Due; to.Source = new(from.Source); to.IncludeSubteams = from.IncludeSubteams; to.Q = from.Q; to.Sort = from.Sort; to.Group = from.Group;
+        to.Due = from.Due; to.Source = new(from.Source); to.IncludeSubteams = from.IncludeSubteams; to.Q = from.Q; to.Sort = from.Sort; to.Group = from.Group; to.ShowCompleted = from.ShowCompleted;
         to.UpcomingEveryone = false; to.TeamFocus = null;
     }
 

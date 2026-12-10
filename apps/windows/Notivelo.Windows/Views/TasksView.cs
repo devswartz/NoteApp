@@ -31,22 +31,12 @@ internal sealed partial class TasksView : ThemedControl
 
     public void SetView(TaskViewKind v) { View = v; EnsureTeams(); _source.LoadSavedViews(); _source.CheckTaskModel(); Rebuild(); }
 
-    private static string Title(TaskViewKind v) => v switch
-    {
-        TaskViewKind.Today => "Today",
-        TaskViewKind.MyTasks => "My Tasks",
-        TaskViewKind.Upcoming => "Upcoming",
-        TaskViewKind.All => "All tasks",
-        _ => "Team",
-    };
-
     protected override UIElement Build()
     {
         var root = new StackPanel { Padding = new Thickness(40, 36, 40, 120) };
-        var heading = Ui.Text(Title(View), 26, B("Text"), 700, lineHeight: 34, tracking: -0.02);
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(heading, "tasks-title");
-        Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(heading, Title(View));
-        root.Children.Add(heading);
+        _head = new Border();   // a fresh one each build: an element can't be moved into the new tree while the old one still holds it
+        UpdateHead();
+        root.Children.Add(_head);
         var sub = Ui.Text(_source.TasksSubtitle(View), 14, B("TextMuted"), lineHeight: 21);
         sub.Margin = new Thickness(0, 4, 0, 20);
         root.Children.Add(sub);
@@ -97,8 +87,9 @@ internal sealed partial class TasksView : ThemedControl
         }
         else
         {
-            var text = View switch { TaskViewKind.MyTasks => "No tasks assigned to you.", TaskViewKind.Upcoming => "Nothing scheduled.", TaskViewKind.Team => "No tasks for your teams.", _ => "No tasks match these filters." };
-            sp.Children.Add(Ui.Text(text, 14, B("TextMuted")).With(t => t.HorizontalAlignment = HorizontalAlignment.Center));
+            var text = View switch { TaskViewKind.MyTasks => "No tasks assigned to you.", TaskViewKind.Upcoming => L10n.TasksUpcomingEmpty, TaskViewKind.Team => "No tasks for your teams.", _ => "No tasks match these filters." };
+            if (View == TaskViewKind.Upcoming) sp.Children.Add(Ui.Text(L10n.TasksNothingScheduled, 15, B("Text"), 700).With(t => t.HorizontalAlignment = HorizontalAlignment.Center));
+            sp.Children.Add(Ui.Text(text, 14, B("TextMuted")).With(t => { t.HorizontalAlignment = HorizontalAlignment.Center; t.TextWrapping = TextWrapping.Wrap; t.TextAlignment = TextAlignment.Center; }));
         }
         return sp;
     }

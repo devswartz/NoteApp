@@ -57,6 +57,17 @@ enum L10n {
     static var openingOverviewHint: String { NSLocalizedString("opening.overviewHint", value: "Its sections and pages.", comment: "") }
     static var openingSavedOnDevice: String { NSLocalizedString("opening.savedOnDevice", value: "Saved on this device only.", comment: "") }
     static var openingTitle: String { NSLocalizedString("opening.title", value: "Opening", comment: "") }
+    static func printoutOf(total: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("printout.of", value: " of %1$@", comment: ""), total.description)
+    }
+    static var printoutOne: String { NSLocalizedString("printout.one", value: "Printout", comment: "") }
+    static func printoutOpen(name: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("printout.open", value: "Open the original: %1$@", comment: ""), name.description)
+    }
+    static var printoutOpenFailed: String { NSLocalizedString("printout.openFailed", value: "The PDF couldn’t be opened.", comment: "") }
+    static func printoutPages(count: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("printout.pages", value: "Printout · %1$@ pages", comment: ""), count.description)
+    }
     static var taskBulkBreakFree: String { NSLocalizedString("taskBulk.breakFree", value: "Break free", comment: "") }
     static var taskBulkCopyLink: String { NSLocalizedString("taskBulk.copyLink", value: "Copy link", comment: "") }
     static var taskBulkMakeSubtaskOf: String { NSLocalizedString("taskBulk.makeSubtaskOf", value: "Make subtask of…", comment: "") }
@@ -109,6 +120,29 @@ enum L10n {
     }
     static var taskViewToday: String { NSLocalizedString("taskView.today", value: "Today", comment: "") }
     static var taskViewUnassigned: String { NSLocalizedString("taskView.unassigned", value: "Unassigned", comment: "") }
+    static var tasksAssignee: String { NSLocalizedString("tasks.assignee", value: "Assignee", comment: "") }
+    static var tasksCompleted: String { NSLocalizedString("tasks.completed", value: "Completed", comment: "") }
+    static func tasksCountOf(count: CustomStringConvertible, total: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("tasks.countOf", value: "%1$@ of %2$@", comment: ""), count.description, total.description)
+    }
+    static var tasksLockedMe: String { NSLocalizedString("tasks.lockedMe", value: "This view always shows your tasks", comment: "") }
+    static var tasksMe: String { NSLocalizedString("tasks.me", value: "me", comment: "") }
+    static var tasksModified: String { NSLocalizedString("tasks.modified", value: "modified", comment: "") }
+    static var tasksNothingCompleted: String { NSLocalizedString("tasks.nothingCompleted", value: "Nothing completed yet.", comment: "") }
+    static var tasksNothingScheduled: String { NSLocalizedString("tasks.nothingScheduled", value: "Nothing scheduled", comment: "") }
+    static var tasksReset: String { NSLocalizedString("tasks.reset", value: "Reset", comment: "") }
+    static var tasksResetTitle: String { NSLocalizedString("tasks.resetTitle", value: "Back to how this view opens", comment: "") }
+    static var tasksSave: String { NSLocalizedString("tasks.save", value: "Save", comment: "") }
+    static var tasksSaveAsNew: String { NSLocalizedString("tasks.saveAsNew", value: "Save as new", comment: "") }
+    static var tasksUpcomingEmpty: String { NSLocalizedString("tasks.upcomingEmpty", value: "Your tasks due from tomorrow through the next two weeks show here.", comment: "") }
+    static var tasksViewSaved: String { NSLocalizedString("tasks.viewSaved", value: "View saved", comment: "") }
+    static func tasksWeekStrip(days: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("tasks.weekStrip", value: "Tasks per day, the next %1$@ days", comment: ""), days.description)
+    }
+    static var trashDescription: String { NSLocalizedString("trash.description", value: "Deleted pages, sections, notebooks and tasks stay here for 60 days, then they are removed for good. A page’s tasks are in the Trash with it.", comment: "") }
+    static var trashEmpty: String { NSLocalizedString("trash.empty", value: "Nothing in the Trash.", comment: "") }
+    static var trashRestoreFailed: String { NSLocalizedString("trash.restoreFailed", value: "Couldn’t restore it.", comment: "") }
+    static var trashRestored: String { NSLocalizedString("trash.restored", value: "Restored", comment: "") }
     static var welcomeAccount: String { NSLocalizedString("welcome.account", value: "Your notes are in your account, just as you left them.", comment: "") }
     static var welcomeNative: String { NSLocalizedString("welcome.native", value: "Faster, and built natively for this device.", comment: "") }
     static var welcomeOffline: String { NSLocalizedString("welcome.offline", value: "Works offline. Pages you’ve opened stay editable and sync when you’re back.", comment: "") }

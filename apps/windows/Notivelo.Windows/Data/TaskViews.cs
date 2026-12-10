@@ -10,18 +10,21 @@ public enum TaskStatusFilter { Open, Done, Any }
 public enum TaskDueFilter { Any, Overdue, Today, Week, None }
 /// <summary><see cref="Manual"/>: the order the person dragged the rows into (a list of task ids; the rest after it by due date), listed last in the Sort menu.</summary>
 public enum TaskSort { Due, Priority, Created, Title, Manual }
-public enum TaskGrouping { None, Due, Assignee, Team, Page, Priority }
+/// <summary><see cref="Place"/>: by workspace, then notebook › page, with Standalone last (My Tasks opens with it; the web's 'place'). Added last: the per-view state is stored by number.</summary>
+public enum TaskGrouping { None, Due, Assignee, Team, Page, Priority, Place }
 
 /// <summary>A task with what the filters read (the list row alone carries labels). <see cref="Priority"/> is the core's 1 urgent .. 4 none.</summary>
 public sealed record TaskFact(
     TaskItem Item, int Priority, string? Due, string? DueTime, string? AssigneeId, string? TeamId, IReadOnlyList<string> TagIds, string? PageId,
-    string CreatedAt, string? CompletedAt, string Description, string? AssignedBy = null)
+    string CreatedAt, string? CompletedAt, string Description, string? AssignedBy = null, string? WorkspaceId = null)
 {
     public bool Done => Item.Done;
 }
 
-/// <summary>Who and when a task list is read for (my id, today) and the names the groups need.</summary>
-public sealed record TaskContext(string? Me, DateOnly Today, IReadOnlyList<MemberInfo> Members, IReadOnlyList<TeamInfo> Teams, Func<string, string?> PageTitle, TreeIndex? Tree = null);
+/// <summary>Who and when a task list is read for (my id, today) and the names the groups need.
+/// <paramref name="Workspaces"/>: the workspaces in the user's order (id, name), for My Tasks' groups.</summary>
+public sealed record TaskContext(string? Me, DateOnly Today, IReadOnlyList<MemberInfo> Members, IReadOnlyList<TeamInfo> Teams, Func<string, string?> PageTitle, TreeIndex? Tree = null,
+    IReadOnlyList<(string Id, string Name)>? Workspaces = null);
 
 /// <summary>Where pages sit in the notebooks (the Notebook and Section filters read it): the section of a page, the notebook of a section, a section with its subsections.</summary>
 public sealed class TreeIndex
@@ -99,7 +102,10 @@ public sealed class TaskViewState
     public string Q { get; set; } = "";
     public TaskSort Sort { get; set; } = TaskSort.Due;
     public TaskGrouping Group { get; set; } = TaskGrouping.Due;
+    /// <summary>Kept for the stored state of older builds; Upcoming is always mine now (its Me is locked, as on the web).</summary>
     public bool UpcomingEveryone { get; set; }
+    /// <summary>The Completed toggle: the view's finished tasks in a section at the bottom (the web's showCompleted).</summary>
+    public bool ShowCompleted { get; set; }
     /// <summary>Team: by person (the cards) or by team.</summary>
     public bool TeamByTeam { get; set; }
     /// <summary>Team by person: the one person shown ("none": unassigned); null: everyone.</summary>
@@ -140,11 +146,56 @@ public sealed class TaskViewState
     public void ClearAll() { foreach (var k in Kinds) Clear(k); Q = ""; }
 
     /// <summary>Nothing changed from the start: the view shows its own lists as they are.</summary>
-    public bool IsDefault => !AnyFilter && Sort == TaskSort.Due && Group == TaskGrouping.Due && !UpcomingEveryone;
+    public bool IsDefault => !AnyFilter && Sort == TaskSort.Due && Group == TaskGrouping.Due && !UpcomingEveryone && !ShowCompleted;
+
+    /// <summary>How a built-in view opens (the web's viewDefaults): My Tasks grouped by workspace and page, the others by due date; no filters, sorted by due date,
+    /// Completed off.</summary>
+    public static TaskViewState Defaults(TaskViewKind view) => new() { Group = view == TaskViewKind.MyTasks ? TaskGrouping.Place : TaskGrouping.Due };
+
+    /// <summary>The view is as it opens (<see cref="Defaults"/>): no Reset to offer.</summary>
+    public bool IsDefaultFor(TaskViewKind view) => SameSetup(this, Defaults(view));
+
+    /// <summary>Today, Upcoming and My Tasks only ever show my tasks: their Me is locked and the Assignee filter doesn't apply (the web's lockedMe).</summary>
+    public static bool LockedMe(TaskViewKind view) => view is TaskViewKind.Today or TaskViewKind.Upcoming or TaskViewKind.MyTasks;
+
+    /// <summary>The same filters, search, sort, group and Completed toggle (the web's sameSetup).</summary>
+    public static bool SameSetup(TaskViewState a, TaskViewState b) =>
+        a.ShowCompleted == b.ShowCompleted && a.Pages.SetEquals(b.Pages) && SavedViewRules.ToQueryJson(a) == SavedViewRules.ToQueryJson(b);
+
+    /// <summary>The filters or search narrow the list beyond <paramref name="opened"/> (as opposed to only laying it out differently): the "n of m" count shows.</summary>
+    public static bool Narrows(TaskViewState current, TaskViewState opened)
+    {
+        static TaskViewState Filters(TaskViewState s) { var c = new TaskViewState(); SavedViewRules.Apply(s, c); c.Pages = new(s.Pages); c.Sort = TaskSort.Due; c.Group = TaskGrouping.None; c.ShowCompleted = false; return c; }
+        return !SameSetup(Filters(current), Filters(opened));
+    }
+
+    /// <summary>Back to <paramref name="opened"/>: its filters, search, sort, group and Completed toggle (the web's Reset).</summary>
+    public void ResetTo(TaskViewState opened)
+    {
+        SavedViewRules.Apply(opened, this);
+        ShowCompleted = opened.ShowCompleted;
+        Pages = new(opened.Pages);   // the note's "Open in Tasks" page filter is not part of a view: Reset drops it
+    }
+
+    /// <summary>A copy (the setup a view opened with).</summary>
+    public TaskViewState Copy() { var c = new TaskViewState(); c.ResetTo(this); c.TeamByTeam = TeamByTeam; return c; }
 
     public static bool Toggle<T>(HashSet<T> set, T value) { if (!set.Remove(value)) { set.Add(value); return true; } return false; }
 
-    public string ToJson() => JsonSerializer.Serialize(this);
+    /// <summary>The stored state's version: 2 since My Tasks opens grouped by workspace and page (states of older builds read 0).</summary>
+    public int V { get; set; }
+
+    public string ToJson() { V = 2; return JsonSerializer.Serialize(this); }
+
+    /// <summary>A view's stored state (<paramref name="json"/>), or how it opens when none is stored. My Tasks' state from before v2 was grouped by due date only
+    /// because that was the one default: it moves to the new one (by workspace and page).</summary>
+    public static TaskViewState Stored(TaskViewKind view, string? json)
+    {
+        if (string.IsNullOrEmpty(json)) return Defaults(view);
+        var s = FromJson(json);
+        if (view == TaskViewKind.MyTasks && s.V < 2 && s.Group == TaskGrouping.Due) s.Group = TaskGrouping.Place;
+        return s;
+    }
 
     public static TaskViewState FromJson(string? json)
     {
@@ -161,8 +212,12 @@ public sealed class TaskViewState
     public static string SortLabel(TaskSort s) => s switch { TaskSort.Due => "Due date", TaskSort.Priority => "Priority", TaskSort.Created => "Newest", TaskSort.Manual => "Manual", _ => "Name" };
     public static string GroupLabel(TaskGrouping g) => g switch
     {
-        TaskGrouping.None => "None", TaskGrouping.Due => "Due date", TaskGrouping.Assignee => "Assignee", TaskGrouping.Team => "Team", TaskGrouping.Page => "Page", _ => "Priority",
+        TaskGrouping.None => "None", TaskGrouping.Due => "Due date", TaskGrouping.Assignee => "Assignee", TaskGrouping.Team => "Team", TaskGrouping.Page => "Page",
+        TaskGrouping.Place => "Workspace & page", _ => "Priority",
     };
+
+    /// <summary>The Group menu's order (the web's GROUP_OPTIONS).</summary>
+    public static readonly TaskGrouping[] GroupMenu = { TaskGrouping.None, TaskGrouping.Due, TaskGrouping.Assignee, TaskGrouping.Team, TaskGrouping.Page, TaskGrouping.Place, TaskGrouping.Priority };
     public static string PriorityLabel(int p) => p >= 4 ? "No priority" : p switch { 1 => "Urgent", 2 => "High", _ => "Medium" };
     public static string KindLabel(string k) => k switch
     {
@@ -202,20 +257,69 @@ public static class TaskViewLogic
 
     private static string Day(DateOnly d) => d.ToString("yyyy-MM-dd", Inv);
 
-    /// <summary>The open tasks a view lists before the conditions: Today (mine, due today or earlier), My Tasks (mine), Upcoming (the next seven days; everyone's or mine),
-    /// All and Team (everyone's).</summary>
-    public static IReadOnlyList<TaskFact> Base(TaskViewKind view, IEnumerable<TaskFact> all, TaskContext ctx, bool everyone = false)
+    /// <summary>Upcoming covers tomorrow through this many days ahead (today belongs to Today): the web's UPCOMING_DAYS.</summary>
+    public const int UpcomingSpan = 14;
+
+    /// <summary>The days Upcoming covers: tomorrow … today + <see cref="UpcomingSpan"/> (its day strip).</summary>
+    public static IReadOnlyList<DateOnly> UpcomingDays(DateOnly today) => Enumerable.Range(1, UpcomingSpan).Select(today.AddDays).ToList();
+
+    private static bool Mine(TaskFact t, TaskContext ctx) => t.AssigneeId is not null && t.AssigneeId == ctx.Me;
+
+    /// <summary>Whether a task (open or done) belongs to a view's starting set: Today (mine, due today or earlier), Upcoming (mine, due tomorrow through 14 days
+    /// ahead), My Tasks (mine, any date or none), All and Team (everyone's). The web's inBase.</summary>
+    public static bool InBase(TaskViewKind view, TaskFact t, TaskContext ctx)
     {
-        var open = all.Where(t => !t.Done).ToList();
-        var today = Day(ctx.Today); var week = Day(ctx.Today.AddDays(7));
-        bool Mine(TaskFact t) => t.AssigneeId is not null && t.AssigneeId == ctx.Me;
+        var today = Day(ctx.Today);
         return view switch
         {
-            TaskViewKind.Today => open.Where(t => Mine(t) && t.Due is { } d && string.CompareOrdinal(d, today) <= 0).ToList(),
-            TaskViewKind.MyTasks => open.Where(Mine).ToList(),
-            TaskViewKind.Upcoming => open.Where(t => (everyone || Mine(t)) && t.Due is { } d && string.CompareOrdinal(d, today) > 0 && string.CompareOrdinal(d, week) <= 0).ToList(),
-            _ => open,
+            TaskViewKind.Today => Mine(t, ctx) && t.Due is { } d && string.CompareOrdinal(d, today) <= 0,
+            TaskViewKind.MyTasks => Mine(t, ctx),
+            TaskViewKind.Upcoming => Mine(t, ctx) && t.Due is { } d && string.CompareOrdinal(d, today) > 0 && string.CompareOrdinal(d, Day(ctx.Today.AddDays(UpcomingSpan))) <= 0,
+            _ => true,
         };
+    }
+
+    /// <summary>The open tasks a view lists before the conditions (<see cref="InBase"/>). <paramref name="everyone"/> is no longer read: Upcoming is always mine.</summary>
+    public static IReadOnlyList<TaskFact> Base(TaskViewKind view, IEnumerable<TaskFact> all, TaskContext ctx, bool everyone = false) =>
+        all.Where(t => !t.Done && InBase(view, t, ctx)).ToList();
+
+    /// <summary>The finished tasks of a view's Completed section (the web's useDoneFilter): Today's are mine completed today, Upcoming's mine due in its range,
+    /// My Tasks' mine, the others everyone's; then the conditions; newest completion first.</summary>
+    public static IReadOnlyList<TaskFact> Completed(TaskViewKind view, IEnumerable<TaskFact> all, TaskViewState s, TaskContext ctx)
+    {
+        bool Fits(TaskFact t) => view switch
+        {
+            TaskViewKind.Today => Mine(t, ctx) && CompletedDay(t) == ctx.Today,
+            _ => InBase(view, t, ctx),
+        };
+        var done = all.Where(t => t.Done && Fits(t));
+        return Filter(done, LockedFilters(view, s), ctx).OrderByDescending(t => t.CompletedAt ?? "", StringComparer.Ordinal).ToList();
+    }
+
+    /// <summary>The local day a task was completed (null: not known).</summary>
+    public static DateOnly? CompletedDay(TaskFact t) =>
+        t.CompletedAt is { } c && DateTimeOffset.TryParse(c, Inv, DateTimeStyles.AssumeUniversal, out var o) ? DateOnly.FromDateTime(o.LocalDateTime) : null;
+
+    /// <summary>The finished tasks by completion day, newest first: "Today", "Yesterday", then the date.</summary>
+    public static IReadOnlyList<TaskGroup> CompletedGroups(IEnumerable<TaskFact> done, DateOnly today)
+    {
+        var groups = new List<TaskGroup>();
+        foreach (var g in done.GroupBy(t => CompletedDay(t)))
+        {
+            var title = g.Key is not { } d ? "Earlier" : d == today ? "Today" : d == today.AddDays(-1) ? "Yesterday" : d.ToString("ddd d MMM", CultureInfo.CurrentCulture);
+            var items = g.Select(t => t.Item).ToList();
+            groups.Add(new TaskGroup(title, items.Count, false, items, Key: "done:" + (g.Key?.ToString("yyyy-MM-dd", Inv) ?? "")));
+        }
+        return groups;
+    }
+
+    /// <summary>The conditions as they apply to a view: Today, Upcoming and My Tasks are mine by their base, so Assignee doesn't apply there (the web's effectiveFilters).</summary>
+    public static TaskViewState LockedFilters(TaskViewKind view, TaskViewState s)
+    {
+        if (!TaskViewState.LockedMe(view) || s.Assignee.Count == 0) return s;
+        var c = s.Copy();
+        c.Assignee = new(); c.AssigneeNot = false;
+        return c;
     }
 
     /// <summary>The tasks that pass the conditions (Status is the caller's: it picks open or done first). The search text applies with <paramref name="includeSearch"/>.</summary>
@@ -318,6 +422,7 @@ public static class TaskViewLogic
     /// are Overdue, Today, Later, No date (the lists' own look); <paramref name="perDay"/> makes one group per day (Upcoming).</summary>
     public static IReadOnlyList<TaskGroup> Grouped(IEnumerable<TaskFact> list, TaskGrouping key, TaskSort sort, TaskContext ctx, bool perDay = false, IReadOnlyList<string>? manualOrder = null)
     {
+        if (key == TaskGrouping.Place) return PlaceGroups(list, sort, ctx, manualOrder);
         var items = Sorted(list, sort, manualOrder);
         if (key == TaskGrouping.None) return items.Count == 0 ? Array.Empty<TaskGroup>() : new[] { new TaskGroup("", items.Count, false, items.Select(t => t.Item).ToList()) };
         var order = new List<string>();
@@ -338,7 +443,7 @@ public static class TaskViewLogic
                     {
                         if (string.CompareOrdinal(d, today) < 0) Add("!overdue", "Overdue", t, true);
                         else if (d == today) Add(perDay ? d : "0today", DayTitle(d, ctx.Today), t);
-                        else if (perDay) Add(d, DayTitle(d, ctx.Today), t);
+                        else if (perDay) Add(d, UpcomingTitle(d, ctx.Today), t);
                         else Add("5later", "Later", t);
                     }
                     else Add("~none", "No date", t);
@@ -361,7 +466,54 @@ public static class TaskViewLogic
         }
         static int Rank(string k) => k.StartsWith('!') ? 0 : k.StartsWith('~') ? 2 : 1;
         return order.OrderBy(k => Rank(k)).ThenBy(k => k, StringComparer.Ordinal)
-            .Select(k => new TaskGroup(blocks[k].Title, blocks[k].Tasks.Count, blocks[k].Overdue, blocks[k].Tasks)).ToList();
+            .Select(k => new TaskGroup(blocks[k].Title, blocks[k].Tasks.Count, blocks[k].Overdue, blocks[k].Tasks, Key: k)).ToList();
+    }
+
+    /// <summary>An Upcoming day's heading: "Tomorrow", then "Thu 11 Dec" (the web's upcomingGroups).</summary>
+    public static string UpcomingTitle(string day, DateOnly today)
+    {
+        if (TaskLogic.ParseDay(day) is not { } d) return day;
+        return d == today.AddDays(1) ? "Tomorrow" : d.ToString("ddd d MMM", CultureInfo.CurrentCulture);
+    }
+
+    /// <summary>My Tasks' groups (the web's placeGroups): by workspace (in the user's order), then "Notebook › Page" by name, with "Other pages" (a page this device
+    /// doesn't know) and "Standalone" (no page) last in each workspace. Inside a group: due date (undated last), then priority, then time and age, unless another sort
+    /// is picked. Each group carries its workspace's name for the workspace headings.</summary>
+    public static IReadOnlyList<TaskGroup> PlaceGroups(IEnumerable<TaskFact> list, TaskSort sort, TaskContext ctx, IReadOnlyList<string>? manualOrder = null)
+    {
+        var ws = ctx.Workspaces ?? Array.Empty<(string Id, string Name)>();
+        var rank = ws.Select((w, i) => (w.Id, i)).ToDictionary(x => x.Id, x => x.i);
+        var map = new Dictionary<string, (string Label, string? WsId, int Ws, int Kind, List<TaskFact> Tasks)>();
+        foreach (var t in list)
+        {
+            var title = t.PageId is { } pid ? ctx.PageTitle(pid) : null;
+            var nb = t.PageId is { } p2 && ctx.Tree?.NotebookOfPage(p2) is { } nbId ? ctx.Tree.NotebookName(nbId) : null;
+            var known = title is not null;
+            var kind = known ? 0 : t.PageId is not null ? 1 : 2;
+            var key = (t.WorkspaceId ?? "") + ":" + (known ? t.PageId : kind == 1 ? "~page" : "~none");
+            if (!map.TryGetValue(key, out var g))
+            {
+                var label = known ? (nb is { Length: > 0 } ? nb + " › " : "") + (title!.Length == 0 ? "Untitled" : title) : kind == 1 ? "Other pages" : "Standalone";
+                map[key] = g = (label, t.WorkspaceId, t.WorkspaceId is { } w && rank.TryGetValue(w, out var r) ? r : 1_000_000, kind, new List<TaskFact>());
+            }
+            g.Tasks.Add(t);
+        }
+        static int ByDueThenPriority(TaskFact a, TaskFact b)
+        {
+            var c = string.CompareOrdinal(a.Due ?? "9999", b.Due ?? "9999");
+            if (c == 0) c = a.Priority.CompareTo(b.Priority);
+            if (c == 0) c = string.CompareOrdinal(a.DueTime ?? "99", b.DueTime ?? "99");
+            return c != 0 ? c : string.CompareOrdinal(a.CreatedAt, b.CreatedAt);
+        }
+        string WsName(string? id) => id is not null && ws.FirstOrDefault(w => w.Id == id) is { Name: { } n } && n.Length > 0 ? n : "Shared with you";
+        return map.OrderBy(kv => kv.Value.Ws).ThenBy(kv => kv.Value.WsId ?? "", StringComparer.Ordinal).ThenBy(kv => kv.Value.Kind)
+            .ThenBy(kv => kv.Value.Label.ToLowerInvariant(), StringComparer.CurrentCulture).ThenBy(kv => kv.Key, StringComparer.Ordinal)
+            .Select(kv =>
+            {
+                var tasks = sort == TaskSort.Due ? kv.Value.Tasks.Select((t, i) => (t, i)).OrderBy(x => x, Comparer<(TaskFact t, int i)>.Create((x, y) => { var c = ByDueThenPriority(x.t, y.t); return c != 0 ? c : x.i.CompareTo(y.i); })).Select(x => x.t).ToList()
+                    : Sorted(kv.Value.Tasks, sort, manualOrder).ToList();
+                return new TaskGroup(kv.Value.Label, tasks.Count, false, tasks.Select(t => t.Item).ToList(), Key: kv.Key, Workspace: WsName(kv.Value.WsId), WorkspaceId: kv.Value.WsId ?? "");
+            }).ToList();
     }
 
     /// <summary>One person's open, overdue and done-this-week numbers on the Team cards.</summary>

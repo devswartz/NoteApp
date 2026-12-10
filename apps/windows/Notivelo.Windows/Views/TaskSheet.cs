@@ -478,12 +478,8 @@ internal sealed class TaskSheet
 
     private void DeleteTask()
     {
-        var title = _d?.Title ?? "this task";
-        Dialogs.Confirm(_o, "Delete task?", $"“{title}” will be deleted for good. This can't be undone.", "Delete", true, () =>
-        {
-            _layer?.Close();
-            _h.Source.DeleteTask(_id);
-            return Task.FromResult<string?>(null);
-        });
+        // the web's sheet: no confirm; the task goes to the Trash (60 days) with its subtasks, and the toast has Undo
+        _layer?.Close();
+        TaskActions.Delete(_h, _h.Source, new[] { _id });
     }
 }
