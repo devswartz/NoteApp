@@ -1843,9 +1843,16 @@ extension MacCanvasView {
     /// so the text can be read) on its colour.
     /// `body` once every PDF printout page has its picture (they load lazily, near the visible area only), so Print and Save as
     /// PDF show all of them; at once on a page without printouts.
+    /// The boxes' pictures are waited for too (an unseen page has not fetched them yet).
     func withPrintoutsLoaded(_ body: @escaping () -> Void) {
-        printoutLayer.loadAll(then: body)
+        printoutLayer.loadAll(images: boxViews.values.flatMap(\.imageSources)) { [weak self] in
+            self?.layoutSubtreeIfNeeded()
+            body()
+        }
     }
+
+    /// The box selected as a whole (its outline), for "Print the selected box".
+    var selectedBoxId: String? { selected }
 
     fileprivate func printPage(title: String, colour: Bool, saveTo url: URL?) {
         stopEditing()
@@ -1877,6 +1884,9 @@ extension MacCanvasView {
 
 /// Print and Save as PDF of the page on screen (the page menu and the ribbon).
 enum PagePrinter {
+    /// The box selected as a whole on the page on screen.
+    static var selectedBox: String? { MacCanvasView.current?.selectedBoxId }
+
     @discardableResult
     static func print(title: String, colour: Bool) -> Bool {
         guard let canvas = MacCanvasView.current else { return false }

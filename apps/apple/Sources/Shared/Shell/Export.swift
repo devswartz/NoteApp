@@ -28,9 +28,16 @@ extension Shell {
             notYet("Printing")
             return
         }
-        // With text (or lines) selected the web asks: the selection or the whole page.
+        // With text (or lines) selected, or a box selected as a whole, the web asks: the selection or the whole page.
         if !colour, let picked = EditorFocus.shared.box?.selectionClipboard() {
             selectionToPrint = picked
+            boxToPrint = nil
+            sheet = .printSelection
+            return
+        }
+        if !colour, let box = PagePrinter.selectedBox, snapshot.only(box: box) != nil {
+            selectionToPrint = nil
+            boxToPrint = box
             sheet = .printSelection
             return
         }
