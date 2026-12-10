@@ -131,3 +131,53 @@ enum LegacySignIn {
         SecItemDelete(query(service: found.service, account: found.account) as CFDictionary)
     }
 }
+
+#if DEBUG
+import SwiftUI
+
+extension LegacySignIn {
+    /// UI-test probe (`-legacyImportProbe YES`, LegacySignInProbeTests): inside the app, with its real keychain entitlements,
+    /// plant an item the way each old app wrote it, run the import with a stand-in fork (no network), and say what happened.
+    /// "ok" when each planted item was found with its token, forked, and deleted afterwards.
+    static func probe() -> String {
+        let server = production
+        var steps: [String] = []
+        let planted: [(service: String?, account: String, value: String)] = [
+            (nil, capacitorPrefix + capacitorKey, "probe-capacitor"),
+            (tauriService, "\(capacitorKey)@\(server)", "probe-tauri"),
+        ]
+        for p in planted {
+            var item: [String: Any] = [kSecClass as String: kSecClassGenericPassword,
+                                       kSecAttrAccount as String: p.account,
+                                       kSecValueData as String: Data(p.value.utf8),
+                                       kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
+            if let s = p.service { item[kSecAttrService as String] = s }
+            var del = item
+            del.removeValue(forKey: kSecValueData as String)
+            del.removeValue(forKey: kSecAttrAccessible as String)
+            SecItemDelete(del as CFDictionary)
+            let status = SecItemAdd(item as CFDictionary, nil)
+            guard status == errSecSuccess else { return "plant failed \(status)" }
+            var forked: String?
+            let r = run(hasNativeToken: false, find: { findInKeychain(server: server) },
+                        fork: { forked = $0; return .imported }, newTokenStored: { true }, delete: deleteFromKeychain)
+            guard r == .imported, forked == p.value else { return "\(p.account): \(r), forked the wrong value" }
+            if findInKeychain(server: server) != nil { return "\(p.account): still there after the import" }
+            steps.append(p.service == nil ? "capacitor" : "tauri")
+        }
+        return "ok " + steps.joined(separator: ",")
+    }
+}
+
+/// Shows `LegacySignIn.probe()` for the UI test (DEBUG builds, `-legacyImportProbe YES` only).
+struct LegacySignInProbeLabel: View {
+    @State private var result = "probing"
+    var body: some View {
+        Text(result)
+            .font(.caption)
+            .accessibilityIdentifier("legacy-probe")
+            .accessibilityLabel(result)
+            .onAppear { result = LegacySignIn.probe() }
+    }
+}
+#endif
