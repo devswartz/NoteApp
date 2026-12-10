@@ -26,10 +26,10 @@ test('phone: Select tasks from the page menu, taps toggle lines, Done ends it', 
   await expect(page.getByRole('checkbox', { name: 'Select task' })).toHaveCount(0);
   await expect(taskRef(page, 'Pharmacy').locator('.task-check')).toBeVisible();
 
-  await taskRef(page, 'Pharmacy').locator('.task-ref-title').tap();
+  await taskRef(page, 'Pharmacy').locator('.task-ref-title').tap({ force: true }); // the line's items are inert
   await expect(bar).toContainText('1 task');
   await expect(taskRef(page, 'Pharmacy')).toHaveClass(/is-picked/);
-  await taskRef(page, 'Pharmacy').locator('.task-ref-title').tap();
+  await taskRef(page, 'Pharmacy').locator('.task-ref-title').tap({ force: true });
   await expect(bar).toContainText('Tap tasks to select');
   await expect(page.locator('.task-ref-title:focus')).toHaveCount(0);
 

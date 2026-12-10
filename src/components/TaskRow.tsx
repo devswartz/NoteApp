@@ -153,15 +153,11 @@ export const TaskRow = memo(function TaskRow({
             else selection.toggle(task.id);
             return;
           }
-          // The row's items act in place (tick, chips, page link, avatar); the title renames in place. Only the row's
-          // empty space (or its open button) opens the task panel.
-          if (canEdit && (e.target as HTMLElement).closest('.task-title')) {
-            setEditing(true);
-            return;
-          }
-          ui.openTask(task.id);
+          // The row's items act in place (tick, chips, page link, avatar); the title renames in place. Only the open
+          // (expand) button opens the task panel: a click on the row's empty space or a plain chip does nothing.
+          if (canEdit && (e.target as HTMLElement).closest('.task-title')) setEditing(true);
         }}
-        draggable={draggable}
+        draggable={draggable && !selectMode}
         onDragStart={(e) => {
           e.dataTransfer.setData('application/x-task', task.id);
           e.dataTransfer.effectAllowed = 'move';
