@@ -524,6 +524,8 @@ final class MacBoxView: NSTextView, EditorTarget {
         foldOverlay.color = palette.textMuted
         foldOverlay.arrows = arrows
         foldOverlay.needsDisplay = true
+        // The controls moved with the layout: their arrow-cursor rects (`resetCursorRects`) follow.
+        window?.invalidateCursorRects(for: self)
     }
 
     /// The task whose fold arrow is at `p` (view coordinates).
@@ -595,6 +597,8 @@ final class MacBoxView: NSTextView, EditorTarget {
         let bands = inSelectMode ? taskBands() : []
         guard !bands.isEmpty else {
             if isEditable { super.resetCursorRects() } else { addCursorRect(boxRect, cursor: .iBeam) }
+            // The controls drawn into the text are buttons, not text: the arrow (added last, so it wins over the I-beam).
+            for r in controlRects() { addCursorRect(r, cursor: .arrow) }
             return
         }
         var y = boxRect.minY
@@ -615,17 +619,43 @@ final class MacBoxView: NSTextView, EditorTarget {
             .sorted { $0.minY < $1.minY }
     }
 
+    /// The controls drawn into the box's text, in view coordinates: task circles, fold arrows, task chips (date, assignee,
+    /// priority, checklist, more…), checklist boxes, pictures and file cards. A click there is a button (MacCanvas's
+    /// `onMouseDown`), never a caret, so the pointer over them is the arrow, not the I-beam.
+    private func controlRects() -> [CGRect] {
+        var rects: [CGRect] = foldHits.map(\.rect)
+        let left = textContainerInset.width
+        for t in rendering.taskTitles {
+            guard let line = lineBox(t.offset) else { continue }
+            rects.append(CGRect(x: left + t.x - 26, y: line.top + 11, width: 24, height: 34))
+            for c in t.chips { rects.append(CGRect(x: left + t.x - 26 + c.x, y: line.top + 11, width: c.width, height: 34).insetBy(dx: -2, dy: 0)) }
+        }
+        for m in rendering.markers {
+            guard case .checkbox = m.kind, let line = lineBox(m.offset), line.height > 1 else { continue }
+            rects.append(CGRect(x: left + m.x - 8 - 15, y: line.top + (line.height - 15) / 2, width: 15, height: 15).insetBy(dx: -3, dy: -3))
+        }
+        for m in rendering.media { if let r = mediaRect(m) { rects.append(r) } }
+        return rects
+    }
+
+    /// The cursor the pointer at `p` (view coordinates) gets from this view's own rules, nil for NSTextView's (the I-beam
+    /// over text): the pointing hand over task lines in selection mode, the arrow over drawn controls.
+    private func ownCursor(at p: CGPoint) -> NSCursor? {
+        if inSelectMode { return taskLine(at: p) != nil ? .pointingHand : nil }
+        return controlRects().contains { $0.contains(p) } ? .arrow : nil
+    }
+
     override func mouseMoved(with event: NSEvent) {
-        if inSelectMode, taskLine(at: convert(event.locationInWindow, from: nil)) != nil {
-            NSCursor.pointingHand.set()
+        if let c = ownCursor(at: convert(event.locationInWindow, from: nil)) {
+            c.set()
             return
         }
         super.mouseMoved(with: event)
     }
 
     override func cursorUpdate(with event: NSEvent) {
-        if inSelectMode, taskLine(at: convert(event.locationInWindow, from: nil)) != nil {
-            NSCursor.pointingHand.set()
+        if let c = ownCursor(at: convert(event.locationInWindow, from: nil)) {
+            c.set()
             return
         }
         super.cursorUpdate(with: event)
@@ -711,7 +741,7 @@ final class MacBoxView: NSTextView, EditorTarget {
 
     // MARK: Task titles (a task line's title has its own field, as on the web)
 
-    private var titleField: NSTextField?
+    private var titleField: TitleTextField?
     private var titleTask: String?
     private lazy var titleDelegate: TitleDelegate = {
         let d = TitleDelegate()
@@ -790,11 +820,13 @@ final class MacBoxView: NSTextView, EditorTarget {
             removeTitleField()
             return
         }
-        let field: NSTextField
+        let field: TitleTextField
         if let f = titleField {
             field = f
         } else {
-            field = NSTextField()
+            field = TitleTextField()
+            field.titleUndo.isEditing = { [weak field] in field?.currentEditor() != nil }
+            field.titleUndo.onChange = { [weak self] in self?.titleChanged() }
             field.isBordered = false
             field.isBezeled = false
             field.focusRingType = .none
@@ -815,7 +847,11 @@ final class MacBoxView: NSTextView, EditorTarget {
         if titleTask != id {
             titleTask = id
             field.stringValue = editor?.tasks?.title(id: id) ?? ""
+            // Another task's title: the typing history was the last one's.
+            field.titleUndo.removeAllActions()
         }
+        // Cmd+Z and the ribbon's Undo take this title's typing first while it is edited (EditorFocus).
+        EditorFocus.shared.titleUndo = field.titleUndo
         if field.currentEditor() == nil {
             syncing = true
             window?.makeFirstResponder(field)
@@ -828,6 +864,8 @@ final class MacBoxView: NSTextView, EditorTarget {
         titleField = nil
         titleTask = nil
         f.delegate = nil
+        if EditorFocus.shared.titleUndo === f.titleUndo { EditorFocus.shared.titleUndo = nil }
+        f.titleUndo.removeAllActions()
         if f.currentEditor() != nil { window?.makeFirstResponder(nil) }
         f.removeFromSuperview()
     }
@@ -1526,6 +1564,19 @@ final class MacBoxView: NSTextView, EditorTarget {
         board.setString(c.text, forType: .string)
         if !c.html.isEmpty { board.setString(c.html, forType: .html) }
     }
+}
+
+/// A task line's title field. Titles live in the task store, not in the page, so the page's undo (`PageHistory`) never
+/// held their typing: the field keeps its own (`TitleUndo`), given to the shared field editor while it edits this field
+/// (`undoManagerForTextView:`, asked of the field editor's delegate, which is this field; and the responder chain's
+/// `undoManager`, which runs from the field editor to this field).
+final class TitleTextField: NSTextField {
+    let titleUndo = TitleUndo()
+
+    override var undoManager: UndoManager? { titleUndo }
+
+    @objc(undoManagerForTextView:)
+    func titleUndoManager(for view: NSTextView) -> UndoManager? { titleUndo }
 }
 
 /// The task title field's delegate: Return goes to the engine (the next task or a note line), Backspace in an empty title too.
