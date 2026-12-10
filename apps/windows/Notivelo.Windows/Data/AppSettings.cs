@@ -56,6 +56,10 @@ internal static class AppSettings
         public List<string> ImportSettled { get; set; } = new();
         /// <summary>The one-time "You're signed in. You can uninstall the old Notivelo app." hint is still to show (set by a successful import).</summary>
         public bool ImportHintPending { get; set; }
+        /// <summary>The rescue of the old Tauri app's unsynced page edits (TauriRescue) has settled every page it found.</summary>
+        public bool TauriRescueDone { get; set; }
+        /// <summary>Launches that ran the rescue so far (it gives up after <see cref="TauriRescueRules.MaxRuns"/>).</summary>
+        public int TauriRescueRuns { get; set; }
     }
 
     private static readonly object Gate = new();
@@ -161,6 +165,8 @@ internal static class AppSettings
     public static bool ImportSettled(string server) => Load().ImportSettled.Contains(server);
     public static void SettleImport(string server) { if (ImportSettled(server)) return; Load().ImportSettled.Add(server); Save(); }
     public static bool ImportHintPending { get => Load().ImportHintPending; set { if (Load().ImportHintPending != value) { Load().ImportHintPending = value; Save(); } } }
+    public static bool TauriRescueDone { get => Load().TauriRescueDone; set { if (Load().TauriRescueDone != value) { Load().TauriRescueDone = value; Save(); } } }
+    public static int TauriRescueRuns { get => Load().TauriRescueRuns; set { if (Load().TauriRescueRuns != value) { Load().TauriRescueRuns = value; Save(); } } }
 
     public static string? Workspace(string server) => Load().Workspaces.GetValueOrDefault(server);
 

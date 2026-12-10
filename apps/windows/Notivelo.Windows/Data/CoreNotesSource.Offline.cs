@@ -113,6 +113,7 @@ internal sealed partial class CoreNotesSource
         if (OfflineRules.RefusedNotice(s.Refused.ToList()) is { } refused) Notice?.Invoke(refused);
         foreach (var p in s.QueuedPages) if (p != _openId) FlushInBackground(p);
         if (!s.Offline && _wsId is { } ws) PrefetchInBackground(ws);
+        if (!s.Offline && !_session.Unconfirmed) RescueTauriEdits();
         Raise();
     }
 
@@ -164,6 +165,20 @@ internal sealed partial class CoreNotesSource
                 // pages left (cap reached): go on after the next sync; the network went: try again after the next sync too
                 _prefetchedAt = r is { Remaining: 0, Offline: false } ? DateTime.UtcNow : null;
             }));
+    }
+
+    /// <summary>Once per launch after an online sync (the stored trees say which pages are this account's): the old Tauri app's unsynced page edits are
+    /// queued (<see cref="Views.TauriRescue"/>), then sent like any queued page edit.</summary>
+    private async void RescueTauriEdits()
+    {
+        try
+        {
+            var queued = await Views.TauriRescue.RunAsync(_session.Core, _session.Preview);
+            if (_disposed) return;
+            foreach (var p in queued) if (p != _openId) FlushInBackground(p);
+            if (queued.Count > 0) _ = RefreshPending();
+        }
+        catch (Exception e) { System.Diagnostics.Debug.WriteLine("tauri rescue: " + e.Message); }
     }
 
     /// <summary>Send a page's queued offline edits when it isn't open (m7-uniffi.md item 6); blocks up to 15 s, so off the call queue.</summary>
