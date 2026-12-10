@@ -80,8 +80,13 @@ public class BlockersRulesTests
         Assert.False(TaskViewState.Narrows(s, TaskViewState.Defaults(TaskViewKind.MyTasks)));   // but doesn't narrow the list
         s.Priority.Add(1);
         Assert.True(TaskViewState.Narrows(s, TaskViewState.Defaults(TaskViewKind.MyTasks)));
+        s.Pages.Add("p1");                                                      // "Open in Tasks" narrows too, and Reset drops it
         s.ResetTo(TaskViewState.Defaults(TaskViewKind.MyTasks));
         Assert.True(s.IsDefaultFor(TaskViewKind.MyTasks));
+        Assert.Empty(s.Pages);
+        var page = TaskViewState.Defaults(TaskViewKind.All); page.Pages.Add("p1");
+        Assert.True(TaskViewState.Narrows(page, TaskViewState.Defaults(TaskViewKind.All)));
+        Assert.False(page.IsDefaultFor(TaskViewKind.All));
         Assert.False(s.ShowCompleted);
 
         Assert.True(TaskViewState.LockedMe(TaskViewKind.Upcoming));

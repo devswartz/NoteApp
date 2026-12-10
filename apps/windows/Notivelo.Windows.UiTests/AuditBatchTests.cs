@@ -52,10 +52,10 @@ public class AuditBatchTests
         Find(h, "task-row-t-launch");
         Assert.True(Gone(h, "task-row-t-welcome"));
         Assert.Contains("Priority", NameOf(h, "tasks-filter-summary"));
-        Press(h, "ribbon-clear-filters");
-        AppHost.Wait(() => Count(h) > 1 ? "x" : null, "the list back after Clear filters");
+        Press(h, "ribbon-reset");
+        AppHost.Wait(() => Count(h) > 1 ? "x" : null, "the list back after Reset");
         Find(h, "task-row-t-welcome");
-        Assert.True(Gone(h, "tasks-clear-filters"));
+        Assert.True(Gone(h, "tasks-reset"));
     });
 
     [Fact]
@@ -76,7 +76,7 @@ public class AuditBatchTests
         Press(h, "menu-status-done");
         Find(h, "task-row-t-slow");                              // the done sample task
         AppHost.Wait(() => Gone(h, "task-row-t-welcome") ? "x" : null, "open tasks hidden while the status is Completed");
-        Press(h, "ribbon-clear-filters");
+        Press(h, "ribbon-reset");
     });
 
     [Fact]

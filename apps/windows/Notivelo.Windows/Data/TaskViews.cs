@@ -159,12 +159,13 @@ public sealed class TaskViewState
     public static bool LockedMe(TaskViewKind view) => view is TaskViewKind.Today or TaskViewKind.Upcoming or TaskViewKind.MyTasks;
 
     /// <summary>The same filters, search, sort, group and Completed toggle (the web's sameSetup).</summary>
-    public static bool SameSetup(TaskViewState a, TaskViewState b) => a.ShowCompleted == b.ShowCompleted && SavedViewRules.ToQueryJson(a) == SavedViewRules.ToQueryJson(b);
+    public static bool SameSetup(TaskViewState a, TaskViewState b) =>
+        a.ShowCompleted == b.ShowCompleted && a.Pages.SetEquals(b.Pages) && SavedViewRules.ToQueryJson(a) == SavedViewRules.ToQueryJson(b);
 
     /// <summary>The filters or search narrow the list beyond <paramref name="opened"/> (as opposed to only laying it out differently): the "n of m" count shows.</summary>
     public static bool Narrows(TaskViewState current, TaskViewState opened)
     {
-        static TaskViewState Filters(TaskViewState s) { var c = new TaskViewState(); SavedViewRules.Apply(s, c); c.Sort = TaskSort.Due; c.Group = TaskGrouping.None; c.ShowCompleted = false; return c; }
+        static TaskViewState Filters(TaskViewState s) { var c = new TaskViewState(); SavedViewRules.Apply(s, c); c.Pages = new(s.Pages); c.Sort = TaskSort.Due; c.Group = TaskGrouping.None; c.ShowCompleted = false; return c; }
         return !SameSetup(Filters(current), Filters(opened));
     }
 
@@ -173,6 +174,7 @@ public sealed class TaskViewState
     {
         SavedViewRules.Apply(opened, this);
         ShowCompleted = opened.ShowCompleted;
+        Pages = new(opened.Pages);   // the note's "Open in Tasks" page filter is not part of a view: Reset drops it
     }
 
     /// <summary>A copy (the setup a view opened with).</summary>

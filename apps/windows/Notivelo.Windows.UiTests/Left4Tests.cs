@@ -74,8 +74,14 @@ public class Left4Tests
         FindName(h, "Only urgent");                                      // a row in the Tasks panel
         AppHost.Wait(() => NameOf(h, "tasks-view-name") == "Saved view: Only urgent" ? "x" : null, "the list says which view it is");
 
-        Press(h, "ribbon-clear-filters");
-        AppHost.Wait(() => Count(h) > 1 ? "x" : null, "the whole list after Clear filters");
+        Press(h, "ribbon-priority");                                    // a change to the open view: "modified", and Reset puts the view back
+        Press(h, "menu-priority-2");
+        AppHost.Wait(() => Status(h, "tasks-title") == "modified=1" ? "x" : null, "the saved view reads modified");
+        Press(h, "ribbon-reset");
+        AppHost.Wait(() => Count(h) == 1 ? "x" : null, "the view's own filter after Reset");
+        Press(h, "ribbon-saved-views");
+        Press(h, "menu-views-new");                                     // New view: a clean All tasks
+        AppHost.Wait(() => Count(h) > 1 ? "x" : null, "the whole list in a new view");
         Assert.True(Gone(h, "tasks-view-name"));
 
         PressName(h, "Only urgent");                                     // open it again from the sidebar

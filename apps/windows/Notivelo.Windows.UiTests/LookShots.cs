@@ -420,7 +420,7 @@ public class LookShots
         {
             Find("rail-tasks")!.Click(); Settle(500); Invoke("ribbon-all-tasks"); Settle(500);
             Invoke("ribbon-more-filters"); Invoke("menu-more-assignedby"); Find("menu-assignedby"); Invoke("menu-assignedby-me"); Settle(600); Snap("assigned-by");
-            h.Press(ESCAPE); Settle(300); Invoke("ribbon-clear-filters"); Settle(300);
+            h.Press(ESCAPE); Settle(300); Invoke("ribbon-reset"); Settle(300);
         });
         Step("tasks", () => { Find("rail-tasks")!.Click(); Settle(900); Snap("tasks"); });
         Step("tasks-filters", () =>   // All tasks with a priority and an assignee filter on: the count, the conditions in words and the pressed ribbon buttons
@@ -428,13 +428,13 @@ public class LookShots
             Find("rail-tasks")!.Click(); Settle(500); Invoke("ribbon-all-tasks"); Settle(500);
             Invoke("ribbon-priority"); Find("menu-priority"); Snap("tasks-filter-menu"); Invoke("menu-priority-2"); Settle(500);
             Invoke("ribbon-assignee"); Invoke("menu-assignee-me"); h.Press(ESCAPE); Settle(800); Snap("tasks-filters");
-            Invoke("ribbon-clear-filters"); Settle(300);
+            Invoke("ribbon-reset"); Settle(300);
         });
         Step("assignee-filter", () =>   // the Tasks ribbon's Assignee filter with open-task counts (left13)
         {
             Find("rail-tasks")!.Click(); Settle(500); Invoke("ribbon-all-tasks"); Settle(500);
             Invoke("ribbon-assignee"); Find("menu-assignee-team-staff"); Settle(300); Snap("assignee-filter");
-            Invoke("menu-assignee-team-staff"); h.Press(ESCAPE); Settle(300); Invoke("ribbon-clear-filters"); Settle(300);
+            Invoke("menu-assignee-team-staff"); h.Press(ESCAPE); Settle(300); Invoke("ribbon-reset"); Settle(300);
         });
         Step("workspace-general", () => { OpenSettings("ws-general", true); Find("ws-onenote-open"); Settle(700); Snap("workspace-general"); });
         Step("workspace-teams-colour", () => { OpenSettings("ws-teams", true); Find("team-color-staff"); Settle(500); Snap("workspace-teams-colour"); });
@@ -480,7 +480,7 @@ public class LookShots
             Find("rail-tasks")!.Click(); Settle(500); Invoke("ribbon-all-tasks"); Settle(500);
             Invoke("ribbon-saved-views"); Find("menu-saved-views"); Settle(400); Snap("saved-views-menu");
             Invoke("menu-view-view-urgent"); Find("tasks-view-name"); Settle(800); Snap("saved-views");
-            Invoke("ribbon-clear-filters"); Settle(300);
+            Invoke("ribbon-saved-views"); Find("menu-saved-views"); Invoke("menu-views-new"); Settle(300);
         });
         // left8: Send feedback (from the shortcut sheet's Help group, with a draft) and a page in the Trash opened read-only (restored again after the shot)
         Step("feedback-dialog", () =>
