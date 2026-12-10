@@ -4,9 +4,23 @@ name: Android native
 # (crates/nv-core/build-android.sh, the Gradle module target/android/NotiveloCore), then the app against it:
 # debug APK, JVM unit tests, and the look screenshots (Paparazzi, no emulator) with side-by-sides against
 # docs/rewrite/look/reference/. No signing, no Play Store upload: the APK is an artifact.
+# Branches: native work branches are cut from main as native/<stream>-<topic> (the rewrite/** pattern stays for old stream
+# branches) and reach main through a pull request, which runs this with the same path filter.
 on:
   push:
-    branches: ['rewrite/**']
+    branches: ['rewrite/**', 'native/**']
+    paths:
+      - 'apps/android-native/**'
+      - 'crates/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'docs/rewrite/look/side-by-side.py'
+      - 'scripts/notices.mjs'
+      - 'scripts/licence-policy.json'
+      - 'scripts/licence-texts/**'
+      - '.github/workflows/android-native.yml'
+  pull_request:
+    branches: [main]
     paths:
       - 'apps/android-native/**'
       - 'crates/**'

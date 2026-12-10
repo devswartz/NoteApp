@@ -7,6 +7,12 @@ name: Windows core
 # Runs on every branch push that touches the core (no rewrite/* skip), and on pull requests.
 on:
   pull_request:
+    paths:
+      - 'crates/**'
+      - 'tests/corpus/**'
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - '.github/workflows/windows-core.yml'
   push:
     paths:
       - 'crates/**'

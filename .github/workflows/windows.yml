@@ -9,6 +9,8 @@ name: Windows native
 # Nothing is uploaded to Partner Center by CI (docs/audit/windows-store-setup.md).
 # The app compiles the core's C# bindings and ships nv_core.dll, so the job first builds the core with
 # crates/nv-core/build-windows.sh (the same script as windows-core.yml). It runs on core changes too.
+# Branches: native work branches are cut from main as native/<stream>-<topic> (the rewrite/** pattern stays for old stream
+# branches) and reach main through a pull request, which runs this with the same path filter.
 on:
   workflow_dispatch:
     inputs:
@@ -25,7 +27,7 @@ on:
         type: boolean
         default: false
   push:
-    branches: ['rewrite/**']
+    branches: ['rewrite/**', 'native/**']
     paths: ['apps/windows/**', 'crates/**', 'Cargo.toml', 'Cargo.lock', 'scripts/notices.mjs', 'scripts/licence-policy.json', 'scripts/licence-texts/**', '.github/workflows/windows.yml']
   pull_request:
     paths: ['apps/windows/**', 'crates/**', 'Cargo.toml', 'Cargo.lock', 'scripts/notices.mjs', 'scripts/licence-policy.json', 'scripts/licence-texts/**', '.github/workflows/windows.yml']

@@ -14,6 +14,9 @@ name: Apple native
 #   - a pushed commit message contains [testflight], or
 #   - it is run by hand with "testflight" ticked (manual runs need this file on the default branch).
 # Never submits anything to App Review. Signing works like mobile.yml: cloud-managed signing with the App Store Connect key.
+# Branches: native work branches are cut from main as native/<stream>-<topic> (the rewrite/** pattern stays for old stream
+# branches) and reach main through a pull request, which runs this with the same path filter.
+# A pull request never uploads (no [testflight], UPLOAD is push/dispatch only) and never runs the slow checks.
 on:
   workflow_dispatch:
     inputs:
@@ -26,7 +29,10 @@ on:
         type: boolean
         default: false
   push:
-    branches: ['rewrite/**']
+    branches: ['rewrite/**', 'native/**']
+    paths: ['apps/apple/**', 'crates/**', 'Cargo.*', '.github/workflows/apple-native.yml', 'scripts/ios-revoke-ci-certs.mjs']
+  pull_request:
+    branches: [main]
     paths: ['apps/apple/**', 'crates/**', 'Cargo.*', '.github/workflows/apple-native.yml', 'scripts/ios-revoke-ci-certs.mjs']
 
 permissions:

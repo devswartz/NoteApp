@@ -6,7 +6,7 @@ name: Rewrite
 #                  scenarios in Rust (rust.yml).
 on:
   push:
-    branches: ['rewrite/**']
+    branches: ['rewrite/**', 'native/**']
     paths:
       - 'tests/editor/**'
       - 'src/editor/**'

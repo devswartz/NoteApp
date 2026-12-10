@@ -18,7 +18,8 @@ Notivelo (repo name NoteApp): OneNote-style notes and tasks (workspaces, noteboo
 ## Rules that do not change
 - `rewrite/native` is never merged to `main`, tagged or released without Devon's OK. Nothing goes to App Review without Devon.
 - Prototype native builds go to TestFlight as 1.99.x only.
-- One branch per workstream round, cut from `rewrite/native` (`git checkout --no-track -b rewrite/<stream>-<topic> origin/rewrite/native`, then `git push -u origin <branch>`); a manager session merges after CI is green. Streams stay in their own paths and request Core API changes through status files.
+- One branch per workstream round. Since the 2.0 merge into main: cut from `main` as `native/<stream>-<topic>` (`git checkout --no-track -b native/<stream>-<topic> origin/main`, then `git push -u origin <branch>`) and merge through a pull request to main. Native CI (apple-native, windows, android-native, licences, rewrite) runs on pushes to `native/**` and `rewrite/**` and on pull requests to main with path filters; `rewrite/native` is frozen as history. Streams stay in their own paths and request Core API changes through status files.
+- After the merge to main: clear the repository variables `NATIVE_REF` / `NATIVE_*_REF` (release-plan.mjs already builds natives from the release commit).
 - Native screens must match the web look (`docs/rewrite/LOOK.md`).
 - Keep Swift, Kotlin and C# bindings building: no defaults on non-trailing parameters; add new calls rather than new fields on records Kotlin constructs.
 - The GitHub repo is public: never commit secrets, signing material, internal hosts or personal data. Secrets live in CI settings and local untracked config; ask Devon.

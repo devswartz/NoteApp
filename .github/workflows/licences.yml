@@ -10,7 +10,7 @@ name: Licences
 # The web's npm packages are checked in ci.yml (npm run licences).
 on:
   push:
-    branches: ['rewrite/**', 'main']
+    branches: ['rewrite/**', 'native/**', 'main']
     paths:
       - 'Cargo.toml'
       - 'Cargo.lock'
@@ -22,6 +22,16 @@ on:
       - 'scripts/licence-policy.json'
       - '.github/workflows/licences.yml'
   pull_request:
+    paths:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'crates/**/Cargo.toml'
+      - 'deny.toml'
+      - 'apps/**'
+      - 'scripts/notices.mjs'
+      - 'scripts/i18n-native.mjs'
+      - 'scripts/licence-policy.json'
+      - '.github/workflows/licences.yml'
   workflow_dispatch:
 
 permissions:
