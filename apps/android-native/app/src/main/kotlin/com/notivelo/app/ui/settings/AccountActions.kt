@@ -53,6 +53,8 @@ interface AccountActions {
     fun markNotificationRead(id: String) {}
     fun markAllNotificationsRead() {}
     fun loadMoreNotifications() {}
+    /** For you: list read notifications too, or hide them again (this session only). */
+    fun showReadNotifications(on: Boolean) {}
 
     /** Missed @mentions (no push on Android): ask on sign-in and on return to the front (throttled); the notice's Open and close. */
     fun catchUpMentions() {}

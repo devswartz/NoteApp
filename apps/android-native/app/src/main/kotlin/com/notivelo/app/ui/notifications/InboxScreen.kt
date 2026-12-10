@@ -26,6 +26,15 @@ import androidx.compose.runtime.getValue
 import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.width
 import androidx.compose.ui.platform.testTag
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxValue
+import androidx.compose.material3.rememberSwipeToDismissBoxState
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.semantics.CustomAccessibilityAction
+import androidx.compose.ui.semantics.customActions
+import com.notivelo.app.R
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.shadow
@@ -236,8 +245,17 @@ private fun InboxList(state: AppState, actions: ShellActions) {
             13f, p.textMuted, Modifier.padding(horizontal = 12.dp, vertical = 16.dp), lineHeight = 1.45f, maxLines = 3,
         )
         else -> LazyColumn(Modifier.heightIn(max = 460.dp).padding(4.dp)) {
-            items(inbox.items, key = { it.id }) { n ->
-                InboxRow(n, state, now) {
+            val shown = InboxRules.visible(inbox.items, inbox.showRead)
+            if (shown.isEmpty()) {
+                item(key = "caught-up") {
+                    WText(
+                        stringResource(R.string.inbox_all_caught_up), 13f, p.textMuted,
+                        Modifier.padding(horizontal = 8.dp, vertical = 12.dp).testTag("inbox-caught-up"), lineHeight = 1.45f,
+                    )
+                }
+            }
+            items(shown, key = { it.id }) { n ->
+                val open: () -> Unit = {
                     actions.account.markNotificationRead(n.id)
                     actions.account.closeInbox()
                     when (val t = InboxRules.target(n)) {
@@ -245,6 +263,24 @@ private fun InboxList(state: AppState, actions: ShellActions) {
                         is InboxTarget.Task -> actions.openTask(t.id)
                         InboxTarget.None -> {}
                     }
+                }
+                if (n.isRead) {
+                    InboxRow(n, state, now, open)
+                } else {
+                    // A swipe either way marks it read: with read ones hidden it leaves the list, else it springs back drawn read.
+                    SwipeToRead(Modifier.testTag("inbox-row"), keep = inbox.showRead, onRead = { actions.account.markNotificationRead(n.id) }) {
+                        InboxRow(n, state, now, open)
+                    }
+                }
+            }
+            if (InboxRules.showReadButton(inbox.items, inbox.showRead)) {
+                item(key = "show-read") {
+                    WText(
+                        if (inbox.showRead) stringResource(R.string.inbox_hide_read) else stringResource(R.string.inbox_show_read, InboxRules.readCount(inbox.items)),
+                        12f, p.text2,
+                        Modifier.tappable { actions.account.showReadNotifications(!inbox.showRead) }.padding(horizontal = 8.dp, vertical = 10.dp).testTag("inbox-show-read"),
+                        weight = 500,
+                    )
                 }
             }
             if (inbox.nextBefore != null) {
@@ -267,6 +303,45 @@ private fun iconFor(kind: String): Int = when (kind) {
     "invite", "assigned" -> Ic.userPlus
     "reminder" -> Ic.clock
     else -> Ic.bell
+}
+
+/**
+ * A row that a swipe either way marks read (For you and Catch up): the row slides off a quiet strip with ✓✓ "Mark read".
+ * [keep]: the row stays listed once read, so it springs back instead of leaving. Screen readers get "Mark read" as an action.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+internal fun SwipeToRead(modifier: Modifier = Modifier, keep: Boolean = false, onRead: () -> Unit, content: @Composable () -> Unit) {
+    val p = pal()
+    val label = stringResource(R.string.inbox_swipe_mark_read)
+    val swipe = rememberSwipeToDismissBoxState(
+        confirmValueChange = { v ->
+            if (v == SwipeToDismissBoxValue.Settled) {
+                true
+            } else {
+                onRead()
+                !keep
+            }
+        },
+    )
+    SwipeToDismissBox(
+        swipe,
+        modifier = modifier.semantics { customActions = listOf(CustomAccessibilityAction(label) { onRead(); true }) },
+        backgroundContent = {
+            val start = swipe.dismissDirection == SwipeToDismissBoxValue.StartToEnd
+            Row(
+                Modifier.fillMaxSize().background(p.bgHover, RoundedCornerShape(6.dp)).padding(horizontal = 16.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = if (start) Arrangement.Start else Arrangement.End,
+            ) {
+                LIcon(Ic.checkCheck, 14.dp, p.text2)
+                Box(Modifier.width(6.dp))
+                WText(label, 12f, p.text2, weight = 500, lineHeight = 1f)
+            }
+        },
+    ) {
+        Box(Modifier.background(p.bgElevated)) { content() }
+    }
 }
 
 @Composable

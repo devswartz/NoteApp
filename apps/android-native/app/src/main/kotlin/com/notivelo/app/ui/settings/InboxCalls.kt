@@ -64,6 +64,10 @@ internal class InboxCalls(
         inbox { it.copy(open = false) }
     }
 
+    fun showRead(on: Boolean) {
+        inbox { it.copy(showRead = on) }
+    }
+
     fun markRead(id: String) {
         val before = c.state.value.account.inbox
         val was = before.items.firstOrNull { it.id == id }
