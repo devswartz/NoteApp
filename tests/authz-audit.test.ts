@@ -210,6 +210,7 @@ const ROWS: Row[] = [
   { method: 'POST', route: '/auth/register', path: () => '/auth/register', body: () => ({ name: 'New', email: `reg-${++seq}@example.com`, password: 'password123' }), expect: { anon: 200, stranger: 200, viewer: 200, member: 200, private: 200 } },
   { method: 'POST', route: '/auth/login', path: () => '/auth/login', body: () => ({ email: 'nobody@example.com', password: 'wrong-password' }), expect: { anon: 401, stranger: 401, viewer: 401, member: 401, private: 401 } },
   { method: 'POST', route: '/auth/refresh', path: () => '/auth/refresh', body: () => ({ refreshToken: 'not-a-token' }), expect: { anon: 401, stranger: 401, viewer: 401, member: 401, private: 401 } },
+  { method: 'POST', route: '/auth/fork', path: () => '/auth/fork', body: () => ({ refreshToken: 'not-a-token' }), expect: { anon: 401, stranger: 401, viewer: 401, member: 401, private: 401 } },
   { method: 'POST', route: '/auth/logout', path: () => '/auth/logout', body: () => ({ refreshToken: 'not-a-token' }), expect: { anon: 200, stranger: 200, viewer: 200, member: 200, private: 200 } },
   { method: 'GET', route: '/auth/config', path: () => '/auth/config', expect: { anon: 200, stranger: 200, viewer: 200, member: 200, private: 200 } },
   { method: 'POST', route: '/auth/forgot', path: () => '/auth/forgot', body: () => ({ email: 'nobody@example.com' }), expect: { anon: 200, stranger: 200, viewer: 200, member: 200, private: 200 } }, // never reveals whether the email exists
