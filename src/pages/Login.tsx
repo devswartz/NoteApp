@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { signIn } from '../store.ts';
 import { apiUrl, get, post, sameOriginApi } from '../api.ts';
-import { hasPendingInvite } from '../components/sharing/InvitePage.tsx';
+import { clearInviteProof, hasPendingInvite, pendingInviteProof } from '../components/sharing/InvitePage.tsx';
 import { hasPendingOAuth } from './OAuthConsent.tsx';
 import { syncThemePref } from '../store/ui.ts';
 import { APP_NAME } from '../../shared/config.ts';
@@ -49,8 +49,9 @@ export function Login() {
   useEffect(syncThemePref, []); // the shell's storage is ready now (see store/ui.ts)
   // Sign-up is invite-only unless the server says otherwise; arriving from an invite link always allows it.
   const [signupOpen, setSignupOpen] = useState(() => hasPendingInvite());
-  // Universal Core sign-in (docs/design/core-auth-migration.md §6): offered when the server advertises it; the password
-  // form goes away once the server says passwords are off (AUTH_MODE=oidc).
+  // Universal Core sign-in (docs/design/core-auth-migration.md §6). The core can't create accounts, so while passwords
+  // work (AUTH_MODE=both) its button is hidden here: it only confused new people. With passwords off (AUTH_MODE=oidc)
+  // it is the only way in and shows again. The server's OIDC endpoints stay as they are (apps, /auth/fork).
   const [core, setCore] = useState<{ name: string } | null>(null);
   const [passwords, setPasswords] = useState(true);
   const [coreError] = useState(() => CORE_ERRORS[params.get('error') ?? ''] ?? (params.get('error') ? CORE_ERRORS.login_failed : ''));
@@ -85,7 +86,7 @@ export function Login() {
               ? 'Sign in to finish connecting an app to your account.'
               : 'Notes and tasks, connected — for you and your team.'}
         </p>
-        {core && mode === 'login' && (
+        {core && !passwords && mode === 'login' && (
           <>
             <Button
               variant="primary"
@@ -95,7 +96,9 @@ export function Login() {
                 // Back to where sign-in was needed (e.g. an app connection's consent page), else home.
                 const here = window.location.pathname + window.location.search;
                 const back = here.startsWith('/login') ? '/' : here;
-                window.location.assign(`${apiUrl('/auth/oidc/login')}?return=${encodeURIComponent(back)}`);
+                // An invitee's address (pre-filled from the invite) is offered to the core as login_hint.
+                const hint = emailFromUrl(form.email);
+                window.location.assign(`${apiUrl('/auth/oidc/login')}?return=${encodeURIComponent(back)}${hint ? `&login_hint=${encodeURIComponent(hint)}` : ''}`);
               }}
             >
               Sign in with {core.name}
@@ -120,7 +123,11 @@ export function Login() {
                 setSent(true);
                 return;
               }
-              await signIn(mode, mode === 'login' ? { email: form.email, password: form.password } : form);
+              // Sign-up from an emailed invite link sends its proof: for the invited address the server then skips
+              // the confirmation email and joins the workspace at once (any other address is confirmed as usual).
+              const proof = mode === 'register' ? pendingInviteProof() : null;
+              await signIn(mode, mode === 'login' ? { email: form.email, password: form.password } : proof ? { ...form, invite: proof } : form);
+              if (proof) clearInviteProof();
               // The /login route redirects to / once the user is set.
             } catch (err) {
               setError(err instanceof Error ? err.message : 'Something went wrong');

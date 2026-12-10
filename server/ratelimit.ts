@@ -317,6 +317,8 @@ function checksFor(req: Request, ip: string): Check[] {
     case '/auth/reset':
       return [{ limiter: 'resetConfirmIp', key: ip }];
     case '/auth/verify-email':
+    case '/auth/verify-code': // 6-digit codes: also capped per code in server/verification.ts
+    case '/auth/verify-invite':
       return [{ limiter: 'verifyIp', key: ip }];
   }
   if (/^\/invites\/[^/]+(\/accept)?$/.test(p)) return [{ limiter: 'inviteIp', key: ip }];

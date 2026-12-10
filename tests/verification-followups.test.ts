@@ -59,7 +59,7 @@ const register = (name: string, email = `${name.toLowerCase()}-${++seq}@example.
   app.call('POST', '/auth/register', undefined, { name, email, password: 'password123' }).then((r) => ({ ...r, email }));
 async function mailTo(email: string, subjectStart: string) {
   for (let i = 0; i < 100; i++) {
-    const m = mails.filter((x) => x.to === email && x.subject.startsWith(subjectStart));
+    const m = mails.filter((x) => x.to === email && x.subject.toLowerCase().includes(subjectStart.toLowerCase()));
     if (m.length) return m.at(-1)!;
     await new Promise((r) => setTimeout(r, 20));
   }

@@ -173,6 +173,17 @@ export async function upsertInvite(
   );
 }
 
+/** The newest unexpired workspace invite for an email, with who sent it (for the confirmation email's wording). */
+export const latestLiveInviteFor = (exec: Db, email: string, ts: string) =>
+  first<{ workspace_id: string; workspace_name: string; inviter_name: string; inviter_email: string }>(
+    exec,
+    `SELECT i.workspace_id, w.name AS workspace_name, u.name AS inviter_name, u.email AS inviter_email
+     FROM workspace_invites i JOIN workspaces w ON w.id = i.workspace_id JOIN users u ON u.id = i.invited_by
+     WHERE i.email = ? AND (i.expires_at IS NULL OR i.expires_at > ?)
+     ORDER BY i.created_at DESC LIMIT 1`,
+    [email, ts],
+  );
+
 export const inviteByTokenHash = (exec: Db, tokenHash: string) =>
   first<{ workspace_id: string; email: string; role: Role; expires_at: string | null; workspace_name: string; inviter_name: string }>(
     exec,

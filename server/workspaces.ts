@@ -3,7 +3,8 @@ import { newId, now } from './db.ts';
 import { seedWorkspace } from './seed.ts';
 import { IS_PROD } from './config.ts';
 import crypto from 'node:crypto';
-import { escapeHtml, sendMail } from './mail.ts';
+import { escapeHtml, sendMail, viaName } from './mail.ts';
+import { secretTag } from './auth.ts';
 import { publish } from './events.ts';
 import { unassignOutsiders as unassignOutsidersIn } from './data/tasks/repo.ts';
 import { APP_NAME } from '../shared/config.ts';
@@ -84,29 +85,67 @@ export async function findInvite(token: string): Promise<(InviteInfo & { expires
   };
 }
 
-/** Email an invite link. Never throws; resolves { sent } (false when SMTP isn't configured — the link is logged). */
-export async function sendInviteEmail(opts: { to: string; link: string; workspaceName: string; inviterName: string; role: Role }) {
-  const { to, link, workspaceName, inviterName, role } = opts;
+// ───────────── The emailed invite link's proof (docs/design/invite-new-user-audit.md, fix 2) ─────────────
+// The copyable link (/invite/<token>) is also shown to the inviting admin, so it proves nothing about the mailbox.
+// The link in the invite EMAIL adds a second secret, `#e=<proof>`, that is never returned by the API:
+// proof = HMAC(server secret, "invite-email", SHA-256(token)), cut to 128 bits. Nothing extra is stored, and the proof
+// lives and dies with the invite row: a resend rotates the token (old proof dead), accepting deletes the row (single
+// use), and the row's expires_at applies. It only ever counts for the invited address (checked by the caller).
+
+/** The email-only proof for an invite token. */
+export function inviteEmailProof(token: string): string {
+  return secretTag('invite-email', hashInviteToken(token)).slice(0, 32);
+}
+
+/** Constant-time check of an invite email proof against the stored token hash. */
+export function inviteEmailProofMatches(tokenHash: string, proof: unknown): boolean {
+  if (typeof proof !== 'string' || !/^[0-9a-f]{32}$/.test(proof)) return false;
+  const want = Buffer.from(secretTag('invite-email', tokenHash).slice(0, 32), 'utf8');
+  return crypto.timingSafeEqual(want, Buffer.from(proof, 'utf8'));
+}
+
+/** The link that goes in the invite email: the copyable link plus the proof, in the fragment (never sent to the server in the page request, so not in logs). */
+export const emailedInviteLink = (inviteUrl: string, token: string) => `${inviteUrl}#e=${inviteEmailProof(token)}`;
+
+const article = (role: Role) => (role === 'admin' || role === 'owner' ? 'an' : 'a');
+
+/**
+ * Email an invite link. Never throws; resolves { sent } (false when SMTP isn't configured — the link is logged).
+ * Written to look like what it is, a note from a person: From "<Inviter> via Notivelo" (MAIL_FROM's address),
+ * Reply-To the inviter, a plain-text part, one button, no tracking links.
+ */
+export async function sendInviteEmail(opts: { to: string; link: string; workspaceName: string; inviterName: string; inviterEmail?: string; role: Role }) {
+  const { to, link, workspaceName, inviterName, inviterEmail, role } = opts;
   const subject = `${inviterName} invited you to ${workspaceName} on ${APP_NAME}`;
-  const text = `${inviterName} invited you to join "${workspaceName}" on ${APP_NAME} as ${role === 'admin' ? 'an' : 'a'} ${role}.
+  const text = `Hi,
 
-Accept the invite: ${link}
+${inviterName} invited you to join the workspace "${workspaceName}" on ${APP_NAME} as ${article(role)} ${role}.
 
-The link works for ${INVITE_TTL_DAYS} days. If you weren't expecting this, you can ignore this email.`;
-  const html = `<p>${escapeHtml(inviterName)} invited you to join <strong>${escapeHtml(workspaceName)}</strong> on ${escapeHtml(APP_NAME)} as ${role === 'admin' ? 'an' : 'a'} ${role}.</p>
-<p><a href="${escapeHtml(link)}" style="display:inline-block;padding:10px 16px;background:#6366f1;color:#fff;border-radius:6px;text-decoration:none">Accept invite</a></p>
-<p style="color:#666;font-size:13px">Or open this link: ${escapeHtml(link)}<br>It works for ${INVITE_TTL_DAYS} days. If you weren't expecting this, you can ignore this email.</p>`;
-  return sendMail({ to, subject, text, html });
+Join ${workspaceName}:
+${link}
+
+This invitation was sent to ${to} and works for ${INVITE_TTL_DAYS} days. If you weren't expecting it, you can ignore this email${inviterEmail ? `, or reply to ask ${inviterName}` : ''}.
+
+${APP_NAME} is a notes and tasks app for teams.`;
+  const html = `<!doctype html><html><body style="font-family:-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif;font-size:15px;line-height:1.5;color:#222">
+<p>Hi,</p>
+<p>${escapeHtml(inviterName)} invited you to join the workspace <strong>${escapeHtml(workspaceName)}</strong> on ${escapeHtml(APP_NAME)} as ${article(role)} ${role}.</p>
+<p><a href="${escapeHtml(link)}" style="display:inline-block;padding:10px 18px;background:#4f46e5;color:#fff;border-radius:6px;text-decoration:none">Join ${escapeHtml(workspaceName)}</a></p>
+<p style="color:#666;font-size:13px">This invitation was sent to ${escapeHtml(to)} and works for ${INVITE_TTL_DAYS} days. If you weren't expecting it, you can ignore this email${inviterEmail ? `, or reply to ask ${escapeHtml(inviterName)}` : ''}.</p>
+</body></html>`;
+  return sendMail({ to, subject, text, html, fromName: viaName(inviterName), ...(inviterEmail ? { replyTo: inviterEmail } : {}) });
 }
 
 /** Tell an existing user they were added to a workspace. */
-export async function sendAddedEmail(opts: { to: string; link: string; workspaceName: string; inviterName: string; role: Role }) {
-  const { to, link, workspaceName, inviterName, role } = opts;
+export async function sendAddedEmail(opts: { to: string; link: string; workspaceName: string; inviterName: string; inviterEmail?: string; role: Role }) {
+  const { to, link, workspaceName, inviterName, inviterEmail, role } = opts;
   return sendMail({
     to,
     subject: `${inviterName} added you to ${workspaceName} on ${APP_NAME}`,
-    text: `${inviterName} added you to "${workspaceName}" on ${APP_NAME} as ${role === 'admin' ? 'an' : 'a'} ${role}.\n\nOpen it: ${link}`,
-    html: `<p>${escapeHtml(inviterName)} added you to <strong>${escapeHtml(workspaceName)}</strong> on ${escapeHtml(APP_NAME)} as ${role === 'admin' ? 'an' : 'a'} ${role}.</p><p><a href="${escapeHtml(link)}">Open ${escapeHtml(workspaceName)}</a></p>`,
+    text: `Hi,\n\n${inviterName} added you to the workspace "${workspaceName}" on ${APP_NAME} as ${article(role)} ${role}.\n\nOpen ${workspaceName}:\n${link}`,
+    html: `<p>Hi,</p><p>${escapeHtml(inviterName)} added you to the workspace <strong>${escapeHtml(workspaceName)}</strong> on ${escapeHtml(APP_NAME)} as ${article(role)} ${role}.</p><p><a href="${escapeHtml(link)}" style="display:inline-block;padding:10px 18px;background:#4f46e5;color:#fff;border-radius:6px;text-decoration:none">Open ${escapeHtml(workspaceName)}</a></p>`,
+    fromName: viaName(inviterName),
+    ...(inviterEmail ? { replyTo: inviterEmail } : {}),
   });
 }
 

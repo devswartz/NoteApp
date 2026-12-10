@@ -39,6 +39,7 @@ import {
   publicUrl,
   sendAddedEmail,
   sendInviteEmail,
+  emailedInviteLink,
   upsertInvite,
 } from '../workspaces.ts';
 import { HttpError, ROLES, h, param, str } from '../http.ts';
@@ -165,7 +166,7 @@ workspaceRoutes.post(
       const role: Role = ROLES.includes(req.body.role) ? req.body.role : 'member';
       if (role === 'owner' && myRole !== 'owner') throw new HttpError(403, 'Only owners can add owners');
       const grantsJson = await inviteGrants(db, wsId, req.user.id, req.body); // teams and notebooks to give on joining (unified workspaces)
-      const mail = { to: email, workspaceName: await repo.workspaceName(db, wsId), inviterName: await repo.userName(db, req.user.id), role };
+      const mail = { to: email, workspaceName: await repo.workspaceName(db, wsId), inviterName: await repo.userName(db, req.user.id), inviterEmail: req.user.email, role };
       // An account that hasn't confirmed its email can't be added directly (its owner may not own the address):
       // it gets a pending invite, which is applied when the email is confirmed.
       const user = await repo.verifiedUserByEmail(db, email);
@@ -189,8 +190,8 @@ workspaceRoutes.post(
     }
     const token = await upsertInvite(wsId, email, role, req.user.id, grantsJson);
     publish({ type: 'members', workspaceId: wsId });
-    const inviteUrl = `${base}/invite/${token}`;
-    const r = await sendInviteEmail({ ...mail, link: inviteUrl });
+    const inviteUrl = `${base}/invite/${token}`; // the copyable link: proves nothing about the mailbox
+    const r = await sendInviteEmail({ ...mail, link: emailedInviteLink(inviteUrl, token) }); // the emailed one also carries the proof
     return { status: 'invited', emailed: r.sent, inviteUrl };
   }),
 );
@@ -210,7 +211,7 @@ workspaceRoutes.post(
     const token = await upsertInvite(wsId, email, invRole, req.user.id);
     publish({ type: 'members', workspaceId: wsId });
     const inviteUrl = `${publicUrl(req.get('origin'))}/invite/${token}`;
-    const r = await sendInviteEmail({ to: email, link: inviteUrl, workspaceName: wsName, inviterName, role: invRole });
+    const r = await sendInviteEmail({ to: email, link: emailedInviteLink(inviteUrl, token), workspaceName: wsName, inviterName, inviterEmail: req.user.email, role: invRole });
     return { status: 'invited', emailed: r.sent, inviteUrl };
   }),
 );

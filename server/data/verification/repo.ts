@@ -20,6 +20,10 @@ export async function findByTokenHash(exec: Db, tokenHash: string): Promise<{ us
   return exec.selectFrom('email_verifications').select(['user_id', 'email', 'expires_at']).where('token_hash', '=', tokenHash).executeTakeFirst();
 }
 
+export async function findForUser(exec: Db, userId: string): Promise<{ email: string; token_hash: string; created_at: string; expires_at: string } | undefined> {
+  return exec.selectFrom('email_verifications').select(['email', 'token_hash', 'created_at', 'expires_at']).where('user_id', '=', userId).executeTakeFirst();
+}
+
 export async function deleteForUser(exec: Db, userId: string): Promise<void> {
   await exec.deleteFrom('email_verifications').where('user_id', '=', userId).execute();
 }
