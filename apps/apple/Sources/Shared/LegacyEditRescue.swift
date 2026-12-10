@@ -56,7 +56,7 @@ extension SessionModel {
     func rescueLegacyEdits() {
         guard !preview, phase == .signedIn, !rescueTried, LegacyRescueState.due else { return }
         rescueTried = true
-        Task { @MainActor in await self.runLegacyRescue() }
+        _Concurrency.Task { @MainActor in await self.runLegacyRescue() }
     }
 
     @MainActor

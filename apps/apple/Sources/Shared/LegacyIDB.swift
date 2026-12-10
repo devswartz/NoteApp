@@ -130,19 +130,19 @@ final class LegacyIDB: NSObject {
 
 extension LegacyIDB: WKNavigationDelegate {
     nonisolated func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
-        Task { @MainActor in self.finish(true) }
+        _Concurrency.Task { @MainActor in self.finish(true) }
     }
 
     nonisolated func webView(_ webView: WKWebView, didFail navigation: WKNavigation!, withError error: Error) {
-        Task { @MainActor in self.finish(false) }
+        _Concurrency.Task { @MainActor in self.finish(false) }
     }
 
     nonisolated func webView(_ webView: WKWebView, didFailProvisionalNavigation navigation: WKNavigation!, withError error: Error) {
-        Task { @MainActor in self.finish(false) }
+        _Concurrency.Task { @MainActor in self.finish(false) }
     }
 
     nonisolated func webViewWebContentProcessDidTerminate(_ webView: WKWebView) {
-        Task { @MainActor in self.finish(false) }
+        _Concurrency.Task { @MainActor in self.finish(false) }
     }
 }
 
