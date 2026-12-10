@@ -35,6 +35,10 @@ internal static class AppSettings
         public Dictionary<string, string> LastUsers { get; set; } = new();
         /// <summary>Favourites (pinned pages) per workspace id, in order: kept on this device, as the web keeps them in the browser.</summary>
         public Dictionary<string, List<string>> Favourites { get; set; } = new();
+        /// <summary>Sections folded in the sidebar tree, per account and workspace ("&lt;user&gt;|&lt;workspace&gt;" → section ids), and the workspaces folded in the
+        /// notebook dropdown per account: kept on this device, as the web keeps its tree's collapsed nodes in the browser.</summary>
+        public Dictionary<string, List<string>> CollapsedSections { get; set; } = new();
+        public Dictionary<string, List<string>> FoldedWorkspaces { get; set; } = new();
         /// <summary>View > Full width (native only, per device): the page's wide boxes use the window's width instead of the fixed 819 pt.</summary>
         public bool FullWidth { get; set; }
         /// <summary>The missed-mention notice's "last shown" instant (an ISO <c>createdAt</c>) per server and account (MentionCatchUpRules.MarkerKey), on this device.</summary>
@@ -151,6 +155,27 @@ internal static class AppSettings
     public static void ClearLastUser(string server) { if (Load().LastUsers.Remove(server)) Save(); }
 
     public static List<string> Favourites(string workspaceId) => Load().Favourites.TryGetValue(workspaceId, out var l) ? new List<string>(l) : new List<string>();
+    /// <summary>The sidebar sections folded by this account in this workspace.</summary>
+    public static HashSet<string> CollapsedSections(string user, string workspaceId) =>
+        Load().CollapsedSections.TryGetValue(user + "|" + workspaceId, out var l) ? new HashSet<string>(l) : new HashSet<string>();
+    public static void SetCollapsedSections(string user, string workspaceId, IEnumerable<string> ids)
+    {
+        var key = user + "|" + workspaceId;
+        var list = ids.OrderBy(x => x, StringComparer.Ordinal).ToList();
+        if (list.Count == 0) Load().CollapsedSections.Remove(key); else Load().CollapsedSections[key] = list;
+        Save();
+    }
+
+    /// <summary>The workspaces this account folded in the notebook dropdown.</summary>
+    public static HashSet<string> FoldedWorkspaces(string user) =>
+        Load().FoldedWorkspaces.TryGetValue(user, out var l) ? new HashSet<string>(l) : new HashSet<string>();
+    public static void SetFoldedWorkspaces(string user, IEnumerable<string> ids)
+    {
+        var list = ids.OrderBy(x => x, StringComparer.Ordinal).ToList();
+        if (list.Count == 0) Load().FoldedWorkspaces.Remove(user); else Load().FoldedWorkspaces[user] = list;
+        Save();
+    }
+
     public static void SetFavourites(string workspaceId, List<string> pages) { if (pages.Count == 0) Load().Favourites.Remove(workspaceId); else Load().Favourites[workspaceId] = pages; Save(); }
 
     public static string? MentionSeen(string key) => Load().MentionSeen.GetValueOrDefault(key);

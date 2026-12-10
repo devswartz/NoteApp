@@ -12,7 +12,16 @@ namespace Notivelo.Windows.Views;
 internal sealed class SidebarView : ThemedControl
 {
     private readonly INotesSource _source;
-    private readonly HashSet<string> _collapsed = new();
+    /// <summary>Sections folded in the tree: kept on this device per account and workspace (AppSettings.CollapsedSections), so switching to another
+    /// workspace's notebook and back, or restarting, shows the tree as it was left.</summary>
+    private string AccountKey => _source.UserId ?? "";
+    private string WorkspaceKey => _source.CurrentWorkspaceId ?? "";
+    private bool IsCollapsed(string sectionId) => AppSettings.CollapsedSections(AccountKey, WorkspaceKey).Contains(sectionId);
+    private void SetCollapsed(string sectionId, bool collapsed)
+    {
+        var set = AppSettings.CollapsedSections(AccountKey, WorkspaceKey);
+        if (collapsed ? set.Add(sectionId) : set.Remove(sectionId)) AppSettings.SetCollapsedSections(AccountKey, WorkspaceKey, set);
+    }
     public AppRoute Route { get; private set; } = AppRoute.Notes;
     public string? SelectedPageId { get; private set; }
     public TaskViewKind TaskView { get; private set; } = TaskViewKind.Today;
@@ -188,8 +197,8 @@ internal sealed class SidebarView : ThemedControl
             {
                 if (items.Count > 0) items.Add(MenuEntry.Sep());
                 var wsId = g.Id;
-                var folded = _folded.Contains(wsId);
-                items.Add(MenuEntry.Block((b, close) => WorkspaceHeader(b, g.Name, folded, () => { if (!_folded.Remove(wsId)) _folded.Add(wsId); close(); picker.DispatcherQueue.TryEnqueue(() => OpenPicker(picker)); }), 30));
+                var folded = AppSettings.FoldedWorkspaces(AccountKey).Contains(wsId);
+                items.Add(MenuEntry.Block((b, close) => WorkspaceHeader(b, g.Name, folded, () => { var f = AppSettings.FoldedWorkspaces(AccountKey); if (!f.Remove(wsId)) f.Add(wsId); AppSettings.SetFoldedWorkspaces(AccountKey, f); close(); picker.DispatcherQueue.TryEnqueue(() => OpenPicker(picker)); }), 30));
                 if (folded) continue;
                 foreach (var n in g.Notebooks)
                 {
@@ -236,8 +245,6 @@ internal sealed class SidebarView : ThemedControl
     }
 
     private bool _recentOpen;
-    /// <summary>Workspaces folded in the notebook dropdown (kept while the app runs).</summary>
-    private readonly HashSet<string> _folded = new();
     /// <summary>The notebook dropdown: the workspace header sits at the menu's left edge and its rows indent this much under it (web: .nb-ws-body).</summary>
     internal const double WsRowLead = 16;
 
@@ -356,7 +363,7 @@ internal sealed class SidebarView : ThemedControl
     private void AddSection(Panel parent, Section s, int depth)
     {
         var selectedHere = s.Pages.Any(p => p.Id == SelectedPageId);
-        var open = !_collapsed.Contains(s.Id);
+        var open = !IsCollapsed(s.Id);
         var g = Cols(Px(14), Px(4), Star, Auto);
         g.ColumnSpacing = 6;
         var canEdit = _source.CanEditTree && Host is not null;
@@ -368,7 +375,7 @@ internal sealed class SidebarView : ThemedControl
         var nameTb = Ui.Text(s.Name, 14, selectedHere ? B("Accent") : B("Text2"), selectedHere ? 600 : 400);
         Grid.SetColumn(nameTb, 2);
         g.Children.Add(nameTb);
-        var row = Row(30, 6, selectedHere, () => { if (open) _collapsed.Add(s.Id); else _collapsed.Remove(s.Id); Rebuild(); }, g, new Thickness(6 + 14 * depth, 0, 4, 0));
+        var row = Row(30, 6, selectedHere, () => { SetCollapsed(s.Id, open); Rebuild(); }, g, new Thickness(6 + 14 * depth, 0, 4, 0));
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(row, "section-row-" + s.Id);
         Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(row, s.Name);
         if (canEdit)
