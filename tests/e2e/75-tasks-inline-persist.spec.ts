@@ -43,9 +43,9 @@ test('row items act in place; only the open button (or empty space) opens the pa
   await expect(taskRow(page, 'Inline A').locator('.task-check')).toBeVisible();
   await expect(taskRow(page, 'Inline A')).toHaveCSS('cursor', 'pointer');
   await taskRow(page, 'Inline B').click();
-  await expect(taskRow(page, 'Inline B')).toHaveClass(/is-selected/);
+  await expect(taskRow(page, 'Inline B')).toHaveClass(/\bis-selected\b/);
   await taskRow(page, 'Inline B').click(); // a second click unpicks it
-  await expect(taskRow(page, 'Inline B')).not.toHaveClass(/is-selected/);
+  await expect(taskRow(page, 'Inline B')).not.toHaveClass(/\bis-selected\b/);
   await taskRow(page, 'Inline A').locator('.task-title').click({ force: true });
   await taskRow(page, 'Inline C').locator('.chip-due').click({ force: true });
   await expect(bar).toContainText('2 selected');

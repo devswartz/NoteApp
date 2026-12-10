@@ -561,6 +561,10 @@
    the press, and there is no select box: a picked line shows the accent wash, its round tick stays a round tick. */
 .task-ref.is-select-mode > .task-ref-inner, .task-ref.is-select-mode > .task-ref-inner .task-ref-title { cursor: pointer; }
 .task-ref.is-select-mode > .task-ref-inner * { cursor: pointer !important; }
+/* The tick doesn't hint "complete" (no check on hover); the line's own controls stay hidden, as when not hovered. */
+.task-ref.is-select-mode .task-check:not(.is-done):hover { color: transparent; }
+.task-ref.is-select-mode > .task-ref-inner > .drag-handle,
+.task-ref.is-select-mode > .task-ref-inner .task-ref-open { visibility: hidden; }
 @media (hover: hover) { .task-ref.is-select-mode > .task-ref-inner:hover { background: var(--bg-hover); } }
 .task-ref.is-select-mode.is-picked > .task-ref-inner, .task-ref.is-select-mode.is-picked > .task-ref-inner:hover { background: var(--accent-soft); }
 .task-ref.is-select-mode > .task-ref-inner .task-ref-title { user-select: none; -webkit-user-select: none; caret-color: transparent; }
