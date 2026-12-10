@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.68
+
+### Changed
+- **Windows: the current native app.** The Windows installer and in-app update now carry the latest native build, including the **Select** button in the Tasks list (pick several tasks, then act on them together; **Done** ends it). No server change, no migration.
+
 ## v1.5.67
 
 ### Added
