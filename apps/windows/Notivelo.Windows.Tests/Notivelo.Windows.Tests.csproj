@@ -38,6 +38,8 @@
     <Compile Include="..\Notivelo.Windows\Data\PrintContent.cs" Link="Data\PrintContent.cs" />
     <Compile Include="..\Notivelo.Windows\Data\PrintPlan.cs" Link="Data\PrintPlan.cs" />
     <Compile Include="..\Notivelo.Windows\Data\OfflineRules.cs" Link="Data\OfflineRules.cs" />
+    <Compile Include="..\Notivelo.Windows\Data\TauriCredential.cs" Link="Data\TauriCredential.cs" />
+    <Compile Include="..\Notivelo.Windows\Data\SignInImport.cs" Link="Data\SignInImport.cs" />
     <Compile Include="$(NvCoreDir)generated\nv_core.cs" Link="Native\nv_core.cs" />
     <Content Include="$(NvCoreDir)runtimes\win-x64\native\nv_core.dll" Link="nv_core.dll" CopyToOutputDirectory="PreserveNewest" Condition="Exists('$(NvCoreDir)runtimes\win-x64\native\nv_core.dll')" />
   </ItemGroup>

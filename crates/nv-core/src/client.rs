@@ -622,6 +622,17 @@ impl Core {
         Ok(self.signed_in(self.api.restore(&refresh_token)?))
     }
 
+    /// Import the sign-in of the app this one replaces (Tauri, Capacitor; final-release-plan
+    /// §5.4): the old app's refresh token is forked on the server (POST /auth/fork) into a new,
+    /// independent sign-in for this app; the old app's sign-in keeps working, so both can run at
+    /// once. The new refresh token reaches the `TokenListener` before it is used. Errors:
+    /// `SignedOut` when the server rejects the old token (expired, revoked, rotated away): show
+    /// the normal sign-in; `Network` when it can't be reached: try again next launch; `Server`
+    /// with status 429 when rate-limited: also try again later. Never logs the token.
+    pub fn import_session(&self, old_refresh_token: String) -> Result<SignedIn, CoreError> {
+        Ok(self.signed_in(self.api.fork(&old_refresh_token)?))
+    }
+
     /// The current refresh token. It rotates when the session refreshes: store it again after calls.
     pub fn refresh_token(&self) -> Option<String> {
         self.api.session_refresh_token()

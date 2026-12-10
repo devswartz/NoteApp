@@ -558,7 +558,7 @@ impl Client {
         let tries = if method == "GET" && reachable { 3 } else { 1 };
         let timeout = if !reachable {
             Some(UNREACHABLE_TIMEOUT)
-        } else if path == "/auth/refresh" {
+        } else if path == "/auth/refresh" || path == "/auth/fork" {
             Some(REFRESH_TIMEOUT)
         } else {
             None
@@ -643,6 +643,27 @@ impl Client {
             }
         }
         self.refresh_locked()
+    }
+
+    /// Import another app's sign-in (POST /auth/fork): `old_refresh_token` is exchanged for a
+    /// session on a NEW token family, and the old app's family is left alone, so both apps can
+    /// keep refreshing. The old token is never held or spent by this client. `SignedOut` when our
+    /// server rejects it (invalid, expired, revoked, or rotated over 60 s ago); a 429 is an
+    /// ordinary `Http` error. Nothing this client already holds is cleared on a refusal.
+    pub fn fork(&self, old_refresh_token: &str) -> Result<AuthSession, ApiError> {
+        let _one = self.refreshing.lock().unwrap();
+        let res = self.send(
+            "POST",
+            "/auth/fork",
+            None,
+            Some(&json!({ "refreshToken": old_refresh_token })),
+        )?;
+        if res.status == 401 && is_json_error(&res) {
+            return Err(ApiError::SignedOut);
+        }
+        let s: AuthSession = Self::decode(res)?;
+        self.adopt(&s);
+        Ok(s)
     }
 
     /// Exchange the refresh token for a new session. `SignedOut` when it is rejected.
