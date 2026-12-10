@@ -37,6 +37,13 @@ enum L10n {
     static var catchUpToast: String { NSLocalizedString("catchUp.toast", value: "Show a summary when I come back", comment: "") }
     static var catchUpToastDetail: String { NSLocalizedString("catchUp.toastDetail", value: "After 8 hours away: “2 mentions · 14 changes in 3 notebooks”", comment: "") }
     static var catchUpToggleDetail: String { NSLocalizedString("catchUp.toggleDetail", value: "Collect others’ changes in notebooks you share", comment: "") }
+    static var inboxAllCaughtUp: String { NSLocalizedString("inbox.allCaughtUp", value: "You’re all caught up.", comment: "") }
+    static var inboxHideRead: String { NSLocalizedString("inbox.hideRead", value: "Hide read", comment: "") }
+    static var inboxMarkAllRead: String { NSLocalizedString("inbox.markAllRead", value: "Mark all read", comment: "") }
+    static var inboxMarkRead: String { NSLocalizedString("inbox.markRead", value: "Mark read", comment: "") }
+    static func inboxShowRead(count: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("inbox.showRead", value: "Show read (%1$@)", comment: ""), count.description)
+    }
     static var openingDefault: String { NSLocalizedString("opening.default", value: "(default)", comment: "") }
     static var openingDescription: String { NSLocalizedString("opening.description", value: "Where notebooks open on this device.", comment: "") }
     static var openingDeviceNote: String { NSLocalizedString("opening.deviceNote", value: "Kept on this device.", comment: "") }

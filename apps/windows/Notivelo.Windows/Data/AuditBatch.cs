@@ -73,6 +73,12 @@ public static class AuditRules
 
     public static (IReadOnlyList<InboxItem> Items, int Unread) MarkAll(IReadOnlyList<InboxItem> items) => (items.Select(x => x with { IsRead = true }).ToList(), 0);
 
+    /// <summary>The For you list on screen: read notifications are hidden unless "Show read" is on (clearing one = marking it read).</summary>
+    public static IReadOnlyList<InboxItem> Visible(IReadOnlyList<InboxItem> items, bool showRead) => showRead ? items : items.Where(x => !x.IsRead).ToList();
+
+    /// <summary>How many loaded notifications are read (the N of "Show read (N)").</summary>
+    public static int ReadCount(IReadOnlyList<InboxItem> items) => items.Count(x => x.IsRead);
+
     /// <summary>Older items joined below the loaded ones, none twice.</summary>
     public static IReadOnlyList<InboxItem> Append(IReadOnlyList<InboxItem> have, IReadOnlyList<InboxItem> more)
     {

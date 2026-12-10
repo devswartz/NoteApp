@@ -16,6 +16,8 @@ data class InboxState(
     /** The cursor for the next older page; none when everything is loaded. */
     val nextBefore: String? = null,
     val loadingMore: Boolean = false,
+    /** For you lists read notifications too ("Show read (N)"); off by default, for this session only. */
+    val showRead: Boolean = false,
     /** The return toast (mentions and Catch up merged, [ReturnRules]), until opened or closed. */
     val mention: MentionNotice? = null,
     /** The panel's tab; Catch up only while [CatchUpRules.tabShown]. */
@@ -56,6 +58,16 @@ object InboxRules {
 
     fun markAll(items: List<AppNotification>, readAt: String): List<AppNotification> =
         items.map { if (it.isRead) it else it.copy(isRead = true, readAt = readAt) }
+
+    /** What For you lists: the unread ones, or everything with [showRead] ("clear" is mark read; read ones are hidden). */
+    fun visible(items: List<AppNotification>, showRead: Boolean): List<AppNotification> =
+        if (showRead) items else items.filter { !it.isRead }
+
+    /** The read notifications loaded, the N of "Show read (N)". */
+    fun readCount(items: List<AppNotification>): Int = items.count { it.isRead }
+
+    /** The "Show read (N)" / "Hide read" button: shown while it is on, or while something read is loaded. */
+    fun showReadButton(items: List<AppNotification>, showRead: Boolean): Boolean = showRead || readCount(items) > 0
 
     /** Older items appended to the ones shown; any already there are dropped. */
     fun append(items: List<AppNotification>, more: List<AppNotification>): List<AppNotification> {

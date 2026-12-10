@@ -31,6 +31,11 @@
   <data name="catchUp_toast" xml:space="preserve"><value>Show a summary when I come back</value></data>
   <data name="catchUp_toastDetail" xml:space="preserve"><value>After 8 hours away: “2 mentions · 14 changes in 3 notebooks”</value></data>
   <data name="catchUp_toggleDetail" xml:space="preserve"><value>Collect others’ changes in notebooks you share</value></data>
+  <data name="inbox_allCaughtUp" xml:space="preserve"><value>You’re all caught up.</value></data>
+  <data name="inbox_hideRead" xml:space="preserve"><value>Hide read</value></data>
+  <data name="inbox_markAllRead" xml:space="preserve"><value>Mark all read</value></data>
+  <data name="inbox_markRead" xml:space="preserve"><value>Mark read</value></data>
+  <data name="inbox_showRead" xml:space="preserve"><value>Show read ({0})</value></data>
   <data name="opening_default" xml:space="preserve"><value>(default)</value></data>
   <data name="opening_description" xml:space="preserve"><value>Where notebooks open on this device.</value></data>
   <data name="opening_deviceNote" xml:space="preserve"><value>Kept on this device.</value></data>
