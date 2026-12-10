@@ -180,8 +180,8 @@ internal sealed partial class TasksView : ThemedControl
             Padding = new Thickness(12, 11, 12, 11), ColumnSpacing = 10, Background = rest,
             BorderBrush = cursor ? B("Accent") : B("Border"), BorderThickness = cursor ? new Thickness(2, 0, 0, 1) : new Thickness(0, 0, 0, 1),
         };
-        var o = _sel.Active ? 1 : 0;   // a check box column while tasks are being selected
-        if (o == 1) row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        // while selecting there is no select box: the round tick stays, the whole row is the target and a picked row shows the accent wash
+        const int o = 0;
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
@@ -194,25 +194,6 @@ internal sealed partial class TasksView : ThemedControl
         row.PointerExited += (_, _) => { over = false; row.Background = rest; hover.Unpin(); hover.Set(focused); };
         row.GotFocus += (_, _) => { focused = true; hover.Set(true); };
         row.LostFocus += (_, _) => { focused = false; hover.Set(over); };
-
-        if (o == 1)
-        {
-            var box = new Button
-            {
-                Style = Ui.Style("GhostButtonStyle"), Width = 26, Height = 26, Padding = new Thickness(0), CornerRadius = new CornerRadius(6), VerticalAlignment = VerticalAlignment.Top,
-                Margin = new Thickness(-4, -3, 0, 0), Content = CheckBox(picked),
-            };
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(box, "task-select-" + t.Id);
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(box, (picked ? "Deselect: " : "Select: ") + t.Title);
-            Microsoft.UI.Xaml.Automation.AutomationProperties.SetItemStatus(box, picked ? "selected=1" : "selected=0");
-            box.Tapped += (_, e) => e.Handled = true;
-            box.Click += (_, _) =>
-            {
-                if (KeyDownNow(global::Windows.System.VirtualKey.Shift)) _sel.ExtendTo(t.Id, _order); else _sel.Toggle(t.Id);
-                RefreshSelection();
-            };
-            row.Children.Add(box);
-        }
 
         // the check circle ticks the task (written through the core's update_task); while selecting it is inert and the click picks the row
         var circle = new Button
