@@ -199,6 +199,7 @@ targets:
       - path: Sources/Shared/ZoomPolicy.swift
       - path: Sources/Shared/Editor/LineHit.swift
       - path: Sources/Shared/PushDown.swift
+      - path: Sources/Shared/TokenWriter.swift
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES

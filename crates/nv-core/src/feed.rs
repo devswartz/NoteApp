@@ -52,7 +52,8 @@ pub(crate) fn feed_error(e: ApiError) -> FeedError {
             ..
         } => match status {
             s if s >= 500 || s == 429 => FeedError::Offline(message),
-            401 => FeedError::SignedOut,
+            // A 401 here came after a refresh that worked (or a device secret the server no
+            // longer takes): not a sign-out. Only `ApiError::SignedOut` (401 on /auth/refresh) is.
             404 => FeedError::NotFound,
             410 => FeedError::CursorGone(code.unwrap_or_default()),
             400 if code.as_deref() == Some("cursor_invalid") => FeedError::CursorInvalid,

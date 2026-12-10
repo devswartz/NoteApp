@@ -76,15 +76,16 @@ internal sealed class AppSession
         var core = MakeCore(url);
         if (Preview) return core;
         var keeper = new TokenKeeper(this, url);
-        try { core.SetTokenListener(keeper); } catch (Exception) { }
-        keeper.Core = core;
+        try { core.SetTokenListener(keeper); keeper.Core = core; _listened = core; } catch (Exception) { }
         try { core.SetNetworkReachable(Reachable()); } catch (Exception) { }
         return core;
     }
 
     /// <summary>Hears every new refresh token (sign-in, restore, any refresh, also a live page's on its own thread) and writes it to the Credential Locker at once,
     /// so a token the server has rotated is never lost if the app is closed or killed before the next call. Runs on the refreshing thread: only the locker,
-    /// never the core. Only for the session's current core (a core left behind by a sign-out or a server switch writes nothing).</summary>
+    /// never the core. Only for the session's current core (a core left behind by a sign-out or a server switch writes nothing). The core tells it before it uses
+    /// the new session, one rotation at a time (under its refresh lock), so the write is synchronous and the newest token is written last. While it listens it is
+    /// the only writer (<see cref="Store"/> leaves the locker alone), so a call's late catch-up can never put an older token back.</summary>
     private sealed class TokenKeeper : N.TokenListener
     {
         private readonly AppSession _session;
@@ -95,10 +96,19 @@ internal sealed class AppSession
         public void OnTokenRotated(string refreshToken)
         {
             if (Core is not { } core || !ReferenceEquals(core, _session._core) || string.IsNullOrEmpty(refreshToken)) return;
-            CredentialStore.Write(_server, refreshToken);
-            _session._savedToken = refreshToken;
+            lock (_session._tokenLock)
+            {
+                CredentialStore.Write(_server, refreshToken);
+                _session._savedToken = refreshToken;
+            }
         }
     }
+
+    private readonly object _tokenLock = new();
+
+    /// <summary>The current core has a <see cref="TokenKeeper"/> listening (it writes every rotation itself).</summary>
+    private volatile N.Core? _listened;
+    private bool KeeperListens => _listened is { } c && ReferenceEquals(c, _core);
 
     /// <summary>Whether Windows reports a connection that may reach the internet (none or local-only: no). A captive portal counts as reachable (the core's short
     /// timeouts handle it).</summary>
@@ -355,11 +365,17 @@ internal sealed class AppSession
     /// <summary>Keep a refresh token the core handed back outside a plain call (a password change makes the old one useless).</summary>
     public void KeepToken(string token) => Store(token);
 
+    /// <summary>Catch-up for a core without a <see cref="TokenKeeper"/>: with one listening, it has written every rotation already (newest last), and a token
+    /// read after a call may be older than one a live page rotated meanwhile.</summary>
     private void Store(string? token)
     {
-        if (token is null || token == _savedToken) return;
-        CredentialStore.Write(ServerUrl, token);
-        _savedToken = token;
+        if (token is null || KeeperListens) return;
+        lock (_tokenLock)
+        {
+            if (token == _savedToken) return;
+            CredentialStore.Write(ServerUrl, token);
+            _savedToken = token;
+        }
     }
 
     // ---- core calls -------------------------------------------------------------------------------------------
