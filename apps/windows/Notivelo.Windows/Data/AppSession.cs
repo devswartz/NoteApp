@@ -145,7 +145,7 @@ internal sealed class AppSession
     public async void Restore()
     {
         var token = CredentialStore.Read(ServerUrl);
-        if (token is null) { Phase = SessionPhase.SignedOut; CanRetryRestore = false; Raise(); return; }
+        if (token is null) { await ImportFromTauriAsync(); return; }
         var core = _core;
         Error = null;
         int cached;
@@ -182,6 +182,29 @@ internal sealed class AppSession
                 Raise();
                 break;
         }
+    }
+
+    /// <summary>No native token: on a first launch, take over the old Tauri app's sign-in on this PC (<see cref="SignInImport"/>): the server forks it into a new
+    /// sign-in (the token listener keeps the new token), and the Tauri app's own stays in Credential Manager and keeps working. Rejected: the normal sign-in, never
+    /// asked again. No network, 429 or anything else: the normal sign-in, and another try on the next launch.</summary>
+    private async Task ImportFromTauriAsync()
+    {
+        var core = _core;
+        var server = ServerUrl;
+        if (SignInImport.ShouldTry(Preview, Environment.GetEnvironmentVariable("NOTIVELO_SOURCE"), false, AppSettings.ImportSettled(server)))
+        {
+            Phase = SessionPhase.Restoring; Error = null; Raise();
+            var (result, signedIn) = await Task.Run(() => SignInImport.Run(core, server));
+            if (core != _core) return;
+            if (result == ImportResult.Rejected) AppSettings.SettleImport(server);
+            if (result == ImportResult.Imported && signedIn is not null)
+            {
+                AppSettings.ImportHintPending = true;
+                DidSignIn(signedIn.User, core.RefreshToken() ?? signedIn.RefreshToken);
+                return;
+            }
+        }
+        Phase = SessionPhase.SignedOut; CanRetryRestore = false; Raise();
     }
 
     private TaskCompletionSource _wake = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -341,6 +364,7 @@ internal sealed class AppSession
     private void DidSignIn(N.User user, string token)
     {
         Store(token);
+        if (!Preview) AppSettings.SettleImport(ServerUrl);   // signed in here: never import the Tauri sign-in over it later (after a sign-out, say)
         if (!Preview) AppSettings.SetLastUser(ServerUrl, OfflineStart.Encode(user));
         User = user; Error = null; CanRetryRestore = false; Unconfirmed = false;
         Phase = SessionPhase.SignedIn;

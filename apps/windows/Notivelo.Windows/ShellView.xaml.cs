@@ -169,6 +169,8 @@ public sealed partial class ShellView : UserControl
         });
         Loaded += (_, _) => { if (!_toldHotkey && MainWindow.HotkeyProblem is { } problem) { _toldHotkey = true; _host.Toast(problem, true); } };
         Loaded += (_, _) => StartUpdateCheck();
+        // after the sign-in import from the old Tauri app (SignInImport): its one-time hint
+        Loaded += (_, _) => { if (_source is CoreNotesSource && AppSettings.ImportHintPending) { AppSettings.ImportHintPending = false; _host.Toast(SignInImport.Hint); } };
         // the one-time "Welcome to the new Notivelo" sheet (2.0), after the first layout so it sits over the loaded shell
         Loaded += (_, _) => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => WelcomeDialog.Offer(_host!));
         Unloaded += (_, _) => _offlineTimer.Stop();

@@ -52,6 +52,10 @@ internal static class AppSettings
         public string? NotebookOpening { get; set; }
         /// <summary>The one-time "Welcome to the new Notivelo" sheet (2.0) was dismissed on this device (WelcomeRules).</summary>
         public bool WelcomeDismissed { get; set; }
+        /// <summary>Servers whose sign-in import from the old Tauri app is settled (SignInImport): it worked or was rejected, or the person signed in here.</summary>
+        public List<string> ImportSettled { get; set; } = new();
+        /// <summary>The one-time "You're signed in. You can uninstall the old Notivelo app." hint is still to show (set by a successful import).</summary>
+        public bool ImportHintPending { get; set; }
     }
 
     private static readonly object Gate = new();
@@ -154,6 +158,9 @@ internal static class AppSettings
     }
     public static string? NotebookOpening { get => Load().NotebookOpening; set { Load().NotebookOpening = value; Save(); } }
     public static bool WelcomeDismissed { get => Load().WelcomeDismissed; set { Load().WelcomeDismissed = value; Save(); } }
+    public static bool ImportSettled(string server) => Load().ImportSettled.Contains(server);
+    public static void SettleImport(string server) { if (ImportSettled(server)) return; Load().ImportSettled.Add(server); Save(); }
+    public static bool ImportHintPending { get => Load().ImportHintPending; set { if (Load().ImportHintPending != value) { Load().ImportHintPending = value; Save(); } } }
 
     public static string? Workspace(string server) => Load().Workspaces.GetValueOrDefault(server);
 
