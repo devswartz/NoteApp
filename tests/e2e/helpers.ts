@@ -193,7 +193,7 @@ export function taskRow(page: Page, title: string) {
 }
 
 /** Open a task's details panel from its row: the row's open button (a click on the title renames in place, the row's
- *  chips act in place; only empty space or this button opens the panel). */
+ *  chips act in place; only this button opens the panel). */
 export async function openTaskRow(page: Page, title: string) {
   await taskRow(page, title).locator('.task-open-btn').click();
 }

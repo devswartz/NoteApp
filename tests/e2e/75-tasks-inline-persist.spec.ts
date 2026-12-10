@@ -5,7 +5,7 @@ import { SHOT, api, createPage, createTask, createUser, isoDay, openNotebookPick
 
 const shots = process.env.E2E_SHOTS;
 
-test('row items act in place; only the open button (or empty space) opens the panel; Select tasks mode', async ({ page, context, request }) => {
+test('row items act in place; only the open button opens the panel; Select tasks mode', async ({ page, context, request }) => {
   const user = await createUser(request, 'Ines Inline');
   for (const t of ['Inline A', 'Inline B', 'Inline C']) await createTask(request, user, user.wsId, { title: t, dueDate: isoDay(0) });
   await signInContext(context, user);
@@ -28,6 +28,9 @@ test('row items act in place; only the open button (or empty space) opens the pa
   await page.keyboard.press('Escape');
   await expect(sheet).toHaveCount(0);
 
+  // A click on the row's own empty space does nothing; the open (expand) button opens the panel.
+  await taskRow(page, 'Inline C').dispatchEvent('click');
+  await expect(sheet).toHaveCount(0);
   // The open button opens the panel.
   await openTaskRow(page, 'Inline C');
   await expect(sheet).toBeVisible();
@@ -38,10 +41,13 @@ test('row items act in place; only the open button (or empty space) opens the pa
   await ribbon(page).getByRole('button', { name: 'Select tasks' }).click();
   const bar = page.getByRole('toolbar', { name: 'Bulk actions' });
   await expect(bar).toContainText('Click tasks to select them');
-  // Suggestions spec "Selectable Task": no select box in select mode; the round tick stays and the row shows the pointer.
+  // Suggestions spec "Selectable Task": no select box in select mode; the round tick stays a round tick; every row is a
+  // card with a 2px accent outline and the plain arrow cursor.
   await expect(page.locator('.task-row .task-select')).toHaveCount(0);
   await expect(taskRow(page, 'Inline A').locator('.task-check')).toBeVisible();
-  await expect(taskRow(page, 'Inline A')).toHaveCSS('cursor', 'pointer');
+  await expect(taskRow(page, 'Inline A')).toHaveCSS('cursor', 'default');
+  await expect(taskRow(page, 'Inline A')).toHaveCSS('outline-width', '2px');
+  await expect(taskRow(page, 'Inline A')).toHaveCSS('outline-style', 'solid');
   await taskRow(page, 'Inline B').click();
   await expect(taskRow(page, 'Inline B')).toHaveClass(/\bis-selected\b/);
   await taskRow(page, 'Inline B').click(); // a second click unpicks it
@@ -77,6 +83,7 @@ test('the app, Tasks and Notes reopen where you left off; notebooks open per the
   await page.goto(tasksUrl(user.wsId, 'today'));
   await page.getByRole('navigation', { name: 'Views' }).getByRole('button', { name: 'Notes', exact: true }).click();
   await expect(page).toHaveURL(new RegExp(`/p/${second}`));
+  await expect(page.locator('.canvas-box').first()).toBeVisible(); // the page is up (and its place remembered) before reloading
   await page.goto(`/w/${user.wsId}`);
   await expect(page).toHaveURL(new RegExp(`/p/${second}`));
 

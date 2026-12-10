@@ -451,3 +451,17 @@ button.cal-more:hover { color: var(--accent); }
 .task-reorder-grip { margin: 0 -6px 0 -10px; align-self: flex-start; }
 .task-row:hover .task-reorder-grip, .task-row:focus-within .task-reorder-grip { opacity: 1; }
 .task-row[data-reorder-id]:has(.task-reorder-grip[data-dragging='true']) { opacity: 0.55; }
+
+/* "Select tasks" mode (tasks-page.md, Suggestions spec "Selectable Task"): every row is a selectable card with a rounded
+   2px accent outline; nothing inside it reacts (the click lands on the row, which toggles it); the round tick stays a
+   tick; the cursor is the plain arrow; a picked row has the accent wash. Cut rows keep their fade and a lighter outline. */
+.task-row.is-select-mode { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 8px; margin-block: 3px; }
+.task-row.is-select-mode * { pointer-events: none; }
+.task-row.is-select-mode .task-open-btn, .task-row.is-select-mode .task-reorder-grip { visibility: hidden; }
+.task-row.is-select-mode .task-check:not(.is-done):hover { color: transparent; }
+.task-row.is-select-mode .task-meta .chip-empty { display: none !important; }
+.task-row.is-select-mode .avatar-btn-empty { opacity: 0 !important; }
+.task-row.is-select-mode, .task-row.is-select-mode *,
+.task-groups.is-selecting .task-row.is-select-mode, .task-groups.is-selecting .task-row.is-select-mode * { cursor: default !important; }
+.task-row.is-select-mode.is-selected, .task-row.is-select-mode.is-selected:hover { background: var(--accent-soft); }
+.task-row.is-select-mode.is-cut { outline: 2px dashed color-mix(in srgb, var(--accent) 35%, transparent); }

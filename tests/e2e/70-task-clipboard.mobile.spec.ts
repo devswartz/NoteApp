@@ -32,7 +32,7 @@ test('phone: long-press a task line selects it (selection mode), a tap adds anot
   await expect(taskRef(page, 'Buy milk')).toHaveClass(/is-picked/);
 
   // In selection mode a tap on a line toggles it (no keyboard, no completing).
-  await taskRef(page, 'Buy eggs').locator('.task-ref-title').tap();
+  await taskRef(page, 'Buy eggs').locator('.task-ref-title').tap({ force: true }); // the line's items are inert
   await expect(bar).toContainText('2 tasks');
   if (process.env.SHOTS) await page.screenshot({ path: 'docs/design/screens/task-p3-notes-mobile.png', ...SHOT });
 

@@ -36,17 +36,20 @@ test.describe('notes: the Task menu', () => {
     await taskMenu(page, 'Select tasks');
     const bar = page.getByRole('toolbar', { name: 'Selected tasks' });
     await expect(bar).toContainText('Click tasks to select them');
-    // Suggestions spec "Selectable Task": no select box; the round tick stays as it is and the line shows the pointer.
+    // Suggestions spec "Selectable Task": no select box; the round tick stays as it is; each line is a card with a 2px
+    // accent outline and the plain arrow cursor; its own controls are inert (a click lands on the line).
     await expect(page.getByRole('checkbox', { name: 'Select task' })).toHaveCount(0);
     await expect(taskRef(page, 'Beta').locator('.task-check')).toBeVisible();
-    await expect(taskRef(page, 'Beta').locator('.task-ref-inner')).toHaveCSS('cursor', 'pointer');
+    await expect(taskRef(page, 'Beta').locator('.task-ref-inner')).toHaveCSS('cursor', 'default');
+    await expect(taskRef(page, 'Beta').locator('.task-ref-inner')).toHaveCSS('outline-width', '2px');
+    await expect(taskRef(page, 'Beta').locator('.task-ref-inner')).toHaveCSS('outline-style', 'solid');
 
     // A click anywhere on a line (its title, even its tick) picks it, and nothing gets typed or completed.
-    await taskRef(page, 'Alpha').locator('.task-ref-title').click();
-    await taskRef(page, 'Gamma').locator('.task-ref-title').click();
-    await taskRef(page, 'Beta').locator('.task-check').click();
+    await taskRef(page, 'Alpha').locator('.task-ref-title').click({ force: true });
+    await taskRef(page, 'Gamma').locator('.task-ref-title').click({ force: true });
+    await taskRef(page, 'Beta').locator('.task-check').click({ force: true });
     await expect(taskRef(page, 'Beta')).toHaveClass(/is-picked/);
-    await taskRef(page, 'Beta').locator('.task-check').click(); // a second click unpicks it
+    await taskRef(page, 'Beta').locator('.task-check').click({ force: true }); // a second click unpicks it
     await expect(taskRef(page, 'Beta')).not.toHaveClass(/is-picked/);
     await expect(bar).toContainText('2 tasks');
     if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/web-page-select-mode.png` });

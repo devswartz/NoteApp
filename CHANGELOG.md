@@ -2,6 +2,14 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.72
+
+### Changed
+- **Task rows: only the open (expand) button opens the task panel.** A click on a row's empty space or the checklist count no longer opens the side panel; the due date, priority, tags, assignee and page link still act in place and the title still renames in place.
+- **Select mode is a set of cards** (Tasks views and pages): every task row or line gets a rounded 2px accent outline, the cursor is the plain arrow, nothing inside the row reacts (no hover chips, grips or drag), a click anywhere picks or unpicks it, and a picked row keeps the light accent wash. The round tick stays a round tick. Cut rows in select mode show a lighter dashed outline.
+
+No database migration.
+
 ## v1.5.71
 
 ### Added
