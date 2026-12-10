@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Package
+  xmlns="http://schemas.microsoft.com/appx/manifest/foundation/windows10"
+  xmlns:uap="http://schemas.microsoft.com/appx/manifest/uap/windows10"
+  xmlns:rescap="http://schemas.microsoft.com/appx/manifest/foundation/windows10/restrictedcapabilities"
+  xmlns:uap3="http://schemas.microsoft.com/appx/manifest/uap/windows10/3"
+  xmlns:com="http://schemas.microsoft.com/appx/manifest/com/windows10"
+  xmlns:desktop="http://schemas.microsoft.com/appx/manifest/desktop/windows10"
+  IgnorableNamespaces="uap uap3 rescap">
+
+  <!-- Template: the build (Notivelo.Windows.csproj, target NvGenerateManifest) writes obj/generated/Package.appxmanifest from this file, filling the tokens (names between double at-signs) from
+       apps/windows/Notivelo.Identity.props (the Store identity with -p:NvStoreBuild=true, else the test identity). Edit the identity there, nowhere else. -->
+  <Identity Name="@@IDENTITY_NAME@@" Publisher="@@PUBLISHER@@" Version="@@VERSION@@" />
+
+  <Properties>
+    <DisplayName>@@DISPLAY_NAME@@</DisplayName>
+    <PublisherDisplayName>@@PUBLISHER_DISPLAY_NAME@@</PublisherDisplayName>
+    <Logo>Assets\StoreLogo.png</Logo>
+  </Properties>
+
+  <Dependencies>
+    <TargetDeviceFamily Name="Windows.Universal" MinVersion="10.0.17763.0" MaxVersionTested="10.0.19041.0" />
+    <TargetDeviceFamily Name="Windows.Desktop" MinVersion="10.0.17763.0" MaxVersionTested="10.0.19041.0" />
+  </Dependencies>
+
+  <Resources>
+    <Resource Language="x-generate"/>
+  </Resources>
+
+  <Applications>
+    <Application Id="App" Executable="$targetnametoken$.exe" EntryPoint="$targetentrypoint$">
+      <uap:VisualElements
+        DisplayName="@@DISPLAY_NAME@@"
+        Description="Notivelo"
+        BackgroundColor="transparent"
+        Square150x150Logo="Assets\Square150x150Logo.png"
+        Square44x44Logo="Assets\Square44x44Logo.png">
+        <uap:DefaultTile Wide310x150Logo="Assets\Wide310x150Logo.png" />
+        <uap:SplashScreen Image="Assets\SplashScreen.png" />
+      </uap:VisualElements>
+      <Extensions>
+        <!-- notivelo:// links (a page, a task, a task list, settings, the trash): the app routes them (Left12Rules.ParseLink). -->
+        <uap:Extension Category="windows.protocol">
+          <uap:Protocol Name="notivelo">
+            <uap:DisplayName>Notivelo</uap:DisplayName>
+          </uap:Protocol>
+        </uap:Extension>
+        <!-- Share target (PARITY 251): "Notivelo" in Windows' Share sheet for text and web links, what the iOS Share Extension accepts (no images or files). The app asks
+             "Add as task" / "Save as note" (App.HandleShareAsync, ShareDialog). Works for the packaged app only. -->
+        <uap:Extension Category="windows.shareTarget">
+          <uap:ShareTarget Description="Add as task or save as note">
+            <uap:DataFormat>Text</uap:DataFormat>
+            <uap:DataFormat>URI</uap:DataFormat>
+          </uap:ShareTarget>
+        </uap:Extension>
+        <!-- https://app.notiveloapp.com/w/... links open the app (PARITY app links): the server answers /.well-known/windows-app-web-link on each host listed here.
+             The app routes /w/<workspace>/p/<page> and the other paths the way it routes notivelo:// (Left12Rules.ParseLink); the activation arrives as a protocol activation. -->
+        <uap3:Extension Category="windows.appUriHandler">
+          <uap3:AppUriHandler>
+            <uap3:Host Name="app.notiveloapp.com" />
+            <uap3:Host Name="staging.notiveloapp.com" />
+          </uap3:AppUriHandler>
+        </uap3:Extension>
+        <!-- App notifications (Windows App SDK, packaged app): the COM class Windows activates when a toast or one of its buttons is clicked (reminder toasts,
+             ReminderToasts.RegisterActivation; the server's push toasts). Our own random GUID, different for the Store and the test identity (Notivelo.Identity.props). -->
+        <desktop:Extension Category="windows.toastNotificationActivation">
+          <desktop:ToastNotificationActivation ToastActivatorCLSID="@@TOAST_CLSID@@" />
+        </desktop:Extension>
+        <com:Extension Category="windows.comServer">
+          <com:ComServer>
+            <com:ExeServer Executable="Notivelo.exe" Arguments="----AppNotificationActivated:" DisplayName="Notivelo notifications">
+              <com:Class Id="@@TOAST_CLSID@@" DisplayName="Notivelo notifications" />
+            </com:ExeServer>
+            <!-- WNS push (Windows App SDK push quickstart): the COM class Windows activates for a push. For the Store package its Id MUST be the Entra APPLICATION (client) id
+                 (6ec00bbb-..., NvWnsEntraAppId); the test identity gets a random GUID (it cannot receive push). docs/audit/windows-store-setup.md. -->
+            <com:ExeServer Executable="Notivelo.exe" Arguments="----WindowsAppRuntimePushServer:" DisplayName="Notivelo push">
+              <com:Class Id="@@PUSH_CLSID@@" DisplayName="Notivelo push" />
+            </com:ExeServer>
+          </com:ComServer>
+        </com:Extension>
+      </Extensions>
+    </Application>
+  </Applications>
+
+  <Capabilities>
+    <rescap:Capability Name="runFullTrust" />
+  </Capabilities>
+</Package>

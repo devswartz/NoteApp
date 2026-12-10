@@ -1,0 +1,1579 @@
+import AppKit
+import NotiveloCore
+
+/// One text box of the Mac canvas: an `NSTextView` on TextKit 2 that shows a box and, once a `BoxEditor` is attached, edits it
+/// through the engine (EDITOR.md 10.4). The engine owns the text, the selection and the composition; this view owns the
+/// layout, the drawing and the AppKit input protocol.
+///
+/// How the two meet:
+/// - The text view's storage is only ever written from the engine's state (`reload`): the renderer (Shared/Editor/BoxRender)
+///   draws the box's tree as one attributed string with the same UTF-16 offsets as `textForView()`.
+/// - Everything that would change the storage goes to the engine instead: `insertText`, `setMarkedText`, `unmarkText`,
+///   `doCommand(by:)` (Return, Tab, Delete … become `key(chord)`), cut/copy/paste, and `shouldChangeText` (spell-check
+///   corrections, services) which is refused after sending the change as `replace_range`.
+/// - Moving the caret or selecting (mouse, arrows, word and line moves) is NSTextView's own layout-aware logic; the result
+///   is sent to the engine (`setSelectedRanges`), and the engine's selection is shown back after each change.
+/// - Markers, block backgrounds and the editing frame are drawn around the text by `draw` (BoxPainter, the iPad's drawing).
+///
+/// The view is bigger than the box: `gutter*` is room for what sits outside the box (fold arrows left, the move bar above,
+/// the width handle right), so layers of the view aren't clipped. `boxFrame` is the box itself.
+final class MacBoxView: NSTextView, EditorTarget {
+    static let padX: CGFloat = 11
+    static let padY: CGFloat = 7
+    static let gutterLeft: CGFloat = 20
+    static let gutterTop: CGFloat = 10
+    static let gutterRight: CGFloat = 4
+
+    let boxId: String
+    var tasks: [String: TaskLine] = [:]
+    var pageTitles: [String: String] = [:]
+    var decor: [String: TaskDecor] = [:]
+    /// People the `@` menu offers, and pages the `[[` menu offers (set by the canvas).
+    var people: [PageMember] = []
+    var pageChoices: [PageChoice] = []
+    /// The box's z (higher is in front).
+    var zOrder: Double = 0
+    /// The box being edited is in front of all.
+    var raised = false
+    var sortKey: Double { raised ? Double.greatestFiniteMagnitude : zOrder }
+    /// The page's palette (Hybrid: the light one).
+    var palette: Palette = .light {
+        didSet { applyColors() }
+    }
+    /// The box is selected as a whole (not edited): an accent outline; Delete, copy and cut act on it.
+    var selectedBox = false {
+        didSet { if selectedBox != oldValue { needsDisplay = true } }
+    }
+    /// Right-click on the box when it is not being edited: the canvas's box menu.
+    var onContextMenu: ((MacBoxView, NSEvent) -> NSMenu?)?
+    override func menu(for event: NSEvent) -> NSMenu? {
+        if !chrome, let menu = onContextMenu?(self, event) { return menu }
+        guard let menu = super.menu(for: event) else { return nil }
+        if editor != nil, isEditable { routeLinkItems(menu) }
+        return menu
+    }
+
+    /// AppKit's own "Make Link" / "Add Link…" / "Edit Link…" items work on the text view's storage (which the engine owns and
+    /// redraws over), so they did nothing. They open the app's link editor instead, as Cmd+K and the web's link editor do:
+    /// with text selected it links the selection; with none it inserts a new link at the caret.
+    private func routeLinkItems(_ menu: NSMenu) {
+        var found = false
+        func walk(_ m: NSMenu) {
+            for item in m.items {
+                if let sub = item.submenu { walk(sub) }
+                let action = item.action.map(NSStringFromSelector) ?? ""
+                let title = item.title.lowercased()
+                let isLinkItem = ["make link", "add link", "edit link"].contains { title.hasPrefix($0) }
+                    || action.contains("akeLink") || action.contains("LinkPanel")
+                guard isLinkItem, !action.hasPrefix("_nvLink") else { continue }
+                item.title = caretInLink ? "Edit Link…" : "Make Link…"
+                item.action = #selector(_nvLinkFromMenu(_:))
+                item.target = self
+                item.isEnabled = true
+                found = true
+            }
+        }
+        walk(menu)
+        if !found {
+            let item = NSMenuItem(title: caretInLink ? "Edit Link…" : "Make Link…", action: #selector(_nvLinkFromMenu(_:)), keyEquivalent: "")
+            item.target = self
+            let at = menu.items.firstIndex { $0.action == #selector(NSText.paste(_:)) }.map { $0 + 1 } ?? menu.items.count
+            menu.insertItem(item, at: at)
+        }
+    }
+
+    @objc private func _nvLinkFromMenu(_ sender: Any?) { EditorFocus.shared.openLinkEditor() }
+
+    /// Edit ▸ Add Link (and anything else sending the link panel action): the app's link editor.
+    override func orderFrontLinkPanel(_ sender: Any?) { EditorFocus.shared.openLinkEditor() }
+    /// The box is being edited: opaque `--bg`, `--border-strong` border, move bar and width handle.
+    var chrome = false {
+        didSet {
+            guard chrome != oldValue else { return }
+            if !chrome { removeTitleField() }
+            needsDisplay = true
+        }
+    }
+    /// A mouse press in the box (return true when the canvas took it: starting to edit, moving, resizing, a fold arrow).
+    var onMouseDown: ((MacBoxView, NSEvent) -> Bool)?
+    /// Pictures or files dropped on the box (the point is in this view's coordinates): the canvas opens the box and uploads them.
+    var onDropMedia: ((MacBoxView, [PickedFile], CGPoint) -> Void)?
+    /// The height changed (the box grows with its text).
+    var onHeightChange: ((MacBoxView) -> Void)?
+    /// The caret moved or the text changed (the canvas keeps the caret in view and the toolbar over the selection).
+    var onCaretChange: ((MacBoxView) -> Void)?
+    /// A `/`, `[[` or `@` menu opened, changed or closed (nil).
+    var onMenu: ((MacBoxView, MenuContent?) -> Void)?
+    private(set) var contentHeight: CGFloat = 28
+
+    private var rendering = BoxRendering.empty
+    private var shownContent: [ContentNode]?
+    private var shownDocJSON: String?
+    private var layoutWidth: CGFloat = 0
+
+    // Editing
+    private(set) var editor: BoxEditor?
+    /// The view's text (the session's `textForView()`).
+    private var text: NSString = ""
+    private var sel = (lo: 0, hi: 0)
+    /// A table column being dragged: the column and the width the mouse is at.
+    private var columnPreview: (col: Int, width: CGFloat)?
+    private var marked: (lo: Int, hi: Int)?
+    private var suggestion: EditorSuggestion?
+    /// Set while this view writes the storage or the selection itself (the engine's state), so the selection override
+    /// doesn't send it back.
+    private var syncing = false
+
+    init(boxId: String) {
+        self.boxId = boxId
+        let storage = NSTextContentStorage()
+        let layout = NSTextLayoutManager()
+        storage.addTextLayoutManager(layout)
+        if storage.textStorage == nil { storage.textStorage = NSTextStorage() }
+        let container = NSTextContainer(size: CGSize(width: 600, height: CGFloat.greatestFiniteMagnitude))
+        container.lineFragmentPadding = 0
+        layout.textContainer = container
+        super.init(frame: .zero, textContainer: container)
+        isEditable = false
+        isSelectable = false
+        isRichText = true
+        drawsBackground = false
+        isVerticallyResizable = false
+        isHorizontallyResizable = false
+        textContainer?.widthTracksTextView = false
+        textContainer?.heightTracksTextView = false
+        textContainerInset = NSSize(width: Self.gutterLeft + Self.padX, height: Self.gutterTop + Self.padY)
+        allowsUndo = false
+        // Nothing may change the text on its own: the engine owns it.
+        isAutomaticQuoteSubstitutionEnabled = false
+        isAutomaticDashSubstitutionEnabled = false
+        isAutomaticTextReplacementEnabled = false
+        isAutomaticSpellingCorrectionEnabled = false
+        isAutomaticLinkDetectionEnabled = false
+        isAutomaticDataDetectionEnabled = false
+        isAutomaticTextCompletionEnabled = false
+        smartInsertDeleteEnabled = false
+        isContinuousSpellCheckingEnabled = true
+        isGrammarCheckingEnabled = false
+        // Not the text view's own types: files and pictures dropped on the box are uploaded (below).
+        unregisterDraggedTypes()
+        registerForDraggedTypes([.fileURL, .png, .tiff])
+        NotificationCenter.default.addObserver(self, selector: #selector(mediaLoaded(_:)), name: MediaCache.loaded, object: nil)
+        setAccessibilityIdentifier("box:\(boxId)")
+        applyColors()
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    private func applyColors() {
+        insertionPointColor = palette.text
+        selectedTextAttributes = [.backgroundColor: palette.accent.withAlphaComponent(0.22)]
+        appearance = NSAppearance(named: palette.isDark ? .darkAqua : .aqua)
+        needsDisplay = true
+    }
+
+    private var renderer: BoxTextRenderer {
+        BoxTextRenderer(tasks: tasks, pageTitles: pageTitles, width: layoutWidth, palette: palette, decor: decor)
+    }
+
+    /// The box itself (without the gutters), in this view's coordinates.
+    var boxRect: CGRect {
+        CGRect(x: Self.gutterLeft, y: Self.gutterTop, width: max(bounds.width - Self.gutterLeft - Self.gutterRight, 0),
+               height: max(bounds.height - Self.gutterTop, 0))
+    }
+
+    /// The box in the canvas surface's coordinates.
+    var boxFrame: CGRect {
+        CGRect(x: frame.minX + Self.gutterLeft, y: frame.minY + Self.gutterTop, width: boxRect.width, height: boxRect.height)
+    }
+
+    /// The plain text drawn.
+    var shownText: String { rendering.string.string }
+
+    func tableState() -> TableState? { editor?.session.tableState() }
+    func codeLanguage() -> String? { editor?.session.codeLanguage() }
+    func codeLanguages() -> [CodeLanguage] { editor?.session.codeLanguages() ?? [] }
+    func columnWidths() -> [Double]? { editor?.session.columnWidths() }
+
+    private var isFocused: Bool { window?.firstResponder === self }
+
+    /// An engine command from the ribbon or a menu, sent like any edit.
+    @discardableResult
+    func command(_ name: String, _ argsJSON: String) -> Bool {
+        guard editor != nil else { return false }
+        let done = engine { s in (try? s.command(name: name, argsJson: argsJSON)) ?? false } ?? false
+        refocus()
+        return done
+    }
+
+    func typeText(_ s: String) {
+        guard editor != nil else { return }
+        _ = engine { session in session.insertText(text: s) }
+        refocus()
+    }
+
+    func backspaceKey() {
+        guard editor != nil else { return }
+        _ = engine { session in session.key(chord: "Backspace") }
+        refocus()
+    }
+
+    func selectionClipboard() -> ClipboardData? {
+        guard let c = PagePicks.copy(self) ?? editor?.session.copy(),
+              !c.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+        return c
+    }
+
+    // MARK: Content
+
+    /// The box's width in page units; lays the text out again when it changes.
+    func setWidth(_ width: CGFloat) {
+        let w = max(width - 2 * Self.padX, 20)
+        guard w != layoutWidth else { return }
+        layoutWidth = w
+        textContainer?.size = CGSize(width: w, height: CGFloat.greatestFiniteMagnitude)
+        rerender()
+    }
+
+    /// Read-only content (the core's typed box content). Ignored once an editor is attached.
+    func show(content: [ContentNode]) {
+        guard editor == nil, content != shownContent else { return }
+        shownContent = content
+        apply(renderer.render(BoxNode.document(content: content)))
+    }
+
+    /// Draw again (task titles or page titles changed, or the width, or the theme).
+    func rerender() {
+        if editor != nil {
+            shownDocJSON = nil
+            reload(invalidateInput: false)
+        } else if let content = shownContent {
+            apply(renderer.render(BoxNode.document(content: content)))
+        }
+    }
+
+    private func apply(_ r: BoxRendering) {
+        rendering = r
+        syncing = true
+        textContentStorage?.performEditingTransaction {
+            textContentStorage?.textStorage?.setAttributedString(r.string)
+        }
+        syncing = false
+        textContainerInset = NSSize(width: Self.gutterLeft + Self.padX, height: Self.gutterTop + Self.padY + r.topMargin)
+        if let lm = textLayoutManager { lm.ensureLayout(for: lm.documentRange) }
+        syncFolds()
+        let used = textLayoutManager?.usageBoundsForTextContainer.height ?? 0
+        let h = max(ceil(used) + Self.padY + r.topMargin + Self.padY + r.bottomMargin, 41.2)
+        needsDisplay = true
+        if h != contentHeight {
+            contentHeight = h
+            onHeightChange?(self)
+        }
+    }
+
+    // MARK: Drawing
+
+    override func draw(_ dirtyRect: NSRect) {
+        let p = palette
+        let inset = textContainerInset
+        let box = boxRect
+        if chrome {
+            let path = PlatformPath(roundedRect: box.insetBy(dx: 0.5, dy: 0.5), cornerRadius: 6)
+            p.bg.setFill()
+            path.fill()
+            p.borderStrong.setStroke()
+            path.lineWidth = 1
+            path.stroke()
+            // The move bar: 12 high, 9 above the box, top corners rounded.
+            NSGraphicsContext.saveGraphicsState()
+            NSBezierPath(rect: CGRect(x: box.minX - 1, y: box.minY - 9, width: box.width + 2, height: 12)).addClip()
+            p.bgPressed.setFill()
+            PlatformPath(roundedRect: CGRect(x: box.minX - 1, y: box.minY - 9, width: box.width + 2, height: 20), cornerRadius: 6).fill()
+            NSGraphicsContext.restoreGraphicsState()
+            // The width handle: 3 × 24 on the right edge.
+            p.borderStrong.setFill()
+            PlatformPath(roundedRect: CGRect(x: box.maxX - 2, y: box.midY - 12, width: 3, height: 24), cornerRadius: 2).fill()
+        }
+        if selectedBox {
+            let path = PlatformPath(roundedRect: box.insetBy(dx: 1, dy: 1), cornerRadius: 6)
+            p.accent.withAlphaComponent(0.08).setFill()
+            path.fill()
+            p.accent.setStroke()
+            path.lineWidth = 2
+            path.stroke()
+        }
+        if rendering.blank, !InkTool.shared.barOpen, let line = lineBox(0) {
+            // The lone empty line shows the placeholder (LOOK.md 2.3), on the line's baseline; not in drawing mode (a clean page).
+            let f = renderer.font(renderer.bodySize)
+            NSAttributedString(string: "Type '/' for commands…", attributes: [.font: f, .foregroundColor: p.textPlaceholder])
+                .draw(at: CGPoint(x: inset.width, y: line.baseline - f.ascender))
+        }
+        let painter = BoxPainter(palette: p)
+        for d in rendering.decorations {
+            guard d.to > d.from, let first = lineBox(d.from), let bottom = lineBottom(d.to) else { continue }
+            painter.decoration(d, left: inset.width + d.left, right: inset.width + layoutWidth - d.right, first: first, bottom: bottom, preview: columnPreview)
+        }
+        drawPicks()
+        drawRemoteTint()
+        super.draw(dirtyRect)
+        for m in rendering.markers {
+            // Fold arrows are the overlay's (`syncFolds`): TextKit 2 draws the text in views over this one.
+            if case .fold = m.kind { continue }
+            guard let line = lineBox(m.offset) else { continue }
+            painter.marker(m.kind, x: inset.width + m.x, line: line)
+        }
+        if chrome, let m = selectedMedia, let r = mediaRect(m) { painter.mediaSelection(m, rect: r) }
+        drawRemoteCarets()
+    }
+
+    // MARK: Images and file cards
+
+    /// The image or file card under `p` (view coordinates).
+    func mediaItem(at p: CGPoint) -> BoxMedia? {
+        rendering.media.first { m in mediaRect(m)?.contains(p) ?? false }
+    }
+
+    /// Where an image or file card is drawn, in view coordinates.
+    func mediaRect(_ m: BoxMedia) -> CGRect? {
+        guard let line = lineBox(m.offset) else { return nil }
+        return CGRect(x: textContainerInset.width + m.x, y: line.top, width: m.size.width, height: m.size.height)
+    }
+
+    /// The image or file card selected as a node (a click on it).
+    var selectedMedia: BoxMedia? {
+        guard editor != nil, sel.hi == sel.lo + 1 else { return nil }
+        return rendering.media.first { $0.offset == sel.lo }
+    }
+
+    /// The handle of the selected image at `p` (view coordinates), with the picture's rect.
+    func imageHandle(at p: CGPoint) -> (handle: ImageHandle, rect: CGRect, aspect: CGFloat, maxWidth: CGFloat)? {
+        guard chrome, let m = selectedMedia, m.kind == .image, let r = mediaRect(m), m.size.width > 0,
+              let h = ImageHandle.at(p, in: r, pad: 8) else { return nil }
+        return (h, r, m.size.height / m.size.width, max(layoutWidth - m.x, 80))
+    }
+
+    /// The column edge of the caret's table under `p` (view coordinates): the column left of it and its width. A drag of it sets the
+    /// column's width (the web's resizable table).
+    func tableEdge(at p: CGPoint) -> (col: Int, width: CGFloat)? {
+        guard chrome, editor != nil, tableState() != nil else { return nil }
+        return TableColumns.hit(rendering.decorations, caret: sel.lo, point: p, insetLeft: textContainerInset.width, layoutWidth: layoutWidth,
+                                lineTop: { [self] in lineBox($0)?.top }, slop: 8)
+    }
+
+    /// While a column edge is dragged: the table is drawn with the column at `width`; nil ends the preview.
+    func previewColumn(_ col: Int, width: CGFloat?) {
+        columnPreview = width.map { (col, $0) }
+        needsDisplay = true
+    }
+
+    /// The drag ended: the width goes to the engine (one undo step).
+    func commitColumn(_ col: Int, width: CGFloat, from start: CGFloat) {
+        columnPreview = nil
+        guard abs(width - start) >= 1 else { needsDisplay = true; return }
+        runCommand("setColumnWidth", ["col": col, "width": Double(max(width, TableColumns.minWidth).rounded())])
+        needsDisplay = true
+    }
+
+    /// Resize the selected image (the web's resize handles): the width, and the height that keeps its shape.
+    func resizeImage(width: CGFloat, aspect: CGFloat) {
+        let w = max(width, 80).rounded()
+        runCommand("setImageWidth", ["width": w, "height": (w * aspect).rounded()])
+    }
+
+    func selectMedia(_ m: BoxMedia) {
+        guard editor != nil else { return }
+        selectByPlatform(lo: m.offset, hi: m.offset + 1)
+    }
+
+    /// A picture arrived (or failed): draw again if this box shows it.
+    @objc private func mediaLoaded(_ note: Notification) {
+        guard let src = note.userInfo?["src"] as? String, rendering.media.contains(where: { $0.src == src }) else { return }
+        rerender()
+    }
+
+    /// The line that starts at `offset`: its top, height and baseline in view coordinates.
+    private func lineBox(_ offset: Int) -> BoxLineBox? {
+        guard let lm = textLayoutManager, let loc = location(offset), let fragment = lm.textLayoutFragment(for: loc),
+              let line = fragment.textLineFragments.first else { return nil }
+        let frame = fragment.layoutFragmentFrame
+        let bounds = line.typographicBounds
+        let top = textContainerInset.height + frame.minY + bounds.minY
+        return BoxLineBox(top: top, height: bounds.height, baseline: top + line.glyphOrigin.y)
+    }
+
+    /// The bottom of the line holding the character before `offset`, in view coordinates.
+    private func lineBottom(_ offset: Int) -> CGFloat? {
+        guard let lm = textLayoutManager, let loc = location(max(offset - 1, 0)), let fragment = lm.textLayoutFragment(for: loc),
+              let line = fragment.textLineFragments.last else { return nil }
+        return textContainerInset.height + fragment.layoutFragmentFrame.minY + line.typographicBounds.maxY
+    }
+
+    // MARK: Layout answers (TextKit 2, never the engine)
+
+    private func location(_ offset: Int) -> NSTextLocation? {
+        guard let cs = textContentStorage else { return nil }
+        return cs.location(cs.documentRange.location, offsetBy: min(max(offset, 0), rendering.string.length))
+    }
+
+    private func segments(_ lo: Int, _ hi: Int, type: NSTextLayoutManager.SegmentType) -> [CGRect] {
+        guard let lm = textLayoutManager, let a = location(lo), let b = location(hi), let range = NSTextRange(location: a, end: b) else { return [] }
+        let inset = textContainerInset
+        var rects: [CGRect] = []
+        lm.enumerateTextSegments(in: range, type: type, options: [.rangeNotRequired]) { _, frame, _, _ in
+            rects.append(frame.offsetBy(dx: inset.width, dy: inset.height))
+            return true
+        }
+        return rects
+    }
+
+    /// The caret's rect at `offset` (view coordinates).
+    func caretRect(at offset: Int) -> CGRect {
+        guard let r = segments(offset, offset, type: .standard).first else {
+            return CGRect(x: textContainerInset.width, y: textContainerInset.height, width: 2, height: 20)
+        }
+        return CGRect(x: r.minX, y: r.minY, width: 2, height: max(r.height, 16))
+    }
+
+    // MARK: Other people's carets
+
+    /// The carets and selections of other people in this box (UTF-16 offsets in the box's text, from `LivePage.remoteCursors()`).
+    var remoteCursors: [BoxCursor] = [] {
+        didSet { if remoteCursors != oldValue { needsDisplay = true } }
+    }
+
+    private func drawRemoteTint() {
+        for c in remoteCursors where c.anchor != c.head {
+            RemoteCursorPaint.tint(c.color, rects: segments(Int(min(c.anchor, c.head)), Int(max(c.anchor, c.head)), type: .selection))
+        }
+    }
+
+    private func drawRemoteCarets() {
+        for c in remoteCursors {
+            RemoteCursorPaint.caret(name: c.name, color: c.color, caret: caretRect(at: Int(c.head)), bounds: bounds)
+        }
+    }
+
+    /// Our own selection as the engine has it (anchor and head, view offsets), for the others' screens; nil without an editor.
+    var viewSelectionNow: (anchor: UInt32, head: UInt32)? {
+        guard let editor else { return nil }
+        let r = editor.session.viewSelection()
+        return (r.anchor, r.head)
+    }
+
+    /// The character offset nearest `point` (view coordinates).
+    func closestOffset(to point: CGPoint) -> Int {
+        let len = text.length
+        guard let lm = textLayoutManager, let cs = textContentStorage else { return len }
+        let p = CGPoint(x: point.x - textContainerInset.width, y: point.y - textContainerInset.height)
+        if p.y < 0 { return 0 }
+        if p.y > lm.usageBoundsForTextContainer.maxY { return len }
+        // TextKit's hit test, kept on the clicked row (right of its end: that end), never the next line's start.
+        let selections = lm.textSelectionNavigation.textSelections(
+            interactingAt: p, inContainerAt: lm.documentRange.location,
+            anchors: [], modifiers: [], selecting: false, bounds: .zero)
+        let hit = selections.first?.textRanges.first.map { cs.offset(from: cs.documentRange.location, to: $0.location) }
+        return LineHit.offset(at: p, hit: hit, layout: lm, storage: cs, text: text)
+    }
+
+    /// The selected text's bounds in this view's coordinates; nil for a caret (the floating toolbar).
+    var selectionBounds: CGRect? {
+        guard editor != nil, marked == nil, sel.hi > sel.lo else { return nil }
+        let rects = segments(sel.lo, sel.hi, type: .selection)
+        guard let first = rects.first else { return nil }
+        return rects.reduce(first) { $0.union($1) }
+    }
+
+    /// What the canvas keeps in view now: the focused task title's field while a title is typed in (the box's own selection
+    /// stays where it was left, often the box's end), else the caret (`CaretFollow`).
+    var caretNow: CGRect {
+        let title = titleField.flatMap { $0.currentEditor() != nil ? $0.frame : nil }
+        return CaretFollow.target(caret: caretRect(at: sel.hi), focusedTitle: title)
+    }
+
+    /// NSTextView scrolls its selection into view itself (after the text is set again, its selection is briefly at the end):
+    /// the canvas follows the caret instead (`keepCaretVisible`), so a long box is never scrolled to its bottom.
+    override func scrollRangeToVisible(_ range: NSRange) {
+        if editor == nil { super.scrollRangeToVisible(range) }
+    }
+
+    // MARK: Hit tests
+
+    private var foldHits: [(rect: CGRect, id: String)] = []
+    private let foldOverlay = FoldArrowsView()
+
+    /// The fold arrows of task lines with notes or subtasks, in the gutter left of each task's circle: right when folded,
+    /// down when open. Worked out after every layout (not in `draw`, which TextKit 2 may skip for the gutter) and drawn by
+    /// an overlay view on top of the text, so they always show and their click targets are always current.
+    private func syncFolds() {
+        var arrows: [(point: CGPoint, collapsed: Bool)] = []
+        foldHits = []
+        let left = textContainerInset.width
+        for m in rendering.markers {
+            guard case let .fold(collapsed, id) = m.kind, let line = lineBox(m.offset) else { continue }
+            let x = left + m.x - 21
+            arrows.append((CGPoint(x: x, y: line.top + 21), collapsed))
+            foldHits.append((CGRect(x: x - 6, y: line.top + 11, width: 20, height: 34), id))
+        }
+        if foldOverlay.superview !== self || subviews.last !== foldOverlay {
+            foldOverlay.removeFromSuperview()
+            addSubview(foldOverlay)
+        }
+        foldOverlay.frame = bounds
+        foldOverlay.autoresizingMask = [.width, .height]
+        foldOverlay.color = palette.textMuted
+        foldOverlay.arrows = arrows
+        foldOverlay.needsDisplay = true
+    }
+
+    /// The task whose fold arrow is at `p` (view coordinates).
+    func foldTask(at p: CGPoint) -> String? { foldHits.first { $0.rect.contains(p) }?.id }
+
+    /// Only the box (and its bar while edited, and fold arrows) takes the mouse: the gutters belong to the canvas.
+    override func hitTest(_ point: NSPoint) -> NSView? {
+        let p = convert(point, from: superview)
+        var live = boxRect
+        if chrome { live = live.union(CGRect(x: boxRect.minX, y: 0, width: boxRect.width, height: Self.gutterTop + 8)) }
+        if live.contains(p) || foldHits.contains(where: { $0.rect.contains(p) }) || taskChip(at: p) != nil { return super.hitTest(point) }
+        return nil
+    }
+
+    /// The window is dragged by its background (MacRoot): a press in a box is the box's, not the window's.
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    override func mouseDown(with event: NSEvent) {
+        let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        let picking = flags == [.command] && editor != nil && isEditable
+        // A plain press drops the picked lines (Picks.swift).
+        if flags.isEmpty { PagePicks.clearAll(self) }
+        if let onMouseDown, onMouseDown(self, event) { return }
+        // Cmd-click on a link opens it while editing (as on the web); a plain click puts the caret in it to edit.
+        if flags == [.command], editor != nil, let target = linkTarget(at: convert(event.locationInWindow, from: nil)) {
+            PageLinkActions.follow(target)
+            return
+        }
+        if picking, mediaItem(at: convert(event.locationInWindow, from: nil)) == nil, linkTarget(at: convert(event.locationInWindow, from: nil)) == nil {
+            pickPress(event)
+            return
+        }
+        // A click on a picture or file card selects it (a double click opens it); the text view would put a caret beside it.
+        if editor != nil, isEditable, let m = mediaItem(at: convert(event.locationInWindow, from: nil)) {
+            selectMedia(m)
+            if event.clickCount == 2 { MediaHub.shared.open(m) }
+            return
+        }
+        // NSTextView's own click places the caret (its hit test, not `closestOffset`): `clickCaret` keeps it on the row.
+        clickPoint = event.clickCount == 1 && flags.isEmpty ? convert(event.locationInWindow, from: nil) : nil
+        defer { clickPoint = nil }
+        super.mouseDown(with: event)
+    }
+
+    /// Where a plain single click went down (this view's coordinates) while NSTextView tracks it.
+    private var clickPoint: CGPoint?
+
+    /// A caret NSTextView sets for a plain click (`o`) kept on the clicked row, and right of the row's end, that end: never
+    /// the start of the next line (the offset after the line's break or wrap).
+    private func clickCaret(_ o: Int) -> Int {
+        guard let c = clickPoint, let lm = textLayoutManager, let cs = textContentStorage else { return o }
+        let p = CGPoint(x: c.x - textContainerInset.width, y: c.y - textContainerInset.height)
+        guard p.y >= 0, let row = LineHit.row(at: p, layout: lm, storage: cs, text: text) else { return o }
+        return p.x >= row.endX ? row.end : LineHit.clamp(o, to: row)
+    }
+
+    /// A Cmd press: what was selected is kept as a pick, then the press makes the next selection as usual (a drag, a double
+    /// click on a word, a triple click on a line); a plain Cmd-click picks (or unpicks) the line.
+    private func pickPress(_ event: NSEvent) {
+        let o = closestOffset(to: convert(event.locationInWindow, from: nil))
+        PagePicks.commit(self, at: o)
+        super.mouseDown(with: event)
+        if event.clickCount == 1, !hasSelection { PagePicks.toggleLine(self, at: o) }
+    }
+
+    override func resetCursorRects() {
+        // Selection mode: task lines show the pointing hand (a click picks the line, it doesn't place a caret); the rest of the box
+        // keeps the I-beam.
+        let bands = inSelectMode ? taskBands() : []
+        guard !bands.isEmpty else {
+            if isEditable { super.resetCursorRects() } else { addCursorRect(boxRect, cursor: .iBeam) }
+            return
+        }
+        var y = boxRect.minY
+        for b in bands {
+            if b.minY > y { addCursorRect(CGRect(x: boxRect.minX, y: y, width: boxRect.width, height: b.minY - y), cursor: .iBeam) }
+            addCursorRect(b, cursor: .pointingHand)
+            y = max(y, b.maxY)
+        }
+        if boxRect.maxY > y { addCursorRect(CGRect(x: boxRect.minX, y: y, width: boxRect.width, height: boxRect.maxY - y), cursor: .iBeam) }
+    }
+
+    /// The Task menu's "Select tasks" (or a long-press selection) is on for this page.
+    var inSelectMode: Bool { MediaHub.shared.pageId.map { NoteTasks.shared.selectMode(on: $0) } ?? false }
+
+    /// The rows of the task lines (view coordinates, top to bottom), as `taskLine(at:)` finds them.
+    private func taskBands() -> [CGRect] {
+        rendering.taskTitles.compactMap { t in lineBox(t.offset).map { CGRect(x: 0, y: $0.top + 11, width: bounds.width, height: 34) } }
+            .sorted { $0.minY < $1.minY }
+    }
+
+    override func mouseMoved(with event: NSEvent) {
+        if inSelectMode, taskLine(at: convert(event.locationInWindow, from: nil)) != nil {
+            NSCursor.pointingHand.set()
+            return
+        }
+        super.mouseMoved(with: event)
+    }
+
+    override func cursorUpdate(with event: NSEvent) {
+        if inSelectMode, taskLine(at: convert(event.locationInWindow, from: nil)) != nil {
+            NSCursor.pointingHand.set()
+            return
+        }
+        super.cursorUpdate(with: event)
+    }
+
+    /// The link (address or page-link pill) under `point` (this view's coordinates), if any.
+    func linkTarget(at point: CGPoint) -> LinkTarget? {
+        guard rendering.length > 0 else { return nil }
+        let o = closestOffset(to: point)
+        for i in [o, o - 1] {
+            guard let target = LinkTarget.at(i, in: rendering.string) else { continue }
+            if segments(i, i + 1, type: .standard).contains(where: { $0.insetBy(dx: -2, dy: -2).contains(point) }) { return target }
+        }
+        return nil
+    }
+
+    /// The comment thread whose mark is under `point` (this view's coordinates), if any.
+    func commentThread(at point: CGPoint) -> String? {
+        guard rendering.length > 0 else { return nil }
+        let o = closestOffset(to: point)
+        let str = rendering.string
+        for i in [o, o - 1] where i >= 0 && i < rendering.length {
+            guard let id = str.attribute(.nvThread, at: i, effectiveRange: nil) as? String, !id.isEmpty else { continue }
+            if segments(i, i + 1, type: .standard).contains(where: { $0.insetBy(dx: -2, dy: -2).contains(point) }) { return id }
+        }
+        return nil
+    }
+
+    /// Does the text carry the mark of this comment thread?
+    func hasThread(_ id: String) -> Bool {
+        var found = false
+        let whole = NSRange(location: 0, length: rendering.string.length)
+        rendering.string.enumerateAttribute(.nvThread, in: whole, options: []) { value, _, stop in
+            if (value as? String) == id {
+                found = true
+                stop.pointee = true
+            }
+        }
+        return found
+    }
+
+    /// The selected text (the quote of a new comment); "" for a caret.
+    var selectedQuote: String {
+        guard editor != nil, sel.hi > sel.lo, sel.hi <= text.length else { return "" }
+        return text.substring(with: NSRange(location: sel.lo, length: sel.hi - sel.lo)).trimmingCharacters(in: .whitespacesAndNewlines)
+    }
+
+    /// Is the caret in a link (for Cmd+K)?
+    var caretInLink: Bool {
+        let n = rendering.length
+        return [sel.lo - 1, sel.lo].contains { $0 >= 0 && $0 < n && rendering.string.attribute(.nvHref, at: $0, effectiveRange: nil) != nil }
+    }
+
+    var hasSelection: Bool { sel.hi > sel.lo }
+
+    /// What the link editor opens on: the selection, or the whole link around the caret (which is then selected in the
+    /// engine, as the web's `extendMarkRange` does). Nil when not editing.
+    func prepareLink() -> (text: String, href: String, rect: CGRect)? {
+        guard editor != nil, marked == nil else { return nil }
+        let str = rendering.string
+        let n = rendering.length
+        var lo = sel.lo, hi = sel.hi
+        var href = ""
+        func hrefAt(_ i: Int, _ r: inout NSRange) -> String? {
+            guard i >= 0, i < n else { return nil }
+            return str.attribute(.nvHref, at: i, longestEffectiveRange: &r, in: NSRange(location: 0, length: n)) as? String
+        }
+        var run = NSRange()
+        if lo == hi {
+            if let h = hrefAt(lo - 1, &run) ?? hrefAt(lo, &run) {
+                href = h
+                lo = run.location
+                hi = run.location + run.length
+                selectByPlatform(lo: lo, hi: hi)
+            }
+        } else if let h = hrefAt(lo, &run) {
+            href = h
+        }
+        let shown = hi > lo ? text.substring(with: NSRange(location: lo, length: hi - lo)) : ""
+        let rect = hi > lo ? (selectionBounds ?? caretRect(at: lo)) : caretRect(at: lo)
+        return (shown, href, rect)
+    }
+
+    // MARK: Task titles (a task line's title has its own field, as on the web)
+
+    private var titleField: NSTextField?
+    private var titleTask: String?
+    private lazy var titleDelegate: TitleDelegate = {
+        let d = TitleDelegate()
+        d.box = self
+        return d
+    }()
+
+    /// The task whose title is under `p` (view coordinates).
+    func titleHit(at p: CGPoint) -> String? {
+        for t in rendering.taskTitles {
+            guard let line = lineBox(t.offset) else { continue }
+            if CGRect(x: textContainerInset.width + t.x, y: line.top + 11, width: max(t.width, 30), height: 34).contains(p) { return t.id }
+        }
+        return nil
+    }
+
+    /// The chip (flag, due date, assignee, Add checklist, checklist count, open) under `p` (view coordinates), and its task:
+    /// the row is one picture, so its chips are found here (BoxRender records where it drew them).
+    func taskChip(at p: CGPoint) -> (id: String, kind: BoxTaskChip.Kind, rect: CGRect)? {
+        for t in rendering.taskTitles {
+            guard !t.chips.isEmpty, let line = lineBox(t.offset) else { continue }
+            let left = textContainerInset.width + t.x - 26
+            for c in t.chips {
+                let r = CGRect(x: left + c.x, y: line.top + 11, width: c.width, height: 34)
+                if r.insetBy(dx: -2, dy: 0).contains(p) { return (t.id, c.kind, r) }
+            }
+        }
+        return nil
+    }
+
+    /// The task whose circle is under `p` (view coordinates): the circle left of the title.
+    /// The task line at `p` (view coordinates), anywhere across its row: selection mode picks it.
+    func taskLine(at p: CGPoint) -> String? {
+        for t in rendering.taskTitles {
+            guard let line = lineBox(t.offset) else { continue }
+            if CGRect(x: 0, y: line.top + 11, width: bounds.width, height: 34).contains(p) { return t.id }
+        }
+        return nil
+    }
+
+    func currentTaskId() -> String? { editor.flatMap { CurrentTask.of($0.session) } }
+
+    func pasteTaskClipboard() -> Bool { pasteTaskClip() }
+
+    func taskCircle(at p: CGPoint) -> String? {
+        for t in rendering.taskTitles {
+            guard let line = lineBox(t.offset) else { continue }
+            if CGRect(x: textContainerInset.width + t.x - 26, y: line.top + 11, width: 24, height: 34).contains(p) { return t.id }
+        }
+        return nil
+    }
+
+    /// The checklist item whose box is under `p` (view coordinates): its line's offset in the view text (for
+    /// `EditorSession.toggleChecked`). The box is drawn, not a control (BoxPainter.marker), so it is found here.
+    func checkbox(at p: CGPoint) -> Int? {
+        for m in rendering.markers {
+            guard case .checkbox = m.kind, let line = lineBox(m.offset), line.height > 1 else { continue }
+            let r = CGRect(x: textContainerInset.width + m.x - 8 - 15, y: line.top + (line.height - 15) / 2, width: 15, height: 15)
+            if r.insetBy(dx: -3, dy: -3).contains(p) { return m.offset }
+        }
+        return nil
+    }
+
+    /// A click on a task line's title edits the title (its own field, as on the web). Not in selection mode (a click picks the line).
+    @discardableResult
+    func beginTitleEdit(at p: CGPoint) -> Bool {
+        if let page = MediaHub.shared.pageId, NoteTasks.shared.selectMode(on: page) { return false }
+        guard editor != nil, let id = titleHit(at: p) else { return false }
+        runCommand("focusTitle", ["id": id])
+        return true
+    }
+
+    private func updateTitleField(_ id: String?) {
+        // Selection mode: titles can't be edited (a field taking first responder would select its whole title).
+        guard let id, !inSelectMode, let t = rendering.taskTitles.first(where: { $0.id == id }), let line = lineBox(t.offset), editor != nil else {
+            removeTitleField()
+            return
+        }
+        let field: NSTextField
+        if let f = titleField {
+            field = f
+        } else {
+            field = NSTextField()
+            field.isBordered = false
+            field.isBezeled = false
+            field.focusRingType = .none
+            field.drawsBackground = true
+            field.usesSingleLineMode = true
+            field.cell?.isScrollable = true
+            field.delegate = titleDelegate
+            addSubview(field)
+            titleField = field
+        }
+        field.font = WebType.ui(16)
+        field.textColor = palette.text
+        field.backgroundColor = palette.bg
+        field.placeholderAttributedString = NSAttributedString(string: "Task", attributes: [.foregroundColor: palette.textPlaceholder, .font: WebType.ui(16)])
+        field.frame = CGRect(x: textContainerInset.width + t.x, y: line.top + 16, width: max(t.width, 60), height: 24)
+        // A cut line is faded until pasted: its title field too.
+        field.alphaValue = decor[id]?.cut == true ? 0.45 : 1
+        if titleTask != id {
+            titleTask = id
+            field.stringValue = editor?.tasks?.title(id: id) ?? ""
+        }
+        if field.currentEditor() == nil {
+            syncing = true
+            window?.makeFirstResponder(field)
+            syncing = false
+        }
+    }
+
+    private func removeTitleField() {
+        guard let f = titleField else { return }
+        titleField = nil
+        titleTask = nil
+        f.delegate = nil
+        if f.currentEditor() != nil { window?.makeFirstResponder(nil) }
+        f.removeFromSuperview()
+    }
+
+    fileprivate func titleChanged() {
+        guard let id = titleTask, let f = titleField else { return }
+        editor?.tasks?.editTitle(id: id, title: f.stringValue)
+    }
+
+    fileprivate func titleReturn() {
+        flushTitle()
+        if let id = titleTask { titleKey("Enter", id) }
+    }
+
+    fileprivate func titleEmptyBackspace() {
+        guard let id = titleTask else { return }
+        flushTitle()
+        titleKey("Backspace", id)
+    }
+
+    /// Backspace at the start of a named title: a nested task goes one level out (never deleted); at the top level nothing.
+    fileprivate func titleBackspaceAtStart() {
+        guard let editor, titleTask != nil else { return }
+        flushTitle()
+        _ = engine(edits: false) { (try? $0.command(name: "titleBackspaceAtStart", argsJson: "")) ?? false }
+        editor.edited()
+        if editor.session.state().focusTaskId == nil { refocus() }
+    }
+
+    fileprivate func titleTab(outdent: Bool) {
+        guard let id = titleTask else { return }
+        flushTitle()
+        titleKey(outdent ? "Shift+Tab" : "Tab", id)
+    }
+
+    fileprivate func titleDidEnd() { flushTitle() }
+
+    /// Send a pending title change to the server now.
+    private func flushTitle() { editor?.tasks?.flush() }
+
+    /// Stop editing a task title (leaving the box ends the page's editing).
+    func endTitleEdit() {
+        flushTitle()
+        removeTitleField()
+    }
+
+    /// A key in the focused title (Enter: the next task or a note line; Backspace in an empty title: a plain line).
+    private func titleKey(_ chord: String, _ id: String) {
+        guard let editor else { return }
+        // Enter adds the new task after a folded task's subtree, or as the first subtask of an open one: the engine
+        // needs to know which task lines are folded (that is kept on this device, not in the page).
+        if chord == "Enter", let ids = try? JSONSerialization.data(withJSONObject: ["ids": Array(BoxTextRenderer.collapsedTasks)]),
+           let json = String(data: ids, encoding: .utf8) {
+            _ = try? editor.session.command(name: "setFoldedTasks", argsJson: json)
+        }
+        _ = engine(edits: false) { $0.key(chord: chord) }
+        editor.edited()
+        if editor.session.state().focusTaskId == nil { refocus() }
+    }
+
+    // MARK: Editing
+
+    /// Make the box editable through `editor` (it stays attached and keeps drawing the session's state after editing ends).
+    func attach(_ editor: BoxEditor) {
+        self.editor = editor
+        shownDocJSON = nil
+        reload(invalidateInput: false)
+    }
+
+    /// Start or stop taking the keyboard and the mouse as an editor.
+    func setActive(_ on: Bool) {
+        guard editor != nil || !on else { return }
+        isEditable = on
+        isSelectable = on
+        if on {
+            refocus()
+        } else if isFocused {
+            window?.makeFirstResponder(nil)
+        }
+        window?.invalidateCursorRects(for: self)
+        needsDisplay = true
+    }
+
+    /// Take the keyboard (again), keeping the engine's selection.
+    func refocus() {
+        guard editor != nil, isEditable, let window, !isFocused else { return }
+        syncing = true
+        window.makeFirstResponder(self)
+        syncing = false
+        pushSelection()
+    }
+
+    override var acceptsFirstResponder: Bool { editor != nil && isEditable }
+
+    override func resignFirstResponder() -> Bool {
+        // Losing focus ends an open composition (EDITOR.md 10.2).
+        if marked != nil { engine { $0.finishComposition() } }
+        return super.resignFirstResponder()
+    }
+
+    /// Put the caret at `point` (view coordinates), as a click does.
+    func placeCaret(at point: CGPoint) {
+        guard editor != nil else { return }
+        if let m = mediaItem(at: point) {
+            selectMedia(m)
+            return
+        }
+        let o = closestOffset(to: point)
+        selectByPlatform(lo: o, hi: o)
+    }
+
+    // MARK: Moving blocks
+
+    /// The line the caret is on (box view coordinates), where the block handle sits.
+    var caretLineRect: CGRect? { editor == nil ? nil : caretRect(at: sel.hi) }
+    /// Where the caret is, as a view offset: any offset in the block names the block.
+    var caretOffset: Int { sel.hi }
+    /// The view offset closest to `point` (view coordinates).
+    func offset(at point: CGPoint) -> Int { closestOffset(to: point) }
+    /// The line at a view offset (view coordinates).
+    func lineRect(at offset: Int) -> CGRect { caretRect(at: offset) }
+
+    /// Where a line dragged from `from` lands for the pointer at `p` (this view's coordinates), by the shared rules
+    /// (`LineDrop`). Nil: no drop here.
+    func lineDropTarget(from: Int, at p: CGPoint) -> LineDropTarget? {
+        guard let session = editor?.session else { return nil }
+        return LineDrop.target(session, from: from, at: p) { lineRect(at: $0) }
+    }
+
+    /// Drop the dragged line there (`EditorSession.lineDrop`); one undo step. False: nothing moved.
+    func lineDrop(_ t: LineDropTarget) -> Bool {
+        engine { $0.lineDrop(from: UInt32(t.from), above: t.above, below: t.below, spot: t.spot) } ?? false
+    }
+
+    /// Move the block at `from` before or after the block at `to` (`EditorSession.moveBlock`); one undo step. False: nothing moved.
+    func moveBlock(from: Int, to: Int, after: Bool) -> Bool {
+        engine { $0.moveBlock(from: UInt32(from), to: UInt32(to), after: after) } ?? false
+    }
+
+    /// The block at `offset` taken out of this box with its nested lines (`EditorSession.takeBlock`); one undo step. Nil: nothing taken.
+    func takeBlock(at offset: Int) -> BlockSlice? {
+        engine { $0.takeBlock(offset: UInt32(offset)) } ?? nil
+    }
+
+    /// The blocks of the picked lines taken out of this box (`EditorSession.takePicks`); one undo step. Nil: nothing picked.
+    func takePicks() -> BlockSlice? {
+        engine { $0.takePicks() } ?? nil
+    }
+
+    /// Put a slice before or after the block at `offset` (`EditorSession.insertBlockAt`); one undo step. False: refused.
+    func insertBlock(_ slice: BlockSlice, at offset: Int, after: Bool) -> Bool {
+        engine { (try? $0.insertBlockAt(offset: UInt32(offset), slice: slice, after: after)) ?? false } ?? false
+    }
+
+    /// Undo this box's newest change: a block taken for a drop that was then refused.
+    func undoEdit() {
+        _ = engine(edits: false) { $0.undo() }
+    }
+
+    // MARK: Line picks (Picks.swift)
+
+    var pickSession: EditorSession? { editor?.session }
+
+    var pickPeers: [PickBox] {
+        let boxes = (superview?.subviews ?? []).compactMap { $0 as? MacBoxView }.filter { $0.editor != nil }
+        return boxes.sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) }
+    }
+
+    @discardableResult
+    func pickRun(edits: Bool, _ work: (EditorSession) -> Bool) -> Bool {
+        let done = engine(fromProtocol: false, edits: edits, work) ?? false
+        needsDisplay = true
+        return done
+    }
+
+    /// The picked lines tinted like a selection (the web's `.is-range-picked`: the accent at 28 %).
+    private func drawPicks() {
+        let ranges = PagePicks.ranges(self)
+        if ranges.isEmpty { return }
+        palette.accent.withAlphaComponent(0.28).setFill()
+        for r in ranges {
+            for rect in segments(r.lo, r.hi, type: .selection) { NSBezierPath(rect: rect).fill() }
+        }
+    }
+
+    /// Put the caret at a view offset of the text (the outline's "go to this heading").
+    func placeCaret(offset: Int) {
+        guard editor != nil else { return }
+        selectByPlatform(lo: offset, hi: offset)
+    }
+
+    /// Put the caret at the end of the box.
+    func placeCaretAtEnd() {
+        selectByPlatform(lo: text.length, hi: text.length)
+    }
+
+    /// Someone else changed the page: the session already merged it; draw it.
+    func remoteChanged() {
+        reload(invalidateInput: true)
+    }
+
+    /// Run an engine call, then show the session's state. Calls the input protocol makes (`fromProtocol`) don't tell the
+    /// input context; everything else (menu commands, undo, remote changes, keys) does (EDITOR.md 10.2).
+    @discardableResult
+    private func engine<T>(fromProtocol: Bool = false, edits: Bool = true, _ work: (EditorSession) -> T) -> T? {
+        guard let editor else { return nil }
+        let result = work(editor.session)
+        if edits { editor.edited() }
+        reload(invalidateInput: !fromProtocol)
+        return result
+    }
+
+    private func runCommand(_ name: String, _ args: [String: Any]) {
+        let json = (try? JSONSerialization.data(withJSONObject: args)).flatMap { String(data: $0, encoding: .utf8) } ?? ""
+        command(name, json)
+    }
+
+    /// Read the session's state: text, selection, composition; draw again if the tree changed.
+    private func reload(invalidateInput: Bool) {
+        guard let editor else { return }
+        let s = editor.session
+        let state = s.state()
+        text = s.textForView() as NSString
+        let len = text.length
+        func off(_ p: UInt32) -> Int { min(Int(s.posToViewOffset(pos: p)), len) }
+        switch state.selection {
+        case let .text(anchor, head):
+            let a = off(anchor), h = off(head)
+            sel = (lo: min(a, h), hi: max(a, h))
+        case let .node(pos):
+            let o = off(pos)
+            sel = (lo: o, hi: min(o + 1, len))
+        case .all:
+            sel = (lo: 0, hi: len)
+        }
+        marked = state.composing.map { (lo: off($0.from), hi: off($0.to)) }
+        suggestion = state.suggestion
+        if state.docJson != shownDocJSON || marked != nil {
+            shownDocJSON = marked == nil ? state.docJson : nil
+            if let doc = BoxNode.document(json: state.docJson) {
+                var r = renderer.render(doc)
+                if r.length != len {
+                    // Never expected (the renderer walks the tree as the engine does); stay usable.
+                    r = BoxRendering(string: NSAttributedString(string: (text as String) + "\u{200B}", attributes: [.font: NSFont.systemFont(ofSize: 16)]),
+                                     markers: [], decorations: [], length: len, topMargin: 0)
+                }
+                if let m = marked, m.hi > m.lo, m.hi <= r.string.length {
+                    let u = NSMutableAttributedString(attributedString: r.string)
+                    u.addAttribute(.underlineStyle, value: NSUnderlineStyle.single.rawValue, range: NSRange(location: m.lo, length: m.hi - m.lo))
+                    u.addAttribute(.underlineColor, value: palette.text, range: NSRange(location: m.lo, length: m.hi - m.lo))
+                    r = BoxRendering(string: u, markers: r.markers, decorations: r.decorations, length: r.length, topMargin: r.topMargin,
+                                     bottomMargin: r.bottomMargin, taskTitles: r.taskTitles, blank: r.blank)
+                }
+                apply(r)
+            }
+        }
+        pushSelection()
+        if chrome { updateTitleField(state.focusTaskId) }
+        updateSuggestion()
+        if invalidateInput { inputContext?.invalidateCharacterCoordinates() }
+        onCaretChange?(self)
+    }
+
+    /// Show the engine's selection in the text view.
+    private func pushSelection() {
+        // While composing, the input method owns the text view's selection (moving it would discard the marked text).
+        guard marked == nil else { return }
+        let want = NSRange(location: sel.lo, length: sel.hi - sel.lo)
+        guard selectedRanges.first?.rangeValue != want else { return }
+        syncing = true
+        super.setSelectedRanges([NSValue(range: want)], affinity: .downstream, stillSelecting: false)
+        syncing = false
+    }
+
+    // MARK: Selection (NSTextView's layout-aware moves, sent to the engine)
+
+    override func setSelectedRanges(_ ranges: [NSValue], affinity: NSSelectionAffinity, stillSelecting stillSelectingFlag: Bool) {
+        var ranges = ranges
+        if !syncing, ranges.count == 1, let r = ranges.first?.rangeValue, r.location != NSNotFound, r.length == 0, clickPoint != nil {
+            ranges = [NSValue(range: NSRange(location: clickCaret(r.location), length: 0))]
+        }
+        super.setSelectedRanges(ranges, affinity: affinity, stillSelecting: stillSelectingFlag)
+        guard !syncing, !stillSelectingFlag, editor != nil, let r = ranges.first?.rangeValue, r.location != NSNotFound else { return }
+        let lo = r.location, hi = r.location + r.length
+        guard lo != sel.lo || hi != sel.hi else { return }
+        selectByPlatform(lo: lo, hi: hi)
+    }
+
+    /// The platform set the selection (clicks, arrows, word moves, the IME).
+    private func selectByPlatform(lo a: Int, hi b: Int) {
+        let len = text.length
+        let lo = min(max(a, 0), len), hi = min(max(b, 0), len)
+        engine(fromProtocol: true, edits: false) { s in
+            if hi == lo + 1, isObjectLine(lo) {
+                s.selectNode(pos: s.viewOffsetToPos(offset: UInt32(lo)))
+            } else {
+                s.setSelection(anchor: s.viewOffsetToPos(offset: UInt32(lo)), head: s.viewOffsetToPos(offset: UInt32(hi)))
+            }
+        }
+    }
+
+    /// Look mode (CI): select from `lo` to the end of the text through the engine, telling AppKit.
+    func lookSelect(from lo: Int) {
+        let len = text.length
+        selectByPlatform(lo: lo, hi: len)
+        pushSelection()
+    }
+
+    /// One object line's U+FFFC (a task line, a rule, an image): selecting it selects the node.
+    private func isObjectLine(_ o: Int) -> Bool {
+        guard o < text.length, text.character(at: o) == 0xFFFC else { return false }
+        let before = o == 0 || text.character(at: o - 1) == 0x0A
+        let after = o + 1 == text.length || text.character(at: o + 1) == 0x0A
+        return before && after
+    }
+
+    // MARK: Suggestion menus (`/`, `[[`, `@`)
+
+    private var menuRows: [MenuRow] = []
+    private var menuKind = MenuContent.Kind.slash
+    private var menuHighlight = 0
+    private var menuKey = ""
+
+    private func hideMenu() {
+        guard !menuRows.isEmpty || menuKey != "" else { return }
+        menuRows = []
+        menuKey = ""
+        onMenu?(self, nil)
+    }
+
+    /// Whether a `[[` or `@` menu with rows is open (their highlight and keys are this view's).
+    private var ownMenuOpen: Bool {
+        isFocused && suggestion != nil && menuKind != .slash && !menuRows.isEmpty
+    }
+
+    private func pageMatches(_ query: String) -> [MenuRow] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        var scored: [(Int, Int, PageChoice)] = []
+        for (n, p) in pageChoices.enumerated() {
+            let t = (p.title.isEmpty ? "Untitled" : p.title).lowercased()
+            let score: Int
+            if q.isEmpty { score = 1 } else if t.hasPrefix(q) { score = 0 } else if t.split(separator: " ").contains(where: { $0.hasPrefix(q) }) { score = 1 } else if t.contains(q) { score = 2 } else { score = -1 }
+            if score >= 0 { scored.append((score, n, p)) }
+        }
+        scored.sort { ($0.0, $0.1) < ($1.0, $1.1) }
+        return scored.prefix(8).map { MenuRow(id: $0.2.id, title: $0.2.title.isEmpty ? "Untitled" : $0.2.title, detail: $0.2.crumb, icon: "file-text", dot: nil) }
+    }
+
+    private func peopleMatches(_ query: String) -> [MenuRow] {
+        let q = query.trimmingCharacters(in: .whitespaces).lowercased()
+        let hits = people.filter { q.isEmpty || $0.name.lowercased().contains(q) || $0.email.lowercased().contains(q) }
+        return hits.prefix(8).map { MenuRow(id: $0.id, title: $0.name, detail: $0.email, icon: nil, dot: PlatformColor(css: $0.color)) }
+    }
+
+    /// The engine's open suggestion menu: slash rows from the engine (it owns the highlight), pages and people from the app
+    /// (this view owns their highlight).
+    private func updateSuggestion() {
+        guard isFocused, editor != nil, let s = suggestion else {
+            hideMenu()
+            return
+        }
+        let key = "\(s.trigger)|\(s.query)"
+        if key != menuKey { menuKey = key; menuHighlight = 0 }
+        let kind: MenuContent.Kind
+        var rows: [MenuRow] = []
+        var highlighted: Int?
+        var empty: String?
+        switch s.trigger {
+        case .slash:
+            kind = .slash
+            rows = s.items.map { MenuRow(id: $0.id, title: $0.label, detail: $0.description, icon: $0.icon, dot: nil) }
+            highlighted = s.highlighted.map { Int($0) }
+        case .pageLink:
+            kind = .page
+            rows = pageMatches(s.query)
+            empty = "Type a page title…"
+        case .mention:
+            kind = .mention
+            rows = peopleMatches(s.query)
+            empty = "No matching people"
+        }
+        if kind != .slash, !rows.isEmpty {
+            menuHighlight = min(menuHighlight, rows.count - 1)
+            highlighted = menuHighlight
+        }
+        menuRows = rows
+        menuKind = kind
+        if kind == .slash && rows.isEmpty {
+            onMenu?(self, nil)
+            return
+        }
+        let anchor = caretRect(at: min(Int(s.viewFrom), text.length))
+        onMenu?(self, MenuContent(kind: kind, rows: rows, highlighted: highlighted, anchor: anchor, emptyText: empty))
+    }
+
+    /// Run row `i` of the open menu.
+    func pickMenuRow(_ i: Int) {
+        guard menuRows.indices.contains(i) else { return }
+        let r = menuRows[i]
+        switch menuKind {
+        case .slash:
+            runCommand("pickSlash", ["title": r.id])
+            // The engine only removes the typed "/image"; the open panel is the view's.
+            if r.id == "Image" { MediaHub.shared.pick(.image, into: self) }
+            if r.id == "File attachment" { MediaHub.shared.pick(.file, into: self) }
+        case .page: runCommand("pickPage", ["pageId": r.id])
+        case .mention: runCommand("pickMention", ["id": r.id, "label": r.title])
+        }
+    }
+
+    /// Up and down while a menu is open move its highlight. True when handled.
+    private func menuArrow(up: Bool) -> Bool {
+        guard isFocused, suggestion != nil, !menuRows.isEmpty, marked == nil else { return false }
+        if menuKind == .slash { return sendKey(up ? "ArrowUp" : "ArrowDown") }
+        menuHighlight = (menuHighlight + (up ? menuRows.count - 1 : 1)) % menuRows.count
+        updateSuggestion()
+        return true
+    }
+
+    // MARK: Keys
+
+    /// A key chord for the engine (EDITOR.md 4 and 10.2). False when the engine didn't use it.
+    @discardableResult
+    func sendKey(_ chord: String) -> Bool {
+        // Undo and redo are the page's, not the engine's own: one history for text, ink and boxes.
+        if chord == "Mod+z" { EditorFocus.shared.undo(); return true }
+        if chord == "Mod+Shift+z" || chord == "Mod+y" { EditorFocus.shared.redo(); return true }
+        if PagePicks.handle(chord, in: self) { return true }
+        guard editor != nil else { return false }
+        let handled = engine(edits: false) { $0.key(chord: chord) } ?? false
+        if handled { PageHistory.shared.refresh() }
+        return handled
+    }
+
+    override func keyDown(with event: NSEvent) {
+        // Option+Shift+Up/Down move the block (the engine's); other Option moves are NSTextView's (words, paragraphs).
+        if editor != nil, marked == nil, event.modifierFlags.intersection([.command, .shift, .option, .control]) == [.option, .shift] {
+            if event.keyCode == 126, sendKey("Alt+Shift+ArrowUp") { return }
+            if event.keyCode == 125, sendKey("Alt+Shift+ArrowDown") { return }
+        }
+        super.keyDown(with: event)
+    }
+
+    /// Command chords the main menu doesn't have go to the engine (Cmd+E code, Cmd+Shift+7 / 8 lists, Cmd+. , Cmd+Return, Cmd+Y).
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        guard editor != nil, isFocused, marked == nil else { return super.performKeyEquivalent(with: event) }
+        let flags = event.modifierFlags.intersection([.command, .shift, .option, .control])
+        guard flags.contains(.command), !flags.contains(.control), !flags.contains(.option) else { return super.performKeyEquivalent(with: event) }
+        let key = (event.charactersIgnoringModifiers ?? "").lowercased()
+        let shift = flags.contains(.shift)
+        var chord: String?
+        switch key {
+        case "e" where !shift: chord = "Mod+e"
+        case "y" where !shift: chord = "Mod+y"
+        case "." where !shift: chord = "Mod+."
+        case "\r" where !shift: chord = "Mod+Enter"
+        case "8", "*": chord = shift ? "Mod+Shift+8" : nil
+        case "7", "&": chord = shift ? "Mod+Shift+7" : nil
+        default: break
+        }
+        if let chord, sendKey(chord) { return true }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    /// The Mac keybindings (`interpretKeyEvents` → selectors): the ones that change text are keys for the engine; caret moves
+    /// stay NSTextView's.
+    override func doCommand(by selector: Selector) {
+        guard editor != nil else {
+            super.doCommand(by: selector)
+            return
+        }
+        let flags = NSApp.currentEvent?.modifierFlags ?? []
+        switch selector {
+        case #selector(NSResponder.insertNewline(_:)):
+            if ownMenuOpen && marked == nil { pickMenuRow(menuHighlight); return }
+            sendKey(flags.contains(.shift) ? "Shift+Enter" : "Enter")
+        case #selector(NSResponder.insertLineBreak(_:)), #selector(NSResponder.insertNewlineIgnoringFieldEditor(_:)):
+            sendKey("Shift+Enter")
+        case #selector(NSResponder.insertTab(_:)):
+            if ownMenuOpen && marked == nil { pickMenuRow(menuHighlight); return }
+            sendKey("Tab")
+        case #selector(NSResponder.insertBacktab(_:)):
+            sendKey("Shift+Tab")
+        case #selector(NSResponder.deleteBackward(_:)), #selector(NSResponder.deleteBackwardByDecomposingPreviousCharacter(_:)):
+            sendKey("Backspace")
+        case #selector(NSResponder.deleteForward(_:)):
+            sendKey("Delete")
+        case #selector(NSResponder.deleteWordBackward(_:)):
+            sendKey("Alt+Backspace")
+        case #selector(NSResponder.deleteWordForward(_:)):
+            sendKey("Alt+Delete")
+        case #selector(NSResponder.deleteToBeginningOfLine(_:)), #selector(NSResponder.deleteToBeginningOfParagraph(_:)):
+            if !hasSelection { super.doCommand(by: #selector(NSResponder.moveToBeginningOfLineAndModifySelection(_:))) }
+            sendKey("Backspace")
+        case #selector(NSResponder.deleteToEndOfLine(_:)), #selector(NSResponder.deleteToEndOfParagraph(_:)):
+            if !hasSelection { super.doCommand(by: #selector(NSResponder.moveToEndOfLineAndModifySelection(_:))) }
+            sendKey("Backspace")
+        case #selector(NSResponder.cancelOperation(_:)):
+            if PagePicks.handle("Escape", in: self) { return }
+            if suggestion != nil {
+                if menuKind == .slash { sendKey("Escape") } else { runCommand("dismissSuggestion", [:]) }
+            } else {
+                super.doCommand(by: selector)
+            }
+        case #selector(NSResponder.moveUp(_:)):
+            if !menuArrow(up: true) { super.doCommand(by: selector) }
+        case #selector(NSResponder.moveDown(_:)):
+            if !menuArrow(up: false) { super.doCommand(by: selector) }
+        default:
+            super.doCommand(by: selector)
+        }
+    }
+
+    // MARK: NSTextInputClient (EDITOR.md 10.4)
+
+    override func insertText(_ string: Any, replacementRange: NSRange) {
+        guard editor != nil else { return }
+        let s = (string as? NSAttributedString)?.string ?? (string as? String) ?? ""
+        if marked != nil {
+            engine(fromProtocol: true) { $0.commitComposition(text: s) }
+            return
+        }
+        if replacementRange.location != NSNotFound {
+            // Press-and-hold accents, the character viewer, reconversion: replace that range.
+            replaceRange(replacementRange, with: s)
+            return
+        }
+        engine(fromProtocol: true) { session in
+            if s == "\n" || s == "\r" {
+                _ = session.key(chord: "Enter")
+            } else if s == "\t" {
+                _ = session.key(chord: "Tab")
+            } else if s.contains("\n") {
+                for (i, part) in s.components(separatedBy: "\n").enumerated() {
+                    if i > 0 { _ = session.key(chord: "Enter") }
+                    if !part.isEmpty { session.insertText(text: part) }
+                }
+            } else {
+                session.insertText(text: s)
+            }
+        }
+    }
+
+    override func setMarkedText(_ string: Any, selectedRange: NSRange, replacementRange: NSRange) {
+        guard editor != nil else { return }
+        let t = (string as? NSAttributedString)?.string ?? (string as? String) ?? ""
+        let start = UInt32(max(selectedRange.location, 0))
+        let end = UInt32(max(selectedRange.location + selectedRange.length, 0))
+        let replace = replacementRange.location != NSNotFound ? replacementRange : nil
+        engine(fromProtocol: true, edits: false) { s in
+            if marked == nil, let r = replace {
+                s.setSelection(anchor: s.viewOffsetToPos(offset: UInt32(r.location)), head: s.viewOffsetToPos(offset: UInt32(r.location + r.length)))
+            }
+            s.setComposition(text: t, selStart: start, selEnd: end)
+        }
+    }
+
+    override func unmarkText() {
+        guard marked != nil else { return }
+        engine(fromProtocol: true) { $0.finishComposition() }
+    }
+
+    override func hasMarkedText() -> Bool { marked != nil }
+
+    override func markedRange() -> NSRange {
+        guard let m = marked else { return NSRange(location: NSNotFound, length: 0) }
+        return NSRange(location: m.lo, length: m.hi - m.lo)
+    }
+
+    /// Replace a range of the view's text (spell-check corrections, accents, reconversion).
+    private func replaceRange(_ range: NSRange, with replacement: String) {
+        let len = text.length
+        guard range.location != NSNotFound, range.location <= len else { return }
+        let lo = range.location, hi = min(range.location + range.length, len)
+        engine(fromProtocol: true) { s in
+            let from = s.viewOffsetToPos(offset: UInt32(lo)), to = s.viewOffsetToPos(offset: UInt32(hi))
+            if !s.replaceRange(from: from, to: to, text: replacement) {
+                // Refused (the range isn't in text): type it over the range instead.
+                s.setSelection(anchor: from, head: to)
+                if replacement.isEmpty { _ = s.key(chord: "Backspace") } else { s.insertText(text: replacement) }
+            }
+        }
+    }
+
+    /// Anything else that would change the text (a spelling correction, a service, a drop) arrives here first: it goes to the
+    /// engine and the text view's own change is refused.
+    override func shouldChangeText(in affectedCharRange: NSRange, replacementString: String?) -> Bool {
+        guard editor != nil, !syncing else { return false }
+        replaceRange(affectedCharRange, with: replacementString ?? "")
+        return false
+    }
+
+    // Dragging text is not supported yet (the engine has no move-range call): neither a source nor a target. Files and pictures
+    // dropped on the box are uploaded and inserted where they land.
+    private func takesDrop(_ sender: NSDraggingInfo) -> Bool { onDropMedia != nil && PlatformMedia.hasMedia(sender.draggingPasteboard) }
+    override func draggingEntered(_ sender: NSDraggingInfo) -> NSDragOperation { takesDrop(sender) ? .copy : [] }
+    override func draggingUpdated(_ sender: NSDraggingInfo) -> NSDragOperation { takesDrop(sender) ? .copy : [] }
+    override func prepareForDragOperation(_ sender: NSDraggingInfo) -> Bool { takesDrop(sender) }
+    override func performDragOperation(_ sender: NSDraggingInfo) -> Bool {
+        guard takesDrop(sender) else { return false }
+        let items = PlatformMedia.pasteboardFiles(sender.draggingPasteboard)
+        guard !items.isEmpty else { return false }
+        onDropMedia?(self, items, convert(sender.draggingLocation, from: nil))
+        return true
+    }
+
+    // MARK: Clipboard
+
+    // MARK: Task model (TaskModel.swift)
+
+    /// A task-model call on the engine (add subtask, make checklist item, link chips), sent like any edit.
+    @discardableResult
+    func taskCall<T>(_ work: (EditorSession) -> T) -> T? { engine(fromProtocol: false, work) }
+
+    /// The task lines drawn in this box, in order.
+    func taskIds() -> [String] { rendering.taskTitles.map(\.id) }
+
+    /// Cmd+X / Cmd+C over task lines on a task-model server: the task clipboard. A cut leaves the lines where they are,
+    /// faded, until a paste moves them (Excel-style); a copy pastes as new tasks. False: the plain text clipboard.
+    private func clipTaskLines(cut: Bool) -> Bool {
+        guard NoteTasks.shared.supported, !PagePicks.active(self), let s = editor?.session, let session = MediaHub.shared.session else { return false }
+        let ids = s.selectedTaskIds()
+        guard !ids.isEmpty else { return false }
+        return session.clipTasks(cut ? .cut : .copy, ids, fromPage: MediaHub.shared.pageId, fragment: s.selectionJson()) != nil
+    }
+
+    /// Cmd+V of a task clipboard: the text around the tasks goes in at the caret, then the server moves (a cut) or copies the
+    /// tasks there and the live page brings their lines; "Copy link" pastes chips. False: not a task clipboard.
+    func pasteTaskClip() -> Bool {
+        guard NoteTasks.shared.supported, let editor, let session = MediaHub.shared.session, let shell = MediaHub.shared.shell,
+              let clip = TaskPasteboard.read() else { return false }
+        if clip.op != .link, !clip.fragmentWithoutTasks.isEmpty {
+            _ = engine(fromProtocol: false) { $0.pasteFragmentJson(json: clip.fragmentWithoutTasks) }
+        }
+        var to = editor.session.taskPlace()
+        if to.parentTaskId == nil {
+            if to.pageId == nil { to.pageId = MediaHub.shared.pageId }
+            if to.boxId == nil, editor.boxId != "default" { to.boxId = editor.boxId }
+        }
+        session.pasteTasks(clip, to: to, shell: shell) { [weak self] ids in
+            _ = self?.engine(fromProtocol: false) { $0.insertTaskLinks(taskIds: ids) }
+        }
+        return true
+    }
+
+    override func copy(_ sender: Any?) {
+        if clipTaskLines(cut: false) { return }
+        guard let c = PagePicks.copy(self) ?? editor?.session.copy() else { return }
+        Self.put(c)
+    }
+
+    override func cut(_ sender: Any?) {
+        if clipTaskLines(cut: true) { return }
+        guard let c = PagePicks.cut(self) ?? engine(fromProtocol: false, { $0.cut() }) else { return }
+        Self.put(c)
+    }
+
+    override func paste(_ sender: Any?) {
+        if editor != nil, pasteTaskClip() { return }
+        let board = NSPasteboard.general
+        // Files copied in Finder (their names are on the pasteboard as text too) and pictures with no text are uploaded.
+        if editor != nil, PlatformMedia.hasFiles(board) {
+            MediaHub.shared.upload(PlatformMedia.pasteboardFiles(board), into: self)
+            return
+        }
+        let html = board.string(forType: .html) ?? ""
+        let plain = board.string(forType: .string) ?? ""
+        guard !html.isEmpty || !plain.isEmpty else {
+            if editor != nil { MediaHub.shared.upload(PlatformMedia.pasteboardFiles(board), into: self) }
+            return
+        }
+        engine { _ = $0.paste(html: html, text: plain) }
+    }
+
+    /// Paste is on for pictures and files too (the text view only knows its own types).
+    override func validateMenuItem(_ item: NSMenuItem) -> Bool {
+        if item.action == #selector(NSText.paste(_:)), editor != nil, isEditable, PlatformMedia.hasMedia(.general) { return true }
+        // Copy and Cut take the picked lines too (Picks.swift).
+        if item.action == #selector(NSText.copy(_:)) || item.action == #selector(NSText.cut(_:)), editor != nil, PagePicks.active(self) { return true }
+        return super.validateMenuItem(item)
+    }
+
+    override func pasteAsPlainText(_ sender: Any?) {
+        let plain = NSPasteboard.general.string(forType: .string) ?? ""
+        guard !plain.isEmpty else { return }
+        engine { _ = $0.paste(html: "", text: plain) }
+    }
+
+    override func pasteAsRichText(_ sender: Any?) { paste(sender) }
+
+    override func selectAll(_ sender: Any?) { sendKey("Mod+a") }
+
+    private static func put(_ c: ClipboardData) {
+        let board = NSPasteboard.general
+        board.clearContents()
+        board.setString(c.text, forType: .string)
+        if !c.html.isEmpty { board.setString(c.html, forType: .html) }
+    }
+}
+
+/// The task title field's delegate: Return goes to the engine (the next task or a note line), Backspace in an empty title too.
+private final class TitleDelegate: NSObject, NSTextFieldDelegate {
+    weak var box: MacBoxView?
+
+    func controlTextDidChange(_ obj: Notification) { box?.titleChanged() }
+
+    func controlTextDidEndEditing(_ obj: Notification) { box?.titleDidEnd() }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+        if commandSelector == #selector(NSResponder.insertNewline(_:)) {
+            box?.titleReturn()
+            return true
+        }
+        if commandSelector == #selector(NSResponder.deleteBackward(_:)), textView.string.isEmpty {
+            box?.titleEmptyBackspace()
+            return true
+        }
+        if commandSelector == #selector(NSResponder.deleteBackward(_:)), textView.selectedRange() == NSRange(location: 0, length: 0) {
+            box?.titleBackspaceAtStart()
+            return true
+        }
+        // Tab: a subtask of the task above; Shift+Tab: a task of its own again (the engine sets parent_id).
+        if commandSelector == #selector(NSResponder.insertTab(_:)) {
+            box?.titleTab(outdent: false)
+            return true
+        }
+        if commandSelector == #selector(NSResponder.insertBacktab(_:)) {
+            box?.titleTab(outdent: true)
+            return true
+        }
+        return false
+    }
+}
+extension MacBoxView: PickBox {}
+
+/// Draws the task fold arrows over the box's text (`MacBoxView.syncFolds`); never takes the mouse (the box answers it).
+private final class FoldArrowsView: NSView {
+    var arrows: [(point: CGPoint, collapsed: Bool)] = []
+    var color: NSColor = .secondaryLabelColor
+
+    override var isFlipped: Bool { true }
+    override func hitTest(_ point: NSPoint) -> NSView? { nil }
+
+    override func draw(_ dirtyRect: NSRect) {
+        for a in arrows {
+            PlatformImage.lucide(a.collapsed ? "chevron-right" : "chevron-down", size: 14, color: color)?.paint(at: a.point)
+        }
+    }
+}

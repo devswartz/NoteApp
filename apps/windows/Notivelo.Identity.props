@@ -1,0 +1,60 @@
+<Project>
+  <!-- The package identities of the Windows app, in ONE place. Package.appxmanifest.template gets them through the build (Notivelo.Windows.csproj, target NvGenerateManifest).
+       None of these values is a secret. docs/audit/windows-store-setup.md explains them.
+
+       Two identities, so a test package can never collide with (or be mistaken for) the Store app:
+         - Store identity: ONLY when the build gets -p:NvStoreBuild=true (windows.yml, job windows-store, run by hand). That package is unsigned and uploaded to
+           Partner Center; the Store signs it. It is the only build that can receive WNS push or own the https://app.notiveloapp.com/w/ links (the PFN is mapped
+           to the Entra app and listed in /.well-known/windows-app-web-link).
+         - Test identity: every other packaged build (CI's unsigned sideload MSIX, the test-signed MSIX, a local Visual Studio deploy). Its own name, Publisher
+           and COM class ids, Start menu name "Notivelo (test)". The portable zip is unpackaged and has no identity at all. -->
+  <PropertyGroup>
+    <!-- Partner Center > Notivelo > Product identity (reserved 2026-12-06). -->
+    <NvStoreIdentityName>DevonSwartzentruber.Notivelo</NvStoreIdentityName>
+    <NvStorePublisher>CN=47C1457D-FBF6-4F10-92B4-7A37AB47374C</NvStorePublisher>
+    <NvStorePublisherDisplayName>Devon Swartzentruber</NvStorePublisherDisplayName>
+    <!-- For reference only (the build does not use them): the family name Windows derives from Name + Publisher (server/wellKnown.ts computes the same) and the Store product id. -->
+    <NvStorePackageFamilyName>DevonSwartzentruber.Notivelo_1vp57cdxtr902</NvStorePackageFamilyName>
+    <NvStoreProductId>9P4N50QX0D51</NvStoreProductId>
+    <!-- Entra app registration for WNS push (tenant bb7c0ae9-7fc0-4695-8216-1c9a3f68de25). The APPLICATION (client) id is the push COM class id in the manifest
+         (Microsoft's push quickstart); the service principal's OBJECT id is what the app passes to CreateChannelAsync (PushRegistration.cs). -->
+    <NvWnsEntraAppId>6ec00bbb-87b2-4a4c-8ad3-a5e7fe074c45</NvWnsEntraAppId>
+    <NvWnsEntraObjectId>56a10d01-de2a-4d38-9542-02ec9295723a</NvWnsEntraObjectId>
+    <!-- The app-notification (toast) activator of the Store package: a random GUID of our own (generated 2026-12-06), manifest only. -->
+    <NvStoreToastClsid>d76555d0-ea0e-41d7-900b-85ba30c507a8</NvStoreToastClsid>
+
+    <!-- The test identity (never uploaded anywhere). Its COM class ids are random and differ from the Store ones, so both packages can be installed side by side. -->
+    <NvTestIdentityName>Notivelo.Test</NvTestIdentityName>
+    <NvTestPublisher>CN=Notivelo Test</NvTestPublisher>
+    <NvTestPublisherDisplayName>Notivelo test build</NvTestPublisherDisplayName>
+    <NvTestPushClsid>4c60eda2-0254-4a6b-b0a5-0f59af7ce565</NvTestPushClsid>
+    <NvTestToastClsid>8139f394-ce60-4921-a13a-e8bcb51af7e9</NvTestToastClsid>
+
+    <!-- CI's unsigned sideload packages (-p:NvUnsignedSideload=true) append this OID to the (test) Publisher so Windows 11 accepts them unsigned (SIDELOAD.md).
+         Never set for a package that goes to the Store or gets signed. -->
+    <NvUnsignedPublisherOid>OID.2.25.311729368913984317654407730594956997722=1</NvUnsignedPublisherOid>
+
+    <!-- Package version (the Store wants the last part 0 and every submission higher than the one before): -p:NvPackageVersion=1.0.0.0 -->
+    <NvPackageVersion Condition="'$(NvPackageVersion)' == ''">0.0.1.0</NvPackageVersion>
+  </PropertyGroup>
+
+  <!-- The identity this build uses. -->
+  <PropertyGroup Condition="'$(NvStoreBuild)' == 'true'">
+    <NvIdentityName>$(NvStoreIdentityName)</NvIdentityName>
+    <NvPublisher>$(NvStorePublisher)</NvPublisher>
+    <NvPublisherDisplayName>$(NvStorePublisherDisplayName)</NvPublisherDisplayName>
+    <NvDisplayName>Notivelo</NvDisplayName>
+    <NvPushClsid>$(NvWnsEntraAppId)</NvPushClsid>
+    <NvToastClsid>$(NvStoreToastClsid)</NvToastClsid>
+    <!-- Push is only requested by the Store package: the PFN mapping Microsoft makes is for the Store family name only. -->
+    <WnsEntraObjectId Condition="'$(WnsEntraObjectId)' == ''">$(NvWnsEntraObjectId)</WnsEntraObjectId>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(NvStoreBuild)' != 'true'">
+    <NvIdentityName>$(NvTestIdentityName)</NvIdentityName>
+    <NvPublisher>$(NvTestPublisher)</NvPublisher>
+    <NvPublisherDisplayName>$(NvTestPublisherDisplayName)</NvPublisherDisplayName>
+    <NvDisplayName>Notivelo (test)</NvDisplayName>
+    <NvPushClsid>$(NvTestPushClsid)</NvPushClsid>
+    <NvToastClsid>$(NvTestToastClsid)</NvToastClsid>
+  </PropertyGroup>
+</Project>

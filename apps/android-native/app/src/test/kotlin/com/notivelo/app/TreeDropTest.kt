@@ -1,0 +1,79 @@
+package com.notivelo.app
+
+import com.notivelo.app.data.TreeIndex
+import com.notivelo.app.ui.pages.DropZone
+import com.notivelo.app.ui.pages.NodeKind
+import com.notivelo.app.ui.pages.TreeDrop
+import com.notivelo.app.ui.pages.TreeMove
+import com.notivelo.core.Tree
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Test
+
+/** Drag to reorder in the tree (row 83): the zone under the finger and the move a drop makes. */
+class TreeDropTest {
+    // nb: s1 (p1, p2, p3), s2 (p4), s3 under s1 (empty), s4 under s3, s5 (empty)
+    private val index = TreeIndex(
+        Tree(
+            notebooks = listOf(notebook("nb")),
+            sections = listOf(
+                section("s1", "nb", position = 0.0), section("s2", "nb", position = 1.0), section("s5", "nb", position = 2.0),
+                section("s3", "nb", position = 0.0, parent = "s1"), section("s4", "nb", position = 0.0, parent = "s3"),
+            ),
+            pages = listOf(page("p1", "s1", position = 0.0), page("p2", "s1", position = 1.0), page("p3", "s1", position = 2.0), page("p4", "s2")),
+        ),
+    )
+
+    private fun dropPage(drag: String, target: String, zone: DropZone, targetKind: NodeKind = NodeKind.Page) = TreeDrop.resolve(index, NodeKind.Page, drag, targetKind, target, zone)
+    private fun dropSection(drag: String, target: String, zone: DropZone, targetKind: NodeKind = NodeKind.Section) = TreeDrop.resolve(index, NodeKind.Section, drag, targetKind, target, zone)
+
+    @Test fun `zones are bands of the row`() {
+        assertEquals(DropZone.Before, TreeDrop.zone(NodeKind.Section, 1f, 0f, 40f))
+        assertEquals(DropZone.Into, TreeDrop.zone(NodeKind.Section, 20f, 0f, 40f))
+        assertEquals(DropZone.After, TreeDrop.zone(NodeKind.Section, 35f, 0f, 40f))
+        assertEquals(DropZone.Before, TreeDrop.zone(NodeKind.Page, 10f, 0f, 40f))
+        assertEquals(DropZone.After, TreeDrop.zone(NodeKind.Page, 30f, 0f, 40f))
+    }
+
+    @Test fun `a page goes before or after another in its section, counted without itself`() {
+        assertEquals(TreeMove.Page("p3", "s1", 0), dropPage("p3", "p1", DropZone.Before))
+        assertEquals(TreeMove.Page("p1", "s1", 2), dropPage("p1", "p3", DropZone.After))
+        assertEquals(TreeMove.Page("p1", "s1", 1), dropPage("p1", "p3", DropZone.Before))
+        assertEquals(TreeMove.Page("p1", "s2", 1), dropPage("p1", "p4", DropZone.After))
+        assertEquals(TreeMove.Page("p1", "s2", 0), dropPage("p1", "p4", DropZone.Before))
+    }
+
+    @Test fun `a drop that changes nothing is no move`() {
+        assertNull(dropPage("p2", "p3", DropZone.Before))
+        assertNull(dropPage("p2", "p1", DropZone.After))
+        assertNull(dropPage("p1", "p1", DropZone.After))
+        assertNull(dropPage("p3", "s1", DropZone.Into, NodeKind.Section))
+    }
+
+    @Test fun `a page dropped on a section goes to its end`() {
+        assertEquals(TreeMove.Page("p4", "s1", null), dropPage("p4", "s1", DropZone.Into, NodeKind.Section))
+        assertEquals(TreeMove.Page("p1", "s5", null), dropPage("p1", "s5", DropZone.Before, NodeKind.Section))
+    }
+
+    @Test fun `a section goes before or after a sibling, at its level`() {
+        assertEquals(TreeMove.Section("s5", "nb", null, 0), dropSection("s5", "s1", DropZone.Before))
+        assertEquals(TreeMove.Section("s1", "nb", null, 2), dropSection("s1", "s5", DropZone.After))
+        assertNull(dropSection("s2", "s5", DropZone.Before))
+        assertEquals(TreeMove.Section("s5", "nb", "s1", 0), dropSection("s5", "s3", DropZone.Before))
+    }
+
+    @Test fun `a section dropped on a section goes inside it, last`() {
+        assertEquals(TreeMove.Section("s5", "nb", "s2", null), dropSection("s5", "s2", DropZone.Into))
+        assertEquals(TreeMove.Section("s5", "nb", "s2", null), dropSection("s5", "p4", DropZone.Into, NodeKind.Page))
+        assertNull(dropSection("s3", "s1", DropZone.Into))
+    }
+
+    @Test fun `moves the server would refuse are not made`() {
+        assertNull(dropSection("s1", "s1", DropZone.Into))
+        assertNull(dropSection("s1", "s3", DropZone.Into))
+        assertNull(dropSection("s1", "s4", DropZone.Before))
+        // s4 is on the third level: nothing may go under it, and s1 (height 2) may not go under s2.
+        assertNull(dropSection("s5", "s4", DropZone.Into))
+        assertNull(dropSection("s1", "s2", DropZone.Into))
+    }
+}
