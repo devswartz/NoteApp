@@ -1170,6 +1170,17 @@ pub struct VerificationSent {
     pub already_verified: bool,
 }
 
+/// POST /auth/verify-code and /auth/verify-invite.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EmailVerified {
+    #[serde(default)]
+    pub email_verified: bool,
+    /// The workspace joined (verify-invite only; none when the account was confirmed already).
+    #[serde(default)]
+    pub workspace_id: Option<String>,
+}
+
 /// POST /feedback.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FeedbackSent {

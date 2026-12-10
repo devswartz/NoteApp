@@ -18,6 +18,69 @@ use nv_api as api;
 
 use crate::{Core, CoreError, WorkspaceMember};
 
+/// An invite link as the apps receive it: `https://<host>/invite/<token>`, from the invite email
+/// with `#e=<proof>` (the proof that the reader has the invited mailbox), or `notivelo://invite/<token>`.
+/// Keep both until the person has signed up (`register_invited`) or confirmed (`verify_invite`).
+#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+pub struct InviteLink {
+    pub token: String,
+    /// 32 hex characters from `#e=`; none for a copied link (it proves nothing).
+    pub proof: Option<String>,
+}
+
+/// Read an invite link (see `InviteLink`): any http(s) host or `notivelo://`, a path
+/// `/invite/<token>` (a bare `/invite/<token>` path too). None for anything else. A proof that is
+/// not 32 hex characters is dropped, as the web does.
+#[uniffi::export]
+pub fn parse_invite_link(url: String) -> Option<InviteLink> {
+    let url = url.trim();
+    let (before_hash, hash) = match url.split_once('#') {
+        Some((a, b)) => (a, Some(b)),
+        None => (url, None),
+    };
+    let path = before_hash.split('?').next().unwrap_or("");
+    let path = if let Some(rest) = path.strip_prefix("notivelo://") {
+        // notivelo://invite/<token>: the "host" is the first segment.
+        format!("/{rest}")
+    } else if let Some(i) = path.find("://") {
+        let rest = &path[i + 3..];
+        rest[rest.find('/')?..].to_string()
+    } else {
+        path.to_string()
+    };
+    let token = path.strip_prefix("/invite/")?.trim_end_matches('/');
+    if token.is_empty() || token.contains('/') {
+        return None;
+    }
+    let token = percent_decode(token)?;
+    let proof = hash
+        .and_then(|h| h.split('&').find_map(|kv| kv.strip_prefix("e=")))
+        .filter(|p| {
+            p.len() == 32
+                && p.bytes()
+                    .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+        })
+        .map(String::from);
+    Some(InviteLink { token, proof })
+}
+
+fn percent_decode(s: &str) -> Option<String> {
+    let b = s.as_bytes();
+    let mut out = Vec::with_capacity(b.len());
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' {
+            let hex = s.get(i + 1..i + 3)?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(b[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
 /// A pending workspace invite (owners and admins see these).
 #[derive(Debug, Clone, PartialEq, uniffi::Record)]
 pub struct PendingInvite {

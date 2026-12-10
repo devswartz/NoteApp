@@ -128,5 +128,12 @@
   "ribbon.show": "Show the ribbon",
   "ribbon.blockType": "Block type",
   "ribbon.taskHelp": "Task: make this line a tracked task, or start a new one",
-  "ribbon.codeLanguage": "Code language"
+  "ribbon.codeLanguage": "Code language",
+  "checkEmail.codeLabel": "Confirmation code",
+  "checkEmail.confirm": "Confirm",
+  "checkEmail.confirming": "Confirming…",
+  "checkEmail.codeHint": "The code works for 30 minutes, the link for 24 hours.",
+  "checkEmail.resent": "We sent a new code and link to {email}. Older ones no longer work.",
+  "checkEmail.joining": "Confirming with your invite link…",
+  "checkEmail.sent": "We sent a 6-digit code and a link to {email}. Type the code here, or open the link, to start using {appName}."
 }

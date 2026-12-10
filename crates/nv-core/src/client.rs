@@ -34,6 +34,8 @@ use nv_api::ApiError;
 use nv_model::yrs::{ReadTxn, StateVector, Transact};
 use nv_model::Page;
 use nv_store::Store;
+
+use crate::sharing::InviteLink;
 use nv_sync::{AuthError, Backoff, LiveDoc, Status};
 use serde_json::json;
 
@@ -615,6 +617,22 @@ impl Core {
         password: String,
     ) -> Result<SignedIn, CoreError> {
         Ok(self.signed_in(self.api.register(&name, &email, &password)?))
+    }
+
+    /// `register` from an emailed invite link (`parse_invite_link`): sends its `{ token, proof }`
+    /// when the link had a proof. For the invited address the account starts confirmed and has
+    /// joined the workspace (`user.email_verified`); any other address is confirmed by email.
+    pub fn register_invited(
+        &self,
+        name: String,
+        email: String,
+        password: String,
+        invite: Option<InviteLink>,
+    ) -> Result<SignedIn, CoreError> {
+        let pair = invite
+            .as_ref()
+            .and_then(|i| i.proof.as_deref().map(|p| (i.token.as_str(), p)));
+        Ok(self.signed_in(self.api.register_invited(&name, &email, &password, pair)?))
     }
 
     /// Resume a sign-in kept from before (its refresh token). `SignedOut` when it no longer works.

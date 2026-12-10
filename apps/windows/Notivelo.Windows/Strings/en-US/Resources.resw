@@ -31,6 +31,13 @@
   <data name="catchUp_toast" xml:space="preserve"><value>Show a summary when I come back</value></data>
   <data name="catchUp_toastDetail" xml:space="preserve"><value>After 8 hours away: “2 mentions · 14 changes in 3 notebooks”</value></data>
   <data name="catchUp_toggleDetail" xml:space="preserve"><value>Collect others’ changes in notebooks you share</value></data>
+  <data name="checkEmail_codeHint" xml:space="preserve"><value>The code works for 30 minutes, the link for 24 hours.</value></data>
+  <data name="checkEmail_codeLabel" xml:space="preserve"><value>Confirmation code</value></data>
+  <data name="checkEmail_confirm" xml:space="preserve"><value>Confirm</value></data>
+  <data name="checkEmail_confirming" xml:space="preserve"><value>Confirming…</value></data>
+  <data name="checkEmail_joining" xml:space="preserve"><value>Confirming with your invite link…</value></data>
+  <data name="checkEmail_resent" xml:space="preserve"><value>We sent a new code and link to {0}. Older ones no longer work.</value></data>
+  <data name="checkEmail_sent" xml:space="preserve"><value>We sent a 6-digit code and a link to {0}. Type the code here, or open the link, to start using {1}.</value></data>
   <data name="inbox_allCaughtUp" xml:space="preserve"><value>You’re all caught up.</value></data>
   <data name="inbox_hideRead" xml:space="preserve"><value>Hide read</value></data>
   <data name="inbox_markAllRead" xml:space="preserve"><value>Mark all read</value></data>

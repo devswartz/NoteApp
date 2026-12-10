@@ -624,10 +624,24 @@ impl Client {
         email: &str,
         password: &str,
     ) -> Result<AuthSession, ApiError> {
-        self.auth_call(
-            "/auth/register",
-            json!({ "name": name, "email": email, "password": password }),
-        )
+        self.register_invited(name, email, password, None)
+    }
+
+    /// Create an account, sending the emailed invite link's `{ token, proof }` (`/invite/<token>#e=<proof>`)
+    /// when there is one: for the invited address the account then starts confirmed and has joined the
+    /// workspace (`user.email_verified` is true). Any other address is confirmed by email as usual.
+    pub fn register_invited(
+        &self,
+        name: &str,
+        email: &str,
+        password: &str,
+        invite: Option<(&str, &str)>,
+    ) -> Result<AuthSession, ApiError> {
+        let mut body = json!({ "name": name, "email": email, "password": password });
+        if let Some((token, proof)) = invite {
+            body["invite"] = json!({ "token": token, "proof": proof });
+        }
+        self.auth_call("/auth/register", body)
     }
 
     /// Resume a stored sign-in: exchange its refresh token for a session. Under the refresh lock:

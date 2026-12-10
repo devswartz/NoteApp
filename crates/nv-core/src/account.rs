@@ -179,6 +179,26 @@ impl Core {
         Ok(self.api.resend_verification()?.already_verified)
     }
 
+    /// Confirm the email with the 6-digit code from the confirmation email (`POST
+    /// /auth/verify-code`), what the web's "check your email" page sends. The code works for 30
+    /// minutes and 5 tries. A refusal is `CoreError::Server` 400 with the server's sentence and
+    /// `code` "code_wrong" (try again), "code_too_many" or "code_expired" (a new email is needed:
+    /// clear the field). On success re-check the session (`restore_session`) so the app follows.
+    pub fn verify_email_code(&self, code: String) -> Result<(), CoreError> {
+        let code: String = code.chars().filter(|c| c.is_ascii_digit()).collect();
+        self.api.verify_code(&code)?;
+        Ok(())
+    }
+
+    /// The signed-in, unconfirmed user opened the emailed invite link (`parse_invite_link` gives
+    /// `token` and `proof`): `POST /auth/verify-invite` confirms the address and joins the
+    /// workspace in one step. Answers the joined workspace's id (none when the address was
+    /// confirmed already). A 400 means the link can't confirm this address: forget it; the
+    /// code and link in the confirmation email still work.
+    pub fn verify_invite(&self, token: String, proof: String) -> Result<Option<String>, CoreError> {
+        Ok(self.api.verify_invite(&token, &proof)?.workspace_id)
+    }
+
     /// "Send feedback" (`POST /feedback`), as the web's dialog does. `message` is 1 to 4000
     /// characters (400 / 413 otherwise); `page` is the in-app path the user was on
     /// (e.g. `/w/<workspaceId>`; relative, no query), or none; `client_version` and `platform`

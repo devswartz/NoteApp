@@ -446,3 +446,96 @@ fn notebook_and_page_shares() {
         ("p9", false, true, Some("Bo"))
     );
 }
+
+#[test]
+fn invite_links_register_with_proof_verify_code_and_verify_invite() {
+    let proof = "0123456789abcdef0123456789abcdef";
+    let l = parse_invite_link(format!(
+        "https://app.notiveloapp.com/invite/tok%2D1#e={proof}"
+    ))
+    .unwrap();
+    assert_eq!(
+        l,
+        InviteLink {
+            token: "tok-1".into(),
+            proof: Some(proof.into())
+        }
+    );
+    assert_eq!(
+        parse_invite_link("notivelo://invite/abc".into())
+            .unwrap()
+            .token,
+        "abc"
+    );
+    assert_eq!(
+        parse_invite_link("/invite/abc/".into()).unwrap().proof,
+        None
+    );
+    assert_eq!(
+        parse_invite_link("https://x.y/invite/abc#e=nothex".into())
+            .unwrap()
+            .proof,
+        None
+    );
+    assert!(parse_invite_link("https://x.y/w/abc".into()).is_none());
+    assert!(parse_invite_link("https://x.y/invite/".into()).is_none());
+
+    let s = Script::default();
+    let core = Core::with_transport("http://localhost:4417", Box::new(s.clone()), None);
+    s.reply(200, session());
+    let signed = core
+        .register_invited("Ann".into(), "a@b.c".into(), "longenough".into(), Some(l))
+        .unwrap();
+    assert!(signed.user.email_verified);
+    assert_eq!(
+        s.body_of(0)["invite"],
+        json!({ "token": "tok-1", "proof": proof })
+    );
+    assert_eq!(s.take(), ["POST /auth/register"]);
+
+    // A copied link (no proof) sends no invite.
+    s.reply(200, session());
+    core.register_invited(
+        "Ann".into(),
+        "a@b.c".into(),
+        "longenough".into(),
+        Some(InviteLink {
+            token: "t".into(),
+            proof: None,
+        }),
+    )
+    .unwrap();
+    assert!(s.body_of(0).get("invite").is_none());
+    s.take();
+
+    s.reply(200, json!({ "ok": true, "emailVerified": true }));
+    core.verify_email_code(" 123 456 ".into()).unwrap();
+    assert_eq!(s.body_of(0), json!({ "code": "123456" }));
+    assert_eq!(s.take(), ["POST /auth/verify-code"]);
+    s.reply(
+        400,
+        json!({ "error": "That code is not right.", "code": "code_wrong" }),
+    );
+    assert!(matches!(
+        core.verify_email_code("000000".into()),
+        Err(CoreError::Server { status: 400, .. })
+    ));
+    s.take();
+
+    s.reply(
+        200,
+        json!({ "ok": true, "emailVerified": true, "workspaceId": "w9" }),
+    );
+    assert_eq!(
+        core.verify_invite("tok".into(), proof.into())
+            .unwrap()
+            .as_deref(),
+        Some("w9")
+    );
+    assert_eq!(s.take(), ["POST /auth/verify-invite"]);
+    s.reply(200, json!({ "ok": true, "emailVerified": true }));
+    assert_eq!(
+        core.verify_invite("tok".into(), proof.into()).unwrap(),
+        None
+    );
+}
