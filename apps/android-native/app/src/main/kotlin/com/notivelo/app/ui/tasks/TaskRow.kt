@@ -172,19 +172,9 @@ private fun TaskRowContent(
             .padding(top = if (phone) 12.dp else 13.dp, bottom = if (phone) 12.dp else 13.dp, start = if (phone) 12.dp else 6.dp, end = if (phone) 2.dp else 0.dp),
         horizontalArrangement = Arrangement.spacedBy(if (phone) 16.dp else 10.dp),
     ) {
-        if (selecting && !task.locked) {
-            // Picking rows: a select box in the tick's place (phones round, tablets square, as a note's select mode).
-            val shape = if (phone) CircleShape else RoundedCornerShape(4.dp)
-            val box = if (phone) 22.dp else 18.dp
-            Box(
-                Modifier.padding(top = 1.dp).size(box).testTag("task-select-${task.id}")
-                    .then(if (selected) Modifier.background(p.accent, shape) else Modifier.border(1.6.dp, p.textMuted, shape)),
-                contentAlignment = Alignment.Center,
-            ) { if (selected) LIcon(Ic.check, 12.dp, Color.White) }
-        } else {
-            Box(Modifier.padding(top = 1.dp).testTag("task-tick-${task.id}").then(if (act) Modifier.tappable { actions.toggleTask(task.id) } else Modifier)) {
-                TaskCircle(priority, done, p, if (phone) 22.dp else 18.dp)
-            }
+        // Picking rows: the round tick stays as it is (no select box) and is inert; the row's tap picks, a picked row has the accent wash.
+        Box(Modifier.padding(top = 1.dp).testTag(if (selecting && !task.locked) "task-select-${task.id}" else "task-tick-${task.id}").then(if (act) Modifier.tappable { actions.toggleTask(task.id) } else Modifier)) {
+            TaskCircle(priority, done, p, if (phone) 22.dp else 18.dp)
         }
         Column(Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(if (phone) 6.dp else 3.dp)) {
             if (editing) {

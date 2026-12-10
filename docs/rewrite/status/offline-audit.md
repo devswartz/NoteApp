@@ -123,3 +123,25 @@ Apple (`SessionModel`, `PageSource`, `OfflineSync`):
 - After a sync that reached the server: `prefetchPages` in the background (recents + favourites first, 200 a run, every 10 min).
 
 Windows: same core API; the app side is the Windows worker's.
+
+## Status: R3/R4 hardening (2026-12-09, final-release step 3)
+
+Re-checked against final-release-plan §6.1 R3/R4 on top of the core single-flight refresh (`0338a1d9`, kept):
+
+- **Persist before use (core, `nv-api Client::adopt`).** The `TokenListener` used to be told *after* the new session was
+  installed, so another thread could already send the new access token (and the app be killed) before the keychain had the
+  new refresh token. Now the listener is told first, under the refresh lock; the session is installed when it returns.
+- **Only a definitive rejection signs out (core).** `SignedOut` now comes only from our server's 401 on `/auth/refresh`
+  (a JSON `error` body). A 401 page from a proxy or captive portal is `Failed`/`Http` (token kept). A 401 on an ordinary
+  request after a refresh that worked (e.g. `device_revoked`) is no longer mapped to `SignedOut` in the sync
+  (`feed_error`) or the live-page connect (`ConnectError::Refused(401)`).
+- **Apple `TokenKeeper`** wrote asynchronously and re-read `core.refreshToken()`, which (with the new order) could still be
+  the old token: it now writes the token it is given synchronously. **Apple and Windows**: while the keeper listens it is
+  the only writer; the post-call catch-up (`store(latest)` / `Store(latest)`) could overwrite a newer token a live page had
+  just rotated, and no longer writes.
+- R4 (open from the store at once, resume in the background) was already in place on both platforms; core tests now cover it.
+- Tests: `crates/nv-core/tests/offline.rs` (rotation kept before use, single thread and 8 in parallel, plus a deterministic
+  check inside the listener; offline cold start makes no request and resumes later; network error, 5xx, 429, captive
+  portal, proxy 401/403 keep the sign-in; only the server's JSON 401 signs out).
+- **Android: not done.** It should get the same: a synchronous `TokenListener` write, the listener as the only writer,
+  `resumeOffline` + background `resumeSession`, sign-out only on `ResumeOutcome.SignedOut` / `CoreException.SignedOut`.

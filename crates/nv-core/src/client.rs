@@ -64,7 +64,6 @@ impl From<ApiError> for CoreError {
 impl From<nv_sync::ConnectError> for CoreError {
     fn from(e: nv_sync::ConnectError) -> Self {
         match e {
-            nv_sync::ConnectError::Refused(401) => CoreError::SignedOut,
             nv_sync::ConnectError::Refused(status) => CoreError::Server {
                 status,
                 message: e.to_string(),

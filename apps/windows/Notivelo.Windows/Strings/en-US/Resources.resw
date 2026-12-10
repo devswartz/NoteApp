@@ -117,4 +117,10 @@
   <data name="trash_empty" xml:space="preserve"><value>Nothing in the Trash.</value></data>
   <data name="trash_restoreFailed" xml:space="preserve"><value>Couldn’t restore it.</value></data>
   <data name="trash_restored" xml:space="preserve"><value>Restored</value></data>
+  <data name="welcome_account" xml:space="preserve"><value>Your notes are in your account, just as you left them.</value></data>
+  <data name="welcome_native" xml:space="preserve"><value>Faster, and built natively for this device.</value></data>
+  <data name="welcome_offline" xml:space="preserve"><value>Works offline. Pages you’ve opened stay editable and sync when you’re back.</value></data>
+  <data name="welcome_start" xml:space="preserve"><value>Get started</value></data>
+  <data name="welcome_title" xml:space="preserve"><value>Welcome to the new Notivelo</value></data>
+  <data name="welcome_whatsNew" xml:space="preserve"><value>What’s new</value></data>
 </root>

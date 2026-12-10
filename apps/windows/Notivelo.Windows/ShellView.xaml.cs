@@ -170,6 +170,8 @@ public sealed partial class ShellView : UserControl
         });
         Loaded += (_, _) => { if (!_toldHotkey && MainWindow.HotkeyProblem is { } problem) { _toldHotkey = true; _host.Toast(problem, true); } };
         Loaded += (_, _) => StartUpdateCheck();
+        // the one-time "Welcome to the new Notivelo" sheet (2.0), after the first layout so it sits over the loaded shell
+        Loaded += (_, _) => DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, () => WelcomeDialog.Offer(_host!));
         Unloaded += (_, _) => _offlineTimer.Stop();
         SizeChanged += (_, e) => ApplyBreakpoints(e.NewSize.Width);
         ApplyTheme();

@@ -113,4 +113,10 @@
     <string name="trash_empty" formatted="false">Nothing in the Trash.</string>
     <string name="trash_restoreFailed" formatted="false">Couldn’t restore it.</string>
     <string name="trash_restored" formatted="false">Restored</string>
+    <string name="welcome_account" formatted="false">Your notes are in your account, just as you left them.</string>
+    <string name="welcome_native" formatted="false">Faster, and built natively for this device.</string>
+    <string name="welcome_offline" formatted="false">Works offline. Pages you’ve opened stay editable and sync when you’re back.</string>
+    <string name="welcome_start" formatted="false">Get started</string>
+    <string name="welcome_title" formatted="false">Welcome to the new Notivelo</string>
+    <string name="welcome_whatsNew" formatted="false">What’s new</string>
 </resources>

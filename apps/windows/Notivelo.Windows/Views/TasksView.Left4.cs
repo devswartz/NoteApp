@@ -87,17 +87,6 @@ internal sealed partial class TasksView
 
     // ---- selecting ----
 
-    private UIElement CheckBox(bool on)
-    {
-        var box = new Border
-        {
-            Width = 18, Height = 18, CornerRadius = new CornerRadius(5), BorderThickness = new Thickness(1.6), BorderBrush = on ? B("Accent") : B("TextMuted"),
-            Background = on ? B("AccentSolid") : new SolidColorBrush(Colors.Transparent), HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
-        };
-        if (on) box.Child = new Icon("check", 12, new SolidColorBrush(Colors.White)) { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center, StrokeUnits = 3 };
-        return box;
-    }
-
     private Button SelectButton()
     {
         var on = _sel.Sticky;

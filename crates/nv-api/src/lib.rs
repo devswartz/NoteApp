@@ -504,24 +504,27 @@ impl Client {
         format!("{ws}/collab/{}", encode_component(page_id))
     }
 
+    /// Take a new session. The app hears a rotated refresh token *before* the session is
+    /// installed: nothing (no request, no other thread waiting on `refreshing`) can use the new
+    /// access token until the new refresh token is in secure storage. Otherwise an app killed
+    /// right after a refresh keeps the spent token, and the server's 60 s reuse check revokes
+    /// the whole sign-in at the next launch.
     fn adopt(&self, s: &AuthSession) {
-        let rotated = {
-            let mut t = self.tokens.lock().unwrap();
-            t.access = Some((
-                s.access_token.clone(),
-                Instant::now() + Duration::from_secs(s.expires_in),
-            ));
-            let rotated = t.refresh.as_deref() != Some(s.refresh_token.as_str());
-            t.refresh = Some(s.refresh_token.clone());
-            t.user = Some(s.user.clone());
-            rotated
-        };
+        let rotated =
+            self.tokens.lock().unwrap().refresh.as_deref() != Some(s.refresh_token.as_str());
         if rotated {
             let f = self.on_rotated.lock().unwrap().clone();
             if let Some(f) = f {
                 f(&s.refresh_token);
             }
         }
+        let mut t = self.tokens.lock().unwrap();
+        t.access = Some((
+            s.access_token.clone(),
+            Instant::now() + Duration::from_secs(s.expires_in),
+        ));
+        t.refresh = Some(s.refresh_token.clone());
+        t.user = Some(s.user.clone());
     }
 
     fn set_user(&self, u: &User) {
@@ -659,7 +662,9 @@ impl Client {
             None,
             Some(&json!({ "refreshToken": token })),
         )?;
-        if res.status == 401 {
+        // Only our server's answer ends the sign-in: a 401 with its JSON error. A 401 page from
+        // a proxy or captive portal is an ordinary `Http` error (the token is kept).
+        if res.status == 401 && is_json_error(&res) {
             let mut t = self.tokens.lock().unwrap();
             if t.refresh.as_deref() == Some(&token) {
                 *t = Tokens {
@@ -1046,6 +1051,13 @@ impl Client {
             .decode(b64)
             .map_err(|e| ApiError::Decode(e.to_string()))
     }
+}
+
+/// A JSON body with an `error` string, as our server answers every refusal.
+fn is_json_error(res: &Response) -> bool {
+    serde_json::from_str::<Value>(&res.body)
+        .map(|v| v["error"].is_string())
+        .unwrap_or(false)
 }
 
 fn is_device_revoked(res: &Response) -> bool {

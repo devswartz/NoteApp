@@ -7,6 +7,8 @@ import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.input.pointer.PointerIcon
+import androidx.compose.ui.input.pointer.pointerHoverIcon
 import androidx.compose.ui.unit.dp
 import com.notivelo.app.data.AppState
 import com.notivelo.app.data.ShellActions
@@ -23,7 +25,10 @@ fun Modifier.taskRowGestures(task: Task, state: AppState, actions: ShellActions)
     val source = remember { MutableInteractionSource() }
     val selecting = state.selection.isNotEmpty() || state.taskSelectMode
     val keyed = TaskFocus.id == task.id
-    return then(if (keyed) Modifier.border(2.dp, pal().accent) else Modifier).combinedClickable(
+    return then(if (keyed) Modifier.border(2.dp, pal().accent) else Modifier)
+        // Selecting: the hand over the whole row (a mouse), showing it can be picked.
+        .then(if (selecting && !task.locked) Modifier.pointerHoverIcon(PointerIcon.Hand, overrideDescendants = true) else Modifier)
+        .combinedClickable(
         interactionSource = source,
         indication = null,
         onLongClick = { if (!task.locked) actions.toggleSelect(task.id) },

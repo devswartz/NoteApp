@@ -143,4 +143,10 @@ enum L10n {
     static var trashEmpty: String { NSLocalizedString("trash.empty", value: "Nothing in the Trash.", comment: "") }
     static var trashRestoreFailed: String { NSLocalizedString("trash.restoreFailed", value: "Couldn’t restore it.", comment: "") }
     static var trashRestored: String { NSLocalizedString("trash.restored", value: "Restored", comment: "") }
+    static var welcomeAccount: String { NSLocalizedString("welcome.account", value: "Your notes are in your account, just as you left them.", comment: "") }
+    static var welcomeNative: String { NSLocalizedString("welcome.native", value: "Faster, and built natively for this device.", comment: "") }
+    static var welcomeOffline: String { NSLocalizedString("welcome.offline", value: "Works offline. Pages you’ve opened stay editable and sync when you’re back.", comment: "") }
+    static var welcomeStart: String { NSLocalizedString("welcome.start", value: "Get started", comment: "") }
+    static var welcomeTitle: String { NSLocalizedString("welcome.title", value: "Welcome to the new Notivelo", comment: "") }
+    static var welcomeWhatsNew: String { NSLocalizedString("welcome.whatsNew", value: "What’s new", comment: "") }
 }

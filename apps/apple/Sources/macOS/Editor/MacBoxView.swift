@@ -590,7 +590,7 @@ final class MacBoxView: NSTextView, EditorTarget {
     }
 
     override func resetCursorRects() {
-        // Selection mode: task lines show the arrow (a click picks the line, it doesn't place a caret); the rest of the box
+        // Selection mode: task lines show the pointing hand (a click picks the line, it doesn't place a caret); the rest of the box
         // keeps the I-beam.
         let bands = inSelectMode ? taskBands() : []
         guard !bands.isEmpty else {
@@ -600,7 +600,7 @@ final class MacBoxView: NSTextView, EditorTarget {
         var y = boxRect.minY
         for b in bands {
             if b.minY > y { addCursorRect(CGRect(x: boxRect.minX, y: y, width: boxRect.width, height: b.minY - y), cursor: .iBeam) }
-            addCursorRect(b, cursor: .arrow)
+            addCursorRect(b, cursor: .pointingHand)
             y = max(y, b.maxY)
         }
         if boxRect.maxY > y { addCursorRect(CGRect(x: boxRect.minX, y: y, width: boxRect.width, height: boxRect.maxY - y), cursor: .iBeam) }
@@ -617,7 +617,7 @@ final class MacBoxView: NSTextView, EditorTarget {
 
     override func mouseMoved(with event: NSEvent) {
         if inSelectMode, taskLine(at: convert(event.locationInWindow, from: nil)) != nil {
-            NSCursor.arrow.set()
+            NSCursor.pointingHand.set()
             return
         }
         super.mouseMoved(with: event)
@@ -625,7 +625,7 @@ final class MacBoxView: NSTextView, EditorTarget {
 
     override func cursorUpdate(with event: NSEvent) {
         if inSelectMode, taskLine(at: convert(event.locationInWindow, from: nil)) != nil {
-            NSCursor.arrow.set()
+            NSCursor.pointingHand.set()
             return
         }
         super.cursorUpdate(with: event)

@@ -498,7 +498,7 @@ public class LookShots
         Step("bulk-bar", () =>
         {
             Find("rail-tasks")!.Click(); Settle(500); Invoke("ribbon-all-tasks"); Settle(500);
-            Invoke("tasks-select"); Find("bulk-bar"); Invoke("task-select-t-launch"); Invoke("task-select-t-welcome"); Settle(700); Snap("bulk-bar");
+            Invoke("tasks-select"); Find("bulk-bar"); Invoke("task-row-t-launch"); Invoke("task-row-t-welcome"); Settle(700); Snap("bulk-bar");
             Invoke("bulk-due"); Find("menu-pick-due"); Settle(400); Snap("bulk-date-menu");
             h.Press(ESCAPE); Settle(300);
             try { Invoke("bulk-done"); } catch (Exception) { }

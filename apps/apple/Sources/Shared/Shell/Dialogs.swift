@@ -176,6 +176,7 @@ struct DialogLayer: View {
         case let .printChoice(kind, id): PrintChoiceCard(kind: kind, id: id, width: min(400, width - 32))
         case .printSelection: PrintSelectionCard(width: min(400, width - 32))
         case .feedback: FeedbackCard(width: min(520, width - 32))
+        case .welcome: WelcomeCard(width: min(440, width - 32))
         case .deleteAccount: DeleteAccountCard(width: min(480, width - 32), maxBodyHeight: height * (phone ? 0.3 : 0.34))
         }
     }
