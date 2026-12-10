@@ -160,6 +160,10 @@ final class MacInkInput: NSView {
         if active { addCursorRect(bounds, cursor: .crosshair) }
     }
 
+    override func addCursorRect(_ rect: NSRect, cursor: NSCursor) {
+        for r in CanvasCover.uncovered(rect, in: self) { super.addCursorRect(r, cursor: cursor) }
+    }
+
     private func page(_ event: NSEvent) -> CGPoint {
         let p = convert(event.locationInWindow, from: nil)
         return CGPoint(x: p.x - origin.x, y: p.y - origin.y)

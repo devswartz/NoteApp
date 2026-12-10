@@ -68,6 +68,8 @@ private struct SecondaryClickCatcher: NSViewRepresentable {
         var action: () -> Void = {}
         override func hitTest(_ point: NSPoint) -> NSView? {
             guard let type = NSApp.currentEvent?.type, type == .rightMouseDown else { return nil }
+            // Not under a menu or sheet (`coversCanvas`): the right click is the menu's catcher's.
+            if let window, let superview, CanvasCover.covers(superview.convert(point, to: nil), in: window) { return nil }
             return super.hitTest(point)
         }
         override func rightMouseDown(with event: NSEvent) { action() }

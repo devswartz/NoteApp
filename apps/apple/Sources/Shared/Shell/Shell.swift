@@ -776,6 +776,7 @@ struct ToastView: View {
             .padding(.trailing, shell.toastAction == nil ? 16 : 10)
             .background(p.bgInverse.color, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             .shadowLg(p)
+            .coversCanvas(shell.toastAction != nil)
             .padding(.bottom, 20)
             .transition(.opacity)
             .allowsHitTesting(shell.toastAction != nil)

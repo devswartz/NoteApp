@@ -159,6 +159,7 @@ struct SearchLayer: View {
                 palette(p).padding(.top, phone ? 0 : height * 0.12)
             }
             .frame(width: width, height: height)
+            .coversCanvas()
         }
     }
 

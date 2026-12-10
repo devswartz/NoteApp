@@ -195,6 +195,7 @@ struct MenuLayer: View {
                 placed(menu)
             }
             .frame(width: width, height: height)
+            .coversCanvas()
         }
     }
 
