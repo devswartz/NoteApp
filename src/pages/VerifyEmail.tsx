@@ -1,40 +1,39 @@
 // Landing page for the emailed confirmation link: /verify-email?token=…
 // Works signed in or out: the server endpoint is public. Signed in, the app loads afterwards; signed out, sign in.
-import { useEffect, useRef, useState } from 'react';
+// Nothing happens on page load: mail filters that open (GET) links to scan them must not use up the single-use
+// token, so the person presses Confirm, which POSTs it.
+import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import { post } from '../api.ts';
 import { recheckEmailVerified, useStore } from '../store.ts';
 import { APP_NAME } from '../../shared/config.ts';
+import { t } from '../i18n/index.ts';
+import { Button } from '../components/ui.tsx';
 
 export function VerifyEmail() {
   const [params] = useSearchParams();
   const token = params.get('token') ?? '';
   const user = useStore((s) => s.user);
   const navigate = useNavigate();
-  const [state, setState] = useState<'working' | 'done' | 'failed'>('working');
-  const [error, setError] = useState('');
-  const started = useRef(false);
+  const [state, setState] = useState<'ready' | 'working' | 'done' | 'failed'>(() => (token ? 'ready' : 'failed'));
+  const [error, setError] = useState(() => (token ? '' : 'This link is incomplete. Open the link from your email again.'));
   const target = user ? '/' : '/login';
 
-  useEffect(() => {
-    if (started.current) return;
-    started.current = true;
+  const confirmEmail = async () => {
+    setState('working');
     const signedIn = !!useStore.getState().user;
-    (async () => {
-      try {
-        if (!token) throw new Error('This link is incomplete. Open the link from your email again.');
-        await post('/auth/verify-email', { token });
-        // Signed in here: pick up the confirmed account (and any workspace invites applied with it).
-        if (signedIn) await recheckEmailVerified().catch(() => false);
-        setState('done');
-      } catch (e) {
-        // A link that was already used still means "confirmed" if this account is.
-        if (signedIn && (await recheckEmailVerified().catch(() => false))) return setState('done');
-        setError(e instanceof Error ? e.message : 'Something went wrong');
-        setState('failed');
-      }
-    })();
-  }, [token]);
+    try {
+      await post('/auth/verify-email', { token });
+      // Signed in here: pick up the confirmed account (and any workspace invites applied with it).
+      if (signedIn) await recheckEmailVerified().catch(() => false);
+      setState('done');
+    } catch (e) {
+      // A link that was already used still means "confirmed" if this account is.
+      if (signedIn && (await recheckEmailVerified().catch(() => false))) return setState('done');
+      setError(e instanceof Error ? e.message : 'Something went wrong');
+      setState('failed');
+    }
+  };
 
   useEffect(() => {
     if (state !== 'done') return;
@@ -49,7 +48,15 @@ export function VerifyEmail() {
           <img className="auth-icon" src="/icon.svg" alt="" width={34} height={34} />
           <span>{APP_NAME}</span>
         </div>
-        {state === 'working' && <p className="muted">Confirming your email…</p>}
+        {(state === 'ready' || state === 'working') && (
+          <>
+            <h1>{t('verify.confirmTitle')}</h1>
+            <p className="muted">{user ? `Press Confirm to finish setting up ${user.email}.` : 'Press Confirm to finish setting up your account.'}</p>
+            <Button variant="primary" size="lg" loading={state === 'working'} onClick={() => void confirmEmail()}>
+              {t('verify.confirm')}
+            </Button>
+          </>
+        )}
         {state === 'done' && (
           <>
             <h1>Email confirmed</h1>

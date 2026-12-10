@@ -30,7 +30,16 @@ import { authMode, localEnabled, oidcSettings } from '../identity/config.ts';
 import { oidcPublicConfig } from '../identity/routes.ts';
 import { refuse, takeAccountDelete, takeFork, takeResend } from '../ratelimit.ts';
 import { deleteAccount, deletionPreview } from '../accounts.ts';
-import { acceptPendingInvites, consumeVerificationToken, markVerifiedByReset, sendVerificationEmail, startsVerified } from '../verification.ts';
+import {
+  acceptPendingInvites,
+  consumeVerificationCode,
+  consumeVerificationToken,
+  inviteProofFor,
+  markVerifiedByReset,
+  sendVerificationEmail,
+  startsVerified,
+  verifyByInviteProof,
+} from '../verification.ts';
 
 /** bcrypt only uses the first 72 bytes; anything longer would be silently truncated. */
 export const MAX_PASSWORD_BYTES = 72;
@@ -120,6 +129,9 @@ publicAuthRoutes.post(
       if (!(await maySignUp(tx, email))) throw new HttpError(403, SIGNUP_CLOSED);
       // Bootstrap accounts, and every account when no mail can be sent, start verified (server/verification.ts).
       verified = await startsVerified(tx, email);
+      // Signing up through the emailed invite link (body.invite = { token, proof }) for the invited address proves the
+      // mailbox: start verified and join now. Any other address, or a copied link without the proof, changes nothing.
+      if (!verified && (await inviteProofFor(tx, email, req.body?.invite?.token, req.body?.invite?.proof))) verified = true;
       await users.insertUser(tx, { id, email, name, passwordHash: hash, color, createdAt: ts, verifiedAt: verified ? ts : null });
       // Pending, unexpired invitations for this email are accepted only for a verified account (expired ones
       // stay listed for admins to resend). An unverified account gets them when it confirms its email.
@@ -259,6 +271,34 @@ publicAuthRoutes.get(
 );
 
 authRoutes.get('/me', h((req) => req.user));
+
+// Confirm with the 6-digit code from the email (signed in, unverified). Wrong codes count; after CODE_MAX_ATTEMPTS
+// the code and link end and a new email is needed (server/verification.ts). Per-IP limited like /auth/verify-email.
+authRoutes.post(
+  '/auth/verify-code',
+  h(async (req) => {
+    if (req.user.emailVerified) return { ok: true, emailVerified: true };
+    const r = await consumeVerificationCode(req.user.id, req.user.email, req.body?.code);
+    if (r === 'ok') return { ok: true, emailVerified: true };
+    if (r === 'wrong') throw new HttpError(400, 'That code is not right. Check it and try again.', 'code_wrong');
+    if (r === 'too_many') throw new HttpError(400, 'Too many wrong codes. Send a new email to get a new code.', 'code_too_many');
+    throw new HttpError(400, 'This code has expired. Send a new email to get a new code.', 'code_expired');
+  }),
+);
+
+// A signed-in, unconfirmed user opened the emailed invite link (/invite/<token>#e=<proof>): when the proof is good for
+// their own address, confirm it and join in one step. Anything else: 400, nothing changes.
+authRoutes.post(
+  '/auth/verify-invite',
+  h(async (req) => {
+    if (req.user.emailVerified) return { ok: true, emailVerified: true };
+    const workspaceId = await verifyByInviteProof(req.user.id, req.user.email, req.body?.token, req.body?.proof);
+    if (!workspaceId) throw new HttpError(400, "This invite link can't confirm your email. Use the code or link in the confirmation email.");
+    publish({ type: 'workspaces' }, { userIds: [req.user.id] });
+    publish({ type: 'members', workspaceId });
+    return { ok: true, emailVerified: true, workspaceId };
+  }),
+);
 
 // Send a new confirmation email (the older link stops working). One a minute and five an hour per user.
 authRoutes.post(

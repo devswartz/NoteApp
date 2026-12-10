@@ -109,5 +109,9 @@
   "notebooks.manageWorkspaces": "Manage workspaces…",
   "tasks.moveUp": "Move up",
   "tasks.moveDown": "Move down",
-  "tasks.reorderGrip": "Drag to reorder, or click for Move up / Move down (Alt+↑/↓)"
+  "tasks.reorderGrip": "Drag to reorder, or click for Move up / Move down (Alt+↑/↓)",
+  "verify.codeLabel": "Confirmation code",
+  "verify.codePlaceholder": "123456",
+  "verify.confirm": "Confirm",
+  "verify.confirmTitle": "Confirm your email"
 }

@@ -72,7 +72,7 @@ export async function recheckEmailVerified(): Promise<boolean> {
   return true;
 }
 
-export async function signIn(mode: 'login' | 'register', body: Record<string, string>) {
+export async function signIn(mode: 'login' | 'register', body: Record<string, unknown>) {
   const s = await post<AuthSession>(`/auth/${mode}`, body);
   // A different person signing in on this device must not inherit the previous
   // user's cached notes and files (they survive if that session ended without a

@@ -73,6 +73,15 @@ const hash = (token: string) => crypto.createHash('sha256').update(token).digest
 /** A key derived from the server secret for one purpose (e.g. sealing core refresh tokens at rest). */
 const derivedKey = (label: string) => crypto.createHmac('sha256', SECRET).update(`noteapp-key:${label}`).digest();
 
+/**
+ * HMAC-SHA256 of `data` under a key derived from the server secret for one purpose (hex). For values the server must
+ * be able to recompute but nobody without the secret can forge, e.g. the invite email proof and confirmation codes
+ * (server/verification.ts). Changing JWT_SECRET invalidates every such value.
+ */
+export function secretTag(label: string, data: string): string {
+  return crypto.createHmac('sha256', derivedKey(`tag:${label}`)).update(data).digest('hex');
+}
+
 /** AES-256-GCM with a key derived from the server secret: for secrets the server must read back (server/identity/). */
 export function sealSecret(label: string, plaintext: string): string {
   const iv = crypto.randomBytes(12);
@@ -367,7 +376,7 @@ declare module 'express-serve-static-core' {
  * Sign-in, refresh, sign-out and confirming a token are public routes and never reach this.
  * Compared exactly (case-sensitive), so odd spellings fall through to the refusal.
  */
-const UNVERIFIED_ALLOWED = new Set(['GET /me', 'POST /auth/resend-verification']);
+const UNVERIFIED_ALLOWED = new Set(['GET /me', 'POST /auth/resend-verification', 'POST /auth/verify-code', 'POST /auth/verify-invite']);
 
 /** Mount right after requireAuth: users who haven't confirmed their email get 403 { code: 'email_unverified' } everywhere else. */
 export function requireVerifiedEmail(req: Request, res: Response, next: NextFunction) {

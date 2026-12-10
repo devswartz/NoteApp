@@ -38,8 +38,7 @@ test('an invited email can sign up through the invite link', async ({ browser, r
   const ctx = await browser.newContext();
   const page = await ctx.newPage();
   await page.goto(new URL(r.inviteUrl!).pathname);
-  await page.getByRole('button', { name: 'Sign in or create an account' }).click();
-  await page.getByRole('button', { name: 'Create an account' }).click();
+  await page.getByRole('button', { name: 'Sign in or create an account' }).click(); // opens sign-up with the invited address filled in
   await page.getByLabel('Name').fill('Invited Ivan');
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password').fill(PASSWORD);

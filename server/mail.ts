@@ -20,6 +20,11 @@ export interface MailMessage {
   html?: string;
   /** Where replies go (a single address; newlines are stripped). */
   replyTo?: string;
+  /**
+   * Display name for the From header, e.g. "Devon via Notivelo". The address is always MAIL_FROM's (the verified SES
+   * sender); only the name shown changes. Control characters are dropped and it is cut to 80 characters.
+   */
+  fromName?: string;
 }
 
 export interface MailResult {
@@ -40,6 +45,24 @@ if (process.env.SMTP_HOST && !process.env.MAIL_FROM)
 
 function from(): string {
   return process.env.MAIL_FROM || `${APP_NAME} <no-reply@localhost>`;
+}
+
+/** The bare address in MAIL_FROM ("Notivelo <no-reply@x>" or "no-reply@x"). */
+export function fromAddress(): string {
+  const f = from();
+  const m = /<([^<>\s]+@[^<>\s]+)>/.exec(f);
+  return (m ? m[1] : f).trim();
+}
+
+/** The From header for a message: MAIL_FROM as is, or { name, address } when a display name is given (nodemailer quotes and encodes it). */
+function fromFor(msg: MailMessage): string | { name: string; address: string } {
+  const name = msg.fromName?.replace(/[\u0000-\u001f\u007f<>"]/g, '').trim().slice(0, 80);
+  return name ? { name, address: fromAddress() } : from();
+}
+
+/** "Devon via Notivelo": the From display name for mail sent on someone's behalf. */
+export function viaName(personName: string): string {
+  return `${personName.replace(/[\u0000-\u001f\u007f<>"]/g, '').trim().slice(0, 60) || 'Someone'} via ${APP_NAME}`;
 }
 
 /** True when SMTP_HOST is set (and so mail is really delivered). */
@@ -83,7 +106,7 @@ export async function sendMail(msg: MailMessage): Promise<MailResult> {
     return { sent: false };
   }
   try {
-    await t.sendMail({ from: from(), to: msg.to, subject: msg.subject, text: msg.text, html: msg.html, ...(msg.replyTo ? { replyTo: msg.replyTo } : {}) });
+    await t.sendMail({ from: fromFor(msg), to: msg.to, subject: msg.subject, text: msg.text, html: msg.html, ...(msg.replyTo ? { replyTo: msg.replyTo.replace(/[\r\n]/g, '') } : {}) });
     return { sent: true };
   } catch (e) {
     const error = e instanceof Error ? e.message : String(e);

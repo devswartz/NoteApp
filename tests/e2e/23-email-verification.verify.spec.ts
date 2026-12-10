@@ -11,7 +11,7 @@ async function links(request: APIRequestContext, email: string): Promise<string[
   const res = await request.get(`/api/__test/outbox?to=${encodeURIComponent(email)}`);
   expect(res.ok(), await res.text()).toBe(true);
   const msgs = (await res.json()) as { subject: string; text: string }[];
-  return msgs.filter((m) => m.subject.startsWith('Confirm your email for ')).map((m) => /(https?:\/\/\S+\/verify-email\?token=[\w-]+)/.exec(m.text)![1]!);
+  return msgs.filter((m) => /confirm your email/i.test(m.subject)).map((m) => /(https?:\/\/\S+\/verify-email\?token=[\w-]+)/.exec(m.text)![1]!);
 }
 async function waitForLinks(request: APIRequestContext, email: string, n: number): Promise<string[]> {
   await expect.poll(async () => (await links(request, email)).length, { message: `${n} confirmation email(s) to ${email}` }).toBeGreaterThanOrEqual(n);
@@ -41,7 +41,7 @@ test('sign up → check your email → resend (cooldown, old link dead) → conf
 
   const [first] = await waitForLinks(request, email, 1);
   await page.getByRole('button', { name: 'Resend email' }).click();
-  await expect(page.getByText(/We sent a new link/)).toBeVisible();
+  await expect(page.getByText(/We sent a new code and link/)).toBeVisible();
   await expect(page.getByRole('button', { name: /Resend email \(\d+s\)/ })).toBeDisabled(); // cooldown
   const all = await waitForLinks(request, email, 2);
   const second = all[1]!;
@@ -51,11 +51,13 @@ test('sign up → check your email → resend (cooldown, old link dead) → conf
   const other = await browser.newContext();
   const stale = await other.newPage();
   await stale.goto(first);
+  await stale.getByRole('button', { name: 'Confirm' }).click(); // nothing happens on page load (scanner-proof)
   await expect(stale.getByRole('heading', { name: 'Link not valid' })).toBeVisible();
   await other.close();
 
   // The new link, opened in the signed-in browser, confirms and lands in the app.
   await page.goto(second);
+  await page.getByRole('button', { name: 'Confirm' }).click(); // nothing happens on page load (scanner-proof)
   await expect(page.getByRole('heading', { name: 'Email confirmed' })).toBeVisible();
   await expect(page).toHaveURL(/\/w\//, { timeout: 15_000 });
   await expect(page.getByRole('navigation', { name: 'Views' })).toBeVisible(); // the app shell's rail
@@ -64,6 +66,7 @@ test('sign up → check your email → resend (cooldown, old link dead) → conf
   const again = await browser.newContext();
   const reuse = await again.newPage();
   await reuse.goto(second);
+  await reuse.getByRole('button', { name: 'Confirm' }).click(); // nothing happens on page load (scanner-proof)
   await expect(reuse.getByRole('heading', { name: 'Link not valid' })).toBeVisible();
   await again.close();
 });
@@ -107,6 +110,7 @@ test('the link works when signed out, then sign in; unverified sign-in shows the
   const ctx = await browser.newContext();
   const out = await ctx.newPage();
   await out.goto(link!);
+  await out.getByRole('button', { name: 'Confirm' }).click(); // nothing happens on page load (scanner-proof)
   await expect(out.getByRole('heading', { name: 'Email confirmed' })).toBeVisible();
   await expect(out).toHaveURL(/\/login/, { timeout: 15_000 }); // routes on to the login page by itself
   await out.getByLabel('Email').fill(email);

@@ -2,6 +2,20 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.71
+
+### Added
+- **Invited people skip the confirmation email (#298).** Opening the invite link from the email and signing up with the invited address confirms the account and joins the workspace at once. The emailed link carries an extra proof (`#e=…`, in the URL fragment, never returned by the API or sent in page requests); it counts only for the invited address and works once. Copied invite links still need the confirmation email. Someone who already signed up and is on "Check your email" is confirmed by opening the emailed invite link too.
+- **6-digit code in the confirmation email.** Type it on the "Check your email" screen (it works for 30 minutes; the link for 24 hours). Five wrong codes end that email's code and link; at most 15 wrong codes per account a day.
+- **Sign-up from an invite opens pre-filled** with the invited address.
+
+### Changed
+- **The confirmation page asks for a click on Confirm.** Mail scanners that open links can no longer use up the link.
+- **Friendlier invite emails.** From "<Inviter> via Notivelo", Reply-To the inviter, plain text plus HTML with one link; the confirmation email for an invitee names who invited them and to which workspace.
+- **The "Notivelo account" sign-in button is hidden while passwords work** (`AUTH_MODE=both`); it shows again when it is the only way in. The server's OIDC endpoints are unchanged.
+
+No database migration.
+
 ## v1.5.70
 
 ### Changed

@@ -10,6 +10,35 @@ import { APP_NAME } from '../../../shared/config.ts';
 import type { InviteInfo } from '../../../shared/types.ts';
 
 const PENDING_KEY = 'noteapp.pendingInvite';
+/** `<token> <proof>`: the emailed invite link's proof (`#e=…`, server/workspaces.ts inviteEmailProof). */
+const PROOF_KEY = 'noteapp.pendingInviteProof';
+
+/**
+ * Keep the proof from an emailed invite link (/invite/<token>#e=<proof>) and take it out of the address bar.
+ * Copied links have no proof and change nothing. Safe to call on any page.
+ */
+export function captureInviteProof(): void {
+  const m = /^\/invite\/([^/?#]+)/.exec(window.location.pathname);
+  const e = new URLSearchParams(window.location.hash.replace(/^#/, '')).get('e');
+  if (!m || !e || !/^[0-9a-f]{32}$/.test(e)) return;
+  platform.kv.set(PROOF_KEY, `${decodeURIComponent(m[1])} ${e}`);
+  window.history.replaceState(window.history.state, '', window.location.pathname + window.location.search);
+}
+
+/** The proof kept by captureInviteProof, if any (sent with sign-up, or to /auth/verify-invite). */
+export function pendingInviteProof(): { token: string; proof: string } | null {
+  const [token, proof] = (platform.kv.get(PROOF_KEY) ?? '').split(' ');
+  return token && proof ? { token, proof } : null;
+}
+
+export function clearInviteProof(): void {
+  platform.kv.remove(PROOF_KEY);
+}
+
+/** Remember an invite to finish after sign-in (Home sends the user to the workspace, or back to the invite). */
+export function rememberPendingInvite(token: string, workspaceId: string, pageId?: string): void {
+  platform.kv.set(PENDING_KEY, `${token} ${workspaceId}${pageId ? ` ${pageId}` : ''}`);
+}
 
 /**
  * Where to go after signing in from an invite link, if anywhere (cleared when read):
@@ -42,6 +71,7 @@ export function InvitePage() {
   const [busy, setBusy] = useState(false);
 
   useEffect(() => {
+    captureInviteProof();
     get<InviteInfo>(`/invites/${encodeURIComponent(token)}`)
       .then(setInfo)
       .catch((e) => {
@@ -65,6 +95,7 @@ export function InvitePage() {
         return;
       }
       const r = await post<{ workspaceId: string }>(`/invites/${encodeURIComponent(token)}/accept`);
+      clearInviteProof();
       await loadWorkspaces();
       navigate(`/w/${r.workspaceId}`, { replace: true });
     } catch (e) {
@@ -73,9 +104,11 @@ export function InvitePage() {
     }
   };
 
+  // Most people arriving here have no account yet: open sign-up with the invited address filled in (they can still
+  // switch to sign-in). Signing up with that address through the emailed link needs no confirmation email.
   const signInFirst = () => {
-    platform.kv.set(PENDING_KEY, `${token} ${info?.workspaceId ?? ''}${info?.page ? ` ${info.page.id}` : ''}`);
-    navigate('/login', { replace: true });
+    rememberPendingInvite(token, info?.workspaceId ?? '', info?.page?.id);
+    navigate(info ? `/login?mode=register&email=${encodeURIComponent(info.email)}` : '/login', { replace: true });
   };
 
   return (

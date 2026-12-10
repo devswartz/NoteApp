@@ -30,8 +30,7 @@ test.describe('invite links', () => {
     await b.goto(url.pathname);
     await expect(b.getByRole('heading', { name: 'Join Link Team' })).toBeVisible();
     await expect(b.locator('.auth-card')).toContainText(email);
-    await b.getByRole('button', { name: 'Sign in or create an account' }).click();
-    await b.getByRole('button', { name: 'Create an account' }).click();
+    await b.getByRole('button', { name: 'Sign in or create an account' }).click(); // opens sign-up with the invited address filled in
     await b.getByLabel('Name').fill('Lina Linkee');
     await b.getByLabel('Email').fill(email);
     await b.getByLabel('Password').fill(PASSWORD);

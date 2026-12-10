@@ -224,6 +224,9 @@ const ROWS: Row[] = [
   { method: 'PATCH', route: '/me', path: () => '/me', body: () => ({ name: 'Same Name' }), expect: { stranger: 200, viewer: 200, member: 200 } },
   // Everyone in this table is verified (no SMTP), so resend is a no-op 200 for them; an unverified user is covered below.
   { method: 'POST', route: '/auth/resend-verification', path: () => '/auth/resend-verification', expect: { stranger: 200, viewer: 200, member: 200 } },
+  // Confirming by code, or by the emailed invite link's proof: verified users get a no-op 200; unverified: see UNVERIFIED_OK.
+  { method: 'POST', route: '/auth/verify-code', path: () => '/auth/verify-code', body: () => ({ code: '000000' }), expect: { stranger: 200, viewer: 200, member: 200 } },
+  { method: 'POST', route: '/auth/verify-invite', path: () => '/auth/verify-invite', body: () => ({ token: 'not-a-token-0123456789', proof: '0'.repeat(32) }), expect: { stranger: 200, viewer: 200, member: 200 } },
   { method: 'GET', route: '/workspaces', path: () => '/workspaces', expect: { stranger: 200, ...READ } },
   // Changing your own password needs the current one (wrong here, so 400 for every signed-in user).
   { method: 'POST', route: '/me/password', path: () => '/me/password', body: () => ({ currentPassword: 'wrong-current', newPassword: 'another-password-1' }), expect: { stranger: 400, viewer: 400, member: 400 } },
@@ -620,7 +623,9 @@ async function signUpUnverified(): Promise<TestUser> {
     setMailTransport(undefined);
   }
 }
-const UNVERIFIED_OK = new Set(['GET /me', 'POST /auth/resend-verification']);
+const UNVERIFIED_OK = new Set(['GET /me', 'POST /auth/resend-verification', 'POST /auth/verify-code', 'POST /auth/verify-invite']);
+/** Allowlisted routes that answer an unverified user with something other than 200 here (a wrong code or proof: 400, not the gate's 403). */
+const UNVERIFIED_STATUS: Record<string, number> = { 'POST /auth/verify-code': 400, 'POST /auth/verify-invite': 400 };
 
 test('authz: an unverified user is denied on every authenticated route, and only the allowlist works', async (t) => {
   const unv = await signUpUnverified();
@@ -638,7 +643,7 @@ test('authz: an unverified user is denied on every authenticated route, and only
     if (isPublic) {
       assert.equal(status, r.expect.anon, `${key} (public) as unverified`);
     } else if (UNVERIFIED_OK.has(key)) {
-      assert.equal(status, 200, `${key} (allowlisted) as unverified`);
+      assert.equal(status, UNVERIFIED_STATUS[key] ?? 200, `${key} (allowlisted) as unverified`);
     } else {
       assert.equal(status, 403, `${key} as unverified: expected 403 email_unverified, got ${status}  [${got.join(' ')}]`);
       assert.equal(code, 'email_unverified', `${key} as unverified: error code`);
