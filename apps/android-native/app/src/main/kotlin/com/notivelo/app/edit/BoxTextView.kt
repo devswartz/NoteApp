@@ -772,10 +772,10 @@ class BoxTextView(context: Context, engine: TextEngine, env: PageEnv) : View(con
         return line.line.taskId
     }
 
-    /** Select mode: the standard pointer over task lines (a mouse), not a text cursor. */
+    /** Select mode: the hand over task lines (a mouse), showing they can be picked, not a text cursor. */
     override fun onResolvePointerIcon(event: MotionEvent, pointerIndex: Int): android.view.PointerIcon? {
         if (env.selecting && taskLineAt(event.getX(pointerIndex), event.getY(pointerIndex)) != null) {
-            return android.view.PointerIcon.getSystemIcon(context, android.view.PointerIcon.TYPE_ARROW)
+            return android.view.PointerIcon.getSystemIcon(context, android.view.PointerIcon.TYPE_HAND)
         }
         return super.onResolvePointerIcon(event, pointerIndex)
     }
