@@ -541,6 +541,6 @@ struct SettingsRibbon: View {
     @Environment(Shell.self) private var shell
 
     var body: some View {
-        RibbonButton(icon: "arrow-left", m: m) { shell.route = shell.routeBeforeSettings }
+        RibbonButton(icon: "arrow-left", m: m, help: "Back") { shell.route = shell.routeBeforeSettings }
     }
 }

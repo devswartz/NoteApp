@@ -30,7 +30,7 @@ struct DrawToggle: View {
     private let ink = InkTool.shared
 
     var body: some View {
-        RibbonButton(icon: "pen", m: m, pressed: ink.barOpen) { ink.toggleBar() }
+        RibbonButton(icon: "pen", m: m, help: "Draw", pressed: ink.barOpen) { ink.toggleBar() }
             .accessibilityLabel("Draw")
             .accessibilityIdentifier("ink-draw")
     }
@@ -53,13 +53,13 @@ struct InkBar: View {
         let hl = ink.kind == .highlighter
         let drawing = ink.kind == .pen || hl
         Group {
-            RibbonButton(icon: "mouse-pointer-2", m: m, pressed: ink.kind == .select) { ink.setKind(.select) }
+            RibbonButton(icon: "mouse-pointer-2", m: m, help: "Select and type", pressed: ink.kind == .select) { ink.setKind(.select) }
                 .accessibilityLabel("Select and type")
             InkToolButton(icon: "pen", kind: .pen, label: "Pen", m: m) { InkStrokeOptions() }
             InkToolButton(icon: "highlighter", kind: .highlighter, label: "Highlighter", m: m) { InkStrokeOptions() }
             InkToolButton(icon: ink.eraserPartial ? "slice" : "eraser", kind: .eraser,
                           label: ink.eraserPartial ? "Partial eraser" : "Eraser (whole strokes)", m: m) { InkEraserOptions() }
-            RibbonButton(icon: "lasso", m: m, pressed: ink.kind == .lasso) { ink.setKind(.lasso) }
+            RibbonButton(icon: "lasso", m: m, help: "Lasso: select, move and delete strokes", pressed: ink.kind == .lasso) { ink.setKind(.lasso) }
                 .accessibilityLabel("Lasso: select, move and delete strokes")
             if drawing {
                 RibbonSeparator(m: m)
@@ -91,7 +91,7 @@ struct InkBar: View {
             }
             #if os(iOS)
             RibbonSeparator(m: m)
-            RibbonButton(icon: "hand", m: m, pressed: ink.fingerDrawing) { ink.setFingerDrawing(!ink.fingerDrawing) }
+            RibbonButton(icon: "hand", m: m, help: "Draw with a finger", pressed: ink.fingerDrawing) { ink.setFingerDrawing(!ink.fingerDrawing) }
                 .accessibilityLabel("Draw with a finger")
                 .accessibilityValue(ink.fingerDrawing ? "On, a finger draws" : "Off, a finger scrolls")
                 .accessibilityIdentifier("ink-finger")
@@ -115,7 +115,7 @@ struct InkToolButton<Options: View>: View {
     private let ink = InkTool.shared
 
     var body: some View {
-        RibbonButton(icon: icon, m: m, pressed: ink.kind == kind) {
+        RibbonButton(icon: icon, m: m, help: label, pressed: ink.kind == kind) {
             if ink.kind == kind { open = true } else { ink.setKind(kind) }
         }
         .accessibilityLabel(label)

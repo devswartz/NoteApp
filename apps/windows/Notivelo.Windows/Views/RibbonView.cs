@@ -480,7 +480,7 @@ internal sealed class RibbonView : ThemedControl
                 Background = B("Bg"), BorderBrush = B("Border"), BorderThickness = new Thickness(1), Foreground = B("Text"), Content = sp0,
                 IsEnabled = !it.Disabled, Margin = new Thickness(0, 0, small ? 2 : 4, 0),
             };
-            ToolTipService.SetToolTip(bt, it.Tip);
+            ToolTipService.SetToolTip(bt, HoverTip(it.Tip));
             if (Route == AppRoute.Notes) { bt.AllowFocusOnInteraction = false; bt.IsTabStop = false; _blockButton = bt; BlockTypeMenu(bt); Microsoft.UI.Xaml.Automation.AutomationProperties.SetAutomationId(bt, "ribbon-block-type"); Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(bt, "Text style"); }
             return bt;
         }
@@ -516,7 +516,7 @@ internal sealed class RibbonView : ThemedControl
         b.Height = h; b.MinWidth = minW; b.Padding = pad; b.CornerRadius = new CornerRadius(6);
         b.Content = content;
         b.IsEnabled = !it.Disabled;
-        ToolTipService.SetToolTip(b, it.Tip);
+        ToolTipService.SetToolTip(b, HoverTip(it.Tip));
         if (editing)
         {
             // the box keeps the keyboard (and the IME): these buttons never take the focus
@@ -565,6 +565,21 @@ internal sealed class RibbonView : ThemedControl
         if (split) return TaskSplit(b, h);
         return b;
     }
+
+    /// <summary>The shortcuts shown in a ribbon button's tooltip, as the web's titles have them ("Bold (Ctrl+B)"). The tip text itself stays the button's
+    /// identity (commands, automation ids), so only the tooltip carries the keys.</summary>
+    private static readonly Dictionary<string, string> TipKeys = new()
+    {
+        ["Bold"] = "Ctrl+B", ["Italic"] = "Ctrl+I", ["Underline"] = "Ctrl+U", ["Strikethrough"] = "Ctrl+Shift+X", ["Link"] = "Ctrl+K",
+        ["Bulleted list"] = "Ctrl+.", ["Numbered list"] = "Ctrl+Shift+7", ["Decrease indent"] = "Shift+Tab", ["Increase indent"] = "Tab",
+        ["Task"] = "Ctrl+Enter", ["Undo"] = "Ctrl+Z", ["Redo"] = "Ctrl+Y", ["Print"] = "Ctrl+P",
+    };
+
+    private string HoverTip(string tip) =>
+        tip == "Task" && Route == AppRoute.Notes ? "Task: make this line a tracked task, or start a new one (Ctrl+Enter)"
+        : tip == "New task" ? "New task (Q)"
+        : tip == "New page" && Route == AppRoute.Notes ? "New page (Ctrl+N)"
+        : TipKeys.TryGetValue(tip, out var k) && (Route == AppRoute.Notes || tip == "Print") ? $"{tip} ({k})" : tip;
 
     /// <summary>The Task split button (the web's Lists group): Task makes the line a task; the arrow beside it ("Task menu") opens the note's Task menu
     /// (PageView.TaskMenu.cs). The arrow works without a box being edited (Select tasks, Show completed tasks, Open in Tasks need none).</summary>
