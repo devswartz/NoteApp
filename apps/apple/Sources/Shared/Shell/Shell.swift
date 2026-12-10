@@ -690,6 +690,8 @@ struct AppShell: View {
         // The sharing dialog with the public link on, and the delete-account sheet with a preview (corpus mode has no server).
         if state == "share-link" { DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { shell.sheet = .sharePage(corpus) } }
         if state == "delete-account" { DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { shell.sheet = .deleteAccount } }
+        // The Trash with demo pages, sections and tasks (TrashCard reads LookData.trashEntries / trashedTasks).
+        if state == "trash" { DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { shell.sheet = .trash } }
         if state == "feedback" {
             shell.feedbackDraft = "The new page colours are lovely. Could the grid be a little fainter?"
             DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { shell.sheet = .feedback }

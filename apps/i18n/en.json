@@ -92,5 +92,16 @@
   "welcome.offline": "Works offline. Pages you’ve opened stay editable and sync when you’re back.",
   "welcome.account": "Your notes are in your account, just as you left them.",
   "welcome.whatsNew": "What’s new",
-  "welcome.start": "Get started"
+  "welcome.start": "Get started",
+  "trash.description": "Deleted pages, sections, notebooks and tasks stay here for 60 days, then they are removed for good. A page’s tasks are in the Trash with it.",
+  "trash.empty": "Nothing in the Trash.",
+  "trash.restored": "Restored",
+  "trash.restoreFailed": "Couldn’t restore it.",
+  "trash.untitledTask": "Untitled task",
+  "trash.subtaskOne": "1 subtask",
+  "trash.subtasks": "{count} subtasks",
+  "trash.dayLeft": "1 day left",
+  "trash.daysLeft": "{count} days left",
+  "trash.pageOne": "1 page",
+  "trash.pages": "{count} pages"
 }

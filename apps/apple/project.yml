@@ -48,6 +48,11 @@ targets:
       # The privacy manifest (no tracking; the data the app collects and the required-reason APIs it uses) goes in the bundle.
       - path: Resources/PrivacyInfo.xcprivacy
         buildPhase: resources
+      # Settings > About > Third-party notices: written next to the core by crates/nv-core/build-xcframework.sh
+      # (scripts/notices.mjs). Optional so a local xcodegen without it still works (the screen then says so).
+      - path: ../../target/apple/NotiveloCore/third-party-notices.json
+        buildPhase: resources
+        optional: true
       # The page-format corpus as sample pages (a folder reference: Notivelo.app/cases/<name>/page.bin …).
       - path: ../../tests/corpus/cases
         type: folder
@@ -220,6 +225,11 @@ targets:
       # The privacy manifest (no tracking; the data the app collects and the required-reason APIs it uses) goes in the bundle.
       - path: Resources/PrivacyInfo.xcprivacy
         buildPhase: resources
+      # Settings > About > Third-party notices: written next to the core by crates/nv-core/build-xcframework.sh
+      # (scripts/notices.mjs). Optional so a local xcodegen without it still works (the screen then says so).
+      - path: ../../target/apple/NotiveloCore/third-party-notices.json
+        buildPhase: resources
+        optional: true
       # The page-format corpus as sample pages (a folder reference: Notivelo.app/cases/<name>/page.bin …).
       - path: ../../tests/corpus/cases
         type: folder

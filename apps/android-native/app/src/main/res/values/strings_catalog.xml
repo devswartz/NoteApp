@@ -89,6 +89,17 @@
     <string name="taskView_sort">Sort: %1$s</string>
     <string name="taskView_today" formatted="false">Today</string>
     <string name="taskView_unassigned" formatted="false">Unassigned</string>
+    <string name="trash_dayLeft" formatted="false">1 day left</string>
+    <string name="trash_daysLeft">%1$s days left</string>
+    <string name="trash_description" formatted="false">Deleted pages, sections, notebooks and tasks stay here for 60 days, then they are removed for good. A page’s tasks are in the Trash with it.</string>
+    <string name="trash_empty" formatted="false">Nothing in the Trash.</string>
+    <string name="trash_pageOne" formatted="false">1 page</string>
+    <string name="trash_pages">%1$s pages</string>
+    <string name="trash_restoreFailed" formatted="false">Couldn’t restore it.</string>
+    <string name="trash_restored" formatted="false">Restored</string>
+    <string name="trash_subtaskOne" formatted="false">1 subtask</string>
+    <string name="trash_subtasks">%1$s subtasks</string>
+    <string name="trash_untitledTask" formatted="false">Untitled task</string>
     <string name="welcome_account" formatted="false">Your notes are in your account, just as you left them.</string>
     <string name="welcome_native" formatted="false">Faster, and built natively for this device.</string>
     <string name="welcome_offline" formatted="false">Works offline. Pages you’ve opened stay editable and sync when you’re back.</string>
