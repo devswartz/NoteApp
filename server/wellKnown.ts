@@ -6,7 +6,7 @@
 //   /.well-known/windows-app-web-link         Windows apps-for-websites (always served: the PFN is a constant below)
 //
 // All are public (no auth), served as application/json without redirects, and
-// 404 until configured. Only in-app paths under /w/ are claimed, so login and
+// 404 until configured. Only in-app paths are claimed (AASA_PATHS), so login and
 // API URLs always stay in the browser. See docs/MOBILE.md.
 //
 // Also the OAuth metadata for AI connectors (always public, CORS *):
@@ -73,11 +73,21 @@ export function wellKnownConfig(env: NodeJS.ProcessEnv = process.env): WellKnown
   };
 }
 
+/**
+ * iOS universal-link paths. The old Capacitor app (iOS 1.5.13) opens /w/* and /page/<id> but ignores /invite/* and
+ * /shared/*, so those two are added only with the 2.0.0 App Store release (docs/rewrite/final-release-plan.md §7).
+ * Android app links take their paths from the app's manifest, not from assetlinks.json.
+ */
+export const AASA_PATHS = [
+  { '/': '/w/*', comment: 'Workspace pages and tasks' },
+  { '/': '/page/*', comment: 'A page by id' },
+];
+
 export function appleAppSiteAssociation(c: WellKnownConfig) {
   if (!c.teamId) return null;
   return {
     applinks: {
-      details: [{ appIDs: [`${c.teamId}.${c.bundleId}`], components: [{ '/': '/w/*', comment: 'Workspace pages and tasks' }] }],
+      details: [{ appIDs: [`${c.teamId}.${c.bundleId}`], components: AASA_PATHS }],
     },
   };
 }

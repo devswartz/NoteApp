@@ -191,6 +191,38 @@ export async function rotateRefreshToken(token: unknown, userAgent: string | nul
 }
 
 /**
+ * Fork a sign-in (POST /auth/fork, docs/rewrite/final-release-plan.md §5.4): given a valid refresh token, start a
+ * NEW, independent family for another app on the same device (the native app importing the old Tauri/Capacitor
+ * app's token). The presented token and its family are left exactly as they are, so the old app keeps refreshing.
+ * A token rotated in the last REUSE_GRACE_S (the old app refreshed a moment ago) still forks; an older rotated
+ * token is refused but, unlike a refresh replay, does not revoke the old family. Null if the token is unknown,
+ * expired, revoked or rotated too long ago; { wait } if `admit` refused. `fromClient` is the stored client tag of the presented token.
+ */
+export async function forkRefreshToken(
+  token: unknown,
+  userAgent: string | null = null,
+  /** Per-user rate limit, asked once the user is known and before anything is written: 0 = go, else seconds to wait. */
+  admit: (userId: string) => number = () => 0,
+): Promise<(Omit<AuthSession, 'user'> & { userId: string; fromClient: string | null }) | { wait: number } | null> {
+  if (typeof token !== 'string' || !token || token.length > 200) return null;
+  return withSystemScope('session fork', (db) => inTx(db, async (tx) => {
+    const row = await sessions.findRefreshByHash(tx, hash(token));
+    if (!row || row.revoked_at || row.expires_at < now()) return null;
+    if (row.used_at) {
+      const inGrace = Date.now() - Date.parse(row.used_at) <= REUSE_GRACE_S * 1000;
+      if (!inGrace || !(await chainHead(tx, token, row))) return null;
+    }
+    if (!(await getUser(row.user_id, tx))) return null;
+    const wait = admit(row.user_id);
+    if (wait) return { wait };
+    const familyId = newId();
+    const next = await insertRefreshToken(tx, row.user_id, familyId, userAgent);
+    const fromClient = (await sessions.clientOf(tx, row.id)) ?? null;
+    return { userId: row.user_id, fromClient, ...session(row.user_id, next, familyId) };
+  }));
+}
+
+/**
  * Follow a rotated token's replacements to the newest one that hasn't been
  * used yet. Each replacement is sealed with the token before it, so only the
  * holder of the replayed token can walk the chain. Null if any link is
