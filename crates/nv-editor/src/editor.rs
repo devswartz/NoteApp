@@ -72,7 +72,8 @@ pub struct Editor {
     pub composition: Option<crate::compose::Composition>,
     /// Other people's carets in this box (kept across remote changes, `remote.rs`).
     pub remote_cursors: Vec<crate::remote::RemoteCursor>,
-    /// The selection after the last change: what undo puts back.
+    /// The selection before the next change (after the last change, or where the caret was moved
+    /// to since, `note_selection`): what undo of that change puts back.
     pub(crate) last_sel: Selection,
     /// The input rule that just ran, so Backspace right after it can take it back (TipTap's
     /// undoInputRule): the state before it and the state it left.
@@ -1569,6 +1570,17 @@ impl Editor {
         self.binding = Some(crate::bind::Binding::new(doc, field, &self.doc, clock));
     }
 
+    /// The selection now is where the next change starts: its undo puts the caret back here. Call
+    /// before each change (`EditorSession` does on every call): the caret may have moved since
+    /// the last change (a click, an arrow key, the platform's own moves), and without this undo
+    /// would put it back where the last change left it, or at the box's start after opening.
+    /// Not during a composition (its text began where the composition started).
+    pub fn note_selection(&mut self) {
+        if self.composition.is_none() {
+            self.last_sel = self.sel.clone();
+        }
+    }
+
     /// Record the current state as its own undo step: what comes next starts a new one.
     pub fn checkpoint(&mut self) {
         if self.composition.is_some() {
@@ -1966,8 +1978,10 @@ fn tokens(n: &Node, out: &mut Vec<String>) {
     }
 }
 
-/// A selection restored by undo whose ends fall in content the undo put back resolves to the
-/// start of that content, as yrs relative positions on deleted items do in today's editor.
+/// A selection restored by undo whose ends fall inside content the undo put back resolves to the
+/// start of that content, as yrs relative positions on deleted items do in today's editor. A caret
+/// right after it stays there: undoing a Backspace puts the caret back at the end of the text it
+/// brings back, where it was (a range still collapses to the start, as today's editor does).
 fn collapse_into_restored(before: &Node, after: &Node, sel: Selection) -> Selection {
     let (mut a, mut b) = (Vec::new(), Vec::new());
     tokens(before, &mut a);
@@ -1986,6 +2000,7 @@ fn collapse_into_restored(before: &Node, after: &Node, sel: Selection) -> Select
     let end = b.len() - suf;
     let m = |p: usize| if p >= pre && p <= end { pre } else { p };
     match sel {
+        Selection::Text { anchor, head } if anchor == head && head == end && end > pre => sel,
         Selection::Text { anchor, head } => Selection::Text {
             anchor: m(anchor),
             head: m(head),

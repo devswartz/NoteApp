@@ -719,6 +719,9 @@ impl EditorSession {
     /// A call that may change something: the revision moves, and a live page gets the edits.
     fn with<R>(&self, f: impl FnOnce(&mut Editor) -> R) -> R {
         let mut inner = self.lock();
+        // Where the caret is now (moved since the last change, maybe) is what undo of a change
+        // made by this call puts back.
+        inner.ed.note_selection();
         let r = f(&mut inner.ed);
         inner.revision += 1;
         if let Some(l) = &inner.live {

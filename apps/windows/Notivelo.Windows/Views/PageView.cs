@@ -42,15 +42,40 @@ internal sealed partial class PageView : ThemedControl
     public bool? Undo(bool undo)
     {
         FlushNudge();
+        // each open box's session revision: the one the step moved is the box whose text it changed
+        var before = _views.ToDictionary(kv => kv.Key, kv => kv.Value.SessionRevision);
         if (PageId is null || _source.PageUndo(PageId, undo) is not { } changed) return null;
         // the source raised Changed (boxes made, removed or moved are already shown); the text of every view and the ink are read again
         if (changed && PageId is not null && _source.GetPage(PageId) is { } page)
         {
             foreach (var v in _views.Values) v.OnPageChanged(true);
             UpdateInk(page);
+            CaretToUndone(before);
         }
         UndoStateChanged?.Invoke();
         return changed;
+    }
+
+    /// <summary>After an undo or redo of a box's text: that box takes the keyboard (the session put the caret where the change was), and the page
+    /// scrolls only when that caret is out of view, as the Mac and iPad do.</summary>
+    private void CaretToUndone(Dictionary<string, ulong> before)
+    {
+        BoxTextView? touched = null;
+        foreach (var (field, v) in _views)
+        {
+            if (!before.TryGetValue(field, out var rev) || v.SessionRevision == rev) continue;
+            if (touched is null || ReferenceEquals(v, BoxTextView.Focused)) touched = v;
+        }
+        if (touched is null || InkTool.Shared.Inking) return;
+        if (!ReferenceEquals(touched, BoxTextView.Focused)) touched.Focus(FocusState.Programmatic);
+        if (_scroll is not { Content: UIElement content } sv || touched.LineBand(touched.CaretLineIndex) is not { } band) return;
+        try
+        {
+            var y = touched.TransformToVisual(content).TransformPoint(new Point(0, band.Top)).Y;
+            if (y >= sv.VerticalOffset + 24 && y + band.Height <= sv.VerticalOffset + sv.ViewportHeight - 24) return;
+            sv.ChangeView(null, Math.Max(0, y - 96), null, true);
+        }
+        catch (Exception) { /* the box isn't in the tree yet */ }
     }
 
     /// <summary>Undo/redo availability of the live page; null when it isn't live.</summary>

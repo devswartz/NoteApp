@@ -1426,7 +1426,10 @@ final class MacCanvasView: NSView {
             view.remoteChanged()
         }
         if let view = touched, view !== editing, !InkTool.shared.inking {
-            beginEditing(view, at: nil, restoreSelection: true)
+            // That box takes the keyboard with the caret where the session put it (where the change was), kept in view.
+            beginEditing(view, at: nil, restoreSelection: true) { [weak self, weak view] in
+                if let self, let view { self.keepCaretVisible(view) }
+            }
         } else {
             editing?.refocus()
         }
