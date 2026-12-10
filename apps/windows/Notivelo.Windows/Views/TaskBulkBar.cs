@@ -21,10 +21,41 @@ internal sealed record TaskBulkSpec(string Prefix, IReadOnlyList<string> Ids, bo
 /// the bottom edge) and reuse the task pickers.</summary>
 internal static class TaskBulkBar
 {
-    /// <summary>The bar's card. <paramref name="buttons"/> hears the Due and Assign buttons ("due", "assign"), for the lists' D and A keys.</summary>
+    /// <summary>The bar's card. <paramref name="buttons"/> hears the Due and Assign buttons ("due", "assign"), for the lists' D and A keys. The card holds the bar in
+    /// several widths (labels, icons only, then lower-priority actions folded into "⋯") and shows the first that fits the width it is given (<see cref="FitPanel"/>);
+    /// the count, Delete and Done never fold.</summary>
     public static StackPanel Build(ShellHost? host, INotesSource src, Func<string, Brush> B, TaskBulkSpec s, Action<string, Button>? buttons = null)
     {
+        var fit = new FitPanel();
+        var perLevel = new List<Dictionary<string, Button>>();
+        for (var lv = 0; lv <= 4; lv++)
+        {
+            var mine = new Dictionary<string, Button>();
+            perLevel.Add(mine);
+            fit.Children.Add(Row(host, src, B, s, lv, (k, b) => mine[k] = b));
+        }
+        if (buttons is not null)
+        {
+            foreach (var kv in perLevel[0]) buttons(kv.Key, kv.Value);
+            fit.Picked = i => { foreach (var kv in perLevel[i]) buttons(kv.Key, kv.Value); };
+        }
+        return Card(B, fit, s.Prefix, s.Ids.Count);
+    }
+
+    /// <summary>Which actions fold into "⋯" at a fit level (0 labels, 1 icons only, 2 to 4 fold more).</summary>
+    private static HashSet<string> Folded(int lv) => lv switch
+    {
+        < 2 => new(),
+        2 => new() { "tags", "copy", "cut" },
+        3 => new() { "tags", "copy", "cut", "move", "priority", "assign" },
+        _ => new() { "tags", "copy", "cut", "move", "priority", "assign", "due", "all", "complete" },
+    };
+
+    private static StackPanel Row(ShellHost? host, INotesSource src, Func<string, Brush> B, TaskBulkSpec s, int lv, Action<string, Button> buttons)
+    {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 2, Padding = new Thickness(8, 6, 8, 6) };
+        var icons = lv >= 1;
+        var fold = Folded(lv);
         var ids = s.Ids.ToList();
         var n = ids.Count;
         if (n == 0)
@@ -35,10 +66,10 @@ internal static class TaskBulkBar
             AutomationProperties.SetAutomationId(hint, s.Prefix + "-count");
             AutomationProperties.SetName(hint, L10n.TaskSelectClickToSelect);
             AutomationProperties.SetItemStatus(hint, "count=0");
-            row.Children.Add(hint);
-            row.Children.Add(Small(B, L10n.TaskSelectSelectAll, s.Prefix + "-all", s.SelectAll));
+            if (!icons) row.Children.Add(hint);
+            row.Children.Add(icons ? Btn(B, "check-check", null, s.Prefix + "-all", _ => s.SelectAll(), name: L10n.TaskSelectSelectAll) : Small(B, L10n.TaskSelectSelectAll, s.Prefix + "-all", s.SelectAll));
             row.Children.Add(DoneButton(B, s));
-            return Card(B, row, s.Prefix, 0);
+            return row;
         }
 
         var count = Ui.Text(BulkRules.Count(n), 13, B("Text"), 600);
@@ -47,7 +78,8 @@ internal static class TaskBulkBar
         AutomationProperties.SetName(count, BulkRules.Count(n));
         AutomationProperties.SetItemStatus(count, "count=" + n);
         row.Children.Add(count);
-        if (s.Sticky && s.Selectable > n) row.Children.Add(Small(B, L10n.TaskSelectAll, s.Prefix + "-all", s.SelectAll));
+        var showAll = s.Sticky && s.Selectable > n;
+        if (showAll && !fold.Contains("all")) row.Children.Add(icons ? Btn(B, "check-check", null, s.Prefix + "-all", _ => s.SelectAll(), name: L10n.TaskSelectAll) : Small(B, L10n.TaskSelectAll, s.Prefix + "-all", s.SelectAll));
 
         var items = ids.Select(src.FindTask).Where(t => t is not null).Select(t => t!).ToList();
         var allDone = BulkRules.AllDone(items);
@@ -62,59 +94,72 @@ internal static class TaskBulkBar
             s.After();
         }
 
+        // a bar action: a button, or (folded) a row of the "⋯" menu that runs the same click anchored on that menu's button
+        var inMore = new List<(string Label, string Icon, Action<Button> Click)>();
+        Button? Act(string key, string icon, string label, Action<Button> click)
+        {
+            if (fold.Contains(key)) { inMore.Add((label, icon, click)); return null; }
+            var btn = Btn(B, icon, icons ? null : label, s.Prefix + "-" + key, click, name: label);
+            row.Children.Add(btn);
+            return btn;
+        }
+
         if (s.CanEdit)
         {
-            row.Children.Add(Btn(B, allDone ? "rotate-ccw" : "circle-check", allDone ? "Reopen" : "Complete", s.Prefix + "-complete", _ =>
+            Act("complete", allDone ? "rotate-ccw" : "circle-check", allDone ? "Reopen" : "Complete", _ =>
             {
                 if (on) { TaskActions.Complete(host, src, ids, !allDone); s.After(); }
                 else Patch(new TaskPatch(Done: !allDone), allDone ? "Reopened" : "Completed");
-            }));
-            var due = Btn(B, "calendar-days", "Due", s.Prefix + "-due", b =>
+            });
+            var due = Act("due", "calendar-days", "Due", b =>
             {
                 if (o is not null) TaskPickers.DueMenu(o, b, null, day => Patch(day is null ? new TaskPatch(ClearDue: true) : new TaskPatch(DueDate: day), "Rescheduled"), above: true);
             });
-            buttons?.Invoke("due", due);
-            row.Children.Add(due);
-            var assign = Btn(B, "user-round", "Assign", s.Prefix + "-assign", b =>
+            if (due is not null) buttons("due", due);
+            var assign = Act("assign", "user-round", "Assign", b =>
             {
                 if (o is not null) TaskPickers.AssigneeMenu(o, src, b, null, who => Patch(who is null ? new TaskPatch(ClearAssignee: true) : new TaskPatch(AssigneeId: who), "Reassigned"), above: true);
             });
-            buttons?.Invoke("assign", assign);
-            row.Children.Add(assign);
-            row.Children.Add(Btn(B, "flag", "Priority", s.Prefix + "-priority", b =>
+            if (assign is not null) buttons("assign", assign);
+            Act("priority", "flag", "Priority", b =>
             {
                 if (o is not null) TaskPickers.PriorityMenu(o, b, 0, p => Patch(new TaskPatch(Priority: p), "Priority set"), above: true);
-            }));
-            row.Children.Add(Btn(B, "tag", "Tags", s.Prefix + "-tags", b => { if (o is not null) TagsMenu(o, src, b, ids); }));
+            });
+            Act("tags", "tag", "Tags", b => { if (o is not null) TagsMenu(o, src, b, ids); });
             if (on)
             {
-                row.Children.Add(Btn(B, "folder-input", "Move…", s.Prefix + "-move", _ => TaskActions.MoveTo(host, src, ids, s.After)));
-                row.Children.Add(Btn(B, "scissors", "Cut", s.Prefix + "-cut", _ => { TaskClipboard.Clip(src, N.TaskClipOp.Cut, ids, s.Page); s.After(); }));
+                Act("move", "folder-input", "Move…", _ => TaskActions.MoveTo(host, src, ids, s.After));
+                Act("cut", "scissors", "Cut", _ => { TaskClipboard.Clip(src, N.TaskClipOp.Cut, ids, s.Page); s.After(); });
             }
         }
-        if (on)
+        if (on) Act("copy", "copy", "Copy", _ => { TaskClipboard.Clip(src, N.TaskClipOp.Copy, ids, s.Page); s.After(); });
+        var allFolded = showAll && fold.Contains("all");
+        if (on || inMore.Count > 0 || allFolded)
         {
-            row.Children.Add(Btn(B, "copy", "Copy", s.Prefix + "-copy", _ => { TaskClipboard.Clip(src, N.TaskClipOp.Copy, ids, s.Page); s.After(); }));
             var onPage = items.Where(t => t.PageId is not null).Select(t => t.Id).ToList();
             var more = Btn(B, "ellipsis", null, s.Prefix + "-more", b =>
             {
                 if (o is null) return;
-                var menu = new List<MenuEntry>
+                var menu = new List<MenuEntry>();
+                if (allFolded) menu.Add(new(L10n.TaskSelectAll, "check-check", s.SelectAll, Id: s.Prefix + "-all"));
+                foreach (var (label, icon, click) in inMore) menu.Add(new(label, icon, () => click(b), Id: s.Prefix + "-more-" + label.ToLowerInvariant().TrimEnd('…')));
+                if (on)
                 {
-                    new(n == 1 ? "Copy link" : "Copy links", "link-2", () =>
+                    if (menu.Count > 0) menu.Add(MenuEntry.Sep());
+                    menu.Add(new(n == 1 ? "Copy link" : "Copy links", "link-2", () =>
                     {
                         if (TaskClipboard.Clip(src, N.TaskClipOp.Link, ids, s.Page)) host?.Toast(n == 1 ? "Link copied: paste it into a note" : "Links copied: paste them into a note");
                         s.After();
-                    }, Id: s.Prefix + "-copy-link"),
-                };
-                if (s.CanEdit && onPage.Count > 0) menu.Add(new("Break free from page", "link-2-off", () => { TaskActions.Detach(host, src, onPage); s.After(); }, Id: s.Prefix + "-break-free"));
+                    }, Id: s.Prefix + "-copy-link"));
+                    if (s.CanEdit && onPage.Count > 0) menu.Add(new("Break free from page", "link-2-off", () => { TaskActions.Detach(host, src, onPage); s.After(); }, Id: s.Prefix + "-break-free"));
+                }
                 PopupMenu.Show(o, menu, b, id: s.Prefix + "-more-menu", width: 230, above: true);
             }, name: "More");
             row.Children.Add(more);
         }
-        if (s.CanEdit) row.Children.Add(Btn(B, "trash", "Delete", s.Prefix + "-delete", _ => Delete(host, src, ids, s.After), danger: true));
+        if (s.CanEdit) row.Children.Add(Btn(B, "trash", icons ? null : "Delete", s.Prefix + "-delete", _ => Delete(host, src, ids, s.After), danger: true, name: "Delete"));
         row.Children.Add(DoneButton(B, s));
-        return Card(B, row, s.Prefix, n);
+        return row;
     }
 
     /// <summary>Tags for every picked task: the tags they all have start ticked; ticking adds that tag to each, unticking takes it off each (other tags stay).</summary>
@@ -150,7 +195,7 @@ internal static class TaskBulkBar
         });
     }
 
-    private static StackPanel Card(Func<string, Brush> B, StackPanel row, string prefix, int n)
+    private static StackPanel Card(Func<string, Brush> B, UIElement row, string prefix, int n)
     {
         var bar = new Border { Background = B("BgElevated"), BorderBrush = B("BorderStrong"), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(12), Child = row };
         // the id sits on a StackPanel (a Border has no UI Automation peer)
@@ -170,7 +215,7 @@ internal static class TaskBulkBar
         if (label is not null) content.Children.Add(Ui.Text(label, 13, fg, 500).With(t => t.VerticalAlignment = VerticalAlignment.Center));
         var b = new Button { Style = Ui.Style("GhostButtonStyle"), Height = 30, Padding = new Thickness(label is null ? 7 : 10, 0, label is null ? 7 : 10, 0), CornerRadius = new CornerRadius(8), Content = content };
         AutomationProperties.SetAutomationId(b, id);
-        AutomationProperties.SetName(b, label ?? name ?? id);
+        AutomationProperties.SetName(b, name ?? label ?? id);
         if (label is null && name is not null) ToolTipService.SetToolTip(b, name);
         b.Click += (_, _) => click(b);
         return b;
@@ -204,5 +249,43 @@ internal static class TaskBulkBar
         ToolTipService.SetToolTip(b, L10n.TaskSelectEndTitle);
         b.Click += (_, _) => s.End();
         return b;
+    }
+}
+
+/// <summary>Holds the same bar in several widths and shows the first that fits the width on offer (the last when none does): the XAML twin of SwiftUI's ViewThatFits.
+/// <see cref="Picked"/> hears which one is on show.</summary>
+internal sealed class FitPanel : Panel
+{
+    private readonly Dictionary<UIElement, double> _wide = new();
+    private int _pick = -1;
+    public Action<int>? Picked { get; set; }
+
+    protected override global::Windows.Foundation.Size MeasureOverride(global::Windows.Foundation.Size avail)
+    {
+        // every variant's natural width is learned once (while it is visible), then only the picked one stays visible
+        foreach (var c in Children)
+        {
+            if (_wide.ContainsKey(c)) continue;
+            c.Visibility = Visibility.Visible;
+            c.Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, avail.Height));
+            _wide[c] = c.DesiredSize.Width;
+        }
+        var pick = Children.Count - 1;
+        for (var i = 0; i < Children.Count; i++) if (_wide[Children[i]] <= avail.Width) { pick = i; break; }
+        for (var i = 0; i < Children.Count; i++) Children[i].Visibility = i == pick ? Visibility.Visible : Visibility.Collapsed;
+        var size = new global::Windows.Foundation.Size();
+        if (pick >= 0)
+        {
+            Children[pick].Measure(new global::Windows.Foundation.Size(double.PositiveInfinity, avail.Height));
+            size = Children[pick].DesiredSize;
+        }
+        if (pick != _pick) { _pick = pick; var p = pick; DispatcherQueue.TryEnqueue(() => Picked?.Invoke(p)); }
+        return size;
+    }
+
+    protected override global::Windows.Foundation.Size ArrangeOverride(global::Windows.Foundation.Size final)
+    {
+        if (_pick >= 0 && _pick < Children.Count) Children[_pick].Arrange(new global::Windows.Foundation.Rect(0, 0, Children[_pick].DesiredSize.Width, final.Height));
+        return final;
     }
 }
