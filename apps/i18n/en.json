@@ -123,5 +123,10 @@
   "trash.dayLeft": "1 day left",
   "trash.daysLeft": "{count} days left",
   "trash.pageOne": "1 page",
-  "trash.pages": "{count} pages"
+  "trash.pages": "{count} pages",
+  "ribbon.collapse": "Collapse the ribbon",
+  "ribbon.show": "Show the ribbon",
+  "ribbon.blockType": "Block type",
+  "ribbon.taskHelp": "Task: make this line a tracked task, or start a new one",
+  "ribbon.codeLanguage": "Code language"
 }

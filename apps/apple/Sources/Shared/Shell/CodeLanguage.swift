@@ -30,7 +30,7 @@ struct CodeLanguageButton: View {
         }
         .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
         .accessibilityLabel("Code language")
-        .help("Code language")
+        .help(L10n.ribbonCodeLanguage)
         .anchor("rb-codeLang", shell)
     }
 }

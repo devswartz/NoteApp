@@ -273,7 +273,7 @@ struct Ribbon: View {
                     Icon("chevron-up", 16, p.text2.color).padding(.horizontal, 5).frame(minWidth: 28).frame(height: 28)
                 }
                 .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
-                .help("Collapse the ribbon" + ribbonKey(mac: "⌥⌘R"))
+                .help(L10n.ribbonCollapse + ribbonKey(mac: "⌥⌘R"))
                 .padding(.leading, 4)
             }
             .padding(.leading, m.padLeft + WindowInsets.shared.leading)
@@ -316,6 +316,7 @@ struct CollapsedRibbon: View {
                 .padding(.horizontal, 8).frame(height: 26)
             }
             .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
+            .help(L10n.ribbonShow + ribbonKey(mac: "⌥⌘R"))
         }
         .padding(.leading, 16 + WindowInsets.shared.leading).padding(.trailing, 10)
         .frame(height: 30)
@@ -357,7 +358,7 @@ struct NoteRibbon: View {
         }
         .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
         .disabled(!on).opacity(on ? 1 : 0.4)
-        .help("Block type")
+        .help(L10n.ribbonBlockType)
         .anchor("rb-block", shell)
         RibbonButton(icon: "letter-b", m: m, help: "Bold (⌘B)", enabled: on) { focus.run("toggleMark", ["mark": "bold"]) }
         RibbonButton(icon: "italic", m: m, help: "Italic (⌘I)", enabled: on) { focus.run("toggleMark", ["mark": "italic"]) }
@@ -379,7 +380,7 @@ struct NoteRibbon: View {
             }
             .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
             .disabled(!on).opacity(on ? 1 : 0.4)
-            .help("Task: make this line a tracked task, or start a new one (⌘↩)")
+            .help(L10n.ribbonTaskHelp + " (⌘↩)")
             // The Task menu (TaskMenu.swift): some of its items work without a box being edited (Select tasks, Show
             // completed tasks, Open in Tasks), so the arrow stays on.
             Button { shell.menu = .taskSplit } label: {

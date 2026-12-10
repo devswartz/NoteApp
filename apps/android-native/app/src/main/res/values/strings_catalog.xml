@@ -50,6 +50,11 @@
     <string name="printout_open">Open the original: %1$s</string>
     <string name="printout_openFailed" formatted="false">The PDF couldn’t be opened.</string>
     <string name="printout_pages">Printout · %1$s pages</string>
+    <string name="ribbon_blockType" formatted="false">Block type</string>
+    <string name="ribbon_codeLanguage" formatted="false">Code language</string>
+    <string name="ribbon_collapse" formatted="false">Collapse the ribbon</string>
+    <string name="ribbon_show" formatted="false">Show the ribbon</string>
+    <string name="ribbon_taskHelp" formatted="false">Task: make this line a tracked task, or start a new one</string>
     <string name="taskBulk_breakFree" formatted="false">Break free</string>
     <string name="taskBulk_copyLink" formatted="false">Copy link</string>
     <string name="taskBulk_makeSubtaskOf" formatted="false">Make subtask of…</string>
