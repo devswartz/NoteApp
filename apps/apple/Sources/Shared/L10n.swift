@@ -68,6 +68,11 @@ enum L10n {
     static func printoutPages(count: CustomStringConvertible) -> String {
         String(format: NSLocalizedString("printout.pages", value: "Printout · %1$@ pages", comment: ""), count.description)
     }
+    static var ribbonBlockType: String { NSLocalizedString("ribbon.blockType", value: "Block type", comment: "") }
+    static var ribbonCodeLanguage: String { NSLocalizedString("ribbon.codeLanguage", value: "Code language", comment: "") }
+    static var ribbonCollapse: String { NSLocalizedString("ribbon.collapse", value: "Collapse the ribbon", comment: "") }
+    static var ribbonShow: String { NSLocalizedString("ribbon.show", value: "Show the ribbon", comment: "") }
+    static var ribbonTaskHelp: String { NSLocalizedString("ribbon.taskHelp", value: "Task: make this line a tracked task, or start a new one", comment: "") }
     static var taskBulkBreakFree: String { NSLocalizedString("taskBulk.breakFree", value: "Break free", comment: "") }
     static var taskBulkCopyLink: String { NSLocalizedString("taskBulk.copyLink", value: "Copy link", comment: "") }
     static var taskBulkMakeSubtaskOf: String { NSLocalizedString("taskBulk.makeSubtaskOf", value: "Make subtask of…", comment: "") }

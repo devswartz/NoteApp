@@ -54,6 +54,11 @@
   <data name="printout_open" xml:space="preserve"><value>Open the original: {0}</value></data>
   <data name="printout_openFailed" xml:space="preserve"><value>The PDF couldn’t be opened.</value></data>
   <data name="printout_pages" xml:space="preserve"><value>Printout · {0} pages</value></data>
+  <data name="ribbon_blockType" xml:space="preserve"><value>Block type</value></data>
+  <data name="ribbon_codeLanguage" xml:space="preserve"><value>Code language</value></data>
+  <data name="ribbon_collapse" xml:space="preserve"><value>Collapse the ribbon</value></data>
+  <data name="ribbon_show" xml:space="preserve"><value>Show the ribbon</value></data>
+  <data name="ribbon_taskHelp" xml:space="preserve"><value>Task: make this line a tracked task, or start a new one</value></data>
   <data name="taskBulk_breakFree" xml:space="preserve"><value>Break free</value></data>
   <data name="taskBulk_copyLink" xml:space="preserve"><value>Copy link</value></data>
   <data name="taskBulk_makeSubtaskOf" xml:space="preserve"><value>Make subtask of…</value></data>

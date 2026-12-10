@@ -504,22 +504,22 @@ struct CalendarRibbon: View {
     var body: some View {
         let today = SessionModel.todayString
         Group {
-            RibbonButton(icon: "plus", m: m) { shell.openQuickAdd(session) }
+            RibbonButton(icon: "plus", m: m, help: "New task" + ribbonKey(mac: "⇧⌘T")) { shell.openQuickAdd(session) }
             RibbonSeparator(m: m)
-            RibbonButton(icon: "calendar-days", m: m, enabled: shell.calCursor != today) { shell.calCursor = today }
-            RibbonButton(icon: "chevron-left", m: m) { shell.calCursor = CalDates.step(shell.calCursor, month: shell.calMonth, -1) }
-            RibbonButton(icon: "chevron-right", m: m) { shell.calCursor = CalDates.step(shell.calCursor, month: shell.calMonth, 1) }
+            RibbonButton(icon: "calendar-days", m: m, help: "Go to today", enabled: shell.calCursor != today) { shell.calCursor = today }
+            RibbonButton(icon: "chevron-left", m: m, help: shell.calMonth ? "Previous month" : "Previous week") { shell.calCursor = CalDates.step(shell.calCursor, month: shell.calMonth, -1) }
+            RibbonButton(icon: "chevron-right", m: m, help: shell.calMonth ? "Next month" : "Next week") { shell.calCursor = CalDates.step(shell.calCursor, month: shell.calMonth, 1) }
             RibbonSeparator(m: m)
         }
         Group {
-            RibbonButton(icon: "calendar-range", m: m, pressed: !shell.calMonth) { shell.calMonth = false }
-            RibbonButton(icon: "calendar-days", m: m, pressed: shell.calMonth) { shell.calMonth = true }
+            RibbonButton(icon: "calendar-range", m: m, help: "Week", pressed: !shell.calMonth) { shell.calMonth = false }
+            RibbonButton(icon: "calendar-days", m: m, help: "Month", pressed: shell.calMonth) { shell.calMonth = true }
             RibbonSeparator(m: m)
-            RibbonButton(icon: "user", m: m, pressed: shell.calWho == .mine) { shell.calWho = .mine }
-            RibbonButton(icon: "users", m: m, pressed: shell.calWho == .everyone) { shell.calWho = .everyone }
+            RibbonButton(icon: "user", m: m, help: "Mine", pressed: shell.calWho == .mine) { shell.calWho = .mine }
+            RibbonButton(icon: "users", m: m, help: "Everyone", pressed: shell.calWho == .everyone) { shell.calWho = .everyone }
             // Tags and the person filter (the web's Tags and Team menus; people stand in for teams until tasks carry a team).
-            RibbonButton(icon: "tag", m: m, pressed: !shell.calTags.isEmpty, caret: true, anchor: "rb-cal-tags") { shell.menu = .calTags }
-            RibbonButton(icon: "user-round", m: m, pressed: shell.calWho != .mine && shell.calWho != .everyone, caret: true,
+            RibbonButton(icon: "tag", m: m, help: "Tags filter", pressed: !shell.calTags.isEmpty, caret: true, anchor: "rb-cal-tags") { shell.menu = .calTags }
+            RibbonButton(icon: "user-round", m: m, help: "People filter", pressed: shell.calWho != .mine && shell.calWho != .everyone, caret: true,
                          anchor: "rb-cal-people") { shell.menu = .calPeople }
         }
     }

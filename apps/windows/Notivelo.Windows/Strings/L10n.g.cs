@@ -74,6 +74,11 @@ public static class L10n
     public static string PrintoutOpen(object name) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("printout_open", "Open the original: {0}"), name);
     public static string PrintoutOpenFailed => Get("printout_openFailed", "The PDF couldn’t be opened.");
     public static string PrintoutPages(object count) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("printout_pages", "Printout · {0} pages"), count);
+    public static string RibbonBlockType => Get("ribbon_blockType", "Block type");
+    public static string RibbonCodeLanguage => Get("ribbon_codeLanguage", "Code language");
+    public static string RibbonCollapse => Get("ribbon_collapse", "Collapse the ribbon");
+    public static string RibbonShow => Get("ribbon_show", "Show the ribbon");
+    public static string RibbonTaskHelp => Get("ribbon_taskHelp", "Task: make this line a tracked task, or start a new one");
     public static string TaskBulkBreakFree => Get("taskBulk_breakFree", "Break free");
     public static string TaskBulkCopyLink => Get("taskBulk_copyLink", "Copy link");
     public static string TaskBulkMakeSubtaskOf => Get("taskBulk_makeSubtaskOf", "Make subtask of…");

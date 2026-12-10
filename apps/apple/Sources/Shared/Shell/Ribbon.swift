@@ -170,6 +170,9 @@ struct RibbonMetrics {
 struct RibbonButton: View {
     let icon: String
     let m: RibbonMetrics
+    /// The hover help (the web's `title`: the command's name, and its shortcut where it has one): a tooltip on the Mac and on
+    /// the iPad's pointer.
+    var help: String?
     var enabled = true
     var pressed = false
     var caret = false
@@ -200,12 +203,24 @@ struct RibbonButton: View {
         .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
         .disabled(!enabled)
         .opacity(enabled ? 1 : 0.4)
+        .help(help ?? "")
         if let anchor {
             button.anchor(anchor, shell)
         } else {
             button
         }
     }
+}
+
+/// A shortcut for a ribbon button's hover help, " (key)", where this platform has one: the Mac's main menu and the iPad's
+/// hardware-keyboard commands differ for a few commands; nil means none here.
+func ribbonKey(mac: String? = nil, pad: String? = nil) -> String {
+    #if os(macOS)
+    let key = mac
+    #else
+    let key = pad
+    #endif
+    return key.map { " (\($0))" } ?? ""
 }
 
 struct RibbonSeparator: View {
@@ -258,6 +273,7 @@ struct Ribbon: View {
                     Icon("chevron-up", 16, p.text2.color).padding(.horizontal, 5).frame(minWidth: 28).frame(height: 28)
                 }
                 .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
+                .help(L10n.ribbonCollapse + ribbonKey(mac: "⌥⌘R"))
                 .padding(.leading, 4)
             }
             .padding(.leading, m.padLeft + WindowInsets.shared.leading)
@@ -300,6 +316,7 @@ struct CollapsedRibbon: View {
                 .padding(.horizontal, 8).frame(height: 26)
             }
             .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
+            .help(L10n.ribbonShow + ribbonKey(mac: "⌥⌘R"))
         }
         .padding(.leading, 16 + WindowInsets.shared.leading).padding(.trailing, 10)
         .frame(height: 30)
@@ -341,27 +358,29 @@ struct NoteRibbon: View {
         }
         .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
         .disabled(!on).opacity(on ? 1 : 0.4)
+        .help(L10n.ribbonBlockType)
         .anchor("rb-block", shell)
-        RibbonButton(icon: "letter-b", m: m, enabled: on) { focus.run("toggleMark", ["mark": "bold"]) }
-        RibbonButton(icon: "italic", m: m, enabled: on) { focus.run("toggleMark", ["mark": "italic"]) }
-        RibbonButton(icon: "underline", m: m, enabled: on) { focus.run("toggleMark", ["mark": "underline"]) }
-        RibbonButton(icon: "strikethrough", m: m, enabled: on) { focus.run("toggleMark", ["mark": "strike"]) }
-        RibbonButton(icon: "baseline", m: m, enabled: on, anchor: "rb-text-colour") { shell.menu = .textColor }
-        RibbonButton(icon: "highlighter", m: m, enabled: on, anchor: "rb-highlight") { shell.menu = .highlight }
-        RibbonButton(icon: "remove-formatting", m: m, enabled: on) { focus.run("clearFormatting") }
+        RibbonButton(icon: "letter-b", m: m, help: "Bold (⌘B)", enabled: on) { focus.run("toggleMark", ["mark": "bold"]) }
+        RibbonButton(icon: "italic", m: m, help: "Italic (⌘I)", enabled: on) { focus.run("toggleMark", ["mark": "italic"]) }
+        RibbonButton(icon: "underline", m: m, help: "Underline (⌘U)", enabled: on) { focus.run("toggleMark", ["mark": "underline"]) }
+        RibbonButton(icon: "strikethrough", m: m, help: "Strikethrough" + ribbonKey(mac: "⇧⌘X", pad: "⇧⌘S"), enabled: on) { focus.run("toggleMark", ["mark": "strike"]) }
+        RibbonButton(icon: "baseline", m: m, help: "Text colour", enabled: on, anchor: "rb-text-colour") { shell.menu = .textColor }
+        RibbonButton(icon: "highlighter", m: m, help: "Highlight", enabled: on, anchor: "rb-highlight") { shell.menu = .highlight }
+        RibbonButton(icon: "remove-formatting", m: m, help: "Clear formatting", enabled: on) { focus.run("clearFormatting") }
         RibbonSeparator(m: m)
         }
         Group {
-        RibbonButton(icon: "list", m: m, enabled: on) { focus.run("toggleBulletList") }
-        RibbonButton(icon: "list-ordered", m: m, enabled: on) { focus.run("toggleOrderedList") }
-        RibbonButton(icon: "list-indent-decrease", m: m, enabled: on) { focus.run("outdent") }
-        RibbonButton(icon: "list-indent-increase", m: m, enabled: on) { focus.run("indent") }
+        RibbonButton(icon: "list", m: m, help: "Bulleted list (⌘.)", enabled: on) { focus.run("toggleBulletList") }
+        RibbonButton(icon: "list-ordered", m: m, help: "Numbered list (⇧⌘7)", enabled: on) { focus.run("toggleOrderedList") }
+        RibbonButton(icon: "list-indent-decrease", m: m, help: "Decrease indent" + ribbonKey(mac: "⇧Tab or ⌘[", pad: "⇧Tab"), enabled: on) { focus.run("outdent") }
+        RibbonButton(icon: "list-indent-increase", m: m, help: "Increase indent" + ribbonKey(mac: "Tab or ⌘]", pad: "Tab"), enabled: on) { focus.run("indent") }
         HStack(spacing: 0) {
             Button { focus.run("convertToTask") } label: {
                 Icon("circle-check", m.icon, p.text2.color).padding(.leading, m.pad).padding(.trailing, 4).frame(height: m.height)
             }
             .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
             .disabled(!on).opacity(on ? 1 : 0.4)
+            .help(L10n.ribbonTaskHelp + " (⌘↩)")
             // The Task menu (TaskMenu.swift): some of its items work without a box being edited (Select tasks, Show
             // completed tasks, Open in Tasks), so the arrow stays on.
             Button { shell.menu = .taskSplit } label: {
@@ -376,24 +395,24 @@ struct NoteRibbon: View {
         }
         Group {
         if focus.table == nil {
-            RibbonButton(icon: "table", m: m, enabled: on) { focus.run("insertTable", ["rows": 3, "cols": 3, "header": true]) }
+            RibbonButton(icon: "table", m: m, help: "Table", enabled: on) { focus.run("insertTable", ["rows": 3, "cols": 3, "header": true]) }
         }
-        RibbonButton(icon: "image-plus", m: m, enabled: on) { MediaHub.shared.pick(.image, into: focus.box) }
-        RibbonButton(icon: "paperclip", m: m, enabled: on) { MediaHub.shared.pick(.file, into: focus.box) }
-        RibbonButton(icon: "link-2", m: m, enabled: on) { focus.openLinkEditor() }
-        RibbonButton(icon: "file-symlink", m: m, enabled: on) { focus.box?.startPageLink() }
-        RibbonButton(icon: "minus", m: m, enabled: on) { focus.box?.insertDivider() }
+        RibbonButton(icon: "image-plus", m: m, help: "Image", enabled: on) { MediaHub.shared.pick(.image, into: focus.box) }
+        RibbonButton(icon: "paperclip", m: m, help: "File attachment", enabled: on) { MediaHub.shared.pick(.file, into: focus.box) }
+        RibbonButton(icon: "link-2", m: m, help: "Link (⌘K)", enabled: on) { focus.openLinkEditor() }
+        RibbonButton(icon: "file-symlink", m: m, help: "Link to page", enabled: on) { focus.box?.startPageLink() }
+        RibbonButton(icon: "minus", m: m, help: "Divider", enabled: on) { focus.box?.insertDivider() }
         }
         if on, let table = focus.table { TableRibbonGroup(m: m, state: table) }
         if on, let lang = focus.codeLanguage { CodeLanguageButton(m: m, language: lang) }
         RibbonSeparator(m: m)
         Group {
-        RibbonButton(icon: "paint-bucket", m: m, bar: Color.clear, anchor: "rb-page-colour") { shell.menu = .pageColor }
-        RibbonButton(icon: "rows-3", m: m, anchor: "rb-rule-lines") { shell.menu = .ruleLines }
-        RibbonButton(icon: "printer", m: m) { shell.printPage(session) }
+        RibbonButton(icon: "paint-bucket", m: m, help: "Page colour", bar: Color.clear, anchor: "rb-page-colour") { shell.menu = .pageColor }
+        RibbonButton(icon: "rows-3", m: m, help: "Rule lines", anchor: "rb-rule-lines") { shell.menu = .ruleLines }
+        RibbonButton(icon: "printer", m: m, help: "Print" + ribbonKey(mac: "⌘P")) { shell.printPage(session) }
         RibbonSeparator(m: m)
-        RibbonButton(icon: "list-tree", m: m, pressed: !shell.outlineHidden) { shell.outlineHidden.toggle() }
-        RibbonButton(icon: "maximize-2", m: m, pressed: FullWidth.shared.on) { FullWidth.shared.on.toggle() }
+        RibbonButton(icon: "list-tree", m: m, help: "Outline", pressed: !shell.outlineHidden) { shell.outlineHidden.toggle() }
+        RibbonButton(icon: "maximize-2", m: m, help: "Full width", pressed: FullWidth.shared.on) { FullWidth.shared.on.toggle() }
         }
     }
 }
@@ -403,8 +422,8 @@ struct HistoryGroup: View {
     let focus = EditorFocus.shared
 
     var body: some View {
-        RibbonButton(icon: "undo-2", m: m, enabled: focus.canUndo) { focus.undo() }
-        RibbonButton(icon: "redo-2", m: m, enabled: focus.canRedo) { focus.redo() }
+        RibbonButton(icon: "undo-2", m: m, help: "Undo (⌘Z)", enabled: focus.canUndo) { focus.undo() }
+        RibbonButton(icon: "redo-2", m: m, help: "Redo (⇧⌘Z)", enabled: focus.canRedo) { focus.redo() }
     }
 }
 
@@ -430,10 +449,10 @@ struct TasksRibbon: View {
         let canEdit = session.preview || session.canEditTree
         let model = NoteTasks.shared.supported
         Group {
-            RibbonButton(icon: "plus", m: m) { shell.openQuickAdd(session) }
+            RibbonButton(icon: "plus", m: m, help: "New task" + ribbonKey(mac: "⇧⌘T")) { shell.openQuickAdd(session) }
             // "Select tasks" (toggles to "Done selecting"): a select box on every row and the bulk bar, until Done or Esc.
             if canEdit {
-                RibbonButton(icon: "square-check-big", m: m, pressed: shell.bulk.sticky) { shell.bulk.toggleSelectMode() }
+                RibbonButton(icon: "square-check-big", m: m, help: shell.bulk.sticky ? "Done selecting" : "Select tasks", pressed: shell.bulk.sticky) { shell.bulk.toggleSelectMode() }
                     .help(shell.bulk.sticky ? "Done selecting" : "Select tasks")
                     .accessibilityLabel(shell.bulk.sticky ? "Done selecting" : "Select tasks")
             }
@@ -454,11 +473,11 @@ struct TasksRibbon: View {
         let ids = targets.map(\.id)
         let none = ids.isEmpty
         if canEdit {
-            RibbonButton(icon: "clipboard-paste", m: m) { TaskActions.paste(shell, session) }
-            RibbonButton(icon: "scissors", m: m, enabled: !none) { TaskActions.clip(.cut, ids, shell, session) }
+            RibbonButton(icon: "clipboard-paste", m: m, help: "Paste tasks") { TaskActions.paste(shell, session) }
+            RibbonButton(icon: "scissors", m: m, help: "Cut tasks", enabled: !none) { TaskActions.clip(.cut, ids, shell, session) }
         }
-        RibbonButton(icon: "copy", m: m, enabled: !none) { TaskActions.clip(.copy, ids, shell, session) }
-        RibbonButton(icon: "link-2", m: m, enabled: !none) { TaskActions.clip(.link, ids, shell, session) }
+        RibbonButton(icon: "copy", m: m, help: "Copy tasks", enabled: !none) { TaskActions.clip(.copy, ids, shell, session) }
+        RibbonButton(icon: "link-2", m: m, help: "Copy link", enabled: !none) { TaskActions.clip(.link, ids, shell, session) }
         RibbonSeparator(m: m)
     }
 
@@ -467,12 +486,12 @@ struct TasksRibbon: View {
         let list = targets
         let none = list.isEmpty
         let allDone = !none && list.allSatisfy { session.isDone($0) }
-        RibbonButton(icon: allDone ? "rotate-ccw" : "circle-check", m: m, enabled: !none) { TaskActions.complete(list, shell, session) }
-        RibbonButton(icon: "calendar-days", m: m, enabled: !none, caret: true, anchor: "rb-taskSetDue") { open(.taskSetDue) }
-        RibbonButton(icon: "user-round", m: m, enabled: !none, caret: true, anchor: "rb-taskSetAssignee") { open(.taskSetAssignee) }
-        RibbonButton(icon: "flag", m: m, enabled: !none, caret: true, anchor: "rb-taskSetPriority") { open(.taskSetPriority) }
-        RibbonButton(icon: "tag", m: m, enabled: !none, caret: true, anchor: "rb-taskSetTags") { open(.taskSetTags) }
-        RibbonButton(icon: "trash", m: m, enabled: !none) { TaskActions.delete(list.map(\.id), shell, session) }
+        RibbonButton(icon: allDone ? "rotate-ccw" : "circle-check", m: m, help: allDone ? "Mark not done" : "Mark done", enabled: !none) { TaskActions.complete(list, shell, session) }
+        RibbonButton(icon: "calendar-days", m: m, help: "Due date", enabled: !none, caret: true, anchor: "rb-taskSetDue") { open(.taskSetDue) }
+        RibbonButton(icon: "user-round", m: m, help: "Assignee", enabled: !none, caret: true, anchor: "rb-taskSetAssignee") { open(.taskSetAssignee) }
+        RibbonButton(icon: "flag", m: m, help: "Priority", enabled: !none, caret: true, anchor: "rb-taskSetPriority") { open(.taskSetPriority) }
+        RibbonButton(icon: "tag", m: m, help: "Tags", enabled: !none, caret: true, anchor: "rb-taskSetTags") { open(.taskSetTags) }
+        RibbonButton(icon: "trash", m: m, help: "Delete", enabled: !none) { TaskActions.delete(list.map(\.id), shell, session) }
         RibbonSeparator(m: m)
     }
 
@@ -481,13 +500,13 @@ struct TasksRibbon: View {
         let list = targets
         let ids = list.map(\.id)
         let none = list.isEmpty
-        RibbonButton(icon: "folder-input", m: m, enabled: !none) { shell.taskPick = .move(ids) }
-        RibbonButton(icon: "link-2-off", m: m, enabled: list.contains { $0.pageId != nil }) {
+        RibbonButton(icon: "folder-input", m: m, help: "Move to…", enabled: !none) { shell.taskPick = .move(ids) }
+        RibbonButton(icon: "link-2-off", m: m, help: "Take off the page", enabled: list.contains { $0.pageId != nil }) {
             session.detachTasks(list.filter { $0.pageId != nil }.map(\.id), shell: shell)
             shell.bulk.clear()
         }
-        RibbonButton(icon: "list-indent-increase", m: m, enabled: !none) { shell.taskPick = .parent(ids) }
-        RibbonButton(icon: "list-indent-decrease", m: m, enabled: list.contains { $0.parentId != nil }) {
+        RibbonButton(icon: "list-indent-increase", m: m, help: "Make subtask of…", enabled: !none) { shell.taskPick = .parent(ids) }
+        RibbonButton(icon: "list-indent-decrease", m: m, help: "Make a task of its own", enabled: list.contains { $0.parentId != nil }) {
             session.promoteTasks(ids, shell: shell)
             shell.bulk.clear()
         }
@@ -497,11 +516,11 @@ struct TasksRibbon: View {
     @ViewBuilder
     private func viewGroup() -> some View {
         let tv = shell.tv
-        RibbonButton(icon: "layers", m: m, caret: true, anchor: "rb-taskGroup") { open(.taskGroup) }
-        RibbonButton(icon: "arrow-up-down", m: m, caret: true, anchor: "rb-taskSort") { open(.taskSort) }
-        RibbonButton(icon: "eye", m: m, pressed: tv.showCompleted) { tv.showCompleted.toggle() }
-        RibbonButton(icon: "list-tree", m: m, pressed: tv.expandSubs) { tv.expandSubs.toggle() }
-        RibbonButton(icon: "rows-3", m: m, pressed: tv.compact) { tv.compact.toggle() }
+        RibbonButton(icon: "layers", m: m, help: "Group by", caret: true, anchor: "rb-taskGroup") { open(.taskGroup) }
+        RibbonButton(icon: "arrow-up-down", m: m, help: "Sort", caret: true, anchor: "rb-taskSort") { open(.taskSort) }
+        RibbonButton(icon: "eye", m: m, help: "Show completed tasks", pressed: tv.showCompleted) { tv.showCompleted.toggle() }
+        RibbonButton(icon: "list-tree", m: m, help: "Show subtasks", pressed: tv.expandSubs) { tv.expandSubs.toggle() }
+        RibbonButton(icon: "rows-3", m: m, help: "Compact rows", pressed: tv.compact) { tv.compact.toggle() }
         RibbonSeparator(m: m)
     }
 
@@ -509,17 +528,17 @@ struct TasksRibbon: View {
     private func filterGroup() -> some View {
         let tv = shell.tv
         let count = tv.activeKinds.filter { !(tv.lockedMe && $0 == .assignee) }.count
-        RibbonButton(icon: "sliders-horizontal", m: m, pressed: count > 0, caret: true, anchor: "rb-taskKinds") { open(.taskKinds) }
-        RibbonButton(icon: "user", m: m, enabled: !tv.lockedMe, pressed: tv.lockedMe || tv.meOn) { tv.toggleMe() }
-        RibbonButton(icon: "funnel-x", m: m, enabled: tv.dirty) { tv.resetView() }
+        RibbonButton(icon: "sliders-horizontal", m: m, help: "More filters", pressed: count > 0, caret: true, anchor: "rb-taskKinds") { open(.taskKinds) }
+        RibbonButton(icon: "user", m: m, help: "My tasks", enabled: !tv.lockedMe, pressed: tv.lockedMe || tv.meOn) { tv.toggleMe() }
+        RibbonButton(icon: "funnel-x", m: m, help: "Clear filters", enabled: tv.dirty) { tv.resetView() }
         RibbonSeparator(m: m)
     }
 
     @ViewBuilder
     private func viewsGroup() -> some View {
-        RibbonButton(icon: "bookmark", m: m, pressed: shell.views.openedId != nil, caret: true, anchor: "rb-savedViews") { open(.savedViews) }
-        RibbonButton(icon: "bookmark-plus", m: m, caret: true, anchor: "rb-taskSaveMenu") { open(.taskSaveMenu) }
-        RibbonButton(icon: "printer", m: m) { shell.printTasks(session) }
+        RibbonButton(icon: "bookmark", m: m, help: "Saved views", pressed: shell.views.openedId != nil, caret: true, anchor: "rb-savedViews") { open(.savedViews) }
+        RibbonButton(icon: "bookmark-plus", m: m, help: "Save these filters as a view", caret: true, anchor: "rb-taskSaveMenu") { open(.taskSaveMenu) }
+        RibbonButton(icon: "printer", m: m, help: "Print this view") { shell.printTasks(session) }
     }
 }
 
@@ -535,12 +554,12 @@ struct NotesRibbon: View {
         let notebook = currentNotebook(tree, shell)
         let sectionId = notesRibbonSection(tree, shell)
         let canAdd = notebook != nil
-        RibbonButton(icon: "file-plus", m: m, enabled: canAdd) { shell.newPage(in: sectionId ?? "", session) }
-        RibbonButton(icon: "layout-template", m: m, enabled: canAdd, caret: true) { if let sectionId { shell.openSheet(.newFromTemplate(sectionId), session, "Templates") } }
-        RibbonButton(icon: "folder-plus", m: m, enabled: canAdd) { if let notebook { shell.newSection(in: notebook.id, parent: nil, session) } }
-        RibbonButton(icon: "book-plus", m: m) { shell.newNotebook(session) }
+        RibbonButton(icon: "file-plus", m: m, help: "New page" + ribbonKey(mac: "⌘N"), enabled: canAdd) { shell.newPage(in: sectionId ?? "", session) }
+        RibbonButton(icon: "layout-template", m: m, help: "New page from template", enabled: canAdd, caret: true) { if let sectionId { shell.openSheet(.newFromTemplate(sectionId), session, "Templates") } }
+        RibbonButton(icon: "folder-plus", m: m, help: "New section" + ribbonKey(mac: "⇧⌘N"), enabled: canAdd) { if let notebook { shell.newSection(in: notebook.id, parent: nil, session) } }
+        RibbonButton(icon: "book-plus", m: m, help: "New notebook" + ribbonKey(mac: "⌥⌘N")) { shell.newNotebook(session) }
         RibbonSeparator(m: m)
-        RibbonButton(icon: "upload", m: m, enabled: session.canEditTree || session.preview, caret: true, anchor: "rb-notes-import") { shell.menu = .notesImport }
+        RibbonButton(icon: "upload", m: m, help: "Import", enabled: session.canEditTree || session.preview, caret: true, anchor: "rb-notes-import") { shell.menu = .notesImport }
     }
 }
 
