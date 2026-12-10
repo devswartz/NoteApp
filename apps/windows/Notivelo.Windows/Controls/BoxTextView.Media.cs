@@ -332,11 +332,17 @@ internal sealed partial class BoxTextView
     {
         // selection mode: the whole task line is a pick target, so the pointer is the hand, never the I-beam
         var want = Notivelo.Windows.Data.NoteTasks.SelectMode(PageId) && TaskLineAtPoint(p) ? InputSystemCursorShape.Hand
-            : HandleAt(p) is { } h ? (h.Corner is 0 or 3 ? InputSystemCursorShape.SizeNorthwestSoutheast : InputSystemCursorShape.SizeNortheastSouthwest) : ColEdgeAt(p) is not null ? InputSystemCursorShape.SizeWestEast : InputSystemCursorShape.IBeam;
+            : HandleAt(p) is { } h ? (h.Corner is 0 or 3 ? InputSystemCursorShape.SizeNorthwestSoutheast : InputSystemCursorShape.SizeNortheastSouthwest) : ColEdgeAt(p) is not null ? InputSystemCursorShape.SizeWestEast
+            // controls on the page, not text: a task line (its circle, chips and buttons; the title opens the task), a checklist box, a toggle's arrow,
+            // a picture or file card, a code block's copy and language buttons get the arrow (the box's I-beam would show through the row's buttons)
+            : OverControl(p) ? InputSystemCursorShape.Arrow : InputSystemCursorShape.IBeam;
         if (want == _cursorShape) return;
         _cursorShape = want;
         try { ProtectedCursor = InputSystemCursor.Create(want); } catch { }
     }
+
+    private bool OverControl(Point p) =>
+        TaskLineAtPoint(p) || CheckboxAt(p) >= 0 || ToggleArrowAt(p) >= 0 || MediaAt(p) is not null || CodeCopyAt(p) is not null || CodeLanguageAt(p) is not null;
 
     private bool BeginResize(Point p, PointerRoutedEventArgs e)
     {

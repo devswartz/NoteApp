@@ -105,7 +105,7 @@ final class TitleUndo: UndoManager {
         }
     }
 
-    deinit { observers.forEach(NotificationCenter.default.removeObserver) }
+    deinit { for o in observers { NotificationCenter.default.removeObserver(o) } }
 
     override func undo() {
         super.undo()
