@@ -131,7 +131,7 @@ internal sealed partial class PageView : ThemedControl
     public void SetPage(string? id)
     {
         FlushNudge();
-        if (id != PageId) { _offset = 0; DisposeViews(); NoteTasks.ClearPicks(); }
+        if (id != PageId) { _offset = 0; _drawnBottom = 0; DisposeViews(); NoteTasks.ClearPicks(); }
         PageId = id;
         if (id is not null) _source.CheckTaskModel();   // the task model's calls (gates the line menu's server actions, the bars and the task clipboard)
         Rebuild();
@@ -300,7 +300,7 @@ internal sealed partial class PageView : ThemedControl
         _sig = Signature(page);
         SyncViews(page);
         var ink = PageId is null ? Array.Empty<InkStroke>() : _source.InkOf(PageId);
-        var surfaceH = Math.Max(320, Math.Max((page.Boxes.Count == 0 ? 0 : page.Boxes.Max(b => b.Y)) + 320, ink.Count == 0 ? 0 : ink.Max(i => i.MaxY) + 40));
+        var surfaceH = SurfaceHeight(page, ink);
         // the canvas surface: clicks on it make a box (the web's click-to-create); highlighters sit under the boxes, pens over them
         var canvas = new Canvas { Height = surfaceH, Margin = new Thickness(40, 15, 0, 0), Background = new SolidColorBrush(Colors.Transparent) };
         _surface = canvas;
@@ -823,7 +823,7 @@ internal sealed partial class PageView : ThemedControl
         if (_surface is not null)
         {
             var ink = PageId is null ? Array.Empty<InkStroke>() : _source.InkOf(PageId);
-            var h = Math.Max(320, Math.Max((page.Boxes.Count == 0 ? 0 : page.Boxes.Max(b => b.Y)) + 320, ink.Count == 0 ? 0 : ink.Max(i => i.MaxY) + 40));
+            var h = SurfaceHeight(page, ink);
             _surface.Height = h;
             if (_inkUnder is not null) _inkUnder.Height = h;
             if (_inkOver is not null) _inkOver.Height = h;

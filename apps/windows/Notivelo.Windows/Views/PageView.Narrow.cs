@@ -47,6 +47,17 @@ internal sealed partial class PageView
             if (frames.TryGetValue(d.Id, out var f)) { if (Math.Abs(f.Y - y) > 0.25) f.SetTop(y); }
             else if (ro.TryGetValue(d.Id, out var b) && Math.Abs(Canvas.GetTop(b) - y) > 0.25) Canvas.SetTop(b, y);
         }
+        _drawnBottom = bottom;
         if (bottom + 320 > surface.Height) surface.Height = bottom + 320;
     }
+
+    /// <summary>The bottom of the boxes as last drawn (their wrapped heights, pushed down); 0 until the page's first layout.</summary>
+    private double _drawnBottom;
+
+    /// <summary>The canvas height for the page: the lowest box top + 320, the ink, and the boxes as drawn. A box's top alone is not
+    /// enough for a tall box: a canvas set back to that between layouts made the page shorter for a moment, and the scroller
+    /// clamped the reader's scroll position to it, so every live change (a save, a sync, someone's presence) threw the page back to the top.</summary>
+    private double SurfaceHeight(Notivelo.Windows.Data.NotePage page, IReadOnlyList<Notivelo.Windows.Data.InkStroke> ink) =>
+        Math.Max(Math.Max(320, _drawnBottom + 320),
+            Math.Max((page.Boxes.Count == 0 ? 0 : page.Boxes.Max(b => b.Y)) + 320, ink.Count == 0 ? 0 : ink.Max(i => i.MaxY) + 40));
 }
