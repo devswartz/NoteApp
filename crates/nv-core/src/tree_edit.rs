@@ -38,11 +38,13 @@ fn api_kind(k: TrashKind) -> ApiKind {
     }
 }
 
-fn kind(k: ApiKind) -> TrashKind {
+/// The kind of a page, section or notebook entry; none for a task (listed by `trashed_tasks`).
+fn kind(k: ApiKind) -> Option<TrashKind> {
     match k {
-        ApiKind::Page => TrashKind::Page,
-        ApiKind::Section => TrashKind::Section,
-        ApiKind::Notebook => TrashKind::Notebook,
+        ApiKind::Page => Some(TrashKind::Page),
+        ApiKind::Section => Some(TrashKind::Section),
+        ApiKind::Notebook => Some(TrashKind::Notebook),
+        ApiKind::Task => None,
     }
 }
 
@@ -107,6 +109,24 @@ pub struct TrashEntry {
     /// How many pages and (sub)sections went with it.
     pub pages: u32,
     pub sections: u32,
+}
+
+/// A task in the Trash (deleted on its own, with its subtasks; a page's tasks go with the page).
+#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+pub struct TrashedTask {
+    pub id: String,
+    pub title: String,
+    /// ISO instant, UTC.
+    pub deleted_at: String,
+    pub deleted_by: Option<String>,
+    pub deleted_by_name: Option<String>,
+    /// When the daily job removes it for good (60 days after `deleted_at`), ISO instant.
+    pub expires_at: String,
+    pub days_left: u32,
+    /// Where it was ("Notebook > Section > Page"; empty for a task on no page).
+    pub path: String,
+    /// How many subtasks went with it.
+    pub subtasks: u32,
 }
 
 /// The position that puts an item at `index` among its siblings (the web's `positionAt` in
@@ -436,21 +456,53 @@ impl Core {
             .api
             .trash(&workspace_id)?
             .into_iter()
-            .map(|i| TrashEntry {
-                kind: kind(i.kind),
+            .filter_map(|i| {
+                Some(TrashEntry {
+                    kind: kind(i.kind)?,
+                    id: i.id,
+                    name: i.name,
+                    icon: i.icon,
+                    deleted_at: i.deleted_at,
+                    deleted_by: i.deleted_by,
+                    deleted_by_name: i.deleted_by_name,
+                    expires_at: i.expires_at,
+                    days_left: i.days_left,
+                    path: i.path,
+                    pages: i.pages,
+                    sections: i.sections,
+                })
+            })
+            .collect())
+    }
+
+    /// The tasks in the workspace's Trash as the caller may see them, newest first: each task
+    /// deleted on its own in the last 60 days, with how many subtasks went with it (`trash` lists
+    /// the pages, sections and notebooks). Restore with `restore_task`, delete with
+    /// `delete_task_forever`. Online only.
+    pub fn trashed_tasks(&self, workspace_id: String) -> Result<Vec<TrashedTask>, CoreError> {
+        Ok(self
+            .api
+            .trash(&workspace_id)?
+            .into_iter()
+            .filter(|i| i.kind == ApiKind::Task)
+            .map(|i| TrashedTask {
                 id: i.id,
-                name: i.name,
-                icon: i.icon,
+                title: i.name,
                 deleted_at: i.deleted_at,
                 deleted_by: i.deleted_by,
                 deleted_by_name: i.deleted_by_name,
                 expires_at: i.expires_at,
                 days_left: i.days_left,
                 path: i.path,
-                pages: i.pages,
-                sections: i.sections,
+                subtasks: i.tasks,
             })
             .collect())
+    }
+
+    /// Delete a task in the Trash for good, with its subtasks. Cannot be undone. Online only.
+    pub fn delete_task_forever(&self, task_id: String) -> Result<(), CoreError> {
+        self.api.purge_from_trash(ApiKind::Task, &task_id)?;
+        Ok(())
     }
 
     /// Put a Trash entry back with everything that was trashed with it (the toast's Undo).

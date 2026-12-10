@@ -410,6 +410,39 @@ fn trashing_keeps_the_stored_document_and_restoring_and_purging_follow() {
     assert_eq!(t[0].days_left, 60);
     assert_eq!(s.take(), [format!("GET {SERVER}/workspaces/w1/trash")]);
 
+    // A task deleted on its own is a Trash entry too: `trash` leaves it out, `trashed_tasks` lists it.
+    let mixed = json!([
+        { "kind": "task", "id": "t1", "name": "Call Ann", "deletedAt": "2026-11-23T10:00:00.000Z", "deletedBy": "u1",
+          "deletedByName": "Ann", "expiresAt": "2027-01-22T10:00:00.000Z", "daysLeft": 59, "path": "NB n1 > Sec s1 > Page p1",
+          "pages": 0, "sections": 0, "tasks": 2 },
+        { "kind": "page", "id": "p1", "name": "Page p1", "deletedAt": "2026-11-22T10:00:00.000Z", "expiresAt": "2027-01-21T10:00:00.000Z",
+          "daysLeft": 60, "path": "", "pages": 0, "sections": 0 }
+    ]);
+    s.reply(200, mixed.clone());
+    let t = core.trash("w1".into()).unwrap();
+    assert_eq!(t.len(), 1);
+    assert_eq!(t[0].id, "p1");
+    s.reply(200, mixed);
+    let tasks = core.trashed_tasks("w1".into()).unwrap();
+    assert_eq!(
+        tasks,
+        vec![TrashedTask {
+            id: "t1".into(),
+            title: "Call Ann".into(),
+            deleted_at: "2026-11-23T10:00:00.000Z".into(),
+            deleted_by: Some("u1".into()),
+            deleted_by_name: Some("Ann".into()),
+            expires_at: "2027-01-22T10:00:00.000Z".into(),
+            days_left: 59,
+            path: "NB n1 > Sec s1 > Page p1".into(),
+            subtasks: 2,
+        }]
+    );
+    s.take();
+    s.reply(200, json!({ "ok": true }));
+    core.delete_task_forever("t1".into()).unwrap();
+    assert_eq!(s.take(), [format!("DELETE {SERVER}/trash/task/t1")]);
+
     // Restore: back as it was (no movedTo), the page is live again, its document untouched.
     s.reply(200, json!({ "movedTo": "" }));
     s.reply(200, tree(vec![page("p1", "s1", 1.0, false)], vec![]));
