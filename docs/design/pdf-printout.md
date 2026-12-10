@@ -121,11 +121,16 @@ title); (3) Import → PDF… creating a titled page; (4) the per-device Page ti
 
 ## Native
 
-- **Apple (iPad, iPhone, Mac):** `nv-model` reads `printouts` (`page_printouts`), exposed through
-  nv-core. The canvas view draws each page image (`src`, the same signed upload links as other images)
-  under the text boxes and the PencilKit/Metal ink, lazily (only pages near the visible rect), with
-  the header chip. Apple Pencil ink and text boxes work on top unchanged. Insert from the app (PDFKit
-  render → upload → write entries) and export (PDFKit/CoreGraphics) are the next steps there.
+- **Apple (iPad, iPhone, Mac)** (branch `rewrite/pdf-printout`): `nv-model::printout` reads, validates,
+  sanitises and restores the map; nv-core exports `read_printouts(update)`, `LivePage.printouts()` and
+  `LivePage.set_printout_locked(set, locked)`. `PrintoutLayer` (Sources/Shared) draws each page image
+  (`src`, through `MediaCache` like any image) under the text boxes and the ink on the iPad/iPhone
+  canvas (`PageCanvasView`) and the Mac canvas (`MacCanvasView`), loading only pages within a screen
+  of the visible area and dropping the others' pictures, with the header chip (tap/click opens the
+  original). Pages ignore touches, clicks and the Pencil, so Apple Pencil ink and text boxes go on
+  top unchanged. Phones show the pages full width under the stacked boxes.
+  Not yet native: insert (PDFKit render → upload → write entries), the chip's lock/remove and moving
+  an unlocked printout, and export (PDFKit/CoreGraphics; the web's export works on any page).
 - **Windows (WinUI) and Android:** follow-ups. They need: read `printouts` through nv-core (already
   there), draw the images under boxes and ink with lazy loading (Windows `Image` with
   `DecodePixelWidth`; Android Coil/`BitmapRegionDecoder`), the chip with lock/unlock, and later insert

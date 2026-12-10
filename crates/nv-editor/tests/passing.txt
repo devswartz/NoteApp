@@ -1,0 +1,458 @@
+# Editor suite scenarios the engine passes (tests/suite.rs). Regenerate with NV_EDITOR_UPDATE=1.
+atoms/Backspace at the start of a line after a file card deletes the file card
+atoms/Backspace at the start of a line after an image deletes the image
+atoms/Backspace in a list item after an image does not eat the image
+atoms/Backspace on a selected file card deletes it
+atoms/Backspace on a selected image deletes it
+atoms/Backspace on an empty line after a file card selects the file card
+atoms/Backspace on an empty line after an image selects the image
+atoms/Delete at the end of a line before a file card
+atoms/Delete at the end of a line before an image
+atoms/Delete at the end of an empty line before a file card
+atoms/Delete at the end of an empty line before an image
+atoms/Delete on a selected file card deletes it
+atoms/Delete on a selected image deletes it
+atoms/Enter before a file card
+atoms/Enter before an image
+atoms/Enter on a selected file card
+atoms/Enter on a selected image
+atoms/Mod+z after typing next to an image
+atoms/Tab on a selected file card changes nothing
+atoms/a file card as the last block gets a paragraph after it
+atoms/a selected image then Mod+b changes nothing
+atoms/a selection across a file card deleted
+atoms/a selection across an image deleted
+atoms/an image as the last block gets a paragraph after it
+atoms/copy a selected file card
+atoms/copy a selected image
+atoms/cut a selected file card
+atoms/cut a selected image
+atoms/paste a file card with an unsafe link is dropped
+atoms/paste a file card's HTML
+atoms/paste a javascript: image is dropped
+atoms/paste an external https image keeps it
+atoms/paste an image over a selected image
+atoms/paste an image's HTML between words
+atoms/paste an image's HTML into an empty line
+atoms/paste an inline base64 image is dropped
+atoms/paste text over a selected file card
+atoms/paste text over a selected image
+atoms/redo deletes the file card again
+atoms/redo deletes the image again
+atoms/select-all over a file card and typing
+atoms/select-all over an image and typing
+atoms/two file cards: deleting the first keeps the second
+atoms/two images: deleting the first keeps the second
+atoms/typing before a file card stays in its paragraph
+atoms/typing before an image stays in its paragraph
+atoms/typing over a selected file card replaces it
+atoms/typing over a selected image replaces it
+atoms/undo brings back a deleted file card
+atoms/undo brings back a deleted image
+blocks/# makes a heading 1
+blocks/## makes a heading 2
+blocks/### makes a heading 3
+blocks/#### is not a heading (levels 1-3)
+blocks/--- makes a horizontal rule
+blocks/> makes a quote
+blocks/Alt+Shift+ArrowDown moves a block down
+blocks/Alt+Shift+ArrowUp moves a block up
+blocks/Backspace at the start joins with the paragraph above
+blocks/Backspace at the start of a heading after a paragraph joins
+blocks/Backspace at the start of a line after a divider deletes the divider
+blocks/Backspace at the start of an empty code block makes a paragraph
+blocks/Backspace deletes a selected range across blocks
+blocks/Backspace in an empty heading at the top makes a paragraph
+blocks/Backspace on a selected divider deletes it
+blocks/Backspace on an empty last quote line moves it out
+blocks/Delete at the end joins with the paragraph below
+blocks/Delete at the end of a paragraph before a bullet joins the bullet's text
+blocks/Enter at the end of a heading makes a paragraph
+blocks/Enter in a code block is a new line
+blocks/Enter in the middle of a heading splits it into two headings
+blocks/Enter twice leaves a quote
+blocks/Markdown marks don't apply in a code block
+blocks/Mod+Alt+0 makes a paragraph
+blocks/Mod+Alt+1 on a heading 1 makes it a paragraph
+blocks/Mod+Alt+2 across two paragraphs makes both headings
+blocks/Mod+Alt+2 makes a heading 2
+blocks/Mod+Alt+3 makes a heading 3
+blocks/Mod+Alt+c makes a code block
+blocks/Mod+Shift+b across two paragraphs makes one quote
+blocks/Mod+Shift+b makes a quote
+blocks/Mod+a then Backspace empties the box
+blocks/Mod+a then typing replaces everything
+blocks/Shift+Enter in a heading is a line break
+blocks/Shift+Enter is a line break
+blocks/``` space makes a code block
+blocks/three Enters at the end of a code block leave it
+blocks/typing replaces a selection
+clipboard/copy a selection as plain text
+clipboard/copy a task line as plain text
+clipboard/cut removes the selection and keeps a cut task
+clipboard/paste HTML headings and a link
+clipboard/paste HTML headings h1 to h4
+clipboard/paste HTML keeps a palette colour, drops other colours
+clipboard/paste HTML keeps bold and italic
+clipboard/paste HTML mark is a highlight
+clipboard/paste HTML underline and strike
+clipboard/paste Markdown bold
+clipboard/paste a URL over a selection links it
+clipboard/paste a nested HTML list
+clipboard/paste an HTML checklist
+clipboard/paste an HTML list
+clipboard/paste an HTML list into a bullet
+clipboard/paste an HTML numbered list
+clipboard/paste an HTML table
+clipboard/paste plain lines into a code block stays in the code block
+clipboard/paste plain text inline
+clipboard/paste plain text over a selection replaces it
+clipboard/paste plain text with line breaks makes paragraphs
+clipboard/pasted HTML drops script links
+clipboard/pasted plain text applies inline Markdown
+clipboard/pasted plain text keeps block Markdown as text
+colors/Backspace over coloured text, then typing continues the colour
+colors/Enter inside coloured text keeps the colour on both lines
+colors/Mod+Shift+h highlights
+colors/Mod+Shift+h twice removes the highlight
+colors/Mod+b over coloured text keeps the colour
+colors/a colour over a heading's text
+colors/a colour over a link
+colors/a colour over a list item
+colors/a colour over a range that starts in another colour
+colors/a colour over a table cell's text
+colors/a colour over bold text keeps the bold
+colors/a colour over inline code does nothing (code excludes other marks)
+colors/a colour over part of a coloured range splits it
+colors/a colour over two paragraphs
+colors/a colour with a caret colours what is typed next
+colors/a colour with a caret, then Mod+b, then typing
+colors/a highlight and a text colour together
+colors/a highlight over a comment keeps both
+colors/a highlight over part of a highlight
+colors/a highlight over two paragraphs
+colors/a highlight replaces another highlight
+colors/a new text colour replaces the old one
+colors/copy a highlight
+colors/copy coloured text
+colors/paste HTML colour and highlight together
+colors/paste HTML colour inside bold
+colors/paste HTML highlight with a palette colour
+colors/paste HTML highlight with an inline background is a plain highlight
+colors/paste HTML highlight with an unknown colour name
+colors/paste HTML text with an unknown colour name drops it
+colors/paste HTML with a font colour drops it
+colors/paste coloured HTML into coloured text
+colors/paste plain text inside coloured text takes the colour
+colors/paste plain text over a coloured selection
+colors/select-all, colour, then typing replaces it all
+colors/typing at the end of a highlight continues it
+colors/typing at the end of coloured text continues the colour
+colors/typing at the start of coloured text is plain
+colors/typing over a coloured selection takes the colour
+colors/undo takes back a colour
+colors/unsetColor keeps the highlight
+colors/unsetColor on part of a coloured range
+colors/unsetColor on text with no colour changes nothing
+colors/unsetColor removes the colour of the selection
+colors/unsetColor with a caret in coloured text: what is typed next is plain
+colors/unsetHighlight on part of a highlight
+colors/unsetHighlight removes a highlight
+comments/Backspace deletes a character of a comment
+comments/Backspace joins a plain line onto a comment
+comments/Backspace joins two paragraphs and the anchor runs on
+comments/Delete before a comment removes its first letter
+comments/Enter inside a comment splits the anchor in two
+comments/Mod+b over commented text keeps the comment
+comments/copy a comment: the HTML carries the thread id
+comments/cut a comment removes its text and anchor
+comments/deleting all the commented text removes the anchor
+comments/paste a comment's HTML keeps the anchor
+comments/paste plain text inside a comment stays in it
+comments/paste plain text over a comment drops it
+comments/setComment across two paragraphs marks both
+comments/setComment marks the selection
+comments/setComment over bold text keeps the bold
+comments/two comments overlap
+comments/typing at the end of a comment is outside it
+comments/typing at the start of a comment is outside it
+comments/typing inside a comment stays in it
+comments/typing over a whole comment
+comments/typing over part of a comment keeps the anchor around the rest
+comments/undo takes back setComment
+comments/unsetComment removes one thread's anchors
+containers/- in a callout makes a bullet inside it
+containers// then Escape leaves the text
+containers//callout makes a callout
+containers//code makes a code block
+containers//h1 makes a heading
+containers//toggle makes a toggle
+containers/Backspace at the start of a callout unwraps it
+containers/Backspace at the start of a quote unwraps it
+containers/Backspace on an empty last callout line moves it out
+containers/Enter in a closed toggle's summary makes a line after the toggle
+containers/Enter in the middle of a callout line splits it in the callout
+containers/Enter on an empty last toggle line leaves the toggle
+containers/Enter twice leaves a callout
+containers/Mod+Shift+b in a quote unwraps it
+containers/Mod+a in a callout then Backspace
+containers/Mod+a in a code block then typing replaces everything with a paragraph
+containers/Mod+a in a quote then typing
+containers/Mod+a in a table cell then typing
+containers/typing in a toggle's summary
+inline/@ ArrowDown Enter picks the second person
+inline/@ ArrowUp wraps to the last person
+inline/@ Tab picks the highlighted person
+inline/@ in a code block does not open mentions
+inline/@ in the middle of a word does not open mentions
+inline/@ picks a person and inserts a mention and a space
+inline/@ then Escape: Enter is a new line
+inline/@ typing after ArrowDown starts the highlight again at the top
+inline/@ with no match: Enter is a new line
+inline/Backspace after a mention deletes it
+inline/Backspace after a page link deletes it
+inline/[[ ArrowDown Enter picks the second page
+inline/[[ ArrowUp wraps to the last page
+inline/[[ picks a page and inserts a page link and a space
+inline/[[ query with a space
+inline/[[ then Escape: Enter is a new line
+inline/[[ typing after ArrowDown starts the highlight again at the top
+inline/insert a page link by command
+inline/typing at the end of a link extends it (autolink links are inclusive)
+input/autocorrect at the caret puts the caret after
+input/autocorrect replaces a word behind the caret, marks kept
+input/cancel after updates leaves the replaced selection deleted
+input/cancel removes the marked text
+input/commit differs from the marked text (dead key)
+input/committing dash space in one composition
+input/committing dash space through composition
+input/compose then commit in an empty paragraph
+input/composition at the start of a list item
+input/composition inside bold text is bold
+input/composition over a selection replaces it
+input/dictation draft then a long phrase
+input/marked text keeps the IME's selection inside it
+input/pinyin updates the marked text, then commits
+input/replacement doesn't run input rules
+input/replacement over a mark boundary
+input/undo after a committed composition is one step
+input/undo after an autocorrect replacement is one step
+links/Mod+K on a selection: an address links it
+links/link editor in a link changes its text
+links/link editor in a link edits the whole link's address
+links/link editor keeps bold on linked text
+links/link editor makes an email address a mailto link
+links/link editor with an empty address unlinks
+links/link editor with no selection inserts Text linked
+links/link editor with no selection inserts the address as a link
+lists/1. makes a numbered list
+lists/3) starts numbering at 3 with parens
+lists/Alt+Shift+ArrowDown moves a bullet with its sub-points
+lists/Alt+Shift+ArrowUp moves a bullet up in its list
+lists/Backspace at the start of a bullet lifts it to a paragraph
+lists/Backspace at the start of a nested bullet lifts it a level
+lists/Backspace at the start of a second bullet lifts it out of the list
+lists/Enter in a bullet makes the next bullet
+lists/Enter in a checklist adds an unchecked item
+lists/Enter in a numbered list continues it
+lists/Enter in the middle of a bullet splits it
+lists/Enter on an empty checklist item leaves the checklist
+lists/Enter on an empty nested bullet in the middle outdents it
+lists/Enter on an empty nested bullet outdents it
+lists/Enter on an empty top-level bullet leaves the list
+lists/Mod+. toggles a bullet
+lists/Mod+Shift+7 makes a numbered list
+lists/Mod+Shift+8 makes a bullet list
+lists/Mod+Shift+8 over a whole list makes paragraphs again
+lists/Mod+Shift+8 over two paragraphs makes one list
+lists/Mod+Shift+9 makes a checklist
+lists/Shift+Tab on a middle nested bullet takes the ones after it along
+lists/Shift+Tab on a top-level bullet leaves the list
+lists/Shift+Tab on a top-level bullet with sub-points keeps them as a list
+lists/Shift+Tab outdents a nested bullet
+lists/Tab nests a bullet under the one above
+lists/Tab nests a bullet with its sub-points
+lists/Tab nests a checklist item
+lists/Tab nests a numbered item
+lists/Tab on a nested bullet nests it a level deeper
+lists/Tab on the first bullet stays put
+lists/Tab with two bullets selected nests both
+lists/[ ] does not make a checklist
+lists/a. makes a lettered list
+lists/bullet list becomes numbered
+lists/checklist from the ribbon
+lists/i. makes a roman numeral list
+lists/star space makes a bullet
+lists/toggleBulletList twice is a paragraph again
+lists/toggleOrderedList command
+marks/**x** makes bold
+marks/*x* makes italic
+marks/==x== makes a highlight
+marks/Mod+Shift+h highlights a selection
+marks/Mod+Shift+s strike
+marks/Mod+b across two bold paragraphs unbolds both
+marks/Mod+b across two paragraphs bolds both
+marks/Mod+b at the end of bold text, then typing is plain
+marks/Mod+b bolds a selection
+marks/Mod+b on a partly bold selection bolds all of it
+marks/Mod+b then Mod+i with a caret, then typing is bold and italic
+marks/Mod+b twice unbolds
+marks/Mod+b with a caret inside a word only bolds what is typed
+marks/Mod+b with a caret, typed, then Mod+b again stops bold
+marks/Mod+e inline code
+marks/Mod+i italic
+marks/Mod+u underline
+marks/__x__ makes bold
+marks/_x_ makes italic
+marks/`x` makes code
+marks/a second text colour replaces the first
+marks/a typed bare domain is not linked
+marks/a typed https URL becomes a link on space
+marks/bold and italic nest
+marks/colour on part of a word splits it
+marks/default text colour removes it
+marks/highlight
+marks/no highlight removes it
+marks/remove a link
+marks/set a link on a selection
+marks/text colour
+marks/typing after a link's end with a space
+marks/typing after bold text continues bold
+marks/typing after coloured text continues the colour
+marks/typing at the end of inline code continues it
+marks/typing at the start of bold text is bold
+marks/~~x~~ makes strike
+rules/# in a bullet stays text
+rules/*** space makes a horizontal rule
+rules/+ space makes a bullet
+rules/- in the middle of a line is not a bullet
+rules/--- at the start of a line with text makes a rule
+rules/1. in a bullet stays text
+rules/2. starts a numbered list at 2
+rules/A. makes an uppercase lettered list
+rules/I) makes an uppercase roman list with parens
+rules/___ space makes a horizontal rule
+rules/```js space makes a code block with its language
+rules/~~~ space makes a code block
+slash// in a code block does not open the menu
+slash// inside a word does not open the menu
+slash// with no match: Enter is a new line
+slash//add in a bullet in a task's notes keeps the bullet
+slash//add in a task's note line keeps the line's text
+slash//add on a line with text below a task keeps the line
+slash//add on an empty note line replaces it
+slash//add on the line below a task puts a checklist at the top of its notes
+slash//add two lines below a task is not offered
+slash//bul makes a bulleted list
+slash//check ArrowUp next to a task wraps to Add checklist
+slash//check ArrowUp wraps to Task when Add checklist isn't offered
+slash//checklist makes a checklist
+slash//divider inserts a horizontal rule
+slash//head ArrowDown Enter picks Heading 2
+slash//head ArrowDown past the end wraps to the first
+slash//head ArrowUp wraps to the last match
+slash//link to page opens the page menu
+slash//num makes a numbered list
+slash//quote Tab picks the highlighted item
+slash//subtitle finds Heading 2 by keyword
+slash//table inserts a 3x3 table with a header row
+slash//text in a heading makes it a paragraph
+slash/Add checklist is only offered next to a task
+slash/slash text in the middle of a line is replaced by the pick
+slash/typing after ArrowDown starts the highlight again at the top
+tables/Backspace at the start of a cell does not join cells
+tables/Enter in a cell is a new paragraph in the cell
+tables/Shift+Tab moves to the previous cell
+tables/Tab in the last cell adds a row
+tables/Tab moves to the next cell
+tables/add a column after
+tables/add a column before
+tables/add a row after
+tables/add a row before
+tables/delete a column
+tables/delete a row
+tables/delete the table
+tables/header row off
+tables/header row on
+tables/insert a 2x2 table with a header row
+tables/insert a table without a header row
+tasks//task, a title, Enter makes the next task
+tasks/Backspace across a selected task line deletes the task
+tasks/Backspace in an empty task title makes a plain line
+tasks/Enter in a bullet in a task's notes continues the bullet
+tasks/Enter in an empty task title leaves task mode
+tasks/Enter on an empty last note line leaves the task
+tasks/Mod+1 converts a line to a task
+tasks/Mod+Enter converts a line to a task
+tasks/Mod+Enter on a note line makes a subtask
+tasks/Mod+Enter on a selection across a task and a line keeps the task
+tasks/Mod+Enter on three lines skips the empty one
+tasks/Mod+Enter on two bullets keeps each one's sub-points
+tasks/Shift+Tab in a subtask title takes it back out
+tasks/Shift+Tab lifts a note line out of its task
+tasks/Tab in a task title makes it a subtask of the task above
+tasks/Tab on a bullet list's first line after a task moves the whole list in
+tasks/Tab on a checklist after a task moves it into the task's notes
+tasks/Tab on the line after a task moves it into the task's notes
+tasks/a checked checklist item converts to a done task
+tasks/converting a bullet keeps its sub-points under the task
+tasks/converting several selected lines makes several tasks
+tasks/redo of a convert-to-task recreates the task
+tasks/undo after deleting a task line brings the task back
+tasks/undoing a convert-to-task removes the task
+toggles//toggle in the middle of a word is plain text
+toggles//toggle makes a toggle on an empty line before text
+toggles/Backspace at the start of a summary after a paragraph
+toggles/Backspace at the start of an empty second line in toggle content
+toggles/Backspace at the start of an empty toggle's content
+toggles/Backspace at the start of the first toggle's summary does nothing
+toggles/Backspace at the start of toggle content with text
+toggles/Backspace in an empty summary of an empty toggle
+toggles/Delete at the end of a toggle's summary
+toggles/Enter in a closed toggle's summary with the caret mid-text
+toggles/Enter in toggle content splits the line
+toggles/Enter on an empty last line of toggle content leaves the toggle
+toggles/Enter on an empty middle line of toggle content adds a line
+toggles/Enter on the only empty line of toggle content leaves the toggle
+toggles/Mod+Shift+b in toggle content quotes the line
+toggles/Shift+Tab in toggle content leaves the toggle as it is
+toggles/Tab in a toggle's summary leaves the toggle as it is
+toggles/Tab in toggle content leaves the toggle as it is
+toggles/Tab on a bullet in toggle content indents it
+toggles/a bullet rule inside toggle content
+toggles/a heading in a toggle's summary
+toggles/a slash heading inside toggle content
+toggles/paste a heading into a toggle's summary
+toggles/paste a list into toggle content
+toggles/paste text into a toggle's summary
+toggles/paste two paragraphs into a toggle's summary
+toggles/paste two paragraphs into toggle content
+toggles/select across a summary and its content, then Backspace
+toggles/select-all in a toggle then Backspace
+toggles/typing in toggle content
+toggles/undo takes back a toggle made from a slash item
+typing/Enter splits a paragraph
+typing/Mod+b then type is bold
+typing/dash space makes a bullet
+typing/slash task makes a task
+typing/type into an empty paragraph
+undo/Backspace right after a bold input rule undoes it
+undo/Mod+Shift+z redoes
+undo/Mod+y redoes
+undo/a new edit clears redo
+undo/typing after a pause is a separate undo step
+undo/undo a Tab indent
+undo/undo a bold input rule gives back the asterisks
+undo/undo a heading input rule gives back the typed text
+undo/undo a list input rule
+undo/undo a paste
+undo/undo a table insert
+undo/undo adding a table row
+undo/undo after converting two lines removes both tasks
+undo/undo an Enter split
+undo/undo bold
+undo/undo takes back quick typing in one step
+undo/undo then redo an HTML paste
+undo/undo then redo bold
+undo/undo twice takes back a bullet rule and its typing
+undo/undo with nothing to undo does nothing

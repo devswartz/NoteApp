@@ -1,0 +1,1964 @@
+import AppKit
+import UniformTypeIdentifiers
+import NotiveloCore
+import PDFKit
+import SwiftUI
+
+/// The page on the Mac below its top bar, laid out as the web app's `.page-article` (LOOK.md 4.5) like the iPad's
+/// `PageCanvasView`: the title and "Edited …" line, then the canvas surface whose origin is 40 pt in from the note area's left
+/// edge, so a box at x = 0 has its text under the title. Boxes are `MacBoxView`s at their saved positions; the box being
+/// edited gets the web's chrome (border, grey top bar, right width handle). In an NSScrollView with magnification (pinch, and
+/// View ▸ Zoom through `Shell.zoom`). Click a box to edit it through the editor engine (one box at a time); click empty canvas
+/// to make a box (or, while editing, to stop). A live page redraws on every change, keeping zoom, scroll position and the caret.
+struct MacCanvas: NSViewRepresentable {
+    let page: PageSnapshot
+    /// Where box editors get the document and send edits; nil: read-only.
+    let host: PageEditHost?
+    let title: String
+    let subline: String
+    let palette: Palette
+    var decor: [String: TaskDecor] = [:]
+    var zoom: Double = 1
+    var onZoom: ((Double) -> Void)?
+    /// The page's icon (an emoji); whether "Add icon" shows on hover and the row opens the picker (`onIcon`, with the row's
+    /// frame in this view); `showAddIcon`: "Add icon" always shows (the look states).
+    var icon: String?
+    var canEditIcon = false
+    var showAddIcon = false
+    var onIcon: ((CGRect) -> Void)?
+    /// The title is a text field when this is set: (page id, new title), when Return is pressed or the field loses focus.
+    var onRename: ((String, String) -> Void)?
+    /// A short message for the user (the shell's toast).
+    var notify: ((String) -> Void)?
+    /// A click on a task's circle on a page line (task id); nil: the page's tasks can't be ticked here.
+    var onTaskToggle: ((String) -> Void)?
+    /// A click on a task line's chip (flag, due date, assignee, checklist count, open): the task sheet.
+    var onTaskChip: ((String, BoxTaskChip.Kind) -> Void)?
+    /// The ⋯ chip of a task line: its menu, at the chip (window coordinates, top-left origin).
+    var onTaskMenu: ((String, CGRect) -> Void)?
+
+    func makeNSView(context: Context) -> MacCanvasView {
+        MacCanvasView()
+    }
+
+    func updateNSView(_ view: MacCanvasView, context: Context) {
+        view.notify = notify
+        view.onTaskToggle = onTaskToggle
+        view.onTaskChip = onTaskChip
+        view.onTaskMenu = onTaskMenu
+        view.onZoom = onZoom
+        view.onIcon = onIcon
+        view.onRename = onRename
+        view.setHeader(title: title, subline: subline, palette: palette, icon: icon, canEditIcon: canEditIcon, showAddIcon: showAddIcon)
+        view.decor = decor
+        view.setZoom(zoom)
+        view.show(page, host: host)
+    }
+}
+
+/// The page surface (the scroll view's document): rule lines or grid, 28 points apart, as the web app draws them (LOOK.md 1.3):
+/// a 1 pt line on the last point of every band, the pattern starting 7 pt below the surface origin; and the title.
+final class MacSurfaceView: NSView {
+    static let rule: CGFloat = 28
+    var onMouseDown: ((NSEvent) -> Void)?
+    var ruleColor = Palette.light.pageRule
+    var title = NSAttributedString()
+    var titleRect = CGRect.zero
+    var subline = NSAttributedString()
+    var sublineRect = CGRect.zero
+    /// The row above the title: the page's icon, or "Add icon" (when `showAdd`).
+    var iconEmoji: NSAttributedString?
+    var iconRect = CGRect.zero
+    var addGlyph: NSImage?
+    var addLabel: NSAttributedString?
+    var showAdd = false
+    /// Printing: the page's colour behind the page (nil: plain paper). Never drawn on screen.
+    var printFill: NSColor?
+    private var rules = "none"
+    private var originY: CGFloat = 0
+
+    override var isFlipped: Bool { true }
+
+    override func acceptsFirstMouse(for event: NSEvent?) -> Bool { true }
+
+    /// The window is dragged by its background (MacRoot): a press on the page is the page's.
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    override func mouseDown(with event: NSEvent) { onMouseDown?(event) }
+
+    func configure(rules: String, originY: CGFloat) {
+        guard rules != self.rules || originY != self.originY else { return }
+        self.rules = rules
+        self.originY = originY
+        needsDisplay = true
+    }
+
+    override func draw(_ dirtyRect: NSRect) {
+        if let fill = printFill, !NSGraphicsContext.currentContextDrawingToScreen() {
+            fill.setFill()
+            dirtyRect.fill()
+        }
+        if rules == "lines" || rules == "grid" {
+            ruleColor.setFill()
+            let step = Self.rule
+            let top = originY + 7
+            var y = top + step - 1
+            while y < bounds.maxY {
+                if y + 1 >= dirtyRect.minY && y <= dirtyRect.maxY { platformFill(CGRect(x: dirtyRect.minX, y: y, width: dirtyRect.width, height: 1)) }
+                y += step
+            }
+            if rules == "grid" {
+                var x: CGFloat = 0
+                while x < bounds.maxX {
+                    if x + 1 >= dirtyRect.minX && x <= dirtyRect.maxX {
+                        let from = max(top, dirtyRect.minY)
+                        platformFill(CGRect(x: x, y: from, width: 1, height: max(dirtyRect.maxY - from, 0)))
+                    }
+                    x += step
+                }
+            }
+        }
+        subline.draw(with: sublineRect, options: [.usesLineFragmentOrigin], context: nil)
+        if let iconEmoji {
+            iconEmoji.draw(with: iconRect, options: [.usesLineFragmentOrigin], context: nil)
+        } else if showAdd {
+            addGlyph?.paint(at: CGPoint(x: iconRect.minX, y: iconRect.minY + 6.5))
+            addLabel?.draw(with: CGRect(x: iconRect.minX + 21, y: iconRect.minY + 5, width: 130, height: 18), options: [.usesLineFragmentOrigin], context: nil)
+        }
+    }
+}
+
+final class MacCanvasView: NSView {
+    /// The surface origin: 40 pt in (the block-handle gutter), and below the article's top padding
+    /// (32), icon row (28 + 4), title (36 × 1.2), sub-line (6 + 18.75 + 22) and the canvas padding (14).
+    static let originX: CGFloat = 40
+    static let originY: CGFloat = 32 + 28 + 4 + 43.2 + 6 + 18.75 + 22 + 14
+
+    private let scroll = NSScrollView()
+    private let surface = MacSurfaceView()
+    private var palette = Palette.light
+    private var paletteKey = ""
+    var decor: [String: TaskDecor] = [:]
+    var notify: ((String) -> Void)?
+    var onZoom: ((Double) -> Void)?
+    /// Ticks or unticks the task whose circle was clicked (nil: circles are not clickable).
+    var onTaskToggle: ((String) -> Void)?
+    /// Opens the task sheet for a chip on a task line (Add checklist is the canvas's own).
+    var onTaskChip: ((String, BoxTaskChip.Kind) -> Void)?
+    /// The ⋯ chip of a task line: its menu, at the chip (window coordinates, top-left origin).
+    var onTaskMenu: ((String, CGRect) -> Void)?
+    private var shownID: String?
+    private var shownTasks: [String: TaskLine] = [:]
+    private var shownTitles: [String: String] = [:]
+    private var shownDecor: [String: TaskDecor] = [:]
+    private var settings: PageSettings?
+    /// PDF printouts: page images under the boxes and the ink (`PrintoutLayer`).
+    private let printoutLayer = PrintoutLayer()
+    private var boxes: [PageBox] = []
+    private var boxViews: [String: MacBoxView] = [:]
+    private var editors: [String: BoxEditor] = [:]
+    private weak var host: PageEditHost?
+    private weak var editing: MacBoxView?
+    private var opening: String?
+    private var laidOutWidth: CGFloat = 0
+    private var geometry: BoxGeometryStore = LocalBoxGeometry()
+    private var needsGeometry = true
+    private var lastPage: PageSnapshot?
+    private var lastCommit = Date.distantPast
+    /// The boxes as the page document has them (before local changes).
+    private var pageBoxes: [PageBox] = []
+    private var dragging = false
+    private enum Drag {
+        case move(id: String, start: CGPoint, x: Double, y: Double), resize(id: String, start: CGPoint, w: Double)
+        /// A resize handle of the selected image (the shape stays: `aspect` is height over width).
+        case image(id: String, handle: ImageHandle, start: CGPoint, w: CGFloat, aspect: CGFloat, maxW: CGFloat)
+        /// A column edge of the edited box's table (`w` is the column's width when the drag began).
+        case column(id: String, col: Int, start: CGPoint, w: CGFloat)
+    }
+
+    // Popups over the page (outside the scroll view, so they keep their size when zoomed).
+    private var toolbarHost: NSHostingView<AnyView>?
+    private var swatchKind: String?
+    private var menuHost: NSHostingView<AnyView>?
+    private weak var menuOwner: MacBoxView?
+    private var linkHost: NSHostingView<AnyView>?
+
+    // Ink: highlighters behind the boxes, pens in front; the mouse and trackpad draw while a pen tool is chosen.
+    private let ink = MacInkController()
+    private let blockHandle = MacBlockHandle()
+    private let dropLine = NSView()
+    /// The line drag's indicator extras: the ring at the line's start and the hint at its end (`LineDrop`).
+    private let dropRing = NSView()
+    private let dropHint = NSTextField(labelWithString: "")
+    /// The offset of the block being dragged by its handle (nil: no drag).
+    private var blockFrom: Int?
+    private var inkNeeded = true
+
+    // The row above the title: the page's icon, or "Add icon" on hover (src/pages/PageView.tsx `PageIcon`).
+    private var icon: String?
+    private var canEditIcon = false
+    private var forceAddIcon = false
+    private var hovering = false
+    private var tracking: NSTrackingArea?
+    var onIcon: ((CGRect) -> Void)?
+    /// The page title: a text field (the web's textarea). (page id, title) go to onRename when it ends editing.
+    private let titleField = NSTextField()
+    private var shownTitle = ""
+    private var wantedTitle = ""
+    private var titleAttrs: [NSAttributedString.Key: Any] = [:]
+    var onRename: ((String, String) -> Void)? {
+        didSet { titleField.isEditable = onRename != nil }
+    }
+    /// A page's icon is 56 pt (line 1.1, padding 2) in a row taller than the empty one (28 pt): the title and the page's
+    /// origin move down with it.
+    private var headerShift: CGFloat { icon.map { $0.isEmpty ? 0 : 56 * 1.1 + 4 - 28 } ?? 0 }
+    private var originYNow: CGFloat { Self.originY + headerShift }
+    private var lookDone = false
+
+    override var isFlipped: Bool { true }
+
+    override init(frame: NSRect) {
+        super.init(frame: frame)
+        // The line menu and the note bulk bar reach the boxes through here (TaskModel.swift).
+        TaskLineHub.edit = { [weak self] id, work in self?.editTask(id, work) }
+        TaskLineHub.pageTaskIds = { [weak self] in self?.boxViews.values.sorted { $0.frame.minY > $1.frame.minY }.flatMap { $0.taskIds() } ?? [] }
+        scroll.hasVerticalScroller = true
+        scroll.hasHorizontalScroller = true
+        scroll.autohidesScrollers = true
+        scroll.drawsBackground = false
+        scroll.borderType = .noBorder
+        applyZoomMode()
+        scroll.documentView = surface
+        surface.addSubview(ink.under)
+        surface.addSubview(ink.over)
+        surface.addSubview(ink.input)
+        ink.onInking = { [weak self] in self?.stopEditing() }
+        ink.zoom = { [weak self] in self?.scroll.magnification ?? 1 }
+        ink.session.pasteImage = { [weak self] p in self?.pasteImageFromInk(at: p) }
+        ink.notify = { [weak self] in self?.notify?($0) }
+        PageHistory.shared.notify = { [weak self] in self?.notify?($0) }
+        PageHistory.shared.beginStep = { [weak self] in self?.beginHistoryStep() }
+        scroll.contentView.postsBoundsChangedNotifications = true
+        addSubview(scroll)
+        titleField.isBordered = false
+        titleField.drawsBackground = false
+        titleField.focusRingType = .none
+        titleField.isEditable = false
+        titleField.isSelectable = true
+        titleField.usesSingleLineMode = false
+        titleField.cell?.wraps = true
+        titleField.cell?.isScrollable = false
+        titleField.lineBreakMode = .byWordWrapping
+        titleField.maximumNumberOfLines = 0
+        titleField.delegate = self
+        titleField.setAccessibilityIdentifier("page-title")
+        surface.addSubview(titleField)
+        surface.onMouseDown = { [weak self] event in self?.surfaceMouseDown(event) }
+        setAccessibilityIdentifier("page-scroll")
+        let center = NotificationCenter.default
+        center.addObserver(self, selector: #selector(clipBoundsChanged), name: NSView.boundsDidChangeNotification, object: scroll.contentView)
+        center.addObserver(self, selector: #selector(magnified), name: NSScrollView.didEndLiveMagnifyNotification, object: scroll)
+        center.addObserver(self, selector: #selector(inkToolChanged), name: InkTool.changed, object: nil)
+        center.addObserver(self, selector: #selector(revealRequested(_:)), name: CanvasNav.revealNote, object: nil)
+        center.addObserver(self, selector: #selector(userScrolled), name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+        center.addObserver(self, selector: #selector(commentsChanged), name: CommentsModel.changed, object: nil)
+        center.addObserver(self, selector: #selector(fullWidthChanged), name: FullWidth.changed, object: nil)
+        center.addObserver(self, selector: #selector(commentUnset(_:)), name: CommentsModel.unset, object: nil)
+        EditorFocus.shared.onLink = { [weak self] in self?.showLinkEditor() }
+    }
+
+    @available(*, unavailable)
+    required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
+
+    deinit {
+        NotificationCenter.default.removeObserver(self)
+        if EditorFocus.shared.box == nil { EditorFocus.shared.onLink = nil }
+    }
+
+    override func layout() {
+        super.layout()
+        scroll.frame = bounds
+        relayoutIfWidthChanged()
+    }
+
+    /// The part of the surface in view, in surface points.
+    private var visible: CGSize {
+        let s = scroll.contentView.bounds.size
+        return CGSize(width: max(s.width, 1), height: max(s.height, 1))
+    }
+
+    @objc private func clipBoundsChanged() {
+        relayoutIfWidthChanged()
+        loadPrintouts()
+        outlineScrolled()
+    }
+
+    /// The outline's accented heading follows the scroll (`CanvasNav.scrolled`; 96 pt is the page area's top under the chrome).
+    private func outlineScrolled() {
+        guard window != nil else { return }
+        CanvasNav.shared.scrolled(top: scroll.contentView.bounds.minY + 96) { [weak self] id, offset in
+            guard let self, let view = self.boxViews[id] else { return nil }
+            let local = offset.map { view.caretRect(at: Int($0)) } ?? view.bounds
+            return self.surface.convert(local, from: view).minY
+        }
+    }
+
+    private func relayoutIfWidthChanged() {
+        let w = scroll.contentView.bounds.width
+        if abs(w - laidOutWidth) > 0.5 {
+            laidOutWidth = w
+            relayout()
+        }
+    }
+
+    // MARK: Zoom
+
+    /// View ▸ Zoom In / Out / Actual Size: the shell's zoom, applied about the middle of what is in view.
+    func setZoom(_ z: Double) {
+        guard ZoomPolicy.allowsZoom(inking: InkTool.shared.inking) else { return }
+        let m = CGFloat(z)
+        guard abs(scroll.magnification - m) > 0.004 else { return }
+        let vis = scroll.contentView.bounds
+        scroll.setMagnification(m, centeredAt: CGPoint(x: vis.midX, y: vis.midY))
+        updateToolbar()
+    }
+
+    /// Zoom belongs to ink mode: pinch and View ▸ Zoom work only with a pen tool chosen; typing keeps plain scroll and selection, and
+    /// leaving ink puts the page back at 100%.
+    /// Leaving ink snaps back on its own: an animated return to 100% and the page left-aligned, about the part that was in view.
+    @objc private func inkToolChanged() {
+        let drawing = InkTool.shared.barOpen
+        if drawing != shownDrawing {
+            shownDrawing = drawing
+            // Drawing mode keeps the page clean: the empty boxes' "Type '/' for commands…" goes and comes back with typing.
+            for view in boxViews.values { view.needsDisplay = true }
+        }
+        let inking = InkTool.shared.inking
+        let target = ZoomPolicy.scale(scroll.magnification, inking: inking, mac: true)
+        guard !inking, abs(scroll.magnification - target) > 0.004 else {
+            if applyZoomMode() { magnified() }
+            return
+        }
+        // No pinch from here on; the 1…1 range is set once the animation has ended (it would clamp it at once).
+        scroll.allowsMagnification = false
+        let midY = scroll.contentView.bounds.midY
+        NSAnimationContext.runAnimationGroup({ ctx in
+            ctx.duration = 0.25
+            ctx.allowsImplicitAnimation = true
+            scroll.animator().magnification = target
+        }, completionHandler: { [weak self] in
+            guard let self else { return }
+            self.applyZoomMode()
+            let clip = self.scroll.contentView
+            let docH = self.scroll.documentView?.frame.height ?? 0
+            let y = min(max(0, midY - clip.bounds.height / 2), max(0, docH - clip.bounds.height))
+            clip.scroll(to: NSPoint(x: 0, y: y))
+            self.scroll.reflectScrolledClipView(clip)
+            self.magnified()
+        })
+    }
+
+    /// Drawing mode as the box views were last drawn for.
+    private var shownDrawing = false
+
+    /// The mode's zoom (`ZoomPolicy`): magnification allowed and 0.5…3 in ink mode; while typing not allowed and locked to 1…1
+    /// (trackpad pinch, smart zoom and View ▸ Zoom then do nothing). Back to 100% first when leaving ink. True when it reset the zoom.
+    @discardableResult
+    private func applyZoomMode() -> Bool {
+        let inking = InkTool.shared.inking
+        let range = ZoomPolicy.range(inking: inking, mac: true)
+        let target = ZoomPolicy.scale(scroll.magnification, inking: inking, mac: true)
+        var reset = false
+        if abs(scroll.magnification - target) > 0.004 {
+            let vis = scroll.contentView.bounds
+            scroll.setMagnification(target, centeredAt: CGPoint(x: vis.midX, y: vis.midY))
+            reset = true
+        }
+        scroll.minMagnification = range.lowerBound
+        scroll.maxMagnification = range.upperBound
+        scroll.allowsMagnification = inking
+        return reset
+    }
+
+    /// A pinch ended: tell the shell (View ▸ Actual Size then goes back from here).
+    @objc private func magnified() {
+        onZoom?((Double(scroll.magnification) * 100).rounded() / 100)
+        updateToolbar()
+    }
+
+    // MARK: Showing the page
+
+    /// The title (36/1.2, 700, −0.025 em; "Untitled" in `--border-strong` when empty) and the "Edited …" line (12.5 muted).
+    func setHeader(title: String, subline: String, palette: Palette, icon: String?, canEditIcon: Bool, showAddIcon: Bool) {
+        let iconChanged = self.icon != icon
+        self.icon = icon
+        self.canEditIcon = canEditIcon
+        forceAddIcon = showAddIcon
+        let key = "\(palette.isDark)-\(palette.bg.hashValue)-\(palette.textMuted.hashValue)"
+        if key != paletteKey {
+            paletteKey = key
+            self.palette = palette
+            for view in boxViews.values {
+                view.palette = palette
+                view.rerender()
+            }
+            surface.ruleColor = palette.pageRule
+        }
+        let titleSize: CGFloat = 36
+        let titleLine = titleSize * 1.2
+        let titleFont = WebType.ui(titleSize, 700)
+        let style = NSMutableParagraphStyle()
+        style.minimumLineHeight = titleLine
+        style.maximumLineHeight = titleLine
+        let titleAttributes: [NSAttributedString.Key: Any] = [
+            .font: titleFont, .kern: -0.025 * titleSize, .paragraphStyle: style,
+            .foregroundColor: palette.text,
+            .baselineOffset: (titleLine - titleFont.lineHeight) / BoxTextRenderer.baselineDivisor,
+        ]
+        var hintAttributes = titleAttributes
+        hintAttributes[.foregroundColor] = palette.borderStrong
+        surface.title = NSAttributedString(string: title.isEmpty ? "Untitled" : title, attributes: title.isEmpty ? hintAttributes : titleAttributes)
+        titleAttrs = titleAttributes
+        wantedTitle = title
+        titleField.font = titleFont
+        titleField.textColor = palette.text
+        titleField.placeholderAttributedString = NSAttributedString(string: "Untitled", attributes: hintAttributes)
+        // What the person is typing is not overwritten by a refresh.
+        if titleField.currentEditor() == nil {
+            shownTitle = title
+            titleField.attributedStringValue = NSAttributedString(string: title, attributes: titleAttributes)
+        }
+        surface.subline = NSAttributedString(string: subline, attributes: [.font: WebType.ui(12.5), .foregroundColor: palette.textMuted])
+        if let icon, !icon.isEmpty {
+            let line = NSMutableParagraphStyle()
+            line.minimumLineHeight = 56 * 1.1
+            line.maximumLineHeight = 56 * 1.1
+            surface.iconEmoji = NSAttributedString(string: icon, attributes: [.font: NSFont.systemFont(ofSize: 56), .paragraphStyle: line])
+        } else {
+            surface.iconEmoji = nil
+        }
+        surface.addGlyph = PlatformImage.lucide("face-slightly-smiling-plus", size: 15, color: palette.textMuted)
+        surface.addLabel = NSAttributedString(string: "Add icon", attributes: [.font: WebType.ui(13, 500), .foregroundColor: palette.textMuted])
+        refreshIconRow()
+        layoutHeader()
+        if iconChanged, shownID != nil { relayout() }
+    }
+
+    /// "Add icon" shows while the pointer is over the page (the web's `.page-article:hover .page-icon-add`), or always in the
+    /// look states.
+    private func refreshIconRow() {
+        let noIcon = (icon ?? "").isEmpty
+        let show = noIcon && (forceAddIcon || (canEditIcon && hovering))
+        if surface.showAdd != show {
+            surface.showAdd = show
+            surface.needsDisplay = true
+        }
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tracking { removeTrackingArea(tracking) }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .activeInKeyWindow, .inVisibleRect], owner: self, userInfo: nil)
+        addTrackingArea(area)
+        tracking = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        hovering = true
+        refreshIconRow()
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        hovering = false
+        refreshIconRow()
+    }
+
+    private func layoutHeader() {
+        let left = Self.originX + MacBoxView.padX
+        let width = max(visible.width - left - 40, 100)
+        let measured = titleField.attributedStringValue.length > 0 ? titleField.attributedStringValue : surface.title
+        let used = measured.boundingRect(with: CGSize(width: width, height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin], context: nil).height
+        let row = 28 + headerShift
+        let hasIcon = !(icon ?? "").isEmpty
+        surface.iconRect = CGRect(x: left - (hasIcon ? 4 : 8), y: 32, width: hasIcon ? 240 : 160, height: row)
+        surface.titleRect = CGRect(x: left, y: 32 + row + 4, width: width, height: max(ceil(used), 43.2))
+        surface.sublineRect = CGRect(x: left, y: surface.titleRect.maxY + 6, width: width, height: 18.75)
+        // The field's cell insets its text 2 pt: the frame is 2 pt wider on each side so the text sits where it was drawn.
+        titleField.frame = surface.titleRect.insetBy(dx: -2, dy: 0)
+        surface.needsDisplay = true
+    }
+
+    /// Return in the title moves into the first box (the web's onEnter).
+    fileprivate func titleReturned() {
+        window?.makeFirstResponder(nil)
+        guard host != nil, let first = boxes.min(by: { ($0.y, $0.x) < ($1.y, $1.x) }), let view = boxViews[first.id] else { return }
+        beginEditing(view, at: nil)
+    }
+
+    /// Focus left the title: save it if it changed.
+    fileprivate func titleEnded() {
+        let text = titleField.stringValue.replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
+        guard let id = shownID, text != shownTitle else { return }
+        shownTitle = text
+        onRename?(id, text)
+    }
+
+    func show(_ page: PageSnapshot, host: PageEditHost?) {
+        Self.current = self
+        if page.id != shownID {
+            // A title being typed on the page that closes is saved to that page.
+            if titleField.currentEditor() != nil {
+                window?.makeFirstResponder(nil)
+                shownTitle = wantedTitle
+                titleField.attributedStringValue = NSAttributedString(string: wantedTitle, attributes: titleAttrs)
+            }
+            stopEditing()
+            boxViews.values.forEach { $0.removeFromSuperview() }
+            boxViews = [:]
+            editors = [:]
+            shownID = page.id
+            needsGeometry = true
+            inkNeeded = true
+            ink.reset()
+            hideToolbar()
+            hideMenu()
+            scroll.contentView.scroll(to: .zero)
+            scroll.reflectScrolledClipView(scroll.contentView)
+        }
+        if self.host !== host {
+            self.host = host
+            ink.host = host
+            host?.onRemoteChange = { [weak self] in self?.remoteChanged() }
+            host?.onCursors = { [weak self] list in self?.setRemoteCursors(list) }
+            host?.onSynced = { [weak self] in
+                self?.reopenStaleEditors()
+                self?.reloadInk()
+            }
+            needsGeometry = true
+            inkNeeded = true
+        }
+        if needsGeometry {
+            needsGeometry = false
+            let store: BoxGeometryStore
+            if let host, host.savesBoxes { store = LiveBoxGeometry(host: host) } else { store = LocalBoxGeometry() }
+            store.onFailure = { [weak self] id, message in self?.boxFailed(id, message) }
+            geometry = store
+        }
+        lastPage = page
+        let tasksChanged = page.tasks != shownTasks || page.pageTitles != shownTitles || decor != shownDecor
+        // Selection mode came on or went off: editing stops as it starts (no caret, no title field taking the keyboard and
+        // selecting its title), and the task lines' cursor changes between the I-beam and the arrow.
+        let selectingNow = decor.values.contains { $0.selecting }
+        if selectingNow != shownDecor.values.contains(where: { $0.selecting }) {
+            if selectingNow, editing != nil { stopEditing(drop: false) }
+            if selectingNow, let r = window?.firstResponder as? NSView, r.isDescendant(of: self) { window?.makeFirstResponder(nil) }
+            for view in boxViews.values { window?.invalidateCursorRects(for: view) }
+        }
+        shownTasks = page.tasks
+        shownTitles = page.pageTitles
+        shownDecor = decor
+        settings = page.info.settings
+        printoutLayer.set(page.printouts, on: surface)
+        let shown = page.boxes
+        let contentOf = Dictionary(shown.map { ($0.box.id, $0.content) }, uniquingKeysWith: { a, _ in a })
+        pageBoxes = shown.map { $0.box }
+        let merged = geometry.apply(to: pageBoxes)
+        boxes = merged
+
+        var seen = Set<String>()
+        for box in merged {
+            let id = box.id
+            seen.insert(id)
+            let view = boxViews[id] ?? makeBoxView(id)
+            view.tasks = page.tasks
+            view.pageTitles = page.pageTitles
+            view.pageChoices = page.pageChoices
+            view.people = page.people
+            view.decor = decor
+            view.setWidth(width(of: box))
+            if view.editor == nil {
+                view.show(content: contentOf[id] ?? [])
+            }
+            if tasksChanged { view.rerender() }
+        }
+        for (id, view) in boxViews where !seen.contains(id) {
+            // The box was deleted (by someone else): stop editing it.
+            if view === editing { stopEditing() }
+            view.removeFromSuperview()
+            boxViews[id] = nil
+            editors[id] = nil
+        }
+        relayout()
+        if inkNeeded {
+            inkNeeded = false
+            reloadInk()
+        }
+        runLookIfAsked()
+    }
+
+    /// A box's drawn width: wide boxes span the visible note area minus 40 pt on each side.
+    private func width(of box: PageBox) -> CGFloat {
+        guard box.wide || FullWidth.shared.on else { return CGFloat(box.w) }
+        let w = scroll.contentView.bounds.width
+        let visible = w > 1 ? w : 900
+        if !box.wide { return FullWidth.width(of: box, among: boxes, origin: Self.originX, visible: visible) { boxViews[$0.id]?.contentHeight ?? 60 } }
+        return max(visible - Self.originX - 40, 120)
+    }
+
+    private func makeBoxView(_ id: String) -> MacBoxView {
+        let view = MacBoxView(boxId: id)
+        view.palette = palette
+        view.onHeightChange = { [weak self] _ in self?.relayout() }
+        view.onMenu = { [weak self] box, content in self?.showMenu(box, content) }
+        view.onContextMenu = { [weak self] box, _ in self?.contextMenu(for: box) }
+        view.onMouseDown = { [weak self] box, event in self?.boxMouseDown(box, event) ?? false }
+        view.onDropMedia = { [weak self] box, items, point in
+            guard let self, self.host != nil else { return }
+            self.beginEditing(box, at: point) { MediaHub.shared.upload(items, into: box) }
+        }
+        view.onCaretChange = { [weak self] box in
+            guard let self, box === self.editing else { return }
+            self.keepCaretVisible(box)
+            EditorFocus.shared.refreshTable()
+            if let s = box.viewSelectionNow { self.host?.setLocalCursor(boxId: box.boxId, anchor: s.anchor, head: s.head) }
+            self.updateToolbar()
+        }
+        boxViews[id] = view
+        view.remoteCursors = remoteCursorList.filter { $0.boxId == id }
+        surface.addSubview(view)
+        return view
+    }
+
+    /// Box frames, the surface and the scroll size from the boxes' geometry and their text's height.
+    private var relaying = false
+    /// Each box's drawn y (page coordinates) from the last layout: its stored y, or lower when pushed (`PushDown`).
+    private var drawnY: [String: CGFloat] = [:]
+
+    private func relayout() {
+        guard !relaying else { return }
+        relaying = true
+        defer { relaying = false }
+        let ox = Self.originX, oy = originYNow
+        var maxX: CGFloat = 0, maxY: CGFloat = 0
+        // A wide box squeezed by a narrow window pushes the boxes under it down (view only, `PushDown`).
+        var placed: [PushDown.Box] = []
+        for box in boxes {
+            guard let view = boxViews[box.id] else { continue }
+            let w = width(of: box)
+            view.setWidth(w)
+            placed.append(PushDown.Box(id: box.id, x: CGFloat(box.x), y: CGFloat(box.y), w: w, h: view.contentHeight, squeezed: box.wide && w < CGFloat(box.w)))
+        }
+        drawnY = LookData.state == "page-wide-column-before" ? [:] : PushDown.ys(placed) // the look shot of the old layout
+        for box in boxes {
+            guard let view = boxViews[box.id] else { continue }
+            let w = width(of: box)
+            view.setWidth(w)
+            view.zOrder = box.z
+            view.raised = view === editing
+            let f = CGRect(x: ox + CGFloat(box.x), y: oy + (drawnY[box.id] ?? CGFloat(box.y)), width: w, height: view.contentHeight)
+            view.frame = CGRect(x: f.minX - MacBoxView.gutterLeft, y: f.minY - MacBoxView.gutterTop,
+                                width: f.width + MacBoxView.gutterLeft + MacBoxView.gutterRight, height: f.height + MacBoxView.gutterTop)
+            maxX = max(maxX, f.maxX)
+            maxY = max(maxY, f.maxY)
+        }
+        // Stacking order: higher z in front (the box being edited in front of all).
+        surface.sortSubviews({ a, b, _ in
+            func key(_ v: NSView) -> Double {
+                if let page = v as? PrintoutPageView { return page.sortKey }
+                if let chip = v as? PrintoutChip { return chip.sortKey }
+                return (v as? MacBoxView)?.sortKey ?? (v as? MacInkView)?.sortKey ?? (v as? MacInkInput)?.sortKey ?? -1
+            }
+            let ka = key(a), kb = key(b)
+            return ka < kb ? .orderedAscending : (ka > kb ? .orderedDescending : .orderedSame)
+        }, context: nil)
+        if let corner = printoutLayer.layout(origin: CGPoint(x: ox, y: oy)) {
+            maxX = max(maxX, corner.x)
+            maxY = max(maxY, corner.y)
+        }
+        PageBottom.y = boxes.isEmpty ? nil : Double(maxY - oy)
+        let vis = visible
+        let size = CGSize(width: max(maxX + 240, vis.width), height: max(maxY + 320, oy + 320, vis.height))
+        if surface.frame.size != size { surface.setFrameSize(size) }
+        ink.layout(in: surface.bounds, origin: CGPoint(x: ox, y: oy), dark: palette.isDark, accent: palette.accent)
+        if let settings { surface.configure(rules: settings.rules, originY: oy) }
+        layoutHeader()
+        applySelection()
+        window?.invalidateCursorRects(for: surface)
+        printoutLayer.palette = palette
+        loadPrintouts()
+    }
+
+    /// Fetch the printed pages near what is on screen, drop the far ones' pictures.
+    private func loadPrintouts() {
+        guard !printoutLayer.isEmpty else { return }
+        printoutLayer.load(visible: scroll.contentView.documentVisibleRect)
+    }
+
+    // MARK: Selected box
+
+    /// The box selected as a whole (click its top bar, or right-click it): the accent outline, and Delete, Cmd-C/X/V/D act on it.
+    private var selected: String?
+    private var selectedIds: [String] { selected.map { [$0] } ?? [] }
+
+    override var acceptsFirstResponder: Bool { selected != nil }
+
+    /// The top bar above a box that is not being edited.
+    private func barHit(_ p: CGPoint) -> String? {
+        for view in boxViews.values where view !== editing {
+            let f = view.boxFrame
+            if CGRect(x: f.minX, y: f.minY - 16, width: f.width, height: 20).contains(p) { return view.boxId }
+        }
+        return nil
+    }
+
+    private func applySelection() {
+        for (id, view) in boxViews { view.selectedBox = id == selected }
+    }
+
+    private func select(_ id: String?) {
+        if id != nil { stopEditing() }
+        selected = id
+        applySelection()
+        if id != nil {
+            hideToolbar()
+            window?.makeFirstResponder(self)
+        } else if window?.firstResponder === self {
+            window?.makeFirstResponder(nil)
+        }
+    }
+
+    @objc func copy(_ sender: Any?) {
+        guard let host, !selectedIds.isEmpty else { return }
+        BoxActions.copy(selectedIds, host: host) { [weak self] problem in self?.notify?(problem ?? "Box copied") }
+    }
+
+    @objc func cut(_ sender: Any?) {
+        guard let host, !selectedIds.isEmpty else { return }
+        BoxActions.cut(selectedIds, host: host) { [weak self] problem in
+            if let problem { self?.notify?(problem) } else { self?.select(nil); self?.notify?("Box cut") }
+        }
+    }
+
+    @objc func paste(_ sender: Any?) {
+        guard let host else { return }
+        BoxActions.paste(host: host) { [weak self] ids, problem in
+            if let problem { self?.notify?(problem); return }
+            if let last = ids.last { self?.selected = last; self?.applySelection() }
+        }
+    }
+
+    @objc func delete(_ sender: Any?) {
+        guard let host, !selectedIds.isEmpty else { return }
+        BoxActions.delete(selectedIds, host: host) { [weak self] problem in
+            if let problem { self?.notify?(problem) } else { self?.select(nil); self?.notify?("Box deleted. Undo with Cmd-Z.") }
+        }
+    }
+
+    @objc func duplicateBox(_ sender: Any?) {
+        guard let host, !selectedIds.isEmpty else { return }
+        BoxActions.duplicate(selectedIds, host: host) { [weak self] ids, problem in
+            if let problem { self?.notify?(problem); return }
+            if let last = ids.last { self?.selected = last; self?.applySelection() }
+        }
+    }
+
+    override func keyDown(with event: NSEvent) {
+        // Delete and forward delete remove the selected box.
+        if selected != nil, event.keyCode == 51 || event.keyCode == 117 {
+            delete(nil)
+            return
+        }
+        super.keyDown(with: event)
+    }
+
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if selected != nil, window?.firstResponder === self, flags == .command, event.charactersIgnoringModifiers == "d" {
+            duplicateBox(nil)
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+
+    /// Right-click on a box that is not being edited: Copy, Cut, Duplicate, Paste, Delete.
+    private func contextMenu(for box: MacBoxView) -> NSMenu? {
+        guard host != nil, box !== editing else { return nil }
+        select(box.boxId)
+        let menu = NSMenu()
+        menu.autoenablesItems = false
+        func add(_ title: String, _ action: Selector) {
+            let item = NSMenuItem(title: title, action: action, keyEquivalent: "")
+            item.target = self
+            menu.addItem(item)
+        }
+        add("Copy", #selector(copy(_:)))
+        add("Cut", #selector(cut(_:)))
+        add("Duplicate", #selector(duplicateBox(_:)))
+        if BoxClipboard.canPaste { add("Paste", #selector(paste(_:))) }
+        menu.addItem(.separator())
+        add("Delete", #selector(delete(_:)))
+        return menu
+    }
+
+    // MARK: Mouse
+
+    private func surfaceMouseDown(_ event: NSEvent) {
+        let p = surface.convert(event.locationInWindow, from: nil)
+        if linkEditorShown { hideLinkEditor(refocus: false) }
+        // A printout's chip: open the original PDF.
+        if let printout = printoutLayer.chip(at: p) {
+            PrintoutLayer.openOriginal(printout)
+            return
+        }
+        // The icon row (the icon, or "Add icon" while it shows): the shell's icon picker.
+        if canEditIcon, let onIcon, surface.showAdd || surface.iconEmoji != nil, surface.iconRect.insetBy(dx: -6, dy: -4).contains(p) {
+            onIcon(convert(surface.iconRect, from: surface))
+            return
+        }
+        if let hit = moveHit(p) {
+            startDrag(hit)
+            return
+        }
+        if host != nil, let id = barHit(p) {
+            select(id)
+            return
+        }
+        if selected != nil { select(nil) }
+        // A click on empty canvas: while editing it only stops; else it makes a box (the web's click-to-create).
+        if editing != nil || host == nil || p.y < originYNow {
+            stopEditing()
+        } else {
+            createBox(at: p)
+        }
+    }
+
+    /// A press in a box. True when the canvas took it (start editing, move, resize, fold arrow, a link); false: the box's own
+    /// text selection handles it.
+    private func boxMouseDown(_ box: MacBoxView, _ event: NSEvent) -> Bool {
+        let local = box.convert(event.locationInWindow, from: nil)
+        // Selection mode (the Task menu's "Select tasks"): a click anywhere on a task line picks it or lets it go (Shift: every
+        // line from the last one picked); the title doesn't take the keyboard, the tick doesn't complete, chips don't open.
+        if let page = MediaHub.shared.pageId, NoteTasks.shared.selectMode(on: page), let id = box.taskLine(at: local) {
+            if event.modifierFlags.contains(.shift), let all = TaskLineHub.pageTaskIds?() {
+                NoteTasks.shared.extend(to: id, in: all, page: page)
+            } else {
+                NoteTasks.shared.toggle(id, page: page)
+            }
+            return true
+        }
+        // A task's fold arrow (in the gutter, outside the box's own text).
+        if let id = box.foldTask(at: local) {
+            BoxTextRenderer.toggleCollapsed(id)
+            box.rerender()
+            return true
+        }
+        // A task's circle: ticks or unticks it.
+        if let onTaskToggle, let id = box.taskCircle(at: local) {
+            // Cmd- or Shift-click on the circle picks the line for the bulk bar (the web's tick-box gutter).
+            if !event.modifierFlags.intersection([.command, .shift]).isEmpty, let page = MediaHub.shared.pageId {
+                NoteTasks.shared.toggle(id, page: page)
+                return true
+            }
+            onTaskToggle(id)
+            return true
+        }
+        // A checklist item's box (drawn, not a control): ticks or unticks the item, as the web's checkbox does. The caret
+        // doesn't move and a box that isn't edited stays so. Only where the page can be edited (not a viewer).
+        if let offset = box.checkbox(at: local) {
+            guard host != nil, onTaskToggle != nil else { return true }
+            withEngine(box) { box in
+                if box.taskCall({ $0.toggleChecked(offset: UInt32(offset)) }) == true { Haptics.tap() }
+            }
+            return true
+        }
+        // A chip on a task line: the row is one picture, so its buttons are found by where BoxRender drew them.
+        if let chip = box.taskChip(at: local) {
+            if chip.kind == .more {
+                let r = box.convert(chip.rect, to: nil)
+                let h = window?.contentView?.bounds.height ?? 0
+                onTaskMenu?(chip.id, CGRect(x: r.minX, y: h - r.maxY, width: r.width, height: r.height))
+                return true
+            }
+            taskChipClicked(box, chip.id, chip.kind)
+            return true
+        }
+        if linkEditorShown { hideLinkEditor(refocus: false) }
+        let p = surface.convert(event.locationInWindow, from: nil)
+        if let hit = moveHit(p) {
+            startDrag(hit)
+            return true
+        }
+        if host != nil, let id = barHit(p) {
+            select(id)
+            return true
+        }
+        if selected != nil { select(nil) }
+        if box !== editing {
+            // A double click on a picture or file card opens it (the first click is already starting the edit).
+            if event.clickCount == 2, let m = box.mediaItem(at: local) {
+                MediaHub.shared.open(m)
+                return true
+            }
+            // A link in a box that is not being edited opens (an address in the browser, a page pill here), as the web's
+            // read-only text does; in the box being edited a plain click edits and Cmd-click opens (MacBoxView.mouseDown).
+            if let target = box.linkTarget(at: local) {
+                PageLinkActions.follow(target)
+                return true
+            }
+            // Text with a comment: its thread opens in the comments panel (the editing carries on).
+            if let thread = box.commentThread(at: local) { CommentsModel.shared.focus(thread) }
+            beginEditing(box, at: local)
+            return true
+        }
+        if let thread = box.commentThread(at: local) { CommentsModel.shared.focus(thread) }
+        // A click on a task line's title edits the title.
+        return box.beginTitleEdit(at: local)
+    }
+
+    /// "Add checklist" puts an empty checklist at the top of the task's notes (the core's `addChecklist`), editing the box;
+    /// the other chips open the task sheet (on their picker).
+    private func taskChipClicked(_ box: MacBoxView, _ id: String, _ kind: BoxTaskChip.Kind) {
+        if kind == .addSubtask {
+            // A new empty subtask line at the end of the task's notes, its title focused (the web's ListTree button).
+            guard host != nil, onTaskToggle != nil else { return }
+            if BoxTextRenderer.collapsedTasks.contains(id) { BoxTextRenderer.toggleCollapsed(id) }
+            beginEditing(box, at: nil) { [weak box] in
+                guard let box else { return }
+                if box.taskCall({ $0.addSubtask(parentTaskId: id) }) == nil { box.rerender() }
+            }
+            return
+        }
+        guard kind == .addChecklist else {
+            onTaskChip?(id, kind)
+            return
+        }
+        // Editing tasks is allowed where ticking them is (a page that saves, not a viewer).
+        guard host != nil, onTaskToggle != nil else { return }
+        if BoxTextRenderer.collapsedTasks.contains(id) { BoxTextRenderer.toggleCollapsed(id) }
+        beginEditing(box, at: nil) { [weak box] in
+            guard let box else { return }
+            if !box.command("addChecklist", "{\"id\":\"\(id)\"}") { box.rerender() }
+        }
+    }
+
+    // MARK: Task lines (TaskModel.swift)
+
+    /// Run `work` on the session of the box holding task `id`, editing that box.
+    private func editTask(_ id: String, _ work: @escaping (EditorSession) -> Void) {
+        guard host != nil, let box = boxViews.values.first(where: { $0.taskIds().contains(id) }) else { return }
+        beginEditing(box, at: nil) { [weak box] in
+            guard let box else { return }
+            _ = box.taskCall { work($0) }
+        }
+    }
+
+    // MARK: Ink
+
+    /// `-lookState ink-demo` (CI): a pen squiggle, a second pen stroke and a highlighter over the first line, made with the
+    /// core's stroke builder, so the screenshot shows ink on the Mac.
+    private func showDemoInk() {
+        func outline(_ tool: UInt8, _ color: UInt32, _ width: Float, _ pts: [(Double, Double)]) -> [Float] {
+            let builder = InkStrokeBuilder(tool: tool, color: color, width: width, pressure: false, tilt: false)
+            var samples: [Double] = []
+            for (i, p) in pts.enumerated() { samples += [p.0, p.1, 0.5, 1.2, 0, Double(i) * 8] }
+            try? builder.pushMany(samples: samples)
+            return builder.preview(predicted: [])
+        }
+        let wave = stride(from: 0.0, through: 320.0, by: 6.0).map { ($0 + 20, 130 + 28 * sin($0 / 28)) }
+        let loop = stride(from: 0.0, through: 6.3, by: 0.15).map { (420 + 40 * cos($0), 150 + 40 * sin($0)) }
+        let list: [(ops: [Float], color: UInt32, highlighter: Bool)] = [
+            (outline(1, 0xFACC_1559, 18, [(0, 14), (60, 14), (130, 14)]), 0xFACC_1559, true),
+            (outline(0, 0x1D4E_D8FF, 4, wave), 0x1D4E_D8FF, false),
+            (outline(0, 0xDC26_26FF, 2.5, loop), 0xDC26_26FF, false),
+        ]
+        ink.under.setDemo(list)
+        ink.over.setDemo(list)
+    }
+
+    /// Read the page's strokes again (a page opened, someone else changed it, the connection came back, an edit of ours).
+    private func reloadInk() {
+        if LookData.state == "ink-demo" {
+            showDemoInk()
+            return
+        }
+        guard host != nil else {
+            ink.reset()
+            return
+        }
+        ink.reload()
+    }
+
+    // MARK: Look states
+
+    /// `-lookState cursors` (CI): Ana's caret and Ben's selection in two boxes, with their name flags.
+    private func runLookCursors() {
+        guard !lookDone, UserDefaults.standard.bool(forKey: "previewSignedIn"), boxViews.count > 1 else { return }
+        lookDone = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let self else { return }
+            let ids = self.boxViews.filter { $0.value.shownText.count > 6 }.sorted { $0.key < $1.key }.map(\.key)
+            self.setRemoteCursors(LookCursors.demo(boxIds: ids))
+        }
+    }
+
+    /// Look states with a box being edited (`-lookState edit-caret` and the like, CI screenshots, as the iPad's
+    /// `PageCanvasView.runLookIfAsked`): the caret at the end of "Box c", as the web reference.
+    private func runLookIfAsked() {
+        if LookData.state == "cursors" { runLookCursors(); return }
+        guard !lookDone, UserDefaults.standard.bool(forKey: "previewSignedIn"),
+              let state = LookData.state,
+              ["edit-caret", "ribbon-page-active", "edit-selection", "slash-menu", "edit-new-box", "edit-link", "box-selected", "table-tools", "code-language", "picks", "block-drop"].contains(state) else { return }
+        if state == "box-selected" {
+            // A box selected as a whole (no caret): the accent outline, as after a click on its top bar.
+            guard let view = boxViews.values.first(where: { $0.shownText.contains("Box c") }) else { return }
+            lookDone = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                self?.selected = view.boxId
+                self?.applySelection()
+            }
+            return
+        }
+        if state == "edit-new-box" {
+            guard !boxViews.isEmpty else { return }
+            lookDone = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+                guard let self else { return }
+                self.createBox(at: CGPoint(x: Self.originX + 300, y: originYNow + 80))
+                if let id = self.boxes.last?.id {
+                    self.geometry.moveBox(id, x: 420, y: 110)
+                    self.geometry.commit(id)
+                    self.boxes = self.geometry.apply(to: self.pageBoxes)
+                    self.relayout()
+                }
+            }
+            return
+        }
+        guard let box = boxViews.values.first(where: { $0.shownText.contains("Box c") }) else { return }
+        lookDone = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self, weak box] in
+            guard let self, let box else { return }
+            self.beginEditing(box, at: nil) {
+                let none = NSRange(location: NSNotFound, length: 0)
+                if state == "slash-menu" {
+                    box.insertText("\n", replacementRange: none)
+                    box.insertText("/", replacementRange: none)
+                }
+                // The last line ("Box c").
+                let shown = box.shownText as NSString
+                let nl = shown.range(of: "\n", options: .backwards).location
+                let start = nl == NSNotFound ? 0 : nl + 1
+                if state == "edit-link" {
+                    // The last line made a link, then the editor opened on it (prefilled, with Open and Remove).
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) {
+                        box.lookSelect(from: start)
+                        EditorFocus.shared.run("editLink", ["text": shown.substring(from: start), "href": "example.com/notes"])
+                    }
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 1.2) { self.showLinkEditor() }
+                }
+                if state == "table-tools" {
+                    // A 3 x 3 table after "Box c", the caret in its first cell: the ribbon's Table group.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                        EditorFocus.shared.run("insertTable", ["rows": 3, "cols": 3, "header": true])
+                    }
+                }
+                if state == "code-language" {
+                    // "Box c" turned into a code block, the caret in it, the language menu open (the web's select).
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+                        EditorFocus.shared.run("toggleCodeBlock")
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.6) { EditorFocus.shared.onCodeMenu?() }
+                    }
+                }
+                if state == "picks" {
+                    // The first and the last line picked (as Cmd-click on each): the accent 28 % band of the web line picks.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) {
+                        for o in [0, start] {
+                            PagePicks.commit(box, at: o)
+                            PagePicks.toggleLine(box, at: o)
+                        }
+                    }
+                }
+                if state == "block-drop" {
+                    // A block drag in progress: the drop line just under the first line.
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.8) {
+                        PagePicks.commit(box, at: 0)   // the dragged block (the first line), tinted as a pick: accent 28 %
+                        PagePicks.toggleLine(box, at: 0)
+                        let first = box.lineRect(at: 0)
+                        let t = self.blockTarget(box, CGPoint(x: MacBoxView.gutterLeft + 20, y: first.maxY + 1))
+                        self.dropLine.wantsLayer = true
+                        self.dropLine.layer?.backgroundColor = self.palette.accent.cgColor
+                        let y = self.surface.convert(CGPoint(x: 0, y: t.after ? t.rect.maxY : t.rect.minY), from: box).y
+                        let r = self.surface.convert(box.boxRect, from: box)
+                        self.dropLine.frame = CGRect(x: r.minX, y: y - 1, width: r.width, height: 2)
+                        self.dropLine.isHidden = false
+                        self.surface.addSubview(self.dropLine, positioned: .above, relativeTo: nil)
+                    }
+                }
+                if state == "edit-selection" {
+                    for t in [0.3, 1.0, 2.0] {
+                        DispatchQueue.main.asyncAfter(deadline: .now() + t) {
+                            box.lookSelect(from: start)
+                            self.updateToolbar()
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    // MARK: Comments
+
+    /// The toolbar's Comment button: mark the selection with a new thread and ask for the comment in the panel.
+    private func startComment() {
+        guard let box = editing, host != nil else { return }
+        let quote = box.selectedQuote
+        guard !quote.isEmpty else { return }
+        CommentsModel.shared.begin(box: box, quote: quote)
+        hideToolbar()
+    }
+
+    /// Full width was turned on or off: lay the boxes out again.
+    @objc private func fullWidthChanged() { relayout() }
+
+    /// Threads were loaded, resolved or focused: draw the marks again (resolved ones plain, the open one stronger).
+    @objc private func commentsChanged() {
+        for view in boxViews.values { view.rerender() }
+    }
+
+    /// Take a thread's mark off the page (a cancelled or deleted thread): in every box that carries it, opening the boxes that
+    /// were never edited.
+    @objc private func commentUnset(_ note: Notification) {
+        guard let id = note.object as? String else { return }
+        let json = "{\"threadId\":\"\(id)\"}"
+        for (boxId, view) in boxViews where view.hasThread(id) {
+            if view.editor != nil {
+                view.command("unsetComment", json)
+            } else if let host {
+                BoxEditor.open(boxId: boxId, host: host) { [weak self, weak view] result in
+                    guard let self, let view, self.boxViews[boxId] === view, case let .success(editor) = result else { return }
+                    self.editors[boxId] = editor
+                    view.attach(editor)
+                    view.command("unsetComment", json)
+                }
+            }
+        }
+    }
+
+    // MARK: Creating, moving and resizing boxes
+
+    /// A click on empty canvas: a box 360 wide, 12 pt above the click, in front. On a live page the box exists on the server at
+    /// once and is opened in the editor, so it can be typed in.
+    private func createBox(at p: CGPoint, then: ((MacBoxView) -> Void)? = nil) {
+        let x = max(Double(p.x - Self.originX), 0)
+        let y = max(Double(p.y - originYNow - 12), 0)
+        let front = (boxes.map(\.z).max() ?? 0) + 1
+        let id = geometry.createBox(x: x, y: y, width: 360, front: front)
+        boxes = geometry.apply(to: pageBoxes)
+        let view = makeBoxView(id)
+        view.show(content: [])
+        view.setWidth(360)
+        relayout()
+        if geometry.savesToServer {
+            beginEditing(view, at: nil) { [weak view] in if let view { then?(view) } }
+        } else {
+            // No server (corpus pages): the box is drawn as the web draws a new one, without an editor.
+            editing = view
+            view.chrome = true
+            relayout()
+            EditorFocus.shared.set(nil)
+        }
+    }
+
+    /// The lasso's Paste Image on blank canvas: a box at the click, and the clipboard's picture uploaded into it.
+    private func pasteImageFromInk(at p: CGPoint) {
+        let items = PlatformMedia.pasteboardFiles(NSPasteboard.general)
+        guard !items.isEmpty, host != nil else { return }
+        // Page point to the surface (the ink's origin); the box's top is 12 pt above where it is made.
+        let at = CGPoint(x: p.x + ink.input.origin.x, y: p.y + ink.input.origin.y + 12)
+        createBox(at: at) { view in MediaHub.shared.upload(items, into: view) }
+    }
+
+    /// The server refused a box change (the store has taken it back): say so and draw the page as it is.
+    private func boxFailed(_ id: String, _ message: String?) {
+        if let message { notify?(message) }
+        if let view = boxViews[id], !geometry.apply(to: pageBoxes).contains(where: { $0.id == id }) {
+            if view === editing { stopEditing(drop: false) }
+            view.removeFromSuperview()
+            boxViews[id] = nil
+            editors[id] = nil
+        }
+        if let lastPage {
+            show(lastPage, host: host)
+        } else {
+            boxes = geometry.apply(to: pageBoxes)
+            relayout()
+        }
+    }
+
+    /// A box left empty goes away (the web removes an empty box on leaving it): at once on screen, on the server by
+    /// `deleteBox`, which refuses a box that has anything in it.
+    private func removeIfEmpty(_ box: MacBoxView) {
+        guard box.boxId != "default", box.shownText.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return }
+        if geometry.savesToServer {
+            if box.editor == nil && !geometry.isLocal(box.boxId) { return } // never opened: not ours to remove
+        } else if !geometry.isLocal(box.boxId) {
+            return
+        }
+        geometry.deleteBox(box.boxId)
+        boxes.removeAll { $0.id == box.boxId }
+        boxViews[box.boxId] = nil
+        editors[box.boxId] = nil
+        box.removeFromSuperview()
+    }
+
+    /// The box is being edited or dragged: in front of the others (the web does on focus and on drag start).
+    private func bringToFront(_ id: String) {
+        guard let mine = boxes.first(where: { $0.id == id }) else { return }
+        let others = boxes.filter { $0.id != id }.map(\.z).max() ?? -1
+        guard mine.z <= others else { return }
+        geometry.bringToFront(id, z: others + 1)
+        boxes = geometry.apply(to: pageBoxes)
+        relayout()
+    }
+
+    /// The edited box's top bar (the web's 12 high, here a little bigger) and its width handle on the right edge.
+    private func moveHit(_ p: CGPoint) -> Drag? {
+        guard let box = editing, box.superview != nil, let b = boxes.first(where: { $0.id == box.boxId }) else { return nil }
+        let f = box.boxFrame
+        // A selected image's resize handles come first (they sit inside the box).
+        if let h = box.imageHandle(at: box.convert(p, from: surface)) {
+            return .image(id: b.id, handle: h.handle, start: p, w: h.rect.width, aspect: h.aspect, maxW: h.maxWidth)
+        }
+        // A table's column edge (inside the box).
+        if let e = box.tableEdge(at: box.convert(p, from: surface)) { return .column(id: b.id, col: e.col, start: p, w: e.width) }
+        if CGRect(x: f.minX, y: f.minY - 16, width: f.width, height: 20).contains(p) {
+            return .move(id: b.id, start: p, x: b.x, y: Double(drawnY[b.id] ?? CGFloat(b.y))) // from where it is drawn
+        }
+        if CGRect(x: f.maxX - 8, y: f.midY - 30, width: 16, height: 60).contains(p) {
+            return .resize(id: b.id, start: p, w: Double(f.width))
+        }
+        return nil
+    }
+
+    /// Follow the mouse until it is released, moving or resizing the box and sending the geometry every so often.
+    private func startDrag(_ hit: Drag) {
+        guard let window else { return }
+        hideToolbar()
+        dragging = true
+        var imageSent: (at: Date, width: CGFloat) = (.distantPast, 0)
+        var imageWanted: CGFloat = 0
+        switch hit {
+        case let .move(id, _, _, _), let .resize(id, _, _): bringToFront(id)
+        case let .image(_, _, _, w, _, _): imageSent = (.distantPast, w); imageWanted = w
+        case .column: break
+        }
+        var columnWidth: CGFloat = 0
+        while let event = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
+            let p = surface.convert(event.locationInWindow, from: nil)
+            if event.type == .leftMouseUp { break }
+            if case let .image(id, handle, start, w, aspect, maxW) = hit {
+                let dx = p.x - start.x
+                imageWanted = min(max(w + (handle.growsLeft ? -dx : dx), 80), maxW).rounded()
+                if abs(imageWanted - imageSent.width) >= 2, Date().timeIntervalSince(imageSent.at) > 0.05 {
+                    imageSent = (Date(), imageWanted)
+                    boxViews[id]?.resizeImage(width: imageWanted, aspect: aspect)
+                }
+                continue
+            }
+            if case let .column(id, col, start, w) = hit {
+                columnWidth = max(w + (p.x - start.x), TableColumns.minWidth)
+                boxViews[id]?.previewColumn(col, width: columnWidth)
+                continue
+            }
+            switch hit {
+            case .image, .column: break
+            case let .move(id, start, x, y):
+                geometry.moveBox(id, x: max(x + Double(p.x - start.x), 0), y: RuleSnap.y(max(y + Double(p.y - start.y), 0), rules: settings?.rules))
+            case let .resize(id, start, w):
+                geometry.resizeBox(id, width: min(max(w + Double(p.x - start.x), 120), 2400))
+            }
+            boxes = geometry.apply(to: pageBoxes)
+            relayout()
+            if Date().timeIntervalSince(lastCommit) > 0.15 {
+                lastCommit = Date()
+                switch hit {
+                case let .move(id, _, _, _), let .resize(id, _, _): geometry.commit(id)
+                case .image, .column: break
+                }
+            }
+        }
+        switch hit {
+        case let .move(id, _, _, _), let .resize(id, _, _): geometry.commit(id)
+        case let .image(id, _, _, _, aspect, _):
+            if imageWanted != imageSent.width { boxViews[id]?.resizeImage(width: imageWanted, aspect: aspect) }
+        case let .column(id, col, _, w):
+            boxViews[id]?.commitColumn(col, width: columnWidth > 0 ? columnWidth : w, from: w)
+        }
+        dragging = false
+        updateToolbar()
+    }
+
+    // MARK: Editing
+
+    /// Focus `box` with the caret at `point` (box coordinates; nil: at the end). Opens the box in the engine the first time.
+    private func beginEditing(_ box: MacBoxView, at point: CGPoint?, restoreSelection: Bool = false, then: (() -> Void)? = nil) {
+        if box === editing {
+            if let point { box.placeCaret(at: point) }
+            then?()
+            return
+        }
+        stopEditing()
+        if selected != nil { selected = nil; applySelection() }
+        let focus = { [weak self, weak box] in
+            guard let self, let box, box.superview != nil else { return }
+            self.editing = box
+            box.chrome = true
+            if !restoreSelection { self.bringToFront(box.boxId) }
+            self.relayout()
+            box.setActive(true)
+            if !restoreSelection { if let point { box.placeCaret(at: point) } else { box.placeCaretAtEnd() } }
+            if let point { box.beginTitleEdit(at: point) }
+            EditorFocus.shared.set(box)
+            self.updateToolbar()
+            then?()
+        }
+        if box.editor != nil {
+            focus()
+            return
+        }
+        guard let host, opening == nil else { return }
+        let id = box.boxId
+        opening = id
+        BoxEditor.open(boxId: id, host: host) { [weak self, weak box] result in
+            guard let self else { return }
+            self.opening = nil
+            guard let box, self.boxViews[id] === box, case let .success(editor) = result else { return }
+            self.editors[id] = editor
+            box.attach(editor)
+            focus()
+        }
+    }
+
+    /// Run `work` with `box` open in the engine, without editing it (no caret, the box being edited stays so): a checklist
+    /// tick on any box. Opens the box in the engine the first time.
+    private func withEngine(_ box: MacBoxView, _ work: @escaping (MacBoxView) -> Void) {
+        if box.editor != nil {
+            work(box)
+            return
+        }
+        guard let host else { return }
+        let id = box.boxId
+        BoxEditor.open(boxId: id, host: host) { [weak self, weak box] result in
+            guard let self, let box, self.boxViews[id] === box else { return }
+            // Opened meanwhile (a second quick click): the work goes to that engine.
+            if box.editor == nil {
+                guard case let .success(editor) = result else { return }
+                self.editors[id] = editor
+                box.attach(editor)
+            }
+            work(box)
+        }
+    }
+
+    private func stopEditing(drop: Bool = true) {
+        guard let box = editing else { return }
+        host?.clearLocalCursor()
+        editing = nil
+        blockHandle.isHidden = true
+        hideToolbar()
+        hideMenu()
+        if linkEditorShown { hideLinkEditor(refocus: false) }
+        if drop { removeIfEmpty(box) }
+        box.endTitleEdit()
+        box.chrome = false
+        box.setActive(false)
+        EditorFocus.shared.set(nil)
+        relayout()
+    }
+
+    /// Other people's carets (polled by the live page): each box draws its own.
+    private var remoteCursorList: [BoxCursor] = []
+
+    private func setRemoteCursors(_ list: [BoxCursor]) {
+        remoteCursorList = list
+        CanvasNav.shared.publish(list)
+        for (id, view) in boxViews { view.remoteCursors = list.filter { $0.boxId == id } }
+    }
+
+    /// Someone else changed the page: every open box's session is on the live page and takes the change at its next call
+    /// (the read-only boxes redraw from the snapshot in `show`).
+    private func remoteChanged() {
+        reloadInk()
+        for id in editors.keys { boxViews[id]?.remoteChanged() }
+    }
+
+    /// After a reconnect that made a new live page, the boxes being edited open again on it (their sessions belong to the
+    /// old page); what was typed is on the new page from the store.
+    private func reopenStaleEditors() {
+        guard let host, let token = host.pageToken else { return }
+        for (id, editor) in editors where editor.pageToken != nil && editor.pageToken != token {
+            BoxEditor.open(boxId: id, host: host) { [weak self] result in
+                guard let self, let view = self.boxViews[id], self.editors[id] === editor, case let .success(fresh) = result else { return }
+                self.editors[id] = fresh
+                view.attach(fresh)
+                if view === self.editing { EditorFocus.shared.set(view) }
+            }
+        }
+    }
+
+    /// The page's undo or redo is about to run (`PageHistory`): stop a pen stroke, note each open box's revision; the
+    /// returned closure runs once core has taken the step.
+    private func beginHistoryStep() -> (() -> Void)? {
+        if ink.session.busy { ink.session.cancel() }
+        let before = editors.mapValues { $0.session.revision() }
+        return { [weak self] in self?.historyStepped(before) }
+    }
+
+    /// Core took an undo or redo step: draw what it changed again (strokes, boxes' text, geometry) and, when it was a box's
+    /// text, put the caret back in that box (the session restored its selection), as the web does.
+    private func historyStepped(_ before: [String: UInt64]) {
+        reloadInk()
+        geometry.pageUndone()
+        var touched: MacBoxView?
+        for (id, editor) in editors {
+            guard let view = boxViews[id] else { continue }
+            if editor.session.revision() != before[id], touched == nil || view === editing { touched = view }
+            view.remoteChanged()
+        }
+        if let view = touched, view !== editing, !InkTool.shared.inking {
+            beginEditing(view, at: nil, restoreSelection: true)
+        } else {
+            editing?.refocus()
+        }
+    }
+
+    // MARK: Going to a heading, following someone
+
+    @objc private func userScrolled() { CanvasNav.shared.userMoved() }
+
+    @objc private func revealRequested(_ note: Notification) {
+        guard let id = note.userInfo?["box"] as? String else { return }
+        reveal(boxId: id, offset: (note.userInfo?["offset"] as? UInt32).map { Int($0) }, caret: note.userInfo?["caret"] as? Bool ?? false,
+               onlyIfHidden: note.userInfo?["onlyIfHidden"] as? Bool ?? false)
+    }
+
+    /// Scroll to a box, or to the line at `offset` in it (view offset). `caret`: edit there. `onlyIfHidden`: leave it when it is in view.
+    func reveal(boxId: String, offset: Int?, caret: Bool, onlyIfHidden: Bool) {
+        guard let view = boxViews[boxId] else { return }
+        var local = view.bounds
+        if let offset { local = view.caretRect(at: offset).insetBy(dx: -4, dy: -10) }
+        let r = surface.convert(local, from: view)
+        let visible = scroll.contentView.bounds
+        if !(onlyIfHidden && visible.insetBy(dx: 0, dy: 60).contains(r)) {
+            let wanted = onlyIfHidden ? r.midY - visible.height / 2 : r.minY - 80
+            let bottom = max(0, surface.bounds.height - visible.height)
+            scroll.contentView.scroll(to: CGPoint(x: visible.minX, y: min(max(wanted, 0), bottom)))
+            scroll.reflectScrolledClipView(scroll.contentView)
+        }
+        if caret, host != nil, let offset {
+            beginEditing(view, at: nil) { [weak view] in view?.placeCaret(offset: offset) }
+        }
+    }
+
+    // MARK: Block handle
+
+    /// The ⋮⋮ handle left of the block the caret is in, while a box is edited: drag it to move the block within the box
+    /// (`EditorSession.moveBlock`); a line shows where it lands.
+    private func updateBlockHandle() {
+        guard let box = editing, !dragging, host?.savesBoxes ?? false, blockFrom == nil, let rect = box.caretLineRect else {
+            if blockFrom == nil { blockHandle.isHidden = true }
+            return
+        }
+        if blockHandle.superview == nil {
+            blockHandle.onBegan = { [weak self] in self?.blockBegan() }
+            blockHandle.onMoved = { [weak self] p in self?.blockMoved(to: p) }
+            blockHandle.onEnded = { [weak self] p in self?.blockEnded(at: p) }
+            dropLine.wantsLayer = true
+            dropLine.isHidden = true
+            surface.addSubview(blockHandle)
+            surface.addSubview(dropLine)
+        }
+        blockHandle.image = PlatformImage.lucide("grip-vertical", size: 16, color: palette.textMuted)
+        let c = surface.convert(CGPoint(x: box.boxRect.minX - 11, y: rect.midY), from: box)
+        blockHandle.frame = CGRect(x: c.x - 9, y: c.y - 14, width: 18, height: 28)
+        surface.addSubview(blockHandle, positioned: .above, relativeTo: nil)
+        blockHandle.isHidden = false
+    }
+
+    private func blockBegan() {
+        guard let box = editing else { return }
+        blockFrom = box.caretOffset
+        blockHandle.alphaValue = 0.6
+    }
+
+    /// The box under `p` (surface coordinates): a block can be dropped in another box too.
+    private func boxUnder(_ p: CGPoint) -> MacBoxView? {
+        surface.subviews.reversed().compactMap { $0 as? MacBoxView }.first { $0.frame.contains(p) }
+    }
+
+    private func blockMoved(to p: CGPoint) {
+        guard let box = editing, let from = blockFrom else { return }
+        let target = boxUnder(p) ?? box
+        // In its own box (gutter included) the line drops by the shared rules: height picks the gap, x snaps the level.
+        if target === box, !PagePicks.active(box), let t = box.lineDropTarget(from: from, at: surface.convert(p, to: box)) {
+            showLineDrop(box, t)
+            return
+        }
+        hideLineDropExtras()
+        let t = blockTarget(target, surface.convert(p, to: target))
+        dropLine.layer?.backgroundColor = palette.accent.cgColor
+        let y = surface.convert(CGPoint(x: 0, y: t.after ? t.rect.maxY : t.rect.minY), from: target).y
+        let r = surface.convert(target.boxRect, from: target)
+        dropLine.frame = CGRect(x: r.minX, y: y - 1, width: r.width, height: 2)
+        dropLine.isHidden = false
+        surface.addSubview(dropLine, positioned: .above, relativeTo: nil)
+    }
+
+    private func blockEnded(at p: CGPoint) {
+        if let box = editing, let from = blockFrom {
+            let target = boxUnder(p) ?? box
+            if target === box, !PagePicks.active(box), let lt = box.lineDropTarget(from: from, at: surface.convert(p, to: box)) {
+                if box.lineDrop(lt) {
+                    PageHistory.shared.refresh()
+                    notify?("Block moved")
+                }
+            } else {
+                let t = blockTarget(target, surface.convert(p, to: target))
+                dropBlock(from: box, at: from, onto: target, t.offset, t.after)
+            }
+        }
+        blockFrom = nil
+        blockHandle.alphaValue = 1
+        dropLine.isHidden = true
+        hideLineDropExtras()
+        updateBlockHandle()
+    }
+
+    /// The line drag's indicator (the web's .line-drop-indicator): a 2 pt accent line from where the line's text will start to the
+    /// box's right edge, a ring at its start, and the hint ("Subtask of …", "Under …") above its right end.
+    private func showLineDrop(_ box: MacBoxView, _ t: LineDropTarget) {
+        let r = surface.convert(box.boxRect, from: box)
+        let start = surface.convert(CGPoint(x: t.x, y: t.y), from: box)
+        dropLine.layer?.backgroundColor = palette.accent.cgColor
+        dropLine.layer?.cornerRadius = 1
+        dropLine.frame = CGRect(x: start.x, y: start.y - 1, width: max(24, r.maxX - start.x), height: 2)
+        dropLine.isHidden = false
+        surface.addSubview(dropLine, positioned: .above, relativeTo: nil)
+        dropRing.wantsLayer = true
+        dropRing.layer?.cornerRadius = 4
+        dropRing.layer?.borderWidth = 2
+        dropRing.layer?.borderColor = palette.accent.cgColor
+        dropRing.layer?.backgroundColor = palette.bgElevated.cgColor
+        dropRing.frame = CGRect(x: start.x - 4, y: start.y - 4, width: 8, height: 8)
+        dropRing.isHidden = false
+        surface.addSubview(dropRing, positioned: .above, relativeTo: nil)
+        guard let hint = t.hint else {
+            dropHint.isHidden = true
+            return
+        }
+        dropHint.stringValue = hint
+        dropHint.font = .systemFont(ofSize: 12)
+        dropHint.textColor = .white
+        dropHint.alignment = .center
+        dropHint.lineBreakMode = .byTruncatingTail
+        dropHint.drawsBackground = false
+        dropHint.wantsLayer = true
+        dropHint.layer?.backgroundColor = palette.accent.cgColor
+        dropHint.layer?.cornerRadius = 9
+        let w = min(dropHint.intrinsicContentSize.width + 14, max(60, dropLine.frame.width))
+        dropHint.frame = CGRect(x: dropLine.frame.maxX - w, y: start.y - 1 - 5 - 18, width: w, height: 18)
+        dropHint.isHidden = false
+        surface.addSubview(dropHint, positioned: .above, relativeTo: nil)
+    }
+
+    private func hideLineDropExtras() {
+        dropRing.isHidden = true
+        dropHint.isHidden = true
+    }
+
+    /// Drop the block the handle holds (or the picked lines, while any are picked) before or after the block at `to` of `target`.
+    /// In the same box that is one move; into another box it is a take here (from every box that has picks) and an insert there,
+    /// linked into one page-undo step, and a refused insert undoes the takes.
+    private func dropBlock(from source: MacBoxView, at from: Int, onto target: MacBoxView, _ to: Int, _ after: Bool) {
+        let picked = PagePicks.active(source)
+        let fromOthers = picked && PagePicks.picked(source, besides: target)
+        if !fromOthers && (target === source || picked && target.pickSession.map({ $0.pickCount() > 0 }) == true) {
+            // Everything picked is in the target box (or the block is the handle's, in the same box): one move there.
+            var moved = false
+            if picked {
+                moved = target.pickRun(edits: true) { s in s.pickMoveTo(to: UInt32(to), after: after) }
+            } else {
+                moved = source.moveBlock(from: from, to: to, after: after)
+            }
+            if moved {
+                PageHistory.shared.refresh()
+                notify?("Block moved")
+            }
+            return
+        }
+        var taken: [PickBox] = []
+        let slice: BlockSlice
+        if picked {
+            guard let t = PagePicks.takeAll(source, except: target) else { return }
+            taken = t.boxes
+            slice = t.slice
+        } else {
+            guard let one = source.takeBlock(at: from) else { return }
+            taken = [source]
+            slice = one
+        }
+        openForEdit(target) { [weak self, taken] opened in
+            if let opened, opened.insertBlock(slice, at: to, after: after) {
+                PagePicks.linkMove(self?.host, from: taken, into: opened)
+                self?.notify?("Block moved")
+            } else {
+                for b in taken.reversed() { b.undoEdit() }
+                self?.notify?("Couldn’t move the block")
+            }
+            PageHistory.shared.refresh()
+        }
+    }
+
+    /// A box with its engine session (opened now when it hasn't been edited yet); nil when it can't be opened.
+    private func openForEdit(_ box: MacBoxView, _ done: @escaping (MacBoxView?) -> Void) {
+        if box.editor != nil {
+            done(box)
+            return
+        }
+        guard let host else {
+            done(nil)
+            return
+        }
+        let id = box.boxId
+        BoxEditor.open(boxId: id, host: host) { [weak self, weak box] result in
+            guard let self, let box, self.boxViews[id] === box, case let .success(editor) = result else {
+                done(nil)
+                return
+            }
+            self.editors[id] = editor
+            box.attach(editor)
+            done(box)
+        }
+    }
+
+    /// Where a block dropped at `p` (box coordinates) lands: the line there, before or after it.
+    private func blockTarget(_ box: MacBoxView, _ p: CGPoint) -> (offset: Int, rect: CGRect, after: Bool) {
+        let y = min(max(p.y, MacBoxView.gutterTop + 1), max(box.bounds.height - 1, 1))
+        let offset = box.offset(at: CGPoint(x: max(p.x, MacBoxView.gutterLeft + 4), y: y))
+        let rect = box.lineRect(at: offset)
+        return (offset, rect, y > rect.midY)
+    }
+
+    private func keepCaretVisible(_ box: MacBoxView) {
+        guard box.isEditable, !dragging else { return }
+        _ = box.scrollToVisible(box.caretNow.insetBy(dx: -20, dy: -40))
+    }
+
+    // MARK: Popups
+
+    private func popupHost(_ existing: NSHostingView<AnyView>?, _ root: AnyView) -> NSHostingView<AnyView> {
+        if let existing {
+            existing.rootView = root
+            return existing
+        }
+        let h = NSHostingView(rootView: root)
+        h.isHidden = true
+        addSubview(h)
+        return h
+    }
+
+    /// The area the popups stay inside (this view's coordinates).
+    private var popupArea: CGRect { bounds }
+
+    // Floating toolbar
+
+    private func hideToolbar() {
+        toolbarHost?.isHidden = true
+        swatchKind = nil
+    }
+
+    /// Show the toolbar over the selected text of the box being edited, or hide it.
+    private func updateToolbar() {
+        updateBlockHandle()
+        guard let box = editing, !dragging, !linkEditorShown, menuHost?.isHidden ?? true, let rect = box.selectionBounds else {
+            hideToolbar()
+            return
+        }
+        showToolbar(over: convert(rect, from: box))
+    }
+
+    private func showToolbar(over selection: CGRect) {
+        let root = AnyView(MacFormatToolbar(
+            palette: palette, swatch: swatchKind,
+            run: { [weak self] name, args in
+                EditorFocus.shared.run(name, args)
+                self?.updateToolbar()
+            },
+            onLink: { [weak self] in self?.showLinkEditor() },
+            onComment: { [weak self] in self?.startComment() },
+            onSwatch: { [weak self] kind in
+                guard let self else { return }
+                self.swatchKind = self.swatchKind == kind ? nil : kind
+                self.updateToolbar()
+            }))
+        let host = popupHost(toolbarHost, root)
+        toolbarHost = host
+        host.layoutSubtreeIfNeeded()
+        let size = host.fittingSize
+        let visible = popupArea
+        var x = selection.midX - size.width / 2
+        x = min(max(x, visible.minX + 8), max(visible.maxX - size.width - 8, visible.minX + 8))
+        let barHeight: CGFloat = 36
+        var y = selection.minY - 8 - barHeight
+        if y < visible.minY + 8 { y = selection.maxY + 10 }
+        host.frame = CGRect(x: x, y: y, width: size.width, height: size.height)
+        host.isHidden = false
+    }
+
+    // `/`, `[[` and `@` menu
+
+    private func hideMenu() { menuHost?.isHidden = true }
+
+    private func showMenu(_ box: MacBoxView, _ content: MenuContent?) {
+        if content != nil { hideToolbar() }
+        guard let content else {
+            if menuOwner === box || menuOwner == nil { hideMenu() }
+            return
+        }
+        menuOwner = box
+        let root = AnyView(MacSuggestionMenu(content: content, palette: palette, onPick: { [weak box] i in box?.pickMenuRow(i) }))
+        let host = popupHost(menuHost, root)
+        menuHost = host
+        let m = MacSuggestionMenu.metrics(content)
+        let anchor = convert(content.anchor, from: box)
+        let visible = popupArea
+        var x = anchor.minX
+        x = min(x, visible.maxX - m.width - 8)
+        x = max(x, visible.minX + 8)
+        var y = anchor.maxY + 6
+        if y + m.total > visible.maxY - 8 { y = max(visible.minY + 8, anchor.minY - 6 - m.total) }
+        host.frame = CGRect(x: x, y: y, width: m.width, height: m.total)
+        host.isHidden = false
+    }
+
+    // Link editor
+
+    private var linkEditorShown: Bool { !(linkHost?.isHidden ?? true) }
+
+    /// Show the link editor under the selection or caret of the box being edited (the toolbar and ribbon Link buttons,
+    /// Cmd+K): prefilled when the selection is in a link.
+    private func showLinkEditor() {
+        guard let box = editing, box.editor != nil, let ctx = box.prepareLink() else { return }
+        hideToolbar()
+        hideMenu()
+        let width = max(min(bounds.width - 16, 360), 200)
+        let root = AnyView(MacLinkEditor(
+            palette: palette, text: ctx.text, address: ctx.href, width: width,
+            onApply: { [weak self] text, address in self?.applyLink(text: text, address: address) },
+            onRemove: { [weak self] in self?.removeLink() },
+            onOpen: { href in if let url = LinkURL.openable(href) { NSWorkspace.shared.open(url) } },
+            onCancel: { [weak self] in self?.hideLinkEditor(refocus: true) })
+            .id(UUID()))
+        let host = popupHost(linkHost, root)
+        linkHost = host
+        let anchor = convert(ctx.rect, from: box)
+        let visible = popupArea
+        let size = CGSize(width: width, height: MacLinkEditor.height)
+        let x = min(max(anchor.minX, visible.minX + 8), max(visible.maxX - size.width - 8, visible.minX + 8))
+        var y = anchor.maxY + 8
+        if y + size.height > visible.maxY - 8 { y = max(anchor.minY - 8 - size.height, visible.minY + 8) }
+        host.frame = CGRect(origin: CGPoint(x: x, y: y), size: size)
+        host.isHidden = false
+    }
+
+    private func hideLinkEditor(refocus: Bool) {
+        guard linkEditorShown else { return }
+        linkHost?.isHidden = true
+        linkHost?.rootView = AnyView(EmptyView())
+        if refocus, let box = editing { box.refocus() }
+        updateToolbar()
+    }
+
+    private func applyLink(text: String, address: String) {
+        guard let box = editing else { return }
+        hideLinkEditor(refocus: false)
+        box.refocus()
+        EditorFocus.shared.run("editLink", ["text": text, "href": address])
+        updateToolbar()
+    }
+
+    private func removeLink() {
+        guard let box = editing else { return }
+        hideLinkEditor(refocus: false)
+        box.refocus()
+        EditorFocus.shared.run("unsetLink")
+        updateToolbar()
+    }
+}
+
+extension MacCanvasView: NSTextFieldDelegate {
+    func controlTextDidChange(_ obj: Notification) { layoutHeader() }
+
+    func controlTextDidEndEditing(_ obj: Notification) {
+        guard (obj.object as? NSTextField) === titleField else { return }
+        titleEnded()
+    }
+
+    func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+        guard control === titleField else { return false }
+        if selector == #selector(NSResponder.insertNewline(_:)) || selector == #selector(NSResponder.moveDown(_:)) {
+            titleReturned()
+            return true
+        }
+        return false
+    }
+}
+
+// MARK: Print and Save as PDF
+
+extension MacCanvasView {
+    /// The canvas on screen now (the page being shown), for Print and Save as PDF.
+    static weak var current: MacCanvasView?
+
+    /// Print the page, or (with `url`) save it there as a PDF with no print panel. The page's surface (title, boxes, ink) is the
+    /// printed view: fitted to the paper's width and cut into pages. White paper; with the page colour (or in the dark theme,
+    /// so the text can be read) on its colour.
+    /// `body` once every PDF printout page has its picture (they load lazily, near the visible area only), so Print and Save as
+    /// PDF show all of them; at once on a page without printouts.
+    func withPrintoutsLoaded(_ body: @escaping () -> Void) {
+        printoutLayer.loadAll(then: body)
+    }
+
+    fileprivate func printPage(title: String, colour: Bool, saveTo url: URL?) {
+        stopEditing()
+        window?.makeFirstResponder(nil)
+        let info = (NSPrintInfo.shared.copy() as? NSPrintInfo) ?? NSPrintInfo()
+        info.horizontalPagination = .fit
+        info.verticalPagination = .automatic
+        info.isHorizontallyCentered = false
+        info.isVerticallyCentered = false
+        info.leftMargin = 36
+        info.rightMargin = 36
+        info.topMargin = 36
+        info.bottomMargin = 36
+        if let url {
+            info.jobDisposition = .save
+            info.dictionary()[NSPrintInfo.AttributeKey.jobSavingURL] = url
+        }
+        surface.printFill = (colour || palette.isDark) ? palette.bg : nil
+        defer { surface.printFill = nil }
+        let operation = NSPrintOperation(view: surface, printInfo: info)
+        operation.jobTitle = title.isEmpty ? "Untitled" : title
+        if url != nil {
+            operation.showsPrintPanel = false
+            operation.showsProgressPanel = false
+        }
+        operation.run()
+    }
+}
+
+/// Print and Save as PDF of the page on screen (the page menu and the ribbon).
+enum PagePrinter {
+    @discardableResult
+    static func print(title: String, colour: Bool) -> Bool {
+        guard let canvas = MacCanvasView.current else { return false }
+        canvas.withPrintoutsLoaded { canvas.printPage(title: title, colour: colour, saveTo: nil) }
+        return true
+    }
+
+    /// The print panel for the selection only ("Print selection"): the page's title, then the selected content, as text on white.
+    @discardableResult
+    static func printSelection(title: String, html: String, text: String) -> Bool {
+        guard let data = SelectionMarkup.page(title: title, html: html, text: text).data(using: .utf8),
+              let attributed = NSAttributedString(html: data, documentAttributes: nil) else { return false }
+        let info = (NSPrintInfo.shared.copy() as? NSPrintInfo) ?? NSPrintInfo()
+        info.leftMargin = 54
+        info.rightMargin = 54
+        info.topMargin = 54
+        info.bottomMargin = 54
+        info.isHorizontallyCentered = false
+        info.isVerticallyCentered = false
+        let width = info.paperSize.width - info.leftMargin - info.rightMargin
+        let view = NSTextView(frame: NSRect(x: 0, y: 0, width: width, height: 100))
+        view.textContainerInset = .zero
+        view.isVerticallyResizable = true
+        view.textContainer?.containerSize = NSSize(width: width, height: .greatestFiniteMagnitude)
+        view.textContainer?.widthTracksTextView = true
+        view.textStorage?.setAttributedString(attributed)
+        view.sizeToFit()
+        let operation = NSPrintOperation(view: view, printInfo: info)
+        operation.jobTitle = title.isEmpty ? "Untitled" : title
+        operation.run()
+        return true
+    }
+
+    /// The print panel for a PDF made here.
+    @discardableResult
+    static func printPDF(_ data: Data, title: String) -> Bool {
+        guard let document = PDFDocument(data: data),
+              let operation = document.printOperation(for: .shared, scalingMode: .pageScaleToFit, autoRotate: true) else { return false }
+        operation.jobTitle = title.isEmpty ? "Untitled" : title
+        operation.run()
+        return true
+    }
+
+    /// A page that isn't on screen as a PDF, for printing a section or notebook: an unseen canvas, read-only, on white paper,
+    /// saved by the print system with no panel.
+    /// `done` gets it once its PDF printout pages have loaded.
+    static func pdf(of page: PageSnapshot, done: @escaping (Data?) -> Void) {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("\(UUID().uuidString).pdf")
+        let shown = MacCanvasView.current
+        let view = MacCanvasView(frame: CGRect(x: 0, y: 0, width: 820, height: 1000))
+        view.setHeader(title: page.title.isEmpty ? "Untitled" : page.title, subline: "", palette: .light, icon: nil, canEditIcon: false, showAddIcon: false)
+        view.show(page, host: nil)
+        view.layoutSubtreeIfNeeded()
+        MacCanvasView.current = shown
+        view.withPrintoutsLoaded {
+            let current = MacCanvasView.current
+            view.printPage(title: page.title, colour: false, saveTo: url)
+            MacCanvasView.current = current
+            let data = try? Data(contentsOf: url)
+            try? FileManager.default.removeItem(at: url)
+            done(data)
+        }
+    }
+
+    /// The save panel, then the page as a PDF there.
+    @discardableResult
+    static func savePDF(title: String, colour: Bool) -> Bool {
+        guard let canvas = MacCanvasView.current else { return false }
+        let panel = NSSavePanel()
+        panel.nameFieldStringValue = FileExport.fileName(title, ext: "pdf")
+        panel.allowedContentTypes = [.pdf]
+        panel.canCreateDirectories = true
+        panel.begin { response in
+            guard response == .OK, let url = panel.url else { return }
+            canvas.withPrintoutsLoaded { canvas.printPage(title: title, colour: colour, saveTo: url) }
+        }
+        return true
+    }
+}
+
+/// The ⋮⋮ block handle: it takes its own presses (the page and the box under it don't see them) and reports the drag in surface points.
+final class MacBlockHandle: NSView {
+    var image: NSImage? { didSet { needsDisplay = true } }
+    var onBegan: (() -> Void)?
+    var onMoved: ((CGPoint) -> Void)?
+    var onEnded: ((CGPoint) -> Void)?
+
+    override var isFlipped: Bool { true }
+    override var mouseDownCanMoveWindow: Bool { false }
+
+    override func draw(_ dirtyRect: NSRect) {
+        guard let image else { return }
+        let s = image.size
+        image.draw(in: CGRect(x: (bounds.width - s.width) / 2, y: (bounds.height - s.height) / 2, width: s.width, height: s.height))
+    }
+
+    override func resetCursorRects() { addCursorRect(bounds, cursor: .openHand) }
+
+    private func point(_ e: NSEvent) -> CGPoint { superview?.convert(e.locationInWindow, from: nil) ?? .zero }
+
+    override func mouseDown(with event: NSEvent) { onBegan?() }
+    override func mouseDragged(with event: NSEvent) { onMoved?(point(event)) }
+    override func mouseUp(with event: NSEvent) { onEnded?(point(event)) }
+}

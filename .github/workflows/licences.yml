@@ -1,0 +1,54 @@
+name: Licences
+
+# Open-source policy and string catalog for the native rewrite (docs/licences.md, docs/i18n.md).
+#   cargo-deny   the Rust core's crates (deny.toml): fails on a banned licence (GPL, AGPL, LGPL-3, source-available)
+#                or one that is neither allowed nor a named exception.
+#   i18n         the native string catalog (apps/i18n/en.json → each platform's catalog) is in sync, and no source
+#                file has more hard-coded user-facing strings than apps/i18n/baseline.json allows.
+# The apps' own package managers are checked where they are built: scripts/notices.mjs runs in the Apple (SwiftPM),
+# Windows (NuGet) and Android (Gradle) jobs, writes the third-party notices the app ships and fails on a bad licence.
+# The web's npm packages are checked in ci.yml (npm run licences).
+on:
+  push:
+    branches: ['rewrite/**', 'main']
+    paths:
+      - 'Cargo.toml'
+      - 'Cargo.lock'
+      - 'crates/**/Cargo.toml'
+      - 'deny.toml'
+      - 'apps/**'
+      - 'scripts/notices.mjs'
+      - 'scripts/i18n-native.mjs'
+      - 'scripts/licence-policy.json'
+      - '.github/workflows/licences.yml'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: licences-${{ github.event.pull_request.number && format('pr-{0}', github.event.pull_request.number) || github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cargo-deny:
+    name: cargo-deny (licences)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check licenses
+
+  i18n-native:
+    name: i18n (native catalog)
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: node scripts/i18n-native.mjs check

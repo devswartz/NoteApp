@@ -1,0 +1,15 @@
+[package]
+name = "nv-editor"
+version = "0.1.0"
+description = "Notivelo's editor engine: document tree, selections, commands, input rules, undo, clipboard (docs/rewrite/EDITOR.md)"
+edition.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+nv-model = { path = "../nv-model" }
+serde_json = "1"
+
+[dev-dependencies]
+nv-model = { path = "../nv-model" }
+serde_json = "1"

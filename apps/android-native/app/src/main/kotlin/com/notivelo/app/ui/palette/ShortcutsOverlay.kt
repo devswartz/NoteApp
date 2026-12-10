@@ -1,0 +1,104 @@
+package com.notivelo.app.ui.palette
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import com.notivelo.app.look.WText
+import com.notivelo.app.look.WebType
+import com.notivelo.app.look.pal
+import com.notivelo.app.ui.settings.Kbd
+import com.notivelo.app.ui.settings.Shortcut
+import com.notivelo.app.ui.settings.Shortcuts
+
+/** The `?` overlay's lines: the shell's own chords, then the editor's (the same list Settings > Keyboard shortcuts shows). */
+object ShortcutList {
+    val shell: Pair<String, List<Shortcut>> = "Navigation" to listOf(
+        Shortcut("Search or run a command", listOf("Ctrl", "K")),
+        Shortcut("Search", listOf("Ctrl", "F")),
+        Shortcut("Keyboard shortcuts", listOf("Ctrl", "/")),
+        Shortcut("Toggle sidebar", listOf("Ctrl", "\\")),
+        Shortcut("Collapse or show the ribbon", listOf("Ctrl", "F1")),
+        Shortcut("Next region", listOf("F6")),
+        Shortcut("Previous region", listOf("Shift", "F6")),
+    )
+
+    val groups: List<Pair<String, List<Shortcut>>> = listOf(shell) + Shortcuts.groups
+
+    /** The groups with only the rows whose title has [filter] in it (case blind); a group with no row left goes. */
+    fun filtered(filter: String, groups: List<Pair<String, List<Shortcut>>> = ShortcutList.groups): List<Pair<String, List<Shortcut>>> {
+        val f = filter.trim().lowercase()
+        if (f.isEmpty()) return groups
+        return groups.mapNotNull { (g, rows) -> rows.filter { f in it.title.lowercase() }.takeIf { it.isNotEmpty() }?.let { g to it } }
+    }
+}
+
+/** The shortcuts overlay (`ShortcutsHelp`): a modal card with a title, a filter field and the shortcuts by group. */
+@Composable
+fun ShortcutsOverlay(onClose: () -> Unit) {
+    val p = pal()
+    val shape = RoundedCornerShape(12.dp)
+    var filter by remember { mutableStateOf("") }
+    Dialog(onDismissRequest = onClose) {
+        Column(
+            Modifier.widthIn(max = 560.dp).fillMaxWidth().heightIn(max = 640.dp)
+                .background(p.bgElevated, shape).border(1.dp, p.border, shape).padding(start = 24.dp, end = 24.dp, top = 24.dp, bottom = 16.dp)
+                .testTag("shortcuts-overlay"),
+        ) {
+            Row(Modifier.fillMaxWidth().padding(bottom = 12.dp), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                WText("Keyboard shortcuts", 18f, p.text, Modifier.weight(1f), weight = 650, lineHeight = 1.3f)
+                val field = RoundedCornerShape(8.dp)
+                BasicTextField(
+                    value = filter, onValueChange = { filter = it }, singleLine = true,
+                    textStyle = WebType.style(13f, 400, 1.3f).copy(color = p.text), cursorBrush = SolidColor(p.accent),
+                    modifier = Modifier.width(150.dp).height(30.dp).background(p.bg, field).border(1.dp, p.borderStrong, field).testTag("shortcuts-filter"),
+                    decorationBox = { inner ->
+                        Row(Modifier.fillMaxWidth().height(30.dp).padding(horizontal = 10.dp), verticalAlignment = Alignment.CenterVertically) {
+                            Column(Modifier.weight(1f)) {
+                                if (filter.isEmpty()) WText("Filter…", 13f, p.textPlaceholder, lineHeight = 1.3f)
+                                inner()
+                            }
+                        }
+                    },
+                )
+            }
+            Column(Modifier.weight(1f, fill = false).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(16.dp)) {
+                val groups = ShortcutList.filtered(filter)
+                for ((group, rows) in groups) {
+                    Column {
+                        WText(group, 12f, p.textMuted, Modifier.padding(bottom = 4.dp), weight = 600, lineHeight = 1.3f)
+                        for (s in rows) {
+                            Row(Modifier.fillMaxWidth().height(32.dp), verticalAlignment = Alignment.CenterVertically) {
+                                WText(s.title, 14f, p.text, Modifier.weight(1f), lineHeight = 1.3f)
+                                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) { for (k in s.keys) Kbd(k) }
+                            }
+                        }
+                    }
+                }
+                if (groups.isEmpty()) WText("No shortcuts match.", 14f, p.textMuted, lineHeight = 1.3f)
+            }
+        }
+    }
+}

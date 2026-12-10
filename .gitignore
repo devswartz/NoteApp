@@ -12,3 +12,11 @@ playwright-report
 
 # Generated at build time (scripts/licences.mjs notices)
 public/third-party-notices.json
+
+# Third-party notices, generated at build time (scripts/notices.mjs)
+apps/apple/Resources/third-party-notices.json
+apps/windows/Notivelo.Windows/Assets/third-party-notices.json
+apps/android-native/app/src/main/assets/third-party-notices.json
+
+# Python bytecode
+__pycache__/

@@ -1,0 +1,609 @@
+name: Apple native
+# The native iPad/iPhone and Mac apps of the rewrite (apps/apple, XcodeGen). Every push to a rewrite branch that touches them runs
+# job `apple` only: the core, the iPad/iPhone simulator build and the Mac build, plus the TestFlight upload on request. No screenshot
+# or UI test runs by default. The built core (target/apple/NotiveloCore) is cached by a hash of crates/, Cargo.* and the
+# toolchain, so a Swift-only change skips the Rust build.
+# The slow job `checks` (Mac screenshots, look side-by-sides, scroll test, iPad typing shots; about 90 min) runs only when
+#   - the head commit message contains [looks], or
+#   - it is run by hand with "looks" ticked.
+# A commit with [uitests] runs the same job with only the UI and unit tests (scripts/scroll-test.sh; about 30 min): no Mac build,
+# Mac screenshots, look side-by-sides or typing shots.
+# It runs in parallel, is never a dependency of `apple`, and TestFlight never waits for it.
+# The old [checks] tag no longer starts it: it now means the same as a plain push (job `apple`; the build always runs).
+# Uploads the iPad/iPhone build to TestFlight as 1.99.x (prototype builds, docs/rewrite/PLAN.md) when:
+#   - a pushed commit message contains [testflight], or
+#   - it is run by hand with "testflight" ticked (manual runs need this file on the default branch).
+# Never submits anything to App Review. Signing works like mobile.yml: cloud-managed signing with the App Store Connect key.
+on:
+  workflow_dispatch:
+    inputs:
+      testflight:
+        description: Upload the iPad/iPhone build to TestFlight as 1.99.x
+        type: boolean
+        default: false
+      looks:
+        description: Also run the slow look/scroll/screenshot checks (job checks, about 90 min)
+        type: boolean
+        default: false
+  push:
+    branches: ['rewrite/**']
+    paths: ['apps/apple/**', 'crates/**', 'Cargo.*', '.github/workflows/apple-native.yml', 'scripts/ios-revoke-ci-certs.mjs']
+
+permissions:
+  contents: read
+  actions: read # gh run list, to read mobile.yml's build counter
+
+concurrency:
+  # Runs of one ref queue one after another; while one runs, a newer push replaces any run still waiting (GitHub keeps one pending
+  # run per group), so stale queued duplicates are dropped. A run that is already running is never cancelled.
+  group: apple-native-${{ github.ref }}
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  MARKETING_VERSION_BASE: '1.99'
+  RUST_TOOLCHAIN: '1.99.1' # as rust.yml
+
+jobs:
+  apple:
+    name: apple (iPad/iPhone + Mac build; TestFlight on request)
+    runs-on: xcode-27
+    timeout-minutes: 60 # build gate plus the optional TestFlight upload; the slow checks run in the optional parallel `checks` job
+    env:
+      HAS_ASC: ${{ secrets.ASC_KEY_P8 != '' && secrets.ASC_KEY_ID != '' && secrets.ASC_ISSUER_ID != '' && secrets.APPLE_TEAM_ID != '' }}
+      UPLOAD: ${{ (github.event_name == 'workflow_dispatch' && inputs.testflight) || (github.event_name == 'push' && contains(github.event.head_commit.message, '[testflight]')) }}
+    steps:
+      - uses: actions/checkout@v4
+
+      # Offline, no secrets: the certificate script parses, and without its inputs it does nothing (fail closed).
+      - name: Certificate script check
+        env:
+          ASC_KEY_P8: ''
+        run: |
+          node --check scripts/ios-revoke-ci-certs.mjs
+          for ARGS in "revoke /nonexistent /nonexistent" "revoke" "bogus"; do
+            OUT="$(node scripts/ios-revoke-ci-certs.mjs $ARGS)"
+            echo "$OUT"
+            echo "$OUT" | grep -qi 'nothing done' || { echo "::error::ios-revoke-ci-certs.mjs $ARGS did not fail closed"; exit 1; }
+          done
+
+      - name: Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_[0-9]*.app | grep -iv beta | sort -V | tail -1)"
+          xcodebuild -version
+
+      # Runners are throw-away VMs, so caches go through GitHub's cache (readable by the same branch and main only).
+      # The built core package, keyed by everything that goes into it: a hit skips the toolchain, the Rust cache and the whole
+      # Rust build (5-16 min).
+      - name: Core cache key
+        run: echo "CORE_KEY=core2-$( (git ls-tree -r HEAD crates Cargo.toml Cargo.lock; echo "$RUST_TOOLCHAIN") | shasum | cut -c1-20)" >> "$GITHUB_ENV"
+      # Restore and save are separate steps: with the combined actions/cache, the save ran in the post-job phase, after
+      # Swatinem/rust-cache's post step had already cleaned target/, so a branch's first run saved an empty entry (935 B) and
+      # every later run "hit" it and failed on a missing Package.swift.
+      - name: Core cache
+        id: corecache
+        uses: actions/cache/restore@v4
+        with:
+          path: target/apple/NotiveloCore
+          key: ${{ env.CORE_KEY }}
+      # A hit only counts if the package is really there.
+      - name: Core cache check
+        id: core
+        run: |
+          if [ "${{ steps.corecache.outputs.cache-hit }}" = "true" ] && [ -f target/apple/NotiveloCore/Package.swift ] && [ -d target/apple/NotiveloCore/nv_coreFFI.xcframework ]; then
+            echo "cache-hit=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "cache-hit=false" >> "$GITHUB_OUTPUT"
+            echo "Core cache: miss or incomplete entry, building the core"
+          fi
+      # (A DerivedData cache was measured: the Swift builds only went 2.0 -> 1.7 and 1.5 -> 1.1 min while restore + save cost
+      # about 1.5 min, so there is none.)
+      - uses: dtolnay/rust-toolchain@master
+        if: steps.core.outputs.cache-hit != 'true'
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: aarch64-apple-ios, aarch64-apple-ios-sim, x86_64-apple-ios, aarch64-apple-darwin, x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        if: steps.core.outputs.cache-hit != 'true'
+        with:
+          key: apple-native
+
+      # The NotiveloCore Swift package (target/apple/NotiveloCore), linked by apps/apple/project.yml.
+      - name: Build the core
+        if: steps.core.outputs.cache-hit != 'true'
+        run: |
+          bash crates/nv-core/build-xcframework.sh
+          test -f target/apple/NotiveloCore/Package.swift
+      - name: Save the core cache
+        if: steps.core.outputs.cache-hit != 'true' && steps.corecache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: target/apple/NotiveloCore
+          key: ${{ env.CORE_KEY }}
+
+      - name: XcodeGen
+        run: |
+          brew install xcodegen
+          cd apps/apple && xcodegen generate
+
+      # Version 1.99.<run> keeps prototypes apart from real releases (1.5.x, 1.6 …).
+      # Build number "<mobile.yml's latest run>.<this run>": mobile.yml uploads github.run_number as the build number, so ours is
+      # higher than every build already uploaded for com.devswartz.notivelo, unique per run, and always lower than mobile.yml's next
+      # build (N+1 > N.M), so real releases are never blocked.
+      - name: Version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          MOBILE_RUN="$(gh run list -R "$GITHUB_REPOSITORY" --workflow mobile.yml --limit 1 --json number -q '.[0].number')"
+          if ! [[ "$MOBILE_RUN" =~ ^[0-9]+$ ]]; then echo "::error::could not read mobile.yml's run number"; exit 1; fi
+          echo "MARKETING_VERSION=$MARKETING_VERSION_BASE.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+          echo "BUILD_NUMBER=$MOBILE_RUN.$GITHUB_RUN_NUMBER" >> "$GITHUB_ENV"
+          echo "Version $MARKETING_VERSION_BASE.$GITHUB_RUN_NUMBER, build $MOBILE_RUN.$GITHUB_RUN_NUMBER"
+
+      - name: iPad/iPhone simulator build
+        working-directory: apps/apple
+        run: |
+          xcodebuild -project Notivelo.xcodeproj -scheme Notivelo -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/dd-ios" CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/ios-build.log" 2>&1             || { grep -E "error:" "$RUNNER_TEMP/ios-build.log" | sort -u | head -n 120; tail -n 30 "$RUNNER_TEMP/ios-build.log"; exit 1; }
+          grep -E "warning:.*Sources/iOS" "$RUNNER_TEMP/ios-build.log" | sort -u | head -n 40 || true
+          tail -n 5 "$RUNNER_TEMP/ios-build.log"
+
+      # Universal (arm64 + x86_64): Intel Macs keep getting updates. ONLY_ACTIVE_ARCH=NO so the Debug build has both slices too.
+      - name: Mac build
+        working-directory: apps/apple
+        run: |
+          xcodebuild -project Notivelo.xcodeproj -scheme NotiveloMac -configuration Debug \
+            -destination 'generic/platform=macOS' ONLY_ACTIVE_ARCH=NO \
+            -derivedDataPath "$RUNNER_TEMP/dd-mac" CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/mac-build.log" 2>&1             || { grep -E "error:" "$RUNNER_TEMP/mac-build.log" | sort -u | head -n 80; tail -n 30 "$RUNNER_TEMP/mac-build.log"; exit 1; }
+          tail -n 5 "$RUNNER_TEMP/mac-build.log"
+          APP="$(ls -d "$RUNNER_TEMP"/dd-mac/Build/Products/Debug/*.app | head -1)"
+          bash ../../scripts/check-universal.sh "$APP"
+
+      # Optional: "[macshot a,b]" in the head commit message launches the Debug Mac app in corpus mode in those look states
+      # (-lookState) and screenshots the screen (artifact mac-look-shots). A few seconds each; no other step depends on it.
+      - name: Mac look shots on request
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[macshot ')
+        continue-on-error: true
+        timeout-minutes: 8
+        env:
+          MSG: ${{ github.event.head_commit.message }}
+        run: |
+          STATES="$(printf '%s' "$MSG" | sed -n 's/.*\[macshot \([^]]*\)\].*/\1/p' | head -n 1 | tr ',' ' ')"
+          APP="$(ls -d "$RUNNER_TEMP"/dd-mac/Build/Products/Debug/*.app | head -1)"
+          BIN="$APP/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Contents/Info.plist")"
+          OUT="$RUNNER_TEMP/mac-look-shots"; mkdir -p "$OUT"
+          for state in $STATES; do
+            "$BIN" -previewSignedIn YES -theme light -lookState "$state" > "$OUT/$state.log" 2>&1 &
+            pid=$!
+            sleep 12
+            screencapture -x "$OUT/$state.png" || echo "::warning::screencapture failed for $state"
+            kill "$pid" 2>/dev/null || true; sleep 1
+          done
+          ls -l "$OUT"
+      - uses: actions/upload-artifact@v4
+        if: github.event_name == 'push' && contains(github.event.head_commit.message, '[macshot ')
+        with:
+          name: mac-look-shots
+          path: ${{ runner.temp }}/mac-look-shots/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      # The unsigned Debug Mac app as a download (universal: Apple silicon and Intel; right-click > Open the first time, as it is
+      # not signed or notarised). There is no Mac TestFlight for prototype builds (docs/rewrite/status/apple.md).
+      - name: Zip the Mac app
+        run: |
+          APP="$(ls -d "$RUNNER_TEMP"/dd-mac/Build/Products/Debug/*.app | head -1)"
+          echo "App: $APP"
+          ditto -c -k --keepParent "$APP" "$RUNNER_TEMP/notivelo-mac.zip"
+          ls -l "$RUNNER_TEMP/notivelo-mac.zip"
+      - name: Upload the Mac app
+        uses: actions/upload-artifact@v4
+        with:
+          name: notivelo-mac
+          path: ${{ runner.temp }}/notivelo-mac.zip
+          retention-days: 14
+
+      # Reuse ONE development certificate instead of letting Xcode create a new "Created via API" one on every run
+      # (docs/audit/certificate-creation.md). Optional secrets: APPLE_DEV_CERTIFICATE (base64 .p12 of an "Apple Development"
+      # certificate made by apple-dev-cert.yml or on a Mac) and APPLE_DEV_CERTIFICATE_PASSWORD. Without them Xcode creates a
+      # certificate, revoked afterwards only if it is provably this run's (see the revoke step). Xcode reuses a valid development certificate whose private key is
+      # in the keychain, so the archives (iOS and Mac) then create none.
+      - name: Import the reusable development certificate
+        if: env.HAS_ASC == 'true' && env.UPLOAD == 'true'
+        env:
+          APPLE_DEV_CERTIFICATE: ${{ secrets.APPLE_DEV_CERTIFICATE }}
+          APPLE_DEV_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_DEV_CERTIFICATE_PASSWORD }}
+        run: |
+          if [ -z "$APPLE_DEV_CERTIFICATE" ]; then
+            echo "::warning::APPLE_DEV_CERTIFICATE is not set, so Xcode will create a new development certificate on this run (revoked afterwards only if it provably signs this run's archive). See docs/audit/certificate-creation.md."
+            exit 0
+          fi
+          KEYCHAIN="$RUNNER_TEMP/devcert.keychain"
+          KEYCHAIN_PASSWORD="$(uuidgen)"
+          echo "$APPLE_DEV_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/devcert.p12"
+          security create-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security set-keychain-settings -lut 21600 "$KEYCHAIN"
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          security import "$RUNNER_TEMP/devcert.p12" -k "$KEYCHAIN" -P "$APPLE_DEV_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple: -s -k "$KEYCHAIN_PASSWORD" "$KEYCHAIN"
+          rm -f "$RUNNER_TEMP/devcert.p12"
+          IDENTITY="$(security find-identity -v -p codesigning "$KEYCHAIN" | grep -E '"(Apple Development|Mac Development|iPhone Developer): ' | head -1 | sed -E 's/.*"(.*)"/\1/')"
+          if [ -z "$IDENTITY" ]; then
+            echo "::warning::No valid development identity in APPLE_DEV_CERTIFICATE; not using it."
+            security delete-keychain "$KEYCHAIN" || true
+            exit 0
+          fi
+          # The revoke step only touches a certificate that is new on this run and signs its archive; it also never touches
+          # vars.APPLE_DEV_CERTIFICATE_SERIAL or DEV_CERT_SERIAL here, read from the imported certificate (belt and braces).
+          SERIAL="$(security find-certificate -c "$IDENTITY" -p "$KEYCHAIN" | openssl x509 -noout -serial | sed 's/^serial=//')"
+          if [ -z "$SERIAL" ]; then
+            echo "::warning::Could not read the serial of the imported certificate, so the revoke step could not tell it apart. Not using it."
+            security delete-keychain "$KEYCHAIN" || true
+            exit 0
+          fi
+          echo "DEV_CERT_SERIAL=$SERIAL" >> "$GITHUB_ENV"
+          security list-keychains -d user -s "$KEYCHAIN" $(security list-keychains -d user | tr -d '"')
+          echo "DEV_KEYCHAIN=$KEYCHAIN" >> "$GITHUB_ENV"
+          echo "::notice::Reusing the imported development certificate ($IDENTITY); Xcode will not create one."
+
+      # Same certificate housekeeping as mobile.yml (scripts/ios-revoke-ci-certs.mjs, docs/IOS-SIGNING.md). The Apple team and
+      # its API key are shared with another project, so nothing is revoked by name: this records which certificates exist
+      # before the archive, and the step after it revokes only a certificate that is new AND signs this run's archive.
+      - name: Record the certificates before the archive
+        if: env.HAS_ASC == 'true' && env.UPLOAD == 'true'
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: node scripts/ios-revoke-ci-certs.mjs snapshot "$RUNNER_TEMP/certs-before.json"
+
+      - name: Archive and upload to TestFlight
+        if: env.HAS_ASC == 'true' && env.UPLOAD == 'true'
+        working-directory: apps/apple
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          KEY="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
+          printf '%s' "$ASC_KEY_P8" > "$KEY"
+          AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+          xcodebuild -project Notivelo.xcodeproj -scheme Notivelo -configuration Release \
+            -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Notivelo.xcarchive" \
+            "${AUTH[@]}" DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGN_STYLE=Automatic \
+            MARKETING_VERSION="$MARKETING_VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" archive | tail -n 60
+          for dest in export upload; do
+            cat > "$RUNNER_TEMP/ExportOptions-$dest.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>$dest</string>
+            <key>teamID</key><string>${APPLE_TEAM_ID}</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+            <key>testFlightInternalTestingOnly</key><true/>
+          </dict></plist>
+          PLIST
+          done
+          # A local .ipa first, so the signature and version can be checked before anything is uploaded.
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Notivelo.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions-export.plist" -exportPath "$RUNNER_TEMP/export" "${AUTH[@]}" | tail -n 40
+          rm -rf "$RUNNER_TEMP/ipa" && mkdir "$RUNNER_TEMP/ipa" && unzip -q "$RUNNER_TEMP"/export/*.ipa -d "$RUNNER_TEMP/ipa"
+          APP="$(ls -d "$RUNNER_TEMP"/ipa/Payload/*.app | head -1)"
+          plutil -p "$APP/Info.plist" | grep -E 'CFBundleIdentifier|CFBundleShortVersionString|CFBundleVersion'
+          codesign -dvv "$APP" 2>&1 | grep -E "Authority=|TeamIdentifier=" || true
+          if ! codesign -dvv "$APP" 2>&1 | grep -q "Authority=Apple Distribution"; then
+            echo "::error::the app is not signed with an Apple Distribution certificate"; exit 1
+          fi
+          case "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Info.plist")" in
+            1.99.*) ;;
+            *) echo "::error::prototype builds must be version 1.99.x"; exit 1 ;;
+          esac
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Notivelo.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions-upload.plist" -exportPath "$RUNNER_TEMP/upload" "${AUTH[@]}" | tail -n 40
+          rm -f "$KEY"
+          echo "::notice::Uploaded Notivelo $MARKETING_VERSION ($BUILD_NUMBER) to TestFlight (internal testing only)."
+
+      # The Mac build to TestFlight (macOS), same record as iOS (com.devswartz.notivelo), same version and build number.
+      # A failure here must not undo the iOS upload above, so it is continue-on-error.
+      - name: Archive and upload the Mac app to TestFlight
+        if: env.HAS_ASC == 'true' && env.UPLOAD == 'true'
+        continue-on-error: true
+        working-directory: apps/apple
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          KEY="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
+          printf '%s' "$ASC_KEY_P8" > "$KEY"
+          AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
+          # Archived unsigned, then signed ad hoc with the app's entitlements: with push, the automatic Development signing of an
+          # archive needs a Mac App Development profile, which Apple makes only for a team with a registered Mac ("Your team has
+          # no devices"). The export below signs for real (Apple Distribution, Mac App Store profile) and keeps these entitlements.
+          set -o pipefail
+          xcodebuild -project Notivelo.xcodeproj -scheme NotiveloMac -configuration Release \
+            -destination 'generic/platform=macOS' -archivePath "$RUNNER_TEMP/NotiveloMac.xcarchive" \
+            DEVELOPMENT_TEAM="$APPLE_TEAM_ID" CODE_SIGNING_ALLOWED=NO \
+            MARKETING_VERSION="$MARKETING_VERSION" CURRENT_PROJECT_VERSION="$BUILD_NUMBER" archive | tail -n 60
+          ARCHIVED_APP="$(find "$RUNNER_TEMP/NotiveloMac.xcarchive/Products/Applications" -maxdepth 1 -name '*.app' | head -1)"
+          bash ../../scripts/check-universal.sh "$ARCHIVED_APP"
+          codesign --force --deep --sign - "$ARCHIVED_APP"
+          codesign --force --sign - --options runtime --entitlements Sources/macOS/NotiveloMac.entitlements "$ARCHIVED_APP"
+          codesign -d --entitlements - "$ARCHIVED_APP" 2>&1 | head -n 20
+          for dest in export upload; do
+            cat > "$RUNNER_TEMP/ExportOptions-mac-$dest.plist" <<PLIST
+          <?xml version="1.0" encoding="UTF-8"?>
+          <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+          <plist version="1.0"><dict>
+            <key>method</key><string>app-store-connect</string>
+            <key>destination</key><string>$dest</string>
+            <key>teamID</key><string>${APPLE_TEAM_ID}</string>
+            <key>signingStyle</key><string>automatic</string>
+            <key>manageAppVersionAndBuildNumber</key><false/>
+            <key>testFlightInternalTestingOnly</key><true/>
+          </dict></plist>
+          PLIST
+          done
+          # A local .pkg first, so the signature and version can be checked before anything is uploaded.
+          rm -rf "$RUNNER_TEMP/export-mac"
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/NotiveloMac.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions-mac-export.plist" -exportPath "$RUNNER_TEMP/export-mac" "${AUTH[@]}" | tail -n 40
+          ls -l "$RUNNER_TEMP/export-mac"
+          PKG="$(ls "$RUNNER_TEMP"/export-mac/*.pkg | head -1)"
+          pkgutil --check-signature "$PKG" || true
+          rm -rf "$RUNNER_TEMP/pkg-expanded" && pkgutil --expand-full "$PKG" "$RUNNER_TEMP/pkg-expanded"
+          APP="$(find "$RUNNER_TEMP/pkg-expanded" -maxdepth 3 -name '*.app' | head -1)"
+          echo "App in pkg: $APP"
+          bash ../../scripts/check-universal.sh "$APP"
+          plutil -p "$APP/Contents/Info.plist" | grep -E 'CFBundleIdentifier|CFBundleShortVersionString|CFBundleVersion'
+          codesign -dvv "$APP" 2>&1 | grep -E "Authority=|TeamIdentifier=" || true
+          codesign -d --entitlements - "$APP" 2>&1 | head -n 20 || true
+          if ! codesign -dvv "$APP" 2>&1 | grep -qE "Authority=(Apple Distribution|3rd Party Mac Developer Application)"; then
+            echo "::error::the Mac app is not signed with an Apple Distribution / 3rd Party Mac Developer certificate"; exit 1
+          fi
+          # Push: the exported app must carry the production APNs entitlement (the Mac App Store profile needs Push Notifications).
+          if ! codesign -d --entitlements - "$APP" 2>&1 | grep -A3 'com.apple.developer.aps-environment' | grep -q 'production'; then
+            echo "::error::the Mac app lacks com.apple.developer.aps-environment=production (does the Mac App Store profile include Push Notifications?)"; exit 1
+          fi
+          case "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")" in
+            1.99.*) ;;
+            *) echo "::error::prototype builds must be version 1.99.x"; exit 1 ;;
+          esac
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/NotiveloMac.xcarchive" \
+            -exportOptionsPlist "$RUNNER_TEMP/ExportOptions-mac-upload.plist" -exportPath "$RUNNER_TEMP/upload-mac" "${AUTH[@]}" | tail -n 40
+          rm -f "$KEY"
+          echo "::notice::Uploaded Notivelo Mac $MARKETING_VERSION ($BUILD_NUMBER) to TestFlight (internal testing only)."
+
+      # Only a certificate that (a) did not exist before the archive and (b) is the one this run's archives are signed with
+      # (DER and serial) is revoked; with the imported certificate in use Xcode makes none, so normally nothing is.
+      - name: Revoke the development certificate this run created
+        if: always() && env.HAS_ASC == 'true' && env.UPLOAD == 'true'
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          APPLE_DEV_CERTIFICATE_SERIAL: ${{ vars.APPLE_DEV_CERTIFICATE_SERIAL }}
+        run: |
+          DIR="$RUNNER_TEMP/archive-certs"
+          rm -rf "$DIR" && mkdir -p "$DIR"
+          for ARCHIVE in "$RUNNER_TEMP/Notivelo.xcarchive" "$RUNNER_TEMP/NotiveloMac.xcarchive"; do
+            for APP in "$ARCHIVE"/Products/Applications/*.app; do
+              [ -d "$APP" ] || continue
+              codesign -d --extract-certificates="$DIR/$(basename "$ARCHIVE" .xcarchive)-" "$APP" >/dev/null 2>&1 || true
+            done
+          done
+          node scripts/ios-revoke-ci-certs.mjs revoke "$RUNNER_TEMP/certs-before.json" "$DIR"
+
+      - name: Remove the development certificate keychain
+        if: always() && env.DEV_KEYCHAIN != ''
+        run: security delete-keychain "$DEV_KEYCHAIN" || true
+
+      # Read-only: Apple's processing state of the latest uploads (did earlier 1.99.x builds go through?).
+      - name: Recent TestFlight builds
+        if: always() && env.HAS_ASC == 'true'
+        env:
+          ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+        run: node apps/apple/scripts/testflight-builds.mjs 10
+
+      - name: TestFlight skipped
+        if: env.HAS_ASC != 'true' && env.UPLOAD == 'true'
+        run: echo "::notice::App Store Connect secrets are not set; skipped the TestFlight upload."
+
+  # The checks (look side-by-sides, Mac screenshots, scroll test, iPad typing shots): a SEPARATE job that runs in parallel with the
+  # build + TestFlight job above and is NOT a dependency of it, so a TestFlight upload never waits on slow screenshots. It builds
+  # the iPad/iPhone simulator app and the Mac app itself (same Xcode and runner setup as above), because the jobs do not share a
+  # machine. Only for commits with [looks], or by hand with looks=true.
+  checks:
+    name: checks (look, scroll test, typing and Mac screenshots)
+    if: ${{ (github.event_name == 'workflow_dispatch' && inputs.looks) || (github.event_name == 'push' && (contains(github.event.head_commit.message, '[looks]') || contains(github.event.head_commit.message, '[uitests]'))) }}
+    runs-on: xcode-27
+    timeout-minutes: 150 # the slow image takes ~115 min for these steps
+    env:
+      CHECKS: 'true'
+      # 'false' for a [uitests] commit (without [looks]): the Mac build and the screenshot steps are skipped.
+      SHOTS: ${{ (github.event_name == 'workflow_dispatch' || contains(github.event.head_commit.message, '[looks]')) && 'true' || 'false' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Xcode
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_[0-9]*.app | grep -iv beta | sort -V | tail -1)"
+          xcodebuild -version
+
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: ${{ env.RUST_TOOLCHAIN }}
+          targets: aarch64-apple-ios, aarch64-apple-ios-sim, x86_64-apple-ios, aarch64-apple-darwin, x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: apple-native
+
+      # The NotiveloCore Swift package (target/apple/NotiveloCore), linked by apps/apple/project.yml.
+      - name: Build the core
+        run: bash crates/nv-core/build-xcframework.sh
+
+      - name: XcodeGen
+        run: |
+          brew install xcodegen
+          cd apps/apple && xcodegen generate
+
+      - name: iPad/iPhone simulator build
+        working-directory: apps/apple
+        run: |
+          xcodebuild -project Notivelo.xcodeproj -scheme Notivelo -configuration Debug \
+            -sdk iphonesimulator -destination 'generic/platform=iOS Simulator' \
+            -derivedDataPath "$RUNNER_TEMP/dd-ios" CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/ios-build.log" 2>&1             || { grep -E "error:" "$RUNNER_TEMP/ios-build.log" | sort -u | head -n 120; tail -n 30 "$RUNNER_TEMP/ios-build.log"; exit 1; }
+          grep -E "warning:.*Sources/iOS" "$RUNNER_TEMP/ios-build.log" | sort -u | head -n 40 || true
+          tail -n 5 "$RUNNER_TEMP/ios-build.log"
+
+      - name: Mac build
+        if: env.SHOTS == 'true'
+        working-directory: apps/apple
+        run: |
+          xcodebuild -project Notivelo.xcodeproj -scheme NotiveloMac -configuration Debug \
+            -destination 'generic/platform=macOS' \
+            -derivedDataPath "$RUNNER_TEMP/dd-mac" CODE_SIGNING_ALLOWED=NO build > "$RUNNER_TEMP/mac-build.log" 2>&1             || { grep -E "error:" "$RUNNER_TEMP/mac-build.log" | sort -u | head -n 80; tail -n 30 "$RUNNER_TEMP/mac-build.log"; exit 1; }
+          tail -n 5 "$RUNNER_TEMP/mac-build.log"
+
+      # The Mac app, launched for real in corpus mode (-previewSignedIn YES, as iOS), and screenshots of the screen with
+      # screencapture. Artifact "mac-shots": the PNGs and the app's stderr.
+      - name: Mac screenshots
+        if: env.SHOTS == 'true'
+        continue-on-error: true
+        timeout-minutes: 20
+        run: |
+          APP="$(ls -d "$RUNNER_TEMP"/dd-mac/Build/Products/Debug/*.app | head -1)"
+          BIN="$APP/Contents/MacOS/$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$APP/Contents/Info.plist")"
+          OUT="$RUNNER_TEMP/mac-shots"; mkdir -p "$OUT"
+          codesign -dv "$APP" 2>&1 | head -n 5 || true
+          system_profiler SPDisplaysDataType 2>/dev/null | grep -E "Resolution|Display Type" | head -n 3 || true
+          shoot() { # shoot <name> <app args...>
+            local name="$1"; shift
+            "$BIN" "$@" > "$OUT/$name.log" 2>&1 &
+            local pid=$!
+            sleep 12
+            if kill -0 "$pid" 2>/dev/null; then echo "$name: running (pid $pid)"; else echo "::warning::$name: the app exited"; fi
+            osascript -e 'tell application "System Events" to set frontmost of (first process whose unix id is '"$pid"') to true' > "$OUT/$name.front.log" 2>&1 || true
+            sleep 2
+            screencapture -x -t png "$OUT/$name.png" || echo "::warning::screencapture failed: $name"
+            if [ "$name" = canvas-boxes ]; then
+              # Typing, best effort (needs the runner to let System Events send keys).
+              osascript -e 'tell application "System Events" to keystroke "Typed on the Mac"' > "$OUT/$name.type.log" 2>&1 || true
+              sleep 2
+              screencapture -x -t png "$OUT/$name-typed.png" || true
+            fi
+            ls "$HOME/Library/Logs/DiagnosticReports" 2>/dev/null | grep -i notivelo | head -n 3 || true
+            kill "$pid" 2>/dev/null || true; sleep 1
+          }
+          shoot canvas-boxes -previewSignedIn YES -page canvas-boxes
+          shoot tasks -previewSignedIn YES -lookState tasks-my
+          # The iPad look states (Shell.swift, MacCanvas.runLookIfAsked): same names as docs/rewrite/look/reference/.
+          for state in page-canvas-boxes edit-caret edit-selection slash-menu edit-link search task-detail page-settings-and-ink dialog-new-section dialog-print-section menu-page-row menu-account quick-add tasks-calendar settings settings-profile settings-notifications settings-connected settings-shortcuts page-tasks-panel page-media inbox share-link delete-account feedback trashed-page presence templates box-selected picks block-drop table-tools code-language cursors workspace-settings teams-settings saved-views bulk-select outline backlinks catchup catchup-empty catchup-follow catchup-toast catchup-settings; do
+            shoot "$state" -previewSignedIn YES -theme light -lookState "$state"
+          done
+          shoot ink-demo -previewSignedIn YES -theme light -page settings-and-ink -lookState ink-demo
+          shoot dark-edit-caret -previewSignedIn YES -theme dark -lookState edit-caret
+          cp "$HOME"/Library/Logs/DiagnosticReports/*otivelo* "$OUT/" 2>/dev/null || true
+          ls -l "$OUT"
+      - uses: actions/upload-artifact@v4
+        if: always() && env.CHECKS == 'true'
+        with:
+          name: mac-shots
+          path: ${{ runner.temp }}/mac-shots/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      # Checks (about 25 min), only for commits with [looks] or by hand with looks=true (when chasing a visual bug): the look side-by-sides,
+      # the scroll XCUITest and the typing screenshots. Every push gets the build gate above (core, iPad/iPhone, Mac).
+      # The look step (docs/rewrite/LOOK.md): the native app in the states of docs/rewrite/look/reference/ at the same
+      # viewports (iPad 820×1180 pt portrait and landscape, iPhone 390×844 pt), and side-by-side pictures (reference | native).
+      # Artifacts "look-side-by-side" and "look-native". Corpus mode only: no network, no credentials.
+      - name: Look (native screenshots, side-by-sides)
+        if: env.SHOTS == 'true'
+        continue-on-error: true
+        timeout-minutes: 50
+        run: bash apps/apple/scripts/look-shots.sh "$RUNNER_TEMP/dd-ios/Build/Products/Debug-iphonesimulator/Notivelo.app" "$RUNNER_TEMP/look"
+      - uses: actions/upload-artifact@v4
+        if: always() && env.CHECKS == 'true'
+        with:
+          name: look-side-by-side
+          path: ${{ runner.temp }}/look/side-by-side/
+          if-no-files-found: ignore
+          retention-days: 14
+      - uses: actions/upload-artifact@v4
+        if: always() && env.CHECKS == 'true'
+        with:
+          name: look-native
+          path: ${{ runner.temp }}/look/native/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      # A finger scrolls a long page, on an iPhone and an iPad simulator (XCUITest swipes for real, so a pan swallowed by a
+      # view or gesture recognizer fails). This step fails the checks job only (TestFlight is in the other job).
+      - name: Scroll test (iPhone, iPad)
+        if: env.CHECKS == 'true'
+        timeout-minutes: 35
+        run: bash apps/apple/scripts/scroll-test.sh "$RUNNER_TEMP/dd-uitest"
+      - uses: actions/upload-artifact@v4
+        if: always() && env.CHECKS == 'true'
+        with:
+          name: ui-test-logs
+          path: ${{ runner.temp }}/dd-uitest-scroll-*.log
+          if-no-files-found: ignore
+          retention-days: 14
+      # Screenshots the UI tests take (WelcomeSheetTests: the welcome sheet).
+      - uses: actions/upload-artifact@v4
+        if: always() && env.CHECKS == 'true'
+        with:
+          name: ui-test-shots
+          path: ${{ runner.temp }}/dd-uitest-shots/
+          if-no-files-found: ignore
+          retention-days: 14
+
+      # Typing evidence: -demoEdit focuses the first box and types through the same UITextInput calls as the keyboard
+      # (a "- " list rule, Return, and an open IME composition), on a corpus page edited locally (nothing is sent).
+      - name: iPad typing screenshots
+        if: env.SHOTS == 'true'
+        continue-on-error: true
+        timeout-minutes: 12
+        run: |
+          # The scroll test just ran: stop every simulator first, and boot without `bootstatus -b`, which hung here for 11+ minutes
+          # (no screenshot was ever taken). Wait for the Booted state with a limit instead.
+          xcrun simctl shutdown all || true
+          UDID="$(xcrun simctl list devices available -j | jq -r '[.devices[][] | select(.name | startswith("iPad Pro"))][0].udid')"
+          [ -n "$UDID" ] && [ "$UDID" != null ] || { echo "::warning::no iPad simulator"; exit 0; }
+          xcrun simctl boot "$UDID" || true
+          state=""
+          for _ in $(seq 1 60); do
+            state="$(xcrun simctl list devices -j | jq -r --arg u "$UDID" '[.devices[][] | select(.udid == $u)][0].state')"
+            [ "$state" = Booted ] && break
+            sleep 3
+          done
+          [ "$state" = Booted ] || { echo "::warning::the iPad simulator did not boot ($state)"; exit 0; }
+          sleep 10
+          xcrun simctl ui "$UDID" appearance light
+          xcrun simctl install "$UDID" "$RUNNER_TEMP/dd-ios/Build/Products/Debug-iphonesimulator/Notivelo.app"
+          mkdir -p "$RUNNER_TEMP/shots"
+          for page in canvas-boxes tasks; do
+            xcrun simctl launch "$UDID" com.devswartz.notivelo -previewSignedIn YES -page "$page" -demoEdit YES > /dev/null && sleep 8
+            xcrun simctl io "$UDID" screenshot "$RUNNER_TEMP/shots/edit-$page.png"
+            xcrun simctl terminate "$UDID" com.devswartz.notivelo || true
+          done
+          xcrun simctl shutdown "$UDID" || true
+      - uses: actions/upload-artifact@v4
+        if: always() && env.CHECKS == 'true'
+        with:
+          name: ipad-screenshots
+          path: ${{ runner.temp }}/shots/
+          if-no-files-found: ignore
+          retention-days: 14
