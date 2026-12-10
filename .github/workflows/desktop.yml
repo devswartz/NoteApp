@@ -516,8 +516,12 @@ jobs:
             foreach ($f in $pe) { if ((Get-AuthenticodeSignature -LiteralPath $f.FullName).Status -eq 'NotSigned') { $bad += "$($f.FullName): NotSigned" } }
             "checked $($pe.Count) PE files in the installed x64 payload ($(@($ours).Count + 1) of ours)"
           } finally {
+            # unins000.exe hands over to a copy of itself and returns at once: wait until the uninstall entry is gone.
             $un = Join-Path $dir 'unins000.exe'
             if (Test-Path $un) { Start-Process $un -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait | Out-Null }
+            $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{8B4C2E1A-6D3F-4A57-9E0B-5C7D1F2A9B34}_is1'
+            for ($i = 0; $i -lt 60 -and (Test-Path $key); $i++) { Start-Sleep -Seconds 1 }
+            if (Test-Path $key) { '::warning::the scratch install was not fully uninstalled' }
           }
           $bad = @($bad | Where-Object { $_ })
           if ($bad) { $bad | ForEach-Object { "::error::$_" }; throw "$($bad.Count) shipped PE files are not properly signed" }
