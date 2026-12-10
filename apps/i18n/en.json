@@ -86,5 +86,11 @@
   "taskView.expandSubtasks": "Expand subtasks",
   "taskView.paste": "Paste",
   "taskView.print": "Print",
-  "taskView.noMatch": "No match"
+  "taskView.noMatch": "No match",
+  "welcome.title": "Welcome to the new Notivelo",
+  "welcome.native": "Faster, and built natively for this device.",
+  "welcome.offline": "Works offline. Pages you’ve opened stay editable and sync when you’re back.",
+  "welcome.account": "Your notes are in your account, just as you left them.",
+  "welcome.whatsNew": "What’s new",
+  "welcome.start": "Get started"
 }

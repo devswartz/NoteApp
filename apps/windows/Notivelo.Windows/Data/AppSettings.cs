@@ -50,6 +50,8 @@ internal static class AppSettings
         public Dictionary<string, string> NotebookPages { get; set; } = new();
         /// <summary>Settings › Opening › "When opening a notebook": "last" (default), "overview" or "first".</summary>
         public string? NotebookOpening { get; set; }
+        /// <summary>The one-time "Welcome to the new Notivelo" sheet (2.0) was dismissed on this device (WelcomeRules).</summary>
+        public bool WelcomeDismissed { get; set; }
     }
 
     private static readonly object Gate = new();
@@ -151,6 +153,7 @@ internal static class AppSettings
         Save();
     }
     public static string? NotebookOpening { get => Load().NotebookOpening; set { Load().NotebookOpening = value; Save(); } }
+    public static bool WelcomeDismissed { get => Load().WelcomeDismissed; set { Load().WelcomeDismissed = value; Save(); } }
 
     public static string? Workspace(string server) => Load().Workspaces.GetValueOrDefault(server);
 

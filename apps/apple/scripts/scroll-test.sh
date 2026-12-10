@@ -60,7 +60,8 @@ run() {
   echo "boot state of the $label simulator: $state"
   if [ "$state" != Booted ]; then echo "::error::the $label simulator did not boot ($state)"; fail=1; return; fi
   sleep 10
-  xcodebuild test -project Notivelo.xcodeproj -scheme Notivelo -destination "platform=iOS Simulator,id=$udid"       "${TESTS[@]}" -derivedDataPath "$DD" CODE_SIGNING_ALLOWED=NO > "$log" 2>&1 &
+  # Tests that take screenshots (WelcomeSheetTests) write them to $DD-shots (TEST_RUNNER_ passes SHOT_DIR to the test runner).
+  TEST_RUNNER_SHOT_DIR="$DD-shots" xcodebuild test -project Notivelo.xcodeproj -scheme Notivelo -destination "platform=iOS Simulator,id=$udid"       "${TESTS[@]}" -derivedDataPath "$DD" CODE_SIGNING_ALLOWED=NO > "$log" 2>&1 &
   local pid=$! waited=0
   # Heartbeat every minute with the last line of the log, so a hang shows which sub-step stuck; give up after LIMIT (20 minutes).
   while kill -0 "$pid" 2>/dev/null; do
