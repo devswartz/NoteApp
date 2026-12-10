@@ -292,7 +292,8 @@ internal sealed partial class PageView
         try
         {
             var p = t.Frame.View.TransformToVisual(_surface).TransformPoint(new Point(0, band.Top));
-            Canvas.SetLeft(_handle, Math.Max(0, t.Frame.X - 26));
+            // in the surface's 40 pt left gutter (its Margin), as on the web: a box at x = 0 gets the grip at -26, not over its first line's task circle or checkbox
+            Canvas.SetLeft(_handle, Math.Max(-_surface.Margin.Left, t.Frame.X - 26));
             Canvas.SetTop(_handle, p.Y + Math.Max(0, (Math.Min(band.Height, 40) - 26) / 2));
             _handle.Visibility = Visibility.Visible;
         }

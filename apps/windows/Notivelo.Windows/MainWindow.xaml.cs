@@ -53,6 +53,7 @@ public sealed partial class MainWindow : Window
         var scale = GetDpiForWindow(hwnd) / 96.0;
         AppWindow.ResizeClient(new global::Windows.Graphics.SizeInt32((int)(1180 * scale), (int)(820 * scale)));
         ApplyTitleBar(false);
+        SetWindowIcon();
         _subclass = (h, msg, w, l, id, data) =>
         {
             if (msg == App.ShowMessage) { ShowMain(); return IntPtr.Zero; }
@@ -179,6 +180,21 @@ public sealed partial class MainWindow : Window
         tb.ButtonHoverBackgroundColor = C(t.Hover); tb.ButtonHoverForegroundColor = C(t.Fore); tb.ButtonPressedBackgroundColor = C(t.Pressed); tb.ButtonPressedForegroundColor = C(t.Fore);
     }
 
+    /// <summary>The title bar's app icon. A WinUI window gets none by itself, and in the MSIX the package's tile logos do not reach the title bar, so the window is given
+    /// Assets\Notivelo.ico (also the exe's icon) by its full path in the install folder.</summary>
+    private void SetWindowIcon()
+    {
+        try
+        {
+            var ico = Path.Combine(AppContext.BaseDirectory, "Assets", "Notivelo.ico");
+            if (File.Exists(ico)) { AppWindow.SetIcon(ico); return; }
+            // a build run from bin without its Assets: the exe's own icon (ApplicationIcon, resource 32512)
+            var h = LoadIcon(GetModuleHandle(null), (IntPtr)32512);
+            if (h != IntPtr.Zero) AppWindow.SetIcon(Win32Interop.GetIconIdFromIcon(h));
+        }
+        catch (Exception) { }
+    }
+
     /// <summary>The sign-in screen follows the theme: Hybrid and Dark use the dark palette (as the reference does), Light the light one.</summary>
     private void ApplyTheme(ThemeMode mode)
     {
@@ -273,5 +289,7 @@ public sealed partial class MainWindow : Window
     [DllImport("comctl32.dll")] private static extern bool SetWindowSubclass(IntPtr hWnd, SubclassProc proc, nuint id, nuint data);
     [DllImport("comctl32.dll")] private static extern IntPtr DefSubclassProc(IntPtr hWnd, uint msg, IntPtr wParam, IntPtr lParam);
     [DllImport("user32.dll")] private static extern uint GetDpiForWindow(IntPtr hWnd);
+    [DllImport("user32.dll")] private static extern IntPtr LoadIcon(IntPtr hInstance, IntPtr name);
+    [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] private static extern IntPtr GetModuleHandle(string? name);
     [DllImport("user32.dll")] private static extern bool SetForegroundWindow(IntPtr hWnd);
 }

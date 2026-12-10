@@ -8,6 +8,8 @@
     <RootNamespace>Notivelo.Windows</RootNamespace>
     <AssemblyName>Notivelo</AssemblyName>
     <ApplicationManifest>app.manifest</ApplicationManifest>
+    <!-- The exe's icon (shortcuts, Alt+Tab, the installer); MainWindow also puts it on the AppWindow, which the packaged (Store) build needs for its title bar. -->
+    <ApplicationIcon>Assets\Notivelo.ico</ApplicationIcon>
     <Platforms>x64;ARM64</Platforms>
     <RuntimeIdentifiers>win-x64;win-arm64</RuntimeIdentifiers>
     <UseWinUI>true</UseWinUI>
