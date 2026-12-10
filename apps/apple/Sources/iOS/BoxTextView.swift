@@ -723,6 +723,8 @@ final class BoxTextView: UIView, UITextInput {
         field.backgroundColor = palette.bg
         field.attributedPlaceholder = NSAttributedString(string: "Task", attributes: [.foregroundColor: palette.textPlaceholder, .font: WebType.ui(16)])
         field.frame = CGRect(x: inset.left + t.x, y: line.top + 16, width: max(t.width, 60), height: 24)
+        // A cut line is faded until pasted: its title field too.
+        field.alpha = decor[id]?.cut == true ? 0.45 : 1
         if titleTask != id {
             titleTask = id
             field.text = editor?.tasks?.title(id: id) ?? ""
