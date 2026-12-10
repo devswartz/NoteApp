@@ -2,6 +2,11 @@
 
 All notable changes, by release. Pull request numbers refer to github.com/devswartz/NoteApp.
 
+## v1.5.70
+
+### Changed
+- **Windows: the current native app (release candidate of Notivelo 2.0).** The installer and in-app update carry the latest native build: it signs in from the old Notivelo desktop app on this PC without asking for your password (the old app stays signed in), and rescues page edits the old app had not yet synced. No server change, no migration.
+
 ## v1.5.69
 
 ### Added
