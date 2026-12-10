@@ -201,7 +201,7 @@ Wide/phone layout: iPad, Mac, Windows and wide web windows use the **wide layout
 | Push reminders with snooze actions (10 min, 1 h, tomorrow) | ● ✓ | ● ✓ | ◐ | ◐ ✗ | ● | ● | iOS APNs, Android FCM (`SnoozeReceiver`), web push; desktop *(verify: webview notifications)*; Windows left18: WNS channel through the Windows App SDK, registered every launch, unregistered on sign-out and deletion, snooze and open from the toast (compiled only; off until the Entra object id is set and Microsoft maps the PFN); Windows deferred by Devon decision 2026-12-06: WNS code is built and wired, needs the Microsoft PFN link and server credentials, parked |
 | Local notifications | ● | ● | ○ | ○ ✓ | ● ✓ | — | `@capacitor/local-notifications`; Windows left20: scheduled toasts for task reminders (ReminderToasts, built in left14/left18), beyond today's Tauri app; Android (b5-system): AlarmManager, Snooze 10 min / 1 hour / Tomorrow |
 | App icon badge: due today | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ○ | Mac Dock badge; Windows tray count and, in the packaged app, the taskbar badge (left21); Android (b5-system): quiet Due-today notification carries the count |
-| Notification inbox (bell): mentions, replies, assignments; read / read all | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `NotificationBell.tsx`, `/notifications`; 2.0 pass: v1.5.65 Catch up tab is in Apple and Windows; v1.5.67 clearing (read hidden, × per row, Show read / Hide read) is in neither (section 17, blocker) |
+| Notification inbox (bell): mentions, replies, assignments; read / read all | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `NotificationBell.tsx`, `/notifications`; 2.0 pass: v1.5.65 Catch up tab is in Apple and Windows; v1.5.67 clearing (read hidden, × per row, Show read / Hide read): Windows since `de4f71a5`, Apple not yet (section 17, blocker) |
 | Settings → Notifications: time zone, default reminder time, email reminders, daily digest, quiet hours per workspace, calendar feed link, test notification | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `NotificationSettingsPanel.tsx` |
 | Activity feed (workspace) | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● ✓ | ● | `ActivityFeed.tsx`, `/workspaces/:id/activity` |
 
@@ -298,7 +298,7 @@ Checked 2026-12-09 in the code (Apple: `apps/apple/Sources`, one code base for i
 
 | Feature (web version) | Apple | Windows | 2.0 | Notes |
 |---|---|---|---|---|
-| Clear notifications: For you hides read, × per row, Mark all read, Show read (N) / Hide read (v1.5.67) | ◐ | ◐ | **B** both | both have Mark all read and mark-read-on-open only; For you lists read ones, no ×, no Show/Hide read (Apple `Inbox.swift`, Windows `Views/Inbox.cs`). Small |
+| Clear notifications: For you hides read, × per row, Mark all read, Show read (N) / Hide read (v1.5.67) | ◐ | ● | **B** Apple | Apple has Mark all read and mark-read-on-open only; For you lists read ones, no ×, no Show/Hide read (`Inbox.swift`; only the strings are in so far). Windows: done in `de4f71a5` (`rewrite/windows-clear-notifs`, `Views/Inbox.cs`), merged while this pass ran |
 | Catch up: tabs, feed, mark read, Follow ▸, 8 h return summary, Settings → Notifications → Catch up, page seen (v1.5.65) | ● | ● | — | `CatchUp.swift`, `CatchUpPanel.swift`; `Views/CatchUp.cs`, `SettingsView.CatchUp.cs`; core `catchUp*` |
 | Manual task order: grip, Alt/Option+↑/↓, Move up/down, Sort Manual, saved in the view / on the device (v1.5.66) | ● | ◐ | **A** | Apple `TaskOrder.swift` (Team too); Windows `TasksView.Order.cs`, not on Team (`CanOrder`) |
 | "Manage workspaces…" in the notebook dropdown (v1.5.66) | ● | ● | — | |
