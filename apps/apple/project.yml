@@ -208,6 +208,7 @@ targets:
       - path: Sources/Shared/LegacySignIn.swift
       - path: Sources/Shared/Editor/CaretFollow.swift
       - path: Sources/Shared/WelcomeGate.swift
+      - path: Sources/Shared/LegacyIDB.swift
     settings:
       base:
         GENERATE_INFOPLIST_FILE: YES
