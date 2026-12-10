@@ -156,6 +156,8 @@ pub enum TrashKind {
     Page,
     Section,
     Notebook,
+    /// A task deleted on its own (with its subtasks), since v1.5.26.
+    Task,
 }
 
 impl TrashKind {
@@ -165,6 +167,7 @@ impl TrashKind {
             TrashKind::Page => "page",
             TrashKind::Section => "section",
             TrashKind::Notebook => "notebook",
+            TrashKind::Task => "task",
         }
     }
 }
@@ -195,6 +198,9 @@ pub struct TrashItem {
     pub pages: u32,
     #[serde(default)]
     pub sections: u32,
+    /// Tasks that went with it (a task: its subtasks).
+    #[serde(default)]
+    pub tasks: u32,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
