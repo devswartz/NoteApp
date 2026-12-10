@@ -86,17 +86,22 @@ struct ThirdPartyNoticesCard: View {
                         .frame(height: 34)
                         .accessibilityIdentifier("notices-count")
                 }
-                ScrollView {
-                    LazyVStack(alignment: .leading, spacing: 0) {
-                        ForEach(shown, id: \.self) { pkg in
-                            row(pkg, data, p)
-                            Rectangle().fill(p.border.color).frame(height: 1)
-                        }
+                let list = LazyVStack(alignment: .leading, spacing: 0) {
+                    ForEach(shown, id: \.self) { pkg in
+                        row(pkg, data, p)
+                        Rectangle().fill(p.border.color).frame(height: 1)
                     }
                 }
-                // A fixed height: inside Settings' own scroll view a nested one would shrink to nothing. Closed rows are
-                // about 37 pt; open ones scroll inside the list.
-                .frame(height: min(CGFloat(shown.count) * 37 + 1, max(240, mainScreenSize.height * 0.6)))
+                let cap = max(240, mainScreenSize.height * 0.6)
+                Group {
+                    // The web's 60 vh box. A long list scrolls in a fixed height (inside Settings' own scroll view a nested
+                    // one would shrink to nothing); a short one (closed rows are about 37 pt) just grows, open rows included.
+                    if CGFloat(shown.count) * 37 > cap {
+                        ScrollView { list }.frame(height: cap)
+                    } else {
+                        list
+                    }
+                }
                 .overlay(alignment: .top) { Rectangle().fill(p.border.color).frame(height: 1) }
             }
         }
