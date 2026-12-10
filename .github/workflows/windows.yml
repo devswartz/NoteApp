@@ -24,6 +24,10 @@ on:
         description: 'Build ONLY the Microsoft Store screenshots (1920x1000 client, hybrid look, sample data) and the 300/512 logos'
         type: boolean
         default: false
+      test_signing:
+        description: 'Sign the installers and their files with a throwaway certificate and verify the signatures (proves the signing steps without the real secrets)'
+        type: boolean
+        default: false
   push:
     branches: ['rewrite/**']
     paths: ['apps/windows/**', 'crates/**', 'Cargo.toml', 'Cargo.lock', 'scripts/notices.mjs', 'scripts/licence-policy.json', 'scripts/licence-texts/**', '.github/workflows/windows.yml']
@@ -149,76 +153,118 @@ jobs:
           if (-not (Test-Path $iscc)) { throw 'ISCC.exe not found after choco install' }
           & $iscc /? | Select-Object -First 2
 
-      # Optional signing (skipped when no secrets are set). Azure Trusted Signing: secrets AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET,
-      # TRUSTED_SIGNING_ENDPOINT, TRUSTED_SIGNING_ACCOUNT, TRUSTED_SIGNING_PROFILE. Or a certificate: WINDOWS_CERT_PFX_BASE64 + WINDOWS_CERT_PASSWORD.
-      # The certificate path signs Notivelo.exe and nv_core.dll before packaging and the setup exes after; Trusted Signing signs the x64 setup exe (add the arm64 folder the same way).
+      # Optional Authenticode signing (skipped without secrets; SmartScreen then warns once), as in desktop.yml's windows-native job (releases).
+      #   trusted-signing: Azure Trusted Signing (AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET, TRUSTED_SIGNING_ENDPOINT,
+      #                    TRUSTED_SIGNING_ACCOUNT, TRUSTED_SIGNING_PROFILE)
+      #   pfx:             a certificate (WINDOWS_CERT_PFX_BASE64 + WINDOWS_CERT_PASSWORD)
+      #   test:            a throwaway self-signed certificate, only for a manual run with test_signing: proves the
+      #                    signing and verification steps without the real secrets.
+      # In every mode the same files are signed: each PE file (.exe/.dll) of the app that has no embedded signature yet (Notivelo.exe,
+      # Notivelo.dll, nv_core.dll, our other assemblies, any unsigned third-party file) BEFORE Inno packs them, then Inno signs the
+      # setup exe and its uninstaller (SignTool, scripts below). Files that already carry a signature (Microsoft's .NET / Windows App
+      # SDK runtime) are left alone. "Verify ..." fails the job if any shipped PE file is unsigned.
       - name: Detect signing configuration
         id: signcfg
         run: |
           mode=none
-          if [ -n "$TS_ACCOUNT" ] && [ -n "$AZ_CLIENT" ]; then mode=trusted-signing
+          if [ "$TEST_SIGNING" = "true" ]; then mode=test
+          elif [ -n "$TS_ACCOUNT" ] && [ -n "$AZ_CLIENT" ]; then mode=trusted-signing
           elif [ -n "$PFX_B64" ]; then mode=pfx; fi
           echo "mode=$mode" >> "$GITHUB_OUTPUT"
           echo "installer signing: $mode"
         env:
+          TEST_SIGNING: ${{ inputs.test_signing }}
           TS_ACCOUNT: ${{ secrets.TRUSTED_SIGNING_ACCOUNT }}
           AZ_CLIENT: ${{ secrets.AZURE_CLIENT_ID }}
           PFX_B64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
 
-      - name: Sign the app files (x64, arm64)
-        if: steps.signcfg.outputs.mode == 'pfx'
+      # pfx: the certificate to a file for this job (deleted in "Remove the signing material"). test: a throwaway code-signing
+      # certificate in the user store, trusted on this runner only so the verification can check the chain. The sign script
+      # (nv-sign.ps1) signs one file in the job's mode; Inno's SignTool calls it for the setup exe and the uninstaller.
+      - name: Prepare signing
+        if: steps.signcfg.outputs.mode != 'none'
         shell: pwsh
         env:
+          MODE: ${{ steps.signcfg.outputs.mode }}
           PFX_B64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
-          PFX_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $pfx = Join-Path $env:RUNNER_TEMP 'sign.pfx'
-          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX_B64))
-          $signtool = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe' | Sort-Object FullName -Descending | Select-Object -First 1
-          try {
-            foreach ($f in Get-ChildItem portable-x64\Notivelo, portable-arm64\Notivelo -Include Notivelo.exe, nv_core.dll -Recurse) {
-              & $signtool.FullName sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f $pfx /p $env:PFX_PASSWORD $f.FullName
-              if ($LASTEXITCODE -ne 0) { throw "signtool failed for $($f.Name)" }
-            }
-          } finally { Remove-Item $pfx -Force -ErrorAction SilentlyContinue }
-
-      - name: Build the installers (x64, arm64)
-        shell: pwsh
-        run: |
-          $ErrorActionPreference = 'Stop'
-          $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
-          # The version of the build. A release job passes the tag's version here instead (docs/audit/windows-direct-download.md).
-          $version = "0.0.1.$env:GITHUB_RUN_NUMBER"
-          foreach ($arch in 'x64', 'arm64') {
-            $src = Join-Path $env:GITHUB_WORKSPACE "portable-$arch\Notivelo"
-            $out = Join-Path $env:GITHUB_WORKSPACE "installer-$arch"
-            & $iscc "/DAppVersion=$version" "/DArch=$arch" "/DSourceDir=$src" "/DOutDir=$out" apps\windows\installer\Notivelo.iss
-            if ($LASTEXITCODE -ne 0) { throw "ISCC failed for $arch" }
-            $exe = Join-Path $out "Notivelo-Setup-$arch.exe"
-            if (-not (Test-Path $exe)) { throw "$exe was not produced" }
-            "{0}: {1:N1} MB" -f $exe, ((Get-Item $exe).Length / 1MB)
+          if ($env:MODE -eq 'pfx') {
+            $pfx = Join-Path $env:RUNNER_TEMP 'sign.pfx'
+            [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX_B64))
+            "NV_PFX_PATH=$pfx" >> $env:GITHUB_ENV
           }
+          if ($env:MODE -eq 'test') {
+            $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject 'CN=Notivelo CI test signing (throwaway)' `
+              -CertStoreLocation 'Cert:\CurrentUser\My' -NotAfter (Get-Date).AddDays(2)
+            $cer = Join-Path $env:RUNNER_TEMP 'nv-test.cer'
+            Export-Certificate -Cert $cert -FilePath $cer | Out-Null
+            Import-Certificate -FilePath $cer -CertStoreLocation 'Cert:\LocalMachine\Root' | Out-Null
+            "NV_CERT_SHA1=$($cert.Thumbprint)" >> $env:GITHUB_ENV
+          }
+          $signtool = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe' | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $signtool) { throw 'signtool.exe not found' }
+          "NV_SIGNTOOL=$($signtool.FullName)" >> $env:GITHUB_ENV
+          "NV_SIGN_MODE=$env:MODE" >> $env:GITHUB_ENV
+          $script = Join-Path $env:RUNNER_TEMP 'nv-sign.ps1'
+          "NV_SIGN_SCRIPT=$script" >> $env:GITHUB_ENV
+          @'
+          param([Parameter(Mandatory)][string]$File)
+          $ErrorActionPreference = 'Stop'
+          for ($try = 1; $try -le 3; $try++) {
+            if ($env:NV_SIGN_MODE -eq 'trusted-signing') {
+              if (-not (Get-Module -ListAvailable TrustedSigning)) { Install-Module TrustedSigning -Scope CurrentUser -Force -Repository PSGallery }
+              # Credentials: AZURE_TENANT_ID / AZURE_CLIENT_ID / AZURE_CLIENT_SECRET in the environment (EnvironmentCredential).
+              try {
+                Invoke-TrustedSigning -Endpoint $env:TS_ENDPOINT -CodeSigningAccountName $env:TS_ACCOUNT -CertificateProfileName $env:TS_PROFILE `
+                  -Files $File -FileDigest SHA256 -TimestampRfc3161 'http://timestamp.acs.microsoft.com' -TimestampDigest SHA256
+                $ok = $true
+              } catch { $ok = $false; Write-Host "Trusted Signing failed: $($_.Exception.Message)" }
+            } else {
+              $id = if ($env:NV_SIGN_MODE -eq 'pfx') { @('/f', $env:NV_PFX_PATH, '/p', $env:NV_PFX_PASSWORD) } else { @('/s', 'My', '/sha1', $env:NV_CERT_SHA1) }
+              & $env:NV_SIGNTOOL sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 @id $File
+              $ok = $LASTEXITCODE -eq 0
+            }
+            if ($ok) { exit 0 }
+            Start-Sleep -Seconds (10 * $try)
+          }
+          throw "signing failed: $File"
+          '@ | Set-Content -Path $script -Encoding utf8
 
-      - name: Sign the setup files with a certificate
-        if: steps.signcfg.outputs.mode == 'pfx'
+      # The PE files to sign: every .exe/.dll of both app folders without an embedded Authenticode signature.
+      - name: List the unsigned PE files
+        id: payload
+        if: steps.signcfg.outputs.mode != 'none'
         shell: pwsh
-        env:
-          PFX_B64: ${{ secrets.WINDOWS_CERT_PFX_BASE64 }}
-          PFX_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
         run: |
           $ErrorActionPreference = 'Stop'
-          $pfx = Join-Path $env:RUNNER_TEMP 'sign.pfx'
-          [IO.File]::WriteAllBytes($pfx, [Convert]::FromBase64String($env:PFX_B64))
-          $signtool = Get-ChildItem 'C:\Program Files (x86)\Windows Kits\10\bin\*\x64\signtool.exe' | Sort-Object FullName -Descending | Select-Object -First 1
-          try {
-            foreach ($f in Get-ChildItem installer-x64, installer-arm64 -Filter Notivelo-Setup-*.exe) {
-              & $signtool.FullName sign /fd SHA256 /tr http://timestamp.digicert.com /td SHA256 /f $pfx /p $env:PFX_PASSWORD $f.FullName
-              if ($LASTEXITCODE -ne 0) { throw "signtool failed for $($f.Name)" }
+          $list = foreach ($arch in 'x64', 'arm64') {
+            $dir = Join-Path $env:GITHUB_WORKSPACE "portable-$arch\Notivelo"
+            foreach ($must in 'Notivelo.exe', 'Notivelo.dll', 'nv_core.dll') { if (-not (Test-Path (Join-Path $dir $must))) { throw "$must missing in $dir" } }
+            Get-ChildItem $dir -Recurse -File | Where-Object { $_.Extension -in '.exe', '.dll' } | ForEach-Object {
+              $s = Get-AuthenticodeSignature -LiteralPath $_.FullName
+              if ($s.Status -eq 'NotSigned' -or $s.SignatureType -ne 'Authenticode') { $_.FullName }
+              elseif ($s.Status -ne 'Valid') { "::warning::$($_.FullName) carries a third-party signature that is $($s.Status); left as it is" | Write-Host }
             }
-          } finally { Remove-Item $pfx -Force -ErrorAction SilentlyContinue }
+          }
+          if (-not $list) { throw 'no unsigned PE files found (expected at least Notivelo.exe, Notivelo.dll, nv_core.dll)' }
+          "$($list.Count) PE files to sign:"; $list | ForEach-Object { "  $_" }
+          $list | Set-Content -Path (Join-Path $env:RUNNER_TEMP 'nv-sign-list.txt') -Encoding utf8
+          $eof = "EOF_$([guid]::NewGuid().ToString('N'))"
+          "files<<$eof" >> $env:GITHUB_OUTPUT
+          $list >> $env:GITHUB_OUTPUT
+          $eof >> $env:GITHUB_OUTPUT
 
-      - name: Sign the setup files (Azure Trusted Signing)
+      - name: Sign the app files (certificate / test)
+        if: steps.signcfg.outputs.mode == 'pfx' || steps.signcfg.outputs.mode == 'test'
+        shell: pwsh
+        env:
+          NV_PFX_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($f in Get-Content (Join-Path $env:RUNNER_TEMP 'nv-sign-list.txt')) { & $env:NV_SIGN_SCRIPT -File $f }
+
+      - name: Sign the app files (Azure Trusted Signing)
         if: steps.signcfg.outputs.mode == 'trusted-signing'
         uses: azure/trusted-signing-action@v0.5.0
         with:
@@ -228,11 +274,123 @@ jobs:
           endpoint: ${{ secrets.TRUSTED_SIGNING_ENDPOINT }}
           trusted-signing-account-name: ${{ secrets.TRUSTED_SIGNING_ACCOUNT }}
           certificate-profile-name: ${{ secrets.TRUSTED_SIGNING_PROFILE }}
-          files-folder: ${{ github.workspace }}\installer-x64
-          files-folder-filter: exe
+          files: ${{ steps.payload.outputs.files }}
           file-digest: SHA256
           timestamp-rfc3161: http://timestamp.acs.microsoft.com
           timestamp-digest: SHA256
+
+      # Before Inno packs them: every PE file in both app folders is signed (ours just now, Microsoft's already) and valid.
+      - name: Verify the app files are signed (before packing)
+        if: steps.signcfg.outputs.mode != 'none'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bad = @()
+          $ours = Get-Content (Join-Path $env:RUNNER_TEMP 'nv-sign-list.txt')
+          foreach ($arch in 'x64', 'arm64') {
+            foreach ($f in Get-ChildItem (Join-Path $env:GITHUB_WORKSPACE "portable-$arch\Notivelo") -Recurse -File | Where-Object { $_.Extension -in '.exe', '.dll' }) {
+              $s = Get-AuthenticodeSignature -LiteralPath $f.FullName
+              if ($ours -contains $f.FullName) {
+                if ($s.Status -ne 'Valid' -or $s.SignatureType -ne 'Authenticode') { $bad += "$($f.FullName): $($s.Status) $($s.StatusMessage)" }
+                elseif (-not $s.TimeStamperCertificate) { $bad += "$($f.FullName): signed without a timestamp" }
+              } elseif ($s.Status -eq 'NotSigned') { $bad += "$($f.FullName): NotSigned" }
+            }
+          }
+          if ($bad) { $bad | ForEach-Object { "::error::$_" }; throw "$($bad.Count) PE files are not properly signed" }
+          "all $($ours.Count) signed app files verified"
+
+      # When signing, a wrapper script adds SignTool to Notivelo.iss (so the script itself needs no change for it):
+      # Inno then signs the setup exe and the uninstaller it embeds (unins000.exe), both through nv-sign.ps1.
+      - name: Build the installers (x64, arm64)
+        shell: pwsh
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          TS_ENDPOINT: ${{ secrets.TRUSTED_SIGNING_ENDPOINT }}
+          TS_ACCOUNT: ${{ secrets.TRUSTED_SIGNING_ACCOUNT }}
+          TS_PROFILE: ${{ secrets.TRUSTED_SIGNING_PROFILE }}
+          NV_PFX_PASSWORD: ${{ secrets.WINDOWS_CERT_PASSWORD }}
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+          $iss = Join-Path $env:GITHUB_WORKSPACE 'apps\windows\installer\Notivelo.iss'
+          $sign = @()
+          if ($env:NV_SIGN_MODE) {
+            $wrapper = Join-Path $env:RUNNER_TEMP 'Notivelo-signed.iss'
+            "#include `"$iss`"`r`n`r`n[Setup]`r`nSignTool=nvsign`r`nSignedUninstaller=yes`r`n" | Set-Content -Path $wrapper -Encoding utf8
+            $iss = $wrapper
+            $sign = @('/Snvsign=pwsh -NoProfile -ExecutionPolicy Bypass -File "' + $env:NV_SIGN_SCRIPT + '" -File $f')
+          }
+          # The version of the build. A release job passes the tag's version here instead (docs/audit/windows-direct-download.md).
+          $version = "0.0.1.$env:GITHUB_RUN_NUMBER"
+          foreach ($arch in 'x64', 'arm64') {
+            $src = Join-Path $env:GITHUB_WORKSPACE "portable-$arch\Notivelo"
+            $out = Join-Path $env:GITHUB_WORKSPACE "installer-$arch"
+            & $iscc @sign "/DAppVersion=$version" "/DArch=$arch" "/DSourceDir=$src" "/DOutDir=$out" $iss
+            if ($LASTEXITCODE -ne 0) { throw "ISCC failed for $arch" }
+            $exe = Join-Path $out "Notivelo-Setup-$arch.exe"
+            if (-not (Test-Path $exe)) { throw "$exe was not produced" }
+            "{0}: {1:N1} MB" -f $exe, ((Get-Item $exe).Length / 1MB)
+          }
+
+      # The shipped files themselves: both setup exes are signed and timestamped, and the x64 setup's payload, extracted by a silent
+      # install into a scratch folder on this runner (then uninstalled), has every PE file signed, ours (including unins000.exe) by
+      # the same signer as the setup. The arm64 setup cannot install on an x64 runner; its payload is the arm64 folder verified above.
+      - name: Verify the installers and the extracted payload
+        if: steps.signcfg.outputs.mode != 'none'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $bad = @()
+          function Test-Signed($path, $subject) {
+            $s = Get-AuthenticodeSignature -LiteralPath $path
+            if ($s.Status -ne 'Valid' -or $s.SignatureType -ne 'Authenticode') { return "${path}: $($s.Status) $($s.StatusMessage)" }
+            if (-not $s.TimeStamperCertificate) { return "${path}: signed without a timestamp" }
+            if ($subject -and $s.SignerCertificate.Subject -ne $subject) { return "${path}: signed by $($s.SignerCertificate.Subject), expected $subject" }
+          }
+          $setups = Get-ChildItem installer-x64, installer-arm64 -Filter 'Notivelo-Setup-*.exe'
+          if ($setups.Count -ne 2) { throw "expected 2 setup exes, found $($setups.Count)" }
+          foreach ($f in $setups) { $bad += Test-Signed $f.FullName $null }
+          $setup = Join-Path $env:GITHUB_WORKSPACE 'installer-x64\Notivelo-Setup-x64.exe'
+          $subject = (Get-AuthenticodeSignature -LiteralPath $setup).SignerCertificate.Subject
+          "signer: $subject"
+
+          $dir = Join-Path $env:RUNNER_TEMP 'payload-x64'
+          $log = Join-Path $env:RUNNER_TEMP 'payload-x64-setup.log'
+          $p = Start-Process $setup -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART', '/NOICONS', "/DIR=$dir", "/LOG=$log" -Wait -PassThru
+          if ($p.ExitCode -ne 0) { if (Test-Path $log) { Get-Content $log -Tail 40 }; throw "silent install for the payload check failed: $($p.ExitCode)" }
+          try {
+            $src = Join-Path $env:GITHUB_WORKSPACE 'portable-x64\Notivelo'
+            $ours = Get-Content (Join-Path $env:RUNNER_TEMP 'nv-sign-list.txt') | Where-Object { $_.StartsWith("$src\") } | ForEach-Object { $_.Substring($src.Length + 1) }
+            $pe = Get-ChildItem $dir -Recurse -File | Where-Object { $_.Extension -in '.exe', '.dll' }
+            foreach ($rel in @($ours) + 'unins000.exe') {
+              $path = Join-Path $dir $rel
+              if (-not (Test-Path $path)) { $bad += "${rel}: missing from the installed payload" } else { $bad += Test-Signed $path $subject }
+            }
+            foreach ($f in $pe) { if ((Get-AuthenticodeSignature -LiteralPath $f.FullName).Status -eq 'NotSigned') { $bad += "$($f.FullName): NotSigned" } }
+            "checked $($pe.Count) PE files in the installed x64 payload ($(@($ours).Count + 1) of ours)"
+          } finally {
+            # unins000.exe hands over to a copy of itself and returns at once: wait until the uninstall entry is gone.
+            $un = Join-Path $dir 'unins000.exe'
+            if (Test-Path $un) { Start-Process $un -ArgumentList '/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART' -Wait | Out-Null }
+            $key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\{8B4C2E1A-6D3F-4A57-9E0B-5C7D1F2A9B34}_is1'
+            for ($i = 0; $i -lt 60 -and (Test-Path $key); $i++) { Start-Sleep -Seconds 1 }
+            if (Test-Path $key) { '::warning::the scratch install was not fully uninstalled' }
+          }
+          $bad = @($bad | Where-Object { $_ })
+          if ($bad) { $bad | ForEach-Object { "::error::$_" }; throw "$($bad.Count) shipped PE files are not properly signed" }
+          'installers and payload verified: every PE file is signed and timestamped'
+
+      - name: Remove the signing material
+        if: always() && steps.signcfg.outputs.mode != 'none'
+        shell: pwsh
+        run: |
+          if ($env:NV_PFX_PATH) { Remove-Item $env:NV_PFX_PATH -Force -ErrorAction SilentlyContinue }
+          if ($env:NV_CERT_SHA1) {
+            Remove-Item "Cert:\CurrentUser\My\$env:NV_CERT_SHA1" -Force -ErrorAction SilentlyContinue
+            Remove-Item "Cert:\LocalMachine\Root\$env:NV_CERT_SHA1" -Force -ErrorAction SilentlyContinue
+          }
 
       # Silent install, launch, uninstall of the x64 installer on the runner. The install and the uninstall must work (they fail the job);
       # the launch check is advisory (a GUI app on a headless runner can exit early) and never fails the job.

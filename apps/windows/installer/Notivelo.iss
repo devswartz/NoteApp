@@ -47,7 +47,8 @@ ArchitecturesInstallIn64BitMode=arm64
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 #endif
-; SignTool: added by CI only when signing secrets exist (/Ssigntool=...), so this script needs no change to sign.
+; SignTool: added by CI only when signing (a wrapper .iss that #includes this one adds SignTool=nvsign + SignedUninstaller=yes and
+; ISCC gets /Snvsign=...), so this script needs no change to sign. CI signs the app's own PE files before ISCC packs them.
 
 [Languages]
 Name: "english"; MessagesFile: "compiler:Default.isl"
