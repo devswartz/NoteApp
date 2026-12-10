@@ -994,18 +994,24 @@ internal sealed partial class PageView : ThemedControl
         }
         f.Bar.RightTapped += (_, e) => { e.Handled = true; if (f.Box?.Field is { } sel) { Select(sel); ShowBoxMenu(e.GetPosition(null)); } };
         f.Handle.RightTapped += (_, e) => { e.Handled = true; if (f.Box?.Field is { } sel) { Select(sel); ShowBoxMenu(e.GetPosition(null)); } };
+        f.Corner.RightTapped += (_, e) => { e.Handled = true; if (f.Box?.Field is { } sel) { Select(sel); ShowBoxMenu(e.GetPosition(null)); } };
         Hook(f.Bar, false);
         Hook(f.Handle, true);
+        Hook(f.Corner, true);   // the corner sets the width too: a text box's height follows its text
     }
 
     /// <summary>A box on the canvas with its chrome (LOOK 4.5.2): the host border (idle transparent; hover --border; editing opaque --bg with
-    /// --border-strong), the move bar (12 high from 9 above the box, --bg-pressed) and the width handle (3 x 24 bar on the right edge, 9 wide hit strip).</summary>
+    /// --border-strong), the move bar (12 high from 9 above the box, --bg-pressed), the width handle (a 5 x 32 bar on the right edge, an
+    /// 18 wide hit strip the box's full height) and the bottom-right corner grip (18 x 18, the diagonal pointer).</summary>
     private sealed class BoxFrame : Grid
     {
         private readonly Func<string, Brush> _b;
         public readonly BoxTextView View;
-        public readonly Grid Bar, Handle;
+        public readonly Grid Bar, Handle, Corner;
+        /// <summary>How far the frame reaches past the box's right edge (the handles straddle the edge).</summary>
+        private const double Reach = 10;
         private readonly Border _bar3;
+        private readonly Microsoft.UI.Xaml.Shapes.Line _grip1, _grip2;
         public CanvasBox? Box;
         public bool CanDrag { get; }
         public double X { get; private set; }
@@ -1039,13 +1045,26 @@ internal sealed partial class PageView : ThemedControl
             SetRowSpan(Bar, 2);
             Handle = new CursorBorder(Microsoft.UI.Input.InputSystemCursorShape.SizeWestEast)
             {
-                Width = 9, Height = 40, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Background = new SolidColorBrush(Colors.Transparent),
+                Width = 18, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Stretch, Background = new SolidColorBrush(Colors.Transparent),
                 Visibility = Visibility.Collapsed,
             };
-            _bar3 = new Border { Width = 3, Height = 24, CornerRadius = new CornerRadius(2), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(3, 0, 0, 0) };
+            _bar3 = new Border { Width = 5, Height = 32, CornerRadius = new CornerRadius(2.5), HorizontalAlignment = HorizontalAlignment.Left, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(18 - Reach - 2.5, 0, 0, 0) };
             Handle.Children.Add(_bar3);
             SetRow(Handle, 1);
-            if (canDrag) { Children.Add(Bar); Children.Add(Handle); }
+            Corner = new CursorBorder(Microsoft.UI.Input.InputSystemCursorShape.SizeNorthwestSoutheast)
+            {
+                Width = 18, Height = 18, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom, Background = new SolidColorBrush(Colors.Transparent),
+                Margin = new Thickness(0, 0, 0, -8), Visibility = Visibility.Collapsed,
+            };
+            // two short strokes in the box's bottom-right corner (box corner at 18 - Reach, 10 in the grip)
+            var cx = 18 - Reach; const double cy = 10;
+            _grip1 = new Microsoft.UI.Xaml.Shapes.Line { X1 = cx - 4, Y1 = cy - 11, X2 = cx - 11, Y2 = cy - 4, StrokeThickness = 1.5, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
+            _grip2 = new Microsoft.UI.Xaml.Shapes.Line { X1 = cx - 4, Y1 = cy - 6.5, X2 = cx - 6.5, Y2 = cy - 4, StrokeThickness = 1.5, StrokeStartLineCap = PenLineCap.Round, StrokeEndLineCap = PenLineCap.Round };
+            var grip = new Canvas { IsHitTestVisible = false };
+            grip.Children.Add(_grip1); grip.Children.Add(_grip2);
+            Corner.Children.Add(grip);
+            SetRow(Corner, 1);
+            if (canDrag) { Children.Add(Bar); Children.Add(Handle); Children.Add(Corner); }
             PointerEntered += (_, _) => { _hover = true; Apply(); };
             PointerExited += (_, _) => { _hover = false; Apply(); };
             // a press in the padding of the box (outside the text) puts the caret in it
@@ -1064,7 +1083,7 @@ internal sealed partial class PageView : ThemedControl
             X = x; Y = y; BoxWidth = w;
             Canvas.SetLeft(this, x);
             Canvas.SetTop(this, y - 9);
-            Width = w + 4;
+            Width = w + Reach;
             View.Host.Width = w;
             Bar.Width = w;
             View.SetWidth(Math.Max(40, w - 22));
@@ -1079,8 +1098,10 @@ internal sealed partial class PageView : ThemedControl
             if (!CanDrag) return;
             Bar.Background = _b("BgPressed");
             _bar3.Background = _b("BorderStrong");
+            _grip1.Stroke = _grip2.Stroke = _b("TextMuted");
             Bar.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
             Handle.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
+            Corner.Visibility = show ? Visibility.Visible : Visibility.Collapsed;
         }
     }
 
