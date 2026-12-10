@@ -285,6 +285,7 @@ internal sealed partial class BoxTextView : UserControl
         _decos.Clear();
         _colEdges.Clear();
         _chrome.Children.Clear();
+        _taskRowEls.Clear();
 
         double y = 0;
         N.ViewLine? prev = null;
@@ -727,6 +728,8 @@ internal sealed partial class BoxTextView : UserControl
         g.Children.Add(meta);
         g.RightTapped += (_, e) => { e.Handled = true; Notivelo.Windows.Views.PageView.Current?.ShowTaskLineMenu(this, taskId, g, e.GetPosition(g)); };
         TaskSelectRow(g, taskId);
+        _taskRowEls[taskId] = g;
+        TaskFlash.Decorate(g, taskId);
         return DecorateTaskRow(g, taskId, B);
     }
 

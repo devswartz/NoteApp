@@ -260,6 +260,7 @@ final class MacCanvasView: NSView {
         center.addObserver(self, selector: #selector(magnified), name: NSScrollView.didEndLiveMagnifyNotification, object: scroll)
         center.addObserver(self, selector: #selector(inkToolChanged), name: InkTool.changed, object: nil)
         center.addObserver(self, selector: #selector(revealRequested(_:)), name: CanvasNav.revealNote, object: nil)
+        center.addObserver(self, selector: #selector(taskRevealRequested(_:)), name: TaskFlash.revealNote, object: nil)
         center.addObserver(self, selector: #selector(userScrolled), name: NSScrollView.willStartLiveScrollNotification, object: scroll)
         center.addObserver(self, selector: #selector(commentsChanged), name: CommentsModel.changed, object: nil)
         center.addObserver(self, selector: #selector(fullWidthChanged), name: FullWidth.changed, object: nil)
@@ -1439,6 +1440,21 @@ final class MacCanvasView: NSView {
         guard let id = note.userInfo?["box"] as? String else { return }
         reveal(boxId: id, offset: (note.userInfo?["offset"] as? UInt32).map { Int($0) }, caret: note.userInfo?["caret"] as? Bool ?? false,
                onlyIfHidden: note.userInfo?["onlyIfHidden"] as? Bool ?? false)
+    }
+
+    /// Going to a task's line from the Tasks view (`TaskFlash`): when this page has drawn the line, put it in the middle of the view.
+    @objc private func taskRevealRequested(_ note: Notification) {
+        guard let request = note.object as? TaskFlash.Request, window != nil else { return }
+        for view in boxViews.values {
+            guard let local = view.taskRowRect(request.taskId) else { continue }
+            let r = surface.convert(local, from: view)
+            request.rect = r
+            let visible = scroll.contentView.bounds
+            let bottom = max(0, surface.bounds.height - visible.height)
+            scroll.contentView.scroll(to: CGPoint(x: visible.minX, y: min(max(r.midY - visible.height / 2, 0), bottom)))
+            scroll.reflectScrolledClipView(scroll.contentView)
+            return
+        }
     }
 
     /// Scroll to a box, or to the line at `offset` in it (view offset). `caret`: edit there. `onlyIfHidden`: leave it when it is in view.

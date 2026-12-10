@@ -739,7 +739,7 @@ struct TaskRowView: View {
         Button {
             guard let id = task.pageId else { return }
             shell.taskDetailId = nil
-            shell.open(page: id)
+            shell.open(page: id, task: task.id)
         } label: {
             HStack(spacing: 4) {
                 Icon("file-text", 13, p.textMuted.color)

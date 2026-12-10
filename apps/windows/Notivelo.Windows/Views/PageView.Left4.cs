@@ -218,6 +218,23 @@ internal sealed partial class PageView
         }
     }
 
+    /// <summary>Going to a task's line from the Tasks view (<see cref="TaskFlash"/>): scroll the line to the middle of the view. Returns the line's top in
+    /// the page's content, or null while the page hasn't drawn it yet.</summary>
+    internal double? RevealTask(string taskId)
+    {
+        if (_scroll?.Content is not UIElement content) return null;
+        foreach (var v in _views.Values)
+        {
+            if (v.TaskRowElement(taskId) is not { } row) continue;
+            var y = row.TransformToVisual(content).TransformPoint(new Point(0, 0)).Y;
+            _scroll.ChangeView(null, Math.Max(0, y + row.ActualHeight / 2 - _scroll.ViewportHeight / 2), null, true);
+            return Math.Round(y);
+        }
+        return null;
+    }
+
+    internal void FlashTaskRow(string taskId) { foreach (var v in _views.Values) v.FlashTaskRow(taskId); }
+
     // ---- the block handle ----
 
     private Button? _handle;

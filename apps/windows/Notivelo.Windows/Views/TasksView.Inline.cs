@@ -108,7 +108,7 @@ internal sealed partial class TasksView
         if (t.PageTitle is not null)
         {
             var content = TaskParts.IconText("file-text", 13, t.PageTitle, 12, B("TextMuted"), B("TextMuted"));
-            if (live && t.PageId is { } page) meta.Children.Add(Chip(hover, content, "task-page-" + t.Id, L10n.TaskRowOpenPage(t.PageTitle), _ => Host?.OpenPage(page), B("TextMuted")));
+            if (live && t.PageId is { } page) meta.Children.Add(Chip(hover, content, "task-page-" + t.Id, L10n.TaskRowOpenPage(t.PageTitle), _ => { Host?.OpenPage(page); TaskFlash.Start(t.Id); }, B("TextMuted")));
             else meta.Children.Add(content);
         }
         return meta;

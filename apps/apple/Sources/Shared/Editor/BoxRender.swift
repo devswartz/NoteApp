@@ -736,8 +736,13 @@ struct BoxTextRenderer {
             chips.append(BoxTaskChip(kind: item.kind, x: cx, width: item.width))
             cx -= 4
         }
-        let cut = d?.cut ?? false, picked = d?.picked ?? false
+        let cut = d?.cut ?? false, picked = d?.picked ?? false, flash = d?.flash ?? 0
         let image = Self.image(CGSize(width: rowStart + 6, height: rowHeight)) { ctx in
+            // Gone to from the Tasks view: a yellow wash that fades (`.task-ref.flash`, rgba(250, 204, 21, 0.35)).
+            if flash > 0 {
+                PlatformColor(red: 250 / 255, green: 204 / 255, blue: 21 / 255, alpha: 0.35 * flash).setFill()
+                PlatformPath(roundedRect: CGRect(x: 0, y: 1, width: rowStart + 6, height: rowHeight - 2), cornerRadius: 6).fill()
+            }
             // Picked for the bulk bar: the accent wash and a 3 pt bar on the left (`.task-ref.is-picked`).
             if picked {
                 p.accentSoft.setFill()

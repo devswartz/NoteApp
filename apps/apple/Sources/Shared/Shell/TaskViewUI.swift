@@ -443,8 +443,6 @@ struct TaskBlocksView: View {
     @State private var openSubs: Set<String> = []
     /// Groups folded away (their heading's chevron).
     @State private var folded: Set<String> = []
-    /// The group heading under the pointer (Mac: its select box shows).
-    @State private var hoveredGroup: String?
     /// Manual order: the row frames, the drag going on, the row under the pointer (Mac: its grip shows), the grip's menu.
     @State private var rowFrames: [String: CGRect] = [:]
     @State private var drag: TaskRowDrag?
@@ -643,26 +641,11 @@ extension TaskBlocksView {
         .padding(.top, 2)
     }
 
-    /// A group's heading: a select box (while selecting, or on hover on the Mac), the title, the count, the group's numbers,
-    /// and a chevron that folds it.
+    /// A group's heading: the title, the count, the group's numbers, and a chevron that folds it. No select box (Devon,
+    /// 2026-12-10: group headings have no select control; Shift+G on a row still selects its group).
     func groupHeading(_ g: TaskBlock, _ rows: [CoreTask], _ p: Palette) -> some View {
-        let ids = rows.map(\.id)
-        let allOn = !ids.isEmpty && ids.allSatisfy { shell.bulk.ids.contains($0) }
-        #if os(macOS)
-        let boxShown = shell.bulk.active || hoveredGroup == g.key
-        #else
-        let boxShown = shell.bulk.active
-        #endif
         let isFolded = folded.contains(g.key)
         return HStack(spacing: 8) {
-            if boxShown && !ids.isEmpty {
-                Button {
-                    shell.bulk.active = true
-                    if allOn { shell.bulk.ids.subtract(ids) } else { shell.bulk.ids.formUnion(ids) }
-                } label: { SelectBox(on: allOn, size: phone ? 20 : 16, palette: p) }
-                .buttonStyle(.plain)
-                .accessibilityLabel(allOn ? "Deselect group" : "Select group")
-            }
             Text(g.title).font(.web(13.5, 650)).foregroundStyle(g.overdue ? p.danger.color : p.text.color).lineLimit(1)
             Text("\(rows.count)").font(.web(12, 500)).foregroundStyle(p.textMuted.color)
             if let note = g.note {
@@ -678,9 +661,6 @@ extension TaskBlocksView {
         .padding(.top, 8).padding(.bottom, 6)
         .frame(maxWidth: .infinity, alignment: .leading)
         .contentShape(Rectangle())
-        .onHover { on in
-            if on { hoveredGroup = g.key } else if hoveredGroup == g.key { hoveredGroup = nil }
-        }
         .overlay(alignment: .bottom) { Rectangle().fill(p.border.color).frame(height: 1) }
     }
 

@@ -178,6 +178,7 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         NotificationCenter.default.addObserver(self, selector: #selector(inkToolChanged), name: InkTool.changed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(pickModeChanged), name: PickMode.changed, object: nil)
         NotificationCenter.default.addObserver(self, selector: #selector(revealRequested(_:)), name: CanvasNav.revealNote, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(taskRevealRequested(_:)), name: TaskFlash.revealNote, object: nil)
         subLabel.numberOfLines = 1
         titleField.isScrollEnabled = false
         titleField.backgroundColor = .clear
@@ -1529,6 +1530,21 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         guard let id = note.userInfo?["box"] as? String else { return }
         reveal(boxId: id, offset: (note.userInfo?["offset"] as? UInt32).map { Int($0) }, caret: note.userInfo?["caret"] as? Bool ?? false,
                onlyIfHidden: note.userInfo?["onlyIfHidden"] as? Bool ?? false)
+    }
+
+    /// Going to a task's line from the Tasks view (`TaskFlash`): when this page has drawn the line, put it in the middle of the view.
+    @objc private func taskRevealRequested(_ note: Notification) {
+        guard let request = note.object as? TaskFlash.Request, window != nil else { return }
+        for view in boxViews.values {
+            guard let local = view.taskRowRect(request.taskId) else { continue }
+            let r = convert(local, from: view)
+            request.rect = r
+            let height = max(bounds.height - contentInset.bottom, 100)
+            let top = -contentInset.top
+            let bottom = max(top, contentSize.height - bounds.height + contentInset.bottom)
+            setContentOffset(CGPoint(x: contentOffset.x, y: min(max(r.midY - height / 2, top), bottom)), animated: false)
+            return
+        }
     }
 
     /// Scroll to a box, or to the line at `offset` in it (view offset). `caret`: edit there. `onlyIfHidden`: leave it when it is in view.
