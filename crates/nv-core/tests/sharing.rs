@@ -482,6 +482,14 @@ fn invite_links_register_with_proof_verify_code_and_verify_invite() {
 
     let s = Script::default();
     let core = Core::with_transport("http://localhost:4417", Box::new(s.clone()), None);
+    // Signed out, the invite is looked up without a token (a public route).
+    s.reply(
+        200,
+        json!({ "workspaceId": "w3", "workspaceName": "Team", "invitedByName": "Bo", "email": "a@b.c",
+                "role": "member", "expired": false }),
+    );
+    assert_eq!(core.invite_info("tok-1".into()).unwrap().email, "a@b.c");
+    assert_eq!(s.take(), ["GET /invites/tok-1"]);
     s.reply(200, session());
     let signed = core
         .register_invited("Ann".into(), "a@b.c".into(), "longenough".into(), Some(l))
