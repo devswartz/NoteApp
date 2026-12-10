@@ -1,0 +1,244 @@
+name: NotiveloCore package
+# Lives in the PRIVATE repo devswartz/apple-artifacts as .github/workflows/notivelo-core.yml. The source copy is kept in
+# devswartz/NoteApp at ci/apple-artifacts/.github/workflows/notivelo-core.yml (docs/rewrite/xcode-cloud.md); change it there
+# first, then copy it here.
+#
+# Builds the NotiveloCore Swift package of a devswartz/NoteApp commit (crates/nv-core/build-xcframework.sh: the static-library
+# XCFramework for iOS device, iOS simulator and macOS arm64 + x86_64, the uniffi Swift bindings, third-party-notices.json) on
+# the self-hosted Mac mini, and publishes it for Xcode Cloud, which builds the Apple apps without Rust
+# (NoteApp apps/apple/ci_scripts/ci_post_clone.sh).
+#
+# Storage: one prerelease in THIS repo, tag `notivelo-core`, two assets per package: <key>.tar.gz (target/apple/NotiveloCore)
+# and <key>.tar.gz.sha256, the .sha256 uploaded last (Xcode Cloud waits for it). <key> is NoteApp's scripts/core-hash.sh for
+# the commit, so commits that leave the core alone share a package. A published key is not built again. The newest KEEP
+# packages stay; older ones are deleted.
+#
+# Triggers:
+#   - workflow_dispatch: inputs ref (NoteApp branch or tag) and sha (a full commit id; wins over ref). Xcode Cloud's
+#     ci_post_clone.sh starts it this way for a commit whose package is missing, if its token may (Actions: write here).
+#   - repository_dispatch, event type notivelo-core, client_payload {"ref": "...", "sha": "..."}.
+#   - schedule, every 30 min: the current heads of NoteApp's SCHEDULE_REFS (rewrite/native, main). Scheduled runs use this
+#     file on this repo's default branch.
+#
+# Access: NoteApp is read with the secret NOTEAPP_READ_TOKEN (fine-grained, Contents: Read-only on devswartz/NoteApp) if it is
+# set; without it anonymously, which works only while NoteApp is public. Publishing uses only this repo's GITHUB_TOKEN.
+# The runner is registered on this private repo, so only people with write access here (and tokens allowed to dispatch)
+# can start it, and they can only build commits that exist in NoteApp.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: NoteApp branch or tag to build (used when sha is empty)
+        type: string
+        default: rewrite/native
+      sha:
+        description: NoteApp commit to build (full 40-character id; wins over ref)
+        type: string
+        default: ''
+      force:
+        description: Build and upload again even if the key is already published
+        type: boolean
+        default: false
+  repository_dispatch:
+    types: [notivelo-core]
+  schedule:
+    - cron: '7,37 * * * *'
+
+permissions:
+  contents: write # the notivelo-core release and its assets in this repo
+
+# One build at a time on the Mac mini (one persistent target/). GitHub keeps at most one run waiting in the group.
+concurrency:
+  group: notivelo-core
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  NOTEAPP: devswartz/NoteApp
+  SCHEDULE_REFS: rewrite/native main
+  RELEASE_TAG: notivelo-core
+  KEEP: '10'
+  GH_TOKEN: ${{ github.token }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  core:
+    name: NotiveloCore package
+    runs-on: [self-hosted, macOS, notivelo-rust]
+    timeout-minutes: 120
+    steps:
+      - name: Tools
+        run: |
+          xcodebuild -version
+          rustup --version
+          node --version
+          gh --version
+          git --version
+
+      - name: Build missing packages
+        env:
+          EVENT: ${{ github.event_name }}
+          IN_REF: ${{ github.event.inputs.ref || github.event.client_payload.ref }}
+          IN_SHA: ${{ github.event.inputs.sha || github.event.client_payload.sha }}
+          FORCE: ${{ github.event.inputs.force || 'false' }}
+          NOTEAPP_READ_TOKEN: ${{ secrets.NOTEAPP_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          # Everything that lasts between runs lives outside the runner's work folder: the NoteApp clone and target/.
+          HOME_DIR="${NV_CORE_HOME:-$HOME/.cache/notivelo-core}"
+          SRC="$HOME_DIR/NoteApp"
+          CACHE="$HOME_DIR/target"
+          mkdir -p "$HOME_DIR" "$CACHE"
+
+          # Git auth for NoteApp through the environment (not the command line, so it is not in `ps`).
+          if [ -n "${NOTEAPP_READ_TOKEN:-}" ]; then
+            AUTH="$(printf 'x-access-token:%s' "$NOTEAPP_READ_TOKEN" | base64 | tr -d '\n')"
+            echo "::add-mask::$AUTH"
+            export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=http.https://github.com/.extraheader
+            export GIT_CONFIG_VALUE_0="AUTHORIZATION: basic $AUTH"
+            echo "Reading $NOTEAPP with NOTEAPP_READ_TOKEN"
+          else
+            echo "Reading $NOTEAPP anonymously (set the secret NOTEAPP_READ_TOKEN once NoteApp is private)"
+          fi
+          export GIT_TERMINAL_PROMPT=0
+          if [ ! -d "$SRC/.git" ]; then
+            rm -rf "$SRC"
+            git init -q "$SRC"
+            git -C "$SRC" remote add origin "https://github.com/$NOTEAPP.git"
+          fi
+
+          # What to build: "label ref-or-sha" lines.
+          WANT=()
+          case "$EVENT" in
+            schedule)
+              for r in $SCHEDULE_REFS; do WANT+=("$r $r"); done ;;
+            workflow_dispatch|repository_dispatch)
+              if [ -n "$IN_SHA" ]; then
+                [[ "$IN_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::sha must be a full 40-character commit id"; exit 1; }
+                WANT+=("${IN_REF:-commit} $IN_SHA")
+              else
+                REF="${IN_REF:-rewrite/native}"
+                WANT+=("$REF $REF")
+              fi ;;
+            *) echo "::error::unexpected event $EVENT"; exit 1 ;;
+          esac
+
+          if ! gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release create "$RELEASE_TAG" --prerelease --latest=false \
+              --title "NotiveloCore packages (CI, for Xcode Cloud)" \
+              --notes "Built by .github/workflows/notivelo-core.yml from devswartz/NoteApp and downloaded by NoteApp's apps/apple/ci_scripts/ci_post_clone.sh. Not a release of the app."
+          fi
+          published() {
+            local n
+            n="$(gh api "repos/$GH_REPO/releases/tags/$RELEASE_TAG" \
+              --jq "[.assets[] | select(.state == \"uploaded\" and .name == \"$1.tar.gz.sha256\")] | length")"
+            [ "$n" -gt 0 ]
+          }
+
+          # check_package: the files Xcode Cloud needs, every slice, and a universal macOS library (the Mac app is universal).
+          check_package() {
+            local p=target/apple/NotiveloCore x=target/apple/NotiveloCore/nv_coreFFI.xcframework f mac archs
+            for f in Package.swift Sources/NotiveloCore/nv_core.swift third-party-notices.json nv_coreFFI.xcframework/Info.plist; do
+              test -e "$p/$f" || { echo "::error::$p/$f is missing"; return 1; }
+            done
+            ls "$x"
+            test -d "$x/ios-arm64" || { echo "::error::no iOS device slice (ios-arm64)"; return 1; }
+            compgen -G "$x/ios-*-simulator" >/dev/null || { echo "::error::no iOS simulator slice"; return 1; }
+            mac="$(compgen -G "$x/macos-*/libnv_core.a" | head -n 1)"
+            test -n "$mac" || { echo "::error::no macOS slice"; return 1; }
+            archs="$(lipo -archs "$mac")"
+            echo "macOS library: $archs"
+            case " $archs " in *" arm64 "*) ;; *) echo "::error::the macOS library has no arm64"; return 1 ;; esac
+            case " $archs " in *" x86_64 "*) ;; *) echo "::error::the macOS library has no x86_64"; return 1 ;; esac
+          }
+
+          # build KEY SHA: build in $SRC (checked out at SHA) and upload. It runs in an `if !` context, where set -e is off,
+          # so every step is chained explicitly: a failed build must never publish a stale package from the cache.
+          build() {
+            local key="$1" sha="$2" out="$RUNNER_TEMP/core-upload"
+            (
+              cd "$SRC" || exit 1
+              # target/ is a link to the persistent cache, so incremental Rust builds carry over between commits.
+              if [ -e target ] && [ ! -L target ]; then rm -rf target; fi
+              ln -sfn "$CACHE" target || exit 1
+              rm -rf target/apple/NotiveloCore
+              echo "target -> $CACHE ($(du -sh "$CACHE" | cut -f1))"
+              RUSTUP_TOOLCHAIN="$(bash scripts/core-hash.sh --toolchain)" || exit 1
+              export RUSTUP_TOOLCHAIN
+              rustup toolchain list | grep -q "^$RUSTUP_TOOLCHAIN" \
+                || rustup toolchain install "$RUSTUP_TOOLCHAIN" --profile minimal || exit 1
+              cargo --version || exit 1
+              bash crates/nv-core/build-xcframework.sh || exit 1
+              check_package
+            ) || return 1
+            rm -rf "$out" && mkdir -p "$out" || return 1
+            # COPYFILE_DISABLE: no AppleDouble ._ files in the archive.
+            COPYFILE_DISABLE=1 tar -czf "$out/$key.tar.gz" -C "$SRC/target/apple" NotiveloCore || return 1
+            (cd "$out" && shasum -a 256 "$key.tar.gz" > "$key.tar.gz.sha256") || return 1
+            ls -l "$out"
+            # The .sha256 goes last: Xcode Cloud waits for it, so the archive is complete when it appears.
+            gh release upload "$RELEASE_TAG" "$out/$key.tar.gz" --clobber || return 1
+            gh release upload "$RELEASE_TAG" "$out/$key.tar.gz.sha256" --clobber || return 1
+            rm -rf "$out"
+            echo "::notice::Published $key ($NOTEAPP@${sha:0:10})"
+          }
+
+          FAILED=0
+          SEEN=" "
+          for w in "${WANT[@]}"; do
+            label="$(printf '%s' "${w%% *}" | tr -cd 'A-Za-z0-9._/-')"
+            what="${w#* }"
+            if [[ ! "$what" =~ ^[0-9a-f]{40}$ ]] && { [[ ! "$what" =~ ^[A-Za-z0-9][A-Za-z0-9._/-]*$ ]] || [[ "$what" == *..* ]]; }; then
+              echo "::error::not a branch, tag or commit: $what"; FAILED=1; continue
+            fi
+            echo "::group::$label ($what)"
+            if ! git -C "$SRC" fetch -q --no-tags --depth=1 origin "$what"; then
+              echo "::endgroup::"; echo "::error::could not fetch $what from $NOTEAPP"; FAILED=1; continue
+            fi
+            sha="$(git -C "$SRC" rev-parse 'FETCH_HEAD^{commit}')"
+            git -C "$SRC" checkout -q --force --detach "$sha"
+            git -C "$SRC" clean -q -ffdx
+            if [ ! -f "$SRC/scripts/core-hash.sh" ] || [ ! -f "$SRC/crates/nv-core/build-xcframework.sh" ]; then
+              echo "::endgroup::"
+              if [ "$EVENT" = schedule ]; then
+                echo "::notice::$label ($NOTEAPP@${sha:0:10}) has no scripts/core-hash.sh or build-xcframework.sh; skipped"
+              else
+                echo "::error::$NOTEAPP@${sha:0:10} has no scripts/core-hash.sh or build-xcframework.sh"; FAILED=1
+              fi
+              continue
+            fi
+            key="$(cd "$SRC" && bash scripts/core-hash.sh)"
+            echo "$label = $NOTEAPP@$sha, key $key"
+            (cd "$SRC" && bash scripts/core-hash.sh --inputs | head -n 3) || true
+            if [[ "$SEEN" == *" $key "* ]]; then
+              echo "$key already handled in this run"
+            elif [ "$FORCE" != "true" ] && published "$key"; then
+              echo "$key is already published"
+            elif ! build "$key" "$sha"; then
+              echo "::error::building $key for $label ($NOTEAPP@${sha:0:10}) failed"; FAILED=1
+            fi
+            SEEN="$SEEN$key "
+            echo "::endgroup::"
+          done
+          exit "$FAILED"
+
+      # Keep the newest KEEP packages (by upload time); delete older ones and any stray checksum files. Only core-*
+      # assets of this release are touched.
+      - name: Prune old packages
+        if: always()
+        run: |
+          set -euo pipefail
+          NAMES="$(gh api "repos/$GH_REPO/releases/tags/$RELEASE_TAG" \
+            --jq '.assets | sort_by(.created_at) | reverse | .[].name' 2>/dev/null | grep -E '^core-[0-9a-f]+\.tar\.gz(\.sha256)?$' || true)"
+          KEEP_LIST="$(echo "$NAMES" | grep '\.tar\.gz$' | head -n "$KEEP" || true)"
+          echo "$NAMES" | while read -r NAME; do
+            [ -n "$NAME" ] || continue
+            BASE="${NAME%.sha256}"
+            if ! echo "$KEEP_LIST" | grep -qxF "$BASE"; then
+              echo "Deleting $NAME"
+              gh release delete-asset "$RELEASE_TAG" "$NAME" -y
+            fi
+          done

@@ -3,7 +3,8 @@
 # for the commit that is checked out, e.g. "core-3f2a9c41d07b5e6a8c90".
 #
 # Two places must agree on it, so they both call this script:
-#   - .github/workflows/core-xcframework.yml (self-hosted Mac mini) builds the package and publishes it under this key;
+#   - notivelo-core.yml in the private repo devswartz/apple-artifacts (source copy: ci/apple-artifacts/; self-hosted Mac
+#     mini) builds the package from a NoteApp checkout and publishes it there under this key;
 #   - apps/apple/ci_scripts/ci_post_clone.sh (Xcode Cloud) downloads the package with this key instead of building Rust.
 #
 # The key covers everything that goes into the package: the Rust sources (crates/), the workspace manifest and lockfile
@@ -20,7 +21,7 @@ cd "$(dirname "$0")/.."
 
 # Keep in step with RUST_TOOLCHAIN in .github/workflows/apple-native.yml and rust.yml.
 RUST_TOOLCHAIN=1.99.1
-# Bump to force a rebuild of every package (e.g. after changing the archive layout in core-xcframework.yml).
+# Bump to force a rebuild of every package (e.g. after changing the archive layout in notivelo-core.yml).
 FORMAT=core-v1
 
 inputs() {
@@ -36,6 +37,6 @@ sha256() { if command -v shasum >/dev/null; then shasum -a 256; else sha256sum; 
 case "${1:-}" in
   --toolchain) echo "$RUST_TOOLCHAIN" ;;
   --inputs) inputs ;;
-  "") echo "core-$(inputs | sha256 | cut -c1-20)" ;;
+  "") KEY="$(inputs | sha256 | cut -c1-20)" && echo "core-$KEY" ;; # fails (no key) if git fails
   *) echo "usage: $0 [--toolchain|--inputs]" >&2; exit 2 ;;
 esac
