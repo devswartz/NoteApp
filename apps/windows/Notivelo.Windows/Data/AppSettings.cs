@@ -60,6 +60,11 @@ internal static class AppSettings
         public bool TauriRescueDone { get; set; }
         /// <summary>Launches that ran the rescue so far (it gives up after <see cref="TauriRescueRules.MaxRuns"/>).</summary>
         public int TauriRescueRuns { get; set; }
+        /// <summary>An invite link waiting to finish (InviteRules): kept across restarts and the whole sign-up and confirmation.</summary>
+        public string? InviteToken { get; set; }
+        public string? InviteProof { get; set; }
+        public string? InviteWorkspace { get; set; }
+        public string? InviteEmail { get; set; }
     }
 
     private static readonly object Gate = new();
@@ -100,6 +105,13 @@ internal static class AppSettings
     public static bool FullWidth { get => Load().FullWidth; set { var was = Load().FullWidth; Load().FullWidth = value; Save(); if (was != value) FullWidthChanged?.Invoke(); } }
 
     public static event Action? FullWidthChanged;
+
+    /// <summary>The invite link waiting to finish (sign-up, confirmation, then opening its workspace), or null.</summary>
+    public static Notivelo.Windows.Text.PendingInvite? PendingInvite
+    {
+        get { var d = Load(); return string.IsNullOrEmpty(d.InviteToken) ? null : new(d.InviteToken, d.InviteProof, d.InviteWorkspace, d.InviteEmail); }
+        set { var d = Load(); d.InviteToken = value?.Token; d.InviteProof = value?.Proof; d.InviteWorkspace = value?.WorkspaceId; d.InviteEmail = value?.Email; Save(); }
+    }
 
     public static bool Staging { get => Load().Staging; set { Load().Staging = value; Save(); } }
 

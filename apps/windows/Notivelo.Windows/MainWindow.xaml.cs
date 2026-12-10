@@ -43,6 +43,7 @@ public sealed partial class MainWindow : Window
             _session = new AppSession();
             Data.ErrorReporter.Install(_session);
             _session.Changed += ShowPhase;
+            _session.InviteReady += FollowInvite;
             ShowPhase();
             _session.Restore();
         }
@@ -135,16 +136,31 @@ public sealed partial class MainWindow : Window
     public void OpenLink(string link)
     {
         ShowMain();
+        // an invite link: kept by the session (across restarts) through sign-up and confirmation; the shell opens its workspace once joined
+        if (Notivelo.Windows.Text.AppLinkRules.IsInvite(link)) { _session?.TakeInviteLink(link); return; }
         if (Notivelo.Windows.Text.Left12Rules.ParseLink(link) is not { } parsed) return;
         if (_shell is { IsLoaded: true } shell) shell.FollowLink(parsed);
         else if (_shell is { } early) early.Loaded += (_, _) => early.FollowLink(parsed);   // the shell is built but not on screen yet
         else _pendingLink = link;
     }
 
+    private bool _followingInvite;
+
+    /// <summary>A kept invite link, signed in and confirmed: the shell opens its workspace when it was joined (sign-up or verify-invite did it), else shows the Join dialog
+    /// (InviteRules). Then the invite is forgotten.</summary>
+    private async void FollowInvite()
+    {
+        if (_session is not { } s || s.Invite is not { } p || _followingInvite || _shell is not { IsLoaded: true } shell || s.User is not { EmailVerified: true }) return;
+        _followingInvite = true;
+        try { if (await shell.FollowInviteAsync(p, s.InviteStatusAsync)) s.ClearInvite(); }
+        finally { _followingInvite = false; }
+    }
+
     private void ShowShell(INotesSource source, Action? signOut, string? server)
     {
         var shell = new ShellView(source, signOut, server);
         _shell = shell; _shellSource = source;
+        shell.Loaded += (_, _) => FollowInvite();
         if (_pendingLink is { } pending)
         {
             _pendingLink = null;

@@ -1,5 +1,6 @@
 using System.Text;
 using Notivelo.Windows.Data;
+using Notivelo.Windows.Text;
 using Org.BouncyCastle.Crypto.Digests;
 using Org.BouncyCastle.Crypto.Generators;
 using Org.BouncyCastle.Crypto.Parameters;
@@ -206,6 +207,7 @@ public class Left18LinkTests
     [InlineData("notivelo://page/p1", true)]
     [InlineData("https://app.notiveloapp.com/w/ws1/p/p3", true)]
     [InlineData("https://STAGING.notiveloapp.com/w/ws1/tasks/today?task=t9", true)]
+    [InlineData("https://app.notiveloapp.com/invite/tok1#e=0123456789abcdef0123456789abcdef", true)]
     [InlineData("https://app.notiveloapp.com/privacy", false)]
     [InlineData("https://evil.example/w/ws1/p/p3", false)]
     [InlineData("http://app.notiveloapp.com/w/ws1/p/p3", false)]
@@ -275,5 +277,53 @@ public class Left18PushTests
         Assert.Null(PushRules.ObjectId("not a guid"));
         Assert.Null(PushRules.ObjectId("00000000-0000-0000-0000-000000000000"));
         Assert.NotNull(PushRules.ObjectId(" 3f2504e0-4f89-11d3-9a0c-0305e82c3301 "));
+    }
+
+    [Theory]
+    [InlineData("https://app.notiveloapp.com/invite/tok1#e=0123456789abcdef0123456789abcdef", true)]
+    [InlineData("https://staging.notiveloapp.com/invite/tok1", true)]
+    [InlineData("notivelo://invite/tok1", true)]
+    [InlineData("https://app.notiveloapp.com/invite/", false)]
+    [InlineData("https://evil.example/invite/tok1", false)]
+    [InlineData("notivelo://page/p1", false)]
+    [InlineData("https://app.notiveloapp.com/w/ws1", false)]
+    public void Invite_links_are_told_apart(string link, bool invite) => Assert.Equal(invite, Notivelo.Windows.Text.AppLinkRules.IsInvite(link));
+
+    [Fact]
+    public void A_kept_invite_opens_a_joined_workspace_and_otherwise_is_looked_up()
+    {
+        var ids = new[] { "w1", "w2" };
+        Assert.Equal(InviteStep.None, InviteRules.OnShell(null, ids));
+        Assert.Equal(InviteStep.OpenWorkspace, InviteRules.OnShell(new PendingInvite("t", null, "w2", "a@b.c"), ids));
+        Assert.Equal(InviteStep.LookUp, InviteRules.OnShell(new PendingInvite("t", null, "w9", "a@b.c"), ids));
+        Assert.Equal(InviteStep.LookUp, InviteRules.OnShell(new PendingInvite("t", null, null, null), ids));
+        // a used invite (404) after confirming: already joined
+        Assert.Equal(InviteStep.OpenWorkspace, InviteRules.AfterLookUp("w1", 404, ids));
+        Assert.Equal(InviteStep.Drop, InviteRules.AfterLookUp("w9", 404, ids));
+        Assert.Equal(InviteStep.Drop, InviteRules.AfterLookUp(null, 404, ids));
+        Assert.Equal(InviteStep.Join, InviteRules.AfterLookUp("w9", null, ids));
+        Assert.Equal(InviteStep.Join, InviteRules.AfterLookUp("w9", -1, ids));
+    }
+
+    [Fact]
+    public void The_same_invite_again_keeps_its_proof_and_what_was_looked_up()
+    {
+        var kept = new PendingInvite("t", "p", "w1", "a@b.c");
+        Assert.Equal(kept, InviteRules.Merge(kept, "t", null));
+        Assert.Equal(kept with { Proof = "q" }, InviteRules.Merge(kept, "t", "q"));
+        Assert.Equal(new PendingInvite("u", null, null, null), InviteRules.Merge(kept, "u", null));
+    }
+
+    [Fact]
+    public void The_code_field_keeps_six_digits()
+    {
+        Assert.Equal("123456", InviteRules.CodeDigits(" 123 456 789"));
+        Assert.Equal("", InviteRules.CodeDigits(null));
+        Assert.True(InviteRules.CodeReady("012345"));
+        Assert.False(InviteRules.CodeReady("12345"));
+        Assert.True(InviteRules.ClearsCode("code_too_many"));
+        Assert.True(InviteRules.ClearsCode("code_expired"));
+        Assert.False(InviteRules.ClearsCode("code_wrong"));
+        Assert.False(InviteRules.ClearsCode(null));
     }
 }

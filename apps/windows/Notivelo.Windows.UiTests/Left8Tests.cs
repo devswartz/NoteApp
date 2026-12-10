@@ -91,7 +91,7 @@ public class Left8Tests
             Assert.Equal("Resend email", Name(h, "check-email-resend"));
             Assert.True(Find(h, "check-email-resend").IsEnabled);
             Press(h, "check-email-resend");
-            AppHost.Wait(() => Exists(h, "check-email-info") && Name(h, "check-email-info") == "We sent a new link to demo@example.com. Older links no longer work." ? "x" : null, "the new-link note");
+            AppHost.Wait(() => Exists(h, "check-email-info") && Name(h, "check-email-info") == "We sent a new code and link to demo@example.com. Older ones no longer work." ? "x" : null, "the new-link note");
             var resend = Find(h, "check-email-resend");
             Assert.False(resend.IsEnabled);
             // the wait counts down: "Resend email (59s)", then lower
