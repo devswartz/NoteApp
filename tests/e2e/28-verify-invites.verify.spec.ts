@@ -18,7 +18,7 @@ async function confirmationLink(request: APIRequestContext, email: string) {
   await expect
     .poll(async () => {
       const msgs = (await (await request.get(`/api/__test/outbox?to=${encodeURIComponent(email)}`)).json()) as { subject: string; text: string }[];
-      const m = msgs.filter((x) => x.subject.startsWith('Confirm your email for ')).pop();
+      const m = msgs.filter((x) => /confirm your email/i.test(x.subject)).pop();
       link = m ? /(https?:\/\/\S+\/verify-email\?token=[\w-]+)/.exec(m.text)![1]! : '';
       return link;
     }, { message: `confirmation email to ${email}` })
@@ -51,6 +51,7 @@ test('invited, signs up unverified → no access yet → confirms → invite app
 
   // Confirm → the app opens; the invite has turned into a membership.
   await page.goto(await confirmationLink(request, email));
+  await page.getByRole('button', { name: 'Confirm' }).click(); // nothing happens on page load (scanner-proof)
   await expect(page.getByRole('heading', { name: 'Email confirmed' })).toBeVisible();
   await expect(page).toHaveURL(/\/w\//, { timeout: 15_000 });
   const after = await api<{ members: { email: string; role: string }[]; invites: { email: string }[] }>(request, 'GET', `/workspaces/${teamId}/members`, token);
