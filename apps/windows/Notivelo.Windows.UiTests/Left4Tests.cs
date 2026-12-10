@@ -121,8 +121,8 @@ public class Left4Tests
         h.Press(DOWN); h.Press(SPACE);                                  // the first row (Review the launch checklist)
         h.Press(DOWN); h.Press(SPACE);                                  // the second (Try checking off this task)
         AppHost.Wait(() => NameOf(h, "bulk-count") == "2 tasks" ? "x" : null, "two tasks picked by the keyboard");
-        Assert.Equal("selected=1", Status(h, "task-select-t-launch"));
-        Assert.Equal("selected=1", Status(h, "task-select-t-welcome"));
+        Assert.Equal("selected=1", Status(h, "task-row-t-launch"));
+        Assert.Equal("selected=1", Status(h, "task-row-t-welcome"));
         Press(h, "bulk-complete");
         AppHost.Wait(() => Status(h, "task-circle-t-launch") == "done=1" && Status(h, "task-circle-t-welcome") == "done=1" ? "x" : null, "both tasks done");
         Assert.Equal("done=0", Status(h, "task-circle-t-notes"));        // the third was not picked
@@ -136,14 +136,14 @@ public class Left4Tests
     {
         OpenAllTasks(h);
         Press(h, "tasks-select");
-        Press(h, "task-select-t-notes");
+        Press(h, "task-row-t-notes");
         h.Press(DOWN);                                                  // the keyboard's row moves on from the one just picked
         h.Chord(SHIFT, DOWN);                                           // and Shift extends the pick down
         AppHost.Wait(() => Status(h, "bulk-bar").StartsWith("selected=") && int.Parse(Status(h, "bulk-bar")[9..]) >= 2 ? "x" : null, "a range picked");
         Press(h, "bulk-priority");
         Press(h, "pick-priority-1");
         AppHost.Wait(() => Status(h, "bulk-bar") == "selected=0" ? "x" : null, "the picks let go after the change (the mode stays)");
-        Press(h, "task-select-t-nodate");
+        Press(h, "task-row-t-nodate");
         Press(h, "bulk-delete");
         Press(h, "confirm-ok");
         Assert.True(Gone(h, "task-row-t-nodate", 8000), "the deleted task left the list");

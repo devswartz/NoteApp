@@ -161,7 +161,7 @@ internal sealed partial class TasksView
     /// <summary>The drag grip at the row's left edge (in its padding), over every column.</summary>
     private void AddGrip(Grid row, TaskItem t)
     {
-        if (!CanOrder || !_groupOf.ContainsKey(t.Id)) return;
+        if (!CanOrder || _sel.Active || !_groupOf.ContainsKey(t.Id)) return;   // selecting: a press only picks the row
         var id = t.Id;
         var grip = new CursorGrid
         {

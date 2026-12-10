@@ -679,14 +679,9 @@ internal sealed partial class BoxTextView : UserControl
         circle.Click += (_, _) => { if (TaskPickClick(taskId)) return; _source.UpdateTask(taskId, new TaskPatch(Done: !wasDone)); };
         if (NoteTasks.SelectMode(PageId))
         {
-            // selection mode (the Task menu's "Select tasks"): a select box in place of the tick, and the whole line picks (TaskSelectRow)
+            // selection mode (the Task menu's "Select tasks"): the round tick stays as it is (no select box); the whole line picks
+            // (TaskSelectRow) and a picked line shows the accent wash
             var picked = PageId is { } pg && NoteTasks.IsPicked(pg, taskId);
-            circle.Content = new Border
-            {
-                Width = 16, Height = 16, CornerRadius = new CornerRadius(4), BorderThickness = new Thickness(picked ? 0 : 1.6),
-                BorderBrush = B("TextMuted"), Background = picked ? B("Accent") : null,
-                Child = picked ? new Icon("check", 11, new SolidColorBrush(Microsoft.UI.Colors.White)) { HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center } : null,
-            };
             Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(circle, picked ? "Selected" : "Select");
         }
         g.Children.Add(circle);
