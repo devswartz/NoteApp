@@ -182,7 +182,20 @@ public sealed class TaskViewState
 
     public static bool Toggle<T>(HashSet<T> set, T value) { if (!set.Remove(value)) { set.Add(value); return true; } return false; }
 
-    public string ToJson() => JsonSerializer.Serialize(this);
+    /// <summary>The stored state's version: 2 since My Tasks opens grouped by workspace and page (states of older builds read 0).</summary>
+    public int V { get; set; }
+
+    public string ToJson() { V = 2; return JsonSerializer.Serialize(this); }
+
+    /// <summary>A view's stored state (<paramref name="json"/>), or how it opens when none is stored. My Tasks' state from before v2 was grouped by due date only
+    /// because that was the one default: it moves to the new one (by workspace and page).</summary>
+    public static TaskViewState Stored(TaskViewKind view, string? json)
+    {
+        if (string.IsNullOrEmpty(json)) return Defaults(view);
+        var s = FromJson(json);
+        if (view == TaskViewKind.MyTasks && s.V < 2 && s.Group == TaskGrouping.Due) s.Group = TaskGrouping.Place;
+        return s;
+    }
 
     public static TaskViewState FromJson(string? json)
     {

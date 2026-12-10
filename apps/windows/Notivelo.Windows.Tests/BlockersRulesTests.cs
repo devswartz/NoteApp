@@ -97,6 +97,16 @@ public class BlockersRulesTests
     }
 
     [Fact]
+    public void A_stored_view_state_opens_as_the_view_does()
+    {
+        Assert.Equal(TaskGrouping.Place, TaskViewState.Stored(TaskViewKind.MyTasks, null).Group);
+        Assert.Equal(TaskGrouping.Place, TaskViewState.Stored(TaskViewKind.MyTasks, "{\"Group\":1}").Group);   // an older build's default
+        var mine = new TaskViewState { Group = TaskGrouping.Due };
+        Assert.Equal(TaskGrouping.Due, TaskViewState.Stored(TaskViewKind.MyTasks, mine.ToJson()).Group);          // chosen since: kept
+        Assert.Equal(TaskGrouping.Due, TaskViewState.Stored(TaskViewKind.Upcoming, null).Group);
+    }
+
+    [Fact]
     public void A_saved_query_keeps_the_place_group_and_the_Completed_toggle()
     {
         var s = new TaskViewState { Group = TaskGrouping.Place, ShowCompleted = true };

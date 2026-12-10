@@ -26,7 +26,7 @@ internal sealed partial class TasksView
     /// <summary>The conditions of a view (kept per view on this device).</summary>
     public TaskViewState StateOf(TaskViewKind kind)
     {
-        if (!_states.TryGetValue(kind, out var s)) _states[kind] = s = TaskViewState.FromJson(AppSettings.TaskView(kind.ToString()));
+        if (!_states.TryGetValue(kind, out var s)) _states[kind] = s = TaskViewState.Stored(kind, AppSettings.TaskView(kind.ToString()));
         return s;
     }
 

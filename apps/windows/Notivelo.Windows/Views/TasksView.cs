@@ -34,7 +34,7 @@ internal sealed partial class TasksView : ThemedControl
     protected override UIElement Build()
     {
         var root = new StackPanel { Padding = new Thickness(40, 36, 40, 120) };
-        if (_head.Parent is Panel oldHead) oldHead.Children.Remove(_head);
+        _head = new Border();   // a fresh one each build: an element can't be moved into the new tree while the old one still holds it
         UpdateHead();
         root.Children.Add(_head);
         var sub = Ui.Text(_source.TasksSubtitle(View), 14, B("TextMuted"), lineHeight: 21);

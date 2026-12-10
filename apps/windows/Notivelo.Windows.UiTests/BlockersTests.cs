@@ -35,6 +35,26 @@ public class BlockersTests
     private static AutomationElement? ByIdPrefix(AppHost h, string prefix) =>
         h.Window.FindAllDescendants().FirstOrDefault(e => (e.Properties.AutomationId.ValueOrDefault ?? "").StartsWith(prefix, StringComparison.Ordinal));
 
+    /// <summary>A fresh app in a 1180 x 820 window (the look shots' size), so the pictures show the whole window; a failure leaves a desktop screenshot.</summary>
+    private static void Sized(string name, Action<AppHost> body)
+    {
+        using var host = AppHost.Launch(width: 1180, height: 820);
+        try { body(host); }
+        catch { host.Shot(name); throw; }
+    }
+
+    /// <summary>A picture of the app window alone (not the whole desktop) in UITEST_SHOTS.</summary>
+    private static void Snap(AppHost h, string name)
+    {
+        try
+        {
+            Thread.Sleep(500);
+            Directory.CreateDirectory(AppHost.ScreenshotDir);
+            FlaUI.Core.Capturing.Capture.Element(h.Window).ToFile(Path.Combine(AppHost.ScreenshotDir, name + ".png"));
+        }
+        catch (Exception) { h.Shot(name); }
+    }
+
     private static void OpenTasks(AppHost h, string ribbon)
     {
         Retry(() => Find(h, "rail-tasks").Click());
@@ -44,18 +64,18 @@ public class BlockersTests
     }
 
     [Fact]
-    public void A_pdf_printout_is_drawn_on_its_page_under_the_ink() => AppHost.Run(nameof(A_pdf_printout_is_drawn_on_its_page_under_the_ink), h =>
+    public void A_pdf_printout_is_drawn_on_its_page_under_the_ink() => Sized(nameof(A_pdf_printout_is_drawn_on_its_page_under_the_ink), h =>
     {
         Press(h, "page-row-settings-ink");
         var chip = Find(h, "printout-chip-po-set");
         Assert.Contains("Lease.pdf", chip.Properties.Name.ValueOrDefault ?? "");
         Assert.Contains("2 pages", chip.Properties.Name.ValueOrDefault ?? "");
         Thread.Sleep(1500);                                                      // the sheets' pictures load
-        h.Shot("blockers-printout");
+        Snap(h, "blockers-printout");
     });
 
     [Fact]
-    public void Upcoming_shows_fourteen_days_and_a_locked_Me() => AppHost.Run(nameof(Upcoming_shows_fourteen_days_and_a_locked_Me), h =>
+    public void Upcoming_shows_fourteen_days_and_a_locked_Me() => Sized(nameof(Upcoming_shows_fourteen_days_and_a_locked_Me), h =>
     {
         OpenTasks(h, "ribbon-upcoming");
         Find(h, "tasks-week-strip");
@@ -67,21 +87,21 @@ public class BlockersTests
         Assert.Null(ByIdPrefix(h, "tasks-week-day-" + DateTime.Now.AddDays(15).ToString("yyyy-MM-dd")));
         Find(h, "task-row-t-plan");                                              // due in 9 days: inside the 14
         Press(h, "tasks-week-day-" + tomorrow);
-        h.Shot("blockers-upcoming");
+        Snap(h, "blockers-upcoming");
     });
 
     [Fact]
-    public void My_Tasks_is_grouped_by_workspace_and_page() => AppHost.Run(nameof(My_Tasks_is_grouped_by_workspace_and_page), h =>
+    public void My_Tasks_is_grouped_by_workspace_and_page() => Sized(nameof(My_Tasks_is_grouped_by_workspace_and_page), h =>
     {
         OpenTasks(h, "ribbon-my-tasks");
         AppHost.Wait(() => ByIdPrefix(h, "tasks-workspace-"), "a workspace heading");
         Find(h, "tasks-locked-me");
         Assert.True(Gone(h, "tasks-reset", 500));                                // as it opens: nothing to reset
-        h.Shot("blockers-my-tasks");
+        Snap(h, "blockers-my-tasks");
     });
 
     [Fact]
-    public void Completed_shows_the_finished_tasks_and_Reset_takes_it_off() => AppHost.Run(nameof(Completed_shows_the_finished_tasks_and_Reset_takes_it_off), h =>
+    public void Completed_shows_the_finished_tasks_and_Reset_takes_it_off() => Sized(nameof(Completed_shows_the_finished_tasks_and_Reset_takes_it_off), h =>
     {
         OpenTasks(h, "ribbon-my-tasks");
         Press(h, "ribbon-completed");
@@ -90,14 +110,14 @@ public class BlockersTests
         AppHost.Wait(() => Status(h, "tasks-completed-toggle").StartsWith("open=1") ? "x" : null, "the Completed section open");
         Find(h, "task-row-t-slow");                                              // the sample's finished task
         Find(h, "tasks-reset");
-        h.Shot("blockers-completed");
+        Snap(h, "blockers-completed");
         Press(h, "ribbon-reset");
         Assert.True(Gone(h, "tasks-completed-toggle"));
         Assert.True(Gone(h, "tasks-reset"));
     });
 
     [Fact]
-    public void A_changed_saved_view_reads_modified_and_Reset_puts_it_back() => AppHost.Run(nameof(A_changed_saved_view_reads_modified_and_Reset_puts_it_back), h =>
+    public void A_changed_saved_view_reads_modified_and_Reset_puts_it_back() => Sized(nameof(A_changed_saved_view_reads_modified_and_Reset_puts_it_back), h =>
     {
         OpenTasks(h, "ribbon-all-tasks");
         Press(h, "ribbon-saved-views");
@@ -110,7 +130,7 @@ public class BlockersTests
         AppHost.Wait(() => Status(h, "tasks-title") == "modified=1" ? "x" : null, "the view reads modified");
         Find(h, "tasks-modified");
         AppHost.Wait(() => ByIdPrefix(h, "tasks-view-save"), "Save (or Save as new)");
-        h.Shot("blockers-saved-view-modified");
+        Snap(h, "blockers-saved-view-modified");
         Press(h, "tasks-view-reset");
         AppHost.Wait(() => Status(h, "tasks-title") == "modified=0" ? "x" : null, "back to the saved view");
         Assert.True(Gone(h, "tasks-modified"));
@@ -118,7 +138,7 @@ public class BlockersTests
     });
 
     [Fact]
-    public void A_deleted_task_is_in_the_Trash_and_Restore_brings_it_back() => AppHost.Run(nameof(A_deleted_task_is_in_the_Trash_and_Restore_brings_it_back), h =>
+    public void A_deleted_task_is_in_the_Trash_and_Restore_brings_it_back() => Sized(nameof(A_deleted_task_is_in_the_Trash_and_Restore_brings_it_back), h =>
     {
         OpenTasks(h, "ribbon-all-tasks");
         Press(h, "task-open-t-nodate");
@@ -131,7 +151,7 @@ public class BlockersTests
         Find(h, "trash-dialog");
         var row = Find(h, "trash-task-t-nodate");
         Assert.Contains("removed in 60 days", row.Properties.Name.ValueOrDefault ?? "");
-        h.Shot("blockers-trash-task");
+        Snap(h, "blockers-trash-task");
         Press(h, "trash-restore-t-nodate");
         Assert.True(Gone(h, "trash-task-t-nodate"));
         Press(h, "trash-close");

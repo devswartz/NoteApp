@@ -42,7 +42,8 @@ public class Left4Tests
     /// <summary>Invoke, or click where the element has no Invoke pattern (a toggle button, a tree row).</summary>
     private static void Press(AppHost h, string id) => Retry(() => { var e = Find(h, id); if (e.Patterns.Invoke.IsSupported) e.Patterns.Invoke.Pattern.Invoke(); else { e.Click(); Thread.Sleep(250); } });
 
-    private static void PressName(AppHost h, string name) => Retry(() => { var e = FindName(h, name); if (e.Patterns.Invoke.IsSupported) e.Patterns.Invoke.Pattern.Invoke(); else { e.Click(); Thread.Sleep(250); } });
+    /// <summary>The first element of that name that can be invoked (a row's button over its label), else the first one, clicked.</summary>
+    private static void PressName(AppHost h, string name) => Retry(() => { var e = h.Window.FindAllDescendants(h.Window.ConditionFactory.ByName(name)).FirstOrDefault(x => x.Patterns.Invoke.IsSupported) ?? FindName(h, name); if (e.Patterns.Invoke.IsSupported) e.Patterns.Invoke.Pattern.Invoke(); else { e.Click(); Thread.Sleep(250); } });
 
     private static string Status(AppHost h, string id) => Find(h, id).Properties.ItemStatus.ValueOrDefault ?? "";
     private static string NameOf(AppHost h, string id) => Find(h, id).Properties.Name.ValueOrDefault ?? "";
@@ -74,13 +75,12 @@ public class Left4Tests
         FindName(h, "Only urgent");                                      // a row in the Tasks panel
         AppHost.Wait(() => NameOf(h, "tasks-view-name") == "Saved view: Only urgent" ? "x" : null, "the list says which view it is");
 
-        Press(h, "ribbon-priority");                                    // a change to the open view: "modified", and Reset puts the view back
-        Press(h, "menu-priority-2");
+        Press(h, "ribbon-sort");                                        // a change to the open view: "modified", and Reset puts the view back
+        Press(h, "menu-sort-title");
         AppHost.Wait(() => Status(h, "tasks-title") == "modified=1" ? "x" : null, "the saved view reads modified");
         Press(h, "ribbon-reset");
         AppHost.Wait(() => Count(h) == 1 ? "x" : null, "the view's own filter after Reset");
-        Press(h, "ribbon-saved-views");
-        Press(h, "menu-views-new");                                     // New view: a clean All tasks
+        Press(h, "sidebar-new-view");                                   // New view: a clean All tasks
         AppHost.Wait(() => Count(h) > 1 ? "x" : null, "the whole list in a new view");
         Assert.True(Gone(h, "tasks-view-name"));
 

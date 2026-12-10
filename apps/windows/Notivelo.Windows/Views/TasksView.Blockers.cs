@@ -18,7 +18,7 @@ internal sealed partial class TasksView
     /// <summary>The Completed section is open (collapsed when the toggle turns it on, as the web's).</summary>
     private bool _completedOpen;
     /// <summary>The title row (drawn again with the list, so "modified" follows typing in the search box).</summary>
-    private readonly Border _head = new();
+    private Border _head = new();
 
     private static string Title(TaskViewKind v) => v switch
     {
@@ -102,7 +102,7 @@ internal sealed partial class TasksView
             var b = new Button
             {
                 Style = Ui.Style("GhostButtonStyle"), HorizontalAlignment = HorizontalAlignment.Stretch, HorizontalContentAlignment = HorizontalAlignment.Center,
-                Padding = new Thickness(0, 6, 0, 5), CornerRadius = new CornerRadius(8), BorderBrush = B("Border"), BorderThickness = new Thickness(1),
+                MinWidth = 0, Padding = new Thickness(0, 6, 0, 5), CornerRadius = new CornerRadius(8), BorderBrush = B("Border"), BorderThickness = new Thickness(1),
                 Background = weekend ? B("BgSubtle") : new SolidColorBrush(Colors.Transparent), Content = col, IsEnabled = n > 0, Opacity = n > 0 ? 1 : 0.55,
             };
             AutomationProperties.SetAutomationId(b, "tasks-week-day-" + key);
