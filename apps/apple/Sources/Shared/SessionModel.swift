@@ -161,6 +161,7 @@ final class SessionModel {
     /// the server really rejects the token (`ResumeOutcome.signedOut`): never for no network, a timeout or another error.
     func restore() {
         guard let token = Keychain.read(account: serverURL) else {
+            if importLegacySignIn() { return }
             phase = .signedOut
             canRetryRestore = false
             return
@@ -193,6 +194,47 @@ final class SessionModel {
                 }
             }
         }
+    }
+
+    /// No native token: take over the old app's sign-in if its token is still in the keychain (`LegacySignIn`: Capacitor on iOS,
+    /// Tauri on the Mac). True while it runs ("Signing in…"). Rejected or unreachable: the normal sign-in shows, with no message
+    /// (unreachable keeps the old item, so the next launch tries again).
+    private func importLegacySignIn() -> Bool {
+        guard let old = LegacySignIn.findInKeychain(server: serverURL) else { return false }
+        phase = .restoring
+        error = nil
+        let core = self.core
+        let account = serverURL
+        authQueue.async {
+            var signedIn: SignedIn?
+            let result = LegacySignIn.run(
+                hasNativeToken: false,
+                find: { old },
+                fork: { token in
+                    do {
+                        signedIn = try core.importSession(oldRefreshToken: token)
+                        return .imported
+                    } catch CoreError.SignedOut {
+                        return .rejected
+                    } catch {
+                        // No network, 429, 5xx, a proxy's page: keep the old item for the next launch.
+                        return .unreachable
+                    }
+                },
+                // The core's `TokenListener` wrote the new token synchronously before `importSession` returned.
+                newTokenStored: { Keychain.read(account: account) != nil },
+                delete: LegacySignIn.deleteFromKeychain)
+            DispatchQueue.main.async {
+                guard core === self.core else { return }
+                if result == .imported, let s = signedIn {
+                    self.didSignIn(s.user, token: core.refreshToken() ?? s.refreshToken)
+                } else {
+                    self.phase = .signedOut
+                    self.canRetryRestore = false
+                }
+            }
+        }
+        return true
     }
 
     /// Open the app from the store at once, with the kept sign-in handed to the core unchecked (`Core.resumeOffline`), and resume

@@ -200,6 +200,7 @@ targets:
       - path: Sources/Shared/Editor/LineHit.swift
       - path: Sources/Shared/PushDown.swift
       - path: Sources/Shared/TokenWriter.swift
+      - path: Sources/Shared/LegacySignIn.swift
       - path: Sources/Shared/Editor/CaretFollow.swift
       - path: Sources/Shared/WelcomeGate.swift
     settings:

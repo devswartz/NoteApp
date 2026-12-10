@@ -3,7 +3,7 @@ import Security
 
 /// The sign-in's refresh token in the keychain: a generic password, service
 /// `com.devswartz.notivelo.native`, account = the server URL (so production and staging keep
-/// their own). Today's Capacitor app keeps its own token elsewhere; nothing is shared or migrated.
+/// their own). The old apps' tokens (Capacitor, Tauri) are imported once by `LegacySignIn`.
 enum Keychain {
     static let service = "com.devswartz.notivelo.native"
 
