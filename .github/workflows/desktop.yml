@@ -467,7 +467,8 @@ jobs:
             $wrapper = Join-Path $env:RUNNER_TEMP 'Notivelo-signed.iss'
             "#include `"$iss`"`r`n`r`n[Setup]`r`nSignTool=nvsign`r`nSignedUninstaller=yes`r`n" | Set-Content -Path $wrapper -Encoding utf8
             $iss = $wrapper
-            $sign = @('/Snvsign=pwsh -NoProfile -ExecutionPolicy Bypass -File "' + $env:NV_SIGN_SCRIPT + '" -File $f')
+            # $q is Inno's quote placeholder (literal quotes in the argument get mangled on the way to ISCC); $f is the quoted file.
+            $sign = @('/Snvsign=pwsh -NoProfile -ExecutionPolicy Bypass -File $q' + $env:NV_SIGN_SCRIPT + '$q -File $f')
           }
           foreach ($arch in 'x64', 'arm64') {
             $src = Join-Path $env:GITHUB_WORKSPACE "portable-$arch\Notivelo"
