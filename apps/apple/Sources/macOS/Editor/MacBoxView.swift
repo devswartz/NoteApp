@@ -96,6 +96,71 @@ final class MacBoxView: NSTextView, EditorTarget {
     }
     /// A mouse press in the box (return true when the canvas took it: starting to edit, moving, resizing, a fold arrow).
     var onMouseDown: ((MacBoxView, NSEvent) -> Bool)?
+    /// Escape while editing with no menu open: the canvas leaves the text and selects the box (the web's `LeaveBoxOnEscape`).
+    var onEscape: ((MacBoxView) -> Void)?
+    /// The page can be edited here: the box shows its move bar and resize handles on hover and they can be dragged.
+    var resizable = false {
+        didSet { if resizable != oldValue { needsDisplay = true; window?.invalidateCursorRects(for: self) } }
+    }
+    /// The pointer is over the box (its gutters included): the web's `.canvas-box:hover` border, move bar and width handle.
+    private(set) var hovering = false {
+        didSet { if hovering != oldValue { needsDisplay = true } }
+    }
+
+    /// The resize handles: the right edge (width; the web's `.canvas-box-width`, 14 pt wide here, the full height of the box)
+    /// and the bottom-right corner (18 × 18). A text box's height follows its text, so both set the width.
+    enum ResizeHandle { case edge, corner }
+
+    /// The handle at `p` (this view's coordinates; points just outside the view count, the canvas asks for those too).
+    func resizeHandle(at p: CGPoint) -> ResizeHandle? {
+        guard resizable, !inSelectMode else { return nil }
+        let b = boxRect
+        guard b.width > 0 else { return nil }
+        if CGRect(x: b.maxX - 10, y: b.maxY - 10, width: 18, height: 18).contains(p) { return .corner }
+        if CGRect(x: b.maxX - 6, y: b.minY, width: 14, height: b.height).contains(p) { return .edge }
+        return nil
+    }
+
+    /// The parts of the handles inside this view (cursor rects).
+    private func handleRects() -> [CGRect] {
+        guard resizable, !inSelectMode else { return [] }
+        let b = boxRect
+        return [CGRect(x: b.maxX - 6, y: b.minY, width: 14, height: max(b.height - 10, 0)),
+                CGRect(x: b.maxX - 10, y: b.maxY - 10, width: 18, height: 18)].map { $0.intersection(bounds) }.filter { !$0.isNull && !$0.isEmpty }
+    }
+
+    static func cursor(for handle: ResizeHandle) -> NSCursor {
+        switch handle {
+        case .edge: return .resizeLeftRight
+        case .corner: return diagonalCursor
+        }
+    }
+
+    /// The ↖↘ resize pointer (the web's `nwse-resize`).
+    static let diagonalCursor: NSCursor = {
+        if #available(macOS 15.0, *) { return NSCursor.frameResize(position: .bottomRight, directions: .all) }
+        // macOS 14: AppKit's own window-corner pointer, when it answers; else a drawn one.
+        let name = NSSelectorFromString("_windowResizeNorthWestSouthEastCursor")
+        if NSCursor.responds(to: name), let c = NSCursor.perform(name)?.takeUnretainedValue() as? NSCursor { return c }
+        let size = NSSize(width: 18, height: 18)
+        let image = NSImage(size: size, flipped: true) { _ in
+            let path = NSBezierPath()
+            for (a, b) in [(CGPoint(x: 3, y: 3), CGPoint(x: 15, y: 15)), (CGPoint(x: 3, y: 3), CGPoint(x: 3, y: 9)), (CGPoint(x: 3, y: 3), CGPoint(x: 9, y: 3)),
+                           (CGPoint(x: 15, y: 15), CGPoint(x: 15, y: 9)), (CGPoint(x: 15, y: 15), CGPoint(x: 9, y: 15))] {
+                path.move(to: a)
+                path.line(to: b)
+            }
+            path.lineCapStyle = .round
+            NSColor.white.setStroke()
+            path.lineWidth = 4
+            path.stroke()
+            NSColor.black.setStroke()
+            path.lineWidth = 1.5
+            path.stroke()
+            return true
+        }
+        return NSCursor(image: image, hotSpot: NSPoint(x: 9, y: 9))
+    }()
     /// Pictures or files dropped on the box (the point is in this view's coordinates): the canvas opens the box and uploads them.
     var onDropMedia: ((MacBoxView, [PickedFile], CGPoint) -> Void)?
     /// The height changed (the box grows with its text).
@@ -291,9 +356,31 @@ final class MacBoxView: NSTextView, EditorTarget {
             p.bgPressed.setFill()
             PlatformPath(roundedRect: CGRect(x: box.minX - 1, y: box.minY - 9, width: box.width + 2, height: 20), cornerRadius: 6).fill()
             NSGraphicsContext.restoreGraphicsState()
-            // The width handle: 3 × 24 on the right edge.
+        } else if hovering && resizable && !selectedBox && !inSelectMode {
+            // Hovered (the web's `.canvas-box:hover`): the `--border` outline and the move bar to drag it by, or click to select it.
+            let path = PlatformPath(roundedRect: box.insetBy(dx: 0.5, dy: 0.5), cornerRadius: 6)
+            p.border.setStroke()
+            path.lineWidth = 1
+            path.stroke()
+            NSGraphicsContext.saveGraphicsState()
+            NSBezierPath(rect: CGRect(x: box.minX - 1, y: box.minY - 9, width: box.width + 2, height: 9)).addClip()
+            p.bgPressed.setFill()
+            PlatformPath(roundedRect: CGRect(x: box.minX - 1, y: box.minY - 9, width: box.width + 2, height: 20), cornerRadius: 6).fill()
+            NSGraphicsContext.restoreGraphicsState()
+        }
+        if resizable && !inSelectMode && (chrome || hovering) {
+            // The width handle on the right edge (5 × 32) and the corner grip (two strokes in the bottom-right corner).
             p.borderStrong.setFill()
-            PlatformPath(roundedRect: CGRect(x: box.maxX - 2, y: box.midY - 12, width: 3, height: 24), cornerRadius: 2).fill()
+            PlatformPath(roundedRect: CGRect(x: box.maxX - 2.5, y: box.midY - 16, width: 5, height: 32), cornerRadius: 2.5).fill()
+            let grip = NSBezierPath()
+            grip.move(to: CGPoint(x: box.maxX - 4, y: box.maxY - 11))
+            grip.line(to: CGPoint(x: box.maxX - 11, y: box.maxY - 4))
+            grip.move(to: CGPoint(x: box.maxX - 4, y: box.maxY - 6.5))
+            grip.line(to: CGPoint(x: box.maxX - 6.5, y: box.maxY - 4))
+            grip.lineWidth = 1.5
+            grip.lineCapStyle = .round
+            p.textMuted.setStroke()
+            grip.stroke()
         }
         if selectedBox {
             let path = PlatformPath(roundedRect: box.insetBy(dx: 1, dy: 1), cornerRadius: 6)
@@ -541,7 +628,7 @@ final class MacBoxView: NSTextView, EditorTarget {
         let p = convert(point, from: superview)
         var live = boxRect
         if chrome { live = live.union(CGRect(x: boxRect.minX, y: 0, width: boxRect.width, height: Self.gutterTop + 8)) }
-        if live.contains(p) || foldHits.contains(where: { $0.rect.contains(p) }) || taskChip(at: p) != nil { return super.hitTest(point) }
+        if live.contains(p) || (bounds.contains(p) && resizeHandle(at: p) != nil) || foldHits.contains(where: { $0.rect.contains(p) }) || taskChip(at: p) != nil { return super.hitTest(point) }
         return nil
     }
 
@@ -608,9 +695,14 @@ final class MacBoxView: NSTextView, EditorTarget {
             // whole visible rect, gutters and fold arrows included) won on real Macs.
             let visible = visibleRect
             let controls = controlRects().map { $0.intersection(visible) }.filter { !$0.isNull && !$0.isEmpty }
+            let handles = handleRects().map { $0.intersection(visible) }.filter { !$0.isNull && !$0.isEmpty }
             let text = isEditable ? visible : boxRect.intersection(visible)
-            if !text.isNull { for r in Self.cursorBands(text, minus: controls) { addCursorRect(r, cursor: .iBeam) } }
+            if !text.isNull { for r in Self.cursorBands(text, minus: controls + handles) { addCursorRect(r, cursor: .iBeam) } }
             for r in controls { addCursorRect(r, cursor: .arrow) }
+            if handles.count == 2 {
+                addCursorRect(handles[0], cursor: .resizeLeftRight)
+                addCursorRect(handles[1], cursor: Self.diagonalCursor)
+            }
             return
         }
         var y = boxRect.minY
@@ -680,6 +772,7 @@ final class MacBoxView: NSTextView, EditorTarget {
     /// The cursor the pointer at `p` (view coordinates) gets from this view's own rules, nil for NSTextView's (the I-beam
     /// over text): the pointing hand over task lines in selection mode, the arrow over drawn controls.
     private func ownCursor(at p: CGPoint) -> NSCursor? {
+        if let h = resizeHandle(at: p) { return Self.cursor(for: h) }
         if inSelectMode { return taskLine(at: p) != nil ? .pointingHand : nil }
         return overControl(p) ? .arrow : nil
     }
@@ -692,9 +785,20 @@ final class MacBoxView: NSTextView, EditorTarget {
     override func updateTrackingAreas() {
         super.updateTrackingAreas()
         if let cursorTracking { removeTrackingArea(cursorTracking) }
-        let area = NSTrackingArea(rect: .zero, options: [.mouseMoved, .cursorUpdate, .activeInActiveApp, .inVisibleRect], owner: self, userInfo: nil)
+        let area = NSTrackingArea(rect: .zero, options: [.mouseMoved, .cursorUpdate, .mouseEnteredAndExited, .activeInActiveApp, .inVisibleRect],
+                                  owner: self, userInfo: nil)
         addTrackingArea(area)
         cursorTracking = area
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        hovering = true
+        super.mouseEntered(with: event)
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        hovering = false
+        super.mouseExited(with: event)
     }
 
     /// Sets `cursor`, and again once the event is handled: whatever sees the event after the box (NSTextView's own
@@ -1430,6 +1534,8 @@ final class MacBoxView: NSTextView, EditorTarget {
             if PagePicks.handle("Escape", in: self) { return }
             if suggestion != nil {
                 if menuKind == .slash { sendKey("Escape") } else { runCommand("dismissSuggestion", [:]) }
+            } else if let onEscape {
+                onEscape(self)
             } else {
                 super.doCommand(by: selector)
             }

@@ -86,6 +86,13 @@ final class MacSurfaceView: NSView {
 
     override func mouseDown(with event: NSEvent) { onMouseDown?(event) }
 
+    /// The boxes' resize handles where they reach past the box views (right of and below the box): their pointers.
+    var handleCursors: (() -> [(CGRect, NSCursor)])?
+
+    override func resetCursorRects() {
+        for (r, c) in handleCursors?() ?? [] { addCursorRect(r, cursor: c) }
+    }
+
     func configure(rules: String, originY: CGFloat) {
         guard rules != self.rules || originY != self.originY else { return }
         self.rules = rules
@@ -254,6 +261,15 @@ final class MacCanvasView: NSView {
         titleField.setAccessibilityIdentifier("page-title")
         surface.addSubview(titleField)
         surface.onMouseDown = { [weak self] event in self?.surfaceMouseDown(event) }
+        surface.handleCursors = { [weak self] in
+            guard let self, self.host != nil else { return [] }
+            return self.boxViews.values.filter { $0.resizable && $0.superview != nil }.flatMap { view -> [(CGRect, NSCursor)] in
+                let f = view.boxFrame
+                return [(CGRect(x: view.frame.maxX, y: f.minY, width: f.maxX + 8 - view.frame.maxX, height: max(f.height - 10, 0)), NSCursor.resizeLeftRight),
+                        (CGRect(x: f.maxX - 10, y: f.maxY, width: 18, height: 8), MacBoxView.diagonalCursor),
+                        (CGRect(x: view.frame.maxX, y: f.maxY - 10, width: f.maxX + 8 - view.frame.maxX, height: 10), MacBoxView.diagonalCursor)]
+            }
+        }
         setAccessibilityIdentifier("page-scroll")
         let center = NotificationCenter.default
         center.addObserver(self, selector: #selector(clipBoundsChanged), name: NSView.boundsDidChangeNotification, object: scroll.contentView)
@@ -559,6 +575,10 @@ final class MacCanvasView: NSView {
         shownTitles = page.pageTitles
         shownDecor = decor
         settings = page.info.settings
+        // Look shots of the page's rule lines and grid (corpus mode can't write page settings).
+        if let look = LookData.state, look == "page-grid" || look == "page-lines" {
+            settings = PageSettings(color: page.info.settings.color, rules: look == "page-grid" ? "grid" : "lines")
+        }
         printoutLayer.set(page.printouts, on: surface)
         let shown = page.boxes
         let contentOf = Dictionary(shown.map { ($0.box.id, $0.content) }, uniquingKeysWith: { a, _ in a })
@@ -576,6 +596,7 @@ final class MacCanvasView: NSView {
             view.pageChoices = page.pageChoices
             view.people = page.people
             view.decor = decor
+            view.resizable = host != nil
             view.setWidth(width(of: box))
             if view.editor == nil {
                 view.show(content: contentOf[id] ?? [])
@@ -613,6 +634,12 @@ final class MacCanvasView: NSView {
         view.onMenu = { [weak self] box, content in self?.showMenu(box, content) }
         view.onContextMenu = { [weak self] box, _ in self?.contextMenu(for: box) }
         view.onMouseDown = { [weak self] box, event in self?.boxMouseDown(box, event) ?? false }
+        view.onEscape = { [weak self] box in
+            guard let self, self.host != nil else { return }
+            self.select(box.boxId)
+            // An empty box goes when it is left (`removeIfEmpty`): nothing is left to select.
+            if self.boxViews[box.boxId] == nil { self.select(nil) }
+        }
         view.onDropMedia = { [weak self] box, items, point in
             guard let self, self.host != nil else { return }
             self.beginEditing(box, at: point) { MediaHub.shared.upload(items, into: box) }
@@ -679,7 +706,10 @@ final class MacCanvasView: NSView {
         PageBottom.y = boxes.isEmpty ? nil : Double(maxY - oy)
         let vis = visible
         let size = CGSize(width: max(maxX + 240, vis.width), height: max(maxY + 320, oy + 320, vis.height))
-        if surface.frame.size != size { surface.setFrameSize(size) }
+        if surface.frame.size != size {
+            surface.setFrameSize(size)
+            surface.needsDisplay = true // the rule lines and grid reach the new edges
+        }
         ink.layout(in: surface.bounds, origin: CGPoint(x: ox, y: oy), dark: palette.isDark, accent: palette.accent)
         if let settings { surface.configure(rules: settings.rules, originY: oy) }
         layoutHeader()
@@ -702,15 +732,6 @@ final class MacCanvasView: NSView {
     private var selectedIds: [String] { selected.map { [$0] } ?? [] }
 
     override var acceptsFirstResponder: Bool { selected != nil }
-
-    /// The top bar above a box that is not being edited.
-    private func barHit(_ p: CGPoint) -> String? {
-        for view in boxViews.values where view !== editing {
-            let f = view.boxFrame
-            if CGRect(x: f.minX, y: f.minY - 16, width: f.width, height: 20).contains(p) { return view.boxId }
-        }
-        return nil
-    }
 
     private func applySelection() {
         for (id, view) in boxViews { view.selectedBox = id == selected }
@@ -763,6 +784,13 @@ final class MacCanvasView: NSView {
         }
     }
 
+    /// The box menu's Print: the selected box's text on white under the page's title (the web's "Print selection" for a picked box).
+    @objc func printBox(_ sender: Any?) {
+        guard let id = selected, let view = boxViews[id] else { return }
+        let text = view.shownText.replacingOccurrences(of: "\u{FFFC}", with: "")
+        if !Self.printSelection(title: shownTitle, html: "", text: text) { notify?("There is nothing to print yet.") }
+    }
+
     override func keyDown(with event: NSEvent) {
         // Delete and forward delete remove the selected box.
         if selected != nil, event.keyCode == 51 || event.keyCode == 117 {
@@ -797,6 +825,8 @@ final class MacCanvasView: NSView {
         add("Duplicate", #selector(duplicateBox(_:)))
         if BoxClipboard.canPaste { add("Paste", #selector(paste(_:))) }
         menu.addItem(.separator())
+        add("Print selection", #selector(printBox(_:)))
+        menu.addItem(.separator())
         add("Delete", #selector(delete(_:)))
         return menu
     }
@@ -816,12 +846,8 @@ final class MacCanvasView: NSView {
             onIcon(convert(surface.iconRect, from: surface))
             return
         }
-        if let hit = moveHit(p) {
+        if let hit = moveHit(p) ?? barOrHandleHit(p) {
             startDrag(hit)
-            return
-        }
-        if host != nil, let id = barHit(p) {
-            select(id)
             return
         }
         if selected != nil { select(nil) }
@@ -837,6 +863,13 @@ final class MacCanvasView: NSView {
     /// text selection handles it.
     private func boxMouseDown(_ box: MacBoxView, _ event: NSEvent) -> Bool {
         let local = box.convert(event.locationInWindow, from: nil)
+        // A resize handle (the right edge or the bottom-right corner): before the text, so the drag never selects text.
+        let at = surface.convert(event.locationInWindow, from: nil)
+        if box.resizeHandle(at: local) != nil, moveHit(at) == nil, let hit = barOrHandleHit(at), case .resize = hit {
+            if linkEditorShown { hideLinkEditor(refocus: false) }
+            startDrag(hit)
+            return true
+        }
         // Selection mode (the Task menu's "Select tasks"): a click anywhere on a task line picks it or lets it go (Shift: every
         // line from the last one picked); the title doesn't take the keyboard, the tick doesn't complete, chips don't open.
         if let page = MediaHub.shared.pageId, NoteTasks.shared.selectMode(on: page), let id = box.taskLine(at: local) {
@@ -885,12 +918,8 @@ final class MacCanvasView: NSView {
         }
         if linkEditorShown { hideLinkEditor(refocus: false) }
         let p = surface.convert(event.locationInWindow, from: nil)
-        if let hit = moveHit(p) {
+        if let hit = moveHit(p) ?? barOrHandleHit(p) {
             startDrag(hit)
-            return true
-        }
-        if host != nil, let id = barHit(p) {
-            select(id)
             return true
         }
         if selected != nil { select(nil) }
@@ -1221,21 +1250,35 @@ final class MacCanvasView: NSView {
         relayout()
     }
 
-    /// The edited box's top bar (the web's 12 high, here a little bigger) and its width handle on the right edge.
+    /// The edited box's own handles: a selected image's resize handles and a table's column edges.
     private func moveHit(_ p: CGPoint) -> Drag? {
         guard let box = editing, box.superview != nil, let b = boxes.first(where: { $0.id == box.boxId }) else { return nil }
-        let f = box.boxFrame
         // A selected image's resize handles come first (they sit inside the box).
         if let h = box.imageHandle(at: box.convert(p, from: surface)) {
             return .image(id: b.id, handle: h.handle, start: p, w: h.rect.width, aspect: h.aspect, maxW: h.maxWidth)
         }
         // A table's column edge (inside the box).
         if let e = box.tableEdge(at: box.convert(p, from: surface)) { return .column(id: b.id, col: e.col, start: p, w: e.width) }
-        if CGRect(x: f.minX, y: f.minY - 16, width: f.width, height: 20).contains(p) {
-            return .move(id: b.id, start: p, x: b.x, y: Double(drawnY[b.id] ?? CGFloat(b.y))) // from where it is drawn
+        return nil
+    }
+
+    /// The move bar above any box, and its resize handles (the right edge and the bottom-right corner), front box first: the
+    /// web's `.canvas-box-move` and `.canvas-box-width` are on every box, not only the one being typed in.
+    private func barOrHandleHit(_ p: CGPoint) -> Drag? {
+        guard host != nil, !(MediaHub.shared.pageId.map { NoteTasks.shared.selectMode(on: $0) } ?? false) else { return nil }
+        let views = boxViews.values.sorted { $0.sortKey > $1.sortKey }
+        for view in views {
+            guard view.superview != nil, let b = boxes.first(where: { $0.id == view.boxId }) else { continue }
+            if view.resizeHandle(at: view.convert(p, from: surface)) != nil {
+                return .resize(id: b.id, start: p, w: Double(view.boxFrame.width)) // a wide box from the width it is drawn at
+            }
         }
-        if CGRect(x: f.maxX - 8, y: f.midY - 30, width: 16, height: 60).contains(p) {
-            return .resize(id: b.id, start: p, w: Double(f.width))
+        for view in views {
+            guard view.superview != nil, let b = boxes.first(where: { $0.id == view.boxId }) else { continue }
+            let f = view.boxFrame
+            if CGRect(x: f.minX, y: f.minY - 16, width: f.width, height: 20).contains(p) {
+                return .move(id: b.id, start: p, x: b.x, y: Double(drawnY[b.id] ?? CGFloat(b.y))) // from where it is drawn
+            }
         }
         return nil
     }
@@ -1253,9 +1296,22 @@ final class MacCanvasView: NSView {
         case .column: break
         }
         var columnWidth: CGFloat = 0
+        var moved = false
+        let resizeCursor: NSCursor? = {
+            guard case let .resize(id, start, _) = hit, let view = boxViews[id], let h = view.resizeHandle(at: view.convert(start, from: surface)) else { return nil }
+            return MacBoxView.cursor(for: h)
+        }()
+        resizeCursor?.push()
+        defer { if resizeCursor != nil { NSCursor.pop() } }
         while let event = window.nextEvent(matching: [.leftMouseDragged, .leftMouseUp]) {
             let p = surface.convert(event.locationInWindow, from: nil)
             if event.type == .leftMouseUp { break }
+            switch hit {
+            case let .move(_, start, _, _), let .resize(_, start, _):
+                if abs(p.x - start.x) + abs(p.y - start.y) > 3 { moved = true }
+                if !moved { continue }
+            default: break
+            }
             if case let .image(id, handle, start, w, aspect, maxW) = hit {
                 let dx = p.x - start.x
                 imageWanted = min(max(w + (handle.growsLeft ? -dx : dx), 80), maxW).rounded()
@@ -1295,6 +1351,11 @@ final class MacCanvasView: NSView {
             boxViews[id]?.commitColumn(col, width: columnWidth > 0 ? columnWidth : w, from: w)
         }
         dragging = false
+        // A click on the move bar (no drag) selects the box, so it can be copied, cut, printed or deleted (the web's startDrag).
+        if case let .move(id, _, _, _) = hit, !moved {
+            select(id)
+            return
+        }
         updateToolbar()
     }
 

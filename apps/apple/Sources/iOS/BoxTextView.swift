@@ -72,10 +72,14 @@ final class BoxTextView: UIView, UITextInput {
     }
     private let moveBar = CALayer()
     private let widthHandle = CALayer()
+    /// The bottom-right corner grip (resizes the width too: a text box's height follows its text).
+    private let cornerGrip = CAShapeLayer()
     /// Cmd+K was pressed (the canvas shows the link editor).
     var onLinkKey: (() -> Void)?
     /// The height changed (the box grows with its text).
     var onHeightChange: ((BoxTextView) -> Void)?
+    /// Escape (a hardware keyboard) with no menu open: the canvas selects the box.
+    var onEscape: ((BoxTextView) -> Void)?
     /// The caret moved or the text changed while editing (the canvas keeps the caret in view).
     var onCaretChange: ((BoxTextView) -> Void)?
     private(set) var contentHeight: CGFloat = 28
@@ -131,11 +135,16 @@ final class BoxTextView: UIView, UITextInput {
         tintColor = palette.text
         moveBar.cornerRadius = 6
         moveBar.maskedCorners = [.layerMinXMinYCorner, .layerMaxXMinYCorner]
-        widthHandle.cornerRadius = 2
+        widthHandle.cornerRadius = 2.5
         moveBar.isHidden = true
         widthHandle.isHidden = true
+        cornerGrip.isHidden = true
+        cornerGrip.fillColor = nil
+        cornerGrip.lineWidth = 1.5
+        cornerGrip.lineCap = .round
         layer.addSublayer(moveBar)
         layer.addSublayer(widthHandle)
+        layer.addSublayer(cornerGrip)
         addGestureRecognizer(titleTap)
         let mediaTap = UITapGestureRecognizer(target: self, action: #selector(mediaTapped(_:)))
         mediaTap.cancelsTouchesInView = false
@@ -156,15 +165,25 @@ final class BoxTextView: UIView, UITextInput {
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         moveBar.frame = CGRect(x: -1, y: -9, width: bounds.width + 2, height: 12)
-        widthHandle.frame = CGRect(x: bounds.width - 2, y: bounds.height / 2 - 12, width: 3, height: 24)
+        widthHandle.frame = CGRect(x: bounds.width - 2.5, y: bounds.height / 2 - 16, width: 5, height: 32)
+        let grip = UIBezierPath()
+        let w = bounds.width, h = bounds.height
+        grip.move(to: CGPoint(x: w - 4, y: h - 11))
+        grip.addLine(to: CGPoint(x: w - 11, y: h - 4))
+        grip.move(to: CGPoint(x: w - 4, y: h - 6.5))
+        grip.addLine(to: CGPoint(x: w - 6.5, y: h - 4))
+        cornerGrip.frame = bounds
+        cornerGrip.path = grip.cgPath
         CATransaction.commit()
     }
 
     private func updateChrome() {
         moveBar.backgroundColor = palette.bgPressed.cgColor
         widthHandle.backgroundColor = palette.borderStrong.cgColor
+        cornerGrip.strokeColor = palette.textMuted.cgColor
         moveBar.isHidden = !chrome
         widthHandle.isHidden = !chrome
+        cornerGrip.isHidden = !chrome
         setNeedsDisplay()
     }
 
@@ -1694,6 +1713,11 @@ final class BoxTextView: UIView, UITextInput {
                 handledPresses.insert(press)
             } else if let key = press.key, let chord = Self.engineChord(key), sendKey(chord) {
                 handledPresses.insert(press)
+            } else if let key = press.key, key.keyCode == .keyboardEscape, key.modifierFlags.intersection([.shift, .alternate, .command, .control]).isEmpty,
+                      let onEscape {
+                // Escape with no menu open leaves the text and selects the box (the web's `LeaveBoxOnEscape`).
+                handledPresses.insert(press)
+                onEscape(self)
             } else {
                 rest.insert(press)
             }

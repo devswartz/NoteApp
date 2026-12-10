@@ -487,6 +487,12 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         let view = BoxTextView(boxId: id)
         view.palette = palette
         view.onHeightChange = { [weak self] _ in self?.relayout() }
+        view.onEscape = { [weak self] box in
+            guard let self, self.host != nil, !self.stacked else { return }
+            self.select(box.boxId)
+            // An empty box goes when it is left: nothing is left to select.
+            if self.boxViews[box.boxId] == nil { self.select(nil) }
+        }
         view.onMenu = { [weak self] box, content in self?.showMenu(box, content) }
         view.onLinkKey = { [weak self] in self?.showLinkEditor() }
         view.onCaretChange = { [weak self] box in
@@ -980,7 +986,8 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
         if CGRect(x: f.minX, y: f.minY - 26, width: f.width, height: 34).contains(p) {
             return .move(id: b.id, start: p, x: b.x, y: Double(drawnY[b.id] ?? CGFloat(b.y))) // from where it is drawn
         }
-        if CGRect(x: f.maxX - 14, y: f.midY - 40, width: 28, height: 80).contains(p) {
+        // The width handle: the whole right edge (28 wide), and the bottom-right corner (32 × 32).
+        if CGRect(x: f.maxX - 16, y: f.maxY - 16, width: 32, height: 32).contains(p) || CGRect(x: f.maxX - 14, y: f.minY, width: 28, height: f.height).contains(p) {
             return .resize(id: b.id, start: p, w: Double(f.width))
         }
         return nil
@@ -1673,9 +1680,9 @@ final class PageScrollView: UIScrollView, UIScrollViewDelegate {
 
     // MARK: Selected box
 
-    /// The top bar above a box that is not being edited (the band the web's move bar sits in).
+    /// The top bar above a box (the band the web's move bar sits in): a tap there selects the box, the one being edited too.
     private func barHit(_ p: CGPoint) -> String? {
-        for view in surface.subviews.reversed().compactMap({ $0 as? BoxTextView }) where view !== editing {
+        for view in surface.subviews.reversed().compactMap({ $0 as? BoxTextView }) {
             let f = view.frame
             if CGRect(x: f.minX, y: f.minY - 26, width: f.width, height: 28).contains(p) { return view.boxId }
         }
