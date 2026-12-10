@@ -596,6 +596,7 @@ final class MacCanvasView: NSView {
             view.pageChoices = page.pageChoices
             view.people = page.people
             view.decor = decor
+            view.ruled = settings?.rules == "lines" || settings?.rules == "grid"
             view.resizable = host != nil
             view.setWidth(width(of: box))
             if view.editor == nil {
