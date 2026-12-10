@@ -952,14 +952,48 @@ struct VersionHistoryCard: View {
 
 // MARK: Trash
 
-/// The workspace's Trash: what was deleted in the last 60 days, with Restore and Delete forever.
+/// A row of the Trash: a page, section or notebook (`Core.trash`), or a task deleted on its own (`Core.trashedTasks`).
+enum TrashItem: Identifiable {
+    case entry(TrashEntry)
+    case task(TrashedTask)
+
+    /// Unique across kinds (the key says which list it came from).
+    var id: String {
+        switch self {
+        case let .entry(e): return "\(e.kind)-\(e.id)"
+        case let .task(t): return "task-\(t.id)"
+        }
+    }
+
+    var deletedAt: String {
+        switch self {
+        case let .entry(e): return e.deletedAt
+        case let .task(t): return t.deletedAt
+        }
+    }
+
+    var name: String {
+        switch self {
+        case let .entry(e): return e.name.isEmpty ? "Untitled" : e.name
+        case let .task(t): return t.title.isEmpty ? L10n.trashUntitledTask : t.title
+        }
+    }
+
+    /// Both lists in one, newest first (the server's order; ISO instants sort as text).
+    static func merged(_ entries: [TrashEntry], _ tasks: [TrashedTask]) -> [TrashItem] {
+        (entries.map(TrashItem.entry) + tasks.map(TrashItem.task)).sorted { $0.deletedAt > $1.deletedAt }
+    }
+}
+
+/// The workspace's Trash: what was deleted in the last 60 days (pages, sections, notebooks and tasks), with Restore and
+/// Delete forever (the web's `TrashView.tsx`).
 struct TrashCard: View {
     let width: CGFloat
     let listHeight: CGFloat
     @Environment(Shell.self) private var shell
     @Environment(SessionModel.self) private var session
-    @State private var entries: [TrashEntry]?
-    /// The entry whose "Delete forever" was tapped once, or "all".
+    @State private var items: [TrashItem]?
+    /// The item whose "Delete forever" was tapped once, or "all".
     @State private var confirming: String?
     @State private var error: String?
     let theme = Theme.shared
@@ -971,14 +1005,14 @@ struct TrashCard: View {
 
     var body: some View {
         let p = theme.chrome
-        DialogCard(title: "Trash", description: "Deleted pages, sections and notebooks stay here for 60 days.", width: width, close: { shell.sheet = nil }) {
+        DialogCard(title: "Trash", description: L10n.trashDescription, width: width, close: { shell.sheet = nil }) {
             VStack(alignment: .leading, spacing: 10) {
-                if let entries {
-                    if entries.isEmpty {
-                        SheetNote(text: "The Trash is empty.")
+                if let items {
+                    if items.isEmpty {
+                        SheetNote(text: L10n.trashEmpty)
                     } else {
-                        ListBox(count: entries.count, height: listHeight) {
-                            ForEach(entries, id: \.id) { e in row(e, p) }
+                        ListBox(count: items.count, height: listHeight) {
+                            ForEach(items) { i in row(i, p) }
                         }
                     }
                 } else if error == nil {
@@ -987,7 +1021,7 @@ struct TrashCard: View {
                 if let error { SheetNote(text: error, danger: true) }
             }
         } foot: {
-            if canEmpty, let entries, !entries.isEmpty {
+            if canEmpty, let items, !items.isEmpty {
                 if confirming == "all" {
                     DialogButton(title: "Empty it for good", style: .danger) { emptyAll() }
                 } else {
@@ -999,39 +1033,61 @@ struct TrashCard: View {
         .onAppear(perform: load)
     }
 
-    private func row(_ e: TrashEntry, _ p: Palette) -> some View {
-        let icon = e.kind == .page ? "file-text" : e.kind == .section ? "folder" : "book-open"
-        var detail = e.path.isEmpty ? "" : "\(e.path) · "
-        detail += e.daysLeft == 1 ? "1 day left" : "\(e.daysLeft) days left"
-        if e.pages > 1 || e.sections > 0 {
-            detail += " · \(e.pages) \(e.pages == 1 ? "page" : "pages")"
+    private func detail(_ i: TrashItem) -> String {
+        var parts: [String] = []
+        switch i {
+        case let .entry(e):
+            if !e.path.isEmpty { parts.append(e.path) }
+            parts.append(e.daysLeft == 1 ? L10n.trashDayLeft : L10n.trashDaysLeft(count: Int(e.daysLeft)))
+            if e.pages > 1 || e.sections > 0 { parts.append(e.pages == 1 ? L10n.trashPageOne : L10n.trashPages(count: Int(e.pages))) }
+        case let .task(t):
+            if !t.path.isEmpty { parts.append(t.path) }
+            if t.subtasks > 0 { parts.append(t.subtasks == 1 ? L10n.trashSubtaskOne : L10n.trashSubtasks(count: Int(t.subtasks))) }
+            parts.append(t.daysLeft == 1 ? L10n.trashDayLeft : L10n.trashDaysLeft(count: Int(t.daysLeft)))
         }
-        return HStack(spacing: 8) {
+        return parts.joined(separator: " · ")
+    }
+
+    @ViewBuilder
+    private func leading(_ i: TrashItem, _ p: Palette) -> some View {
+        switch i {
+        case let .entry(e):
             if let emoji = e.icon, !emoji.isEmpty, e.kind == .page {
                 Text(emoji).font(.system(size: 15)).frame(width: 18)
             } else {
-                Icon(icon, 15, p.textMuted.color).frame(width: 18)
+                Icon(e.kind == .page ? "file-text" : e.kind == .section ? "folder" : "book-open", 15, p.textMuted.color).frame(width: 18)
             }
+        case .task:
+            Icon("square-check-big", 15, p.textMuted.color).frame(width: 18)
+        }
+    }
+
+    private func row(_ i: TrashItem, _ p: Palette) -> some View {
+        HStack(spacing: 8) {
+            leading(i, p)
             // A page's name opens it, read-only (the web links it to the page).
-            Button { if e.kind == .page { shell.openTrashedPage(e.id, title: e.name) } } label: {
+            Button { if case let .entry(e) = i, e.kind == .page { shell.openTrashedPage(e.id, title: e.name) } } label: {
                 HStack(spacing: 0) {
                     VStack(alignment: .leading, spacing: 1) {
-                        Text(e.name.isEmpty ? "Untitled" : e.name).font(.web(14)).foregroundStyle(p.text.color).lineLimit(1)
-                        Text(detail).font(.web(12)).foregroundStyle(p.textMuted.color).lineLimit(1)
+                        Text(i.name).font(.web(14)).foregroundStyle(p.text.color).lineLimit(1)
+                        Text(detail(i)).font(.web(12)).foregroundStyle(p.textMuted.color).lineLimit(1)
                     }
                     Spacer(minLength: 0)
                 }
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            if confirming == e.id {
-                DialogButton(title: "Delete forever", style: .danger) { deleteForever(e) }
+            if confirming == i.id {
+                DialogButton(title: "Delete forever", style: .danger) { deleteForever(i) }
+                    .accessibilityIdentifier("trash-confirm-\(i.id)")
             } else {
-                Button { restore(e) } label: {
+                Button { restore(i) } label: {
                     Text("Restore").font(.web(12.5, 500)).foregroundStyle(p.accent.color).padding(.horizontal, 8).frame(height: 28)
                 }
                 .buttonStyle(PressStyle(radius: 6, pressed: p.bgPressed.color))
-                sheetIconButton("trash", "Delete \(e.name) forever", p) { confirming = e.id }
+                .accessibilityIdentifier("trash-restore-\(i.id)")
+                sheetIconButton("trash", "Delete \(i.name) forever", p) { confirming = i.id }
+                    .accessibilityIdentifier("trash-delete-\(i.id)")
             }
         }
         .padding(.vertical, 4)
@@ -1042,41 +1098,86 @@ struct TrashCard: View {
     }
 
     private func load() {
+        // Corpus mode (`-lookState trash`, UI tests and screenshots): demo entries, no server.
+        if session.preview {
+            items = LookData.state == "trash" ? TrashItem.merged(LookData.trashEntries, LookData.trashedTasks) : []
+            return
+        }
         guard let ws = session.workspaceId else { return }
-        session.call({ try $0.trash(workspaceId: ws) }) { result in
+        session.call({ core in (try core.trash(workspaceId: ws), try core.trashedTasks(workspaceId: ws)) }) { result in
             switch result {
-            case let .success(list): entries = list
+            case let .success((entries, tasks)): items = TrashItem.merged(entries, tasks)
             case let .failure(e):
-                entries = []
+                items = []
                 fail(e)
             }
         }
     }
 
-    private func restore(_ e: TrashEntry) {
+    private func restore(_ i: TrashItem) {
         error = nil
-        session.changeTree({ core, ws in try core.restoreFromTrash(workspaceId: ws, kind: e.kind, id: e.id) }) { result in
-            switch result {
-            case let .success(place):
-                entries?.removeAll { $0.id == e.id }
-                shell.say(place.map { "Restored to \($0)" } ?? "Restored")
-                session.scheduleTaskRefresh()
-            case let .failure(err):
-                fail(err)
+        if session.preview {
+            items?.removeAll { $0.id == i.id }
+            shell.say(L10n.trashRestored)
+            return
+        }
+        switch i {
+        case let .entry(e):
+            session.changeTree({ core, ws in try core.restoreFromTrash(workspaceId: ws, kind: e.kind, id: e.id) }) { result in
+                switch result {
+                case let .success(place):
+                    items?.removeAll { $0.id == i.id }
+                    shell.say(place.map { "Restored to \($0)" } ?? L10n.trashRestored)
+                    session.scheduleTaskRefresh()
+                case let .failure(err):
+                    fail(err)
+                }
+            }
+        case let .task(t):
+            // The same call as a delete's Undo: back from the server's Trash with its subtasks and its line.
+            session.call({ try $0.restoreTask(taskId: t.id) }) { result in
+                switch result {
+                case let .success(ok):
+                    if ok {
+                        items?.removeAll { $0.id == i.id }
+                        shell.say(L10n.trashRestored)
+                    } else {
+                        error = L10n.trashRestoreFailed
+                    }
+                    session.refreshTasks()
+                case let .failure(err):
+                    fail(err)
+                }
             }
         }
     }
 
-    private func deleteForever(_ e: TrashEntry) {
+    private func deleteForever(_ i: TrashItem) {
         error = nil
         confirming = nil
-        session.changeTree({ core, ws -> Void in try core.deleteForever(workspaceId: ws, kind: e.kind, id: e.id) }) { result in
-            switch result {
-            case .success:
-                entries?.removeAll { $0.id == e.id }
-                session.scheduleTaskRefresh()
-            case let .failure(err):
-                fail(err)
+        if session.preview {
+            items?.removeAll { $0.id == i.id }
+            return
+        }
+        switch i {
+        case let .entry(e):
+            session.changeTree({ core, ws -> Void in try core.deleteForever(workspaceId: ws, kind: e.kind, id: e.id) }) { result in
+                switch result {
+                case .success:
+                    items?.removeAll { $0.id == i.id }
+                    session.scheduleTaskRefresh()
+                case let .failure(err):
+                    fail(err)
+                }
+            }
+        case let .task(t):
+            session.call({ try $0.deleteTaskForever(taskId: t.id) }) { result in
+                switch result {
+                case .success:
+                    items?.removeAll { $0.id == i.id }
+                case let .failure(err):
+                    fail(err)
+                }
             }
         }
     }
@@ -1087,7 +1188,7 @@ struct TrashCard: View {
         session.changeTree({ core, ws in try core.emptyTrash(workspaceId: ws) }) { result in
             switch result {
             case .success:
-                entries = []
+                items = []
                 session.scheduleTaskRefresh()
             case let .failure(err):
                 fail(err)

@@ -133,10 +133,17 @@ public static class L10n
     public static string TasksUpcomingEmpty => Get("tasks_upcomingEmpty", "Your tasks due from tomorrow through the next two weeks show here.");
     public static string TasksViewSaved => Get("tasks_viewSaved", "View saved");
     public static string TasksWeekStrip(object days) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("tasks_weekStrip", "Tasks per day, the next {0} days"), days);
+    public static string TrashDayLeft => Get("trash_dayLeft", "1 day left");
+    public static string TrashDaysLeft(object count) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("trash_daysLeft", "{0} days left"), count);
     public static string TrashDescription => Get("trash_description", "Deleted pages, sections, notebooks and tasks stay here for 60 days, then they are removed for good. A page’s tasks are in the Trash with it.");
     public static string TrashEmpty => Get("trash_empty", "Nothing in the Trash.");
+    public static string TrashPageOne => Get("trash_pageOne", "1 page");
+    public static string TrashPages(object count) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("trash_pages", "{0} pages"), count);
     public static string TrashRestoreFailed => Get("trash_restoreFailed", "Couldn’t restore it.");
     public static string TrashRestored => Get("trash_restored", "Restored");
+    public static string TrashSubtaskOne => Get("trash_subtaskOne", "1 subtask");
+    public static string TrashSubtasks(object count) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("trash_subtasks", "{0} subtasks"), count);
+    public static string TrashUntitledTask => Get("trash_untitledTask", "Untitled task");
     public static string WelcomeAccount => Get("welcome_account", "Your notes are in your account, just as you left them.");
     public static string WelcomeNative => Get("welcome_native", "Faster, and built natively for this device.");
     public static string WelcomeOffline => Get("welcome_offline", "Works offline. Pages you’ve opened stay editable and sync when you’re back.");

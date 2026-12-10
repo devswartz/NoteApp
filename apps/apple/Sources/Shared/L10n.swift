@@ -139,10 +139,23 @@ enum L10n {
     static func tasksWeekStrip(days: CustomStringConvertible) -> String {
         String(format: NSLocalizedString("tasks.weekStrip", value: "Tasks per day, the next %1$@ days", comment: ""), days.description)
     }
+    static var trashDayLeft: String { NSLocalizedString("trash.dayLeft", value: "1 day left", comment: "") }
+    static func trashDaysLeft(count: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("trash.daysLeft", value: "%1$@ days left", comment: ""), count.description)
+    }
     static var trashDescription: String { NSLocalizedString("trash.description", value: "Deleted pages, sections, notebooks and tasks stay here for 60 days, then they are removed for good. A page’s tasks are in the Trash with it.", comment: "") }
     static var trashEmpty: String { NSLocalizedString("trash.empty", value: "Nothing in the Trash.", comment: "") }
+    static var trashPageOne: String { NSLocalizedString("trash.pageOne", value: "1 page", comment: "") }
+    static func trashPages(count: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("trash.pages", value: "%1$@ pages", comment: ""), count.description)
+    }
     static var trashRestoreFailed: String { NSLocalizedString("trash.restoreFailed", value: "Couldn’t restore it.", comment: "") }
     static var trashRestored: String { NSLocalizedString("trash.restored", value: "Restored", comment: "") }
+    static var trashSubtaskOne: String { NSLocalizedString("trash.subtaskOne", value: "1 subtask", comment: "") }
+    static func trashSubtasks(count: CustomStringConvertible) -> String {
+        String(format: NSLocalizedString("trash.subtasks", value: "%1$@ subtasks", comment: ""), count.description)
+    }
+    static var trashUntitledTask: String { NSLocalizedString("trash.untitledTask", value: "Untitled task", comment: "") }
     static var welcomeAccount: String { NSLocalizedString("welcome.account", value: "Your notes are in your account, just as you left them.", comment: "") }
     static var welcomeNative: String { NSLocalizedString("welcome.native", value: "Faster, and built natively for this device.", comment: "") }
     static var welcomeOffline: String { NSLocalizedString("welcome.offline", value: "Works offline. Pages you’ve opened stay editable and sync when you’re back.", comment: "") }

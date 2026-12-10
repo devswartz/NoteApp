@@ -50,5 +50,14 @@ cp "$WORK/gen/nv_core.swift" "$OUT/Sources/NotiveloCore/"
 cp crates/nv-core/swift/Package.swift "$OUT/"
 cp -R crates/nv-core/swift/Tests "$OUT/"
 
+# Third-party notices (Settings > About > Third-party notices): the core's crates (and any remote Swift packages in
+# apps/apple/project.yml), bundled by project.yml from here. Kept with the core so the CI core cache carries it.
+# scripts/notices.mjs also fails on a disallowed licence (scripts/licence-policy.json).
+if command -v node >/dev/null; then
+  node scripts/notices.mjs --rust --swiftpm apps/apple/project.yml --out "$OUT/third-party-notices.json"
+else
+  echo "warning: node not found; no third-party-notices.json (the app says the notices couldn't be loaded)" >&2
+fi
+
 for t in "${TARGETS[@]}"; do echo "$t: $(wc -c < "$(lib "$t")") bytes (static library, before linking)"; done
 echo "Built $OUT"

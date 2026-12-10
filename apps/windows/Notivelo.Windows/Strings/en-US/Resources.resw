@@ -113,10 +113,17 @@
   <data name="tasks_upcomingEmpty" xml:space="preserve"><value>Your tasks due from tomorrow through the next two weeks show here.</value></data>
   <data name="tasks_viewSaved" xml:space="preserve"><value>View saved</value></data>
   <data name="tasks_weekStrip" xml:space="preserve"><value>Tasks per day, the next {0} days</value></data>
+  <data name="trash_dayLeft" xml:space="preserve"><value>1 day left</value></data>
+  <data name="trash_daysLeft" xml:space="preserve"><value>{0} days left</value></data>
   <data name="trash_description" xml:space="preserve"><value>Deleted pages, sections, notebooks and tasks stay here for 60 days, then they are removed for good. A page’s tasks are in the Trash with it.</value></data>
   <data name="trash_empty" xml:space="preserve"><value>Nothing in the Trash.</value></data>
+  <data name="trash_pageOne" xml:space="preserve"><value>1 page</value></data>
+  <data name="trash_pages" xml:space="preserve"><value>{0} pages</value></data>
   <data name="trash_restoreFailed" xml:space="preserve"><value>Couldn’t restore it.</value></data>
   <data name="trash_restored" xml:space="preserve"><value>Restored</value></data>
+  <data name="trash_subtaskOne" xml:space="preserve"><value>1 subtask</value></data>
+  <data name="trash_subtasks" xml:space="preserve"><value>{0} subtasks</value></data>
+  <data name="trash_untitledTask" xml:space="preserve"><value>Untitled task</value></data>
   <data name="welcome_account" xml:space="preserve"><value>Your notes are in your account, just as you left them.</value></data>
   <data name="welcome_native" xml:space="preserve"><value>Faster, and built natively for this device.</value></data>
   <data name="welcome_offline" xml:space="preserve"><value>Works offline. Pages you’ve opened stay editable and sync when you’re back.</value></data>

@@ -116,5 +116,12 @@
   "printout.pages": "Printout · {count} pages",
   "printout.of": " of {total}",
   "printout.open": "Open the original: {name}",
-  "printout.openFailed": "The PDF couldn’t be opened."
+  "printout.openFailed": "The PDF couldn’t be opened.",
+  "trash.untitledTask": "Untitled task",
+  "trash.subtaskOne": "1 subtask",
+  "trash.subtasks": "{count} subtasks",
+  "trash.dayLeft": "1 day left",
+  "trash.daysLeft": "{count} days left",
+  "trash.pageOne": "1 page",
+  "trash.pages": "{count} pages"
 }

@@ -138,3 +138,33 @@ enum LookData {
         return list
     }
 }
+
+// MARK: Trash (`-lookState trash`, TrashTasksTests)
+
+extension LookData {
+    /// A page and a section in the demo Trash.
+    static var trashEntries: [TrashEntry] {
+        [
+            TrashEntry(kind: .page, id: "trash-page", name: "Old meeting notes", icon: nil, deletedAt: iso(minutesAgo: 60 * 24 * 2),
+                       deletedBy: "demo", deletedByName: "Demo User", expiresAt: iso(minutesAgo: -60 * 24 * 58), daysLeft: 58,
+                       path: "Look reference > Corpus", pages: 1, sections: 0),
+            TrashEntry(kind: .section, id: "trash-section", name: "Archive 2025", icon: nil, deletedAt: iso(minutesAgo: 60 * 24 * 20),
+                       deletedBy: "demo", deletedByName: "Demo User", expiresAt: iso(minutesAgo: -60 * 24 * 40), daysLeft: 40,
+                       path: "Look reference", pages: 4, sections: 1),
+        ]
+    }
+
+    static let trashTaskTitles = ["Book the venue", "Renew the domain"]
+
+    /// Two tasks deleted on their own: one with subtasks from a page, one on no page.
+    static var trashedTasks: [TrashedTask] {
+        [
+            TrashedTask(id: "trash-task-1", title: trashTaskTitles[0], deletedAt: iso(minutesAgo: 30), deletedBy: "demo",
+                        deletedByName: "Demo User", expiresAt: iso(minutesAgo: -60 * 24 * 60), daysLeft: 60,
+                        path: "Look reference > Corpus > Weekly sync", subtasks: 2),
+            TrashedTask(id: "trash-task-2", title: trashTaskTitles[1], deletedAt: iso(minutesAgo: 60 * 24 * 5), deletedBy: "demo",
+                        deletedByName: "Demo User", expiresAt: iso(minutesAgo: -60 * 24 * 55), daysLeft: 55,
+                        path: "", subtasks: 0),
+        ]
+    }
+}

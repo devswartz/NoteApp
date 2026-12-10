@@ -466,6 +466,14 @@ struct AboutSettings: View {
 
     var body: some View {
         let p = theme.chrome
+        VStack(alignment: .leading, spacing: 0) {
+            about(p)
+            // The web's second About card (Settings.tsx): the open-source licences, as App Review expects.
+            ThirdPartyNoticesCard()
+        }
+    }
+
+    private func about(_ p: Palette) -> some View {
         SettingsCard {
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 2) {
