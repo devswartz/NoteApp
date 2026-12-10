@@ -736,7 +736,7 @@ struct BoxTextRenderer {
             chips.append(BoxTaskChip(kind: item.kind, x: cx, width: item.width))
             cx -= 4
         }
-        let cut = d?.cut ?? false, picked = d?.picked ?? false, selecting = d?.selecting ?? false
+        let cut = d?.cut ?? false, picked = d?.picked ?? false
         let image = Self.image(CGSize(width: rowStart + 6, height: rowHeight)) { ctx in
             // Picked for the bulk bar: the accent wash and a 3 pt bar on the left (`.task-ref.is-picked`).
             if picked {
@@ -757,20 +757,9 @@ struct BoxTextRenderer {
             // The circle: 18, 1.6 ring; done: filled with a white check.
             let ring = priorityColor(priority, p)
             let circle = CGRect(x: 0.8, y: 8.8, width: 16.4, height: 16.4)
-            if selecting {
-                // Selection mode (the Task menu's "Select tasks"): every line shows its select box in place of the tick
-                // (phones: a round check; iPad and Mac: a square box), accent with a white check when picked.
-                let shape = phone ? PlatformPath(ovalIn: circle) : PlatformPath(roundedRect: circle, cornerRadius: 4)
-                if picked {
-                    p.accent.setFill()
-                    shape.fill()
-                    PlatformImage.lucide("check", size: 11, color: .white)?.paint(at: CGPoint(x: 3.5, y: 11.5))
-                } else {
-                    p.textMuted.setStroke()
-                    shape.lineWidth = 1.6
-                    shape.stroke()
-                }
-            } else if done {
+            // Selection mode (the Task menu's "Select tasks") draws the tick as it is: no select box; a picked line shows the
+            // accent wash above, and a click anywhere on the line picks it.
+            if done {
                 (priority < 4 ? ring : p.textMuted).setFill()
                 PlatformPath(ovalIn: circle.insetBy(dx: -0.8, dy: -0.8)).fill()
                 PlatformImage.lucide("check", size: 11, color: .white)?.paint(at: CGPoint(x: 3.5, y: 11.5))

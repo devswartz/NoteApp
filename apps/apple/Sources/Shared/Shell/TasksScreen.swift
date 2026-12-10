@@ -363,6 +363,7 @@ struct TaskRowView: View {
                                        rename: { startRename() }, handle: rowKey))
             .modifier(TaskRowPickers(task: task, date: $pickDate, assign: $pickAssignee))
             .onHover { hovering = $0 }
+            .modifier(SelectHandCursor(on: shell.bulk.active && !task.locked))
             // Only empty row space gets here (the tick, title and chips act in place): the task's panel, or a select toggle.
             .onTapGesture { rowTap() }
             #if os(iOS)
@@ -460,7 +461,10 @@ struct TaskRowView: View {
     @ViewBuilder
     private func lead(_ p: Palette, _ done: Bool) -> some View {
         if shell.bulk.active {
-            SelectBox(on: shell.bulk.ids.contains(task.id), size: phone ? 22 : 18, palette: p)
+            // Selecting: the round tick stays as it is (no select box) and takes no press; the row's tap picks it and a picked
+            // row shows the accent wash (TaskRowChrome).
+            TaskCircle(priority: task.priority, done: done, size: phone ? 22 : 18, palette: p) {}
+                .allowsHitTesting(false)
         } else {
             TaskCircle(priority: task.priority, done: done, size: phone ? 22 : 18, palette: p) {
                 toggleDone()
@@ -538,7 +542,8 @@ struct TaskRowView: View {
         } else if key == .return {
             shell.openTask(task.id)
         } else if key == .space || key == KeyEquivalent("x") {
-            toggleDone()
+            // Selecting: Space picks or unpicks the row (nothing gets completed).
+            if shell.bulk.active { shell.bulk.toggle(task.id) } else { toggleDone() }
         } else if key == KeyEquivalent("s") {
             shell.bulk.active = true
             shell.bulk.toggle(task.id)
@@ -887,5 +892,21 @@ private struct TaskRowFocusKeys: ViewModifier {
             .modifier(TaskListClipboard(ids: { shell.bulk.ids.isEmpty ? [task.id] : Array(shell.bulk.ids) }, canEdit: canEditTask,
                                         session: session, shell: shell))
             .modifier(TaskRowFocus(id: task.id, nav: nav))
+    }
+}
+
+/// Selecting (the Tasks pane's Select): the pointing hand over the whole row on the Mac, showing it can be picked.
+private struct SelectHandCursor: ViewModifier {
+    let on: Bool
+
+    func body(content: Content) -> some View {
+        #if os(macOS)
+        content.onContinuousHover { phase in
+            guard on else { return }
+            if case .active = phase { NSCursor.pointingHand.set() }
+        }
+        #else
+        content
+        #endif
     }
 }
