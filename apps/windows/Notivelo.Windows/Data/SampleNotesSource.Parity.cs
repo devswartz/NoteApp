@@ -208,9 +208,49 @@ public sealed partial class SampleNotesSource
 
     public Task<TrashList> LoadTrash() => Tsk.FromResult(new TrashList(_trash.Select(t => t.Item).ToList()));
 
+    /// <summary>A task deleted here goes to the sample Trash (the server's task Trash, v1.5.26) with where it was listed, so Restore puts it back.</summary>
+    private void TrashTask(string id)
+    {
+        var places = _groups.SelectMany(kv => kv.Value.Where(g => g.Tasks.Any(t => t.Id == id)).Select(g => (View: kv.Key, g.Title, Task: g.Tasks.First(t => t.Id == id)))).ToList();
+        var made = _made.GetValueOrDefault(id);
+        var task = places.Select(p => p.Task).FirstOrDefault() ?? made;
+        if (task is null) return;
+        _trash.Insert(0, new TrashRec(new TrashItem(TreeKind.Page, id, task.Title, task.PageTitle ?? "", "You", 60, IsTask: true, DeletedAt: DateTime.UtcNow.ToString("o")), new TrashedTaskRec(places, made), null, null));
+    }
+
+    private sealed record TrashedTaskRec(List<(TaskViewKind View, string Title, TaskItem Task)> Places, TaskItem? Made);
+
+    private void RestoreTrashedTask(object payload)
+    {
+        if (payload is not TrashedTaskRec r) return;
+        RestorePlaces(r.Places);
+        if (r.Made is { } m) _made[m.Id] = m;
+    }
+
+    private void RestorePlaces(List<(TaskViewKind View, string Title, TaskItem Task)> places)
+    {
+        foreach (var (view, title, task) in places)
+        {
+            var groups = _groups[view].ToList();
+            var i = groups.FindIndex(g => g.Title == title);
+            if (i >= 0) { var l = groups[i].Tasks.ToList(); l.Add(task); groups[i] = groups[i] with { Tasks = l, Count = l.Count }; }
+            else groups.Add(new TaskGroup(title, 1, false, new[] { task }));
+            _groups[view] = groups;
+        }
+    }
+
     public Task<TreeResult> Restore(TrashItem item)
     {
-        var rec = _trash.FirstOrDefault(t => t.Item.Id == item.Id && t.Item.Kind == item.Kind);
+        if (item.IsTask)
+        {
+            var t = _trash.FirstOrDefault(x => x.Item.IsTask && x.Item.Id == item.Id);
+            if (t is null) return Tsk.FromResult(new TreeResult(Error: "That item is already gone."));
+            RestoreTrashedTask(t.Payload);
+            _trash.Remove(t);
+            _tasksVersion++; Raise();
+            return Done(null, Notivelo.Windows.Text.L10n.TrashRestored);
+        }
+        var rec = _trash.FirstOrDefault(t => !t.Item.IsTask && t.Item.Id == item.Id && t.Item.Kind == item.Kind);
         if (rec is null) return Tsk.FromResult(new TreeResult(Error: "That item is already gone."));
         string where = "";
         switch (rec.Payload)
@@ -240,7 +280,7 @@ public sealed partial class SampleNotesSource
         return Done(null, "Restored to " + where);
     }
 
-    public Task<TreeResult> DeleteForever(TrashItem item) { if (item.Kind == TreeKind.Page) _trashedPages.Remove(item.Id); _trash.RemoveAll(t => t.Item.Id == item.Id && t.Item.Kind == item.Kind); return Done(); }
+    public Task<TreeResult> DeleteForever(TrashItem item) { if (item.Kind == TreeKind.Page) _trashedPages.Remove(item.Id); _trash.RemoveAll(t => t.Item.Id == item.Id && t.Item.Kind == item.Kind && t.Item.IsTask == item.IsTask); return Done(); }
     public Task<TreeResult> EmptyTrash() { _trashedPages.Clear(); _trash.Clear(); return Done(); }
 
     // ---- search ----

@@ -1,4 +1,5 @@
 using System.Globalization;
+using Notivelo.Windows.Text;
 using N = Notivelo.Native;
 
 namespace Notivelo.Windows.Data;
@@ -546,6 +547,16 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         return res;
     }
 
+    public IReadOnlyList<PrintoutPage> PrintoutsOf(string pageId)
+    {
+        if (LivePageOf(pageId) is not { } live) return Array.Empty<PrintoutPage>();
+        try
+        {
+            return live.Printouts().Where(p => p.Src.Length > 0).Select(p => new PrintoutPage(p.Id, p.Set, p.File, p.Name, (int)p.Page, (int)p.Pages, p.Src, p.X, p.Y, p.W, p.H, p.Locked)).ToList();
+        }
+        catch (Exception) { return Array.Empty<PrintoutPage>(); }
+    }
+
     // ink writes: the core's calls on the open live page (Apple's InkSession); no Changed is raised, the page reads InkOf again
     public bool CanInk(string pageId) => LivePageOf(pageId) is not null;
 
@@ -922,9 +933,9 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
 
     public string TasksSubtitle(TaskViewKind view) => view switch
     {
-        TaskViewKind.Today => "Due today and overdue, assigned to you.",
-        TaskViewKind.MyTasks => "Everything assigned to you.",
-        TaskViewKind.Upcoming => "The next seven days.",
+        TaskViewKind.Today => "What to do now: overdue and due today, assigned to you.",
+        TaskViewKind.MyTasks => Workspaces.Count > 1 ? "Everything that’s yours, by workspace and page, dated or not." : "Everything that’s yours, by notebook and page, dated or not.",
+        TaskViewKind.Upcoming => "What’s coming: your tasks due from tomorrow through the next two weeks.",
         TaskViewKind.All => _workspaces.Length > 1 ? "Every task across your workspaces. Filter by status, sort and group." : "Every task in this workspace.",
         _ => "Tasks assigned to your teams.",
     };
@@ -1110,17 +1121,47 @@ internal sealed partial class CoreNotesSource : INotesSource, IDisposable
         if (ws is null) return new TrashList(Array.Empty<TrashItem>(), "No workspace is open.");
         try
         {
-            var list = await _session.CallAsync(c => c.Trash(ws));
+            var (list, tasks) = await _session.CallAsync(c => (c.Trash(ws), c.TrashedTasks(ws)));
             if (ws == _wsId) foreach (var e in list) if (e.Kind == N.TrashKind.Page) _trashed[e.Id] = e.Name;
-            return new TrashList(list.Select(e => new TrashItem(
+            var items = list.Select(e => new TrashItem(
                 e.Kind == N.TrashKind.Notebook ? TreeKind.Notebook : e.Kind == N.TrashKind.Section ? TreeKind.Section : TreeKind.Page,
-                e.Id, e.Name.Length == 0 ? "Untitled" : e.Name, e.Path, e.DeletedByName ?? "", (int)e.DaysLeft, e.Icon)).ToList());
+                e.Id, e.Name.Length == 0 ? "Untitled" : e.Name, e.Path, e.DeletedByName ?? "", (int)e.DaysLeft, e.Icon,
+                DeletedAt: e.DeletedAt, Pages: (int)e.Pages, Sections: (int)e.Sections)).ToList();
+            // tasks deleted on their own (v1.5.26): listed with the rest, newest first, as the web's Trash
+            items.AddRange(tasks.Select(t => new TrashItem(TreeKind.Page, t.Id, t.Title, t.Path, t.DeletedByName ?? "", (int)t.DaysLeft, IsTask: true, DeletedAt: t.DeletedAt, Tasks: (int)t.Subtasks)));
+            return new TrashList(TrashListRules.Newest(items));
         }
         catch (Exception e) { return new TrashList(Array.Empty<TrashItem>(), ErrorText.Message(e)); }
     }
 
-    public Task<TreeResult> Restore(TrashItem item) { var ws = AdminWs; return Change(c => (null, c.RestoreFromTrash(ws!, KindOf(item.Kind), item.Id) is { } place ? "Restored to " + place : "Restored"), ws); }
-    public Task<TreeResult> DeleteForever(TrashItem item) { var ws = AdminWs; return Change(c => { c.DeleteForever(ws!, KindOf(item.Kind), item.Id); return (null, null); }, ws); }
+    public async Task<TreeResult> Restore(TrashItem item)
+    {
+        var ws = AdminWs;
+        if (item.IsTask)
+        {
+            // the same call as a delete's Undo: the task comes back with its subtasks (and its line, when its page is there)
+            try
+            {
+                var ok = await _session.CallAsync(c => c.RestoreTask(item.Id));
+                if (!ok) return new TreeResult(Error: L10n.TrashRestoreFailed);
+                await RefreshTasksNow();
+                return new TreeResult(Note: L10n.TrashRestored);
+            }
+            catch (Exception e) { return new TreeResult(Error: ErrorText.Message(e)); }
+        }
+        return await Change(c => (null, c.RestoreFromTrash(ws!, KindOf(item.Kind), item.Id) is { } place ? "Restored to " + place : "Restored"), ws);
+    }
+
+    public async Task<TreeResult> DeleteForever(TrashItem item)
+    {
+        var ws = AdminWs;
+        if (item.IsTask)
+        {
+            try { await _session.CallAsync(c => { c.DeleteTaskForever(item.Id); return 0; }); return new TreeResult(); }
+            catch (Exception e) { return new TreeResult(Error: ErrorText.Message(e)); }
+        }
+        return await Change(c => { c.DeleteForever(ws!, KindOf(item.Kind), item.Id); return (null, null); }, ws);
+    }
     public Task<TreeResult> EmptyTrash() { var ws = AdminWs; return Change(c => { c.EmptyTrash(ws!); return (null, null); }, ws); }
 
     public async Task<SearchOutcome?> SearchAsync(string query)

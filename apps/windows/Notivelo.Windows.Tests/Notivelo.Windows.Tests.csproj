@@ -27,6 +27,7 @@
     <Compile Include="..\Notivelo.Windows\Data\WorkspaceAdmin.cs" Link="Data\WorkspaceAdmin.cs" />
     <Compile Include="..\Notivelo.Windows\Data\TaskLogic.cs" Link="Data\TaskLogic.cs" />
     <Compile Include="..\Notivelo.Windows\Data\TaskViews.cs" Link="Data\TaskViews.cs" />
+    <Compile Include="..\Notivelo.Windows\Data\TrashListRules.cs" Link="Data\TrashListRules.cs" />
     <Compile Include="..\Notivelo.Windows\Data\SavedViews.cs" Link="Data\SavedViews.cs" />
     <Compile Include="..\Notivelo.Windows\Data\ShellKeys.cs" Link="Data\ShellKeys.cs" />
     <Compile Include="..\Notivelo.Windows\Data\OfflineStart.cs" Link="Data\OfflineStart.cs" />

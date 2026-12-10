@@ -118,6 +118,7 @@ public sealed partial class ShellView : UserControl
         _ribbon.Invoked += OnRibbon;
         _ribbon.TaskState = () => _tasks.State;
         _ribbon.TasksSelecting = () => _tasks.Selecting;
+        _ribbon.TasksDirty = () => _tasks.Dirty;
         _sidebar.NotebookOpened += OpenNotebook;
         _ribbon.MenuRequested += (tip, anchor) =>
         {
@@ -149,7 +150,7 @@ public sealed partial class ShellView : UserControl
         // The source loads and syncs in the background and says so here (always on the UI thread).
         _source.Changed += (_, _) => Refresh();
         Unloaded += (_, _) => _source.OpenPage(null);
-        _sidebar.TaskViewSelected += v => { _taskView = v; Refresh(); };
+        _sidebar.TaskViewSelected += v => { _tasks.LeaveSavedView(); _taskView = v; Refresh(); };
 
         // System follows Windows' light / dark setting live
         _ui.ColorValuesChanged += (_, _) => DispatcherQueue.TryEnqueue(() => { if (_theme == ThemeMode.System) ApplyTheme(); });
@@ -259,6 +260,7 @@ public sealed partial class ShellView : UserControl
             case "New notebook" when _route == AppRoute.Notes && _pageId is null: _host.Tree.NewNotebook(); break;
             case "Full width" when _route == AppRoute.Notes: SetFullWidth(!AppSettings.FullWidth); break;
             case "Today" or "Upcoming" or "My Tasks" or "All tasks" when _route == AppRoute.Tasks:
+                _tasks.LeaveSavedView();
                 _taskView = tip switch { "Today" => TaskViewKind.Today, "Upcoming" => TaskViewKind.Upcoming, "My Tasks" => TaskViewKind.MyTasks, _ => TaskViewKind.All };
                 Refresh(); break;
             case "Today" when _route == AppRoute.Calendar: _calendar.GoToday(); break;
@@ -266,7 +268,8 @@ public sealed partial class ShellView : UserControl
             case "Next" when _route == AppRoute.Calendar: _calendar.Step(1); break;
             case "Week" or "Month" when _route == AppRoute.Calendar: _calendar.SetWeek(tip == "Week"); _ribbon.Refresh(); break;
             case "Mine" or "Everyone" when _route == AppRoute.Calendar: _calendar.SetEveryone(tip == "Everyone"); _ribbon.Refresh(); break;
-            case "Clear filters" when _route == AppRoute.Tasks: _tasks.ClearFilters(); break;
+            case "Clear filters" or "Reset" when _route == AppRoute.Tasks: _tasks.Reset(); break;
+            case "Completed" when _route == AppRoute.Tasks: _tasks.ToggleCompleted(); break;
             case "Select tasks" or "Done selecting" when _route == AppRoute.Tasks: _tasks.ToggleSelectMode(); break;
             case "Save view" when _route == AppRoute.Tasks: _tasks.SaveView(); break;
             case "Back" when _route == AppRoute.Settings: GoTo(_before == AppRoute.Settings ? AppRoute.Notes : _before); break;

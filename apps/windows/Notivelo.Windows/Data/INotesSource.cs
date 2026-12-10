@@ -69,6 +69,8 @@ public interface INotesSource
     bool DeleteBox(string pageId, string boxId) => false;
     /// <summary>The page's ink in drawing order (empty for a source without a live page).</summary>
     IReadOnlyList<InkStroke> InkOf(string pageId) => Array.Empty<InkStroke>();
+    /// <summary>The page's PDF printouts, top to bottom (the open live page's; none while it isn't live, as its ink).</summary>
+    IReadOnlyList<PrintoutPage> PrintoutsOf(string pageId) => Array.Empty<PrintoutPage>();
     /// <summary>Ink can be drawn on this page (a live page; the offline sample page keeps its strokes in memory). The writes below go through the core's ink
     /// calls (Apple's InkSession) and join page undo; they raise no Changed, so the caller reads <see cref="InkOf"/> again.</summary>
     bool CanInk(string pageId) => false;

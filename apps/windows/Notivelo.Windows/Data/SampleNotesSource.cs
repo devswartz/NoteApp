@@ -231,6 +231,7 @@ public sealed partial class SampleNotesSource : INotesSource
     }
     public void DeleteTask(string id)
     {
+        TrashTask(id);
         var gone = RemoveTask(id);
         if (Offline) Log($"delete {id}");
         if (gone) { _tasksVersion++; Raise(); }
@@ -249,9 +250,9 @@ public sealed partial class SampleNotesSource : INotesSource
 
     public string TasksSubtitle(TaskViewKind view) => view switch
     {
-        TaskViewKind.Today => "Due today and overdue, assigned to you.",
-        TaskViewKind.MyTasks => "Everything assigned to you.",
-        TaskViewKind.Upcoming => "The next seven days.",
+        TaskViewKind.Today => "What to do now: overdue and due today, assigned to you.",
+        TaskViewKind.MyTasks => Workspaces.Count > 1 ? "Everything that’s yours, by workspace and page, dated or not." : "Everything that’s yours, by notebook and page, dated or not.",
+        TaskViewKind.Upcoming => "What’s coming: your tasks due from tomorrow through the next two weeks.",
         TaskViewKind.All => "Every task in this workspace.",
         _ => "Tasks assigned to your teams.",
     };

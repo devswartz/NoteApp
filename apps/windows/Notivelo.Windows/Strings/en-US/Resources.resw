@@ -49,6 +49,11 @@
   <data name="opening_overviewHint" xml:space="preserve"><value>Its sections and pages.</value></data>
   <data name="opening_savedOnDevice" xml:space="preserve"><value>Saved on this device only.</value></data>
   <data name="opening_title" xml:space="preserve"><value>Opening</value></data>
+  <data name="printout_of" xml:space="preserve"><value> of {0}</value></data>
+  <data name="printout_one" xml:space="preserve"><value>Printout</value></data>
+  <data name="printout_open" xml:space="preserve"><value>Open the original: {0}</value></data>
+  <data name="printout_openFailed" xml:space="preserve"><value>The PDF couldn’t be opened.</value></data>
+  <data name="printout_pages" xml:space="preserve"><value>Printout · {0} pages</value></data>
   <data name="taskBulk_breakFree" xml:space="preserve"><value>Break free</value></data>
   <data name="taskBulk_copyLink" xml:space="preserve"><value>Copy link</value></data>
   <data name="taskBulk_makeSubtaskOf" xml:space="preserve"><value>Make subtask of…</value></data>
@@ -93,4 +98,23 @@
   <data name="taskView_sort" xml:space="preserve"><value>Sort: {0}</value></data>
   <data name="taskView_today" xml:space="preserve"><value>Today</value></data>
   <data name="taskView_unassigned" xml:space="preserve"><value>Unassigned</value></data>
+  <data name="tasks_assignee" xml:space="preserve"><value>Assignee</value></data>
+  <data name="tasks_completed" xml:space="preserve"><value>Completed</value></data>
+  <data name="tasks_countOf" xml:space="preserve"><value>{0} of {1}</value></data>
+  <data name="tasks_lockedMe" xml:space="preserve"><value>This view always shows your tasks</value></data>
+  <data name="tasks_me" xml:space="preserve"><value>me</value></data>
+  <data name="tasks_modified" xml:space="preserve"><value>modified</value></data>
+  <data name="tasks_nothingCompleted" xml:space="preserve"><value>Nothing completed yet.</value></data>
+  <data name="tasks_nothingScheduled" xml:space="preserve"><value>Nothing scheduled</value></data>
+  <data name="tasks_reset" xml:space="preserve"><value>Reset</value></data>
+  <data name="tasks_resetTitle" xml:space="preserve"><value>Back to how this view opens</value></data>
+  <data name="tasks_save" xml:space="preserve"><value>Save</value></data>
+  <data name="tasks_saveAsNew" xml:space="preserve"><value>Save as new</value></data>
+  <data name="tasks_upcomingEmpty" xml:space="preserve"><value>Your tasks due from tomorrow through the next two weeks show here.</value></data>
+  <data name="tasks_viewSaved" xml:space="preserve"><value>View saved</value></data>
+  <data name="tasks_weekStrip" xml:space="preserve"><value>Tasks per day, the next {0} days</value></data>
+  <data name="trash_description" xml:space="preserve"><value>Deleted pages, sections, notebooks and tasks stay here for 60 days, then they are removed for good. A page’s tasks are in the Trash with it.</value></data>
+  <data name="trash_empty" xml:space="preserve"><value>Nothing in the Trash.</value></data>
+  <data name="trash_restoreFailed" xml:space="preserve"><value>Couldn’t restore it.</value></data>
+  <data name="trash_restored" xml:space="preserve"><value>Restored</value></data>
 </root>

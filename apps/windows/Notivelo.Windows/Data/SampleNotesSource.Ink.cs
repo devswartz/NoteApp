@@ -36,6 +36,13 @@ public sealed partial class SampleNotesSource
 
     public bool CanInk(string pageId) => Offline;
 
+    /// <summary>The sample's PDF printout: a two-page form on "Settings and ink", under the ink (the pictures are drawn on first use, PrintoutLayer.SamplePagePng).</summary>
+    public IReadOnlyList<PrintoutPage> PrintoutsOf(string pageId) => pageId != "settings-ink" ? Array.Empty<PrintoutPage>() : new[]
+    {
+        new PrintoutPage("po-1", "po-set", "/uploads/sample-lease.pdf", "Lease.pdf", 1, 2, "/uploads/sample-printout-1.png", 0, 300, 420, 594, true),
+        new PrintoutPage("po-2", "po-set", "/uploads/sample-lease.pdf", "Lease.pdf", 2, 2, "/uploads/sample-printout-2.png", 0, 910, 420, 594, true),
+    };
+
     /// <summary>Snapshot for undo before a change.</summary>
     private List<InkStroke> Edit(string pageId)
     {

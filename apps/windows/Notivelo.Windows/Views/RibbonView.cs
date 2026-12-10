@@ -315,6 +315,9 @@ internal sealed class RibbonView : ThemedControl
     /// <summary>The Outline button was pressed (the button, to open the heading list under).</summary>
     public event Action<FrameworkElement>? OutlineRequested;
 
+    /// <summary>The Tasks view differs from how it opens (Reset is then offered).</summary>
+    public Func<bool>? TasksDirty { get; set; }
+
     /// <summary>The Tasks view's "Select tasks" mode is on (the New group's Select tasks then reads Done selecting, pressed).</summary>
     public Func<bool>? TasksSelecting { get; set; }
 
@@ -334,17 +337,18 @@ internal sealed class RibbonView : ThemedControl
             }),
             new("Organise", new Item[]
             {
-                new("layers", "Group", Menu: true, Pressed: st is not null && st.Group != TaskGrouping.Due),
+                new("layers", "Group", Menu: true, Pressed: st is not null && st.Group != TaskViewState.Defaults(TaskView).Group),
                 new("arrow-up-down", "Sort", Menu: true, Pressed: st is not null && st.Sort != TaskSort.Due),
+                new("eye", "Completed", TaskView == TaskViewKind.Team, Pressed: st is { ShowCompleted: true }),
             }),
             new("Filter", new Item[]
             {
-                new("eye", "Status", TaskView != TaskViewKind.All, Menu: true, Pressed: On("status")), new("user", "Assignee", Menu: true, Pressed: On("assignee")),
+                new("eye", "Status", TaskView != TaskViewKind.All, Menu: true, Pressed: On("status")), new("user", "Assignee", TaskViewState.LockedMe(TaskView), Menu: true, Pressed: On("assignee") || TaskViewState.LockedMe(TaskView)),
                 new("tag", "Tags", Menu: true, Pressed: On("tags")), new("users-round", "Team", Menu: true, Pressed: On("team")),
                 new("flag", "Priority", Menu: true, Pressed: On("priority")), new("sliders-horizontal", "More filters", Menu: true, Pressed: On("due") || On("source") || On("notags") || On("notebook") || On("section") || On("assignedby")),
-                new("funnel-x", "Clear filters", st is null || !st.AnyFilter),
+                new("funnel-x", "Reset", TasksDirty?.Invoke() != true),
             }),
-            new("Views", new Item[] { new("bookmark", "Saved views", Menu: true), new("bookmark-plus", "Save view", !(TaskView == TaskViewKind.All && st is { IsDefault: false }), Word: "Save view") }),
+            new("Views", new Item[] { new("bookmark", "Saved views", Menu: true), new("bookmark-plus", "Save view", !(TaskView == TaskViewKind.All && st is not null && !st.IsDefaultFor(TaskViewKind.All)), Word: "Save view") }),
             new("Print", new Item[] { new("printer", "Print") }),
         };
     }

@@ -39,8 +39,8 @@ public class TaskViewsTests
     {
         Assert.Equal(new[] { "late", "today" }, Ids(TaskViewLogic.Base(TaskViewKind.Today, All, Ctx)));
         Assert.Equal(new[] { "late", "today" }, Ids(TaskViewLogic.Base(TaskViewKind.MyTasks, All, Ctx)));
-        Assert.Empty(TaskViewLogic.Base(TaskViewKind.Upcoming, All, Ctx));                                     // mine: nothing due in the next 7 days
-        Assert.Equal(new[] { "soon" }, Ids(TaskViewLogic.Base(TaskViewKind.Upcoming, All, Ctx, everyone: true)));
+        Assert.Empty(TaskViewLogic.Base(TaskViewKind.Upcoming, All, Ctx));                                     // mine: nothing due in the next 14 days
+        Assert.Empty(TaskViewLogic.Base(TaskViewKind.Upcoming, All, Ctx, everyone: true));                     // Upcoming is always mine (its Me is locked)
         Assert.Equal(5, TaskViewLogic.Base(TaskViewKind.All, All, Ctx).Count);                                 // open ones only
         Assert.Equal(5, TaskViewLogic.Base(TaskViewKind.Team, All, Ctx).Count);
     }
@@ -117,7 +117,7 @@ public class TaskViewsTests
         Assert.True(g[0].IsOverdue);
         Assert.Equal(new[] { 1, 1, 2, 1 }, g.Select(x => x.Count).ToArray());
         var days = TaskViewLogic.Grouped(open, TaskGrouping.Due, TaskSort.Due, Ctx, perDay: true);
-        Assert.Equal(new[] { "Overdue", "Today · Tue 24 Nov", "Thursday", "Thu 10 Dec", "No date" }, days.Select(x => x.Title).ToArray());
+        Assert.Equal(new[] { "Overdue", "Today · Tue 24 Nov", "Thu 26 Nov", "Thu 10 Dec", "No date" }, days.Select(x => x.Title).ToArray());
     }
 
     [Fact]

@@ -45,6 +45,11 @@
     <string name="opening_overviewHint" formatted="false">Its sections and pages.</string>
     <string name="opening_savedOnDevice" formatted="false">Saved on this device only.</string>
     <string name="opening_title" formatted="false">Opening</string>
+    <string name="printout_of"> of %1$s</string>
+    <string name="printout_one" formatted="false">Printout</string>
+    <string name="printout_open">Open the original: %1$s</string>
+    <string name="printout_openFailed" formatted="false">The PDF couldn’t be opened.</string>
+    <string name="printout_pages">Printout · %1$s pages</string>
     <string name="taskBulk_breakFree" formatted="false">Break free</string>
     <string name="taskBulk_copyLink" formatted="false">Copy link</string>
     <string name="taskBulk_makeSubtaskOf" formatted="false">Make subtask of…</string>
@@ -89,4 +94,23 @@
     <string name="taskView_sort">Sort: %1$s</string>
     <string name="taskView_today" formatted="false">Today</string>
     <string name="taskView_unassigned" formatted="false">Unassigned</string>
+    <string name="tasks_assignee" formatted="false">Assignee</string>
+    <string name="tasks_completed" formatted="false">Completed</string>
+    <string name="tasks_countOf">%1$s of %2$s</string>
+    <string name="tasks_lockedMe" formatted="false">This view always shows your tasks</string>
+    <string name="tasks_me" formatted="false">me</string>
+    <string name="tasks_modified" formatted="false">modified</string>
+    <string name="tasks_nothingCompleted" formatted="false">Nothing completed yet.</string>
+    <string name="tasks_nothingScheduled" formatted="false">Nothing scheduled</string>
+    <string name="tasks_reset" formatted="false">Reset</string>
+    <string name="tasks_resetTitle" formatted="false">Back to how this view opens</string>
+    <string name="tasks_save" formatted="false">Save</string>
+    <string name="tasks_saveAsNew" formatted="false">Save as new</string>
+    <string name="tasks_upcomingEmpty" formatted="false">Your tasks due from tomorrow through the next two weeks show here.</string>
+    <string name="tasks_viewSaved" formatted="false">View saved</string>
+    <string name="tasks_weekStrip">Tasks per day, the next %1$s days</string>
+    <string name="trash_description" formatted="false">Deleted pages, sections, notebooks and tasks stay here for 60 days, then they are removed for good. A page’s tasks are in the Trash with it.</string>
+    <string name="trash_empty" formatted="false">Nothing in the Trash.</string>
+    <string name="trash_restoreFailed" formatted="false">Couldn’t restore it.</string>
+    <string name="trash_restored" formatted="false">Restored</string>
 </resources>

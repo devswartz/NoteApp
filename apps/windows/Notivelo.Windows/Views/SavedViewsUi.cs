@@ -11,16 +11,18 @@ internal static class SavedViewsUi
 {
     private static string? Me(ShellHost h) => h.Source.UserId;
 
-    /// <summary>"Save view…": a name form; the view is made with the conditions of <paramref name="state"/>.</summary>
-    public static void Save(ShellHost h, TaskViewState state)
+    /// <summary>"Save view…": a name form (<paramref name="initial"/>, else a free "My view"); the view is made with the conditions of <paramref name="state"/>, and
+    /// <paramref name="saved"/> gets its id (the view is then the one open).</summary>
+    public static void Save(ShellHost h, TaskViewState state, string? initial = null, Action<string>? saved = null)
     {
         if (!h.Source.CanSaveViews) { h.Toast("Saved views aren't available here.", true); return; }
-        var first = SavedViewRules.FreeName(h.Source.SavedViews, "My view");
+        var first = initial ?? SavedViewRules.FreeName(h.Source.SavedViews, "My view");
         Dialogs.Prompt(h.Overlay, "Save view", "Name", first, "Save", async name =>
         {
             var r = await h.Source.CreateSavedView(name, SavedViewRules.ToQueryJson(state), false);
             if (!r.Ok) return r.Error;
             h.Toast("View saved");
+            if (r.Value is { } made) saved?.Invoke(made.Id);
             return null;
         });
     }
@@ -65,17 +67,17 @@ internal static class SavedViewsUi
     }
 
     /// <summary>The Tasks ribbon's Saved views menu: the views (a tick on the one on screen), then New view and Save view.</summary>
-    public static void RibbonMenu(ShellHost h, FrameworkElement anchor, TaskViewState? current, bool onAll)
+    public static void RibbonMenu(ShellHost h, FrameworkElement anchor, TaskViewState? current, bool onAll, SavedView? open = null, Action? saveAs = null)
     {
         h.Source.LoadSavedViews();
         var items = new List<MenuEntry>();
         var views = SavedViewRules.Ordered(h.Source.SavedViews, Me(h));
-        var now = current is null || !onAll ? null : SavedViewRules.Matching(views, current);
+        var now = current is null || !onAll ? null : open ?? SavedViewRules.Matching(views, current);
         if (views.Count == 0) items.Add(new("No saved views yet", Id: "menu-views-none"));
         foreach (var v in views) items.Add(new(v.Name, v.Shared ? "users-round" : "bookmark", () => h.OpenSavedView(v), Check: now?.Id == v.Id, Id: "menu-view-" + v.Id));
         items.Add(MenuEntry.Sep());
         items.Add(new("New view", "plus", () => h.NewTasksView(), Id: "menu-views-new"));
-        if (onAll && current is { IsDefault: false }) items.Add(new("Save the filters as a view…", "bookmark-plus", () => Save(h, current), Id: "menu-views-save"));
+        if (onAll && current is not null && !current.IsDefaultFor(TaskViewKind.All)) items.Add(new("Save the filters as a view…", "bookmark-plus", () => { if (saveAs is not null) saveAs(); else Save(h, current); }, Id: "menu-views-save"));
         PopupMenu.Show(h.Overlay, items, anchor, id: "menu-saved-views", width: 260);
     }
 }
