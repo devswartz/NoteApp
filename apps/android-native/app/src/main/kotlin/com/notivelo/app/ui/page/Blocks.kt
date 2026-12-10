@@ -697,21 +697,16 @@ private fun TaskLine(n: ContentNode, env: PageEnv, ctx: BlockCtx) {
                     }
                 }
                 .alpha(if (cut) 0.45f else 1f)
-            // Select mode: the standard pointer over the whole line (a mouse); the line is read-only.
-            val hover = if (env.selecting) Modifier.pointerHoverIcon(androidx.compose.ui.input.pointer.PointerIcon.Default, overrideDescendants = true) else Modifier
+            // Select mode: the hand over the whole line (a mouse), showing it can be picked; the line is read-only.
+            val hover = if (env.selecting) Modifier.pointerHoverIcon(androidx.compose.ui.input.pointer.PointerIcon.Hand, overrideDescendants = true) else Modifier
             Row(Modifier.fillMaxWidth().height(34.dp).then(marks).then(hover), verticalAlignment = Alignment.CenterVertically) {
                 // The circle ticks the task (the web's TaskRef checkbox); the box does not start editing.
                 val actions = LocalPageActions.current
                 if (env.selecting && env.pageId != null) {
-                    // Selection mode (the Task menu's "Select tasks"): a select box in place of the tick (phones round, tablets square)
-                    val shape = if (env.phone) androidx.compose.foundation.shape.CircleShape else RoundedCornerShape(4.dp)
-                    // No tap of its own: a tap anywhere on the line (this box too) reaches the box's tap handler, which picks the line
-                    // (Shift+click: a range) and never starts editing (PageScreen.kt BoxView).
-                    Box(
-                        Modifier.testTag("task-select-$id").size(18.dp)
-                            .then(if (picked) Modifier.background(p.accent, shape) else Modifier.border(1.6.dp, p.textMuted, shape)),
-                        contentAlignment = Alignment.Center,
-                    ) { if (picked) LIcon(Ic.check, 12.dp, Color.White) }
+                    // Selection mode (the Task menu's "Select tasks"): the round tick stays as it is (no select box) and has no tap of
+                    // its own: a tap anywhere on the line picks it (Shift+click: a range) and never starts editing (PageScreen.kt
+                    // BoxView); a picked line shows the accent wash.
+                    TaskCircle(priority, done, p, 18.dp, Modifier.testTag("task-select-$id"))
                 } else {
                     TaskCircle(priority, done, p, 18.dp, Modifier.testTag("task-circle-$id").tappable { actions.toggleTask(id) })
                 }
@@ -772,14 +767,15 @@ private fun TaskLine(n: ContentNode, env: PageEnv, ctx: BlockCtx) {
                     Box(Modifier.size(24.dp, 22.dp), contentAlignment = Alignment.Center) { LIcon(Ic.maximize2, 13.dp, p.text2) }
                     if (env.pageId != null) {
                         // "Add subtask" (top-level tasks) and the line menu (the web's TaskRef: list-tree, ellipsis).
+                        // Select mode: neither takes a tap (the line's tap picks it).
                         if (task.parentId == null && !task.locked) {
-                            Box(Modifier.size(24.dp, 22.dp).testTag("task-add-subtask-$id").tappable { actions.taskModel.addSubtask(id) }, contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(24.dp, 22.dp).testTag("task-add-subtask-$id").then(if (env.selecting) Modifier else Modifier.tappable { actions.taskModel.addSubtask(id) }), contentAlignment = Alignment.Center) {
                                 LIcon(Ic.listTree, 13.dp, p.text2)
                             }
                         }
                         var menu by remember { mutableStateOf(false) }
                         Box {
-                            Box(Modifier.size(24.dp, 22.dp).testTag("task-line-menu-$id").tappable { menu = true }, contentAlignment = Alignment.Center) {
+                            Box(Modifier.size(24.dp, 22.dp).testTag("task-line-menu-$id").then(if (env.selecting) Modifier else Modifier.tappable { menu = true }), contentAlignment = Alignment.Center) {
                                 LIcon(Ic.ellipsis, 13.dp, p.text2)
                             }
                             com.notivelo.app.ui.tablet.Menu(menu, { menu = false }) { TaskLineMenuItems(task, env, actions) { menu = false } }
