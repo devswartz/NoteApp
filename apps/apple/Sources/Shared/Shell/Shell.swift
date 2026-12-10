@@ -567,6 +567,7 @@ struct AppShell: View {
             ShellBridge.shared.attach(shell, session)
             if mainScreenSize.width <= 760 { shell.configurePhoneLook() }
             openLookMenu()
+            shell.offerWelcome(session)
             if case .tasks = shell.route { shell.views.load(session) }
             if session.preview {
                 if LookData.state == "inbox" || CatchUpModel.lookState { shell.inbox.seedLook() }

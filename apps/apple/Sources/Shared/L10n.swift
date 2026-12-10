@@ -102,4 +102,10 @@ enum L10n {
     }
     static var taskViewToday: String { NSLocalizedString("taskView.today", value: "Today", comment: "") }
     static var taskViewUnassigned: String { NSLocalizedString("taskView.unassigned", value: "Unassigned", comment: "") }
+    static var welcomeAccount: String { NSLocalizedString("welcome.account", value: "Your notes are in your account, just as you left them.", comment: "") }
+    static var welcomeNative: String { NSLocalizedString("welcome.native", value: "Faster, and built natively for this device.", comment: "") }
+    static var welcomeOffline: String { NSLocalizedString("welcome.offline", value: "Works offline. Pages you’ve opened stay editable and sync when you’re back.", comment: "") }
+    static var welcomeStart: String { NSLocalizedString("welcome.start", value: "Get started", comment: "") }
+    static var welcomeTitle: String { NSLocalizedString("welcome.title", value: "Welcome to the new Notivelo", comment: "") }
+    static var welcomeWhatsNew: String { NSLocalizedString("welcome.whatsNew", value: "What’s new", comment: "") }
 }

@@ -108,4 +108,10 @@ public static class L10n
     public static string TaskViewSort(object value) => string.Format(System.Globalization.CultureInfo.CurrentCulture, Get("taskView_sort", "Sort: {0}"), value);
     public static string TaskViewToday => Get("taskView_today", "Today");
     public static string TaskViewUnassigned => Get("taskView_unassigned", "Unassigned");
+    public static string WelcomeAccount => Get("welcome_account", "Your notes are in your account, just as you left them.");
+    public static string WelcomeNative => Get("welcome_native", "Faster, and built natively for this device.");
+    public static string WelcomeOffline => Get("welcome_offline", "Works offline. Pages you’ve opened stay editable and sync when you’re back.");
+    public static string WelcomeStart => Get("welcome_start", "Get started");
+    public static string WelcomeTitle => Get("welcome_title", "Welcome to the new Notivelo");
+    public static string WelcomeWhatsNew => Get("welcome_whatsNew", "What’s new");
 }

@@ -88,4 +88,10 @@
   <data name="taskView_sort" xml:space="preserve"><value>Sort: {0}</value></data>
   <data name="taskView_today" xml:space="preserve"><value>Today</value></data>
   <data name="taskView_unassigned" xml:space="preserve"><value>Unassigned</value></data>
+  <data name="welcome_account" xml:space="preserve"><value>Your notes are in your account, just as you left them.</value></data>
+  <data name="welcome_native" xml:space="preserve"><value>Faster, and built natively for this device.</value></data>
+  <data name="welcome_offline" xml:space="preserve"><value>Works offline. Pages you’ve opened stay editable and sync when you’re back.</value></data>
+  <data name="welcome_start" xml:space="preserve"><value>Get started</value></data>
+  <data name="welcome_title" xml:space="preserve"><value>Welcome to the new Notivelo</value></data>
+  <data name="welcome_whatsNew" xml:space="preserve"><value>What’s new</value></data>
 </root>

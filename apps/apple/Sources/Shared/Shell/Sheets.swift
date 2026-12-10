@@ -50,6 +50,8 @@ enum ShellSheet: Equatable {
     case printChoice(TreeKind, String)
     /// Print with text selected: the selection or the whole page (`PrintSelection.swift`).
     case printSelection
+    /// The one-time "Welcome to the new Notivelo" sheet (`Welcome.swift`).
+    case welcome
 }
 
 func copyToClipboard(_ text: String) {
