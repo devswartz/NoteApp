@@ -139,9 +139,7 @@ final class MacBoxView: NSTextView, EditorTarget {
     /// The ↖↘ resize pointer (the web's `nwse-resize`).
     static let diagonalCursor: NSCursor = {
         if #available(macOS 15.0, *) { return NSCursor.frameResize(position: .bottomRight, directions: .all) }
-        // macOS 14: AppKit's own window-corner pointer, when it answers; else a drawn one.
-        let name = NSSelectorFromString("_windowResizeNorthWestSouthEastCursor")
-        if NSCursor.responds(to: name), let c = NSCursor.perform(name)?.takeUnretainedValue() as? NSCursor { return c }
+        // macOS 14: a drawn one (black on a white edge, as the system pointers).
         let size = NSSize(width: 18, height: 18)
         let image = NSImage(size: size, flipped: true) { _ in
             let path = NSBezierPath()
