@@ -55,6 +55,10 @@ final class BoxTextView: UIView, UITextInput {
     var tasks: [String: TaskLine] = [:]
     var pageTitles: [String: String] = [:]
     var decor: [String: TaskDecor] = [:]
+    /// The page has rule lines or a grid on: the text is set on their 28 pt unit (`BoxTextRenderer.ruled`).
+    var ruled = false {
+        didSet { if ruled != oldValue { rerender() } }
+    }
     /// The page's palette (Hybrid: the light one); text, markers and chrome use it.
     var palette: Palette = .light {
         didSet { tintColor = palette.text }
@@ -271,7 +275,7 @@ final class BoxTextView: UIView, UITextInput {
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }
 
     private var renderer: BoxTextRenderer {
-        BoxTextRenderer(tasks: tasks, pageTitles: pageTitles, width: layoutWidth, palette: palette, decor: decor)
+        BoxTextRenderer(tasks: tasks, pageTitles: pageTitles, width: layoutWidth, palette: palette, decor: decor, ruled: ruled)
     }
 
     // MARK: Content

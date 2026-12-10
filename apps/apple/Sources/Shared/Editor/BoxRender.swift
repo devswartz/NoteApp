@@ -133,6 +133,13 @@ struct BoxTextRenderer {
     var width: CGFloat = 600
     var palette: Palette = .light
     var decor: [String: TaskDecor] = [:]
+    /// The page has rule lines or a grid on (the web's `.has-rules`, src/styles/canvas.css and src/editor/ruleGrid.ts): every
+    /// line of text is one `unit` high, block margins are zeroed, headings take two units (one at the top of the box), and
+    /// blocks that aren't text (dividers, pictures, files, tables, code blocks, callouts) are rounded up to whole units, so the
+    /// text stays on the lines all the way down.
+    var ruled = false
+    /// The rule lines' spacing (the web's `--rule`), the surface's `MacSurfaceView.rule` / `PageSurfaceView.rule`.
+    static let unit: CGFloat = 28
 
     /// Tasks whose notes are folded away (the arrow left of the task; kept on this device, as the web does).
     static var collapsedTasks: Set<String> = Set(UserDefaults.standard.stringArray(forKey: "collapsedTasks") ?? [])
@@ -221,6 +228,7 @@ struct BoxTextRenderer {
 
     /// CSS margins (top, bottom) of a block at 16 pt.
     private func margins(_ c: BoxNode) -> (CGFloat, CGFloat) {
+        if ruled { return (0, 0) }
         switch c.type {
         case "heading":
             switch Int(c.number("level") ?? 1) {
@@ -312,21 +320,23 @@ struct BoxTextRenderer {
             cx.left += 1 + 12 + 28 + 10
             cx.right += 1 + 14
             let from = out.string.length + (out.lines > 0 ? 1 : 0)
+            // On rule lines its padding takes no room (the web draws its border as an inset shadow), so its text stays on them.
+            let pad: CGFloat = ruled ? 0 : 13
             if !ctx.hidden {
-                out.flush(pad: 13)
+                out.flush(pad: pad)
                 out.capture = true
             }
             blocks(c, cx, out)
-            var bottomPad: CGFloat = 13
+            var bottomPad: CGFloat = pad
             if !ctx.hidden {
                 let tail = out.pendingBottom + out.addAfter
-                bottomPad = 13 + tail + out.prevHalf
-                out.addAfter = tail + 13
+                bottomPad = pad + tail + out.prevHalf
+                out.addAfter = tail + pad
                 out.pendingBottom = 0
             }
             var d = BoxDecoration(kind: .callout(emoji: c.string("emoji").flatMap { $0.isEmpty ? nil : $0 } ?? "💡"),
                                   from: from, to: out.string.length, left: ctx.left, right: ctx.right)
-            d.topPad = 13 + out.captured
+            d.topPad = pad + out.captured
             d.bottomPad = bottomPad
             out.decorations.append(d)
         case "details":
@@ -368,7 +378,8 @@ struct BoxTextRenderer {
                 }
                 return 40.2 + CGFloat(lines - 1) * 27.2
             }
-            let height = heights.reduce(0, +) + 1
+            var height = heights.reduce(0, +) + 1
+            if ruled { height = Self.toUnit(height) }
             out.flush(pad: height)
             var cx = inner
             cx.hidden = true
@@ -412,14 +423,14 @@ struct BoxTextRenderer {
                 palette.border.setFill()
                 platformFill(CGRect(x: 0, y: 22.4, width: avail, height: 1))
             }
-            line(attachment(image, height: h), ctx, out, lineHeight: h, raise: false)
+            leafLine(attachment(image, height: h), ctx, out, height: h)
         case "image":
             let (image, size, src) = imageNode(c, avail: avail)
             let offset = out.string.length + (out.lines > 0 ? 1 : 0)
             if !ctx.hidden {
                 out.media.append(BoxMedia(kind: .image, offset: offset, x: ctx.left, size: size, src: src, name: c.string("alt") ?? "", mime: "", bytes: 0))
             }
-            line(attachment(image, height: size.height), ctx, out, lineHeight: size.height, raise: false)
+            leafLine(attachment(image, height: size.height), ctx, out, height: size.height)
         default:
             let width = min(avail, 520)
             let image = fileCard(c, width: width)
@@ -428,8 +439,21 @@ struct BoxTextRenderer {
                 out.media.append(BoxMedia(kind: .file, offset: offset, x: ctx.left, size: image.size, src: c.string("url") ?? "", name: c.string("name") ?? "file",
                                           mime: c.string("mime") ?? "", bytes: c.number("size") ?? 0))
             }
-            line(attachment(image, height: image.size.height), ctx, out, lineHeight: image.size.height, raise: false)
+            leafLine(attachment(image, height: image.size.height), ctx, out, height: image.size.height)
         }
+    }
+
+    /// A line of 16 pt text: 1.7 em, or one unit on rule lines.
+    private var bodyLine: CGFloat { ruled ? Self.unit : bodySize * 1.7 }
+
+    /// `h` rounded up to whole units.
+    static func toUnit(_ h: CGFloat) -> CGFloat { (h / unit - 0.02).rounded(.up) * unit }
+
+    /// A divider, picture or file card: its own height, and on rule lines the space below it that rounds it up to whole
+    /// units (the web's `ruleGrid.ts` bottom margin), so the text after it lands back on the lines.
+    private func leafLine(_ text: NSAttributedString, _ ctx: Context, _ out: Output, height: CGFloat) {
+        line(text, ctx, out, lineHeight: height, raise: false)
+        if ruled, !ctx.hidden { out.addAfter += Self.toUnit(height) - height }
     }
 
     /// An image node as the web draws it (`img` with max-width 100%, height auto, radius 8): its own width (or its natural
@@ -501,7 +525,10 @@ struct BoxTextRenderer {
         let folded = Self.collapsedTasks.contains(id)
         if !c.content.isEmpty && tasks[id] != nil && tasks[id] != .hidden { lineCtx.marker = .fold(collapsed: folded, taskId: id) }
         // Task rows sat about 11 pt higher in their line than the web's (chips over the heading above).
-        line(attachment(image, height: image.size.height, drop: titleWidth == nil ? 0 : 11), lineCtx, out, lineHeight: image.size.height, raise: false)
+        // On rule lines the row takes one unit (the web's `.task-ref-inner` min-height), drawn centred on it.
+        let rowLine = ruled ? Self.unit : image.size.height
+        let drop = (titleWidth == nil ? 0 : 11) + (image.size.height - rowLine) / 2
+        line(attachment(image, height: image.size.height, drop: drop), lineCtx, out, lineHeight: rowLine, raise: false)
         if let titleWidth, !lineCtx.hidden { out.taskTitles.append(BoxTaskTitle(offset: out.string.length - 1, id: id, x: ctx.left + 26, width: titleWidth, chips: chips)) }
         guard !c.content.isEmpty else { return }
         var notes = ctx
@@ -525,26 +552,38 @@ struct BoxTextRenderer {
             let text = NSMutableAttributedString(attributedString: inline(c.content, size: size, weight: 700, ctx: ctx))
             let kern: CGFloat = level == 1 ? -0.02 * size : level == 2 ? -0.01 * size : 0
             if kern != 0 { text.addAttribute(.kern, value: kern, range: NSRange(location: 0, length: text.length)) }
+            if ruled {
+                // One unit of line; the web's padding (h1 24, h2 26, h3 28; at the top of the box h1 −4, h2 −2) sets the text
+                // on the second unit, and the rest of the unit goes below it.
+                let lift: CGFloat = level == 1 ? 4 : level == 2 ? 2 : 0
+                if !ctx.hidden { out.base += out.lines == 0 ? -lift : Self.unit - lift }
+                line(text, ctx, out, lineHeight: Self.unit, font: font(size, weight: 700))
+                if !ctx.hidden { out.addAfter += lift }
+                return
+            }
             line(text, ctx, out, lineHeight: size * lh, font: font(size, weight: 700))
         case "codeBlock":
             var cx = ctx
             let from = out.string.length + (out.lines > 0 ? 1 : 0)
             cx.left += 15
             cx.right += 15
-            if !ctx.hidden { out.flush(pad: 35) }
+            // On rule lines: its bar takes one unit and its lines one unit each, no padding below (the web's `pre` there).
+            let topPad: CGFloat = ruled ? Self.unit : 35
+            let bottomPad: CGFloat = ruled ? 0 : 13
+            if !ctx.hidden { out.flush(pad: topPad) }
             let code = NSMutableAttributedString(attributedString: inline(c.content, size: 13.5, mono: true, ctx: cx))
             CodeHighlight.apply(code, language: c.string("language"), dark: palette.isDark)
-            line(code, cx, out, lineHeight: 13.5 * 1.7, font: WebType.mono(13.5))
-            if !ctx.hidden { out.addAfter += 13 }
+            line(code, cx, out, lineHeight: ruled ? Self.unit : 13.5 * 1.7, font: WebType.mono(13.5))
+            if !ctx.hidden { out.addAfter += bottomPad }
             var d = BoxDecoration(kind: .code(language: c.string("language") ?? ""), from: from, to: out.string.length,
                                   left: ctx.left, right: ctx.right)
-            d.topPad = 35 + out.prevHalf
-            d.bottomPad = 13 + out.prevHalf
+            d.topPad = topPad + out.prevHalf
+            d.bottomPad = bottomPad + out.prevHalf
             out.decorations.append(d)
         case "detailsSummary":
-            line(inline(c.content, size: bodySize, weight: 500, ctx: ctx), ctx, out, lineHeight: bodySize * 1.7)
+            line(inline(c.content, size: bodySize, weight: 500, ctx: ctx), ctx, out, lineHeight: bodyLine)
         default:
-            line(inline(c.content, size: bodySize, ctx: ctx), ctx, out, lineHeight: bodySize * 1.7)
+            line(inline(c.content, size: bodySize, ctx: ctx), ctx, out, lineHeight: bodyLine)
         }
     }
 
@@ -560,6 +599,7 @@ struct BoxTextRenderer {
     /// paragraph style (fixed line height, indents, the collapsed spacing above it).
     private func line(_ text: NSAttributedString, _ ctx: Context, _ out: Output, lineHeight: CGFloat, font lineFont: PlatformFont? = nil, raise: Bool = true) {
         let style = NSMutableParagraphStyle()
+        var lowered: CGFloat = 0
         let f = lineFont ?? font(bodySize)
         // CSS line-height: the leading is split above and below the text. TextKit gets the natural
         // line height, the half-leading as spacing before/after, and the full leading between wrapped lines.
@@ -589,6 +629,12 @@ struct BoxTextRenderer {
         } else if !raise {
             style.minimumLineHeight = lineHeight
             style.maximumLineHeight = lineHeight
+        } else if lineHeight < f.lineHeight {
+            // Text taller than its line (an h1 on rule lines): CSS centres it, overflowing both ways; TextKit keeps the
+            // descender in the line, so the text is lowered by half the overflow.
+            style.minimumLineHeight = lineHeight
+            style.maximumLineHeight = lineHeight
+            lowered = (f.lineHeight - lineHeight) / 2
         }
         style.lineSpacing = half * 2
         style.paragraphSpacingBefore = spacing
@@ -604,6 +650,7 @@ struct BoxTextRenderer {
         let line = NSMutableAttributedString(attributedString: text)
         let all = NSRange(location: 0, length: line.length)
         line.addAttribute(.paragraphStyle, value: style, range: all)
+        if lowered > 0 { line.addAttribute(.baselineOffset, value: -lowered, range: all) }
         if ctx.hidden {
             line.addAttribute(.foregroundColor, value: PlatformColor.clear, range: all)
             line.addAttribute(.font, value: font(1), range: all)

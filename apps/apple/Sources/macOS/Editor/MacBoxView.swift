@@ -28,6 +28,10 @@ final class MacBoxView: NSTextView, EditorTarget {
     var tasks: [String: TaskLine] = [:]
     var pageTitles: [String: String] = [:]
     var decor: [String: TaskDecor] = [:]
+    /// The page has rule lines or a grid on: the text is set on their 28 pt unit (`BoxTextRenderer.ruled`).
+    var ruled = false {
+        didSet { if ruled != oldValue { rerender() } }
+    }
     /// People the `@` menu offers, and pages the `[[` menu offers (set by the canvas).
     var people: [PageMember] = []
     var pageChoices: [PageChoice] = []
@@ -237,7 +241,7 @@ final class MacBoxView: NSTextView, EditorTarget {
     }
 
     private var renderer: BoxTextRenderer {
-        BoxTextRenderer(tasks: tasks, pageTitles: pageTitles, width: layoutWidth, palette: palette, decor: decor)
+        BoxTextRenderer(tasks: tasks, pageTitles: pageTitles, width: layoutWidth, palette: palette, decor: decor, ruled: ruled)
     }
 
     /// The box itself (without the gutters), in this view's coordinates.
