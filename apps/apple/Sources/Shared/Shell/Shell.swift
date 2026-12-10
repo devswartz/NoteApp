@@ -175,10 +175,12 @@ final class Shell {
     var pageTasksTab = false
     /// Where Settings' Back goes.
     var routeBeforeSettings: Route = .notes
-    /// Sections open in the tree.
+    /// Sections open in the tree, kept on this device per person and workspace (`TreeExpansion.swift`).
     var expanded: Set<String> = []
-    /// Workspace groups folded away in the notebook list (unified workspaces).
+    /// Workspace groups folded away in the notebook list (unified workspaces), kept on this device per person.
     var collapsedWorkspaces: Set<String> = []
+    /// Whose stored tree state `expanded` holds (set once it is put back; changes are saved only then).
+    @ObservationIgnored var expansionUser: String?
     var recentOpen = false
     /// Favourite pages, kept on this device ("<account>|<workspace>" → page ids), and whether their sidebar group is open.
     var favourites: [String: [String]] = [:]
@@ -619,6 +621,7 @@ struct AppShell: View {
         .focusedSceneValue(\.windowShell, shell)
         #endif
         .modifier(ShellRouting(shell: shell, session: session))
+        .modifier(TreeExpansionMemory(shell: shell, session: session))
         // Local-first sync (M7): to the front and every 45 s while in front (`OfflineSync.swift`).
         .modifier(OfflineSyncDriver(session: session))
         // Catch up: the tab's count, the return toast, the 3-second seen rule (`CatchUp.swift`).
