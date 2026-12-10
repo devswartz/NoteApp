@@ -91,6 +91,8 @@ class MainActivity : FragmentActivity() {
     /** A link into the app (notivelo://, the web address): kept until signed in and the workspace's tree is read, then followed. */
     private fun followLinks(i: android.content.Intent?) {
         val data = i?.takeIf { it.action == android.content.Intent.ACTION_VIEW }?.dataString ?: return
+        // Invite links (with the emailed #e= proof) are kept through sign-up and confirmation (ui/auth/InviteController.kt).
+        if (!offline && model.takeInvite(data)) return
         val link = com.notivelo.app.ui.palette.DeepLink.parse(data) ?: return
         links.set(link)
         lifecycleScope.launch { model.state.first { links.onState(it) } }

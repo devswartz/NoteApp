@@ -86,6 +86,7 @@ fun NotiveloRoot(
                     server = state.server, busy = state.signingIn, error = state.error,
                     onSignIn = onSignIn, emailFocusedLook = emailFocusedLook,
                     onRegister = actions.auth::register, onClearError = actions.auth::clearError,
+                    invited = state.invite != null, invitedEmail = state.invite?.email,
                 )
             }
             Phase.SignedIn -> if (state.user?.emailVerified == false) {

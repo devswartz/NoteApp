@@ -42,8 +42,18 @@ class AuthController(
         state.update { it.copy(signingIn = true, error = null, server = url) }
         scope.launch {
             try {
-                val signedIn = withContext(io) { backend.register(url, name.trim(), email.trim(), password) }
+                // From an invite link: its proof makes the invited address start confirmed and joined (any other address confirms by email).
+                val invite = state.value.invite
+                val signedIn = withContext(io) {
+                    if (invite != null) backend.registerInvited(url, name.trim(), email.trim(), password, invite.token, invite.proof)
+                    else backend.register(url, name.trim(), email.trim(), password)
+                }
                 store.server = url
+                if (invite?.proof != null) {
+                    val kept = invite.copy(proof = null)
+                    store.pendingInvite = kept.encode()
+                    state.update { it.copy(invite = kept) }
+                }
                 enter(signedIn)
             } catch (e: BackendError.SignedOut) {
                 state.update { it.copy(signingIn = false, error = "Could not create the account.") }
@@ -97,7 +107,7 @@ class AuthController(
                     update { it.copy(sending = false) }
                     recheckVerified()
                 } else {
-                    update { it.copy(sending = false, info = "We sent a new link to $email. Older links no longer work.") }
+                    update { it.copy(sending = false, code = "", info = "We sent a new code and link to $email. Older ones no longer work.") }
                     startCooldown()
                 }
             } catch (e: BackendError.SignedOut) {
@@ -126,6 +136,27 @@ class AuthController(
                 onSignedOut()
             } catch (e: BackendError) {
                 update { it.copy(checking = false, error = resendMessage(e)) }
+            }
+        }
+    }
+
+    override fun setCode(code: String) = update { it.copy(code = codeDigits(code), error = null) }
+
+    override fun confirmCode() {
+        val a = state.value.auth
+        if (a.confirming || a.code.length != 6) return
+        update { it.copy(confirming = true, info = null, error = null) }
+        scope.launch {
+            try {
+                withContext(io) { backend.verifyEmailCode(a.code) }
+                update { it.copy(confirming = false) }
+                recheckVerified()
+            } catch (e: BackendError.SignedOut) {
+                onSignedOut()
+            } catch (e: BackendError) {
+                // A used-up or expired code can't work again: a new email is needed, so the field is emptied.
+                val spent = e is BackendError.Other && (e.code == "code_too_many" || e.code == "code_expired")
+                update { it.copy(confirming = false, code = if (spent) "" else it.code, error = resendMessage(e)) }
             }
         }
     }

@@ -66,6 +66,12 @@ class AppViewModel(
     /** Fingerprint unlock of locked notes: the device check is the activity's BiometricPrompt (set by Root). */
     private val biometric = BiometricUnlock(backend, store, DeviceBiometrics)
     override val extras = com.notivelo.app.ui.workspace.ExtrasController(backend, viewModelScope, io, _state, ::expire, { ws, page -> if (page != null) openPage(page) else reloadWorkspaces(ws) }, { viewModelScope.launch { openPageHandle(_state.value.pageId) } }, biometric)
+    /** Invite links kept through sign-up and the email confirmation until their workspace opens (ui/auth/InviteController.kt). */
+    val invites = com.notivelo.app.ui.auth.InviteController(backend, store, viewModelScope, io, _state, { auth.recheckVerified() }, ::focusWorkspace, ::reloadWorkspaces, { extras.openJoin(it) })
+
+    /** An invite link opened the app (MainActivity): false when [link] is not one. */
+    fun takeInvite(link: String): Boolean = invites.take(link)
+
     override val account = com.notivelo.app.ui.settings.AccountController(backend, store, viewModelScope, io, _state, ::expire, ::reloadWorkspaces, ::reloadTree, ::reloadTeamsAndTags, biometric, ::followLink)
 
     /** In-app links opened from inside the app (the mention notice): the same router as links from outside (MainActivity). */
@@ -102,6 +108,7 @@ class AppViewModel(
     private var localOpen: String? = null
 
     init {
+        invites.load()
         restore()
         // A page is open live while it is the one chosen; leaving it closes the connection.
         viewModelScope.launch {
@@ -222,7 +229,7 @@ class AppViewModel(
             store.workspaceId = null
             store.navMemory = null
             resetNav()
-            _state.value = AppState(phase = Phase.SignedOut, server = store.server, account = _state.value.account.signedOut(), notebookOpen = _state.value.notebookOpen)
+            _state.value = AppState(phase = Phase.SignedOut, server = store.server, account = _state.value.account.signedOut(), notebookOpen = _state.value.notebookOpen, invite = _state.value.invite)
         }
     }
 
@@ -304,6 +311,7 @@ class AppViewModel(
         syncNow()
         checkForUpdate()
         account.catchUpMentions()
+        invites.resume()
     }
 
     // New version (row 66)
@@ -540,7 +548,7 @@ class AppViewModel(
     private fun expire() {
         store.refreshToken = null
         resetNav()
-        _state.value = AppState(phase = Phase.SignedOut, server = store.server, account = _state.value.account.signedOut(), notebookOpen = _state.value.notebookOpen)
+        _state.value = AppState(phase = Phase.SignedOut, server = store.server, account = _state.value.account.signedOut(), notebookOpen = _state.value.notebookOpen, invite = _state.value.invite)
     }
 
     // Navigation

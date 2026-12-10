@@ -3,6 +3,7 @@ package com.notivelo.app
 import com.notivelo.app.data.AppViewModel
 import com.notivelo.app.data.Backend
 import com.notivelo.app.data.BackendError
+import com.notivelo.app.data.PendingInvite
 import com.notivelo.app.data.Phase
 import com.notivelo.app.ui.auth.forgotUrl
 import com.notivelo.app.ui.auth.registerError
@@ -46,6 +47,41 @@ class SignUpBackend(val base: FakeBackend = FakeBackend()) : Backend by base {
     }
 
     override fun profile(): User = if (confirmed) newUser.copy(emailVerified = true) else newUser
+
+    // Invites and the 6-digit code.
+    var registerConfirms = false
+    var codeFailure: BackendError? = null
+    var inviteFailure: BackendError? = null
+    var lookupFailure: BackendError? = null
+    var info = com.notivelo.core.InviteInfo("w2", "Second", "Sam", "new@example.com", "member", false, null)
+
+    override fun registerInvited(server: String, name: String, email: String, password: String, token: String, proof: String?): SignedIn {
+        sent += "registerInvited:$email:$token:${proof ?: "-"}"
+        registerFailure?.let { throw it }
+        if (registerConfirms) confirmed = true
+        return SignedIn(user = if (registerConfirms) newUser.copy(emailVerified = true) else newUser, refreshToken = "rt-new")
+    }
+
+    override fun verifyEmailCode(code: String) {
+        sent += "code:$code"
+        codeFailure?.let { throw it }
+        confirmed = true
+    }
+
+    override fun verifyInvite(token: String, proof: String): String? {
+        sent += "verifyInvite:$token:$proof"
+        inviteFailure?.let { throw it }
+        confirmed = true
+        return info.workspaceId
+    }
+
+    override fun inviteInfo(token: String): com.notivelo.core.InviteInfo {
+        sent += "inviteInfo:$token"
+        lookupFailure?.let { throw it }
+        return info
+    }
+
+    override fun inviteInfoAt(server: String, token: String) = inviteInfo(token)
 }
 
 @OptIn(ExperimentalCoroutinesApi::class)
@@ -125,7 +161,7 @@ class AuthTest {
         m.auth.resendVerification()
         assertEquals(listOf("resend"), backend.sent)
         assertEquals(60, m.state.value.auth.cooldown)
-        assertEquals("We sent a new link to new@example.com. Older links no longer work.", m.state.value.auth.info)
+        assertEquals("We sent a new code and link to new@example.com. Older ones no longer work.", m.state.value.auth.info)
         m.auth.resendVerification()
         assertEquals(listOf("resend"), backend.sent)
         dispatcher.scheduler.advanceTimeBy(61_000)
@@ -166,5 +202,90 @@ class AuthTest {
         m.auth.resendVerification()
         assertEquals(true, m.state.value.user?.emailVerified)
         assertEquals(0, m.state.value.auth.cooldown)
+    }
+
+    private val proof = "0123456789abcdef0123456789abcdef"
+
+    @Test
+    fun inviteLinksAreReadWithTheirProof() {
+        val i = PendingInvite.fromLink("https://app.notiveloapp.com/invite/tok%2D1#e=$proof")!!
+        assertEquals(PendingInvite("tok-1", proof), i)
+        assertEquals(PendingInvite("abc"), PendingInvite.fromLink("notivelo://invite/abc"))
+        assertNull(PendingInvite.fromLink("https://app.notiveloapp.com/invite/abc#e=nothex")!!.proof)
+        assertNull(PendingInvite.fromLink("https://app.notiveloapp.com/w/abc"))
+        assertNull(PendingInvite.fromLink("https://app.notiveloapp.com/invite/"))
+        val kept = PendingInvite("t", proof, "w2", "a@b.co")
+        assertEquals(kept, PendingInvite.decode(kept.encode()))
+        assertEquals(PendingInvite("t"), PendingInvite.decode(PendingInvite("t").encode()))
+    }
+
+    @Test
+    fun theCodeConfirmsAndAWrongOneStaysToBeFixed() {
+        val m = model()
+        m.auth.register("https://s.test", "New Person", "new@example.com", "longenough")
+        m.auth.setCode("12a 34-5678")
+        assertEquals("123456", m.state.value.auth.code)
+        backend.codeFailure = BackendError.Other("That code is not right.", 400, "code_wrong")
+        m.auth.confirmCode()
+        assertEquals("That code is not right.", m.state.value.auth.error)
+        assertEquals("123456", m.state.value.auth.code)
+        backend.codeFailure = BackendError.Other("This code has expired.", 400, "code_expired")
+        m.auth.confirmCode()
+        assertEquals("", m.state.value.auth.code)
+        backend.codeFailure = null
+        m.auth.setCode("654321")
+        m.auth.confirmCode()
+        assertTrue(backend.sent.contains("code:654321"))
+        assertEquals(true, m.state.value.user?.emailVerified)
+    }
+
+    @Test
+    fun anInviteLinkSurvivesSignUpAndOpensItsWorkspace() {
+        val m = model()
+        assertTrue(m.takeInvite("https://app.notiveloapp.com/invite/tok#e=$proof"))
+        // Kept on the device, with the workspace and address from the lookup (the sign-up form fills it in).
+        assertEquals(PendingInvite("tok", proof, "w2", "new@example.com"), PendingInvite.decode(store.pendingInvite))
+        assertEquals("new@example.com", m.state.value.invite?.email)
+        // A restart reads it back.
+        assertEquals("new@example.com", model().state.value.invite?.email)
+        backend.registerConfirms = true
+        m.auth.register("https://s.test", "New Person", "new@example.com", "longenough")
+        assertTrue(backend.sent.contains("registerInvited:new@example.com:tok:$proof"))
+        assertEquals(true, m.state.value.user?.emailVerified)
+        assertEquals("w2", m.state.value.workspaceId)
+        assertNull(m.state.value.invite)
+        assertNull(store.pendingInvite)
+        assertNull(m.state.value.extras.join)
+    }
+
+    @Test
+    fun signedInButUnconfirmedTheInviteProofConfirmsAndJoins() {
+        val m = model()
+        m.auth.register("https://s.test", "New Person", "new@example.com", "longenough")
+        assertEquals(false, m.state.value.user?.emailVerified)
+        m.takeInvite("https://app.notiveloapp.com/invite/tok#e=$proof")
+        assertTrue(backend.sent.contains("verifyInvite:tok:$proof"))
+        assertEquals(true, m.state.value.user?.emailVerified)
+        assertEquals("w2", m.state.value.workspaceId)
+        assertNull(store.pendingInvite)
+    }
+
+    @Test
+    fun aRefusedProofLeavesTheCodeAndAUsedInviteCountsAsJoined() {
+        val m = model()
+        m.auth.register("https://s.test", "New Person", "new@example.com", "longenough")
+        backend.inviteFailure = BackendError.Other("This invite link can't confirm your email.", 400)
+        backend.info = backend.info.copy(workspaceId = "gone")
+        m.takeInvite("https://app.notiveloapp.com/invite/tok#e=$proof")
+        assertEquals(false, m.state.value.user?.emailVerified)
+        assertEquals(PendingInvite("tok", null, "gone", "new@example.com"), m.state.value.invite)
+        assertFalse(m.state.value.auth.joining)
+        // Confirmed by code; the invite was used meanwhile (404): no Join dialog.
+        backend.lookupFailure = BackendError.Other("This invite link is no longer valid", 404)
+        m.auth.setCode("123456")
+        m.auth.confirmCode()
+        assertEquals(true, m.state.value.user?.emailVerified)
+        assertNull(m.state.value.invite)
+        assertNull(m.state.value.extras.join)
     }
 }

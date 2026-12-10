@@ -14,6 +14,12 @@ import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
+import com.notivelo.app.R
+import com.notivelo.app.ui.Field
 import androidx.compose.ui.unit.dp
 import com.notivelo.app.look.LocalPhone
 import com.notivelo.app.look.WText
@@ -28,7 +34,8 @@ fun resendLabel(cooldown: Int): String = if (cooldown > 0) "Resend email (${cool
 
 /**
  * "Check your email" (`CheckEmail.tsx`): shown instead of the app to a signed-in user whose address is not confirmed.
- * Resend (a minute apart), "I've verified, continue" (re-reads the account), and Sign out for a wrong address.
+ * The 6-digit code from the email (Confirm), Resend (a minute apart), "I've verified, continue" (re-reads the account), and Sign out
+ * for a wrong address. Opened from the emailed invite link, InviteController confirms with its proof instead ("joining").
  */
 @Composable
 fun CheckEmailScreen(
@@ -47,14 +54,30 @@ fun CheckEmailScreen(
             weight = 700, lineHeight = 1.3f, tracking = -0.02f,
         )
         val base = WebType.style(14f * k, 400, 1.5f).copy(color = p.textMuted)
+        val sent = stringResource(R.string.checkEmail_sent, email, "Notivelo")
         Text(
             buildAnnotatedString {
-                append("We sent a confirmation link to ")
-                withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = p.text)) { append(email) }
-                append(". Open it to start using Notivelo. The link works once, for 24 hours.")
+                // The address in bold, wherever the translation puts it.
+                val at = if (email.isEmpty()) -1 else sent.indexOf(email)
+                if (at < 0) append(sent) else {
+                    append(sent.substring(0, at))
+                    withStyle(SpanStyle(fontWeight = FontWeight.Bold, color = p.text)) { append(email) }
+                    append(sent.substring(at + email.length))
+                }
             },
             style = base,
         )
+        Column(Modifier.padding(top = 18.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Field(
+                stringResource(R.string.checkEmail_codeLabel), state.code, actions::setCode, k, phone,
+                KeyboardType.NumberPassword, ImeAction.Go, onGo = actions::confirmCode,
+            )
+            AuthButton(
+                stringResource(if (state.confirming) R.string.checkEmail_confirming else R.string.checkEmail_confirm),
+                primary = true, enabled = !state.confirming && state.code.length == 6, onClick = actions::confirmCode,
+            )
+        }
+        if (state.joining) WText(stringResource(R.string.checkEmail_joining), 12.5f * k, p.textMuted, Modifier.padding(top = 14.dp), lineHeight = 1.4f, maxLines = 4)
         state.info?.let { WText(it, 12.5f * k, p.textMuted, Modifier.padding(top = 14.dp), lineHeight = 1.4f, maxLines = 4) }
         state.error?.let {
             WText(
@@ -64,9 +87,10 @@ fun CheckEmailScreen(
             )
         }
         Column(Modifier.padding(top = 20.dp, bottom = 16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-            AuthButton(if (state.checking) "Checking…" else "I've verified, continue", primary = true, enabled = !state.checking, onClick = actions::recheckVerified)
+            AuthButton(if (state.checking) "Checking…" else "I've verified, continue", primary = false, enabled = !state.checking, onClick = actions::recheckVerified)
             AuthButton(resendLabel(state.cooldown), primary = false, enabled = !state.sending && state.cooldown == 0, onClick = actions::resendVerification)
         }
+        WText(stringResource(R.string.checkEmail_codeHint), 12.5f * k, p.textMuted, Modifier.fillMaxWidth().padding(bottom = 6.dp), align = TextAlign.Center, lineHeight = 1.4f, maxLines = 3)
         Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.Center) {
             WText("Wrong address? ", 12.5f * k, p.textMuted)
             WText("Sign out", 12.5f * k, p.accent, Modifier.tappable(onSignOut), weight = 500)

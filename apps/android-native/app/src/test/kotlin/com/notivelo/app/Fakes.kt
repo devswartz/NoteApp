@@ -46,6 +46,7 @@ class MemoryStore(
     override var unlockDevice: String? = null
     override var navMemory: String? = null
     override var notebookOpen: String? = null
+    override var pendingInvite: String? = null
 }
 
 /** A [Backend] that answers from maps, or throws what a test sets. */

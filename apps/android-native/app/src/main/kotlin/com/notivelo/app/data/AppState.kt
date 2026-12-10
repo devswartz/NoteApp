@@ -162,6 +162,8 @@ data class AppState(
     val account: com.notivelo.app.ui.settings.AccountState = com.notivelo.app.ui.settings.AccountState(),
     /** "Check your email" (see [com.notivelo.app.ui.auth.AuthState]). */
     val auth: com.notivelo.app.ui.auth.AuthState = com.notivelo.app.ui.auth.AuthState(),
+    /** An invite link waiting to be finished (sign-up pre-filled, confirmation, then its workspace opens). */
+    val invite: PendingInvite? = null,
     /** Joining by invite link and "Shared with me" (see [com.notivelo.app.ui.workspace.ExtrasState]). */
     val extras: com.notivelo.app.ui.workspace.ExtrasState = com.notivelo.app.ui.workspace.ExtrasState(),
     /** Opened from what is saved on this device because the server could not be reached at launch; it keeps trying (see [AppViewModel.restore]). */
