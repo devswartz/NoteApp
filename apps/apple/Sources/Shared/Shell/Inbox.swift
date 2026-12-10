@@ -12,7 +12,14 @@ final class InboxModel {
     private(set) var loaded = false
     private(set) var loadingMore = false
     private(set) var error: String?
+    /// Read notifications are hidden until "Show read" (clearing a notification = marking it read, as on the web; hiding
+    /// read ones is what makes the list actually clear). For this session only.
+    var showRead = false
     @ObservationIgnored private var generation = 0
+
+    /// What the For you list shows: unread only, or everything loaded with "Show read".
+    var visible: [AppNotification] { showRead ? items : items.filter { !$0.isRead } }
+    var readCount: Int { items.reduce(0) { $0 + ($1.isRead ? 1 : 0) } }
     private static let pageSize: UInt32 = 30
 
     /// Forget everything (another account signed in).
@@ -24,6 +31,7 @@ final class InboxModel {
         loaded = false
         loadingMore = false
         error = nil
+        showRead = false
     }
 
     /// Ask the server again: the bell's count, and with `list` (the inbox is open) the newest page too, unless older
@@ -187,7 +195,7 @@ struct InboxCard: View {
                     Button { if onCatchUp { catchUp.markRead("all", session) } else { inbox.markAll(session) } } label: {
                         HStack(spacing: 4) {
                             Icon("check-check", 14, p.text2.color)
-                            Text("Mark all read").font(.web(12.5, 500)).foregroundStyle(p.text2.color)
+                            Text(L10n.inboxMarkAllRead).font(.web(12.5, 500)).foregroundStyle(p.text2.color)
                         }
                         .padding(.horizontal, 8).frame(height: phone ? 36 : 28)
                     }
@@ -219,14 +227,19 @@ struct InboxCard: View {
             Text(inbox.error ?? "Loading…").font(.web(12.5)).foregroundStyle((inbox.error == nil ? p.textMuted : p.danger).color)
                 .padding(.horizontal, 12).padding(.vertical, 16)
                 .frame(maxWidth: .infinity, alignment: .leading)
-        } else if inbox.items.isEmpty {
-            Text("You’re all caught up. Mentions, replies and shares show up here.").font(.web(12.5)).foregroundStyle(p.textMuted.color)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 12).padding(.vertical, 16)
-                .frame(maxWidth: .infinity, alignment: .leading)
+        } else if inbox.visible.isEmpty {
+            VStack(alignment: .leading, spacing: 0) {
+                Text("You’re all caught up. Mentions, replies and shares show up here.").font(.web(12.5)).foregroundStyle(p.textMuted.color)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.horizontal, 12).padding(.vertical, 16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                if inbox.readCount > 0 { showReadButton(inbox, p) }
+            }
         } else {
-            ListBox(count: inbox.items.count + (inbox.nextBefore == nil ? 0 : 2), height: listHeight) {
-                ForEach(inbox.items, id: \.id) { n in row(n, inbox, p) }
+            let shown = inbox.visible
+            ListBox(count: shown.count + (inbox.nextBefore == nil ? 0 : 2) + (inbox.readCount > 0 ? 1 : 0), height: listHeight) {
+                ForEach(shown, id: \.id) { n in row(n, inbox, p) }
+                if inbox.readCount > 0 { showReadButton(inbox, p) }
                 if inbox.nextBefore != nil {
                     Button { inbox.loadMore(session) } label: {
                         Text(inbox.loadingMore ? "Loading…" : "Load more").font(.web(12.5, 500)).foregroundStyle(p.text2.color)
@@ -239,19 +252,62 @@ struct InboxCard: View {
         }
     }
 
-    private static let icons = ["mention": "at-sign", "comment": "message-square", "shared": "share-2", "invite": "user-plus",
-                                "assigned": "user-plus", "reminder": "alarm-clock"]
-
     private func person(_ id: String?) -> (name: String, color: String)? {
         guard let id else { return nil }
         if let m = session.members.first(where: { $0.id == id }) { return (m.name, m.color) }
         return session.preview ? LookData.people[id] : nil
     }
 
+    /// "Show read (2)" / "Hide read": read notifications are hidden so marking them read clears the list.
+    private func showReadButton(_ inbox: InboxModel, _ p: Palette) -> some View {
+        Button { inbox.showRead.toggle() } label: {
+            Text(inbox.showRead ? L10n.inboxHideRead : L10n.inboxShowRead(count: inbox.readCount)).font(.web(12.5, 500)).foregroundStyle(p.text2.color)
+                .padding(.horizontal, 8).frame(height: phone ? 36 : 30).contentShape(Rectangle())
+        }
+        .buttonStyle(PressStyle(radius: 6, pressed: p.bgHover.color))
+        .padding(.horizontal, 4)
+        .accessibilityIdentifier("inbox-show-read")
+    }
+
     private func row(_ n: AppNotification, _ inbox: InboxModel, _ p: Palette) -> some View {
+        InboxRowView(n: n, inbox: inbox, palette: p, person: person(n.actorId))
+    }
+}
+
+/// A For you row: avatar or kind icon, title, body, "6 minutes ago", the unread dot. An unread row clears (is marked
+/// read) with a swipe left on touch, or its × (shown on hover; always, a little faded, on touch), like Catch up's rows.
+struct InboxRowView: View {
+    let n: AppNotification
+    let inbox: InboxModel
+    let palette: Palette
+    let person: (name: String, color: String)?
+    @Environment(Shell.self) private var shell
+    @Environment(SessionModel.self) private var session
+    @State private var hover = false
+
+    private static let icons = ["mention": "at-sign", "comment": "message-square", "shared": "share-2", "invite": "user-plus",
+                                "assigned": "user-plus", "reminder": "alarm-clock"]
+
+    var body: some View {
+        let p = palette
+        let unread = !n.isRead
+        SwipeRow(left: .init(label: L10n.inboxMarkRead, icon: "check", run: { inbox.markRead(n.id, session) }), disabled: !unread) {
+            button(p)
+                .onHover { hover = $0 }
+                .overlay(alignment: .topTrailing) {
+                    if unread {
+                        CatchUpXButton(palette: p, icon: "x", label: L10n.inboxMarkRead, shown: hover) { inbox.markRead(n.id, session) }
+                            .padding(4)
+                    }
+                }
+        }
+        .accessibilityAction(named: L10n.inboxMarkRead) { inbox.markRead(n.id, session) }
+    }
+
+    private func button(_ p: Palette) -> some View {
         Button { inbox.open(n, session, shell) } label: {
             HStack(alignment: .top, spacing: 10) {
-                if let who = person(n.actorId) {
+                if let who = person {
                     AvatarView(name: who.name, color: PlatformColor(css: who.color), size: 28)
                 } else {
                     Circle().fill(p.bgSubtle.color).frame(width: 28, height: 28)
@@ -263,7 +319,7 @@ struct InboxCard: View {
                     if !n.body.isEmpty {
                         Text(n.body).font(.web(12)).foregroundStyle(p.textMuted.color).lineLimit(1)
                     }
-                    Text(Self.ago(n.createdAt)).font(.web(12)).foregroundStyle(p.textMuted.color)
+                    Text(InboxCard.ago(n.createdAt)).font(.web(12)).foregroundStyle(p.textMuted.color)
                 }
                 Spacer(minLength: 0)
                 if !n.isRead {
@@ -271,13 +327,15 @@ struct InboxCard: View {
                         .accessibilityLabel("unread")
                 }
             }
-            .padding(8)
+            .padding(8).padding(.trailing, n.isRead ? 0 : 24)
             .frame(maxWidth: .infinity, alignment: .leading)
             .contentShape(Rectangle())
         }
         .buttonStyle(PressStyle(radius: 8, pressed: p.bgHover.color))
     }
+}
 
+extension InboxCard {
     /// "6 minutes ago" (the web's `formatDistanceToNow(…, { addSuffix: true })`).
     static func ago(_ iso: String) -> String {
         guard let d = Due.instant(iso) else { return "" }
