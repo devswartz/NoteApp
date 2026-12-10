@@ -2,13 +2,24 @@
 
 Status: **plan only** (2026-12-10). No workflow is changed by this document.
 
+> **Update 2026-12-10 (agreed with Devon and the Homelab manager): runners and core packages live in a separate private repo,
+> `devswartz/apple-artifacts`.** The self-hosted runners are registered **there**, not on NoteApp: `buildmac2014` (Mac mini,
+> `self-hosted, macOS, notivelo-rust`) and `gh-runner-ct127` (Linux, `self-hosted, linux, notivelo-linux`). The core
+> workflow moved there too (`notivelo-core.yml`, source copy in NoteApp `ci/apple-artifacts/`; NoteApp's
+> `core-xcframework.yml` is gone), and Xcode Cloud downloads the core from that repo's prerelease `notivelo-core` with the
+> secret `NV_GITHUB_TOKEN` (docs/rewrite/xcode-cloud.md on `rewrite/xcode-cloud`). Because apple-artifacts is already
+> private, fork PRs cannot reach these runners, so they could be registered before NoteApp's flip. **Before the flip, the
+> per-push hosted macOS runs must stop**: `apple-native.yml` on every `rewrite/**` push (`xcode-27`, about 25k min/month)
+> and `rust.yml`'s `apple` job (`macos-15`). On a private repo they would bill at 10x or stop at the $0 budget. The rows
+> and steps below are updated for this; see Q8 for NoteApp's own jobs, which have no runner on NoteApp yet.
+
 Goal: the repo goes private and uses **no GitHub-hosted Actions minutes**. Work moves to:
 
 | Target | What it is | Labels / notes |
 |---|---|---|
-| **Linux runner** | Homelab container | `self-hosted, linux, notivelo-linux` |
-| **Mac mini** | Homelab, Intel, macOS Sequoia, Xcode 26.3 | `self-hosted, macOS, notivelo-rust`. Builds the Rust core and the xcframework. It **cannot** compile the app's Swift because of the Xcode 26.3 type-check timeout. It cannot run Xcode 27: macOS 26 does not support an Intel Mac mini. |
-| **Xcode Cloud** | Apple's service, 25 free compute hours/month | Builds, archives, signs and uploads the Swift apps to TestFlight (`apps/apple/ci_scripts`, branch `rewrite/xcode-cloud`). Downloads the xcframework that the Mac mini builds (`core-xcframework.yml`). |
+| **Linux runner** | Homelab container `gh-runner-ct127` | `self-hosted, linux, notivelo-linux`. **Registered on `devswartz/apple-artifacts`**, not on NoteApp (Q8). |
+| **Mac mini** | Homelab `buildmac2014`, Intel, macOS Sequoia, Xcode 26.3 | `self-hosted, macOS, notivelo-rust`. **Registered on `devswartz/apple-artifacts`**, not on NoteApp (Q8). Builds the Rust core and the xcframework. It **cannot** compile the app's Swift because of the Xcode 26.3 type-check timeout. It cannot run Xcode 27: macOS 26 does not support an Intel Mac mini. |
+| **Xcode Cloud** | Apple's service, 25 free compute hours/month | Builds, archives, signs and uploads the Swift apps to TestFlight (`apps/apple/ci_scripts`, branch `rewrite/xcode-cloud`). Downloads the core package that the Mac mini builds (`notivelo-core.yml` in apple-artifacts, prerelease `notivelo-core`) with the secret `NV_GITHUB_TOKEN`. |
 | **Windows runner** | Not there yet | Proposed: a **Windows 11 VM on Devon's Home PC** (Hyper-V), labels `self-hosted, windows, notivelo-windows`. Not the Work PC: its endpoint security kills ad-hoc build and test processes. |
 
 Sources read: every file in `.github/workflows` on `origin/main` (c0b0c8b0) and `origin/rewrite/native` (6347903a), plus `scripts/release.sh` (main only).
@@ -32,13 +43,13 @@ M = file on main, N = file on rewrite/native, M+N = on both (some content differ
 | site.yml (M+N) | site | PR/push `site/**`, `site-v*` | ubuntu-latest | node, Docker, GHCR push | **Linux** |
 | rust.yml (M+N) | rust, ink-wasm | PR, push | ubuntu-latest | Rust, wasm-pack | **Linux** |
 | rust.yml (N) | apple (apple core) | push main/rewrite/native, PRs to/from rewrite/* | macos-15 | Rust Apple targets, `build-xcframework.sh`, `swift test` on the bindings | **Mac mini**. It runs `swift test` only on the small bindings package, which should fit within Xcode 26.3 (see risk R4). |
-| core-xcframework.yml (rewrite/xcode-cloud, in progress) | xcframework | for Xcode Cloud | — | Rust, Xcode 26.3 | **Mac mini** |
+| ~~core-xcframework.yml~~ → **notivelo-core.yml in apple-artifacts** | core package for Xcode Cloud | every 30 min (heads of rewrite/native, main), dispatch with ref/sha | Mac mini | Rust, Xcode 26.3, `NOTEAPP_READ_TOKEN` once NoteApp is private | **Mac mini, in apple-artifacts** (removed from NoteApp) |
 | licences.yml (N) | cargo-deny, i18n-native | push, PR | ubuntu-latest | cargo-deny, gradle | **Linux** |
 | rewrite.yml (N) | editor-suite | push/PR rewrite/** | ubuntu-latest | Playwright | **Linux** |
 | android-core.yml (N) | android, jvm | PR, push | ubuntu-latest | Java, Android SDK/NDK, cargo-ndk | **Linux** (Android SDK in the image) |
 | android-native.yml (N) | android | push rewrite/** | ubuntu-latest | Android SDK/NDK, Gradle | **Linux** |
 | android-native.yml (N) | ui-tests | `[checks]` or by hand | ubuntu-latest | **emulator, needs /dev/kvm** | **Linux with /dev/kvm passed through**. Without KVM: run by hand on a dev machine, or drop it. |
-| apple-native.yml (N) | apple (TestFlight 1.99.x) | push rewrite/** apps/apple, dispatch | **xcode-27** | Xcode 27, ASC key, dev cert, xcframework | **Xcode Cloud** (archive + TestFlight post-action) |
+| apple-native.yml (N) | apple (TestFlight 1.99.x) | push rewrite/** apps/apple, dispatch | **xcode-27** | Xcode 27, ASC key, dev cert, xcframework | **Xcode Cloud** (archive + TestFlight post-action), on request only. The per-push runs (about 25k hosted macOS min/month) **must stop before the flip** (step 4a). |
 | apple-native.yml (N) | checks (look shots, scroll test, typing shots, Mac shots, UI tests) | `[looks]`/`[uitests]`, dispatch | **xcode-27** | Xcode 27, **iOS simulators**, ~115 min | **Xcode Cloud Test action** for the UI tests. The look and screenshot scripts are an open question (Q3). |
 | apple-release.yml (M) | build | dispatch on tag (release.yml) | **xcode-27** | Xcode 27, ASC key, dev cert, `APP_STORE` flag | **Xcode Cloud** (release workflow, tag start condition or started through the API) |
 | apple-release.yml (M) | submit → store-submit.yml | after build | (reusable) | ASC API | **Linux** |
@@ -71,7 +82,7 @@ The Linux image (container) needs: Docker access (for `services:`, buildx and `d
 | **Windows FlaUI UI tests** | Run them in a **Windows 11 VM on the Home PC** with a dedicated local user `ci`, auto-logon, no lock screen or screensaver, a fixed resolution of at least 1920x1080, and the runner started **interactively** (`run.cmd` from a logon task), **not as a service**: a service runs in session 0 and has no desktop. The step already logs `SESSIONNAME`; the run must show `Console`. The VM keeps the tests off Devon's own mouse and keyboard and away from the casa runner. |
 | **MSIX/Store packaging and signing** | Packaging (makeappx, x64+arm64) runs on the Windows runner, which needs the Windows SDK and the .NET 8 SDK. Direct-download signing keeps Trusted Signing (Azure secrets stay in GitHub) and only needs signtool plus the Trusted Signing dlib on the runner. The Store package stays unsigned (the Store signs it). Partner Center submission (`microsoft-store.yml`) runs on Linux. |
 | **Prod deploy** | No change in kind. CI/release on Linux pushes or retags the GHCR image (`crane`), the homelab timer pulls `:prod`, and verify curls `/api/health`. Check the **GHCR package visibility** (Q5): if the image goes private, the homelab pull needs a `read:packages` token and storage counts against the private quota. |
-| **Secrets into Xcode Cloud** | Signing secrets are **not** moved: Xcode Cloud uses cloud-managed signing, so `APPLE_DEV_CERTIFICATE*`/serial are no longer used for Apple builds. Secret environment variables go into the Xcode Cloud workflow: a **fine-grained GitHub token** (read-only Actions + Contents on NoteApp) for `ci_scripts` to download the core xcframework artifact, and the ASC key only if a `ci_script` calls the ASC API (for example for a build number). `ASC_KEY_ID/ISSUER_ID/P8` **stay in GitHub** for store-submit. Xcode Cloud also needs its GitHub App to have access to the private repo. |
+| **Secrets into Xcode Cloud** | Signing secrets are **not** moved: Xcode Cloud uses cloud-managed signing, so `APPLE_DEV_CERTIFICATE*`/serial are no longer used for Apple builds. Secret environment variables go into the Xcode Cloud workflow: a **fine-grained GitHub token** `NV_GITHUB_TOKEN` (Contents: Read-only on `devswartz/apple-artifacts`, plus NoteApp once private; optionally Actions: Read and write on apple-artifacts so a build can start a missing core build) for `ci_scripts` to download the core package, and the ASC key only if a `ci_script` calls the ASC API (for example for a build number). `ASC_KEY_ID/ISSUER_ID/P8` **stay in GitHub** for store-submit. Xcode Cloud also needs its GitHub App to have access to the private repo. |
 
 ## 3. Safety rails
 
@@ -85,7 +96,7 @@ The Linux image (container) needs: Docker access (for `services:`, buildx and `d
    - "Fork pull request workflows in private repositories": leave **Run workflows from fork pull requests unticked**.
    - Workflow permissions: **Read repository contents** by default. Untick "Allow GitHub Actions to create and approve pull requests".
    - Actions permissions: allow only actions by GitHub and verified creators, plus the few listed third-party actions (dtolnay, Swatinem, reactivecircus, imjasonh).
-   - Register runners **at repository level only**, **after** the repo is private (a public repo would let a fork PR run code on homelab machines).
+   - Register runners **at repository level only**, and only on private repos (a public repo would let a fork PR run code on homelab machines). apple-artifacts is private, so its runners are fine now; any NoteApp registration (Q8) waits until **after** the flip.
    - No workflow uses `pull_request_target` or `workflow_run` today. Keep it that way.
 4. **Runner hygiene.**
    - Use `--ephemeral` or clean workspaces for the Linux container.
@@ -96,7 +107,7 @@ The Linux image (container) needs: Docker access (for `services:`, buildx and `d
 ## 4. Order
 
 1. **Ship 2.0 on hosted runners** while the repo is public. If `xcode-27` turns out to be a billed larger runner, accept that cost until step 8 or move the Apple release to Xcode Cloud first.
-2. **Homelab manager prepares the runners** (section 5), but does **not** register them. Devon creates the Windows VM.
+2. **Homelab manager prepares the runners** (section 5). The Mac mini and the Linux runner are registered on the private `devswartz/apple-artifacts` (done/in progress); nothing is registered on NoteApp yet. Devon creates the Windows VM.
 3. **On a branch `ci/zero-minutes`** cut from main after the 2.0 merge (main then has release.yml, release-finish.yml and apple-release.yml as well as the native workflows):
    - switch `runs-on`;
    - delete the legacy and dropped workflows (desktop Tauri build, mobile.yml, mac-app-store.yml, flow-ci.yml, apple-dev-cert.yml);
@@ -105,10 +116,11 @@ The Linux image (container) needs: Docker access (for `services:`, buildx and `d
    - shorten retention.
 
    Don't merge yet: merged into a public repo, it would queue jobs for runners that don't exist.
-4. **Xcode Cloud dry run** while still public: set up the workflows in App Store Connect from `rewrite/xcode-cloud` and produce one TestFlight build (internal only) with the Mac mini's xcframework. Mac mini jobs can't run until registration, so for this test upload the xcframework by hand or temporarily from a hosted macOS job.
+4. **Xcode Cloud dry run** while still public: install `notivelo-core.yml` in apple-artifacts, create `NV_GITHUB_TOKEN`, set up the workflows in App Store Connect from `rewrite/xcode-cloud` and produce one TestFlight build (internal only) with the Mac mini's core package. This works before the flip because the Mac mini is registered on apple-artifacts.
+4a. **Stop the per-push hosted macOS runs** (before the flip, Devon's OK): `apple-native.yml`'s `push: rewrite/**` trigger (job `apple` on `xcode-27`, about 25k min/month) goes to `workflow_dispatch` only or the file is deleted, TestFlight comes from Xcode Cloud on request (`testflight/apple`), and `rust.yml`'s `apple` job (`macos-15`, push and PRs) moves to the Mac mini (Q8) or is dropped. Without this, the flip turns them into billed 10x minutes or failed runs at the $0 budget.
 5. **Devon flips the repo private** (Settings → General → Danger Zone → Change visibility).
 6. **Set the $0 budget** and the Actions settings from section 3 (Devon).
-7. **Register the runners** (Homelab manager: Linux, Mac mini; Devon or the Homelab manager: Windows VM) with the labels above. Check that all three show Idle under Settings → Actions → Runners.
+7. **Register the runners** on NoteApp (Homelab manager: Linux, Mac mini, as second runner instances next to the apple-artifacts ones, see Q8; Devon or the Homelab manager: Windows VM) with the labels above. Check that all three show Idle under Settings → Actions → Runners.
 8. **Merge `ci/zero-minutes`** into main (Devon's OK). Set the repository variables for the merged branches the same way.
 9. **Verify:**
    - a PR runs ci.yml, rust.yml, windows.yml (including FlaUI) and android-core;
@@ -129,7 +141,7 @@ The Linux image (container) needs: Docker access (for `services:`, buildx and `d
    - create the TestFlight and Release workflows;
    - add the secret environment variable for the GitHub token;
    - set the next build number above the current one (Q4).
-4. Create the fine-grained GitHub token for Xcode Cloud (read-only, NoteApp only).
+4. Create the fine-grained GitHub token `NV_GITHUB_TOKEN` for Xcode Cloud: Contents: Read-only on `devswartz/apple-artifacts` (add `devswartz/NoteApp` after the flip), optionally Actions: Read and write on apple-artifacts; add it as a secret environment variable to both Xcode Cloud workflows (docs/rewrite/xcode-cloud.md). After the flip also add the secret `NOTEAPP_READ_TOKEN` (Contents: Read-only on NoteApp) to apple-artifacts.
 5. Flip the repo private, set the $0 Actions budget, and apply the Actions settings in section 3.
 6. Check the GHCR package `noteapp` visibility (keep it public, or give the homelab a pull token).
 7. If on GitHub Free: confirm the plan, because rulesets on private repos need Pro (Q6).
@@ -137,12 +149,12 @@ The Linux image (container) needs: Docker access (for `services:`, buildx and `d
 
 **Homelab manager (runners):**
 
-1. **Linux:** build the runner container image with the toolset from section 1. Give it Docker access (separate daemon preferred), `/dev/kvm` if the emulator tests are to run, two runner instances and labels `self-hosted,linux,notivelo-linux`. Register it only after the flip (step 7).
+1. **Linux:** build the runner container image with the toolset from section 1. Give it Docker access (separate daemon preferred), `/dev/kvm` if the emulator tests are to run, two runner instances and labels `self-hosted,linux,notivelo-linux`. `gh-runner-ct127` is registered on `devswartz/apple-artifacts`; a NoteApp registration only after the flip (step 7, Q8).
 2. **Mac mini:**
    - set up a `ci` user, Xcode 26.3 selected (`xcode-select`), Rust with the Apple targets, and the runner as a launchd service;
    - labels `self-hosted,macOS,notivelo-rust`;
    - check that `bash crates/nv-core/build-xcframework.sh` and the bindings' `swift test` pass locally;
-   - register it after the flip.
+   - registered on `devswartz/apple-artifacts` (private) now, for `notivelo-core.yml`; on NoteApp only after the flip and only if Q8 says so.
 3. **Windows VM** (if Devon wants the Homelab manager to do it): register the runner in interactive mode (`config.cmd` without `--runasservice`, started by a logon task) with labels `self-hosted,windows,notivelo-windows`.
 4. Keep `noteapp-update@{staging,prod}.timer` pulling. Add a GHCR token if the image goes private.
 
@@ -157,6 +169,7 @@ The Linux image (container) needs: Docker access (for `services:`, buildx and `d
 | Q5 | **GHCR image visibility** after the flip: if the package is private, the homelab needs a token, and storage and transfer count against the private quota. |
 | Q6 | **Rulesets on a private repo** (main's "Main Protection") need GitHub Pro (or higher) for a personal account. On Free, required checks stop being enforced, which affects `release.sh`'s `gh pr checks --required`. |
 | Q7 | **Android 2.0 release:** main's release path for Android is still Capacitor `mobile.yml` (legacy). Which native Android release workflow replaces it, and does it need Play signing secrets? |
+| Q8 | **NoteApp's own jobs have no runner yet.** The runners are registered on apple-artifacts, and on a personal account a runner serves one repository (sharing needs an organisation runner group). So NoteApp's Linux/Mac mini jobs in section 1 need either a **second runner instance** on each machine registered on NoteApp after the flip, or NoteApp moving to an organisation. Until then, every NoteApp job mapped to Linux or the Mac mini has nowhere to run once hosted minutes are $0. |
 | R1 | Self-hosted runners are single points of failure (homelab outage = no CI or releases). Rollback (step 10) is the escape hatch. |
 | R2 | Docker socket in the Linux container = root on its host. |
 | R3 | The Android emulator tests need KVM inside the container; without it they are manual. |
